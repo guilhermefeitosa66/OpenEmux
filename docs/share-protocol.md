@@ -371,7 +371,17 @@ builds on these rules.
 | `console` | string, required | The canonical console id, from the table below. |
 | `title` | string, required | Display only. |
 | `items` | array, required | The game's files. |
-| `metadata` | object, optional | `favorite` (bool), `cartridge_color` (string), `core` (string), `shader` (string), `playtime_seconds` (integer). Every key optional. |
+| `metadata` | object, optional | `favorite` (bool), `cartridge_color` (string), `core` (string), `shader` (string), `playtime_seconds` (integer), `info` (object, below). Every key optional. |
+
+**Game info** (`metadata.info`, added to protocol v1 without a version bump: a
+peer that predates it ignores the unknown key). What the user knows about the
+game, as `docs/game-metadata.md` describes it: an object of string fields, every
+one optional -- `subtitle`, `genre`, `series`, `players`, `version`, `region`,
+`languages`, `developer`, `publisher`, `release_date`, `product_code`,
+`base_game`, `hack_author`, `hack_version`, `base_rom_version`, `notes`. A
+sender only sends fields that have a value. Each is at most 512 characters
+(`notes` 4000); a receiver ignores unknown keys and non-string values, trims
+what is longer, and only fills the fields it has empty for that game.
 
 **Item:**
 

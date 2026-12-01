@@ -280,7 +280,8 @@ class ShareCoordinator:
             roms, roms_dir=self.config.get_roms_path(), states_dir=self.config.get_states_dir(),
             catalog=win.core_catalog,
             resolve_core=win.runtime_manager.retroarch_launcher.resolve_core_path,
-            config=self.config, playlists=win.playlist_manager, **kwargs,
+            config=self.config, playlists=win.playlist_manager,
+            game_info=getattr(win, "game_metadata", None), **kwargs,
         )
 
     def inventory(self, roms, on_done):
@@ -422,7 +423,9 @@ class ShareCoordinator:
         ``on_receive_done``.
         """
         transfer = _Incoming(self, offer, plan, listener)
-        hooks = ManagerLibraryHooks(self.win.playlist_manager, self.config)
+        hooks = ManagerLibraryHooks(
+            self.win.playlist_manager, self.config, getattr(self.win, "game_metadata", None)
+        )
         shader_ids = [shader_id for shader_id, _label in self.win.shader_catalog.get_options(show_all=True)]
         # Registered first: a transfer with nothing to upload ends inside accept().
         self.transfer = transfer

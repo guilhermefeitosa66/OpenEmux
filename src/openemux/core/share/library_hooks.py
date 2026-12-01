@@ -8,9 +8,10 @@ from openemux.core.share.receive import LibraryHooks
 
 
 class ManagerLibraryHooks(LibraryHooks):
-    def __init__(self, playlists, config):
+    def __init__(self, playlists, config, game_info=None):
         self.playlists = playlists
         self.config = config
+        self.game_info = game_info
 
     def set_favorite(self, rom_path):
         # Adds only: a game the receiver already has and did not favorite
@@ -26,3 +27,8 @@ class ManagerLibraryHooks(LibraryHooks):
 
     def set_shader(self, rom_path, console, shader_id):
         self.config.set_rom_shader(str(rom_path), console, shader_id)
+
+    def set_game_info(self, rom_path, info):
+        # Empty fields only: what the receiver typed about its own copy wins.
+        if self.game_info is not None:
+            self.game_info.merge_lookup(str(rom_path), info)

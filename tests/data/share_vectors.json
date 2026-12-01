@@ -46,7 +46,12 @@
         "title": "Example Quest",
         "metadata": {
           "favorite": true,
-          "core": "Beetle PSX"
+          "core": "Beetle PSX",
+          "info": {
+            "developer": "Example Studio",
+            "region": "Europe",
+            "version": "Rev 1"
+          }
         },
         "items": [
           {

@@ -338,3 +338,52 @@ class NormalisingOneSettingByNameTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TableColumnTests(unittest.TestCase):
+    """Sorting by a Table column and choosing the columns (issue 1023)."""
+
+    LIBRARY = [
+        {"name": "Beta", "path": "/b"},
+        {"name": "Alpha", "path": "/a"},
+        {"name": "Gamma", "path": "/g"},
+        {"name": "Delta", "path": "/d"},
+    ]
+    DEVELOPERS = {"/b": "Nintendo", "/a": "Sega", "/g": "", "/d": "nintendo"}
+
+    def metadata(self, path, field):
+        self.assertEqual(field, "developer")
+        return self.DEVELOPERS[path]
+
+    def names(self, roms):
+        return [entry["name"] for entry in roms]
+
+    def test_order_names_round_trip(self):
+        from openemux.core.library_view import metadata_sort_order, parse_metadata_sort
+
+        self.assertEqual(metadata_sort_order("region"), "meta_region_asc")
+        self.assertEqual(parse_metadata_sort(metadata_sort_order("region", True)), ("region", True))
+        for value in ("name_asc", "meta_notes_asc", "meta_bogus_desc", "meta_region", None):
+            self.assertIsNone(parse_metadata_sort(value), value)
+        self.assertEqual(normalize_sort_order(" META_Region_Desc "), "meta_region_desc")
+        self.assertEqual(normalize_sort_order("meta_notes_asc"), DEFAULT_SORT_ORDER)
+
+    def test_ascending_puts_empties_last(self):
+        ordered = sort_roms(self.LIBRARY, "meta_developer_asc", metadata=self.metadata)
+        self.assertEqual(self.names(ordered), ["Beta", "Delta", "Alpha", "Gamma"])
+
+    def test_descending_still_puts_empties_last(self):
+        ordered = sort_roms(self.LIBRARY, "meta_developer_desc", metadata=self.metadata)
+        self.assertEqual(self.names(ordered), ["Alpha", "Delta", "Beta", "Gamma"])
+
+    def test_without_metadata_it_is_by_title(self):
+        ordered = sort_roms(self.LIBRARY, "meta_developer_asc")
+        self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Gamma"])
+
+    def test_columns_are_normalised(self):
+        from openemux.core.library_view import TABLE_COLUMN_CHARS, normalize_table_columns
+        from openemux.core.game_metadata import TABLE_FIELDS
+
+        self.assertEqual(set(TABLE_COLUMN_CHARS), set(TABLE_FIELDS))
+        self.assertEqual(normalize_table_columns(("region", "version", "x", 3)), ["version", "region"])
+        self.assertEqual(normalize_table_columns(None), [])
