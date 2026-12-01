@@ -122,13 +122,19 @@ TABLE_COLUMN_CHARS = {
     "languages": 10,
     "developer": 16,
     "publisher": 16,
-    "release_date": 10,
+    "release_date": 12,
     "product_code": 14,
     "base_game": 16,
     "hack_author": 14,
     "hack_version": 8,
     "base_rom_version": 8,
 }
+
+
+#: The favourite star and the menu button that end a Table row, in pixels:
+#: a row with columns keeps them this wide whether the menu button shows (on
+#: hover) or not, and the header leaves the same room, so nothing shifts.
+TABLE_BADGES_WIDTH = 76
 
 
 def normalize_table_columns(value):

@@ -35,11 +35,25 @@ def provider_enabled(sync_settings):
     return False
 
 
+#: Why a lookup cannot run, for the message the user sees.
+UNAVAILABLE_OFF = "off"
+UNAVAILABLE_NO_ACCOUNT = "no_account"
+
+
+def unavailable_reason(sync_settings):
+    """None when a lookup can run; else ``UNAVAILABLE_OFF`` (the user turned
+    ScreenScraper off) or ``UNAVAILABLE_NO_ACCOUNT`` (no developer credential:
+    a build from source without one, and no account of the user's own)."""
+    if not provider_enabled(sync_settings):
+        return UNAVAILABLE_OFF
+    if not screenscraper_credentials(sync_settings).is_usable():
+        return UNAVAILABLE_NO_ACCOUNT
+    return None
+
+
 def lookup_available(sync_settings):
     """On, and with the developer credential every request needs."""
-    if not provider_enabled(sync_settings):
-        return False
-    return screenscraper_credentials(sync_settings).is_usable()
+    return unavailable_reason(sync_settings) is None
 
 
 def pending_automatic(roms, store, since):

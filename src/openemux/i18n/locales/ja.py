@@ -1407,7 +1407,7 @@ TRANSLATIONS = {
     # Game metadata and the Table view (issues 1023 and 1024).
     "header.columns": "列",
     "header.lookup_metadata": "ゲーム情報を検索",
-    "context.metadata": "メタデータ",
+    "context.metadata": "メタデータ…",
     "metadata.title": "メタデータ",
     "metadata.save": "保存",
     "metadata.rename": "名前を変更…",
@@ -1448,6 +1448,7 @@ TRANSLATIONS = {
     "metadata.lookup.again": "もう一度検索",
     "metadata.lookup.hint": "空の項目を埋めます。",
     "metadata.lookup.off": "ScreenScraperは設定 > アートワークでオフになっています。",
+    "metadata.lookup.no_account": "ScreenScraperにはアカウントが必要です：設定 > アートワークで追加してください。",
     "metadata.lookup.by_checksum": "チェックサムで見つかりました。",
     "metadata.lookup.by_name": "名前で見つかりました：正しいゲームか確認してください。",
     "metadata.lookup.not_found": "ScreenScraperはこのゲームを知りません。",

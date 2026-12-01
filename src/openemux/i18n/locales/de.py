@@ -1407,7 +1407,7 @@ TRANSLATIONS = {
     # Game metadata and the Table view (issues 1023 and 1024).
     "header.columns": "Spalten",
     "header.lookup_metadata": "Spielinfos abrufen",
-    "context.metadata": "Metadaten",
+    "context.metadata": "Metadaten…",
     "metadata.title": "Metadaten",
     "metadata.save": "Speichern",
     "metadata.rename": "Umbenennen…",
@@ -1448,6 +1448,7 @@ TRANSLATIONS = {
     "metadata.lookup.again": "Erneut nachschlagen",
     "metadata.lookup.hint": "Füllt die leeren Felder.",
     "metadata.lookup.off": "ScreenScraper ist unter Einstellungen > Artwork ausgeschaltet.",
+    "metadata.lookup.no_account": "ScreenScraper braucht ein Konto: füge deins unter Einstellungen > Artwork hinzu.",
     "metadata.lookup.by_checksum": "Per Prüfsumme gefunden.",
     "metadata.lookup.by_name": "Per Name gefunden: prüfe, ob es das richtige Spiel ist.",
     "metadata.lookup.not_found": "ScreenScraper kennt dieses Spiel nicht.",

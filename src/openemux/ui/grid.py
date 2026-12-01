@@ -156,6 +156,7 @@ class RomGrid(Gtk.GridView):
         has_auto_state=None,
         mixed_cartridges=False,
         table_columns=(),
+        column_groups=None,
         game_info=None,
     ):
         # Before anything else: the GObject has to exist before this widget
@@ -314,6 +315,7 @@ class RomGrid(Gtk.GridView):
             has_auto_state=has_auto_state,
             fit_titles=bool(self.ui_settings.get("big_picture")),
             table_columns=table_columns,
+            column_groups=column_groups,
             metadata_value=game_info.value if game_info is not None else None,
             frame_for_rom=self._frame_path_for_rom,
             context_services=context_services,

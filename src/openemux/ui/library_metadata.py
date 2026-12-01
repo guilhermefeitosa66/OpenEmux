@@ -18,7 +18,6 @@ from openemux.core.game_metadata import TABLE_FIELDS, MetadataStore
 from openemux.core.library_view import (
     SORT_NAME_ASC,
     SORT_NAME_DESC,
-    TABLE_COLUMN_CHARS,
     VIEW_MODE_LIST,
     metadata_sort_order,
     normalize_view_mode,
@@ -29,6 +28,12 @@ logger = logging.getLogger(__name__)
 
 #: The banner task kind of a lookup.
 TASK_KIND = "metadata"
+
+#: What to tell the user when a lookup cannot run, by reason.
+UNAVAILABLE_KEYS = {
+    metadata_lookup.UNAVAILABLE_OFF: "metadata.lookup.off",
+    metadata_lookup.UNAVAILABLE_NO_ACCOUNT: "metadata.lookup.no_account",
+}
 
 
 def _column_action_name(field):
@@ -90,12 +95,13 @@ class LibraryMetadata:
             action.set_state(GLib.Variant("b", shown))
         self.win._reload_current_page()
 
-    def fill_header(self, box, columns, sort_order):
+    def fill_header(self, box, columns, sort_order, size_groups=None):
         """The Table's header cells: Title, then one button per column.
 
         ``box`` is emptied first. A column's button is exactly as wide as its
         cells in the rows (the same characters, no padding: style.css), so
-        header and rows line up without measuring each other.
+        header and rows line up; ``size_groups`` (``{field: Gtk.SizeGroup}``)
+        ties each button to its column's cells, whatever their fonts.
         """
         child = box.get_first_child()
         while child is not None:
@@ -111,6 +117,8 @@ class LibraryMetadata:
         for field in columns:
             arrow = column[1] if column and column[0] == field else None
             button = self._header_button(self.t(f"metadata.field.{field}"), arrow, field)
+            if size_groups and field in size_groups:
+                size_groups[field].add_widget(button)
             box.append(button)
         return box
 
@@ -118,11 +126,12 @@ class LibraryMetadata:
         label = Gtk.Label(label=text)
         label.set_xalign(0.0)
         label.set_ellipsize(Pango.EllipsizeMode.END)
-        if field is not None:
-            label.set_width_chars(TABLE_COLUMN_CHARS[field])
-            label.set_max_width_chars(TABLE_COLUMN_CHARS[field])
+        # The width comes from the column's size group (the cells set it in
+        # characters); the arrow follows the text of the sorted column.
         content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        content.set_halign(Gtk.Align.START)
         content.append(label)
+        arrow = None
         if descending is not None:
             arrow = Gtk.Image.new_from_icon_name(
                 "pan-down-symbolic" if descending else "pan-up-symbolic"
@@ -135,6 +144,7 @@ class LibraryMetadata:
         button.set_tooltip_text(self.t("metadata.sort_by", column=text))
         button.connect("clicked", lambda _b: self.sort_by(field))
         button.label = label
+        button.arrow = arrow
         return button
 
     def sort_by(self, field):
@@ -193,8 +203,9 @@ class LibraryMetadata:
 
     def lookup_scope(self):
         """"Look up game info": every game of the page in view."""
-        if not metadata_lookup.lookup_available(self._settings()):
-            self.win._toast(self.t("metadata.lookup.off"), timeout=6)
+        reason = metadata_lookup.unavailable_reason(self._settings())
+        if reason is not None:
+            self.win._toast(self.t(UNAVAILABLE_KEYS[reason]), timeout=6)
             return False
         roms = self.win.scope_roms()
         if not roms:

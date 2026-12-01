@@ -1407,7 +1407,7 @@ TRANSLATIONS = {
     # Game metadata and the Table view (issues 1023 and 1024).
     "header.columns": "列",
     "header.lookup_metadata": "查找游戏信息",
-    "context.metadata": "元数据",
+    "context.metadata": "元数据…",
     "metadata.title": "元数据",
     "metadata.save": "保存",
     "metadata.rename": "重命名…",
@@ -1448,6 +1448,7 @@ TRANSLATIONS = {
     "metadata.lookup.again": "重新查找",
     "metadata.lookup.hint": "填写空白字段。",
     "metadata.lookup.off": "ScreenScraper 已在 首选项 > 封面图 中关闭。",
+    "metadata.lookup.no_account": "ScreenScraper 需要账户：请在 首选项 > 封面图 中添加你的账户。",
     "metadata.lookup.by_checksum": "已通过校验和找到。",
     "metadata.lookup.by_name": "已通过名称找到：请确认是否为正确的游戏。",
     "metadata.lookup.not_found": "ScreenScraper 不认识这个游戏。",

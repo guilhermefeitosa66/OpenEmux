@@ -1413,7 +1413,7 @@ TRANSLATIONS = {
     # Game metadata and the Table view (issues 1023 and 1024).
     "header.columns": "நெடுவரிசைகள்",
     "header.lookup_metadata": "விளையாட்டுத் தகவலைத் தேடு",
-    "context.metadata": "மெட்டாடேட்டா",
+    "context.metadata": "மெட்டாடேட்டா…",
     "metadata.title": "மெட்டாடேட்டா",
     "metadata.save": "சேமி",
     "metadata.rename": "மறுபெயரிடு…",
@@ -1454,6 +1454,7 @@ TRANSLATIONS = {
     "metadata.lookup.again": "மீண்டும் தேடு",
     "metadata.lookup.hint": "வெற்றுப் புலங்களை நிரப்பும்.",
     "metadata.lookup.off": "ScreenScraper விருப்பங்கள் > கலைப்படைப்பு இல் அணைக்கப்பட்டுள்ளது.",
+    "metadata.lookup.no_account": "ScreenScraper க்கு ஒரு கணக்கு தேவை: விருப்பங்கள் > கலைப்படைப்பு இல் உங்களுடையதைச் சேர்க்கவும்.",
     "metadata.lookup.by_checksum": "செக்சம் மூலம் கண்டறியப்பட்டது.",
     "metadata.lookup.by_name": "பெயர் மூலம் கண்டறியப்பட்டது: இது சரியான விளையாட்டா எனச் சரிபார்க்கவும்.",
     "metadata.lookup.not_found": "ScreenScraper க்கு இந்த விளையாட்டு தெரியாது.",

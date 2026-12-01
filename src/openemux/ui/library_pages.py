@@ -24,7 +24,11 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk
 
 from openemux.core.library_groups import group_roms_by_console
-from openemux.core.library_view import SORT_RECENTLY_PLAYED, parse_metadata_sort
+from openemux.core.library_view import (
+    SORT_RECENTLY_PLAYED,
+    TABLE_BADGES_WIDTH,
+    parse_metadata_sort,
+)
 from openemux.core.play_history import RECENT_LIMIT
 from openemux.core.systems import get_system_display_name
 from openemux.ui.console_icons import console_icon
@@ -40,11 +44,6 @@ from openemux.ui.scopes import (
     collection_slug,
     is_collection_scope,
 )
-
-
-#: The favourite star and the menu button that end a Table row: the header
-#: leaves their width empty so its columns sit over the rows' (issue 1023).
-TABLE_BADGES_WIDTH = 76
 
 
 def is_mixed_scope(scope):
@@ -506,6 +505,13 @@ class LibraryPages:
             return
         self._signatures[console] = signature
         page.header.set_visible(False)
+        # One size group per Table column, shared by the header's button and
+        # every row's cell (issue 1023): a bold header and a dim cell are
+        # never the same width at the same character count otherwise.
+        columns = win.metadata.columns_for(display_settings)
+        self._column_groups = {
+            field: Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL) for field in columns
+        }
         # Whatever the page showed before is let go of explicitly, textures
         # and entries included, rather than left for the garbage collector
         # to find the cycle (issue 900).
@@ -530,9 +536,7 @@ class LibraryPages:
         page.header.set_visible(grid.compact)
         if grid.compact:
             win.metadata.fill_header(
-                page.columns,
-                win.metadata.columns_for(display_settings),
-                display_settings["sort_order"],
+                page.columns, columns, display_settings["sort_order"], self._column_groups
             )
         scroll.set_child(child)
         if console == win.current_console:
@@ -575,6 +579,7 @@ class LibraryPages:
             has_auto_state=win.has_auto_state,
             mixed_cartridges=mixed_cartridges,
             table_columns=win.metadata.columns_for(display_settings),
+            column_groups=getattr(self, "_column_groups", None),
             game_info=win.game_metadata,
         )
         # An incremental filter settles over frames; the title's count and

@@ -21,6 +21,7 @@ from gi.repository import Adw, Gdk, GLib, GObject, Gio, Gtk, Pango
 from openemux.core import cartridge_render, cover_cache
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.library_view import (
+    TABLE_BADGES_WIDTH,
     TABLE_COLUMN_CHARS,
     cover_fills_box,
     list_thumb_column_width,
@@ -209,6 +210,7 @@ class CardContext:
         has_auto_state=None,
         fit_titles=False,
         table_columns=(),
+        column_groups=None,
         metadata_value=None,
         on_launch,
         on_toggle_favorite,
@@ -250,6 +252,8 @@ class CardContext:
         # ``metadata_value(path, field)`` to fill them; rows only.
         self.table_columns = tuple(table_columns or ()) if compact else ()
         self.metadata_value = metadata_value
+        #: ``{field: Gtk.SizeGroup}`` shared with the page's header.
+        self.column_groups = column_groups or {}
         self.frame_for_rom = frame_for_rom
         self.context_services = context_services
         self.on_launch = on_launch
@@ -598,6 +602,9 @@ class RomItem(Gtk.Box):
             label.set_ellipsize(Pango.EllipsizeMode.END)
             label.add_css_class("dim-label")
             label.add_css_class("rom-column")
+            group = ctx.column_groups.get(field)
+            if group is not None:
+                group.add_widget(label)
             self.append(label)
             self.column_labels.append((field, label))
 
@@ -608,6 +615,11 @@ class RomItem(Gtk.Box):
             badges.set_valign(Gtk.Align.CENTER)
             badges.append(self.favorite_button)
             badges.append(self.menu_button)
+            if self.column_labels:
+                # The menu button only shows on hover: with columns after
+                # the title, the row must not change width when it does.
+                badges.set_size_request(TABLE_BADGES_WIDTH, -1)
+                badges.set_halign(Gtk.Align.END)
             self.append(badges)
 
         self._context_popover = None

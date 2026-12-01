@@ -33,6 +33,7 @@ from openemux.core.game_metadata import (
     LOOKUP_NOT_FOUND,
 )
 from openemux.core.paths import display_text
+from openemux.ui.library_metadata import UNAVAILABLE_KEYS
 from openemux.core.systems import get_supported_extensions, get_system_display_name
 
 logger = logging.getLogger(__name__)
@@ -217,10 +218,10 @@ class MetadataDialog(Adw.Dialog):
         return self.win.config_manager.get_cover_sync_settings()
 
     def _sync_lookup_status(self):
-        available = metadata_lookup.lookup_available(self._lookup_settings())
-        self.lookup_button.set_sensitive(available)
-        if not available:
-            self.lookup_row.set_subtitle(self.t("metadata.lookup.off"))
+        reason = metadata_lookup.unavailable_reason(self._lookup_settings())
+        self.lookup_button.set_sensitive(reason is None)
+        if reason is not None:
+            self.lookup_row.set_subtitle(self.t(UNAVAILABLE_KEYS[reason]))
             return
         record = self.store.lookup(self.path) or {}
         status = record.get("status")
