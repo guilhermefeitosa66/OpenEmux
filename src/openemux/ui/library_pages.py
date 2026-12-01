@@ -24,7 +24,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk
 
 from openemux.core.library_groups import group_roms_by_console
-from openemux.core.library_view import SORT_RECENTLY_PLAYED
+from openemux.core.library_view import SORT_RECENTLY_PLAYED, parse_metadata_sort
 from openemux.core.play_history import RECENT_LIMIT
 from openemux.core.systems import get_system_display_name
 from openemux.ui.console_icons import console_icon
@@ -40,6 +40,11 @@ from openemux.ui.scopes import (
     collection_slug,
     is_collection_scope,
 )
+
+
+#: The favourite star and the menu button that end a Table row: the header
+#: leaves their width empty so its columns sit over the rows' (issue 1023).
+TABLE_BADGES_WIDTH = 76
 
 
 def is_mixed_scope(scope):
@@ -205,6 +210,16 @@ class LibraryPages:
         header.set_margin_end(LIST_MARGIN)
         header.append(check)
         header.append(label)
+        # The Table's column headers (issue 1023): Title, then the metadata
+        # columns the user picked, each a sort button. Filled by render().
+        columns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        columns.set_hexpand(True)
+        columns.add_css_class("table-columns")
+        header.append(columns)
+        # Over the favourite star and the menu button at the end of a row.
+        badges_spacer = Gtk.Box()
+        badges_spacer.set_size_request(TABLE_BADGES_WIDTH, -1)
+        header.append(badges_spacer)
         header.set_visible(False)
 
         scroll = Gtk.ScrolledWindow()
@@ -227,6 +242,7 @@ class LibraryPages:
         # the master checkbox and the selection it reflects.
         page.scroll = scroll
         page.header = header
+        page.columns = columns
         page.master_check = check
         page.master_guard = [False]
         page.bios_banner = None
@@ -454,6 +470,12 @@ class LibraryPages:
             display_settings["view_mode"],
             display_settings.get("zoom"),
             self.win.locale,
+            # The Table's columns, and the metadata itself while the page is
+            # sorted by one of them (issue 1023).
+            tuple(self.win.metadata.columns_for(display_settings)),
+            self.win.game_metadata.revision
+            if parse_metadata_sort(display_settings["sort_order"])
+            else None,
         )
 
     def render(self, console, roms):
@@ -506,6 +528,12 @@ class LibraryPages:
         win.leave_selection_mode(clear=False)
         # The pinned master-checkbox header belongs to list view only.
         page.header.set_visible(grid.compact)
+        if grid.compact:
+            win.metadata.fill_header(
+                page.columns,
+                win.metadata.columns_for(display_settings),
+                display_settings["sort_order"],
+            )
         scroll.set_child(child)
         if console == win.current_console:
             win._update_window_title(console)
@@ -546,6 +574,8 @@ class LibraryPages:
             play_caption=play_caption,
             has_auto_state=win.has_auto_state,
             mixed_cartridges=mixed_cartridges,
+            table_columns=win.metadata.columns_for(display_settings),
+            game_info=win.game_metadata,
         )
         # An incremental filter settles over frames; the title's count and
         # the empty state follow it (issue 906).

@@ -21,6 +21,7 @@ from gi.repository import Adw, Gdk, GLib, GObject, Gio, Gtk, Pango
 from openemux.core import cartridge_render, cover_cache
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.library_view import (
+    TABLE_COLUMN_CHARS,
     cover_fills_box,
     list_thumb_column_width,
     normalize_zoom,
@@ -99,7 +100,7 @@ class RomEntry(GObject.Object):
 
     __gtype_name__ = "OpenEmuxRomEntry"
 
-    def __init__(self, rom):
+    def __init__(self, rom, metadata_text=""):
         super().__init__()
         self.rom = rom
         self.path = str(rom.get("path", ""))
@@ -108,7 +109,11 @@ class RomEntry(GObject.Object):
         self.display_name = display_text(rom.get("name", ""))
         # Folded once here, so a keystroke compares against it directly
         # (issue 906): lowercase, accents stripped.
+        # The game's metadata joins it (issue 1023), so "Nintendo" or "Rev 1"
+        # finds games whose names say neither.
         self.search_name = fold(self.display_name)
+        if metadata_text:
+            self.search_name += " " + metadata_text
         self.selected = False
         # None until the cover fetch resolves; the "without artwork" filter
         # and the badge only act on False (issue #127).
@@ -203,6 +208,8 @@ class CardContext:
         play_caption=None,
         has_auto_state=None,
         fit_titles=False,
+        table_columns=(),
+        metadata_value=None,
         on_launch,
         on_toggle_favorite,
         on_reveal_in_files,
@@ -239,6 +246,10 @@ class CardContext:
         # Big Picture's titles are drawn in a much larger font: there a title
         # is ellipsized to the card instead of widening it (issue 954).
         self.fit_titles = bool(fit_titles)
+        # The Table view's metadata columns (issue 1023), and
+        # ``metadata_value(path, field)`` to fill them; rows only.
+        self.table_columns = tuple(table_columns or ()) if compact else ()
+        self.metadata_value = metadata_value
         self.frame_for_rom = frame_for_rom
         self.context_services = context_services
         self.on_launch = on_launch
@@ -575,6 +586,21 @@ class RomItem(Gtk.Box):
 
         self.append(text_box)
 
+        # One fixed-width cell per Table column (issue 1023), the same width
+        # the page's header gives it, so they line up without measuring.
+        self.column_labels = []
+        for field in ctx.table_columns:
+            label = Gtk.Label()
+            label.set_xalign(0.0)
+            label.set_valign(Gtk.Align.CENTER)
+            label.set_width_chars(TABLE_COLUMN_CHARS[field])
+            label.set_max_width_chars(TABLE_COLUMN_CHARS[field])
+            label.set_ellipsize(Pango.EllipsizeMode.END)
+            label.add_css_class("dim-label")
+            label.add_css_class("rom-column")
+            self.append(label)
+            self.column_labels.append((field, label))
+
         if compact:
             # Badges at the end of the row: the star stays put (it marks a
             # favourite) and the menu button appears on hover, as on a card.
@@ -623,6 +649,7 @@ class RomItem(Gtk.Box):
         )
         self.name_label.set_tooltip_text(full_name)
         self.sync_play_state()
+        self.sync_columns()
 
         self._sync_favorite_button(self.is_favorite(rom))
         self.artwork_badge.set_visible(entry.has_artwork is False)
@@ -1318,6 +1345,17 @@ class RomItem(Gtk.Box):
             [int(position) + 1, int(total)],
         )
 
+    def sync_columns(self):
+        """Fill the Table cells from the game's metadata (issue 1023)."""
+        rom = self.rom
+        if rom is None or not self.column_labels:
+            return
+        lookup = self.ctx.metadata_value
+        for field, label in self.column_labels:
+            value = lookup(str(rom.get("path", "")), field) if lookup else ""
+            label.set_label(value)
+            label.set_tooltip_text(value or None)
+
     def sync_play_state(self):
         """The caption under the title and the resume badge, from the game's history (issue 910)."""
         rom = self.rom
@@ -1357,6 +1395,7 @@ class RomItem(Gtk.Box):
             ("rename", self._act_rename),
             ("delete", self._act_delete),
             ("details", self._act_details),
+            ("metadata", self._act_metadata),
         ):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", handler)
@@ -1431,6 +1470,13 @@ class RomItem(Gtk.Box):
             return
         logger.info("rom context action: details rom=%s", rom.get("name"))
         self.context_services.win.open_game_details(rom)
+
+    def _act_metadata(self, _action, _param):
+        rom = self.rom
+        if rom is None or self.context_services is None:
+            return
+        logger.info("rom context action: metadata rom=%s", rom.get("name"))
+        self.context_services.win.open_metadata_dialog(rom)
 
     def _act_toggle_favorite(self, _action, _param):
         rom = self.rom

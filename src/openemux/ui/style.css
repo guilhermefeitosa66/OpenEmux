@@ -558,3 +558,12 @@ button.controller-target.current.lit {
     outline: 2px solid @accent_bg_color;
     outline-offset: -2px;
 }
+
+/* The Table view's column headers (issue 1023): no padding, so a header is
+   exactly as wide as the cells below it and the columns line up. */
+.table-columns button.table-header {
+  padding-left: 0;
+  padding-right: 0;
+  min-height: 24px;
+  font-weight: bold;
+}
