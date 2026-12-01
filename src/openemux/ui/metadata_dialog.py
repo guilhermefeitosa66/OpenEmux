@@ -26,7 +26,6 @@ from openemux.core.game_metadata import (
     FIELD_GROUPS,
     GROUP_GAME,
     GROUP_HACK,
-    GROUP_NOTES,
     GROUP_RELEASE,
     LOOKUP_BY_NAME,
     LOOKUP_FOUND,

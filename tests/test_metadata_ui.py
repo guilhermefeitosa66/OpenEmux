@@ -7,7 +7,7 @@ from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import WindowCase
 
 if HAVE_DISPLAY:
-    from gi.repository import Gio, GLib
+    from gi.repository import GLib
 
     from openemux.core import metadata_lookup
     from openemux.core.library_view import TABLE_BADGES_WIDTH, VIEW_MODE_COVER, VIEW_MODE_LIST
