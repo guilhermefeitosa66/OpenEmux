@@ -229,6 +229,13 @@ matched some of their Pokémon carts. That became the "Pick a Color…" entry an
 dialog: a saturation and brightness plane, a hue slider and a hex field with a live preview of
 the game's own cartridge, on every cartridge console.
 
+Asked in issue 1023 for metadata of their own on each game (version, region, developer, the ROM
+hack a file is and which version of it) instead of cramming it into the title, and in issue 1024
+for filling it from the game databases by checksum. Together they became the Metadata dialog, the
+library's Table view with columns to pick and sort by, search over that metadata, and the
+ScreenScraper lookup that fills the empty fields, kept in a plain file the user owns
+(`docs/game-metadata.md`).
+
 ## How contributions are credited
 
 - **Reporting an issue counts.** If your report or suggestion leads to a change,

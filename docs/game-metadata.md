@@ -1,0 +1,77 @@
+# Game metadata
+
+What you know about each game beyond its file — its version, region,
+developer, the ROM hack it is — lives in one file you own:
+
+```
+~/.openemux/game_metadata.json
+```
+
+(On a portable Windows install it sits beside `config.yaml` in the portable
+folder, with the ROM paths written relative to it.) It is plain JSON: you can
+read it, back it up, put it under version control or edit it by hand while the
+app is closed.
+
+## Format
+
+One object, keyed by the ROM's path. Each game holds only the fields that have
+a value; a missing field means "empty". Nothing in it is required.
+
+```json
+{
+  "/home/me/games/roms/GBA/Pokemon LeafGreen.gba": {
+    "developer": "Game Freak",
+    "publisher": "Nintendo",
+    "region": "USA, Europe",
+    "version": "Rev 1",
+    "product_code": "AGB-BPGE-USA",
+    "_lookup": {"status": "found", "by": "checksum", "at": "2026-12-01T20:00:00+00:00"}
+  }
+}
+```
+
+| Key | Shown as | Notes |
+| --- | --- | --- |
+| `subtitle` | Subtitle | |
+| `genre` | Genre | |
+| `series` | Series | |
+| `players` | Players | `1`, `1-2`, `1-4` |
+| `version` | Version | `1.0`, `1.1`, `Rev 1` |
+| `region` | Region | `USA`, `Europe`, `Japan`, `World`... |
+| `languages` | Languages | `En, Fr, De` |
+| `developer` | Developer | |
+| `publisher` | Publisher | |
+| `release_date` | Release date | A full date or just the year |
+| `product_code` | Product code | e.g. `AGB-BPGE-USA` |
+| `base_game` | Base game | ROM hacks |
+| `hack_author` | Hack author | ROM hacks |
+| `hack_version` | Hack version | ROM hacks |
+| `base_rom_version` | Base ROM version | ROM hacks |
+| `notes` | Notes | Free text, up to 4000 characters |
+
+Every other value is text of up to 512 characters. The game's **title** is not
+here: it is the game's name in the library, which comes from its file name and
+changes only through "Rename".
+
+`_lookup` is the app's own record of the last ScreenScraper lookup: `status`
+(`found`, `not_found` or `error`), `by` (`checksum` or `name`) and `at` (when).
+A game with a `_lookup` is not looked up again on its own; delete the key to
+have it asked again by the automatic pass.
+
+Unknown keys are dropped when the file is read, and a file that is not valid
+JSON is moved aside (with a timestamp in its name) instead of being
+overwritten, so a typo never costs you the rest.
+
+## Where it comes from
+
+- **You**: right-click a game ▸ "Metadata…", or "Game details…" ▸ "Metadata…".
+- **ScreenScraper**, while it is on in Preferences ▸ Artwork: games added to the
+  library are looked up on their own, by checksum first and then by name; the
+  View menu's "Look Up Game Info" asks for every game on the page. A lookup
+  only fills **empty** fields. "Look Up Again" in the dialog may replace yours,
+  after asking.
+- **Share**: a game sent to another desktop carries its metadata, which fills
+  the receiver's empty fields.
+
+Renaming a game in the app keeps its metadata; deleting it removes it. A file
+moved or renamed outside the app is a new game to the library.
