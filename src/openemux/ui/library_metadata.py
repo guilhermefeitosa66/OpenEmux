@@ -63,9 +63,6 @@ class LibraryMetadata:
             return []
         return self.win.config_manager.get_table_columns()
 
-    def value(self, rom_path, field):
-        return self.store.value(rom_path, field)
-
     def register_actions(self):
         """One stateful action per column, for the "Columns" submenu's checks,
         and the lookup of the page in view."""
@@ -134,7 +131,7 @@ class LibraryMetadata:
         arrow = None
         if descending is not None:
             arrow = Gtk.Image.new_from_icon_name(
-                "pan-down-symbolic" if descending else "pan-up-symbolic"
+                "go-down-symbolic" if descending else "go-up-symbolic"
             )
             content.append(arrow)
         button = Gtk.Button()

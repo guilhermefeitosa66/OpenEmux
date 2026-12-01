@@ -108,7 +108,7 @@ class TableTests(_MetadataCase):
             buttons.append(child)
             child = child.get_next_sibling()
         self.assertIsNone(buttons[0].arrow)
-        self.assertEqual(buttons[1].arrow.get_icon_name(), "pan-down-symbolic")
+        self.assertEqual(buttons[1].arrow.get_icon_name(), "go-down-symbolic")
         self.assertIsNone(buttons[2].arrow)
 
     def test_the_column_actions_and_menu(self):
