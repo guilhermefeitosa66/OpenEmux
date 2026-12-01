@@ -2,6 +2,7 @@ import copy
 import logging
 import shutil
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from openemux.core.library_view import (
     DISPLAY_KEYS,
     normalize_display_value,
     normalize_sort_order,
+    normalize_table_columns,
     normalize_view_mode,
     normalize_zoom,
     renders_cartridge,
@@ -587,6 +589,10 @@ class ConfigManager:
         """
         return self.store_path("play_history")
 
+    def get_game_metadata_file(self):
+        """Where each game's metadata lives (issue 1023)."""
+        return self.store_path("game_metadata")
+
     def load_config(self):
         """Read ``config.yaml``, keeping it if it cannot be read.
 
@@ -1024,6 +1030,39 @@ class ConfigManager:
         ui = self.config.setdefault("ui", {})
         ui["sort_order"] = normalize_sort_order(order)
         self.save_config_soon()
+
+    def get_table_columns(self):
+        """The Table view's visible columns, besides the title (issue 1023).
+
+        One list for the whole library: it is what the user wants to read
+        about their games, not a layout a console page diverges on.
+        """
+        return normalize_table_columns(self.config.get("ui", {}).get("table_columns"))
+
+    def set_table_columns(self, columns):
+        ui = self.config.setdefault("ui", {})
+        ui["table_columns"] = normalize_table_columns(columns)
+        self.save_config_soon()
+
+    def ensure_metadata_lookup_since(self, clock=time.time):
+        """When this version first ran, stamping it on the first call.
+
+        The automatic metadata lookup only asks about games added after it
+        (issue 1024), so upgrading with a large library spends none of the
+        user's ScreenScraper quota on its own.
+        """
+        metadata = self.config.get("metadata")
+        if not isinstance(metadata, dict):
+            metadata = self.config["metadata"] = {}
+        try:
+            since = float(metadata.get("lookup_since") or 0.0)
+        except (TypeError, ValueError):
+            since = 0.0
+        if since <= 0:
+            since = float(clock())
+            metadata["lookup_since"] = since
+            self.save_config_soon()
+        return since
 
     def set_render_cartridge_overlay(self, enabled):
         """Legacy entry point: the cartridge frame is a view mode now."""

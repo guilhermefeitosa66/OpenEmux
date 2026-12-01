@@ -1,0 +1,130 @@
+"""Filling in game metadata from ScreenScraper (issue 1024).
+
+Pure orchestration, no GTK: which games to ask about, one request at a time
+through the same throttle and quota latch the cover sync uses, and what to
+keep from each answer. The window runs :func:`run_lookup` in a thread with
+the task banner on top.
+
+ScreenScraper is the only source in this round, and it only runs while the
+user has it on as an artwork provider: no new account, no new host. What it
+answers fills *empty* fields only; a value the user typed survives unless
+they ask to look a game up again and confirm.
+"""
+
+import logging
+from datetime import datetime, timezone
+
+from openemux.core import screenscraper
+from openemux.core.cover_sync import screenscraper_credentials
+from openemux.core.game_metadata import (
+    LOOKUP_ERROR,
+    LOOKUP_FOUND,
+    LOOKUP_NOT_FOUND,
+)
+
+logger = logging.getLogger(__name__)
+
+PROVIDER_ID = "screenscraper"
+
+
+def provider_enabled(sync_settings):
+    """Whether the user has ScreenScraper on as an artwork provider."""
+    for entry in (sync_settings or {}).get("providers") or ():
+        if entry.get("id") == PROVIDER_ID:
+            return bool(entry.get("enabled", True))
+    return False
+
+
+def lookup_available(sync_settings):
+    """On, and with the developer credential every request needs."""
+    if not provider_enabled(sync_settings):
+        return False
+    return screenscraper_credentials(sync_settings).is_usable()
+
+
+def pending_automatic(roms, store, since):
+    """The games the automatic pass should ask about.
+
+    Only games added to the library after ``since`` (when this version first
+    ran, see ``ConfigManager.ensure_metadata_lookup_since``) and never looked
+    up: upgrading with a large library must not spend the user's daily
+    quota behind their back. The rest is one "Look up game info" away.
+    """
+    if not since:
+        return []
+    return [
+        rom
+        for rom in roms
+        if float(rom.get("added") or 0.0) >= since and store.lookup(rom["path"]) is None
+    ]
+
+
+def _now():
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def lookup_one(rom, store, sync_settings, overwrite=False, quota=None, opener=None):
+    """Look one game up and fold the answer in. Returns ``(changed, record)``.
+
+    ``changed`` is the list of fields written; ``record`` the lookup record
+    kept on the game (``status``, ``by``, ``at``). A request that never got
+    an answer (quota, network, refusal) is recorded as an error, so the
+    automatic pass does not ask again; "Look up game info" does.
+    """
+    fields, by, status = screenscraper.lookup_game_metadata(
+        screenscraper_credentials(sync_settings or {}),
+        rom["console"],
+        rom.get("name") or "",
+        rom_path=rom.get("path"),
+        region_priority=(sync_settings or {}).get("region_priority"),
+        opener=opener,
+        quota=quota,
+    )
+    if by:
+        record = {"status": LOOKUP_FOUND, "by": by, "at": _now()}
+    elif status == screenscraper.STATUS_NOT_FOUND:
+        record = {"status": LOOKUP_NOT_FOUND, "at": _now()}
+    else:
+        record = {"status": LOOKUP_ERROR, "at": _now()}
+    fields = {key: value for key, value in fields.items() if key != "title"}
+    changed = store.merge_lookup(rom["path"], fields, lookup=record, overwrite=overwrite)
+    return changed, record
+
+
+def run_lookup(roms, store, sync_settings, should_cancel=None, progress=None, opener=None):
+    """Look every game of ``roms`` up, in order. Returns a summary dict.
+
+    ``progress(done, total)`` is called after each game; ``should_cancel()``
+    is checked before each one. The run stops early when the quota latch
+    closes. The summary: ``done``, ``total``, ``found``, ``filled`` (games
+    with at least one field written), ``cancelled`` and ``problem`` (a
+    ``screenscraper.PROBLEM_*`` or None).
+    """
+    run = screenscraper.ScreenScraperRun()
+    total = len(roms)
+    summary = {"done": 0, "total": total, "found": 0, "filled": 0, "cancelled": False}
+    for rom in roms:
+        if should_cancel and should_cancel():
+            summary["cancelled"] = True
+            break
+        if run.closed:
+            break
+        changed, record = lookup_one(rom, store, sync_settings, quota=run, opener=opener)
+        summary["done"] += 1
+        if record["status"] == LOOKUP_FOUND:
+            summary["found"] += 1
+        if changed:
+            summary["filled"] += 1
+        if progress:
+            progress(summary["done"], total)
+    summary["problem"] = run.worst_problem(labels=True)
+    logger.info(
+        "metadata lookup: done=%d total=%d found=%d filled=%d cancelled=%s problem=%s",
+        summary["done"],
+        total,
+        summary["found"],
+        summary["filled"],
+        summary["cancelled"],
+        summary["problem"],
+    )
+    return summary
