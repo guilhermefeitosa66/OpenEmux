@@ -8,10 +8,13 @@ from openemux.core.share.receive import LibraryHooks
 
 
 class ManagerLibraryHooks(LibraryHooks):
-    def __init__(self, playlists, config, game_info=None):
+    def __init__(self, playlists, config, game_info=None, on_game_info=None):
         self.playlists = playlists
         self.config = config
         self.game_info = game_info
+        #: ``on_game_info(rom_path)`` after a game's info changed, so the
+        #: library can show it (called from the transfer's thread).
+        self.on_game_info = on_game_info
 
     def set_favorite(self, rom_path):
         # Adds only: a game the receiver already has and did not favorite
@@ -31,4 +34,6 @@ class ManagerLibraryHooks(LibraryHooks):
     def set_game_info(self, rom_path, info):
         # Empty fields only: what the receiver typed about its own copy wins.
         if self.game_info is not None:
-            self.game_info.merge_lookup(str(rom_path), info)
+            changed = self.game_info.merge_lookup(str(rom_path), info)
+            if changed and self.on_game_info is not None:
+                self.on_game_info(str(rom_path))

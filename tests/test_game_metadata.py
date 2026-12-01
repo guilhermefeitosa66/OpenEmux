@@ -134,6 +134,17 @@ class StoreTests(unittest.TestCase):
         store.forget("/roms/GBA/New.gba")
         self.assertEqual(self.store().get("/roms/GBA/New.gba"), {})
 
+    def test_a_lookup_never_writes_under_a_path_that_went_away(self):
+        store = self.store()
+        store.forget(ROM)
+        self.assertEqual(store.merge_lookup(ROM, {"developer": "x"}), [])
+        store.repath("/roms/a.gba", "/roms/b.gba")
+        self.assertEqual(store.merge_lookup("/roms/a.gba", {"developer": "x"}), [])
+        self.assertEqual(store.merge_lookup("/roms/b.gba", {"developer": "x"}), ["developer"])
+        # The user typing for that path again brings it back.
+        store.set_fields(ROM, {"region": "USA"})
+        self.assertEqual(store.merge_lookup(ROM, {"developer": "x"}), ["developer"])
+
     def test_a_corrupt_file_is_kept_aside(self):
         self.path.write_text("{not json", encoding="utf-8")
         with mock.patch.object(game_metadata, "quarantine_state_file") as quarantine:

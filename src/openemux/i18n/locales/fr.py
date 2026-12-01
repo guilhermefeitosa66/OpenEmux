@@ -1460,4 +1460,5 @@ TRANSLATIONS = {
     "status.metadata.progress": "Recherche des infos des jeux",
     "toast.metadata.done": "Infos ajoutées pour {filled} jeux sur {total}",
     "toast.metadata.cancelled": "Recherche arrêtée : infos ajoutées pour {filled} jeux sur {total}",
+    "toast.metadata.busy": "Une recherche est déjà en cours",
 }

@@ -128,6 +128,9 @@ class MetadataStore:
         self.metadata_file = Path(metadata_file)
         self._lock = threading.RLock()
         self._entries = self._load()
+        #: Paths renamed or deleted while the app runs: a lookup that started
+        #: before must not write its answer back under them.
+        self._gone = set()
         #: Bumped on every change, so a page can tell it must redraw.
         self.revision = 0
 
@@ -208,6 +211,7 @@ class MetadataStore:
         key = str(rom_path)
         cleaned = clean_fields(fields)
         with self._lock:
+            self._gone.discard(key)
             lookup = (self._entries.get(key) or {}).get(LOOKUP_KEY)
             if lookup:
                 cleaned[LOOKUP_KEY] = lookup
@@ -227,6 +231,8 @@ class MetadataStore:
         incoming = clean_fields(fields)
         record = _clean_lookup(lookup)
         with self._lock:
+            if key in self._gone:
+                return []
             entry = dict(self._entries.get(key) or {})
             changed = [
                 field
@@ -246,6 +252,8 @@ class MetadataStore:
     def repath(self, old_path, new_path):
         """Follow a renamed ROM, so its metadata is not orphaned."""
         with self._lock:
+            self._gone.add(str(old_path))
+            self._gone.discard(str(new_path))
             entry = self._entries.pop(str(old_path), None)
             if entry is None:
                 return
@@ -255,6 +263,7 @@ class MetadataStore:
     def forget(self, rom_path):
         """Drop a game's metadata (the file was deleted)."""
         with self._lock:
+            self._gone.add(str(rom_path))
             if self._entries.pop(str(rom_path), None) is None:
                 return
             self._changed()

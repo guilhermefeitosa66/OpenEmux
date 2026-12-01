@@ -254,33 +254,34 @@ class MetadataDialog(Adw.Dialog):
             self.start_lookup()
 
     def start_lookup(self):
-        """Look this game up again, replacing fields, off the UI thread."""
-        # What is typed but not saved counts as the user's: keep it first.
-        self.store.set_fields(self.path, self.values())
+        """Look this game up again, off the UI thread.
+
+        The answer goes into the form, over what it holds, and is only kept
+        when the user saves: Cancel still throws everything away.
+        """
         self.lookup_button.set_sensitive(False)
         self.lookup_row.set_subtitle(self.t("metadata.lookup.running"))
         self._run(self._lookup_worker, self._lookup_settings())
 
     def _lookup_worker(self, settings):
         try:
-            changed, _record = metadata_lookup.lookup_one(
-                self.rom, self.store, settings, overwrite=True
-            )
+            fields, record = metadata_lookup.fetch_fields(self.rom, settings)
         except Exception:  # noqa: BLE001 - a lookup never takes the dialog down
             logger.exception("metadata lookup failed: rom=%s", self.rom.get("name"))
-            changed = []
-        GLib.idle_add(self._on_lookup_done, changed)
+            fields, record = {}, None
+        GLib.idle_add(self._on_lookup_done, fields, record)
 
-    def _on_lookup_done(self, changed):
-        self.win.metadata.refresh_rom(self.rom)
+    def _on_lookup_done(self, fields, record):
+        if record is not None:
+            # The outcome is the app's own record, not the user's data.
+            self.store.merge_lookup(self.path, {}, lookup=record)
         if self._closed:
             return False
-        current = self.store.get(self.path)
-        for field in changed:
+        for field, value in fields.items():
             if field == "notes":
-                self.notes_view.get_buffer().set_text(current.get("notes", ""))
+                self.notes_view.get_buffer().set_text(value)
             elif field in self.rows:
-                self.rows[field].set_text(current.get(field, ""))
+                self.rows[field].set_text(value)
         self._sync_lookup_status()
         return False
 

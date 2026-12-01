@@ -1460,4 +1460,5 @@ TRANSLATIONS = {
     "status.metadata.progress": "正在查找游戏信息",
     "toast.metadata.done": "已为 {total} 个游戏中的 {filled} 个填写信息",
     "toast.metadata.cancelled": "查找已停止：已为 {total} 个游戏中的 {filled} 个填写信息",
+    "toast.metadata.busy": "已有查找正在进行",
 }

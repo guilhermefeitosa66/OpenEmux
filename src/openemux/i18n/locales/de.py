@@ -1460,4 +1460,5 @@ TRANSLATIONS = {
     "status.metadata.progress": "Spielinfos werden abgerufen",
     "toast.metadata.done": "Spielinfos für {filled} von {total} Spielen ergänzt",
     "toast.metadata.cancelled": "Abruf gestoppt: Spielinfos für {filled} von {total} Spielen ergänzt",
+    "toast.metadata.busy": "Es läuft bereits ein Abruf",
 }

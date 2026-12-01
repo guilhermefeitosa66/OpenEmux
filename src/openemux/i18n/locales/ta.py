@@ -1466,4 +1466,5 @@ TRANSLATIONS = {
     "status.metadata.progress": "விளையாட்டுத் தகவலைத் தேடுகிறது",
     "toast.metadata.done": "{total} விளையாட்டுகளில் {filled} க்குத் தகவல் நிரப்பப்பட்டது",
     "toast.metadata.cancelled": "தேடல் நிறுத்தப்பட்டது: {total} விளையாட்டுகளில் {filled} க்குத் தகவல் நிரப்பப்பட்டது",
+    "toast.metadata.busy": "ஏற்கனவே ஒரு தேடல் நடந்து கொண்டிருக்கிறது",
 }

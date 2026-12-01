@@ -46,6 +46,8 @@ class PendingTests(StoreTestCase):
         self.assertEqual(metadata_lookup.pending_automatic([old, new, done], self.store, 100.0), [new])
         self.assertEqual(metadata_lookup.pending_automatic([new], self.store, 0), [])
         self.assertEqual(metadata_lookup.pending_automatic([{"path": "/x", "added": None}], self.store, 1.0), [])
+        # A game the library already held is not new, whatever its ctime says.
+        self.assertEqual(metadata_lookup.pending_automatic([new], self.store, 100.0, {new["path"]}), [])
 
 
 class LookupOneTests(StoreTestCase):
@@ -66,6 +68,14 @@ class LookupOneTests(StoreTestCase):
         self.assertEqual(record["status"], "not_found")
         (_changed, record), _ = self.lookup(({}, None, screenscraper.STATUS_QUOTA))
         self.assertEqual(record["status"], "error")
+
+    def test_fetch_fields_writes_nothing(self):
+        with patch.object(screenscraper, "lookup_game_metadata",
+                          return_value=({"title": "T", "developer": "Square"}, "name", "ok")):
+            fields, record = metadata_lookup.fetch_fields(rom("Game"), ON)
+        self.assertEqual(fields, {"developer": "Square"})
+        self.assertEqual((record["status"], record["by"]), ("found", "name"))
+        self.assertNotIn(rom("Game")["path"], self.store)
 
     def test_overwrite_is_passed_on(self):
         self.store.set_fields(rom("Game")["path"], {"developer": "Mine"})

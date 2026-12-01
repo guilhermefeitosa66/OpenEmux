@@ -200,13 +200,13 @@ def _sort_by_metadata(entries, field, descending, metadata=None):
     """A Table column's order: by the field, games without a value last in
     both directions, then by title (``metadata(path, field)`` -> str)."""
     value = metadata or (lambda _path, _field: "")
-    keyed = [(fold(value(rom.get("path", ""), field) or ""), rom) for rom in entries]
-    filled = sorted(
-        (item for item in keyed if item[0]),
-        key=lambda item: (item[0], _title(item[1])),
-        reverse=descending,
+    keyed = sorted(
+        ((fold(value(rom.get("path", ""), field) or ""), rom) for rom in entries),
+        key=lambda item: _title(item[1]),
     )
-    empty = sorted((rom for key, rom in keyed if not key), key=_title)
+    # Stable: games with the same value stay A to Z by title either way.
+    filled = sorted((item for item in keyed if item[0]), key=lambda item: item[0], reverse=descending)
+    empty = [rom for key, rom in keyed if not key]
     return [rom for _key, rom in filled] + empty
 
 

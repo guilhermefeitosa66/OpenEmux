@@ -233,8 +233,32 @@ class LookupTests(_MetadataCase):
         with self.settings(ON), mock.patch.object(self.win, "scope_roms", return_value=[]):
             self.assertFalse(self.meta.lookup_scope())
 
+    def test_without_a_library_to_compare_nothing_is_new(self):
+        self.meta._known = None
+        with self.settings(ON):
+            self.assertFalse(self.meta.lookup_new_games([self.sfc]))
+        self.assertEqual(self.meta._known, {self.sfc["path"]})
+
+    def test_the_startup_scan_remembers_the_library_first(self):
+        from tests.window_harness import REAL_STARTUP_SCAN
+
+        with mock.patch.object(self.win, "_rescan_all_consoles") as rescan:
+            REAL_STARTUP_SCAN(self.win)
+        rescan.assert_called_once()
+        self.assertEqual(self.meta._known, {r["path"] for r in self.win._library_roms()})
+        self.meta.repath(self.sfc["path"], "/new/path.sfc")
+        self.assertIn("/new/path.sfc", self.meta._known)
+
+    def test_a_second_lookup_waits_its_turn(self):
+        self.table()
+        self.meta._lookup_cancel = object()
+        with self.settings(ON):
+            self.assertFalse(self.meta.lookup_scope())
+        self.assertIn(self.said("toast.metadata.busy"), self.toasts)
+
     def test_new_games_only_and_quietly(self):
         self.meta.lookup_since = 1.0
+        self.meta._known = set()
         new = dict(self.sfc, added=5.0)
         old = dict(self.rom("SFC", 1), added=0.5)
         with self.settings(ON), mock.patch.object(
@@ -428,12 +452,16 @@ class DialogTests(_MetadataCase):
         self.assertEqual(dialog.rows["developer"].get_text(), "Square")
         self.assertEqual(dialog.rows["region"].get_text(), "Typed")
         self.assertEqual(dialog.values()["notes"], "From SS")
-        self.assertEqual(self.store.get(self.sfc["path"])["region"], "Typed")
+        # Nothing is kept until Save: Cancel still throws it all away.
+        self.assertEqual(self.store.get(self.sfc["path"]), {"developer": "Mine"})
+        self.assertEqual(self.store.lookup(self.sfc["path"])["status"], "found")
+        dialog.cancel_button.emit("clicked")
+        self.assertEqual(self.store.get(self.sfc["path"]), {"developer": "Mine"})
 
     def test_a_lookup_that_crashes_or_ends_after_closing(self):
         with self.settings(ON):
             dialog = self.dialog()
-            with mock.patch.object(metadata_lookup, "lookup_one", side_effect=RuntimeError("bug")):
+            with mock.patch.object(metadata_lookup, "fetch_fields", side_effect=RuntimeError("bug")):
                 with self.assertLogs(dialog_module.logger, "ERROR"):
                     dialog.start_lookup()
                 self.pump()
@@ -442,7 +470,7 @@ class DialogTests(_MetadataCase):
             dialog.close()
             self.pump()
             self.assertTrue(dialog._closed)
-            self.assertFalse(dialog._on_lookup_done(["developer"]))
+            self.assertFalse(dialog._on_lookup_done({"developer": "x"}, None))
 
     def test_the_default_runner_uses_a_thread(self):
         with mock.patch.object(dialog_module.threading, "Thread") as thread:

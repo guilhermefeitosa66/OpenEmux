@@ -56,20 +56,26 @@ def lookup_available(sync_settings):
     return unavailable_reason(sync_settings) is None
 
 
-def pending_automatic(roms, store, since):
+def pending_automatic(roms, store, since, known=None):
     """The games the automatic pass should ask about.
 
-    Only games added to the library after ``since`` (when this version first
-    ran, see ``ConfigManager.ensure_metadata_lookup_since``) and never looked
-    up: upgrading with a large library must not spend the user's daily
-    quota behind their back. The rest is one "Look up game info" away.
+    Only games new to the library -- not among the ``known`` paths the
+    library held before the scan -- added after ``since`` (when this version
+    first ran, see ``ConfigManager.ensure_metadata_lookup_since``) and never
+    looked up. Upgrading with a large library must not spend the user's daily
+    quota behind their back, and a file's ``added`` stamp alone is its ctime,
+    which a ``chown`` or a restored backup moves for every game. The rest is
+    one "Look up game info" away.
     """
     if not since:
         return []
+    known = known or ()
     return [
         rom
         for rom in roms
-        if float(rom.get("added") or 0.0) >= since and store.lookup(rom["path"]) is None
+        if rom["path"] not in known
+        and float(rom.get("added") or 0.0) >= since
+        and store.lookup(rom["path"]) is None
     ]
 
 
@@ -77,13 +83,11 @@ def _now():
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
-def lookup_one(rom, store, sync_settings, overwrite=False, quota=None, opener=None):
-    """Look one game up and fold the answer in. Returns ``(changed, record)``.
+def fetch_fields(rom, sync_settings, quota=None, opener=None):
+    """Ask ScreenScraper about one game without writing anything.
 
-    ``changed`` is the list of fields written; ``record`` the lookup record
-    kept on the game (``status``, ``by``, ``at``). A request that never got
-    an answer (quota, network, refusal) is recorded as an error, so the
-    automatic pass does not ask again; "Look up game info" does.
+    Returns ``(fields, record)``: the fields it knows (never the title) and
+    the lookup record to keep (``status``, ``by``, ``at``).
     """
     fields, by, status = screenscraper.lookup_game_metadata(
         screenscraper_credentials(sync_settings or {}),
@@ -100,7 +104,18 @@ def lookup_one(rom, store, sync_settings, overwrite=False, quota=None, opener=No
         record = {"status": LOOKUP_NOT_FOUND, "at": _now()}
     else:
         record = {"status": LOOKUP_ERROR, "at": _now()}
-    fields = {key: value for key, value in fields.items() if key != "title"}
+    return {key: value for key, value in fields.items() if key != "title"}, record
+
+
+def lookup_one(rom, store, sync_settings, overwrite=False, quota=None, opener=None):
+    """Look one game up and fold the answer in. Returns ``(changed, record)``.
+
+    ``changed`` is the list of fields written; ``record`` the lookup record
+    kept on the game (``status``, ``by``, ``at``). A request that never got
+    an answer (quota, network, refusal) is recorded as an error, so the
+    automatic pass does not ask again; "Look up game info" does.
+    """
+    fields, record = fetch_fields(rom, sync_settings, quota=quota, opener=opener)
     changed = store.merge_lookup(rom["path"], fields, lookup=record, overwrite=overwrite)
     return changed, record
 

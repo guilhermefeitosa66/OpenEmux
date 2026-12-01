@@ -1466,4 +1466,5 @@ TRANSLATIONS = {
     "status.metadata.progress": "Looking up game info",
     "toast.metadata.done": "Game info filled in for {filled} of {total} games",
     "toast.metadata.cancelled": "Lookup stopped: game info filled in for {filled} of {total} games",
+    "toast.metadata.busy": "A lookup is already running",
 }

@@ -1460,4 +1460,5 @@ TRANSLATIONS = {
     "status.metadata.progress": "ゲーム情報を検索中",
     "toast.metadata.done": "{total}本中{filled}本のゲーム情報を追加しました",
     "toast.metadata.cancelled": "検索を中止しました：{total}本中{filled}本のゲーム情報を追加しました",
+    "toast.metadata.busy": "すでに検索中です",
 }

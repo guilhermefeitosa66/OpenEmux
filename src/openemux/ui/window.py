@@ -3574,6 +3574,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         library writes no playlist and performs no fsync. Refresh, and the
         scan dialog, still walk everything.
         """
+        # What the library held before, so the games the scan finds can be
+        # told apart and looked up (issue 1024).
+        self.metadata.remember_library(self._library_roms())
         self._rescan_all_consoles(show_toast=False, only_changed=True)
 
     def _show_sync_covers_dialog(self):

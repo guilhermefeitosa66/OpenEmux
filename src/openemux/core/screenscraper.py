@@ -34,7 +34,9 @@ import re
 import threading
 import time
 import urllib.parse
+from pathlib import Path
 
+from openemux.core import archives
 from openemux.core.hasher import rom_digests, rom_identity
 from openemux.core.systems import get_supported_extensions, resolve_system_id
 
@@ -558,7 +560,11 @@ def fetch_game(
         return None, STATUS_NOT_FOUND
 
     query = {"rom_name": rom_name}
-    if rom_path:
+    if rom_path and not by_checksum and not archives.is_archive(Path(rom_path)):
+        # By name only: a plain file's name is all it needs, and reading a
+        # disc image again just to throw the checksums away is minutes of I/O.
+        query = {"rom_name": Path(rom_path).name}
+    elif rom_path:
         identity = rom_identity(rom_path, get_supported_extensions(console))
         query = {"rom_name": identity.file_name or rom_name}
         if by_checksum:

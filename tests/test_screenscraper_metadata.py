@@ -160,6 +160,23 @@ class FetchTests(unittest.TestCase):
         self.assertIn("romnom=Game.gba", urls[0])
         self.assertIn("crc=", urls[1])
 
+    def test_by_name_a_zip_is_named_after_the_rom_inside(self):
+        import zipfile
+
+        urls = []
+
+        def opener(url, timeout=None):
+            urls.append(url)
+            return _Response({})
+
+        with TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "Pack.zip"
+            with zipfile.ZipFile(archive, "w") as handle:
+                handle.writestr("Inner Game.gba", b"rom")
+            fetch_game(creds(), "GBA", "Pack", rom_path=str(archive), opener=opener, by_checksum=False)
+        self.assertIn("romnom=Inner+Game.gba", urls[0])
+        self.assertNotIn("crc=", urls[0])
+
 
 class LookupTests(unittest.TestCase):
     def setUp(self):

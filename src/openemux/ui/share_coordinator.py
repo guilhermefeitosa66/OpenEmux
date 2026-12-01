@@ -105,6 +105,10 @@ class ShareCoordinator:
 
         self._idle_add(run)
 
+    def _show_game_info(self, path):
+        """A received game's metadata changed: its row and search follow."""
+        self.win.metadata.refresh_rom({"path": path})
+
     # -- visibility ------------------------------------------------------
 
     def availability(self):
@@ -424,7 +428,10 @@ class ShareCoordinator:
         """
         transfer = _Incoming(self, offer, plan, listener)
         hooks = ManagerLibraryHooks(
-            self.win.playlist_manager, self.config, getattr(self.win, "game_metadata", None)
+            self.win.playlist_manager,
+            self.config,
+            getattr(self.win, "game_metadata", None),
+            on_game_info=lambda path: self._dispatch(self._show_game_info, path),
         )
         shader_ids = [shader_id for shader_id, _label in self.win.shader_catalog.get_options(show_all=True)]
         # Registered first: a transfer with nothing to upload ends inside accept().

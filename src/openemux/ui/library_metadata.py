@@ -49,6 +49,8 @@ class LibraryMetadata:
             lambda target: threading.Thread(target=target, daemon=True).start()
         )
         self._lookup_cancel = None
+        #: The paths the library held before a scan; None until remembered.
+        self._known = None
         # Games added from now on are looked up on their own (issue 1024).
         self.lookup_since = win.config_manager.ensure_metadata_lookup_since()
 
@@ -186,6 +188,8 @@ class LibraryMetadata:
     # ----- path changes -----------------------------------------------------
     def repath(self, old_path, new_path):
         self.store.repath(old_path, new_path)
+        if self._known is not None:
+            self._known.add(str(new_path))
 
     def forget(self, rom_path):
         self.store.forget(rom_path)
@@ -207,13 +211,24 @@ class LibraryMetadata:
         roms = self.win.scope_roms()
         if not roms:
             return False
+        if self.running:
+            self.win._toast(self.t("toast.metadata.busy"), timeout=4)
+            return False
         return self.start_lookup(roms)
 
+    def remember_library(self, roms):
+        """The games the library holds now, before a scan adds any."""
+        self._known = {str(rom["path"]) for rom in roms}
+
     def lookup_new_games(self, roms):
-        """After a scan: the games added since this version first ran."""
-        if not metadata_lookup.lookup_available(self._settings()):
+        """After a scan: the games it found that the library did not hold."""
+        known = self._known
+        self._known = {str(rom["path"]) for rom in roms}
+        if known is None or not metadata_lookup.lookup_available(self._settings()):
+            # Nothing remembered from before the scan: no way to tell which
+            # games are new, so none are looked up on their own.
             return False
-        pending = metadata_lookup.pending_automatic(roms, self.store, self.lookup_since)
+        pending = metadata_lookup.pending_automatic(roms, self.store, self.lookup_since, known)
         if not pending:
             return False
         return self.start_lookup(pending, automatic=True)

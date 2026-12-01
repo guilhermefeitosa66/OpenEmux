@@ -374,7 +374,8 @@ class TableColumnTests(unittest.TestCase):
 
     def test_descending_still_puts_empties_last(self):
         ordered = sort_roms(self.LIBRARY, "meta_developer_desc", metadata=self.metadata)
-        self.assertEqual(self.names(ordered), ["Alpha", "Delta", "Beta", "Gamma"])
+        # Games with the same value stay A to Z by title.
+        self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Gamma"])
 
     def test_without_metadata_it_is_by_title(self):
         ordered = sort_roms(self.LIBRARY, "meta_developer_asc")
