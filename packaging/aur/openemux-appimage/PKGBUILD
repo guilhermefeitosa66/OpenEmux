@@ -54,6 +54,12 @@ package() {
   install -Dm755 "$srcdir/$_appimage" "$pkgdir/opt/$pkgname/OpenEmux.AppImage"
   install -d "$pkgdir/usr/bin"
   ln -s "/opt/$pkgname/OpenEmux.AppImage" "$pkgdir/usr/bin/$_pkgname"
+  # The MCP server AI agents start (issue 1031): a wrapper, not a link. The
+  # AppImage runs its GUI whatever name it is called by; --mcp asks for the
+  # server.
+  printf '#!/bin/sh\nexec /opt/%s/OpenEmux.AppImage --mcp "$@"\n' "$pkgname" \
+    > "$pkgdir/usr/bin/$_pkgname-mcp"
+  chmod 755 "$pkgdir/usr/bin/$_pkgname-mcp"
 
   cd "$srcdir/squashfs-root"
   install -Dm644 "usr/share/applications/$_appid.desktop" \

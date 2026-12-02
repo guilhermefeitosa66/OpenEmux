@@ -73,6 +73,15 @@ x86_64-w64-mingw32-gcc \
   "$BUILD_DIR/openemux-launcher.res" \
   -o "$BUNDLE/OpenEmux.exe"
 
+# openemux-mcp.exe, the MCP server AI agents start (issue 1031): the same
+# launcher as a console program -- no -mwindows -- so its stdin and stdout are
+# the protocol's, and it runs python.exe on openemux.core.mcp.
+x86_64-w64-mingw32-gcc \
+  -O2 -s -municode -DOPENEMUX_CONSOLE \
+  packaging/windows/openemux-launcher.c \
+  "$BUILD_DIR/openemux-launcher.res" \
+  -o "$BUNDLE/openemux-mcp.exe"
+
 rm -f packaging/windows/openemux.ico "$BUILD_DIR/openemux-launcher.res"
 
 echo "==> phase 5: verify the bundle"
@@ -85,6 +94,19 @@ test -f "$BUNDLE/OpenEmux.exe"
 python3 -c 'import sys; sys.exit("OPENEMUX_LAUNCHER".encode("utf-16-le") not in open(sys.argv[1], "rb").read())' \
   "$BUNDLE/OpenEmux.exe"
 test -f "$BUNDLE/bin/pythonw.exe"
+test -f "$BUNDLE/openemux-mcp.exe"
+test -f "$BUNDLE/bin/python.exe"
+# A console program: its PE header says subsystem 3 (CUI), where OpenEmux.exe
+# says 2 (GUI). Built as GUI, an agent would get no stdout from it at all.
+python3 - "$BUNDLE/openemux-mcp.exe" "$BUNDLE/OpenEmux.exe" <<'PYEOF'
+import struct, sys
+def subsystem(path):
+    data = open(path, "rb").read()
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    return struct.unpack_from("<H", data, pe + 24 + 68)[0]
+assert subsystem(sys.argv[1]) == 3, "openemux-mcp.exe is not a console program"
+assert subsystem(sys.argv[2]) == 2, "OpenEmux.exe is not a GUI program"
+PYEOF
 test -f "$BUNDLE/lib/girepository-1.0/Adw-1.typelib"
 test -f "$BUNDLE/lib/girepository-1.0/Gtk-4.0.typelib"
 test -f "$BUNDLE/lib/girepository-1.0/Rsvg-2.0.typelib"

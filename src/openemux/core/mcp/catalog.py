@@ -21,13 +21,13 @@ from openemux.core.systems import SYSTEM_IDS
 from openemux.core.theme import THEME_DARK, THEME_LIGHT
 from openemux.i18n import SUPPORTED_LOCALES
 
-#: The toast each area shows when an agent changes something in it; the
-#: string ids are ``agents.toast.<area>`` in every locale.
 #: What Settings > System offers for the hint bar's button letters.
 CONTROLLER_GLYPH_FAMILIES = ("auto", "xbox", "playstation", "nintendo", "generic")
 #: The two import modes Settings > Library offers (moving is internal).
 IMPORT_MODES = (IMPORT_COPY, IMPORT_LINK)
 
+#: The toast each area shows when an agent changes something in it; the
+#: string ids are ``agents.toast.<area>`` in every locale.
 AREAS = (
     "library",
     "collections",

@@ -217,3 +217,35 @@ class RunScriptTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@linux_only("the AppImage entry point")
+class McpSwitchTests(unittest.TestCase):
+    """``OpenEmux.AppImage --mcp`` runs the MCP server, not the GUI (issue 1031)."""
+
+    def _run(self, *args):
+        appdir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, appdir, True)
+        _write_exec(appdir / "usr" / "bin" / "openemux-run", RUN_SH.read_text())
+        # The interpreter stand-in prints the arguments it was handed.
+        _write_exec(appdir / "usr" / "bin" / "python3", '#!/bin/sh\necho "args: $*"\n')
+        result = subprocess.run(
+            [str(appdir / "usr" / "bin" / "openemux-run"), *args],
+            check=True,
+            capture_output=True,
+            text=True,
+            env={"APPDIR": str(appdir), "PATH": "/usr/bin:/bin"},
+        )
+        return appdir, result.stdout.strip()
+
+    def test_the_switch_runs_the_mcp_module_without_the_switch(self):
+        _, out = self._run("--mcp", "--extra")
+
+        self.assertEqual(out, "args: -m openemux.core.mcp --extra")
+
+    def test_without_the_switch_the_gui_starts(self):
+        appdir, out = self._run("--big-picture")
+
+        self.assertEqual(
+            out, f"args: {appdir}/usr/lib/openemux/src/openemux/main.py --big-picture"
+        )

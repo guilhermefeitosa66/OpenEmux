@@ -151,6 +151,7 @@ appstreamcli validate --no-net \
 %files
 /opt/openemux
 /usr/bin/openemux
+/usr/bin/openemux-mcp
 /usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop
 /usr/share/metainfo/io.github.guilhermefeitosa66.OpenEmux.metainfo.xml
 /usr/share/icons/hicolor/*/apps/io.github.guilhermefeitosa66.OpenEmux.png

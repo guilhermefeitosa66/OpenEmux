@@ -24,7 +24,11 @@ from openemux.core.bios_manager import scan_all_bios_status, scan_console_bios_s
 from openemux.core.cartridge_colors import CARTRIDGE_COLOR_TABLE, parse_hex
 from openemux.core.config import ARTWORK_PROVIDER_IDS
 from openemux.core.core_options import options_for_core
-from openemux.core.cover_sync import build_artwork_passes
+from openemux.core.cover_sync import (
+    COVER_ART_TYPE_BOXART,
+    COVER_ART_TYPE_CARTRIDGE_LABEL,
+    build_artwork_passes,
+)
 from openemux.core import cartridge_render
 from openemux.core.custom_themes import KEYS_BY_NAME, BASES, ThemeError, clean_name, validate_value
 from openemux.core.input_actions import get_actions_for_console, retroarch_key_token
@@ -52,6 +56,9 @@ from openemux.ui.scopes import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: The artwork sync's pass for each kind an agent names.
+PASS_TYPES = {"cover": COVER_ART_TYPE_BOXART, "label": COVER_ART_TYPE_CARTRIDGE_LABEL}
 
 #: How many games list_games returns when the agent names no limit.
 DEFAULT_LIMIT = 200
@@ -768,10 +775,12 @@ class AgentActions:
             library = {}
             for rom in roms:
                 library.setdefault(rom["console"], []).append(rom)
+            passes = build_artwork_passes(library, cartridge_render.consoles_with_frames())
             if "kind" in args:
-                passes = [(_kind(args["kind"]), library)]
-            else:
-                passes = build_artwork_passes(library, cartridge_render.consoles_with_frames())
+                wanted = PASS_TYPES[args["kind"]]
+                passes = [entry for entry in passes if entry[0] == wanted]
+            if not passes:
+                raise AgentError("Those games' consoles have no cartridge labels.")
             self.win._start_artwork_sync(passes, replace_existing=True)
             return {"started": True, "games": len(roms)}
         scope_id = self.scope_id(args.get("scope"))
