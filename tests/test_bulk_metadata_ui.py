@@ -138,6 +138,12 @@ class FormTests(_BulkCase):
         dialog.cancel_button.emit("clicked")
         self.pump()
         self.assertEqual(self.store.value(self.a["path"], "developer"), "Konami")
+        # A preview queued before the dialog closed draws nothing.
+        dialog.present(self.win)
+        self.pump()
+        dialog.close()
+        self.pump()
+        self.assertTrue(dialog._closed)
         self.assertFalse(dialog.refresh_preview())
 
 
