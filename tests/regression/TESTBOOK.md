@@ -21421,3 +21421,119 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
   details page.
 - **Check:** `tests/test_rom_card_widget.py` (`ClickingACardTests`), `tests/test_grid_widget.py`
   (`test_alt_return_opens_the_game_details`); launching itself is human only (RT-083).
+
+## Android — Cheats per game
+
+The counterpart in the Android app (openemux-android, `pkg/android/openemux`, issue 1043) of the
+desktop's cheats (issue 1042), with the same `.cht` format. Each game's cheats live in
+`files/cheats.json` (`data/Cheats.kt`, `CheatStore`), edited from the game page › "Cheats"
+(`ui/CheatsScreen.kt`). At launch the enabled ones are written to
+`files/launch/current/cheats/<core library name>/<game>.cht` and the generated `retroarch.cfg` gains
+`cheat_database_path` and `apply_cheats_after_load`; nothing is written while RetroAchievements
+hardcore is active. The runner has no Android device and a cheat's effect needs a real ROM, so the
+scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatStoreTest`,
+`StringsCheatsTest` and `BackupTest`).
+
+### RT-1355 — The Cheats row and the empty list (Android)
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Android app with an SNES game and no cheats.
+- **Steps:**
+  1. Open the game's page and find "Cheats" with the core, shader, artwork and skin rows.
+  2. Tap it.
+- **Expected:** The row is enabled (no "Coming soon") and reads "No cheats". The "Cheats" screen
+  opens with the game's name to go back, "No cheats", "Add a code or import a .cht file.", and the
+  buttons "Import…" and "Add cheat".
+- **Check:** human only; `StringsCheatsTest`, `CheatsTest` (`summaryNamesTheRowsValue`).
+
+### RT-1356 — Add, edit, switch off, reorder and delete cheats (Android)
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A game's Cheats screen open.
+- **Steps:**
+  1. "Add cheat": Name "Lives", Codes two lines "AAAA" and "BBBB", "Save".
+  2. Add a second cheat with no name and one code.
+  3. Turn the first cheat's switch off; from its "⋮" menu choose "Move down", then "Edit", change a
+     code, "Save"; then "Delete" the other one.
+  4. Go back and open the screen again; close and restart the app and open it once more.
+- **Expected:** Step 1 lists "Lives" with "AAAA + BBBB" under it, switch on; "Save" is unavailable
+  while the codes box is empty, and the sheet names the console's formats ("Formats for Super
+  Nintendo: Game Genie, Pro Action Replay, raw"). Step 2 gets the name "Cheat 2". After step 3 and
+  both reopenings only "Lives" is left, switched off, with the edited code. The game page reads
+  "1 cheat, none enabled".
+- **Check:** human only; `CheatsTest` (`movedSwapsWithinTheList`), `CheatStoreTest`.
+
+### RT-1357 — Enabled cheats are active from the first frame (Android)
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A real NES, SNES, GB or GBC, GBA and PlayStation game, each with a known working
+  code (Game Genie / Pro Action Replay / GameShark).
+- **Steps:**
+  1. For each game, add the code as a cheat (switch on) and press "Play".
+  2. Close the game, switch the cheat off, play again.
+- **Expected:** With the switch on, the effect is there from the start, without opening any menu.
+  With it off, the game is unchanged.
+- **Check:** human only. `adb logcat` shows `OpenEmuxLaunch: launch: cheats filed under …` and
+  RetroArch's `[Cheats]: Load game-specific cheatfile` with the switch on, neither with it off.
+
+### RT-1358 — A game without enabled cheats launches unchanged (Android)
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A debug build (to read the app's files with `adb shell run-as`).
+- **Steps:**
+  1. Launch a game with no cheats; launch one whose cheats are all switched off.
+  2. `adb shell run-as com.openemux.mobile cat files/launch/current/retroarch.cfg`
+- **Expected:** Neither launch's `retroarch.cfg` has `cheat_database_path` or
+  `apply_cheats_after_load`, and `files/launch/current/cheats` does not exist.
+- **Check:** human only; `CheatsTest` (`aGameWithNothingEnabledLaunchesUnchanged`).
+
+### RT-1359 — A .cht moves between the desktop and the phone
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A game with two cheats, one on and one off, on the phone; the desktop app.
+- **Steps:**
+  1. On the phone: Cheats › the import/export button › "Export .cht file…", save it.
+  2. Delete both cheats; "Import .cht file…", pick the saved file.
+  3. Import on the phone a `.cht` exported by the desktop app (RT-1346), and one from libretro's
+     cheat collection.
+  4. Import the phone's file from step 1 in the desktop app's Cheats dialog.
+- **Expected:** Step 1 toasts "Cheats exported"; the file reads `cheats = 2` with `cheat0_desc`,
+  `cheat0_code`, `cheat0_enable`, exactly as the desktop writes it. Step 2 brings both back with
+  their on/off state ("Imported 2 cheats"). Step 3 adds the cheats with a code and says how many
+  were skipped without one. Step 4 shows the same cheats on the desktop.
+- **Check:** human only; `CheatsTest` (`formatWritesWhatTheDesktopWrites`,
+  `aDesktopFileReadsBackTheSame`, `parseToleratesRetroArchSyntax`).
+
+### RT-1360 — Hardcore keeps cheats out and says so (Android)
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements; a game with an enabled cheat.
+- **Steps:**
+  1. Settings › RetroAchievements: turn "Hardcore mode" on. Open the game's page, then its Cheats.
+  2. Play the game.
+  3. Turn hardcore off and play again.
+- **Expected:** Step 1: the game page's row reads "Off in hardcore" and the Cheats screen shows
+  "Hardcore mode is on, so cheats are not applied. Turn it off in Settings to use them." In step 2
+  the cheat has no effect and the session stays in hardcore; in step 3 the cheat works.
+- **Check:** human only; `CheatsTest` (`hardcoreLeavesTheCheatsOut`, `summaryNamesTheRowsValue`).
+
+### RT-1361 — Cheats follow a rename and go with a delete (Android)
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A throwaway game with a cheat.
+- **Steps:**
+  1. Rename the game from its page; open its Cheats.
+  2. Remove the game.
+- **Expected:** After the rename the cheat is still there. After the removal, importing the same ROM
+  again shows "No cheats".
+- **Check:** human only; `CheatStoreTest` (`theLibraryCarriesCheatsThroughRenameAndDelete`).
+
+### RT-1362 — Cheats are in the backup
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A game with cheats.
+- **Steps:**
+  1. Settings › "Back up and restore": make a backup (settings included).
+  2. Delete the cheats, restore the backup.
+- **Expected:** After the restart the game's cheats are back, switches included.
+- **Check:** human only; `BackupTest` (`cheatsGoInTheArchiveAndComeBack`).
