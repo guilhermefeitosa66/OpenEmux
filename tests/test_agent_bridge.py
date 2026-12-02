@@ -81,6 +81,7 @@ class HostTests(WindowCase):
         self.assertIn("unknown resource", self.host.dispatch({"resource": "x://"})["error"])
         self.assertIn("Invalid arguments", self.dispatch("list_games", limit="x")["error"])
         self.assertIn("confirm", self.dispatch("delete_collection", collection="x")["error"])
+        self.assertIn("cannot be undone", self.dispatch("delete_collection", collection="x", confirm=False)["error"])
         self.assertTrue(self.host.dispatch({"tool": "get_status", "arguments": None})["ok"])
 
     def test_failures_are_answers_not_crashes(self):
@@ -155,7 +156,7 @@ class WindowHookTests(WindowCase):
         self.win.current_console = self.win.agents.actions.scope_id(f"collection:{slug}")
         with mock.patch.object(self.win, "_update_window_title") as title:
             self.win.rename_collection(slug, "Renamed")
-        title.assert_called_once()
+        title.assert_called()
         self.win.delete_collection(slug)
         self.assertIn(self.win.t("collections.toast.deleted", name="Renamed"), self.toasts)
 

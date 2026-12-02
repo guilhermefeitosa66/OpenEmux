@@ -2889,7 +2889,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     def _build_agents_page(self):
         page = Adw.PreferencesPage(
-            title=self.t("prefs.page.agents"), icon_name="system-run-symbolic"
+            title=self.t("prefs.page.agents"), icon_name="utilities-terminal-symbolic"
         )
         intro = Adw.PreferencesGroup(description=self.t("settings.agents.description"))
         self._agents_row = Adw.SwitchRow(
@@ -2923,7 +2923,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             subtitle=self.t("settings.agents.docs.subtitle"),
         )
         docs_row.set_activatable(True)
-        docs_row.add_suffix(Gtk.Image.new_from_icon_name("adw-external-link-symbolic"))
+        docs_row.add_suffix(Gtk.Image.new_from_icon_name("web-browser-symbolic"))
         docs_row.connect("activated", lambda _r: self.win._open_uri(self.AGENTS_DOCS_URL))
         docs.add(docs_row)
         page.add(docs)

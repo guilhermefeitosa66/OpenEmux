@@ -154,8 +154,6 @@ class LibraryTests(_AgentCase):
         source.write_bytes(b"rom")
         self.assertIn("Not found", self.refused("import_roms", paths=[str(self.tmp / "gone.sfc")]))
         run = self.patch(self.win.imports, "_run")
-        with mock.patch.object(type(self.win.imports), "running", new_callable=mock.PropertyMock, return_value=True):
-            self.assertIn("already running", self.refused("import_roms", paths=[str(source)]))
         with mock.patch.object(actions_module, "collect_ambiguous_extensions", return_value={".bin": ["MD", "PS"]}):
             self.assertIn(".bin", self.refused("import_roms", paths=[str(source)]))
             self.assertEqual(self.ok("import_roms", paths=[str(source)], console="SFC")["files"], 1)
@@ -403,7 +401,7 @@ class ConsoleSettingsTests(_AgentCase):
         )
         self.option = mock.Mock(key="region", values=["auto", "ntsc"], default="auto")
         self.option.is_valid.side_effect = lambda value: value in ("auto", "ntsc")
-        self.patch(actions_module, "options_for_core", return_value=[self.option])
+        self.patch(actions_module, "options_for_core", side_effect=lambda core: [self.option] if core else [])
         self.patch(self.win.core_catalog, "cores_for_console",
                    return_value=[SimpleNamespace(filename="snes9x_libretro.so", display_name="Snes9x")])
 
@@ -448,9 +446,10 @@ class ConsoleSettingsTests(_AgentCase):
         self.ok("set_bezel", console="SFC", mode="custom", image=str(self.tmp / "frame.png"))
 
     def test_core_options(self):
+        store = self.patch(self.config.core_options, "set_for_console")
         self.assertEqual(self.ok("set_core_option", console="SFC", key="region", value="ntsc"),
                          {"key": "region", "value": "ntsc"})
-        self.assertEqual(self.config.core_options.get_for_console("SFC", "snes9x_libretro.so"), {"region": "ntsc"})
+        store.assert_called_once_with("SFC", "snes9x_libretro.so", "region", "ntsc")
         self.assertIn("takes one of", self.refused("set_core_option", console="SFC", key="region", value="pal"))
         self.assertIn("no option", self.refused("set_core_option", console="SFC", key="turbo", value="on"))
         self.core_path.return_value = None

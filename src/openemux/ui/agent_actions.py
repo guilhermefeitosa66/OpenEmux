@@ -265,8 +265,6 @@ class AgentActions:
         missing = [p for p in paths if not Path(p).exists()]
         if missing:
             raise AgentError(f"Not found: {', '.join(missing)}")
-        if self.win.imports.running:
-            raise AgentError("An import is already running; try again when it ends.")
         console = args.get("console")
         if console is None:
             ambiguous = collect_ambiguous_extensions(paths)
