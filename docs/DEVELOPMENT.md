@@ -84,6 +84,14 @@ make bootstrap
 make run
 ```
 
+`make run` first runs `make dev-ready` (`scripts/dev_ready.sh`), which takes a
+fraction of a second when nothing changed. It keeps the development venv on
+the **system** Python (`/usr/bin/python3`, or `VENV_PYTHON=...`): a `.venv`
+built from another version (typically through a pyenv/conda/asdf shim on
+`PATH`) is rebuilt, `requirements.lock` is reinstalled when it changed, and the
+sources are compiled ahead. An old 3.10 venv made the app visibly slower in
+development than the packaged builds, which run 3.12+.
+
 `make install-sys-deps` targets Debian/Ubuntu (`apt`). On Fedora, install the
 equivalents (`gtk4`, `libadwaita`, `python3-gobject`, `python3-cairo`,
 `python3-pyyaml`, `librsvg2`, `gobject-introspection`, and
