@@ -20567,3 +20567,105 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   already had keeps the values it had typed itself; only its empty fields are filled.
 - **Check:** human only; `tests/test_share_manifest.py`, `tests/test_share_receive.py`,
   `tests/test_share_library_hooks.py`.
+
+## Android — Game metadata and the Table view
+
+Per-game metadata in the Android app (openemux-android, `pkg/android/openemux`, issue 1028), the
+counterpart of the desktop's (issue 1023): the same keys and limits (`data/GameInfo.kt`), kept as
+an `info` object in each game's entry of `files/meta.json`; a Metadata sheet from the game's details
+(`ui/MetadataSheet.kt`); the List view renamed Table, with up to two picked fields
+(`ui/LibraryTable.kt`); search over the fields; `metadata.info` in Share nearby. The runner has no
+Android device, so these are `MANUAL` (the logic is in openemux-android's `GameInfoTest`,
+`LibraryTableTest`, `StringsMetadataTest`, `ManifestBuilderTest`, `IncomingTransferTest`).
+
+### RT-1291 — The Metadata sheet saves a game's fields
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** The Android app with a few games; locale English.
+- **Steps:**
+  1. Open a game's details; look at the "Metadata" row.
+  2. Tap it; fill "Developer", "Region", "Version" and "Notes"; tap "Save".
+  3. Tap "Metadata" again.
+- **Expected:** 1: the row says "Empty". 2: the sheet closes and the row says "4 fields". 3: the
+  four values are there; the sheet shows the sections Game, Release, ROM hack and Notes.
+- **Check:** human only; `GameInfoTest.theFieldsAreSavedInMetaJsonAndReadBack`.
+
+### RT-1292 — The ROM hack section folds while it is empty
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** A game with no ROM hack field filled.
+- **Steps:**
+  1. Open its "Metadata"; look at "ROM hack".
+  2. Tap "ROM hack"; fill "Base game"; "Save"; open "Metadata" again.
+- **Expected:** 1: "ROM hack" is one folded row. 2: it opens with "Base game", "Hack author",
+  "Hack version" and "Base ROM version"; reopened, the section is already open with the value.
+- **Check:** human only.
+
+### RT-1293 — The title in the sheet renames the game
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** RT-1291's game, and a second game of the same console.
+- **Steps:**
+  1. In its "Metadata", change "Title" and "Save".
+  2. Open "Metadata" again; type the second game's name in "Title".
+- **Expected:** 1: the game is renamed in the library and its details, its metadata still there.
+  2: the rename's "already exists" error shows under the title and "Save" is disabled.
+- **Check:** human only; `GameInfoTest.theFieldsFollowARenameAndGoWithARemoval`.
+
+### RT-1294 — Table shows up to two picked fields
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** Two games with "Developer" and "Region" filled, one with nothing.
+- **Steps:**
+  1. On a console page, tap the third view pill ("Table").
+  2. Tap the fields button beside the sort button; tick "Developer" and "Region"; try "Version".
+  3. Close the menu. Then do the same on a tablet (or a wide window).
+- **Expected:** 1: rows show the title and the console, as the old List did. 2: the menu reads
+  "Show in table", "Title is always shown · Up to two at a time"; with two ticked the others are
+  disabled. 3: each row shows "Developer · …" and "Region · …" under the title, "—" where empty; on a
+  tablet they are columns between "Game" and "Time", aligned with their headers.
+- **Check:** human only; `LibraryTableTest`.
+
+### RT-1295 — The view and the fields survive a restart
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** RT-1294 done.
+- **Steps:**
+  1. Close the app from recents and open it; open the library.
+- **Expected:** The library is in Table with "Developer" and "Region". (Before issue 1028 every
+  launch opened on Cartridges.)
+- **Check:** human only; `LibraryTableTest`.
+
+### RT-1296 — Search finds games by their metadata
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** A game whose "Developer" is "Game Freak" and whose title does not contain it.
+- **Steps:**
+  1. Open the search; type "game freak", then "GAME FREAK".
+- **Expected:** Both find the game; games without the value are not listed. Accents are ignored
+  ("pokemon" finds "Pokémon").
+- **Check:** human only; `GameInfoTest.searchMatchesTheTitleAndEveryFieldCaseAndAccentsAside`.
+
+### RT-1297 — Share nearby carries metadata between Android and the desktop
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** The phone and a desktop (this version) on the same network; a game with
+  metadata on each side; on the phone, the desktop's game already present with "Developer" set to
+  something else.
+- **Steps:**
+  1. Share the phone's game to the desktop; open its "Metadata…" there.
+  2. Share the desktop's game to the phone; open its "Metadata" there.
+- **Expected:** 1 and 2: the receiver shows the sender's fields. A field the receiver already had
+  keeps its own value; only empty ones are filled.
+- **Check:** human only; `ManifestBuilderTest`, `IncomingTransferTest` (openemux-android) and
+  RT-1290's tests on the desktop.
+
+### RT-1298 — Upgrading from the current release keeps the library
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** The current release installed with favorites, colors, play time and art.
+- **Steps:**
+  1. Install this build over it; open the app.
+- **Expected:** Every game, favorite, color, play time and cover is there; the library opens on
+  Cartridges; every "Metadata" row says "Empty".
+- **Check:** human only; `GameInfoTest.aMetaJsonFromBeforeOrWithJunkInItOpensIntact`.
