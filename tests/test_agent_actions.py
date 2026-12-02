@@ -306,8 +306,26 @@ class ViewTests(_AgentCase):
         self.assertEqual((settings["view_mode"], settings["sort_order"]), ("cartridge", "name_desc"))
 
     def test_table_columns_and_console_order(self):
-        self.assertEqual(self.ok("set_table_columns", columns=["genre", "developer"]), {"columns": ["genre", "developer"]})
+        self.assertEqual(
+            self.ok("set_table_columns", columns=["genre", "developer"]),
+            {"columns": ["genre", "developer"], "art": "cover", "widths": {}},
+        )
         self.assertEqual(self.config.get_table_columns(), ["genre", "developer"])
+        # The art column alone (issue 1039): the columns stay as they were.
+        self.assertEqual(
+            self.ok("set_table_columns", art="cartridge"),
+            {"columns": ["genre", "developer"], "art": "cartridge", "widths": {}},
+        )
+        self.assertEqual(self.config.get_table_art(), "cartridge")
+        self.assertEqual(self.ok("get_settings")["table_art"], "cartridge")
+        # Widths (issue 1039): set, then one put back to its default.
+        result = self.ok("set_table_columns", widths={"title": 320, "developer": 150})
+        self.assertEqual(result["widths"], {"title": 320, "developer": 150})
+        self.assertEqual(self.win.metadata.widths.get("title"), 320)
+        result = self.ok("set_table_columns", widths={"title": None})
+        self.assertEqual(result["widths"], {"developer": 150})
+        self.assertIsNone(self.win.metadata.widths.get("title"))
+        self.assertEqual(self.ok("get_settings")["table_column_widths"], {"developer": 150})
         self.ok("set_console_order", consoles=["FC", "SFC"])
         self.assertEqual(self.win.visible_consoles[:2], ["FC", "SFC"])
         self.ok("set_console_order", consoles=[])

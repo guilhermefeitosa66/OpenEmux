@@ -605,6 +605,26 @@ button.controller-target.current.lit {
     outline-offset: -2px;
 }
 
+/* The Table's header row is laid out like a row (issue 1039): the same
+   spacing, and an inset that puts its cells where the rows' are -- a row
+   starts 4px before the header's margin (the grid's margin and the card's
+   share of the gap) and is padded 10px. Not .toolbar: its margins between
+   children doubled the gaps. */
+.table-header-row {
+  padding: 6px;
+}
+
+/* The edge of a Table header cell, dragged to resize its column. */
+.table-resize-handle {
+  min-width: 6px;
+  margin: 4px 0;
+  border-right: 1px solid alpha(currentColor, 0.15);
+}
+
+.table-resize-handle:hover {
+  border-right-color: @accent_color;
+}
+
 /* The Table view's column headers (issue 1023): no padding, so a header is
    exactly as wide as the cells below it and the columns line up. */
 .table-columns button.table-header {

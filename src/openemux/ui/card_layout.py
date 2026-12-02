@@ -7,15 +7,18 @@ the top of it (issue #238); it is what both the card and the grid measure
 themselves against, and what the artwork manager sizes its preview with.
 """
 
+import weakref
+
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gtk
+from gi.repository import Gtk, Pango
 
 from openemux.core import cartridge_render
 from openemux.core.library_view import (
     DEFAULT_ZOOM,
     LIST_ROW_MIN_WIDTH,
+    clamp_table_width,
     renders_cartridge,
     scale_length,
 )
@@ -325,3 +328,156 @@ class FixedSizePicture(Gtk.Picture):
         return size, size, -1, -1
 
 
+
+
+
+class ColumnWidths:
+    """The widths the user dragged the Table's columns to (issue 1039).
+
+    One per window, shared by every page's header and rows: a column's cells
+    all ask it for their width, so a drag only has to change the number here
+    and have the live cells measure again. ``on_saved(column, width)`` is
+    called when a drag ends or a reset happens (``None``: the default).
+    """
+
+    def __init__(self, widths=None, on_saved=None):
+        self._widths = dict(widths or {})
+        self._cells = {}
+        self.on_saved = on_saved
+
+    def get(self, column):
+        return self._widths.get(column)
+
+    def as_dict(self):
+        return dict(self._widths)
+
+    def register(self, column, cell):
+        self._cells.setdefault(column, weakref.WeakSet()).add(cell)
+
+    def cells(self, column):
+        return list(self._cells.get(column, ()))
+
+    def set(self, column, width, save=False):
+        """Draw ``column`` ``width`` pixels wide (``None``: the default)."""
+        if width is None:
+            self._widths.pop(column, None)
+        else:
+            self._widths[column] = clamp_table_width(width)
+        for cell in self.cells(column):
+            cell.queue_resize()
+        if save and self.on_saved is not None:
+            self.on_saved(column, self._widths.get(column))
+        return self._widths.get(column)
+
+    def replace(self, widths):
+        """Every width at once (an agent's change): the cells follow."""
+        changed = set(self._widths) | set(widths)
+        self._widths = dict(widths)
+        for column in changed:
+            for cell in self.cells(column):
+                cell.queue_resize()
+
+
+class FixedWidthCell(Gtk.Widget):
+    """A cell exactly ``width`` pixels wide, whatever its child would ask.
+
+    The Table header's cell over the rows' art column (issue 1039): its
+    "Select all" caption must never widen it, or every header cell after it
+    shifts off its column (GTK 4.14 measured the caption 2 px wider than a
+    50% zoom's art column).
+    """
+
+    __gtype_name__ = "OpenEmuxFixedWidthCell"
+
+    def __init__(self, child, width=0):
+        super().__init__()
+        self._child = child
+        self._width = width
+        self.set_overflow(Gtk.Overflow.HIDDEN)
+        child.set_parent(self)
+
+    def set_width(self, width):
+        if width != self._width:
+            self._width = width
+            self.queue_resize()
+
+    def do_measure(self, orientation, for_size):
+        if orientation == Gtk.Orientation.HORIZONTAL:
+            return self._width, self._width, -1, -1
+        child_min, child_nat, _b, _bn = self._child.measure(orientation, -1)
+        return child_min, child_nat, -1, -1
+
+    def do_size_allocate(self, width, height, baseline):
+        child_min = self._child.measure(Gtk.Orientation.HORIZONTAL, -1)[0]
+        self._child.allocate(max(width, child_min), height, baseline, None)
+
+    def do_dispose(self):
+        if self._child is not None:
+            self._child.unparent()
+            self._child = None
+        Gtk.Widget.do_dispose(self)
+
+
+class TableCell(Gtk.Widget):
+    """One cell of a Table column: its width comes from the column, not its text.
+
+    Issue 1039: the title used to expand, which pushed every column chosen to
+    the far edge of the row; and a column's width is the user's to drag. A
+    cell asks ``natural_chars`` characters (or the width the user saved in
+    ``widths``) and, when ``shrink``, gives way down to ``min_chars`` in a
+    narrow window, its labels ellipsizing. A ``Gtk.Box`` cannot do this: its
+    layout manager measures it, so its own ``do_measure`` is never asked; a
+    plain widget with one child is.
+
+    ``expand`` puts the old behaviour back -- for a Title with no column
+    after it, where there is nothing to keep it next to.
+    """
+
+    __gtype_name__ = "OpenEmuxTableCell"
+
+    def __init__(self, child, column, min_chars, natural_chars, widths=None, shrink=False, expand=False):
+        super().__init__()
+        self._child = child
+        self.column = column
+        self._chars = (min_chars, max(min_chars, natural_chars))
+        self._widths = widths
+        self._shrink = bool(shrink)
+        child.set_parent(self)
+        self.set_hexpand(bool(expand))
+        if widths is not None:
+            widths.register(column, self)
+
+    def char_width(self):
+        """One character of this widget's font, in pixels, as GtkLabel counts it."""
+        metrics = self.get_pango_context().get_metrics(None, None)
+        width = max(metrics.get_approximate_char_width(), metrics.get_approximate_digit_width())
+        return width / Pango.SCALE
+
+    def default_width(self):
+        """The column's width when the user never resized it."""
+        return round(self._chars[1] * self.char_width())
+
+    def widths(self):
+        """``(minimum, natural)`` in pixels, before the child's own minimum."""
+        saved = self._widths.get(self.column) if self._widths is not None else None
+        natural = saved if saved is not None else self.default_width()
+        if not self._shrink:
+            return natural, natural
+        return min(natural, round(self._chars[0] * self.char_width())), natural
+
+    def do_measure(self, orientation, for_size):
+        child_min, child_nat, _b, _bn = self._child.measure(orientation, for_size)
+        if orientation == Gtk.Orientation.HORIZONTAL:
+            minimum, natural = self.widths()
+            minimum = max(child_min, minimum)
+            return minimum, max(minimum, natural), -1, -1
+        return child_min, child_nat, -1, -1
+
+    def do_size_allocate(self, width, height, baseline):
+        self._child.allocate(width, height, baseline, None)
+
+    def do_dispose(self):
+        if self._child is not None:
+            self._child.unparent()
+            self._child = None
+        Gtk.Widget.do_dispose(self)

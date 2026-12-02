@@ -1460,6 +1460,9 @@ TRANSLATIONS = {
     "big_picture.splash.close": "மூடு",
     # Game metadata and the Table view (issues 1023 and 1024).
     "header.columns": "நெடுவரிசைகள்",
+    "table.art.cover": "அட்டை",
+    "table.art.cartridge": "கார்ட்ரிட்ஜ்",
+    "table.resize": "அளவை மாற்ற இழுக்கவும், மீட்டமைக்க இருமுறை சொடுக்கவும்",
     "header.lookup_metadata": "விளையாட்டுத் தகவலைத் தேடு",
     "context.metadata": "மெட்டாடேட்டா…",
     "metadata.title": "மெட்டாடேட்டா",

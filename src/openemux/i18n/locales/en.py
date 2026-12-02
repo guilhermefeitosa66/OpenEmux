@@ -1460,6 +1460,9 @@ TRANSLATIONS = {
     "big_picture.splash.close": "Close",
     # Game metadata and the Table view (issues 1023 and 1024).
     "header.columns": "Columns",
+    "table.art.cover": "Cover",
+    "table.art.cartridge": "Cartridge",
+    "table.resize": "Drag to resize, double-click to reset",
     "header.lookup_metadata": "Look Up Game Info",
     "context.metadata": "Metadata…",
     "metadata.title": "Metadata",

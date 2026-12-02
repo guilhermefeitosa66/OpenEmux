@@ -7,10 +7,17 @@ from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import WindowCase
 
 if HAVE_DISPLAY:
-    from gi.repository import GLib
+    from gi.repository import GLib, Gtk
 
     from openemux.core import metadata_lookup
-    from openemux.core.library_view import TABLE_BADGES_WIDTH, VIEW_MODE_COVER, VIEW_MODE_LIST
+    from openemux.core.library_view import (
+        TABLE_BADGES_WIDTH,
+        TABLE_TITLE_FLOOR_CHARS,
+        TABLE_TITLE_MIN_CHARS,
+        VIEW_MODE_COVER,
+        VIEW_MODE_LIST,
+    )
+    from openemux.ui.card_layout import ColumnWidths, FixedWidthCell, TableCell
     from openemux.ui import library_metadata as library_metadata_module
     from openemux.ui import metadata_dialog as dialog_module
     from openemux.ui.metadata_dialog import MetadataDialog, _size_text
@@ -22,6 +29,23 @@ ON = {"providers": [{"id": "screenscraper", "enabled": True}],
 
 def inline(target, *args):
     target(*args)
+
+
+def _children(widget):
+    child = widget.get_first_child()
+    while child is not None:
+        yield child
+        child = child.get_next_sibling()
+
+
+def header_buttons(page):
+    """The header's sort buttons, Title first, out of its title cell."""
+    buttons = []
+    child = page.columns.get_first_child()
+    while child is not None:
+        buttons.append(child.button)
+        child = child.get_next_sibling()
+    return buttons
 
 
 class _MetadataCase(WindowCase):
@@ -57,11 +81,7 @@ class TableTests(_MetadataCase):
         grid = self.table()
         page = self.win.pages._pages["SFC"]
         self.assertTrue(page.header.get_visible())
-        labels = []
-        child = page.columns.get_first_child()
-        while child is not None:
-            labels.append(child.label.get_label())
-            child = child.get_next_sibling()
+        labels = [button.label.get_label() for button in header_buttons(page)]
         self.assertEqual(labels, [self.said("metadata.field.title"), self.said("metadata.field.region"),
                                   self.said("metadata.field.developer")])
         cards = {card.rom["path"]: card for card in grid._bound.values()}
@@ -93,7 +113,7 @@ class TableTests(_MetadataCase):
         self.assertEqual(self.meta.sort_by(None), "name_desc")
         self.pump()
         page = self.win.pages._pages["SFC"]
-        title = page.columns.get_first_child()
+        title = header_buttons(page)[0]
         self.assertIsNotNone(title.arrow)
         title.emit("clicked")
         self.assertEqual(self.win._sort_order, "name_asc")
@@ -102,30 +122,271 @@ class TableTests(_MetadataCase):
     def test_a_column_sort_marks_its_header(self):
         self.table(sort="meta_region_desc")
         page = self.win.pages._pages["SFC"]
-        buttons = []
-        child = page.columns.get_first_child()
-        while child is not None:
-            buttons.append(child)
-            child = child.get_next_sibling()
+        buttons = header_buttons(page)
         self.assertIsNone(buttons[0].arrow)
         self.assertEqual(buttons[1].arrow.get_icon_name(), "go-down-symbolic")
         self.assertIsNone(buttons[2].arrow)
 
-    def test_the_column_actions_and_menu(self):
+    def test_the_chooser_lists_the_columns_in_display_order(self):
+        self.table(columns=("region",))
+        box = self.meta.build_column_chooser().get_child()
+        if not isinstance(box, Gtk.Box):  # GTK wraps a non-scrollable child in a viewport
+            box = box.get_child()
+        labels = []
+        child = box.get_first_child()
+        while child is not None:
+            labels.append(child.get_label())
+            child = child.get_next_sibling()
+        self.assertEqual(labels[:4], [self.said("table.art.cover"), self.said("table.art.cartridge"),
+                                      self.said("metadata.field.title"), self.said("metadata.field.subtitle")])
+        self.assertEqual(len(labels), 3 + len(self.meta.column_choices()))
+        # Title: always on, cannot be turned off.
+        self.assertTrue(self.meta.title_check.get_active())
+        self.assertFalse(self.meta.title_check.get_sensitive())
+        self.assertTrue(self.meta.art_checks["cover"].get_active())
+        self.assertFalse(self.meta.art_checks["cartridge"].get_active())
+        self.assertTrue(self.meta.column_checks["region"].get_active())
+        self.assertFalse(self.meta.column_checks["genre"].get_active())
+
+    def test_toggling_columns_applies_at_once_and_keeps_the_menu(self):
         self.table(columns=())
-        action = self.win.lookup_action("table-column-release-date")
-        self.assertFalse(action.get_state().get_boolean())
-        action.activate(None)
+        self.meta.build_column_chooser()
+        with mock.patch.object(self.win, "_populate_view_mode_menu") as rebuild:
+            self.meta.column_checks["release_date"].set_active(True)
+            self.meta.column_checks["developer"].set_active(True)
+        # The menu is not rebuilt (it would close); the page follows each tick.
+        rebuild.assert_not_called()
+        self.assertEqual(self.win.config_manager.get_table_columns(), ["developer", "release_date"])
+        self.assertEqual(self.meta.columns_for({"view_mode": VIEW_MODE_LIST}), ["developer", "release_date"])
+        self.meta.column_checks["developer"].set_active(False)
         self.assertEqual(self.win.config_manager.get_table_columns(), ["release_date"])
-        self.assertTrue(action.get_state().get_boolean())
-        self.meta.toggle_column("release_date")
-        self.assertEqual(self.win.config_manager.get_table_columns(), [])
-        menu = self.meta.columns_menu()
-        self.assertEqual(menu.get_n_items(), 15)
-        self.assertEqual(
-            menu.get_item_attribute_value(0, "action", GLib.VariantType.new("s")).get_string(),
-            "win.table-column-subtitle",
-        )
+        # Asking for what already holds changes nothing.
+        with mock.patch.object(self.win, "_reload_current_page") as reload:
+            self.assertEqual(self.meta.set_column("release_date", True), ["release_date"])
+        reload.assert_not_called()
+        self.assertEqual(self.meta.toggle_column("release_date"), [])
+
+    def test_cover_and_cartridge_exclude_each_other(self):
+        self.table(columns=())
+        self.meta.build_column_chooser()
+        cover, cartridge = self.meta.art_checks["cover"], self.meta.art_checks["cartridge"]
+        with mock.patch.object(self.win, "_reload_current_page") as reload:
+            cartridge.set_active(True)
+        reload.assert_called_once()
+        self.assertFalse(cover.get_active())
+        self.assertEqual(self.win.config_manager.get_table_art(), "cartridge")
+        cover.set_active(True)
+        self.assertFalse(cartridge.get_active())
+        self.assertEqual(self.win.config_manager.get_table_art(), "cover")
+        # Both off: no art.
+        cover.set_active(False)
+        self.assertEqual(self.win.config_manager.get_table_art(), "none")
+        self.assertEqual(self.meta.art_for({"view_mode": VIEW_MODE_LIST}), "none")
+        self.assertIsNone(self.meta.art_for({"view_mode": VIEW_MODE_COVER}))
+        # Unticking the one that does not hold the art leaves it alone.
+        self.assertEqual(self.meta._on_art_toggled("cartridge", False), "none")
+
+    def test_the_view_menu_registers_the_chooser_in_table_view(self):
+        self.win._apply_view_mode(VIEW_MODE_LIST)
+        with mock.patch.object(self.meta, "build_column_chooser", wraps=self.meta.build_column_chooser) as build:
+            self.win._populate_view_mode_menu()
+        build.assert_called_once()
+        self.win._apply_view_mode(VIEW_MODE_COVER)
+        with mock.patch.object(self.meta, "build_column_chooser") as build:
+            self.win._populate_view_mode_menu()
+        build.assert_not_called()
+
+    def test_the_title_column_sits_next_to_the_columns(self):
+        grid = self.table(columns=("region",))
+        card = next(iter(grid._bound.values()))
+        self.assertIsInstance(card.title_cell, TableCell)
+        self.assertFalse(card.title_cell.get_hexpand())
+        # The spare room goes after the columns, before the badges.
+        spacer = card.column_labels[-1][1].get_parent().get_next_sibling()
+        self.assertTrue(spacer.get_hexpand())
+        minimum, natural, _b, _n = card.title_cell.measure(Gtk.Orientation.HORIZONTAL, -1)
+        char = card.title_cell.char_width()
+        self.assertGreaterEqual(minimum, round(TABLE_TITLE_MIN_CHARS * char))
+        self.assertGreaterEqual(natural, round(TABLE_TITLE_FLOOR_CHARS * char))
+        self.assertLess(minimum, natural)
+        page = self.win.pages._pages["SFC"]
+        cell = page.columns.get_first_child()
+        self.assertIsInstance(cell, TableCell)
+        self.assertFalse(cell.get_hexpand())
+        self.assertTrue(page.art_cell.get_visible())
+        self.assertTrue(cell.handle.get_visible())
+        # With no column, the title takes the row again, and has no edge to
+        # drag: its whole-row width would be saved as its own.
+        grid = self.table(columns=())
+        card = next(iter(grid._bound.values()))
+        self.assertTrue(card.title_cell.get_hexpand())
+        self.assertTrue(page.columns.get_first_child().get_hexpand())
+        self.assertFalse(page.columns.get_first_child().handle.get_visible())
+
+    def test_header_cells_start_where_the_row_cells_do(self):
+        def starts(widgets):
+            out = []
+            for widget in widgets:
+                ok, bounds = widget.compute_bounds(self.win)
+                self.assertTrue(ok)
+                out.append((round(bounds.origin.x), round(bounds.size.width)))
+            return out
+
+        # Wide enough that no row has to shrink its title: with classic
+        # scrollbars (CI) the rows have a scrollbar's width less than the
+        # header, and a squeezed title gives way differently in each.
+        self.win.set_default_size(1800, 900)
+        for zoom in (0.5, 1.0, 2.0):
+            with self.subTest(zoom=zoom):
+                self.win._apply_zoom(zoom)
+                grid = self.table(columns=("region", "genre"))
+                page = self.win.pages._pages["SFC"]
+
+                def laid_out(grid=grid, page=page):
+                    cards = [c for c in grid._bound.values() if c.title_cell.get_width() > 0]
+                    return bool(cards) and page.art_cell.get_width() > 0
+
+                self.assertTrue(self.pump_until(laid_out))
+                card = next(c for c in grid._bound.values() if c.title_cell.get_width() > 0)
+                title, *columns = list(_children(page.columns))
+                header = [page.master_check, page.art_cell, title] + columns
+                row = [card.select_check, card.cover_overlay, card.title_cell] + [
+                    label.get_parent() for _f, label in card.column_labels
+                ]
+                self.assertEqual(starts(header), starts(row))
+
+    def _laid_out_table(self, columns=("region",)):
+        grid = self.table(columns=columns)
+        page = self.win.pages._pages["SFC"]
+
+        def ready():
+            return any(c.title_cell.get_width() > 0 for c in grid._bound.values())
+
+        self.assertTrue(self.pump_until(ready))
+        card = next(c for c in grid._bound.values() if c.title_cell.get_width() > 0)
+        return grid, page, card
+
+    def test_dragging_a_header_edge_resizes_header_and_cells(self):
+        _grid, page, card = self._laid_out_table()
+        title, region = list(_children(page.columns))
+        region_cell = card.column_labels[0][1].get_parent()
+        start = region.get_width()
+        self.meta.begin_resize(region)
+        self.assertIsNone(self.meta.resize(region, 0))  # not moved yet
+        self.assertEqual(self.meta.resize(region, 60), start + 60)
+        self.assertTrue(self.pump_until(lambda: region_cell.get_width() == start + 60))
+        self.assertEqual(region.get_width(), start + 60)
+        # Nothing saved until the drag ends.
+        self.assertEqual(self.win.config_manager.get_table_widths(), {})
+        self.meta.resize(region, 60, save=True)
+        self.assertEqual(self.win.config_manager.get_table_widths(), {"region": start + 60})
+        self.assertIsNone(region.drag_start)
+        # A drag that ended is not resumed by a stray update.
+        self.assertIsNone(self.meta.resize(region, 30))
+        # A drag that comes back to where it started ends at its start width.
+        width = region.get_width()
+        self.meta.begin_resize(region, 100)
+        self.assertEqual(self.meta.resize(region, 130), width + 30)
+        self.assertEqual(self.meta.resize(region, 100, save=True), width)
+        self.assertEqual(self.win.config_manager.get_table_widths()["region"], width)
+        # Never narrower than the minimum.
+        self.meta.begin_resize(title)
+        self.assertEqual(self.meta.resize(title, -5000, save=True), 48)
+        self.assertEqual(self.win.config_manager.get_table_widths()["title"], 48)
+
+    def test_double_click_resets_a_column_and_widths_outlive_the_page(self):
+        _grid, page, card = self._laid_out_table()
+        _title, region = list(_children(page.columns))
+        self.meta.begin_resize(region)
+        self.meta.resize(region, 80, save=True)
+        saved = self.win.config_manager.get_table_widths()["region"]
+        # A rebuilt page (and a restart: the widths come from the config).
+        widths = ColumnWidths(self.win.config_manager.get_table_widths())
+        self.assertEqual(widths.get("region"), saved)
+        _grid, page, card = self._laid_out_table(columns=("region", "genre"))
+        cell = dict(card.column_labels)["region"].get_parent()
+        self.assertTrue(self.pump_until(lambda: cell.get_width() == saved))
+        _title, _genre, region = list(_children(page.columns))
+        self.assertEqual(region.column, "region")
+        default = self.meta.reset_width(region)
+        self.assertEqual(self.win.config_manager.get_table_widths(), {})
+        self.assertTrue(self.pump_until(lambda: cell.get_width() == default))
+        # The handle's gestures drive the same three steps.
+        self.assertIn("col-resize", region.handle.get_cursor().get_name())
+        # The pointer is followed in the window's coordinates: the handle
+        # moves with the edge it drags.
+        from openemux.ui.library_metadata import _drag_x, _window_x
+
+        origin = _window_x(region.handle, 0)
+        self.assertGreater(origin, 0)
+        gesture = mock.Mock()
+        gesture.get_start_point.return_value = (True, 2.0, 1.0)
+        self.assertEqual(_drag_x(gesture, region.handle, 10), origin + 12)
+        loose = Gtk.Box()
+        self.assertEqual(_window_x(loose, 5), 5)
+        self.assertEqual(region.handle.get_tooltip_text(), self.said("table.resize"))
+
+    def test_a_resized_title_still_gives_way_in_a_narrow_window(self):
+        _grid, _page, card = self._laid_out_table()
+        self.meta.widths.set("title", 400)
+        minimum, natural = card.title_cell.widths()
+        self.assertEqual(natural, 400)
+        self.assertEqual(minimum, round(TABLE_TITLE_MIN_CHARS * card.title_cell.char_width()))
+        # Agents replace them all at once; the cells follow.
+        self.meta.widths.replace({"region": 200})
+        self.assertIsNone(self.meta.widths.get("title"))
+        self.assertEqual(self.meta.widths.as_dict(), {"region": 200})
+        self.assertEqual(card.column_labels[0][1].get_parent().widths(), (200, 200))
+
+    def test_a_cell_lets_go_of_its_child_when_disposed(self):
+        label = Gtk.Label()
+        cell = TableCell(label, "title", 10, 16)
+        self.assertIs(label.get_parent(), cell)
+        cell.run_dispose()
+        self.assertIsNone(label.get_parent())
+        cell.run_dispose()  # twice: nothing left to let go of
+        caption = Gtk.Label(label="Select all")
+        fixed = FixedWidthCell(caption, 10)
+        self.assertEqual(fixed.measure(Gtk.Orientation.HORIZONTAL, -1)[:2], (10, 10))
+        fixed.set_width(10)  # unchanged: nothing to redo
+        fixed.set_width(4)
+        self.assertEqual(fixed.measure(Gtk.Orientation.HORIZONTAL, -1)[:2], (4, 4))
+        fixed.run_dispose()
+        self.assertIsNone(caption.get_parent())
+        fixed.run_dispose()
+
+    def test_no_art_hides_the_column_and_skips_the_decode(self):
+        self.win.config_manager.set_table_art("none")
+        grid = self.table(columns=("region",))
+        page = self.win.pages._pages["SFC"]
+        self.assertFalse(page.art_cell.get_visible())
+        card = next(iter(grid._bound.values()))
+        self.assertFalse(card.art_shown)
+        self.assertFalse(card.cover_overlay.get_visible())
+        entry = card.entry
+        with mock.patch.object(GLib, "idle_add") as idle:
+            card._on_cover_fetched(entry, card._generation, entry.rom, "/covers/x.png")
+        # The artwork state is still reported; nothing is decoded or applied.
+        self.assertEqual(idle.call_count, 1)
+        self.assertTrue(entry.has_artwork)
+
+    def test_cartridge_rows_draw_each_games_shell(self):
+        self.win.config_manager.set_table_art("cartridge")
+        grid = self.table(columns=())
+        self.assertTrue(grid._mixed_cartridges)
+        self.assertEqual(grid._shadow_pad, 0)
+        card = next(iter(grid._bound.values()))
+        self.assertTrue(card.art_shown)
+        self.assertTrue(card.ctx.cartridge)
+        frame = grid._frame_path_for_rom(card.rom)
+        self.assertIsNotNone(frame)
+        with mock.patch("openemux.ui.rom_card.cartridge_render.render_cartridge", return_value=None) as render:
+            card.cartridge_frame_path = frame
+            card.entry.composite_key = None
+            self.assertIsNone(card._cartridge_pixbuf(card.entry, card.rom, None))
+        width = render.call_args.kwargs["width"]
+        slot_w, _slot_h = card._cover_target_size()
+        self.assertLessEqual(width, slot_w)
 
     def test_the_view_menu_has_columns_in_table_view_only(self):
         def labels():

@@ -1454,6 +1454,9 @@ TRANSLATIONS = {
     "big_picture.splash.close": "Schließen",
     # Game metadata and the Table view (issues 1023 and 1024).
     "header.columns": "Spalten",
+    "table.art.cover": "Cover",
+    "table.art.cartridge": "Modul",
+    "table.resize": "Ziehen zum Ändern der Breite, Doppelklick zum Zurücksetzen",
     "header.lookup_metadata": "Spielinfos abrufen",
     "context.metadata": "Metadaten…",
     "metadata.title": "Metadaten",

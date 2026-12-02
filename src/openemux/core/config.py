@@ -29,7 +29,9 @@ from openemux.core.library_view import (
     DISPLAY_KEYS,
     normalize_display_value,
     normalize_sort_order,
+    normalize_table_art,
     normalize_table_columns,
+    normalize_table_widths,
     normalize_view_mode,
     normalize_zoom,
     renders_cartridge,
@@ -1077,6 +1079,31 @@ class ConfigManager:
         ui = self.config.setdefault("ui", {})
         ui["table_columns"] = normalize_table_columns(columns)
         self.save_config_soon()
+
+    def get_table_art(self):
+        """What the Table's art column shows: cover, cartridge or none (issue
+        1039). A config from before it has no key and keeps the cover."""
+        return normalize_table_art(self.config.get("ui", {}).get("table_art"))
+
+    def set_table_art(self, art):
+        ui = self.config.setdefault("ui", {})
+        ui["table_art"] = normalize_table_art(art)
+        self.save_config_soon()
+
+    def get_table_widths(self):
+        """The Table columns the user resized, ``{column: px}`` (issue 1039)."""
+        return normalize_table_widths(self.config.get("ui", {}).get("table_column_widths"))
+
+    def set_table_width(self, column, width):
+        """Save one column's width; ``None`` puts it back to its default."""
+        widths = self.get_table_widths()
+        widths.pop(column, None)
+        if width is not None:
+            widths[column] = width
+        ui = self.config.setdefault("ui", {})
+        ui["table_column_widths"] = normalize_table_widths(widths)
+        self.save_config_soon()
+        return ui["table_column_widths"]
 
     def ensure_metadata_lookup_since(self, clock=time.time):
         """When this version first ran, stamping it on the first call.

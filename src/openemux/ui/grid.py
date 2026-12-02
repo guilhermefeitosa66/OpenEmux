@@ -25,8 +25,11 @@ from openemux.core.library_search import fold, parse_query, refinement
 from openemux.core.library_view import (
     ACHIEVEMENTS_COLUMN,
     DEFAULT_ZOOM,
+    TABLE_ART_CARTRIDGE,
+    VIEW_MODE_CARTRIDGE,
     is_grid_view,
     list_thumb_size,
+    normalize_table_art,
     normalize_view_mode,
     normalize_zoom,
     scale_length,
@@ -186,6 +189,9 @@ class RomGrid(Gtk.GridView):
         game_info=None,
         achievements=None,
         on_open_callback=None,
+        table_art=None,
+        title_chars=None,
+        column_widths=None,
     ):
         # Before anything else: the GObject has to exist before this widget
         # can be configured. The model and the factory are attached at the
@@ -294,7 +300,16 @@ class RomGrid(Gtk.GridView):
         # when it asks to ("Recently played", issue 942): each card draws its
         # own console's shell, fitted into the page's uniform slot (issue 996).
         self._mixed_cartridges = bool(mixed_consoles and mixed_cartridges)
-        if self._mixed_cartridges:
+        # A Table showing cartridges (issue 1039) draws each game's own
+        # console shell in its thumbnail column, the way "Recently played"
+        # does on its cards; a console with none drawn shows its cover.
+        table_cartridges = self.compact and normalize_table_art(table_art) == TABLE_ART_CARTRIDGE
+        if table_cartridges:
+            self._mixed_cartridges = True
+            cartridge_frame_path = any_cartridge_frame(
+                (rom.get("console") for rom in roms), VIEW_MODE_CARTRIDGE
+            )
+        elif self._mixed_cartridges:
             cartridge_frame_path = any_cartridge_frame(
                 (rom.get("console") for rom in roms), self.view_mode, compact=self.compact
             )
@@ -302,7 +317,8 @@ class RomGrid(Gtk.GridView):
             cartridge_frame_path = cartridge_frame_for(
                 console, self.view_mode, mixed_consoles=mixed_consoles, compact=self.compact
             )
-        self._shadow_pad = CARTRIDGE_SHADOW_PAD if cartridge_frame_path else 0
+        # A row keeps its thumbnail column: no shadow margin around it.
+        self._shadow_pad = CARTRIDGE_SHADOW_PAD if cartridge_frame_path and not self.compact else 0
         self._spacing = max(0, self._spacing - 2 * self._shadow_pad)
         # GtkGridView has no row/column spacing of its own: the horizontal gap
         # comes from a cell being one gap wider than the card centred in it,
@@ -349,6 +365,9 @@ class RomGrid(Gtk.GridView):
             fit_titles=bool(self.ui_settings.get("big_picture")),
             table_columns=table_columns,
             column_groups=column_groups,
+            table_art=table_art,
+            title_chars=title_chars,
+            column_widths=column_widths,
             metadata_value=_cell_value(game_info, achievements),
             # RetroAchievements on the cards (issue 1026); None when off.
             achievements=achievements.progress_for if achievements is not None else None,

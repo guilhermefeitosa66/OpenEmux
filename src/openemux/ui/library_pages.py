@@ -21,20 +21,27 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk
+from gi.repository import Adw, GLib, Gtk, Pango
 
 from openemux.core.library_groups import group_roms_by_console
 from openemux.core.library_view import (
     SORT_RECENTLY_PLAYED,
+    TABLE_ART_NONE,
     TABLE_BADGES_WIDTH,
     parse_metadata_sort,
+    list_thumb_column_width,
+    normalize_zoom,
+    table_title_chars,
 )
+from openemux.core.paths import display_text
 from openemux.core.play_history import RECENT_LIMIT
 from openemux.core.systems import get_system_display_name
 from openemux.ui.console_icons import console_icon
+from openemux.ui.card_layout import FixedWidthCell
 from openemux.ui.grid import GRID_MARGIN, LIST_MARGIN, RomGrid
 from openemux.ui.grid_group import GridGroup, GridSection
 from openemux.ui.grid_selection import BandLayer
+from openemux.ui.rom_card import TITLE_GROUP
 from openemux.ui.grouped_scroll import GroupedScroll
 from openemux.ui.scopes import (
     ALL_CONSOLES_ID,
@@ -209,12 +216,18 @@ class LibraryPages:
         label = Gtk.Label(label=self.win.t("selection.select_all"))
         label.add_css_class("dim-label")
         label.add_css_class("caption")
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        header.add_css_class("toolbar")
+        label.set_xalign(0.0)
+        label.set_ellipsize(Pango.EllipsizeMode.END)
+        # Laid out like a row (issue 1039): the same spacing and inset, and
+        # "Select all" in a cell over the rows' art column, so Title and the
+        # columns start where their cells do.
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        header.add_css_class("table-header-row")
         header.set_margin_start(LIST_MARGIN)
         header.set_margin_end(LIST_MARGIN)
         header.append(check)
-        header.append(label)
+        art_cell = FixedWidthCell(label)
+        header.append(art_cell)
         # The Table's column headers (issue 1023): Title, then the metadata
         # columns the user picked, each a sort button. Filled by render().
         columns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -248,6 +261,7 @@ class LibraryPages:
         page.scroll = scroll
         page.header = header
         page.columns = columns
+        page.art_cell = art_cell
         page.master_check = check
         page.master_guard = [False]
         page.bios_banner = None
@@ -478,6 +492,7 @@ class LibraryPages:
             # The Table's columns, and the metadata itself while the page is
             # sorted by one of them (issue 1023).
             tuple(self.win.metadata.columns_for(display_settings)),
+            self.win.metadata.art_for(display_settings),
             self.win.game_metadata.revision
             if parse_metadata_sort(display_settings["sort_order"])
             else None,
@@ -516,8 +531,13 @@ class LibraryPages:
         # never the same width at the same character count otherwise.
         columns = win.metadata.columns_for(display_settings)
         self._column_groups = {
-            field: Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL) for field in columns
+            field: Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+            for field in list(columns) + [TITLE_GROUP]
         }
+        # The title column is as wide as the page's longest title, bounded
+        # (issue 1039), so the columns sit right after the names.
+        # Measured on the text the rows show, not the raw names.
+        self._title_chars = table_title_chars(display_text(rom.get("name", "")) for rom in roms)
         # Whatever the page showed before is let go of explicitly, textures
         # and entries included, rather than left for the garbage collector
         # to find the cycle (issue 900).
@@ -542,7 +562,17 @@ class LibraryPages:
         page.header.set_visible(grid.compact)
         if grid.compact:
             win.metadata.fill_header(
-                page.columns, columns, display_settings["sort_order"], self._column_groups
+                page.columns,
+                columns,
+                display_settings["sort_order"],
+                self._column_groups,
+                title_chars=self._title_chars,
+            )
+            # Over the rows' art column, the same width; hidden with it.
+            art_shown = win.metadata.art_for(display_settings) != TABLE_ART_NONE
+            page.art_cell.set_visible(art_shown)
+            page.art_cell.set_width(
+                list_thumb_column_width(normalize_zoom(display_settings.get("zoom")))
             )
         scroll.set_child(child)
         if console == win.current_console:
@@ -586,6 +616,9 @@ class LibraryPages:
             mixed_cartridges=mixed_cartridges,
             table_columns=win.metadata.columns_for(display_settings),
             column_groups=getattr(self, "_column_groups", None),
+            table_art=win.metadata.art_for(display_settings),
+            title_chars=getattr(self, "_title_chars", None),
+            column_widths=win.metadata.widths,
             game_info=win.game_metadata,
             achievements=_achievements_for(win),
             # A click opens the game's details on the desktop (issue 1040);
