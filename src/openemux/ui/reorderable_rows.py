@@ -108,15 +108,33 @@ class RowReorderer:
         self._rows[key] = row
         self._icons[key] = icon
         movable = count > 1
-        if movable:
-            row.add_prefix(self._make_handle())
-        if icon is not None:
-            row.add_prefix(icon())
+        prefix = self._make_prefix(icon, handle=movable)
+        if prefix is not None:
+            row.add_prefix(prefix)
         if not movable:
             return
         row.add_suffix(self._make_menu(row, key, index, count))
         row.add_controller(self._make_shortcuts(key))
         self._install_drag(row, key)
+
+    def _make_prefix(self, icon, handle=True):
+        """Handle, then the row's icon, as one prefix.
+
+        One widget rather than two ``add_prefix`` calls: libadwaita releases
+        disagree on whether a later prefix goes after or before the first,
+        and the handle has to start the row either way.
+        """
+        parts = []
+        if handle:
+            parts.append(self._make_handle())
+        if icon is not None:
+            parts.append(icon())
+        if not parts:
+            return None
+        box = Gtk.Box(spacing=12, valign=Gtk.Align.CENTER)
+        for part in parts:
+            box.append(part)
+        return box
 
     def _make_handle(self):
         handle = Gtk.Image.new_from_icon_name(DRAG_HANDLE_ICON)
@@ -254,10 +272,7 @@ class RowReorderer:
     def _drag_copy(self, row, key):
         """The row as it follows the pointer: a one-row boxed list, undimmed."""
         copy = Adw.ActionRow(title=row.get_title(), subtitle=row.get_subtitle())
-        copy.add_prefix(self._make_handle())
-        icon = self._icons.get(key)
-        if icon is not None:
-            copy.add_prefix(icon())
+        copy.add_prefix(self._make_prefix(self._icons.get(key)))
         box = Gtk.ListBox()
         box.add_css_class("boxed-list")
         box.add_css_class("reorder-drag-icon")

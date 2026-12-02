@@ -173,6 +173,17 @@ class TheRowsTests(unittest.TestCase):
         )
         self.assertEqual(_menu_actions(items.row("c")), ["reorder.top", "reorder.up"])
 
+    def test_the_handle_starts_the_row_before_its_icon(self):
+        items = _List(["a", "b"], icon=True)
+        images = [
+            w.get_icon_name() for w in _descendants(items.row("a")) if isinstance(w, Gtk.Image)
+        ]
+        self.assertEqual(images[:2], [DRAG_HANDLE_ICON, "folder-symbolic"])
+
+    def test_a_single_row_without_an_icon_gets_no_prefix(self):
+        items = _List(["a"])
+        self.assertEqual(_handles(items.row("a")), [])
+
     def test_a_menu_action_moves_the_row(self):
         items = _List(["a", "b", "c"])
         self.assertTrue(items.row("c").activate_action("reorder.top", None))
