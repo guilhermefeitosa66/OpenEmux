@@ -20476,7 +20476,7 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   `test_toggling_columns_applies_at_once_and_keeps_the_menu`); a `make devbox-shot` of the Table.
 - **Restore:** Untick the columns; return to the previous view mode.
 
-### RT-1332 — The Table's art column: Cover, Cartridge or none
+### RT-1350 — The Table's art column: Cover, Cartridge or none
 - **Area:** Game metadata
 - **Mode:** AUTO-UI
 - **Preconditions:** A console with a cartridge shell drawn (GBA) and covers synced; the Table view.
@@ -20494,7 +20494,7 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   `grep table_art ~/.openemux/config.yaml` reads `cartridge` after step 3.
 - **Restore:** Tick "Cover".
 
-### RT-1333 — The Table's columns sit right after the title, lined up with the header
+### RT-1351 — The Table's columns sit right after the title, lined up with the header
 - **Area:** Game metadata
 - **Mode:** AUTO-UI
 - **Preconditions:** The Table view with "Genre", "Region" and "Developer" ticked, a console with a
@@ -20512,7 +20512,7 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   and a `make devbox-shot`.
 - **Restore:** Restore the window size and the columns.
 
-### RT-1336 — Dragging a Table header's edge resizes the column
+### RT-1354 — Dragging a Table header's edge resizes the column
 - **Area:** Game metadata
 - **Mode:** AUTO-UI
 - **Preconditions:** The Table view with "Developer" ticked.
@@ -20533,7 +20533,7 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   ~/.openemux/config.yaml` after step 1.
 - **Restore:** Double-click every resized edge.
 
-### RT-1334 — A config from before the art column opens unchanged
+### RT-1352 — A config from before the art column opens unchanged
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
 - **Preconditions:** A `config.yaml` with `ui.table_columns` set and no `ui.table_art`.
@@ -20544,7 +20544,7 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Check:** `tests/test_config_accessors.py` (`test_table_art_defaults_to_the_cover_and_is_normalised`).
 - **Restore:** None.
 
-### RT-1335 — An AI agent sets the Table's art and columns
+### RT-1353 — An AI agent sets the Table's art and columns
 - **Area:** AI agents (MCP)
 - **Mode:** AUTO-SUITE
 - **Preconditions:** "Allow AI agents to control OpenEmux" on, an MCP client connected.
