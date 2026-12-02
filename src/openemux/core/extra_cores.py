@@ -200,7 +200,9 @@ class ExtraCoreInstaller:
         digest = hashlib.sha256()
         keep = False
         try:
-            with self._open(url) as response, os.fdopen(handle_fd, "wb") as handle:
+            # The descriptor is wrapped first, so a request that fails still
+            # closes it: Windows cannot delete a file that is held open.
+            with os.fdopen(handle_fd, "wb") as handle, self._open(url) as response:
                 while True:
                     if cancel_event is not None and cancel_event.is_set():
                         return CANCELLED, None
