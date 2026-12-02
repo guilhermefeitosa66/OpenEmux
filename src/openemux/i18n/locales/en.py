@@ -213,6 +213,7 @@ TRANSLATIONS = {
     "shortcuts.zoom_in": "Larger thumbnails",
     "shortcuts.zoom_out": "Smaller thumbnails",
     "shortcuts.zoom_reset": "Reset thumbnail size",
+    "shortcuts.zoom_wheel": "Ctrl + mouse wheel: change thumbnail size",
     "shortcuts.open_rom": "Play the focused game",
     "shortcuts.context_menu": "Open the game's context menu",
     "shortcuts.favorite": "Toggle favorite",

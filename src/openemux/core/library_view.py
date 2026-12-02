@@ -6,6 +6,8 @@ is the vocabulary (which modes exist, which one a config means) and the sizing
 each mode implies.
 """
 
+import math
+
 from openemux.core.game_metadata import TABLE_FIELDS
 from openemux.core.library_search import fold
 
@@ -272,6 +274,53 @@ def zoom_step(value, delta):
 def can_zoom(value, delta):
     """False when a step would fall off the end (used to dim the buttons)."""
     return zoom_step(value, delta) != normalize_zoom(value)
+
+
+#: How much scroll makes one zoom step with Ctrl held (issue 1045): a wheel
+#: reports 1.0 per notch, a touchpad reports pixels of finger travel.
+WHEEL_NOTCH = 1.0
+SURFACE_NOTCH = 60.0
+
+#: How far a pinch has to spread (or close) for one zoom step: about the gap
+#: between two neighbouring ``ZOOM_LEVELS``.
+PINCH_STEP_RATIO = 1.25
+
+
+class ScrollZoomAccumulator:
+    """Turn Ctrl+scroll deltas into whole zoom steps (issue 1045).
+
+    A wheel notch is one step; a touchpad sends many small deltas, which add
+    up here until they are worth a notch, so a swipe does not race through
+    every level. Scrolling up (negative ``dy``) zooms in.
+    """
+
+    def __init__(self):
+        self.pending = 0.0
+
+    def reset(self):
+        self.pending = 0.0
+
+    def feed(self, dy, notch):
+        """The signed number of steps ``dy`` completes, the rest kept."""
+        if self.pending * dy < 0:
+            # Turning back starts the count afresh.
+            self.pending = 0.0
+        self.pending += dy
+        steps = _whole(self.pending / notch)
+        self.pending -= steps * notch
+        return -steps
+
+
+def pinch_steps(scale, ratio=PINCH_STEP_RATIO):
+    """The signed whole zoom steps a pinch's cumulative ``scale`` is worth."""
+    if scale <= 0:
+        return 0
+    return _whole(math.log(scale) / math.log(ratio))
+
+
+def _whole(value):
+    """``value`` truncated toward zero, forgiving float dust (ten 0.1s are 1)."""
+    return int(value + math.copysign(1e-9, value))
 
 
 def zoom_percent(value):

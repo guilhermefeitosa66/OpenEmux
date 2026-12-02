@@ -213,6 +213,7 @@ TRANSLATIONS = {
     "shortcuts.zoom_in": "பெரிய சிறுபடங்கள்",
     "shortcuts.zoom_out": "சிறிய சிறுபடங்கள்",
     "shortcuts.zoom_reset": "சிறுபட அளவை மீட்டமை",
+    "shortcuts.zoom_wheel": "Ctrl + சுட்டி உருளை: சிறுபட அளவை மாற்று",
     "shortcuts.open_rom": "குவிந்துள்ள விளையாட்டை விளையாடு",
     "shortcuts.context_menu": "விளையாட்டின் சூழல் மெனுவைத் திற",
     "shortcuts.favorite": "பிடித்ததை நிலைமாற்று",

@@ -212,6 +212,7 @@ TRANSLATIONS = {
     "shortcuts.zoom_in": "サムネイルを大きく",
     "shortcuts.zoom_out": "サムネイルを小さく",
     "shortcuts.zoom_reset": "サムネイルの大きさをリセット",
+    "shortcuts.zoom_wheel": "Ctrl + マウスホイール: サムネイルの大きさを変更",
     "shortcuts.open_rom": "選択中のゲームをプレイ",
     "shortcuts.context_menu": "ゲームのコンテキストメニューを開く",
     "shortcuts.favorite": "お気に入りを切り替え",
