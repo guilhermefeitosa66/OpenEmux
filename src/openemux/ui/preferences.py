@@ -57,7 +57,7 @@ from openemux.core.controller_layouts import layout_for
 from openemux.core.input_capture import InputCaptureSession
 from openemux.core.input_held import HeldKeys, key_token, lit_actions
 from openemux.core.input_tuning import INPUT_TUNING
-from openemux.core.shaders import normalize_shader_id
+from openemux.core.shaders import normalize_shader_id, resolve_default_shader_id
 from openemux.core.mcp.launch import client_setups, package_kind, server_command
 from openemux.core.share.identity import default_device_name
 from openemux.ui.theme_picker import ThemePicker
@@ -1946,19 +1946,6 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         )
         self._sort_combo.connect("notify::selected", self._on_sort_order_changed)
         appearance.add(self._sort_combo)
-
-        self._show_all_switch = Adw.SwitchRow(title=self.t("settings.shaders.show_all"))
-        self._show_all_switch.set_active(
-            self.config.get_shader_settings().get("show_all_shaders", False)
-        )
-        self._show_all_switch.connect("notify::active", self._on_show_all_toggled)
-        appearance.add(self._show_all_switch)
-
-        restore_row = Adw.ActionRow(title=self.t("settings.shaders.restore_defaults"))
-        restore_row.set_activatable(True)
-        restore_row.add_prefix(Gtk.Image.new_from_icon_name("edit-undo-symbolic"))
-        restore_row.connect("activated", lambda _r: self._restore_shader_defaults())
-        appearance.add(restore_row)
         page.add(appearance)
 
         # Windowed or fullscreen, for every game (issue #505). Read at each
@@ -1998,13 +1985,109 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         game_bar.add(self._translucent_bar_row)
         page.add(game_bar)
 
-        page.add(self._build_bezels_group())
+        # The two per-console lists are long, so each lives on a subpage of
+        # its own, reached from a row that sums it up (issue 1046). Built
+        # here, once, and pushed when the row is activated.
+        self._bezels_subpage = self._build_subpage(
+            self.t("prefs.nav.bezels"), [self._build_bezels_group()]
+        )
+        self._shaders_subpage = self._build_subpage(
+            self.t("prefs.nav.shaders"), self._build_shaders_groups()
+        )
+        per_console = Adw.PreferencesGroup(title=self.t("prefs.group.per_console"))
+        self._bezels_nav_row = self._subpage_row(
+            "prefs.nav.bezels", "video-display-symbolic", self._bezels_subpage
+        )
+        per_console.add(self._bezels_nav_row)
+        self._shaders_nav_row = self._subpage_row(
+            "prefs.nav.shaders", "applications-graphics-symbolic", self._shaders_subpage
+        )
+        per_console.add(self._shaders_nav_row)
+        page.add(per_console)
+        self._refresh_video_summaries()
+        return page
+
+    def _build_subpage(self, title, groups):
+        """A subpage of the dialog: a header bar with a back button over
+        ``groups``, laid out like any other preferences page."""
+        content = Adw.PreferencesPage()
+        for group in groups:
+            content.add(group)
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(Adw.HeaderBar())
+        toolbar.set_content(content)
+        return Adw.NavigationPage(title=title, child=toolbar)
+
+    def _subpage_row(self, title_key, icon_name, subpage):
+        row = Adw.ActionRow(title=self.t(title_key))
+        row.set_activatable(True)
+        row.add_prefix(Gtk.Image.new_from_icon_name(icon_name))
+        row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        row.connect("activated", lambda _r: self._open_subpage(subpage))
+        return row
+
+    def _open_subpage(self, subpage):
+        # A page still on the stack (a double activation, or the pop not yet
+        # finished) cannot be pushed a second time.
+        if subpage.get_parent() is None:
+            self.push_subpage(subpage)
+
+    def _bezel_summary(self):
+        count = sum(
+            1 for row in self._bezel_rows.values() if row._bezel_mode != bezels.NONE
+        )
+        if count == 0:
+            return self.t("settings.bezels.summary.none")
+        if count == 1:
+            return self.t("settings.bezels.summary.one")
+        return self.t("settings.bezels.summary.many", count=count)
+
+    def _shader_summary(self):
+        # One read of shaders.config, not one per console: this runs after
+        # every row change.
+        overrides = self.config.get_shader_settings().get("console_overrides") or {}
+        count = sum(
+            1
+            for console_id in SYSTEM_IDS
+            if overrides.get(console_id)
+            and normalize_shader_id(overrides[console_id])
+            != resolve_default_shader_id(console_id)
+        )
+        if count == 0:
+            return self.t("settings.shaders.summary.default")
+        if count == 1:
+            return self.t("settings.shaders.summary.one")
+        return self.t("settings.shaders.summary.many", count=count)
+
+    def _refresh_video_summaries(self):
+        # Called by every change below; the rows exist once the page is built.
+        if getattr(self, "_shaders_nav_row", None) is None:
+            return
+        self._bezels_nav_row.set_subtitle(self._bezel_summary())
+        self._shaders_nav_row.set_subtitle(self._shader_summary())
+
+    def _build_shaders_groups(self):
+        """The Shaders subpage: the options that act on the whole list, then
+        one row per console."""
+        options = Adw.PreferencesGroup()
+        self._show_all_switch = Adw.SwitchRow(title=self.t("settings.shaders.show_all"))
+        self._show_all_switch.set_active(
+            self.config.get_shader_settings().get("show_all_shaders", False)
+        )
+        self._show_all_switch.connect("notify::active", self._on_show_all_toggled)
+        options.add(self._show_all_switch)
+
+        restore_row = Adw.ActionRow(title=self.t("settings.shaders.restore_defaults"))
+        restore_row.set_activatable(True)
+        restore_row.add_prefix(Gtk.Image.new_from_icon_name("edit-undo-symbolic"))
+        restore_row.connect("activated", lambda _r: self._restore_shader_defaults())
+        options.add(restore_row)
+        self._restore_shaders_row = restore_row
 
         self._shaders_group = Adw.PreferencesGroup(title=self.t("prefs.group.shaders"))
-        page.add(self._shaders_group)
         self._shader_rows = []
         self._rebuild_shader_rows()
-        return page
+        return [options, self._shaders_group]
 
     # ----- bezels (issue #507) ---------------------------------------------
     def _build_bezels_group(self):
@@ -2077,6 +2160,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self.config.set_bezel_for_console(console_id, mode)
         row._bezel_mode = mode
         self._refresh_bezel_row(row, console_id)
+        self._refresh_video_summaries()
 
     def _dialog_parent(self):
         """The window a file picker belongs to.
@@ -2120,6 +2204,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         row._bezel_mode = bezels.CUSTOM
         row.set_selected(bezels.BEZEL_MODES.index(bezels.CUSTOM))
         self._refresh_bezel_row(row, console_id)
+        self._refresh_video_summaries()
 
     def _shader_options_for_console(self, console_id):
         show_all = bool(self._show_all_switch.get_active())
@@ -2150,12 +2235,14 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             row.connect("notify::selected", self._on_shader_changed, console_id)
             self._shaders_group.add(row)
             self._shader_rows.append(row)
+        self._refresh_video_summaries()
 
     def _on_shader_changed(self, row, _param, console_id):
         ids = getattr(row, "_shader_ids", [])
         idx = row.get_selected()
         if 0 <= idx < len(ids):
             self.config.set_shader_for_console(console_id, normalize_shader_id(ids[idx]))
+            self._refresh_video_summaries()
 
     def _on_show_all_toggled(self, switch, _param):
         self.config.set_show_all_shaders(switch.get_active())

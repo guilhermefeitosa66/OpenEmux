@@ -2518,7 +2518,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 ### RT-330 — A console's shader keeps its quality with the bar
 - **Area:** Launch
 - **Mode:** MANUAL
-- **Preconditions:** A console with a shader chosen in "Settings" → "Video" — `geom-crt` on SFC and
+- **Preconditions:** A console with a shader chosen in "Settings" → "Video" → "Shaders" — `geom-crt` on SFC and
   `dot` on GBA are the ones this was found with.
 - **Steps:**
   1. Launch a game on each; look closely at the scanlines / dot grid with the bar shown.
@@ -2662,7 +2662,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-SUITE
 - **Preconditions:** None.
 - **Steps:**
-  1. Open "Settings" → "Video" and find the "Bezels" group, between "In-Game Bar" and "Shaders".
+  1. Open "Settings" → "Video" and click the "Bezels" row in the "Per Console" group (issue 1046).
   2. Look at which consoles it lists, then set "MD — Mega Drive" to "Simple".
   3. Close and reopen "Settings".
 - **Expected:** Every row reads "None" on a fresh config. There are rows for the home consoles (FC,
@@ -2676,7 +2676,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 ### RT-344 — The simple bezel frames a 4:3 game and follows the bar
 - **Area:** Launch
 - **Mode:** MANUAL
-- **Preconditions:** A working MD core and ROM; "Settings" → "Video" → "Bezels" → MD set to
+- **Preconditions:** A working MD core and ROM; "Settings" → "Video" → "Bezels" (the row, then the subpage) → MD set to
   "Simple"; the game window 16:9 (its default shape).
 - **Steps:**
   1. Launch the MD game.
@@ -2721,8 +2721,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 ### RT-346 — A bezel with the semi-transparent bar and with a shader
 - **Area:** Launch
 - **Mode:** MANUAL
-- **Preconditions:** MD set to "Simple" in "Bezels" and to a shader (e.g. `zfast-crt`) in
-  "Shaders".
+- **Preconditions:** MD set to "Simple" in "Settings" → "Video" → "Bezels" and to a shader (e.g.
+  `zfast-crt`) in "Settings" → "Video" → "Shaders".
 - **Steps:**
   1. Launch an MD game; then turn "Semi-transparent control bar" on and launch it again.
 - **Expected:** With the shader, the CRT effect is drawn inside the frame's hole only and the frame
@@ -4409,7 +4409,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Shaders
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none (works on a copy).
-- **Steps:** As a QA person: pick a shader for a console in "Settings" → "Video" and confirm it is
+- **Steps:** As a QA person: pick a shader for a console in "Settings" → "Video" → "Shaders" and confirm it is
   remembered.
 - **Expected:** The choice is written to `shaders.config` and read back identically.
 - **Check:**
@@ -4433,7 +4433,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** MANUAL
 - **Preconditions:** RT-062 works.
 - **Steps:**
-  1. Set a visually obvious shader (a CRT one) for a console in "Settings" → "Video".
+  1. Set a visually obvious shader (a CRT one) for a console in "Settings" → "Video" → "Shaders".
   2. Launch a game on that console.
 - **Expected:** The rendered image shows the shader effect.
 - **Check:** human only.
@@ -21422,6 +21422,31 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
   details page.
 - **Check:** `tests/test_rom_card_widget.py` (`ClickingACardTests`), `tests/test_grid_widget.py`
   (`test_alt_return_opens_the_game_details`); launching itself is human only (RT-083).
+
+### RT-1365 — Bezels and Shaders open on subpages of Video, with a summary
+- **Area:** Settings
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A fresh config (no bezel, every shader at its default).
+- **Steps:**
+  1. Open "Settings" → "Video".
+  2. Click "Bezels"; set "MD — Mega Drive" to "Simple"; press the back arrow.
+  3. Click "Shaders"; change "SFC — Super Nintendo" to another shader; press the back arrow.
+  4. Click "Shaders" again; click "Restore defaults"; go back.
+  5. In "Shaders", turn "Show all shaders" on; close "Settings" and open it again.
+  6. Type "shader" in the search of "Settings", then "bezel".
+- **Expected:** 1: the page holds "Appearance" (View mode, Sort order), "Game Window", "In-Game Bar"
+  and "Per Console", with a "Bezels" row reading "Off for every console" and a "Shaders" row reading
+  "Default for every console", each with an arrow; no per-console list on the page (issue 1046).
+  2: a "Bezels" subpage with a back arrow holds the description, one row per 4:3 console and the
+  footer; back on Video the row reads "On for 1 console". 3: the "Shaders" subpage has "Show all
+  shaders" and "Restore defaults" above the per-console list; back on Video the row reads "Changed
+  for 1 console". 4: a toast says the defaults are back; the row reads "Default for every
+  console". 5: the switch is still on and the list is longer. 6: the search lists the "Shaders" and
+  "Bezels" rows of Video (picking one lands on the row; activating it opens the subpage); a console
+  name no longer finds a bezel or shader row.
+- **Check:** suite file `tests/test_preferences.py` (`TheVideoSubpagesTests`, `BezelRowsTests`,
+  `TheVideoPageTests`); the search is human only.
+- **Restore:** set MD back to "None"; turn "Show all shaders" off.
 
 ## Android — Cheats per game
 
