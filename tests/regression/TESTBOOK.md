@@ -21434,7 +21434,7 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
   4. Click "Shaders" again; click "Restore defaults"; go back.
   5. In "Shaders", turn "Show all shaders" on; close "Settings" and open it again.
   6. Type "shader" in the search of "Settings", then "bezel".
-- **Expected:** 1: the page holds "Appearance" (View mode, Sort order), "Launch Mode", "In-Game Bar"
+- **Expected:** 1: the page holds "Appearance" (View mode, Sort order), "Game Window", "In-Game Bar"
   and "Per Console", with a "Bezels" row reading "Off for every console" and a "Shaders" row reading
   "Default for every console", each with an arrow; no per-console list on the page (issue 1046).
   2: a "Bezels" subpage with a back arrow holds the description, one row per 4:3 console and the
