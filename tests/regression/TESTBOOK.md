@@ -4702,7 +4702,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `tests/test_window.py` (`TheMissingCoreRepairTests.test_what_each_outcome_says`).
 
 
-### RT-1365 — Settings opens with no perceptible delay
+### RT-1367 — Settings opens with no perceptible delay
 - **Area:** Settings
 - **Mode:** MANUAL
 - **Preconditions:** App running on a real library (dozens of consoles, cores installed).
@@ -4724,9 +4724,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:**
   1. Open "Settings" (it lands on "Library").
   2. Wait a second, click the search button in the dialog header and type "Verify cores".
-  3. Clear the search and type "Show all shaders".
+  3. Clear the search and type "Resume where I left off".
 - **Expected:** The first search lists the "Verify cores" row of the "System" page, the second the
-  "Show all shaders" row of the "Video" page, although neither page was opened.
+  "Resume where I left off" row of the "Video" page, although neither page was opened.
 - **Check:** One screenshot per search, each showing the result row with its page name ("System",
   "Video") under it; log gained no `Traceback`.
 

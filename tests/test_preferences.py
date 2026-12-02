@@ -1983,7 +1983,7 @@ class TheVideoSubpagesTests(_PreferencesCase):
         self.assertEqual(self.pushed, [])
 
     def test_the_real_dialog_takes_the_subpage(self):
-        prefs = OpenEmuxPreferences(self.win)
+        prefs = _built_preferences(self.win)
         prefs._shaders_nav_row.emit("activated")
         self.assertIsNotNone(prefs._shaders_subpage.get_parent())
         self.assertTrue(prefs.pop_subpage())
@@ -2035,7 +2035,7 @@ class TheVideoSubpagesTests(_PreferencesCase):
 
     def test_restoring_the_defaults_resets_the_summary(self):
         self.config.set_shader_for_console("SFC", "not-in-the-catalog")
-        prefs = OpenEmuxPreferences(self.win)
+        prefs = _built_preferences(self.win)
         self.assertEqual(
             prefs._shaders_nav_row.get_subtitle(), "settings.shaders.summary.one"
         )
