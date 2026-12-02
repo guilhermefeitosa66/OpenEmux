@@ -281,6 +281,21 @@ class TheSettingsRows(_DetailsCase):
         page.load(self.game)
         self.assertEqual(page.core_row.value_label.get_label(), self.said("context.core.none"))
 
+    def test_an_optional_core_is_offered_and_saved_once_downloaded(self):
+        # Issue 1025.
+        offered = [mock.Mock(filename="pokedaisy_libretro.so", display_name="PokeDaisy · download")]
+        page = self.open()
+        with mock.patch.object(self.win.core_catalog, "downloadable_for_console", return_value=offered):
+            page.core_row.emit("clicked")
+        self.assertEqual(self.ids()[-1], "pokedaisy_libretro.so")
+        with mock.patch.object(self.win, "core_needs_download", return_value=True), mock.patch.object(
+            self.win, "set_rom_core"
+        ) as set_core, mock.patch.object(page, "_sync_settings") as sync:
+            self.pick("pokedaisy_libretro.so")
+            sync.reset_mock()
+            set_core.call_args.kwargs["on_done"](True)
+        sync.assert_called_once()
+
     def test_the_shader_chooser_writes_the_per_game_shader(self):
         page = self.open()
         shaders = self.win.shader_catalog

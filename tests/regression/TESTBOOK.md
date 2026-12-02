@@ -20669,3 +20669,93 @@ Android device, so these are `MANUAL` (the logic is in openemux-android's `GameI
 - **Expected:** Every game, favorite, color, play time and cover is there; the library opens on
   Cartridges; every "Metadata" row says "Empty".
 - **Check:** human only; `GameInfoTest.aMetaJsonFromBeforeOrWithJunkInItOpensIntact`.
+## Optional cores: PokeDaisy (issue 1025)
+
+PokeDaisy's libretro cores (GB/GBC, GBA, NDS) are built from source in `openemux-cores` and
+downloaded only when a user chooses one. Never Automatic, never fetched at first boot.
+
+### RT-1299 — A not-installed PokeDaisy core is offered in the core pickers
+- **Area:** Optional cores
+- **Mode:** AUTO-SUITE
+- **Preconditions:** No `pokedaisy_*_libretro` file in the cores folder.
+- **Steps:**
+  1. Right-click a Game Boy Advance game and open "Core".
+  2. Open "Preferences" › "Cores" and the "Game Boy Advance" row; then the console's right-click
+     menu in the sidebar › "Core"; then the game's details and Big Picture's core choosers.
+- **Expected:** Each list ends with "PokeDaisy (Game Boy Advance) · download", after the installed
+  cores. "Automatic" still names an installed core. Game Boy and Game Boy Color list
+  "PokeDaisy (Game Boy, Game Boy Color) · download"; Nintendo DS lists
+  "PokeDaisy (Nintendo DS) · download"; other consoles list none.
+- **Check:** `tests/test_cores.py` (`OptionalCoresInThePickersTests`), `tests/test_rom_context.py`,
+  `tests/test_preferences.py`, `tests/test_console_sidebar.py`, `tests/test_game_details.py`,
+  `tests/test_bigpicture_details.py`, `tests/test_bigpicture_settings.py`.
+
+### RT-1300 — Choosing it downloads, verifies and installs it, then saves the choice
+- **Area:** Optional cores
+- **Mode:** MANUAL
+- **Preconditions:** Online; RT-1299's state.
+- **Steps:**
+  1. In a GBA game's right-click menu › "Core", choose "PokeDaisy (Game Boy Advance) · download".
+- **Expected:** The banner shows "Downloading PokeDaisy (Game Boy Advance)…" with "Cancel"; then the
+  toast "PokeDaisy (Game Boy Advance) installed" and the toast that the game's core was set. The
+  cores folder now has `pokedaisy_gba_libretro.so` and `.info`, and `extra_cores.json` in the
+  config folder names its release and SHA-256. The menu shows "PokeDaisy (Game Boy Advance)" checked.
+- **Check:** human only; logic in `tests/test_extra_cores.py`, `tests/test_window_extra_cores.py`.
+- **Restore:** set the game back to "Automatic" and delete the two `pokedaisy_gba_libretro` files.
+
+### RT-1301 — A game set to a missing PokeDaisy core gets it at launch
+- **Area:** Optional cores
+- **Mode:** MANUAL
+- **Preconditions:** A GBA game set to PokeDaisy (RT-1300); then delete `pokedaisy_gba_libretro.so`
+  from the cores folder.
+- **Steps:**
+  1. Launch the game.
+- **Expected:** The launch banner reads "Preparing Game Boy Advance…" while the core comes down; then
+  RetroArch opens with PokeDaisy. With a Pokémon ROM, "L2" opens the companion.
+- **Check:** human only; `tests/test_window_extra_cores.py` (`LaunchingOnAnOptionalCoreTests`).
+
+### RT-1302 — A failed download or a bad checksum keeps the previous core
+- **Area:** Optional cores
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Offline (or a manifest whose SHA-256 does not match).
+- **Steps:**
+  1. Choose "PokeDaisy (Game Boy Advance) · download" in "Preferences" › "Cores".
+  2. Launch a game set to a missing PokeDaisy core.
+- **Expected:** 1: the toast "Could not download PokeDaisy (Game Boy Advance). The game keeps its
+  previous core." (or "… failed its checksum and was not installed."), the row goes back to its
+  previous value, nothing is written to the cores folder. 2: the same message, and the game does
+  not start.
+- **Check:** `tests/test_extra_cores.py`, `tests/test_window_extra_cores.py`,
+  `tests/test_preferences.py`, `tests/test_game_session.py`.
+
+### RT-1303 — An installed PokeDaisy core is updated when a new build is published
+- **Area:** Optional cores
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A PokeDaisy core installed from an older `openemux-cores` release.
+- **Steps:**
+  1. Start OpenEmux online.
+- **Expected:** In the background, the core is replaced by the build the latest manifest names
+  (verified first); with no PokeDaisy core installed, no request is made.
+- **Check:** `tests/test_extra_cores.py` (`RecordAndUpdateTests`), `tests/test_window_extra_cores.py`
+  (`KeepingThemUpToDateTests`).
+
+### RT-1304 — About credits PokeDaisy with its attribution
+- **Area:** Optional cores
+- **Mode:** AUTO-UI
+- **Preconditions:** None.
+- **Steps:**
+  1. Open the main menu › "About OpenEmux" › "Credits"; then "Legal".
+- **Expected:** "Optional cores" lists "Based on PokeDaisy by Lidor Itzhari - …" linking to
+  https://github.com/lidor30/pokedaisy; "Legal" has a "PokeDaisy" section starting with
+  "Based on PokeDaisy by Lidor Itzhari - https://github.com/lidor30/pokedaisy".
+- **Check:** `make devbox-shot` of both pages; `tests/test_window.py`.
+
+### RT-1305 — First boot and Automatic never fetch PokeDaisy
+- **Area:** Optional cores
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A fresh config.
+- **Steps:**
+  1. Finish the first boot and let the background core download run.
+- **Expected:** No `pokedaisy_*` file arrives; "Automatic" for GB, GBC, GBA and NDS names the usual
+  cores.
+- **Check:** `tests/test_extra_cores.py` (`test_never_an_automatic_candidate`).

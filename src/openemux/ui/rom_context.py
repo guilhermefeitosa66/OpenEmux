@@ -206,7 +206,9 @@ class RomContextMenuServices:
             ),
             SEPARATOR,
         ]
-        for core in cores:
+        # Optional cores not downloaded yet go last; choosing one fetches it
+        # (issue 1025).
+        for core in cores + catalog.downloadable_for_console(console):
             checked = override == core.filename
             entries.append(
                 (

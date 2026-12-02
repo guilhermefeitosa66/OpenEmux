@@ -51,6 +51,9 @@ STORE_FILENAMES = {
     "bios": "bios",
     "shaders": "shaders.config",
     "cores": "cores.config",
+    # Which optional cores (issue 1025) came from which openemux-cores
+    # release, and their SHA-256: how a start knows one is out of date.
+    "extra_cores": "extra_cores.json",
     "cartridge_colors": "cartridge_colors.config",
     "core_options": "core_options.config",
     "achievements": "cheevos.config",

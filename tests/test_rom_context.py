@@ -27,11 +27,15 @@ class _Core:
 
 
 class _CoreCatalog:
-    def __init__(self, cores=()):
+    def __init__(self, cores=(), downloadable=()):
         self._cores = list(cores)
+        self._downloadable = list(downloadable)
 
     def cores_for_console(self, _console):
         return list(self._cores)
+
+    def downloadable_for_console(self, _console):
+        return list(self._downloadable)
 
     def display_name_for(self, filename):
         for core in self._cores:
@@ -256,6 +260,15 @@ class CoreSubmenuTests(unittest.TestCase):
     def test_every_installed_core_is_listed_by_display_name(self):
         submenu = _by_title(self._services().build_submenus(ROM), "context.core")
         self.assertEqual(_labels(submenu)[1:], ["Snes9x", "bsnes"])
+
+    def test_optional_cores_not_downloaded_yet_close_the_list(self):
+        # Issue 1025: choosing one downloads it, through the window.
+        cores = [_Core("snes9x_libretro.so", "Snes9x")]
+        catalog = _CoreCatalog(cores, downloadable=[_Core("pokedaisy_libretro.so", "PokeDaisy · download")])
+        submenu = _by_title(
+            self._services(core_catalog=catalog).build_submenus(ROM), "context.core"
+        )
+        self.assertEqual(_labels(submenu)[1:], ["Snes9x", "PokeDaisy · download"])
 
     def test_picking_automatic_clears_the_override(self):
         window = _Window(core_catalog=_CoreCatalog([_Core("snes9x_libretro.so", "S")]))

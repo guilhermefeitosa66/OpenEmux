@@ -111,6 +111,21 @@ class ThePerGameSettingsTests(_DetailsCase):
         self.assertEqual(dialog.core_row.get_selected(), 0)
         self.assertFalse(dialog.core_row.reset_button.get_visible())
 
+    def test_an_optional_core_is_offered_and_the_row_rebuilt_once_it_is_settled(self):
+        # Issue 1025: PokeDaisy is listed before it is downloaded; picking it
+        # waits for the download, and the row then shows what was kept.
+        offered = [mock.Mock(filename="pokedaisy_libretro.so", display_name="PokeDaisy · download")]
+        with mock.patch.object(self.win.core_catalog, "downloadable_for_console", return_value=offered):
+            dialog = self.dialog()
+            last = dialog.core_row.get_model().get_n_items() - 1
+            self.assertEqual(dialog.core_row.get_model().get_string(last), "PokeDaisy · download")
+            with mock.patch.object(self.win, "core_needs_download", return_value=True), mock.patch.object(
+                self.win, "set_rom_core"
+            ) as set_core, mock.patch.object(dialog, "_sync_settings") as sync:
+                dialog.core_row.set_selected(last)
+                set_core.call_args.kwargs["on_done"](False)
+        sync.assert_called_once()
+
     def test_a_notification_that_changes_nothing_writes_nothing(self):
         # GTK may echo notify::selected after the row was rebuilt; the
         # handlers compare with what is stored before writing.

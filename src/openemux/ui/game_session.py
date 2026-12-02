@@ -18,6 +18,7 @@ import logging
 import threading
 from pathlib import Path
 
+from openemux.core.extra_cores import is_extra_core
 from openemux.core.play_history import format_play_time
 from openemux.core.systems import get_system_display_name
 
@@ -194,10 +195,18 @@ class GameSession:
         def _work():
             try:
                 state = self.win.prepare_console_core(
-                    rom["console"], on_progress=_progress, cancel_event=cancel_event
+                    rom["console"],
+                    on_progress=_progress,
+                    cancel_event=cancel_event,
+                    rom_path=rom["path"],
                 )
                 if state == "cancelled":
                     result = (False, None)
+                elif state == "mismatch":
+                    # An optional core that failed its checksum (issue 1025).
+                    result = (False, self.win.t("toast.extra_core.mismatch", core=self._core_name(rom)))
+                elif state == "failed" and is_extra_core(self.win._chosen_core(rom["console"], rom["path"])):
+                    result = (False, self.win.t("toast.extra_core.failed", core=self._core_name(rom)))
                 elif state == "failed":
                     result = (
                         False,
@@ -471,6 +480,12 @@ class GameSession:
             if rom.get("path"):
                 self.win.on_game_ended(rom)
         return True
+
+    def _core_name(self, rom):
+        """The name of the core the user chose for ``rom``, for a message."""
+        return self.win.core_catalog.display_name_for(
+            self.win._chosen_core(rom["console"], rom["path"])
+        )
 
     def _splash(self):
         """Big Picture's launch splash, while the mode is on; else None."""

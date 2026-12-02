@@ -16,6 +16,15 @@ from gi.repository import Gtk, Adw, Gdk, GLib, Gio, GObject, Pango
 from openemux.core.appimage_env import host_env
 from openemux.core.bios_manager import find_missing_required_for_core, get_console_bios_dir
 from openemux.core.cores import CoreCatalog
+from openemux.core.extra_cores import (
+    CANCELLED as EXTRA_CANCELLED,
+    MISMATCH as EXTRA_MISMATCH,
+    POKEDAISY_ATTRIBUTION,
+    READY as EXTRA_READY,
+    ExtraCoreInstaller,
+    is_extra_core,
+)
+from openemux.core.retroarch_buildbot_updater import RetroArchBuildbotUpdater
 from openemux.core.first_boot import FirstBootBootstrapper, _first_failure_reason
 from openemux.core.library_view import (
     DEFAULT_ZOOM,
@@ -211,6 +220,14 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             project_root=self.project_root,
             cache_file=self.config_manager.config_dir / "cores_catalog.json",
         )
+        self.core_catalog.downloadable_label = lambda name: self.t("core.extra.pending", name=name)
+        self.core_catalog.offer_downloads = self._extra_core_installer().available()
+        # The latest choice asked for per console or game: a download that
+        # ends after the user picked something else must not overwrite it.
+        self._core_choice_seq = {}
+        # Optional cores being downloaded now, by filename (issue 1025): a
+        # second pick of the same one waits for the first.
+        self._extra_core_jobs = {}
         # One preset index per process, cached beside the config (issue
         # 904): the launcher used to build its own by walking the shader
         # packs on the first launch.
@@ -367,6 +384,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if not self._start_core_repair():
             self._start_deferred_asset_download()
         self._start_update_check()
+        self._start_extra_core_update()
         GLib.timeout_add_seconds(1, self.game.poll)
         # `--big-picture`, or the setting: into the couch layout once the
         # window is on screen, so the fullscreen request has a surface.
@@ -385,15 +403,32 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.covers_banner.set_revealed(False)
         self._start_cover_sync(scope="all", selected_console=None)
 
-    def prepare_console_core(self, console, on_progress=None, cancel_event=None):
+    def prepare_console_core(self, console, on_progress=None, cancel_event=None, rom_path=None):
         """Have a core for ``console`` before a launch, fetching it when none is there.
 
         ``"ready"`` when the launcher resolves one (or just downloaded one),
         ``"cancelled"`` or ``"failed"`` otherwise (issue 909). Called from
         the session's launch worker, never on the main thread.
+
+        A game or console set to an optional core that is not on disk gets it
+        first (issue 1025); that download failing answers ``"failed"`` or
+        ``"mismatch"``, and the game does not start on some other core.
         """
         launcher = self.runtime_manager.retroarch_launcher
-        if launcher.resolve_core_path(console):
+        chosen = self._chosen_core(console, rom_path)
+        if is_extra_core(chosen) and not launcher.resolve_core_file(chosen):
+            state = self._extra_core_installer().install(
+                chosen, on_progress=on_progress, cancel_event=cancel_event
+            )
+            if state in (EXTRA_CANCELLED, EXTRA_MISMATCH):
+                return state
+            if state == EXTRA_READY:
+                self.core_catalog.refresh()
+            elif state == "failed":
+                return state
+            # Unavailable here (no build for this machine, downloads off): the
+            # launcher passes over a missing choice, as for any other core.
+        if launcher.resolve_core_path(console, rom_path):
             return "ready"
         state = FirstBootBootstrapper(self.config_manager).download_console_core(
             console, on_progress=on_progress, cancel_event=cancel_event
@@ -403,6 +438,132 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # through it (issue 908).
             self.core_catalog.refresh()
         return state
+
+    def _chosen_core(self, console, rom_path=None):
+        """The core the user picked for this game, else for its console, else ``None``."""
+        if rom_path:
+            rom_core = self.config_manager.get_rom_core_override(rom_path)
+            if rom_core:
+                return rom_core
+        return self.config_manager.get_console_core_override(console)
+
+    def _extra_core_installer(self):
+        """Installs optional cores where the buildbot's go (issue 1025)."""
+        core_dir = RetroArchBuildbotUpdater(self.config_manager).core_dir
+        return ExtraCoreInstaller(self.config_manager, core_dir)
+
+    def install_extra_core(self, filename, on_done=None):
+        """Download an optional core under the task banner, then ``on_done(state)``.
+
+        ``state`` is one of :mod:`openemux.core.extra_cores`' outcomes, and
+        ``on_done`` always runs later on the main loop, never inside the
+        caller: a picker's handler may revert its own row from it.
+        """
+        name = self.core_catalog.display_name_for(filename)
+        waiting = self._extra_core_jobs.get(filename)
+        if waiting is not None:
+            waiting.append(on_done)
+            return
+        self._extra_core_jobs[filename] = [on_done]
+        cancel_event = Event()
+        task_id = self.tasks.begin(
+            "cores", self.t("status.extra_core.downloading", core=name), on_cancel=cancel_event.set
+        )
+
+        def _on_progress(evt):
+            GLib.idle_add(self.tasks.update, task_id, evt.get("current", 0), evt.get("total", 0))
+
+        def _worker():
+            try:
+                state = self._extra_core_installer().install(
+                    filename, on_progress=_on_progress, cancel_event=cancel_event
+                )
+            except Exception:
+                logger.exception("optional core install crashed")
+                state = "failed"
+            GLib.idle_add(self._on_extra_core_done_ui, task_id, filename, name, state)
+
+        Thread(target=_worker, daemon=True).start()
+
+    def _on_extra_core_done_ui(self, task_id, filename, name, state):
+        self.tasks.finish(task_id)
+        if state == EXTRA_READY:
+            self.core_catalog.refresh()
+            self._core_toast(self.t("toast.extra_core.installed", core=name))
+        elif state == EXTRA_MISMATCH:
+            self._core_toast(self.t("toast.extra_core.mismatch", core=name), timeout=6)
+        elif state != EXTRA_CANCELLED:
+            self._core_toast(self.t("toast.extra_core.failed", core=name), timeout=6)
+        for callback in self._extra_core_jobs.pop(filename, []):
+            if callback is not None:
+                callback(state)
+        return GLib.SOURCE_REMOVE
+
+    def core_needs_download(self, filename):
+        """Whether choosing ``filename`` downloads it first (an optional core not on disk)."""
+        return bool(filename) and is_extra_core(filename) and not self.core_catalog.is_installed(filename)
+
+    def _with_core(self, filename, apply, on_done=None, target=None):
+        """Run ``apply`` once ``filename`` is installed; ``on_done(applied)`` after.
+
+        A core that is there (or Automatic, ``None``) applies at once; an
+        optional core not downloaded yet applies only after it is installed,
+        so a failure leaves the previous choice in place (issue 1025).
+        """
+        seq = self._core_choice_seq.get(target, 0) + 1
+        self._core_choice_seq[target] = seq
+        if not self.core_needs_download(filename):
+            apply()
+            if on_done is not None:
+                on_done(True)
+            return
+
+        def _installed(state):
+            # Applied only if nothing else was chosen for the same console or
+            # game while it downloaded.
+            applied = state == EXTRA_READY and self._core_choice_seq.get(target) == seq
+            if applied:
+                apply()
+            if on_done is not None:
+                on_done(applied)
+
+        self.install_extra_core(filename, _installed)
+
+    def set_console_core(self, console, core_filename, on_done=None):
+        """Persist a console's core (``None``: Automatic), downloading it first if needed."""
+        self._with_core(
+            core_filename,
+            lambda: self.config_manager.set_console_core_override(console, core_filename),
+            on_done,
+            target=("console", console),
+        )
+
+    def _start_extra_core_update(self):
+        """Bring installed optional cores up to their latest build, in the background.
+
+        Asks the network nothing when none is installed (issue 1025).
+        """
+        installer = self._extra_core_installer()
+        if not installer.available() or not installer.load_record():
+            return False
+
+        def _worker():
+            try:
+                updated = installer.update_installed()
+            except Exception:
+                logger.exception("optional core update crashed")
+                updated = []
+            if updated:
+                GLib.idle_add(self._on_extra_cores_updated_ui, updated)
+
+        Thread(target=_worker, daemon=True, name="openemux-extra-cores").start()
+        return True
+
+    def _on_extra_cores_updated_ui(self, updated):
+        logger.info("optional cores updated: %s", ", ".join(updated))
+        self.core_catalog.refresh()
+        self._warm_core_catalog()
+        return GLib.SOURCE_REMOVE
 
     def _start_deferred_asset_download(self):
         """Fetch the cores and shaders the first boot left for later.
@@ -2079,9 +2240,18 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.t("about.ack.emulation"),
             ["RetroArch https://www.retroarch.com/", "libretro https://www.libretro.com/"],
         )
+        # PokeDaisy's licence binds its attribution verbatim wherever the
+        # cores are credited (GPL 3.0 section 7(b), issue 1025).
+        about.add_acknowledgement_section(self.t("about.ack.optional_cores"), [POKEDAISY_ATTRIBUTION])
         # The console icons are OpenEmu's artwork (see assets/icons/ATTRIBUTION.md).
         about.add_legal_section(
             self.t("about.legal.console_icons"), "© 2009-2023 OpenEmu Team", Gtk.License.BSD_3, None
+        )
+        about.add_legal_section(
+            "PokeDaisy",
+            "© 2026 Lidor Itzhari",
+            Gtk.License.CUSTOM,
+            f"{POKEDAISY_ATTRIBUTION}\n\n{self.t('about.legal.pokedaisy')}",
         )
         about.present(self)
 
@@ -2924,8 +3094,18 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         toast.set_timeout(4)
         self.toast_overlay.add_toast(toast)
 
-    def set_rom_core(self, rom, core_filename):
-        """Persist a per-ROM core override (``core_filename=None`` clears it)."""
+    def set_rom_core(self, rom, core_filename, on_done=None):
+        """Persist a per-ROM core override (``core_filename=None`` clears it).
+
+        An optional core not downloaded yet is fetched first, and the choice
+        is saved only once it is installed (issue 1025); ``on_done(applied)``
+        says which way it went.
+        """
+        self._with_core(
+            core_filename, lambda: self._apply_rom_core(rom, core_filename), on_done, target=("rom", rom["path"])
+        )
+
+    def _apply_rom_core(self, rom, core_filename):
         self.config_manager.set_rom_core(rom["path"], core_filename)
         if core_filename is None:
             self._toast(self.t("toast.core.rom_auto", name=rom["name"]))
