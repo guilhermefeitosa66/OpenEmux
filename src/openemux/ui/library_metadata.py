@@ -17,6 +17,7 @@ from gi.repository import Adw, Gio, GLib, Gtk, Pango
 from openemux.core import bulk_metadata, metadata_lookup
 from openemux.core.game_metadata import TABLE_FIELDS, MetadataStore
 from openemux.core.library_view import (
+    ACHIEVEMENTS_COLUMN,
     SORT_NAME_ASC,
     SORT_NAME_DESC,
     VIEW_MODE_LIST,
@@ -67,13 +68,21 @@ class LibraryMetadata:
         """The metadata columns a page shows: the user's, in Table view only."""
         if normalize_view_mode(display_settings.get("view_mode")) != VIEW_MODE_LIST:
             return []
-        return self.win.config_manager.get_table_columns()
+        columns = self.win.config_manager.get_table_columns()
+        if not self._achievements_on():
+            columns = [c for c in columns if c != ACHIEVEMENTS_COLUMN]
+        return columns
+
+    def _achievements_on(self):
+        """Whether the achievements column may show (issue 1026)."""
+        achievements = getattr(self.win, "achievements", None)
+        return bool(achievements is not None and achievements.enabled())
 
     def register_actions(self):
         """One stateful action per column, for the "Columns" submenu's checks,
         and the lookup of the page in view."""
         shown = set(self.win.config_manager.get_table_columns())
-        for field in TABLE_FIELDS:
+        for field in TABLE_FIELDS + (ACHIEVEMENTS_COLUMN,):
             action = Gio.SimpleAction.new_stateful(
                 _column_action_name(field), None, GLib.Variant("b", field in shown)
             )
@@ -87,6 +96,11 @@ class LibraryMetadata:
         menu = Gio.Menu()
         for field in TABLE_FIELDS:
             menu.append(self.t(f"metadata.field.{field}"), f"win.{_column_action_name(field)}")
+        if self._achievements_on():
+            menu.append(
+                self.t(f"metadata.field.{ACHIEVEMENTS_COLUMN}"),
+                f"win.{_column_action_name(ACHIEVEMENTS_COLUMN)}",
+            )
         return menu
 
     def toggle_column(self, field, action=None):

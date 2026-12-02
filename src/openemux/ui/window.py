@@ -28,6 +28,7 @@ from openemux.core.retroarch_buildbot_updater import RetroArchBuildbotUpdater
 from openemux.core.first_boot import FirstBootBootstrapper, _first_failure_reason
 from openemux.core.library_view import (
     DEFAULT_ZOOM,
+    SORT_ACHIEVEMENTS,
     SORT_ORDERS,
     SORT_ORDERS_NEEDING_FILE_STAT,
     SORT_PLATFORM,
@@ -87,6 +88,7 @@ from openemux.ui.grid import RomGrid
 from openemux.ui.game_session import GameSession
 from openemux.ui.import_flow import ImportFlow
 from openemux.ui.log_panel import BugReportDialog, LogPanel
+from openemux.ui.library_achievements import LibraryAchievements
 from openemux.ui.library_metadata import LibraryMetadata
 from openemux.ui.library_pages import LibraryPages, is_mixed_scope
 from openemux.ui.retranslate import RetranslateRegistry
@@ -183,6 +185,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # ScreenScraper lookup (issues 1023 and 1024).
         self.metadata = LibraryMetadata(self)
         self.game_metadata = self.metadata.store
+        # RetroAchievements in the library (issue 1026).
+        self.achievements = LibraryAchievements(self)
         self.visible_consoles = []
         # The queued "remember this view" idle, so a sweep through the sidebar
         # is one write and not one per row (issue #383).
@@ -205,6 +209,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # "Show only ROMs without artwork" (issue #127). Session-only: a way
         # to work through the gaps, not a mode to leave the library in.
         self._filter_missing_artwork = False
+        # "Only With Achievements" (issue 1026), session-only like the above.
+        self._filter_has_achievements = False
         # The progress banner's registry. Created before the header bars, so
         # a task begun during construction is remembered until there is a
         # banner to draw it on (issue #237).
@@ -1243,6 +1249,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         filter_section.append(
             self.t("filter.missing_artwork"), "win.filter-missing-artwork"
         )
+        if self.achievements.enabled():
+            filter_section.append(
+                self.t("filter.has_achievements"), "win.filter-has-achievements"
+            )
         # ScreenScraper for the games on this page (issue 1024).
         filter_section.append(self.t("header.lookup_metadata"), "win.lookup-metadata")
         menu.append_section(None, filter_section)
@@ -1469,9 +1479,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         order is equally inert there, but it has always been, and this issue
         is not the place to change what a console page offers.
         """
+        orders = list(SORT_ORDERS)
+        if not self.achievements.enabled():
+            # Offered only while the library shows achievements (issue 1026).
+            orders.remove(SORT_ACHIEVEMENTS)
         if self._scope_groups_by_console():
-            return [order for order in SORT_ORDERS if order != SORT_PLATFORM]
-        return list(SORT_ORDERS)
+            return [order for order in orders if order != SORT_PLATFORM]
+        return orders
 
     def _scope_groups_by_console(self):
         """Whether the page on screen draws its games in per-console groups."""
@@ -1495,6 +1509,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             file_stat=self._file_stat_from_index(roms) if needs_stat else None,
             last_played=self.play_history.last_played if needs_history else None,
             metadata=self.game_metadata.value,
+            achievements=self.achievements.progress_for,
         )
 
     @classmethod
@@ -1932,6 +1947,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         )
         missing_artwork_action.connect("activate", self._on_missing_artwork_action)
         self.add_action(missing_artwork_action)
+        has_achievements_action = Gio.SimpleAction.new_stateful(
+            "filter-has-achievements", None, GLib.Variant("b", False)
+        )
+        has_achievements_action.connect("activate", self._on_has_achievements_action)
+        self.add_action(has_achievements_action)
 
     def _focused_rom_item(self):
         return RomGrid.item_for_widget(self.get_focus())
@@ -3331,6 +3351,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.pages.ensure_recent_loaded()
         for grid in self.pages.grids():
             grid.refresh_rom_play_state(rom)
+        # What the session unlocked (issue 1026).
+        self.achievements.on_game_ended(rom)
         # Big Picture's chips count states and plays, and Recent lists them.
         self._notify_big_picture_library()
 
@@ -3499,6 +3521,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.config_manager.repath_rom_cartridge_color(rom["path"], renamed["path"])
         self.collection_manager.repath_rom(rom["path"], renamed["path"])
         self.metadata.repath(rom["path"], renamed["path"])
+        self.achievements.repath(rom["path"], renamed["path"])
         self._toast(self.t("toast.rom.renamed", name=renamed["name"]))
         self._reload_current_page()
 
@@ -3542,6 +3565,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.config_manager.forget_rom_cartridge_color(rom["path"])
             self.collection_manager.forget_rom(rom["path"])
             self.metadata.forget(rom["path"])
+            self.achievements.forget(rom["path"])
             deleted += 1
 
         if deleted:
@@ -3756,6 +3780,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def _lookup_new_games(self):
         self.metadata.lookup_new_games(self._library_roms())
+        # After every scan: new games get hashed, and the progress is asked
+        # for when the copy is old (issue 1026).
+        self.achievements.start_refresh()
         return False
 
     def _start_startup_scan(self):
@@ -4259,12 +4286,29 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if self._big_picture and self.big_picture_shell is not None:
             # The games page's filter chips (issue 957).
             extra = self.big_picture_shell.facet_filter()
+        extra = self._with_achievements_filter(extra)
         grid.set_filter(
             self.search_entry.get_text(),
             only_missing_artwork=self._filter_missing_artwork,
             extra=extra,
         )
         self._sync_search_empty_state()
+
+    def _with_achievements_filter(self, extra):
+        """``extra`` narrowed to games with achievements when that filter is on."""
+        if not (self._filter_has_achievements and self.achievements.enabled()):
+            return extra
+        has = self.achievements.has_achievements
+        if extra is None:
+            return (("achievements",), lambda rom: has(rom.get("path", "")))
+        key, predicate = extra
+        return (("achievements", key), lambda rom: predicate(rom) and has(rom.get("path", "")))
+
+    def _on_has_achievements_action(self, action, _param):
+        enabled = not action.get_state().get_boolean()
+        action.set_state(GLib.Variant("b", enabled))
+        self._filter_has_achievements = enabled
+        self.apply_library_filters()
 
     def _on_missing_artwork_action(self, action, _param):
         enabled = not action.get_state().get_boolean()

@@ -57,6 +57,7 @@ FACET_KEYS = {
     library_facets.HAS_STATE: "big_picture.facet.has_state",
     library_facets.MISSING_ARTWORK: "big_picture.facet.missing_artwork",
     library_facets.NEVER_PLAYED: "big_picture.facet.never_played",
+    library_facets.HAS_ACHIEVEMENTS: "big_picture.facet.has_achievements",
 }
 
 
@@ -322,17 +323,28 @@ class GamesPage(BigPage):
                 win.config_manager.get_console_states_dir,
                 lambda rom: win._has_local_cover(rom, kind),
                 win.play_history.last_played,
+                has_achievements=self._has_achievements(),
             )
             self._facts_scope = win.current_console
         return self._facts
+
+    def _has_achievements(self):
+        """The achievements chip's fact (issue 1026), None while they are off."""
+        achievements = getattr(self.win, "achievements", None)
+        if achievements is None or not achievements.enabled():
+            return None
+        return achievements.has_achievements
 
     def sync_facets(self):
         """The chips' counts and marks, for the scope on screen."""
         t = self.win.t
         counts = library_facets.facet_counts(self._scope_roms(), self.facts())
+        shows_achievements = self._has_achievements() is not None
         for facet, chip in self.facet_chips.items():
             chip.set_label(t("big_picture.facet.count", name=t(FACET_KEYS[facet]), count=counts[facet]))
             chip.set_on(facet in self.active_facets)
+            if facet == library_facets.HAS_ACHIEVEMENTS:
+                chip.set_visible(shows_achievements)
 
     def toggle_facet(self, facet):
         self.set_facets(library_facets.toggle(self.active_facets, facet))

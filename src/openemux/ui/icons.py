@@ -37,6 +37,8 @@ SHARE_ICON = "openemux-share-symbolic"
 #: theme wins over the bundled copy whenever it ships the name (issue #676).
 SUN_ICON = "openemux-sun-symbolic"
 MOON_ICON = "openemux-moon-symbolic"
+#: RetroAchievements on a card and in the details (issue 1026).
+TROPHY_ICON = "openemux-trophy-symbolic"
 
 #: The icon search path: a base directory holding the ``hicolor`` theme.
 ICON_SEARCH_DIR = Path(__file__).resolve().parent / "assets" / "icons" / "symbolic"

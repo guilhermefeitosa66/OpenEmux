@@ -66,6 +66,7 @@ def texture_for(pixbuf):
         except AttributeError:  # pragma: no cover - a pixbuf stand-in with slots
             pass
     return texture
+from openemux.ui.icons import TROPHY_ICON
 from openemux.ui.context_menu import (
     build_context_popover,
     present_context_popover,
@@ -212,6 +213,7 @@ class CardContext:
         table_columns=(),
         column_groups=None,
         metadata_value=None,
+        achievements=None,
         on_launch,
         on_toggle_favorite,
         on_reveal_in_files,
@@ -252,6 +254,9 @@ class CardContext:
         # ``metadata_value(path, field)`` to fill them; rows only.
         self.table_columns = tuple(table_columns or ()) if compact else ()
         self.metadata_value = metadata_value
+        # ``achievements(path)``: the game's RetroAchievements progress
+        # (issue 1026), or None; not given when the library does not show them.
+        self.achievements = achievements
         #: ``{field: Gtk.SizeGroup}`` shared with the page's header.
         self.column_groups = column_groups or {}
         self.frame_for_rom = frame_for_rom
@@ -533,6 +538,31 @@ class RomItem(Gtk.Box):
             self.resume_badge.set_margin_start(6)
             self._art_host.add_overlay(self.resume_badge)
 
+        # RetroAchievements (issue 1026): unlocked/total top-right, where the
+        # menu button only shows on hover (style.css hides the pill then),
+        # and a thin bar of the progress along the art's bottom edge.
+        self.achievements_pill = None
+        self.achievements_bar = None
+        if not compact:
+            self.achievements_pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            self.achievements_pill.add_css_class("achievements-pill")
+            self.achievements_pill.append(Gtk.Image.new_from_icon_name(TROPHY_ICON))
+            self.achievements_label = Gtk.Label()
+            self.achievements_pill.append(self.achievements_label)
+            self.achievements_pill.set_halign(Gtk.Align.END)
+            self.achievements_pill.set_valign(Gtk.Align.START)
+            self.achievements_pill.set_margin_top(6)
+            self.achievements_pill.set_margin_end(6)
+            self.achievements_pill.set_can_target(False)
+            self.achievements_pill.set_visible(False)
+            self._art_host.add_overlay(self.achievements_pill)
+            self.achievements_bar = Gtk.ProgressBar()
+            self.achievements_bar.add_css_class("achievements-bar")
+            self.achievements_bar.set_valign(Gtk.Align.END)
+            self.achievements_bar.set_can_target(False)
+            self.achievements_bar.set_visible(False)
+            self._art_host.add_overlay(self.achievements_bar)
+
         # List rows carry the inbox idiom: a checkbox at the start of the row,
         # always visible, reflecting and driving this ROM's selection
         # (issue #78). Clicking it must never launch the game.
@@ -662,6 +692,7 @@ class RomItem(Gtk.Box):
         self.name_label.set_tooltip_text(full_name)
         self.sync_play_state()
         self.sync_columns()
+        self.sync_achievements()
 
         self._sync_favorite_button(self.is_favorite(rom))
         self.artwork_badge.set_visible(entry.has_artwork is False)
@@ -1346,6 +1377,11 @@ class RomItem(Gtk.Box):
         caption = self.ctx.play_caption(rom) if self.ctx.play_caption else None
         if caption:
             parts.append(caption)
+        progress = self._achievements_progress()
+        if progress is not None:
+            parts.append(
+                self.t("achievements.card.a11y", unlocked=progress.awarded, total=progress.total)
+            )
         self.update_property([Gtk.AccessibleProperty.DESCRIPTION], [", ".join(parts)])
 
     def set_position_in_set(self, position, total):
@@ -1367,6 +1403,31 @@ class RomItem(Gtk.Box):
             value = lookup(str(rom.get("path", "")), field) if lookup else ""
             label.set_label(value)
             label.set_tooltip_text(value or None)
+
+    def _achievements_progress(self):
+        rom = self.rom
+        if rom is None or self.ctx.achievements is None:
+            return None
+        progress = self.ctx.achievements(str(rom.get("path", "")))
+        if progress is None or not progress.total:
+            return None
+        return progress
+
+    def sync_achievements(self):
+        """The trophy pill and the progress bar (issue 1026)."""
+        if self.achievements_pill is None:
+            return
+        progress = self._achievements_progress()
+        self.achievements_pill.set_visible(progress is not None)
+        self.achievements_bar.set_visible(bool(progress and progress.awarded))
+        if progress is None:
+            return
+        self.achievements_label.set_label(f"{progress.awarded}/{progress.total}")
+        if progress.awarded >= progress.total:
+            self.achievements_pill.add_css_class("mastered")
+        else:
+            self.achievements_pill.remove_css_class("mastered")
+        self.achievements_bar.set_fraction(min(1.0, progress.awarded / progress.total))
 
     def sync_play_state(self):
         """The caption under the title and the resume badge, from the game's history (issue 910)."""

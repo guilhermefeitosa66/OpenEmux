@@ -317,6 +317,11 @@ class GameDetail(Gtk.Box):
             self._effective_core_label(),
             win.play_caption(rom) or t("details.never_played"),
         ]
+        # RetroAchievements (issue 1026): "15/40 achievements" when it has a set.
+        achievements = getattr(win, "achievements", None)
+        progress = achievements.progress_for(str(rom.get("path", ""))) if achievements is not None else None
+        if progress is not None and progress.total:
+            parts.append(t("big_picture.details.achievements", unlocked=progress.awarded, total=progress.total))
         self.meta_label.set_label(" · ".join(part for part in parts if part))
         favorite = win._is_favorite_rom(rom)
         self.favorite_button.set_icon_name("starred-symbolic" if favorite else "non-starred-symbolic")

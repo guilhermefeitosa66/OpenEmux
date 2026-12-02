@@ -66,6 +66,13 @@ class GameDetailsDialog(Adw.Dialog):
         body.set_margin_start(18)
         body.set_margin_end(18)
         body.append(self._build_hero())
+        # RetroAchievements (issue 1026), only while the library shows them.
+        self.achievements_group = None
+        if win.achievements.enabled():
+            from openemux.ui.achievements_section import AchievementsSection
+
+            self.achievements_group = AchievementsSection(win, rom)
+            body.append(self.achievements_group)
         self.settings_group = self._build_settings()
         body.append(self.settings_group)
         self.states_group = self._build_states()

@@ -1,0 +1,229 @@
+"""The library's side of RetroAchievements (issue 1026).
+
+One owner for what the window does with achievements, so ``window.py`` only
+delegates: whether the library shows them at all, what a card and a Table
+cell read, the background refresh in the task banner, one game's list for the
+details dialog, and following renames and deletions.
+
+Nothing here touches the network while a card draws: cards read the cache;
+the refresh runs on a worker thread and the window redraws when it is done.
+"""
+
+import logging
+import threading
+import time
+
+from gi.repository import GLib
+
+from openemux.core import achievements_sync
+from openemux.core.achievements_cache import AchievementsCache
+from openemux.core.library_view import SORT_ACHIEVEMENTS, parse_metadata_sort
+from openemux.core.retroachievements_web import fetch_badge
+
+logger = logging.getLogger(__name__)
+
+#: The banner task kind of a refresh.
+TASK_KIND = "achievements"
+
+
+class LibraryAchievements:
+    def __init__(self, win, thread_runner=None, opener=None):
+        self.win = win
+        config = win.config_manager
+        self.store = config.achievements
+        self.cache = AchievementsCache(config.store_path("achievements_cache"))
+        self.badge_dir = config.store_path("achievement_badges")
+        #: ``thread_runner(target)`` starts a worker; tests run it inline.
+        self._start_thread = thread_runner or (
+            lambda target: threading.Thread(target=target, daemon=True).start()
+        )
+        #: The HTTP opener; tests hand in a fake one.
+        self._opener = opener
+        self._cancel = None
+        self._again = None
+        #: Read from the account once and on every change, not per card.
+        self._enabled = achievements_sync.library_enabled(self.store)
+
+    @property
+    def t(self):
+        return self.win.t
+
+    @property
+    def running(self):
+        return self._cancel is not None
+
+    # ----- what the library reads -----------------------------------------
+    def enabled(self):
+        """Whether the library shows achievements: signed in, with a key."""
+        return self._enabled
+
+    def progress_for(self, path):
+        return self.cache.progress_for(path) if self._enabled else None
+
+    def has_achievements(self, path):
+        return self.progress_for(path) is not None
+
+    def cell_text(self, path):
+        """The Table's achievements cell: ``15/40 · 37%``, empty for none."""
+        progress = self.progress_for(path)
+        if progress is None or not progress.total:
+            return ""
+        if progress.awarded >= progress.total:
+            return self.t("achievements.cell.mastered", unlocked=progress.awarded, total=progress.total)
+        if not progress.awarded:
+            return f"0/{progress.total}"
+        percent = round(100 * progress.awarded / progress.total)
+        return self.t(
+            "achievements.cell.progress",
+            unlocked=progress.awarded,
+            total=progress.total,
+            percent=percent,
+        )
+
+    def details(self, path):
+        """``(game_id, cached details or None)``; ``(None, None)`` for no set."""
+        if not self._enabled:
+            return None, None
+        game_id = self.cache.game_id_for(path)
+        if game_id is None:
+            return None, None
+        return game_id, self.cache.details(game_id)
+
+    # ----- the account ----------------------------------------------------
+    def account_changed(self):
+        """Signed in or out, or the key changed: the library follows."""
+        enabled = achievements_sync.library_enabled(self.store)
+        if not self.store.is_signed_in():
+            self.cache.clear_progress()
+        if self._cancel is not None:
+            self._cancel.set()
+        self._enabled = enabled
+        self.win._populate_view_mode_menu()
+        self.win._reload_current_page()
+        if enabled:
+            self.start_refresh(force=True)
+        return enabled
+
+    # ----- the refresh ----------------------------------------------------
+    def _client(self):
+        return achievements_sync.client_for(self.store, opener=self._opener)
+
+    def start_refresh(self, force=False):
+        """Bring the whole library up to date in the background.
+
+        Asked again while one runs, it runs once more when that one ends.
+        Returns whether a refresh started now.
+        """
+        if not self._enabled:
+            return False
+        if self.running:
+            self._again = bool(self._again) or force
+            return False
+        roms = self.win._library_roms()
+        cancel = threading.Event()
+        self._cancel = cancel
+        tasks = self.win.tasks
+        label = self.t("achievements.task.label")
+        task_id = tasks.begin(TASK_KIND, label, len(roms), on_cancel=cancel.set)
+        client = self._client()
+        logger.info("achievements refresh start: games=%d force=%s", len(roms), force)
+
+        def progress(done, total):
+            GLib.idle_add(tasks.update, task_id, done, total, label)
+
+        def worker():
+            try:
+                outcome, error = achievements_sync.run_refresh(
+                    self.cache, client, roms, cancel, progress=progress, force=force
+                )
+            except Exception as exc:  # noqa: BLE001 - the banner must always finish
+                logger.exception("achievements refresh failed")
+                outcome, error = achievements_sync.FAILED, exc
+            GLib.idle_add(self._on_refresh_done, task_id, cancel, outcome, error, force)
+
+        self._start_thread(worker)
+        return True
+
+    def _on_refresh_done(self, task_id, cancel, outcome, error, force):
+        self.win.tasks.finish(task_id)
+        if self._cancel is cancel:
+            self._cancel = None
+        logger.info("achievements refresh end: %s", outcome)
+        self._redraw()
+        if outcome == achievements_sync.FAILED and force:
+            self.win._toast(self.t("achievements.toast.failed"), timeout=5)
+        again, self._again = self._again, None
+        if again is not None and outcome != achievements_sync.CANCELLED:
+            self.start_refresh(force=again)
+        return False
+
+    def _redraw(self):
+        for grid in self.win.pages.grids():
+            grid.refresh_achievements()
+        order = self.win._sort_order
+        column = parse_metadata_sort(order)
+        if order == SORT_ACHIEVEMENTS or (column and column[0] == "achievements"):
+            self.win._reload_current_page()
+        self.win._notify_big_picture_library()
+
+    def refresh_game(self, path, on_done=None):
+        """Fetch one game's achievements; ``on_done(ok)`` on the main thread.
+
+        Returns False (and calls nothing) when the game has no set or the
+        library does not show achievements.
+        """
+        game_id, _detail = self.details(path)
+        if game_id is None:
+            return False
+        client = self._client()
+
+        def worker():
+            try:
+                ok, _error = achievements_sync.refresh_game(self.cache, client, game_id)
+            except Exception:  # noqa: BLE001 - the caller must hear back
+                logger.exception("achievements of game %s failed", game_id)
+                ok = False
+            GLib.idle_add(self._on_game_done, path, ok, on_done)
+
+        self._start_thread(worker)
+        return True
+
+    def _on_game_done(self, path, ok, on_done):
+        for grid in self.win.pages.grids():
+            grid.refresh_rom_achievements(path)
+        if on_done is not None:
+            on_done(ok)
+        return False
+
+    def on_game_ended(self, rom):
+        """A session ended: what it unlocked shows without a restart."""
+        if self._enabled:
+            self.refresh_game(str(rom.get("path", "")))
+
+    # ----- badges -----------------------------------------------------------
+    def load_badges(self, achievements, on_badge):
+        """Fetch badge images off the main thread; ``on_badge(index, path)``
+        on the main thread for each one that arrives."""
+        items = list(achievements)
+
+        def worker():
+            for index, item in enumerate(items):
+                locked = not (item.get("earned") or item.get("earned_hardcore"))
+                path = fetch_badge(self.badge_dir, item.get("badge"), locked, opener=self._opener)
+                if path is not None:
+                    GLib.idle_add(on_badge, index, path)
+
+        self._start_thread(worker)
+
+    # ----- path changes -----------------------------------------------------
+    def repath(self, old_path, new_path):
+        self.cache.repath(old_path, new_path)
+
+    def forget(self, rom_path):
+        self.cache.forget(rom_path)
+
+
+def format_date(value):
+    """``2026-11-28 14:03:00`` -> ``2026-11-28``: the date of an unlock."""
+    text = str(value or "").strip()
+    return text.split(" ", 1)[0].split("T", 1)[0]
