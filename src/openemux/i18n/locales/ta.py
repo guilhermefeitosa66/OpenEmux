@@ -1593,6 +1593,7 @@ TRANSLATIONS = {
     "cheats.import.failed": "கோப்பைப் படிக்க முடியவில்லை: {error}",
     "cheats.import.none": "இந்தக் கோப்பில் குறியீடுகள் எதுவும் இல்லை",
     "cheats.import.done": "{count} குறியீடு(கள்) இறக்குமதி செய்யப்பட்டன",
+    "cheats.import.full": "{count} குறியீடு(கள்) இறக்குமதி செய்யப்பட்டன; {left} விடுபட்டன, ஒரு விளையாட்டில் அதிகபட்சம் {limit}",
     "cheats.import.done_skipped": "{count} குறியீடு(கள்) இறக்குமதி செய்யப்பட்டன, குறியீடு இல்லாத {skipped} தவிர்க்கப்பட்டன",
     "cheats.export.done": "குறியீடுகள் {path} க்கு ஏற்றுமதி செய்யப்பட்டன",
     "cheats.export.failed": "ஏற்றுமதி செய்ய முடியவில்லை: {error}",

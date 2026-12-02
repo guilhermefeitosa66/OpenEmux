@@ -288,8 +288,19 @@ class CheatsDialog(Adw.Dialog):
         current = self.cheats()
         room = max(0, cheats.MAX_CHEATS_PER_GAME - len(current))
         added = imported[:room]
-        self.save(current + added)
-        if skipped:
+        if added:
+            self.save(current + added)
+        if len(added) < len(imported):
+            # The list is full: say what was left out rather than a bare count.
+            self.toast(
+                self.t(
+                    "cheats.import.full",
+                    count=len(added),
+                    left=len(imported) - len(added),
+                    limit=cheats.MAX_CHEATS_PER_GAME,
+                )
+            )
+        elif skipped:
             self.toast(self.t("cheats.import.done_skipped", count=len(added), skipped=skipped))
         else:
             self.toast(self.t("cheats.import.done", count=len(added)))

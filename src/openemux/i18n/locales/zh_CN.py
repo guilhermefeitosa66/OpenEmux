@@ -1587,6 +1587,7 @@ TRANSLATIONS = {
     "cheats.import.failed": "无法读取文件：{error}",
     "cheats.import.none": "此文件中没有找到金手指",
     "cheats.import.done": "已导入 {count} 个金手指",
+    "cheats.import.full": "已导入 {count} 个金手指；{left} 个未导入，每个游戏最多保存 {limit} 个",
     "cheats.import.done_skipped": "已导入 {count} 个金手指，跳过 {skipped} 个没有代码的条目",
     "cheats.export.done": "金手指已导出到 {path}",
     "cheats.export.failed": "无法导出：{error}",

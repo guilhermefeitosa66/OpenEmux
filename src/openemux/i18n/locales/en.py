@@ -1593,6 +1593,7 @@ TRANSLATIONS = {
     "cheats.import.failed": "Could not read the file: {error}",
     "cheats.import.none": "No cheats found in this file",
     "cheats.import.done": "Imported {count} cheat(s)",
+    "cheats.import.full": "Imported {count} cheat(s); {left} left out, a game holds at most {limit}",
     "cheats.import.done_skipped": "Imported {count} cheat(s), skipped {skipped} without a code",
     "cheats.export.done": "Cheats exported to {path}",
     "cheats.export.failed": "Could not export: {error}",

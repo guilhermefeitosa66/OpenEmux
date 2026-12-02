@@ -1587,6 +1587,7 @@ TRANSLATIONS = {
     "cheats.import.failed": "No se pudo leer el archivo: {error}",
     "cheats.import.none": "No se encontraron trucos en este archivo",
     "cheats.import.done": "{count} truco(s) importado(s)",
+    "cheats.import.full": "{count} truco(s) importado(s); {left} quedaron fuera, un juego guarda como máximo {limit}",
     "cheats.import.done_skipped": "{count} truco(s) importado(s), {skipped} omitido(s) sin código",
     "cheats.export.done": "Trucos exportados a {path}",
     "cheats.export.failed": "No se pudo exportar: {error}",

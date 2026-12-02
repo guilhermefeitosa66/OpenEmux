@@ -1587,6 +1587,7 @@ TRANSLATIONS = {
     "cheats.import.failed": "ファイルを読み込めませんでした: {error}",
     "cheats.import.none": "このファイルにチートが見つかりません",
     "cheats.import.done": "{count} 件のチートをインポートしました",
+    "cheats.import.full": "{count} 件のチートをインポートしました（{left} 件は対象外。1 つのゲームに保存できるのは最大 {limit} 件）",
     "cheats.import.done_skipped": "{count} 件のチートをインポートしました（コードのない {skipped} 件はスキップ）",
     "cheats.export.done": "チートを {path} にエクスポートしました",
     "cheats.export.failed": "エクスポートできませんでした: {error}",

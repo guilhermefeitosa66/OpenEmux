@@ -123,6 +123,18 @@ class ParsingTests(unittest.TestCase):
             ],
         )
 
+    def test_a_quoted_value_may_carry_a_comment(self):
+        parsed, _ = parse_cht('cheat0_code = "7E0DBE09" # lives\n')
+        self.assertEqual(parsed[0]["codes"], ["7E0DBE09"])
+
+    def test_entries_past_the_stated_count_are_left_out(self):
+        text = 'cheats = 1\ncheat0_code = "A"\ncheat1_code = "B"\n'
+        self.assertEqual([c["codes"] for c in parse_cht(text)[0]], [["A"]])
+
+    def test_a_count_that_is_not_a_number_is_ignored(self):
+        text = 'cheats = many\ncheat0_code = "A"\ncheat1_code = "B"\n'
+        self.assertEqual(len(parse_cht(text)[0]), 2)
+
     def test_nothing_reads_as_nothing(self):
         self.assertEqual(parse_cht(""), ([], 0))
         self.assertEqual(parse_cht(None), ([], 0))
@@ -233,7 +245,7 @@ class StoreTests(unittest.TestCase):
     def test_a_save_that_fails_is_only_logged(self):
         store = CheatStore(self.file)
         with mock.patch("openemux.core.cheats.atomic_write_text", side_effect=OSError("full")):
-            with self.assertLogs("openemux.core.cheats", "INFO"):
+            with self.assertLogs("openemux.core.cheats", "WARNING"):
                 store.set("/r/a.sfc", [make_cheat("a", "1")])
 
 

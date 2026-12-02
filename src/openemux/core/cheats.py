@@ -152,9 +152,13 @@ _CHT_LINE = re.compile(r'^\s*([A-Za-z0-9_]+)\s*=\s*(.*?)\s*$')
 _CHT_KEY = re.compile(r"^cheat(\d+)_(desc|code|enable)$")
 
 
+_QUOTED = re.compile(r'^"([^"]*)"\s*(?:#.*)?$')
+
+
 def _unquote(value):
-    if len(value) >= 2 and value[0] == value[-1] == '"':
-        return value[1:-1]
+    quoted = _QUOTED.match(value)
+    if quoted:
+        return quoted.group(1)
     # Unquoted: a trailing comment is not part of the value.
     return value.split("#", 1)[0].strip()
 
@@ -168,11 +172,18 @@ def parse_cht(text):
     only RetroArch's own handler can apply -- is counted in ``skipped``.
     """
     entries = {}
+    declared = None
     for line in (text or "").splitlines():
         if line.lstrip().startswith("#"):
             continue
         match = _CHT_LINE.match(line)
         if not match:
+            continue
+        if match.group(1) == "cheats":
+            try:
+                declared = int(_unquote(match.group(2)))
+            except ValueError:
+                declared = None
             continue
         key = _CHT_KEY.match(match.group(1))
         if not key:
@@ -180,6 +191,10 @@ def parse_cht(text):
         entries.setdefault(int(key.group(1)), {})[key.group(2)] = _unquote(match.group(2))
     cheats, skipped = [], 0
     for index in sorted(entries):
+        if declared is not None and index >= declared:
+            # RetroArch loads only the first ``cheats`` entries: leftovers
+            # past the count are not part of the file's list.
+            continue
         entry = entries[index]
         cheat = make_cheat(
             entry.get("desc", ""),
@@ -253,12 +268,13 @@ class CheatStore:
         return entries
 
     def save(self):
+        # Written under the lock too, so two saves cannot land out of order.
         with self._lock:
             text = json.dumps(with_stored_keys(self._entries), indent=2, sort_keys=True)
-        try:
-            atomic_write_text(self.cheats_file, text)
-        except OSError as exc:
-            logger.info("cheats not saved: %s", exc)
+            try:
+                atomic_write_text(self.cheats_file, text)
+            except OSError as exc:
+                logger.warning("cheats not saved: %s", exc)
 
     def get(self, rom_path):
         """A game's cheats, in order (copies: editing them changes nothing)."""

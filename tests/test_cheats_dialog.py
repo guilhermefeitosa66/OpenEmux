@@ -214,9 +214,28 @@ class ImportExportTests(_CheatsCase):
         source = self.tmp / "in.cht"
         source.write_text('cheat0_code = "1"\n', encoding="utf-8")
         dialog = self.dialog()
-        self.caught_toasts(dialog)
-        self.assertEqual(dialog.import_from(source), 0)
+        shown = self.caught_toasts(dialog)
+        with mock.patch.object(dialog, "save") as save:
+            self.assertEqual(dialog.import_from(source), 0)
+        save.assert_not_called()
+        self.assertEqual(
+            shown,
+            [self.said("cheats.import.full", count=0, left=1, limit=cheats.MAX_CHEATS_PER_GAME)],
+        )
+
+    def test_import_into_a_nearly_full_list_says_what_was_left_out(self):
+        nearly = [make_cheat(str(i), "1") for i in range(cheats.MAX_CHEATS_PER_GAME - 1)]
+        self.store.set(self.rom["path"], nearly)
+        source = self.tmp / "in.cht"
+        source.write_text('cheat0_code = "1"\ncheat1_code = "2"\n', encoding="utf-8")
+        dialog = self.dialog()
+        shown = self.caught_toasts(dialog)
+        self.assertEqual(dialog.import_from(source), 1)
         self.assertEqual(len(self.names()), cheats.MAX_CHEATS_PER_GAME)
+        self.assertEqual(
+            shown,
+            [self.said("cheats.import.full", count=1, left=1, limit=cheats.MAX_CHEATS_PER_GAME)],
+        )
 
     def test_export_writes_the_whole_list(self):
         self.store.set(self.rom["path"], [make_cheat("A", "1"), make_cheat("B", "2", False)])
