@@ -66,7 +66,7 @@ class EntryTests(_BulkCase):
             self.win.edit_metadata_for(self.a)
             self.assertEqual(edit.call_args.args[0], [self.a, self.b])
             # A game outside the selection is edited alone.
-            other = self.rom("SFC", 2)
+            other = dict(self.a, path=self.a["path"] + ".other")
             self.win.edit_metadata_for(other)
             self.assertEqual(edit.call_args.args[0], [other])
         self.assertEqual(self.win.selection_metadata_button.get_label(), self.said("selection.edit_metadata"))
