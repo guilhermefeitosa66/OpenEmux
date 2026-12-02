@@ -277,14 +277,37 @@ class TheConsoleOrderRowsTests(_PreferencesCase):
 
     def test_moving_a_console_down_tells_the_window_the_new_order(self):
         before, _ = self.prefs._console_order_list()
-        self.prefs._move_console(before[0], +1)
+        self.prefs._console_reorderer.move(before[0], "down")
         order = self.called("reorder_consoles")[-1][1][0]
         self.assertEqual(order[:2], [before[1], before[0]])
 
     def test_moving_the_first_console_up_changes_nothing(self):
         first = self.prefs._console_order_list()[0][0]
-        self.prefs._move_console(first, -1)
+        self.prefs._console_reorderer.move(first, "up")
         self.assertEqual(self.called("reorder_consoles"), [])
+
+    def test_a_drag_keeps_the_consoles_with_no_games_in_the_stored_order(self):
+        # Issue 1048: the list is the whole arrangement, so a drop stores it all.
+        self.config.set_console_order(["MD", "SFC", "FC"])
+        self.prefs._rebuild_console_order_rows()
+        consoles, _ = self.prefs._console_order_list()
+        reorderer = self.prefs._console_reorderer
+        target = consoles[0]
+        with mock.patch.object(Adw.ActionRow, "get_height", return_value=50):
+            reorderer._on_drop(
+                "console:" + consoles[-1], reorderer.row_for(target), target, 5
+            )
+        order = self.called("reorder_consoles")[-1][1][0]
+        self.assertEqual(order[0], consoles[-1])
+        self.assertIn("MD", order)
+
+    def test_no_row_has_arrow_buttons(self):
+        for row in self.prefs._console_order_rows + self.prefs._provider_rows:
+            icons = [
+                w.get_icon_name() for w in _descendants(row) if isinstance(w, Gtk.Button)
+            ]
+            self.assertNotIn("go-up-symbolic", icons)
+            self.assertNotIn("go-down-symbolic", icons)
 
     def test_restoring_clears_the_stored_order(self):
         self.config.set_console_order(["MD", "SFC"])
@@ -311,22 +334,46 @@ class TheArtworkProviderRowsTests(_PreferencesCase):
 
     def test_moving_a_provider_up_reorders_the_stored_chain(self):
         before = [p["id"] for p in self.config.get_artwork_providers()]
-        self.prefs._move_provider(1, -1)
+        self.prefs._provider_reorderer.move(before[1], "up")
         after = [p["id"] for p in self.config.get_artwork_providers()]
         self.assertEqual(after[:2], [before[1], before[0]])
 
     def test_moving_the_first_provider_up_is_a_no_op(self):
         before = [p["id"] for p in self.config.get_artwork_providers()]
-        self.prefs._move_provider(0, -1)
+        self.prefs._provider_reorderer.move(before[0], "up")
         self.assertEqual([p["id"] for p in self.config.get_artwork_providers()], before)
 
     def test_moving_the_last_provider_down_is_a_no_op(self):
         providers = self.config.get_artwork_providers()
-        self.prefs._move_provider(len(providers) - 1, +1)
+        self.prefs._provider_reorderer.move(providers[-1]["id"], "down")
         self.assertEqual(
             [p["id"] for p in self.config.get_artwork_providers()],
             [p["id"] for p in providers],
         )
+
+    def test_a_provider_dragged_to_the_top_keeps_its_switch(self):
+        # Issue 1048: the switch travels with its provider.
+        providers = self.config.get_artwork_providers()
+        last = providers[-1]["id"]
+        self.prefs._set_provider_enabled(last, False)
+        reorderer = self.prefs._provider_reorderer
+        first = providers[0]["id"]
+        with mock.patch.object(Adw.ActionRow, "get_height", return_value=50):
+            reorderer._on_drop("provider:" + last, reorderer.row_for(first), first, 5)
+        after = self.config.get_artwork_providers()
+        self.assertEqual(after[0]["id"], last)
+        self.assertFalse(after[0]["enabled"])
+        self.assertEqual(len(after), len(providers))
+
+    def test_an_order_missing_a_provider_keeps_it_at_the_end(self):
+        providers = [p["id"] for p in self.config.get_artwork_providers()]
+        self.prefs._apply_provider_order([providers[1]], providers[1])
+        after = [p["id"] for p in self.config.get_artwork_providers()]
+        self.assertEqual(after[0], providers[1])
+        self.assertEqual(sorted(after), sorted(providers))
+
+    def test_the_library_page_scrolls_while_dragging(self):
+        self.assertIsNotNone(self.prefs._library_autoscroll)
 
     def test_disabling_a_provider_is_stored(self):
         provider_id = self.config.get_artwork_providers()[0]["id"]

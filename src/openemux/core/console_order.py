@@ -101,8 +101,10 @@ def merge_visible_into_order(stored, visible_order):
 def move_console(order, console, delta):
     """``order`` with ``console`` moved ``delta`` places, clamped to the ends.
 
-    The keyboard's ``Ctrl+Up``/``Ctrl+Down`` and the Preferences buttons; the
-    drag uses :func:`place_console` instead, which knows where it was dropped.
+    The sidebar's ``Ctrl+Up``/``Ctrl+Down`` and Preferences' ``Alt+Up``/
+    ``Alt+Down`` and row menu; a drag uses :func:`place_console` instead,
+    which knows where it was dropped. Plain list arithmetic on ids, so
+    Preferences reorders the artwork providers with it too (issue 1048).
     Returns a new list, and the same list when there is nowhere to go.
     """
     order = list(order or ())
