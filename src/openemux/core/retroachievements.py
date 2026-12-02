@@ -160,6 +160,27 @@ class AchievementsStore:
         data = self.load()
         data.pop("username", None)
         data.pop("token", None)
+        # The Web API key is the account's too (issue 1026).
+        data.pop("web_api_key", None)
+        return self.save(data)
+
+    def get_web_api_key(self):
+        """The Web API key the library reads progress with (issue 1026).
+
+        Not the token: RetroAchievements' Web API, the one documented for
+        front-ends, authenticates with this key, which the user copies from
+        their RetroAchievements settings. Kept here, owner-only, like the
+        token; never written into a launch override.
+        """
+        return str(self.load().get("web_api_key") or "")
+
+    def set_web_api_key(self, key):
+        data = self.load()
+        key = (key or "").strip()
+        if key:
+            data["web_api_key"] = key
+        else:
+            data.pop("web_api_key", None)
         return self.save(data)
 
     # -- settings ----------------------------------------------------------

@@ -20,9 +20,12 @@ FAVORITES = "favorites"
 HAS_STATE = "has_state"
 MISSING_ARTWORK = "missing_artwork"
 NEVER_PLAYED = "never_played"
+#: Games RetroAchievements has a set for (issue 1026). Its chip shows only
+#: while the library shows achievements.
+HAS_ACHIEVEMENTS = "has_achievements"
 
-#: The chips, in the order the page shows them (Android's).
-FACETS = (FAVORITES, HAS_STATE, MISSING_ARTWORK, NEVER_PLAYED)
+#: The chips, in the order the page shows them (Android's, then ours).
+FACETS = (FAVORITES, HAS_STATE, MISSING_ARTWORK, NEVER_PLAYED, HAS_ACHIEVEMENTS)
 
 
 class RomFacts:
@@ -31,11 +34,14 @@ class RomFacts:
     ``favorites``: the favorite paths. ``states_dir_for(console)``: the
     console's states directory. ``has_artwork(rom)``: whether the game has
     the art the page shows. ``last_played(path)``: epoch seconds, 0 when
-    never played. The states are listed lazily, once per console.
+    never played. ``has_achievements(path)``: whether RetroAchievements has a
+    set for the game (none given: no game has). The states are listed lazily,
+    once per console.
     """
 
-    def __init__(self, favorites, states_dir_for, has_artwork, last_played):
+    def __init__(self, favorites, states_dir_for, has_artwork, last_played, has_achievements=None):
         self.favorites = frozenset(str(path) for path in favorites or ())
+        self._has_achievements = has_achievements or (lambda _path: False)
         self._states_dir_for = states_dir_for
         self._has_artwork = has_artwork
         self._last_played = last_played
@@ -58,6 +64,8 @@ class RomFacts:
             return not self._has_artwork(rom)
         if facet == NEVER_PLAYED:
             return not self._last_played(path)
+        if facet == HAS_ACHIEVEMENTS:
+            return bool(self._has_achievements(path))
         return False
 
 
@@ -92,6 +100,7 @@ def toggle(active, facet):
 __all__ = [
     "FACETS",
     "FAVORITES",
+    "HAS_ACHIEVEMENTS",
     "HAS_STATE",
     "MISSING_ARTWORK",
     "NEVER_PLAYED",

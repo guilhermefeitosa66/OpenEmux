@@ -57,6 +57,11 @@ STORE_FILENAMES = {
     "cartridge_colors": "cartridge_colors.config",
     "core_options": "core_options.config",
     "achievements": "cheevos.config",
+    # What the library shows of RetroAchievements (issue 1026): hashes, the
+    # consoles' game lists and the user's progress. Rebuilt from the network.
+    "achievements_cache": "achievements.json",
+    # Achievement badge images, downloaded on demand (issue 1026).
+    "achievement_badges": "cache/achievement-badges",
     "play_history": "play_history.json",
     # What the user knows about each game (issue 1023): the user's own
     # local game database, documented in docs/game-metadata.md.
