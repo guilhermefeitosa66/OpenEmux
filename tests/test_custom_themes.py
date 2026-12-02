@@ -244,6 +244,21 @@ class ThemeModelTests(unittest.TestCase):
         problems = contrast_problems(Theme("t", "T", "dark", {"row_alt_bg": "#d0d0d0"}))
         self.assertIn(("text_primary", "row_alt_bg"), [(fg, bg) for fg, bg, _r in problems])
 
+    def test_text_on_the_stripe_over_a_picture_is_checked_on_the_blend(self):
+        # A white stripe at 50% over a black picture is mid gray: white text
+        # reads on black, but not on that blend.
+        theme = Theme("t", "T", "dark", {"text_primary": "#ffffff", "row_alt_bg": "#ffffff",
+                                         "library_image": "images/library.png"})
+        problems = contrast_problems(theme, {"library": "#000000"})
+        pairs = [(fg, bg) for fg, bg, _r in problems]
+        self.assertIn(("text_primary", "row_alt_bg"), pairs)
+        self.assertNotIn(("text_primary", "library_image"), pairs)
+        # A dark stripe over the same picture is fine.
+        theme.values["row_alt_bg"] = "#202020"
+        theme.values["text_secondary"] = "#ffffff"
+        problems = contrast_problems(theme, {"library": "#000000"})
+        self.assertNotIn("row_alt_bg", [bg for _fg, bg, _r in problems])
+
     def test_copy_does_not_share_values(self):
         theme = Theme("t", "T", "light", {"card_bg": "#101010"})
         other = theme.copy(name="U")

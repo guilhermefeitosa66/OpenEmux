@@ -19,7 +19,7 @@ import cairo
 from gi.repository import Gdk, Gtk, Pango, PangoCairo
 
 from openemux.core.cartridge_colors import hex_to_rgb
-from openemux.core.custom_themes import DENSITY_FACTORS, derived_row_alt
+from openemux.core.custom_themes import DENSITY_FACTORS, ROW_ALT_IMAGE_ALPHA, derived_row_alt
 
 PREVIEW_HEIGHT = 300
 NARROW_PREVIEW_HEIGHT = 170
@@ -203,7 +203,11 @@ def draw_preview(cr, width, height, colors, labels, images=None):
             break
         if index % 2 == 1:
             stripe = c.get("row_alt_bg") or derived_row_alt(c["library_bg"])
-            _rect(cr, library_x + gap, y, list_w, list_row, stripe, radius=radius / 2)
+            # Over a picture the app paints it half transparent; so does this.
+            alpha = ROW_ALT_IMAGE_ALPHA if "library" in images else 1.0
+            cr.set_source_rgba(*_rgb(stripe), alpha)
+            _path(cr, library_x + gap, y, list_w, list_row, radius / 2)
+            cr.fill()
         text(library_x + gap + 6, y + 3, title, c["text_primary"], 7, max_width=list_w * 0.6)
         text(library_x + gap + list_w * 0.65, y + 3, labels["console"], c["text_secondary"], 6,
              max_width=list_w * 0.35 - 6)

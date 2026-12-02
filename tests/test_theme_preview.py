@@ -61,6 +61,17 @@ class DrawPreviewTests(unittest.TestCase):
         self.assertEqual(_pixel(surface, 300, 166), "#00ff00")
         self.assertEqual(_pixel(surface, 300, 202), "#00ff00")
 
+    def test_over_a_library_picture_the_stripe_is_half_transparent(self):
+        # As the app paints it (theme_css): the picture shows through.
+        from gi.repository import GdkPixbuf
+        pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 40, 40)
+        pixbuf.fill(0x000000FF)
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 640, 300)
+        draw_preview(cairo.Context(surface), 640, 300,
+                     self.colors(row_alt_bg="#ffffff"), LABELS,
+                     {"library": (pixbuf, "cover")})
+        self.assertIn(_pixel(surface, 300, 184), ("#7f7f7f", "#808080"))
+
     def test_colors_without_the_stripe_derive_it(self):
         colors = self.colors(library_bg="#000000")
         del colors["row_alt_bg"]

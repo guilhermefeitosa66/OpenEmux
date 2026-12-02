@@ -236,7 +236,13 @@ class RowAltTests(unittest.TestCase):
     """The Table's alternate row color (issue 1059)."""
 
     def test_an_untouched_theme_keeps_the_apps_default(self):
-        self.assertNotIn("row_alt_bg_color", stylesheet({"window_bg": "#101010"}))
+        self.assertNotIn("row_alt_bg_color", stylesheet({}))
+
+    def test_any_change_writes_the_stripe_the_editor_shows(self):
+        # Even one that leaves the library alone: the app's own default is
+        # tinted by the text color, which the theme may have changed.
+        css = stylesheet({"text_primary": "#00ff00"})
+        self.assertIn("@define-color row_alt_bg_color #292929;", css)
 
     def test_a_picked_color_is_written_as_is(self):
         css = stylesheet({"row_alt_bg": "#334455"})

@@ -23,6 +23,7 @@ from openemux.core.cartridge_colors import hex_to_rgb
 from openemux.core.custom_themes import (
     DENSITY_FACTORS,
     DERIVED_KEYS,
+    ROW_ALT_IMAGE_ALPHA,
     KEYS_BY_NAME,
     THEME_DARK,
     readable_on,
@@ -85,8 +86,6 @@ LAYOUT_KEYS = ("grid_gap", "card_scale", "sidebar_width")
 #: its default): never a rule, because the theme's provider outranks the app
 #: stylesheet and a rule from it would paint over hover and selection.
 APP_COLORS = {"row_alt_bg": "row_alt_bg_color"}
-#: Over a library picture the stripe lets it show through (issue 1059).
-ROW_ALT_IMAGE_ALPHA = 0.5
 #: Keys only Big Picture paints (``bigpicture.theme``), never the desktop.
 BIG_PICTURE_KEYS = ("console_list_bg",)
 #: Background image settings: used through ``backgrounds``, which the UI
@@ -202,15 +201,16 @@ def _selected_row_rules(clean, effective):
 def _app_color_lines(clean, effective, backgrounds):
     """``@define-color`` lines for ``APP_COLORS``.
 
-    Written when the theme changed the key, or what its default is derived
-    from, or has a library picture (which the stripe must let through);
-    otherwise ``style.css``'s default stays.
+    ``style.css``'s default is the text color over the library, so it is
+    replaced whenever the theme changed what it is made of (the key, the
+    library, the text) or has a library picture (which the stripe must let
+    through): the app then paints exactly what the editor shows.
     """
     lines = []
     has_image = _painted_background(backgrounds, "library") is not None
     for key, name in APP_COLORS.items():
         source = DERIVED_KEYS[key][0]
-        if key not in clean and source not in clean and not has_image:
+        if not has_image and not any(k in clean for k in (key, source, "text_primary")):
             continue
         color = clean[key] if key in clean else DERIVED_KEYS[key][1](effective(source))
         if has_image:

@@ -400,6 +400,13 @@ def contrast_problems(theme, image_colors=None):
                 ratio = contrast_ratio(theme.effective(fg), color)
                 if ratio < needed_contrast(fg):
                     problems.append((fg, image_key, ratio))
+            if bg == "row_alt_bg" and "library_bg" in surfaces:
+                # Over the picture the stripe is half of it, half the picture.
+                image_key, color = surfaces["library_bg"]
+                blend = mix(color, theme.effective(bg), ROW_ALT_IMAGE_ALPHA)
+                ratio = contrast_ratio(theme.effective(fg), blend)
+                if ratio < needed_contrast(fg):
+                    problems.append((fg, bg, ratio))
     problems.sort(key=lambda problem: problem[2])
     return problems
 
@@ -417,6 +424,9 @@ def mix(first, second, amount):
 #: on purpose: the stripe guides the eye and must stay quieter than hover.
 ROW_ALT_LIGHTEN = 0.05
 ROW_ALT_DARKEN = 0.04
+#: Over a library picture the stripe is painted at this opacity, so the
+#: picture shows through (``theme_css``, the editor's preview).
+ROW_ALT_IMAGE_ALPHA = 0.5
 
 
 def derived_row_alt(library_bg):
