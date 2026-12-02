@@ -143,6 +143,39 @@ class CacheTests(unittest.TestCase):
         self.assertIsNone(cache.details(1))
         self.assertIsNone(cache.progress_for("/r/a.nes"))
 
+    def test_a_refresh_writes_once_at_its_end(self):
+        # Issue 1050: every change used to rewrite the whole file.
+        self.known()
+        with mock.patch.object(self.cache, "save", wraps=self.cache.save) as save:
+            self.cache.set_index(7, {"aa": 10}, {10: 24}, now=50)
+            self.cache.set_progress({10: {"total": 24, "awarded": 3}}, now=60)
+            self.cache.set_details(10, {"total": 24, "awarded": 3}, now=60)
+            save.assert_not_called()
+            self.cache.save_if_dirty()
+            self.cache.save_if_dirty()
+        save.assert_called_once()
+        self.assertEqual(AchievementsCache(self.file).progress_for("/roms/a.nes").awarded, 3)
+
+    def test_a_new_hash_alone_is_worth_a_write(self):
+        self.cache.remember_hash("/roms/z.nes", 7, (1, 2), "zz")
+        self.cache.save_if_dirty()
+        self.assertEqual(AchievementsCache(self.file).hash_for("/roms/z.nes", (1, 2)), (True, "zz"))
+
+    def test_the_file_is_compact_and_written_outside_the_lock(self):
+        # A card reading its progress must never wait on the JSON being built.
+        self.known()
+        held = []
+        real_dumps = achievements_cache.json.dumps
+
+        def dumps(*args, **kwargs):
+            held.append(self.cache._lock._is_owned())
+            return real_dumps(*args, **kwargs)
+
+        with mock.patch.object(achievements_cache.json, "dumps", side_effect=dumps):
+            self.cache.save()
+        self.assertEqual(held, [False])
+        self.assertNotIn("\n", self.file.read_text(encoding="utf-8"))
+
     def test_a_failed_write_is_logged(self):
         with mock.patch.object(achievements_cache, "atomic_write_text", side_effect=OSError("full")), \
                 self.assertLogs("openemux.core.achievements_cache", "INFO"):

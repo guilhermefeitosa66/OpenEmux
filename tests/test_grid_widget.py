@@ -608,6 +608,17 @@ class SleepingAndWakingTests(_GridCase):
         self.assertIsNone(self.grid.get_model())
         self.assertEqual(self.grid.bound_cards(), [])
 
+    def test_a_page_left_with_an_owner_asks_it_instead_of_sleeping(self):
+        # Issue 1050: the pages keep the cards of the consoles shown last.
+        hidden = []
+        self.grid.on_hidden = hidden.append
+        self.grid._on_unmap()
+        self.assertEqual(hidden, [self.grid])
+        self.assertFalse(self.grid.is_dormant())
+        self.grid.on_hidden = None
+        self.grid._on_unmap()
+        self.assertTrue(self.grid.is_dormant())
+
     def test_asleep_it_still_measures_as_tall_as_its_rows(self):
         width = self.grid.get_width()
         awake = self.grid.measure(Gtk.Orientation.VERTICAL, width)[1]

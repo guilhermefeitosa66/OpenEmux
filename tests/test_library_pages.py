@@ -130,6 +130,83 @@ class TheRegistryMovesAsOneTests(unittest.TestCase):
         self.assertFalse(self.pages.is_loaded("GBA"))
 
 
+class FakeHiddenGrid:
+    """A console page's grid as the off-screen budget sees it (issue 1050)."""
+
+    def __init__(self, cards, mapped=False):
+        self.cards = cards
+        self.mapped = mapped
+        self.dormant = False
+
+    def get_mapped(self):
+        return self.mapped
+
+    def is_dormant(self):
+        return self.dormant
+
+    def bound_cards(self):
+        return [] if self.dormant else [None] * self.cards
+
+    def set_dormant(self, dormant):
+        self.dormant = dormant
+
+
+@needs_display
+class ConsolePagesOffScreenTests(unittest.TestCase):
+    """A console page keeps its cards off screen, within a budget (issue 1050)."""
+
+    def setUp(self):
+        self.pages, self.win = _pages()
+        patcher = mock.patch("openemux.ui.library_pages.HIDDEN_CARD_BUDGET", 100)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_page_within_the_budget_keeps_its_cards(self):
+        grid = FakeHiddenGrid(40)
+        self.pages._on_grid_hidden(grid)
+        self.assertFalse(grid.dormant)
+        self.assertEqual(self.pages._hidden_awake, [grid])
+
+    def test_past_the_budget_the_page_left_longest_ago_sleeps(self):
+        first, second, third = FakeHiddenGrid(40), FakeHiddenGrid(40), FakeHiddenGrid(40)
+        for grid in (first, second, third):
+            self.pages._on_grid_hidden(grid)
+        self.assertTrue(first.dormant)
+        self.assertFalse(second.dormant)
+        self.assertFalse(third.dormant)
+        self.assertEqual(self.pages._hidden_awake, [second, third])
+
+    def test_a_page_hidden_again_counts_as_the_latest(self):
+        first, second = FakeHiddenGrid(40), FakeHiddenGrid(40)
+        self.pages._on_grid_hidden(first)
+        self.pages._on_grid_hidden(second)
+        self.pages._on_grid_hidden(first)
+        self.assertEqual(self.pages._hidden_awake, [second, first])
+
+    def test_pages_back_on_screen_or_asleep_hold_nothing(self):
+        shown, asleep = FakeHiddenGrid(90), FakeHiddenGrid(90)
+        self.pages._on_grid_hidden(shown)
+        self.pages._on_grid_hidden(asleep)
+        shown.mapped = True
+        asleep.dormant = True
+        late = FakeHiddenGrid(90)
+        self.pages._on_grid_hidden(late)
+        self.assertEqual(self.pages._hidden_awake, [late])
+        self.assertFalse(shown.dormant)
+        self.assertFalse(late.dormant)
+
+    def test_forgetting_and_resetting_let_go_of_the_list(self):
+        grid = FakeHiddenGrid(10)
+        self.pages.add("SFC", "Super Nintendo")
+        self.pages._grids["SFC"] = grid
+        self.pages._on_grid_hidden(grid)
+        self.pages.forget("SFC")
+        self.assertEqual(self.pages._hidden_awake, [])
+        self.pages._on_grid_hidden(grid)
+        self.pages.reset()
+        self.assertEqual(self.pages._hidden_awake, [])
+
+
 @needs_display
 class ReturningTheFreedHeapTests(unittest.TestCase):
     def test_off_linux_the_heap_is_left_alone(self):
@@ -340,6 +417,37 @@ class LoadingAPageTests(WindowCase):
         self.assertIsNot(self.pages.grid_for("SFC"), grid)
         self.assertTrue(grid.is_dormant())
         self.assertEqual(grid.entries(), [])
+
+    def test_a_console_page_left_for_another_keeps_its_cards(self):
+        # Issue 1050: it used to sleep on unmap, and coming back built every
+        # card again.
+        self.win.sidebar.select("SFC")
+        grid = self.pages.grid_for("SFC")
+        self.assertEqual(grid.on_hidden, self.pages._on_grid_hidden)
+        self.win.sidebar.select("FC")
+        self.assertFalse(grid.get_mapped())
+        self.assertFalse(grid.is_dormant())
+        self.assertIn(grid, self.pages._hidden_awake)
+        self.win.sidebar.select("SFC")
+        self.assertIs(self.pages.grid_for("SFC"), grid)
+
+    def test_a_rebuilt_page_leaves_the_off_screen_list(self):
+        self.win.sidebar.select("SFC")
+        grid = self.pages.grid_for("SFC")
+        self.pages._on_grid_hidden(grid)
+        self.win._apply_view_mode(VIEW_MODE_LIST)
+        self.assertNotIn(grid, self.pages._hidden_awake)
+
+    def test_a_metadata_edit_that_moves_nothing_keeps_the_page(self):
+        # Issue 1050: the revision was in the signature while the page was
+        # sorted by a column, so editing one game rebuilt every such page.
+        self.win._write_scope_display("sort_order", "meta_developer_asc")
+        self.win.sidebar.select("SFC")
+        self.pages.ensure_loaded("SFC")
+        grid = self.pages.grid_for("SFC")
+        self.win.game_metadata.revision += 1
+        self.pages.ensure_loaded("SFC")
+        self.assertIs(self.pages.grid_for("SFC"), grid)
 
     def test_a_page_that_empties_tears_its_grid_down_too(self):
         self.win.sidebar.select("SFC")

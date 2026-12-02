@@ -492,10 +492,6 @@ class RomGrid(Gtk.GridView):
             return
         self.set_dormant(True)
 
-    def bound_count(self):
-        """How many cards this grid holds right now."""
-        return len(self._bound)
-
     def _sleep_if_unmapped(self):
         self._unmap_sleep_source = None
         if not self.get_mapped():

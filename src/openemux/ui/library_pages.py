@@ -221,10 +221,10 @@ class LibraryPages:
             for grid in self._hidden_awake
             if not grid.get_mapped() and not grid.is_dormant()
         ]
-        total = sum(grid.bound_count() for grid in self._hidden_awake)
+        total = sum(len(grid.bound_cards()) for grid in self._hidden_awake)
         while self._hidden_awake and total > HIDDEN_CARD_BUDGET:
             grid = self._hidden_awake.pop(0)
-            total -= grid.bound_count()
+            total -= len(grid.bound_cards())
             grid.set_dormant(True)
 
     def is_loaded(self, scope):
