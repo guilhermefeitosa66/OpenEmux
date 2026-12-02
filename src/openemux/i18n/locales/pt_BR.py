@@ -322,6 +322,7 @@ TRANSLATIONS = {
     "theme_editor.key.sidebar_bg": "Barra lateral",
     "theme_editor.key.headerbar_bg": "Barra de título",
     "theme_editor.key.library_bg": "Biblioteca",
+    "theme_editor.key.row_alt_bg": "Linhas alternadas",
     "theme_editor.key.card_bg": "Cartões",
     "theme_editor.key.popover_bg": "Menus e janelas",
     "theme_editor.key.details_bg": "Detalhes do jogo",

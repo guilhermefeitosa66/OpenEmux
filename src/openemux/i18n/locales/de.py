@@ -320,6 +320,7 @@ TRANSLATIONS = {
     "theme_editor.key.sidebar_bg": "Seitenleiste",
     "theme_editor.key.headerbar_bg": "Kopfleiste",
     "theme_editor.key.library_bg": "Bibliothek",
+    "theme_editor.key.row_alt_bg": "Abwechselnde Zeilen",
     "theme_editor.key.card_bg": "Karten",
     "theme_editor.key.popover_bg": "Menüs und Dialoge",
     "theme_editor.key.details_bg": "Spieldetails",

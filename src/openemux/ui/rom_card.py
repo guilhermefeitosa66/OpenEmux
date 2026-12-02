@@ -792,6 +792,7 @@ class RomItem(Gtk.Box):
         self.entry = None
         self.set_selected(False)
         self.remove_css_class("rom-card-hover")
+        self.set_striped(False)
         self.play_overlay.set_visible(False)
         # Until a cartridge arrives, the card shows the placeholder, a box:
         # a recycled card whose next game has no art keeps the dark overlay.
@@ -1487,6 +1488,13 @@ class RomItem(Gtk.Box):
                 self.t("achievements.card.a11y", unlocked=progress.awarded, total=progress.total)
             )
         self.update_property([Gtk.AccessibleProperty.DESCRIPTION], [", ".join(parts)])
+
+    def set_striped(self, striped):
+        """The Table's alternate row background (issue 1059); rows only."""
+        if striped and self.compact:
+            self.add_css_class("rom-row-alt")
+        else:
+            self.remove_css_class("rom-row-alt")
 
     def set_position_in_set(self, position, total):
         """Tell the screen reader "item n of m" (issue 915); the grid knows the order."""

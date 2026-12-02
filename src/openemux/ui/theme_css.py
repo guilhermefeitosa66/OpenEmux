@@ -22,6 +22,7 @@ exactly like its base.
 from openemux.core.cartridge_colors import hex_to_rgb
 from openemux.core.custom_themes import (
     DENSITY_FACTORS,
+    DERIVED_KEYS,
     KEYS_BY_NAME,
     THEME_DARK,
     readable_on,
@@ -80,6 +81,12 @@ SHAPE_KEYS = (
 #: The symbolic icons' size at ``icon_scale`` 1, in px.
 ICON_SIZE = 16
 LAYOUT_KEYS = ("grid_gap", "card_scale", "sidebar_width")
+#: Keys emitted as a named color of the app's own (``style.css`` defines
+#: its default): never a rule, because the theme's provider outranks the app
+#: stylesheet and a rule from it would paint over hover and selection.
+APP_COLORS = {"row_alt_bg": "row_alt_bg_color"}
+#: Over a library picture the stripe lets it show through (issue 1059).
+ROW_ALT_IMAGE_ALPHA = 0.5
 #: Keys only Big Picture paints (``bigpicture.theme``), never the desktop.
 BIG_PICTURE_KEYS = ("console_list_bg",)
 #: Background image settings: used through ``backgrounds``, which the UI
@@ -192,17 +199,46 @@ def _selected_row_rules(clean, effective):
             f"{{ color: {color}; }}"]
 
 
+def _app_color_lines(clean, effective, backgrounds):
+    """``@define-color`` lines for ``APP_COLORS``.
+
+    Written when the theme changed the key, or what its default is derived
+    from, or has a library picture (which the stripe must let through);
+    otherwise ``style.css``'s default stays.
+    """
+    lines = []
+    has_image = _painted_background(backgrounds, "library") is not None
+    for key, name in APP_COLORS.items():
+        source = DERIVED_KEYS[key][0]
+        if key not in clean and source not in clean and not has_image:
+            continue
+        color = clean[key] if key in clean else DERIVED_KEYS[key][1](effective(source))
+        if has_image:
+            color = _rgba(color, ROW_ALT_IMAGE_ALPHA)
+        lines.append(f"@define-color {name} {color};")
+    return lines
+
+
+def _painted_background(backgrounds, area):
+    """``area``'s background when it is one the stylesheet will paint."""
+    background = (backgrounds or {}).get(area)
+    if not background:
+        return None
+    uri = background.get("uri", "")
+    # Made by the app from a cache path; still checked, since it lands
+    # inside a CSS string.
+    if not uri.startswith("file://") or any(c in uri for c in '"\\)\n\r'):
+        return None
+    return background
+
+
 def _background_rules(backgrounds):
     rules = []
     for area, selector in BACKGROUND_SELECTORS.items():
-        background = (backgrounds or {}).get(area)
-        if not background:
+        background = _painted_background(backgrounds, area)
+        if background is None:
             continue
-        uri = background.get("uri", "")
-        # Made by the app from a cache path; still checked, since it lands
-        # inside a CSS string.
-        if not uri.startswith("file://") or any(c in uri for c in '"\\)\n\r'):
-            continue
+        uri = background["uri"]
         size, repeat = _FIT_RULES.get(background.get("fit"), _FIT_RULES["cover"])
         rules.append(
             f'{selector} {{ background-image: url("{uri}"); background-size: {size}; '
@@ -237,6 +273,7 @@ def stylesheet(values, css_variables=False, base=THEME_DARK, backgrounds=None):
             for name in names:
                 lines.append(f"@define-color {name} {clean[key]};")
                 variables.append(f"  {_variable(name)}: {clean[key]};")
+    lines.extend(_app_color_lines(clean, effective, backgrounds))
     if css_variables and variables:
         lines.append(":root {")
         lines.extend(variables)

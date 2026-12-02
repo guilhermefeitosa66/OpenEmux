@@ -170,6 +170,10 @@ THEME_KEYS = (
     _color("sidebar_bg", SECTION_COLORS, "surfaces", "#ebebeb", "#303030"),
     _color("headerbar_bg", SECTION_COLORS, "surfaces", "#ebebeb", "#303030"),
     _color("library_bg", SECTION_COLORS, "surfaces", "#ffffff", "#1e1e1e"),
+    # Issue 1059: every other row of the Table view. Left alone, it is
+    # derived from the library background (``derived_row_alt``), so the
+    # defaults here are that derivation of the two above.
+    _color("row_alt_bg", SECTION_COLORS, "surfaces", "#f5f5f5", "#292929"),
     _color("card_bg", SECTION_COLORS, "surfaces", "#ffffff", "#363636"),
     _color("popover_bg", SECTION_COLORS, "surfaces", "#ffffff", "#383838"),
     _color("details_bg", SECTION_COLORS, "surfaces", "#fafafa", "#383838"),
@@ -212,9 +216,9 @@ KEYS_BY_NAME = {spec.key: spec for spec in THEME_KEYS}
 #: Text (or foreground) keys and the surfaces they are read on. The editor
 #: warns when a pair the theme changed falls below WCAG AA.
 CONTRAST_PAIRS = (
-    ("text_primary", ("window_bg", "library_bg", "card_bg", "popover_bg",
+    ("text_primary", ("window_bg", "library_bg", "row_alt_bg", "card_bg", "popover_bg",
                       "details_bg", "headerbar_bg", "console_list_bg")),
-    ("text_secondary", ("window_bg", "library_bg", "card_bg", "popover_bg",
+    ("text_secondary", ("window_bg", "library_bg", "row_alt_bg", "card_bg", "popover_bg",
                         "details_bg", "console_list_bg")),
     # On the selected row the desktop takes this text further until it reads
     # on the selection (``theme_css``), so only the sidebar itself is checked.
@@ -337,9 +341,17 @@ class Theme:
     folder: Path = field(default=None, compare=False)
 
     def effective(self, key):
-        """What the key paints with: the theme's value, else the base's."""
+        """What the key paints with: the theme's value, else the base's.
+
+        A key with a derived default (``DERIVED_KEYS``) left alone follows
+        the effective value it is derived from, so the editor shows the
+        color the app paints.
+        """
         if key in self.values:
             return self.values[key]
+        if key in DERIVED_KEYS:
+            source, derive = DERIVED_KEYS[key]
+            return derive(self.effective(source))
         return KEYS_BY_NAME[key].default(self.base)
 
     def effective_values(self):
@@ -398,6 +410,25 @@ def mix(first, second, amount):
     return "#" + "".join(
         f"{int(round(x + (y - x) * amount)):02x}" for x, y in zip(a, b)
     )
+
+
+#: How far the alternate Table row moves from the library background: toward
+#: white on a dark library, toward black on a light one (issue 1059). Small
+#: on purpose: the stripe guides the eye and must stay quieter than hover.
+ROW_ALT_LIGHTEN = 0.05
+ROW_ALT_DARKEN = 0.04
+
+
+def derived_row_alt(library_bg):
+    """The alternate row color a theme gets when it does not pick one."""
+    if relative_luminance(library_bg) > 0.18:
+        return mix(library_bg, "#000000", ROW_ALT_DARKEN)
+    return mix(library_bg, "#ffffff", ROW_ALT_LIGHTEN)
+
+
+#: Keys whose default follows another key's effective value instead of the
+#: base: key -> (the key it comes from, how).
+DERIVED_KEYS = {"row_alt_bg": ("library_bg", derived_row_alt)}
 
 
 def readable_on(color, background, target=WCAG_AA):

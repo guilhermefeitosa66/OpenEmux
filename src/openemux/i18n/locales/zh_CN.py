@@ -320,6 +320,7 @@ TRANSLATIONS = {
     "theme_editor.key.sidebar_bg": "侧边栏",
     "theme_editor.key.headerbar_bg": "标题栏",
     "theme_editor.key.library_bg": "游戏库",
+    "theme_editor.key.row_alt_bg": "交替行",
     "theme_editor.key.card_bg": "卡片",
     "theme_editor.key.popover_bg": "菜单和对话框",
     "theme_editor.key.details_bg": "游戏详情",

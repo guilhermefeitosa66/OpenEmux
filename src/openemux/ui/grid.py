@@ -749,6 +749,12 @@ class RomGrid(Gtk.GridView):
         list_item.set_activatable(False)
         list_item.set_selectable(False)
         list_item.set_child(card)
+        if self.compact:
+            # The Table's stripe follows the row's place on screen (issue
+            # 1059). A row stays bound when rows above it are filtered out,
+            # so bind alone would leave it with a stale parity. A notify on
+            # the item object, not a controller on the recycled wrapper.
+            list_item.connect("notify::position", self._on_item_position)
 
     def _on_factory_bind(self, _factory, list_item):
         self._bind_cell(list_item)
@@ -762,6 +768,7 @@ class RomGrid(Gtk.GridView):
         # "item n of m" for a screen reader (issue 915): the position in the
         # filtered model, which is the order on screen.
         card.set_position_in_set(list_item.get_position(), self._filtered.get_n_items())
+        self._stripe(list_item, card)
         self._bound[entry] = card
         if entry is self._refocus_entry:
             # Bound mid-layout: the grab waits for the layout to end.
@@ -770,6 +777,17 @@ class RomGrid(Gtk.GridView):
             # It kept the focus through the rebind, so this is where the user
             # stands now.
             self._focused_entry = entry
+
+    def _on_item_position(self, list_item, _param):
+        card = list_item.get_child()
+        if card is not None and card.entry is not None:
+            self._stripe(list_item, card)
+
+    @staticmethod
+    def _stripe(list_item, card):
+        """Rows 2, 4, 6... of the Table, counted in the order on screen."""
+        position = list_item.get_position()
+        card.set_striped(position != Gtk.INVALID_LIST_POSITION and position % 2 == 1)
 
     def _on_factory_unbind(self, _factory, list_item):
         card = list_item.get_child()

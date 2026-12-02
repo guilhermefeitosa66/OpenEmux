@@ -14,6 +14,15 @@
     transition: background-color 0.15s ease, transform 0.15s ease;
 }
 
+/* Every other row of the Table view (issue 1059). A theme redefines the
+   color (theme_css), never this rule; one class and placed before hover,
+   selection and the keyboard focus ring, so each of those paints over it. */
+@define-color row_alt_bg_color alpha(@view_fg_color, 0.04);
+
+.rom-row-alt {
+    background-color: @row_alt_bg_color;
+}
+
 .rom-card-hover {
     background-color: alpha(@accent_bg_color, 0.12);
     transform: translateY(-3px);

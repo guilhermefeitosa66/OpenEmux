@@ -19,7 +19,7 @@ import cairo
 from gi.repository import Gdk, Gtk, Pango, PangoCairo
 
 from openemux.core.cartridge_colors import hex_to_rgb
-from openemux.core.custom_themes import DENSITY_FACTORS
+from openemux.core.custom_themes import DENSITY_FACTORS, derived_row_alt
 
 PREVIEW_HEIGHT = 300
 NARROW_PREVIEW_HEIGHT = 170
@@ -191,6 +191,22 @@ def draw_preview(cr, width, height, colors, labels, images=None):
         text(x + 6, y + cover_h + 4, title, c["text_primary"], 7, max_width=card_w - 12)
         text(x + 6, y + cover_h + 19, labels["console"], c["text_secondary"], 6,
              max_width=card_w - 12)
+
+    # The Table view under the cards (issue 1059): three rows, the middle one
+    # on the alternate row color, so that setting has a miniature too.
+    list_row = 18 * density
+    list_y = body_y + gap + cover_h + 38 + max(8, gap)
+    list_w = library_w - 2 * gap
+    for index, title in enumerate(labels["games"]):
+        y = list_y + index * list_row
+        if y + list_row > height or list_w < 20:
+            break
+        if index % 2 == 1:
+            stripe = c.get("row_alt_bg") or derived_row_alt(c["library_bg"])
+            _rect(cr, library_x + gap, y, list_w, list_row, stripe, radius=radius / 2)
+        text(library_x + gap + 6, y + 3, title, c["text_primary"], 7, max_width=list_w * 0.6)
+        text(library_x + gap + list_w * 0.65, y + 3, labels["console"], c["text_secondary"], 6,
+             max_width=list_w * 0.35 - 6)
 
     if details:
         x = width - details
