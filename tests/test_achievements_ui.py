@@ -406,26 +406,126 @@ class DetailsTests(_Case):
         dialog = GameDetailsDialog(self.win, self.sfc)
         self.assertIsNone(dialog.achievements_group)
 
-    def test_the_list_loads_and_draws(self):
+    def test_the_section_is_compact(self):
         badge = Path(self.tmp) / "b.png"
         with mock.patch.object(module, "fetch_badge", return_value=badge):
             dialog = GameDetailsDialog(self.win, self.sfc)
             self.pump()
         group = dialog.achievements_group
         self.assertIsInstance(group, AchievementsSection)
-        self.assertEqual(group.get_description(), self.said(
-            "achievements.details.summary", unlocked=2, total=3, earned=15, points=40))
-        # The bar, then one row per achievement.
-        self.assertEqual(len(group._rows), 4)
+        # The progress, one row of badges, then "See All" (issue 1040).
+        self.assertEqual(len(group._rows), 3)
+        self.assertIs(group._rows[0], group.progress)
         self.assertAlmostEqual(group.bar.get_fraction(), 2 / 3)
-        locked = group._rows[3]
-        self.assertTrue(locked.has_css_class("achievement-locked"))
+        self.assertEqual(group.summary_label.get_label(), self.said(
+            "achievements.details.summary", unlocked=2, total=3, earned=15, points=40))
+        self.assertIs(group._rows[2], group.see_all_row)
+        self.assertEqual(group.see_all_row.get_title(), self.said("achievements.details.see_all", total=3))
+        # The latest unlock first, the locked one last, dimmed.
+        self.assertEqual(
+            [holder.get_tooltip_text() for holder in group.badges],
+            [
+                self.said("achievements.details.badge_unlocked", title="Second", date="2026-11-29"),
+                self.said("achievements.details.badge_unlocked", title="First", date="2026-11-28"),
+                self.said("achievements.details.badge_locked", title="Third"),
+            ],
+        )
+        self.assertTrue(group.badges[2].has_css_class("achievement-badge-locked"))
+        self.assertFalse(group.badges[0].has_css_class("achievement-badge-locked"))
         self.assertIsInstance(group.badges[0].get_first_child(), Gtk.Picture)
         self.assertFalse(group._on_badge(99, badge))
         # A badge for an older drawing is dropped.
         first = group.badges[1].get_first_child()
         self.assertFalse(group._on_badge(1, badge, drawing=group._drawing - 1))
         self.assertIs(group.badges[1].get_first_child(), first)
+
+    def test_no_more_than_six_badges(self):
+        many = dict(DETAIL, total=9, achievements=[
+            dict(DETAIL["achievements"][2], id=n, title=f"A{n}") for n in range(9)
+        ])
+        self.client.detail = many
+        with mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+        self.assertEqual(len(section.badges), section_module.COMPACT_BADGES)
+        self.assertEqual(section.see_all_row.get_title(), self.said("achievements.details.see_all", total=9))
+
+    def test_see_all_pushes_the_whole_list(self):
+        badge = Path(self.tmp) / "b.png"
+        with mock.patch.object(module, "fetch_badge", return_value=badge):
+            dialog = GameDetailsDialog(self.win, self.sfc)
+            self.pump()
+            dialog.achievements_group.see_all_row.emit("activated")
+            self.pump()
+        page = dialog.navigation.get_visible_page()
+        self.assertIsInstance(page, section_module.AchievementsListPage)
+        self.assertIs(page, dialog.achievements_group.list_page)
+        self.assertEqual(page.group.get_description(), self.said(
+            "achievements.details.summary", unlocked=2, total=3, earned=15, points=40))
+        # The bar, then one row per achievement, in the set's order.
+        self.assertEqual(len(page._rows), 4)
+        self.assertAlmostEqual(page.bar.get_fraction(), 2 / 3)
+        self.assertEqual(page._rows[1].get_title(), "First")
+        self.assertTrue(page._rows[3].has_css_class("achievement-locked"))
+        self.assertFalse(page._rows[2].has_css_class("achievement-locked"))
+        self.assertIsInstance(page.badges[0].get_first_child(), Gtk.Picture)
+        # Back to the details.
+        dialog.navigation.pop()
+        self.pump()
+        self.assertEqual(dialog.navigation.get_visible_page().get_tag(), "details")
+
+    def test_see_all_before_anything_arrived_opens_nothing(self):
+        with mock.patch.object(self.ach, "refresh_game", return_value=True):
+            section = AchievementsSection(self.win, self.sfc)
+        self.assertIsNone(section.open_list())
+
+    def test_the_list_page_refreshes_and_redraws(self):
+        with mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+            pushed = []
+            section.on_see_all = pushed.append
+            page = section.open_list()
+            self.assertEqual(pushed, [page])
+            self.assertTrue(page.refresh_button.get_sensitive())
+            self.client.calls.clear()
+            self.client.detail = dict(DETAIL, awarded=3)
+            with mock.patch.object(self.ach, "refresh_game", return_value=True) as refresh:
+                page.refresh_button.emit("clicked")
+            refresh.assert_called_once()
+            self.assertFalse(page.refresh_button.get_sensitive())
+            self.assertTrue(page.spinner.get_spinning())
+            self.ach.cache.set_details(100, dict(DETAIL, awarded=3), now=1)
+            section._on_refreshed(True)
+        self.assertTrue(page.refresh_button.get_sensitive())
+        self.assertFalse(page.spinner.get_spinning())
+        self.assertAlmostEqual(page.bar.get_fraction(), 1.0)
+        self.assertAlmostEqual(section.bar.get_fraction(), 1.0)
+
+    def test_see_all_counts_the_sets_total(self):
+        self.client.detail = dict(DETAIL, total=12)
+        with mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+        self.assertEqual(section.see_all_row.get_title(), self.said("achievements.details.see_all", total=12))
+
+    def test_a_refresh_that_empties_the_set_says_so_on_the_page(self):
+        with mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+            page = section.open_list()
+        page.show({"total": 0, "awarded": 0, "achievements": []})
+        self.assertEqual(len(page._rows), 1)
+        self.assertEqual(page._rows[0].get_title(), self.said("achievements.details.none"))
+
+    def test_a_page_opened_mid_refresh_shows_it_busy(self):
+        self.ach.cache.set_details(100, DETAIL, now=1)
+        with mock.patch.object(self.ach, "refresh_game", return_value=True), \
+                mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            page = section.open_list()
+        self.assertFalse(page.refresh_button.get_sensitive())
+        self.assertTrue(page.spinner.get_spinning())
 
     def test_a_fresh_copy_is_not_asked_for_again(self):
         self.ach.cache.set_details(100, DETAIL, now=section_module.time.time())
@@ -464,7 +564,7 @@ class DetailsTests(_Case):
             section = AchievementsSection(self.win, self.sfc)
             self.pump()
             section._on_refreshed(False)
-        self.assertEqual(len(section._rows), 4)
+        self.assertEqual(len(section._rows), 3)
         self.assertIn(self.said("achievements.toast.failed"), self.toasts)
 
     def test_the_refresh_button(self):

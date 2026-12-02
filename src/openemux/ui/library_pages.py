@@ -588,6 +588,10 @@ class LibraryPages:
             column_groups=getattr(self, "_column_groups", None),
             game_info=win.game_metadata,
             achievements=_achievements_for(win),
+            # A click opens the game's details on the desktop (issue 1040);
+            # Big Picture keeps its own, which the window routes. Not decided
+            # here: a page survives a switch between the two layouts.
+            on_open_callback=win.on_grid_open,
         )
         # An incremental filter settles over frames; the title's count and
         # the empty state follow it (issue 906).

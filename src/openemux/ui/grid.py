@@ -114,6 +114,17 @@ def cards_built():
 REFIT_DELAY_MS = 150
 
 
+#: GTK's own default, for a display that does not say (issue 1040).
+DEFAULT_DOUBLE_CLICK_MS = 400
+
+
+def double_click_time_ms():
+    """How long a click waits to see whether it is half of a double-click."""
+    settings = Gtk.Settings.get_default()
+    value = settings.get_property("gtk-double-click-time") if settings else 0
+    return value if value and value > 0 else DEFAULT_DOUBLE_CLICK_MS
+
+
 class RomGrid(Gtk.GridView):
     """The library grid: a GtkGridView over the page's ROMs.
 
@@ -174,6 +185,7 @@ class RomGrid(Gtk.GridView):
         column_groups=None,
         game_info=None,
         achievements=None,
+        on_open_callback=None,
     ):
         # Before anything else: the GObject has to exist before this widget
         # can be configured. The model and the factory are attached at the
@@ -192,6 +204,11 @@ class RomGrid(Gtk.GridView):
         # group to be mapped would take the gesture from all the others.
         self.band_host = band_host
         self.on_launch_callback = on_launch_callback
+        # What a plain click on a card does (issue 1040): the game's details.
+        # Held for the double-click time, so the second click of a double-
+        # click can launch instead; None keeps a click launching.
+        self.on_open_callback = on_open_callback
+        self._pending_open = 0
         self.roms_dir = roms_dir
         self.ui_settings = ui_settings or {}
         self.on_selection_changed = on_selection_changed
@@ -338,6 +355,8 @@ class RomGrid(Gtk.GridView):
             frame_for_rom=self._frame_path_for_rom,
             context_services=context_services,
             on_launch=self._launch_rom,
+            on_open=self._open_rom if self.on_open_callback else None,
+            on_cancel_open=self.cancel_pending_open,
             on_toggle_favorite=on_toggle_favorite,
             on_reveal_in_files=on_reveal_in_files,
             on_choose_cover=on_choose_cover,
@@ -430,6 +449,8 @@ class RomGrid(Gtk.GridView):
     def _on_unmap(self, *_args):
         self._unwatch_root_focus()
         dismiss_context_popover()
+        # A click on a page the user has since left opens nothing.
+        self.cancel_pending_open()
         # A page the user left keeps its entries and its scroll position, but
         # not its cards and their textures: ten console visits used to add
         # about 9 MB each and keep it for the life of the window (issue 900).
@@ -1375,12 +1396,45 @@ class RomGrid(Gtk.GridView):
         """
         if rom is None or not self.on_launch_callback:
             return
+        # The second click of a double-click: the details it was about to
+        # open give way to the game (issue 1040).
+        self.cancel_pending_open()
         path = rom.get("path")
         now = GLib.get_monotonic_time()
         if self._is_repeat_activation(path, now):
             return
         self._last_activation = (path, now)
         self.on_launch_callback(rom)
+
+    def _open_rom(self, rom):
+        """A plain click: the game's details, once a double-click is ruled out.
+
+        Opening at once would put the modal dialog under the second click of
+        a double-click, which is the quick way to play (issue 1040). So the
+        click waits for the system's double-click time; a launch in between
+        cancels it, and a click on another game replaces it. The card only
+        calls this for a game it is showing. Big Picture has no double-click
+        to wait for: its click opens its own page at once.
+        """
+        self.cancel_pending_open()
+        win = getattr(self.context_services, "win", None)
+        if getattr(win, "_big_picture", False):
+            self.on_open_callback(rom)
+            return
+        self._pending_open = GLib.timeout_add(
+            double_click_time_ms(), self._open_pending, rom
+        )
+
+    def _open_pending(self, rom):
+        self._pending_open = 0
+        self.on_open_callback(rom)
+        return GLib.SOURCE_REMOVE
+
+    def cancel_pending_open(self):
+        """Drop a click still waiting to open the details."""
+        if self._pending_open:
+            GLib.source_remove(self._pending_open)
+            self._pending_open = 0
 
     def _is_repeat_activation(self, path, now):
         """Whether this activation is the second half of a double-click."""
@@ -1406,6 +1460,8 @@ class RomGrid(Gtk.GridView):
         card = self.item_for_widget(root.get_focus()) if root else None
         if card is None or card.entry is None:
             return False
+        # A click still waiting to open the details gives way to the key.
+        self.cancel_pending_open()
         if is_menu_key:
             card.show_context_menu()
         elif details:

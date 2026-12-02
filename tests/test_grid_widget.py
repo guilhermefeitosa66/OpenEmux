@@ -77,6 +77,17 @@ class FindingACardTests(_GridCase):
             self.grid._on_grid_key_pressed(None, Gdk.KEY_Return, 0, 0)
             launch.assert_called_once()
 
+    def test_a_key_drops_a_click_still_waiting_to_open_the_details(self):
+        # Issue 1040: a click then Alt+Return must not open two dialogs.
+        card = self.grid.card_for(self.entries[0])
+        if card is None:
+            self.skipTest("no card realized")
+        with mock.patch.object(self.grid, "item_for_widget", return_value=card), mock.patch.object(
+            card, "open_details"
+        ), mock.patch.object(self.grid, "cancel_pending_open") as cancel:
+            self.grid._on_grid_key_pressed(None, Gdk.KEY_Return, 0, Gdk.ModifierType.ALT_MASK)
+        cancel.assert_called_once_with()
+
     def test_a_filter_that_matches_nothing_leaves_the_page_empty(self):
         self.grid.set_filter("nothing matches this")
         self.assertEqual(self.grid.count(), 0)
