@@ -17808,17 +17808,18 @@ has no Android device, so these are `MANUAL`.
   3. Leave a console page and come back to it after scrolling it halfway.
 - **Expected:** 1: the RSS after the zoom out is within 10% of the RSS before the zoom in: the
   re-rendered page tears the previous grids down (entries, cards, textures, selection) instead
-  of leaving them for the garbage collector. 2: each console page sleeps when it is left — it
-  keeps its entries and its scroll position, not its cards — so ten visits add a few MB in
-  total, not 9 MB each, and the RSS back on "All" stays below 400 MB on that library (850 MB
-  before issue 900). 3: the page comes back at the same scroll position with its cards rebuilt.
+  of leaving them for the garbage collector. 2: a console page left keeps its cards while the
+  pages off screen hold fewer than 1000 between them (issue 1050); past that, the one left
+  longest ago sleeps — it keeps its entries and its scroll position, not its cards — so ten
+  visits add a few MB in total, not 9 MB each, and the RSS back on "All" stays below 400 MB on
+  that library (850 MB before issue 900). 3: the page comes back at the same scroll position.
 - **Check:** `./devbox/devbox.sh exec env DEVBOX_REPO=$PWD tools/perf/library_bench.sh mem`:
   `rss_kb` at `zoom_out` is within 10% of `rss_kb` at `all`; `rss_kb` at `all_again` is below
   `400000`. Unit-level: `tests/test_grid_widget.py`
   (`test_leaving_the_page_puts_the_grid_to_sleep_and_coming_back_wakes_it`,
   `test_waking_puts_the_page_back_where_it_was`, `test_tearing_down_lets_go_of_the_entries_and_the_cards`),
   `tests/test_library_pages.py` (`test_a_rebuilt_page_tears_the_previous_grid_down`,
-  `test_forgetting_and_resetting_tear_the_grids_down`).
+  `test_forgetting_and_resetting_tear_the_grids_down`, `ConsolePagesOffScreenTests`).
 
 ### RT-1031 — A cartridge is rendered once per size at the display's scale, and never uploaded twice
 - **Area:** Desktop — Library performance
@@ -21786,3 +21787,49 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
   2, 3 and 5; a `make devbox-shot WIN=1` after step 2. Suite: `tests/test_reorderable_rows.py`,
   `tests/test_preferences.py` (`TheArtworkProviderRowsTests`).
 - **Restore:** Put the providers back as libretro thumbnails, ScreenScraper, OpenEmux mirror, all on.
+
+### RT-1368 — Coming back to a console shows its games at once
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox on a library of about 35 games per console, with covers and
+  cartridge labels (`tools/perf/gen_library.py ~/games/perf1050 512 0.8` inside the box).
+- **Steps:**
+  1. In the cartridge view, click every console in the sidebar once.
+  2. Click every console again, in the same order.
+  3. Repeat 1 and 2 in the cover view.
+  4. Edit one game's metadata (Developer) while the page is sorted by Developer, then come back
+     to that console from another one.
+- **Expected:** 1: each console's games appear in well under 150 ms. 2: each page is shown in
+  the next frame (under 50 ms), at the scroll position it was left at, without its cards being
+  built again; the memory does not climb with the visits. 3: the same in the cover view. 4: the
+  page comes back without a rebuild when the edit does not move the game, and re-sorted when it
+  does (issue 1050).
+- **Check:** `./devbox/devbox.sh exec env DEVBOX_REPO=$PWD PROBE_VIEW=cartridge
+  tools/perf/console_switch_probe.sh ~/games/perf1050` (then `PROBE_VIEW=cover`): the summary's
+  `first_paint_ms_median` is below `150`, `return1_paint_ms_median` and `return2_paint_ms_median`
+  below `50`, and the `rss_kb` of the return lines stays flat. Unit-level:
+  `tests/test_library_pages.py` (`test_a_console_page_left_for_another_keeps_its_cards`,
+  `test_a_metadata_edit_that_moves_nothing_keeps_the_page`), `tests/test_grid_widget.py`
+  (`test_a_page_left_with_an_owner_asks_it_instead_of_sleeping`).
+
+### RT-1369 — A RetroAchievements refresh never slows the library down
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-UI
+- **Preconditions:** as RT-1368, signed in to RetroAchievements (the probe simulates an account
+  with a slow web API, so no credentials are needed).
+- **Steps:**
+  1. Start a refresh ("Refresh achievements") and, while its banner is up, click through the
+     consoles.
+  2. Wait for the refresh to end on a console page.
+- **Expected:** 1: switching consoles is as fast as with RetroAchievements off: pages show the
+  progress already cached, and nothing waits on the network or on the cache being written.
+  2: only the cards whose progress changed are redrawn, in place: the page is not rebuilt and
+  keeps its scroll position, unless it is sorted by achievements or filtered to "Only With
+  Achievements". `~/.openemux/achievements.json` is written once per refresh, as compact JSON.
+- **Check:** `./devbox/devbox.sh exec env DEVBOX_REPO=$PWD PROBE_RA=1
+  tools/perf/console_switch_probe.sh ~/games/perf1050`: `return1_paint_ms_median` below `50`
+  with `ra_running` true on those lines. Unit-level: `tests/test_achievements_cache.py`
+  (`test_a_refresh_writes_once_at_its_end`, `test_the_file_is_compact_and_written_outside_the_lock`),
+  `tests/test_achievements_sync.py` (`test_a_refresh_writes_the_file_once`),
+  `tests/test_achievements_ui.py` (`test_a_refresh_redraws_only_the_cards_that_changed`,
+  `test_a_refresh_re_filters_only_for_the_achievements_filter`).

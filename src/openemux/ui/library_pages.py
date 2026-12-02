@@ -208,18 +208,20 @@ class LibraryPages:
         """A console page left the screen: it keeps its cards, within budget."""
         self._drop_hidden(grid)
         self._hidden_awake.append(grid)
-        self._enforce_hidden_budget()
+        self._enforce_hidden_budget(leaving=grid)
 
     def _drop_hidden(self, grid):
         if grid in self._hidden_awake:
             self._hidden_awake.remove(grid)
 
-    def _enforce_hidden_budget(self):
-        # Back on screen, asleep or gone: nothing to hold for those.
+    def _enforce_hidden_budget(self, leaving=None):
+        # Back on screen, asleep or gone: nothing to hold for those. The grid
+        # being hidden right now still reads as mapped from inside its own
+        # unmap, so it is taken at its word.
         self._hidden_awake = [
             grid
             for grid in self._hidden_awake
-            if not grid.get_mapped() and not grid.is_dormant()
+            if (grid is leaving or not grid.get_mapped()) and not grid.is_dormant()
         ]
         total = sum(len(grid.bound_cards()) for grid in self._hidden_awake)
         while self._hidden_awake and total > HIDDEN_CARD_BUDGET:

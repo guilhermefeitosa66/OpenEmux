@@ -715,10 +715,21 @@ class SleepingAndWakingTests(_GridCase):
         with mock.patch.object(self.grid, "get_vadjustment", return_value=None):
             self.grid._restore_sleep_scroll()
 
-    def test_leaving_the_page_puts_the_grid_to_sleep_and_coming_back_wakes_it(self):
-        # Issue 900: ten console visits used to add about 9 MB each.
+    def test_leaving_the_page_keeps_its_cards_within_the_budget(self):
+        # Issue 1050: coming back used to build every card again.
         self.win.sidebar.select(ALL_CONSOLES_ID)
-        self.assertTrue(self.pump_until(self.grid.is_dormant))
+        self.assertTrue(self.pump_until(lambda: self.grid in self.win.pages._hidden_awake))
+        self.assertFalse(self.grid.is_dormant())
+        self.win.sidebar.select("SFC")
+        self.pump()
+        self.assertFalse(self.grid.is_dormant())
+
+    def test_leaving_the_page_puts_the_grid_to_sleep_and_coming_back_wakes_it(self):
+        # Issue 900: ten console visits used to add about 9 MB each. Past the
+        # budget of cards off screen (issue 1050), the page still sleeps.
+        with mock.patch("openemux.ui.library_pages.HIDDEN_CARD_BUDGET", 0):
+            self.win.sidebar.select(ALL_CONSOLES_ID)
+            self.assertTrue(self.pump_until(self.grid.is_dormant))
         self.win.sidebar.select("SFC")
         self.assertTrue(self.pump_until(lambda: not self.grid.is_dormant()))
 

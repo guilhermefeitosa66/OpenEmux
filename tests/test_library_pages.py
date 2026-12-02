@@ -186,14 +186,20 @@ class ConsolePagesOffScreenTests(unittest.TestCase):
     def test_pages_back_on_screen_or_asleep_hold_nothing(self):
         shown, asleep = FakeHiddenGrid(90), FakeHiddenGrid(90)
         self.pages._on_grid_hidden(shown)
-        self.pages._on_grid_hidden(asleep)
         shown.mapped = True
+        self.pages._on_grid_hidden(asleep)
         asleep.dormant = True
         late = FakeHiddenGrid(90)
         self.pages._on_grid_hidden(late)
         self.assertEqual(self.pages._hidden_awake, [late])
         self.assertFalse(shown.dormant)
         self.assertFalse(late.dormant)
+
+    def test_the_page_being_hidden_counts_even_while_it_still_reads_as_mapped(self):
+        # From inside its own unmap, GTK still reports the grid as mapped.
+        grid = FakeHiddenGrid(10, mapped=True)
+        self.pages._on_grid_hidden(grid)
+        self.assertEqual(self.pages._hidden_awake, [grid])
 
     def test_forgetting_and_resetting_let_go_of_the_list(self):
         grid = FakeHiddenGrid(10)
@@ -425,9 +431,7 @@ class LoadingAPageTests(WindowCase):
         grid = self.pages.grid_for("SFC")
         self.assertEqual(grid.on_hidden, self.pages._on_grid_hidden)
         self.win.sidebar.select("FC")
-        self.assertFalse(grid.get_mapped())
         self.assertFalse(grid.is_dormant())
-        self.assertIn(grid, self.pages._hidden_awake)
         self.win.sidebar.select("SFC")
         self.assertIs(self.pages.grid_for("SFC"), grid)
 
