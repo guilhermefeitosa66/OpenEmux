@@ -1369,7 +1369,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         scroll.connect("scroll", self._on_zoom_scroll)
         scroll.connect("scroll-end", lambda _c: self._scroll_zoom.reset())
         widget.add_controller(scroll)
-        self._pinch_applied = 0
+        self._pinch_origin = self._zoom
         pinch = Gtk.GestureZoom.new()
         pinch.connect("begin", self._on_zoom_pinch_begin)
         pinch.connect("scale-changed", self._on_zoom_pinch)
@@ -1377,6 +1377,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def _on_zoom_scroll(self, controller, _dx, dy):
         """Step the zoom with Ctrl held; anything else scrolls as usual."""
+        if not dy or self._scroll_from_popover(controller):
+            # A sideways Ctrl+scroll (dy 0) still scrolls the Table view, and
+            # a menu open over the grid scrolls itself rather than zooming.
+            return False
         ctrl = controller.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK
         if not ctrl or self._big_picture:
             self._scroll_zoom.reset()
@@ -1387,17 +1391,31 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self._step_zoom(steps)
         return True
 
+    def _scroll_from_popover(self, controller):
+        """True when the scroll happened in a popover attached inside the stack.
+
+        A popover is a surface of its own, yet its events travel through the
+        widget it hangs off, so the page stack's capture controller sees them.
+        """
+        event = controller.get_current_event()
+        native = self.content_stack.get_native()
+        if event is None or native is None:
+            return False
+        return event.get_surface() != native.get_surface()
+
     def _on_zoom_pinch_begin(self, _gesture, _sequence):
-        self._pinch_applied = 0
+        self._pinch_origin = self._zoom
 
     def _on_zoom_pinch(self, _gesture, scale):
-        """Spread to zoom in, pinch to zoom out, one level per threshold."""
+        """Spread to zoom in, pinch to zoom out, one level per threshold.
+
+        Counted from the zoom the pinch began on, so fingers that overshoot a
+        limit and come back land on that zoom again; ``_apply_zoom`` ignores
+        a level already showing.
+        """
         if self._big_picture:
             return
-        steps = pinch_steps(scale)
-        if steps != self._pinch_applied:
-            self._step_zoom(steps - self._pinch_applied)
-            self._pinch_applied = steps
+        self._apply_zoom(zoom_step(self._pinch_origin, pinch_steps(scale)))
 
     def _apply_zoom(self, zoom):
         """Resize the artwork on every grid-based layout and remember it."""

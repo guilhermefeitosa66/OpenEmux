@@ -343,13 +343,21 @@ class TheZoomStepperTests(WindowCase):
         self.win.lookup_action("zoom-reset").activate(None)
         self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
 
+    def test_the_stepper_survives_being_asked_before_it_exists(self):
+        del self.win.zoom_label
+        self.win._sync_zoom_controls()
+
 
 class FakeScroll:
     """What ``_on_zoom_scroll`` reads off its controller."""
 
-    def __init__(self, ctrl=True, unit=None):
+    def __init__(self, ctrl=True, unit=None, event=None):
         self.state = Gdk.ModifierType.CONTROL_MASK if ctrl else Gdk.ModifierType(0)
         self.unit = Gdk.ScrollUnit.WHEEL if unit is None else unit
+        self.event = event
+
+    def get_current_event(self):
+        return self.event
 
     def get_current_event_state(self):
         return self.state
@@ -426,6 +434,37 @@ class CtrlWheelZoomTests(WindowCase):
             controller.emit("scroll-end")
         self.assertEqual(self.win._scroll_zoom.pending, 0.0)
 
+    def test_a_sideways_ctrl_scroll_is_left_to_the_page(self):
+        self.win._scroll_zoom.pending = -0.5
+        self.assertFalse(self.win._on_zoom_scroll(FakeScroll(), 0, 0.0))
+        self.assertEqual(self.win._scroll_zoom.pending, -0.5)
+
+    def test_a_scroll_in_the_windows_own_surface_zooms(self):
+        event = mock.Mock()
+        event.get_surface.return_value = self.win.content_stack.get_native().get_surface()
+        self.assertTrue(self.win._on_zoom_scroll(FakeScroll(event=event), 0, -1.0))
+        self.assertEqual(self.win._zoom, self.levels_from_default(1))
+
+    def test_a_scroll_inside_a_popover_does_not_zoom(self):
+        event = mock.Mock()
+        event.get_surface.return_value = object()
+        self.assertFalse(self.win._on_zoom_scroll(FakeScroll(event=event), 0, -1.0))
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+
+    def test_a_stack_outside_any_window_does_not_count_as_a_popover(self):
+        event = mock.Mock()
+        with mock.patch.object(self.win.content_stack, "get_native", return_value=None):
+            self.assertFalse(self.win._scroll_from_popover(FakeScroll(event=event)))
+
+    def test_a_pinch_past_a_limit_and_back_returns_to_its_start(self):
+        start = window_module.zoom_step(window_module.ZOOM_LEVELS[-1], -1)
+        self.win._apply_zoom(start)
+        self.win._on_zoom_pinch_begin(None, None)
+        self.win._on_zoom_pinch(None, 1.6)
+        self.assertEqual(self.win._zoom, window_module.ZOOM_LEVELS[-1])
+        self.win._on_zoom_pinch(None, 1.0)
+        self.assertEqual(self.win._zoom, start)
+
     def test_big_picture_leaves_the_wheel_alone(self):
         self.win._big_picture = True
         try:
@@ -452,10 +491,6 @@ class CtrlWheelZoomTests(WindowCase):
         self.win._on_zoom_pinch_begin(None, None)
         self.win._on_zoom_pinch(None, 0.75)
         self.assertEqual(self.win._zoom, self.levels_from_default(-2))
-
-    def test_the_stepper_survives_being_asked_before_it_exists(self):
-        del self.win.zoom_label
-        self.win._sync_zoom_controls()
 
 
 @needs_display
