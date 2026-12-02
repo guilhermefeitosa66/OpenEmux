@@ -21441,8 +21441,9 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
   footer; back on Video the row reads "On for 1 console". 3: the "Shaders" subpage has "Show all
   shaders" and "Restore defaults" above the per-console list; back on Video the row reads "Changed
   for 1 console". 4: a toast says the defaults are back; the row reads "Default for every
-  console". 5: the switch is still on and the list is longer. 6: the search finds the "Shaders" and
-  "Bezels" rows, which open their subpages; a console name no longer finds a bezel or shader row.
+  console". 5: the switch is still on and the list is longer. 6: the search lists the "Shaders" and
+  "Bezels" rows of Video (picking one lands on the row; activating it opens the subpage); a console
+  name no longer finds a bezel or shader row.
 - **Check:** suite file `tests/test_preferences.py` (`TheVideoSubpagesTests`, `BezelRowsTests`,
   `TheVideoPageTests`); the search is human only.
 - **Restore:** set MD back to "None"; turn "Show all shaders" off.

@@ -1971,11 +1971,11 @@ class TheVideoSubpagesTests(_PreferencesCase):
             self.prefs._bezels_nav_row.emit("activated")
         self.assertEqual(self.pushed, [])
 
-    def test_the_real_dialog_pushes_pops_and_pushes_again(self):
+    def test_the_real_dialog_takes_the_subpage(self):
         prefs = OpenEmuxPreferences(self.win)
         prefs._shaders_nav_row.emit("activated")
         self.assertIsNotNone(prefs._shaders_subpage.get_parent())
-        prefs.pop_subpage()
+        self.assertTrue(prefs.pop_subpage())
 
     def test_nothing_changed_reads_as_such(self):
         self.assertEqual(

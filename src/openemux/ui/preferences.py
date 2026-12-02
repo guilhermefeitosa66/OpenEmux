@@ -2043,10 +2043,14 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         return self.t("settings.bezels.summary.many", count=count)
 
     def _shader_summary(self):
+        # One read of shaders.config, not one per console: this runs after
+        # every row change.
+        overrides = self.config.get_shader_settings().get("console_overrides") or {}
         count = sum(
             1
             for console_id in SYSTEM_IDS
-            if normalize_shader_id(self.config.get_shader_for_console(console_id))
+            if overrides.get(console_id)
+            and normalize_shader_id(overrides[console_id])
             != resolve_default_shader_id(console_id)
         )
         if count == 0:
