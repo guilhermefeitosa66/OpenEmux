@@ -20568,6 +20568,86 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Check:** human only; `tests/test_share_manifest.py`, `tests/test_share_receive.py`,
   `tests/test_share_library_hooks.py`.
 
+### RT-1299 — Edit Metadata opens the bulk editor for a selection
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Three games of one console: all with "Developer" "Konami", with the
+  "Region"s "USA", "Japan" and "Europe". The library in Table view.
+- **Steps:**
+  1. Select the three games (Ctrl+click); click "Edit Metadata" in the selection bar.
+  2. Close it; right-click one of the three ▸ "Metadata…".
+  3. Clear the selection; right-click one game ▸ "Metadata…".
+- **Expected:** 1 and 2: a dialog "Edit Metadata" with "3 games" under it, "Cancel" and "Apply"
+  (insensitive), a "Fill In" group ("Look up on ScreenScraper", "From file name"), the groups
+  "Game", "Release" and "ROM hack" (no "Notes"), and a "Games" list with the three games, each
+  saying "No changes". "Developer" shows "Konami"; "Region" is empty with "Multiple values" and a
+  "Clear for all games" button. 3: the one-game "Metadata" dialog.
+- **Check:** `tests/test_bulk_metadata_ui.py` (`EntryTests`, `FormTests`).
+- **Restore:** Cancel.
+
+### RT-1300 — Set and clear a field for every selected game, with a preview
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1299's three games, selected, with "Edit Metadata" open.
+- **Steps:**
+  1. Type "Konami" in "Publisher".
+  2. Click "Clear for all games" on "Region".
+  3. Click "Keep each game's value" on "Region"; click "Clear for all games" again.
+  4. Click "Apply"; in the prompt, click "Apply".
+- **Expected:** 1: every game in the list says "Publisher: (empty) → Konami"; "Apply" turns on.
+  2: "Region" says "Cleared for all games" and each game adds "Region: USA → (empty)" (its own
+  value). 3: back to "Multiple values" and no region line, then cleared again. 4: the prompt reads
+  "Change the metadata of 3 games?" and "6 fields change…"; then the dialog closes, the Table shows
+  the publisher and no region for the three, and the toast "Metadata changed for 3 games" has an
+  "Undo" button. "Developer" and the notes of each game are untouched.
+- **Check:** `tests/test_bulk_metadata_ui.py` (`FormTests`, `ApplyTests`), `tests/test_bulk_metadata.py`.
+- **Restore:** RT-1301.
+
+### RT-1301 — Undo puts the whole batch back
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1300 just applied, its toast still showing.
+- **Steps:**
+  1. Click "Undo" in the toast.
+- **Expected:** The toast "Metadata change undone"; the three games have their regions back and no
+  publisher, in the Table and in each game's "Metadata…".
+- **Check:** `tests/test_bulk_metadata_ui.py` (`ApplyTests.test_confirm_apply_and_undo`).
+- **Restore:** None.
+
+### RT-1302 — Fields from the file names, with a preview
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Games named like "Contra (USA)" and "Contra (Japan)" plus one without
+  parentheses, selected, with "Edit Metadata" open.
+- **Steps:**
+  1. Type `%title% (%foo%)` in "From file name" and press Enter.
+  2. Type `plain` and press Enter.
+  3. Type `%title% (%region%)` and press Enter.
+  4. Click the "Remove the pattern" button; then click "Cancel".
+- **Expected:** 1: the row turns red and says "Unknown field: %foo%". 2: "Use at least one field,
+  like %region%". 3: "Matches 2 of 3 games"; the two list their region from the name ("Region: … →
+  USA"), the third says "No match for the file name pattern"; nothing is written yet. 4: the
+  pattern lines go away; after Cancel, no game changed (no file is ever renamed).
+- **Check:** `tests/test_bulk_metadata_ui.py` (`PatternTests`), `tests/test_filename_pattern.py`.
+- **Restore:** None.
+
+### RT-1303 — Look up all selected games: only empty fields are filled
+- **Area:** Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** ScreenScraper on in Preferences ▸ Artwork with a working account; two
+  well-known games selected, one with "Developer" set to "Mine".
+- **Steps:**
+  1. "Edit Metadata" ▸ "Look Up".
+  2. When it ends, read the list; click "Apply" and confirm.
+  3. Turn ScreenScraper off in Preferences; open "Edit Metadata" again.
+- **Expected:** 1: the button turns into "Stop", the row counts "Looking up… 1 of 2" and the task
+  banner shows the lookup. 2: "Found 2 of 2 games."; the list offers only the empty fields of each
+  game, "Developer" of the first stays "Mine"; after Apply they are in the Table. 3: "Look Up" is
+  insensitive and the row says "ScreenScraper is off in Preferences > Artwork."
+- **Check:** human only; `tests/test_bulk_metadata_ui.py` (`LookupTests`) and
+  `tests/test_metadata_lookup.py` (`FetchManyTests`) cover it without the network.
+- **Restore:** Undo from the toast; turn ScreenScraper back on.
+
 ## Android — Game metadata and the Table view
 
 Per-game metadata in the Android app (openemux-android, `pkg/android/openemux`, issue 1028), the

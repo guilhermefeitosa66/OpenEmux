@@ -120,6 +120,47 @@ def lookup_one(rom, store, sync_settings, overwrite=False, quota=None, opener=No
     return changed, record
 
 
+def fetch_many(roms, sync_settings, should_cancel=None, progress=None, opener=None):
+    """Ask about every game of ``roms`` for the bulk editor (issue 1029).
+
+    Unlike :func:`run_lookup`, nothing is written: the answers come back for
+    the editor to preview and keep on Apply. Returns ``(fields_by_path,
+    records_by_path, summary)``; the summary is :func:`run_lookup`'s, with
+    ``filled`` the number of games with something to offer.
+    """
+    run = screenscraper.ScreenScraperRun()
+    total = len(roms)
+    found = {}
+    records = {}
+    summary = {"done": 0, "total": total, "found": 0, "filled": 0, "cancelled": False}
+    for rom in roms:
+        if should_cancel and should_cancel():
+            summary["cancelled"] = True
+            break
+        if run.closed:
+            break
+        fields, record = fetch_fields(rom, sync_settings, quota=run, opener=opener)
+        records[str(rom["path"])] = record
+        summary["done"] += 1
+        if record["status"] == LOOKUP_FOUND:
+            summary["found"] += 1
+        if fields:
+            found[str(rom["path"])] = fields
+            summary["filled"] += 1
+        if progress:
+            progress(summary["done"], total)
+    summary["problem"] = run.worst_problem(labels=True)
+    logger.info(
+        "bulk metadata lookup: done=%d total=%d found=%d cancelled=%s problem=%s",
+        summary["done"],
+        total,
+        summary["found"],
+        summary["cancelled"],
+        summary["problem"],
+    )
+    return found, records, summary
+
+
 def run_lookup(roms, store, sync_settings, should_cancel=None, progress=None, opener=None):
     """Look every game of ``roms`` up, in order. Returns a summary dict.
 

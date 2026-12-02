@@ -114,5 +114,41 @@ class RunTests(StoreTestCase):
         self.assertEqual((summary["done"], summary["problem"]), (1, screenscraper.PROBLEM_QUOTA))
 
 
+class FetchManyTests(StoreTestCase):
+    def test_answers_come_back_and_only_records_are_kept(self):
+        answers = iter([({"title": "T", "developer": "A"}, "checksum", "ok"), ({}, None, "not_found")])
+        progress = []
+        with patch.object(screenscraper, "lookup_game_metadata", side_effect=lambda *a, **k: next(answers)):
+            found, records, summary = metadata_lookup.fetch_many(
+                [rom("A"), rom("B")], ON, progress=lambda done, total: progress.append((done, total))
+            )
+        self.assertEqual(found, {rom("A")["path"]: {"developer": "A"}})
+        self.assertEqual(progress, [(1, 2), (2, 2)])
+        self.assertEqual(
+            summary,
+            {"done": 2, "total": 2, "found": 1, "filled": 1, "cancelled": False, "problem": None},
+        )
+        self.assertEqual(records[rom("A")["path"]]["status"], "found")
+        self.assertEqual(records[rom("B")["path"]]["status"], "not_found")
+        # Nothing written, not even the records: the editor keeps them on Apply.
+        self.assertNotIn(rom("A")["path"], self.store)
+
+    def test_cancel_and_latch_stop_it(self):
+        with patch.object(screenscraper, "lookup_game_metadata") as call:
+            found, _records, summary = metadata_lookup.fetch_many([rom("A")], ON, should_cancel=lambda: True)
+        call.assert_not_called()
+        self.assertEqual(found, {})
+        self.assertTrue(summary["cancelled"])
+
+        def answer(*args, quota=None, **kwargs):
+            quota.note_status(430)
+            return {}, None, screenscraper.STATUS_QUOTA
+
+        with patch.object(screenscraper, "lookup_game_metadata", side_effect=answer) as call:
+            _found, _records, summary = metadata_lookup.fetch_many([rom("A"), rom("B")], ON)
+        self.assertEqual(call.call_count, 1)
+        self.assertEqual(summary["problem"], screenscraper.PROBLEM_QUOTA)
+
+
 if __name__ == "__main__":
     unittest.main()

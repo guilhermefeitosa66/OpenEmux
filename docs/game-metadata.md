@@ -73,5 +73,30 @@ overwritten, so a typo never costs you the rest.
 - **Share**: a game sent to another desktop carries its metadata, which fills
   the receiver's empty fields.
 
+## Editing many games at once
+
+Select several games (Ctrl+click, or Shift+click a range; the Table view is the
+handy place) and click **Edit Metadata** in the selection bar, or "Metadata…" on
+one of them. The bulk editor shows every field but the notes:
+
+- a value all the selected games share is shown as it is;
+- one they disagree on reads **Multiple values** and is left alone unless you
+  type in it, or clear it for all with its button;
+- the **Games** list beside the form previews, game by game, what will change.
+
+Two helpers fill fields per game, always through the preview:
+
+- **Look Up** asks ScreenScraper about every selected game and offers only the
+  fields each game has empty;
+- **From file name** reads fields out of the file names with a pattern such as
+  `%title% (%region%) (%version%)`. The tokens are `%title%` and `%any%` (matched
+  and ignored) and every key of the table above but `notes`, like `%region%` or
+  `%developer%`. Text between tokens must appear as written; a name that does
+  not match is left untouched. File names are never changed from metadata.
+
+When a field is touched in more than one way, what you typed in the form wins,
+then the file name, then the lookup. **Apply** asks first and writes the whole
+batch at once; the toast that follows has an **Undo** for all of it.
+
 Renaming a game in the app keeps its metadata; deleting it removes it. A file
 moved or renamed outside the app is a new game to the library.

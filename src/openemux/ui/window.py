@@ -1551,6 +1551,12 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         sync_button = Gtk.Button(label=self.t("selection.sync_covers"))
         sync_button.connect("clicked", lambda _b: self._sync_covers_for_selection())
 
+        # Many games at once (issue 1029); one game gets its own dialog.
+        self.selection_metadata_button = Gtk.Button(label=self.t("selection.edit_metadata"))
+        self.selection_metadata_button.connect(
+            "clicked", lambda _b: self.metadata.edit_games(self._selected_roms)
+        )
+
         self.selection_share_button = Gtk.Button()
         share_content = Adw.ButtonContent(icon_name=SHARE_ICON)
         self._translatable(lambda: share_content.set_label(self.t("share.selection.label")))
@@ -1579,7 +1585,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         box.set_margin_start(12)
         box.set_margin_end(12)
         for child in (
-            self.selection_label, select_all_button, sync_button, self.selection_share_button,
+            self.selection_label, select_all_button, sync_button, self.selection_metadata_button,
+            self.selection_share_button,
             delete_button, clear_button,
         ):
             box.append(child)
@@ -3344,6 +3351,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def open_metadata_dialog(self, rom):
         """The Metadata dialog (issue 1023): from the details and the menu."""
         return self.metadata.open_dialog(rom)
+
+    def edit_metadata_for(self, rom):
+        """A card's "Metadata…": the bulk editor when ``rom`` is part of a
+        multi-selection (issue 1029), its own dialog otherwise."""
+        return self.metadata.edit_games(self._target_roms_for(rom))
 
     def scope_roms(self):
         """Every game of the page in view, whatever the search box shows."""
