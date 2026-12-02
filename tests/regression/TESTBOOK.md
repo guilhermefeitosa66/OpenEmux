@@ -4709,6 +4709,34 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `tests/test_window.py` (`TheMissingCoreRepairTests.test_what_each_outcome_says`).
 
 
+### RT-1367 — Settings opens with no perceptible delay
+- **Area:** Settings
+- **Mode:** MANUAL
+- **Preconditions:** App running on a real library (dozens of consoles, cores installed).
+- **Steps:**
+  1. Click "Settings" in the header (or press `Ctrl+,`).
+  2. Close it and open it again a few times; also open it from the controller button (Input page)
+     and from a missing-BIOS banner (BIOS page).
+- **Expected:** The dialog appears at once, with every page listed in its sidebar (Library, BIOS,
+  Input, Video, Cores, System, AI Agents), opened on the page asked for. Only that page is built up
+  front; the others are built when shown or in the background right after (issue 1047). Measured
+  in the devbox: about 75 ms from the click to the first frame, down from about 420 ms.
+- **Check:** human only (perceived delay). The lazy build itself is covered by
+  `tests/test_preferences.py` (`LazyPagesTests`) and `tests/test_window.py`.
+
+### RT-1366 — Settings search finds rows of pages not visited yet
+- **Area:** Settings
+- **Mode:** AUTO-UI
+- **Preconditions:** App running.
+- **Steps:**
+  1. Open "Settings" (it lands on "Library").
+  2. Wait a second, click the search button in the dialog header and type "Verify cores".
+  3. Clear the search and type "Resume where I left off".
+- **Expected:** The first search lists the "Verify cores" row of the "System" page, the second the
+  "Resume where I left off" row of the "Video" page, although neither page was opened.
+- **Check:** One screenshot per search, each showing the result row with its page name ("System",
+  "Video") under it; log gained no `Traceback`.
+
 ## Internationalization
 
 ### RT-110 — Switching locale translates the UI
