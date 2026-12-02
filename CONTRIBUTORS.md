@@ -227,7 +227,8 @@ order their popups came down in: a menu now always closes its submenus innermost
 Suggested PokeDaisy's libretro cores, with its live Pokémon companion, as alternative cores for
 Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS
 ([#1025](https://github.com/guilhermefeitosa66/OpenEmux/issues/1025)). OpenEmux now builds them
-from source in `openemux-cores` and downloads one, verified, when it is chosen.
+from source in `openemux-cores` and downloads one, verified, when it is chosen. The Android app
+offers them too (issue 1030), built for its ABIs by the same repository.
 
 Asked in issue 983 for a way to pick any cartridge color, because none of the named shells
 matched some of their Pokémon carts. That became the "Pick a Color…" entry and the Custom Color

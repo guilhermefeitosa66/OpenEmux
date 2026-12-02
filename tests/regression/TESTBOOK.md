@@ -20759,3 +20759,91 @@ downloaded only when a user chooses one. Never Automatic, never fetched at first
 - **Expected:** No `pokedaisy_*` file arrives; "Automatic" for GB, GBC, GBA and NDS names the usual
   cores.
 - **Check:** `tests/test_extra_cores.py` (`test_never_an_automatic_candidate`).
+
+## Android — Optional cores: PokeDaisy
+
+PokeDaisy's cores in the Android app (openemux-android, `pkg/android/openemux`, issue 1030), the
+counterpart of the desktop's (issue 1025): `openemux-cores` builds them for `arm64-v8a` and
+`x86_64` (`android/`, `build.yml`'s Android job), and the app lists them last in the core choices
+of GB, GBC, GBA and NDS (`data/Console.kt`, `CoreSource.OPENEMUX_CORES`). A pick downloads the core
+from the latest release, checks it and its `.info` against `manifest.json`'s SHA-256 and only then
+saves the choice (`data/ExtraCores.kt`, `data/CorePicks.kt`); a launch downloads it again if it is
+missing. The runner has no Android device, so these are `MANUAL` (the logic is in
+openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
+
+### RT-1306 — Picking PokeDaisy as a console's core downloads it first
+- **Area:** Optional cores (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Android app with internet; the PokeDaisy cores never picked before.
+- **Steps:**
+  1. Settings › "Game Boy Advance" › Default core: find "PokeDaisy (Game Boy Advance)".
+  2. Tap it.
+- **Expected:** It is the last card and carries no "Recommended" badge. While it downloads its
+  description reads "Downloading… <size>" and the previous core stays selected; then a toast says
+  "PokeDaisy (Game Boy Advance) installed." and it becomes the selected card. The same for "Game
+  Boy", "Game Boy Color" ("PokeDaisy (Game Boy, Game Boy Color)") and "Nintendo DS".
+- **Check:** human only; `ExtraCoresTest`, `CorePicksTest` in openemux-android.
+
+### RT-1307 — A game can have PokeDaisy as its own core
+- **Area:** Optional cores (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A GB, GBC, GBA or NDS game in the library.
+- **Steps:**
+  1. Open the game › Core › pick its PokeDaisy core.
+  2. Launch the game.
+- **Expected:** The core downloads if it was not on the device, then the card is selected; the game
+  starts on PokeDaisy's core, with its companion.
+- **Check:** human only; `CorePicksTest` in openemux-android.
+
+### RT-1308 — A missing PokeDaisy core is downloaded at launch
+- **Area:** Optional cores (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A console set to its PokeDaisy core; a debuggable build (to remove the file).
+- **Steps:**
+  1. `adb shell run-as com.openemux.mobile rm files/cores/pokedaisy_gba_libretro_android.so`
+  2. Launch a game of that console.
+- **Expected:** The launch overlay shows "Downloading PokeDaisy (Game Boy Advance)", then the game
+  starts.
+- **Check:** human only; `SetupTest` (`aPokeDaisyCoreComesFromOpenEmuxsOwnReleaseNotTheBuildbot`).
+
+### RT-1309 — Offline, a PokeDaisy pick keeps the previous core
+- **Area:** Optional cores (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A PokeDaisy core not on the device; airplane mode on.
+- **Steps:**
+  1. Pick that PokeDaisy core for its console in Settings.
+- **Expected:** A toast "Couldn't install PokeDaisy (…). No internet connection."; the card that was
+  selected before stays selected.
+- **Check:** human only; `ExtraCoresTest` (`downloadFailuresGetTheirWords`), `CorePicksTest`.
+
+### RT-1310 — A download that does not match its checksum is not installed
+- **Area:** Optional cores (Android)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run openemux-android's unit tests.
+- **Expected:** A core or `.info` whose SHA-256 differs from the manifest leaves nothing in `cores/`
+  or `info/`, no `.part` behind, and the pick fails with "…didn't match its checksum…".
+- **Check:** `./gradlew --no-daemon testDebugUnitTest --tests '*ExtraCoresTest'` in
+  `pkg/android/openemux` (`aCoreThatDoesNotMatchItsChecksumIsNotInstalled`,
+  `anInfoThatDoesNotMatchKeepsTheCoreOutToo`).
+
+### RT-1311 — The licenses carry PokeDaisy's attribution
+- **Area:** Optional cores (Android)
+- **Mode:** MANUAL
+- **Preconditions:** none.
+- **Steps:**
+  1. Settings › About › Licenses (or the licenses pane on a large screen).
+- **Expected:** A "PokeDaisy" row: "GPL-3.0 · Based on PokeDaisy by Lidor Itzhari -
+  https://github.com/lidor30/pokedaisy"; tapping it opens that page.
+- **Check:** human only.
+
+### RT-1312 — "Download all emulators" never fetches PokeDaisy
+- **Area:** Optional cores (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install.
+- **Steps:**
+  1. Settings › "Download all emulators" and let it finish.
+- **Expected:** No `pokedaisy_*` core is downloaded and the pill's count never included them; GB,
+  GBC, GBA and NDS keep their usual default cores.
+- **Check:** human only; `SetupTest` (`aFreshInstallIsIdleWithItsCoresUncounted_thenCountedOnRefresh`).
