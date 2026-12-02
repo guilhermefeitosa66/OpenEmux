@@ -164,7 +164,7 @@ class _SessionCase(WindowCase):
         self.core_state = "ready"
         self.core_calls = []
 
-        def _prepare(console, on_progress=None, cancel_event=None):
+        def _prepare(console, on_progress=None, cancel_event=None, rom_path=None):
             self.core_calls.append((console, on_progress, cancel_event))
             return self.core_state
 
@@ -378,6 +378,20 @@ class ACoreFetchedOnLaunchTests(_SessionCase):
             self.toasts,
         )
         self.assertEqual(len(self.win.tasks), 0)
+
+    def test_an_optional_core_that_fails_says_which_core(self):
+        # Issue 1025: the game's chosen PokeDaisy core could not be fetched,
+        # or failed its checksum; the game does not start on another core.
+        rom = self.rom()
+        core = "pokedaisy_gba_libretro.so"
+        self.win.config_manager.set_rom_core(rom["path"], core)
+        name = self.win.core_catalog.display_name_for(core)
+        for state, key in (("failed", "toast.extra_core.failed"), ("mismatch", "toast.extra_core.mismatch")):
+            self.toasts.clear()
+            self.core_state = state
+            self.session.launch(rom)
+            self.assertEqual(self.runtime.launched, [])
+            self.assertIn(self.said(key, core=name), self.toasts)
 
     def test_stop_while_the_core_downloads_cancels_quietly(self):
         rom = self.rom()

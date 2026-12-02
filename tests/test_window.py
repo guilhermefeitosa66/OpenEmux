@@ -2217,13 +2217,21 @@ class TheDialogsAndMenusTests(WindowCase):
                 (self.win.t("about.ack.inspired_by"), ["OpenEmu https://openemu.org/"]),
                 (self.win.t("about.ack.emulation"),
                  ["RetroArch https://www.retroarch.com/", "libretro https://www.libretro.com/"]),
+                # PokeDaisy's 7(b) attribution, verbatim (issue 1025).
+                (self.win.t("about.ack.optional_cores"),
+                 ["Based on PokeDaisy by Lidor Itzhari - https://github.com/lidor30/pokedaisy"]),
             ],
         )
-        legal.assert_called_once()
-        name, notice, license_type, _license = legal.call_args.args
+        self.assertEqual(legal.call_count, 2)
+        name, notice, license_type, _license = legal.call_args_list[0].args
         self.assertEqual(name, self.win.t("about.legal.console_icons"))
         self.assertIn("OpenEmu Team", notice)
         self.assertEqual(license_type, Gtk.License.BSD_3)
+        name, notice, license_type, text = legal.call_args_list[1].args
+        self.assertEqual((name, license_type), ("PokeDaisy", Gtk.License.CUSTOM))
+        self.assertTrue(
+            text.startswith("Based on PokeDaisy by Lidor Itzhari - https://github.com/lidor30/pokedaisy")
+        )
 
     def test_the_about_dialog_links_the_site_the_foundation_and_the_code(self):
         with mock.patch.object(Adw.AboutDialog, "present"), \

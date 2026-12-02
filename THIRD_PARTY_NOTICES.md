@@ -59,6 +59,24 @@ The pictures of every ready-made theme are OpenEmux's own (see
   configuration directory. OpenEmux does not redistribute cores in this
   repository. Each core is governed by its individual license.
 
+## PokeDaisy libretro cores (optional)
+
+- **Attribution:** Based on PokeDaisy by Lidor Itzhari - https://github.com/lidor30/pokedaisy
+- **License:** GNU General Public License version 3, with an additional term
+  under its section 7(b): the attribution above must be preserved. Inside the
+  cores: mGBA and armGBA (MPL 2.0), DSperate, dsperate-lr and melonDS
+  (GPL 3.0), zlib (zlib License), libretro.h (MIT).
+- **Source:** https://gitlab.com/pokedaisy/pokedaisy; built from its stable
+  tags by https://github.com/guilhermefeitosa66/openemux-cores, whose every
+  release carries the upstream tag and commit, the source archive and the
+  licence texts.
+- **How OpenEmux uses it:** never installed by default and never the
+  default core. When the user chooses a PokeDaisy core for a console or a game,
+  OpenEmux downloads it from the `openemux-cores` releases, checks its SHA-256
+  against the release's `manifest.json` and installs it with the other cores.
+  RetroArch loads it in its own process; nothing of it is linked into
+  OpenEmux, which stays MIT.
+
 ---
 
 ## The Windows bundle

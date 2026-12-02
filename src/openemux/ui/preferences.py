@@ -2191,9 +2191,11 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 continue
 
             auto_label = cores[0].display_name
-            filenames = [None] + [core.filename for core in cores]
+            # Optional cores not downloaded yet go last (issue 1025).
+            choices = cores + self.win.core_catalog.downloadable_for_console(console_id)
+            filenames = [None] + [core.filename for core in choices]
             labels = [self.t("settings.cores.automatic", core=auto_label)]
-            labels += [core.display_name for core in cores]
+            labels += [core.display_name for core in choices]
 
             row = Adw.ComboRow(
                 title=title,
@@ -2299,9 +2301,37 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         if not (0 <= idx < len(filenames)):
             return
         chosen = filenames[idx]
-        self.config.set_console_core_override(console_id, chosen)
+        if chosen == self.config.get_console_core_override(console_id):
+            # The echo of a row put back, or relabelled, below.
+            return
+        previous = self.config.get_console_core_override(console_id)
+        self.win.set_console_core(
+            console_id,
+            chosen,
+            on_done=lambda applied: self._on_core_applied(row, console_id, chosen, previous, applied),
+        )
+
+    def _on_core_applied(self, row, console_id, chosen, previous, applied):
+        """After the choice is saved, or refused (issue 1025).
+
+        Runs inside the row's own handler for a core on disk, and later, on
+        the main loop, for an optional core that had to be downloaded; the
+        row is touched only in that later case.
+        """
+        filenames = row._core_filenames
+        if not applied:
+            # The download failed: the row goes back to what is in effect.
+            row.set_selected(filenames.index(previous) if previous in filenames else 0)
+            return
         if chosen:
             self.win._warn_missing_bios_for_core(console_id, chosen)
+            label = self.win.core_catalog.display_name_for(chosen)
+            model = row.get_model()
+            index = filenames.index(chosen)
+            if model.get_string(index) != label:
+                # Downloaded just now: drop the "download" from its label.
+                model.splice(index, 1, [label])
+                row.set_selected(index)
         # The new core has its own options, or none at all.
         self._refresh_core_options()
 

@@ -848,7 +848,9 @@ class CoresSection(Section):
     def _core_options(self, console):
         cores = self.win.core_catalog.cores_for_console(console)
         options = [{"id": "", "label": self.t("settings.cores.automatic", core=cores[0].display_name)}]
-        options += [{"id": core.filename, "label": core.display_name} for core in cores]
+        # Optional cores not downloaded yet go last (issue 1025).
+        downloadable = self.win.core_catalog.downloadable_for_console(console)
+        options += [{"id": core.filename, "label": core.display_name} for core in cores + downloadable]
         return options
 
     def _current_core(self, console, options):
@@ -869,7 +871,13 @@ class CoresSection(Section):
 
     def _set_core(self, console, filename):
         chosen = filename or None
-        self.config.set_console_core_override(console, chosen)
+        # Downloaded first when it is an optional core not on disk; the row
+        # follows only once the choice is saved (issue 1025).
+        self.win.set_console_core(
+            console, chosen, on_done=lambda applied: applied and self._core_set(console, chosen)
+        )
+
+    def _core_set(self, console, chosen):
         if chosen:
             self.win._warn_missing_bios_for_core(console, chosen)
         self.rows[f"core:{console}"].set_value(self._core_label(console))

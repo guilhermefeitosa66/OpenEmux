@@ -242,7 +242,10 @@ class GameDetailsDialog(Adw.Dialog):
         self._fill_row(
             self.core_row,
             auto_label,
-            [(core.filename, core.display_name) for core in cores],
+            [
+                (core.filename, core.display_name)
+                for core in cores + (catalog.downloadable_for_console(console) if cores else [])
+            ],
             self.config.get_rom_core_override(path),
         )
         shaders = self.win.shader_catalog
@@ -302,8 +305,15 @@ class GameDetailsDialog(Adw.Dialog):
         chosen = self._chosen(row)
         if chosen == self.config.get_rom_core_override(self.rom["path"]):
             return
-        self.win.set_rom_core(self.rom, chosen)
-        self._mark_scope(row, chosen is not None)
+        # An optional core not on disk is downloaded first and saved only
+        # once installed (issue 1025): the row is rebuilt afterwards, outside
+        # this handler, to show what was actually kept.
+        pending = self.win.core_needs_download(chosen)
+        self.win.set_rom_core(
+            self.rom, chosen, on_done=(lambda _applied: self._sync_settings()) if pending else None
+        )
+        if not pending:
+            self._mark_scope(row, chosen is not None)
 
     def _on_shader_selected(self, row, _pspec):
         if self._building:

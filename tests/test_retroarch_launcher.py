@@ -166,6 +166,9 @@ class RetroArchLauncherTests(unittest.TestCase):
             self.assertTrue(resolved.endswith(f"snes9x_libretro{CORE_SUFFIX}"))
             # The public name Share nearby uses resolves the same way (#588).
             self.assertEqual(launcher.resolve_core_path("SFC", "/g/x.sfc"), resolved)
+            # A bare filename on its own, for the optional cores (issue 1025).
+            self.assertEqual(launcher.resolve_core_file(f"snes9x_libretro{CORE_SUFFIX}"), resolved)
+            self.assertIsNone(launcher.resolve_core_file(f"does_not_exist_libretro{CORE_SUFFIX}"))
 
     def test_launch_blocks_when_required_bios_missing(self):
         with TemporaryDirectory() as tmp_dir:

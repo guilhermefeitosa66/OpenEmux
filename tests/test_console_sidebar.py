@@ -560,6 +560,22 @@ class TheCoreSubmenuTests(_SidebarCase):
             self.toasts,
         )
 
+    def test_optional_cores_not_downloaded_yet_close_the_list(self):
+        # Issue 1025: PokeDaisy is offered before it is downloaded.
+        offered = [mock.Mock(filename="pokedaisy_libretro.so", display_name="PokeDaisy · download")]
+        with mock.patch.object(self.win.core_catalog, "downloadable_for_console", return_value=offered):
+            submenu = self.sidebar._core_submenu("SFC")
+        self.assertEqual(submenu.entries[-1][0], "PokeDaisy · download")
+        self.assertIsNone(submenu.entries[-1][2])
+
+    def test_a_core_that_could_not_be_downloaded_is_not_announced(self):
+        with mock.patch.object(self.win, "set_console_core") as set_core:
+            self.sidebar.set_console_core("SFC", "pokedaisy_libretro.so")
+        console, filename = set_core.call_args.args
+        self.assertEqual((console, filename), ("SFC", "pokedaisy_libretro.so"))
+        set_core.call_args.kwargs["on_done"](False)
+        self.assertEqual(self.toasts, [])
+
     def test_going_back_to_automatic_clears_it_without_a_bios_warning(self):
         with mock.patch.object(self.win, "_warn_missing_bios_for_core") as warn:
             self.sidebar.set_console_core("SFC", None)

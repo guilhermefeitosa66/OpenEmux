@@ -649,7 +649,8 @@ class ConsoleSidebar:
             ),
             SEPARATOR,
         ]
-        for core in cores:
+        # Optional cores not downloaded yet go last (issue 1025).
+        for core in cores + self.win.core_catalog.downloadable_for_console(console):
             entries.append(
                 (
                     core.display_name,
@@ -662,7 +663,15 @@ class ConsoleSidebar:
         )
 
     def set_console_core(self, console, core_filename):
-        self.win.config_manager.set_console_core_override(console, core_filename)
+        # An optional core not on disk is downloaded first and the choice is
+        # saved, and announced, only once it is installed (issue 1025).
+        self.win.set_console_core(
+            console,
+            core_filename,
+            on_done=lambda applied: applied and self._console_core_set(console, core_filename),
+        )
+
+    def _console_core_set(self, console, core_filename):
         if core_filename:
             # The same warning Preferences gives: a core whose BIOS is missing
             # will fail at launch, and that is worth knowing when picking it.

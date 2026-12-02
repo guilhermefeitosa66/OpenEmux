@@ -61,6 +61,16 @@ class _CoreCatalog:
     def cores_for_console(self, console_id):
         return list(self.cores_by_console.get(console_id, []))
 
+    # Optional cores not downloaded yet (issue 1025): none unless a test adds some.
+    downloadable = {}
+    names = {}
+
+    def downloadable_for_console(self, console_id):
+        return list(self.downloadable.get(console_id, []))
+
+    def display_name_for(self, filename):
+        return self.names.get(filename, filename)
+
 
 class _RuntimeManager:
     def __init__(self, running=False, active_rom=None):
@@ -91,6 +101,21 @@ class _Window:
 
     def set_input_capture_active(self, active):
         self.capture_active = active
+
+    # Held: a test sets this to keep an optional core's "download" pending.
+    hold_core_downloads = False
+
+    def set_console_core(self, console, core_filename, on_done=None):
+        def _apply(applied=True):
+            if applied:
+                self.config_manager.set_console_core_override(console, core_filename)
+            if on_done is not None:
+                on_done(applied)
+
+        if self.hold_core_downloads:
+            self.held_core_download = _apply
+            return
+        _apply()
 
     def __getattr__(self, name):
         # Every remaining collaborator is a notification the dialog sends and
@@ -1909,6 +1934,46 @@ class TheCoresPageTests(_PreferencesCase):
         row.set_selected(0)
         self.assertFalse(self.config.get_console_core_override("SFC"))
         self.assertEqual(self.called("_warn_missing_bios_for_core"), [])
+
+    def _with_pokedaisy(self):
+        catalog = self.win.core_catalog
+        catalog.downloadable = {"SFC": [_Core("pokedaisy_libretro.so", "PokeDaisy · download")]}
+        catalog.names = {"pokedaisy_libretro.so": "PokeDaisy"}
+        self.prefs = OpenEmuxPreferences(self.win)
+        return self._core_row("SFC")
+
+    def test_an_optional_core_is_offered_after_the_installed_ones(self):
+        # Issue 1025.
+        row = self._with_pokedaisy()
+        self.assertEqual(row._core_filenames, [None, "snes9x_libretro.so", "pokedaisy_libretro.so"])
+        self.assertEqual(row.get_model().get_string(2), "PokeDaisy · download")
+
+    def test_an_optional_core_is_saved_and_relabelled_once_downloaded(self):
+        row = self._with_pokedaisy()
+        self.win.hold_core_downloads = True
+        row.set_selected(2)
+        self.assertFalse(self.config.get_console_core_override("SFC"))
+        self.win.held_core_download(True)
+        self.assertEqual(self.config.get_console_core_override("SFC"), "pokedaisy_libretro.so")
+        self.assertEqual(row.get_model().get_string(2), "PokeDaisy")
+        self.assertEqual(row.get_selected(), 2)
+        self.assertEqual(len(self.called("_warn_missing_bios_for_core")), 1)
+
+    def test_a_failed_download_puts_the_row_back(self):
+        row = self._with_pokedaisy()
+        row.set_selected(1)
+        self.win.hold_core_downloads = True
+        row.set_selected(2)
+        self.win.held_core_download(False)
+        self.assertEqual(row.get_selected(), 1)
+        self.assertEqual(self.config.get_console_core_override("SFC"), "snes9x_libretro.so")
+
+    def test_a_failed_download_with_no_previous_choice_goes_back_to_automatic(self):
+        row = self._with_pokedaisy()
+        self.win.hold_core_downloads = True
+        row.set_selected(2)
+        self.win.held_core_download(False)
+        self.assertEqual(row.get_selected(), 0)
 
     def test_an_impossible_core_index_stores_nothing(self):
         row = self._core_row("SFC")

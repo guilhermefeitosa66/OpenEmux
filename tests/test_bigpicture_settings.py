@@ -848,6 +848,18 @@ class TheConsoleSection(SettingsCase):
         self.assertEqual(self.config.get_console_core_override("PS"), "pcsx_rearmed_libretro.so")
         self.assertEqual(row.value_label.get_label(), "PCSX")
         self.assertFalse(cores.options_group.get_visible())
+        # An optional core not downloaded yet closes the list (issue 1025);
+        # a download that fails changes nothing.
+        offered = [_Core("pokedaisy_libretro.so", "PokeDaisy · download")]
+        with mock.patch.object(self.win.core_catalog, "downloadable_for_console", return_value=offered):
+            row.emit("clicked")
+            self.pump()
+        self.assertEqual(self.chooser_ids()[-1], "pokedaisy_libretro.so")
+        with mock.patch.object(self.win, "set_console_core") as set_core:
+            self.pick("pokedaisy_libretro.so")
+        set_core.call_args.kwargs["on_done"](False)
+        self.assertEqual(self.config.get_console_core_override("PS"), "pcsx_rearmed_libretro.so")
+        self.assertEqual(row.value_label.get_label(), "PCSX")
         # Back to Automatic: nothing to warn about.
         row.emit("clicked")
         self.pump()

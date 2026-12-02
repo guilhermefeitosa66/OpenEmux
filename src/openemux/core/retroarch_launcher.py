@@ -372,6 +372,10 @@ class RetroArchLauncher:
             return None
         return self._resolve_core_name(hint)
 
+    def resolve_core_file(self, core_filename):
+        """Where an installed core with this bare filename is, or ``None``."""
+        return self._resolve_core_name(core_filename)
+
     def resolve_core_path(self, console, rom_path=None):
         """The core a launch of ``rom_path`` would run, or ``None``.
 

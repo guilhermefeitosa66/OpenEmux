@@ -525,7 +525,9 @@ class GameDetail(Gtk.Box):
         t = self.t
         cores = self.win.core_catalog.cores_for_console(self.rom["console"])
         options = [{"id": CONSOLE_DEFAULT, "label": t("details.console_default", value=self._auto_core_label())}]
-        options += [{"id": core.filename, "label": core.display_name} for core in cores]
+        # Optional cores not downloaded yet go last (issue 1025).
+        downloadable = self.win.core_catalog.downloadable_for_console(self.rom["console"]) if cores else []
+        options += [{"id": core.filename, "label": core.display_name} for core in cores + downloadable]
         current = self.win.config_manager.get_rom_core_override(self.rom["path"]) or CONSOLE_DEFAULT
         self.shell.open_chooser(
             t("context.core"), options, current, self._pick_core, crumbs=self._crumbs(t("context.core"))
@@ -536,7 +538,12 @@ class GameDetail(Gtk.Box):
         # The chooser hands back the current option too; a write on it would
         # toast "core set" for a change that did not happen.
         if chosen != self.win.config_manager.get_rom_core_override(self.rom["path"]):
-            self.win.set_rom_core(self.rom, chosen)
+            # An optional core is downloaded first; the row follows once it
+            # is saved (issue 1025).
+            pending = self.win.core_needs_download(chosen)
+            self.win.set_rom_core(
+                self.rom, chosen, on_done=(lambda _applied: self._sync_settings()) if pending else None
+            )
         self._sync_settings()
 
     def _open_shader_chooser(self):
