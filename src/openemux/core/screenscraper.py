@@ -30,10 +30,13 @@ Nothing in here ever raises into the sync loop.
 """
 import json
 import logging
+import re
 import threading
 import time
 import urllib.parse
+from pathlib import Path
 
+from openemux.core import archives
 from openemux.core.hasher import rom_digests, rom_identity
 from openemux.core.systems import get_supported_extensions, resolve_system_id
 
@@ -513,61 +516,63 @@ def _ask(url, opener, quota):
     return payload, status
 
 
-def lookup_media_urls(
+def fetch_game(
     credentials,
     console,
     rom_name,
     rom_path=None,
-    art_kind=DEFAULT_ART_KIND,
-    region_priority=None,
     opener=None,
     quota=None,
+    by_checksum=True,
 ):
-    """Look a ROM up and return candidate media URLs. Never raises.
+    """Ask jeuInfos.php about one ROM: ``(payload, status)``. Never raises.
 
-    Returns [] whenever the source is unusable: no credentials, unmapped
-    console, HTTP/quota error, malformed JSON, or no matching media.
+    ``payload`` is None whenever there is no answer, with ``status`` saying
+    why (``STATUS_NO_CREDENTIALS`` and ``STATUS_QUOTA`` included, for a call
+    that never went out).
 
-    ``quota`` is the ScreenScraperRun shared by one sync run. Once its latch
-    is closed this returns immediately -- no hash, no throttle wait, no
+    With ``rom_path`` and ``by_checksum`` the ROM is identified by its
+    content -- for a ``.zip``, the ROM inside it (issue #506) -- and
+    ``romnom`` is that file's name with its extension, as webapi2 documents
+    it. Without ``by_checksum`` only the name is sent: the metadata lookup's
+    second try (issue 1024). A Game Boy or Game Boy Color ROM not found
+    under its own system is asked for once under the other.
+
+    ``quota`` is the ScreenScraperRun shared by one run. Once its latch is
+    closed this returns immediately -- no hash, no throttle wait, no
     request -- which is the difference between a library finishing after the
     quota runs out and one spending a second per remaining ROM to be told the
-    same thing again. Every lookup's outcome is noted on it for the report.
-
-    With ``rom_path`` the ROM is identified by its content -- for a ``.zip``,
-    the ROM inside it (issue #506) -- and ``romnom`` is that file's name with
-    its extension, as webapi2 documents it. A Game Boy or Game Boy Color ROM
-    not found under its own system is asked for once under the other.
+    same thing again. Every request's outcome is noted on it for the report.
     """
     if credentials is None or not credentials.is_usable():
         logger.debug("screenscraper skipped: credentials not configured")
         if quota is not None:
             quota.note_outcome(STATUS_NO_CREDENTIALS)
-        return []
+        return None, STATUS_NO_CREDENTIALS
 
     if quota is not None and quota.closed:
         logger.debug("screenscraper skipped: quota exhausted earlier in this run")
-        return []
+        return None, STATUS_QUOTA
 
     systemeid = get_screenscraper_system_id(console)
     if systemeid is None:
         logger.info("screenscraper unmapped_console: console=%s", console)
-        return []
+        return None, STATUS_NOT_FOUND
 
     query = {"rom_name": rom_name}
-    if rom_path:
+    if rom_path and not by_checksum and not archives.is_archive(Path(rom_path)):
+        # By name only: a plain file's name is all it needs, and reading a
+        # disc image again just to throw the checksums away is minutes of I/O.
+        query = {"rom_name": Path(rom_path).name}
+    elif rom_path:
         identity = rom_identity(rom_path, get_supported_extensions(console))
-        query = {
-            "rom_name": identity.file_name,
-            "crc": identity.crc32,
-            "md5": identity.md5,
-            "rom_size": identity.size,
-        }
+        query = {"rom_name": identity.file_name or rom_name}
+        if by_checksum:
+            query.update(crc=identity.crc32, md5=identity.md5, rom_size=identity.size)
 
     url = build_jeu_infos_url(credentials=credentials, systemeid=systemeid, **query)
     if not url:
-        return []
-
+        return None, STATUS_NO_CREDENTIALS
     logger.info(
         "screenscraper lookup: console=%s systemeid=%s rom=%s url=%s",
         console,
@@ -591,7 +596,28 @@ def lookup_media_urls(
             redact(url),
         )
         payload, status = _ask(url, opener, quota)
+    return payload, status
 
+
+def lookup_media_urls(
+    credentials,
+    console,
+    rom_name,
+    rom_path=None,
+    art_kind=DEFAULT_ART_KIND,
+    region_priority=None,
+    opener=None,
+    quota=None,
+):
+    """Look a ROM up and return candidate media URLs. Never raises.
+
+    Returns [] whenever the source is unusable: no credentials, unmapped
+    console, HTTP/quota error, malformed JSON, or no matching media. See
+    :func:`fetch_game` for how the ROM is identified.
+    """
+    payload, _status = fetch_game(
+        credentials, console, rom_name, rom_path=rom_path, opener=opener, quota=quota
+    )
     if payload is None:
         return []
 
@@ -604,3 +630,179 @@ def lookup_media_urls(
         len(urls),
     )
     return urls
+
+
+# -- game metadata (issue 1024) ---------------------------------------------
+
+#: ScreenScraper region codes spelled the way a person writes them.
+REGION_NAMES = {
+    "wor": "World",
+    "us": "USA",
+    "eu": "Europe",
+    "jp": "Japan",
+    "fr": "France",
+    "de": "Germany",
+    "sp": "Spain",
+    "it": "Italy",
+    "uk": "United Kingdom",
+    "br": "Brazil",
+    "kr": "Korea",
+    "cn": "China",
+    "tw": "Taiwan",
+    "au": "Australia",
+    "ca": "Canada",
+    "nl": "Netherlands",
+    "se": "Sweden",
+    "asi": "Asia",
+}
+
+#: The No-Intro tags of a file name that say which revision it is:
+#: "(Rev 1)", "(Rev A)", "(v1.1)".
+_VERSION_TAG_RE = re.compile(r"\((Rev [0-9A-Z]+|v\d+(?:\.\d+)*[a-z]?)\)", re.IGNORECASE)
+
+
+def _text(value):
+    """The ``text`` of a ``{"id", "text"}`` node, or a plain string, stripped."""
+    if isinstance(value, dict):
+        value = value.get("text")
+    if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+        return str(value).strip()
+    return ""
+
+
+def _by_region(entries, regions):
+    """The ``text`` of a ``[{"region", "text"}]`` list in region preference."""
+    if not isinstance(entries, list):
+        return ""
+    ranked = []
+    for entry in entries:
+        if not isinstance(entry, dict) or not _text(entry):
+            continue
+        region = str(entry.get("region") or "").strip().lower()
+        rank = regions.index(region) if region in regions else len(regions)
+        ranked.append((rank, _text(entry)))
+    ranked.sort(key=lambda item: item[0])
+    return ranked[0][1] if ranked else ""
+
+
+def _english_name(node):
+    """The English name of a genre/family node (``noms``), else the first."""
+    if not isinstance(node, dict):
+        return ""
+    names = [n for n in node.get("noms") or [] if isinstance(n, dict) and _text(n)]
+    for name in names:
+        if str(name.get("langue") or "").lower() == "en":
+            return _text(name)
+    return _text(names[0]) if names else ""
+
+
+def _principal(nodes):
+    """The node flagged ``principale`` in a list, else the first one."""
+    nodes = [n for n in nodes if isinstance(n, dict)] if isinstance(nodes, list) else []
+    for node in nodes:
+        if str(node.get("principale") or "") == "1":
+            return node
+    return nodes[0] if nodes else None
+
+
+def _matched_rom(jeu):
+    """The ROM ScreenScraper matched: ``jeu.rom``, else the first of ``roms``."""
+    rom = jeu.get("rom")
+    if isinstance(rom, dict):
+        return rom
+    roms = jeu.get("roms")
+    if isinstance(roms, list):
+        for rom in roms:
+            if isinstance(rom, dict):
+                return rom
+    return {}
+
+
+def _list_field(node, key):
+    """A ``{"<key>": [...]}`` list of strings joined by ", "."""
+    values = node.get(key) if isinstance(node, dict) else None
+    if not isinstance(values, list):
+        return []
+    return [str(v).strip() for v in values if isinstance(v, (str, int)) and str(v).strip()]
+
+
+def parse_game_metadata(payload, region_priority=None):
+    """The metadata fields a jeuInfos answer carries, by our field keys.
+
+    Only what the answer actually holds comes back; anything malformed is
+    skipped rather than raised. Keys are those of
+    :data:`openemux.core.game_metadata.FIELDS`, plus ``title`` (the name
+    ScreenScraper uses, shown but never put over the user's display name).
+    """
+    if not isinstance(payload, dict):
+        return {}
+    response = payload.get("response")
+    jeu = response.get("jeu") if isinstance(response, dict) else None
+    if not isinstance(jeu, dict):
+        return {}
+    regions = region_priority_for(region_priority)
+    rom = _matched_rom(jeu)
+    fields = {
+        "title": _by_region(jeu.get("noms"), regions),
+        "developer": _text(jeu.get("developpeur")),
+        "publisher": _text(jeu.get("editeur")),
+        "players": _text(jeu.get("joueurs")),
+        "release_date": _by_region(jeu.get("dates"), regions),
+        "genre": _english_name(_principal(jeu.get("genres"))),
+        "series": _english_name(_principal(jeu.get("familles"))),
+        "product_code": _text(rom.get("romserial")),
+    }
+    rom_regions = rom.get("regions")
+    names = _list_field(rom_regions, "regions_en") or [
+        REGION_NAMES.get(code.lower(), code.upper())
+        for code in _list_field(rom_regions, "regions_shortname")
+    ]
+    fields["region"] = ", ".join(names)
+    languages = _list_field(rom.get("langues"), "langues_shortname")
+    fields["languages"] = ", ".join(code.capitalize() for code in languages)
+    tag = _VERSION_TAG_RE.search(_text(rom.get("romfilename")))
+    fields["version"] = tag.group(1) if tag else ""
+    return {key: value for key, value in fields.items() if value}
+
+
+def lookup_game_metadata(
+    credentials,
+    console,
+    rom_name,
+    rom_path=None,
+    region_priority=None,
+    opener=None,
+    quota=None,
+):
+    """Look a game up for its metadata: ``(fields, by, status)``. Never raises.
+
+    By checksum first; only when ScreenScraper says it does not know that
+    ROM, once more by name alone (issue 1024). ``by`` is ``"checksum"`` or
+    ``"name"`` for whichever answered, None when neither did; ``status`` is
+    the last request's ``STATUS_*``.
+    """
+    attempts = (("checksum", True), ("name", False)) if rom_path else (("name", False),)
+    status = STATUS_NOT_FOUND
+    for by, by_checksum in attempts:
+        payload, status = fetch_game(
+            credentials,
+            console,
+            rom_name,
+            rom_path=rom_path,
+            opener=opener,
+            quota=quota,
+            by_checksum=by_checksum,
+        )
+        if payload is not None:
+            fields = parse_game_metadata(payload, region_priority=region_priority)
+            logger.info(
+                "screenscraper metadata: console=%s rom=%s by=%s fields=%d",
+                console,
+                rom_name,
+                by,
+                len(fields),
+            )
+            return fields, by, status
+        if status != STATUS_NOT_FOUND:
+            break
+    return {}, None, status

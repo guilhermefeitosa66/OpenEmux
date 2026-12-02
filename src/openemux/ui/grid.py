@@ -21,7 +21,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Gdk, GLib, Gio, Gtk
 
 from openemux.core import cartridge_render
-from openemux.core.library_search import parse_query, refinement
+from openemux.core.library_search import fold, parse_query, refinement
 from openemux.core.library_view import (
     DEFAULT_ZOOM,
     is_grid_view,
@@ -155,6 +155,9 @@ class RomGrid(Gtk.GridView):
         play_caption=None,
         has_auto_state=None,
         mixed_cartridges=False,
+        table_columns=(),
+        column_groups=None,
+        game_info=None,
     ):
         # Before anything else: the GObject has to exist before this widget
         # can be configured. The model and the factory are attached at the
@@ -311,6 +314,9 @@ class RomGrid(Gtk.GridView):
             play_caption=play_caption,
             has_auto_state=has_auto_state,
             fit_titles=bool(self.ui_settings.get("big_picture")),
+            table_columns=table_columns,
+            column_groups=column_groups,
+            metadata_value=game_info.value if game_info is not None else None,
             frame_for_rom=self._frame_path_for_rom,
             context_services=context_services,
             on_launch=self._launch_rom,
@@ -327,7 +333,11 @@ class RomGrid(Gtk.GridView):
         )
 
         # -- the model ------------------------------------------------------
-        self._entries = [RomEntry(rom) for rom in roms]
+        # Each entry's search text carries its metadata (issue 1023).
+        self._entries = [
+            RomEntry(rom, game_info.search_text(rom.get("path", "")) if game_info is not None else "")
+            for rom in roms
+        ]
         self._by_path = {entry.path: entry for entry in self._entries}
         self._store = Gio.ListStore.new(RomEntry)
         self._store.splice(0, 0, self._entries)
@@ -847,6 +857,27 @@ class RomGrid(Gtk.GridView):
         card = self._bound.get(entry)
         if card is not None:
             card.set_launching(launching)
+        return True
+
+    def roms(self):
+        """Every game on this grid, in its order, filtered or not."""
+        return [entry.rom for entry in self._entries]
+
+    def refresh_rom_metadata(self, path, search_text):
+        """A game's metadata changed (issue 1023): its search text and cells.
+
+        Re-runs the filter only when a query is in, since that is the only
+        thing the text decides.
+        """
+        entry = self._by_path.get(str(path))
+        if entry is None:
+            return False
+        entry.search_name = fold(entry.display_name) + (" " + search_text if search_text else "")
+        card = self._bound.get(entry)
+        if card is not None:
+            card.sync_columns()
+        if self._query:
+            self._filter.changed(Gtk.FilterChange.DIFFERENT)
         return True
 
     def refresh_rom_play_state(self, rom):

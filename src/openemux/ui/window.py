@@ -23,6 +23,7 @@ from openemux.core.library_view import (
     SORT_ORDERS_NEEDING_FILE_STAT,
     SORT_PLATFORM,
     SORT_ORDERS_NEEDING_HISTORY,
+    VIEW_MODE_LIST,
     VIEW_MODES,
     ZOOM_LEVELS,
     can_zoom,
@@ -77,6 +78,7 @@ from openemux.ui.grid import RomGrid
 from openemux.ui.game_session import GameSession
 from openemux.ui.import_flow import ImportFlow
 from openemux.ui.log_panel import BugReportDialog, LogPanel
+from openemux.ui.library_metadata import LibraryMetadata
 from openemux.ui.library_pages import LibraryPages, is_mixed_scope
 from openemux.ui.retranslate import RetranslateRegistry
 from openemux.ui.console_icons import console_icon
@@ -168,6 +170,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # for the four dictionaries that used to move separately (issue #237).
         self.pages = LibraryPages(self)
         self.play_history = PlayHistory(self.config_manager.get_play_history_file())
+        # What the user knows about each game, the Table's columns and the
+        # ScreenScraper lookup (issues 1023 and 1024).
+        self.metadata = LibraryMetadata(self)
+        self.game_metadata = self.metadata.store
         self.visible_consoles = []
         # The queued "remember this view" idle, so a sweep through the sidebar
         # is one write and not one per row (issue #383).
@@ -1065,6 +1071,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             sort_menu.append(self.t(f"sort_order.{order}"), f"win.sort-order::{order}")
         sort_section = Gio.Menu()
         sort_section.append_submenu(self.t("header.sort_by"), sort_menu)
+        if self._view_mode == VIEW_MODE_LIST:
+            # Which metadata the Table shows (issue 1023); Title always.
+            sort_section.append_submenu(self.t("header.columns"), self.metadata.columns_menu())
         menu.append_section(None, sort_section)
 
         # A filter, not a layout -- but this is the menu people already open
@@ -1073,6 +1082,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         filter_section.append(
             self.t("filter.missing_artwork"), "win.filter-missing-artwork"
         )
+        # ScreenScraper for the games on this page (issue 1024).
+        filter_section.append(self.t("header.lookup_metadata"), "win.lookup-metadata")
         menu.append_section(None, filter_section)
 
         zoom_section = Gio.Menu()
@@ -1270,6 +1281,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         action = self.lookup_action("view-mode")
         if action is not None and action.get_state().get_string() != mode:
             action.set_state(GLib.Variant("s", mode))
+        if hasattr(self, "view_mode_button"):
+            # The "Columns" submenu comes and goes with the Table (issue 1023).
+            self._populate_view_mode_menu()
         self._reload_current_page()
 
     def _on_sort_order_action(self, action, value):
@@ -1283,7 +1297,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return
         self._write_scope_display("sort_order", order)
         self._reload_current_page()
-        self._toast(self.t("toast.sorted", order=self.t(f"sort_order.{order}")), timeout=2)
+        self._toast(self.t("toast.sorted", order=self.metadata.sort_label(order)), timeout=2)
 
     def _sort_orders_for_scope(self):
         """The orders worth offering on the page the user is on.
@@ -1319,6 +1333,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             order,
             file_stat=self._file_stat_from_index(roms) if needs_stat else None,
             last_played=self.play_history.last_played if needs_history else None,
+            metadata=self.game_metadata.value,
         )
 
     @classmethod
@@ -1728,6 +1743,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         )
         sort_order_action.connect("activate", self._on_sort_order_action)
         self.add_action(sort_order_action)
+        # The Table's column checks and "Look up game info" (issue 1023).
+        self.metadata.register_actions()
 
         # Whether the page in view follows the global layout or has its own.
         follow_global_action = Gio.SimpleAction.new_stateful(
@@ -3144,6 +3161,25 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         GameDetailsDialog(self, rom).present(self)
 
+    def open_metadata_dialog(self, rom):
+        """The Metadata dialog (issue 1023): from the details and the menu."""
+        return self.metadata.open_dialog(rom)
+
+    def scope_roms(self):
+        """Every game of the page in view, whatever the search box shows."""
+        grid = self.pages.grid_for(self.current_console)
+        if grid is None:
+            return []
+        grids = grid.grids() if getattr(grid, "is_group", False) else [grid]
+        return [rom for each in grids for rom in each.roms()]
+
+    def _library_roms(self):
+        """Every game of every visible console, from the playlists."""
+        roms = []
+        for console in self.visible_consoles:
+            roms.extend(self.playlist_manager.load_playlist(console))
+        return roms
+
     def _is_favorite_rom(self, rom):
         return self.playlist_manager.is_favorite(rom["path"])
 
@@ -3270,6 +3306,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.config_manager.repath_rom_core(rom["path"], renamed["path"])
         self.config_manager.repath_rom_cartridge_color(rom["path"], renamed["path"])
         self.collection_manager.repath_rom(rom["path"], renamed["path"])
+        self.metadata.repath(rom["path"], renamed["path"])
         self._toast(self.t("toast.rom.renamed", name=renamed["name"]))
         self._reload_current_page()
 
@@ -3312,6 +3349,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.config_manager.forget_rom_core(rom["path"])
             self.config_manager.forget_rom_cartridge_color(rom["path"])
             self.collection_manager.forget_rom(rom["path"])
+            self.metadata.forget(rom["path"])
             deleted += 1
 
         if deleted:
@@ -3467,6 +3505,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def _on_rescan_single_done_ui(self, task_id, summary, show_toast, origin_view):
         self._scan_running = False
+        # Games that just arrived get their metadata looked up (issue 1024).
+        GLib.idle_add(self._lookup_new_games)
         # After this handler, so its own toast lands first and the queued run
         # starts against a library that has already been refreshed.
         GLib.idle_add(self._run_pending_rescan)
@@ -3485,6 +3525,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def _on_rescan_all_done_ui(self, task_id, summary, show_toast, origin_view):
         self._scan_running = False
+        GLib.idle_add(self._lookup_new_games)
         GLib.idle_add(self._run_pending_rescan)
         self.tasks.finish(task_id)
         self.refresh_library(preferred_view=origin_view)
@@ -3521,6 +3562,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.toast_overlay.add_toast(toast)
         return False
 
+    def _lookup_new_games(self):
+        self.metadata.lookup_new_games(self._library_roms())
+        return False
+
     def _start_startup_scan(self):
         """Pick up what changed on the disk since the last run.
 
@@ -3529,6 +3574,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         library writes no playlist and performs no fsync. Refresh, and the
         scan dialog, still walk everything.
         """
+        # What the library held before, so the games the scan finds can be
+        # told apart and looked up (issue 1024).
+        self.metadata.remember_library(self._library_roms())
         self._rescan_all_consoles(show_toast=False, only_changed=True)
 
     def _show_sync_covers_dialog(self):

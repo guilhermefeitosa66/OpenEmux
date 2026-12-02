@@ -34,6 +34,8 @@ def card_menu_entries(card):
     if card.context_services is not None:
         # Everything below, and the facts, in one dialog (issue 913).
         entries.append((t("context.details"), "rom.details", "document-properties-symbolic"))
+        # What the user knows about the game (issue 1023).
+        entries.append((t("context.metadata"), "rom.metadata", "text-x-generic-symbolic"))
     entries.append(
         (
             t("context.favorite.remove") if is_favorite else t("context.favorite.add"),

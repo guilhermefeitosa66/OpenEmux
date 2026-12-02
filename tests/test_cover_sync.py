@@ -1366,7 +1366,7 @@ class LazyScreenScraperTests(unittest.TestCase):
                 patch("openemux.core.cover_sync.find_local_art", return_value=None),
                 patch("openemux.core.cover_sync._resolve_hash_stem", return_value=None),
                 patch("openemux.core.cover_sync._fts_stage_candidates", return_value=[]),
-                patch("openemux.core.cover_sync._screenscraper_credentials"),
+                patch("openemux.core.cover_sync.screenscraper_credentials"),
                 patch("openemux.core.cover_sync.screenscraper.lookup_media_urls",
                       side_effect=lookup) as lookup_mock,
                 patch("openemux.core.cover_sync._download_cover", side_effect=download),

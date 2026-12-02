@@ -510,3 +510,29 @@ class TheBezelSettingsTests(_ConfigCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GameMetadataSettingsTests(_ConfigCase):
+    """The Table columns and the automatic lookup's start (issues 1023/1024)."""
+
+    def test_the_metadata_file_sits_beside_the_config(self):
+        self.assertEqual(self.config.get_game_metadata_file(), self.tmp / "game_metadata.json")
+
+    def test_table_columns_default_to_none_and_are_normalised(self):
+        self.assertEqual(self.config.get_table_columns(), [])
+        self.config.set_table_columns(["region", "bogus", "developer", "region", "notes"])
+        self.assertEqual(self.config.get_table_columns(), ["region", "developer"])
+        self.config.config["ui"]["table_columns"] = "developer"
+        self.assertEqual(self.config.get_table_columns(), [])
+
+    def test_lookup_since_is_stamped_once(self):
+        self.assertEqual(self.config.ensure_metadata_lookup_since(clock=lambda: 50.0), 50.0)
+        self.assertEqual(self.config.ensure_metadata_lookup_since(clock=lambda: 99.0), 50.0)
+        self.config.config["metadata"] = {"lookup_since": "garbage"}
+        self.assertEqual(self.config.ensure_metadata_lookup_since(clock=lambda: 70.0), 70.0)
+        self.config.config["metadata"] = "garbage"
+        self.assertEqual(self.config.ensure_metadata_lookup_since(clock=lambda: 80.0), 80.0)
+
+    def test_a_column_sort_is_kept(self):
+        self.config.set_sort_order("meta_developer_desc")
+        self.assertEqual(self.config.get_sort_order(), "meta_developer_desc")

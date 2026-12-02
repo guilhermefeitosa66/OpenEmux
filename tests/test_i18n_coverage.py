@@ -45,6 +45,9 @@ DYNAMIC_PREFIXES = (
     "input.device.",
     "input.tuning.",
     "input.turbo.mode.",
+    # The Metadata dialog and the Table's columns, from the field list
+    # (issue 1023).
+    "metadata.field.",
     "prefs.provider.",
     "sort_order.",
     "theme.",

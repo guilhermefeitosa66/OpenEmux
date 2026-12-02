@@ -55,6 +55,9 @@ STORE_FILENAMES = {
     "core_options": "core_options.config",
     "achievements": "cheevos.config",
     "play_history": "play_history.json",
+    # What the user knows about each game (issue 1023): the user's own
+    # local game database, documented in docs/game-metadata.md.
+    "game_metadata": "game_metadata.json",
     # Where the library was left (issue #383). Its own file because it is
     # written on every view change; config.yaml is not.
     "session": "session.json",

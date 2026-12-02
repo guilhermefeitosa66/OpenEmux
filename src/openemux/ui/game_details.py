@@ -450,6 +450,11 @@ class GameDetailsDialog(Adw.Dialog):
     # ----- the file ---------------------------------------------------------
     def _build_file_actions(self):
         group = Adw.PreferencesGroup()
+        # Version, region, developer, the ROM hack it is (issue 1023).
+        self._action_row(
+            group, "context.metadata", "text-x-generic-symbolic",
+            lambda: (self.close(), self.win.open_metadata_dialog(self.rom)),
+        )
         self._action_row(
             group, "context.reveal", "folder-open-symbolic",
             lambda: self.win._reveal_rom_in_files(self.rom),

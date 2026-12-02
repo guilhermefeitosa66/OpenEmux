@@ -6,11 +6,16 @@ is the vocabulary (which modes exist, which one a config means) and the sizing
 each mode implies.
 """
 
+from openemux.core.game_metadata import TABLE_FIELDS
+from openemux.core.library_search import fold
+
 #: Full box art on a card, laid out on a grid.
 VIEW_MODE_COVER = "cover"
 #: The same grid, with each game drawn inside its console's cartridge.
 VIEW_MODE_CARTRIDGE = "cartridge"
-#: One game per row: a small thumbnail, the title and the console.
+#: One game per row: a small thumbnail, the title and the console, then the
+#: metadata columns the user picked. Shown as "Table" since issue 1023; the
+#: id stays "list", so no config needs migrating.
 VIEW_MODE_LIST = "list"
 
 #: Presentation order, which is also the order the toolbar lists them in.
@@ -71,19 +76,83 @@ SORT_ORDERS_NEEDING_FILE_STAT = (SORT_RECENTLY_ADDED, SORT_FILE_SIZE)
 SORT_ORDERS_NEEDING_HISTORY = (SORT_RECENTLY_PLAYED,)
 
 
+#: A Table column sorts by its field (issue 1023): ``meta_<field>_asc`` or
+#: ``meta_<field>_desc``. Not in ``SORT_ORDERS``, which is the "Sort by"
+#: menu; the column headers set them. A version that does not know them
+#: reads the default instead, so going back to it breaks nothing.
+_META_SORT_PREFIX = "meta_"
+_META_SORT_SUFFIXES = ("_asc", "_desc")
+
+
+def metadata_sort_order(field, descending=False):
+    """The sort order of a Table column."""
+    return f"{_META_SORT_PREFIX}{field}{'_desc' if descending else '_asc'}"
+
+
+def parse_metadata_sort(order):
+    """``(field, descending)`` of a column sort order, or None for any other."""
+    candidate = (order or "").strip().lower()
+    if not candidate.startswith(_META_SORT_PREFIX):
+        return None
+    for suffix in _META_SORT_SUFFIXES:
+        if candidate.endswith(suffix):
+            field = candidate[len(_META_SORT_PREFIX) : -len(suffix)]
+            if field in TABLE_FIELDS:
+                return field, suffix == "_desc"
+    return None
+
+
 def normalize_sort_order(value):
-    """Coerce a stored/typed value to one of ``SORT_ORDERS``."""
+    """Coerce a stored/typed value to one of ``SORT_ORDERS`` or a column's."""
     candidate = (value or "").strip().lower()
-    if candidate in SORT_ORDERS:
+    if candidate in SORT_ORDERS or parse_metadata_sort(candidate):
         return candidate
     return DEFAULT_SORT_ORDER
+
+
+#: How wide each Table column is, in characters (issue 1023). Fixed, so the
+#: header and every row line up without measuring each other.
+TABLE_COLUMN_CHARS = {
+    "subtitle": 16,
+    "genre": 12,
+    "series": 14,
+    "players": 6,
+    "version": 8,
+    "region": 12,
+    "languages": 10,
+    "developer": 16,
+    "publisher": 16,
+    "release_date": 12,
+    "product_code": 14,
+    "base_game": 16,
+    "hack_author": 14,
+    "hack_version": 8,
+    "base_rom_version": 8,
+}
+
+
+#: The favourite star and the menu button that end a Table row, in pixels:
+#: a row with columns keeps them this wide whether the menu button shows (on
+#: hover) or not, and the header leaves the same room, so nothing shifts.
+TABLE_BADGES_WIDTH = 76
+
+
+def normalize_table_columns(value):
+    """The Table's visible columns: known fields, no repeats, field order.
+
+    Title is not among them: it is always shown and cannot be hidden.
+    """
+    if not isinstance(value, (list, tuple)):
+        return []
+    wanted = {str(item) for item in value}
+    return [field for field in TABLE_FIELDS if field in wanted]
 
 
 def _title(rom):
     return (rom.get("name") or "").casefold()
 
 
-def sort_roms(roms, order, file_stat=None, last_played=None):
+def sort_roms(roms, order, file_stat=None, last_played=None, metadata=None):
     """Order a page's ROM entries.
 
     ``file_stat(path)`` returns ``(size_bytes, added_epoch)`` and
@@ -98,6 +167,10 @@ def sort_roms(roms, order, file_stat=None, last_played=None):
     """
     order = normalize_sort_order(order)
     entries = list(roms)
+
+    column = parse_metadata_sort(order)
+    if column:
+        return _sort_by_metadata(entries, *column, metadata=metadata)
 
     if order == SORT_NAME_DESC:
         return sorted(entries, key=_title, reverse=True)
@@ -121,6 +194,20 @@ def sort_roms(roms, order, file_stat=None, last_played=None):
         )
 
     return sorted(entries, key=_title)
+
+
+def _sort_by_metadata(entries, field, descending, metadata=None):
+    """A Table column's order: by the field, games without a value last in
+    both directions, then by title (``metadata(path, field)`` -> str)."""
+    value = metadata or (lambda _path, _field: "")
+    keyed = sorted(
+        ((fold(value(rom.get("path", ""), field) or ""), rom) for rom in entries),
+        key=lambda item: _title(item[1]),
+    )
+    # Stable: games with the same value stay A to Z by title either way.
+    filled = sorted((item for item in keyed if item[0]), key=lambda item: item[0], reverse=descending)
+    empty = [rom for key, rom in keyed if not key]
+    return [rom for _key, rom in filled] + empty
 
 
 def _stat_value(stat, path, index):

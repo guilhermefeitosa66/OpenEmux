@@ -1425,7 +1425,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** App running, a console with covers synced.
 - **Steps:**
   1. Open the "View mode" menu in the header bar and pick "Cartridge", then "Cover", then
-     "List" (reopen the menu for each).
+     "Table" (reopen the menu for each; it was "Compact List" before issue 1023).
 - **Expected:** Each mode renders the same games; no blank canvas, no crash. On "All", "Favorites"
   and a collection too — picking "Cartridge" there used to change nothing at all (issue #385); see
   RT-305. The header shows no Cover / Cartridge / List segmented buttons (issue #675); the
@@ -20426,3 +20426,144 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   4. Pick each ready-made theme and look at the shelf.
 - **Expected:** 1: every console card (and All games, Favorites) takes the color, with the theme's text color. 2: a contrast warning naming "Console list". 3: each console's own color is back. 4: each theme gives the console cards its own color, readable.
 - **Check:** human only; `ResolvedThemeTest.everyColorKeyReachesItsTokens`, `UserThemeTest.contrastProblemsOnlyForChangedPairs`, `ReadyThemesTest.theFiveShipWithTheirPictureAndOnlyKnownKeys`.
+
+## Game metadata and the Table view (issues 1023 and 1024)
+
+### RT-1279 — The Metadata dialog edits a game's fields and keeps them
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A console with games; the library in any view.
+- **Steps:**
+  1. Right-click a game ▸ "Metadata…".
+  2. Fill "Developer" with "Nintendo", "Region" with "USA", "Version" with "Rev 1"; click "Save".
+  3. Open "Metadata…" again; then open "Game details…" ▸ "Metadata…".
+- **Expected:** 1: a dialog titled "Metadata" with the game's name under it, "Cancel" and "Save",
+  a "Look up on ScreenScraper" row, the title with "Rename…", the groups "Game", "Release",
+  "ROM hack" (folded) and "Notes", and a "File" group with the console, file name, size, CRC32,
+  MD5 and last played (read-only). 2: the dialog closes. 3: both show the three values;
+  `~/.openemux/game_metadata.json` holds them under the ROM's path.
+- **Check:** `tests/test_metadata_ui.py` (`DialogTests`), `tests/test_game_metadata.py`.
+- **Restore:** Clear the three fields and save.
+
+### RT-1280 — Cancel discards; the title only changes through Rename
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1279's dialog open on a game.
+- **Steps:**
+  1. Type "Japan" in "Region"; click "Cancel"; reopen.
+  2. Click "Rename…" next to the title.
+- **Expected:** 1: "Region" is as it was before. 2: the Metadata dialog closes and the usual
+  Rename dialog opens; saving metadata never renames the file.
+- **Check:** `tests/test_metadata_ui.py` (`test_cancel_keeps_nothing`, `test_rename_goes_through_the_existing_rename`).
+
+### RT-1281 — Table view shows the columns the user picks, and keeps them
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-1279's values on one game.
+- **Steps:**
+  1. View mode menu ▸ "Table".
+  2. View mode menu ▸ "Columns" ▸ tick "Developer" and "Region".
+  3. Restart the app.
+- **Expected:** 1: rows with the thumbnail, title and console only; the header row reads "Title".
+  2: "Region" and "Developer" columns appear in the header and on every row, lined up; the game of
+  RT-1279 shows "USA" and "Nintendo", the others are blank. "Title" is not in the "Columns" list.
+  In "Cover" and "Cartridge" there is no "Columns" item. 3: the Table and both columns are back.
+- **Check:** `tests/test_metadata_ui.py` (`TableTests`); a `make devbox-shot` of the Table.
+- **Restore:** Untick the columns; return to the previous view mode.
+
+### RT-1282 — Clicking a column header sorts by it, empty values last
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1281's Table with "Developer", three games with developers and one without.
+- **Steps:**
+  1. Click "Developer" in the header; click it again.
+  2. Click "Title".
+- **Expected:** 1: A to Z with an up arrow after "Developer", then Z to A with a down arrow; the
+  game without a developer is last both times. A toast says "Sorted by Developer". 2: by title.
+- **Check:** `tests/test_metadata_ui.py` (`test_clicking_headers_sorts`), `tests/test_library_view.py` (`TableColumnTests`).
+
+### RT-1283 — Search finds games by their metadata
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1279's values on a game whose name has neither word.
+- **Steps:**
+  1. Press Ctrl+F and type "nintendo"; then "rev 1".
+- **Expected:** The game is found both times, in every view mode.
+- **Check:** `tests/test_metadata_ui.py` (`test_search_finds_metadata`).
+
+### RT-1284 — ScreenScraper fills the empty fields only
+- **Area:** Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** A release build (or a ScreenScraper account in Preferences ▸ Artwork),
+  ScreenScraper on, network; a known No-Intro ROM with "Developer" set by hand to "Mine".
+- **Steps:**
+  1. View mode menu ▸ "Look Up Game Info".
+  2. Open the game's "Metadata…".
+- **Expected:** 1: the banner shows "Looking up game info" with a count and "Cancel"; at the end a
+  toast says how many games got info. 2: publisher, release date, genre, players, region... are
+  filled; "Developer" is still "Mine"; the lookup row says "Found by checksum." (or "Found by
+  name: check it is the right game.").
+- **Check:** human only (network); `tests/test_metadata_lookup.py`, `tests/test_screenscraper_metadata.py`.
+
+### RT-1285 — "Look Up Again" asks, then replaces
+- **Area:** Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** RT-1284's game.
+- **Steps:**
+  1. In its "Metadata…", click "Look Up Again"; click "Cancel"; click it again and "Replace".
+- **Expected:** A confirmation "Look up this game again?" first; "Cancel" changes nothing;
+  "Replace" puts ScreenScraper's developer over "Mine". Fields it does not know keep their values.
+- **Check:** human only; `tests/test_metadata_ui.py` (`test_look_up_again_asks_then_replaces`).
+
+### RT-1286 — No ScreenScraper, no request
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** ScreenScraper turned off in Preferences ▸ Artwork.
+- **Steps:**
+  1. View mode menu ▸ "Look Up Game Info"; open a game's "Metadata…".
+  2. Add a new ROM and rescan.
+- **Expected:** 1: a toast and the dialog say "ScreenScraper is off in Preferences > Artwork.";
+  "Look Up Again" is disabled. On a build from source with no account the text is "ScreenScraper
+  needs an account: add yours in Preferences > Artwork." 2: nothing is looked up.
+- **Check:** `tests/test_metadata_ui.py` (`test_unavailable_lookups_say_why`, `test_lookup_status_lines`).
+
+### RT-1287 — Games added after the update are looked up on their own
+- **Area:** Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** RT-1284's setup; a library that existed before this version.
+- **Steps:**
+  1. Start this version once; add one new ROM and rescan.
+- **Expected:** Only the new ROM is looked up (the banner counts 1); the games that were already
+  there are not, until "Look Up Game Info" is used.
+- **Check:** human only; `tests/test_metadata_lookup.py` (`PendingTests`), `tests/test_metadata_ui.py` (`test_new_games_only_and_quietly`).
+
+### RT-1288 — Rename keeps the metadata; delete removes it
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1279's game.
+- **Steps:**
+  1. Rename it; open its "Metadata…". Then delete it.
+- **Expected:** After the rename the values are there; after the delete its entry is gone from
+  `game_metadata.json`.
+- **Check:** `tests/test_metadata_ui.py` (`PathTests`).
+
+### RT-1289 — Upgrading from 1.25.0 keeps everything
+- **Area:** Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** A config and library from 1.25.0 in "Compact List" view.
+- **Steps:**
+  1. Start this version.
+- **Expected:** The library opens unchanged; the view is "Table" with Title only (and the
+  thumbnail and console); no metadata file is written until something is saved or looked up.
+- **Check:** human only; `tests/test_config_accessors.py` (`GameMetadataSettingsTests`).
+
+### RT-1290 — Share carries a game's metadata
+- **Area:** Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** Two desktops on the same network; RT-1279's game on the sender.
+- **Steps:**
+  1. Share the game with the other desktop and accept it there; open its "Metadata…".
+- **Expected:** The receiver shows the same Developer, Region and Version. A game the receiver
+  already had keeps the values it had typed itself; only its empty fields are filled.
+- **Check:** human only; `tests/test_share_manifest.py`, `tests/test_share_receive.py`,
+  `tests/test_share_library_hooks.py`.

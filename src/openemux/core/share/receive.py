@@ -24,6 +24,7 @@ from pathlib import Path
 
 from openemux.core.atomic_write import stage_stream
 from openemux.core.cartridge_colors import color_name_key
+from openemux.core.game_metadata import clean_fields
 from openemux.core.scraper import is_image_file
 from openemux.core.share.placement import ROM_EXISTING, ROM_PLACED
 from openemux.core.share.protocol import (
@@ -67,6 +68,9 @@ class LibraryHooks:
         pass
 
     def set_shader(self, rom_path, console, shader_id):
+        pass
+
+    def set_game_info(self, rom_path, info):
         pass
 
 
@@ -391,6 +395,12 @@ class IncomingTransfer:
             try:
                 if metadata.get("favorite") is True:
                     self.hooks.set_favorite(path)
+                # The game's metadata (issue 1023), cleaned of anything a
+                # sender should not have put there. Fills the receiver's
+                # empty fields only, so a game it already had keeps its own.
+                info = clean_fields(metadata.get("info"))
+                if info:
+                    self.hooks.set_game_info(path, info)
                 if game.rom_status not in ROM_PLACED:
                     continue
                 self._apply_overrides(game, path, metadata)

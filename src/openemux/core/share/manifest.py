@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from openemux.core.bios_importer import canonical_bios_names
+from openemux.core.game_metadata import clean_fields
 from openemux.core.save_backup import is_battery_save
 from openemux.core.save_states import list_states
 from openemux.core.scanner import _CUE_FILE_RE
@@ -202,8 +203,13 @@ def state_core(state_path, console_states, effective):
     return effective["core"], effective["version"]
 
 
-def _metadata(rom_path, config, playlists, catalog):
+def _metadata(rom_path, config, playlists, catalog, game_info=None):
     metadata = {}
+    # What the user knows about the game (issue 1023): only the fields that
+    # have a value, cleaned and capped as the store keeps them.
+    info = clean_fields(game_info.get(rom_path)) if game_info is not None else {}
+    if info:
+        metadata["info"] = info
     if playlists is not None and playlists.is_favorite(rom_path):
         metadata["favorite"] = True
     color = config.get_rom_cartridge_color_override(rom_path)
@@ -310,8 +316,11 @@ def _sha256(path, on_bytes, cancel):
 
 
 def build_manifest(roms, *, roms_dir, states_dir, catalog, resolve_core, config, playlists=None,
-                   hash_limit=HASH_LIMIT, on_progress=None, cancel=None):
+                   hash_limit=HASH_LIMIT, on_progress=None, cancel=None, game_info=None):
     """The manifest for ``roms``, the source of every item, and what was left out.
+
+    ``game_info`` is the sender's ``MetadataStore``: each game's metadata
+    travels in ``metadata.info`` (issue 1023).
 
     ``resolve_core(console, rom_path)`` is the launcher's core resolution
     (``RetroArchLauncher.resolve_core_path``). Hashing reads every file up to
@@ -360,7 +369,7 @@ def build_manifest(roms, *, roms_dir, states_dir, catalog, resolve_core, config,
 
         game_id = f"g{len(built.manifest['games']) + 1}"
         game = {"id": game_id, "console": console, "title": rom.get("name") or unit.main.stem, "items": []}
-        metadata = _metadata(rom["path"], config, playlists, catalog)
+        metadata = _metadata(rom["path"], config, playlists, catalog, game_info)
         if metadata:
             game["metadata"] = metadata
         for index, ((kind, path, extra), stat) in enumerate(zip(files, stats), start=1):
