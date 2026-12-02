@@ -212,6 +212,7 @@ TRANSLATIONS = {
     "shortcuts.zoom_in": "放大缩略图",
     "shortcuts.zoom_out": "缩小缩略图",
     "shortcuts.zoom_reset": "重置缩略图大小",
+    "shortcuts.zoom_wheel": "Ctrl + 鼠标滚轮：调整缩略图大小",
     "shortcuts.open_rom": "运行选中的游戏",
     "shortcuts.context_menu": "打开游戏的右键菜单",
     "shortcuts.favorite": "切换收藏",

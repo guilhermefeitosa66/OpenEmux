@@ -348,6 +348,151 @@ class TheZoomStepperTests(WindowCase):
         self.win._sync_zoom_controls()
 
 
+class FakeScroll:
+    """What ``_on_zoom_scroll`` reads off its controller."""
+
+    def __init__(self, ctrl=True, unit=None, event=None):
+        self.state = Gdk.ModifierType.CONTROL_MASK if ctrl else Gdk.ModifierType(0)
+        self.unit = Gdk.ScrollUnit.WHEEL if unit is None else unit
+        self.event = event
+
+    def get_current_event(self):
+        return self.event
+
+    def get_current_event_state(self):
+        return self.state
+
+    def get_unit(self):
+        return self.unit
+
+
+@needs_display
+class CtrlWheelZoomTests(WindowCase):
+    """Ctrl + wheel and pinch over the library (issue 1045)."""
+
+    def setUp(self):
+        super().setUp()
+        self.win._apply_zoom(window_module.DEFAULT_ZOOM)
+
+    def levels_from_default(self, steps):
+        return window_module.zoom_step(window_module.DEFAULT_ZOOM, steps)
+
+    def test_the_page_stack_carries_a_capture_scroll_controller_and_a_pinch(self):
+        controllers = [
+            self.win.content_stack.observe_controllers().get_item(i)
+            for i in range(self.win.content_stack.observe_controllers().get_n_items())
+        ]
+        scrolls = [c for c in controllers if isinstance(c, Gtk.EventControllerScroll)]
+        self.assertTrue(any(c.get_propagation_phase() == Gtk.PropagationPhase.CAPTURE for c in scrolls))
+        self.assertTrue(any(isinstance(c, Gtk.GestureZoom) for c in controllers))
+
+    def test_ctrl_and_one_notch_up_zooms_in_one_level(self):
+        self.assertTrue(self.win._on_zoom_scroll(FakeScroll(), 0, -1.0))
+        self.assertEqual(self.win._zoom, self.levels_from_default(1))
+
+    def test_ctrl_and_one_notch_down_zooms_out_one_level(self):
+        self.assertTrue(self.win._on_zoom_scroll(FakeScroll(), 0, 1.0))
+        self.assertEqual(self.win._zoom, self.levels_from_default(-1))
+        self.assertEqual(
+            self.config.get_display_settings(self.win._current_scope())["zoom"], self.win._zoom
+        )
+
+    def test_without_ctrl_the_page_scrolls_and_the_zoom_stays(self):
+        self.assertFalse(self.win._on_zoom_scroll(FakeScroll(ctrl=False), 0, -1.0))
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+
+    def test_releasing_ctrl_forgets_a_half_notch(self):
+        self.win._on_zoom_scroll(FakeScroll(), 0, -0.5)
+        self.win._on_zoom_scroll(FakeScroll(ctrl=False), 0, -0.1)
+        self.win._on_zoom_scroll(FakeScroll(), 0, -0.5)
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+
+    def test_a_touchpad_needs_a_notch_of_travel(self):
+        touchpad = FakeScroll(unit=Gdk.ScrollUnit.SURFACE)
+        for _ in range(11):
+            self.assertTrue(self.win._on_zoom_scroll(touchpad, 0, -5.0))
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+        self.win._on_zoom_scroll(touchpad, 0, -5.0)
+        self.assertEqual(self.win._zoom, self.levels_from_default(1))
+
+    def test_the_end_of_a_scroll_drops_the_rest(self):
+        self.win._on_zoom_scroll(FakeScroll(unit=Gdk.ScrollUnit.SURFACE), 0, -50.0)
+        self.win._scroll_zoom.reset()
+        self.win._on_zoom_scroll(FakeScroll(unit=Gdk.ScrollUnit.SURFACE), 0, -50.0)
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+
+    def test_the_scroll_end_signal_resets_the_count(self):
+        self.win._scroll_zoom.pending = 0.5
+        scrolls = [
+            c for c in (
+                self.win.content_stack.observe_controllers().get_item(i)
+                for i in range(self.win.content_stack.observe_controllers().get_n_items())
+            )
+            if isinstance(c, Gtk.EventControllerScroll)
+        ]
+        for controller in scrolls:
+            controller.emit("scroll-end")
+        self.assertEqual(self.win._scroll_zoom.pending, 0.0)
+
+    def test_a_sideways_ctrl_scroll_is_left_to_the_page(self):
+        self.win._scroll_zoom.pending = -0.5
+        self.assertFalse(self.win._on_zoom_scroll(FakeScroll(), 0, 0.0))
+        self.assertEqual(self.win._scroll_zoom.pending, -0.5)
+
+    def test_a_scroll_in_the_windows_own_surface_zooms(self):
+        event = mock.Mock()
+        event.get_surface.return_value = self.win.content_stack.get_native().get_surface()
+        self.assertTrue(self.win._on_zoom_scroll(FakeScroll(event=event), 0, -1.0))
+        self.assertEqual(self.win._zoom, self.levels_from_default(1))
+
+    def test_a_scroll_inside_a_popover_does_not_zoom(self):
+        event = mock.Mock()
+        event.get_surface.return_value = object()
+        self.assertFalse(self.win._on_zoom_scroll(FakeScroll(event=event), 0, -1.0))
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+
+    def test_a_stack_outside_any_window_does_not_count_as_a_popover(self):
+        event = mock.Mock()
+        with mock.patch.object(self.win.content_stack, "get_native", return_value=None):
+            self.assertFalse(self.win._scroll_from_popover(FakeScroll(event=event)))
+
+    def test_a_pinch_past_a_limit_and_back_returns_to_its_start(self):
+        start = window_module.zoom_step(window_module.ZOOM_LEVELS[-1], -1)
+        self.win._apply_zoom(start)
+        self.win._on_zoom_pinch_begin(None, None)
+        self.win._on_zoom_pinch(None, 1.6)
+        self.assertEqual(self.win._zoom, window_module.ZOOM_LEVELS[-1])
+        self.win._on_zoom_pinch(None, 1.0)
+        self.assertEqual(self.win._zoom, start)
+
+    def test_big_picture_leaves_the_wheel_alone(self):
+        self.win._big_picture = True
+        try:
+            self.assertFalse(self.win._on_zoom_scroll(FakeScroll(), 0, -1.0))
+            self.win._on_zoom_pinch(None, 2.0)
+        finally:
+            self.win._big_picture = False
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+
+    def test_spreading_zooms_in_once_per_threshold(self):
+        self.win._on_zoom_pinch_begin(None, None)
+        self.win._on_zoom_pinch(None, 1.1)
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+        self.win._on_zoom_pinch(None, 1.3)
+        self.win._on_zoom_pinch(None, 1.4)
+        self.assertEqual(self.win._zoom, self.levels_from_default(1))
+        self.win._on_zoom_pinch(None, 1.6)
+        self.assertEqual(self.win._zoom, self.levels_from_default(2))
+
+    def test_pinching_zooms_out_and_a_new_pinch_starts_over(self):
+        self.win._on_zoom_pinch_begin(None, None)
+        self.win._on_zoom_pinch(None, 0.75)
+        self.assertEqual(self.win._zoom, self.levels_from_default(-1))
+        self.win._on_zoom_pinch_begin(None, None)
+        self.win._on_zoom_pinch(None, 0.75)
+        self.assertEqual(self.win._zoom, self.levels_from_default(-2))
+
+
 @needs_display
 class TheThemeButtonTests(WindowCase):
     def test_the_icon_offers_the_appearance_the_click_would_give(self):
@@ -2363,6 +2508,27 @@ class TheDialogsAndMenusTests(WindowCase):
     def test_the_shortcuts_window_lists_every_group(self):
         with mock.patch.object(Gtk.ShortcutsWindow, "present"):
             self.win._show_shortcuts()
+
+    def test_the_shortcuts_window_lists_the_zoom_gestures(self):
+        # Ctrl + wheel and pinch/stretch next to the zoom keys (issue 1045).
+        built = []
+        real = Gtk.ShortcutsShortcut
+
+        def record(*args, **kwargs):
+            shortcut = real(*args, **kwargs)
+            built.append(shortcut)
+            return shortcut
+
+        with mock.patch.object(Gtk.ShortcutsWindow, "present"), \
+                mock.patch.object(window_module.Gtk, "ShortcutsShortcut", side_effect=record):
+            self.win._show_shortcuts()
+        by_title = {s.get_property("title"): s for s in built}
+        wheel = by_title[self.said("shortcuts.zoom_wheel")]
+        self.assertEqual(wheel.get_property("shortcut-type"), Gtk.ShortcutType.GESTURE)
+        self.assertEqual(wheel.get_property("icon").get_names()[0], "input-mouse-symbolic")
+        types = {s.get_property("shortcut-type") for s in built}
+        self.assertIn(Gtk.ShortcutType.GESTURE_PINCH, types)
+        self.assertIn(Gtk.ShortcutType.GESTURE_STRETCH, types)
 
     def app_section(self):
         # One section again since "Receive Games…" moved to the Import

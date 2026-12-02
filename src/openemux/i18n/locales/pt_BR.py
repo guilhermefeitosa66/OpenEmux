@@ -213,6 +213,7 @@ TRANSLATIONS = {
     "shortcuts.zoom_in": "Miniaturas maiores",
     "shortcuts.zoom_out": "Miniaturas menores",
     "shortcuts.zoom_reset": "Restaurar tamanho das miniaturas",
+    "shortcuts.zoom_wheel": "Ctrl + roda do mouse: mudar o tamanho das miniaturas",
     "shortcuts.open_rom": "Jogar o jogo em foco",
     "shortcuts.context_menu": "Abrir o menu de contexto do jogo",
     "shortcuts.favorite": "Alternar favorito",

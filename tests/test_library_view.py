@@ -1,6 +1,10 @@
 import unittest
 
 from openemux.core.library_view import (
+    SURFACE_NOTCH,
+    WHEEL_NOTCH,
+    ScrollZoomAccumulator,
+    pinch_steps,
     COVER_FILL_TOLERANCE,
     cover_crop_fraction,
     cover_fills_box,
@@ -430,6 +434,50 @@ class AchievementsSortTests(unittest.TestCase):
         self.assertEqual(normalize_sort_order("achievements"), SORT_ACHIEVEMENTS)
         ordered = sort_roms(self.LIBRARY, SORT_ACHIEVEMENTS)
         self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Epsilon", "Gamma"])
+
+
+class CtrlScrollZoomTests(unittest.TestCase):
+    """Ctrl + wheel / touchpad scroll as zoom steps (issue 1045)."""
+
+    def setUp(self):
+        self.acc = ScrollZoomAccumulator()
+
+    def test_one_wheel_notch_up_is_one_step_in(self):
+        self.assertEqual(self.acc.feed(-1.0, WHEEL_NOTCH), 1)
+
+    def test_one_wheel_notch_down_is_one_step_out(self):
+        self.assertEqual(self.acc.feed(1.0, WHEEL_NOTCH), -1)
+
+    def test_high_resolution_fractions_add_up_to_a_notch(self):
+        steps = [self.acc.feed(-0.1, WHEEL_NOTCH) for _ in range(10)]
+        self.assertEqual(sum(steps), 1)
+        self.assertEqual(steps[-1], 1)
+
+    def test_a_touchpad_steps_once_per_notch_of_travel(self):
+        steps = [self.acc.feed(5.0, SURFACE_NOTCH) for _ in range(30)]
+        self.assertEqual(sum(steps), -2)
+        self.assertEqual(steps.count(-1), 2)
+
+    def test_turning_back_drops_what_had_built_up(self):
+        self.acc.feed(50.0, SURFACE_NOTCH)
+        self.assertEqual(self.acc.feed(-50.0, SURFACE_NOTCH), 0)
+        self.assertEqual(self.acc.pending, -50.0)
+
+    def test_reset_starts_from_zero(self):
+        self.acc.feed(0.5, WHEEL_NOTCH)
+        self.acc.reset()
+        self.assertEqual(self.acc.pending, 0.0)
+        self.assertEqual(self.acc.feed(0.5, WHEEL_NOTCH), 0)
+
+    def test_pinch_steps(self):
+        self.assertEqual(pinch_steps(1.0), 0)
+        self.assertEqual(pinch_steps(1.2), 0)
+        self.assertEqual(pinch_steps(1.25), 1)
+        self.assertEqual(pinch_steps(1.6), 2)
+        self.assertEqual(pinch_steps(0.8), -1)
+        self.assertEqual(pinch_steps(0.5), -3)
+        self.assertEqual(pinch_steps(0), 0)
+        self.assertEqual(pinch_steps(-1), 0)
 
 
 if __name__ == "__main__":

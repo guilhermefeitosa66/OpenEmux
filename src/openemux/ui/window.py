@@ -35,11 +35,15 @@ from openemux.core.library_view import (
     SORT_ORDERS_NEEDING_HISTORY,
     VIEW_MODE_LIST,
     VIEW_MODES,
+    SURFACE_NOTCH,
+    WHEEL_NOTCH,
     ZOOM_LEVELS,
+    ScrollZoomAccumulator,
     can_zoom,
     normalize_sort_order,
     normalize_view_mode,
     normalize_zoom,
+    pinch_steps,
     sort_roms,
     zoom_percent,
     zoom_step,
@@ -1123,6 +1127,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Installed on the stack rather than on each grid so that every page —
         # including the empty-library Adw.StatusPage — accepts dropped ROMs.
         self.imports.install_drop_target(self.content_stack)
+        self._install_zoom_gestures(self.content_stack)
 
         toolbar.add_bottom_bar(self._build_selection_bar())
         # Above the tip bar, whose "Log" button opens it: the panel slides up
@@ -1350,6 +1355,67 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def _step_zoom(self, delta):
         self._apply_zoom(zoom_step(self._zoom, delta))
+
+    def _install_zoom_gestures(self, widget):
+        """Ctrl + wheel and pinch zoom the library (issue 1045).
+
+        On the page stack, so every view gets it; in the capture phase, so the
+        page's scroller does not scroll first. Dialogs are not inside the
+        stack, so they never see it.
+        """
+        self._scroll_zoom = ScrollZoomAccumulator()
+        scroll = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
+        scroll.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        scroll.connect("scroll", self._on_zoom_scroll)
+        scroll.connect("scroll-end", lambda _c: self._scroll_zoom.reset())
+        widget.add_controller(scroll)
+        self._pinch_origin = self._zoom
+        pinch = Gtk.GestureZoom.new()
+        pinch.connect("begin", self._on_zoom_pinch_begin)
+        pinch.connect("scale-changed", self._on_zoom_pinch)
+        widget.add_controller(pinch)
+
+    def _on_zoom_scroll(self, controller, _dx, dy):
+        """Step the zoom with Ctrl held; anything else scrolls as usual."""
+        if not dy or self._scroll_from_popover(controller):
+            # A sideways Ctrl+scroll (dy 0) still scrolls the Table view, and
+            # a menu open over the grid scrolls itself rather than zooming.
+            return False
+        ctrl = controller.get_current_event_state() & Gdk.ModifierType.CONTROL_MASK
+        if not ctrl or self._big_picture:
+            self._scroll_zoom.reset()
+            return False
+        notch = SURFACE_NOTCH if controller.get_unit() == Gdk.ScrollUnit.SURFACE else WHEEL_NOTCH
+        steps = self._scroll_zoom.feed(dy, notch)
+        if steps:
+            self._step_zoom(steps)
+        return True
+
+    def _scroll_from_popover(self, controller):
+        """True when the scroll happened in a popover attached inside the stack.
+
+        A popover is a surface of its own, yet its events travel through the
+        widget it hangs off, so the page stack's capture controller sees them.
+        """
+        event = controller.get_current_event()
+        native = self.content_stack.get_native()
+        if event is None or native is None:
+            return False
+        return event.get_surface() != native.get_surface()
+
+    def _on_zoom_pinch_begin(self, _gesture, _sequence):
+        self._pinch_origin = self._zoom
+
+    def _on_zoom_pinch(self, _gesture, scale):
+        """Spread to zoom in, pinch to zoom out, one level per threshold.
+
+        Counted from the zoom the pinch began on, so fingers that overshoot a
+        limit and come back land on that zoom again; ``_apply_zoom`` ignores
+        a level already showing.
+        """
+        if self._big_picture:
+            return
+        self._apply_zoom(zoom_step(self._pinch_origin, pinch_steps(scale)))
 
     def _apply_zoom(self, zoom):
         """Resize the artwork on every grid-based layout and remember it."""
@@ -2343,6 +2409,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 ("<Ctrl>plus", "shortcuts.zoom_in"),
                 ("<Ctrl>minus", "shortcuts.zoom_out"),
                 ("<Ctrl>0", "shortcuts.zoom_reset"),
+                (Gtk.ShortcutType.GESTURE, "shortcuts.zoom_wheel"),
+                (Gtk.ShortcutType.GESTURE_STRETCH, "shortcuts.zoom_in"),
+                (Gtk.ShortcutType.GESTURE_PINCH, "shortcuts.zoom_out"),
             )),
             ("shortcuts.group.rom", (
                 ("Return", "shortcuts.open_rom"),
@@ -2361,9 +2430,14 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         for group_key, entries in groups:
             group = Gtk.ShortcutsGroup(title=self.t(group_key))
             for accel, key in entries:
-                group.add_shortcut(
-                    Gtk.ShortcutsShortcut(accelerator=accel, title=self.t(key))
-                )
+                if isinstance(accel, str):
+                    shortcut = Gtk.ShortcutsShortcut(accelerator=accel, title=self.t(key))
+                else:
+                    # A mouse or touchpad gesture rather than keys (issue 1045).
+                    shortcut = Gtk.ShortcutsShortcut(shortcut_type=accel, title=self.t(key))
+                    if accel == Gtk.ShortcutType.GESTURE:
+                        shortcut.set_property("icon", Gio.ThemedIcon.new("input-mouse-symbolic"))
+                group.add_shortcut(shortcut)
             section.add_group(group)
         window = Gtk.ShortcutsWindow(modal=True, transient_for=self)
         window.add_section(section)

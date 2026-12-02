@@ -21559,3 +21559,27 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
   header's right half of each: the icons of 1 and 3 are identical, and in 2 every icon sits at the
   same x as in 1. Suite: `tests/test_window.py` `TheHeaderButtonOrderTests`.
 - **Restore:** None.
+
+### RT-1363 — Ctrl + mouse wheel and pinch zoom the library
+- **Area:** Views
+- **Mode:** AUTO-UI
+- **Preconditions:** App running on a console page with games, zoom at 100%.
+- **Steps:**
+  1. With the pointer over the games, hold `Ctrl` and turn the wheel up one notch at a time until
+     nothing changes; then down one notch at a time until nothing changes.
+  2. Repeat step 1 in the Cover, Cartridge and Table views.
+  3. Release `Ctrl` and turn the wheel.
+  4. On a touchpad: hold `Ctrl` and swipe with two fingers; then pinch and spread.
+  5. Open "Game details" and Preferences and hold `Ctrl` while scrolling inside them; press `F11`
+     and do the same in Big Picture.
+  6. Help › "Keyboard Shortcuts".
+- **Expected:** 1–2: one zoom level per notch (toast "Thumbnails at N%"), stopping at 200% and at 50%; the
+  view menu's zoom buttons show the same percentage and dim at the ends; the zoom survives a
+  restart (issue 1045). 3: the page scrolls and the zoom stays. 4: the swipe changes the zoom a
+  level at a time, not straight to an end; spread zooms in, pinch zooms out. 5: the library zoom
+  does not change. 6: the "Library" group lists "Ctrl + mouse wheel: change thumbnail size" and
+  the pinch and stretch gestures next to the zoom keys.
+- **Check:** `make devbox-xdo CMD='keydown ctrl click 4 keyup ctrl'` (wheel up) and `click 5`
+  (wheel down) over the grid, a `make devbox-shot` after each; `tests/test_window.py`
+  (`CtrlWheelZoomTests`, `test_the_shortcuts_window_lists_the_zoom_gestures`) and
+  `tests/test_library_view.py` (`CtrlScrollZoomTests`); the touchpad is human only.

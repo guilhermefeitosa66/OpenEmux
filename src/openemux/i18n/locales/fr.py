@@ -212,6 +212,7 @@ TRANSLATIONS = {
     "shortcuts.zoom_in": "Vignettes plus grandes",
     "shortcuts.zoom_out": "Vignettes plus petites",
     "shortcuts.zoom_reset": "Réinitialiser la taille des vignettes",
+    "shortcuts.zoom_wheel": "Ctrl + molette de la souris : changer la taille des vignettes",
     "shortcuts.open_rom": "Lancer le jeu sélectionné",
     "shortcuts.context_menu": "Ouvrir le menu contextuel du jeu",
     "shortcuts.favorite": "Basculer le favori",

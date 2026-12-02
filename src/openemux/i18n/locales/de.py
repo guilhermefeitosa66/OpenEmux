@@ -212,6 +212,7 @@ TRANSLATIONS = {
     "shortcuts.zoom_in": "Größere Vorschaubilder",
     "shortcuts.zoom_out": "Kleinere Vorschaubilder",
     "shortcuts.zoom_reset": "Vorschaugröße zurücksetzen",
+    "shortcuts.zoom_wheel": "Strg + Mausrad: Größe der Vorschaubilder ändern",
     "shortcuts.open_rom": "Ausgewähltes Spiel starten",
     "shortcuts.context_menu": "Kontextmenü des Spiels öffnen",
     "shortcuts.favorite": "Favorit umschalten",
