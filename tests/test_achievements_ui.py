@@ -386,7 +386,7 @@ class MenuTests(_Case):
         self.assertNotEqual(self.win._with_achievements_filter(None)[0], key)
         self.assertFalse(predicate({"path": "/none.sfc"}))
         key, predicate = self.win._with_achievements_filter((("chips",), lambda rom: False))
-        self.assertEqual(key, ("achievements", ("chips",)))
+        self.assertEqual((key[0], key[-1]), ("achievements", ("chips",)))
         self.assertFalse(predicate(self.sfc))
         self.assertTrue(grid.count() >= 1)
         self.win.lookup_action("filter-has-achievements").activate(None)

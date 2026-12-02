@@ -91,9 +91,8 @@ def run_refresh(cache, client, roms, cancel=None, progress=None, force=False, no
     if cancel is not None and cancel.is_set():
         return CANCELLED, None
     try:
+        # Checked after every answer: a cancel lands while one is on its way.
         for console_id in sorted(consoles):
-            if cancel is not None and cancel.is_set():
-                return CANCELLED, None
             age = cache.index_age(console_id, now())
             if age is not None and 0 <= age < INDEX_TTL_SECONDS:
                 continue
@@ -101,8 +100,6 @@ def run_refresh(cache, client, roms, cancel=None, progress=None, force=False, no
             if cancel is not None and cancel.is_set():
                 return CANCELLED, None
             cache.set_index(console_id, hashes, totals, now())
-        if cancel is not None and cancel.is_set():
-            return CANCELLED, None
         age = cache.progress_age(now())
         if force or age is None or not 0 <= age < PROGRESS_TTL_SECONDS:
             games = client.completion_progress()
