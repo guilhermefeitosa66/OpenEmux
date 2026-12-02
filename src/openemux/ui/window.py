@@ -4299,10 +4299,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if not (self._filter_has_achievements and self.achievements.enabled()):
             return extra
         has = self.achievements.has_achievements
+        # The cache's revision is in the key: a refresh that identified more
+        # games makes the grid run the filter again.
+        revision = self.achievements.cache.revision
         if extra is None:
-            return (("achievements",), lambda rom: has(rom.get("path", "")))
+            return (("achievements", revision), lambda rom: has(rom.get("path", "")))
         key, predicate = extra
-        return (("achievements", key), lambda rom: predicate(rom) and has(rom.get("path", "")))
+        return (("achievements", revision, key), lambda rom: predicate(rom) and has(rom.get("path", "")))
 
     def _on_has_achievements_action(self, action, _param):
         enabled = not action.get_state().get_boolean()

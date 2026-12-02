@@ -1421,6 +1421,7 @@ class RomItem(Gtk.Box):
         self.achievements_pill.set_visible(progress is not None)
         self.achievements_bar.set_visible(bool(progress and progress.awarded))
         if progress is None:
+            self._sync_accessible_description()
             return
         self.achievements_label.set_label(f"{progress.awarded}/{progress.total}")
         if progress.awarded >= progress.total:
@@ -1428,6 +1429,7 @@ class RomItem(Gtk.Box):
         else:
             self.achievements_pill.remove_css_class("mastered")
         self.achievements_bar.set_fraction(min(1.0, progress.awarded / progress.total))
+        self._sync_accessible_description()
 
     def sync_play_state(self):
         """The caption under the title and the resume badge, from the game's history (issue 910)."""

@@ -258,6 +258,14 @@ class DiscTests(_Dir, unittest.TestCase):
         iso, _ = _ps_iso(b"BOOT=cdrom:\\MISSING.EXE;1\n", exe_name="OTHER.EXE")
         self.assertIsNone(game_hash(self.write("b.iso", iso.cooked()), "PS"))
 
+    def test_playstation_without_system_cnf_boots_psx_exe(self):
+        iso = _Iso()
+        exe = b"PS-X EXE" + b"\0" * 20 + (100).to_bytes(4, "little") + os.urandom(3000)
+        iso.file(32, exe)
+        size = iso.directory(20, [_record("PSX.EXE;1", 32, len(exe))])
+        iso.volume(20, size)
+        self.assertEqual(game_hash(self.write("g.iso", iso.cooked()), "PS"), md5(b"PSX.EXE" + exe[:2148]))
+
     def test_not_an_iso_9660_image(self):
         self.assertIsNone(game_hash(self.write("a.iso", b"\0" * 2048 * 20), "PS"))
 

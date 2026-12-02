@@ -70,6 +70,7 @@ class GamesPage(BigPage):
         self.active_facets = frozenset()
         self._facts = None
         self._facts_scope = None
+        self._facts_achievements = None
         self._facet_serial = 0
         self._chip_ids = None
         self._attached = False
@@ -315,7 +316,13 @@ class GamesPage(BigPage):
     def facts(self):
         """What the chips know about the scope's games, read once per scope."""
         win = self.win
-        if self._facts is None or self._facts_scope != win.current_console:
+        # Achievements turning on or off changes what the chip knows (issue 1026).
+        achievements_on = self._has_achievements() is not None
+        if (
+            self._facts is None
+            or self._facts_scope != win.current_console
+            or self._facts_achievements != achievements_on
+        ):
             kind = self._art_kind()
             favorites = [rom.get("path") for rom in win.playlist_manager.load_favorites_playlist()]
             self._facts = library_facets.RomFacts(
@@ -326,6 +333,7 @@ class GamesPage(BigPage):
                 has_achievements=self._has_achievements(),
             )
             self._facts_scope = win.current_console
+            self._facts_achievements = achievements_on
         return self._facts
 
     def _has_achievements(self):
@@ -338,8 +346,11 @@ class GamesPage(BigPage):
     def sync_facets(self):
         """The chips' counts and marks, for the scope on screen."""
         t = self.win.t
-        counts = library_facets.facet_counts(self._scope_roms(), self.facts())
         shows_achievements = self._has_achievements() is not None
+        if not shows_achievements and library_facets.HAS_ACHIEVEMENTS in self.active_facets:
+            # A hidden chip must not keep filtering: nobody could turn it off.
+            self.set_facets(self.active_facets - {library_facets.HAS_ACHIEVEMENTS})
+        counts = library_facets.facet_counts(self._scope_roms(), self.facts())
         for facet, chip in self.facet_chips.items():
             chip.set_label(t("big_picture.facet.count", name=t(FACET_KEYS[facet]), count=counts[facet]))
             chip.set_on(facet in self.active_facets)

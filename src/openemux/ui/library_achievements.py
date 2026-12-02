@@ -40,6 +40,9 @@ class LibraryAchievements:
         self._opener = opener
         self._cancel = None
         self._again = None
+        #: Set when the account changes: answers on their way for the old
+        #: one are dropped instead of written into the cache.
+        self._account = threading.Event()
         #: Read from the account once and on every change, not per card.
         self._enabled = achievements_sync.library_enabled(self.store)
 
@@ -92,10 +95,16 @@ class LibraryAchievements:
     def account_changed(self):
         """Signed in or out, or the key changed: the library follows."""
         enabled = achievements_sync.library_enabled(self.store)
+        self._account.set()
+        self._account = threading.Event()
+        if self._cancel is not None:
+            # Stopped, and forgotten: the refresh for the new account starts
+            # now rather than waiting behind the one that is winding down.
+            self._cancel.set()
+            self._cancel = None
+            self._again = None
         if not self.store.is_signed_in():
             self.cache.clear_progress()
-        if self._cancel is not None:
-            self._cancel.set()
         self._enabled = enabled
         self.win._populate_view_mode_menu()
         self.win._reload_current_page()
@@ -153,6 +162,7 @@ class LibraryAchievements:
             self._cancel = None
         logger.info("achievements refresh end: %s", outcome)
         self._redraw()
+        self.win.apply_library_filters()
         if outcome == achievements_sync.FAILED and force:
             self.win._toast(self.t("achievements.toast.failed"), timeout=5)
         again, self._again = self._again, None
@@ -179,10 +189,11 @@ class LibraryAchievements:
         if game_id is None:
             return False
         client = self._client()
+        account = self._account
 
         def worker():
             try:
-                ok, _error = achievements_sync.refresh_game(self.cache, client, game_id)
+                ok, _error = achievements_sync.refresh_game(self.cache, client, game_id, cancel=account)
             except Exception:  # noqa: BLE001 - the caller must hear back
                 logger.exception("achievements of game %s failed", game_id)
                 ok = False
@@ -194,6 +205,7 @@ class LibraryAchievements:
     def _on_game_done(self, path, ok, on_done):
         for grid in self.win.pages.grids():
             grid.refresh_rom_achievements(path)
+        self.win.apply_library_filters()
         if on_done is not None:
             on_done(ok)
         return False

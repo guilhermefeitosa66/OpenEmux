@@ -98,25 +98,37 @@ def run_refresh(cache, client, roms, cancel=None, progress=None, force=False, no
             if age is not None and 0 <= age < INDEX_TTL_SECONDS:
                 continue
             hashes, totals = client.game_list(console_id)
+            if cancel is not None and cancel.is_set():
+                return CANCELLED, None
             cache.set_index(console_id, hashes, totals, now())
         if cancel is not None and cancel.is_set():
             return CANCELLED, None
         age = cache.progress_age(now())
         if force or age is None or not 0 <= age < PROGRESS_TTL_SECONDS:
-            cache.set_progress(client.completion_progress(), now())
+            games = client.completion_progress()
+            # A sign-out while the answer was on its way: not this account's any more.
+            if cancel is not None and cancel.is_set():
+                return CANCELLED, None
+            cache.set_progress(games, now())
     except WebApiError as exc:
         logger.info("achievements refresh stopped: %s", exc)
         return FAILED, exc
     return DONE, None
 
 
-def refresh_game(cache, client, game_id, now=time.time):
-    """Fetch one game's achievements into the cache. Returns ``(ok, error)``."""
+def refresh_game(cache, client, game_id, now=time.time, cancel=None):
+    """Fetch one game's achievements into the cache. Returns ``(ok, error)``.
+
+    ``cancel`` set by the time the answer arrives (the account changed)
+    drops it rather than writing another account's unlocks.
+    """
     try:
         detail = client.game_progress(game_id)
     except WebApiError as exc:
         logger.info("achievements of game %s not refreshed: %s", game_id, exc)
         return False, exc
+    if cancel is not None and cancel.is_set():
+        return False, None
     cache.set_details(game_id, detail, now())
     return True, None
 

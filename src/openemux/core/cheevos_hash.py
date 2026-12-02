@@ -391,10 +391,10 @@ def _boot_executable(config_text, key="BOOT"):
 def _playstation_hash(track, handle):
     """The boot executable's name, then its contents (rcheevos' PlayStation rule)."""
     config = _find_file(track, handle, "SYSTEM.CNF")
-    if config is None:
-        return None
-    text = track.read(handle, config[0], config[1]).decode("latin-1")
-    name = _boot_executable(text)
+    name = None
+    if config is not None:
+        text = track.read(handle, config[0], config[1]).decode("latin-1")
+        name = _boot_executable(text)
     found = _find_file(track, handle, name) if name else None
     if found is None:
         # What rcheevos falls back to when SYSTEM.CNF names nothing usable.

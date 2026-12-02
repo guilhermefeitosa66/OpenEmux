@@ -35,6 +35,9 @@ class AchievementsSection(Adw.PreferencesGroup):
         self._clock = clock
         self._rows = []
         self.badges = []
+        #: Bumped on every redraw: badges still arriving for an older
+        #: drawing are dropped, not put on the new rows.
+        self._drawing = 0
 
         self.refresh_button = Gtk.Button.new_from_icon_name("view-refresh-symbolic")
         self.refresh_button.add_css_class("flat")
@@ -66,6 +69,7 @@ class AchievementsSection(Adw.PreferencesGroup):
 
     # ----- content ------------------------------------------------------------
     def _clear(self):
+        self._drawing += 1
         for row in self._rows:
             self.remove(row)
         self._rows = []
@@ -108,7 +112,10 @@ class AchievementsSection(Adw.PreferencesGroup):
         self._add(self.bar)
         for item in items:
             self._add(self._row(item))
-        self.win.achievements.load_badges(items, self._on_badge)
+        drawing = self._drawing
+        self.win.achievements.load_badges(
+            items, lambda index, path: self._on_badge(index, path, drawing)
+        )
 
     def _row(self, item):
         hardcore = bool(item.get("earned_hardcore"))
@@ -146,7 +153,9 @@ class AchievementsSection(Adw.PreferencesGroup):
             row.add_css_class("achievement-locked")
         return row
 
-    def _on_badge(self, index, path):
+    def _on_badge(self, index, path, drawing=None):
+        if drawing is not None and drawing != self._drawing:
+            return False
         if index >= len(self.badges):
             return False
         holder = self.badges[index]

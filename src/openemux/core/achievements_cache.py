@@ -178,14 +178,19 @@ class AchievementsCache:
             key = str(game_id)
             console_key = str(self._roms[str(rom_path)].get("console"))
             detail = self._details.get(key)
-            if detail is not None:
+            row = self._games.get(key)
+            fetched = detail.get("fetched_at") if detail is not None else None
+            # The newer answer wins: a refresh of the whole library after the
+            # dialog was last opened knows more than the dialog's copy.
+            if detail is not None and (
+                row is None or (_is_number(fetched) and fetched >= self._progress_at)
+            ):
                 return Progress(
                     game_id,
                     _as_int(detail.get("total")),
                     _as_int(detail.get("awarded")),
                     _as_int(detail.get("awarded_hardcore")),
                 )
-            row = self._games.get(key)
             if row is not None:
                 return Progress(
                     game_id,

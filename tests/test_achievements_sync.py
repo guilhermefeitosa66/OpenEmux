@@ -133,6 +133,29 @@ class RefreshTests(Base):
         self.assertEqual(len(client.calls), 1)
 
 
+class CancelWritesTests(Base):
+    def test_a_progress_answer_after_a_cancel_is_dropped(self):
+        cancel = threading.Event()
+        client = FakeClient({self.md5: 5}, {5: 30}, {5: {"total": 30, "awarded": 6}})
+        original = client.completion_progress
+
+        def progress_then_cancel():
+            cancel.set()
+            return original()
+
+        client.completion_progress = progress_then_cancel
+        self.assertEqual(sync.run_refresh(self.cache, client, self.roms, cancel, now=lambda: 1.0)[0],
+                         sync.CANCELLED)
+        self.assertIsNone(self.cache.progress_age(2.0))
+
+    def test_a_game_answer_after_a_cancel_is_dropped(self):
+        cancel = threading.Event()
+        cancel.set()
+        client = FakeClient(detail={"total": 1, "awarded": 1})
+        self.assertEqual(sync.refresh_game(self.cache, client, 5, cancel=cancel), (False, None))
+        self.assertIsNone(self.cache.details(5))
+
+
 class GameTests(Base):
     def test_refresh_one_game(self):
         detail = {"total": 2, "awarded": 1, "achievements": []}

@@ -124,9 +124,29 @@ class AccountTests(_Case):
         self.sign_in()
         cancel = threading.Event()
         self.ach._cancel = cancel
+        self.ach._again = True
         self.store.sign_out()
         self.ach.account_changed()
         self.assertTrue(cancel.is_set())
+        self.assertIsNone(self.ach._cancel)
+        self.assertIsNone(self.ach._again)
+
+    def test_a_game_answer_for_the_old_account_is_dropped(self):
+        self.sign_in()
+        self.client.detail = DETAIL
+        real = self.client.game_progress
+
+        def answer_after_sign_out(game_id):
+            self.store.sign_out()
+            self.ach.account_changed()
+            return real(game_id)
+
+        self.client.game_progress = answer_after_sign_out
+        done = []
+        self.ach.refresh_game(self.sfc["path"], on_done=done.append)
+        self.pump()
+        self.assertEqual(done, [False])
+        self.assertIsNone(self.ach.cache.details(100))
 
 
 @needs_display
@@ -361,6 +381,9 @@ class MenuTests(_Case):
         self.assertTrue(self.win._filter_has_achievements)
         key, predicate = self.win._with_achievements_filter(None)
         self.assertTrue(predicate(self.sfc))
+        # A refresh that changed the cache makes a new key: the grid filters again.
+        self.ach.cache.set_progress({}, now=1)
+        self.assertNotEqual(self.win._with_achievements_filter(None)[0], key)
         self.assertFalse(predicate({"path": "/none.sfc"}))
         key, predicate = self.win._with_achievements_filter((("chips",), lambda rom: False))
         self.assertEqual(key, ("achievements", ("chips",)))
@@ -399,6 +422,10 @@ class DetailsTests(_Case):
         self.assertTrue(locked.has_css_class("achievement-locked"))
         self.assertIsInstance(group.badges[0].get_first_child(), Gtk.Picture)
         self.assertFalse(group._on_badge(99, badge))
+        # A badge for an older drawing is dropped.
+        first = group.badges[1].get_first_child()
+        self.assertFalse(group._on_badge(1, badge, drawing=group._drawing - 1))
+        self.assertIs(group.badges[1].get_first_child(), first)
 
     def test_a_fresh_copy_is_not_asked_for_again(self):
         self.ach.cache.set_details(100, DETAIL, now=section_module.time.time())

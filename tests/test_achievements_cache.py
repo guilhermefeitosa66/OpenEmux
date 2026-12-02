@@ -68,6 +68,20 @@ class CacheTests(unittest.TestCase):
         self.assertEqual(self.cache.progress_for("/roms/a.nes"), Progress(10, 25, 5, 2))
         self.assertEqual(self.cache.details(10)["fetched_at"], 80)
 
+    def test_the_newer_of_the_two_answers_wins(self):
+        # Review of PR 1035: an old dialog copy must not hide a newer refresh.
+        self.known()
+        self.cache.set_index(7, {"aa": 10}, {10: 24}, now=50)
+        self.cache.set_details(10, {"total": 24, "awarded": 5}, now=60)
+        self.cache.set_progress({10: {"total": 24, "awarded": 20}}, now=70)
+        self.assertEqual(self.cache.progress_for("/roms/a.nes"), Progress(10, 24, 20, 0))
+        self.cache.set_details(10, {"total": 24, "awarded": 21}, now=80)
+        self.assertEqual(self.cache.progress_for("/roms/a.nes"), Progress(10, 24, 21, 0))
+        self.cache._details["10"]["fetched_at"] = "garbage"
+        self.assertEqual(self.cache.progress_for("/roms/a.nes"), Progress(10, 24, 21, 0))
+        del self.cache._games["10"]
+        self.assertEqual(self.cache.progress_for("/roms/a.nes").awarded, 21)
+
     def test_saved_and_read_back(self):
         self.known()
         self.cache.set_index(7, {"aa": 10}, {10: 24}, now=50)

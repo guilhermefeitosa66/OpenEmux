@@ -74,11 +74,11 @@ from openemux.core.bios_manager import scan_all_bios_status
 from openemux.i18n import LANGUAGE_META, SUPPORTED_LOCALES, normalize_locale
 
 
-#: What to say when a picked bezel image is refused, per
-#: ``bezels.validate_png`` error key (issue #507).
 #: Where a RetroAchievements user finds their Web API key (issue 1026).
 KEYS_URL = "https://retroachievements.org/controlpanel.php"
 
+#: What to say when a picked bezel image is refused, per
+#: ``bezels.validate_png`` error key (issue #507).
 _BEZEL_ERROR_TOASTS = {
     "not_png": "toast.bezels.not_png",
     "too_small": "toast.bezels.too_small",

@@ -345,9 +345,16 @@ class TheGamesPage(BigPictureCase):
         )
         patcher.start()
         self.addCleanup(patcher.stop)
-        games._facts = None
         games.sync_facets()
         self.assertTrue(chip.get_visible())
+        # On while achievements go off: the hidden chip lets go of the filter.
+        games.toggle_facet(library_facets.HAS_ACHIEVEMENTS)
+        self.assertIn(library_facets.HAS_ACHIEVEMENTS, games.active_facets)
+        achievements._enabled = False
+        games.sync_facets()
+        self.assertFalse(chip.get_visible())
+        self.assertNotIn(library_facets.HAS_ACHIEVEMENTS, games.active_facets)
+        achievements._enabled = True
         self.assertEqual(
             chip.get_label(),
             self.said("big_picture.facet.count", name=self.said("big_picture.facet.has_achievements"), count=1),
