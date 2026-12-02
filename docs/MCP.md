@@ -73,7 +73,7 @@ checks the app makes for a person.
 | `delete_save_state` | Delete a save state | asks first |
 | `show_scope` | Show a part of the library |  |
 | `set_layout` | Change the layout |  |
-| `set_table_columns` | Choose the Table columns |  |
+| `set_table_columns` | Choose the Table columns, art and widths |  |
 | `set_console_order` | Order the consoles |  |
 | `set_big_picture` | Open or close Big Picture |  |
 | `set_language` | Change the language |  |

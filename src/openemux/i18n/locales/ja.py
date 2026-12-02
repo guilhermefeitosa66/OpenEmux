@@ -1444,6 +1444,9 @@ TRANSLATIONS = {
     "big_picture.splash.close": "閉じる",
     # Game metadata and the Table view (issues 1023 and 1024).
     "header.columns": "列",
+    "table.art.cover": "カバー",
+    "table.art.cartridge": "カートリッジ",
+    "table.resize": "ドラッグで幅を変更、ダブルクリックで元に戻す",
     "header.lookup_metadata": "ゲーム情報を検索",
     "context.metadata": "メタデータ…",
     "metadata.title": "メタデータ",

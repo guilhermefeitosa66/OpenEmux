@@ -387,6 +387,36 @@ class TableColumnTests(unittest.TestCase):
         self.assertEqual(normalize_table_columns(("region", "version", "x", 3)), ["version", "region"])
         self.assertEqual(normalize_table_columns(None), [])
 
+    def test_table_art_is_normalised(self):
+        from openemux.core.library_view import TABLE_ART_MODES, normalize_table_art
+
+        self.assertEqual(TABLE_ART_MODES, ("cover", "cartridge", "none"))
+        self.assertEqual(normalize_table_art(" NONE "), "none")
+        self.assertEqual(normalize_table_art("cartridge"), "cartridge")
+        self.assertEqual(normalize_table_art("poster"), "cover")
+        self.assertEqual(normalize_table_art(None), "cover")
+
+    def test_table_widths_are_normalised(self):
+        from openemux.core.library_view import normalize_table_widths
+
+        self.assertEqual(normalize_table_widths(None), {})
+        self.assertEqual(
+            normalize_table_widths({"title": 250.6, "region": 9000, "genre": True, "x": 100, "players": "90"}),
+            {"title": 251, "region": 800},
+        )
+
+    def test_title_width_follows_the_longest_title_within_bounds(self):
+        from openemux.core.library_view import (
+            TABLE_TITLE_FLOOR_CHARS,
+            TABLE_TITLE_MAX_CHARS,
+            table_title_chars,
+        )
+
+        self.assertEqual(table_title_chars([]), TABLE_TITLE_FLOOR_CHARS)
+        self.assertEqual(table_title_chars(["Tetris", None]), TABLE_TITLE_FLOOR_CHARS)
+        self.assertEqual(table_title_chars(["Tetris", "x" * 25]), 25)
+        self.assertEqual(table_title_chars(["x" * 90]), TABLE_TITLE_MAX_CHARS)
+
 
 class AchievementsSortTests(unittest.TestCase):
     """By RetroAchievements progress (issue 1026)."""

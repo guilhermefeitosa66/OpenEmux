@@ -20464,14 +20464,100 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Preconditions:** RT-1279's values on one game.
 - **Steps:**
   1. View mode menu ▸ "Table".
-  2. View mode menu ▸ "Columns" ▸ tick "Developer" and "Region".
+  2. View mode menu ▸ "Columns" ▸ tick "Developer", then "Region", without reopening the menu.
   3. Restart the app.
 - **Expected:** 1: rows with the thumbnail, title and console only; the header row reads "Title".
-  2: "Region" and "Developer" columns appear in the header and on every row, lined up; the game of
-  RT-1279 shows "USA" and "Nintendo", the others are blank. "Title" is not in the "Columns" list.
-  In "Cover" and "Cartridge" there is no "Columns" item. 3: the Table and both columns are back.
-- **Check:** `tests/test_metadata_ui.py` (`TableTests`); a `make devbox-shot` of the Table.
+  2: the "Columns" page stays open after each tick (issue 1039) and each column appears at once:
+  "Region" and "Developer" in the header and on every row, lined up; the game of RT-1279 shows
+  "USA" and "Nintendo", the others are blank. The page lists, top to bottom, "Cover", "Cartridge",
+  "Title" (ticked and greyed out, it cannot be unticked), then the metadata columns. In "Cover Grid"
+  and "Cartridge Grid" there is no "Columns" item. 3: the Table and both columns are back.
+- **Check:** `tests/test_metadata_ui.py` (`TableTests`: `test_the_chooser_lists_the_columns_in_display_order`,
+  `test_toggling_columns_applies_at_once_and_keeps_the_menu`); a `make devbox-shot` of the Table.
 - **Restore:** Untick the columns; return to the previous view mode.
+
+### RT-1332 — The Table's art column: Cover, Cartridge or none
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** A console with a cartridge shell drawn (GBA) and covers synced; the Table view.
+- **Steps:**
+  1. View mode menu ▸ "Columns": "Cover" is ticked. Tick "Cartridge".
+  2. Untick "Cartridge".
+  3. Tick "Cover" again, then restart the app with "Cartridge" ticked instead.
+- **Expected:** 1: "Cover" unticks by itself; every row's thumbnail becomes that game's cartridge
+  (a console with no shell drawn keeps its cover); the menu stays open. 2: neither is ticked; the
+  rows have no art and the titles start right after the checkboxes; the header's "Select all"
+  caption goes with the art (the checkbox keeps its tooltip). 3: covers come back; after the
+  restart the rows show cartridges. "Cover" and "Cartridge" are never ticked together.
+- **Check:** `tests/test_metadata_ui.py` (`test_cover_and_cartridge_exclude_each_other`,
+  `test_no_art_hides_the_column_and_skips_the_decode`, `test_cartridge_rows_draw_each_games_shell`);
+  `grep table_art ~/.openemux/config.yaml` reads `cartridge` after step 3.
+- **Restore:** Tick "Cover".
+
+### RT-1333 — The Table's columns sit right after the title, lined up with the header
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** The Table view with "Genre", "Region" and "Developer" ticked, a console with a
+  game whose title is longer than 40 characters.
+- **Steps:**
+  1. Maximize the window.
+  2. Narrow the window to about 700 px wide.
+  3. Untick every metadata column.
+- **Expected:** 1: the columns follow the title with no wide gap; the free space is at the end of the
+  row, before the star; each header ("Title", "Genre", …) starts exactly over its cells; the long
+  title ends in "…". 2: the title column narrows (ellipsizing) before anything else; header and
+  cells stay lined up. 3: the title takes the whole row again, as before issue 1039.
+- **Check:** `tests/test_metadata_ui.py` (`test_header_cells_start_where_the_row_cells_do` at 50%,
+  100% and 200% zoom, `test_the_title_column_sits_next_to_the_columns`); `make devbox-res RES=700x900`
+  and a `make devbox-shot`.
+- **Restore:** Restore the window size and the columns.
+
+### RT-1336 — Dragging a Table header's edge resizes the column
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** The Table view with "Developer" ticked.
+- **Steps:**
+  1. Drag the right edge of the "Title" header 150 px to the left; then the edge of "Developer"
+     100 px to the right.
+  2. Drag the edge of "Developer" far to the left.
+  3. Restart the app.
+  4. Double-click the edge of "Title".
+- **Expected:** 1: while dragging, the header cell and every row's cell move together and stay
+  lined up; long titles end in "…"; the pointer shows the column-resize cursor over the edge. The art
+  column has no edge to drag. 2: the column stops at its minimum width (48 px) and stays readable.
+  3: both widths come back, on this console and on every other page. 4: "Title" returns to its
+  default width (the page's longest title, bounded).
+- **Check:** `tests/test_metadata_ui.py` (`test_dragging_a_header_edge_resizes_header_and_cells`,
+  `test_double_click_resets_a_column_and_widths_outlive_the_page`,
+  `test_a_resized_title_still_gives_way_in_a_narrow_window`); `grep -A3 table_column_widths
+  ~/.openemux/config.yaml` after step 1.
+- **Restore:** Double-click every resized edge.
+
+### RT-1334 — A config from before the art column opens unchanged
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A `config.yaml` with `ui.table_columns` set and no `ui.table_art`.
+- **Steps:**
+  1. Start the app in the Table view.
+- **Expected:** The rows show covers, as before, with the same columns in the same order; "Cover" is
+  ticked in "Columns".
+- **Check:** `tests/test_config_accessors.py` (`test_table_art_defaults_to_the_cover_and_is_normalised`).
+- **Restore:** None.
+
+### RT-1335 — An AI agent sets the Table's art and columns
+- **Area:** AI agents (MCP)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Allow AI agents to control OpenEmux" on, an MCP client connected.
+- **Steps:**
+  1. Ask the agent to show the Table with cartridges and the Genre column.
+  2. Ask it which art the Table shows.
+- **Expected:** 1: `set_table_columns` is called with `columns` and `art: "cartridge"`; the window
+  follows at once. A call with only `art` keeps the columns; one with `widths`
+  (`{"title": 320}`, `null` for the default) resizes those columns. 2: `get_settings` reports
+  `table_art: "cartridge"` and `table_column_widths`.
+- **Check:** `tests/test_agent_actions.py` (`test_table_columns_and_console_order`); `docs/MCP.md`
+  lists `set_table_columns` as "Choose the Table columns, art and widths".
+- **Restore:** `set_table_columns` with `art: "cover"`.
 
 ### RT-1282 — Clicking a column header sorts by it, empty values last
 - **Area:** Game metadata

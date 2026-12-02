@@ -525,6 +525,27 @@ class GameMetadataSettingsTests(_ConfigCase):
         self.config.config["ui"]["table_columns"] = "developer"
         self.assertEqual(self.config.get_table_columns(), [])
 
+    def test_table_art_defaults_to_the_cover_and_is_normalised(self):
+        # A config from before issue 1039 has no key: the cover, as it showed.
+        self.assertEqual(self.config.get_table_art(), "cover")
+        self.config.set_table_art("Cartridge")
+        self.assertEqual(self.config.get_table_art(), "cartridge")
+        self.assertEqual(self.config.config["ui"]["table_art"], "cartridge")
+        self.config.set_table_art("none")
+        self.assertEqual(self.config.get_table_art(), "none")
+        self.config.config["ui"]["table_art"] = "poster"
+        self.assertEqual(self.config.get_table_art(), "cover")
+
+    def test_table_widths_are_saved_per_column_and_reset(self):
+        self.assertEqual(self.config.get_table_widths(), {})
+        self.assertEqual(self.config.set_table_width("title", 300), {"title": 300})
+        self.config.set_table_width("developer", 5)
+        self.assertEqual(self.config.get_table_widths(), {"title": 300, "developer": 48})
+        self.config.set_table_width("title", None)
+        self.assertEqual(self.config.get_table_widths(), {"developer": 48})
+        self.config.set_table_width("bogus", 200)
+        self.assertEqual(self.config.get_table_widths(), {"developer": 48})
+
     def test_lookup_since_is_stamped_once(self):
         self.assertEqual(self.config.ensure_metadata_lookup_since(clock=lambda: 50.0), 50.0)
         self.assertEqual(self.config.ensure_metadata_lookup_since(clock=lambda: 99.0), 50.0)

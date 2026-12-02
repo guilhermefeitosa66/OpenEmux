@@ -347,13 +347,12 @@ class CardTests(_Case):
         self.assertEqual(self.ach.cell_text(self.sfc["path"]), self.said(
             "achievements.cell.mastered", unlocked=3, total=3))
         self.assertIn("achievements", self.win.metadata.columns_for({"view_mode": VIEW_MODE_LIST}))
-        menu = self.win.metadata.columns_menu()
-        last = menu.get_item_attribute_value(menu.get_n_items() - 1, "label", None).get_string()
-        self.assertEqual(last, self.said("metadata.field.achievements"))
+        choices = self.win.metadata.column_choices()
+        self.assertEqual(choices[-1], "achievements")
         self.store.sign_out()
         self.ach.account_changed()
         self.assertNotIn("achievements", self.win.metadata.columns_for({"view_mode": VIEW_MODE_LIST}))
-        self.assertEqual(self.win.metadata.columns_menu().get_n_items(), menu.get_n_items() - 1)
+        self.assertEqual(len(self.win.metadata.column_choices()), len(choices) - 1)
 
     def test_cell_values(self):
         store = mock.Mock()

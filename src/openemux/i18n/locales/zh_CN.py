@@ -1444,6 +1444,9 @@ TRANSLATIONS = {
     "big_picture.splash.close": "关闭",
     # Game metadata and the Table view (issues 1023 and 1024).
     "header.columns": "列",
+    "table.art.cover": "封面",
+    "table.art.cartridge": "卡带",
+    "table.resize": "拖动以调整宽度，双击以恢复默认",
     "header.lookup_metadata": "查找游戏信息",
     "context.metadata": "元数据…",
     "metadata.title": "元数据",

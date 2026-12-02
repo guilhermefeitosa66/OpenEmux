@@ -495,12 +495,21 @@ class AgentActions:
         }
 
     def tool_set_table_columns(self, args):
-        columns = normalize_table_columns(args["columns"])
-        self.config.set_table_columns(columns)
+        if "columns" in args:
+            self.config.set_table_columns(normalize_table_columns(args["columns"]))
+        if "art" in args:
+            self.config.set_table_art(args["art"])
+        for column, width in args.get("widths", {}).items():
+            self.config.set_table_width(column, width)
+        self.win.metadata.widths.replace(self.config.get_table_widths())
         self.win._populate_view_mode_menu()
         self.win.pages.invalidate_contents()
         self.win._reload_current_page()
-        return {"columns": columns}
+        return {
+            "columns": self.config.get_table_columns(),
+            "art": self.config.get_table_art(),
+            "widths": self.config.get_table_widths(),
+        }
 
     def tool_set_console_order(self, args):
         if not args["consoles"]:
@@ -924,6 +933,8 @@ class AgentActions:
             "sort": ui["sort_order"],
             "zoom": ui["zoom"],
             "table_columns": cfg.get_table_columns(),
+            "table_art": cfg.get_table_art(),
+            "table_column_widths": cfg.get_table_widths(),
             "console_order": cfg.get_console_order(),
             "artwork_providers": [
                 {"id": e["id"], "enabled": e.get("enabled", True)} for e in cfg.get_artwork_providers()

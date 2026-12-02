@@ -160,6 +160,68 @@ def normalize_table_columns(value):
     return [field for field in TABLE_COLUMNS if field in wanted]
 
 
+#: What the Table's art column shows (issue 1039): the game's cover, its
+#: cartridge (each game's own console shell, the cover where none is drawn),
+#: or nothing at all.
+TABLE_ART_COVER = "cover"
+TABLE_ART_CARTRIDGE = "cartridge"
+TABLE_ART_NONE = "none"
+TABLE_ART_MODES = (TABLE_ART_COVER, TABLE_ART_CARTRIDGE, TABLE_ART_NONE)
+#: What a config from before issue 1039 showed: the cover.
+DEFAULT_TABLE_ART = TABLE_ART_COVER
+
+
+def normalize_table_art(value):
+    """The Table's art choice: one of ``TABLE_ART_MODES``, the cover otherwise."""
+    candidate = str(value or "").strip().lower()
+    return candidate if candidate in TABLE_ART_MODES else DEFAULT_TABLE_ART
+
+
+#: The Table's title column, in characters (issue 1039). It is as wide as the
+#: page's longest title, between the floor and the ceiling, so the columns
+#: chosen sit right after the names instead of at the far edge of the row; a
+#: narrow window takes it down to the minimum, ellipsized, before anything
+#: else gives.
+TABLE_TITLE_MIN_CHARS = 10
+TABLE_TITLE_FLOOR_CHARS = 16
+TABLE_TITLE_MAX_CHARS = 40
+
+
+def table_title_chars(names):
+    """How many characters wide a page's title column is drawn."""
+    longest = max((len(str(name or "")) for name in names), default=0)
+    return max(TABLE_TITLE_FLOOR_CHARS, min(TABLE_TITLE_MAX_CHARS, longest))
+
+
+#: The Table's resizable columns (issue 1039): Title and every metadata
+#: column. The art column follows the zoom instead.
+TABLE_TITLE_COLUMN = "title"
+TABLE_RESIZABLE_COLUMNS = (TABLE_TITLE_COLUMN,) + TABLE_COLUMNS
+#: A resized column is never narrower or wider than this, in pixels.
+TABLE_COLUMN_MIN_WIDTH = 48
+TABLE_COLUMN_MAX_WIDTH = 800
+
+
+def clamp_table_width(width):
+    """A dragged width, kept between the minimum and the maximum."""
+    return max(TABLE_COLUMN_MIN_WIDTH, min(TABLE_COLUMN_MAX_WIDTH, int(round(width))))
+
+
+def normalize_table_widths(value):
+    """The widths the user gave columns: ``{column: px}``, known columns only.
+
+    A column left out is drawn at its default width.
+    """
+    if not isinstance(value, dict):
+        return {}
+    widths = {}
+    for column in TABLE_RESIZABLE_COLUMNS:
+        width = value.get(column)
+        if isinstance(width, (int, float)) and not isinstance(width, bool):
+            widths[column] = clamp_table_width(width)
+    return widths
+
+
 def _title(rom):
     return (rom.get("name") or "").casefold()
 

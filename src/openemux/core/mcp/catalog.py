@@ -15,7 +15,15 @@ from dataclasses import dataclass, field
 from openemux.core.bezels import BEZEL_MODES
 from openemux.core.config import ARTWORK_PROVIDER_IDS
 from openemux.core.game_metadata import FIELDS, TABLE_FIELDS
-from openemux.core.library_view import SORT_ORDERS, VIEW_MODES, ZOOM_LEVELS
+from openemux.core.library_view import (
+    SORT_ORDERS,
+    TABLE_ART_MODES,
+    TABLE_COLUMN_MAX_WIDTH,
+    TABLE_COLUMN_MIN_WIDTH,
+    TABLE_RESIZABLE_COLUMNS,
+    VIEW_MODES,
+    ZOOM_LEVELS,
+)
 from openemux.core.rom_importer import IMPORT_COPY, IMPORT_LINK
 from openemux.core.systems import SYSTEM_IDS
 from openemux.core.theme import THEME_DARK, THEME_LIGHT
@@ -409,10 +417,29 @@ TOOLS = (
     ),
     Tool(
         "set_table_columns",
-        "Choose the Table columns",
-        "Which details columns the Table view shows, in order.",
-        {"columns": {"type": "array", "items": {"type": "string", "enum": list(TABLE_FIELDS)}, "maxItems": len(TABLE_FIELDS)}},
-        ("columns",),
+        "Choose the Table columns, art and widths",
+        "Which details columns the Table view shows after the title (always "
+        "shown), what its art column shows before it (the cover, the "
+        "cartridge or nothing), and how wide columns are drawn, in pixels "
+        "(null puts a column back to its default width). Anything left out "
+        "stays as it is.",
+        {
+            "columns": {"type": "array", "items": {"type": "string", "enum": list(TABLE_FIELDS)}, "maxItems": len(TABLE_FIELDS)},
+            "art": {"type": "string", "enum": list(TABLE_ART_MODES)},
+            "widths": {
+                "type": "object",
+                "properties": {
+                    column: {
+                        "type": ["integer", "null"],
+                        "minimum": TABLE_COLUMN_MIN_WIDTH,
+                        "maximum": TABLE_COLUMN_MAX_WIDTH,
+                    }
+                    for column in TABLE_RESIZABLE_COLUMNS
+                },
+                "additionalProperties": False,
+            },
+        },
+        (),
         area="view",
         idempotent=True,
     ),

@@ -15,6 +15,16 @@ DOCS = Path(__file__).resolve().parents[1] / "docs" / "MCP.md"
 
 
 class ToolTests(unittest.TestCase):
+    def test_table_widths_are_bounded_known_columns(self):
+        from openemux.core.mcp.schema import SchemaError, validate
+
+        schema = TOOLS_BY_NAME["set_table_columns"].input_schema()
+        validate(schema, {"widths": {"title": 300, "developer": None}, "art": "none"})
+        for bad in ({"widths": {"bogus": 100}}, {"widths": {"title": 10}}, {"widths": {"title": 9999}},
+                    {"widths": {"title": "wide"}}, {"art": "poster"}):
+            with self.subTest(bad=bad), self.assertRaises(SchemaError):
+                validate(schema, bad)
+
     def test_names_are_unique_and_snake_case(self):
         names = [tool.name for tool in TOOLS]
         self.assertEqual(len(names), len(set(names)))

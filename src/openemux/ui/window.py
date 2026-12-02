@@ -1249,8 +1249,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         sort_section = Gio.Menu()
         sort_section.append_submenu(self.t("header.sort_by"), sort_menu)
         if self._view_mode == VIEW_MODE_LIST:
-            # Which metadata the Table shows (issue 1023); Title always.
-            sort_section.append_submenu(self.t("header.columns"), self.metadata.columns_menu())
+            # Which metadata the Table shows (issue 1023); Title always. One
+            # custom item: its check buttons keep the menu open (issue 1039).
+            columns_menu = Gio.Menu()
+            columns_item = Gio.MenuItem.new(None, None)
+            columns_item.set_attribute_value("custom", GLib.Variant("s", "table-columns"))
+            columns_menu.append_item(columns_item)
+            sort_section.append_submenu(self.t("header.columns"), columns_menu)
         menu.append_section(None, sort_section)
 
         # A filter, not a layout -- but this is the menu people already open
@@ -1285,6 +1290,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         popover = self.view_mode_button.get_popover()
         if popover is not None:
             popover.add_child(self._build_zoom_controls(), "zoom")
+            if self._view_mode == VIEW_MODE_LIST:
+                popover.add_child(self.metadata.build_column_chooser(), "table-columns")
 
     def _build_zoom_controls(self):
         """A -/+ stepper with the current percentage between the buttons."""

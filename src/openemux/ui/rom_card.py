@@ -21,10 +21,14 @@ from gi.repository import Adw, Gdk, GLib, GObject, Gio, Gtk, Pango
 from openemux.core import cartridge_render, cover_cache
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.library_view import (
+    TABLE_ART_NONE,
     TABLE_BADGES_WIDTH,
     TABLE_COLUMN_CHARS,
+    TABLE_TITLE_COLUMN,
+    TABLE_TITLE_MIN_CHARS,
     cover_fills_box,
     list_thumb_column_width,
+    normalize_table_art,
     normalize_zoom,
     scale_length,
 )
@@ -35,10 +39,14 @@ from openemux.core.systems import get_system_display_name
 from openemux.ui.card_layout import (
     CARTRIDGE_RENDER_SCALE,
     FixedSizePicture,
+    TableCell,
     cartridge_frame_svg,
     cartridge_width_in_slot,
     fit_in_slot,
 )
+
+#: The key of the title's size group in ``CardContext.column_groups``.
+TITLE_GROUP = "title"
 
 #: Gdk.Texture objects are immutable and GTK keeps their upload, so one is
 #: made per decoded pixbuf and kept on it: a recycled card scrolling back to
@@ -212,6 +220,9 @@ class CardContext:
         fit_titles=False,
         table_columns=(),
         column_groups=None,
+        table_art=None,
+        title_chars=None,
+        column_widths=None,
         metadata_value=None,
         achievements=None,
         on_launch,
@@ -259,8 +270,16 @@ class CardContext:
         # ``achievements(path)``: the game's RetroAchievements progress
         # (issue 1026), or None; not given when the library does not show them.
         self.achievements = achievements
-        #: ``{field: Gtk.SizeGroup}`` shared with the page's header.
+        #: ``{field: Gtk.SizeGroup}`` shared with the page's header; the
+        #: title's under ``TITLE_GROUP``.
         self.column_groups = column_groups or {}
+        # What a Table row's art column shows (issue 1039): ``cover``,
+        # ``cartridge`` or ``none``; and how many characters its title column
+        # asks for. Rows only.
+        self.table_art = normalize_table_art(table_art) if compact else None
+        self.title_chars = title_chars if compact else None
+        #: The widths the user dragged the columns to, shared with the header.
+        self.column_widths = column_widths
         self.frame_for_rom = frame_for_rom
         self.context_services = context_services
         self.on_launch = on_launch
@@ -586,6 +605,10 @@ class RomItem(Gtk.Box):
             self.append(self.select_check)
 
         self.append(self.cover_overlay)
+        # A Table with its art column off (issue 1039): the title starts
+        # right after the checkbox.
+        self.art_shown = ctx.table_art != TABLE_ART_NONE
+        self.cover_overlay.set_visible(self.art_shown)
 
         # A card only has its own width for the title, so the caption is cut to
         # what fits -- which is a function of the zoom, or a zoomed-out card
@@ -628,25 +651,58 @@ class RomItem(Gtk.Box):
             self.console_label.add_css_class("rom-console")
             text_box.append(self.console_label)
 
-        self.append(text_box)
+        # A Table row's title is a column of its own width (issue 1039),
+        # shared with the header's Title; it only takes the row's spare room
+        # when no column follows it.
+        self.title_cell = None
+        if compact and ctx.title_chars:
+            self.title_cell = TableCell(
+                text_box,
+                TABLE_TITLE_COLUMN,
+                TABLE_TITLE_MIN_CHARS,
+                ctx.title_chars,
+                widths=ctx.column_widths,
+                shrink=True,
+                expand=not ctx.table_columns,
+            )
+            group = ctx.column_groups.get(TITLE_GROUP)
+            if group is not None:
+                group.add_widget(self.title_cell)
+            self.append(self.title_cell)
+        else:
+            self.append(text_box)
 
         # One fixed-width cell per Table column (issue 1023), the same width
         # the page's header gives it, so they line up without measuring.
         self.column_labels = []
+        # Each sits in a cell as wide as its column (issue 1039): the
+        # default width in characters, or the one the user dragged it to.
         for field in ctx.table_columns:
             label = Gtk.Label()
             label.set_xalign(0.0)
             label.set_valign(Gtk.Align.CENTER)
-            label.set_width_chars(TABLE_COLUMN_CHARS[field])
-            label.set_max_width_chars(TABLE_COLUMN_CHARS[field])
             label.set_ellipsize(Pango.EllipsizeMode.END)
             label.add_css_class("dim-label")
             label.add_css_class("rom-column")
+            cell = TableCell(
+                label,
+                field,
+                TABLE_COLUMN_CHARS[field],
+                TABLE_COLUMN_CHARS[field],
+                widths=ctx.column_widths,
+            )
             group = ctx.column_groups.get(field)
             if group is not None:
-                group.add_widget(label)
-            self.append(label)
+                group.add_widget(cell)
+            self.append(cell)
             self.column_labels.append((field, label))
+
+        if self.column_labels and self.title_cell is not None:
+            # The row's spare room goes after the columns, never between the
+            # title and its data (issue 1039).
+            spacer = Gtk.Box()
+            spacer.set_hexpand(True)
+            self.append(spacer)
 
         if compact:
             # Badges at the end of the row: the star stays put (it marks a
@@ -877,6 +933,10 @@ class RomItem(Gtk.Box):
             # The card is showing a different game now. The decode below would
             # be thrown away, so it is not started at all.
             return
+        if not self.art_shown:
+            # The path was still looked for: the "without artwork" filter
+            # needs the answer. The art itself is never drawn here.
+            return
         if self.cartridge_frame_path:
             pixbuf = self._cartridge_pixbuf(entry, rom, cover_path)
             if pixbuf is not None:
@@ -922,6 +982,9 @@ class RomItem(Gtk.Box):
                 self.cartridge_frame_path,
                 (width, self.cover_height - 2 * self.ctx.shadow_pad),
             )
+        elif self.compact:
+            # A Table row's thumbnail column (issue 1039), the same way.
+            width = cartridge_width_in_slot(self.cartridge_frame_path, self._cover_target_size())
         wanted = (str(self.cartridge_frame_path), width, scale)
         for attempt in (0, 1):
             if entry.composite_key != wanted:
