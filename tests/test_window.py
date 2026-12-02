@@ -800,7 +800,7 @@ class TheHeaderButtonOrderTests(WindowCase):
     def _end_buttons(self):
         """The header's end buttons, left to right, as GTK holds them."""
         ours = {
-            self.win.console_input_box: "controller",
+            self.win.console_input_btn: "controller",
             self.win.big_picture_btn: "big-picture",
             self.win.theme_btn: "theme",
             self.win.search_button: "search",
@@ -825,7 +825,7 @@ class TheHeaderButtonOrderTests(WindowCase):
     def test_the_buttons_share_one_end_box(self):
         parent = self.win.preferences_btn.get_parent()
         for widget in (
-            self.win.console_input_box,
+            self.win.console_input_btn,
             self.win.big_picture_btn,
             self.win.theme_btn,
             self.win.search_button,
@@ -843,8 +843,11 @@ class TheHeaderButtonOrderTests(WindowCase):
         # The farthest from the edge: nothing packed after it to shift.
         self.assertEqual(on_console[0], "controller")
 
-    def test_tab_walks_the_buttons_in_the_order_they_are_drawn(self):
+    def test_the_buttons_are_drawn_left_to_right_in_that_order(self):
+        # GTK sorts Tab focus by position, so this is the tab order as well.
         self.win.sidebar.select("SFC")
+        self.win.unmaximize()
+        self.win.set_default_size(1280, 800)
         self.win.present()
         expected = [
             self.win.console_input_btn,
@@ -854,19 +857,19 @@ class TheHeaderButtonOrderTests(WindowCase):
             self.win.view_mode_button,
             self.win.preferences_btn,
         ]
-        context = GLib.MainContext.default()
-        while context.pending():
-            context.iteration(False)
-        self.win.console_input_btn.grab_focus()
-        visited = [self.win.get_focus()]
-        for _ in expected[1:]:
-            self.win.child_focus(Gtk.DirectionType.TAB_FORWARD)
-            focus = self.win.get_focus()
-            # A menu button takes focus on its inner toggle.
-            while focus is not None and focus not in expected:
-                focus = focus.get_parent()
-            visited.append(focus)
-        self.assertEqual(visited, expected)
+        self.assertTrue(
+            self.pump_until(
+                lambda: self.win.get_current_breakpoint() is None
+                and all(b.get_mapped() and b.get_width() > 0 for b in expected)
+            )
+        )
+        xs = []
+        for button in expected:
+            ok, bounds = button.compute_bounds(self.win)
+            self.assertTrue(ok)
+            xs.append(bounds.get_x())
+        self.assertEqual(xs, sorted(xs))
+        self.assertEqual(len(set(xs)), len(xs))
 
     def test_the_narrow_breakpoint_is_the_collapsing_one(self):
         condition = self.win.narrow_breakpoint.get_condition().to_string()
@@ -877,13 +880,11 @@ class TheHeaderButtonOrderTests(WindowCase):
         self.win.unmaximize()
         self.win.set_default_size(500, 800)
         self.win.present()
-        context = GLib.MainContext.default()
-        for _ in range(200):
-            if self.win.get_current_breakpoint() is self.win.narrow_breakpoint:
-                break
-            context.iteration(False)
+        self.pump_until(
+            lambda: self.win.get_current_breakpoint() is self.win.narrow_breakpoint
+        )
         self.assertIs(self.win.get_current_breakpoint(), self.win.narrow_breakpoint)
-        self.assertFalse(self.win.console_input_box.get_visible())
+        self.assertFalse(self.win.console_input_btn.get_visible())
         self.assertFalse(self.win.big_picture_btn.get_visible())
         self.assertFalse(self.win.theme_btn.get_visible())
         for kept in (
@@ -892,8 +893,15 @@ class TheHeaderButtonOrderTests(WindowCase):
             self.win.preferences_btn,
         ):
             self.assertTrue(kept.get_visible())
-        # The scope still owns the button itself; only its box left.
+
+    def test_the_controller_button_needs_a_console_page_and_room(self):
+        self.win.sidebar.select("SFC")
+        self.win._set_header_narrow(True)
+        self.assertFalse(self.win.console_input_btn.get_visible())
+        self.win._set_header_narrow(False)
         self.assertTrue(self.win.console_input_btn.get_visible())
+        self.win.sidebar.select(ALL_CONSOLES_ID)
+        self.assertFalse(self.win.console_input_btn.get_visible())
 
 
 @needs_display

@@ -321,7 +321,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # toggle (also Preferences > System). With all three in, the header
         # alone is wider than this breakpoint. Search, View mode and
         # Settings, the most used, stay at every width (issue 1044).
-        breakpoint.add_setter(self.console_input_box, "visible", False)
+        # The controller button's visibility already follows the page, so the
+        # breakpoint only flags the width and the same sync decides.
+        breakpoint.connect("apply", lambda _b: self._set_header_narrow(True))
+        breakpoint.connect("unapply", lambda _b: self._set_header_narrow(False))
         breakpoint.add_setter(self.big_picture_btn, "visible", False)
         breakpoint.add_setter(self.theme_btn, "visible", False)
         self.add_breakpoint(breakpoint)
@@ -900,7 +903,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         button = getattr(self, "console_input_btn", None)
         if button is None:
             return  # called before the header exists
-        button.set_visible(self._console_scope_id() is not None)
+        narrow = getattr(self, "_header_narrow", False)
+        button.set_visible(self._console_scope_id() is not None and not narrow)
+
+    def _set_header_narrow(self, narrow):
+        """The narrow breakpoint drops the controller button (issue 1044)."""
+        self._header_narrow = narrow
+        self._sync_console_header_controls()
 
     def t(self, key, **kwargs):
         # Escaped on the way out: these strings become GTK labels, tooltips
@@ -979,10 +988,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # console's own page: on All, Favourites or a collection there is no
         # single console to configure. The least used button, and the
         # farthest from the edge: coming and going with the page, it moves
-        # none of the others (issue 1044). It rides in a box of its own so
-        # the narrow breakpoint can drop it without fighting that per-scope
-        # visibility.
-        self.console_input_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        # none of the others (issue 1044). The narrow width hides it too;
+        # both go through _sync_console_header_controls.
         self.console_input_btn = Gtk.Button()
         self.console_input_btn.set_icon_name("input-gaming-symbolic")
         self._translatable(lambda: self.console_input_btn.set_tooltip_text(self.t("header.console_input")))
@@ -990,8 +997,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.console_input_btn.connect(
             "clicked", lambda _b: self._open_preferences(page="input")
         )
-        self.console_input_box.append(self.console_input_btn)
-        header.pack_end(self.console_input_box)
+        header.pack_end(self.console_input_btn)
 
         refresh_btn = Gtk.Button()
         refresh_btn.set_icon_name("view-refresh-symbolic")

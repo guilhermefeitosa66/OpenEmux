@@ -21547,13 +21547,15 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
   1. Select "All" and read the end side of the content header, left to right.
   2. Select a console page and read it again.
   3. Go back to "All".
-  4. On the console page, click the title and press `Tab` repeatedly until focus leaves the header.
+  4. On the console page, click the controller (console-input) button, close the Preferences dialog
+     it opens with `Escape` (focus returns to the button), then press `Tab` five times.
 - **Expected:** Step 1 reads Big Picture, theme toggle, search, "View mode", Preferences, then the
   window controls. Step 2 adds the controller (console-input) button at the far left of that group,
   and none of the other five buttons moves. Step 3 removes it, again with nothing moving. In step 4
   the focus ring walks the end buttons left to right: controller, Big Picture, theme, search,
   "View mode", Preferences (issue 1044).
-- **Check:** `make devbox-shot WIN=1 OUT=/tmp/rt1364-<step>.png` after steps 1, 2 and 3; crop the
+- **Check:** `make devbox-shot WIN=1 OUT=/tmp/rt1364-<step>.png` after steps 1, 2 and 3, and after
+  each `make devbox-xdo CMD='key Tab'` of step 4 (the focus ring is on the next button each time); crop the
   header's right half of each: the icons of 1 and 3 are identical, and in 2 every icon sits at the
   same x as in 1. Suite: `tests/test_window.py` `TheHeaderButtonOrderTests`.
 - **Restore:** None.
