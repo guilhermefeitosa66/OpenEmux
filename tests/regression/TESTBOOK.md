@@ -21166,3 +21166,127 @@ out are in `docs/MCP.md`.
 - **Expected:** Neither carries the ScreenScraper or RetroAchievements account; no tool sets them.
 - **Check:** `tests/test_mcp_catalog.py` (`test_no_tool_reaches_a_credential`),
   `tests/test_agent_actions.py` (`test_reading_never_shows_a_credential`).
+
+## Android — RetroAchievements progress in the library
+
+The counterpart in the Android app (openemux-android, `pkg/android/openemux`, issue 1041) of the
+desktop's achievements in the library (issue 1026). With an account signed in **and** a Web API key
+saved (Settings › RetroAchievements › "Progress in the library"), the app hashes the ROMs the way
+RetroAchievements does (`data/CheevosHash.kt`), reads each console's list, the user's completion and
+a game's achievements from the Web API (`data/RaWebApi.kt`) and keeps them in
+`files/achievements/cache.json` (`data/AchievementsCache.kt`, `data/AchievementsSync.kt`). The
+runner has no Android device and the scenarios need a real account, so they are `MANUAL` (the logic
+is in openemux-android's `CheevosHashTest`, `RaWebApiTest`, `AchievementsCacheTest`,
+`AchievementsSyncTest` and `AchievementsLibraryUiTest`).
+
+### RT-1332 — Without a Web API key nothing changes
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Android app signed in to RetroAchievements, no Web API key saved.
+- **Steps:**
+  1. Open a console in the library; open the sort menu, the filter chips and the Table "Fields".
+  2. Open a game's page.
+- **Expected:** No trophy on any tile, no "Completion" sort, no "With achievements" chip, no
+  "Achievements" field, no Achievements card on the page. No request goes to the Web API.
+- **Check:** human only; `AchievementsLibraryUiTest`, `AchievementsSyncTest` in openemux-android.
+
+### RT-1333 — Saving the key shows progress on the tiles
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Signed in; the Web API key from retroachievements.org › Settings › Keys.
+- **Steps:**
+  1. Settings › "RetroAchievements" › "Progress in the library": paste the key, tap "Save".
+  2. Go back to a console with games that have sets, in the Cartridges and the Covers views.
+- **Expected:** The section reads "Key saved" with "Remove". Within a minute every game with a set
+  shows a trophy pill `unlocked/total` at the bottom of its tile and a thin progress bar; a mastered
+  game's pill is purple. A key with spaces or symbols is refused with a message.
+- **Check:** human only; `AchievementsSyncTest` (`cleanWebApiKey`) in openemux-android.
+
+### RT-1334 — Disc and headered games are identified
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done; a headered `.nes`, an SNES `.sfc` (a headered `.smc` if at hand),
+  a GBA game and a PlayStation, Sega CD or Saturn `.cue`, each with a set.
+- **Steps:**
+  1. Open each console in the library.
+- **Expected:** Each of these games shows the trophy pill.
+- **Check:** human only; `CheevosHashTest` in openemux-android.
+
+### RT-1335 — The game page lists the achievements
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done; a game with some achievements unlocked.
+- **Steps:**
+  1. Open the game's page.
+  2. Tap "See all (n)"; tap the refresh button in the sheet.
+- **Expected:** After the Play button, an "Achievements" card with a progress bar, "x of y unlocked ·
+  a of b points" and a row of badges, the latest unlocks first. The sheet lists every achievement
+  with its badge, title, description and points; unlocked ones show the date (and "Hardcore" when
+  earned in hardcore), locked ones are dimmed with "Locked". Refresh reloads the list.
+- **Check:** human only; `RaWebApiTest`, `AchievementsSyncTest` (`badgeRow`) in openemux-android.
+
+### RT-1336 — Returning from a game updates its progress
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done; achievements tracked while playing.
+- **Steps:**
+  1. Play a game and unlock an achievement.
+  2. Leave the game and return to the app.
+- **Expected:** The game's tile and page show the new count without restarting the app.
+- **Check:** human only.
+
+### RT-1337 — Offline, the cached progress stays
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done and the progress loaded once.
+- **Steps:**
+  1. Turn on airplane mode, force-stop the app and open it again.
+  2. Open a game's page and its "See all" sheet; tap refresh.
+- **Expected:** The pills and the game's list still show from the cache. Refresh says it could not
+  load, with "Retry"; nothing is cleared.
+- **Check:** human only; `AchievementsSyncTest` (`a failure keeps what the cache had`) in
+  openemux-android.
+
+### RT-1338 — The "With achievements" chip and the "Completion" sort
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done; a console with games with and without sets.
+- **Steps:**
+  1. Tap the "With achievements" chip.
+  2. Clear it; sort by "Completion".
+- **Expected:** The chip keeps only games with a set, and its count matches. "Completion" puts the
+  most complete first, then sets with nothing unlocked, then games without a set.
+- **Check:** human only; `AchievementsLibraryUiTest` in openemux-android.
+
+### RT-1339 — The Table view shows achievements
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done.
+- **Steps:**
+  1. Switch a console to the Table view; in "Fields", turn on "Achievements".
+- **Expected:** The column shows `unlocked/total · percent` for games with a set and "—" for the
+  others, matching the tiles; the choice survives a restart.
+- **Check:** human only; `AchievementsLibraryUiTest` in openemux-android.
+
+### RT-1340 — Removing the key or signing out hides everything
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done.
+- **Steps:**
+  1. Settings › "RetroAchievements": tap "Remove"; look at the library.
+  2. Save the key again; then "Sign out"; look at the library.
+  3. Sign in and save the key again.
+- **Expected:** After 1 and 2 no pill, chip, sort, field or card shows; signing out also removes
+  the key. After 3 the progress comes back after a refresh.
+- **Check:** human only; `AchievementsSyncTest` in openemux-android.
+
+### RT-1341 — Landscape and wide screens
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done.
+- **Steps:**
+  1. Turn the phone to landscape; open a console and a game's page.
+  2. Repeat on a tablet or an unfolded foldable.
+- **Expected:** The landscape rows carry the pill; the Achievements card shows on the page in every
+  layout, two columns included.
+- **Check:** human only.
