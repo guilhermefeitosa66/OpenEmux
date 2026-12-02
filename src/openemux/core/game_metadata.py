@@ -63,6 +63,10 @@ FIELDS = tuple(name for name, _group in FIELD_GROUPS)
 #: are free text and would not fit a column.
 TABLE_FIELDS = tuple(name for name in FIELDS if name != "notes")
 
+#: The fields the bulk editor sets across many games (issue 1029): the same
+#: as the Table's. Notes are one game's own free text.
+BULK_FIELDS = TABLE_FIELDS
+
 #: Where each lookup's outcome is recorded, beside the fields.
 LOOKUP_KEY = "_lookup"
 LOOKUP_FOUND = "found"
@@ -220,6 +224,36 @@ class MetadataStore:
             elif self._entries.pop(key, None) is None:
                 return
             self._changed()
+
+    def snapshot(self, paths):
+        """``{path: fields}`` of ``paths`` as they are now (the undo of a batch)."""
+        return {str(path): self.get(path) for path in paths}
+
+    def set_many(self, fields_by_path):
+        """Replace the fields of many games in one save (the bulk editor).
+
+        Like :meth:`set_fields` for each game, lookup records kept, but one
+        write and one revision for the whole batch. A game renamed or deleted
+        since the batch was planned is skipped. Returns the paths written.
+        """
+        written = []
+        with self._lock:
+            for path, fields in fields_by_path.items():
+                key = str(path)
+                if key in self._gone:
+                    continue
+                cleaned = clean_fields(fields)
+                lookup = (self._entries.get(key) or {}).get(LOOKUP_KEY)
+                if lookup:
+                    cleaned[LOOKUP_KEY] = lookup
+                if cleaned:
+                    self._entries[key] = cleaned
+                elif self._entries.pop(key, None) is None:
+                    continue
+                written.append(key)
+            if written:
+                self._changed()
+        return written
 
     def merge_lookup(self, rom_path, fields, lookup=None, overwrite=False):
         """Fold a lookup's answer into a game; returns the fields it changed.

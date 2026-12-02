@@ -44,6 +44,49 @@ class CleaningTests(unittest.TestCase):
         self.assertEqual(len(FIELDS), 16)
 
 
+class BulkStoreTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "game_metadata.json"
+        self.store = MetadataStore(self.path)
+
+    def test_set_many_writes_once_and_keeps_lookups(self):
+        other = "/roms/GBA/Other.gba"
+        gone = "/roms/GBA/Gone.gba"
+        self.store.merge_lookup(ROM, {"region": "USA"}, lookup={"status": "found", "by": "name"})
+        self.store.set_fields(other, {"developer": "A"})
+        self.store.forget(gone)
+        revision = self.store.revision
+        with mock.patch.object(self.store, "save", wraps=self.store.save) as save:
+            written = self.store.set_many({
+                ROM: {"developer": "B"},
+                other: {},
+                gone: {"developer": "C"},
+                "/roms/GBA/Never.gba": {},
+            })
+        save.assert_called_once()
+        self.assertEqual(written, [ROM, other])
+        self.assertEqual(self.store.revision, revision + 1)
+        self.assertEqual(self.store.get(ROM), {"developer": "B"})
+        self.assertEqual(self.store.lookup(ROM)["status"], "found")
+        self.assertNotIn(other, self.store)
+        self.assertNotIn(gone, self.store)
+
+    def test_nothing_to_write_saves_nothing(self):
+        self.assertEqual(self.store.set_many({ROM: {}}), [])
+        self.assertEqual(self.store.revision, 0)
+        self.assertFalse(self.path.exists())
+
+    def test_snapshot(self):
+        self.store.set_fields(ROM, {"developer": "A"})
+        self.assertEqual(self.store.snapshot([ROM, "/x"]), {ROM: {"developer": "A"}, "/x": {}})
+
+    def test_bulk_fields_leave_notes_out(self):
+        self.assertNotIn("notes", game_metadata.BULK_FIELDS)
+        self.assertIn("developer", game_metadata.BULK_FIELDS)
+
+
 class StoreTests(unittest.TestCase):
     def setUp(self):
         self._tmp = TemporaryDirectory()
