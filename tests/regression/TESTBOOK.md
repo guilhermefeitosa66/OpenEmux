@@ -1273,8 +1273,15 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. Note the modification time of `~/.openemux/config.yaml` in the container.
   3. Restart the app (`make devbox-app ACTION=restart`).
   4. Repeat with "All", and with a collection.
+  5. Give the library play history: launch any game and quit it, or, with the app stopped, record
+     one in the container (`PYTHONPATH=src /usr/bin/python3 -c "from openemux.core.play_history
+     import PlayHistory; PlayHistory().record_launch('<path of any seeded ROM>')"`). Start the app,
+     select "SFC - Super Nintendo" and restart it; then select "Recently played" and restart it
+     again.
 - **Expected:** The app opens on SNES, with the sidebar row selected and the header reading
-  "SFC — Super Nintendo". Nothing was remembered before: the landing page was computed from
+  "SFC — Super Nintendo". Step 5: play history does not change that — the app opens on SNES,
+  then on "Recently played" (issue 1049; issue 910 had sent every library with history to
+  "Recently played"). Nothing was remembered before: the landing page was computed from
   what was on screen right now, and at startup that is nothing (issue #383). `config.yaml` is
   **untouched** — the view is written to `session.json`, a file of its own, because it is rewritten
   on every navigation and the ROM path, the credentials, the per-console cores and the input
@@ -17978,10 +17985,10 @@ has no Android device, so these are `MANUAL`.
   5. Pick "Start fresh" on that card; then quit and launch it again with a plain click.
   6. Delete the only game ever played, and leave the page.
 - **Expected:** 1: no "Recently played" row (issue 910). 2: the row appears right under "All",
-  above "Favorites"; the app opens on that page at the next start; the title reads "Recently
-  played". 3: one group, the last game first, every card captioned with when and for how long
-  ("2 h ago · 1 h 20 min played"; only the time when under a minute was played; a date past a
-  week); F5 only re-reads the page, no rescan. 4: the card shows a small play badge at the
+  above "Favorites"; the title reads "Recently played". The next start still opens on the view
+  the app was closed on (RT-299), not on this page. 3: one group, the last game first, every
+  card captioned with when and for how long ("2 h ago · 1 h 20 min played"; only the time when
+  under a minute was played; a date past a week); F5 only re-reads the page, no rescan. 4: the card shows a small play badge at the
   bottom-left corner with the tooltip "Play picks up where you left off"; the menu offers "Start
   fresh" right after "Load state", and the runtime override carries `savestate_auto_save = "true"`
   and `savestate_auto_load = "true"`. 5: "Start fresh" writes `savestate_auto_load = "false"` for

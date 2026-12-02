@@ -2811,14 +2811,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.add_toast(toast)
 
     def _startup_view(self):
-        """Where the window opens: on the last games played, once there are any.
+        """Where the window opens: on the view it was closed on (issue #383).
 
-        "Recently played" is the continue surface (issue 910), so a returning
-        player is in the last game with Right and Enter. With nothing played
-        yet the stored view stands, as issue #383 had it.
+        A console, All, Favorites, a collection or "Recently played" alike.
+        Issue 910 once sent every library with play history to "Recently
+        played" instead, overriding the stored view; issue 1049 took that back.
+        ``landing_view`` still decides where a view that is gone falls back to.
         """
-        if self.play_history.has_history():
-            return RECENT_ID
         return self.config_manager.session.get_last_view()
 
     def refresh_library(self, preferred_view=None, force=False):
