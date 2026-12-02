@@ -138,6 +138,10 @@ class ClientSetupTests(unittest.TestCase):
             "gemini mcp add --scope user openemux openemux-mcp",
         )
         self.assertIn("-e PYTHONPATH=/r/src", client_setup("claude_code", self.SOURCE_CMD, windows=False))
+        self.assertEqual(
+            client_setup("gemini", self.SOURCE_CMD, windows=False),
+            "gemini mcp add --scope user openemux python3 -e PYTHONPATH=/r/src -- -m openemux.core.mcp",
+        )
 
     def test_windows_quoting(self):
         command = ServerCommand(r"C:\Program Files\OpenEmux\openemux-mcp.exe")

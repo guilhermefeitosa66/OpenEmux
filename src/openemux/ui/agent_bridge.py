@@ -76,17 +76,38 @@ class AgentBridgeHost:
     # ----- a request, from the bridge's thread -----------------------------
     def handle(self, request):
         done = threading.Event()
+        lock = threading.Lock()
         box = {}
 
         def run():
-            box["response"] = self.dispatch(request)
-            done.set()
+            with lock:
+                if box.get("abandoned"):
+                    return False  # the agent was already told it timed out
+                box["started"] = True
+            try:
+                box["response"] = self.dispatch(request)
+            except Exception:
+                logger.exception("AI agent: a call failed")
+                box["response"] = _error(
+                    "failed", "Something went wrong in OpenEmux; its log has the details."
+                )
+            finally:
+                done.set()
             return False
 
         self._idle_add(run)
-        if not done.wait(CALL_TIMEOUT):
-            return _error("timeout", "OpenEmux is busy and did not answer in time; try again.")
-        return box["response"]
+        if done.wait(CALL_TIMEOUT):
+            return box["response"]
+        with lock:
+            box["abandoned"] = True
+            started = box.get("started")
+        if started:
+            return _error(
+                "timeout",
+                "OpenEmux took too long to answer; the call may still be carried "
+                "out. Check before trying again.",
+            )
+        return _error("timeout", "OpenEmux is busy and did not take the call; try again.")
 
     # ----- on the main loop -------------------------------------------------
     def dispatch(self, request):

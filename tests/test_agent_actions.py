@@ -159,6 +159,10 @@ class LibraryTests(_AgentCase):
             self.assertEqual(self.ok("import_roms", paths=[str(source)], console="SFC")["files"], 1)
         self.assertTrue(self.ok("import_roms", paths=[str(source)])["started"])
         run.assert_called_with([str(source)], {}, forced_console=None)
+        self.win.imports.running = True
+        self.addCleanup(setattr, self.win.imports, "running", False)
+        self.assertIn("already running", self.refused("import_roms", paths=[str(source)]))
+        self.assertEqual(run.call_count, 2)
 
     def test_rename(self):
         self.assertIn("empty", self.refused("rename_game", game=self.CT, name="  "))
@@ -285,6 +289,9 @@ class ViewTests(_AgentCase):
         self.assertEqual((result["view_mode"], result["sort"], result["zoom"]), ("list", "name_desc", 1.5))
         current = self.actions.scope_word(self.win._current_scope())
         self.ok("set_layout", scope=current, follow_global=True)
+        self.assertFalse(self.config.has_scope_override(self.win._current_scope()))
+        self.assertIn("without", self.refused("set_layout", scope=current, follow_global=True, view_mode="list"))
+        self.assertIn("needs a scope", self.refused("set_layout", follow_global=True))
         self.ok("set_layout", sort="meta_genre_asc")
         self.assertIn("Unknown sort", self.refused("set_layout", sort="sideways"))
 
@@ -293,6 +300,10 @@ class ViewTests(_AgentCase):
         result = self.ok("set_layout", scope=other, view_mode="cartridge")
         self.assertEqual((result["scope"], result["view_mode"]), (other, "cartridge"))
         self.assertEqual(self.config.get_display_settings(other)["view_mode"], "cartridge")
+        # A page that already has its own layout keeps it when one value changes.
+        self.ok("set_layout", scope=other, sort="name_desc")
+        settings = self.config.get_display_settings(other)
+        self.assertEqual((settings["view_mode"], settings["sort_order"]), ("cartridge", "name_desc"))
 
     def test_table_columns_and_console_order(self):
         self.assertEqual(self.ok("set_table_columns", columns=["genre", "developer"]), {"columns": ["genre", "developer"]})
@@ -478,11 +489,14 @@ class ArtworkTests(_AgentCase):
         self.assertEqual(len(passes), 2)
         self.ok("sync_artwork", games=[self.CT], kind="label")
         self.assertEqual(self.sync.call_args.args[0][0][0], actions_module.PASS_TYPES["label"])
-        self.assertIn("no cartridge labels", self.refused("sync_artwork", games=[self.MET], kind="label"))
+        self.assertIn("has cartridge labels", self.refused("sync_artwork", games=[self.MET], kind="label"))
 
     def test_syncing_a_scope(self):
         self.ok("sync_artwork", scope="SFC")
         self.assertEqual(set(self.cover_sync.call_args.kwargs["library"]), {"SFC"})
+        self.ok("sync_artwork", scope="SFC", kind="label")
+        self.assertEqual({entry[0] for entry in self.sync.call_args.args[0]}, {actions_module.PASS_TYPES["label"]})
+        self.assertFalse(self.sync.call_args.kwargs["replace_existing"])
         self.assertIn("No games", self.refused("sync_artwork", scope="favorites"))
         self.win._cover_sync_running = True
         self.addCleanup(setattr, self.win, "_cover_sync_running", False)
@@ -505,7 +519,9 @@ class ArtworkTests(_AgentCase):
         refresh = self.patch(self.win, "refresh_rom_artwork")
         remove = self.patch(self.win, "_remove_cover_for_rom")
         self.assertIn("confirm", self.refused("remove_artwork", games=[self.CT]))
-        self.assertEqual(self.ok("remove_artwork", games=[self.CT], kind="label", confirm=True), {"removed": 1})
+        self.patch(self.win, "_has_local_cover", side_effect=lambda rom, kind: rom["name"].startswith("Chrono"))
+        self.assertEqual(self.ok("remove_artwork", games=[self.CT, self.MET], kind="label", confirm=True), {"removed": 1})
+        self.assertIn("has that artwork", self.refused("remove_artwork", games=[self.MET], confirm=True))
         remove.call_args.kwargs["on_done"]()
         refresh.assert_called_once()
 
@@ -527,6 +543,9 @@ class BiosAndInputTests(_AgentCase):
         stored = self.config.get_input_profile("SFC")["devices"]["keyboard"]["bindings"]
         self.assertEqual(stored["a"], "x")
         self.assertIn("no action", self.refused("set_keyboard_bindings", console="SFC", bindings={"jump": "x"}))
+        self.assertIn("not a key name", self.refused("set_keyboard_bindings", console="SFC", bindings={"b": "z\naudio_dsp_plugin = x"}))
+        stored = self.config.get_input_profile("SFC")["devices"]["keyboard"]["bindings"]
+        self.assertFalse(any("\n" in str(value) for value in stored.values()))
 
     def test_a_running_game_gets_the_new_controls(self):
         self.patch(self.win.runtime_manager, "is_running", return_value=True)

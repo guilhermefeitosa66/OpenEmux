@@ -199,8 +199,9 @@ def client_setup(client_id, command, windows=IS_WINDOWS):
         argv += _env_flags("--env", command.env) + ["--", *command.argv()]
         return _shell_join(argv, windows)
     if client_id == "gemini":
-        argv = ["gemini", "mcp", "add", "--scope", "user"] + _env_flags("-e", command.env)
-        argv += [SERVER_NAME, command.command]
+        # -e takes every word after it, so it goes after the name and command.
+        argv = ["gemini", "mcp", "add", "--scope", "user", SERVER_NAME, command.command]
+        argv += _env_flags("-e", command.env)
         if command.args:
             # Without the separator, an argument such as --mcp would be read
             # as one of gemini's own options.

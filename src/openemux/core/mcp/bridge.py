@@ -266,19 +266,32 @@ class BridgeClient:
         """Send ``message`` and wait up to ``timeout`` seconds for the answer.
 
         A connection the app closed (it restarted, the switch went off and on)
-        is opened again once before giving up.
+        is opened again first. A message is sent at most once: if the
+        connection drops after it went out, the app may have acted on it, so
+        that is reported instead of sending it again.
         """
-        attempts_left = 2
-        while True:
-            attempts_left -= 1
+        for attempt in (1, 2):
             conn = self._connect()
             try:
+                # The app never speaks first, so anything to read now is the
+                # end of a connection it closed.
+                if conn.poll(0):
+                    raise EOFError("closed by the app")
                 conn.send_bytes(encode(message))
+            except (EOFError, OSError) as exc:
+                self.close()
+                if attempt == 2:
+                    raise BridgeError(str(exc)) from exc
+                continue
+            try:
                 if not conn.poll(timeout):
                     self.close()
                     raise BridgeError("OpenEmux did not answer in time")
                 return decode(conn.recv_bytes(MAX_MESSAGE))
             except (EOFError, OSError) as exc:
                 self.close()
-                if not attempts_left:
-                    raise BridgeError(str(exc)) from exc
+                raise BridgeError(
+                    "The connection to OpenEmux dropped before it answered; the "
+                    "call may or may not have been carried out. Check before "
+                    "trying again."
+                ) from exc

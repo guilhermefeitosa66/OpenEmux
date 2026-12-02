@@ -389,7 +389,7 @@ TOOLS = (
         "Change the layout",
         "View mode (Cover, Cartridge, or the Table, \"list\"), sort order and "
         "zoom. With scope, only that page changes (it stops following the "
-        "global layout); follow_global: true makes it follow again.",
+        "global layout); follow_global: true (with scope, alone) makes it follow again.",
         {
             "scope": SCOPE,
             "view_mode": {"type": "string", "enum": list(VIEW_MODES)},

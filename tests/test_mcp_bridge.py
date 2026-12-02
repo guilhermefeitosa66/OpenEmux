@@ -209,10 +209,34 @@ class ClientTests(_Live):
     def test_a_connection_that_keeps_failing_gives_up(self):
         client = self.client()
         broken = mock.Mock(send_bytes=mock.Mock(side_effect=EOFError))
+        broken.poll.return_value = False
         with mock.patch.object(client, "_connect", return_value=broken):
             with self.assertRaises(BridgeError):
                 client.request({})
         self.assertEqual(broken.send_bytes.call_count, 2)
+
+    def test_a_closed_connection_is_noticed_before_sending(self):
+        client = self.client()
+        stale = mock.Mock()
+        stale.poll.return_value = True
+        fresh = mock.Mock()
+        fresh.poll.side_effect = [False, True]
+        fresh.recv_bytes.return_value = encode({"ok": True})
+        with mock.patch.object(client, "_connect", side_effect=[stale, fresh]):
+            self.assertEqual(client.request({}), {"ok": True})
+        stale.send_bytes.assert_not_called()
+        fresh.send_bytes.assert_called_once()
+
+    def test_a_request_already_sent_is_never_sent_again(self):
+        client = self.client()
+        conn = mock.Mock()
+        conn.poll.side_effect = [False, True]
+        conn.recv_bytes.side_effect = EOFError
+        with mock.patch.object(client, "_connect", return_value=conn):
+            with self.assertRaises(BridgeError) as caught:
+                client.request({})
+        self.assertIn("may or may not", str(caught.exception))
+        conn.send_bytes.assert_called_once()
 
 
 if __name__ == "__main__":

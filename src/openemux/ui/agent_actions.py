@@ -15,6 +15,7 @@ library and the OpenEmux folders.
 """
 
 import logging
+import re
 from pathlib import Path, PurePosixPath
 
 from openemux import __version__
@@ -57,6 +58,11 @@ from openemux.ui.scopes import (
 logger = logging.getLogger(__name__)
 
 #: The artwork sync's pass for each kind an agent names.
+#: What a keyboard binding may be once translated: RetroArch's key names are
+#: plain words (``a``, ``f1``, ``kp_plus``), and anything else -- a newline
+#: above all -- would reach the --appendconfig file as text of its own.
+KEY_TOKEN = re.compile(r"[a-z0-9_]{1,24}")
+
 PASS_TYPES = {"cover": COVER_ART_TYPE_BOXART, "label": COVER_ART_TYPE_CARTRIDGE_LABEL}
 
 #: How many games list_games returns when the agent names no limit.
@@ -273,6 +279,8 @@ class AgentActions:
                 raise AgentError(
                     f"These extensions fit more than one console ({names}): call again with console."
                 )
+        if self.win.imports.running:
+            raise AgentError("An import is already running; get_status shows it.")
         self.win.imports._run(paths, {}, forced_console=console)
         return {"started": True, "files": len(paths)}
 
@@ -452,9 +460,17 @@ class AgentActions:
             order = args["sort"]
             if order not in SORT_ORDERS and parse_metadata_sort(order) is None:
                 raise AgentError(f"Unknown sort order {order!r}.")
-        if scope_id is not None and args.get("follow_global"):
+        changes = [key for key in ("view_mode", "sort", "zoom") if key in args]
+        if args.get("follow_global"):
+            if scope_id is None:
+                raise AgentError("follow_global needs a scope.")
+            if changes:
+                raise AgentError(
+                    "follow_global drops the page's own layout; call it without "
+                    "view_mode, sort or zoom."
+                )
             self.config.clear_scope_override(scope_id)
-        elif scope_id is not None:
+        elif scope_id is not None and not self.config.has_scope_override(scope_id):
             self.config.enable_scope_override(scope_id)
         if scope_id is None or scope_id == current:
             if "view_mode" in args:
@@ -762,27 +778,27 @@ class AgentActions:
     def tool_sync_artwork(self, args):
         if self.win._cover_sync_running:
             raise AgentError("A cover sync is already running; get_status shows it.")
-        if args.get("games"):
+        chosen = bool(args.get("games"))
+        if chosen:
             roms = self.resolve_many(args["games"])
-            library = {}
-            for rom in roms:
-                library.setdefault(rom["console"], []).append(rom)
-            passes = build_artwork_passes(library, cartridge_render.consoles_with_frames())
-            if "kind" in args:
-                wanted = PASS_TYPES[args["kind"]]
-                passes = [entry for entry in passes if entry[0] == wanted]
-            if not passes:
-                raise AgentError("Those games' consoles have no cartridge labels.")
-            self.win._start_artwork_sync(passes, replace_existing=True)
-            return {"started": True, "games": len(roms)}
-        scope_id = self.scope_id(args.get("scope"))
+        else:
+            roms = self.scope_games(self.scope_id(args.get("scope")))
         library = {}
-        for rom in self.scope_games(scope_id):
+        for rom in roms:
             library.setdefault(rom["console"], []).append(rom)
         if not library:
             raise AgentError("No games to fetch covers for.")
-        self.win._start_cover_sync(scope="selection", selected_console=None, library=library)
-        return {"started": True}
+        if not chosen and "kind" not in args:
+            self.win._start_cover_sync(scope="selection", selected_console=None, library=library)
+            return {"started": True, "games": len(roms)}
+        passes = build_artwork_passes(library, cartridge_render.consoles_with_frames())
+        if "kind" in args:
+            wanted = PASS_TYPES[args["kind"]]
+            passes = [entry for entry in passes if entry[0] == wanted]
+        if not passes:
+            raise AgentError("None of these games' consoles has cartridge labels.")
+        self.win._start_artwork_sync(passes, replace_existing=chosen)
+        return {"started": True, "games": len(roms)}
 
     def tool_set_artwork_from_file(self, args):
         from openemux.core import artwork_sources
@@ -807,9 +823,15 @@ class AgentActions:
     def tool_remove_artwork(self, args):
         roms = self.resolve_many(args["games"])
         kind = _kind(args.get("kind", "cover"))
+        removed = 0
         for rom in roms:
+            if not self.win._has_local_cover(rom, kind):
+                continue
+            removed += 1
             self.win._remove_cover_for_rom(rom, on_done=lambda rom=rom: self.win.refresh_rom_artwork(rom), kind=kind)
-        return {"removed": len(roms)}
+        if not removed:
+            raise AgentError("None of these games has that artwork.")
+        return {"removed": removed}
 
     def tool_set_artwork_providers(self, args):
         wanted = list(dict.fromkeys(args["providers"]))
@@ -852,8 +874,13 @@ class AgentActions:
         profile = self.config.get_input_profile(console)
         keyboard = profile.setdefault("devices", {}).setdefault("keyboard", {"type": "keyboard", "enabled": True})
         bindings = keyboard.setdefault("bindings", {})
+        tokens = {}
         for action, key in args["bindings"].items():
-            bindings[action] = retroarch_key_token(key.strip().lower())
+            token = retroarch_key_token(key.strip().lower())
+            if not KEY_TOKEN.fullmatch(token):
+                raise AgentError(f"{key!r} is not a key name (letters, digits and underscores, as in f1 or kp_plus).")
+            tokens[action] = token
+        bindings.update(tokens)
         profile["active_device"] = "keyboard"
         self.config.save_input_profile(console, profile)
         self._relaunch_if_playing(console)

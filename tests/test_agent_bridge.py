@@ -1,5 +1,6 @@
 """The app's end of the AI agents' bridge, and what the window adds for it (issue 1031)."""
 
+import threading
 import unittest
 from unittest import mock
 
@@ -67,9 +68,38 @@ class HostTests(WindowCase):
         self.assertTrue(self.host.handle({"tool": "list_collections"})["ok"])
 
     def test_a_main_loop_that_never_gets_to_it(self):
-        host = AgentBridgeHost(self.win, server_factory=self._server, idle_add=lambda fn: None)
+        queued = []
+        host = AgentBridgeHost(self.win, server_factory=self._server, idle_add=queued.append)
         with mock.patch.object(agent_bridge, "CALL_TIMEOUT", 0.01):
-            self.assertEqual(host.handle({"tool": "get_status"})["code"], "timeout")
+            answer = host.handle({"tool": "get_status"})
+        self.assertEqual(answer["code"], "timeout")
+        self.assertIn("did not take the call", answer["error"])
+        # When the loop finally gets to it, the call the agent gave up on is dropped.
+        with mock.patch.object(host, "dispatch") as dispatch:
+            self.assertFalse(queued[0]())
+        dispatch.assert_not_called()
+
+    def test_a_call_that_started_but_ran_long(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        runner = []
+        host = AgentBridgeHost(
+            self.win, server_factory=self._server,
+            idle_add=lambda fn: runner.append(threading.Thread(target=fn)) or runner[0].start(),
+        )
+        with mock.patch.object(host, "dispatch", side_effect=lambda request: release.wait(5)):
+            with mock.patch.object(agent_bridge, "CALL_TIMEOUT", 0.05):
+                answer = host.handle({"tool": "get_status"})
+            release.set()
+            runner[0].join(5)
+        self.assertEqual(answer["code"], "timeout")
+        self.assertIn("may still be carried out", answer["error"])
+
+    def test_a_dispatch_that_raises_still_answers(self):
+        with mock.patch.object(self.host, "dispatch", side_effect=RuntimeError("boom")):
+            with self.assertLogs("openemux.ui.agent_bridge", "ERROR"):
+                answer = self.host.handle({"resource": "openemux://library"})
+        self.assertEqual(answer["code"], "failed")
 
     def test_refused_while_off(self):
         with self.assertLogs("openemux.ui.agent_bridge", "INFO"):
