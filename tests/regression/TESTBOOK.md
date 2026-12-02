@@ -21048,3 +21048,121 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Expected:** Pills, menus, column and section disappear; `~/.openemux/achievements.json` keeps no
   progress (only the consoles' game lists) and `cheevos.config` no key.
 - **Check:** `tests/test_achievements_ui.py` (`test_signing_in_refreshes_and_signing_out_forgets`), `tests/test_achievements_cache.py` (`test_clear_progress_keeps_the_index`).
+
+## AI agents through MCP (issue 1031)
+
+`openemux-mcp`, the MCP server an AI agent starts over stdio (`src/openemux/core/mcp/`), and the
+app's end of its private channel (`src/openemux/ui/agent_bridge.py`, `agent_actions.py`); the
+switch and the per-client setups live in Settings › "AI Agents". The tool list and what is left
+out are in `docs/MCP.md`.
+
+### RT-1323 — AI agents are off until the user turns them on
+- **Area:** AI agents
+- **Mode:** AUTO-UI
+- **Preconditions:** The app in the devbox on a fresh config; locale English.
+- **Steps:**
+  1. Open Settings; select the "AI Agents" page.
+  2. Look at "Allow AI agents to control OpenEmux".
+- **Expected:** The page is the last one, with the switch off. Below it, "Set Up Your Agent" lists
+  Claude Code, Codex CLI, Gemini CLI, Claude Desktop, Cursor, VS Code (Copilot), Windsurf, Zed and
+  Antigravity; a note says chat apps that only reach internet servers (Grok) cannot connect.
+- **Check:** `make devbox-shot OUT=/tmp/rt1323.png WIN=1`; `grep -c "listening for openemux-mcp"
+  ~/.local/share/openemux-devbox/home/.devbox/app.log` is 0.
+
+### RT-1324 — The setup matches the package that is running
+- **Area:** AI agents
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-1323.
+- **Steps:**
+  1. Expand "Claude Code"; read the command; click its copy button.
+  2. Expand "Cursor".
+- **Expected:** 1: the group's description names this copy ("source checkout" in the devbox); the
+  command is `claude mcp add --scope user openemux … -- … -m openemux.core.mcp` and a "Copied"
+  toast shows. 2: a JSON snippet with `mcpServers.openemux` and the line "Add it to
+  ~/.cursor/mcp.json". On a Flatpak the command is `flatpak run --command=openemux-mcp
+  io.github.guilhermefeitosa66.OpenEmux`; on an AppImage, the AppImage's path with `--mcp`; on a
+  .deb/.rpm/Arch install, `openemux-mcp`.
+- **Check:** `make devbox-shot OUT=/tmp/rt1324.png WIN=1`; `tests/test_mcp_launch.py`.
+
+### RT-1325 — The server answers without the app's permission, and says where the switch is
+- **Area:** AI agents
+- **Mode:** AUTO-PROBE
+- **Preconditions:** A checkout; AI agents off (the default).
+- **Steps:**
+  1. Start `openemux-mcp`, initialize, list the tools, call `get_status`.
+- **Expected:** The tool list comes back; the call is an error naming "Settings > AI Agents". No
+  OpenEmux window opens.
+- **Check:** `printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_status"}}' | HOME=$(mktemp -d) PYTHONPATH=src .venv/bin/python -m openemux.core.mcp | .venv/bin/python -c "import json,sys; a,b=[json.loads(l) for l in sys.stdin]; assert len(a['result']['tools'])>40; assert b['result']['isError'] and 'AI Agents' in b['result']['content'][0]['text']; print('RT-1325 OK')"`
+
+### RT-1326 — An agent changes the theme, the layout and the details, and each change is announced
+- **Area:** AI agents
+- **Mode:** MANUAL
+- **Preconditions:** The app running with "Allow AI agents to control OpenEmux" on; Claude Code set
+  up with the command from RT-1324.
+- **Steps:**
+  1. Ask the agent: "make me a dark purple OpenEmux theme".
+  2. Ask: "show my Game Boy Advance games as a table sorted by developer".
+  3. Ask: "set the genre of Advance Wars to Strategy".
+- **Expected:** Each change happens in the open window as it is made, with a toast that starts
+  "AI agent:" (one per change, not one per game) and a line `AI agent: <tool> (…)` in the log. 1:
+  a new theme in use, listed in the theme picker. 2: the GBA page in the Table view, sorted by
+  Developer. 3: the Genre column shows "Strategy".
+- **Check:** human only; `tests/test_agent_actions.py`, `tests/test_agent_bridge.py`.
+
+### RT-1327 — Turning the switch off stops every agent at once
+- **Area:** AI agents
+- **Mode:** MANUAL
+- **Preconditions:** RT-1326, with the agent connected.
+- **Steps:**
+  1. Turn "Allow AI agents to control OpenEmux" off.
+  2. Ask the agent for any change.
+- **Expected:** The agent reports that OpenEmux does not allow AI agents right now and names
+  Settings › AI Agents; nothing in the window changes. Turned on again, the next request works
+  without restarting the agent.
+- **Check:** human only; `tests/test_agent_bridge.py` (`test_refused_while_off`),
+  `tests/test_mcp_bridge.py` (`test_an_app_that_restarted_is_reached_again`).
+
+### RT-1328 — Nothing that cannot be undone happens without the user's yes
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. An agent calls `delete_game`, `delete_collection`, `delete_theme`, `delete_save_state` or
+     `remove_artwork` without `confirm: true`.
+- **Expected:** The call is refused before reaching the app, with a message telling the agent to
+  ask the user; with `confirm: true` it goes ahead (a deleted game goes to the trash).
+- **Check:** `tests/test_mcp_server.py` (`test_tools_call_refusals`), `tests/test_agent_actions.py`
+  (`test_delete_needs_confirm_and_reports_what_went`), `tests/test_mcp_catalog.py`.
+
+### RT-1329 — The app is started when it is not running
+- **Area:** AI agents
+- **Mode:** MANUAL
+- **Preconditions:** AI agents on; OpenEmux closed; an agent set up.
+- **Steps:**
+  1. Ask the agent "what's in my OpenEmux library?".
+- **Expected:** OpenEmux opens on its own and the agent answers with the consoles and games. On a
+  first start still setting itself up, the agent is told to try again in a moment.
+- **Check:** human only; `tests/test_mcp_server.py` (`AppBackendTests`).
+
+### RT-1330 — Every package ships openemux-mcp
+- **Area:** AI agents
+- **Mode:** MANUAL
+- **Preconditions:** The release artifacts of `make packages`.
+- **Steps:**
+  1. On each package, run its server command from RT-1324 and type
+     `{"jsonrpc":"2.0","id":1,"method":"ping"}` then Enter.
+- **Expected:** `{"jsonrpc": "2.0", "id": 1, "result": {}}` on every format: Flatpak, AppImage
+  (`--mcp`), .deb, .rpm, Arch/AUR (`openemux-mcp`), and Windows (`openemux-mcp.exe` in a console,
+  which prints to the console rather than opening a window).
+- **Check:** human only; the native builds ping it after install (`packaging/*/build.sh`), the
+  AppImage self-check runs it, `tests/test_mcp_packaging.py`.
+
+### RT-1331 — Passwords and sign-ins stay out of an agent's reach
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. An agent reads `get_settings` and the `openemux://settings` resource.
+- **Expected:** Neither carries the ScreenScraper or RetroAchievements account; no tool sets them.
+- **Check:** `tests/test_mcp_catalog.py` (`test_no_tool_reaches_a_credential`),
+  `tests/test_agent_actions.py` (`test_reading_never_shows_a_credential`).

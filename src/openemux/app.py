@@ -205,6 +205,11 @@ class OpenEmuxApplication(Adw.Application):
         runtime = getattr(self.main_window, "runtime_manager", None)
         if runtime is not None and runtime.is_running():
             runtime.stop_active(block=True)
+        # So does the AI agents' bridge (issue 1031): Ctrl+Q never emits the
+        # window's close-request, which is where it stops otherwise.
+        agents = getattr(self.main_window, "agents", None)
+        if agents is not None:
+            agents.stop()
         # Share nearby stops listening with the app, not 30 s later (#589).
         share = getattr(self.main_window, "_share_coordinator", None)
         if share is not None:

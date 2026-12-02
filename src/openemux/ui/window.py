@@ -113,6 +113,7 @@ from openemux.ui.scopes import (  # noqa: F401
 )
 from openemux.ui.rom_context import RomContextMenuServices
 from openemux.ui.task_banner import TaskBanner
+from openemux.ui.agent_bridge import AgentBridgeHost
 from openemux.ui.navigation import NavigationController
 from openemux.ui.preferences import OpenEmuxPreferences
 from openemux.ui import theme_css, theming
@@ -281,6 +282,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         self.toast_overlay = Adw.ToastOverlay()
         self.set_content(self.toast_overlay)
+        #: Where toasts go while an AI agent's call runs (issue 1031); None
+        #: the rest of the time. See add_toast.
+        self._toast_sink = None
 
         self._preferences_dialog = None
         self._update_download_url = DEFAULT_DOWNLOAD_URL
@@ -371,6 +375,12 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.connect("close-request", self._on_close_drop_frame_listener)
 
         self._install_escape_handler()
+
+        # AI agents through openemux-mcp (issue 1031): listening only while
+        # Settings > AI Agents allows it.
+        self.agents = AgentBridgeHost(self)
+        self.agents.sync()
+        self.connect("close-request", self._on_close_stop_agents)
 
         self._click_debug_controller = Gtk.GestureClick()
         self._click_debug_controller.set_button(0)
@@ -778,7 +788,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return
         toast = Adw.Toast(title=text)
         toast.set_timeout(timeout)
-        self.toast_overlay.add_toast(toast)
+        self.add_toast(toast)
 
     def _notify_core_repair_running(self, running):
         dialog = self._open_preferences_dialog()
@@ -2144,6 +2154,17 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.navigation.refresh_hints(force=True)
 
         self.connect("close-request", self._on_close_stop_game)
+    def _on_close_stop_agents(self, *_args):
+        self.agents.stop()
+        return False
+
+    def set_ai_agents_enabled(self, enabled):
+        """Settings > AI Agents' switch: store it, then listen or stop."""
+        self.config_manager.set_ai_agents_enabled(enabled)
+        listening = self.agents.sync()
+        logger.info("AI agents: %s", "allowed" if enabled else "not allowed")
+        return listening
+
     def _on_close_flush_config(self, *_args):
         self.config_manager.flush()
         return False
@@ -2332,6 +2353,19 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _toast(self, text, timeout=3):
         toast = Adw.Toast(title=text)
         toast.set_timeout(timeout)
+        self.add_toast(toast)
+
+    def add_toast(self, toast):
+        """Show ``toast``, unless an AI agent's call is collecting them.
+
+        A change an agent makes is announced once, as the agent's (issue
+        1031): the toasts the window would raise along the way -- fifty of
+        them for fifty favorites -- are handed to the bridge instead.
+        """
+        sink = self._toast_sink
+        if sink is not None:
+            sink.append(toast.get_title())
+            return
         self.toast_overlay.add_toast(toast)
 
     #: Share of the monitor the window un-maximises to, and the size used when the
@@ -2514,14 +2548,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 return
             name = entry.get_text().strip()
             try:
-                slug = self.collection_manager.create(name)
+                slug = self.create_collection(name)
             except ValueError:
                 self._toast(self.t("collections.toast.invalid"), timeout=4)
                 return
-            self.sidebar.rebuild(self.visible_consoles)
-            self.sidebar.reselect_current()
-            self.pages.ensure_collection_page(slug)
-            self._toast(self.t("collections.toast.created", name=name))
             if on_created is not None:
                 on_created(slug)
 
@@ -2548,14 +2578,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             if response != "rename":
                 return
             try:
-                self.collection_manager.rename(slug, entry.get_text().strip())
+                self.rename_collection(slug, entry.get_text().strip())
             except ValueError:
                 self._toast(self.t("collections.toast.invalid"), timeout=4)
-                return
-            self.sidebar.rebuild(self.visible_consoles)
-            self.sidebar.reselect_current()
-            if self.current_console == collection_scope(slug):
-                self._update_window_title(self.current_console)
 
         dialog.connect("response", _on_response)
         dialog.present(self)
@@ -2574,25 +2599,45 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         dialog.set_close_response("cancel")
 
         def _on_response(_dlg, response):
-            if response != "delete":
-                return
-            was_current = self.current_console == collection_scope(slug)
-            self.collection_manager.delete(slug)
-            scope = collection_scope(slug)
-            # forget() drops the grid too. Popping the pages and the load
-            # flags but not _grids left the deleted collection's grid
-            # receiving artwork refreshes for a page nobody could reach
-            # (issue #237).
-            page = self.pages.forget(scope)
-            if page is not None:
-                self.content_stack.remove(page)
-            self.sidebar.rebuild(self.visible_consoles)
-            self._toast(self.t("collections.toast.deleted", name=name))
-            if was_current:
-                self.sidebar.select(FAVORITES_ID)
+            if response == "delete":
+                self.delete_collection(slug)
 
         dialog.connect("response", _on_response)
         dialog.present(self)
+
+    # The three changes themselves, shared by the dialogs above and by AI
+    # agents (issue 1031). ValueError for a name the manager refuses.
+    def create_collection(self, name):
+        slug = self.collection_manager.create(name)
+        self.sidebar.rebuild(self.visible_consoles)
+        self.sidebar.reselect_current()
+        self.pages.ensure_collection_page(slug)
+        self._toast(self.t("collections.toast.created", name=name))
+        return slug
+
+    def rename_collection(self, slug, name):
+        self.collection_manager.rename(slug, name)
+        self.sidebar.rebuild(self.visible_consoles)
+        self.sidebar.reselect_current()
+        if self.current_console == collection_scope(slug):
+            self._update_window_title(self.current_console)
+
+    def delete_collection(self, slug):
+        name = self.collection_manager.get_name(slug) or ""
+        was_current = self.current_console == collection_scope(slug)
+        self.collection_manager.delete(slug)
+        scope = collection_scope(slug)
+        # forget() drops the grid too. Popping the pages and the load
+        # flags but not _grids left the deleted collection's grid
+        # receiving artwork refreshes for a page nobody could reach
+        # (issue #237).
+        page = self.pages.forget(scope)
+        if page is not None:
+            self.content_stack.remove(page)
+        self.sidebar.rebuild(self.visible_consoles)
+        self._toast(self.t("collections.toast.deleted", name=name))
+        if was_current:
+            self.sidebar.select(FAVORITES_ID)
 
     # -- Share nearby (issue #589) ---------------------------------------
 
@@ -2663,7 +2708,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         failed_step = state.get("failed_step", "-")
         toast = Adw.Toast(title=self.t("toast.bootstrap.failed", step=failed_step))
         toast.set_timeout(6)
-        self.toast_overlay.add_toast(toast)
+        self.add_toast(toast)
 
     def _startup_view(self):
         """Where the window opens: on the last games played, once there are any.
@@ -2984,7 +3029,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if not selected_path:
             toast = Adw.Toast(title=self.t("toast.path_invalid"))
             toast.set_timeout(3)
-            self.toast_overlay.add_toast(toast)
+            self.add_toast(toast)
             return
 
         self.config_manager.set_roms_path(selected_path)
@@ -3010,7 +3055,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         else:
             toast = Adw.Toast(title=self.t("toast.path_updated", path=str(self.roms_path)))
             toast.set_timeout(4)
-            self.toast_overlay.add_toast(toast)
+            self.add_toast(toast)
 
     def _open_roms_folder(self):
         self._open_path_in_file_manager(self.config_manager.get_roms_path())
@@ -3119,7 +3164,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _toast_open_failed(self, path, exc):
         toast = Adw.Toast(title=self.t("bios.open_path_failed", path=str(path), error=str(exc)))
         toast.set_timeout(4)
-        self.toast_overlay.add_toast(toast)
+        self.add_toast(toast)
 
     def set_rom_core(self, rom, core_filename, on_done=None):
         """Persist a per-ROM core override (``core_filename=None`` clears it).
@@ -3405,7 +3450,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         toast_key = "toast.favorite.added" if is_now_favorite else "toast.favorite.removed"
         toast = Adw.Toast(title=self.t(toast_key, name=rom["name"]))
         toast.set_timeout(3)
-        self.toast_overlay.add_toast(toast)
+        self.add_toast(toast)
         if self.current_console == FAVORITES_ID:
             self.pages.ensure_favorites_loaded()
         elif self.pages.grid_for(FAVORITES_ID) is not None:
@@ -3441,7 +3486,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             if suffix not in SUPPORTED_COVER_EXTS:
                 toast = Adw.Toast(title=self.t("toast.cover.invalid_extension"))
                 toast.set_timeout(4)
-                self.toast_overlay.add_toast(toast)
+                self.add_toast(toast)
                 return
             saved = save_local_art(Path(self.roms_path), rom["console"], rom["name"], path, kind)
             artwork_sources.record(
@@ -3451,7 +3496,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             updated_key = "toast.label.updated" if kind == LABEL_ART else "toast.cover.updated"
             toast = Adw.Toast(title=self.t(updated_key, name=rom["name"]))
             toast.set_timeout(3)
-            self.toast_overlay.add_toast(toast)
+            self.add_toast(toast)
             if callable(on_done):
                 on_done()
 
@@ -3464,7 +3509,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             removed_key = "toast.label.removed" if kind == LABEL_ART else "toast.cover.removed"
             toast = Adw.Toast(title=self.t(removed_key, name=rom["name"]))
             toast.set_timeout(3)
-            self.toast_overlay.add_toast(toast)
+            self.add_toast(toast)
             if callable(on_done):
                 on_done()
 
@@ -3615,7 +3660,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             if show_toast:
                 toast = Adw.Toast(title=self.t("toast.scan_running"))
                 toast.set_timeout(3)
-                self.toast_overlay.add_toast(toast)
+                self.add_toast(toast)
             return None
 
         origin_view = self.content_stack.get_visible_child_name()
@@ -3646,7 +3691,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             if show_toast:
                 toast = Adw.Toast(title=self.t("toast.scan_running"))
                 toast.set_timeout(3)
-                self.toast_overlay.add_toast(toast)
+                self.add_toast(toast)
             return None
         origin_view = self.content_stack.get_visible_child_name()
         self._scan_running = True
@@ -3736,7 +3781,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if show_toast:
             toast = Adw.Toast(title=self.t("toast.playlist_rebuilt", console=summary.get("console")))
             toast.set_timeout(4)
-            self.toast_overlay.add_toast(toast)
+            self.add_toast(toast)
         return False
 
     def _on_rescan_all_done_ui(self, task_id, summary, show_toast, origin_view):
@@ -3775,7 +3820,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 )
             )
             toast.set_timeout(4)
-            self.toast_overlay.add_toast(toast)
+            self.add_toast(toast)
         return False
 
     def _lookup_new_games(self):
@@ -3901,7 +3946,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if self._cover_sync_running:
             toast = Adw.Toast(title=self.t("toast.sync_running"))
             toast.set_timeout(3)
-            self.toast_overlay.add_toast(toast)
+            self.add_toast(toast)
             return
         # However the sync was started, the offer is answered.
         self.covers_banner.set_revealed(False)
@@ -3975,7 +4020,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         )
         toast = Adw.Toast(title=self.t("toast.sync_started"))
         toast.set_timeout(3)
-        self.toast_overlay.add_toast(toast)
+        self.add_toast(toast)
 
         def _on_progress(evt):
             # One task spans both kinds, so the label follows what is in flight.
@@ -4084,7 +4129,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             )
         )
         toast.set_timeout(6)
-        self.toast_overlay.add_toast(toast)
+        self.add_toast(toast)
         if not summary.get("cancelled"):
             self._toast_screenscraper_problem(summary.get("screenscraper_problem"))
         if self.current_console == ALL_CONSOLES_ID:
@@ -4120,7 +4165,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         toast.set_timeout(8)
         toast.set_button_label(self.t("toast.screenscraper.open_prefs"))
         toast.connect("button-clicked", lambda _t: self._open_preferences(page="library"))
-        self.toast_overlay.add_toast(toast)
+        self.add_toast(toast)
         return toast
 
     def _on_refresh_clicked(self, _button):
@@ -4327,17 +4372,17 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if not started:
             toast = Adw.Toast(title=self.t("toast.bootstrap.already_running"))
             toast.set_timeout(3)
-            self.toast_overlay.add_toast(toast)
+            self.add_toast(toast)
             return
         toast = Adw.Toast(title=self.t("toast.bootstrap.retry_started"))
         toast.set_timeout(3)
-        self.toast_overlay.add_toast(toast)
+        self.add_toast(toast)
 
     def on_bootstrap_finished(self, result):
         if result.get("success"):
             toast = Adw.Toast(title=self.t("toast.bootstrap.completed"))
             toast.set_timeout(4)
-            self.toast_overlay.add_toast(toast)
+            self.add_toast(toast)
             # A retry from Preferences finishes with this window already up,
             # so the start in __init__ ran before the step owed anything.
             self._start_deferred_asset_download()
@@ -4355,4 +4400,4 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             )
         toast = Adw.Toast(title=title)
         toast.set_timeout(6)
-        self.toast_overlay.add_toast(toast)
+        self.add_toast(toast)

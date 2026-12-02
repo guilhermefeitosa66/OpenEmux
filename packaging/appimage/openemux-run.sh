@@ -93,6 +93,14 @@ if [ -n "${APPDIR_SHELL_LD_LIBRARY_PATH+x}" ]; then
 fi
 unset APPDIR_SHELL_LD_LIBRARY_PATH
 
+# `OpenEmux.AppImage --mcp`: the MCP server AI agents start (issue 1031),
+# speaking over this process's stdin and stdout. A module, never main.py: the
+# GUI would read --mcp as an option it does not know.
+if [ "${1:-}" = "--mcp" ]; then
+    shift
+    exec "$APPDIR/usr/bin/python3" -m openemux.core.mcp "$@"
+fi
+
 # OPENEMUX_SELFTEST=1 runs the bundle self-check through this very entry point,
 # so it sees exactly the environment the app sees. Set only by the build.
 if [ -n "${OPENEMUX_SELFTEST:-}" ]; then

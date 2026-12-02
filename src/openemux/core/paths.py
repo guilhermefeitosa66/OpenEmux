@@ -84,6 +84,9 @@ STORE_FILENAMES = {
     "bezels": "bezels",
     # Share nearby's device identity: id, key and certificate (issue #587).
     "share": "share",
+    # AI agents' access to the running app (issue 1031): the token that
+    # proves an ``openemux-mcp`` process is this user's.
+    "agents": "agents",
 }
 
 

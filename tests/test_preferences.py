@@ -172,10 +172,11 @@ class _PreferencesCase(unittest.TestCase):
 
 @needs_display
 class TheDialogOpensOnEverythingItOwnsTests(_PreferencesCase):
-    def test_all_six_pages_are_built(self):
+    def test_all_seven_pages_are_built(self):
+        # AI Agents is the seventh (issue 1031).
         self.assertEqual(
             sorted(self.prefs._pages),
-            ["bios", "cores", "input", "library", "system", "video"],
+            ["agents", "bios", "cores", "input", "library", "system", "video"],
         )
 
     def test_a_named_page_can_be_opened_straight_away(self):

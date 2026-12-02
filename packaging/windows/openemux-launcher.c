@@ -15,6 +15,11 @@
  * -mwindows marks it as a GUI subsystem binary, so double-clicking it opens no
  * console. It starts pythonw.exe for the same reason -- python.exe is a console
  * application and would put a black window behind the app for its whole run.
+ *
+ * The same source builds openemux-mcp.exe, the MCP server an AI agent starts
+ * (issue 1031), with -DOPENEMUX_CONSOLE and without -mwindows: a console
+ * program whose stdin and stdout are the protocol, so it starts python.exe on
+ * `-m openemux.core.mcp` and reports a failure on stderr, never in a box.
  */
 
 #include <windows.h>
@@ -38,11 +43,23 @@ static BOOL set_rooted(const wchar_t *name, const wchar_t *root, const wchar_t *
     return SetEnvironmentVariableW(name, value);
 }
 
+#ifdef OPENEMUX_CONSOLE
+#define PYTHON_EXE L"python.exe"
+#define PYTHON_MODULE L"openemux.core.mcp"
+static void fail(const wchar_t *message) {
+    /* The agent that started us reads stderr; a box would wait for a click
+     * nobody is there to give. */
+    fwprintf(stderr, L"openemux-mcp: %ls\n", message);
+}
+#else
+#define PYTHON_EXE L"pythonw.exe"
+#define PYTHON_MODULE L"openemux.main"
 static void fail(const wchar_t *message) {
     /* No console to print to: -mwindows means stderr goes nowhere a user can
      * see. A message box is the only way this reaches them. */
     MessageBoxW(NULL, message, L"OpenEmux", MB_ICONERROR | MB_OK);
 }
+#endif
 
 /* wWinMain, not wmain. `-mwindows` selects the GUI subsystem and `-municode`
  * the wide entry point, and together they make the C runtime start at
@@ -50,11 +67,16 @@ static void fail(const wchar_t *message) {
  * nothing and the build fails with an undefined reference. Nothing is lost:
  * the command line is read from GetCommandLineW below, so argv was never
  * wanted. */
+#ifdef OPENEMUX_CONSOLE
+/* A console program starts at wmainCRTStartup, which calls wmain. */
+int wmain(void) {
+#else
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command, int show) {
     (void)instance;
     (void)previous;
     (void)command;
     (void)show;
+#endif
 
     static wchar_t self[MAX_PATH_LONG];
     DWORD length = GetModuleFileNameW(NULL, self, MAX_PATH_LONG);
@@ -69,9 +91,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command, int s
      * environment set here, so it cannot start the app. core/win32_shell.py
      * reads this to point a pinned taskbar button back at OpenEmux.exe and to
      * take the window icon from its resources (issue #509). */
+#ifndef OPENEMUX_CONSOLE
     SetEnvironmentVariableW(L"OPENEMUX_LAUNCHER", self);
+#endif
 
-    /* Strip "\OpenEmux.exe" to leave the install root. */
+    /* Strip "\OpenEmux.exe" (or "\openemux-mcp.exe") to leave the install root. */
     wchar_t *separator = wcsrchr(self, L'\\');
     if (separator == NULL) {
         fail(L"Could not determine the OpenEmux install directory.");
@@ -154,11 +178,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR command, int s
     }
 
     static wchar_t interpreter[MAX_PATH_LONG];
-    _snwprintf(interpreter, MAX_PATH_LONG, L"%s\\bin\\pythonw.exe", root);
+    _snwprintf(interpreter, MAX_PATH_LONG, L"%s\\bin\\%s", root, PYTHON_EXE);
 
     static wchar_t child_command[MAX_PATH_LONG];
-    if (_snwprintf(child_command, MAX_PATH_LONG, L"\"%s\" -m openemux.main%s",
-                   interpreter, arguments) < 0) {
+    if (_snwprintf(child_command, MAX_PATH_LONG, L"\"%s\" -m %s%s",
+                   interpreter, PYTHON_MODULE, arguments) < 0) {
         fail(L"The OpenEmux command line is too long to start.");
         return 1;
     }

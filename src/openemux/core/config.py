@@ -1,5 +1,6 @@
 import copy
 import logging
+import re
 import shutil
 import threading
 import time
@@ -373,6 +374,10 @@ def loaded_config(config):
 #: -- the controls are RetroArch's own now (issue #469).
 RETIRED_RUNTIME_KEYS = ("game_window", "master_volume_db")
 
+#: What a RetroArch audio or video driver name looks like ("pulse", "d3d11",
+#: "sdl2"...): it is written into the game's appendconfig, so nothing else.
+RETROARCH_DRIVER_NAME = re.compile(r"^[a-z0-9_]{1,32}$")
+
 DEFAULT_CONFIG = {
     # Placeholder only: until the user picks a language from the menu, the
     # locale is resolved from the desktop's on every load (see
@@ -450,6 +455,9 @@ DEFAULT_CONFIG = {
     # A console absent from console_overrides has none; custom_names keeps
     # the name of the file a custom image was copied from, for display.
     "bezels": {"console_overrides": {}, "custom_names": {}},
+    # AI agents driving the app through openemux-mcp (issue 1031). Off until
+    # the user turns it on in Settings > AI Agents: offline-first and private.
+    "ai_agents": {"enabled": False},
     "updates": {
         "check_on_startup": True,
         "api_url": DEFAULT_UPDATE_API_URL,
@@ -990,6 +998,29 @@ class ConfigManager:
             "timeout_seconds": timeout,
         }
 
+    def set_update_check_on_startup(self, enabled):
+        """Whether the app looks for a new release when it starts."""
+        updates = self.config.setdefault("updates", {})
+        updates["check_on_startup"] = bool(enabled)
+        self.save_config()
+        return updates["check_on_startup"]
+
+    # ----- AI agents (issue 1031) ------------------------------------------
+    def get_ai_agents_enabled(self):
+        """Whether Settings > AI Agents lets openemux-mcp drive the app."""
+        section = self.config.get("ai_agents")
+        return isinstance(section, dict) and section.get("enabled") is True
+
+    def set_ai_agents_enabled(self, enabled):
+        section = self.config.get("ai_agents")
+        if not isinstance(section, dict):
+            section = self.config["ai_agents"] = {}
+        section["enabled"] = bool(enabled)
+        # Immediately, not debounced: openemux-mcp reads this file to tell
+        # "turned off" from "not running".
+        self.save_config()
+        return section["enabled"]
+
     def get_portable_import_dismissed(self):
         """Whether the first-start offer to import the profile was declined.
 
@@ -1473,6 +1504,23 @@ class ConfigManager:
             .get("retroarch", {})
             .get("video_driver", "auto")
         )
+
+    def set_retroarch_audio_driver(self, driver):
+        """``auto``, ``inherit`` or a RetroArch driver name (issue 1031)."""
+        return self._set_retroarch_driver("audio_driver", driver)
+
+    def set_retroarch_video_driver(self, driver):
+        """``auto`` or a RetroArch driver name (issue 1031)."""
+        return self._set_retroarch_driver("video_driver", driver)
+
+    def _set_retroarch_driver(self, key, driver):
+        value = str(driver or "").strip().lower()
+        if not RETROARCH_DRIVER_NAME.match(value):
+            raise ValueError(f"not a driver name: {driver!r}")
+        retroarch = self.config.setdefault("runtime", {}).setdefault("retroarch", {})
+        retroarch[key] = value
+        self.save_config()
+        return value
 
     def get_retroarch_core_hints(self, console):
         canonical = resolve_system_id(console)

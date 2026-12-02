@@ -92,6 +92,10 @@ grep -Eq '^Provides +: openemux$' <<< "$INSTALLED" || {
 grep -Eq '^Conflicts With +: openemux$' <<< "$INSTALLED" || {
   echo "FAIL: openemux-git does not conflict with openemux" >&2; exit 1; }
 test -x /usr/bin/openemux
+test -x /usr/bin/openemux-mcp
+# The MCP server answers over stdio without the GUI's dependencies (issue 1031).
+MCP_PING="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"ping"}' | timeout 20 openemux-mcp)"
+case "$MCP_PING" in *'"result"'*) ;; *) echo "FAIL: openemux-mcp did not answer a ping: $MCP_PING" >&2; exit 1 ;; esac
 # The emulator is the distribution's, found on PATH; nothing is vendored.
 command -v retroarch
 # Run, not just found: a binary that cannot load its libraries fails here.
