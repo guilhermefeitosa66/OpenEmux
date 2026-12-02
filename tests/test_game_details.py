@@ -340,7 +340,11 @@ class TheArtworkAndPlaylistRowsTests(_DetailsCase):
 
     def test_the_file_rows_reach_the_windows_actions(self):
         dialog = self.dialog()
-        body = dialog.get_child().get_content().get_child().get_child().get_child()
+        # The details are the navigation's root page (issue 1040).
+        self.assertIs(dialog.get_child(), dialog.navigation)
+        root = dialog.navigation.find_page("details")
+        self.assertIs(dialog.navigation.get_visible_page(), root)
+        body = root.get_child().get_content().get_child().get_child().get_child()
         rows = []
         section = body.get_last_child()
         with mock.patch.object(self.win, "_reveal_rom_in_files") as reveal, mock.patch.object(

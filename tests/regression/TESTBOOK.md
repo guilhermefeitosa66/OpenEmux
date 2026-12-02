@@ -1254,8 +1254,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   only closes the menu and the second one opens that card's menu; in step 4 the console does not
   switch on that click and no header action runs. The keyboard-opened menus in step 5 close the
   same way. Escape and a menu entry still close the menu, and the entry's action runs exactly once.
-  In step 7 the click acts normally (the game launches): no click is left being swallowed once a
-  menu has closed.
+  In step 7 the click acts normally (the game's details open, issue 1040): no click is left being
+  swallowed once a menu has closed.
 - **Check:** A `make devbox-shot` after each outside click shows no popover (on the devbox's Xvnc an
   open popover renders as a solid black rectangle). In the app log
   (`~/.local/share/openemux-devbox/home/.devbox/app.log`), none of the dismissing clicks of steps
@@ -2739,12 +2739,14 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** A working core and ROM.
 - **Steps:**
   1. Double-click a card the way you would in a file manager.
-- **Expected:** The game starts, and **no** "A game is already running" toast appears. Activation
-  is on a single click, so a double-click emitted it twice: the second launch was correctly
-  refused, but the refusal is an error toast, so anyone who habitually double-clicks got an error
-  on every launch (issue #236).
+- **Expected:** The game starts, **no** "A game is already running" toast appears, and no "Game
+  details" dialog is left open behind it. The second click of a double-click used to ask for a
+  second launch, correctly refused with an error toast (issue #236); since a single click opens the
+  details (issue 1040), the first click waits for the double-click time and the second one plays
+  instead.
 - **Check:** human only (launching grabs the keyboard for the emulator); the debounce itself in
-  `tests/test_grid_activation.py` (`DoubleClickTests`).
+  `tests/test_grid_activation.py` (`DoubleClickTests`) and the click in
+  `tests/test_rom_card_widget.py` (`test_a_double_click_plays_once_and_opens_nothing`).
 
 ### RT-063 — In-game hotkeys work
 - **Area:** Launch
@@ -18124,12 +18126,12 @@ has no Android device, so these are `MANUAL`.
   slot 3; a gamepad for step 5.
 - **Steps:**
   1. Right-click the card and pick "Game details…"; close it and press Alt+Return on the focused
-     card.
+     card; close it and click the card once.
   2. Read the hero row and the three settings rows.
   3. Pick another core in the Core row; read its subtitle; click the reset arrow.
   4. Click "Load" on the slot 3 row.
   5. With the gamepad on a card, press Ⓧ; move with the D-pad, Ⓐ on Play, Ⓑ to close.
-- **Expected:** 1: the same dialog both ways (issue 913): cover, title, console, when and for how
+- **Expected:** 1: the same dialog all three ways (issues 913 and 1040): cover, title, console, when and for how
   long it was played (or "Never played"), the file, "Play" and the favorite toggle. 2: Core, Shader
   and (where the console has shells) Cartridge color rows show the value in effect; the subtitle
   reads "Console default: X" while the game has no override of its own. 3: the subtitle changes to
@@ -20967,19 +20969,27 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   image shows none (not identified).
 - **Check:** human only; `tests/test_cheevos_hash.py`.
 
-### RT-1316 — The game details list the achievements
+### RT-1316 — The game details show the achievements in short, and See All lists them
 - **Area:** RetroAchievements library
 - **Mode:** AUTO-SUITE
-- **Preconditions:** RT-1314; a game with some achievements unlocked.
+- **Preconditions:** RT-1314; a game with more than six achievements, some unlocked.
 - **Steps:**
   1. Open the game's details.
   2. Press the refresh button in the "Achievements" header.
-- **Expected:** 1: an "Achievements" section under the cover says "N of M unlocked · X of Y points",
-  shows a progress bar and one row per achievement with its badge, title, description, "N points"
-  ("· Hardcore" when unlocked in hardcore) and the unlock date or "Locked"; locked badges are dimmed.
-  2: a spinner turns while the list is asked for again. A game without a set says "RetroAchievements
-  has no achievements for this game."
-- **Check:** `tests/test_achievements_ui.py` (`DetailsTests`).
+  3. Click "See All (M)".
+  4. Press the refresh button in that page's header bar, then its back button.
+- **Expected:** 1: an "Achievements" section under the cover starts with a progress bar and
+  "N of M unlocked · X of Y points" under it, then one row of at most six badges (the latest
+  unlocks first, then locked ones, dimmed; hovering one names it with its date or "Locked"), then
+  "See All (M)". The Settings, Save states, Artwork and Collections groups follow right after, with
+  no achievement list in between (issue 1040). 2: a spinner turns while the list is asked for
+  again. 3: a page titled "Achievements" with the game's name slides in, with a back button: the
+  same summary and bar, then one row per achievement with its badge, title, description,
+  "N points" ("· Hardcore" when unlocked in hardcore) and the unlock date or "Locked"; locked
+  badges are dimmed. 4: the spinner turns there too and the list redraws; back returns to the
+  details. A game without a set says "RetroAchievements has no achievements for this game." and
+  has no "See All".
+- **Check:** `tests/test_achievements_ui.py` (`DetailsTests`), `tests/test_achievements_badges.py`.
 
 ### RT-1317 — Offline, the library keeps the last answer
 - **Area:** RetroAchievements library
@@ -21392,3 +21402,22 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
 - **Expected:** After the rename the cheat is still there. After the delete, `cheats.json` has no
   entry for it.
 - **Check:** `tests/test_cheats_dialog.py` (`RenameAndDeleteTests`).
+
+### RT-1349 — A click opens the game's details; double-click, the play icon and Enter play
+- **Area:** Library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A console page with at least three games and a working core.
+- **Steps:**
+  1. In the Cover view, click a game once. Close the dialog. Repeat in the Cartridge and Table
+     views.
+  2. Double-click a game.
+  3. Hover a cover and click the play icon in its middle.
+  4. Focus a card with the arrow keys and press `Enter`; then press `Alt+Return`.
+  5. Ctrl+click two games and Shift+click a third.
+- **Expected:** 1: after a short moment (the double-click time) "Game details" opens for that game
+  in every view (issue 1040). 2: the game starts once; no details dialog is left open. 3: the game
+  starts at once. 4: `Enter` plays; `Alt+Return` opens the details. 5: the selection builds; no
+  game starts and no dialog opens. In Big Picture, a click or Ⓐ on a game still opens its own
+  details page.
+- **Check:** `tests/test_rom_card_widget.py` (`ClickingACardTests`), `tests/test_grid_widget.py`
+  (`test_alt_return_opens_the_game_details`); launching itself is human only (RT-083).
