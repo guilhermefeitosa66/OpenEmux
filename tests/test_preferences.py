@@ -374,6 +374,8 @@ class TheArtworkProviderRowsTests(_PreferencesCase):
 
     def test_the_library_page_scrolls_while_dragging(self):
         self.assertIsNotNone(self.prefs._library_autoscroll)
+        self.assertIs(self.prefs._console_reorderer.autoscroll, self.prefs._library_autoscroll)
+        self.assertIs(self.prefs._provider_reorderer.autoscroll, self.prefs._library_autoscroll)
 
     def test_disabling_a_provider_is_stored(self):
         provider_id = self.config.get_artwork_providers()[0]["id"]

@@ -97,6 +97,12 @@ class _List:
         return self.reorderer.row_for(key)
 
 
+def _drain():
+    context = GLib.MainContext.default()
+    while context.iteration(False):
+        pass
+
+
 def _children(box):
     child = box.get_first_child()
     while child is not None:
@@ -170,6 +176,9 @@ class TheRowsTests(unittest.TestCase):
     def test_a_menu_action_moves_the_row(self):
         items = _List(["a", "b", "c"])
         self.assertTrue(items.row("c").activate_action("reorder.top", None))
+        # Only once the popover has had its turn to close.
+        self.assertEqual(items.order, ["a", "b", "c"])
+        _drain()
         self.assertEqual(items.order, ["c", "a", "b"])
         self.assertEqual(items.applied[-1][1], "c")
 
@@ -243,21 +252,55 @@ class TheDragTests(unittest.TestCase):
         self.assertIsNone(items.reorderer.key_from_payload(None))
 
     def test_motion_paints_the_line_above_or_below(self):
-        items = _List(["a", "b", "c"])
+        items = _List(["a", "b", "c", "d"])
         row_b, row_c = items.row("b"), items.row("c")
+        motion = items.reorderer._on_motion
         with mock.patch.object(Adw.ActionRow, "get_height", return_value=50):
-            self.assertEqual(items.reorderer._on_motion(row_b, 10), Gdk.DragAction.MOVE)
+            self.assertEqual(motion(row_b, "b", 10, "item:d"), Gdk.DragAction.MOVE)
             self.assertTrue(row_b.has_css_class("reorder-drop-above"))
-            items.reorderer._on_motion(row_b, 40)
+            motion(row_b, "b", 40, "item:d")
             self.assertTrue(row_b.has_css_class("reorder-drop-below"))
             self.assertFalse(row_b.has_css_class("reorder-drop-above"))
-            items.reorderer._on_motion(row_c, 10)
+            motion(row_c, "c", 10, "item:a")
         self.assertFalse(row_b.has_css_class("reorder-drop-below"))
         self.assertTrue(row_c.has_css_class("reorder-drop-above"))
         items.reorderer._on_leave(row_b)  # not the hinted row: nothing
         self.assertTrue(row_c.has_css_class("reorder-drop-above"))
         items.reorderer._on_leave(row_c)
         self.assertFalse(row_c.has_css_class("reorder-drop-above"))
+
+    def test_no_line_where_the_drag_cannot_land(self):
+        items = _List(["a", "b"])
+        row = items.row("a")
+        with mock.patch.object(Adw.ActionRow, "get_height", return_value=50):
+            items.reorderer._on_motion(row, "a", 40, "item:b")
+            self.assertTrue(row.has_css_class("reorder-drop-below"))
+            for value in ("other:b", "plain text", None):
+                self.assertEqual(
+                    items.reorderer._on_motion(row, "a", 10, value), Gdk.DragAction(0)
+                )
+                self.assertFalse(row.has_css_class("reorder-drop-above"))
+            self.assertFalse(row.has_css_class("reorder-drop-below"))
+            self.assertEqual(
+                items.reorderer._on_motion(row, "gone", 10, "item:b"), Gdk.DragAction(0)
+            )
+
+    def test_no_line_where_the_drop_would_change_nothing(self):
+        items = _List(["a", "b", "c"])
+        with mock.patch.object(Adw.ActionRow, "get_height", return_value=50):
+            # Over the dragged row itself, and just below the row above it.
+            for row, target, y in ((items.row("b"), "b", 10), (items.row("a"), "a", 40)):
+                self.assertEqual(
+                    items.reorderer._on_motion(row, target, y, "item:b"), Gdk.DragAction.MOVE
+                )
+                self.assertFalse(row.has_css_class("reorder-drop-above"))
+                self.assertFalse(row.has_css_class("reorder-drop-below"))
+
+    def test_the_end_of_a_drag_stops_the_autoscroll(self):
+        items = _List(["a", "b"])
+        items.reorderer.autoscroll = mock.Mock()
+        items.reorderer._clear_hint()
+        items.reorderer.autoscroll.stop.assert_called_once()
 
     def test_drag_begin_dims_the_row_and_sets_a_copy_as_the_icon(self):
         items = _List(["a", "b"], icon=True)
@@ -338,7 +381,8 @@ class TheDragTests(unittest.TestCase):
         self.assertFalse(row.has_css_class("reorder-dragging"))
         with mock.patch.object(items.reorderer, "_on_motion", return_value=Gdk.DragAction.MOVE) as motion:
             target.emit("motion", 1.0, 2.0)
-        motion.assert_called_once_with(row, 2.0)
+        motion.assert_called_once_with(row, "a", 2.0, None)
+        self.assertTrue(target.get_preload())
         with mock.patch.object(items.reorderer, "_on_leave") as leave:
             target.emit("leave")
         leave.assert_called_once_with(row)

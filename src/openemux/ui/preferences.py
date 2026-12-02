@@ -259,6 +259,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         page.add(self._build_screenscraper_group())
         # Dragging a console past the rows the page shows (issue 1048).
         self._library_autoscroll = install_autoscroll(page)
+        self._console_reorderer.autoscroll = self._library_autoscroll
+        self._provider_reorderer.autoscroll = self._library_autoscroll
         return page
 
     # ----- Console order ---------------------------------------------------

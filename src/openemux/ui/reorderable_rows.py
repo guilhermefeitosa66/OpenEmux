@@ -81,6 +81,9 @@ class RowReorderer:
         self._hint_row = None
         self._dragging_row = None
         self._grab = (0, 0)
+        #: The page's :class:`EdgeAutoscroll`, stopped when a drag ends: GTK
+        #: does not always send it a "leave" after a drop.
+        self.autoscroll = None
 
     def reset(self):
         """Forget the rows: the list is about to be rebuilt."""
@@ -128,7 +131,9 @@ class RowReorderer:
             if not possible(index, count):
                 continue
             action = Gio.SimpleAction.new(name, None)
-            action.connect("activate", lambda _a, _p, k=key, how=name: self.move(k, how))
+            action.connect(
+                "activate", lambda _a, _p, k=key, how=name: self._move_later(k, how)
+            )
             group.add_action(action)
             menu.append(self.t(label_key), f"reorder.{name}")
         row.insert_action_group("reorder", group)
@@ -156,6 +161,16 @@ class RowReorderer:
         return True
 
     # ----- moving -----------------------------------------------------------
+    def _move_later(self, key, how):
+        """A menu move, once the popover has closed.
+
+        Moving rebuilds the rows, the menu button with them; done while the
+        popover is still closing, GTK hands the focus back to the destroyed
+        button afterwards and it lands at the top of the dialog instead of on
+        the moved row.
+        """
+        GLib.idle_add(lambda: self.move(key, how) and False)
+
     def move(self, key, how):
         """Move ``key`` from the keyboard or the menu; True when it moved."""
         order = list(self._keys())
@@ -213,7 +228,13 @@ class RowReorderer:
         row.add_controller(source)
 
         target = Gtk.DropTarget.new(GObject.TYPE_STRING, Gdk.DragAction.MOVE)
-        target.connect("motion", lambda _t, _x, y, r=row: self._on_motion(r, y))
+        # Read the payload while hovering, so a drag that cannot land here (a
+        # row of the other list, text from another app) shows no line.
+        target.set_preload(True)
+        target.connect(
+            "motion",
+            lambda t, _x, y, r=row, k=key: self._on_motion(r, k, y, t.get_value()),
+        )
         target.connect("leave", lambda _t, r=row: self._on_leave(r))
         target.connect(
             "drop", lambda _t, value, _x, y, r=row, k=key: self._on_drop(value, r, k, y)
@@ -244,8 +265,27 @@ class RowReorderer:
         box.append(copy)
         return box
 
-    def _on_motion(self, row, y):
-        """Paint the line the row would land on, above or below this one."""
+    def _landing(self, order, target, row, y):
+        """The key the dragged row would sit before: None means last."""
+        if y < row.get_height() / 2:
+            return target
+        index = order.index(target) + 1
+        return order[index] if index < len(order) else None
+
+    def _on_motion(self, row, target, y, value):
+        """Paint the line the row would land on, above or below this one.
+
+        No line where the drop could not land, or would change nothing (over
+        the dragged row itself, or just below the row above it).
+        """
+        key = self.key_from_payload(value)
+        order = list(self._keys())
+        if key is None or target not in order:
+            self._clear_hint_line()
+            return Gdk.DragAction(0)
+        if place_console(order, key, self._landing(order, target, row, y)) == order:
+            self._clear_hint_line()
+            return Gdk.DragAction.MOVE
         above = y < row.get_height() / 2
         if self._hint_row is not row:
             self._clear_hint_line()
@@ -271,6 +311,8 @@ class RowReorderer:
         self._dragging_row = None
         if dragging is not None:
             dragging.remove_css_class("reorder-dragging")
+        if self.autoscroll is not None:
+            self.autoscroll.stop()
 
     def _on_drop(self, value, row, target, y):
         """One write per drop, never one per motion event."""
@@ -279,11 +321,7 @@ class RowReorderer:
         order = list(self._keys())
         if key is None or target not in order:
             return False
-        if y < row.get_height() / 2:
-            before = target
-        else:
-            index = order.index(target) + 1
-            before = order[index] if index < len(order) else None
+        before = self._landing(order, target, row, y)
         logger.info("preferences reorder: %s=%s before=%s", self.kind, key, before)
         self._commit(order, place_console(order, key, before), key, focus=False)
         return True
