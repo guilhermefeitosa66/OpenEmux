@@ -33,12 +33,14 @@ class BulkEdit:
         self.store = store
         self.roms = list(roms)
         self.paths = [str(rom["path"]) for rom in self.roms]
+        store.revive(self.paths)
         #: Each game's fields when the editor opened: what the form compares
         #: against, and the undo of the batch.
         self.before = store.snapshot(self.paths)
         self._form = {}
         self._pattern = {}
         self._lookup = {}
+        self._records = {}
 
     # -- what the games hold now ------------------------------------------
     def shared(self, field):
@@ -87,9 +89,14 @@ class BulkEdit:
         """Whether the pattern in use did not match ``path``'s file name."""
         return self.has_pattern and self._pattern.get(str(path)) is None
 
-    def set_lookup(self, fields_by_path):
-        """What a lookup found, ``{path: fields}``; only empty fields take it."""
+    def set_lookup(self, fields_by_path, records=None):
+        """What a lookup found, ``{path: fields}``; only empty fields take it.
+
+        ``records`` (``{path: record}``) are the lookup records, kept on
+        Apply with the fields: a lookup the user cancels leaves no trace.
+        """
         self._lookup = {str(path): clean_fields(fields) for path, fields in fields_by_path.items()}
+        self._records = {str(path): record for path, record in (records or {}).items()}
 
     # -- the outcome ------------------------------------------------------------
     def planned(self, path):
@@ -118,8 +125,13 @@ class BulkEdit:
         ]
 
     def pending(self):
-        """``{path: fields}`` of the games the batch changes."""
-        return {path: self.planned(path) for path in self.paths if self.changes(path)}
+        """``{path: {field: new}}``: only the fields the batch changes."""
+        pending = {}
+        for path in self.paths:
+            changes = self.changes(path)
+            if changes:
+                pending[path] = {field: new for field, _old, new in changes}
+        return pending
 
     def summary(self):
         """``(games, fields)``: how many games change, and how many fields."""
@@ -127,12 +139,26 @@ class BulkEdit:
         return sum(1 for count in counts if count), sum(counts)
 
     def apply(self):
-        """Write the batch in one save. Returns the undo: ``{path: fields}``
-        of the games written, as they were before."""
-        written = self.store.set_many(self.pending())
-        return {path: self.before.get(path) or {} for path in written}
+        """Write the batch in one save, over what each game holds now.
+
+        Returns the undo: ``{path: [(field, old, new)]}`` of the games written.
+        """
+        written = self.store.update_many(self.pending(), lookups=self._records)
+        return {path: self.changes(path) for path in written}
 
 
 def undo(store, snapshot):
-    """Put the games of an :meth:`BulkEdit.apply` back. Returns the paths."""
-    return store.set_many(snapshot)
+    """Take an :meth:`BulkEdit.apply` back, field by field.
+
+    A field goes back to its old value only while it still holds the one
+    the batch wrote: anything changed since (a note, a lookup, another
+    edit) is kept. Returns the paths restored.
+    """
+    restore = {}
+    for path, changes in snapshot.items():
+        fields = {
+            field: old for field, old, new in changes if store.value(path, field) == new
+        }
+        if fields:
+            restore[path] = fields
+    return store.update_many(restore)

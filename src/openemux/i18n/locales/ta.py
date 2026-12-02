@@ -1497,4 +1497,5 @@ TRANSLATIONS = {
     "toast.bulk_metadata.applied": "{count} விளையாட்டுகளின் மெட்டாடேட்டா மாற்றப்பட்டது",
     "toast.bulk_metadata.undo": "செயல்தவிர்",
     "toast.bulk_metadata.undone": "மெட்டாடேட்டா மாற்றம் செயல்தவிர்க்கப்பட்டது",
+    "toast.bulk_metadata.none": "எந்த விளையாட்டும் மாறவில்லை: இடையில் அவை மறுபெயரிடப்பட்டன அல்லது நீக்கப்பட்டன",
 }

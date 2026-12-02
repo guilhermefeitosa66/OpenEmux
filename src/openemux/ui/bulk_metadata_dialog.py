@@ -136,7 +136,6 @@ class BulkMetadataDialog(Adw.Dialog):
         self.pattern_row = Adw.EntryRow(title=self.t("bulk_metadata.pattern.title"))
         self.pattern_row.set_show_apply_button(True)
         self.pattern_row.connect("apply", lambda _r: self.preview_pattern())
-        self.pattern_row.connect("entry-activated", lambda _r: self.preview_pattern())
         self.pattern_clear = Gtk.Button.new_from_icon_name("window-close-symbolic")
         self.pattern_clear.add_css_class("flat")
         self.pattern_clear.set_valign(Gtk.Align.CENTER)
@@ -353,19 +352,19 @@ class BulkMetadataDialog(Adw.Dialog):
 
     def _lookup_worker(self, settings, cancel):
         try:
-            found, summary = metadata_lookup.fetch_many(
+            found, records, summary = metadata_lookup.fetch_many(
                 self.roms,
-                self.store,
                 settings,
                 should_cancel=cancel.is_set,
                 progress=lambda done, total: GLib.idle_add(self._show_progress, done, total),
             )
         except Exception:  # noqa: BLE001 - the banner must always finish
             logger.exception("bulk metadata lookup failed")
-            found, summary = {}, {"found": 0, "total": len(self.roms), "cancelled": False, "problem": None}
-        GLib.idle_add(self._on_lookup_done, found, summary)
+            found, records = {}, {}
+            summary = {"found": 0, "total": len(self.roms), "cancelled": False, "problem": None}
+        GLib.idle_add(self._on_lookup_done, found, summary, records)
 
-    def _on_lookup_done(self, found, summary):
+    def _on_lookup_done(self, found, summary, records=None):
         self.win.tasks.finish(self._lookup_task)
         self._lookup_task = None
         self._lookup_cancel = None
@@ -375,7 +374,7 @@ class BulkMetadataDialog(Adw.Dialog):
         if self._closed:
             return False
         self.lookup_button.set_label(self.t("bulk_metadata.lookup.run"))
-        self.edit.set_lookup(found)
+        self.edit.set_lookup(found, records)
         self.lookup_row.set_subtitle(
             self.t("bulk_metadata.lookup.done", found=summary.get("found", 0), total=summary.get("total", 0))
         )

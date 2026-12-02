@@ -160,7 +160,7 @@ class PatternTests(_BulkCase):
         dialog.pattern_row.emit("apply")
         self.assertEqual(dialog.pattern_status.get_subtitle(), self.said("bulk_metadata.pattern.empty"))
         dialog.pattern_row.set_text("%genre%")
-        dialog.pattern_row.emit("entry-activated")
+        dialog.pattern_row.emit("apply")
         self.pump()
         self.assertFalse(dialog.pattern_row.has_css_class("error"))
         self.assertEqual(dialog.pattern_status.get_subtitle(),
@@ -206,8 +206,11 @@ class LookupTests(_BulkCase):
         self.assertEqual(dialog.lookup_button.get_label(), self.said("bulk_metadata.lookup.run"))
         self.assertEqual(dialog.lookup_row.get_subtitle(), self.said("bulk_metadata.lookup.done", found=1, total=2))
         self.assertEqual(dialog.edit.changes(self.a["path"]), [("genre", "", "Shooter")])
-        # Nothing written but the lookup records.
+        # Nothing written, not even the lookup records, until Apply.
         self.assertEqual(self.store.value(self.a["path"], "genre"), "")
+        self.assertIsNone(self.store.lookup(self.b["path"]))
+        self.meta.apply_bulk(dialog.edit)
+        self.assertEqual(self.store.value(self.a["path"], "genre"), "Shooter")
         self.assertEqual(self.store.lookup(self.b["path"])["status"], "not_found")
 
     def test_one_lookup_at_a_time_and_stop(self):
@@ -299,6 +302,14 @@ class ApplyTests(_BulkCase):
         with mock.patch.object(self.win, "_reload_current_page") as reload:
             self.meta.apply_bulk(dialog.edit)
         reload.assert_called_once()
+
+    def test_nothing_left_to_write_says_so(self):
+        dialog = self.dialog()
+        self.type_into(dialog, "publisher", "Konami")
+        self.store.forget(self.a["path"])
+        self.store.forget(self.b["path"])
+        self.assertEqual(self.meta.apply_bulk(dialog.edit), {})
+        self.assertIn(self.said("toast.bulk_metadata.none"), self.toasts)
 
     def test_the_open_helper_presents_it(self):
         dialog = self.meta.open_bulk_dialog([self.a, self.b])

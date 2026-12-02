@@ -201,6 +201,10 @@ class LibraryMetadata:
         """Write a bulk edit, refresh what shows it and offer to undo it."""
         snapshot = edit.apply()
         logger.info("bulk metadata applied: games=%d", len(snapshot))
+        if not snapshot:
+            # Every game went (renamed or deleted) while the editor was open.
+            self.win._toast(self.t("toast.bulk_metadata.none"), timeout=5)
+            return snapshot
         self.refresh_paths(snapshot)
         toast = Adw.Toast(title=self.t("toast.bulk_metadata.applied", count=len(snapshot)))
         toast.set_timeout(UNDO_TIMEOUT)

@@ -120,22 +120,54 @@ class ApplyTests(BulkEditTestCase):
         edit = self.edit()
         edit.set_field("publisher", "Konami")
         edit.clear_field("region")
+        self.assertEqual(edit.pending()[A], {"region": "", "publisher": "Konami"})
         snapshot = edit.apply()
         self.assertEqual(set(snapshot), {A, B, C})
+        self.assertEqual(snapshot[C], [("publisher", "", "Konami")])
         self.assertEqual(self.store.get(A), {"developer": "Konami", "publisher": "Konami", "notes": "mine"})
         self.assertEqual(self.store.get(C), {"publisher": "Konami"})
-        self.assertEqual(sorted(bulk_metadata.undo(self.store, snapshot)), sorted([A, B, C]))
+        self.assertEqual(bulk_metadata.undo(self.store, snapshot), sorted([A, B, C]))
         self.assertEqual(self.store.get(A), {"developer": "Konami", "region": "USA", "notes": "mine"})
         self.assertEqual(self.store.get(B), {"developer": "Konami", "region": "Japan"})
         self.assertNotIn(C, self.store)
 
-    def test_a_game_deleted_meanwhile_is_skipped(self):
+    def test_values_written_while_the_editor_is_open_survive(self):
+        edit = self.edit(A, C)
+        edit.set_field("publisher", "Konami")
+        # A lookup fills C's genre before Apply.
+        self.store.merge_lookup(C, {"genre": "Shooter"})
+        edit.apply()
+        self.assertEqual(self.store.get(C), {"genre": "Shooter", "publisher": "Konami"})
+
+    def test_undo_keeps_what_changed_after_apply(self):
+        edit = self.edit(A, C)
+        edit.set_field("publisher", "Konami")
+        edit.set_field("genre", "Action")
+        snapshot = edit.apply()
+        self.store.set_fields(C, {"publisher": "Konami", "genre": "Shooter", "notes": "later"})
+        bulk_metadata.undo(self.store, snapshot)
+        self.assertEqual(self.store.get(C), {"genre": "Shooter", "notes": "later"})
+        self.assertEqual(self.store.get(A), {"developer": "Konami", "region": "USA", "notes": "mine"})
+        # Nothing left to take back.
+        self.assertEqual(bulk_metadata.undo(self.store, snapshot), [])
+
+    def test_a_game_deleted_meanwhile_is_skipped_but_one_added_back_is_not(self):
+        self.store.forget(C)
         edit = self.edit()
         edit.set_field("genre", "Action")
         self.store.forget(B)
         snapshot = edit.apply()
         self.assertEqual(set(snapshot), {A, C})
         self.assertNotIn(B, self.store)
+
+    def test_lookup_records_are_kept_only_on_apply(self):
+        edit = self.edit(A, C)
+        edit.set_lookup({C: {"developer": "Konami"}},
+                        {A: {"status": "not_found"}, C: {"status": "found", "by": "checksum"}})
+        self.assertIsNone(self.store.lookup(C))
+        self.assertEqual(set(edit.apply()), {C})
+        self.assertEqual(self.store.lookup(C)["status"], "found")
+        self.assertEqual(self.store.lookup(A)["status"], "not_found")
 
 
 if __name__ == "__main__":

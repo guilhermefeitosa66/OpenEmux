@@ -120,18 +120,18 @@ def lookup_one(rom, store, sync_settings, overwrite=False, quota=None, opener=No
     return changed, record
 
 
-def fetch_many(roms, store, sync_settings, should_cancel=None, progress=None, opener=None):
+def fetch_many(roms, sync_settings, should_cancel=None, progress=None, opener=None):
     """Ask about every game of ``roms`` for the bulk editor (issue 1029).
 
-    Unlike :func:`run_lookup`, no field is written: the answers come back as
-    ``{path: fields}`` for the editor to preview, and only each game's lookup
-    record (the app's own bookkeeping) is kept in ``store`` now. Returns
-    ``(fields_by_path, summary)``; the summary is :func:`run_lookup`'s, with
+    Unlike :func:`run_lookup`, nothing is written: the answers come back for
+    the editor to preview and keep on Apply. Returns ``(fields_by_path,
+    records_by_path, summary)``; the summary is :func:`run_lookup`'s, with
     ``filled`` the number of games with something to offer.
     """
     run = screenscraper.ScreenScraperRun()
     total = len(roms)
     found = {}
+    records = {}
     summary = {"done": 0, "total": total, "found": 0, "filled": 0, "cancelled": False}
     for rom in roms:
         if should_cancel and should_cancel():
@@ -140,7 +140,7 @@ def fetch_many(roms, store, sync_settings, should_cancel=None, progress=None, op
         if run.closed:
             break
         fields, record = fetch_fields(rom, sync_settings, quota=run, opener=opener)
-        store.merge_lookup(rom["path"], {}, lookup=record)
+        records[str(rom["path"])] = record
         summary["done"] += 1
         if record["status"] == LOOKUP_FOUND:
             summary["found"] += 1
@@ -158,7 +158,7 @@ def fetch_many(roms, store, sync_settings, should_cancel=None, progress=None, op
         summary["cancelled"],
         summary["problem"],
     )
-    return found, summary
+    return found, records, summary
 
 
 def run_lookup(roms, store, sync_settings, should_cancel=None, progress=None, opener=None):

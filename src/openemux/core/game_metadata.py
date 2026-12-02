@@ -229,31 +229,58 @@ class MetadataStore:
         """``{path: fields}`` of ``paths`` as they are now (the undo of a batch)."""
         return {str(path): self.get(path) for path in paths}
 
-    def set_many(self, fields_by_path):
-        """Replace the fields of many games in one save (the bulk editor).
+    def revive(self, paths):
+        """``paths`` are in the library now: a game deleted earlier in this
+        session and added back is editable again (the bulk editor's selection)."""
+        with self._lock:
+            self._gone.difference_update(str(path) for path in paths)
 
-        Like :meth:`set_fields` for each game, lookup records kept, but one
-        write and one revision for the whole batch. A game renamed or deleted
-        since the batch was planned is skipped. Returns the paths written.
+    def update_many(self, changes_by_path, lookups=None):
+        """Change some fields of many games in one save (the bulk editor).
+
+        ``changes_by_path`` is ``{path: {field: value}}``: only those fields
+        are touched, over what each game holds *now* (an empty value removes
+        the field), so a value written meanwhile by a lookup or the one-game
+        dialog survives. ``lookups`` is ``{path: record}``, lookup records to
+        keep. A game renamed or deleted since is skipped. One write and one
+        revision for the whole batch; returns the paths whose fields changed.
         """
         written = []
+        lookups = lookups or {}
+        dirty = False
         with self._lock:
-            for path, fields in fields_by_path.items():
+            for path in set(changes_by_path) | set(lookups):
                 key = str(path)
                 if key in self._gone:
                     continue
-                cleaned = clean_fields(fields)
-                lookup = (self._entries.get(key) or {}).get(LOOKUP_KEY)
-                if lookup:
-                    cleaned[LOOKUP_KEY] = lookup
-                if cleaned:
-                    self._entries[key] = cleaned
-                elif self._entries.pop(key, None) is None:
+                entry = dict(self._entries.get(key) or {})
+                changed = False
+                for field, value in (changes_by_path.get(path) or {}).items():
+                    if field not in FIELDS:
+                        continue
+                    value = clean_value(field, value)
+                    if entry.get(field, "") == value:
+                        continue
+                    changed = True
+                    if value:
+                        entry[field] = value
+                    else:
+                        entry.pop(field, None)
+                record = _clean_lookup(lookups.get(path))
+                if record:
+                    entry[LOOKUP_KEY] = record
+                if not changed and not record:
                     continue
-                written.append(key)
-            if written:
+                if entry:
+                    self._entries[key] = entry
+                else:
+                    self._entries.pop(key, None)
+                dirty = True
+                if changed:
+                    written.append(key)
+            if dirty:
                 self._changed()
-        return written
+        return sorted(written)
 
     def merge_lookup(self, rom_path, fields, lookup=None, overwrite=False):
         """Fold a lookup's answer into a game; returns the fields it changed.

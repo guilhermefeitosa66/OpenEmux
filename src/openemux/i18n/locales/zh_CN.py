@@ -1491,4 +1491,5 @@ TRANSLATIONS = {
     "toast.bulk_metadata.applied": "已更改 {count} 个游戏的元数据",
     "toast.bulk_metadata.undo": "撤销",
     "toast.bulk_metadata.undone": "已撤销元数据更改",
+    "toast.bulk_metadata.none": "没有游戏被更改：它们在此期间被重命名或删除了",
 }

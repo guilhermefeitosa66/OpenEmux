@@ -119,8 +119,8 @@ class FetchManyTests(StoreTestCase):
         answers = iter([({"title": "T", "developer": "A"}, "checksum", "ok"), ({}, None, "not_found")])
         progress = []
         with patch.object(screenscraper, "lookup_game_metadata", side_effect=lambda *a, **k: next(answers)):
-            found, summary = metadata_lookup.fetch_many(
-                [rom("A"), rom("B")], self.store, ON, progress=lambda done, total: progress.append((done, total))
+            found, records, summary = metadata_lookup.fetch_many(
+                [rom("A"), rom("B")], ON, progress=lambda done, total: progress.append((done, total))
             )
         self.assertEqual(found, {rom("A")["path"]: {"developer": "A"}})
         self.assertEqual(progress, [(1, 2), (2, 2)])
@@ -128,14 +128,14 @@ class FetchManyTests(StoreTestCase):
             summary,
             {"done": 2, "total": 2, "found": 1, "filled": 1, "cancelled": False, "problem": None},
         )
-        # No field written; each game's lookup record kept.
-        self.assertEqual(self.store.get(rom("A")["path"]), {})
-        self.assertEqual(self.store.lookup(rom("A")["path"])["status"], "found")
-        self.assertEqual(self.store.lookup(rom("B")["path"])["status"], "not_found")
+        self.assertEqual(records[rom("A")["path"]]["status"], "found")
+        self.assertEqual(records[rom("B")["path"]]["status"], "not_found")
+        # Nothing written, not even the records: the editor keeps them on Apply.
+        self.assertNotIn(rom("A")["path"], self.store)
 
     def test_cancel_and_latch_stop_it(self):
         with patch.object(screenscraper, "lookup_game_metadata") as call:
-            found, summary = metadata_lookup.fetch_many([rom("A")], self.store, ON, should_cancel=lambda: True)
+            found, _records, summary = metadata_lookup.fetch_many([rom("A")], ON, should_cancel=lambda: True)
         call.assert_not_called()
         self.assertEqual(found, {})
         self.assertTrue(summary["cancelled"])
@@ -145,7 +145,7 @@ class FetchManyTests(StoreTestCase):
             return {}, None, screenscraper.STATUS_QUOTA
 
         with patch.object(screenscraper, "lookup_game_metadata", side_effect=answer) as call:
-            _found, summary = metadata_lookup.fetch_many([rom("A"), rom("B")], self.store, ON)
+            _found, _records, summary = metadata_lookup.fetch_many([rom("A"), rom("B")], ON)
         self.assertEqual(call.call_count, 1)
         self.assertEqual(summary["problem"], screenscraper.PROBLEM_QUOTA)
 

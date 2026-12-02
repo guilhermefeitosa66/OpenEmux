@@ -51,32 +51,46 @@ class BulkStoreTests(unittest.TestCase):
         self.path = Path(self._tmp.name) / "game_metadata.json"
         self.store = MetadataStore(self.path)
 
-    def test_set_many_writes_once_and_keeps_lookups(self):
+    def test_update_many_touches_only_the_given_fields_in_one_save(self):
         other = "/roms/GBA/Other.gba"
         gone = "/roms/GBA/Gone.gba"
+        quiet = "/roms/GBA/Quiet.gba"
         self.store.merge_lookup(ROM, {"region": "USA"}, lookup={"status": "found", "by": "name"})
         self.store.set_fields(other, {"developer": "A"})
         self.store.forget(gone)
         revision = self.store.revision
         with mock.patch.object(self.store, "save", wraps=self.store.save) as save:
-            written = self.store.set_many({
-                ROM: {"developer": "B"},
-                other: {},
-                gone: {"developer": "C"},
-                "/roms/GBA/Never.gba": {},
-            })
+            written = self.store.update_many(
+                {
+                    ROM: {"developer": " B ", "evil": "x"},
+                    other: {"developer": ""},
+                    gone: {"developer": "C"},
+                    "/roms/GBA/Never.gba": {"region": ""},
+                },
+                lookups={quiet: {"status": "not_found"}, gone: {"status": "found"}},
+            )
         save.assert_called_once()
-        self.assertEqual(written, [ROM, other])
+        self.assertEqual(written, sorted([ROM, other]))
         self.assertEqual(self.store.revision, revision + 1)
-        self.assertEqual(self.store.get(ROM), {"developer": "B"})
+        # The region the lookup wrote is not in the batch: it stays.
+        self.assertEqual(self.store.get(ROM), {"developer": "B", "region": "USA"})
         self.assertEqual(self.store.lookup(ROM)["status"], "found")
         self.assertNotIn(other, self.store)
         self.assertNotIn(gone, self.store)
+        self.assertEqual(self.store.get(quiet), {})
+        self.assertEqual(self.store.lookup(quiet)["status"], "not_found")
 
     def test_nothing_to_write_saves_nothing(self):
-        self.assertEqual(self.store.set_many({ROM: {}}), [])
+        self.assertEqual(self.store.update_many({ROM: {"region": ""}}), [])
+        self.assertEqual(self.store.update_many({}, lookups={ROM: {"status": "bogus"}}), [])
         self.assertEqual(self.store.revision, 0)
         self.assertFalse(self.path.exists())
+
+    def test_revive_makes_a_deleted_path_editable_again(self):
+        self.store.forget(ROM)
+        self.assertEqual(self.store.update_many({ROM: {"region": "USA"}}), [])
+        self.store.revive([ROM])
+        self.assertEqual(self.store.update_many({ROM: {"region": "USA"}}), [ROM])
 
     def test_snapshot(self):
         self.store.set_fields(ROM, {"developer": "A"})

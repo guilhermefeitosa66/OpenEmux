@@ -1497,4 +1497,5 @@ TRANSLATIONS = {
     "toast.bulk_metadata.applied": "Metadata changed for {count} games",
     "toast.bulk_metadata.undo": "Undo",
     "toast.bulk_metadata.undone": "Metadata change undone",
+    "toast.bulk_metadata.none": "No game changed: they were renamed or deleted meanwhile",
 }
