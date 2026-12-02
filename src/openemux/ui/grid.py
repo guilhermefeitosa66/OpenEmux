@@ -1411,10 +1411,9 @@ class RomGrid(Gtk.GridView):
         Opening at once would put the modal dialog under the second click of
         a double-click, which is the quick way to play (issue 1040). So the
         click waits for the system's double-click time; a launch in between
-        cancels it, and a click on another game replaces it.
+        cancels it, and a click on another game replaces it. The card only
+        calls this for a game it is showing.
         """
-        if rom is None:
-            return
         self.cancel_pending_open()
         self._pending_open = GLib.timeout_add(
             double_click_time_ms(), self._open_pending, rom
