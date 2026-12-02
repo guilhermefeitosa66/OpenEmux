@@ -80,6 +80,24 @@ KEYS_URL = "https://retroachievements.org/controlpanel.php"
 
 #: What to say when a picked bezel image is refused, per
 #: ``bezels.validate_png`` error key (issue #507).
+#: The pages, in sidebar order: name, title key, icon. Each one is an empty
+#: shell until it is first shown (issue 1047): building all seven up front
+#: held the click on Settings for ~400 ms.
+PAGES = (
+    ("library", "prefs.page.library", "folder-symbolic"),
+    ("bios", "prefs.page.bios", "media-floppy-symbolic"),
+    ("input", "prefs.page.input", "input-gaming-symbolic"),
+    ("video", "prefs.page.video", "applications-graphics-symbolic"),
+    ("cores", "prefs.page.cores", "application-x-executable-symbolic"),
+    ("system", "prefs.page.system", "applications-system-symbolic"),
+    ("agents", "prefs.page.agents", "utilities-terminal-symbolic"),
+)
+
+#: How long after the dialog appears the pages nobody opened yet start being
+#: built in the background: past the open animation, so they never cost it a
+#: frame, and soon enough that the search finds their rows.
+BACKGROUND_BUILD_DELAY_MS = 300
+
 _BEZEL_ERROR_TOASTS = {
     "not_png": "toast.bezels.not_png",
     "too_small": "toast.bezels.too_small",
@@ -88,9 +106,13 @@ _BEZEL_ERROR_TOASTS = {
 
 
 class OpenEmuxPreferences(Adw.PreferencesDialog):
-    """Settings dialog. Instantiated fresh each time it is opened."""
+    """Settings dialog. Instantiated fresh each time it is opened.
 
-    def __init__(self, window):
+    Only the page it opens on is built right away; the others are built the
+    first time they are shown, or in the background once the dialog is up.
+    """
+
+    def __init__(self, window, page=None):
         super().__init__()
         self.win = window
         self.config = window.config_manager
@@ -125,8 +147,10 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._held_reader_port = None
         self._active_root = None
         self._active_handler = 0
-        # Filled once the pages are built; the page signals can fire before.
+        # Filled once the shells exist; the page signals can fire before.
         self._pages = {}
+        self._built = set()
+        self._background_source = 0
 
         self._key_controller = Gtk.EventControllerKey()
         self._key_controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -141,6 +165,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         # Never leave a reader thread behind -- nor the window stuck in
         # exclusive-capture mode -- when the dialog goes away.
         self.connect("closed", lambda _d: self._on_closed())
+        # A page is built the moment it is shown -- before the handler below,
+        # which reads the input page's widgets once it is the visible one.
+        self.connect("notify::visible-page", lambda *_a: self._ensure_visible_page())
         # The pad is read for the drawing only while the input page is what
         # the user is looking at: every way in or out of that passes here.
         self.connect("notify::visible-page", lambda *_a: self._sync_held_reader())
@@ -148,23 +175,70 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self.connect("unmap", lambda _d: self._on_unmapped())
 
         # Kept by name so a caller can open the dialog straight on one of
-        # them -- the header's controller button lands on "input".
-        self._pages = {
-            "library": self._build_library_page(),
-            "bios": self._build_bios_page(),
-            "input": self._build_input_page(),
-            "video": self._build_video_page(),
-            "cores": self._build_cores_page(),
-            "system": self._build_system_page(),
-            "agents": self._build_agents_page(),
-        }
-        for page in self._pages.values():
-            self.add(page)
+        # them -- the header's controller button lands on "input". Every
+        # shell is in the sidebar from the first frame, title and icon.
+        for name, title_key, icon_name in PAGES:
+            shell = Adw.PreferencesPage(title=self.t(title_key), icon_name=icon_name)
+            self._pages[name] = shell
+            self.add(shell)
+        first = page if page in self._pages else PAGES[0][0]
+        self._ensure_page(first)
+        self.set_visible_page(self._pages[first])
+
+    # ----- lazy pages (issue 1047) ------------------------------------------
+    def _ensure_page(self, name):
+        """Build ``name``'s page into its shell, once."""
+        if name in self._built:
+            return
+        self._built.add(name)
+        getattr(self, f"_build_{name}_page")()
+
+    def ensure_all_pages(self):
+        """Build every page not built yet."""
+        for name, _title, _icon in PAGES:
+            self._ensure_page(name)
+
+    def _ensure_visible_page(self):
+        if len(self._pages) < len(PAGES):
+            # Still adding the shells: the first one added becomes visible on
+            # its own, and it need not be the page the dialog opens on.
+            return
+        visible = self.get_visible_page()
+        for name, shell in self._pages.items():
+            if shell is visible:
+                self._ensure_page(name)
+                return
+
+    def _start_background_build(self):
+        """Once the dialog is up, build the rest, one page per idle turn.
+
+        One at a time and at low priority, so input and drawing go first; the
+        dialog's search only finds rows that exist, which is why they are
+        built at all before anybody opens them.
+        """
+        self._background_source = GLib.idle_add(
+            self._build_next_page, priority=GLib.PRIORITY_LOW
+        )
+        return False
+
+    def _build_next_page(self):
+        for name, _title, _icon in PAGES:
+            if name not in self._built:
+                self._ensure_page(name)
+                return True
+        self._background_source = 0
+        return False
+
+    def _stop_background_build(self):
+        if self._background_source:
+            GLib.source_remove(self._background_source)
+            self._background_source = 0
 
     def show_page(self, name):
         """Open on a named page. Unknown names leave the dialog as it is."""
         page = self._pages.get(name)
         if page is not None:
+            self._ensure_page(name)
             self.set_visible_page(page)
 
     def select_input_console(self, console_id):
@@ -174,11 +248,13 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         context menu, the console the user right-clicked is the one they mean.
         Setting it emits notify::selected, which rebuilds the rows.
         """
+        self._ensure_page("input")
         if console_id in self._console_ids:
             self._console_combo.set_selected(self._console_ids.index(console_id))
 
     # ----- shared helpers -------------------------------------------------
     def _on_closed(self):
+        self._stop_background_build()
         self._stop_gamepad_reader()
         self._stop_held_reader()
         self._set_exclusive_input(False)
@@ -190,9 +266,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- Library page ---------------------------------------------------
     def _build_library_page(self):
-        page = Adw.PreferencesPage(
-            title=self.t("prefs.page.library"), icon_name="folder-symbolic"
-        )
+        page = self._pages["library"]
 
         folder_group = Adw.PreferencesGroup(title=self.t("prefs.group.roms_folder"))
         self._roms_path_row = Adw.ActionRow(
@@ -542,9 +616,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- BIOS page ------------------------------------------------------
     def _build_bios_page(self):
-        page = Adw.PreferencesPage(
-            title=self.t("prefs.page.bios"), icon_name="media-floppy-symbolic"
-        )
+        page = self._pages["bios"]
         self._bios_group = Adw.PreferencesGroup(
             title=self.t("settings.bios.title"),
             description=GLib.markup_escape_text(self.t("bios.instructions")),
@@ -636,6 +708,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     def show_bios_console(self, console_id):
         """Open ``console_id``'s row on the BIOS page, for the page banner."""
+        self._ensure_page("bios")
         for row in getattr(self, "_bios_rows", []):
             if getattr(row, "_bios_console", None) == console_id:
                 row.set_expanded(True)
@@ -842,9 +915,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- Input page -----------------------------------------------------
     def _build_input_page(self):
-        page = Adw.PreferencesPage(
-            title=self.t("prefs.page.input"), icon_name="input-gaming-symbolic"
-        )
+        page = self._pages["input"]
 
         # Bindings reach RetroArch only through the --appendconfig file
         # written at spawn, so a remap only lands in a running game via the
@@ -1476,9 +1547,10 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         return root is None or root.is_active()
 
     def _lights_keys(self):
+        # The page first: until it is shown, the input page may not be built.
         return (
-            self._current_device() == "keyboard"
-            and self.get_visible_page() is self._pages.get("input")
+            self.get_visible_page() is self._pages.get("input")
+            and self._current_device() == "keyboard"
         )
 
     def _is_typing(self):
@@ -1544,8 +1616,13 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 "notify::is-active", lambda *_a: self._sync_held_reader()
             )
         self._sync_held_reader()
+        if not self._background_source and len(self._built) < len(PAGES):
+            self._background_source = GLib.timeout_add(
+                BACKGROUND_BUILD_DELAY_MS, self._start_background_build
+            )
 
     def _on_unmapped(self):
+        self._stop_background_build()
         if self._active_root is not None:
             self._active_root.disconnect(self._active_handler)
             self._active_root = None
@@ -1907,9 +1984,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- Video / Shaders page ------------------------------------------
     def _build_video_page(self):
-        page = Adw.PreferencesPage(
-            title=self.t("prefs.page.video"), icon_name="applications-graphics-symbolic"
-        )
+        page = self._pages["video"]
 
         appearance = Adw.PreferencesGroup(title=self.t("prefs.group.appearance"))
         # The cartridge frame is one of the view modes now, so this row mirrors
@@ -2265,9 +2340,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- Cores page -----------------------------------------------------
     def _build_cores_page(self):
-        page = Adw.PreferencesPage(
-            title=self.t("prefs.page.cores"), icon_name="application-x-executable-symbolic"
-        )
+        page = self._pages["cores"]
         group = Adw.PreferencesGroup(
             title=self.t("prefs.group.cores"),
             description=self.t("prefs.group.cores.description"),
@@ -2437,9 +2510,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- System page ----------------------------------------------------
     def _build_system_page(self):
-        page = Adw.PreferencesPage(
-            title=self.t("prefs.page.system"), icon_name="applications-system-symbolic"
-        )
+        page = self._pages["system"]
 
         lang_group = Adw.PreferencesGroup(title=self.t("prefs.group.language"))
         self._locale_ids = list(SUPPORTED_LOCALES)
@@ -2683,7 +2754,13 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         return page
 
     def set_core_job_running(self, running):
-        """Show the Verify cores row busy, or ready, for the window's repair."""
+        """Show the Verify cores row busy, or ready, for the window's repair.
+
+        Before the System page is built there is no row: building it reads
+        the window's state then.
+        """
+        if "system" not in self._built:
+            return
         row = self._verify_cores_row
         row.set_sensitive(not running)
         row.set_activatable(not running)
@@ -2975,9 +3052,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
     AGENTS_DOCS_URL = "https://github.com/guilhermefeitosa66/OpenEmux/blob/main/docs/MCP.md"
 
     def _build_agents_page(self):
-        page = Adw.PreferencesPage(
-            title=self.t("prefs.page.agents"), icon_name="utilities-terminal-symbolic"
-        )
+        page = self._pages["agents"]
         intro = Adw.PreferencesGroup(description=self.t("settings.agents.description"))
         self._agents_row = Adw.SwitchRow(
             title=self.t("settings.agents.allow.title"),

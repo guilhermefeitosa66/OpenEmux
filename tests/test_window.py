@@ -2439,6 +2439,15 @@ class TheDialogsAndMenusTests(WindowCase):
         dialog = self.win._preferences_dialog
         self.assertIs(dialog.get_visible_page(), dialog._pages["input"])
         self.assertEqual(dialog._current_console(), "FC")
+        # Only the page it lands on is built (issue 1047).
+        self.assertEqual(dialog._built, {"input"})
+
+    def test_preferences_opened_on_the_bios_page_skip_the_library(self):
+        with mock.patch.object(window_module.OpenEmuxPreferences, "present"):
+            self.win._open_preferences(page="bios")
+        dialog = self.win._preferences_dialog
+        self.assertIs(dialog.get_visible_page(), dialog._pages["bios"])
+        self.assertNotIn("library", dialog._built)
 
     def test_the_welcome_tour_opens_on_demand(self):
         with mock.patch.object(window_module.WelcomeAssistant, "present") as present:

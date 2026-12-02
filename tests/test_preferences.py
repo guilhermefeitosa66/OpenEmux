@@ -40,6 +40,17 @@ if HAVE_DISPLAY:
     from openemux.ui.preferences import OpenEmuxPreferences
 
 
+def _built_preferences(window, **kwargs):
+    """The dialog with every page built, as these tests read the widgets.
+
+    The dialog builds its pages lazily (issue 1047); the tests of that are
+    `LazyPagesTests`, everything else checks what a built page does.
+    """
+    dialog = OpenEmuxPreferences(window, **kwargs)
+    dialog.ensure_all_pages()
+    return dialog
+
+
 class _Core:
     def __init__(self, filename, display_name):
         self.filename = filename
@@ -167,7 +178,7 @@ class _PreferencesCase(unittest.TestCase):
         self.config = ConfigManager(self.tmp / "config.yaml")
         self.config.set_roms_path(str(self.tmp / "roms"))
         self.win = _Window(self.config)
-        self.prefs = OpenEmuxPreferences(self.win)
+        self.prefs = _built_preferences(self.win)
 
     def called(self, name):
         return [call for call in self.win.calls if call[0] == name]
@@ -215,7 +226,7 @@ class TheDialogOpensOnEverythingItOwnsTests(_PreferencesCase):
         # Issue #768. Off a portable install (this run) there is none.
         group = Adw.PreferencesGroup(title="Portable")
         with mock.patch.object(prefs_module.PortableImportGroup, "build", return_value=group):
-            prefs = OpenEmuxPreferences(self.win)
+            prefs = _built_preferences(self.win)
         self.assertIs(group.get_ancestor(Adw.PreferencesPage), prefs._pages["system"])
 
     def test_a_toast_reaches_the_dialog(self):
@@ -732,7 +743,7 @@ class TheInputPageSelectorsTests(_PreferencesCase):
 
     def test_a_window_showing_no_console_falls_back_to_the_first(self):
         self.win.current_console = None
-        prefs = OpenEmuxPreferences(self.win)
+        prefs = _built_preferences(self.win)
         self.assertEqual(prefs._current_console(), prefs._console_ids[0])
 
     def test_an_impossible_combo_index_falls_back_rather_than_raising(self):
@@ -2083,7 +2094,7 @@ class TheCoresPageTests(_PreferencesCase):
         catalog = self.win.core_catalog
         catalog.downloadable = {"SFC": [_Core("pokedaisy_libretro.so", "PokeDaisy · download")]}
         catalog.names = {"pokedaisy_libretro.so": "PokeDaisy"}
-        self.prefs = OpenEmuxPreferences(self.win)
+        self.prefs = _built_preferences(self.win)
         return self._core_row("SFC")
 
     def test_an_optional_core_is_offered_after_the_installed_ones(self):
@@ -2263,7 +2274,7 @@ class TheSystemPageTests(_PreferencesCase):
         self.assertFalse(self.prefs._translucent_bar_row.get_active())
         self.prefs._translucent_bar_row.set_active(True)
         self.assertTrue(self.config.get_ui_settings()["translucent_game_bar"])
-        prefs = prefs_module.OpenEmuxPreferences(self.win)
+        prefs = _built_preferences(self.win)
         self.assertTrue(prefs._translucent_bar_row.get_active())
 
     def test_the_controller_label_family_and_the_swap_are_stored(self):
@@ -2274,7 +2285,7 @@ class TheSystemPageTests(_PreferencesCase):
         self.prefs._swap_confirm_row.set_active(True)
         self.assertTrue(self.config.get_swap_confirm_cancel())
         self.assertEqual(len(self.called("apply_controller_preferences")), 2)
-        prefs = prefs_module.OpenEmuxPreferences(self.win)
+        prefs = _built_preferences(self.win)
         self.assertEqual(prefs._glyph_family_row.get_selected(), 2)
         self.assertTrue(prefs._swap_confirm_row.get_active())
 
@@ -2285,7 +2296,7 @@ class TheSystemPageTests(_PreferencesCase):
         self.prefs._auto_resume_row.set_active(True)
         self.assertTrue(self.config.get_auto_resume())
         self.assertTrue(self.called("_reload_current_page"))
-        prefs = prefs_module.OpenEmuxPreferences(self.win)
+        prefs = _built_preferences(self.win)
         self.assertTrue(prefs._auto_resume_row.get_active())
 
     def test_the_start_fullscreen_switch_is_stored(self):
@@ -2293,7 +2304,7 @@ class TheSystemPageTests(_PreferencesCase):
         self.assertFalse(self.prefs._start_fullscreen_row.get_active())
         self.prefs._start_fullscreen_row.set_active(True)
         self.assertTrue(self.config.get_ui_settings()["start_games_fullscreen"])
-        prefs = prefs_module.OpenEmuxPreferences(self.win)
+        prefs = _built_preferences(self.win)
         self.assertTrue(prefs._start_fullscreen_row.get_active())
 
     def test_the_log_panel_switch_is_applied_by_the_window(self):
@@ -2304,7 +2315,7 @@ class TheSystemPageTests(_PreferencesCase):
 
     def test_the_log_panel_switch_starts_where_the_setting_is(self):
         self.config.set_show_log_panel(True)
-        prefs = prefs_module.OpenEmuxPreferences(self.win)
+        prefs = _built_preferences(self.win)
         self.assertTrue(prefs._log_panel_row.get_active())
 
     def test_report_a_bug_opens_the_dialog(self):
@@ -2327,7 +2338,7 @@ class TheSystemPageTests(_PreferencesCase):
         self.assertEqual(len(self.called("_open_welcome")), 1)
 
     def _bootstrap_subtitle(self):
-        prefs = OpenEmuxPreferences(self.win)
+        prefs = _built_preferences(self.win)
         subtitles = [
             row.get_subtitle()
             for row in _walk(prefs._pages["system"])
@@ -2371,7 +2382,7 @@ class TheSystemPageTests(_PreferencesCase):
 
     def test_it_is_hidden_inside_a_flatpak(self):
         with mock.patch.object(prefs_module, "is_running_in_flatpak", return_value=True):
-            prefs = OpenEmuxPreferences(self.win)
+            prefs = _built_preferences(self.win)
         self.assertFalse(prefs._verify_cores_row.get_visible())
 
     def test_a_running_check_turns_the_row_busy_and_back(self):
@@ -2388,7 +2399,7 @@ class TheSystemPageTests(_PreferencesCase):
 
     def test_reopened_mid_check_it_opens_busy(self):
         self.win._core_repair_running = True
-        prefs = OpenEmuxPreferences(self.win)
+        prefs = _built_preferences(self.win)
         self.assertFalse(prefs._verify_cores_row.get_sensitive())
 
 
@@ -2401,7 +2412,7 @@ class TheBigPictureGroupTests(_PreferencesCase):
         self.assertEqual(self.prefs._big_picture_text_size_row.get_value(), 100)
         self.config.set_big_picture_start(True)
         self.config.set_big_picture_text_size(120)
-        prefs = OpenEmuxPreferences(self.win)
+        prefs = _built_preferences(self.win)
         self.assertTrue(prefs._big_picture_start_row.get_active())
         self.assertEqual(prefs._big_picture_text_size_row.get_value(), 120)
         self.assertIs(
@@ -2499,7 +2510,7 @@ class TheAchievementsAccountTests(_PreferencesCase):
 
         self.assertNotIn(SORT_ACHIEVEMENTS, self.prefs._sort_orders)
         self.win.achievements.on = True
-        self.assertIn(SORT_ACHIEVEMENTS, OpenEmuxPreferences(self.win)._sort_orders)
+        self.assertIn(SORT_ACHIEVEMENTS, _built_preferences(self.win)._sort_orders)
 
     def test_a_rejected_sign_in_reports_the_reason_and_re_arms_the_button(self):
         self.prefs._cheevos_sign_in.set_sensitive(False)
@@ -2589,7 +2600,7 @@ class BezelRowsTests(_PreferencesCase):
         self.select("MD", "simple")
         self.assertEqual(self.config.get_bezel_for_console("MD"), "simple")
         self.assertEqual(
-            OpenEmuxPreferences(self.win)._bezel_rows["MD"].get_selected(), 1)
+            _built_preferences(self.win)._bezel_rows["MD"].get_selected(), 1)
         self.select("MD", "none")
         self.assertEqual(self.config.get_bezel_for_console("MD"), "none")
 
@@ -2628,14 +2639,14 @@ class BezelRowsTests(_PreferencesCase):
     def test_custom_again_reuses_the_stored_image_without_asking(self):
         self.config.set_custom_bezel("PS", self.png())
         self.config.set_bezel_for_console("PS", "none")
-        prefs = OpenEmuxPreferences(self.win)
+        prefs = _built_preferences(self.win)
         prefs._bezel_rows["PS"].set_selected(2)
         self.assertEqual(self.dialogs, [])
         self.assertEqual(self.config.get_bezel_for_console("PS"), "custom")
 
     def test_the_button_opens_the_picker_for_another_image(self):
         self.config.set_custom_bezel("PS", self.png())
-        prefs = OpenEmuxPreferences(self.win)
+        prefs = _built_preferences(self.win)
         prefs._bezel_rows["PS"]._bezel_button.emit("clicked")
         self.dialogs[0].open.assert_called_once()
 
@@ -2777,6 +2788,158 @@ class SaveBackupTests(_PreferencesCase):
         )
         self.assertEqual(self.toasts(), ["toast.saves.imported"])
 
+
+@needs_display
+class LazyPagesTests(_PreferencesCase):
+    """Only the page the dialog opens on is built up front (issue 1047)."""
+
+    def setUp(self):
+        super().setUp()
+        self.prefs = OpenEmuxPreferences(self.win)
+
+    def built(self):
+        return set(self.prefs._built)
+
+    def pump(self, seconds=0.2):
+        context = GLib.MainContext.default()
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            context.iteration(False)
+
+    def test_only_the_library_is_built_and_every_page_is_in_the_sidebar(self):
+        self.assertEqual(self.built(), {"library"})
+        self.assertEqual(list(self.prefs._pages), [name for name, _t, _i in prefs_module.PAGES])
+        for name, title_key, icon in prefs_module.PAGES:
+            shell = self.prefs._pages[name]
+            self.assertEqual(shell.get_title(), title_key)
+            self.assertEqual(shell.get_icon_name(), icon)
+        self.assertIs(self.prefs.get_visible_page(), self.prefs._pages["library"])
+
+    def test_opening_on_a_page_builds_that_page_alone(self):
+        prefs = OpenEmuxPreferences(self.win, page="input")
+        self.assertEqual(prefs._built, {"input"})
+        self.assertIs(prefs.get_visible_page(), prefs._pages["input"])
+
+    def test_an_unknown_page_opens_on_the_library(self):
+        prefs = OpenEmuxPreferences(self.win, page="nowhere")
+        self.assertEqual(prefs._built, {"library"})
+        self.assertIs(prefs.get_visible_page(), prefs._pages["library"])
+
+    def test_showing_a_page_builds_it_once(self):
+        with mock.patch.object(
+            OpenEmuxPreferences, "_build_cores_page", autospec=True
+        ) as build:
+            self.prefs.set_visible_page(self.prefs._pages["cores"])
+            self.prefs.show_page("cores")
+            self.prefs._ensure_page("cores")
+        build.assert_called_once_with(self.prefs)
+        self.assertIn("cores", self.built())
+
+    def test_show_page_builds_the_page_and_ignores_unknown_names(self):
+        self.prefs.show_page("video")
+        self.assertIn("video", self.built())
+        self.assertIs(self.prefs.get_visible_page(), self.prefs._pages["video"])
+        self.prefs.show_page("nowhere")
+        self.assertIs(self.prefs.get_visible_page(), self.prefs._pages["video"])
+
+    def test_a_visible_page_that_is_no_shell_builds_nothing(self):
+        with mock.patch.object(self.prefs, "get_visible_page", return_value=None):
+            self.prefs._ensure_visible_page()
+        self.assertEqual(self.built(), {"library"})
+
+    def test_pointing_the_input_page_at_a_console_builds_it_first(self):
+        self.prefs.select_input_console("FC")
+        self.assertIn("input", self.built())
+        self.assertEqual(self.prefs._current_console(), "FC")
+
+    def test_opening_a_bios_row_builds_the_bios_page_first(self):
+        self.prefs.show_bios_console("PS")
+        self.assertIn("bios", self.built())
+
+    def test_the_core_job_state_waits_for_the_system_page(self):
+        self.prefs.set_core_job_running(True)
+        self.assertFalse(hasattr(self.prefs, "_verify_cores_row"))
+        self.win._core_repair_running = True
+        self.prefs.show_page("system")
+        self.assertFalse(self.prefs._verify_cores_row.get_sensitive())
+
+    def test_a_key_on_another_page_never_reads_the_unbuilt_input_page(self):
+        self.assertFalse(self.prefs._lights_keys())
+        self.assertFalse(self.prefs._light_key(Gdk.KEY_a, 38, 0))
+        self.assertNotIn("input", self.built())
+
+    def test_the_rest_is_built_in_the_background_once_the_dialog_is_up(self):
+        with mock.patch.object(prefs_module.GLib, "timeout_add", return_value=41) as later:
+            self.prefs._on_mapped()
+            self.prefs._on_mapped()  # mapped again: still one timer
+        later.assert_called_once_with(
+            prefs_module.BACKGROUND_BUILD_DELAY_MS, self.prefs._start_background_build
+        )
+        self.prefs._background_source = 0
+        self.assertFalse(self.prefs._start_background_build())
+        self.assertTrue(self.prefs._background_source)
+        deadline = time.monotonic() + 10
+        while self.prefs._background_source and time.monotonic() < deadline:
+            GLib.MainContext.default().iteration(False)
+        self.assertEqual(self.built(), {name for name, _t, _i in prefs_module.PAGES})
+        self.assertEqual(self.prefs._background_source, 0)
+
+    def test_a_dialog_with_every_page_built_schedules_nothing(self):
+        self.prefs.ensure_all_pages()
+        with mock.patch.object(prefs_module.GLib, "timeout_add") as later:
+            self.prefs._on_mapped()
+        later.assert_not_called()
+
+    def test_closing_mid_build_stops_the_background_build(self):
+        self.prefs._start_background_build()
+        self.prefs._on_closed()
+        self.assertEqual(self.prefs._background_source, 0)
+        self.pump()
+        self.assertEqual(self.built(), {"library"})
+        self.prefs._stop_background_build()  # nothing left to stop
+
+    def test_hiding_the_dialog_stops_the_background_build(self):
+        self.prefs._start_background_build()
+        self.prefs._on_unmapped()
+        self.assertEqual(self.prefs._background_source, 0)
+
+    def test_the_search_finds_rows_of_a_page_built_after_the_dialog(self):
+        # The dialog's search is over the rows the pages hold: a page built
+        # later has to show up in it, or the background build is pointless.
+        window = Gtk.Window()
+        self.addCleanup(window.destroy)
+        self.prefs.present(window)
+        self.pump()
+        self.prefs.ensure_all_pages()
+        search = [
+            button
+            for button in _find_widgets(self.prefs, Gtk.ToggleButton)
+            if button.get_icon_name() == "edit-find-symbolic"
+        ]
+        search[0].set_active(True)
+        self.pump()
+        entry = [e for e in _find_widgets(self.prefs, Gtk.SearchEntry) if e.get_mapped()][0]
+        # A title only the Agents page has, by its (untranslated) key.
+        entry.set_text("settings.agents.allow.title")
+        self.pump(0.5)
+        shown = [
+            label.get_label()
+            for label in _find_widgets(self.prefs, Gtk.Label)
+            if label.get_mapped()
+        ]
+        self.assertIn("settings.agents.allow.title", shown)
+        self.prefs.close()
+
+
+def _find_widgets(root, kind):
+    found = []
+    child = root.get_first_child()
+    while child is not None:
+        if isinstance(child, kind):
+            found.append(child)
+        found.extend(_find_widgets(child, kind))
+        child = child.get_next_sibling()
+    return found
 
 def _wait_for(predicate, timeout=5.0):
     """Block until a worker thread has reported back, or give up.

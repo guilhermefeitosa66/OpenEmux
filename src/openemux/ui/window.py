@@ -2312,9 +2312,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # Settings has a page set of its own in the couch layout.
             self.big_picture_shell.open_settings(page, console=console)
             return
-        self._preferences_dialog = OpenEmuxPreferences(self)
-        if page:
-            self._preferences_dialog.show_page(page)
+        # Built on the page it opens on, and only that one (issue 1047).
+        self._preferences_dialog = OpenEmuxPreferences(self, page=page)
         if console is not None:
             # Reached from a console's own context menu: the Input page would
             # otherwise open on whatever the library is showing, which is not
