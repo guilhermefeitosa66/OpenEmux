@@ -166,6 +166,7 @@ class ServerTests(_Live):
         server = BridgeServer(lambda r: {"ok": True}, self.config_dir, self.environ)
         conn = mock.MagicMock()
         conn.__enter__.return_value = conn
+        conn.poll.return_value = True
         conn.recv_bytes.return_value = encode({"a": 1})
         conn.send_bytes.side_effect = OSError("gone")
         server._serve(conn)

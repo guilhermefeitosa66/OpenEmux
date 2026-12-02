@@ -110,7 +110,10 @@ class AppCommandTests(unittest.TestCase):
         self.assertEqual(argv, ["py", "-m", "openemux.main"])
         self.assertEqual(options["stdout"], subprocess.DEVNULL)
         self.assertEqual(options["stdin"], subprocess.DEVNULL)
-        self.assertTrue(options["start_new_session"])
+        if launch.IS_WINDOWS:
+            self.assertIn("creationflags", options)
+        else:
+            self.assertTrue(options["start_new_session"])
 
 
 class ClientSetupTests(unittest.TestCase):

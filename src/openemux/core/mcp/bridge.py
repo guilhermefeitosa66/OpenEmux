@@ -42,6 +42,12 @@ MAX_MESSAGE = 16 * 1024 * 1024
 
 TOKEN_FILENAME = "token"
 
+#: How often a connection waiting for a request looks at the stop flag. It
+#: closes itself rather than being closed from another thread: on Windows the
+#: pipe instance it holds would otherwise keep the name taken, and the app
+#: could not listen again until the agent disconnected.
+POLL_SECONDS = 0.2
+
 
 def _tag(config_dir):
     digest = hashlib.sha256(str(Path(config_dir).resolve()).encode("utf-8"))
@@ -125,6 +131,7 @@ class BridgeServer:
         self._windows = windows
         self._listener = None
         self._thread = None
+        self._clients = []
         self._stopping = threading.Event()
         self._token = None
 
@@ -177,6 +184,9 @@ class BridgeServer:
         if self._thread is not None:
             self._thread.join(timeout=2)
             self._thread = None
+        clients, self._clients = self._clients, []
+        for thread in clients:
+            thread.join(timeout=2)
         log.info("AI agents: no longer listening")
 
     def _accept_loop(self, listener):
@@ -192,14 +202,18 @@ class BridgeServer:
             if self._stopping.is_set():
                 conn.close()
                 return
-            threading.Thread(
+            thread = threading.Thread(
                 target=self._serve, args=(conn,), name="agents-client", daemon=True
-            ).start()
+            )
+            self._clients = [t for t in self._clients if t.is_alive()] + [thread]
+            thread.start()
 
     def _serve(self, conn):
         with conn:
             while not self._stopping.is_set():
                 try:
+                    if not conn.poll(POLL_SECONDS):
+                        continue
                     data = conn.recv_bytes(MAX_MESSAGE)
                 except (EOFError, OSError):
                     return
