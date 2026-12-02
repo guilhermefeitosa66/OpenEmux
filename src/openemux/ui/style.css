@@ -38,16 +38,25 @@
 /* Dragging a console row into place (issue #386): the line it would land on,
    and the row that is travelling. Drawn with a box-shadow inset rather than a
    border, so the row keeps its height and the list below it does not jump. */
-.console-drop-above {
+.console-drop-above,
+.reorder-drop-above {
     box-shadow: inset 0 2px 0 0 @accent_bg_color;
 }
 
-.console-drop-below {
+.console-drop-below,
+.reorder-drop-below {
     box-shadow: inset 0 -2px 0 0 @accent_bg_color;
 }
 
-.console-row-dragging {
+.console-row-dragging,
+.reorder-dragging {
     opacity: 0.45;
+}
+
+/* The copy of a Preferences row that follows the pointer while it is dragged
+   into place (issue 1048). */
+.reorder-drag-icon {
+    box-shadow: 0 4px 14px alpha(black, 0.25);
 }
 
 /* The heading over each console's group on "All", "Favorites" and the

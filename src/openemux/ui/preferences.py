@@ -31,7 +31,7 @@ from openemux.core.config import (
     MAX_BIG_PICTURE_TEXT_SIZE,
     MIN_BIG_PICTURE_TEXT_SIZE,
 )
-from openemux.core.console_order import apply_console_order, move_console
+from openemux.core.console_order import apply_console_order
 from openemux.core.gamepad_backend import list_gamepads, make_capture_reader, make_held_reader
 from openemux.core.gamepad_reader import GAMEPAD_ERROR_KEYS, describe_token
 from openemux.core.library_view import SORT_ACHIEVEMENTS, SORT_ORDERS, VIEW_MODES
@@ -60,6 +60,7 @@ from openemux.core.input_tuning import INPUT_TUNING
 from openemux.core.shaders import normalize_shader_id, resolve_default_shader_id
 from openemux.core.mcp.launch import client_setups, package_kind, server_command
 from openemux.core.share.identity import default_device_name
+from openemux.ui.reorderable_rows import RowReorderer, install_autoscroll
 from openemux.ui.theme_picker import ThemePicker
 from openemux.ui.console_icons import console_icon
 from openemux.ui.controller_drawing import ControllerDrawing
@@ -256,16 +257,17 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         page.add(self._build_console_order_group())
         page.add(self._build_artwork_providers_group())
         page.add(self._build_screenscraper_group())
+        # Dragging a console past the rows the page shows (issue 1048).
+        self._library_autoscroll = install_autoscroll(page)
         return page
 
     # ----- Console order ---------------------------------------------------
     def _build_console_order_group(self):
-        """The sidebar's console order, for anyone who is not going to drag.
+        """The sidebar's console order, in one place (issue #386).
 
-        Drag-and-drop is unusable with a keyboard or a gamepad, and both drive
-        the sidebar -- so the arrangement is reachable here too (issue #386).
-        Same shape as the artwork providers above: one uniform row per console
-        with move up/down on the right.
+        Same shape as the artwork providers below: one uniform row per
+        console, a drag handle at its start and a "Move" menu at its end, and
+        Alt+Up / Alt+Down on a focused row (issue 1048, ``RowReorderer``).
 
         The list is the *arrangement*, not the library: a console the stored
         order knows keeps its row even with no games right now, because that
@@ -273,7 +275,13 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         """
         self._console_order_group = Adw.PreferencesGroup(
             title=self.t("prefs.group.console_order"),
-            description=self.t("prefs.console_order.description"),
+            description=self.t("prefs.console_order.description.drag"),
+        )
+        self._console_reorderer = RowReorderer(
+            self.t,
+            "console",
+            lambda: self._console_order_list()[0],
+            self._apply_console_order,
         )
         restore = Gtk.Button(label=self.t("prefs.console_order.restore"))
         restore.set_valign(Gtk.Align.CENTER)
@@ -296,6 +304,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         for row in self._console_order_rows:
             self._console_order_group.remove(row)
         self._console_order_rows = []
+        self._console_reorderer.reset()
         consoles, present = self._console_order_list()
         if not consoles:
             row = Adw.ActionRow(
@@ -317,31 +326,18 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             title=f"{console} - {get_system_display_name(console)}",
             subtitle="" if has_games else self.t("prefs.console_order.no_games"),
         )
-        row.add_prefix(console_icon(console))
-
-        up = Gtk.Button(icon_name="go-up-symbolic")
-        up.set_tooltip_text(self.t("sidebar.move_up"))
-        up.set_valign(Gtk.Align.CENTER)
-        up.add_css_class("flat")
-        up.set_sensitive(index > 0)
-        up.connect("clicked", lambda _b, c=console: self._move_console(c, -1))
-        row.add_suffix(up)
-
-        down = Gtk.Button(icon_name="go-down-symbolic")
-        down.set_tooltip_text(self.t("sidebar.move_down"))
-        down.set_valign(Gtk.Align.CENTER)
-        down.add_css_class("flat")
-        down.set_sensitive(index < count - 1)
-        down.connect("clicked", lambda _b, c=console: self._move_console(c, +1))
-        row.add_suffix(down)
+        self._console_reorderer.install(
+            row, console, index, count, icon=lambda c=console: console_icon(c)
+        )
         return row
 
-    def _move_console(self, console, delta):
-        consoles, _ = self._console_order_list()
-        moved = move_console(consoles, console, delta)
-        if moved == consoles:
-            return
-        self.win.reorder_consoles(moved)
+    def _apply_console_order(self, order, _moved):
+        """Store a dragged or moved arrangement; the sidebar follows at once.
+
+        The list here is the whole arrangement -- the consoles with games and
+        the ones the stored order remembers -- so it is stored as it is.
+        """
+        self.win.reorder_consoles(order)
         self._rebuild_console_order_rows()
 
     def _restore_console_order(self):
@@ -353,13 +349,20 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
     def _build_artwork_providers_group(self):
         """The ordered provider list (issue #76).
 
-        One uniform row per provider so the right-side controls line up:
-        move up/down first, then the enable switch. No per-kind options: an
-        enabled provider fetches every artwork kind it serves.
+        One uniform row per provider so the right-side controls line up: a
+        drag handle at the start, then the enable switch and the "Move" menu
+        (issue 1048). No per-kind options: an enabled provider fetches every
+        artwork kind it serves.
         """
         self._providers_group = Adw.PreferencesGroup(
             title=self.t("prefs.group.artwork_providers"),
             description=self.t("prefs.artwork_providers.description"),
+        )
+        self._provider_reorderer = RowReorderer(
+            self.t,
+            "provider",
+            lambda: [entry["id"] for entry in self.config.get_artwork_providers()],
+            self._apply_provider_order,
         )
         self._provider_rows = []
         self._rebuild_provider_rows()
@@ -369,6 +372,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         for row in self._provider_rows:
             self._providers_group.remove(row)
         self._provider_rows = []
+        self._provider_reorderer.reset()
         providers = self.config.get_artwork_providers()
         for index, entry in enumerate(providers):
             row = self._make_provider_row(entry, index, len(providers))
@@ -384,22 +388,6 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             subtitle=self.t(f"prefs.provider.{provider_id}.subtitle"),
         )
 
-        up = Gtk.Button(icon_name="go-up-symbolic")
-        up.set_tooltip_text(self.t("prefs.provider.move_up"))
-        up.set_valign(Gtk.Align.CENTER)
-        up.add_css_class("flat")
-        up.set_sensitive(index > 0)
-        up.connect("clicked", lambda _b, i=index: self._move_provider(i, -1))
-        row.add_suffix(up)
-
-        down = Gtk.Button(icon_name="go-down-symbolic")
-        down.set_tooltip_text(self.t("prefs.provider.move_down"))
-        down.set_valign(Gtk.Align.CENTER)
-        down.add_css_class("flat")
-        down.set_sensitive(index < count - 1)
-        down.connect("clicked", lambda _b, i=index: self._move_provider(i, +1))
-        row.add_suffix(down)
-
         switch = Gtk.Switch(active=bool(entry.get("enabled", True)))
         switch.set_valign(Gtk.Align.CENTER)
         switch.connect(
@@ -407,6 +395,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             lambda sw, _p, pid=provider_id: self._set_provider_enabled(pid, sw.get_active()),
         )
         row.add_suffix(switch)
+        self._provider_reorderer.install(row, provider_id, index, count)
         return row
 
     def _mutate_providers(self, mutate):
@@ -414,11 +403,14 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         mutate(providers)
         self.config.set_artwork_providers(providers)
 
-    def _move_provider(self, index, delta):
+    def _apply_provider_order(self, order, _moved):
+        """Store the providers in ``order``, each keeping its switch."""
+
         def _mutate(providers):
-            other = index + delta
-            if 0 <= other < len(providers):
-                providers[index], providers[other] = providers[other], providers[index]
+            by_id = {entry["id"]: entry for entry in providers}
+            providers[:] = [by_id[pid] for pid in order if pid in by_id] + [
+                entry for entry in providers if entry["id"] not in order
+            ]
 
         self._mutate_providers(_mutate)
         self._rebuild_provider_rows()
