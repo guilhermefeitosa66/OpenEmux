@@ -794,6 +794,117 @@ class NavigatingTheSidebarTests(WindowCase):
 
 
 @needs_display
+class TheHeaderButtonOrderTests(WindowCase):
+    """The content header's end buttons, ordered by use (issue 1044)."""
+
+    def _end_buttons(self):
+        """The header's end buttons, left to right, as GTK holds them."""
+        ours = {
+            self.win.console_input_btn: "controller",
+            self.win.big_picture_btn: "big-picture",
+            self.win.theme_btn: "theme",
+            self.win.search_button: "search",
+            self.win.view_mode_button: "view-mode",
+            self.win.preferences_btn: "settings",
+        }
+        box = self.win.preferences_btn.get_parent()
+        order = []
+        child = box.get_first_child()
+        while child is not None:
+            if child in ours:
+                order.append(ours[child])
+            child = child.get_next_sibling()
+        return order
+
+    def test_the_most_used_buttons_sit_at_the_edge(self):
+        self.assertEqual(
+            self._end_buttons(),
+            ["controller", "big-picture", "theme", "search", "view-mode", "settings"],
+        )
+
+    def test_the_buttons_share_one_end_box(self):
+        parent = self.win.preferences_btn.get_parent()
+        for widget in (
+            self.win.console_input_btn,
+            self.win.big_picture_btn,
+            self.win.theme_btn,
+            self.win.search_button,
+            self.win.view_mode_button,
+        ):
+            self.assertIs(widget.get_parent(), parent)
+
+    def test_the_controller_button_comes_and_goes_without_moving_the_others(self):
+        self.win.sidebar.select("SFC")
+        on_console = self._end_buttons()
+        self.assertTrue(self.win.console_input_btn.get_visible())
+        self.win.sidebar.select(ALL_CONSOLES_ID)
+        self.assertFalse(self.win.console_input_btn.get_visible())
+        self.assertEqual(self._end_buttons(), on_console)
+        # The farthest from the edge: nothing packed after it to shift.
+        self.assertEqual(on_console[0], "controller")
+
+    def test_the_buttons_are_drawn_left_to_right_in_that_order(self):
+        # GTK sorts Tab focus by position, so this is the tab order as well.
+        self.win.sidebar.select("SFC")
+        self.win.unmaximize()
+        self.win.set_default_size(1280, 800)
+        self.win.present()
+        expected = [
+            self.win.console_input_btn,
+            self.win.big_picture_btn,
+            self.win.theme_btn,
+            self.win.search_button,
+            self.win.view_mode_button,
+            self.win.preferences_btn,
+        ]
+        self.assertTrue(
+            self.pump_until(
+                lambda: self.win.get_current_breakpoint() is None
+                and all(b.get_mapped() and b.get_width() > 0 for b in expected)
+            )
+        )
+        xs = []
+        for button in expected:
+            ok, bounds = button.compute_bounds(self.win)
+            self.assertTrue(ok)
+            xs.append(bounds.get_x())
+        self.assertEqual(xs, sorted(xs))
+        self.assertEqual(len(set(xs)), len(xs))
+
+    def test_the_narrow_breakpoint_is_the_collapsing_one(self):
+        condition = self.win.narrow_breakpoint.get_condition().to_string()
+        self.assertEqual(condition, "max-width: 550sp")
+
+    def test_narrow_drops_the_least_used_and_keeps_settings(self):
+        self.win.sidebar.select("SFC")
+        self.win.unmaximize()
+        self.win.set_default_size(500, 800)
+        self.win.present()
+        self.pump_until(
+            lambda: self.win.get_current_breakpoint() is self.win.narrow_breakpoint
+        )
+        self.assertIs(self.win.get_current_breakpoint(), self.win.narrow_breakpoint)
+        self.assertFalse(self.win.console_input_btn.get_visible())
+        self.assertFalse(self.win.big_picture_btn.get_visible())
+        self.assertFalse(self.win.theme_btn.get_visible())
+        for kept in (
+            self.win.search_button,
+            self.win.view_mode_button,
+            self.win.preferences_btn,
+        ):
+            self.assertTrue(kept.get_visible())
+
+    def test_the_controller_button_needs_a_console_page_and_room(self):
+        self.win.sidebar.select("SFC")
+        self.win._set_header_narrow(True)
+        self.assertFalse(self.win.console_input_btn.get_visible())
+        self.win._set_header_narrow(False)
+        self.assertTrue(self.win.console_input_btn.get_visible())
+        self.win.sidebar.select(ALL_CONSOLES_ID)
+        self.assertFalse(self.win.console_input_btn.get_visible())
+
+
+@needs_display
 class TheBiosWarningsTests(WindowCase):
     """A missing system file is shown before any launch fails (issue 911)."""
 
