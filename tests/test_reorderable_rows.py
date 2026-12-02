@@ -97,10 +97,17 @@ class _List:
         return self.reorderer.row_for(key)
 
 
-def _drain():
+def _drain(done, limit=200):
+    """Run pending main-loop work until ``done()``, a bounded number of times.
+
+    Never "until nothing is pending": a frame clock or an animation on the
+    test display can keep a source alive forever, and the run would hang.
+    """
     context = GLib.MainContext.default()
-    while context.iteration(False):
-        pass
+    for _ in range(limit):
+        if done():
+            return
+        context.iteration(False)
 
 
 def _children(box):
@@ -189,7 +196,7 @@ class TheRowsTests(unittest.TestCase):
         self.assertTrue(items.row("c").activate_action("reorder.top", None))
         # Only once the popover has had its turn to close.
         self.assertEqual(items.order, ["a", "b", "c"])
-        _drain()
+        _drain(lambda: items.applied)
         self.assertEqual(items.order, ["c", "a", "b"])
         self.assertEqual(items.applied[-1][1], "c")
 
