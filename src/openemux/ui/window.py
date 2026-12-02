@@ -315,12 +315,17 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         breakpoint = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 550sp"))
         breakpoint.add_setter(self.split_view, "collapsed", True)
-        # The content header is dense at full width. At this breakpoint the
-        # sidebar collapses onto the content anyway, so the hamburger is one
-        # navigation away regardless and the settings pair is the right thing
-        # to drop first (issue #131).
-        breakpoint.add_setter(self.settings_box, "visible", False)
+        # The content header is dense at full width, so the least used
+        # buttons leave first: Controller settings (also in the console's
+        # context menu and Preferences), Big Picture (also F11) and the theme
+        # toggle (also Preferences > System). With all three in, the header
+        # alone is wider than this breakpoint. Search, View mode and
+        # Settings, the most used, stay at every width (issue 1044).
+        breakpoint.add_setter(self.console_input_box, "visible", False)
+        breakpoint.add_setter(self.big_picture_btn, "visible", False)
+        breakpoint.add_setter(self.theme_btn, "visible", False)
         self.add_breakpoint(breakpoint)
+        self.narrow_breakpoint = breakpoint
 
         self._install_actions()
 
@@ -932,10 +937,35 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.window_title = Adw.WindowTitle.new(self.t("app.title"), "")
         header.set_title_widget(self.window_title)
 
+        # The end buttons are packed by how often they are used (issue 1044):
+        # pack_end fills from the window controls inwards, so the most used
+        # one goes first and sits at the edge, where the pointer finds it
+        # fastest. Left to right they read Controller settings, Big Picture,
+        # Theme, Search, View mode, Settings -- and GTK's tab order follows
+        # the same child order, so focus moves the way the eye does.
+
+        # The primary menu lives only in the sidebar header, so Preferences
+        # cost a trip through the hamburger -- and once the split view
+        # collapses, a back-navigation first. The action already exists, so
+        # this is only a second way in (issue #131). The most used button in
+        # the header, so it stays at every width (issue 1044).
+        self.preferences_btn = Gtk.Button()
+        # preferences-system-symbolic, not emblem-system-symbolic: several
+        # common icon themes draw the latter as a hamburger, which would put
+        # two identical menu glyphs in adjacent header bars.
+        self.preferences_btn.set_icon_name("preferences-system-symbolic")
+        self._translatable(lambda: self.preferences_btn.set_tooltip_text(self.t("header.preferences")))
+        self.preferences_btn.set_action_name("win.preferences")
+        header.pack_end(self.preferences_btn)
+
+        header.pack_end(self._build_view_mode_button())
+
         self.search_button = Gtk.ToggleButton()
         self.search_button.set_icon_name("system-search-symbolic")
         self._translatable(lambda: self.search_button.set_tooltip_text(self.t("header.search.toggle")))
         header.pack_end(self.search_button)
+
+        header.pack_end(self._build_theme_button())
 
         # Big Picture, one click away for a mouse user too: the way to a
         # couch layout should not depend on knowing F11 (issue 914).
@@ -945,18 +975,14 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.big_picture_btn.set_action_name("win.big-picture")
         header.pack_end(self.big_picture_btn)
 
-        header.pack_end(self._build_theme_button())
-
-        header.pack_end(self._build_view_mode_button())
-
-        # The two settings buttons ride in one box so the narrow breakpoint
-        # can drop them together, without fighting the per-scope visibility
-        # of the controller one.
-        self.settings_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-
         # Straight to this console's controller mapping. Only shown on a
         # console's own page: on All, Favourites or a collection there is no
-        # single console to configure.
+        # single console to configure. The least used button, and the
+        # farthest from the edge: coming and going with the page, it moves
+        # none of the others (issue 1044). It rides in a box of its own so
+        # the narrow breakpoint can drop it without fighting that per-scope
+        # visibility.
+        self.console_input_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         self.console_input_btn = Gtk.Button()
         self.console_input_btn.set_icon_name("input-gaming-symbolic")
         self._translatable(lambda: self.console_input_btn.set_tooltip_text(self.t("header.console_input")))
@@ -964,21 +990,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.console_input_btn.connect(
             "clicked", lambda _b: self._open_preferences(page="input")
         )
-        self.settings_box.append(self.console_input_btn)
-
-        # The primary menu lives only in the sidebar header, so Preferences
-        # cost a trip through the hamburger -- and once the split view
-        # collapses, a back-navigation first. The action already exists, so
-        # this is only a second way in (issue #131).
-        self.preferences_btn = Gtk.Button()
-        # preferences-system-symbolic, not emblem-system-symbolic: several
-        # common icon themes draw the latter as a hamburger, which would put
-        # two identical menu glyphs in adjacent header bars.
-        self.preferences_btn.set_icon_name("preferences-system-symbolic")
-        self._translatable(lambda: self.preferences_btn.set_tooltip_text(self.t("header.preferences")))
-        self.preferences_btn.set_action_name("win.preferences")
-        self.settings_box.append(self.preferences_btn)
-        header.pack_end(self.settings_box)
+        self.console_input_box.append(self.console_input_btn)
+        header.pack_end(self.console_input_box)
 
         refresh_btn = Gtk.Button()
         refresh_btn.set_icon_name("view-refresh-symbolic")
