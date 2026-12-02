@@ -4003,11 +4003,19 @@ class TheRecentlyPlayedPageTests(WindowCase):
         self.win._update_window_title(RECENT_ID)
         self.assertEqual(self.win.window_title.get_title(), self.said("sidebar.recent"))
 
-    def test_a_library_with_history_opens_on_the_page(self):
-        # The start-up view, over the one the session stored (issue #383).
+    def test_a_library_with_history_still_opens_on_the_stored_view(self):
+        # Play history no longer overrides the view the session stored
+        # (issue 1049, restoring issue #383 over issue 910).
+        self._played(self.rom())
         self.config.session.set_last_view("SFC")
         self.assertEqual(self.win._startup_view(), "SFC")
+        self.win.refresh_library(preferred_view=self.win._startup_view(), force=True)
+        self.assertEqual(self.win.current_console, "SFC")
+        self.assertEqual(self.win.sidebar.selected_id(), "SFC")
+
+    def test_closing_on_the_page_reopens_on_it(self):
         self._played(self.rom())
+        self.config.session.set_last_view(RECENT_ID)
         self.assertEqual(self.win._startup_view(), RECENT_ID)
         self.win.refresh_library(preferred_view=self.win._startup_view(), force=True)
         self.assertEqual(self.win.current_console, RECENT_ID)
