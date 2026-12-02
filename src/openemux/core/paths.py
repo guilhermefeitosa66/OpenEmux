@@ -66,6 +66,8 @@ STORE_FILENAMES = {
     # What the user knows about each game (issue 1023): the user's own
     # local game database, documented in docs/game-metadata.md.
     "game_metadata": "game_metadata.json",
+    # Each game's cheats (issue 1042): name, codes and on/off, in order.
+    "cheats": "cheats.json",
     # Where the library was left (issue #383). Its own file because it is
     # written on every view change; config.yaml is not.
     "session": "session.json",

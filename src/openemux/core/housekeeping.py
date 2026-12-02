@@ -58,7 +58,9 @@ CARTRIDGE_CACHE_MAX_BYTES = 512 * 1024 * 1024
 #: that predates the merge into the runtime override still has a pile of them.
 _RUNTIME_FILE_PATTERN = re.compile(
     r"^(?:runtime|coreopts|input)_[a-z0-9_-]+_(\d{14})\.cfg$"
-    r"|^retroarch_[a-z0-9_-]+_(\d{14})\.(?:log|cmd)$",
+    r"|^retroarch_[a-z0-9_-]+_(\d{14})\.(?:log|cmd)$"
+    # A launch's cheat directory (issue 1042): ``cheats_<console>_<ts>/``.
+    r"|^cheats_[a-z0-9_-]+_(\d{14})$",
     re.IGNORECASE,
 )
 
@@ -68,12 +70,16 @@ def _launch_key(name):
     match = _RUNTIME_FILE_PATTERN.match(name)
     if match is None:
         return None
-    return match.group(1) or match.group(2)
+    return match.group(1) or match.group(2) or match.group(3)
 
 
 def _unlink(path):
     try:
-        path.unlink()
+        if path.is_dir() and not path.is_symlink():
+            # A launch's cheat directory: only files this app wrote.
+            shutil.rmtree(path)
+        else:
+            path.unlink()
         return True
     except OSError as exc:
         logger.debug("housekeeping could not remove file: path=%s error=%s", path, exc)

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import logging
 
-from openemux.core import bezels, core_options, hw_driver, overlay_bar, retroachievements
+from openemux.core import bezels, cheats, core_options, hw_driver, overlay_bar, retroachievements
 from openemux.core.appimage_env import host_env
 from openemux.core.audio_driver import resolve_audio_driver
 from openemux.core.bios_catalog import get_required_for_core
@@ -461,7 +461,7 @@ class RetroArchLauncher:
             overlay_dir, image, translucent=translucent, margin_active=margin_active
         )
 
-    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True):
+    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None):
         """Assemble this launch's ``--appendconfig`` file and return its path.
 
         Seven concerns, one file. They used to be one 170-line function whose
@@ -518,6 +518,9 @@ class RetroArchLauncher:
                 getattr(self.config_manager, "achievements", None)
             )
         )
+        # The game's enabled cheats (issue 1042), as the cheat file RetroArch
+        # reads for this content when it loads, unless hardcore is in effect.
+        overrides.update(self._cheat_overrides(console, core_filename, rom_path, runtime_dir, timestamp))
 
         # Core options live in their own file, not in the config, so
         # --appendconfig cannot carry them (issue #296). What it can carry is
@@ -537,6 +540,24 @@ class RetroArchLauncher:
         return str(override_path)
 
     # ----- the pieces of the override file --------------------------------
+
+    def _cheat_overrides(self, console, core_filename, rom_path, runtime_dir, timestamp):
+        """The cheat file of this launch and the two keys that load it (issue 1042)."""
+        store = getattr(self.config_manager, "cheats", None)
+        if store is None or not rom_path:
+            return {}
+        core_name, _version = self.core_catalog.identity_for(core_filename)
+        return cheats.launch_overrides(
+            store,
+            rom_path,
+            console,
+            core_name,
+            runtime_dir,
+            timestamp,
+            hardcore=retroachievements.hardcore_in_effect(
+                getattr(self.config_manager, "achievements", None)
+            ),
+        )
 
     def _input_overrides(self, console):
         """Bindings, hotkeys, analog modes, controller types, tuning, turbo.
@@ -1180,6 +1201,7 @@ class RetroArchLauncher:
             overlay_dir=overlay_dir,
             overlay_cfg=overlay_cfg,
             resume=resume,
+            rom_path=rom_path,
         )
         cmd.extend(["--appendconfig", runtime_override])
         if shader_path:

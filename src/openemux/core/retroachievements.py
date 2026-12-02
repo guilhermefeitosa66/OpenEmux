@@ -207,6 +207,20 @@ class AchievementsStore:
         return self.save(data)
 
 
+def hardcore_in_effect(store):
+    """Will the next launch run in hardcore? On, signed in and hardcore chosen.
+
+    What decides that a game's cheats are left out of the launch (issue 1042):
+    hardcore only means anything while achievements are actually active.
+    """
+    return bool(
+        store is not None
+        and store.get_enabled()
+        and store.is_signed_in()
+        and store.get_hardcore()
+    )
+
+
 def runtime_overrides(store):
     """The RetroArch keys for this account, ready for the launch override.
 
