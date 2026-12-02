@@ -98,7 +98,8 @@ def _snes(data):
 
 @_rule("PCE")
 def _pc_engine(data):
-    return data[512:] if len(data) % 131072 == 512 else data
+    # rcheevos tests the size's 512 bit, not a remainder.
+    return data[512:] if len(data) & 512 else data
 
 
 @_rule("A7800")
@@ -113,8 +114,11 @@ def _lynx(data):
 
 @_rule("N64")
 def _n64(data):
-    """The big-endian (``.z64``) form, whatever order the dump is in."""
+    """The big-endian (``.z64``) form, whatever order the dump is in;
+    None when the first byte is none of the three orders'."""
     first = data[:1]
+    if first == b"\x80":
+        return data
     if first == b"\x37":  # .v64: every 16-bit word byte-swapped
         swapped = bytearray(data)
         swapped[0::2], swapped[1::2] = data[1::2], data[0::2]
@@ -124,7 +128,7 @@ def _n64(data):
         for offset in range(4):
             words[offset::4] = data[3 - offset : len(words) : 4]
         return bytes(words) + data[len(words) :]
-    return data
+    return None
 
 
 #: Consoles whose hash is the MD5 of the whole file.
@@ -135,7 +139,7 @@ PLAIN_SYSTEMS = frozenset(
 #: Disc consoles we can identify, and how.
 DISC_SYSTEMS = frozenset({"MCD", "SATURN", "PS"})
 
-_SEGA_MAGIC = {"MCD": b"SEGADISCSYSTEM", "SATURN": b"SEGA SEGASATURN"}
+_SEGA_MAGIC = {"MCD": b"SEGADISCSYSTEM  ", "SATURN": b"SEGA SEGASATURN "}
 
 
 def is_supported(system_id):
@@ -172,6 +176,8 @@ def _cached_hash(path, system_id, _mtime, _size):
     rule = _CARTRIDGE_RULES.get(system_id)
     if rule is not None:
         data = rule(data)
+        if data is None:
+            return None
     return hashlib.md5(data).hexdigest()  # nosec B324 - RetroAchievements' id
 
 
@@ -241,6 +247,31 @@ _MODES = {
 _SYNC = b"\x00" + b"\xff" * 10 + b"\x00"
 
 
+def _detect_layout(path, fallback=None):
+    """``(sector_size, data_offset)`` of an image, the way rcheevos' reader
+    finds it: the ISO 9660 volume descriptor at sector 16 first, then the
+    file's size, then what the cue sheet said."""
+    with open(path, "rb") as handle:
+        handle.seek(16 * 2352)
+        raw = handle.read(32)
+        handle.seek(16 * 2048)
+        cooked = handle.read(8)
+        size = handle.seek(0, 2)
+    if raw[:12] == _SYNC:
+        return 2352, 24 if raw[25:30] == b"CD001" else 16
+    if cooked[1:6] == b"CD001":
+        return 2048, 0
+    if fallback is not None:
+        return fallback
+    if size and size % 2352 == 0:
+        return 2352, 24
+    if size and size % 2048 == 0:
+        return 2048, 0
+    if size and size % 2336 == 0:
+        return 2336, 8
+    return None
+
+
 def _cue_track(cue_path):
     """The first data track a ``.cue`` sheet describes, or None."""
     text = cue_path.read_text(encoding="utf-8", errors="replace")
@@ -257,19 +288,17 @@ def _cue_track(cue_path):
         elif upper.startswith("TRACK ") and current_file:
             parts = upper.split()
             mode = parts[2] if len(parts) > 2 else ""
-            if mode in _MODES:
-                sector_size, offset = _MODES[mode]
-                return _Track(cue_path.parent / current_file, sector_size, offset)
+            if mode.startswith("MODE"):
+                image = cue_path.parent / current_file
+                layout = _detect_layout(image, _MODES.get(mode))
+                return _Track(image, *layout) if layout else None
     return None
 
 
 def _raw_track(path):
-    """A bare image: raw when it starts with a CD sync pattern, else cooked."""
-    with open(path, "rb") as handle:
-        head = handle.read(16)
-    if head[:12] == _SYNC:
-        return _Track(path, 2352, 24 if head[15:16] == b"\x02" else 16)
-    return _Track(path, 2048, 0)
+    """A bare image, laid out as :func:`_detect_layout` finds it."""
+    layout = _detect_layout(path)
+    return _Track(path, *layout) if layout else None
 
 
 def _open_track(path):
@@ -289,7 +318,7 @@ def _disc_hash(path, system_id):
         if system_id == "PS":
             return _playstation_hash(track, handle)
         header = track.read(handle, 0, 512)
-    if len(header) < 512 or not header.startswith(_SEGA_MAGIC[system_id]):
+    if len(header) < 512 or header[:16] != _SEGA_MAGIC[system_id]:
         return None
     return hashlib.md5(header).hexdigest()  # nosec B324 - RetroAchievements' id
 
@@ -355,7 +384,7 @@ def _boot_executable(config_text, key="BOOT"):
         end = 0
         while end < len(value) and not value[end].isspace() and value[end] != ";":
             end += 1
-        return value[:end] or None
+        return value[:end][:63] or None
     return None
 
 
@@ -366,9 +395,11 @@ def _playstation_hash(track, handle):
         return None
     text = track.read(handle, config[0], config[1]).decode("latin-1")
     name = _boot_executable(text)
-    if not name:
-        return None
-    found = _find_file(track, handle, name)
+    found = _find_file(track, handle, name) if name else None
+    if found is None:
+        # What rcheevos falls back to when SYSTEM.CNF names nothing usable.
+        name = "PSX.EXE"
+        found = _find_file(track, handle, name)
     if found is None:
         return None
     sector, size = found

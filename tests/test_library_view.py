@@ -336,9 +336,6 @@ class NormalisingOneSettingByNameTests(unittest.TestCase):
         self.assertEqual(normalize_display_value("group_by", "SFC"), "SFC")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TableColumnTests(unittest.TestCase):
     """Sorting by a Table column and choosing the columns (issue 1023)."""
@@ -385,6 +382,55 @@ class TableColumnTests(unittest.TestCase):
         from openemux.core.library_view import TABLE_COLUMN_CHARS, normalize_table_columns
         from openemux.core.game_metadata import TABLE_FIELDS
 
-        self.assertEqual(set(TABLE_COLUMN_CHARS), set(TABLE_FIELDS))
+        self.assertEqual(set(TABLE_COLUMN_CHARS), set(TABLE_FIELDS) | {"achievements"})
+        self.assertEqual(normalize_table_columns(("achievements", "region")), ["region", "achievements"])
         self.assertEqual(normalize_table_columns(("region", "version", "x", 3)), ["version", "region"])
         self.assertEqual(normalize_table_columns(None), [])
+
+
+class AchievementsSortTests(unittest.TestCase):
+    """By RetroAchievements progress (issue 1026)."""
+
+    LIBRARY = [
+        {"name": "Beta", "path": "/b"},
+        {"name": "Alpha", "path": "/a"},
+        {"name": "Gamma", "path": "/g"},
+        {"name": "Delta", "path": "/d"},
+        {"name": "Epsilon", "path": "/e"},
+    ]
+
+    def progress(self, path):
+        from openemux.core.achievements_cache import Progress
+
+        return {
+            "/b": Progress(1, 10, 5, 0),
+            "/a": Progress(2, 4, 4, 0),
+            "/g": Progress(3, 8, 0, 0),
+            "/e": Progress(4, 0, 0, 0),
+        }.get(path)
+
+    def names(self, roms):
+        return [entry["name"] for entry in roms]
+
+    def test_most_complete_first_games_without_a_set_last(self):
+        from openemux.core.library_view import SORT_ACHIEVEMENTS
+
+        ordered = sort_roms(self.LIBRARY, SORT_ACHIEVEMENTS, achievements=self.progress)
+        self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"])
+
+    def test_the_column_both_ways(self):
+        ordered = sort_roms(self.LIBRARY, "meta_achievements_asc", achievements=self.progress)
+        self.assertEqual(self.names(ordered), ["Gamma", "Beta", "Alpha", "Delta", "Epsilon"])
+        ordered = sort_roms(self.LIBRARY, "meta_achievements_desc", achievements=self.progress)
+        self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"])
+
+    def test_without_achievements_it_is_by_title(self):
+        from openemux.core.library_view import SORT_ACHIEVEMENTS, normalize_sort_order
+
+        self.assertEqual(normalize_sort_order("achievements"), SORT_ACHIEVEMENTS)
+        ordered = sort_roms(self.LIBRARY, SORT_ACHIEVEMENTS)
+        self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Epsilon", "Gamma"])
+
+
+if __name__ == "__main__":
+    unittest.main()

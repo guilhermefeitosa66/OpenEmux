@@ -128,6 +128,22 @@ class StoreTests(unittest.TestCase):
     def _store(self, tmp_dir):
         return AchievementsStore(Path(tmp_dir) / "cheevos.config")
 
+    def test_the_web_api_key_round_trips_and_leaves_with_the_account(self):
+        # Issue 1026: the library's progress needs the user's Web API key.
+        with TemporaryDirectory() as tmp_dir:
+            store = self._store(tmp_dir)
+            self.assertEqual(store.get_web_api_key(), "")
+            store.set_account("player", "abc123")
+            store.set_web_api_key("  key123  ")
+            self.assertEqual(store.get_web_api_key(), "key123")
+            # Never in the launch override: RetroArch needs only the token.
+            self.assertNotIn("key123", "".join(retroachievements.runtime_overrides(store).values()))
+            store.set_web_api_key("")
+            self.assertEqual(store.get_web_api_key(), "")
+            store.set_web_api_key("key123")
+            store.sign_out()
+            self.assertEqual(store.get_web_api_key(), "")
+
     def test_an_account_round_trips(self):
         with TemporaryDirectory() as tmp_dir:
             store = self._store(tmp_dir)
