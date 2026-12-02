@@ -246,8 +246,10 @@ class TheLayoutControlsTests(WindowCase):
         self.assertEqual(self.win._sort_order, other)
 
     def test_a_console_page_offers_every_sort_order(self):
+        # All but achievement progress, which needs RetroAchievements on (issue 1026).
         self.assertEqual(
-            self.win._sort_orders_for_scope(), list(window_module.SORT_ORDERS)
+            self.win._sort_orders_for_scope(),
+            [o for o in window_module.SORT_ORDERS if o != window_module.SORT_ACHIEVEMENTS],
         )
 
     def test_a_grouped_page_drops_platform_from_the_orders(self):

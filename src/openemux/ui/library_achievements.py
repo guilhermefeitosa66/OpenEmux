@@ -128,8 +128,12 @@ class LibraryAchievements:
         client = self._client()
         logger.info("achievements refresh start: games=%d force=%s", len(roms), force)
 
+        def update(done, total):
+            tasks.update(task_id, done, total, label)
+            return False  # once: an idle callback that returns true runs again
+
         def progress(done, total):
-            GLib.idle_add(tasks.update, task_id, done, total, label)
+            GLib.idle_add(update, done, total)
 
         def worker():
             try:
@@ -211,7 +215,7 @@ class LibraryAchievements:
                 locked = not (item.get("earned") or item.get("earned_hardcore"))
                 path = fetch_badge(self.badge_dir, item.get("badge"), locked, opener=self._opener)
                 if path is not None:
-                    GLib.idle_add(on_badge, index, path)
+                    GLib.idle_add(_once, on_badge, index, path)
 
         self._start_thread(worker)
 
@@ -221,6 +225,12 @@ class LibraryAchievements:
 
     def forget(self, rom_path):
         self.cache.forget(rom_path)
+
+
+def _once(callback, *args):
+    """Run ``callback`` from the idle loop exactly once, whatever it returns."""
+    callback(*args)
+    return False
 
 
 def format_date(value):

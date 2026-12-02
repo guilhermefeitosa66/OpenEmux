@@ -1037,6 +1037,24 @@ class TheSystemSection(SettingsCase):
         )
         self.assertIn(self.said("toast.saves.failed", error="corrupt"), self.toasts)
 
+    def test_the_library_progress_row(self):
+        # Issue 1026: the key is typed on the desktop; here it says whether it is set.
+        store = self.config.achievements
+        store.set_account("player", "token")
+        page = self.open_settings("achievements")
+        system = page.sections["achievements"]
+        row = system.rows["cheevos:library"]
+        self.assertEqual(row.subtitle_label.get_label(), self.said("big_picture.settings.achievements.library.off"))
+        store.set_web_api_key("key")
+        system._build_achievements_rows()
+        row = system.rows["cheevos:library"]
+        self.assertEqual(row.subtitle_label.get_label(), self.said("big_picture.settings.achievements.library.on"))
+        with mock.patch.object(self.win.achievements, "account_changed") as changed:
+            system._achievements_changed()
+        changed.assert_called_once_with()
+        with mock.patch.object(self.win, "achievements", None):
+            system._achievements_changed()
+
     def test_retroachievements_sign_in_and_out(self):
         page = self.open_settings("achievements")
         system = page.sections["achievements"]

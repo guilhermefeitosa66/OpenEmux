@@ -330,6 +330,28 @@ class TheGamesPage(BigPictureCase):
         self.assertEqual(grid[2][1], self.said("big_picture.hints.options"))
         self.assertEqual(grid[4], ("Menu", self.said("big_picture.hints.select")))
 
+    def test_the_achievements_chip(self):
+        # Issue 1026: hidden until the library shows achievements.
+        games = self.open("SFC")
+        chip = games.facet_chips[library_facets.HAS_ACHIEVEMENTS]
+        self.assertFalse(chip.get_visible())
+        from openemux.core.achievements_cache import Progress
+
+        achievements = self.win.achievements
+        achievements._enabled = True
+        patcher = mock.patch.object(
+            achievements, "progress_for",
+            side_effect=lambda path: Progress(1, 40, 15, 0) if path == self.rom("SFC")["path"] else None,
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        games._facts = None
+        games.sync_facets()
+        self.assertTrue(chip.get_visible())
+        self.assertEqual(
+            chip.get_label(),
+            self.said("big_picture.facet.count", name=self.said("big_picture.facet.has_achievements"), count=1),
+        )
 
 @needs_display
 class TheSearch(BigPictureCase):
