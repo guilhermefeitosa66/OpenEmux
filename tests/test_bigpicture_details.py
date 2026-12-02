@@ -248,6 +248,24 @@ class ThePage(_DetailsCase):
         self.assertTrue(page.title_label.is_ancestor(info))
         self.assertTrue(page.core_row.is_ancestor(info))
 
+    def test_the_achievements_line(self):
+        # Issue 1026: "15/40 achievements" at the end of the game's line.
+        page = self.open()
+        self.assertNotIn(self.said("big_picture.details.achievements", unlocked=15, total=40),
+                         page.meta_label.get_label())
+        from openemux.core.achievements_cache import Progress
+
+        achievements = self.win.achievements
+        achievements._enabled = True
+        patcher = mock.patch.object(
+            achievements, "progress_for",
+            side_effect=lambda path: Progress(1, 40, 15, 0) if path == self.game["path"] else None,
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        page._sync_meta()
+        self.assertTrue(page.meta_label.get_label().endswith(
+            self.said("big_picture.details.achievements", unlocked=15, total=40)))
 
 @needs_display
 class TheSettingsRows(_DetailsCase):

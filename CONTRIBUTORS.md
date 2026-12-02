@@ -212,6 +212,10 @@ to build, test and prepare it for the AUR. Then suggested the release-based pack
 offer, bumped on every release:
 [#991](https://github.com/guilhermefeitosa66/OpenEmux/issues/991) added `openemux`, `openemux-bin`
 and `openemux-appimage`, with a workflow that updates them for each release.
+Then asked for RetroAchievements in the library itself, the way Steam shows achievements:
+[#1026](https://github.com/guilhermefeitosa66/OpenEmux/issues/1026) puts a trophy with the
+unlocked count and a progress bar on every game that has achievements, lists them in the game's
+details, and adds a filter, a sort and a Table column for them.
 
 Reported, with a screen recording, that the submenus of a game's right-click menu ("Load state",
 "Core") flickered open and closed on a KDE Plasma Wayland session

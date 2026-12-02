@@ -23,6 +23,7 @@ from gi.repository import Gdk, GLib, Gio, Gtk
 from openemux.core import cartridge_render
 from openemux.core.library_search import fold, parse_query, refinement
 from openemux.core.library_view import (
+    ACHIEVEMENTS_COLUMN,
     DEFAULT_ZOOM,
     is_grid_view,
     list_thumb_size,
@@ -86,6 +87,20 @@ FILTER_CHANGES = {
 #: the test book: a grouped page on a big library used to build one card per
 #: ROM of every console within thirty rows of each group's anchor (issue 899).
 _cards_built = 0
+
+
+def _cell_value(game_info, achievements):
+    """A Table cell's text: the achievements column from the achievements
+    (issue 1026), every other column from the game's metadata."""
+    if achievements is None:
+        return game_info.value if game_info is not None else None
+
+    def value(path, field):
+        if field == ACHIEVEMENTS_COLUMN:
+            return achievements.cell_text(path)
+        return game_info.value(path, field) if game_info is not None else ""
+
+    return value
 
 
 def cards_built():
@@ -158,6 +173,7 @@ class RomGrid(Gtk.GridView):
         table_columns=(),
         column_groups=None,
         game_info=None,
+        achievements=None,
     ):
         # Before anything else: the GObject has to exist before this widget
         # can be configured. The model and the factory are attached at the
@@ -316,7 +332,9 @@ class RomGrid(Gtk.GridView):
             fit_titles=bool(self.ui_settings.get("big_picture")),
             table_columns=table_columns,
             column_groups=column_groups,
-            metadata_value=game_info.value if game_info is not None else None,
+            metadata_value=_cell_value(game_info, achievements),
+            # RetroAchievements on the cards (issue 1026); None when off.
+            achievements=achievements.progress_for if achievements is not None else None,
             frame_for_rom=self._frame_path_for_rom,
             context_services=context_services,
             on_launch=self._launch_rom,
@@ -879,6 +897,23 @@ class RomGrid(Gtk.GridView):
         if self._query:
             self._filter.changed(Gtk.FilterChange.DIFFERENT)
         return True
+
+    def refresh_rom_achievements(self, path):
+        """Re-read one card's achievements (issue 1026); off screen, the next bind does."""
+        entry = self._by_path.get(str(path))
+        if entry is None:
+            return False
+        card = self._bound.get(entry)
+        if card is not None:
+            card.sync_achievements()
+            card.sync_columns()
+        return True
+
+    def refresh_achievements(self):
+        """Every card on screen re-reads its achievements, after a refresh."""
+        for card in list(self._bound.values()):
+            card.sync_achievements()
+            card.sync_columns()
 
     def refresh_rom_play_state(self, rom):
         """Re-read one card's play caption and resume badge (issue 910).

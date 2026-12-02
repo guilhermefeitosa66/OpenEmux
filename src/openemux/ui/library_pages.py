@@ -92,6 +92,12 @@ def _return_freed_heap():
     return GLib.SOURCE_REMOVE
 
 
+
+def _achievements_for(win):
+    """The window's achievements for the cards (issue 1026), None when off."""
+    achievements = getattr(win, "achievements", None)
+    return achievements if achievements is not None and achievements.enabled() else None
+
 class LibraryPages:
     """Owns the page, the grid and the load state of every scope.
 
@@ -581,6 +587,7 @@ class LibraryPages:
             table_columns=win.metadata.columns_for(display_settings),
             column_groups=getattr(self, "_column_groups", None),
             game_info=win.game_metadata,
+            achievements=_achievements_for(win),
         )
         # An incremental filter settles over frames; the title's count and
         # the empty state follow it (issue 906).

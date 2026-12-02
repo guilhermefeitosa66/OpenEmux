@@ -34,7 +34,7 @@ from openemux.core.config import (
 from openemux.core.console_order import apply_console_order, move_console
 from openemux.core.gamepad_backend import list_gamepads, make_capture_reader, make_held_reader
 from openemux.core.gamepad_reader import GAMEPAD_ERROR_KEYS, describe_token
-from openemux.core.library_view import SORT_ORDERS, VIEW_MODES
+from openemux.core.library_view import SORT_ACHIEVEMENTS, SORT_ORDERS, VIEW_MODES
 from openemux.core.input_actions import (
     ACTION_ORDER,
     GLOBAL_HOTKEY_ACTIONS,
@@ -73,6 +73,9 @@ from openemux.core.bios_importer import (
 from openemux.core.bios_manager import scan_all_bios_status
 from openemux.i18n import LANGUAGE_META, SUPPORTED_LOCALES, normalize_locale
 
+
+#: Where a RetroAchievements user finds their Web API key (issue 1026).
+KEYS_URL = "https://retroachievements.org/controlpanel.php"
 
 #: What to say when a picked bezel image is refused, per
 #: ``bezels.validate_png`` error key (issue #507).
@@ -1925,6 +1928,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         appearance.add(self._view_mode_combo)
 
         self._sort_orders = list(SORT_ORDERS)
+        if not self.win.achievements.enabled() and SORT_ACHIEVEMENTS in self._sort_orders:
+            # Offered only while the library shows achievements (issue 1026).
+            self._sort_orders.remove(SORT_ACHIEVEMENTS)
         self._sort_combo = Adw.ComboRow(
             title=self.t("settings.ui.sort_order.title"),
             subtitle=self.t("settings.ui.sort_order.subtitle"),
@@ -2649,6 +2655,27 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 "notify::active", lambda row, *_a: store.set_hardcore(row.get_active())
             )
             add(hardcore)
+
+            # The library's progress (issue 1026) reads RetroAchievements'
+            # Web API, which takes the user's own key, not the token.
+            self._cheevos_key_row = Adw.PasswordEntryRow(
+                title=self.t("settings.achievements.web_api_key")
+            )
+            self._cheevos_key_row.set_text(store.get_web_api_key())
+            self._cheevos_key_row.set_show_apply_button(True)
+            self._cheevos_key_row.connect("apply", self._on_achievements_key_applied)
+            add(self._cheevos_key_row)
+
+            hint = Adw.ActionRow(
+                title=self.t("settings.achievements.web_api_key.hint"),
+            )
+            hint.set_title_lines(0)
+            link = Gtk.LinkButton.new_with_label(
+                KEYS_URL, self.t("settings.achievements.web_api_key.link")
+            )
+            link.set_valign(Gtk.Align.CENTER)
+            hint.add_suffix(link)
+            add(hint)
             return
 
         self._cheevos_user_row = Adw.EntryRow(
@@ -2685,12 +2712,22 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
         Thread(target=_worker, daemon=True).start()
 
+    def _on_achievements_key_applied(self, row):
+        self.config.achievements.set_web_api_key(row.get_text())
+        enabled = self.win.achievements.account_changed()
+        self._toast(
+            self.t(
+                "toast.achievements.key_saved" if enabled else "toast.achievements.key_removed"
+            )
+        )
+
     def _on_achievements_login_ok(self, username, token):
         self.config.achievements.set_account(username, token)
         # Asking to sign in is asking for achievements; the switch is there to
         # turn them off again, not a second thing to remember.
         self.config.achievements.set_enabled(True)
         self._refresh_achievements()
+        self.win.achievements.account_changed()
         self._toast(self.t("toast.achievements.signed_in", user=username))
         return False
 
@@ -2704,6 +2741,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
     def _on_achievements_sign_out(self, _button):
         self.config.achievements.sign_out()
         self._refresh_achievements()
+        self.win.achievements.account_changed()
         self._toast(self.t("toast.achievements.signed_out"))
 
     # ----- saves backup (issue #293) --------------------------------------

@@ -57,6 +57,9 @@ SORT_RECENTLY_PLAYED = "recently_played"
 SORT_RECENTLY_ADDED = "recently_added"
 SORT_FILE_SIZE = "file_size"
 SORT_PLATFORM = "platform"
+#: Most complete first (issue 1026). Offered only while the library shows
+#: achievements; stored, it reads as A-Z when they are off.
+SORT_ACHIEVEMENTS = "achievements"
 
 SORT_ORDERS = (
     SORT_NAME_ASC,
@@ -65,6 +68,7 @@ SORT_ORDERS = (
     SORT_RECENTLY_ADDED,
     SORT_FILE_SIZE,
     SORT_PLATFORM,
+    SORT_ACHIEVEMENTS,
 )
 
 #: A-Z is what the library has always shown.
@@ -97,7 +101,7 @@ def parse_metadata_sort(order):
     for suffix in _META_SORT_SUFFIXES:
         if candidate.endswith(suffix):
             field = candidate[len(_META_SORT_PREFIX) : -len(suffix)]
-            if field in TABLE_FIELDS:
+            if field in TABLE_COLUMNS:
                 return field, suffix == "_desc"
     return None
 
@@ -109,6 +113,13 @@ def normalize_sort_order(value):
         return candidate
     return DEFAULT_SORT_ORDER
 
+
+#: The Table column of RetroAchievements progress (issue 1026): not a
+#: metadata field, its cells come from the achievements cache.
+ACHIEVEMENTS_COLUMN = "achievements"
+
+#: Every column the Table can show, in order.
+TABLE_COLUMNS = TABLE_FIELDS + (ACHIEVEMENTS_COLUMN,)
 
 #: How wide each Table column is, in characters (issue 1023). Fixed, so the
 #: header and every row line up without measuring each other.
@@ -128,6 +139,7 @@ TABLE_COLUMN_CHARS = {
     "hack_author": 14,
     "hack_version": 8,
     "base_rom_version": 8,
+    ACHIEVEMENTS_COLUMN: 14,
 }
 
 
@@ -145,14 +157,14 @@ def normalize_table_columns(value):
     if not isinstance(value, (list, tuple)):
         return []
     wanted = {str(item) for item in value}
-    return [field for field in TABLE_FIELDS if field in wanted]
+    return [field for field in TABLE_COLUMNS if field in wanted]
 
 
 def _title(rom):
     return (rom.get("name") or "").casefold()
 
 
-def sort_roms(roms, order, file_stat=None, last_played=None, metadata=None):
+def sort_roms(roms, order, file_stat=None, last_played=None, metadata=None, achievements=None):
     """Order a page's ROM entries.
 
     ``file_stat(path)`` returns ``(size_bytes, added_epoch)`` and
@@ -160,6 +172,8 @@ def sort_roms(roms, order, file_stat=None, last_played=None, metadata=None):
     pure and testable, and so the caller decides whether hitting the filesystem
     is worth it for the order in use. A missing lookup sorts as 0, which puts
     unknown entries last in the descending orders where they belong.
+    ``achievements(path)`` returns a game's RetroAchievements progress
+    (``.total``, ``.awarded``) or None.
 
     Every order falls back to the title, so games that tie (same size, never
     played, same platform) still come out in a stable, readable sequence rather
@@ -169,8 +183,13 @@ def sort_roms(roms, order, file_stat=None, last_played=None, metadata=None):
     entries = list(roms)
 
     column = parse_metadata_sort(order)
+    if column and column[0] == ACHIEVEMENTS_COLUMN:
+        return _sort_by_achievements(entries, column[1], achievements)
     if column:
         return _sort_by_metadata(entries, *column, metadata=metadata)
+
+    if order == SORT_ACHIEVEMENTS:
+        return _sort_by_achievements(entries, True, achievements)
 
     if order == SORT_NAME_DESC:
         return sorted(entries, key=_title, reverse=True)
@@ -208,6 +227,20 @@ def _sort_by_metadata(entries, field, descending, metadata=None):
     filled = sorted((item for item in keyed if item[0]), key=lambda item: item[0], reverse=descending)
     empty = [rom for key, rom in keyed if not key]
     return [rom for _key, rom in filled] + empty
+
+
+def _sort_by_achievements(entries, descending, achievements=None):
+    """By completion, games without achievements last in both directions.
+
+    A game with a set and nothing unlocked counts as 0%, ahead of the games
+    that have no set at all; ties go A to Z by title.
+    """
+    progress_of = achievements or (lambda _path: None)
+    keyed = sorted(((progress_of(rom.get("path", "")), rom) for rom in entries), key=lambda item: _title(item[1]))
+    with_set = [item for item in keyed if item[0] is not None and item[0].total]
+    without = [rom for progress, rom in keyed if progress is None or not progress.total]
+    with_set.sort(key=lambda item: item[0].awarded / item[0].total, reverse=descending)
+    return [rom for _progress, rom in with_set] + without
 
 
 def _stat_value(stat, path, index):

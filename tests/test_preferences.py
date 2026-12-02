@@ -81,6 +81,21 @@ class _RuntimeManager:
         return self.running
 
 
+class _Achievements:
+    """The window's achievements (issue 1026), recorded."""
+
+    def __init__(self):
+        self.on = False
+        self.changes = 0
+
+    def enabled(self):
+        return self.on
+
+    def account_changed(self):
+        self.changes += 1
+        return self.on
+
+
 class _Window:
     """Everything the dialog calls back into, recorded rather than done."""
 
@@ -95,6 +110,7 @@ class _Window:
         self.calls = []
         self.capture_active = None
         self._core_repair_running = False
+        self.achievements = _Achievements()
 
     def t(self, key, **kwargs):
         return key
@@ -2328,6 +2344,34 @@ class TheAchievementsAccountTests(_PreferencesCase):
         self.prefs._on_achievements_sign_out(None)
         self.assertFalse(self.config.achievements.is_signed_in())
         self.assertEqual(self.toasts(), ["toast.achievements.signed_out"])
+
+    def test_the_web_api_key_row(self):
+        # Issue 1026: the library's progress needs the user's Web API key.
+        self.config.achievements.set_account("player1", "tok")
+        self.prefs._refresh_achievements()
+        self.assertEqual(self.prefs._cheevos_key_row.get_text(), "")
+        self.prefs._cheevos_key_row.set_text("key123")
+        self.win.achievements.on = True
+        self.prefs._cheevos_key_row.emit("apply")
+        self.assertEqual(self.config.achievements.get_web_api_key(), "key123")
+        self.assertEqual(self.win.achievements.changes, 1)
+        self.prefs._cheevos_key_row.set_text("")
+        self.win.achievements.on = False
+        self.prefs._cheevos_key_row.emit("apply")
+        self.assertEqual(self.config.achievements.get_web_api_key(), "")
+        self.assertEqual(self.toasts(), ["toast.achievements.key_saved", "toast.achievements.key_removed"])
+
+    def test_signing_in_and_out_tells_the_library(self):
+        self.prefs._on_achievements_login_ok("player1", "tok")
+        self.prefs._on_achievements_sign_out(None)
+        self.assertEqual(self.win.achievements.changes, 2)
+
+    def test_the_sort_order_combo_offers_progress_only_while_on(self):
+        from openemux.core.library_view import SORT_ACHIEVEMENTS
+
+        self.assertNotIn(SORT_ACHIEVEMENTS, self.prefs._sort_orders)
+        self.win.achievements.on = True
+        self.assertIn(SORT_ACHIEVEMENTS, OpenEmuxPreferences(self.win)._sort_orders)
 
     def test_a_rejected_sign_in_reports_the_reason_and_re_arms_the_button(self):
         self.prefs._cheevos_sign_in.set_sensitive(False)

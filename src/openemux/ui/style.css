@@ -448,6 +448,47 @@ button.controller-target.current.lit {
     min-height: 16px;
 }
 
+/* RetroAchievements on a card (issue 1026): unlocked/total top-right, out of
+   the way of the menu button that takes that corner on hover. */
+.achievements-pill {
+    color: white;
+    background-color: alpha(black, 0.72);
+    border-radius: 999px;
+    padding: 2px 8px 2px 6px;
+    font-size: 0.8em;
+    font-weight: bold;
+    transition: opacity 150ms ease-out;
+}
+
+.achievements-pill.mastered {
+    background-color: alpha(@accent_bg_color, 0.95);
+    color: @accent_fg_color;
+}
+
+.rom-card-hover .achievements-pill {
+    opacity: 0;
+}
+
+.achievements-bar trough {
+    min-height: 4px;
+    border-radius: 0;
+    background-color: alpha(black, 0.45);
+}
+
+.achievements-bar progress {
+    min-height: 4px;
+    border-radius: 0;
+    background-color: @accent_bg_color;
+}
+
+.achievement-badge {
+    border-radius: 6px;
+}
+
+.achievement-locked .achievement-badge {
+    opacity: 0.55;
+}
+
 .sidebar-menu-button {
     padding: 2px;
     min-width: 24px;

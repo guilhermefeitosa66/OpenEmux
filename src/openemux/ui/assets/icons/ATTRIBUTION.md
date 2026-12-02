@@ -79,7 +79,9 @@ the section below:
 - `symbolic/hicolor/scalable/actions/openemux-share-symbolic.svg`, Share
   nearby's three-node glyph (issue #611), the same one the Android app uses;
 - `symbolic/hicolor/scalable/actions/openemux-sun-symbolic.svg`, the sun on
-  the header's light/dark toggle (issue #676).
+  the header's light/dark toggle (issue #676);
+- `symbolic/hicolor/scalable/actions/openemux-trophy-symbolic.svg`, the trophy
+  of RetroAchievements on the cards and in the game details (issue 1026).
 
 `symbolic/hicolor/scalable/actions/openemux-moon-symbolic.svg`, the toggle's
 moon, is not an exception: it is Adwaita's `weather-clear-night-symbolic`,

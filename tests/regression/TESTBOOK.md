@@ -20927,3 +20927,124 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Expected:** No `pokedaisy_*` core is downloaded and the pill's count never included them; GB,
   GBC, GBA and NDS keep their usual default cores.
 - **Check:** human only; `SetupTest` (`aFreshInstallIsIdleWithItsCoresUncounted_thenCountedOnRefresh`).
+
+## RetroAchievements in the library (issue 1026)
+
+### RT-1313 — Signed out, nothing changes and nothing is asked
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Not signed in to RetroAchievements (Preferences ▸ System ▸ RetroAchievements).
+- **Steps:**
+  1. Browse the library in every view; open the view mode menu and "Sort by"; open a game's details.
+- **Expected:** No trophy on any cover, no "Achievement progress" in "Sort by", no "Only with
+  achievements", no "Achievements" column in "Columns", no "Achievements" section in the details.
+  No request goes to retroachievements.org.
+- **Check:** `tests/test_achievements_ui.py` (`test_off_until_signed_in_with_a_key`, `test_signed_out_no_pill`, `test_no_section_while_off`, `test_filter_and_sort_only_while_on`).
+
+### RT-1314 — The Web API key turns the library's achievements on
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** A RetroAchievements account with achievements unlocked in a game of the library.
+- **Steps:**
+  1. Preferences ▸ System ▸ RetroAchievements: sign in.
+  2. Paste the key from "Keys" in the RetroAchievements settings ("Open settings" opens them) into
+     "Web API key" and press Enter.
+- **Expected:** 1: the rows show "Web API key" and the hint. 2: a toast says "Web API key saved"; the
+  banner shows "Checking achievements" and ends; games with achievements show a trophy pill with
+  `unlocked/total` top-right on the cover, and a thin bar at the cover's bottom edge when something is
+  unlocked. Clearing the key and pressing Enter says "Web API key removed" and takes it all away.
+- **Check:** human only; `tests/test_achievements_ui.py` (`test_signing_in_refreshes_and_signing_out_forgets`), `tests/test_preferences.py` (`test_the_web_api_key_row`).
+
+### RT-1315 — Games are identified the way RetroAchievements does
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** RT-1314; a headered NES `.nes`, an SNES `.sfc` (and a headered `.smc` if at
+  hand), a GBA game and a PlayStation, Sega CD or Saturn `.cue` game, each with achievements on
+  retroachievements.org.
+- **Steps:**
+  1. Look at each one's cover.
+- **Expected:** Every one shows the trophy pill with the same total the website lists. A `.chd`
+  image shows none (not identified).
+- **Check:** human only; `tests/test_cheevos_hash.py`.
+
+### RT-1316 — The game details list the achievements
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a game with some achievements unlocked.
+- **Steps:**
+  1. Open the game's details.
+  2. Press the refresh button in the "Achievements" header.
+- **Expected:** 1: an "Achievements" section under the cover says "N of M unlocked · X of Y points",
+  shows a progress bar and one row per achievement with its badge, title, description, "N points"
+  ("· Hardcore" when unlocked in hardcore) and the unlock date or "Locked"; locked badges are dimmed.
+  2: a spinner turns while the list is asked for again. A game without a set says "RetroAchievements
+  has no achievements for this game."
+- **Check:** `tests/test_achievements_ui.py` (`DetailsTests`).
+
+### RT-1317 — Offline, the library keeps the last answer
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** RT-1316 done once.
+- **Steps:**
+  1. Disconnect from the network and restart OpenEmux.
+  2. Open the same game's details and press refresh.
+- **Expected:** 1: the pills and bars are there. 2: the list stays, and a toast says "Achievements
+  could not be updated. Check the connection and the Web API key."
+- **Check:** human only; `tests/test_achievements_ui.py` (`test_failing_with_a_cached_copy_keeps_it_and_says_so`).
+
+### RT-1318 — What a session unlocks shows when it ends
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** RT-1314; achievements on in game ("Enable achievements" on).
+- **Steps:**
+  1. Play a game with achievements and unlock one; quit the game.
+- **Expected:** Without restarting, the game's pill counts one more and its details list the new
+  unlock with today's date.
+- **Check:** human only; `tests/test_achievements_ui.py` (`test_scans_and_game_sessions_refresh`).
+
+### RT-1319 — Filter and sort by achievements
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314.
+- **Steps:**
+  1. View mode menu ▸ "Only with achievements".
+  2. View mode menu ▸ "Sort by" ▸ "Achievement progress".
+- **Expected:** 1: only games with a trophy remain; turning it off brings the rest back. 2: the most
+  complete games come first, then games with achievements and nothing unlocked, then games without
+  any, A to Z.
+- **Check:** `tests/test_achievements_ui.py` (`test_the_filter`), `tests/test_library_view.py` (`AchievementsSortTests`).
+
+### RT-1320 — The Table's "Achievements" column
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; "Table" view.
+- **Steps:**
+  1. View mode menu ▸ "Columns" ▸ "Achievements".
+  2. Click the column's header, twice.
+- **Expected:** 1: the column shows `15/40 · 37%`, `0/24`, `32/32 · Mastered`, or nothing for a game
+  without a set, matching the pills. 2: rows sort by progress, then the other way; games without a set
+  stay last.
+- **Check:** `tests/test_achievements_ui.py` (`test_the_table_column`), `tests/test_library_view.py` (`test_the_column_both_ways`).
+
+### RT-1321 — Big Picture shows achievements
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314.
+- **Steps:**
+  1. Enter Big Picture; open a console with achievements; open a game.
+  2. Turn on the "With achievements" chip.
+  3. Settings ▸ RetroAchievements.
+- **Expected:** 1: the covers carry the trophy pill; the game's line under its title ends with
+  "N/M achievements". 2: only games with achievements remain. 3: "Progress in the library" says
+  "On" (or, without a key, "Add a Web API key in Preferences on the desktop").
+- **Check:** `tests/test_bigpicture_games.py` (`test_the_achievements_chip`), `tests/test_bigpicture_details.py` (`test_the_achievements_line`), `tests/test_bigpicture_settings.py` (`test_the_library_progress_row`).
+
+### RT-1322 — Signing out takes the progress away
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314.
+- **Steps:**
+  1. Preferences ▸ System ▸ RetroAchievements ▸ "Sign Out".
+- **Expected:** Pills, menus, column and section disappear; `~/.openemux/achievements.json` keeps no
+  progress (only the consoles' game lists) and `cheevos.config` no key.
+- **Check:** `tests/test_achievements_ui.py` (`test_signing_in_refreshes_and_signing_out_forgets`), `tests/test_achievements_cache.py` (`test_clear_progress_keeps_the_index`).
