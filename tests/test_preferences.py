@@ -145,6 +145,21 @@ class _Window:
         return _record
 
 
+def _group_titles(root):
+    """The titles of the preferences groups under ``root``, in order."""
+    groups = []
+    stack = [root.get_first_child()]
+    while stack:
+        widget = stack.pop()
+        while widget is not None:
+            if isinstance(widget, Adw.PreferencesGroup):
+                groups.append(widget.get_title())
+            elif widget.get_first_child() is not None:
+                stack.append(widget.get_first_child())
+            widget = widget.get_next_sibling()
+    return groups
+
+
 class _PreferencesCase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -1909,6 +1924,118 @@ class TheVideoPageTests(_PreferencesCase):
 
 
 @needs_display
+class TheVideoSubpagesTests(_PreferencesCase):
+    """Issue 1046: the per-console lists sit on subpages of their own."""
+
+    def setUp(self):
+        super().setUp()
+        self.setUpToastCapture()
+        self.pushed = []
+        patcher = mock.patch.object(self.prefs, "push_subpage", self.pushed.append)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_video_keeps_the_general_groups_and_one_per_console_group(self):
+        self.assertEqual(
+            _group_titles(self.prefs._pages["video"]),
+            [
+                "prefs.group.appearance",
+                "prefs.group.launch_mode",
+                "prefs.group.game_bar",
+                "prefs.group.per_console",
+            ],
+        )
+
+    def test_the_shaders_subpage_puts_its_options_above_the_list(self):
+        self.assertEqual(
+            _group_titles(self.prefs._shaders_subpage), ["", "prefs.group.shaders"]
+        )
+        self.assertIs(
+            self.prefs._show_all_switch.get_ancestor(Adw.NavigationPage),
+            self.prefs._shaders_subpage,
+        )
+        self.assertEqual(self.prefs._shaders_subpage.get_title(), "prefs.nav.shaders")
+        self.assertEqual(self.prefs._bezels_subpage.get_title(), "prefs.nav.bezels")
+
+    def test_each_row_pushes_its_subpage(self):
+        self.prefs._bezels_nav_row.emit("activated")
+        self.prefs._shaders_nav_row.emit("activated")
+        self.assertEqual(
+            self.pushed, [self.prefs._bezels_subpage, self.prefs._shaders_subpage]
+        )
+
+    def test_a_subpage_still_on_the_stack_is_not_pushed_again(self):
+        with mock.patch.object(
+            self.prefs._bezels_subpage, "get_parent", return_value=object()
+        ):
+            self.prefs._bezels_nav_row.emit("activated")
+        self.assertEqual(self.pushed, [])
+
+    def test_the_real_dialog_pushes_pops_and_pushes_again(self):
+        prefs = OpenEmuxPreferences(self.win)
+        prefs._shaders_nav_row.emit("activated")
+        self.assertIsNotNone(prefs._shaders_subpage.get_parent())
+        prefs.pop_subpage()
+
+    def test_nothing_changed_reads_as_such(self):
+        self.assertEqual(
+            self.prefs._bezels_nav_row.get_subtitle(), "settings.bezels.summary.none"
+        )
+        self.assertEqual(
+            self.prefs._shaders_nav_row.get_subtitle(), "settings.shaders.summary.default"
+        )
+
+    def test_the_bezel_summary_counts_the_consoles_with_a_bezel(self):
+        rows = self.prefs._bezel_rows
+        rows["MD"].set_selected(1)
+        self.assertEqual(
+            self.prefs._bezels_nav_row.get_subtitle(), "settings.bezels.summary.one"
+        )
+        rows["FC"].set_selected(1)
+        self.assertEqual(
+            self.prefs._bezels_nav_row.get_subtitle(), "settings.bezels.summary.many"
+        )
+
+    def test_the_bezel_summary_follows_a_custom_image(self):
+        import gi
+        gi.require_version("GdkPixbuf", "2.0")
+        from gi.repository import GdkPixbuf
+        path = self.tmp / "frame.png"
+        pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 960, 540)
+        pixbuf.fill(0x204060FF)
+        pixbuf.savev(str(path), "png", [], [])
+        dialog = mock.Mock()
+        dialog.open_finish.return_value.get_path.return_value = str(path)
+        self.prefs._on_bezel_image_chosen(dialog, None, "PS")
+        self.assertEqual(
+            self.prefs._bezels_nav_row.get_subtitle(), "settings.bezels.summary.one"
+        )
+
+    def test_the_shader_summary_counts_the_consoles_off_their_default(self):
+        first, second = self.prefs._shader_rows[0], self.prefs._shader_rows[1]
+        first.set_selected(len(first._shader_ids) - 1 if first.get_selected() == 0 else 0)
+        self.assertEqual(
+            self.prefs._shaders_nav_row.get_subtitle(), "settings.shaders.summary.one"
+        )
+        second.set_selected(len(second._shader_ids) - 1 if second.get_selected() == 0 else 0)
+        self.assertEqual(
+            self.prefs._shaders_nav_row.get_subtitle(), "settings.shaders.summary.many"
+        )
+
+    def test_restoring_the_defaults_resets_the_summary(self):
+        self.config.set_shader_for_console("SFC", "not-in-the-catalog")
+        prefs = OpenEmuxPreferences(self.win)
+        self.assertEqual(
+            prefs._shaders_nav_row.get_subtitle(), "settings.shaders.summary.one"
+        )
+        with mock.patch.object(prefs, "_toast"):
+            prefs._restore_shaders_row.emit("activated")
+        self.assertEqual(
+            prefs._shaders_nav_row.get_subtitle(), "settings.shaders.summary.default"
+        )
+
+
+@needs_display
 class TheCoresPageTests(_PreferencesCase):
     def test_a_console_with_a_core_offers_automatic_first(self):
         row = self._core_row("SFC")
@@ -2445,21 +2572,12 @@ class BezelRowsTests(_PreferencesCase):
     def select(self, console, mode):
         self.prefs._bezel_rows[console].set_selected(prefs_module.bezels.BEZEL_MODES.index(mode))
 
-    def test_the_group_sits_between_the_bar_and_the_shaders(self):
-        groups = []
-        child = self.prefs._pages["video"].get_first_child()
-        stack = [child]
-        while stack:
-            widget = stack.pop()
-            while widget is not None:
-                if isinstance(widget, Adw.PreferencesGroup):
-                    groups.append(widget.get_title())
-                elif widget.get_first_child() is not None:
-                    stack.append(widget.get_first_child())
-                widget = widget.get_next_sibling()
-        bar = groups.index("prefs.group.game_bar")
-        self.assertEqual(groups[bar + 1], "prefs.group.bezels")
-        self.assertEqual(groups[bar + 2], "prefs.group.shaders")
+    def test_the_group_lives_on_the_bezels_subpage(self):
+        # Issue 1046: no longer inline on Video, between the bar and shaders.
+        self.assertEqual(
+            _group_titles(self.prefs._bezels_subpage), ["prefs.group.bezels"]
+        )
+        self.assertNotIn("prefs.group.bezels", _group_titles(self.prefs._pages["video"]))
 
     def test_only_the_4_3_consoles_have_a_row_and_all_read_none(self):
         self.assertEqual(set(self.prefs._bezel_rows), prefs_module.bezels.BEZEL_CONSOLES)
