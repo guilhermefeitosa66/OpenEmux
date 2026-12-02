@@ -11,9 +11,10 @@ import threading
 import gi
 
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gio, GLib, Gtk, Pango
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gio, GLib, Gtk, Pango
 
-from openemux.core import metadata_lookup
+from openemux.core import bulk_metadata, metadata_lookup
 from openemux.core.game_metadata import TABLE_FIELDS, MetadataStore
 from openemux.core.library_view import (
     SORT_NAME_ASC,
@@ -28,6 +29,9 @@ logger = logging.getLogger(__name__)
 
 #: The banner task kind of a lookup.
 TASK_KIND = "metadata"
+
+#: How long the toast with "Undo" after a bulk edit stays up, in seconds.
+UNDO_TIMEOUT = 10
 
 #: What to tell the user when a lookup cannot run, by reason.
 UNAVAILABLE_KEYS = {
@@ -176,12 +180,55 @@ class LibraryMetadata:
         dialog.present(self.win)
         return dialog
 
+    def open_bulk_dialog(self, roms):
+        from openemux.ui.bulk_metadata_dialog import BulkMetadataDialog
+
+        dialog = BulkMetadataDialog(self.win, roms)
+        dialog.present(self.win)
+        return dialog
+
+    def edit_games(self, roms):
+        """Edit Metadata on a selection: one game gets its own dialog, more
+        the bulk editor (issue 1029)."""
+        roms = list(roms)
+        if not roms:
+            return None
+        if len(roms) == 1:
+            return self.open_dialog(roms[0])
+        return self.open_bulk_dialog(roms)
+
+    def apply_bulk(self, edit):
+        """Write a bulk edit, refresh what shows it and offer to undo it."""
+        snapshot = edit.apply()
+        logger.info("bulk metadata applied: games=%d", len(snapshot))
+        self.refresh_paths(snapshot)
+        toast = Adw.Toast(title=self.t("toast.bulk_metadata.applied", count=len(snapshot)))
+        toast.set_timeout(UNDO_TIMEOUT)
+        toast.set_button_label(self.t("toast.bulk_metadata.undo"))
+        toast.connect("button-clicked", lambda _t: self.undo_bulk(snapshot))
+        self.win.toast_overlay.add_toast(toast)
+        return snapshot
+
+    def undo_bulk(self, snapshot):
+        """Put the games of a bulk edit back as they were before it."""
+        restored = bulk_metadata.undo(self.store, snapshot)
+        logger.info("bulk metadata undone: games=%d", len(restored))
+        self.refresh_paths(restored)
+        self.win._toast(self.t("toast.bulk_metadata.undone"), timeout=4)
+        return restored
+
     def refresh_rom(self, rom):
         """A game's metadata changed: its search text and Table cells follow."""
-        path = str(rom.get("path", ""))
-        text = self.store.search_text(path)
-        for grid in self.win.pages.grids():
-            grid.refresh_rom_metadata(path, text)
+        self.refresh_paths([str(rom.get("path", ""))])
+
+    def refresh_paths(self, paths):
+        """Games whose metadata changed: their search text and Table cells
+        follow, and a page sorted by a metadata column is sorted again."""
+        grids = list(self.win.pages.grids())
+        for path in paths:
+            text = self.store.search_text(path)
+            for grid in grids:
+                grid.refresh_rom_metadata(str(path), text)
         if parse_metadata_sort(self.win._sort_order):
             self.win._reload_current_page()
 
@@ -264,12 +311,7 @@ class LibraryMetadata:
     def _on_lookup_done(self, task_id, summary, automatic, roms):
         self._lookup_cancel = None
         self.win.tasks.finish(task_id)
-        for rom in roms:
-            text = self.store.search_text(rom["path"])
-            for grid in self.win.pages.grids():
-                grid.refresh_rom_metadata(rom["path"], text)
-        if parse_metadata_sort(self.win._sort_order):
-            self.win._reload_current_page()
+        self.refresh_paths([rom["path"] for rom in roms])
         if not automatic or summary.get("filled"):
             key = "toast.metadata.cancelled" if summary.get("cancelled") else "toast.metadata.done"
             self.win._toast(

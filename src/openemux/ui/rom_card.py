@@ -1488,7 +1488,7 @@ class RomItem(Gtk.Box):
         if rom is None or self.context_services is None:
             return
         logger.info("rom context action: metadata rom=%s", rom.get("name"))
-        self.context_services.win.open_metadata_dialog(rom)
+        self.context_services.win.edit_metadata_for(rom)
 
     def _act_toggle_favorite(self, _action, _param):
         rom = self.rom

@@ -340,7 +340,7 @@ class DialogTests(_MetadataCase):
         card = next(iter(grid._bound.values()))
         entries = card_menu_entries(card)
         self.assertEqual(entries[1][:2], (self.said("context.metadata"), "rom.metadata"))
-        with mock.patch.object(self.win, "open_metadata_dialog") as opened:
+        with mock.patch.object(self.win, "edit_metadata_for") as opened:
             card._act_metadata(None, None)
         opened.assert_called_once_with(card.rom)
         card.entry = None
