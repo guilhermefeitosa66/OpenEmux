@@ -21290,3 +21290,105 @@ is in openemux-android's `CheevosHashTest`, `RaWebApiTest`, `AchievementsCacheTe
 - **Expected:** The landscape rows carry the pill; the Achievements card shows on the page in every
   layout, two columns included.
 - **Check:** human only.
+
+## Cheats per game (issue 1042)
+
+Each game's cheat list lives in `~/.openemux/cheats.json` (`core/cheats.py`) and is edited from Game
+details › "Cheats" (`ui/cheats_dialog.py`). At launch, the enabled ones are written as a RetroArch
+`.cht` under the runtime dir (`cheats_<console>_<ts>/<core library name>/<game>.cht`) and the
+`--appendconfig` file gains `cheat_database_path` and `apply_cheats_after_load`; RetroArch loads the
+file when the content loads (`[Cheats] Load game-specific cheatfile` in the launch log). While
+RetroAchievements hardcore is in effect, nothing is written. The effect of a code in a game needs a
+real ROM and a valid code, so those scenarios are `MANUAL`.
+
+### RT-1342 — The Cheats row and the empty list
+- **Area:** Cheats
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running on the synthetic library; no cheats added.
+- **Steps:**
+  1. Open any SNES game's details (Alt+Return on its card).
+  2. Find "Cheats" under "Settings for this game" and activate it.
+- **Expected:** The row's subtitle reads "No cheats". The "Cheats" dialog opens with "No cheats",
+  "Add a code or import a .cht file.", and the buttons "Add cheat" and "Import…".
+- **Check:** a `make devbox-shot WIN=1` of each step shows those texts; `tests/test_cheats_dialog.py`.
+
+### RT-1343 — Add, edit, switch off, reorder and delete cheats
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game's Cheats dialog open.
+- **Steps:**
+  1. "Add cheat" (the + button): Name "Lives", Codes two lines "AAAA" and "BBBB", "Save".
+  2. Add a second cheat with no name and one code.
+  3. Turn the first cheat's switch off; from its ⋮ menu choose "Move down", then "Edit", change a
+     code, "Save"; then "Delete" the other one.
+  4. Close and reopen the dialog.
+- **Expected:** Step 1 lists "Lives" with "AAAA + BBBB" under it, switch on; "Save" is unavailable
+  while the codes box is empty. Step 2 gets the name "Cheat 2". After step 3 and the reopen only
+  "Lives" is left, switched off, with the edited code. Game details reads "1 cheat(s), none enabled".
+- **Check:** `tests/test_cheats_dialog.py` (`TheListTests`, `TheEditorTests`, `TheDetailsRowTests`),
+  `tests/test_cheats.py` (`StoreTests`).
+
+### RT-1344 — Enabled cheats are active from the first frame
+- **Area:** Cheats
+- **Mode:** MANUAL
+- **Preconditions:** A real NES, SNES, GB or GBC, GBA and PlayStation game, each with a known working
+  code (Game Genie / Pro Action Replay / GameShark).
+- **Steps:**
+  1. For each game, add the code as a cheat (switch on) and press "Play".
+  2. Close the game, switch the cheat off, play again.
+- **Expected:** With the switch on, the cheat's effect is there from the start, without opening
+  RetroArch's menu. With it off, the game is unchanged.
+- **Check:** human only. The launch log (`~/.openemux/runtime/retroarch_<console>_<ts>.log`) has
+  `[Cheats] Load game-specific cheatfile` with the switch on and no such line with it off.
+
+### RT-1345 — A game without enabled cheats launches unchanged
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Launch a game with no cheats; launch one whose cheats are all switched off.
+- **Expected:** Neither launch's `runtime_<console>_<ts>.cfg` has `cheat_database_path` or
+  `apply_cheats_after_load`, and no `cheats_<console>_<ts>` folder is written.
+- **Check:** `tests/test_retroarch_launcher.py` (`CheatsAtLaunchTests`), `tests/test_cheats.py`
+  (`LaunchTests`).
+
+### RT-1346 — Export and import a .cht file
+- **Area:** Cheats
+- **Mode:** MANUAL
+- **Preconditions:** A game with two cheats, one on and one off.
+- **Steps:**
+  1. Cheats › ⋮ › "Export .cht file…", save it.
+  2. Delete both cheats; ⋮ › "Import .cht file…", pick the saved file.
+  3. Import a `.cht` from libretro's cheat collection for the same game.
+- **Expected:** Step 1 toasts "Cheats exported to <path>"; the file reads `cheats = 2` with
+  `cheat0_desc`, `cheat0_code`, `cheat0_enable`. Step 2 brings both back with their on/off state
+  ("Imported 2 cheat(s)"). Step 3 adds the cheats that have a code; entries without one are counted
+  ("skipped N without a code").
+- **Check:** human only; logic in `tests/test_cheats.py` (`ParsingTests`, `FilesTests`) and
+  `tests/test_cheats_dialog.py` (`ImportExportTests`).
+
+### RT-1347 — Hardcore keeps cheats out and says so
+- **Area:** Cheats
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements, achievements on; a game with an enabled cheat.
+- **Steps:**
+  1. Preferences › Achievements: turn hardcore on. Open the game's Cheats.
+  2. Play the game.
+  3. Turn hardcore off and play again.
+- **Expected:** Step 1 shows the banner "Hardcore mode is on, so cheats are not applied. Turn it off
+  in Preferences to use them." In step 2 the cheat has no effect and the game stays in hardcore;
+  in step 3 the cheat works.
+- **Check:** human only; `tests/test_cheats.py` (`test_hardcore_leaves_them_out`),
+  `tests/test_retroarch_launcher.py` (`test_hardcore_keeps_them_out`),
+  `tests/test_retroachievements.py` (`HardcoreInEffectTests`).
+
+### RT-1348 — Cheats follow a rename and go with a delete
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A throwaway game with a cheat.
+- **Steps:**
+  1. Rename the game; open its Cheats.
+  2. Delete the game.
+- **Expected:** After the rename the cheat is still there. After the delete, `cheats.json` has no
+  entry for it.
+- **Check:** `tests/test_cheats_dialog.py` (`RenameAndDeleteTests`).
