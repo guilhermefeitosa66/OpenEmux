@@ -33,6 +33,9 @@ DYNAMIC_PREFIXES = (
     "theme_editor.key.",
     "theme_editor.section.",
     "theme_editor.subtitle.",
+    # The AI agents' toast per area and the package names (issue 1031).
+    "agents.toast.",
+    "settings.agents.package.",
     "artwork.current.",
     "cartridge_color.palette.",
     "artwork.provider.",

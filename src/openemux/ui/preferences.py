@@ -15,7 +15,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from threading import Thread
 
-from gi.repository import Adw, Gio, Gtk, Gdk, GLib
+from gi.repository import Adw, Gio, Gtk, Gdk, GLib, Pango
 
 from openemux.core import (
     bezels,
@@ -58,6 +58,7 @@ from openemux.core.input_capture import InputCaptureSession
 from openemux.core.input_held import HeldKeys, key_token, lit_actions
 from openemux.core.input_tuning import INPUT_TUNING
 from openemux.core.shaders import normalize_shader_id
+from openemux.core.mcp.launch import client_setups, package_kind, server_command
 from openemux.core.share.identity import default_device_name
 from openemux.ui.theme_picker import ThemePicker
 from openemux.ui.console_icons import console_icon
@@ -155,6 +156,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             "video": self._build_video_page(),
             "cores": self._build_cores_page(),
             "system": self._build_system_page(),
+            "agents": self._build_agents_page(),
         }
         for page in self._pages.values():
             self.add(page)
@@ -2880,6 +2882,98 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         shell = getattr(self.win, "big_picture_shell", None)
         if shell is not None:
             shell.apply_scale()
+
+    # ----- AI Agents page (issue 1031) --------------------------------------
+    #: Where "What Agents Can Do" leads: the tool list and what is left out.
+    AGENTS_DOCS_URL = "https://github.com/guilhermefeitosa66/OpenEmux/blob/main/docs/MCP.md"
+
+    def _build_agents_page(self):
+        page = Adw.PreferencesPage(
+            title=self.t("prefs.page.agents"), icon_name="system-run-symbolic"
+        )
+        intro = Adw.PreferencesGroup(description=self.t("settings.agents.description"))
+        self._agents_row = Adw.SwitchRow(
+            title=self.t("settings.agents.allow.title"),
+            subtitle=self.t("settings.agents.allow.subtitle"),
+        )
+        self._agents_row.set_active(self.config.get_ai_agents_enabled())
+        self._agents_row.connect("notify::active", self._on_agents_allowed_changed)
+        intro.add(self._agents_row)
+        page.add(intro)
+
+        kind = package_kind()
+        command = server_command(kind)
+        setup = Adw.PreferencesGroup(
+            title=self.t("settings.agents.setup.title"),
+            description=self.t(
+                "settings.agents.setup.description",
+                package=self.t(f"settings.agents.package.{kind}"),
+            ),
+        )
+        self._agent_setup_rows = {}
+        for entry in client_setups(command):
+            setup.add(self._agent_setup_row(entry))
+        page.add(setup)
+        footer = Adw.PreferencesGroup(description=self.t("settings.agents.remote_only"))
+        page.add(footer)
+
+        docs = Adw.PreferencesGroup()
+        docs_row = Adw.ActionRow(
+            title=self.t("settings.agents.docs.title"),
+            subtitle=self.t("settings.agents.docs.subtitle"),
+        )
+        docs_row.set_activatable(True)
+        docs_row.add_suffix(Gtk.Image.new_from_icon_name("adw-external-link-symbolic"))
+        docs_row.connect("activated", lambda _r: self.win._open_uri(self.AGENTS_DOCS_URL))
+        docs.add(docs_row)
+        page.add(docs)
+        return page
+
+    def _agent_setup_row(self, entry):
+        """One client: an expander with its command or snippet and a Copy button."""
+        subtitle_key = (
+            "settings.agents.client.command" if entry["kind"] == "command"
+            else "settings.agents.client.snippet"
+        )
+        row = Adw.ExpanderRow(title=entry["name"], subtitle=self.t(subtitle_key))
+        box = Gtk.Box(spacing=6, margin_top=6, margin_bottom=12, margin_start=12, margin_end=12)
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, hexpand=True)
+        if entry["file"]:
+            where = Gtk.Label(
+                label=self.t("settings.agents.client.file", file=entry["file"]),
+                xalign=0, wrap=True, selectable=True,
+            )
+            where.add_css_class("dim-label")
+            where.add_css_class("caption")
+            column.append(where)
+        text = Gtk.Label(label=entry["text"], xalign=0, wrap=True, selectable=True)
+        text.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        text.add_css_class("monospace")
+        text.add_css_class("card")
+        text.add_css_class("agent-setup-text")
+        column.append(text)
+        box.append(column)
+        copy = Gtk.Button(icon_name="edit-copy-symbolic", valign=Gtk.Align.START)
+        copy.add_css_class("flat")
+        copy.set_tooltip_text(self.t("settings.agents.copy"))
+        copy.update_property([Gtk.AccessibleProperty.LABEL], [self.t("settings.agents.copy")])
+        copy.connect("clicked", lambda _b, value=entry["text"]: self._copy_agent_setup(value))
+        box.append(copy)
+        row.add_row(box)
+        self._agent_setup_rows[entry["id"]] = (row, text, copy)
+        return row
+
+    def _copy_agent_setup(self, text):
+        self.get_clipboard().set(text)
+        self._toast(self.t("settings.agents.copied"), timeout=2)
+
+    def _on_agents_allowed_changed(self, row, _param):
+        enabled = row.get_active()
+        if enabled == self.config.get_ai_agents_enabled():
+            return
+        listening = self.win.set_ai_agents_enabled(enabled)
+        if enabled and not listening:
+            self._toast(self.t("settings.agents.listen_failed"), timeout=6)
 
     def _on_open_welcome(self, _row):
         # Close Preferences first so the assistant is not stacked over it.

@@ -608,3 +608,9 @@ button.controller-target.current.lit {
   min-height: 24px;
   font-weight: bold;
 }
+
+/* The AI Agents page's setup commands and snippets (issue 1031): Adwaita has
+   no code block, so a .card label gets the padding one would have. */
+.agent-setup-text {
+  padding: 8px 10px;
+}
