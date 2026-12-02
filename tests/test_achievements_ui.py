@@ -10,7 +10,7 @@ from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import WindowCase
 
 if HAVE_DISPLAY:
-    from gi.repository import GLib, Gtk
+    from gi.repository import Gtk
 
     from openemux.core import achievements_sync, cheevos_hash
     from openemux.core.achievements_cache import Progress

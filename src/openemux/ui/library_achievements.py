@@ -11,7 +11,6 @@ the refresh runs on a worker thread and the window redraws when it is done.
 
 import logging
 import threading
-import time
 
 from gi.repository import GLib
 
