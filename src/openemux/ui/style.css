@@ -485,8 +485,13 @@ button.controller-target.current.lit {
     border-radius: 6px;
 }
 
-.achievement-locked .achievement-badge {
+.achievement-locked .achievement-badge,
+.achievement-badge.achievement-badge-locked {
     opacity: 0.55;
+}
+
+.achievements-badge-strip {
+    margin: 6px 0;
 }
 
 .sidebar-menu-button {

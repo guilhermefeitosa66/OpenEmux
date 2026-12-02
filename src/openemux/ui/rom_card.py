@@ -225,6 +225,7 @@ class CardContext:
         on_delete_rom,
         on_toggle_selection,
         on_artwork_state,
+        on_open=None,
     ):
         self.t = t
         self.roms_dir = roms_dir
@@ -272,6 +273,9 @@ class CardContext:
         self.on_delete_rom = on_delete_rom
         self.on_toggle_selection = on_toggle_selection
         self.on_artwork_state = on_artwork_state
+        # ``on_open(rom)``: what a plain click does (issue 1040), the game's
+        # details on the desktop. Without it a click launches, as before.
+        self.on_open = on_open
 
 
 class RomItem(Gtk.Box):
@@ -302,6 +306,7 @@ class RomItem(Gtk.Box):
         # stale token and is dropped.
         self._generation = 0
         self.on_launch_callback = ctx.on_launch
+        self.on_open_callback = ctx.on_open
         self.on_toggle_favorite = ctx.on_toggle_favorite
         self.on_reveal_in_files = ctx.on_reveal_in_files
         self.on_choose_cover = ctx.on_choose_cover
@@ -1350,10 +1355,29 @@ class RomItem(Gtk.Box):
             self.on_toggle_selection(self.entry, ctrl, shift)
         if ctrl or shift:
             return
-        # A plain click launches. The grid owns the debounce, so a habitual
-        # double-click does not try to start the game twice (issue #236).
-        if self.on_launch_callback:
+        # A plain click opens the game's details (issue 1040); the play icon
+        # on the hovered cover and a double-click still play at once. The
+        # grid owns the timing: it holds a click for the double-click time,
+        # and its launch debounce keeps a double-click from starting the game
+        # twice (issue #236).
+        if self.on_open_callback and n_press < 2 and not self._on_play_icon(x, y):
+            self.on_open_callback(rom)
+        elif self.on_launch_callback:
             self.on_launch_callback(rom)
+
+    def _on_play_icon(self, x, y):
+        """Whether ``(x, y)``, in the card's coordinates, is on the play icon."""
+        icon = self.play_icon
+        if not icon.get_mapped():
+            return False
+        ok, bounds = icon.compute_bounds(self)
+        if not ok:  # pragma: no cover -- a mapped child always has bounds
+            return False
+        left, top = bounds.get_x(), bounds.get_y()
+        return (
+            left <= x <= left + bounds.get_width()
+            and top <= y <= top + bounds.get_height()
+        )
 
     def _sync_accessible_description(self):
         """What a screen reader says for this card (issue 915).

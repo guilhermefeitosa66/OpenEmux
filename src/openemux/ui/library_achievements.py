@@ -244,6 +244,24 @@ def _once(callback, *args):
     return False
 
 
+def unlocked_at(item):
+    """When ``item`` was unlocked (the hardcore date first), or None."""
+    return item.get("earned_hardcore") or item.get("earned") or None
+
+
+def compact_badges(items, limit):
+    """The few achievements the details show side by side (issue 1040).
+
+    The latest unlocks first, then the locked ones in RetroAchievements'
+    order, ``limit`` at most. A stable sort keeps unlocks of the same moment
+    in the set's own order.
+    """
+    unlocked = [item for item in items if unlocked_at(item)]
+    unlocked.sort(key=lambda item: str(unlocked_at(item)), reverse=True)
+    locked = [item for item in items if not unlocked_at(item)]
+    return (unlocked + locked)[: max(0, int(limit))]
+
+
 def format_date(value):
     """``2026-11-28 14:03:00`` -> ``2026-11-28``: the date of an unlock."""
     text = str(value or "").strip()

@@ -4195,8 +4195,21 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def on_launch_game(self, rom):
         self.game.launch(rom)
 
+    def on_grid_open(self, rom):
+        """A plain click on a card (issue 1040): the game's details.
+
+        Details are the game's hub, as on Android; Play is their first button,
+        and a double-click or the play icon on the cover still launch. Big
+        Picture keeps its own click, which ``on_grid_activate`` handles.
+        """
+        if self._big_picture:
+            self.on_grid_activate(rom)
+            return
+        self.open_game_details(rom)
+
     def on_grid_activate(self, rom):
-        """A card activated (Enter, a click): launch it, or in Big Picture show it.
+        """A card activated (Enter, the pad's A, a double-click): launch it,
+        or in Big Picture show it.
 
         Big Picture's A on a game opens its details page; Play is there
         (issues 957, 975).

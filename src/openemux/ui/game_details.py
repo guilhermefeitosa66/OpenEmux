@@ -6,7 +6,8 @@ shader Y, was last played Z and has three save states" at a glance. This
 dialog is that place: the cover, the facts, the three overridable settings
 with their scope said out loud and a one-step reset, the save states with
 Load, the artwork actions and the playlists. The popover keeps the quick
-actions; Alt+Return and the gamepad's X open this.
+actions; a click on the game, Alt+Return and the gamepad's X open this
+(issue 1040: the details are the game's hub, as on Android).
 """
 
 import logging
@@ -45,6 +46,9 @@ class GameDetailsDialog(Adw.Dialog):
         self.set_content_width(560)
         self.set_content_height(720)
 
+        # The details are the root page; the achievements' full list is
+        # pushed over them, with a back button (issue 1040).
+        self.navigation = Adw.NavigationView()
         toolbar = Adw.ToolbarView()
         # What a custom theme's "Game details" color paints (issue 1011).
         toolbar.add_css_class("game-details-view")
@@ -72,7 +76,11 @@ class GameDetailsDialog(Adw.Dialog):
         if win.achievements.enabled():
             from openemux.ui.achievements_section import AchievementsSection
 
-            self.achievements_group = AchievementsSection(win, rom)
+            # Short, so what follows stays in reach; "See All" pushes the
+            # whole list onto a page of its own (issue 1040).
+            self.achievements_group = AchievementsSection(
+                win, rom, on_see_all=self.navigation_push
+            )
             body.append(self.achievements_group)
         self.settings_group = self._build_settings()
         body.append(self.settings_group)
@@ -85,7 +93,14 @@ class GameDetailsDialog(Adw.Dialog):
         clamp.set_child(body)
         scroller.set_child(clamp)
         toolbar.set_content(scroller)
-        self.set_child(toolbar)
+        root = Adw.NavigationPage(title=self.t("details.title"), child=toolbar)
+        root.set_tag("details")
+        self.navigation.add(root)
+        self.set_child(self.navigation)
+
+    def navigation_push(self, page):
+        """Show ``page`` over the details, with a way back (issue 1040)."""
+        self.navigation.push(page)
 
     # ----- the hero: cover, name, facts, Play -------------------------------
     def _build_hero(self):
