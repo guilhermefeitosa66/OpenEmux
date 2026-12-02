@@ -2248,7 +2248,8 @@ class TheSystemPageTests(_PreferencesCase):
 
     def test_reopening_after_a_language_change_closes_and_asks_for_a_new_dialog(self):
         self.assertFalse(self.prefs._reopen_after_language())
-        self.assertEqual(len(self.called("_open_preferences")), 1)
+        # Back on the page the language was picked on (issue 1047).
+        self.assertEqual(self.called("_open_preferences"), [("_open_preferences", (), {"page": "system"})])
 
     def test_choosing_a_theme_stores_it_and_repaints_the_header_button(self):
         with mock.patch("openemux.ui.theming.apply_theme") as apply_theme:
@@ -2881,6 +2882,26 @@ class LazyPagesTests(_PreferencesCase):
         deadline = time.monotonic() + 10
         while self.prefs._background_source and time.monotonic() < deadline:
             GLib.MainContext.default().iteration(False)
+        self.assertEqual(self.built(), {name for name, _t, _i in prefs_module.PAGES})
+        self.assertEqual(self.prefs._background_source, 0)
+
+    def test_a_page_that_fails_to_build_is_logged_and_never_retried(self):
+        with mock.patch.object(
+            OpenEmuxPreferences, "_build_system_page", autospec=True, side_effect=RuntimeError("boom")
+        ) as build, self.assertLogs("openemux.ui.preferences", "ERROR"):
+            self.prefs.show_page("system")
+            self.prefs._ensure_page("system")
+        build.assert_called_once_with(self.prefs)
+        self.assertIs(self.prefs.get_visible_page(), self.prefs._pages["system"])
+        # The page never got its row: the window's repair state is ignored.
+        self.prefs.set_core_job_running(True)
+
+    def test_a_failed_page_does_not_stop_the_background_build(self):
+        with mock.patch.object(
+            OpenEmuxPreferences, "_build_bios_page", autospec=True, side_effect=RuntimeError("boom")
+        ), self.assertLogs("openemux.ui.preferences", "ERROR"):
+            while self.prefs._build_next_page():
+                pass
         self.assertEqual(self.built(), {name for name, _t, _i in prefs_module.PAGES})
         self.assertEqual(self.prefs._background_source, 0)
 

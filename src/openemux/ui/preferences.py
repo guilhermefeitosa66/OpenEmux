@@ -13,6 +13,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
+import logging
 from threading import Thread
 
 from gi.repository import Adw, Gio, Gtk, Gdk, GLib, Pango
@@ -75,11 +76,11 @@ from openemux.core.bios_manager import scan_all_bios_status
 from openemux.i18n import LANGUAGE_META, SUPPORTED_LOCALES, normalize_locale
 
 
+logger = logging.getLogger(__name__)
+
 #: Where a RetroAchievements user finds their Web API key (issue 1026).
 KEYS_URL = "https://retroachievements.org/controlpanel.php"
 
-#: What to say when a picked bezel image is refused, per
-#: ``bezels.validate_png`` error key (issue #507).
 #: The pages, in sidebar order: name, title key, icon. Each one is an empty
 #: shell until it is first shown (issue 1047): building all seven up front
 #: held the click on Settings for ~400 ms.
@@ -98,6 +99,8 @@ PAGES = (
 #: frame, and soon enough that the search finds their rows.
 BACKGROUND_BUILD_DELAY_MS = 300
 
+#: What to say when a picked bezel image is refused, per
+#: ``bezels.validate_png`` error key (issue #507).
 _BEZEL_ERROR_TOASTS = {
     "not_png": "toast.bezels.not_png",
     "too_small": "toast.bezels.too_small",
@@ -190,8 +193,14 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         """Build ``name``'s page into its shell, once."""
         if name in self._built:
             return
+        # Marked first: a builder may show its own page, which lands here again.
+        # A builder that fails is not retried -- a second run would add its
+        # groups twice -- and the page stays as far as it got.
         self._built.add(name)
-        getattr(self, f"_build_{name}_page")()
+        try:
+            getattr(self, f"_build_{name}_page")()
+        except Exception:
+            logger.exception("Preferences: building the %s page failed", name)
 
     def ensure_all_pages(self):
         """Build every page not built yet."""
@@ -2759,9 +2768,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         Before the System page is built there is no row: building it reads
         the window's state then.
         """
-        if "system" not in self._built:
+        row = getattr(self, "_verify_cores_row", None)
+        if row is None:
             return
-        row = self._verify_cores_row
         row.set_sensitive(not running)
         row.set_activatable(not running)
         row.set_subtitle(
@@ -3155,7 +3164,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     def _reopen_after_language(self):
         self.close()
-        self.win._open_preferences()
+        # Back where the language was picked.
+        self.win._open_preferences(page="system")
         return False
 
     def refresh_roms_path(self):
