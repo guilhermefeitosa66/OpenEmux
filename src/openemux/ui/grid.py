@@ -233,6 +233,9 @@ class RomGrid(Gtk.GridView):
         self._restore_source = None
         # A grouped grid's sleep after an unmap, run once the unmap is over.
         self._unmap_sleep_source = None
+        #: ``on_hidden(grid)``: who decides whether a console page that left
+        #: the screen sleeps (issue 1050). None: it sleeps at once, as before.
+        self.on_hidden = None
         # Coalesces the per-allocation promotion of the visible cards' fetches.
         self._promotion_pending = False
         # Focus memory: coming back from the sidebar restores this game. The
@@ -481,7 +484,17 @@ class RomGrid(Gtk.GridView):
             if self._unmap_sleep_source is None:
                 self._unmap_sleep_source = GLib.idle_add(self._sleep_if_unmapped)
             return
+        if self.on_hidden is not None:
+            # The pages keep the cards of the consoles shown last: coming
+            # back to one rebuilt every card, and the churn grew the heap on
+            # every visit (issue 1050). They put it to sleep past a budget.
+            self.on_hidden(self)
+            return
         self.set_dormant(True)
+
+    def bound_count(self):
+        """How many cards this grid holds right now."""
+        return len(self._bound)
 
     def _sleep_if_unmapped(self):
         self._unmap_sleep_source = None
@@ -950,10 +963,15 @@ class RomGrid(Gtk.GridView):
         return True
 
     def refresh_achievements(self):
-        """Every card on screen re-reads its achievements, after a refresh."""
+        """The cards whose progress changed in a refresh draw it again.
+
+        In place, card by card (issue 1050): the others are left alone, and
+        cards off screen read the cache when they are next bound.
+        """
         for card in list(self._bound.values()):
-            card.sync_achievements()
-            card.sync_columns()
+            if card.achievements_stale():
+                card.sync_achievements()
+                card.sync_columns()
 
     def refresh_rom_play_state(self, rom):
         """Re-read one card's play caption and resume badge (issue 910).

@@ -62,6 +62,8 @@ class AchievementsCache:
         self._progress_at = float(data.get("progress_at") or 0) if _is_number(data.get("progress_at")) else 0.0
         #: Bumped on every change, so a page can tell it must redraw.
         self.revision = 0
+        #: Changes not written yet: a refresh writes once, when it ends.
+        self._dirty = False
 
     # -- persistence -------------------------------------------------------
     def _load(self):
@@ -78,26 +80,36 @@ class AchievementsCache:
             return {}
 
     def save(self):
+        """Write the cache. The JSON is built outside the lock (issue 1050):
+        a card reading its progress never waits on a write. Compact, since
+        nobody edits it by hand and it grows with the library."""
         with self._lock:
-            text = json.dumps(
-                {
-                    "roms": with_stored_keys(self._roms),
-                    "index": self._index,
-                    "games": self._games,
-                    "details": self._details,
-                    "progress_at": self._progress_at,
-                },
-                indent=1,
-                sort_keys=True,
-            )
+            # Each entry is replaced, never changed in place, so a shallow
+            # copy of every table is a consistent snapshot.
+            snapshot = {
+                "roms": with_stored_keys(dict(self._roms)),
+                "index": dict(self._index),
+                "games": dict(self._games),
+                "details": dict(self._details),
+                "progress_at": self._progress_at,
+            }
+            self._dirty = False
+        text = json.dumps(snapshot, separators=(",", ":"))
         try:
             atomic_write_text(self.cache_file, text)
         except OSError as exc:
             logger.info("achievements cache not saved: %s", exc)
 
-    def _changed(self):
+    def save_if_dirty(self):
+        """Write the changes a refresh made, once, at its end (issue 1050)."""
+        if self._dirty:
+            self.save()
+
+    def _changed(self, save=True):
         self.revision += 1
-        self.save()
+        self._dirty = True
+        if save:
+            self.save()
 
     # -- hashes ------------------------------------------------------------
     def hash_for(self, rom_path, stamp):
@@ -112,6 +124,7 @@ class AchievementsCache:
     def remember_hash(self, rom_path, console_id, stamp, value):
         """Store a ROM's hash; written to disk by the next :meth:`save`."""
         with self._lock:
+            self._dirty = True
             self._roms[str(rom_path)] = {
                 "console": int(console_id),
                 "stamp": _stamp(stamp),
@@ -133,7 +146,7 @@ class AchievementsCache:
                 "hashes": {str(k): int(v) for k, v in hashes.items()},
                 "totals": {str(k): int(v) for k, v in totals.items()},
             }
-            self._changed()
+            self._changed(save=False)
 
     def game_id_for(self, rom_path):
         """The RetroAchievements game a ROM is, or None (unknown or no set)."""
@@ -167,7 +180,7 @@ class AchievementsCache:
                 for game_id, row in games.items()
             }
             self._progress_at = now
-            self._changed()
+            self._changed(save=False)
 
     def progress_for(self, rom_path):
         """The :data:`Progress` of a ROM's game, or None when it has no set."""
@@ -218,7 +231,7 @@ class AchievementsCache:
                 "awarded": _as_int(detail.get("awarded")),
                 "awarded_hardcore": _as_int(detail.get("awarded_hardcore")),
             }
-            self._changed()
+            self._changed(save=False)
 
     def clear_progress(self):
         """Forget the account's data (sign-out); the public index stays."""

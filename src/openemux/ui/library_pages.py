@@ -28,7 +28,6 @@ from openemux.core.library_view import (
     SORT_RECENTLY_PLAYED,
     TABLE_ART_NONE,
     TABLE_BADGES_WIDTH,
-    parse_metadata_sort,
     list_thumb_column_width,
     normalize_zoom,
     table_title_chars,
@@ -63,6 +62,12 @@ def is_mixed_scope(scope):
     return scope in (ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID) or is_collection_scope(scope)
 
 logger = logging.getLogger(__name__)
+
+#: How many cards the console pages off screen may keep between them (issue
+#: 1050). A page the user comes back to with its cards is shown in a frame;
+#: one that slept builds every card again. Past this, the page shown longest
+#: ago sleeps -- what bounds a big library's memory (issue 900).
+HIDDEN_CARD_BUDGET = 1000
 
 
 def _teardown(grid):
@@ -131,12 +136,16 @@ class LibraryPages:
         self._signatures = {}
         #: Consoles whose BIOS banner was dismissed this session (issue 911).
         self._dismissed_bios = set()
+        #: Console pages off screen still holding their cards, the one left
+        #: longest ago first (issue 1050).
+        self._hidden_awake = []
 
     # ----- the registry ---------------------------------------------------
     def reset(self):
         """Forget every page. The caller empties the content stack itself."""
         for grid in self._grids.values():
             _teardown(grid)
+        self._hidden_awake = []
         self._pages = {}
         self._loaded = {}
         self._grids = {}
@@ -160,7 +169,9 @@ class LibraryPages:
         refreshes for a page that was no longer in the stack.
         """
         self._loaded.pop(scope, None)
-        _teardown(self._grids.pop(scope, None))
+        grid = self._grids.pop(scope, None)
+        self._drop_hidden(grid)
+        _teardown(grid)
         self._signatures.pop(scope, None)
         return self._pages.pop(scope, None)
 
@@ -191,6 +202,30 @@ class LibraryPages:
         for grid in self._grids.values():
             grids.extend(grid.grids() if getattr(grid, "is_group", False) else [grid])
         return grids
+
+    # ----- console pages off screen (issue 1050) --------------------------
+    def _on_grid_hidden(self, grid):
+        """A console page left the screen: it keeps its cards, within budget."""
+        self._drop_hidden(grid)
+        self._hidden_awake.append(grid)
+        self._enforce_hidden_budget()
+
+    def _drop_hidden(self, grid):
+        if grid in self._hidden_awake:
+            self._hidden_awake.remove(grid)
+
+    def _enforce_hidden_budget(self):
+        # Back on screen, asleep or gone: nothing to hold for those.
+        self._hidden_awake = [
+            grid
+            for grid in self._hidden_awake
+            if not grid.get_mapped() and not grid.is_dormant()
+        ]
+        total = sum(grid.bound_count() for grid in self._hidden_awake)
+        while self._hidden_awake and total > HIDDEN_CARD_BUDGET:
+            grid = self._hidden_awake.pop(0)
+            total -= grid.bound_count()
+            grid.set_dormant(True)
 
     def is_loaded(self, scope):
         return bool(self._loaded.get(scope))
@@ -489,13 +524,12 @@ class LibraryPages:
             display_settings["view_mode"],
             display_settings.get("zoom"),
             self.win.locale,
-            # The Table's columns, and the metadata itself while the page is
-            # sorted by one of them (issue 1023).
+            # The Table's columns (issue 1023). Not the metadata's revision:
+            # an edit that moves a game changes the order above, and one that
+            # does not is redrawn on its card. With it, editing one game
+            # rebuilt every page sorted by a column (issue 1050).
             tuple(self.win.metadata.columns_for(display_settings)),
             self.win.metadata.art_for(display_settings),
-            self.win.game_metadata.revision
-            if parse_metadata_sort(display_settings["sort_order"])
-            else None,
         )
 
     def render(self, console, roms):
@@ -541,7 +575,9 @@ class LibraryPages:
         # Whatever the page showed before is let go of explicitly, textures
         # and entries included, rather than left for the garbage collector
         # to find the cycle (issue 900).
-        _teardown(self._grids.pop(console, None))
+        old = self._grids.pop(console, None)
+        self._drop_hidden(old)
+        _teardown(old)
         if not roms:
             scroll.set_child(self._empty_page_for(console))
             if console == win.current_console:
@@ -629,6 +665,9 @@ class LibraryPages:
         # An incremental filter settles over frames; the title's count and
         # the empty state follow it (issue 906).
         grid.connect_count_changed(win._on_grid_count_changed)
+        # A console page decides here whether it sleeps off screen; a grouped
+        # page's grids sleep on their own, group by group (issue 899).
+        grid.on_hidden = self._on_grid_hidden
         if band_host_is_self:
             grid.band_host = grid
         return grid

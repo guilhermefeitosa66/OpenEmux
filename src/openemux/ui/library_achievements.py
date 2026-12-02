@@ -162,13 +162,22 @@ class LibraryAchievements:
             self._cancel = None
         logger.info("achievements refresh end: %s", outcome)
         self._redraw()
-        self.win.apply_library_filters()
+        self._refilter()
         if outcome == achievements_sync.FAILED and force:
             self.win._toast(self.t("achievements.toast.failed"), timeout=5)
         again, self._again = self._again, None
         if again is not None and outcome != achievements_sync.CANCELLED:
             self.start_refresh(force=again)
         return False
+
+    def _refilter(self):
+        """Run the filter again only when it reads achievements (issue 1050).
+
+        Otherwise a refresh changes nothing it decides, and re-filtering the
+        page is work done in the middle of whatever the user is clicking.
+        """
+        if getattr(self.win, "_filter_has_achievements", False):
+            self.win.apply_library_filters()
 
     def _redraw(self):
         for grid in self.win.pages.grids():
@@ -205,7 +214,7 @@ class LibraryAchievements:
     def _on_game_done(self, path, ok, on_done):
         for grid in self.win.pages.grids():
             grid.refresh_rom_achievements(path)
-        self.win.apply_library_filters()
+        self._refilter()
         if on_done is not None:
             on_done(ok)
         return False
