@@ -270,10 +270,10 @@ class TheDragTests(unittest.TestCase):
         self.assertFalse(row_c.has_css_class("reorder-drop-above"))
 
     def test_no_line_where_the_drag_cannot_land(self):
-        items = _List(["a", "b"])
+        items = _List(["a", "b", "c"])
         row = items.row("a")
         with mock.patch.object(Adw.ActionRow, "get_height", return_value=50):
-            items.reorderer._on_motion(row, "a", 40, "item:b")
+            items.reorderer._on_motion(row, "a", 40, "item:c")
             self.assertTrue(row.has_css_class("reorder-drop-below"))
             for value in ("other:b", "plain text", None):
                 self.assertEqual(
