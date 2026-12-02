@@ -201,8 +201,9 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
             self.badges.append(holder)
         self._add(strip)
 
+        total = int(detail.get("total") or len(items))
         self.see_all_row = Adw.ActionRow(
-            title=self.t("achievements.details.see_all", total=len(items))
+            title=self.t("achievements.details.see_all", total=total)
         )
         self.see_all_row.set_activatable(True)
         self.see_all_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
@@ -314,6 +315,12 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
         text, fraction = _summary(self.t, detail)
         self.group.set_description(text)
         items = detail.get("achievements") or []
+        if not items:
+            # A refresh emptied the set while the page was open.
+            row = Adw.ActionRow(title=self.t("achievements.details.none"))
+            row.set_title_lines(0)
+            self._add(row)
+            return
         self.bar.set_fraction(fraction)
         self._add(self.bar)
         for item in items:

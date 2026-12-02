@@ -502,6 +502,22 @@ class DetailsTests(_Case):
         self.assertAlmostEqual(page.bar.get_fraction(), 1.0)
         self.assertAlmostEqual(section.bar.get_fraction(), 1.0)
 
+    def test_see_all_counts_the_sets_total(self):
+        self.client.detail = dict(DETAIL, total=12)
+        with mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+        self.assertEqual(section.see_all_row.get_title(), self.said("achievements.details.see_all", total=12))
+
+    def test_a_refresh_that_empties_the_set_says_so_on_the_page(self):
+        with mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+            page = section.open_list()
+        page.show({"total": 0, "awarded": 0, "achievements": []})
+        self.assertEqual(len(page._rows), 1)
+        self.assertEqual(page._rows[0].get_title(), self.said("achievements.details.none"))
+
     def test_a_page_opened_mid_refresh_shows_it_busy(self):
         self.ach.cache.set_details(100, DETAIL, now=1)
         with mock.patch.object(self.ach, "refresh_game", return_value=True), \

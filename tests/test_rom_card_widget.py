@@ -751,6 +751,27 @@ class ClickingACardTests(_CardCase):
         launch.assert_called_once()
         open_details.assert_not_called()
 
+    def test_the_second_press_drops_the_open_before_its_release(self):
+        # A second press held past the double-click time must not let the
+        # details open over the game (issue 1040, code review).
+        with mock.patch.object(self.win, "open_game_details"):
+            self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+            self.assertTrue(self.grid._pending_open)
+            self.card._on_press(self._gesture(), 1, 1.0, 2.0)
+            self.card._on_press(self._gesture(button=Gdk.BUTTON_SECONDARY), 2, 1.0, 2.0)
+            self.assertTrue(self.grid._pending_open)
+            self.card._on_press(self._gesture(), 2, 1.0, 2.0)
+            self.assertEqual(self.grid._pending_open, 0)
+            self.card.on_cancel_open_callback = None
+            self.card._on_press(self._gesture(), 2, 1.0, 2.0)
+
+    def test_big_picture_opens_its_page_at_once(self):
+        with mock.patch.object(self.win, "_big_picture", True), \
+                mock.patch.object(self.win, "on_grid_activate") as activate:
+            self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+        activate.assert_called_once_with(self.entry.rom)
+        self.assertEqual(self.grid._pending_open, 0)
+
     def test_a_click_on_another_game_replaces_the_one_waiting(self):
         with mock.patch.object(self.win, "open_game_details"):
             self.card.on_click(self._gesture(), 1, 1.0, 2.0)

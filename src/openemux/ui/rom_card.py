@@ -226,6 +226,7 @@ class CardContext:
         on_toggle_selection,
         on_artwork_state,
         on_open=None,
+        on_cancel_open=None,
     ):
         self.t = t
         self.roms_dir = roms_dir
@@ -276,6 +277,8 @@ class CardContext:
         # ``on_open(rom)``: what a plain click does (issue 1040), the game's
         # details on the desktop. Without it a click launches, as before.
         self.on_open = on_open
+        # ``on_cancel_open()``: drop a click still waiting to open them.
+        self.on_cancel_open = on_cancel_open
 
 
 class RomItem(Gtk.Box):
@@ -307,6 +310,7 @@ class RomItem(Gtk.Box):
         self._generation = 0
         self.on_launch_callback = ctx.on_launch
         self.on_open_callback = ctx.on_open
+        self.on_cancel_open_callback = ctx.on_cancel_open
         self.on_toggle_favorite = ctx.on_toggle_favorite
         self.on_reveal_in_files = ctx.on_reveal_in_files
         self.on_choose_cover = ctx.on_choose_cover
@@ -364,6 +368,7 @@ class RomItem(Gtk.Box):
         gesture = Gtk.GestureClick()
         # Listen to all mouse buttons (primary + secondary for context menu).
         gesture.set_button(0)
+        gesture.connect("pressed", self._on_press)
         gesture.connect("released", self.on_click)
         self.add_controller(gesture)
 
@@ -1324,6 +1329,14 @@ class RomItem(Gtk.Box):
             )
         else:
             self._show_context_menu()
+
+    def _on_press(self, gesture, n_press, _x, _y):
+        """The second press of a double-click drops the details it was about
+        to open (issue 1040), before its release: a press held past the
+        double-click time would otherwise let them open over the game."""
+        if n_press >= 2 and gesture.get_current_button() == Gdk.BUTTON_PRIMARY:
+            if self.on_cancel_open_callback:
+                self.on_cancel_open_callback()
 
     def on_click(self, gesture, n_press, x, y):
         rom = self.rom

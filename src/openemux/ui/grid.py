@@ -356,6 +356,7 @@ class RomGrid(Gtk.GridView):
             context_services=context_services,
             on_launch=self._launch_rom,
             on_open=self._open_rom if self.on_open_callback else None,
+            on_cancel_open=self.cancel_pending_open,
             on_toggle_favorite=on_toggle_favorite,
             on_reveal_in_files=on_reveal_in_files,
             on_choose_cover=on_choose_cover,
@@ -1412,9 +1413,14 @@ class RomGrid(Gtk.GridView):
         a double-click, which is the quick way to play (issue 1040). So the
         click waits for the system's double-click time; a launch in between
         cancels it, and a click on another game replaces it. The card only
-        calls this for a game it is showing.
+        calls this for a game it is showing. Big Picture has no double-click
+        to wait for: its click opens its own page at once.
         """
         self.cancel_pending_open()
+        win = getattr(self.context_services, "win", None)
+        if getattr(win, "_big_picture", False):
+            self.on_open_callback(rom)
+            return
         self._pending_open = GLib.timeout_add(
             double_click_time_ms(), self._open_pending, rom
         )
@@ -1454,6 +1460,8 @@ class RomGrid(Gtk.GridView):
         card = self.item_for_widget(root.get_focus()) if root else None
         if card is None or card.entry is None:
             return False
+        # A click still waiting to open the details gives way to the key.
+        self.cancel_pending_open()
         if is_menu_key:
             card.show_context_menu()
         elif details:
