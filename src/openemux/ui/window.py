@@ -3415,6 +3415,14 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         GameDetailsDialog(self, rom).present(self)
 
+    def open_cheats_dialog(self, rom):
+        """A game's cheats (issue 1042), over whatever asked for them."""
+        from openemux.ui.cheats_dialog import CheatsDialog
+
+        dialog = CheatsDialog(self, rom)
+        dialog.present(self)
+        return dialog
+
     def open_metadata_dialog(self, rom):
         """The Metadata dialog (issue 1023): from the details and the menu."""
         return self.metadata.open_dialog(rom)
@@ -3566,6 +3574,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.config_manager.repath_rom_cartridge_color(rom["path"], renamed["path"])
         self.collection_manager.repath_rom(rom["path"], renamed["path"])
         self.metadata.repath(rom["path"], renamed["path"])
+        self.config_manager.cheats.repath(rom["path"], renamed["path"])
         self.achievements.repath(rom["path"], renamed["path"])
         self._toast(self.t("toast.rom.renamed", name=renamed["name"]))
         self._reload_current_page()
@@ -3610,6 +3619,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.config_manager.forget_rom_cartridge_color(rom["path"])
             self.collection_manager.forget_rom(rom["path"])
             self.metadata.forget(rom["path"])
+            self.config_manager.cheats.forget(rom["path"])
             self.achievements.forget(rom["path"])
             deleted += 1
 

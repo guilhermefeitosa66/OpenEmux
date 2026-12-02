@@ -23,6 +23,7 @@ from openemux.core import cartridge_colors, cartridge_render, save_states
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.scraper import COVER_ART, LABEL_ART, resolve_local_art
 from openemux.core.systems import get_system_display_name
+from openemux.ui.cheats_dialog import summary as cheats_summary
 
 logger = logging.getLogger(__name__)
 
@@ -185,8 +186,25 @@ class GameDetailsDialog(Adw.Dialog):
                 pick.connect("clicked", self._on_pick_color)
                 self.color_row.add_suffix(pick)
                 self.color_row.pick_button = pick
+        # The game's cheats (issue 1042): what is on, and the way to the list.
+        self.cheats_row = Adw.ActionRow(title=self.t("cheats.title"), activatable=True)
+        self.cheats_row.add_prefix(Gtk.Image.new_from_icon_name("applications-games-symbolic"))
+        self.cheats_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        self.cheats_row.connect("activated", lambda _r: self._on_cheats())
+        group.add(self.cheats_row)
+        self._sync_cheats()
         self._sync_settings()
         return group
+
+    def _sync_cheats(self):
+        self.cheats_row.set_subtitle(
+            cheats_summary(self.t, self.config.cheats, self.rom["path"])
+        )
+
+    def _on_cheats(self):
+        dialog = self.win.open_cheats_dialog(self.rom)
+        dialog.connect("closed", lambda _d: self._sync_cheats())
+        return dialog
 
     def _combo_row(self, group, title_key, on_selected):
         row = Adw.ComboRow(title=self.t(title_key))

@@ -614,3 +614,8 @@ button.controller-target.current.lit {
 .agent-setup-text {
   padding: 8px 10px;
 }
+
+/* A cheat's codes under its name (issue 1042): codes read as code. */
+.cheat-row .subtitle {
+  font-family: monospace;
+}
