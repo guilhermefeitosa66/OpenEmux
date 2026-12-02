@@ -187,6 +187,7 @@ own screen.
   - `scraper.py` — local cover image lookup and save helpers
   - `first_boot.py` — `FirstBootBootstrapper`: orchestrates first-boot steps as resumable `BootstrapStep` dataclasses
   - `retroarch_buildbot_updater.py` — downloads cores and shader packs from the RetroArch Buildbot
+  - `mcp/` — `openemux-mcp`, the MCP server AI agents start over stdio (issue 1031): `server.py` (JSON-RPC, no SDK), `catalog.py` (every tool, resource and prompt; `docs/MCP.md` must list the same tools), `bridge.py` (the token-authenticated Unix socket / named pipe to the running app), `launch.py` (which package is running and each client's setup). It must never import GTK; the app side is `ui/agent_bridge.py` + `ui/agent_actions.py`
 
 - `src/openemux/ui/` — GTK4/Adwaita UI:
   - `window.py` — `OpenEmuxWindow`: the main application window. Built on `Adw.NavigationSplitView` (adaptive sidebar + content) with `Adw.ToolbarView` header bars, a primary menu (Preferences/Shortcuts/About), search in an `Adw.SearchBar`, an `Adw.Banner` for background-task progress, and `Adw.StatusPage` empty states. Follows the GNOME HIG.

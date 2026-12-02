@@ -30,7 +30,7 @@ from openemux.core.cover_sync import (
     build_artwork_passes,
 )
 from openemux.core import cartridge_render
-from openemux.core.custom_themes import KEYS_BY_NAME, BASES, ThemeError, clean_name, validate_value
+from openemux.core.custom_themes import KEYS_BY_NAME, clean_name, validate_value
 from openemux.core.input_actions import get_actions_for_console, retroarch_key_token
 from openemux.core.library_search import fold, matches, parse_query
 from openemux.core.library_view import (
@@ -44,8 +44,7 @@ from openemux.core.mcp.theme_reference import agent_keys
 from openemux.core.rom_importer import collect_ambiguous_extensions
 from openemux.core.scraper import COVER_ART, LABEL_ART, SUPPORTED_COVER_EXTS
 from openemux.core.systems import SYSTEM_IDS, get_system_display_name
-from openemux.core.theme import READY_MADE, THEMES, THEME_SYSTEM, normalize_theme
-from openemux.i18n import SUPPORTED_LOCALES
+from openemux.core.theme import READY_MADE, THEMES, THEME_SYSTEM
 from openemux.ui.scopes import (
     ALL_CONSOLES_ID,
     FAVORITES_ID,
@@ -503,8 +502,6 @@ class AgentActions:
     # ----- appearance --------------------------------------------------------------
     def tool_set_language(self, args):
         locale = args["locale"]
-        if locale not in SUPPORTED_LOCALES:
-            raise AgentError(f"Unknown language {locale!r}.")
         if locale != self.win.locale:
             self.win._apply_language_change(locale)
         return {"locale": locale}
@@ -526,8 +523,8 @@ class AgentActions:
         return {"themes": entries}
 
     def _custom_theme(self, theme_id):
-        theme = self.themes.get(theme_id) if theme_id not in THEMES else None
-        if theme is None or theme_id in READY_MADE:
+        theme = None if theme_id in READY_MADE else self.themes.get(theme_id)
+        if theme is None:
             raise AgentError(f"{theme_id!r} is not one of the user's own themes. Use list_themes.")
         return theme
 
@@ -570,16 +567,13 @@ class AgentActions:
 
     def tool_set_theme(self, args):
         theme_id = args["theme"]
-        known = theme_id in THEMES or theme_id in READY_MADE or self.themes.get(theme_id) is not None
-        if not known or normalize_theme(theme_id) != theme_id:
+        if theme_id not in THEMES and self.themes.get(theme_id) is None:
             raise AgentError(f"No theme {theme_id!r}. Use list_themes.")
         return {"theme": self._use_theme(theme_id)}
 
     def tool_preview_theme(self, args):
         from openemux.ui import theming
 
-        if args["base"] not in BASES:
-            raise AgentError("base must be light or dark.")
         values, _cleared = self._theme_values(args.get("values"))
         theming.paint(args["base"], values)
         return {"previewing": True}
@@ -597,7 +591,7 @@ class AgentActions:
         values, _cleared = self._theme_values(args.get("values"))
         try:
             theme = self.themes.create(self.themes.unique_name(name), args["base"], values)
-        except (OSError, ValueError, ThemeError) as exc:
+        except (OSError, ValueError) as exc:
             raise AgentError(f"Could not save the theme: {exc}") from exc
         if args.get("use", True):
             self._use_theme(theme.id)
@@ -641,7 +635,7 @@ class AgentActions:
             path = path.with_name(path.name + theme_archive.EXTENSION)
         try:
             theme_archive.export_theme(self.themes, theme.id, path)
-        except (OSError, KeyError) as exc:
+        except OSError as exc:
             raise AgentError(f"Could not export it: {exc}") from exc
         return {"path": str(path)}
 
@@ -650,7 +644,7 @@ class AgentActions:
 
         try:
             theme = theme_archive.import_theme(self.themes, Path(args["path"]).expanduser())
-        except Exception as exc:  # noqa: BLE001 - a hostile file gets an answer, not a crash
+        except (theme_archive.ThemeImportError, OSError) as exc:
             raise AgentError(f"Not a theme OpenEmux can open: {exc}") from exc
         self._use_theme(theme.id)
         return {"id": theme.id, "name": theme.name}
@@ -977,10 +971,10 @@ class AgentActions:
 
     def resource_themes(self):
         themes = self.tool_list_themes({})["themes"]
+        values = {theme.id: self._public_values(theme.values) for theme in self.themes.list()}
         for entry in themes:
-            if entry["kind"] == "custom":
-                theme = self.themes.get(entry["id"])
-                entry["values"] = self._public_values(theme.values) if theme else {}
+            if entry["id"] in values:
+                entry["values"] = values[entry["id"]]
         return {"themes": themes}
 
     RESOURCES = {
