@@ -1454,14 +1454,15 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:**
   1. At 1280 px wide, look at the content header on "All", then on a console page.
   2. Narrow the window to 640 px wide, then to 520 px wide (`make devbox-res RES=520x900`).
-- **Expected:** At every width the header shows search, the theme toggle and the "View mode" menu
-  button, and no Cover / Cartridge / List segmented buttons (issue #675). On a console page at full
-  width the console-input and Preferences buttons sit next to "View mode"; at 640 px they are still
-  there and nothing is clipped; at 520 px they leave the header, as before. "View mode" still
-  opens and switches modes at 520 px.
+- **Expected:** At every width the header shows search, the "View mode" menu button and the
+  Preferences (Settings) button, and no Cover / Cartridge / List segmented buttons (issue #675). On a
+  console page at full width the console-input button sits at the far left of the end buttons
+  (issue 1044, RT-1364); at 640 px every button is still there; at 520 px the console-input, Big
+  Picture and theme buttons leave the header while search, "View mode" and Preferences stay
+  (issue 1044). "View mode" still opens and switches modes at 520 px.
 - **Check:** `make devbox-res RES=1280x800`, `RES=640x900`, `RES=520x900`, with
   `make devbox-shot WIN=1 OUT=/tmp/rt599-<width>.png` after each; no three-button linked group in
-  any capture.
+  any capture; the 520 px capture of a console page has the Preferences icon in its header.
 - **Restore:** Resize back to the canonical geometry.
 
 ### RT-032 — Zoom in, out and reset
@@ -21537,3 +21538,22 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
   2. Delete the cheats, restore the backup.
 - **Expected:** After the restart the game's cheats are back, switches included.
 - **Check:** human only; `BackupTest` (`cheatsGoInTheArchiveAndComeBack`).
+
+### RT-1364 — The header's end buttons follow how often they are used
+- **Area:** Views
+- **Mode:** AUTO-UI
+- **Preconditions:** App running at 1280 px wide, a console with games.
+- **Steps:**
+  1. Select "All" and read the end side of the content header, left to right.
+  2. Select a console page and read it again.
+  3. Go back to "All".
+  4. On the console page, click the title and press `Tab` repeatedly until focus leaves the header.
+- **Expected:** Step 1 reads Big Picture, theme toggle, search, "View mode", Preferences, then the
+  window controls. Step 2 adds the controller (console-input) button at the far left of that group,
+  and none of the other five buttons moves. Step 3 removes it, again with nothing moving. In step 4
+  the focus ring walks the end buttons left to right: controller, Big Picture, theme, search,
+  "View mode", Preferences (issue 1044).
+- **Check:** `make devbox-shot WIN=1 OUT=/tmp/rt1364-<step>.png` after steps 1, 2 and 3; crop the
+  header's right half of each: the icons of 1 and 3 are identical, and in 2 every icon sits at the
+  same x as in 1. Suite: `tests/test_window.py` `TheHeaderButtonOrderTests`.
+- **Restore:** None.

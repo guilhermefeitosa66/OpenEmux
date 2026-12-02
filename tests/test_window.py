@@ -843,6 +843,31 @@ class TheHeaderButtonOrderTests(WindowCase):
         # The farthest from the edge: nothing packed after it to shift.
         self.assertEqual(on_console[0], "controller")
 
+    def test_tab_walks_the_buttons_in_the_order_they_are_drawn(self):
+        self.win.sidebar.select("SFC")
+        self.win.present()
+        expected = [
+            self.win.console_input_btn,
+            self.win.big_picture_btn,
+            self.win.theme_btn,
+            self.win.search_button,
+            self.win.view_mode_button,
+            self.win.preferences_btn,
+        ]
+        context = GLib.MainContext.default()
+        while context.pending():
+            context.iteration(False)
+        self.win.console_input_btn.grab_focus()
+        visited = [self.win.get_focus()]
+        for _ in expected[1:]:
+            self.win.child_focus(Gtk.DirectionType.TAB_FORWARD)
+            focus = self.win.get_focus()
+            # A menu button takes focus on its inner toggle.
+            while focus is not None and focus not in expected:
+                focus = focus.get_parent()
+            visited.append(focus)
+        self.assertEqual(visited, expected)
+
     def test_the_narrow_breakpoint_is_the_collapsing_one(self):
         condition = self.win.narrow_breakpoint.get_condition().to_string()
         self.assertEqual(condition, "max-width: 550sp")
