@@ -320,6 +320,7 @@ TRANSLATIONS = {
     "theme_editor.key.sidebar_bg": "サイドバー",
     "theme_editor.key.headerbar_bg": "ヘッダーバー",
     "theme_editor.key.library_bg": "ライブラリ",
+    "theme_editor.key.row_alt_bg": "交互の行",
     "theme_editor.key.card_bg": "カード",
     "theme_editor.key.popover_bg": "メニューとダイアログ",
     "theme_editor.key.details_bg": "ゲームの詳細",

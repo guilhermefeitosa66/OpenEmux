@@ -216,6 +216,78 @@ class TheFactoryCallbacksTests(_GridCase):
 
 
 @needs_display
+class TableStripeTests(_GridCase):
+    """Every other Table row is striped, in the order on screen (issue 1059)."""
+
+    def setUp(self):
+        super().setUp()
+        self.win._apply_view_mode(VIEW_MODE_LIST)
+        self.grid = self.show_with_cards("SFC")
+        self.entries = self.grid.entries()
+
+    def striped(self, entry):
+        card = self.grid.card_for(entry)
+        if card is None:
+            self.skipTest("the grid realized no card for that game")
+        return card.has_css_class("rom-row-alt")
+
+    def test_rows_two_four_and_six_are_striped(self):
+        self.assertTrue(self.pump_until(
+            lambda: all(self.grid.card_for(entry) for entry in self.entries)))
+        self.assertEqual([self.striped(entry) for entry in self.entries],
+                         [index % 2 == 1 for index in range(len(self.entries))])
+
+    def test_the_stripe_follows_the_filter(self):
+        first = self.entries[0]
+        self.grid.set_filter(extra=("not-first", lambda rom: rom is not first.rom))
+        self.assertTrue(self.pump_until(lambda: self.grid.count() == len(self.entries) - 1))
+        self.pump()
+        # The second game is the first row now: plain; the third is striped.
+        self.assertFalse(self.striped(self.entries[1]))
+        self.assertTrue(self.striped(self.entries[2]))
+        self.grid.set_filter()
+        self.assertTrue(self.pump_until(lambda: self.grid.count() == len(self.entries)))
+        self.pump()
+        self.assertTrue(self.striped(self.entries[1]))
+
+    def test_a_position_change_on_an_empty_cell_paints_nothing(self):
+        cell = TheFactoryCallbacksTests._Cell()
+        self.grid._on_item_position(cell, None)
+        card = RomItem(self.grid._card_ctx)
+        self.grid._on_item_position(TheFactoryCallbacksTests._Cell(card), None)
+        self.assertFalse(card.has_css_class("rom-row-alt"))
+
+    def test_a_cell_with_no_position_is_not_striped(self):
+        card = self.grid.card_for(self.entries[1])
+        if card is None:
+            self.skipTest("no card realized")
+        cell = mock.Mock(get_child=mock.Mock(return_value=card),
+                         get_position=mock.Mock(return_value=Gtk.INVALID_LIST_POSITION))
+        self.grid._on_item_position(cell, None)
+        self.assertFalse(card.has_css_class("rom-row-alt"))
+
+    def test_an_unbound_row_drops_the_stripe(self):
+        card = self.grid.card_for(self.entries[1])
+        if card is None:
+            self.skipTest("no card realized")
+        card.unbind()
+        self.assertFalse(card.has_css_class("rom-row-alt"))
+
+
+@needs_display
+class NoStripeOutsideTheTableTests(_GridCase):
+    def test_grid_cards_are_never_striped(self):
+        self.assertFalse(self.grid.compact)
+        for entry in self.entries:
+            card = self.grid.card_for(entry)
+            if card is not None:
+                self.assertFalse(card.has_css_class("rom-row-alt"))
+        card = self.card(1)
+        card.set_striped(True)
+        self.assertFalse(card.has_css_class("rom-row-alt"))
+
+
+@needs_display
 class FollowingFocusTests(_GridCase):
     def test_the_focused_card_is_the_one_painted_as_focused(self):
         card = self.card()

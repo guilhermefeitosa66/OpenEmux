@@ -21833,3 +21833,64 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
   `tests/test_achievements_sync.py` (`test_a_refresh_writes_the_file_once`),
   `tests/test_achievements_ui.py` (`test_a_refresh_redraws_only_the_cards_that_changed`,
   `test_a_refresh_re_filters_only_for_the_achievements_filter`).
+
+### RT-1370 — The Table view stripes every other row, in the order on screen
+- **Area:** Library views
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app on its synthetic library (a console with 6+ games), theme "System".
+- **Steps:**
+  1. View mode menu ▸ "Table" on a console page.
+  2. Type part of a game's name in the search, so the second game of the list is hidden; clear it.
+  3. Change the sort order from the view mode menu.
+  4. Open "All games" (grouped by console).
+  5. Hover a striped row, then a plain one; rubber-band select across both; move the keyboard focus
+     onto each with the arrow keys.
+  6. View mode menu ▸ "Cover Grid", then "Cartridge Grid".
+- **Expected:** 1: rows 2, 4, 6… have a slightly different background from rows 1, 3, 5…; the
+  difference is subtle, quieter than hover. 2–3: whatever is left on screen still alternates
+  plain, striped, plain… from the top. 4: under each console heading the first row is plain and
+  the rows alternate. 5: the hover tint, the selection tint with its outline and the keyboard focus
+  ring are clearly visible on striped and plain rows alike. 6: no stripe on cards.
+- **Check:** `tests/test_grid_widget.py` (`TableStripeTests`, `NoStripeOutsideTheTableTests`); a
+  `make devbox-shot` after steps 1, 2 and 5.
+- **Restore:** Clear the search; return to the previous view mode and sort order.
+
+### RT-1371 — "Alternate rows" in the theme editor
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running; the Table view on a console page.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "New Theme…", base "Dark", any name, "Create". Section "Colors".
+  2. Look at the "Alternate rows" row, right under "Library". Change "Library" to a strong color.
+  3. Pick a strong color for "Alternate rows"; turn on the switch that applies the theme to the
+     whole app.
+  4. "Save"; reopen the editor on that theme; press the row's reset button.
+  5. Pick the color again, save, export the theme to a file, delete the theme, import the file.
+- **Expected:** 2: the row says "Same as base" and its swatch is a color a little lighter than
+  "Library"; after changing "Library" the swatch follows it. 3: the drawn preview's three list rows
+  under the cards show the new color on the middle one at once; with the switch on, the real
+  Table's rows 2, 4… take it. 4: the color is kept after reopening; reset brings back the derived
+  color and "Same as base". 5: the imported theme has the same "Alternate rows" color.
+- **Check:** `tests/test_theme_preview.py` (`test_table_rows_under_the_cards_stripe_the_middle_one`),
+  `tests/test_custom_themes.py` (`test_the_alternate_row_follows_the_library_until_picked`),
+  `tests/test_theme_archive.py` (`test_round_trip_into_a_fresh_store`); a `make devbox-shot` of the
+  editor after step 3.
+- **Restore:** Delete the test theme; pick the theme that was in use.
+
+### RT-1372 — The stripe on every ready theme, a theme without the key and a library picture
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the Table view on a console page with 6+ games; a custom theme whose
+  `theme.yaml` has no `row_alt_bg` (any theme made before issue 1059, or one with that line deleted).
+- **Steps:**
+  1. Pick "Light", then "Dark".
+  2. Pick each ready theme in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night".
+  3. Pick the custom theme without the key.
+- **Expected:** 1: a subtle stripe on both, the text equally readable on striped and plain rows. 2:
+  on each, the stripe is visible and subtle, the background picture still shows through the striped
+  rows, and the text reads on both. 3: a stripe close to that theme's library color; nothing else in
+  the theme changed.
+- **Check:** `tests/test_ready_themes.py` (every ready theme passes the contrast check, the stripe
+  included), `tests/test_theme_css.py` (`RowAltTests`); a `make devbox-shot` per theme for a human
+  look.
+- **Restore:** Pick the theme that was in use.

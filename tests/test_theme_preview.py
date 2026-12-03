@@ -54,6 +54,34 @@ class DrawPreviewTests(unittest.TestCase):
         self.assertEqual(_pixel(surface, 600, 290), "#0000ff")
         self.assertEqual(_pixel(surface, 300, 3), "#123456")
 
+    def test_table_rows_under_the_cards_stripe_the_middle_one(self):
+        # Issue 1059: three Table rows, the second on the alternate color.
+        surface = self.draw(640, 300, self.colors(library_bg="#00ff00", row_alt_bg="#ff00ff"))
+        self.assertEqual(_pixel(surface, 300, 184), "#ff00ff")
+        self.assertEqual(_pixel(surface, 300, 166), "#00ff00")
+        self.assertEqual(_pixel(surface, 300, 202), "#00ff00")
+
+    def test_over_a_library_picture_the_stripe_is_half_transparent(self):
+        # As the app paints it (theme_css): the picture shows through.
+        from gi.repository import GdkPixbuf
+        pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 40, 40)
+        pixbuf.fill(0x000000FF)
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 640, 300)
+        draw_preview(cairo.Context(surface), 640, 300,
+                     self.colors(row_alt_bg="#ffffff"), LABELS,
+                     {"library": (pixbuf, "cover")})
+        self.assertIn(_pixel(surface, 300, 184), ("#7f7f7f", "#808080"))
+
+    def test_colors_without_the_stripe_derive_it(self):
+        colors = self.colors(library_bg="#000000")
+        del colors["row_alt_bg"]
+        surface = self.draw(640, 300, colors)
+        self.assertEqual(_pixel(surface, 300, 184), "#0d0d0d")
+
+    def test_a_short_drawing_leaves_the_rows_out(self):
+        surface = self.draw(640, 170, self.colors(library_bg="#00ff00", row_alt_bg="#ff00ff"))
+        self.assertEqual(_pixel(surface, 300, 165), "#00ff00")
+
     def test_narrow_drops_the_details_pane(self):
         surface = self.draw(380, 170, self.colors(details_bg="#0000ff", library_bg="#00ff00"))
         self.assertEqual(_pixel(surface, 370, 160), "#00ff00")

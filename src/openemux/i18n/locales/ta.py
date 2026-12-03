@@ -322,6 +322,7 @@ TRANSLATIONS = {
     "theme_editor.key.sidebar_bg": "பக்கப்பட்டி",
     "theme_editor.key.headerbar_bg": "தலைப்புப் பட்டை",
     "theme_editor.key.library_bg": "நூலகம்",
+    "theme_editor.key.row_alt_bg": "மாற்று வரிசைகள்",
     "theme_editor.key.card_bg": "அட்டைகள்",
     "theme_editor.key.popover_bg": "பட்டிகளும் உரையாடல்களும்",
     "theme_editor.key.details_bg": "விளையாட்டு விவரங்கள்",

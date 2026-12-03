@@ -5,6 +5,7 @@ import unittest
 from openemux.core.contrast import WCAG_AA, contrast_ratio
 from openemux.core.custom_themes import THEME_KEYS, readable_on
 from openemux.ui.theme_css import (
+    APP_COLORS,
     APP_RULES,
     BIG_PICTURE_KEYS,
     IMAGE_KEYS,
@@ -26,7 +27,7 @@ class StylesheetTests(unittest.TestCase):
             self.assertTrue(
                 spec.key in NAMED_COLORS or spec.key in APP_RULES or spec.key in SHAPE_KEYS
                 or spec.key in LAYOUT_KEYS or spec.key in IMAGE_KEYS
-                or spec.key in BIG_PICTURE_KEYS,
+                or spec.key in BIG_PICTURE_KEYS or spec.key in APP_COLORS,
                 spec.key,
             )
 
@@ -229,6 +230,46 @@ class ParseTests(unittest.TestCase):
             provider.load_from_string(stylesheet(values, css_variables=variables,
                                                  backgrounds=backgrounds))
             self.assertEqual(errors, [])
+
+
+class RowAltTests(unittest.TestCase):
+    """The Table's alternate row color (issue 1059)."""
+
+    def test_an_untouched_theme_keeps_the_apps_default(self):
+        self.assertNotIn("row_alt_bg_color", stylesheet({}))
+
+    def test_any_change_writes_the_stripe_the_editor_shows(self):
+        # Even one that leaves the library alone: the app's own default is
+        # tinted by the text color, which the theme may have changed.
+        css = stylesheet({"text_primary": "#00ff00"})
+        self.assertIn("@define-color row_alt_bg_color #292929;", css)
+
+    def test_a_picked_color_is_written_as_is(self):
+        css = stylesheet({"row_alt_bg": "#334455"})
+        self.assertIn("@define-color row_alt_bg_color #334455;", css)
+
+    def test_a_changed_library_derives_it(self):
+        css = stylesheet({"library_bg": "#000000"})
+        self.assertIn("@define-color row_alt_bg_color #0d0d0d;", css)
+        css = stylesheet({"library_bg": "#ffffff"}, base="light")
+        self.assertIn("@define-color row_alt_bg_color #f5f5f5;", css)
+
+    def test_over_a_library_picture_it_lets_it_through(self):
+        backgrounds = {"library": {"uri": "file:///tmp/l.png", "fit": "cover"}}
+        css = stylesheet({}, backgrounds=backgrounds)
+        self.assertIn("@define-color row_alt_bg_color rgba(41, 41, 41, 0.50);", css)
+        css = stylesheet({"row_alt_bg": "#ff0000"}, backgrounds=backgrounds)
+        self.assertIn("@define-color row_alt_bg_color rgba(255, 0, 0, 0.50);", css)
+
+    def test_a_sidebar_picture_alone_changes_nothing(self):
+        backgrounds = {"sidebar": {"uri": "file:///tmp/s.png", "fit": "cover"}}
+        self.assertNotIn("row_alt_bg_color", stylesheet({}, backgrounds=backgrounds))
+
+    def test_the_theme_never_writes_a_row_rule(self):
+        # A rule from the theme's provider would outrank hover and selection.
+        css = stylesheet({"row_alt_bg": "#334455", "library_bg": "#101010"})
+        self.assertNotIn(".rom-row", css)
+        self.assertEqual(APP_COLORS, {"row_alt_bg": "row_alt_bg_color"})
 
 
 if __name__ == "__main__":

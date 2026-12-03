@@ -101,7 +101,7 @@ class ExportTests(ArchiveTestCase):
             "Midnight", "dark",
             {"library_bg": "#24283b", "corner_radius": 6, "library_image": "images/library.png",
              "library_image_dim": 0.55, "sidebar_image": "images/sidebar.png",
-             "font_family": "Cantarell"},
+             "font_family": "Cantarell", "row_alt_bg": "#2e3348"},
             images_from=source,
         )
 
@@ -132,6 +132,8 @@ class ExportTests(ArchiveTestCase):
         self.assertEqual(imported.name, theme.name)
         self.assertEqual(imported.base, theme.base)
         self.assertEqual(imported.values, theme.values)
+        # Issue 1059's key travels like every other color.
+        self.assertEqual(imported.values["row_alt_bg"], "#2e3348")
         self.assertEqual(theme_images.image_size(imported.image_path("library")), (64, 48))
         self.assertEqual(theme_images.image_size(imported.image_path("sidebar")), (20, 50))
         self.assertEqual(other.get(imported.id).values, theme.values)
