@@ -518,7 +518,11 @@ class GameMetadataSettingsTests(_ConfigCase):
     def test_the_metadata_file_sits_beside_the_config(self):
         self.assertEqual(self.config.get_game_metadata_file(), self.tmp / "game_metadata.json")
 
-    def test_table_columns_default_to_none_and_are_normalised(self):
+    def test_table_columns_default_and_are_normalised(self):
+        from openemux.core.library_view import DEFAULT_TABLE_COLUMNS
+
+        self.assertEqual(self.config.get_table_columns(), list(DEFAULT_TABLE_COLUMNS))
+        self.config.set_table_columns([])
         self.assertEqual(self.config.get_table_columns(), [])
         self.config.set_table_columns(["region", "bogus", "developer", "region", "notes"])
         self.assertEqual(self.config.get_table_columns(), ["region", "developer"])

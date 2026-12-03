@@ -30,6 +30,7 @@ from openemux.core.library_view import (
     normalize_display_value,
     normalize_sort_order,
     normalize_table_art,
+    DEFAULT_TABLE_COLUMNS,
     normalize_table_columns,
     normalize_table_widths,
     normalize_view_mode,
@@ -1071,9 +1072,14 @@ class ConfigManager:
         """The Table view's visible columns, besides the title (issue 1023).
 
         One list for the whole library: it is what the user wants to read
-        about their games, not a layout a console page diverges on.
+        about their games, not a layout a console page diverges on. A config
+        with no choice yet gets ``DEFAULT_TABLE_COLUMNS``; an empty list the
+        user left is kept.
         """
-        return normalize_table_columns(self.config.get("ui", {}).get("table_columns"))
+        ui = self.config.get("ui", {})
+        if "table_columns" not in ui:
+            return normalize_table_columns(DEFAULT_TABLE_COLUMNS)
+        return normalize_table_columns(ui.get("table_columns"))
 
     def set_table_columns(self, columns):
         ui = self.config.setdefault("ui", {})
