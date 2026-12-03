@@ -520,6 +520,11 @@ class DetailsTests(_Case):
         ok, bounds = strip.shown()[-1].compute_bounds(strip)
         self.assertEqual(bounds.get_x() + bounds.get_width(), 300)
         self.assertFalse(section.badges[6].get_child_visible())
+        # A redraw (a refresh) moves the progress into the new box.
+        first = section.content
+        section.show(many)
+        self.assertIsNot(section.content, first)
+        self.assertIs(section.progress.get_parent(), section.content)
 
     def test_an_empty_strip_takes_no_room(self):
         strip = section_module.BadgeStrip()
