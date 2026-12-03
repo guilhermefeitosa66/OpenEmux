@@ -382,11 +382,22 @@ class MetadataPage(_MetadataForm, Adw.NavigationPage):
         self.add_controller(keys)
 
     def _on_back_key(self):
-        """Escape or Alt+Left; while the question is open, its own to answer."""
-        if self._asking is not None:
+        """Escape or Alt+Left; while the question is open, its own to answer,
+        and while a field's popover is open (its menu, the emoji chooser),
+        the popover's to close."""
+        if self._asking is not None or self._focus_in_popover():
             return False
         self.request_back()
         return True
+
+    def _focus_in_popover(self):
+        root = self.get_root()
+        widget = root.get_focus() if root is not None else None
+        while widget is not None:
+            if isinstance(widget, Gtk.Popover):
+                return True
+            widget = widget.get_parent()
+        return False
 
     def request_back(self):
         """Back to the details, asking first when the edits would be lost."""

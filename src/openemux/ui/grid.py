@@ -1455,8 +1455,9 @@ class RomGrid(Gtk.GridView):
         """
         if rom is None or not self.on_launch_callback:
             return
-        # A key that plays: a click still waiting to open the details gives
-        # way to the game.
+        # Enter, the pad, or a click while clicks play (issue 1072): a click
+        # still waiting to open the details gives way to the game; the
+        # debounce below keeps a double-click from starting it twice.
         self.cancel_pending_open()
         path = rom.get("path")
         now = GLib.get_monotonic_time()

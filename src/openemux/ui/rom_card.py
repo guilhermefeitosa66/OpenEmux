@@ -1449,7 +1449,9 @@ class RomItem(Gtk.Box):
         # and the grid's debounce keeps a double-click from starting the game
         # twice (issue #236).
         if self.on_open_callback and self._click_opens_details():
-            self.on_open_callback(rom, at_once=n_press >= 2)
+            # A third click of the same burst opens nothing more.
+            if n_press <= 2:
+                self.on_open_callback(rom, at_once=n_press == 2)
         elif self.on_launch_callback:
             self.on_launch_callback(rom)
 

@@ -847,6 +847,23 @@ class DetailsPageTests(_MetadataCase):
         dialog.emit("response", "keep")
         self.assertIsNone(self.page._asking)
 
+    def test_escape_in_a_fields_popover_is_the_popovers(self):
+        # Code review: the page's capture-phase Escape must not leave the
+        # page while a field's menu or emoji chooser is open.
+        popover = Gtk.Popover()
+        inner = Gtk.Button()
+        popover.set_child(inner)
+        root = mock.Mock()
+        root.get_focus.return_value = inner
+        with mock.patch.object(self.page, "get_root", return_value=root), \
+                mock.patch.object(self.page, "request_back") as back:
+            self.assertFalse(self.page._on_back_key())
+            root.get_focus.return_value = None
+            self.assertTrue(self.page._on_back_key())
+        back.assert_called_once_with()
+        with mock.patch.object(self.page, "get_root", return_value=None):
+            self.assertFalse(self.page._focus_in_popover())
+
     def test_discard_returns_without_saving(self):
         self.page.rows["region"].set_text("Japan")
         self.alert().emit("response", "discard")

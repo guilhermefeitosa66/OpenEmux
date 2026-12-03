@@ -755,6 +755,13 @@ class ClickingACardTests(_CardCase):
         open_details.assert_called_once_with(self.entry.rom)
         launch.assert_not_called()
 
+    def test_a_third_click_of_the_same_burst_opens_nothing_more(self):
+        with mock.patch.object(self.win.game, "launch") as launch, \
+                mock.patch.object(self.win, "open_game_details") as open_details:
+            self.card.on_click(self._gesture(), 3, 1.0, 2.0)
+        open_details.assert_not_called()
+        launch.assert_not_called()
+
     def test_with_the_setting_off_a_click_plays_and_a_double_click_plays_once(self):
         self.win.config_manager.set_click_opens_details(False)
         with mock.patch.object(self.win.game, "launch") as launch, \

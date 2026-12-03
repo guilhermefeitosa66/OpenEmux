@@ -113,6 +113,9 @@ class BadgeStrip(Gtk.Widget):
             fits = index < len(slots)
             badge.set_child_visible(fits)
             if fits:
+                # Measured first: GTK warns about a child allocated unmeasured.
+                badge.measure(Gtk.Orientation.HORIZONTAL, -1)
+                badge.measure(Gtk.Orientation.VERTICAL, BADGE_SIZE)
                 where = Graphene.Point()
                 where.init(slots[index], top)
                 badge.allocate(BADGE_SIZE, BADGE_SIZE, -1, Gsk.Transform().translate(where))
