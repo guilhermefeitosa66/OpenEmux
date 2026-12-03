@@ -152,7 +152,7 @@ case "${1:-status}" in
 			printf 'app       running on %s (pid %s)\n' "${was}" "${pid}"
 			if [ "${was}" = x11 ]; then
 				printf 'windows\n'
-				devbox-win --list | sed 's/^/  /'
+				DEVBOX_WAYLAND='' devbox-win --list | sed 's/^/  /'
 			fi
 		else
 			printf 'app       not running\n'

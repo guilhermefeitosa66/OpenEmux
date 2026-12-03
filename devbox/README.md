@@ -168,8 +168,11 @@ Up in about a second. The app itself takes about 230 MB, as on X11.
 `org.gnome.Mutter.RemoteDesktop` session linked to a `ScreenCast` of the
 virtual monitor, and every `devbox-xdo` call is a short client of it. The
 events go into mutter's own virtual devices; nothing touches the kernel.
-`key`, `type`, `mousemove X Y` (absolute screen pixels), `click [--repeat N]
-1|2|3` (4/5 scroll), `mousedown`/`mouseup` and `shot PATH` are there; window
+`key`, `keydown`/`keyup`, `type`, `mousemove X Y` (absolute screen pixels),
+`click [--repeat N] 1|2|3` (4/5 scroll), `mousedown`/`mouseup` and `sleep`
+are there, chained in one call as xdotool allows
+(`mousemove 520 260 click 3 key Escape`; `type` takes the rest of the line);
+window
 ids are not (mutter alone has no API that lists windows), so `win`, `list`,
 `--match`, `devbox-res`, `devbox-rec` and `devbox-win` are X11 only. The app
 opens maximised (issue 965), so mouse coordinates mean the same on both
@@ -198,8 +201,10 @@ Everything runs with a private `~/.devbox/wl-run` (mode 0700), a fixed socket
 name nobody else uses (`openemux-wl-77`), `DISPLAY` unset (so GTK cannot fall
 back to X and report a pass that never touched Wayland), a private session bus
 and the system bus pointed at nothing. The driver refuses to serve on any bus
-outside that dir, and `devbox-wl start` compares the host's runtime dir and
-`/tmp/.X11-unix` before and after: a new socket there stops everything.
+outside that dir, and `devbox-wl start` lists the host's runtime dir before and
+after: a new `wayland-*` socket there stops everything. (`/tmp/.X11-unix` is
+not compared: mutter runs with `--no-x11`, and other X servers come and go
+there all the time.)
 
 **Never `/dev/uinput`.** No `ydotool`, no uinput anything: the container shares
 the host's kernel, so a uinput device would be a keyboard on the developer's

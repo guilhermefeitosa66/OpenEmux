@@ -73,9 +73,9 @@ usage() {
 	  status                   container, session and app at a glance
 	  x start|stop|restart     the virtual display itself
 	  wl start|stop|status     the headless Wayland session itself
+	  rm [--purge]             delete the container (--purge drops its home)
 
 	DEVBOX_WAYLAND=1 aims app, shot, xdo and tests at the Wayland session.
-	  rm [--purge]             delete the container (--purge drops its home)
 	EOF
 }
 
@@ -205,10 +205,15 @@ provision() {
 		return 0
 	fi
 	info "provisioning ${NAME} (first run: installs the desktop bits it needs)"
-	if ! distrobox enter --name "${NAME}" -- bash /openemux/devkit/provision.sh; then
+	# One at a time: several pipeline seats can reach a stale container at once,
+	# and parallel apt runs fail each other on the dpkg lock. The lock lives in
+	# the container's /run (not /tmp, which is the host's); whoever waited
+	# finds the work done and apt has nothing left to install.
+	local run='flock /run/lock/openemux-devbox-provision bash /openemux/devkit/provision.sh'
+	if ! distrobox enter --name "${NAME}" -- sh -c "${run}"; then
 		warn "provisioning failed; restarting ${NAME} and retrying once"
 		start_and_wait
-		distrobox enter --name "${NAME}" -- bash /openemux/devkit/provision.sh
+		distrobox enter --name "${NAME}" -- sh -c "${run}"
 	fi
 }
 
@@ -240,8 +245,10 @@ ensure_up() {
 	# Running but provisioned by an older provision.sh: catch up first. A
 	# stopped container is checked on the next call, once `enter` has
 	# started it -- starting it here just to ask would cost seconds every time.
+	# To stderr: the tools' stdout is often captured (a screenshot path, a
+	# window id), and apt's progress does not belong in it.
 	if container_running && ! provisioned; then
-		provision
+		provision >&2
 	fi
 }
 

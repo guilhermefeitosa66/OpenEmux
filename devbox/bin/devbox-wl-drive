@@ -158,8 +158,8 @@ class Session:
             elif verb == "shot":
                 return self.shot(args[0])
             elif verb == "quit":
-                self._rd("Stop", None)
-                os._exit(0)
+                # The reply goes out first (see server), then the session ends.
+                return "OK quit"
             else:
                 return f"ERR unknown verb {verb}"
         return "OK"
@@ -212,14 +212,28 @@ def serve():
         s.listen(8)
         while True:
             c, _ = s.accept()
-            with c:
+            # Everything per connection, the reply included, is inside the try:
+            # a client that gave up (a timeout, a Ctrl-C on devbox-xdo) makes
+            # the reply fail with EPIPE, and that must cost this one reply --
+            # not the accept loop, which would leave a driver that is alive
+            # and answers nobody.
+            out = ""
+            try:
+                with c:
+                    try:
+                        words = json.loads(c.makefile().readline())
+                        print(">", " ".join(map(str, words)), flush=True)
+                        out = session.handle([str(w) for w in words])
+                    except Exception as exc:  # report it to the client, keep serving
+                        out = f"ERR {exc!r}"
+                    c.sendall((out + "\n").encode())
+            except OSError as exc:
+                print("client gone:", exc, flush=True)
+            if out == "OK quit":
                 try:
-                    words = json.loads(c.makefile().readline())
-                    print(">", " ".join(map(str, words)), flush=True)
-                    out = session.handle([str(w) for w in words])
-                except Exception as exc:  # report it to the client, keep serving
-                    out = f"ERR {exc!r}"
-                c.sendall((out + "\n").encode())
+                    session._rd("Stop", None)
+                finally:
+                    os._exit(0)
 
     threading.Thread(target=server, daemon=True).start()
     print("serving", session.rd, session.stream, flush=True)
@@ -231,7 +245,9 @@ def serve():
 
 def send(*words):
     s = socket.socket(socket.AF_UNIX)
-    s.settimeout(20)
+    # Longer than the slowest answer the daemon can give: a shot waits up to
+    # 10 s for the stream and 10 s for gst-launch.
+    s.settimeout(45)
     try:
         s.connect(SOCK)
     except OSError:
@@ -280,25 +296,63 @@ def click(button, opts):
             time.sleep(opts["delay"] / 1000)
 
 
-def main(argv):
-    if not argv or argv[0] in ("-h", "--help"):
-        print(__doc__.split("\n\n")[0])
-        return 0 if argv else 2
-    verb, args = argv[0], list(argv[1:])
-    if verb == "serve":
-        serve()
-    elif verb == "ping":
-        print(send("ping")[3:])
-    elif verb == "key":
+# xdotool's verbs, each with how many plain arguments it takes (None: all of
+# them up to the next verb). Like xdotool, several commands can be chained in
+# one call -- `mousemove 520 260 click 3 key Escape` -- and they run in order.
+VERBS = {"key": None, "keydown": 1, "keyup": 1, "type": None, "mousemove": 2,
+         "click": 1, "mousedown": 1, "mouseup": 1, "sleep": 1, "shot": 1}
+
+
+def split_commands(argv):
+    """[['mousemove', '1', '2'], ['click', '3'], ...], or fail on leftovers."""
+    cmds, i = [], 0
+    while i < len(argv):
+        verb = argv[i]
+        if verb not in VERBS:
+            fail(f"{verb}: not available on the Wayland session ({', '.join(VERBS)} are)", 2)
+        i += 1
+        args = []
+        while i < len(argv) and argv[i].startswith("--"):  # options, with their values
+            args.append(argv[i])
+            if argv[i] in ("--repeat", "--delay", "--window") and i + 1 < len(argv):
+                args.append(argv[i + 1])
+                i += 1
+            i += 1
+        want = VERBS[verb]
+        if want is None:
+            while i < len(argv) and (verb == "type" or argv[i] not in VERBS):
+                args.append(argv[i])
+                i += 1
+        else:
+            for _ in range(want):
+                if i < len(argv) and argv[i] not in VERBS:
+                    args.append(argv[i])
+                    i += 1
+        cmds.append([verb] + args)
+    return cmds
+
+
+def run(verb, args):
+    if verb == "key":
         opts = options(args, delay=12)
         if not args:
             fail("key: which key? (key ctrl+f)")
         for combo in args:
             press_combo(combo, opts["delay"])
+    elif verb in ("keydown", "keyup"):
+        options(args)
+        if not args:
+            fail(f"{verb}: which key?")
+        send("keysym", keysym(args[0]), "press" if verb == "keydown" else "release")
     elif verb == "type":
         opts = options(args, delay=12)
         for ch in " ".join(args):
-            press_combo("Return" if ch == "\n" else ch, opts["delay"])
+            # Each character as itself: through press_combo a '+' would be
+            # read as the combo separator and vanish.
+            k = keysym("Return" if ch == "\n" else ch)
+            send("keysym", k, "press")
+            send("keysym", k, "release")
+            time.sleep(opts["delay"] / 1000)
     elif verb == "mousemove":
         options(args)
         if len(args) != 2:
@@ -320,12 +374,24 @@ def main(argv):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         send("shot", path)
     elif verb == "sleep":
+        if not args:
+            fail("sleep SECONDS")
         time.sleep(float(args[0]))
-    elif verb == "quit":
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.split("\n\n")[0])
+        return 0 if argv else 2
+    if argv[0] == "serve":
+        serve()
+    elif argv[0] == "ping":
+        print(send("ping")[3:])
+    elif argv[0] == "quit":
         send("quit")
     else:
-        fail(f"{verb}: not available on the Wayland session (key, type, mousemove, click, "
-             "mousedown, mouseup, sleep and shot are)", 2)
+        for cmd in split_commands(list(argv)):
+            run(cmd[0], cmd[1:])
     return 0
 
 

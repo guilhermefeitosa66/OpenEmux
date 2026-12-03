@@ -15,7 +15,8 @@
 # also proves nothing about whether the UI can be driven from the keyboard.
 #
 # DEVBOX_WAYLAND=1 sends the same verbs to the Wayland session instead
-# (devbox-wl-drive): key, type, mousemove, click, mousedown, mouseup. There is
+# (devbox-wl-drive): key, keydown, keyup, type, mousemove, click, mousedown,
+# mouseup, sleep -- chained in one call as xdotool allows. There is
 # no window to aim at or focus there -- the app is the only client, and it has
 # the focus -- so win, list, --any and --match are X11 only.
 set -euo pipefail
@@ -33,6 +34,7 @@ if [ -n "${DEVBOX_WAYLAND}" ]; then
 	done
 	case "${1:-}" in
 		win|list) die "$1: there are no window ids on Wayland -- devbox-shot shows what is up" ;;
+		serve|quit|ping) die "$1 is devbox-wl's business, not an input verb" ;;
 	esac
 	exec devbox-wl-drive "$@"
 fi

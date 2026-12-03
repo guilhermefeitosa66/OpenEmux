@@ -33,12 +33,13 @@ need_tools() {
     FORCE_PROVISION=1 make devbox-up"
 }
 
-# What a host-side leak would look like: a new socket where the developer's
-# compositor and X server advertise themselves. Taken before and after start;
-# any difference stops everything this started.
+# What a host-side leak would look like: a new Wayland socket in the host's
+# runtime dir, where the developer's compositor advertises itself. Only new
+# entries count, and only Wayland ones: /tmp/.X11-unix is the host's too, and
+# other X servers (another seat's Xvnc, `make test` under xvfb-run) come and go
+# there all the time -- mutter runs with --no-x11 and puts nothing there.
 host_sockets() {
-	local rt=/run/user/$(id -u)
-	{ ls -1 "${rt}" 2>/dev/null | grep -E '^wayland' || true; ls -1 /tmp/.X11-unix 2>/dev/null || true; } | sort
+	ls -1 "/run/user/$(id -u)" 2>/dev/null | grep -E '^wayland' | sort || true
 }
 
 # The program each pid file must name. A pid file can outlive its process --
@@ -107,13 +108,19 @@ stop_all() {
 }
 
 start_wl() {
-	if wl_is_ours && alive wl-drive; then
+	# Up means answering, not just alive: a driver process that no longer
+	# serves is as good as none.
+	if wl_is_ours && alive wl-drive && (load_wl && devbox-wl-drive ping >/dev/null 2>&1); then
 		info "Wayland session already up (${DEVBOX_WAYLAND_DISPLAY})"
 		return 0
 	fi
 	need_tools
 	# Half a session (mutter died, the driver crashed) is restarted whole: the
-	# driver's RemoteDesktop session belongs to the compositor it was made on.
+	# driver's RemoteDesktop session belongs to the compositor it was made on,
+	# and an app still on it is attached to a bus and a compositor about to go.
+	if [ "$(cat "${DEVBOX_STATE}/app.mode" 2>/dev/null)" = wayland ]; then
+		devbox-app stop >/dev/null 2>&1 || true
+	fi
 	stop_all >/dev/null
 
 	local before
@@ -185,11 +192,13 @@ start_wl() {
 		die "the input/screenshot driver did not come up -- see the log above"
 	fi
 
-	if [ "$(host_sockets)" != "${before}" ]; then
+	local appeared
+	appeared=$(comm -13 <(echo "${before}") <(host_sockets))
+	if [ -n "${appeared}" ]; then
 		stop_all >/dev/null
-		die "a socket appeared in the host's runtime dir or /tmp/.X11-unix while the
-    Wayland session started -- stopped everything. That is the host session's
-    space; find what wrote there before trying again."
+		die "a Wayland socket appeared in the host's runtime dir while the session
+    started (${appeared//$'\n'/ }) -- stopped everything. That is the host
+    session's space; find what wrote there before trying again."
 	fi
 }
 
