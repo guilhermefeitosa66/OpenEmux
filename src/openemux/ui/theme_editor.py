@@ -769,6 +769,7 @@ class ThemeEditorDialog(Adw.Dialog):
                 total=PREVIEW_ACHIEVEMENTS[1],
                 percent=round(100 * PREVIEW_ACHIEVEMENTS[0] / PREVIEW_ACHIEVEMENTS[1]),
             ),
+            "achievements_share": PREVIEW_ACHIEVEMENTS[0] / PREVIEW_ACHIEVEMENTS[1],
         }
 
     def set_narrow(self, narrow):

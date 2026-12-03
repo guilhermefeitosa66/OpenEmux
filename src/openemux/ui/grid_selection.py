@@ -51,8 +51,9 @@ def band_colors(accent=None):
 
 
 def current_band_colors():
-    """``band_colors`` for the theme on screen."""
-    return band_colors(theming.current_paint().values.get("accent_button_bg"))
+    """``band_colors`` for the theme on screen, or the desktop's accent."""
+    accent = theming.current_paint().values.get("accent_button_bg")
+    return band_colors(accent or theming.system_accent())
 
 
 class GridSelection:

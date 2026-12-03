@@ -97,7 +97,13 @@ class BandColorTests(unittest.TestCase):
             self.assertEqual(current_band_colors(), band_colors("#00ff00"))
         builtin = grid_selection.theming.Paint()
         with mock.patch.object(grid_selection.theming, "current_paint", return_value=builtin):
-            self.assertEqual(current_band_colors(), band_colors())
+            # No theme accent: the desktop's, as ``@accent_bg_color`` is.
+            with mock.patch.object(grid_selection.theming, "system_accent",
+                                   return_value="#9141ac"):
+                self.assertEqual(current_band_colors(), band_colors("#9141ac"))
+            # libadwaita 1.5 has none: the default blue.
+            with mock.patch.object(grid_selection.theming, "system_accent", return_value=None):
+                self.assertEqual(current_band_colors(), band_colors())
 
 
 if __name__ == "__main__":

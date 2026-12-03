@@ -94,6 +94,7 @@ class LayoutTests(_EditorCase):
         self.assertEqual(len(labels["dates"]), len(labels["games"]))
         self.assertEqual(labels["achievements"], self.said(
             "achievements.cell.progress", unlocked=12, total=20, percent=60))
+        self.assertEqual(labels["achievements_share"], 0.6)
         self.view_mode = "cartridge"
         self.assertEqual(self.editor().preview.layout, editor_module.LAYOUT_GRID)
 

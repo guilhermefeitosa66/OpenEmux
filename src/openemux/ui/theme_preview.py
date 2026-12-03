@@ -34,8 +34,6 @@ REFERENCE_WIDTH = 1100
 #: How the library is drawn: the cover grid, or the Table (view mode "list").
 LAYOUT_GRID = "grid"
 LAYOUT_TABLE = "table"
-#: The share of the achievements the drawn game has unlocked.
-ACHIEVEMENTS_SHARE = 0.6
 
 #: Starting values for a drawing given only colors (part 1's callers).
 _SHAPE_DEFAULTS = {
@@ -213,16 +211,17 @@ def _draw_table(cr, c, box, labels, text, radius, density, stripe):
 def _draw_details(cr, c, box, labels, text, radius):
     """The game details: a dialog over the library, as issue 1040 opens them."""
     x, y, w, h = box
-    cr.save()
-    # A short preview (the narrow editor) cuts the dialog at its bottom.
-    cr.rectangle(x, y, w + 2, h + 6)
-    cr.clip()
     shadow = c["shadow_strength"]
     if shadow:
         r, g, b = _rgb(c["shadow_color"])
         cr.set_source_rgba(r, g, b, shadow * 0.6)
         _path(cr, x + 1, y + 4, w, h, radius)
         cr.fill()
+    cr.save()
+    # A short preview (the narrow editor) cuts the dialog's content at its
+    # bottom edge rather than letting it run over the library.
+    cr.rectangle(x, y, w, h)
+    cr.clip()
     _rect(cr, x, y, w, h, c["details_bg"], radius=radius)
     if c["border_width"]:
         cr.set_source_rgb(*_rgb(c["border_color"]))
@@ -245,7 +244,8 @@ def _draw_details(cr, c, box, labels, text, radius):
     cr.set_source_rgba(r, g, b, 0.15)
     _path(cr, x + 10, bar_y, inner, 4, 2)
     cr.fill()
-    _rect(cr, x + 10, bar_y, inner * ACHIEVEMENTS_SHARE, 4, c["accent_button_bg"], radius=2)
+    _rect(cr, x + 10, bar_y, inner * labels["achievements_share"], 4, c["accent_button_bg"],
+          radius=2)
     cr.restore()
 
 
@@ -254,7 +254,8 @@ def draw_preview(cr, width, height, colors, labels, images=None, layout=LAYOUT_G
 
     ``labels`` gives the words drawn: ``title``, ``consoles`` (three names),
     ``favorites``, ``games`` (three titles), ``console`` (the console's short
-    name), ``played``, ``play``, ``achievements`` and, for the Table,
+    name), ``played``, ``play``, ``achievements`` (its text) and
+    ``achievements_share`` (0..1, the bar's fill) and, for the Table,
     ``columns`` (two headings) and ``dates`` (one per game). ``images`` maps
     ``library``/``sidebar`` to ``(pixbuf, fit)``. ``layout`` is
     ``LAYOUT_GRID`` or ``LAYOUT_TABLE``. The drawing drops the details

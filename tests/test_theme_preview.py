@@ -9,7 +9,6 @@ from tests.gtk_display import HAVE_DISPLAY, needs_display
 if HAVE_DISPLAY:
     from openemux.core.custom_themes import Theme
     from openemux.ui.theme_preview import (
-        ACHIEVEMENTS_SHARE,
         LAYOUT_TABLE,
         NARROW_PREVIEW_HEIGHT,
         PREVIEW_HEIGHT,
@@ -26,6 +25,7 @@ LABELS = {
     "played": "Last played yesterday",
     "play": "Play",
     "achievements": "12/20 · 60%",
+    "achievements_share": 0.6,
     "columns": ["Title", "Release date"],
     "dates": ["1991", "1994", "1996"],
 }
@@ -99,7 +99,7 @@ class DrawPreviewTests(unittest.TestCase):
         left, bar = 502 + 10, 30 + 10 + 153
         inner = 130 - 20
         self.assertEqual(_pixel(surface, left + 5, bar), "#ff0000")
-        filled_end = left + int(inner * ACHIEVEMENTS_SHARE)
+        filled_end = left + int(inner * LABELS["achievements_share"])
         # The trough: white at 15% on the dialog's blue.
         self.assertEqual(_pixel(surface, filled_end + 10, bar), "#2626ff")
         self.assertEqual(_pixel(surface, left + 5, bar + 10), "#0000ff")

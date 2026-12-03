@@ -20298,7 +20298,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
   2. Switch to the Table view and do the same across a few rows.
   3. Pick "System" and drag again.
 - **Expected:** 1–2: the band is gold, the color the caught cards and rows are marked in. 3: the
-  band is the usual blue.
+  band is the desktop's accent color again (blue unless the desktop picks another).
 - **Check:** suite file `tests/test_grid_selection.py` (`BandColorTests`).
 
 ### RT-1375 — The editor's preview shows the library as it is, and the details dialog
