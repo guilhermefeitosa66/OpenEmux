@@ -363,8 +363,7 @@ class RomContextMenuServices:
 
     def _play_together_entry(self, rom):
         """Two players on the same network (issue 1075), on the consoles it works for."""
-        can = getattr(self.win, "can_play_together", None)
-        if can is None or not can(rom):
+        if not self.win.can_play_together(rom):
             return None
         return (
             self.win.t("netplay.menu.play_together"),

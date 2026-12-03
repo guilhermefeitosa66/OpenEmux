@@ -232,6 +232,9 @@ class TheGameSessionHooks(BigPictureCase):
 class ThePauseMenu(BigPictureCase):
     def setUp(self):
         super().setUp()
+        self.start_a_game()
+
+    def start_a_game(self):
         self.sent = []
         runtime = self.win.runtime_manager
         self.rom_ = self.rom("SFC")
@@ -454,6 +457,51 @@ class ThePauseMenu(BigPictureCase):
         self.assertIs(self.win.navigation._focus_root(), menu)
         menu.close_menu()
         self.assertIs(self.win.navigation._focus_root(), self.win)
+
+
+@needs_display
+class ThePauseMenuDuringASession(BigPictureCase):
+    """Playing together (issue 1075): no pause, no speed, no load on the client."""
+
+    def setUp(self):
+        super().setUp()
+        ThePauseMenu.start_a_game(self)
+
+    open = ThePauseMenu.open
+
+    def _side(self, role):
+        from openemux.core.netplay import NetplayLaunch
+
+        runtime = self.win.runtime_manager
+        runtime.active_netplay = NetplayLaunch(role, "K7MQ2P", "pc", "snes9x_libretro.so")
+        self.addCleanup(setattr, runtime, "active_netplay", None)
+
+    def _used_slot(self):
+        states = Path(self.config.get_console_states_dir("SFC"))
+        states.mkdir(parents=True, exist_ok=True)
+        (states / f"{Path(self.rom_['path']).stem}.state0").write_text("x")
+
+    def test_the_client_cannot_pause_speed_up_or_load(self):
+        self._side("client")
+        self._used_slot()
+        menu = self.open()
+        self.assertEqual(self.sent, [])
+        self.assertTrue(menu.netplay_tag.get_visible())
+        self.assertEqual(menu.netplay_tag.get_label(), self.said("netplay.pause_off"))
+        self.assertFalse(menu.fast_tile.get_sensitive())
+        self.assertFalse(menu.slow_tile.get_sensitive())
+        self.assertFalse(menu.load_tile.get_sensitive())
+
+    def test_the_host_can_still_load(self):
+        self._side("host")
+        self._used_slot()
+        menu = self.open()
+        self.assertTrue(menu.netplay_tag.get_visible())
+        self.assertTrue(menu.load_tile.get_sensitive())
+
+    def test_outside_a_session_the_tag_is_hidden(self):
+        menu = self.open()
+        self.assertFalse(menu.netplay_tag.get_visible())
 
 
 if __name__ == "__main__":

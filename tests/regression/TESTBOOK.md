@@ -22165,3 +22165,112 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Expected:** Every text of these screens is in the phone's language, none in English (the
   engine's own short notices during the game may stay in English).
 - **Check:** human only.
+
+## Playing together on the same network (issue 1075)
+
+### RT-1390 — "Play together" shows the address and a one-time code
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** A Super Nintendo game set to Snes9x (or Automatic, with Snes9x installed).
+  The computer is on a network.
+- **Steps:**
+  1. Right-click the game and pick "Play together".
+  2. Press the copy button next to the code and paste it somewhere.
+  3. Press "Cancel".
+  4. Right-click a Game Boy Advance game.
+- **Expected:** 1: the "Play together" row (two-people icon) is right after "Start fresh" (or the
+  load-state rows); a dialog "Play together" with "<game> · Super Nintendo", the instruction to
+  open "Join a game" on the other computer, an "Address" row with this computer's LAN address, a
+  "Code" row with six characters in two groups ("K7M Q2P"), "Waiting for the other player…" with a
+  spinner, and a note naming ports 55435 and 55436. 2: the six characters without the space.
+  3: the dialog closes; nothing listens on 55436 any more (`ss -ltn | grep 55436` is empty).
+  4: no "Play together" row.
+- **Check:** human only; the pieces are in `tests/test_netplay_ui.py` (`HostDialogTests`,
+  `HostingTests`, `TheWindowsWiringTests`).
+
+### RT-1391 — Two computers play a game together
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** Two Linux computers on the same network, both with OpenEmux and the same
+  file of a two-player game, for each of: Super Nintendo (Snes9x), NES (Nestopia, FCEUmm, Mesen),
+  Mega Drive (Genesis Plus GX, PicoDrive), Master System (Genesis Plus GX, Gearsystem).
+- **Steps:**
+  1. On A, "Play together" on the game.
+  2. On B, main menu > "Join a game", type A's address and code (lower case and with a space is
+     fine), press "Join".
+  3. Play a little on both.
+  4. Repeat for each console and core, and from the AppImage, a DEB/RPM install and the Flatpak.
+- **Expected:** 2: B shows "Checking the game…", then "Starting the game…"; A shows "Starting the
+  game for you and <B's name>…"; both games open and A's dialog closes once B is in. 3: A is
+  player 1, B is player 2, and each controls their own character.
+- **Check:** human only.
+
+### RT-1392 — A wrong code, an unreachable address
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** RT-1391's two computers; A waiting in "Play together".
+- **Steps:**
+  1. On B, "Join a game" with A's address and a wrong code.
+  2. On B, an address where nobody hosts (another computer, or A after pressing "Cancel").
+  3. On B, the right address and code.
+- **Expected:** 1: "That code doesn't match…" inside the dialog, the form keeps what was typed, no
+  game starts on either side. 2: "Couldn't reach <address>…" within a few seconds. 3: the session
+  starts as in RT-1391.
+- **Check:** human only; `tests/test_netplay_check.py` (`ExchangeTests`), `tests/test_netplay_ui.py`
+  (`JoiningTests`).
+
+### RT-1393 — A different file or emulator stops the session before it starts
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** RT-1391's two computers.
+- **Steps:**
+  1. On B, use a copy of the game with one byte changed (same name); join A.
+  2. On B, remove the game; join A.
+  3. On B, delete Snes9x from the cores folder; join A.
+  4. On A, set the game to bsnes and pick "Play together".
+- **Expected:** 1: B: "You don't have the same version of <game>…"; A: a warning box "<B's name>
+  doesn't have the same version of this game…", still waiting; no game starts. 2: B: "You don't
+  have <game>…". 3: B names the emulator and where to install it. 4: an alert "Can't play together
+  with this emulator" saying Super Nintendo games play together with Snes9x.
+- **Check:** human only; `tests/test_netplay_check.py` (`JudgingTests`), `tests/test_netplay_ui.py`.
+
+### RT-1394 — During a session nothing can break it
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** A session running (RT-1391).
+- **Steps:**
+  1. Look at the in-game bar on both computers.
+  2. Press the pause, fast-forward, slow-motion and rewind hotkeys on both; the load-state hotkey
+     on B.
+  3. In Big Picture, open the pause menu on B.
+- **Expected:** 1: no pause, fast-forward or slow-motion buttons on either bar; on B no Load
+  button either. 2: nothing happens and both games keep running together. 3: the menu opens over
+  the running game with "Pausing is off while playing together"; fast forward, slow motion and Load
+  are greyed out.
+- **Check:** human only; `tests/test_netplay_launch.py`, `tests/test_bigpicture_pause.py`
+  (`ThePauseMenuDuringASession`).
+
+### RT-1395 — The other player leaving closes the game with a message
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** A session running (RT-1391).
+- **Steps:**
+  1. Close the game on A.
+  2. Start another session and close the game on B.
+- **Expected:** 1: within a couple of seconds B's game closes and "The other player left" ("<A's
+  name> left the game. You're back in the library.") shows over B's library; A sees the usual
+  "played for" toast. 2: the same, the other way round.
+- **Check:** human only; `tests/test_netplay.py` (`LogWatcherTests`), `tests/test_netplay_ui.py`
+  (`SessionTests`).
+
+### RT-1396 — A session is never announced and allows one player
+- **Area:** Playing together
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. Host a session, then read the newest `~/.openemux/runtime/runtime_*.cfg`.
+- **Expected:** `netplay_public_announce = "false"`, `netplay_max_connections = "1"`, no relay
+  (`netplay_use_mitm_server = "false"`), the code as `netplay_password`, RetroAchievements and
+  rewind off.
+- **Check:** `tests/test_netplay.py` (`LaunchTests`), `tests/test_netplay_launch.py`
+  (`LaunchingASessionTests`).

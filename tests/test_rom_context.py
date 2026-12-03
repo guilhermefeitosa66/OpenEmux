@@ -126,6 +126,7 @@ class _Window:
         self.current_view_mode = kwargs.get("view_mode", "cover")
         self.selected = kwargs.get("selected", [])
         self.auto_state = kwargs.get("auto_state", False)
+        self.play_together_ok = kwargs.get("play_together", False)
         self.calls = []
 
     def t(self, key, **params):
@@ -134,6 +135,10 @@ class _Window:
     def has_auto_state(self, rom):
         # Whether Play would resume this game (issue 910): a read, not an action.
         return self.auto_state
+
+    def can_play_together(self, rom):
+        # Whether "Play together" is offered (issue 1075): a read, not an action.
+        return self.play_together_ok
 
     def _target_roms_for(self, rom):
         return list(self.selected) if rom in self.selected and len(self.selected) > 1 else [rom]
@@ -203,6 +208,19 @@ class WhichSubmenusAppearTests(unittest.TestCase):
         self.assertEqual(entries[-2].label, "context.add_to_collection")
         # Share nearby (issue #589) closes the list, right after the collections.
         self.assertEqual(entries[-1][0], "share.menu.single")
+
+    def test_play_together_follows_start_fresh_where_it_is_offered(self):
+        # Issue 1075: only on the consoles that can be played together.
+        window = _Window(auto_state=True, play_together=True)
+        entries = RomContextMenuServices(window).build_submenus(ROM)
+        labels = [entry[0] for entry in entries if isinstance(entry, tuple)]
+        self.assertEqual(labels[:2], ["context.start_fresh", "netplay.menu.play_together"])
+        row = [e for e in entries if isinstance(e, tuple) and e[0] == "netplay.menu.play_together"][0]
+        self.assertEqual(row[2], "system-users-symbolic")
+        row[1]()
+        self.assertEqual(window.calls, [("play_together", (ROM,), {})])
+        plain = RomContextMenuServices(_Window(auto_state=True)).build_submenus(ROM)
+        self.assertNotIn("netplay.menu.play_together", [e[0] for e in plain if isinstance(e, tuple)])
 
     def test_share_offers_the_game_or_the_selection_it_belongs_to(self):
         other = {**ROM, "path": "/roms/SFC/Other.sfc"}
