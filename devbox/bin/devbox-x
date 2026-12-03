@@ -140,6 +140,16 @@ stop_pid() {
 	rm -f "${file}"
 }
 
+# The X session alone: the app when it is on :77, openbox, the bus, Xvnc.
+stop_x() {
+	if [ "$(cat "${DEVBOX_STATE}/app.mode" 2>/dev/null || echo x11)" = x11 ]; then
+		devbox-app stop >/dev/null 2>&1 || true
+	fi
+	stop_pid "${DEVBOX_STATE}/wm.pid" openbox
+	stop_pid "${DEVBOX_STATE}/bus.pid" dbus
+	stop_pid "${DEVBOX_STATE}/xvnc.pid" Xvnc
+}
+
 case "${1:-status}" in
 	start)
 		start_x
@@ -148,13 +158,15 @@ case "${1:-status}" in
 		info "session ready: DISPLAY=${DEVBOX_DISPLAY} $(xdotool getdisplaygeometry | tr ' ' x)"
 		;;
 	stop)
-		devbox-app stop >/dev/null 2>&1 || true
-		stop_pid "${DEVBOX_STATE}/wm.pid" openbox
-		stop_pid "${DEVBOX_STATE}/bus.pid" dbus
-		stop_pid "${DEVBOX_STATE}/xvnc.pid" Xvnc
+		stop_x
+		# The Wayland session too: `stop` is what devbox.sh rm and the
+		# housekeeping call, and a compositor left up holds memory all day.
+		# Not on `restart`, which is about :77 only -- a Wayland suite run by
+		# another seat must survive somebody recovering a wedged Xvnc.
+		devbox-wl stop || true
 		;;
 	restart)
-		"$0" stop
+		stop_x
 		sleep 1
 		"$0" start
 		;;

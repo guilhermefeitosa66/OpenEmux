@@ -13,6 +13,7 @@
 # "OpenEmux" in its title, and something that does is not necessarily the app.
 set -uo pipefail
 . /openemux/devkit/lib.sh
+[ -z "${DEVBOX_WAYLAND}" ] || die "there are no window ids on Wayland (unset DEVBOX_WAYLAND for :77)"
 
 # GTK's own helper windows -- the IME window and tooltips -- are real X windows
 # and would otherwise win "most recent" over the window somebody wants a

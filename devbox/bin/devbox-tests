@@ -4,6 +4,7 @@
 #
 #   devbox-tests                       the whole suite
 #   devbox-tests tests/test_grid.py    one file
+#   DEVBOX_WAYLAND=1 devbox-tests      the same, on the headless mutter
 #
 # Worth running here even though it also runs on the host, for two reasons.
 #
@@ -19,13 +20,21 @@
 set -euo pipefail
 . /openemux/devkit/lib.sh
 
-devbox-x start >/dev/null
-require_display
-load_bus
+if [ -n "${DEVBOX_WAYLAND}" ]; then
+	devbox-wl start >/dev/null
+	require_wl
+	load_wl
+	export GDK_BACKEND=wayland
+else
+	devbox-x start >/dev/null
+	require_display
+	load_bus
+	export GDK_BACKEND=x11
+fi
+printf 'devbox-tests on %s\n' "$(session_name)" >&2
 
 cd "${DEVBOX_REPO}"
 export PYTHONPATH=src
-export GDK_BACKEND=x11
 # The display is the box's own Xvnc, not the developer's. distrobox forwards the
 # host's XDG_SESSION_TYPE and WAYLAND_DISPLAY, which tests/gtk_display.py reads
 # as "this is somebody's desktop" and skips the widget tests for (issue #528).

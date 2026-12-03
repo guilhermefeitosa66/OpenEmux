@@ -48,6 +48,19 @@ for tool in Xvnc openbox xdotool wmctrl xdpyinfo xrandr import convert ffmpeg; d
 	have "${tool}" && ok "${tool}" || bad "${tool} missing -- rerun provisioning"
 done
 
+step "the Wayland session (WAYLAND=1)"
+for tool in mutter pipewire wireplumber gst-launch-1.0 bwrap gdbus devbox-wl devbox-wl-drive; do
+	have "${tool}" && ok "${tool}" || bad "${tool} missing -- from the host: FORCE_PROVISION=1 make devbox-up"
+done
+if wl_is_ours; then
+	ok "mutter on ${DEVBOX_WAYLAND_DISPLAY}, socket in ${DEVBOX_WL_RUN} (private)"
+	( load_wl && devbox-wl-drive ping >/dev/null 2>&1 ) \
+		&& ok "input/screenshot driver answers" \
+		|| bad "the driver does not answer -- devbox-wl restart"
+else
+	note "down (devbox-wl start, or any devbox-* command with DEVBOX_WAYLAND=1)"
+fi
+
 step "the GTK stack"
 have "${DEVBOX_PYTHON}" && ok "$("${DEVBOX_PYTHON}" --version)" || bad "${DEVBOX_PYTHON} missing"
 # Spelled out rather than `python3`: the host's pyenv shim comes through on
@@ -78,7 +91,11 @@ fi
 
 step "the app"
 if devbox-app status >/dev/null 2>&1; then
-	ok "running -- $(devbox-win --list | head -1)"
+	if [ "$(cat "${DEVBOX_STATE}/app.mode" 2>/dev/null)" = wayland ]; then
+		ok "running on the Wayland session"
+	else
+		ok "running -- $(DEVBOX_WAYLAND='' devbox-win --list | head -1)"
+	fi
 else
 	note "not running (devbox-app start)"
 fi

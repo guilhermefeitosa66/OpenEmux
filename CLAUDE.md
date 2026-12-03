@@ -83,6 +83,19 @@ make devbox-tests                        # the whole suite
 make devbox-tests CMD=tests.test_grid    # one module
 ```
 
+**Wayland too** (issue 994): the same container runs a headless mutter, isolated
+like `:77` (a private runtime dir and session bus, input through mutter's
+RemoteDesktop D-Bus API, never `/dev/uinput`). `WAYLAND=1` sends the suite there:
+
+```bash
+make devbox-tests WAYLAND=1                       # the suite on Wayland
+make devbox-tests WAYLAND=1 CMD=tests.test_grid   # one module
+```
+
+Most users run a Wayland session, and popover, focus and grab bugs can show up
+only there; a change to popovers, menus, focus or input deserves a run on both.
+`devbox/README.md` ("Wayland") has the tools and the traps.
+
 Two traps inside the container:
 
 * **`python3` is the developer's pyenv**, which has no PyGObject -- `$HOME` is
@@ -158,6 +171,13 @@ This is **not** `packaging/testenv/`: that matrix installs the *release
 artifacts* on six distros and borrows the real display to do it, which is what
 makes it unusable while somebody is working. Use it for packaging questions,
 before a release; use the devbox to look at the app.
+
+The same tools drive a headless **Wayland** session in the same container
+(issue 994), with `WAYLAND=1`: `make devbox-app WAYLAND=1`,
+`make devbox-xdo WAYLAND=1 CMD='key ctrl+f'`, `make devbox-shot WAYLAND=1 OUT=/tmp/wl.png`.
+xdotool's verbs, no window ids; the app runs on one session at a time. It stops
+with the rest (`./devbox/devbox.sh x stop`, `distrobox stop`); on its own,
+`make devbox-wl ACTION=stop`.
 
 `make run` is still the right call when the *user* asks to see the app on their
 own screen.

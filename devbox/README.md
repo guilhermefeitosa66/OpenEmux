@@ -6,7 +6,8 @@ else is driving — an assistant checking a change has to click, type, resize an
 screenshot, and every one of those lands on the display you are working on.
 
 The devbox is one [distrobox] container on the current Ubuntu LTS with an X
-server of its own, running the app **from this checkout**. Nothing it does
+server of its own (and, with `WAYLAND=1`, a headless Wayland compositor),
+running the app **from this checkout**. Nothing it does
 touches your session: the app opens on a display nobody is looking at, and you
 can carry on working. When you *do* want to look, `make devbox-view` opens a
 VNC viewer on it.
@@ -66,6 +67,7 @@ Inside the container, on `PATH`; from the host, one `make` target each.
 | `devbox-tests [args]` | `make devbox-tests` | the unit suite |
 | `devbox-verify` | `make devbox-verify` | is any of this working? |
 | `devbox-x start\|stop\|status` | — | the virtual display |
+| `devbox-wl start\|stop\|status\|env` | `make devbox-wl ACTION=…` | the headless Wayland session |
 | `devbox-win [--list]` | — | which window is the app's |
 
 Housekeeping: `make devbox-status`, `make devbox-view`, `make devbox-rm`
@@ -128,6 +130,126 @@ The Python driver from the `refresh-screenshots` skill
 here — `wmctrl`, `xwininfo`, ImageMagick and `python3-xlib` are all installed.
 Point `DISPLAY` at `:77` and `app.Session` behaves exactly as it does outside.
 
+## Wayland
+
+Most users run a Wayland session, and some bugs only exist there: popovers,
+focus, grabs, clipboard, scaling. Issues 984 and 985 (submenus flickering, then
+clicks no longer reaching the window) came from KDE Plasma on Wayland, which an
+X11-only box could never show. So the container also runs a **headless
+mutter**, and `WAYLAND=1` (`DEVBOX_WAYLAND=1` inside) points the same tools at
+it:
+
+```bash
+make devbox-app WAYLAND=1                       # the app on Wayland
+make devbox-xdo WAYLAND=1 CMD='key ctrl+f'      # xdotool's verbs
+make devbox-xdo WAYLAND=1 CMD='mousemove 520 260'
+make devbox-xdo WAYLAND=1 CMD='click 3'
+make devbox-shot WAYLAND=1 OUT=/tmp/wl.png      # WIN=1 trims to the window
+make devbox-tests WAYLAND=1                     # the suite on Wayland
+make devbox-wl ACTION=status                    # the session itself
+```
+
+Inside the container, `eval "$(devbox-wl env)"` points a shell at the session
+(`GDK_BACKEND=wayland` included) for anything the tools do not cover.
+
+What runs, all of it recorded by pid in `~/.devbox/wl-*.pid` and stopped by
+`devbox-wl stop`, `devbox-x stop` and `distrobox stop`:
+
+| | | RSS |
+|---|---|---|
+| `dbus-daemon` | a private session bus: mutter's D-Bus APIs live on it | 3 MB |
+| `pipewire` + `wireplumber` | the screenshots are a ScreenCast stream, read off PipeWire | 25 MB |
+| `mutter --headless --virtual-monitor` | the compositor, software rendering, no GPU | 170–200 MB |
+| `devbox-wl-drive serve` | input and screenshots | 30 MB |
+
+Up in about a second. The app itself takes about 230 MB, as on X11.
+
+**How the input gets in.** `devbox-wl-drive` holds one
+`org.gnome.Mutter.RemoteDesktop` session linked to a `ScreenCast` of the
+virtual monitor, and every `devbox-xdo` call is a short client of it. The
+events go into mutter's own virtual devices; nothing touches the kernel.
+`key`, `keydown`/`keyup`, `type`, `mousemove X Y` (absolute screen pixels),
+`click [--repeat N] 1|2|3` (4/5 scroll), `mousedown`/`mouseup` and `sleep`
+are there, chained in one call as xdotool allows
+(`mousemove 520 260 click 3 key Escape`; `type` takes the rest of the line);
+window
+ids are not (mutter alone has no API that lists windows), so `win`, `list`,
+`--match`, `devbox-res`, `devbox-rec` and `devbox-win` are X11 only. The app
+opens maximised (issue 965), so mouse coordinates mean the same on both
+sessions at the default size.
+
+**One session at a time for the app.** It owns the container's `~/.openemux`,
+so `devbox-app start` refuses to start it on one session while it runs on the
+other. The two display servers themselves can be up together; they share
+nothing.
+
+**What it does not cover.** The GPU paths (the 985 reporter used Vulkan on real
+hardware): rendering is software, as on `:77`. KDE: KWin's `--virtual` mode
+works too (the research in issue 994 drove it through
+`org_kde_kwin_fake_input` and `ScreenShot2`), but its screenshots need a DRM
+render node and it brings most of Plasma into the image, so it is not built in.
+
+### The Wayland traps
+
+Each of these cost a failed run while this was being built.
+
+**`XDG_RUNTIME_DIR` in here is the host's `/run/user/<uid>`**, where the
+developer's own `wayland-0` and session bus live. A compositor started with
+defaults would put its socket next to theirs, and a client started with
+defaults would connect to *their* compositor and type into their desktop.
+Everything runs with a private `~/.devbox/wl-run` (mode 0700), a fixed socket
+name nobody else uses (`openemux-wl-77`), `DISPLAY` unset (so GTK cannot fall
+back to X and report a pass that never touched Wayland), a private session bus
+and the system bus pointed at nothing. The driver refuses to serve on any bus
+outside that dir, and `devbox-wl start` lists the host's runtime dir before and
+after: a new `wayland-*` socket there stops everything. (`/tmp/.X11-unix` is
+not compared: mutter runs with `--no-x11`, and other X servers come and go
+there all the time.)
+
+**Never `/dev/uinput`.** No `ydotool`, no uinput anything: the container shares
+the host's kernel, so a uinput device would be a keyboard on the developer's
+desktop — the same accident as `xdotool` hitting the host display.
+
+**Headless mutter opens every render node it can see, NVIDIA's included** —
+the device whose wedge once hung Xvnc in `drm_open`. It runs under
+`bwrap --tmpfs /dev/dri`, sees none, and says "surfaceless renderer without
+GPU".
+
+**WirePlumber opens the host's sound card.** By default it monitors ALSA,
+bluez and v4l2, and `/dev/snd` is the host's. Both PipeWire and WirePlumber
+run with `/dev/snd` hidden, and a profile in the private dir turns every
+monitor but video off.
+
+**Absolute pointer motion needs a ScreenCast stream**, and the stream needs
+PipeWire *and* a session manager: without WirePlumber nothing links it, and
+the screenshot gets no frames.
+
+**A RemoteDesktop session dies with the D-Bus connection that made it**, so a
+pointer moved by a one-shot command stops hovering when the command exits.
+That is why there is a daemon.
+
+**The first click after the session starts was dropped once.** The driver
+parks the pointer with one motion as soon as the stream is up.
+
+**The pid on file is the program, never the `bwrap` around it.** The program
+writes its own pid from inside the sandbox and then execs; stopping it lets
+`bwrap` exit on its own. `--die-with-parent` is the wrong tool here: `bwrap`'s
+parent is `devbox-wl`, which exits right after start.
+
+### Tests on Wayland
+
+The whole suite runs there, split like CI (the windowed half on its own) for
+the same reason as on X11: about 7 minutes for the plain half and 18 for the
+windowed one. No test is skipped for being on Wayland. One fails there and only
+there:
+
+| Test | On Wayland | Why |
+|---|---|---|
+| `test_bigpicture_shell.TheTabs.test_back_to_desktop_on_the_rail_leaves_the_mode` | fails in the full windowed half (`'Open' != 'Back to desktop'`); passes when run alone | focus reaches the "Back to desktop" rail button, but the Big Picture hint bar still shows the previous hint: it is not refreshed after the focus change. A real Wayland-only bug, found by this session (issue 994); it stays in the run so it stays visible |
+
+When a test has to be left out on Wayland, it goes in this table with the
+reason.
+
 ## The traps
 
 Every one of these was hit while building this, and each is a case where the
@@ -187,8 +309,9 @@ capture comes out cropped instead of narrow.
 - **Running a game.** RetroArch opens fullscreen and grabs input, and no core
   is downloaded here anyway. Validate the built argv with a probe and leave the
   real session to a person.
-- **Wayland.** X11 only, on purpose — the automation is X11. The Wayland half
-  of the matrix lives in `packaging/testenv/`.
+- **Wayland on a GPU, or KDE.** The Wayland session is a software-rendered
+  mutter (see *Wayland* above). The packaged apps on real Wayland desktops are
+  `packaging/testenv/`'s job.
 - **The packages.** Nothing here is installed; it runs from `src/`.
 
 [distrobox]: https://distrobox.it

@@ -7,6 +7,10 @@
 #   devbox-shot --win               just the app window (trims the CSD shadow)
 #   devbox-shot --match 'Preferences' /tmp/prefs.png
 #
+# DEVBOX_WAYLAND=1: the same, of the Wayland session (devbox-wl). There are no
+# window ids there, so --win trims the screen to what is not background -- the
+# app opens maximised, so that is its window -- and --match is X11 only.
+#
 # A root grab is safe in here and it is not on the host: this display holds the
 # app and nothing else, so a full-screen capture can never pick up the
 # developer's mail client. Prefer --win anyway when the subject is the window
@@ -14,6 +18,30 @@
 # client-side decorations, and untrimmed captures carry it into the issue.
 set -euo pipefail
 . /openemux/devkit/lib.sh
+
+numbered() {
+	# Numbered, not timestamped: a run produces a readable sequence, and the
+	# order the shots were taken in is the order they get written up in.
+	local n
+	n=$(find "${DEVBOX_OUT}" -maxdepth 1 -name 'shot-*.png' | wc -l)
+	printf '%s/shot-%02d.png' "${DEVBOX_OUT}" "$((n + 1))"
+}
+
+if [ -n "${DEVBOX_WAYLAND}" ]; then
+	require_wl
+	load_wl
+	TRIM=0
+	case "${1:-}" in
+		--win)   TRIM=1; shift ;;
+		--match) die "--match needs window titles, which only X11 has -- use --win" ;;
+	esac
+	OUT=${1:-$(numbered)}
+	mkdir -p "$(dirname "${OUT}")"
+	devbox-wl-drive shot "${OUT}"
+	[ "${TRIM}" = 1 ] && convert "${OUT}" -bordercolor black -border 1 -fuzz 8% -trim +repage "${OUT}"
+	printf '%s  %s  (wayland)\n' "${OUT}" "$(identify -format '%wx%h' "${OUT}")"
+	exit 0
+fi
 require_display
 
 TARGET=root
@@ -25,12 +53,7 @@ esac
 [ -n "${TARGET}" ] || die "no app window (devbox-win --list shows what exists)"
 
 OUT=${1:-}
-if [ -z "${OUT}" ]; then
-	# Numbered, not timestamped: a run produces a readable sequence, and the
-	# order the shots were taken in is the order they get written up in.
-	n=$(find "${DEVBOX_OUT}" -maxdepth 1 -name 'shot-*.png' | wc -l)
-	OUT=$(printf '%s/shot-%02d.png' "${DEVBOX_OUT}" "$((n + 1))")
-fi
+[ -n "${OUT}" ] || OUT=$(numbered)
 mkdir -p "$(dirname "${OUT}")"
 
 if [ "${TRIM}" = 1 ]; then
