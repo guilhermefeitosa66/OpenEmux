@@ -188,13 +188,28 @@ class TableTests(_MetadataCase):
 
     def test_the_view_menu_registers_the_chooser_in_table_view(self):
         self.win._apply_view_mode(VIEW_MODE_LIST)
+        self.win._view_mode_menu_key = None
         with mock.patch.object(self.meta, "build_column_chooser", wraps=self.meta.build_column_chooser) as build:
             self.win._populate_view_mode_menu()
         build.assert_called_once()
         self.win._apply_view_mode(VIEW_MODE_COVER)
+        self.win._view_mode_menu_key = None
         with mock.patch.object(self.meta, "build_column_chooser") as build:
             self.win._populate_view_mode_menu()
         build.assert_not_called()
+
+    def test_the_view_menu_is_rebuilt_only_when_what_it_shows_changes(self):
+        # Issue 1050: every console click rebuilt the popover, stepper and all.
+        self.win._apply_view_mode(VIEW_MODE_COVER)
+        self.win._populate_view_mode_menu()
+        with mock.patch.object(self.win.view_mode_button, "set_menu_model") as rebuild:
+            self.win._populate_view_mode_menu()
+        rebuild.assert_not_called()
+        self.win._apply_view_mode(VIEW_MODE_LIST)
+        with mock.patch.object(self.win.view_mode_button, "set_menu_model") as rebuild:
+            self.win._view_mode_menu_key = ("stale",)
+            self.win._populate_view_mode_menu()
+        rebuild.assert_called_once()
 
     def test_the_title_column_sits_next_to_the_columns(self):
         grid = self.table(columns=("region",))

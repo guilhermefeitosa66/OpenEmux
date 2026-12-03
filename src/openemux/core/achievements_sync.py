@@ -76,7 +76,6 @@ def hash_roms(cache, roms, cancel=None, progress=None):
         known, _value = cache.hash_for(path, stamp)
         if not known:
             cache.remember_hash(path, console_id, stamp, cheevos_hash.game_hash(path, system))
-    cache.save()
     return consoles
 
 
@@ -87,6 +86,14 @@ def run_refresh(cache, client, roms, cancel=None, progress=None, force=False, no
     user's progress even when the copy is recent (a manual refresh, the end
     of a session).
     """
+    try:
+        return _run_refresh(cache, client, roms, cancel, progress, force, now)
+    finally:
+        # One write per refresh, whatever it got through (issue 1050).
+        cache.save_if_dirty()
+
+
+def _run_refresh(cache, client, roms, cancel, progress, force, now):
     consoles = hash_roms(cache, roms, cancel, progress)
     if cancel is not None and cancel.is_set():
         return CANCELLED, None
@@ -127,6 +134,7 @@ def refresh_game(cache, client, game_id, now=time.time, cancel=None):
     if cancel is not None and cancel.is_set():
         return False, None
     cache.set_details(game_id, detail, now())
+    cache.save_if_dirty()
     return True, None
 
 

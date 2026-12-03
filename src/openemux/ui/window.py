@@ -1253,6 +1253,23 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         changes so both stay honest.
         """
         scope_label = self.sidebar.label_for(self._current_scope())
+        # Everything the menu is built from (issue 1050). Every layout change
+        # and every account change asks for a rebuild, and most of them would
+        # build the very same popover, zoom stepper included. A click on
+        # another page still rebuilds it: its heading names the page.
+        key = (
+            scope_label,
+            self.locale,
+            self._view_mode,
+            tuple(self._sort_orders_for_scope()),
+            self.achievements.enabled(),
+            (tuple(self.config_manager.get_table_columns()), self.config_manager.get_table_art())
+            if self._view_mode == VIEW_MODE_LIST
+            else None,
+        )
+        if key == getattr(self, "_view_mode_menu_key", None) and self.view_mode_button.get_popover() is not None:
+            return
+        self._view_mode_menu_key = key
         menu = Gio.Menu()
 
         # The scope banner, and the toggle between global and this page's own.

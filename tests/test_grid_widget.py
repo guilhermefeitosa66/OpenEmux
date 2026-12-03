@@ -608,6 +608,17 @@ class SleepingAndWakingTests(_GridCase):
         self.assertIsNone(self.grid.get_model())
         self.assertEqual(self.grid.bound_cards(), [])
 
+    def test_a_page_left_with_an_owner_asks_it_instead_of_sleeping(self):
+        # Issue 1050: the pages keep the cards of the consoles shown last.
+        hidden = []
+        self.grid.on_hidden = hidden.append
+        self.grid._on_unmap()
+        self.assertEqual(hidden, [self.grid])
+        self.assertFalse(self.grid.is_dormant())
+        self.grid.on_hidden = None
+        self.grid._on_unmap()
+        self.assertTrue(self.grid.is_dormant())
+
     def test_asleep_it_still_measures_as_tall_as_its_rows(self):
         width = self.grid.get_width()
         awake = self.grid.measure(Gtk.Orientation.VERTICAL, width)[1]
@@ -704,10 +715,21 @@ class SleepingAndWakingTests(_GridCase):
         with mock.patch.object(self.grid, "get_vadjustment", return_value=None):
             self.grid._restore_sleep_scroll()
 
-    def test_leaving_the_page_puts_the_grid_to_sleep_and_coming_back_wakes_it(self):
-        # Issue 900: ten console visits used to add about 9 MB each.
+    def test_leaving_the_page_keeps_its_cards_within_the_budget(self):
+        # Issue 1050: coming back used to build every card again.
         self.win.sidebar.select(ALL_CONSOLES_ID)
-        self.assertTrue(self.pump_until(self.grid.is_dormant))
+        self.assertTrue(self.pump_until(lambda: self.grid in self.win.pages._hidden_awake))
+        self.assertFalse(self.grid.is_dormant())
+        self.win.sidebar.select("SFC")
+        self.pump()
+        self.assertFalse(self.grid.is_dormant())
+
+    def test_leaving_the_page_puts_the_grid_to_sleep_and_coming_back_wakes_it(self):
+        # Issue 900: ten console visits used to add about 9 MB each. Past the
+        # budget of cards off screen (issue 1050), the page still sleeps.
+        with mock.patch("openemux.ui.library_pages.HIDDEN_CARD_BUDGET", 0):
+            self.win.sidebar.select(ALL_CONSOLES_ID)
+            self.assertTrue(self.pump_until(self.grid.is_dormant))
         self.win.sidebar.select("SFC")
         self.assertTrue(self.pump_until(lambda: not self.grid.is_dormant()))
 

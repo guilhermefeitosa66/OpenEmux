@@ -219,6 +219,21 @@ class RefreshTests(_Case):
             self.ach._redraw()
         reload.assert_called_once()
 
+    def test_a_refresh_re_filters_only_for_the_achievements_filter(self):
+        # Issue 1050: re-filtering the page on every refresh was work done in
+        # the middle of whatever the user was clicking.
+        self.sign_in()
+        self.win._filter_has_achievements = False
+        with mock.patch.object(self.win, "apply_library_filters") as refilter:
+            self.ach._on_refresh_done("x", object(), achievements_sync.DONE, None, False)
+            self.ach._on_game_done(self.sfc["path"], True, None)
+        refilter.assert_not_called()
+        self.win._filter_has_achievements = True
+        with mock.patch.object(self.win, "apply_library_filters") as refilter:
+            self.ach._on_refresh_done("x", object(), achievements_sync.DONE, None, False)
+            self.ach._on_game_done(self.sfc["path"], True, None)
+        self.assertEqual(refilter.call_count, 2)
+
     def test_scans_and_game_sessions_refresh(self):
         with mock.patch.object(self.ach, "start_refresh") as refresh:
             self.win._lookup_new_games()
@@ -314,6 +329,36 @@ class CardTests(_Case):
         self.assertFalse(card.achievements_pill.has_css_class("mastered"))
         self.assertFalse(grid.refresh_rom_achievements("/nowhere.sfc"))
         card._sync_accessible_description()
+
+    def test_a_refresh_redraws_only_the_cards_that_changed(self):
+        # Issue 1050: in place, card by card.
+        self.sign_in()
+        self.win._reload_current_page()
+        grid = self.show_with_cards("SFC")
+        cards = self.cards(grid)
+        changed, same = cards[self.sfc["path"]], cards[self.sfc2["path"]]
+        self.assertFalse(changed.achievements_stale())
+        self.ach.cache.set_details(100, {"total": 3, "awarded": 3, "achievements": []}, now=1)
+        self.assertTrue(changed.achievements_stale())
+        self.assertFalse(same.achievements_stale())
+        with mock.patch.object(same, "sync_achievements") as untouched:
+            grid.refresh_achievements()
+        untouched.assert_not_called()
+        self.assertEqual(changed.achievements_label.get_label(), "3/3")
+        self.assertFalse(changed.achievements_stale())
+
+    def test_signing_out_takes_the_pills_off_every_page(self):
+        # Issue 1050: console pages off screen keep their cards now.
+        self.sign_in()
+        self.win._reload_current_page()
+        grid = self.show_with_cards("SFC")
+        self.win.sidebar.select("FC")
+        self.pump()
+        card = self.cards(grid)[self.sfc["path"]]
+        self.assertTrue(card.achievements_pill.get_visible())
+        self.store.sign_out()
+        self.ach.account_changed()
+        self.assertFalse(card.achievements_pill.get_visible())
 
     def test_an_empty_set_shows_no_pill(self):
         self.sign_in()

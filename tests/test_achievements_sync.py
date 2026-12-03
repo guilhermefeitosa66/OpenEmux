@@ -95,6 +95,21 @@ class RefreshTests(Base):
             outcome, got = sync.run_refresh(self.cache, FakeClient(error=error), self.roms, now=lambda: 1.0)
         self.assertEqual((outcome, got), (sync.FAILED, error))
 
+    def test_a_refresh_writes_the_file_once(self):
+        # Issue 1050: the hashes and the progress in one write at the end,
+        # failed refreshes included; a console's game list as it arrives.
+        client = FakeClient({self.md5: 5}, {5: 30}, {5: {"total": 30, "awarded": 6}})
+        with mock.patch.object(self.cache, "save", wraps=self.cache.save) as save:
+            sync.run_refresh(self.cache, client, self.roms, now=lambda: 1000.0)
+        self.assertEqual(save.call_count, 2)
+        self.assertEqual(AchievementsCache(self.cache.cache_file).progress_for(str(self.rom)).awarded, 6)
+        with mock.patch.object(self.cache, "save") as save, \
+                self.assertLogs("openemux.core.achievements_sync", "INFO"):
+            self.cache.forget(str(self.rom))
+            save.reset_mock()
+            sync.run_refresh(self.cache, FakeClient(error=WebApiError("down")), self.roms, now=lambda: 1.0)
+        save.assert_called_once()
+
     def test_cancelled_while_hashing(self):
         cancel = threading.Event()
         cancel.set()
@@ -161,6 +176,7 @@ class GameTests(Base):
         detail = {"total": 2, "awarded": 1, "achievements": []}
         self.assertEqual(sync.refresh_game(self.cache, FakeClient(detail=detail), 5, now=lambda: 9.0), (True, None))
         self.assertEqual(self.cache.details(5)["fetched_at"], 9.0)
+        self.assertEqual(AchievementsCache(self.cache.cache_file).details(5)["fetched_at"], 9.0)
 
     def test_a_failed_game(self):
         error = WebApiError("down")

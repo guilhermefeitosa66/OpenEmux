@@ -300,6 +300,10 @@ class CardContext:
         self.on_cancel_open = on_cancel_open
 
 
+#: What a card that never drew its achievements has shown: not even "none".
+_NOT_SHOWN = object()
+
+
 class RomItem(Gtk.Box):
     """One card. Built empty, then bound to a ROM -- and re-bound to another.
 
@@ -1513,11 +1517,16 @@ class RomItem(Gtk.Box):
             return None
         return progress
 
+    def achievements_stale(self):
+        """Whether the progress shown is not the cache's any more (issue 1050)."""
+        return self._achievements_progress() != getattr(self, "_shown_progress", _NOT_SHOWN)
+
     def sync_achievements(self):
         """The trophy pill and the progress bar (issue 1026)."""
+        progress = self._achievements_progress()
+        self._shown_progress = progress
         if self.achievements_pill is None:
             return
-        progress = self._achievements_progress()
         self.achievements_pill.set_visible(progress is not None)
         self.achievements_bar.set_visible(bool(progress and progress.awarded))
         if progress is None:
