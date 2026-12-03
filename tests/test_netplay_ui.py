@@ -725,7 +725,7 @@ class TheWindowsWiringTests(WindowCase):
             section.get_item_attribute_value(i, "action", None).get_string()
             for i in range(section.get_n_items())
         ]
-        self.assertEqual(actions.index("win.join-game") + 1, actions.index("win.big-picture"))
+        self.assertEqual(actions.index("win.big-picture") + 1, actions.index("win.join-game"))
 
     def test_the_action_opens_the_join_dialog(self):
         with mock.patch.object(NetplayCoordinator, "join") as join:

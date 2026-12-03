@@ -1654,7 +1654,6 @@ TRANSLATIONS = {
     "netplay.host.joiner.different_game": "{name} doesn't have the same version of this game. Both players need the exact same file.",
     "netplay.host.joiner.core_missing": "{name} doesn't have the emulator {core}.",
     "netplay.host.joiner.core_version": "{name} has another version of {core}. Update the emulators on both computers.",
-    "netplay.host.preparing": "Getting the game ready…",
     "netplay.cancel": "Cancel",
     "netplay.ok": "OK",
     "netplay.join.title": "Join a game",

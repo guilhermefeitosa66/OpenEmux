@@ -1973,9 +1973,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Only entries about the app itself; receiving games sits in the
         # Import button's menu.
         app_section = Gio.Menu()
+        app_section.append(self.t("menu.big_picture"), "win.big-picture")
         # Playing together on the same network (issue 1075).
         app_section.append(self.t("netplay.menu.join"), "win.join-game")
-        app_section.append(self.t("menu.big_picture"), "win.big-picture")
         app_section.append(self.t("menu.preferences"), "win.preferences")
         app_section.append(self.t("menu.shortcuts"), "win.shortcuts")
         app_section.append(self.t("menu.welcome"), "win.welcome")

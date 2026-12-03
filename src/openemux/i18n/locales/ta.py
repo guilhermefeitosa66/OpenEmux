@@ -1654,7 +1654,6 @@ TRANSLATIONS = {
     "netplay.host.joiner.different_game": "{name} இடம் இந்த விளையாட்டின் அதே பதிப்பு இல்லை. இருவருக்கும் ஒரே மாதிரியான கோப்பு தேவை.",
     "netplay.host.joiner.core_missing": "{name} இடம் {core} எமுலேட்டர் இல்லை.",
     "netplay.host.joiner.core_version": "{name} இடம் {core} இன் வேறு பதிப்பு உள்ளது. இரண்டு கணினிகளிலும் எமுலேட்டர்களைப் புதுப்பிக்கவும்.",
-    "netplay.host.preparing": "விளையாட்டைத் தயார் செய்கிறது…",
     "netplay.cancel": "ரத்துசெய்",
     "netplay.ok": "சரி",
     "netplay.join.title": "ஒரு விளையாட்டில் சேர்",

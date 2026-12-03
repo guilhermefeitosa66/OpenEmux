@@ -35,6 +35,9 @@ DYNAMIC_PREFIXES = (
     "theme_editor.subtitle.",
     # The AI agents' toast per area and the package names (issue 1031).
     "agents.toast.",
+    # Playing together: the check's outcome names its message (issue 1075).
+    "netplay.error.",
+    "netplay.host.joiner.",
     "settings.agents.package.",
     "artwork.current.",
     "cartridge_color.palette.",
