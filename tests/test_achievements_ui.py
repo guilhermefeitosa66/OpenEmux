@@ -531,6 +531,15 @@ class DetailsTests(_Case):
         self.assertEqual(strip.measure(Gtk.Orientation.HORIZONTAL, -1)[:2], (0, 0))
         strip.run_dispose()
 
+    def test_the_strip_lets_go_of_its_badges_when_disposed(self):
+        strip = section_module.BadgeStrip()
+        badge = Gtk.Box()
+        strip.append(badge)
+        self.assertIs(badge.get_parent(), strip)
+        strip.run_dispose()
+        self.assertIsNone(badge.get_parent())
+        self.assertEqual(strip.badges, [])
+
     def test_see_all_pushes_the_whole_list(self):
         badge = Path(self.tmp) / "b.png"
         with mock.patch.object(module, "fetch_badge", return_value=badge):
