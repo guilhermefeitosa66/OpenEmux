@@ -50,6 +50,9 @@ class AchievementsCache:
     def __init__(self, cache_file):
         self.cache_file = Path(cache_file)
         self._lock = threading.RLock()
+        #: Serializes the writes, so an older snapshot never lands after a
+        #: newer one (a refresh and one game's refresh run on two threads).
+        self._write_lock = threading.Lock()
         data = self._load()
         self._roms = {
             from_stored_path(str(path)): entry
@@ -83,22 +86,25 @@ class AchievementsCache:
         """Write the cache. The JSON is built outside the lock (issue 1050):
         a card reading its progress never waits on a write. Compact, since
         nobody edits it by hand and it grows with the library."""
-        with self._lock:
-            # Each entry is replaced, never changed in place, so a shallow
-            # copy of every table is a consistent snapshot.
-            snapshot = {
-                "roms": with_stored_keys(dict(self._roms)),
-                "index": dict(self._index),
-                "games": dict(self._games),
-                "details": dict(self._details),
-                "progress_at": self._progress_at,
-            }
-            self._dirty = False
-        text = json.dumps(snapshot, separators=(",", ":"))
-        try:
-            atomic_write_text(self.cache_file, text)
-        except OSError as exc:
-            logger.info("achievements cache not saved: %s", exc)
+        with self._write_lock:
+            with self._lock:
+                # Each entry is replaced, never changed in place, so a shallow
+                # copy of every table is a consistent snapshot.
+                snapshot = {
+                    "roms": with_stored_keys(dict(self._roms)),
+                    "index": dict(self._index),
+                    "games": dict(self._games),
+                    "details": dict(self._details),
+                    "progress_at": self._progress_at,
+                }
+                self._dirty = False
+            text = json.dumps(snapshot, separators=(",", ":"))
+            try:
+                atomic_write_text(self.cache_file, text)
+            except OSError as exc:
+                logger.info("achievements cache not saved: %s", exc)
+                # Still to write: the next save_if_dirty tries again.
+                self._dirty = True
 
     def save_if_dirty(self):
         """Write the changes a refresh made, once, at its end (issue 1050)."""

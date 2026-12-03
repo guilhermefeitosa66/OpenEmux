@@ -1262,7 +1262,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self._view_mode,
             tuple(self._sort_orders_for_scope()),
             self.achievements.enabled(),
-            tuple(self.config_manager.get_table_columns())
+            (tuple(self.config_manager.get_table_columns()), self.config_manager.get_table_art())
             if self._view_mode == VIEW_MODE_LIST
             else None,
         )

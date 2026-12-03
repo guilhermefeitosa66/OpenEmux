@@ -108,6 +108,10 @@ class LibraryAchievements:
         self._enabled = enabled
         self.win._populate_view_mode_menu()
         self.win._reload_current_page()
+        # The console pages off screen keep their cards (issue 1050): a
+        # sign-out takes their pills with it, the page in view included.
+        for grid in self.win.pages.grids():
+            grid.refresh_achievements()
         if enabled:
             self.start_refresh(force=True)
         return enabled

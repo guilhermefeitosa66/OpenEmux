@@ -180,6 +180,8 @@ class CacheTests(unittest.TestCase):
         with mock.patch.object(achievements_cache, "atomic_write_text", side_effect=OSError("full")), \
                 self.assertLogs("openemux.core.achievements_cache", "INFO"):
             self.cache.save()
+        # Not written: the end of the next refresh tries again.
+        self.assertTrue(self.cache._dirty)
 
     def test_bad_numbers(self):
         self.assertEqual(achievements_cache._as_int("x"), 0)

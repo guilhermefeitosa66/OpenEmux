@@ -45,6 +45,7 @@ prepare_process()
 from gi.repository import GLib  # noqa: E402
 
 from openemux.app import OpenEmuxApplication  # noqa: E402
+from openemux.core import achievements_sync, cheevos_hash  # noqa: E402
 
 VIEW = os.environ.get("PROBE_VIEW", "cartridge")
 ROUNDS = int(os.environ.get("PROBE_ROUNDS", "2"))
@@ -66,9 +67,15 @@ def rss_kb():
 
 
 class FakeClient:
-    """A RetroAchievements web API that knows every game and answers slowly."""
+    """A RetroAchievements web API that knows every game and answers slowly.
 
-    def __init__(self, delay=1.5):
+    It answers with the progress the probe seeded, so a refresh changes
+    nothing the cards show: what is measured is the refresh running, not
+    every card losing its progress.
+    """
+
+    def __init__(self, games, delay=1.5):
+        self.games = games
         self.delay = delay
 
     def game_list(self, console_id):
@@ -77,7 +84,7 @@ class FakeClient:
 
     def completion_progress(self):
         time.sleep(self.delay)
-        return {}
+        return self.games
 
     def game_progress(self, game_id):
         time.sleep(self.delay)
@@ -88,18 +95,26 @@ def simulate_achievements(win):
     """Signed in, as far as the library can tell, with a slow fake API."""
     ach = win.achievements
     ach._enabled = True
-    ach._client = lambda: FakeClient()
     # Every ROM gets a cached hash and a game id, so the cards show progress.
+    # The hash is stored at the file's real stamp and under its real console,
+    # as hash_roms would, so the refresh does not hash the ROMs again and
+    # finds every console's list fresh.
     cache = ach.cache
     games = {}
-    index = {}
+    indexes = {}
     for number, rom in enumerate(win._library_roms(), start=1):
+        console_id = cheevos_hash.RA_CONSOLE_IDS.get(str(rom.get("console") or "").upper())
+        stamp = achievements_sync._stamp(rom["path"])
+        if console_id is None or stamp is None:
+            continue
         digest = f"{number:032x}"
-        cache.remember_hash(rom["path"], 1, [0, 0], digest)
-        index[digest] = number
+        cache.remember_hash(rom["path"], console_id, stamp, digest)
+        indexes.setdefault(console_id, {})[digest] = number
         games[str(number)] = {"total": 40, "awarded": number % 41, "awarded_hardcore": 0}
-    cache.set_index(1, index, {str(v): 40 for v in index.values()}, time.time())
+    for console_id, index in indexes.items():
+        cache.set_index(console_id, index, {str(v): 40 for v in index.values()}, time.time())
     cache.set_progress(games, time.time())
+    ach._client = lambda: FakeClient(games)
 
 
 class Probe:
