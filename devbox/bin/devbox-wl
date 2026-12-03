@@ -41,12 +41,24 @@ host_sockets() {
 	{ ls -1 "${rt}" 2>/dev/null | grep -E '^wayland' || true; ls -1 /tmp/.X11-unix 2>/dev/null || true; } | sort
 }
 
-alive() {
+# The program each pid file must name. A pid file can outlive its process --
+# `distrobox stop` takes the whole session down without running any of this --
+# and the PID namespace is the host's, so a stale number may by now belong to
+# one of the developer's processes. A pid counts as ours only while it is still
+# the program we started.
+declare -A COMM=([wl-drive]=python3 [wl-mutter]=mutter [wl-wireplumber]=wireplumber
+	[wl-pipewire]=pipewire [wl-bus]=dbus-daemon)
+
+ours() {
 	local f="${DEVBOX_STATE}/$1.pid" pid
 	[ -r "${f}" ] || return 1
 	pid=$(cat "${f}")
-	[ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null
+	[ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null || return 1
+	[ "$(cat "/proc/${pid}/comm" 2>/dev/null)" = "${COMM[$1]}" ] || return 1
+	echo "${pid}"
 }
+
+alive() { ours "$1" >/dev/null; }
 
 # spawn NAME LOG HIDE CMD...: start CMD in the background with /dev/HIDE
 # replaced by an empty tmpfs (HIDE '-' = nothing hidden) and record its pid.
@@ -74,10 +86,10 @@ spawn() {
 stop_one() {
 	local f="${DEVBOX_STATE}/$1.pid" pid i
 	[ -r "${f}" ] || return 0
-	pid=$(cat "${f}")
-	# Only ever a pid this kit wrote down: the container shares the host's PID
-	# namespace, and the developer may be running mutter and pipewire themselves.
-	if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
+	# Only ever a pid this kit wrote down, and only while it is still that
+	# program (see ours): the container shares the host's PID namespace, and the
+	# developer may be running mutter and pipewire themselves.
+	if pid=$(ours "$1"); then
 		kill "${pid}" 2>/dev/null || true
 		for i in $(seq 1 20); do kill -0 "${pid}" 2>/dev/null || break; sleep 0.1; done
 		kill -9 "${pid}" 2>/dev/null || true

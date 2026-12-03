@@ -180,8 +180,15 @@ provisioned() {
 	cm=$(container_manager)
 	[ -n "${cm}" ] || return 1
 	out=$("${cm}" exec "${NAME}" sh -c \
-		'printf "%s\\n" "$(cat /var/lib/openemux-devbox/provisioned 2>/dev/null)"; sha256sum /openemux/devkit/provision.sh' \
+		'test -e /var/lib/openemux-devbox/provisioned || exit 1
+		printf "%s\\n" "$(cat /var/lib/openemux-devbox/provisioned)"
+		sha256sum /openemux/devkit/provision.sh
+		grep -c sha256sum /openemux/devkit/provision.sh || true' \
 		2>/dev/null) || return 1
+	# A kit from before the hash (it only touches the marker) can never write a
+	# matching one: provisioning again would run on every call, so for that kit
+	# the marker existing is enough, as it always was.
+	[ "$(sed -n 3p <<<"${out}")" != 0 ] || return 0
 	[ "$(sed -n 1p <<<"${out}")" = "$(sed -n 2p <<<"${out}" | cut -d' ' -f1)" ]
 }
 

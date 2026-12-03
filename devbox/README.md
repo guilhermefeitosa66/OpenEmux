@@ -234,11 +234,16 @@ parent is `devbox-wl`, which exits right after start.
 ### Tests on Wayland
 
 The whole suite runs there, split like CI (the windowed half on its own) for
-the same reason as on X11. No test is excluded. The research in issue 994 saw
-one Wayland-only failure, `test_bigpicture_shell.TheTabs.test_back_to_desktop_on_the_rail_leaves_the_mode`
-(the Big Picture hint not refreshed after a focus change); it passes on the
-current `develop`. If a test ever has to be skipped on Wayland, list it here
-with the reason.
+the same reason as on X11: about 7 minutes for the plain half and 18 for the
+windowed one. No test is skipped for being on Wayland. One fails there and only
+there:
+
+| Test | On Wayland | Why |
+|---|---|---|
+| `test_bigpicture_shell.TheTabs.test_back_to_desktop_on_the_rail_leaves_the_mode` | fails in the full windowed half (`'Open' != 'Back to desktop'`); passes when run alone | focus reaches the "Back to desktop" rail button, but the Big Picture hint bar still shows the previous hint: it is not refreshed after the focus change. A real Wayland-only bug, found by this session (issue 994); it stays in the run so it stays visible |
+
+When a test has to be left out on Wayland, it goes in this table with the
+reason.
 
 ## The traps
 
