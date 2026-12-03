@@ -528,7 +528,7 @@ class JoiningTests(_CoordinatorCase):
         rom, launch = self.win.game.launches[0]
         self.assertEqual(rom["path"], self.rom["path"])
         self.assertEqual((launch.role, launch.address, launch.port), (CLIENT, "192.168.1.20", 55435))
-        self.assertEqual(launch.core_filename, "snes9x_libretro.so")
+        self.assertEqual(launch.core_filename, netplay.local_core_filename("snes9x_libretro.so"))
         self.assertTrue(dialog.finished)
         self.assertIsNone(self.coordinator.join_dialog)
         self.assertEqual(self.coordinator.session["peer"], "living-room-pc")

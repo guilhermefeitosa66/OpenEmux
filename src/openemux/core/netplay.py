@@ -148,7 +148,7 @@ def _primary_address(socket_factory=socket.socket):
         return None
     finally:
         sock.close()
-    if not address or address.startswith("127.") or address == "0.0.0.0":
+    if not address or address.startswith("127.") or address == "0.0.0.0":  # nosec B104 - a comparison; nothing binds here
         return None
     return address
 

@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from openemux.core import netplay, netplay_check
+from openemux.core.platform import CORE_SUFFIX
 from openemux.core.netplay_check import (
     CORE_MISSING,
     CORE_VERSION,
@@ -312,7 +313,7 @@ class ServerSideTests(unittest.TestCase):
 
 
 class _Catalog:
-    def __init__(self, installed=("snes9x_libretro.so",), identity=("Snes9x", "1.62")):
+    def __init__(self, installed=(f"snes9x_libretro{CORE_SUFFIX}",), identity=("Snes9x", "1.62")):
         self.installed = set(installed)
         self.identity = identity
 
