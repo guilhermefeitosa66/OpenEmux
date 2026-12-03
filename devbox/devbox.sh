@@ -9,6 +9,9 @@
 #   devbox/devbox.sh shot /tmp/a.png  capture it
 #   devbox/devbox.sh xdo key ctrl+f   drive it
 #
+# DEVBOX_WAYLAND=1 in the environment (`make ... WAYLAND=1`) aims every tool
+# at the container's headless Wayland session instead of its X display.
+#
 # The Makefile wraps this: `make devbox`, `make devbox-shot`, ...
 #
 # This is NOT packaging/testenv/. That matrix installs *release artifacts* the
@@ -69,6 +72,9 @@ usage() {
 	  view                     open a VNC viewer on the session
 	  status                   container, session and app at a glance
 	  x start|stop|restart     the virtual display itself
+	  wl start|stop|status     the headless Wayland session itself
+
+	DEVBOX_WAYLAND=1 aims app, shot, xdo and tests at the Wayland session.
 	  rm [--purge]             delete the container (--purge drops its home)
 	EOF
 }
@@ -184,8 +190,12 @@ provision() {
 # Everything that runs inside goes through here. --no-tty keeps the output
 # clean enough to pipe: distrobox allocates a terminal otherwise, and the
 # escape codes end up in whatever is capturing the result.
+#
+# DEVBOX_WAYLAND is handed over explicitly: distrobox does not carry the host's
+# environment into `enter` reliably, and a mode that silently fell back to X11
+# would report a Wayland pass that never touched Wayland.
 inside() {
-	distrobox enter --no-tty --name "${NAME}" -- "$@"
+	distrobox enter --no-tty --name "${NAME}" -- env DEVBOX_WAYLAND="${DEVBOX_WAYLAND:-}" "$@"
 }
 
 cmd_up() {
@@ -236,6 +246,7 @@ cmd_status() {
 	[ -n "${cm}" ] && printf 'state       %s\n\n' \
 		"$("${cm}" ps -a --filter "name=^${NAME}$" --format '{{.Status}}' 2>/dev/null)"
 	inside devbox-x status 2>/dev/null || printf 'session     down\n'
+	inside devbox-wl status 2>/dev/null || true
 	inside devbox-app status 2>/dev/null || true
 }
 
@@ -285,6 +296,7 @@ main() {
 		tests)   ensure_up; inside env OPENEMUX_TESTS_PRIVATE_DISPLAY=1 devbox-tests "$@" ;;
 		verify)  ensure_up; inside devbox-verify ;;
 		x)       ensure_up; inside devbox-x "$@" ;;
+		wl)      ensure_up; inside devbox-wl "$@" ;;
 
 		view)    cmd_view ;;
 		status)  cmd_status ;;

@@ -39,6 +39,22 @@ DEVBOX_OUT=${DEVBOX_OUT:-${HOME}/devbox-out}
 export XAUTHORITY="${DEVBOX_STATE}/Xauthority"
 export DISPLAY="${DEVBOX_DISPLAY}"
 
+# --- The Wayland session (issue 994) ---------------------------------------
+#
+# DEVBOX_WAYLAND=1 (`make devbox-app WAYLAND=1`) sends the app, the screenshots,
+# the input and the suite to a headless mutter instead of :77. See devbox-wl.
+DEVBOX_WAYLAND=${DEVBOX_WAYLAND:-}
+case "${DEVBOX_WAYLAND}" in 1|yes|true|mutter) DEVBOX_WAYLAND=1 ;; *) DEVBOX_WAYLAND='' ;; esac
+# The compositor's socket name, fixed and unlike anything a desktop uses
+# (wayland-0, wayland-1...). The socket itself lives in DEVBOX_WL_RUN, never
+# in the runtime dir distrobox inherits from the host.
+DEVBOX_WAYLAND_DISPLAY=openemux-wl-77
+# Private runtime dir. XDG_RUNTIME_DIR in here is the host's /run/user/<uid>,
+# where the developer's own wayland-0 and session bus live: a compositor
+# started with defaults would put its socket next to theirs, and a client with
+# defaults would connect to *their* compositor.
+DEVBOX_WL_RUN=${DEVBOX_STATE}/wl-run
+
 # --- The interpreter -------------------------------------------------------
 #
 # /usr/bin/python3, spelled out, every time. distrobox forwards the host's
@@ -121,4 +137,46 @@ wm_running() {
 	local out
 	out=$(xprop -root -display "${DEVBOX_DISPLAY}" _NET_SUPPORTING_WM_CHECK 2>/dev/null) || return 1
 	grep -qE 'window id # 0x[0-9a-fA-F]+' <<<"${out}"
+}
+
+# True when the Wayland session in DEVBOX_WL_RUN is the one devbox-wl started.
+#
+# The Wayland counterpart of display_is_ours: not "a socket answers" but "this
+# socket is in our private dir and the pid we wrote down is a mutter".
+wl_is_ours() {
+	local pid
+	[ -S "${DEVBOX_WL_RUN}/${DEVBOX_WAYLAND_DISPLAY}" ] || return 1
+	[ -r "${DEVBOX_STATE}/wl-mutter.pid" ] || return 1
+	pid=$(cat "${DEVBOX_STATE}/wl-mutter.pid")
+	[ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null || return 1
+	[ "$(cat "/proc/${pid}/comm" 2>/dev/null)" = mutter ]
+}
+
+require_wl() {
+	wl_is_ours || die "no Wayland session in ${DEVBOX_WL_RUN} -- start it with: devbox-wl start"
+}
+
+# Point this process at the private Wayland session, and at nothing else.
+#
+# DISPLAY goes, so GTK cannot fall back to :77 (or worse, to the host's X) and
+# report a pass that never touched Wayland. The system bus goes too: a headless
+# compositor needs no seat, and logind/colord on the host's system bus are none
+# of its business.
+load_wl() {
+	unset DISPLAY XAUTHORITY WAYLAND_SOCKET SWAYSOCK
+	export XDG_RUNTIME_DIR="${DEVBOX_WL_RUN}"
+	export WAYLAND_DISPLAY="${DEVBOX_WAYLAND_DISPLAY}"
+	export DBUS_SYSTEM_BUS_ADDRESS="unix:path=${DEVBOX_WL_RUN}/no-system-bus"
+	[ -r "${DEVBOX_STATE}/wl-bus" ] || die "the Wayland session has no bus -- devbox-wl restart"
+	DBUS_SESSION_BUS_ADDRESS=$(cat "${DEVBOX_STATE}/wl-bus")
+	export DBUS_SESSION_BUS_ADDRESS
+	case "${DBUS_SESSION_BUS_ADDRESS}" in
+		"unix:path=${DEVBOX_WL_RUN}/"*) ;;
+		*) die "the Wayland session bus (${DBUS_SESSION_BUS_ADDRESS}) is not in ${DEVBOX_WL_RUN} -- refusing" ;;
+	esac
+}
+
+# Which session a tool is aimed at, for the line it prints.
+session_name() {
+	if [ -n "${DEVBOX_WAYLAND}" ]; then echo "wayland (mutter, ${DEVBOX_WAYLAND_DISPLAY})"; else echo "x11 (${DEVBOX_DISPLAY})"; fi
 }

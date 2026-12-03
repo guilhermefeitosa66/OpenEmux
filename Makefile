@@ -49,7 +49,7 @@ PIP := $(PYTHON) -m pip
 .PHONY: distrobox-install testenv-matrix testenv-list testenv-status testenv-rm-all
 .PHONY: ubuntu-x11 ubuntu-wayland debian-x11 debian-wayland fedora-x11 fedora-wayland
 .PHONY: devbox devbox-up devbox-app devbox-shot devbox-xdo devbox-res devbox-rec
-.PHONY: devbox-tests devbox-seed devbox-verify devbox-view devbox-status devbox-rm
+.PHONY: devbox-tests devbox-seed devbox-verify devbox-view devbox-status devbox-rm devbox-wl
 
 all: setup
 
@@ -433,7 +433,9 @@ testenv-rm-all:
 #
 # It is not packaging/testenv/: that matrix installs release artifacts on six
 # distros, and borrows the real display to do it. See devbox/README.md.
-DEVBOX := ./devbox/devbox.sh
+# WAYLAND=1 on any of the targets below aims it at the container's headless
+# Wayland session (mutter) instead of its X display: make devbox-app WAYLAND=1.
+DEVBOX = $(if $(WAYLAND),DEVBOX_WAYLAND=$(WAYLAND) ,)./devbox/devbox.sh
 
 # The tools take arguments; these are the pass-throughs.
 ACTION ?= start
@@ -477,6 +479,10 @@ devbox-seed:
 
 devbox-verify:
 	@$(DEVBOX) verify
+
+# make devbox-wl ACTION=start|stop|status   the headless Wayland session itself
+devbox-wl:
+	@$(DEVBOX) wl $(ACTION)
 
 devbox-view:
 	@$(DEVBOX) view

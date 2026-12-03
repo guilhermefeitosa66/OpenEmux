@@ -1,0 +1,333 @@
+#!/usr/bin/python3
+"""Pointer, keyboard and screenshots for the devbox's headless mutter (issue 994).
+
+    devbox-wl-drive key ctrl+f [Escape ...]     like xdotool key
+    devbox-wl-drive type 'sonic'                like xdotool type
+    devbox-wl-drive mousemove 520 260           absolute, in screen pixels
+    devbox-wl-drive click [--repeat N] 1|2|3    4/5 scroll up/down
+    devbox-wl-drive mousedown 1 / mouseup 1
+    devbox-wl-drive shot /path/out.png          the whole virtual monitor
+    devbox-wl-drive serve                       the daemon (devbox-wl starts it)
+
+The verbs are xdotool's on purpose, so a QA case reads the same on either
+session: `devbox-xdo` hands them over here when DEVBOX_WAYLAND=1.
+
+Why a daemon. Mutter ties a RemoteDesktop session to the D-Bus connection that
+created it, and closes it when that connection goes away -- so a pointer moved
+by a one-shot command would stop hovering the moment the command exited (that
+is exactly why wlrctl failed the research). `serve` holds one session for the
+life of the compositor and every other verb is a short client of it, over a
+unix socket in the private runtime dir.
+
+What it talks to, and what it never does:
+  * input goes into mutter's own virtual devices through
+    org.gnome.Mutter.RemoteDesktop -- never through /dev/uinput. The devbox
+    shares the host's kernel, so a uinput device would type on the developer's
+    desktop;
+  * screenshots come from a ScreenCast stream of the virtual monitor, read off
+    PipeWire with gst-launch;
+  * only the private session bus in DEVBOX_WL_RUN. `serve` refuses to start on
+    any other bus, which is the Wayland counterpart of the VNC-extension check
+    on :77.
+"""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+RUN = os.environ.get("XDG_RUNTIME_DIR", "")
+SOCK = os.path.join(RUN, "drive.sock")
+
+# linux/input-event-codes.h
+BUTTONS = {"1": 0x110, "2": 0x112, "3": 0x111}
+SCROLL = {"4": -1, "5": 1}
+
+# xdotool's spellings of the modifiers, and a few names X11 users type.
+ALIASES = {
+    "ctrl": "Control_L", "control": "Control_L",
+    "shift": "Shift_L", "alt": "Alt_L", "super": "Super_L", "meta": "Meta_L",
+    "enter": "Return", "esc": "Escape", "del": "Delete",
+    "pgup": "Page_Up", "pgdn": "Page_Down",
+}
+
+MUTTER_RD = "org.gnome.Mutter.RemoteDesktop"
+MUTTER_SC = "org.gnome.Mutter.ScreenCast"
+
+
+def fail(msg, code=1):
+    print(f"devbox-wl-drive: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def keysym(name):
+    import gi
+
+    gi.require_version("Gdk", "4.0")
+    from gi.repository import Gdk
+
+    name = ALIASES.get(name.lower(), name)
+    if len(name) == 1:
+        return Gdk.unicode_to_keyval(ord(name))
+    val = Gdk.keyval_from_name(name)
+    if not val or val == 0xFFFFFF:
+        raise ValueError(f"unknown key name {name!r}")
+    return val
+
+
+# --- The daemon ---------------------------------------------------------------
+
+
+class Session:
+    """One RemoteDesktop session linked to a ScreenCast of the virtual monitor.
+
+    Absolute pointer motion is only accepted against a ScreenCast stream (trap
+    4 of the research), so the screencast is not just for the screenshots.
+    """
+
+    def __init__(self):
+        from gi.repository import Gio, GLib
+
+        self.GLib = GLib
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        self.node = None
+        self.ready = threading.Event()
+        self.size = (0, 0)
+        self.lock = threading.Lock()
+
+        self.rd = self._call(MUTTER_RD, "/org/gnome/Mutter/RemoteDesktop", MUTTER_RD,
+                             "CreateSession", None, "(o)")[0]
+        sid = self._call(MUTTER_RD, self.rd, "org.freedesktop.DBus.Properties", "Get",
+                         GLib.Variant("(ss)", (f"{MUTTER_RD}.Session", "SessionId")), "(v)")[0]
+        sc = self._call(MUTTER_SC, "/org/gnome/Mutter/ScreenCast", MUTTER_SC, "CreateSession",
+                        GLib.Variant("(a{sv})", ({"remote-desktop-session-id": GLib.Variant("s", sid)},)),
+                        "(o)")[0]
+        # cursor-mode 1 = embedded: the pointer is in the screenshot, which is
+        # what makes a hover state readable in a capture.
+        self.stream = self._call(MUTTER_SC, sc, f"{MUTTER_SC}.Session", "RecordMonitor",
+                                 GLib.Variant("(sa{sv})", ("Meta-0", {"cursor-mode": GLib.Variant("u", 1)})),
+                                 "(o)")[0]
+        self.bus.signal_subscribe(MUTTER_SC, f"{MUTTER_SC}.Stream", "PipeWireStreamAdded",
+                                  self.stream, None, 0, self._on_stream, None)
+        # Mutter closing the session (the compositor going away, mostly) leaves
+        # nothing to drive: exit, and devbox-wl status says so.
+        self.bus.signal_subscribe(MUTTER_RD, f"{MUTTER_RD}.Session", "Closed",
+                                  self.rd, None, 0, lambda *_: os._exit(3), None)
+        self._rd("Start", None)
+
+    def _call(self, dest, path, iface, method, args, rtype=None):
+        GLib = self.GLib
+        res = self.bus.call_sync(dest, path, iface, method, args,
+                                 GLib.VariantType(rtype) if rtype else None, 0, 5000, None)
+        return res.unpack() if res is not None else ()
+
+    def _rd(self, method, args):
+        return self._call(MUTTER_RD, self.rd, f"{MUTTER_RD}.Session", method, args)
+
+    def _on_stream(self, _c, _s, _p, _i, _sig, params, _u):
+        self.node = params.unpack()[0]
+        try:
+            props = self._call(MUTTER_SC, self.stream, "org.freedesktop.DBus.Properties", "Get",
+                               self.GLib.Variant("(ss)", (f"{MUTTER_SC}.Stream", "Parameters")), "(v)")[0]
+            self.size = tuple(props.get("size", (0, 0)))
+        except Exception:  # the size only feeds `status`; the stream works without it
+            pass
+        self.ready.set()
+
+    # Each verb is a list of words, as the client got them.
+    def handle(self, words):
+        GLib = self.GLib
+        verb, args = words[0], words[1:]
+        with self.lock:
+            if verb == "ping":
+                return f"OK {self.size[0]}x{self.size[1]}" if self.ready.is_set() else "OK starting"
+            if verb == "motion":
+                if not self.ready.wait(10):
+                    return "ERR the screencast stream never started"
+                x, y = float(args[0]), float(args[1])
+                self._rd("NotifyPointerMotionAbsolute", GLib.Variant("(sdd)", (self.stream, x, y)))
+            elif verb == "button":
+                self._rd("NotifyPointerButton", GLib.Variant("(ib)", (BUTTONS[args[0]], args[1] == "press")))
+            elif verb == "scroll":
+                self._rd("NotifyPointerAxisDiscrete", GLib.Variant("(ui)", (0, int(args[0]))))
+            elif verb == "keysym":
+                self._rd("NotifyKeyboardKeysym", GLib.Variant("(ub)", (int(args[0]), args[1] == "press")))
+            elif verb == "shot":
+                return self.shot(args[0])
+            elif verb == "quit":
+                self._rd("Stop", None)
+                os._exit(0)
+            else:
+                return f"ERR unknown verb {verb}"
+        return "OK"
+
+    def shot(self, path):
+        if not self.ready.wait(10):
+            return "ERR the screencast stream never started"
+        tmp = f"{path}.part.png"
+        r = subprocess.run(
+            ["timeout", "10", "gst-launch-1.0", "-q", "pipewiresrc", f"path={self.node}",
+             "num-buffers=1", "!", "videoconvert", "!", "pngenc", "!", "filesink", f"location={tmp}"],
+            capture_output=True, text=True)
+        if r.returncode != 0 or not os.path.exists(tmp) or os.path.getsize(tmp) == 0:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+            return f"ERR screenshot failed ({r.returncode}): {r.stderr.strip()[-300:]}"
+        os.replace(tmp, path)
+        return "OK"
+
+
+def serve():
+    run = os.environ.get("DEVBOX_WL_RUN", "")
+    bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
+    if not run or RUN != run or not bus.startswith(f"unix:path={run}/"):
+        fail(f"refusing to serve: the session bus ({bus or 'unset'}) and XDG_RUNTIME_DIR "
+             f"({RUN or 'unset'}) must both be the private {run or 'DEVBOX_WL_RUN'}", 2)
+    from gi.repository import GLib
+
+    session = Session()
+    if not session.ready.is_set():
+        # Let the main loop deliver PipeWireStreamAdded before priming.
+        ctx = GLib.MainContext.default()
+        deadline = time.monotonic() + 10
+        while not session.ready.is_set() and time.monotonic() < deadline:
+            ctx.iteration(False)
+            time.sleep(0.02)
+    if session.ready.is_set():
+        # Trap 5: the first click after the session starts was once dropped;
+        # one motion first fixed it on every later run. Parked in the bottom
+        # right corner, where it hovers nothing a screenshot cares about.
+        w, h = session.size if session.size[0] else (1, 1)
+        session.handle(["motion", str(max(w - 1, 0)), str(max(h - 1, 0))])
+
+    def server():
+        if os.path.exists(SOCK):
+            os.unlink(SOCK)
+        s = socket.socket(socket.AF_UNIX)
+        s.bind(SOCK)
+        os.chmod(SOCK, 0o600)
+        s.listen(8)
+        while True:
+            c, _ = s.accept()
+            with c:
+                try:
+                    words = json.loads(c.makefile().readline())
+                    print(">", " ".join(map(str, words)), flush=True)
+                    out = session.handle([str(w) for w in words])
+                except Exception as exc:  # report it to the client, keep serving
+                    out = f"ERR {exc!r}"
+                c.sendall((out + "\n").encode())
+
+    threading.Thread(target=server, daemon=True).start()
+    print("serving", session.rd, session.stream, flush=True)
+    GLib.MainLoop().run()
+
+
+# --- The client ---------------------------------------------------------------
+
+
+def send(*words):
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(20)
+    try:
+        s.connect(SOCK)
+    except OSError:
+        fail(f"no driver at {SOCK} -- is the Wayland session up? (devbox-wl start)")
+    s.sendall((json.dumps(list(words)) + "\n").encode())
+    out = s.makefile().readline().strip()
+    if not out.startswith("OK"):
+        fail(out or "the driver closed the connection")
+    return out
+
+
+def options(args, **defaults):
+    """xdotool-style leading options: --repeat N, --delay MS, --sync (ignored)."""
+    opts = dict(defaults)
+    while args and args[0].startswith("--"):
+        name = args.pop(0)[2:]
+        if name in ("sync", "clearmodifiers", "window"):
+            if name == "window" and args:
+                args.pop(0)
+            continue
+        if name not in opts or not args:
+            fail(f"unsupported option --{name}")
+        opts[name] = int(args.pop(0))
+    return opts
+
+
+def press_combo(combo, delay):
+    syms = [keysym(k) for k in combo.split("+") if k]
+    for k in syms:
+        send("keysym", k, "press")
+    for k in reversed(syms):
+        send("keysym", k, "release")
+    time.sleep(delay / 1000)
+
+
+def click(button, opts):
+    for i in range(opts["repeat"]):
+        if button in SCROLL:
+            send("scroll", SCROLL[button])
+        else:
+            if button not in BUTTONS:
+                fail(f"button {button}: only 1 (left), 2 (middle), 3 (right), 4/5 (scroll)")
+            send("button", button, "press")
+            send("button", button, "release")
+        if i + 1 < opts["repeat"]:
+            time.sleep(opts["delay"] / 1000)
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__.split("\n\n")[0])
+        return 0 if argv else 2
+    verb, args = argv[0], list(argv[1:])
+    if verb == "serve":
+        serve()
+    elif verb == "ping":
+        print(send("ping")[3:])
+    elif verb == "key":
+        opts = options(args, delay=12)
+        if not args:
+            fail("key: which key? (key ctrl+f)")
+        for combo in args:
+            press_combo(combo, opts["delay"])
+    elif verb == "type":
+        opts = options(args, delay=12)
+        for ch in " ".join(args):
+            press_combo("Return" if ch == "\n" else ch, opts["delay"])
+    elif verb == "mousemove":
+        options(args)
+        if len(args) != 2:
+            fail("mousemove X Y (absolute screen pixels)")
+        send("motion", args[0], args[1])
+    elif verb == "click":
+        opts = options(args, repeat=1, delay=100)
+        click(args[0] if args else "1", opts)
+    elif verb in ("mousedown", "mouseup"):
+        options(args)
+        b = args[0] if args else "1"
+        if b not in BUTTONS:
+            fail(f"{verb} {b}: only 1, 2 or 3")
+        send("button", b, "press" if verb == "mousedown" else "release")
+    elif verb == "shot":
+        if not args:
+            fail("shot PATH")
+        path = os.path.abspath(args[0])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        send("shot", path)
+    elif verb == "sleep":
+        time.sleep(float(args[0]))
+    elif verb == "quit":
+        send("quit")
+    else:
+        fail(f"{verb}: not available on the Wayland session (key, type, mousemove, click, "
+             "mousedown, mouseup, sleep and shot are)", 2)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

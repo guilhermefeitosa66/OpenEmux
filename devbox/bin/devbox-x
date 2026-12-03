@@ -149,6 +149,9 @@ case "${1:-status}" in
 		;;
 	stop)
 		devbox-app stop >/dev/null 2>&1 || true
+		# The Wayland session too: `stop` is what devbox.sh rm and the
+		# housekeeping call, and a compositor left up holds memory all day.
+		devbox-wl stop || true
 		stop_pid "${DEVBOX_STATE}/wm.pid" openbox
 		stop_pid "${DEVBOX_STATE}/bus.pid" dbus
 		stop_pid "${DEVBOX_STATE}/xvnc.pid" Xvnc

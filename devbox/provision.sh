@@ -52,6 +52,15 @@ pkgs=(
 	# tests skip themselves without a display, so a host run under-reports.
 	python3-coverage
 
+	# The headless Wayland session (devbox-wl, issue 994): mutter as the
+	# compositor, PipeWire + WirePlumber because its screenshots are a
+	# ScreenCast stream, gst-launch to read one frame off that stream, bwrap
+	# to hide /dev/dri and /dev/snd from them, gdbus to ask the private bus
+	# whether the app is up.
+	mutter pipewire pipewire-bin wireplumber
+	gstreamer1.0-pipewire gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+	bubblewrap libglib2.0-bin
+
 	# GTK4 renders through GL and a virtual display has no GPU, so without
 	# the software rasteriser the app either falls back silently or aborts
 	# at window construction -- which reads as an app bug.

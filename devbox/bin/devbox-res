@@ -12,6 +12,7 @@
 # inside a large one.
 set -euo pipefail
 . /openemux/devkit/lib.sh
+[ -z "${DEVBOX_WAYLAND}" ] || die "the screen size of the Wayland session is set at start: DEVBOX_GEOMETRY=WxH devbox-wl restart (unset DEVBOX_WAYLAND for :77)"
 require_display
 
 OUTPUT=$(xrandr | awk '/ connected/ {print $1; exit}')

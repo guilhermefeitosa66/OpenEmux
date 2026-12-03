@@ -13,8 +13,29 @@
 # Keyboard first, coordinates last. Tab/Return/accelerators survive a layout
 # change and a different window size; a click at (412, 260) does not, and it
 # also proves nothing about whether the UI can be driven from the keyboard.
+#
+# DEVBOX_WAYLAND=1 sends the same verbs to the Wayland session instead
+# (devbox-wl-drive): key, type, mousemove, click, mousedown, mouseup. There is
+# no window to aim at or focus there -- the app is the only client, and it has
+# the focus -- so win, list, --any and --match are X11 only.
 set -euo pipefail
 . /openemux/devkit/lib.sh
+
+if [ -n "${DEVBOX_WAYLAND}" ]; then
+	require_wl
+	load_wl
+	while :; do
+		case "${1:-}" in
+			--any)   shift ;;
+			--match) die "--match needs window titles, which only X11 has" ;;
+			*) break ;;
+		esac
+	done
+	case "${1:-}" in
+		win|list) die "$1: there are no window ids on Wayland -- devbox-shot shows what is up" ;;
+	esac
+	exec devbox-wl-drive "$@"
+fi
 require_display
 
 FOCUS=1

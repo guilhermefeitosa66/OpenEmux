@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+#
+# The container's Wayland session: a headless mutter nobody is looking at
+# (issue 994). The Wayland counterpart of devbox-x.
+#
+#   devbox-wl start|stop|restart|status
+#   eval "$(devbox-wl env)"         point a shell at it (GDK_BACKEND included)
+#
+# What runs, every piece of it under ~/.devbox/wl-run (0700) and recorded by pid:
+#   dbus-daemon   a private session bus -- mutter's D-Bus APIs live on it
+#   pipewire      + wireplumber, video only: the screenshots are a ScreenCast
+#                 stream of the virtual monitor, read off PipeWire
+#   mutter        --headless --virtual-monitor, software rendering
+#   the driver    devbox-wl-drive serve: input and screenshots
+#
+# Nothing here uses the host's Wayland socket, X socket, session bus or system
+# bus, and nothing injects input through /dev/uinput (the devbox shares the
+# host's kernel: a uinput device would type on the developer's desktop). The
+# traps behind each line are in devbox/README.md, "Wayland".
+set -euo pipefail
+. /openemux/devkit/lib.sh
+
+WL_WAIT=${DEVBOX_WL_WAIT:-60}   # x 0.25s = 15s; mutter is up in well under one
+STATES=(wl-drive wl-mutter wl-wireplumber wl-pipewire wl-bus)
+
+need_tools() {
+	local missing=() t
+	for t in mutter pipewire wireplumber gst-launch-1.0 bwrap dbus-daemon gdbus; do
+		command -v "${t}" >/dev/null 2>&1 || missing+=("${t}")
+	done
+	[ "${#missing[@]}" -eq 0 ] || die "missing for the Wayland session: ${missing[*]}
+    This container was provisioned before it had one. From the host:
+    FORCE_PROVISION=1 make devbox-up"
+}
+
+# What a host-side leak would look like: a new socket where the developer's
+# compositor and X server advertise themselves. Taken before and after start;
+# any difference stops everything this started.
+host_sockets() {
+	local rt=/run/user/$(id -u)
+	{ ls -1 "${rt}" 2>/dev/null | grep -E '^wayland' || true; ls -1 /tmp/.X11-unix 2>/dev/null || true; } | sort
+}
+
+alive() {
+	local f="${DEVBOX_STATE}/$1.pid" pid
+	[ -r "${f}" ] || return 1
+	pid=$(cat "${f}")
+	[ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null
+}
+
+# spawn NAME LOG HIDE CMD...: start CMD in the background with /dev/HIDE
+# replaced by an empty tmpfs (HIDE '-' = nothing hidden) and record its pid.
+#
+# The pid on file is the program itself, never the bwrap around it: the program
+# writes its own pid from inside the sandbox and then execs. No pid namespace is
+# unshared, so that is the pid the host sees too, and stopping it lets bwrap exit
+# on its own. (Not --die-with-parent: bwrap's parent is this script, which exits
+# right after start, and the flag would take the compositor down with it.)
+spawn() {
+	local name=$1 log=$2 hide=$3 pidf="${DEVBOX_STATE}/$1.pid"
+	shift 3
+	rm -f "${pidf}"
+	local -a wrap=()
+	[ "${hide}" = - ] || wrap=(bwrap --dev-bind / / --tmpfs "/dev/${hide}" --)
+	"${wrap[@]}" sh -c 'echo $$ >"$0"; exec "$@"' "${pidf}" "$@" >"${log}" 2>&1 &
+	local i
+	for i in $(seq 1 40); do
+		[ -s "${pidf}" ] && return 0
+		sleep 0.05
+	done
+	die "${name} did not start -- see ${log}"
+}
+
+stop_one() {
+	local f="${DEVBOX_STATE}/$1.pid" pid i
+	[ -r "${f}" ] || return 0
+	pid=$(cat "${f}")
+	# Only ever a pid this kit wrote down: the container shares the host's PID
+	# namespace, and the developer may be running mutter and pipewire themselves.
+	if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
+		kill "${pid}" 2>/dev/null || true
+		for i in $(seq 1 20); do kill -0 "${pid}" 2>/dev/null || break; sleep 0.1; done
+		kill -9 "${pid}" 2>/dev/null || true
+		info "stopped $1 (pid ${pid})"
+	fi
+	rm -f "${f}"
+}
+
+stop_all() {
+	local s
+	for s in "${STATES[@]}"; do stop_one "${s}"; done
+	rm -f "${DEVBOX_STATE}/wl-bus"
+	# The runtime dir holds sockets only; nothing in it outlives the session.
+	rm -rf "${DEVBOX_WL_RUN:?}"
+}
+
+start_wl() {
+	if wl_is_ours && alive wl-drive; then
+		info "Wayland session already up (${DEVBOX_WAYLAND_DISPLAY})"
+		return 0
+	fi
+	need_tools
+	# Half a session (mutter died, the driver crashed) is restarted whole: the
+	# driver's RemoteDesktop session belongs to the compositor it was made on.
+	stop_all >/dev/null
+
+	local before
+	before=$(host_sockets)
+	mkdir -p "${DEVBOX_WL_RUN}"
+	chmod 700 "${DEVBOX_WL_RUN}"
+
+	local out
+	out=$(dbus-daemon --session --fork --address="unix:path=${DEVBOX_WL_RUN}/bus" --print-address=1 --print-pid=1)
+	printf '%s' "$(sed -n 1p <<<"${out}")" >"${DEVBOX_STATE}/wl-bus"
+	printf '%s' "$(sed -n 2p <<<"${out}")" >"${DEVBOX_STATE}/wl-bus.pid"
+	load_wl
+	export DEVBOX_WL_RUN
+
+	# PipeWire and WirePlumber see no /dev/snd: it is the host's, and by default
+	# WirePlumber would open the developer's sound card (and bluez, and the
+	# cameras). The profile below turns every monitor but video off as well.
+	local wpconf="${DEVBOX_WL_RUN}/wpconf/wireplumber/wireplumber.conf.d"
+	mkdir -p "${wpconf}"
+	cat >"${wpconf}/90-devbox-headless.conf" <<-'EOF'
+	wireplumber.profiles = {
+	  main = {
+	    monitor.alsa = disabled
+	    monitor.alsa-midi = disabled
+	    monitor.bluez = disabled
+	    monitor.bluez-midi = disabled
+	    monitor.v4l2 = disabled
+	    monitor.libcamera = disabled
+	  }
+	}
+	EOF
+	spawn wl-pipewire "${DEVBOX_STATE}/wl-pipewire.log" snd pipewire
+	sleep 0.3
+	spawn wl-wireplumber "${DEVBOX_STATE}/wl-wireplumber.log" snd \
+		env XDG_CONFIG_HOME="${DEVBOX_WL_RUN}/wpconf" wireplumber
+
+	# /dev/dri hidden: headless mutter opens every render node it can see,
+	# NVIDIA's included -- the device whose wedge once hung Xvnc in drm_open.
+	# With none, it says "surfaceless renderer without GPU" and draws in software.
+	spawn wl-mutter "${DEVBOX_STATE}/wl-mutter.log" dri \
+		mutter --wayland --headless --no-x11 \
+		--virtual-monitor "${DEVBOX_GEOMETRY}" \
+		--wayland-display "${DEVBOX_WAYLAND_DISPLAY}"
+
+	local waited=0
+	while [ "${waited}" -lt "${WL_WAIT}" ]; do
+		wl_is_ours && break
+		alive wl-mutter || break
+		sleep 0.25
+		waited=$((waited + 1))
+	done
+	if ! wl_is_ours; then
+		tail -n 25 "${DEVBOX_STATE}/wl-mutter.log" >&2 || true
+		stop_all >/dev/null
+		die "mutter never opened ${DEVBOX_WL_RUN}/${DEVBOX_WAYLAND_DISPLAY} -- see the log above"
+	fi
+
+	spawn wl-drive "${DEVBOX_STATE}/wl-drive.log" - "${DEVBOX_PYTHON}" /openemux/devkit/bin/devbox-wl-drive serve
+	waited=0
+	while [ "${waited}" -lt "${WL_WAIT}" ]; do
+		[ -S "${DEVBOX_WL_RUN}/drive.sock" ] && devbox-wl-drive ping >/dev/null 2>&1 && break
+		alive wl-drive || break
+		sleep 0.25
+		waited=$((waited + 1))
+	done
+	if ! devbox-wl-drive ping >/dev/null 2>&1; then
+		tail -n 25 "${DEVBOX_STATE}/wl-drive.log" >&2 || true
+		stop_all >/dev/null
+		die "the input/screenshot driver did not come up -- see the log above"
+	fi
+
+	if [ "$(host_sockets)" != "${before}" ]; then
+		stop_all >/dev/null
+		die "a socket appeared in the host's runtime dir or /tmp/.X11-unix while the
+    Wayland session started -- stopped everything. That is the host session's
+    space; find what wrote there before trying again."
+	fi
+}
+
+case "${1:-status}" in
+	start)
+		start_wl
+		info "Wayland session ready: ${DEVBOX_WAYLAND_DISPLAY} $(devbox-wl-drive ping) in ${DEVBOX_WL_RUN}"
+		;;
+	stop)
+		[ -n "$(ls "${DEVBOX_STATE}"/wl-*.pid 2>/dev/null)" ] || [ -d "${DEVBOX_WL_RUN}" ] || exit 0
+		# The app first, when it is on this session: it is a client of the bus
+		# and the compositor about to go.
+		if [ "$(cat "${DEVBOX_STATE}/app.mode" 2>/dev/null)" = wayland ]; then
+			devbox-app stop >/dev/null 2>&1 || true
+		fi
+		stop_all
+		;;
+	restart)
+		"$0" stop
+		"$0" start
+		;;
+	status)
+		if wl_is_ours; then
+			load_wl
+			printf 'wayland   %s  %s\n' "${DEVBOX_WAYLAND_DISPLAY}" "$(devbox-wl-drive ping 2>/dev/null || echo 'driver down')"
+			printf 'run dir   %s\n' "${DEVBOX_WL_RUN}"
+			for s in "${STATES[@]}"; do
+				alive "${s}" && printf '  %-15s pid %s\n' "${s#wl-}" "$(cat "${DEVBOX_STATE}/${s}.pid")" \
+					|| printf '  %-15s \033[1;31mdown\033[0m\n' "${s#wl-}"
+			done
+		else
+			printf 'wayland   down\n'
+			exit 1
+		fi
+		;;
+	env)
+		require_wl
+		load_wl
+		printf 'unset DISPLAY XAUTHORITY\n'
+		printf 'export XDG_RUNTIME_DIR=%q WAYLAND_DISPLAY=%q DBUS_SESSION_BUS_ADDRESS=%q DBUS_SYSTEM_BUS_ADDRESS=%q GDK_BACKEND=wayland\n' \
+			"${XDG_RUNTIME_DIR}" "${WAYLAND_DISPLAY}" "${DBUS_SESSION_BUS_ADDRESS}" "${DBUS_SYSTEM_BUS_ADDRESS}"
+		;;
+	*)
+		sed -n '3,7p' "$0"
+		exit 2
+		;;
+esac
