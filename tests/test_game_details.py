@@ -385,7 +385,7 @@ class TheArtworkAndPlaylistRowsTests(_DetailsCase):
         with mock.patch.object(self.win, "_reveal_rom_in_files") as reveal, mock.patch.object(
             self.win, "_rename_rom_from_ui"
         ) as rename, mock.patch.object(self.win, "_confirm_delete_roms") as delete, mock.patch.object(
-            self.win, "open_metadata_dialog"
+            dialog, "open_metadata"
         ) as metadata:
             for row in self._action_rows(section):
                 row.emit("activated")
@@ -393,7 +393,7 @@ class TheArtworkAndPlaylistRowsTests(_DetailsCase):
         reveal.assert_called_once_with(self.rom)
         rename.assert_called_once_with(self.rom)
         delete.assert_called_once_with([self.rom])
-        metadata.assert_called_once_with(self.rom)
+        metadata.assert_called_once_with()
         self.assertEqual(len(rows), 4)
 
     @staticmethod

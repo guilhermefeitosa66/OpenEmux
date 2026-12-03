@@ -2743,20 +2743,21 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `tests/test_retroarch_launcher.py`.
 - **Restore:** turn "Semi-transparent control bar" off; set MD's bezel and shader back.
 
-### RT-083 — Double-clicking a game launches it once
+### RT-083 — Double-clicking a game launches it once (click setting off)
 - **Area:** Launch
 - **Mode:** MANUAL
-- **Preconditions:** A working core and ROM.
+- **Preconditions:** A working core and ROM; Settings > Library > Games > "Clicking a game opens its
+  details" **off** (with it on, a double-click opens the details: RT-1349).
 - **Steps:**
   1. Double-click a card the way you would in a file manager.
 - **Expected:** The game starts, **no** "A game is already running" toast appears, and no "Game
   details" dialog is left open behind it. The second click of a double-click used to ask for a
-  second launch, correctly refused with an error toast (issue #236); since a single click opens the
-  details (issue 1040), the first click waits for the double-click time and the second one plays
-  instead.
+  second launch, correctly refused with an error toast (issue #236).
 - **Check:** human only (launching grabs the keyboard for the emulator); the debounce itself in
   `tests/test_grid_activation.py` (`DoubleClickTests`) and the click in
-  `tests/test_rom_card_widget.py` (`test_a_double_click_plays_once_and_opens_nothing`).
+  `tests/test_rom_card_widget.py`
+  (`test_with_the_setting_off_a_click_plays_and_a_double_click_plays_once`).
+- **Restore:** Turn the setting back on.
 
 ### RT-063 — In-game hotkeys work
 - **Area:** Launch
@@ -18171,7 +18172,10 @@ has no Android device, so these are `MANUAL`.
   4. Click "Load" on the slot 3 row.
   5. With the gamepad on a card, press Ⓧ; move with the D-pad, Ⓐ on Play, Ⓑ to close.
 - **Expected:** 1: the same dialog all three ways (issues 913 and 1040): cover, title, console, when and for how
-  long it was played (or "Never played"), the file, "Play" and the favorite toggle. 2: Core, Shader
+  long it was played (or "Never played"), the file, "Play" and the favorite toggle, which shows an
+  outline star with "Add to favorites" and a filled star with "Remove from favorites" (issue
+  1072). Right under them, "Save states"; then Achievements (when on), the settings rows,
+  Artwork, Collections and the file rows (issue 1072). 2: Core, Shader
   and (where the console has shells) Cartridge color rows show the value in effect; the subtitle
   reads "Console default: X" while the game has no override of its own. 3: the subtitle changes to
   "Set for this game" and a reset arrow appears; the arrow puts the row back on "Console default"
@@ -21185,17 +21189,19 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 ### RT-1316 — The game details show the achievements in short, and See All lists them
 - **Area:** RetroAchievements library
 - **Mode:** AUTO-SUITE
-- **Preconditions:** RT-1314; a game with more than six achievements, some unlocked.
+- **Preconditions:** RT-1314; a game with more than ten achievements, some unlocked.
 - **Steps:**
   1. Open the game's details.
   2. Press the refresh button in the "Achievements" header.
   3. Click "See All (M)".
   4. Press the refresh button in that page's header bar, then its back button.
-- **Expected:** 1: an "Achievements" section under the cover starts with a progress bar and
-  "N of M unlocked · X of Y points" under it, then one row of at most six badges (the latest
-  unlocks first, then locked ones, dimmed; hovering one names it with its date or "Locked"), then
-  "See All (M)". The Settings, Save states, Artwork and Collections groups follow right after, with
-  no achievement list in between (issue 1040). 2: a spinner turns while the list is asked for
+- **Expected:** 1: an "Achievements" section under the Save states starts with a progress bar and
+  "N of M unlocked · X of Y points" under it, then, a gap below, one row of badges that runs from
+  the group's left edge to its right edge with no clipped badge (the latest unlocks first, then
+  locked ones, dimmed; hovering one names it with its date or "Locked"; RT-1381), then, a gap
+  below, "See All (M)" in its own rounded row (issue 1072). The Settings, Artwork and Collections
+  groups follow right after, with no achievement list in between (issue 1040). 2: a spinner turns
+  while the list is asked for
   again. 3: a page titled "Achievements" with the game's name slides in, with a back button: the
   same summary and bar, then one row per achievement with its badge, title, description,
   "N points" ("· Hardcore" when unlocked in hardcore) and the unlock date or "Locked"; locked
@@ -21616,24 +21622,27 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
   entry for it.
 - **Check:** `tests/test_cheats_dialog.py` (`RenameAndDeleteTests`).
 
-### RT-1349 — A click opens the game's details; double-click, the play icon and Enter play
+### RT-1349 — A click opens the game's details; no click plays; Enter plays
 - **Area:** Library
 - **Mode:** AUTO-SUITE
-- **Preconditions:** A console page with at least three games and a working core.
+- **Preconditions:** A console page with at least three games and a working core; "Clicking a game
+  opens its details" on (Settings > Library > Games; the default).
 - **Steps:**
   1. In the Cover view, click a game once. Close the dialog. Repeat in the Cartridge and Table
      views.
-  2. Double-click a game.
-  3. Hover a cover and click the play icon in its middle.
+  2. Double-click a game. Close the dialog.
+  3. Hover a cover and click the play icon in its middle. Close the dialog.
   4. Focus a card with the arrow keys and press `Enter`; then press `Alt+Return`.
   5. Ctrl+click two games and Shift+click a third.
 - **Expected:** 1: after a short moment (the double-click time) "Game details" opens for that game
-  in every view (issue 1040). 2: the game starts once; no details dialog is left open. 3: the game
-  starts at once. 4: `Enter` plays; `Alt+Return` opens the details. 5: the selection builds; no
-  game starts and no dialog opens. In Big Picture, a click or Ⓐ on a game still opens its own
-  details page.
+  in every view (issue 1040). 2: "Game details" opens at the second click, once; no game starts
+  (issue 1072). 3: "Game details" opens; no game starts (issue 1072). 4: `Enter` plays;
+  `Alt+Return` opens the details. 5: the selection builds; no game starts and no dialog opens. In
+  Big Picture, a click or Ⓐ on a game still opens its own details page. "Play" in Game details is
+  how a click-started game is played.
 - **Check:** `tests/test_rom_card_widget.py` (`ClickingACardTests`), `tests/test_grid_widget.py`
-  (`test_alt_return_opens_the_game_details`); launching itself is human only (RT-083).
+  (`test_alt_return_opens_the_game_details`); launching itself is human only (RT-083). With the
+  setting off: RT-1379.
 
 ### RT-1365 — Bezels and Shaders open on subpages of Video, with a summary
 - **Area:** Settings
@@ -21982,3 +21991,59 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
   included), `tests/test_theme_css.py` (`RowAltTests`); a `make devbox-shot` per theme for a human
   look.
 - **Restore:** Pick the theme that was in use.
+
+## Game details polish and the click setting (issue 1072)
+
+### RT-1379 — "Clicking a game opens its details" off: a click plays
+- **Area:** Library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A console page with games and a working core.
+- **Steps:**
+  1. Open Settings > Library and read the "Games" group.
+  2. Turn "Clicking a game opens its details" off. Close Settings. Click a game in the Cover view,
+     then in the Table view.
+  3. Turn it back on and click a game.
+- **Expected:** 1: the switch is there, on, with "Play from the details. Off: a click plays the
+  game." under it. 2: each click starts the game at once; no "Game details" opens; a double-click
+  starts it once (RT-083). 3: the click opens "Game details" again, with no restart. The value is
+  `ui.click_opens_details` in `config.yaml`, and an AI agent reads and sets it as
+  `click_opens_details` (`get_settings` / `set_settings`).
+- **Check:** `tests/test_preferences.py` (`test_the_click_opens_details_switch_is_stored`),
+  `tests/test_rom_card_widget.py` (`ClickingACardTests`), `tests/test_config_accessors.py`
+  (`TheClickOpensDetailsSettingTests`), `tests/test_agent_actions.py` (`SettingsTests`).
+- **Restore:** Leave the switch on.
+
+### RT-1380 — Metadata from Game details is a page with a way back
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game; its details open.
+- **Steps:**
+  1. Click "Metadata" at the bottom of Game details.
+  2. Press the back arrow without changing anything.
+  3. Open "Metadata" again, type a region, press the back arrow; pick "Keep Editing".
+  4. Press `Escape`; pick "Discard".
+  5. Open "Metadata" again, type a region and press "Save".
+  6. Close the details, right-click the game and pick "Metadata…"; press "Cancel".
+- **Expected:** 1: the form slides in over the details (like "See All"), with a back arrow at the
+  start of the header, "Save" at the end and no close button. 2: back on the details at once.
+  3: a "Discard changes?" alert ("The changes to this game's metadata will be lost."); "Keep
+  Editing" leaves the form as it was. 4: the same alert; "Discard" returns to the details and
+  nothing is saved. 5: back on the details, which stay open; opening "Metadata" again shows the
+  region. 6: the Metadata dialog with "Cancel" and "Save", as before; "Cancel" closes it. The pad's
+  Ⓑ on the form asks the same question.
+- **Check:** `tests/test_metadata_ui.py` (`DetailsPageTests`, `DialogTests`).
+- **Restore:** Clear the region and save.
+
+### RT-1381 — The details' badge row fills its width with whole badges
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a game with more than ten achievements.
+- **Steps:**
+  1. Open the game's details at the default window size.
+  2. Narrow the window until the dialog shrinks.
+- **Expected:** 1: ten badges, the first flush with the group's left edge and the last with its
+  right edge, evenly spaced; no space left over on the right. 2: fewer badges, still edge to edge;
+  never a badge cut off. A game with only a few achievements shows them side by side from the
+  left.
+- **Check:** `tests/test_achievements_badges.py` (`BadgeSlotsTests`), `tests/test_achievements_ui.py`
+  (`test_the_badge_row_shows_as_many_as_fit_its_width`).

@@ -105,6 +105,24 @@ class GameDetailsDialog(Adw.Dialog):
         """Show ``page`` over the details, with a way back (issue 1040)."""
         self.navigation.push(page)
 
+    def open_metadata(self):
+        """The game's Metadata, as a page of the details (issue 1072): back
+        returns here, and Save returns here refreshed."""
+        from openemux.ui.metadata_dialog import MetadataPage
+
+        page = MetadataPage(self, self.rom)
+        self.navigation_push(page)
+        return page
+
+    def refresh_hero(self):
+        """Read the hero's facts again, after an edit made from the details."""
+        self.name_label.set_label(self.rom.get("name", ""))
+        self.played_label.set_label(
+            self.win.play_caption(self.rom) or self.t("details.never_played")
+        )
+        self.file_label.set_label(str(self.rom.get("path", "")))
+        self._sync_favorite()
+
     # ----- the hero: cover, name, facts, Play -------------------------------
     def _build_hero(self):
         rom = self.rom
@@ -509,10 +527,11 @@ class GameDetailsDialog(Adw.Dialog):
     # ----- the file ---------------------------------------------------------
     def _build_file_actions(self):
         group = Adw.PreferencesGroup()
-        # Version, region, developer, the ROM hack it is (issue 1023).
-        self._action_row(
+        # Version, region, developer, the ROM hack it is (issue 1023), on a
+        # page of the details with a way back (issue 1072).
+        self.metadata_row = self._action_row(
             group, "context.metadata", "text-x-generic-symbolic",
-            lambda: (self.close(), self.win.open_metadata_dialog(self.rom)),
+            lambda: self.open_metadata(),
         )
         self._action_row(
             group, "context.reveal", "folder-open-symbolic",

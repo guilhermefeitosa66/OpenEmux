@@ -919,8 +919,15 @@ class NavigationController:
             # A page pushed inside the dialog (the details' "See All", issue
             # 1040) goes back first; only its root page closes the dialog.
             pages = scope.get_child()
-            if isinstance(pages, Adw.NavigationView) and pages.pop():
-                return
+            if isinstance(pages, Adw.NavigationView):
+                # A page that guards its edits (the details' Metadata, issue
+                # 1072) decides how it is left.
+                request_back = getattr(pages.get_visible_page(), "request_back", None)
+                if request_back is not None:
+                    request_back()
+                    return
+                if pages.pop():
+                    return
             scope.close()
             GLib.idle_add(self._restore_focus_idle)
 

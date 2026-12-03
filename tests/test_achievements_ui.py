@@ -640,7 +640,8 @@ class DetailsTests(_Case):
             section = AchievementsSection(self.win, self.sfc)
             self.pump()
             section._on_refreshed(False)
-        self.assertEqual(len(section._rows), 3)
+        self.assertEqual(section._rows, [section.content])
+        self.assertIs(section.progress.get_parent(), section.content)
         self.assertIn(self.said("achievements.toast.failed"), self.toasts)
 
     def test_the_refresh_button(self):
