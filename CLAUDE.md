@@ -262,7 +262,8 @@ Every change — feature, fix, config, chore — goes through a branch and a pul
 3. Open a PR **to `develop`**: `gh pr create`. `develop` is the repo's default branch on GitHub, so this is already the base — pass `--base develop` explicitly anyway when in doubt.
 4. Merging the PR is allowed without asking: `gh pr merge <n> --squash --delete-branch --admin`. (GitHub refuses `gh pr review --approve` on a PR you authored, so skip that step.)
    `--admin` is required because of the branch protection described below; without it `gh` refuses with *"the base branch policy prohibits the merge"*.
-5. After the merge, update the user's local clone: `git checkout develop && git pull`, and delete the local branch (`--delete-branch` only removes the remote one). Remove the worktree if one was used.
+5. After the merge, update the user's local clone, and delete the local branch (`--delete-branch` only removes the remote one). Remove the worktree if one was used.
+   **Every merge into `develop` or `main` ends with the maintainer's local branches up to date**, whoever merged and from wherever: a session, a pipeline worker in a worktree, `/aprovar`, a release. The same goes for `openemux-mobile` in `../openemux-android`. Run `.claude/pipeline/bin/sync-local.sh`. It fast-forwards `develop` and `main` here and `openemux-mobile` there. A checked-out branch with local changes, or one that has diverged, is left alone with a note. It never merges, rebases or resets. The pipeline's `worker.py end` already calls it after every job.
 
 The `gh` CLI is already authenticated for this.
 
