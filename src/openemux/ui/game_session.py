@@ -153,8 +153,34 @@ class GameSession:
         dialog.connect("response", _on_response)
         dialog.present(self.win)
 
-    def _start(self, rom, kwargs, on_started=None, announce=True):
-        """Run the launch on a worker; ``_finish_start`` picks up on the main loop."""
+    def launch_netplay(self, rom, netplay_launch, on_done):
+        """Start ``rom`` as one side of a two-player session (issue 1075).
+
+        ``on_done(ok, error)`` runs on the main loop once the process is up
+        (``True, None``) or could not start (``False`` and the message, or
+        ``None`` when Stop was pressed). The core is the session's, checked
+        installed by the coordinator, so nothing is downloaded here; the
+        automatic state is never resumed and no BIOS dialog stands between
+        the other player and the game.
+        """
+        if self._launching is not None or self.win.runtime_manager.is_running():
+            on_done(False, self.win.t("netplay.error.busy"))
+            return
+        self.win.config_manager.flush()
+        self._start(
+            rom,
+            {"resume": False, "check_bios": False, "netplay_launch": netplay_launch},
+            on_started=lambda: on_done(True, None),
+            on_failed=lambda message: on_done(False, message),
+            prepare=False,
+        )
+
+    def _start(self, rom, kwargs, on_started=None, announce=True, on_failed=None, prepare=True):
+        """Run the launch on a worker; ``_finish_start`` picks up on the main loop.
+
+        ``on_failed(message)`` takes over from the toast when the launch does
+        not start; ``prepare=False`` skips fetching the console's core.
+        """
         self._launching = rom
         self._stop_requested = False
         splash = self._splash()
@@ -194,12 +220,14 @@ class GameSession:
 
         def _work():
             try:
-                state = self.win.prepare_console_core(
-                    rom["console"],
-                    on_progress=_progress,
-                    cancel_event=cancel_event,
-                    rom_path=rom["path"],
-                )
+                state = "ready"
+                if prepare:
+                    state = self.win.prepare_console_core(
+                        rom["console"],
+                        on_progress=_progress,
+                        cancel_event=cancel_event,
+                        rom_path=rom["path"],
+                    )
                 if state == "cancelled":
                     result = (False, None)
                 elif state == "mismatch":
@@ -222,11 +250,11 @@ class GameSession:
                 # it comes back as the message the user sees (issue #226).
                 logger.exception("launch failed")
                 result = (False, self.win.t("toast.launch_failed", error=str(exc)))
-            GLib.idle_add(self._finish_start, rom, result, on_started, announce)
+            GLib.idle_add(self._finish_start, rom, result, on_started, announce, on_failed)
 
         _run_in_worker(_work)
 
-    def _finish_start(self, rom, result, on_started, announce):
+    def _finish_start(self, rom, result, on_started, announce, on_failed=None):
         success, error_msg = result
         self._launching = None
         self.win.set_rom_launching(rom, False)
@@ -264,6 +292,14 @@ class GameSession:
             self.win.tasks.finish(self._launch_task)
             self._launch_task = None
             splash = self._splash()
+            if on_failed is not None:
+                # The caller says it where the user is looking (issue 1075).
+                if splash is not None:
+                    splash.close()
+                if error_msg:
+                    logger.error("launch failed: console=%s rom=%s error=%s", rom["console"], rom["name"], error_msg)
+                on_failed(self._error_text(error_msg) if error_msg else None)
+                return GLib.SOURCE_REMOVE
             if self._stop_requested and not error_msg:
                 # Cancelled by the user: nothing to report.
                 if splash is not None:
@@ -351,6 +387,11 @@ class GameSession:
         the gameplay across instead of starting the game over.
         """
         runtime = self.win.runtime_manager
+        if getattr(runtime, "active_netplay", None) is not None:
+            # A relaunch would come back without the session, alone (issue
+            # 1075): the change waits for the next game instead.
+            logger.info("relaunch skipped: a session is running")
+            return False
         rom, error_msg = runtime.relaunch_active()
         if rom is None:
             if error_msg:
@@ -405,7 +446,8 @@ class GameSession:
         worse than the binding waiting for the next launch.
         """
         runtime = self.win.runtime_manager
-        if not runtime.is_running():
+        if not runtime.is_running() or getattr(runtime, "active_netplay", None) is not None:
+            # Applied by a relaunch, which a session cannot survive (issue 1075).
             return False
         marker = runtime.snapshot_active()
         if marker is None:
@@ -437,6 +479,11 @@ class GameSession:
         # handle and clears the finished process. Only the announcement is
         # held back, because a relaunch stops the game on purpose and
         # "Game finished" would be a lie (issue #267).
+        netplay = getattr(self.win, "_netplay_coordinator", None)
+        if netplay is not None:
+            # The other player joining or leaving is only in RetroArch's log,
+            # read before the exit so its last lines count (issue 1075).
+            netplay.poll_session()
         result = self.win.runtime_manager.poll_active()
         if result is not None and self._relaunch_in_flight:
             return True
@@ -451,7 +498,11 @@ class GameSession:
                 # The session's length goes on the game's play time (issue
                 # 910); a launch that died never ran, so it adds nothing.
                 self.win.play_history.record_play_time(rom["path"], result.get("ran_for"))
-            if reason:
+            if netplay is not None and netplay.on_game_ended(result):
+                # A session that ended on the other side: its own message,
+                # over the library, instead of "played for" (issue 1075).
+                pass
+            elif reason:
                 # It never started. Say so, and say what the log said -- the
                 # exit code alone reads exactly like a clean quit (#226).
                 title = self.win.t("toast.launch_died", name=name, reason=reason)

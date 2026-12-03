@@ -195,6 +195,51 @@ def write_bezel_overlay(overlay_dir, bezel_png, translucent=False, margin_active
     return target
 
 
+#: The bar's file during a netplay session (issue 1075).
+NETPLAY_CFG_NAME = "openemux-bar-netplay.cfg"
+#: Buttons a session cannot have: pausing is refused, fast forward and slow
+#: motion stall the other player, and a load on the client throws it out.
+_NETPLAY_BLOCKED = ("pause_toggle", "toggle_fast_forward", "toggle_slowmotion")
+_NETPLAY_CLIENT_BLOCKED = ("load_state",)
+_DESC_ACTION = re.compile(r'^(\s*overlay(\d+)_desc(\d+)\s*=\s*")([^,"]*)(.*)$')
+_DESC_EXTRA = re.compile(r"^\s*overlay(\d+)_desc(\d+)_(overlay|next_target)\s*=")
+
+
+def write_netplay_overlay(overlay_cfg, client):
+    """A copy of the bar at ``overlay_cfg`` without the buttons a session forbids.
+
+    Each such button becomes an inert, invisible descriptor: its action is
+    ``nul`` and its image and page swap are dropped, so nothing is drawn
+    there and nothing happens on a click. Written beside the source, whose
+    images it shares. ``None``, with a warning, when it cannot be written:
+    the hotkeys are unbound either way, and RetroArch itself refuses the
+    pause.
+    """
+    source = Path(overlay_cfg)
+    blocked = _NETPLAY_BLOCKED + (_NETPLAY_CLIENT_BLOCKED if client else ())
+    try:
+        lines = source.read_text(encoding="utf-8").splitlines()
+        hidden, out = set(), []
+        for raw in lines:
+            desc = _DESC_ACTION.match(raw)
+            if desc:
+                head, page, index, action, rest = desc.groups()
+                if any(part in blocked for part in action.split("|")):
+                    hidden.add((page, index))
+                    raw = f"{head}nul{rest}"
+            else:
+                extra = _DESC_EXTRA.match(raw)
+                if extra and (extra.group(1), extra.group(2)) in hidden:
+                    continue
+            out.append(raw)
+        target = source.parent / NETPLAY_CFG_NAME
+        atomic_write_text(target, "\n".join(out) + "\n")
+    except OSError as exc:
+        logger.warning("netplay: cannot write the session's bar beside %s: %s", source, exc)
+        return None
+    return target
+
+
 def runtime_overrides(overlay_dir=OVERLAY_DIR, translucent=False, overlay_cfg=None):
     """The ``--appendconfig`` lines that turn the bar on for one launch.
 
