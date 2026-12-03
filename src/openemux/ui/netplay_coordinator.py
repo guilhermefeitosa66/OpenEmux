@@ -216,7 +216,7 @@ class NetplayCoordinator:
             return None
         if not self._wait_listening(netplay.NETPLAY_PORT, stopped=lambda: self.server is None):
             logger.warning("netplay: the host's game never listened on %s", netplay.NETPLAY_PORT)
-            self._idle(self._stop_game)
+            self._idle(self._fail_session)
             return None
         return netplay.NETPLAY_PORT
 
@@ -236,8 +236,14 @@ class NetplayCoordinator:
         def _done(ok, error):
             if not ok:
                 self.session = None
-                if self.host_dialog is not None:
-                    self.host_dialog.show_joiner_failed(self.t("netplay.error.launch_failed", error=error or ""))
+                if self.host_dialog is not None and error is None:
+                    # Stop pressed while it started: that is the host's cancel.
+                    dialog = self.host_dialog
+                    self.host_dialog = None
+                    self._stop_server()
+                    dialog.finish()
+                elif self.host_dialog is not None:
+                    self.host_dialog.show_joiner_failed(self.t("netplay.error.launch_failed", error=error))
             finished(ok)
 
         self.win.game.launch_netplay(hosting["rom"], launch, _done)
@@ -258,6 +264,12 @@ class NetplayCoordinator:
         self.hosting = None
         if server is not None:
             server.stop()
+
+    def _fail_session(self):
+        """The session cannot go on: stop the game, and say so when it ends."""
+        if self.session is not None and self.session["end"] is None:
+            self.session["end"] = FAILED
+        return self._stop_game()
 
     def _stop_game(self):
         self.win.game.stop()
@@ -341,7 +353,7 @@ class NetplayCoordinator:
         self.session = {"role": netplay.CLIENT, "peer": peer, "joined": False, "end": None}
         launch = netplay.NetplayLaunch(
             role=netplay.CLIENT, code=code, nick=self._nick(),
-            core_filename=offer["core"]["filename"], address=address, port=port,
+            core_filename=netplay.local_core_filename(offer["core"]["filename"]), address=address, port=port,
         )
         self.win.game.launch_netplay(rom, launch, self._client_started)
         return GLib.SOURCE_REMOVE
@@ -355,8 +367,15 @@ class NetplayCoordinator:
                 dialog.finish()
             return
         self.session = None
-        if dialog is not None:
-            dialog.show_error(self.t("netplay.error.launch_failed", error=error or ""))
+        if dialog is None:
+            return
+        if error is None:
+            # Stop pressed while it started: nothing to explain.
+            self.join_dialog = None
+            self._attempt = None
+            dialog.finish()
+            return
+        dialog.show_error(self.t("netplay.error.launch_failed", error=error))
 
     def _join_closed(self):
         self.join_dialog = None

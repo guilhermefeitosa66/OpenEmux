@@ -28,7 +28,7 @@ import socket
 from dataclasses import dataclass
 from pathlib import Path
 
-from openemux.core.platform import core_stem
+from openemux.core.platform import CORE_SUFFIX, core_stem
 from openemux.core.systems import resolve_system_id
 
 logger = logging.getLogger(__name__)
@@ -84,6 +84,11 @@ def core_allowed(console, core_filename):
         return False
     stems = ALLOWED_CORES.get(resolve_system_id(console), ())
     return core_stem(Path(core_filename).name) in stems
+
+
+def local_core_filename(core_filename):
+    """The same core as this platform names its file: the host may run another OS."""
+    return f"{core_stem(Path(core_filename).name)}{CORE_SUFFIX}"
 
 
 def allowed_core_names(console, display_name):

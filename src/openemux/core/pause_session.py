@@ -119,8 +119,15 @@ class PauseSession:
     def screenshot(self):
         return self._send(SCREENSHOT)
 
+    @property
+    def menu_allowed(self):
+        """RetroArch's own menu offers loading, pausing and the speed: not in a session."""
+        return self.netplay_role is None
+
     def retroarch_menu(self):
         """RetroArch's own menu: the game is unpaused first, the menu pauses it."""
+        if not self.menu_allowed:
+            return False
         self.resume()
         return self._send(MENU)
 

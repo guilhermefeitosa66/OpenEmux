@@ -6,8 +6,12 @@ and desyncs. Before RetroArch connects, the host's OpenEmux and the joiner's
 talk over this small channel, on the port right above RetroArch's:
 
 1. host -> joiner  ``{"hello": 1, "nonce": <hex>}``
-2. joiner -> host  ``{"proof": HMAC-SHA256(code, nonce)}`` -- the code never
-   crosses the wire, and a wrong one is told apart from an unreachable host;
+2. joiner -> host  ``{"proof": HMAC-SHA256(code, nonce)}`` -- the code is not
+   sent as such, and a wrong one is told apart from an unreachable host. It
+   is no secret from someone recording the network, though: six characters
+   can be found from a nonce and its proof by trying them all. That is
+   accepted for a session on one's own network, whose slot is taken by the
+   first player in (``netplay_max_connections`` is 1);
 3. host -> joiner  ``{"offer": {"game": {...}, "core": {...}, "nick": ...}}``
    or ``{"error": "wrong_code"}``;
 4. joiner -> host  ``{"status": "ready" | <reason>, "nick": ...}`` -- the
@@ -39,8 +43,13 @@ logger = logging.getLogger(__name__)
 PROTOCOL = 1
 MAX_LINE = 8192
 IO_TIMEOUT = 10.0
-#: How long the joiner waits for "go": the host's game has to start first.
-GO_TIMEOUT = 60.0
+#: How long the host waits for the joiner's verdict: the joiner may hash
+#: several files of the same size first.
+JUDGE_TIMEOUT = 120.0
+#: How long the joiner waits for "go": the host's game has to start first,
+#: which the host allows ``HOST_START_TIMEOUT`` plus the wait for its port
+#: (``wait_listening``, 30 to 60 s) -- this has to outlast both.
+GO_TIMEOUT = 200.0
 MAX_FAILED_PROOFS = 20
 
 READY = "ready"
@@ -183,6 +192,7 @@ class CheckServer:
             line.send({"error": WRONG_CODE})
             return
         line.send({"offer": self.offer})
+        line.sock.settimeout(JUDGE_TIMEOUT)
         reply = line.receive()
         status = reply.get("status")
         nick = netplay.clean_nick(reply.get("nick"))
@@ -227,7 +237,9 @@ def check_host(address, code, judge, port=netplay.CHECK_PORT, nick="",
             offer = answer.get("offer")
             if not _valid_offer(offer):
                 raise CheckError(PROTOCOL_ERROR)
+            sock.settimeout(JUDGE_TIMEOUT)
             status = judge(offer)
+            sock.settimeout(IO_TIMEOUT)
             line.send({"status": status, "nick": nick})
             if status != READY:
                 raise CheckError(status)
@@ -277,7 +289,8 @@ def judge_offer(offer, roms, catalog, find=netplay.find_matching_rom):
     rom, reason = find(roms, game["sha256"], game["size"], game.get("title", ""))
     if rom is None:
         return reason, None
-    filename = core["filename"]
+    # The joiner's own file of that core: ``.so`` and ``.dll`` alike.
+    filename = netplay.local_core_filename(core["filename"])
     if not netplay.core_allowed(game["console"], filename) or not catalog.is_installed(filename):
         return CORE_MISSING, rom
     name, version = catalog.identity_for(filename)

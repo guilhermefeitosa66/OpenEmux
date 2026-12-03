@@ -199,6 +199,15 @@ class PausingASessionTests(unittest.TestCase):
         self.assertFalse(client.load())
         self.assertEqual(self.sent, [])
 
+    def test_retroarchs_own_menu_is_off_in_a_session(self):
+        session = self._session(netplay.CLIENT)
+        self.assertFalse(session.menu_allowed)
+        self.assertFalse(session.retroarch_menu())
+        self.assertEqual(self.sent, [])
+        plain = self._session(None)
+        self.assertTrue(plain.menu_allowed)
+        self.assertTrue(plain.retroarch_menu())
+
     def test_outside_a_session_nothing_changes(self):
         session = self._session(None)
         self.assertTrue(session.pause_allowed)

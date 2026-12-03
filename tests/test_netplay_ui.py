@@ -396,14 +396,26 @@ class HostingTests(_CoordinatorCase):
         self.assertIsNone(_FakeServer.instances[0].start_host("Ana"))
         self.assertIsNone(self.coordinator.session)
         self.assertEqual(self.hosts[0].calls[-1], ("show_joiner_failed", ("netplay.error.launch_failed(error=boom)",)))
+
+    def test_stop_pressed_while_the_host_game_starts_closes_the_dialog(self):
+        self.coordinator.host(self.rom)
         self.win.game.result = (False, None)
         self.assertIsNone(_FakeServer.instances[0].start_host("Ana"))
+        self.assertTrue(self.hosts[0].finished)
+        self.assertTrue(_FakeServer.instances[0].stopped)
+        self.assertIsNone(self.coordinator.host_dialog)
+        self.assertEqual(self.alerts, [])
 
     def test_the_host_game_never_listening_is_stopped(self):
         self.coordinator.host(self.rom)
         self.listening = False
         self.assertIsNone(_FakeServer.instances[0].start_host("Ana"))
         self.assertEqual(self.win.game.stopped, 1)
+        self.assertEqual(self.coordinator.session["end"], coordinator_module.FAILED)
+        self.assertTrue(self.coordinator.on_game_ended({}))
+        self.assertEqual(self.alerts[0][0], "netplay.failed.heading")
+        self.coordinator._fail_session()  # no session any more: only stops
+        self.assertEqual(self.win.game.stopped, 2)
 
     def test_the_host_start_times_out(self):
         self.coordinator.host(self.rom)
@@ -537,6 +549,23 @@ class JoiningTests(_CoordinatorCase):
         self.assertEqual(dialog.calls[-1], ("show_error", ("netplay.error.launch_failed(error=boom)",)))
         self.assertIsNone(self.coordinator.session)
         self.assertFalse(dialog.finished)
+
+    def test_stop_pressed_while_the_joiner_game_starts_closes_quietly(self):
+        self.check_result = self.offer
+        self.win.game.result = (False, None)
+        dialog = self._join()
+        self.assertTrue(dialog.finished)
+        self.assertIsNone(self.coordinator.join_dialog)
+        self.assertEqual([c for c in dialog.calls if c[0] == "show_error"], [])
+
+    def test_a_host_on_another_system_names_the_core_file_differently(self):
+        other = dict(self.offer, core=dict(self.offer["core"], filename="snes9x_libretro.dll"))
+        self.check_result = other
+        self._join()
+        _rom, launch = self.win.game.launches[0]
+        from openemux.core.platform import CORE_SUFFIX
+
+        self.assertEqual(launch.core_filename, f"snes9x_libretro{CORE_SUFFIX}")
 
     def test_every_refusal_has_its_words(self):
         cases = {
@@ -699,6 +728,13 @@ class GameSessionTests(_SessionCase):
         self.session.stop()
         self.run_worker()
         self.assertEqual(self.done, [(False, None)])
+
+    def test_no_relaunch_during_a_session(self):
+        self.runtime.running = True
+        self.runtime.active_netplay = NetplayLaunch(HOST, "C", "pc", "snes9x_libretro.so")
+        self.assertFalse(self.session.relaunch())
+        self.assertFalse(self.session.apply_input_changes())
+        self.assertEqual(self.runtime.relaunched, [])
 
     def test_the_poll_hands_the_session_its_events_and_end(self):
         coordinator = mock.Mock()

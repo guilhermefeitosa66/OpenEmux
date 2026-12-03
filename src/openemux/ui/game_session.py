@@ -387,6 +387,11 @@ class GameSession:
         the gameplay across instead of starting the game over.
         """
         runtime = self.win.runtime_manager
+        if getattr(runtime, "active_netplay", None) is not None:
+            # A relaunch would come back without the session, alone (issue
+            # 1075): the change waits for the next game instead.
+            logger.info("relaunch skipped: a session is running")
+            return False
         rom, error_msg = runtime.relaunch_active()
         if rom is None:
             if error_msg:
@@ -441,7 +446,8 @@ class GameSession:
         worse than the binding waiting for the next launch.
         """
         runtime = self.win.runtime_manager
-        if not runtime.is_running():
+        if not runtime.is_running() or getattr(runtime, "active_netplay", None) is not None:
+            # Applied by a relaunch, which a session cannot survive (issue 1075).
             return False
         marker = runtime.snapshot_active()
         if marker is None:

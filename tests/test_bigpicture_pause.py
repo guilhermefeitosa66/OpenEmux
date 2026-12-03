@@ -491,6 +491,7 @@ class ThePauseMenuDuringASession(BigPictureCase):
         self.assertFalse(menu.fast_tile.get_sensitive())
         self.assertFalse(menu.slow_tile.get_sensitive())
         self.assertFalse(menu.load_tile.get_sensitive())
+        self.assertFalse(menu.menu_tile.get_sensitive())
 
     def test_the_host_can_still_load(self):
         self._side("host")

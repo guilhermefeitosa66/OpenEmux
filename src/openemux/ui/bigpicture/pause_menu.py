@@ -326,6 +326,7 @@ class PauseMenuWindow(Adw.Window):
         self.hardcore_tag.set_visible(session.hardcore)
         self.netplay_tag.set_visible(not session.pause_allowed)
         self.fast_tile.set_sensitive(session.speed_allowed)
+        self.menu_tile.set_sensitive(session.menu_allowed)
         self.slow_tile.set_sensitive(session.speed_allowed)
         for tile, on in ((self.fast_tile, session.fast_forward), (self.slow_tile, session.slow_motion),
                          (self.audio_tile, session.muted)):

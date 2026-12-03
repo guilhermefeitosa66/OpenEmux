@@ -344,6 +344,17 @@ class JudgingTests(unittest.TestCase):
         self.assertEqual(self._judge(_Catalog(identity=("Snes9x", "1.63")))[0], CORE_VERSION)
         self.assertEqual(self._judge(_Catalog(identity=("", "")))[0], CORE_VERSION)
 
+    def test_a_host_on_another_system(self):
+        from openemux.core.platform import CORE_SUFFIX
+
+        offer = dict(OFFER, core=dict(OFFER["core"], filename="snes9x_libretro.dll"))
+        catalog = _Catalog(installed=(f"snes9x_libretro{CORE_SUFFIX}",))
+        self.assertEqual(self._judge(catalog, offer=offer)[0], READY)
+
+    def test_the_go_wait_outlasts_the_hosts_start(self):
+        # netplay_coordinator.HOST_START_TIMEOUT (120 s) plus the port wait.
+        self.assertGreater(netplay_check.GO_TIMEOUT, 120 + 60)
+
     def test_unknown_on_both_sides_counts_as_the_same(self):
         offer = dict(OFFER, core=dict(OFFER["core"], name="", version=""))
         self.assertEqual(self._judge(_Catalog(identity=(None, None)), offer=offer)[0], READY)

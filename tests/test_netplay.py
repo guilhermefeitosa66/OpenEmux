@@ -39,6 +39,12 @@ class AllowlistTests(unittest.TestCase):
         self.assertFalse(netplay.core_allowed("SFC", ""))
         self.assertFalse(netplay.core_allowed("SFC", None))
 
+    def test_the_local_file_of_a_core_named_on_another_system(self):
+        from openemux.core.platform import CORE_SUFFIX
+
+        self.assertEqual(netplay.local_core_filename("snes9x_libretro.dll"), f"snes9x_libretro{CORE_SUFFIX}")
+        self.assertEqual(netplay.local_core_filename("/x/snes9x_libretro.so"), f"snes9x_libretro{CORE_SUFFIX}")
+
     def test_allowed_core_names_go_through_the_namer(self):
         names = netplay.allowed_core_names("MD", lambda filename: filename.upper())
         self.assertEqual(names, ["GENESIS_PLUS_GX_LIBRETRO.SO", "PICODRIVE_LIBRETRO.SO"])
