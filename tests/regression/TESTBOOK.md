@@ -20655,6 +20655,22 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Check:** `tests/test_config_accessors.py` (`test_table_art_defaults_to_the_cover_and_is_normalised`).
 - **Restore:** None.
 
+### RT-1378 — A fresh config opens the Table with the default columns
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A `config.yaml` with no `ui.table_columns` key (a new install, or the key
+  removed); RetroAchievements signed in for the last column.
+- **Steps:**
+  1. Start the app and switch to the Table view.
+  2. Open "Columns", untick every metadata column, restart the app.
+- **Expected:** 1: besides "Title", the columns are Genre, Series, Players, Version, Region,
+  Languages, Developer, Publisher, Release date, Product code and Achievements, in that order
+  (Achievements only while RetroAchievements is on). 2: only "Title" shows; the default does not
+  come back over an empty choice.
+- **Check:** `tests/test_config_accessors.py` (`test_table_columns_default_and_are_normalised`);
+  `grep -A12 table_columns ~/.openemux/config.yaml` after step 2 shows `table_columns: []`.
+- **Restore:** Tick the columns you had before.
+
 ### RT-1353 — An AI agent sets the Table's art and columns
 - **Area:** AI agents (MCP)
 - **Mode:** AUTO-SUITE

@@ -151,6 +151,24 @@ TABLE_COLUMN_CHARS = {
 TABLE_BADGES_WIDTH = 76
 
 
+#: The columns a Table shows before the user picks any: the maintainer's own
+#: choice (2026-12-03). A config that has the key keeps what it says, even an
+#: empty list; only one without it starts here.
+DEFAULT_TABLE_COLUMNS = (
+    "genre",
+    "series",
+    "players",
+    "version",
+    "region",
+    "languages",
+    "developer",
+    "publisher",
+    "release_date",
+    "product_code",
+    ACHIEVEMENTS_COLUMN,
+)
+
+
 def normalize_table_columns(value):
     """The Table's visible columns: known fields, no repeats, field order.
 
