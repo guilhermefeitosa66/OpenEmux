@@ -835,6 +835,18 @@ class DetailsPageTests(_MetadataCase):
         self.assertIs(self.visible(), self.page)
         self.assertEqual(self.page.rows["region"].get_text(), "Japan")
 
+    def test_a_second_escape_answers_the_question_instead_of_asking_again(self):
+        # Found in the devbox: each Escape stacked another alert.
+        self.page.rows["region"].set_text("Japan")
+        self.assertTrue(self.page._on_back_key())
+        dialog = self.page._asking
+        self.addCleanup(dialog.force_close)
+        self.assertIsNotNone(dialog)
+        self.assertFalse(self.page._on_back_key())
+        self.assertIs(self.page.request_back(), dialog)
+        dialog.emit("response", "keep")
+        self.assertIsNone(self.page._asking)
+
     def test_discard_returns_without_saving(self):
         self.page.rows["region"].set_text("Japan")
         self.alert().emit("response", "discard")
@@ -859,7 +871,7 @@ class DetailsPageTests(_MetadataCase):
         self.assertEqual(keys.get_propagation_phase(), Gtk.PropagationPhase.CAPTURE)
         triggers = [keys.get_item(i).get_trigger().to_string() for i in range(keys.get_n_items())]
         self.assertEqual(triggers, ["Escape", "<Alt>Left"])
-        with mock.patch.object(self.page, "request_back") as back:
+        with mock.patch.object(self.page, "_on_back_key", return_value=True) as back:
             action = keys.get_item(0).get_action()
             self.assertTrue(action.activate(Gtk.ShortcutActionFlags(0), self.page, None))
         back.assert_called_once_with()

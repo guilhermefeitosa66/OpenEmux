@@ -348,6 +348,8 @@ class MetadataPage(_MetadataForm, Adw.NavigationPage):
     def __init__(self, details, rom, lookup_runner=None):
         super().__init__()
         self.details = details
+        #: The "Discard changes?" question while it is open.
+        self._asking = None
         page = self._build_form(details.win, rom, lookup_runner)
         self.set_title(self.t("metadata.title"))
         self.set_tag("metadata")
@@ -374,17 +376,26 @@ class MetadataPage(_MetadataForm, Adw.NavigationPage):
         self.back_keys = keys = Gtk.ShortcutController()
         # Before the dialog's own Escape, which would close the details.
         keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        back = Gtk.CallbackAction.new(lambda *_a: self.request_back() or True)
+        back = Gtk.CallbackAction.new(lambda *_a: self._on_back_key())
         for trigger in ("Escape", "<Alt>Left"):
             keys.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string(trigger), back))
         self.add_controller(keys)
 
+    def _on_back_key(self):
+        """Escape or Alt+Left; while the question is open, its own to answer."""
+        if self._asking is not None:
+            return False
+        self.request_back()
+        return True
+
     def request_back(self):
         """Back to the details, asking first when the edits would be lost."""
+        if self._asking is not None:
+            return self._asking
         if not self.is_dirty():
             self._go_back()
             return None
-        dialog = Adw.AlertDialog(
+        self._asking = dialog = Adw.AlertDialog(
             heading=self.t("metadata.discard.heading"),
             body=self.t("metadata.discard.body"),
         )
@@ -398,6 +409,7 @@ class MetadataPage(_MetadataForm, Adw.NavigationPage):
         return dialog
 
     def _on_discard_response(self, _dialog, response):
+        self._asking = None
         if response == "discard":
             self._go_back()
 
