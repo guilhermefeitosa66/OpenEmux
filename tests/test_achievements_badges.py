@@ -1,4 +1,4 @@
-"""Which badges the game details show side by side (issue 1040)."""
+"""Which badges the game details show side by side (issues 1040, 1072)."""
 
 import unittest
 
@@ -41,3 +41,37 @@ class CompactBadgesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BadgeSlotsTests(unittest.TestCase):
+    """Issue 1072: the details' badge row fills its width with whole badges."""
+
+    def setUp(self):
+        from openemux.ui.achievements_section import badge_slots
+
+        self.slots = badge_slots
+
+    def test_a_full_row_runs_edge_to_edge(self):
+        # 524 px: ten 44 px badges with at least 6 px between them.
+        slots = self.slots(524, 14, size=44, gap=6)
+        self.assertEqual(len(slots), 10)
+        self.assertEqual(slots[0], 0)
+        self.assertEqual(slots[-1] + 44, 524)
+        gaps = [b - a - 44 for a, b in zip(slots, slots[1:])]
+        self.assertGreaterEqual(min(gaps), 6)
+        self.assertLessEqual(max(gaps) - min(gaps), 1)
+
+    def test_a_narrower_row_holds_fewer(self):
+        slots = self.slots(300, 10, size=44, gap=6)
+        self.assertEqual(len(slots), 6)
+        self.assertEqual(slots[-1] + 44, 300)
+
+    def test_fewer_badges_than_room_stay_side_by_side(self):
+        self.assertEqual(self.slots(524, 3, size=44, gap=6), [0, 50, 100])
+
+    def test_room_for_one(self):
+        self.assertEqual(self.slots(60, 5, size=44, gap=6), [0])
+
+    def test_no_room_or_no_badges_shows_none(self):
+        self.assertEqual(self.slots(40, 5, size=44, gap=6), [])
+        self.assertEqual(self.slots(524, 0, size=44, gap=6), [])

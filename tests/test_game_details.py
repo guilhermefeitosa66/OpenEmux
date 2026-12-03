@@ -77,10 +77,45 @@ class TheHeroRowTests(_DetailsCase):
 
     def test_the_favorite_button_toggles_and_relabels(self):
         dialog = self.dialog()
-        self.assertEqual(dialog.favorite_button.get_label(), self.said("context.favorite.add"))
+        content = dialog.favorite_content
+        self.assertIs(dialog.favorite_button.get_child(), content)
+        self.assertEqual(content.get_label(), self.said("context.favorite.add"))
+        self.assertEqual(content.get_icon_name(), "non-starred-symbolic")
         dialog.favorite_button.emit("clicked")
         self.assertTrue(self.win.playlist_manager.is_favorite(self.rom["path"]))
-        self.assertEqual(dialog.favorite_button.get_label(), self.said("context.favorite.remove"))
+        self.assertEqual(content.get_label(), self.said("context.favorite.remove"))
+        self.assertEqual(content.get_icon_name(), "starred-symbolic")
+
+
+def _children(box):
+    child, found = box.get_first_child(), []
+    while child is not None:
+        found.append(child)
+        child = child.get_next_sibling()
+    return found
+
+
+@needs_display
+class TheSectionOrderTests(_DetailsCase):
+    """Issue 1072: the save states right under Play, above the achievements."""
+
+    def test_the_save_states_follow_the_hero(self):
+        dialog = self.dialog()
+        children = _children(dialog.body)
+        self.assertIs(children[1], dialog.states_group)
+        self.assertIsNone(dialog.achievements_group)
+        self.assertIs(children[2], dialog.settings_group)
+        self.assertIs(children[-2], dialog.collections_group)
+
+    def test_the_achievements_come_after_the_save_states(self):
+        with mock.patch.object(self.win.achievements, "enabled", return_value=True), \
+                mock.patch.object(self.win.achievements, "details", return_value=(None, None)):
+            dialog = self.dialog()
+        children = _children(dialog.body)
+        self.assertEqual(
+            children[1:4],
+            [dialog.states_group, dialog.achievements_group, dialog.settings_group],
+        )
 
 
 @needs_display
@@ -350,7 +385,7 @@ class TheArtworkAndPlaylistRowsTests(_DetailsCase):
         with mock.patch.object(self.win, "_reveal_rom_in_files") as reveal, mock.patch.object(
             self.win, "_rename_rom_from_ui"
         ) as rename, mock.patch.object(self.win, "_confirm_delete_roms") as delete, mock.patch.object(
-            self.win, "open_metadata_dialog"
+            dialog, "open_metadata"
         ) as metadata:
             for row in self._action_rows(section):
                 row.emit("activated")
@@ -358,7 +393,7 @@ class TheArtworkAndPlaylistRowsTests(_DetailsCase):
         reveal.assert_called_once_with(self.rom)
         rename.assert_called_once_with(self.rom)
         delete.assert_called_once_with([self.rom])
-        metadata.assert_called_once_with(self.rom)
+        metadata.assert_called_once_with()
         self.assertEqual(len(rows), 4)
 
     @staticmethod

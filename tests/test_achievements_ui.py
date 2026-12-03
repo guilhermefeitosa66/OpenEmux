@@ -457,13 +457,22 @@ class DetailsTests(_Case):
             self.pump()
         group = dialog.achievements_group
         self.assertIsInstance(group, AchievementsSection)
-        # The progress, one row of badges, then "See All" (issue 1040).
-        self.assertEqual(len(group._rows), 3)
-        self.assertIs(group._rows[0], group.progress)
+        # The progress, one row of badges, then "See All" (issue 1040), in
+        # one box, in that order, a group's gap apart (issue 1072).
+        self.assertEqual(group._rows, [group.content])
+        parts = []
+        child = group.content.get_first_child()
+        while child is not None:
+            parts.append(child)
+            child = child.get_next_sibling()
+        self.assertEqual(parts[:2], [group.progress, group.strip])
+        self.assertIs(parts[2].get_first_child(), group.see_all_row)
+        self.assertTrue(parts[2].has_css_class("boxed-list"))
+        self.assertEqual(group.content.get_spacing(), section_module.SECTION_SPACING)
         self.assertAlmostEqual(group.bar.get_fraction(), 2 / 3)
         self.assertEqual(group.summary_label.get_label(), self.said(
             "achievements.details.summary", unlocked=2, total=3, earned=15, points=40))
-        self.assertIs(group._rows[2], group.see_all_row)
+        self.assertEqual(group.strip.badges, group.badges)
         self.assertEqual(group.see_all_row.get_title(), self.said("achievements.details.see_all", total=3))
         # The latest unlock first, the locked one last, dimmed.
         self.assertEqual(
@@ -483,16 +492,53 @@ class DetailsTests(_Case):
         self.assertFalse(group._on_badge(1, badge, drawing=group._drawing - 1))
         self.assertIs(group.badges[1].get_first_child(), first)
 
-    def test_no_more_than_six_badges(self):
-        many = dict(DETAIL, total=9, achievements=[
-            dict(DETAIL["achievements"][2], id=n, title=f"A{n}") for n in range(9)
+    def test_the_badge_row_shows_as_many_as_fit_its_width(self):
+        # Issue 1072: whole badges, edge to edge, following the width.
+        many = dict(DETAIL, total=14, achievements=[
+            dict(DETAIL["achievements"][2], id=n, title=f"A{n}") for n in range(14)
         ])
         self.client.detail = many
         with mock.patch.object(module, "fetch_badge", return_value=None):
             section = AchievementsSection(self.win, self.sfc)
             self.pump()
-        self.assertEqual(len(section.badges), section_module.COMPACT_BADGES)
-        self.assertEqual(section.see_all_row.get_title(), self.said("achievements.details.see_all", total=9))
+        self.assertEqual(len(section.badges), section_module.MAX_BADGES)
+        self.assertEqual(section.see_all_row.get_title(), self.said("achievements.details.see_all", total=14))
+        strip = section.strip
+        size = section_module.BADGE_SIZE
+        self.assertEqual(strip.measure(Gtk.Orientation.HORIZONTAL, -1)[:2], (size, size))
+        self.assertEqual(strip.measure(Gtk.Orientation.VERTICAL, -1)[:2], (size, size))
+        # The details' widest (524 px inside the clamp): all ten.
+        strip.allocate(524, size, -1, None)
+        self.assertEqual(len(strip.shown()), 10)
+        last = strip.shown()[-1]
+        ok, bounds = last.compute_bounds(strip)
+        self.assertTrue(ok)
+        self.assertEqual(bounds.get_x() + bounds.get_width(), 524)
+        # Narrower: fewer, still flush with the right edge.
+        strip.allocate(300, size, -1, None)
+        self.assertEqual(len(strip.shown()), 6)
+        ok, bounds = strip.shown()[-1].compute_bounds(strip)
+        self.assertEqual(bounds.get_x() + bounds.get_width(), 300)
+        self.assertFalse(section.badges[6].get_child_visible())
+        # A redraw (a refresh) moves the progress into the new box.
+        first = section.content
+        section.show(many)
+        self.assertIsNot(section.content, first)
+        self.assertIs(section.progress.get_parent(), section.content)
+
+    def test_an_empty_strip_takes_no_room(self):
+        strip = section_module.BadgeStrip()
+        self.assertEqual(strip.measure(Gtk.Orientation.HORIZONTAL, -1)[:2], (0, 0))
+        strip.run_dispose()
+
+    def test_the_strip_lets_go_of_its_badges_when_disposed(self):
+        strip = section_module.BadgeStrip()
+        badge = Gtk.Box()
+        strip.append(badge)
+        self.assertIs(badge.get_parent(), strip)
+        strip.run_dispose()
+        self.assertIsNone(badge.get_parent())
+        self.assertEqual(strip.badges, [])
 
     def test_see_all_pushes_the_whole_list(self):
         badge = Path(self.tmp) / "b.png"
@@ -608,7 +654,8 @@ class DetailsTests(_Case):
             section = AchievementsSection(self.win, self.sfc)
             self.pump()
             section._on_refreshed(False)
-        self.assertEqual(len(section._rows), 3)
+        self.assertEqual(section._rows, [section.content])
+        self.assertIs(section.progress.get_parent(), section.content)
         self.assertIn(self.said("achievements.toast.failed"), self.toasts)
 
     def test_the_refresh_button(self):

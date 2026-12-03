@@ -70,7 +70,12 @@ class GameDetailsDialog(Adw.Dialog):
         body.set_margin_bottom(24)
         body.set_margin_start(18)
         body.set_margin_end(18)
+        self.body = body
         body.append(self._build_hero())
+        # The save states right under Play: after it, they are what people
+        # look for first (issue 1072).
+        self.states_group = self._build_states()
+        body.append(self.states_group)
         # RetroAchievements (issue 1026), only while the library shows them.
         self.achievements_group = None
         if win.achievements.enabled():
@@ -84,8 +89,6 @@ class GameDetailsDialog(Adw.Dialog):
             body.append(self.achievements_group)
         self.settings_group = self._build_settings()
         body.append(self.settings_group)
-        self.states_group = self._build_states()
-        body.append(self.states_group)
         body.append(self._build_artwork())
         self.collections_group = self._build_collections()
         body.append(self.collections_group)
@@ -101,6 +104,24 @@ class GameDetailsDialog(Adw.Dialog):
     def navigation_push(self, page):
         """Show ``page`` over the details, with a way back (issue 1040)."""
         self.navigation.push(page)
+
+    def open_metadata(self):
+        """The game's Metadata, as a page of the details (issue 1072): back
+        returns here, and Save returns here refreshed."""
+        from openemux.ui.metadata_dialog import MetadataPage
+
+        page = MetadataPage(self, self.rom)
+        self.navigation_push(page)
+        return page
+
+    def refresh_hero(self):
+        """Read the hero's facts again, after an edit made from the details."""
+        self.name_label.set_label(self.rom.get("name", ""))
+        self.played_label.set_label(
+            self.win.play_caption(self.rom) or self.t("details.never_played")
+        )
+        self.file_label.set_label(str(self.rom.get("path", "")))
+        self._sync_favorite()
 
     # ----- the hero: cover, name, facts, Play -------------------------------
     def _build_hero(self):
@@ -160,7 +181,10 @@ class GameDetailsDialog(Adw.Dialog):
         self.play_button.add_css_class("pill")
         self.play_button.connect("clicked", self._on_play)
         buttons.append(self.play_button)
-        self.favorite_button = Gtk.Button()
+        # An icon beside the label, like the dialog's other actions: the
+        # star the card and the context menu use (issue 1072).
+        self.favorite_content = Adw.ButtonContent()
+        self.favorite_button = Gtk.Button(child=self.favorite_content)
         self.favorite_button.add_css_class("pill")
         self.favorite_button.connect("clicked", self._on_favorite)
         buttons.append(self.favorite_button)
@@ -172,7 +196,10 @@ class GameDetailsDialog(Adw.Dialog):
     def _sync_favorite(self):
         is_favorite = self.win._is_favorite_rom(self.rom)
         key = "context.favorite.remove" if is_favorite else "context.favorite.add"
-        self.favorite_button.set_label(self.t(key))
+        self.favorite_content.set_label(self.t(key))
+        self.favorite_content.set_icon_name(
+            "starred-symbolic" if is_favorite else "non-starred-symbolic"
+        )
 
     def _on_play(self, _button):
         self.win.on_launch_game(self.rom)
@@ -500,10 +527,11 @@ class GameDetailsDialog(Adw.Dialog):
     # ----- the file ---------------------------------------------------------
     def _build_file_actions(self):
         group = Adw.PreferencesGroup()
-        # Version, region, developer, the ROM hack it is (issue 1023).
-        self._action_row(
+        # Version, region, developer, the ROM hack it is (issue 1023), on a
+        # page of the details with a way back (issue 1072).
+        self.metadata_row = self._action_row(
             group, "context.metadata", "text-x-generic-symbolic",
-            lambda: (self.close(), self.win.open_metadata_dialog(self.rom)),
+            lambda: self.open_metadata(),
         )
         self._action_row(
             group, "context.reveal", "folder-open-symbolic",

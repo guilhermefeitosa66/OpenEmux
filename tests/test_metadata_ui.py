@@ -628,10 +628,13 @@ class DialogTests(_MetadataCase):
 
         details = GameDetailsDialog(self.win, self.sfc)
         self.addCleanup(details.force_close)
-        with mock.patch.object(self.win, "open_metadata_dialog") as opened:
+        with mock.patch.object(details, "open_metadata") as opened, \
+                mock.patch.object(self.win, "open_metadata_dialog") as dialog:
             row = self._find_row(details, self.said("context.metadata"))
             row.emit("activated")
-        opened.assert_called_once_with(self.sfc)
+        # A page of the details, not a dialog that closes them (issue 1072).
+        opened.assert_called_once_with()
+        dialog.assert_not_called()
 
     def _find_row(self, root, title):
         stack = [root.get_child()]
@@ -661,9 +664,21 @@ class DialogTests(_MetadataCase):
     def test_cancel_keeps_nothing(self):
         dialog = self.dialog()
         self.assertFalse(dialog.hack_expander.get_expanded())
+        self.assertFalse(dialog.is_dirty())
         dialog.rows["region"].set_text("Japan")
-        dialog.cancel_button.emit("clicked")
+        self.assertTrue(dialog.is_dirty())
+        with mock.patch.object(dialog, "close", wraps=dialog.close) as close:
+            dialog.cancel_button.emit("clicked")
+        close.assert_called_once_with()
         self.assertEqual(self.store.get(self.sfc["path"]), {})
+
+    def test_save_closes_the_dialog(self):
+        dialog = self.dialog()
+        dialog.rows["region"].set_text("Japan")
+        with mock.patch.object(dialog, "close") as close:
+            dialog.save_button.emit("clicked")
+        close.assert_called_once_with()
+        self.assertFalse(dialog.is_dirty())
 
     def test_rename_goes_through_the_existing_rename(self):
         dialog = self.dialog()
@@ -759,6 +774,139 @@ class DialogTests(_MetadataCase):
             controller = library_metadata_module.LibraryMetadata(self.win)
             controller._start_thread(lambda: None)
         thread.return_value.start.assert_called_once()
+
+
+class _InlineThread:
+    def __init__(self, target, args=(), daemon=None):
+        self.target, self.args = target, args
+
+    def start(self):
+        self.target(*self.args)
+
+
+@needs_display
+class DetailsPageTests(_MetadataCase):
+    """Issue 1072: from Game details, Metadata is a page of theirs."""
+
+    def setUp(self):
+        super().setUp()
+        from openemux.ui.game_details import GameDetailsDialog
+
+        patcher = mock.patch.object(dialog_module.threading, "Thread", _InlineThread)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.details = GameDetailsDialog(self.win, self.sfc)
+        self.addCleanup(self.details.force_close)
+        self.page = self.details.open_metadata()
+        self.pump()
+
+    def visible(self):
+        return self.details.navigation.get_visible_page()
+
+    def alert(self):
+        dialog = self.page.request_back()
+        self.addCleanup(dialog.force_close)
+        return dialog
+
+    def test_it_is_pushed_over_the_details_with_a_back_button(self):
+        self.assertIsInstance(self.page, dialog_module.MetadataPage)
+        self.assertIs(self.visible(), self.page)
+        self.assertEqual(self.page.get_tag(), "metadata")
+        # libadwaita's own ways back would drop the edits without asking.
+        self.assertFalse(self.page.get_can_pop())
+        self.assertEqual(self.page.back_button.get_tooltip_text(), self.said("metadata.back"))
+        self.assertEqual(len(self.page.crc_row.get_subtitle()), 8)
+
+    def test_back_with_nothing_changed_returns_at_once(self):
+        self.page.back_button.emit("clicked")
+        self.pump()
+        self.assertEqual(self.visible().get_tag(), "details")
+        self.assertTrue(self.page._closed)
+
+    def test_back_with_edits_asks_and_keep_editing_stays(self):
+        self.page.rows["region"].set_text("Japan")
+        dialog = self.alert()
+        self.assertIsInstance(dialog, dialog_module.Adw.AlertDialog)
+        self.assertEqual(dialog.get_heading(), self.said("metadata.discard.heading"))
+        self.assertEqual(dialog.get_default_response(), "keep")
+        self.assertEqual(dialog.get_close_response(), "keep")
+        dialog.emit("response", "keep")
+        self.pump()
+        self.assertIs(self.visible(), self.page)
+        self.assertEqual(self.page.rows["region"].get_text(), "Japan")
+
+    def test_a_second_escape_answers_the_question_instead_of_asking_again(self):
+        # Found in the devbox: each Escape stacked another alert.
+        self.page.rows["region"].set_text("Japan")
+        self.assertTrue(self.page._on_back_key())
+        dialog = self.page._asking
+        self.addCleanup(dialog.force_close)
+        self.assertIsNotNone(dialog)
+        self.assertFalse(self.page._on_back_key())
+        self.assertIs(self.page.request_back(), dialog)
+        dialog.emit("response", "keep")
+        self.assertIsNone(self.page._asking)
+
+    def test_escape_in_a_fields_popover_is_the_popovers(self):
+        # Code review: the page's capture-phase Escape must not leave the
+        # page while a field's menu or emoji chooser is open.
+        popover = Gtk.Popover()
+        inner = Gtk.Button()
+        popover.set_child(inner)
+        root = mock.Mock()
+        root.get_focus.return_value = inner
+        with mock.patch.object(self.page, "get_root", return_value=root), \
+                mock.patch.object(self.page, "request_back") as back:
+            self.assertFalse(self.page._on_back_key())
+            root.get_focus.return_value = None
+            self.assertTrue(self.page._on_back_key())
+        back.assert_called_once_with()
+        with mock.patch.object(self.page, "get_root", return_value=None):
+            self.assertFalse(self.page._focus_in_popover())
+
+    def test_discard_returns_without_saving(self):
+        self.page.rows["region"].set_text("Japan")
+        self.alert().emit("response", "discard")
+        self.pump()
+        self.assertEqual(self.visible().get_tag(), "details")
+        self.assertEqual(self.store.get(self.sfc["path"]), {})
+
+    def test_save_returns_to_the_details_refreshed(self):
+        self.page.rows["region"].set_text("Japan")
+        with mock.patch.object(self.details, "refresh_hero", wraps=self.details.refresh_hero) as refresh, \
+                mock.patch.object(self.meta, "refresh_rom") as cards:
+            self.page.save_button.emit("clicked")
+            self.pump()
+        refresh.assert_called_once_with()
+        cards.assert_called_once_with(self.sfc)
+        self.assertEqual(self.visible().get_tag(), "details")
+        self.assertEqual(self.store.get(self.sfc["path"]), {"region": "Japan"})
+        self.assertEqual(self.details.name_label.get_label(), self.sfc["name"])
+
+    def test_escape_and_alt_left_go_through_the_question(self):
+        keys = self.page.back_keys
+        self.assertEqual(keys.get_propagation_phase(), Gtk.PropagationPhase.CAPTURE)
+        triggers = [keys.get_item(i).get_trigger().to_string() for i in range(keys.get_n_items())]
+        self.assertEqual(triggers, ["Escape", "<Alt>Left"])
+        with mock.patch.object(self.page, "_on_back_key", return_value=True) as back:
+            action = keys.get_item(0).get_action()
+            self.assertTrue(action.activate(Gtk.ShortcutActionFlags(0), self.page, None))
+        back.assert_called_once_with()
+
+    def test_rename_closes_the_details_and_renames(self):
+        with mock.patch.object(self.details, "close") as close, \
+                mock.patch.object(self.win, "_rename_rom_from_ui") as rename:
+            self.page._rename()
+        close.assert_called_once_with()
+        rename.assert_called_once_with(self.sfc)
+
+    def test_the_pads_back_asks_the_page(self):
+        with mock.patch.object(self.win.navigation, "_scope_for", return_value=self.details), \
+                mock.patch.object(self.page, "request_back") as back, \
+                mock.patch.object(self.details, "close") as close:
+            self.win.navigation._cmd_close_dialog()
+        back.assert_called_once_with()
+        close.assert_not_called()
 
 
 if __name__ == "__main__":

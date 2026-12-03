@@ -8,6 +8,11 @@ the user confirms.
 
 The title is the game's display name, which is its file name: it is shown
 here, and changed only through the existing Rename, never from metadata.
+
+Opened from a game's menu it is a dialog, Cancel and Save closing it. Opened
+from Game details it is a page of the details (issue 1072): a back button
+returns to them, asking first when there are unsaved edits, and Save returns
+to them refreshed.
 """
 
 import logging
@@ -55,9 +60,11 @@ def _size_text(size):
     return ""  # pragma: no cover - the loop always returns at "GB"
 
 
-class MetadataDialog(Adw.Dialog):
-    def __init__(self, win, rom, lookup_runner=None):
-        super().__init__()
+class _MetadataForm:
+    """The form both the dialog and the details' page show."""
+
+    def _build_form(self, win, rom, lookup_runner):
+        """Set the form's state up and return its page of groups."""
         self.win = win
         self.rom = rom
         self.t = win.t
@@ -69,27 +76,6 @@ class MetadataDialog(Adw.Dialog):
         )
         self._closed = False
         self.rows = {}
-        self.set_title(self.t("metadata.title"))
-        self.set_content_width(560)
-        self.set_content_height(720)
-        self.connect("closed", self._on_closed)
-
-        toolbar = Adw.ToolbarView()
-        header = Adw.HeaderBar()
-        header.set_show_end_title_buttons(False)
-        header.set_show_start_title_buttons(False)
-        header.set_title_widget(
-            Adw.WindowTitle.new(self.t("metadata.title"), display_text(rom.get("name", "")))
-        )
-        self.cancel_button = Gtk.Button(label=self.t("dialog.cancel"))
-        self.cancel_button.connect("clicked", lambda _b: self.close())
-        header.pack_start(self.cancel_button)
-        self.save_button = Gtk.Button(label=self.t("metadata.save"))
-        self.save_button.add_css_class("suggested-action")
-        self.save_button.connect("clicked", lambda _b: self.save())
-        header.pack_end(self.save_button)
-        toolbar.add_top_bar(header)
-
         page = Adw.PreferencesPage()
         page.add(self._build_lookup())
         page.add(self._build_title())
@@ -98,9 +84,23 @@ class MetadataDialog(Adw.Dialog):
             page.add(self._build_group(group_id, title_key, current))
         page.add(self._build_notes(current.get("notes", "")))
         page.add(self._build_file())
-        toolbar.set_content(page)
-        self.set_child(toolbar)
         self._sync_lookup_status()
+        #: What the form held when it opened: anything else is an unsaved edit.
+        self._loaded = self.values()
+        return page
+
+    def _header(self):
+        header = Adw.HeaderBar()
+        header.set_show_end_title_buttons(False)
+        header.set_show_start_title_buttons(False)
+        header.set_title_widget(
+            Adw.WindowTitle.new(self.t("metadata.title"), display_text(self.rom.get("name", "")))
+        )
+        self.save_button = Gtk.Button(label=self.t("metadata.save"))
+        self.save_button.add_css_class("suggested-action")
+        self.save_button.connect("clicked", lambda _b: self.save())
+        header.pack_end(self.save_button)
+        return header
 
     # ----- building ---------------------------------------------------------
     def _build_lookup(self):
@@ -293,15 +293,145 @@ class MetadataDialog(Adw.Dialog):
         values["notes"] = buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), False)
         return values
 
+    def is_dirty(self):
+        """Whether the form holds edits Save has not kept (a lookup's included)."""
+        return self.values() != self._loaded
+
     def save(self):
         self.store.set_fields(self.path, self.values())
         logger.info("metadata saved: rom=%s", self.rom.get("name"))
         self.win.metadata.refresh_rom(self.rom)
+        self._loaded = self.values()
+        self._saved()
+
+    def _on_closed(self, *_args):
+        self._closed = True
+
+
+class MetadataDialog(_MetadataForm, Adw.Dialog):
+    """From a game's menu: Cancel and Save both close it."""
+
+    def __init__(self, win, rom, lookup_runner=None):
+        super().__init__()
+        page = self._build_form(win, rom, lookup_runner)
+        self.set_title(self.t("metadata.title"))
+        self.set_content_width(560)
+        self.set_content_height(720)
+        self.connect("closed", self._on_closed)
+
+        toolbar = Adw.ToolbarView()
+        header = self._header()
+        self.cancel_button = Gtk.Button(label=self.t("dialog.cancel"))
+        self.cancel_button.connect("clicked", lambda _b: self.close())
+        header.pack_start(self.cancel_button)
+        toolbar.add_top_bar(header)
+        toolbar.set_content(page)
+        self.set_child(toolbar)
+
+    def _saved(self):
         self.close()
 
     def _rename(self):
         self.close()
         self.win._rename_rom_from_ui(self.rom)
 
-    def _on_closed(self, _dialog):
-        self._closed = True
+
+class MetadataPage(_MetadataForm, Adw.NavigationPage):
+    """From Game details: a page of theirs, with a way back (issue 1072).
+
+    libadwaita's own ways back (Escape, Alt+Left, the swipe) would drop the
+    edits without a word, so the page cannot be popped by them; its back
+    button, Escape and Alt+Left, and the pad's Ⓑ (through ``request_back``)
+    ask first when something changed.
+    """
+
+    def __init__(self, details, rom, lookup_runner=None):
+        super().__init__()
+        self.details = details
+        #: The "Discard changes?" question while it is open.
+        self._asking = None
+        page = self._build_form(details.win, rom, lookup_runner)
+        self.set_title(self.t("metadata.title"))
+        self.set_tag("metadata")
+        self.set_can_pop(False)
+        # Nothing is pushed over this page: hidden means it was left.
+        self.connect("hidden", self._on_closed)
+
+        toolbar = Adw.ToolbarView()
+        # A custom theme paints this page like the details (issue 1011).
+        toolbar.add_css_class("game-details-view")
+        header = self._header()
+        header.set_show_back_button(False)
+        self.back_button = Gtk.Button.new_from_icon_name("go-previous-symbolic")
+        self.back_button.set_tooltip_text(self.t("metadata.back"))
+        self.back_button.update_property(
+            [Gtk.AccessibleProperty.LABEL], [self.t("metadata.back")]
+        )
+        self.back_button.connect("clicked", lambda _b: self.request_back())
+        header.pack_start(self.back_button)
+        toolbar.add_top_bar(header)
+        toolbar.set_content(page)
+        self.set_child(toolbar)
+
+        self.back_keys = keys = Gtk.ShortcutController()
+        # Before the dialog's own Escape, which would close the details.
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        back = Gtk.CallbackAction.new(lambda *_a: self._on_back_key())
+        for trigger in ("Escape", "<Alt>Left"):
+            keys.add_shortcut(Gtk.Shortcut.new(Gtk.ShortcutTrigger.parse_string(trigger), back))
+        self.add_controller(keys)
+
+    def _on_back_key(self):
+        """Escape or Alt+Left; while the question is open, its own to answer,
+        and while a field's popover is open (its menu, the emoji chooser),
+        the popover's to close."""
+        if self._asking is not None or self._focus_in_popover():
+            return False
+        self.request_back()
+        return True
+
+    def _focus_in_popover(self):
+        root = self.get_root()
+        widget = root.get_focus() if root is not None else None
+        while widget is not None:
+            if isinstance(widget, Gtk.Popover):
+                return True
+            widget = widget.get_parent()
+        return False
+
+    def request_back(self):
+        """Back to the details, asking first when the edits would be lost."""
+        if self._asking is not None:
+            return self._asking
+        if not self.is_dirty():
+            self._go_back()
+            return None
+        self._asking = dialog = Adw.AlertDialog(
+            heading=self.t("metadata.discard.heading"),
+            body=self.t("metadata.discard.body"),
+        )
+        dialog.add_response("keep", self.t("metadata.discard.keep"))
+        dialog.add_response("discard", self.t("metadata.discard.discard"))
+        dialog.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("keep")
+        dialog.set_close_response("keep")
+        dialog.connect("response", self._on_discard_response)
+        dialog.present(self)
+        return dialog
+
+    def _on_discard_response(self, _dialog, response):
+        self._asking = None
+        if response == "discard":
+            self._go_back()
+
+    def _go_back(self):
+        self.details.navigation.pop()
+
+    def _saved(self):
+        self._go_back()
+        self.details.refresh_hero()
+
+    def _rename(self):
+        # As the details' own Rename row does: they close, the rename opens.
+        self.details.close()
+        self.win._rename_rom_from_ui(self.rom)

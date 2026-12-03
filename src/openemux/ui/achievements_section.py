@@ -2,8 +2,9 @@
 
 What RetroAchievements has for the game and what the user unlocked in it.
 The details are the game's hub (issue 1040), so the section stays short: a
-progress bar with the count and points under it, one row of a few badges
-(the latest unlocks first, then locked ones) and "See All", which pushes the
+progress bar with the count and points under it, one row of as many badges
+as fit its width (the latest unlocks first, then locked ones; issue 1072)
+and "See All", which pushes the
 whole list onto a page of its own inside the dialog: one row per achievement
 (badge, title, description, points, unlock date or "Locked", hardcore said
 out loud), with the refresh button in its header.
@@ -18,7 +19,8 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk
+gi.require_version("Graphene", "1.0")
+from gi.repository import Adw, Graphene, Gsk, Gtk
 
 from openemux.core import achievements_sync
 from openemux.ui.icons import TROPHY_ICON
@@ -27,9 +29,17 @@ from openemux.ui.library_achievements import compact_badges, format_date, unlock
 #: A badge beside its row, in pixels (RetroAchievements' are 64).
 BADGE_SIZE = 44
 
-#: How many badges the section shows side by side: six fit the dialog at
-#: its narrowest.
-COMPACT_BADGES = 6
+#: The least room between two badges in the section's row.
+BADGE_GAP = 6
+
+#: The most badges the section's row can hold: as many as fit the 524 px the
+#: details' 560 px clamp leaves inside its margins (issue 1072). Fewer show
+#: when the dialog is narrower.
+MAX_BADGES = 10
+
+#: Between the section's parts (progress, badges, See All): the gap
+#: libadwaita leaves between a group's elements.
+SECTION_SPACING = 12
 
 #: Opening the dialog refreshes a list older than this.
 STALE_SECONDS = 5 * 60
@@ -46,6 +56,75 @@ def _badge_holder():
     holder.add_css_class("achievement-badge")
     holder.append(badge)
     return holder
+
+
+def badge_slots(width, count, size=BADGE_SIZE, gap=BADGE_GAP):
+    """The x of each badge that fits whole in ``width`` (issue 1072).
+
+    As many of ``count`` as fit with at least ``gap`` between them. When the
+    row is full, the first sits flush left, the last flush right and the
+    leftover is spread between them, so the row ends at the group's edge
+    with no partial badge; a game with fewer badges than that keeps them
+    side by side from the left.
+    """
+    width, count = int(width), int(count)
+    if width < size or count <= 0:
+        return []
+    fits = (width + gap) // (size + gap)
+    if count < fits:
+        return [index * (size + gap) for index in range(count)]
+    if fits == 1:
+        return [0]
+    step = (width - size) / (fits - 1)
+    return [round(index * step) for index in range(fits)]
+
+
+class BadgeStrip(Gtk.Widget):
+    """The section's row of badges: the ones that fit, edge to edge.
+
+    Placed at allocation, so the count follows the dialog's width with no
+    rebuild; the badges that do not fit are kept, unshown.
+    """
+
+    __gtype_name__ = "OpenEmuxAchievementBadgeStrip"
+
+    def __init__(self):
+        super().__init__()
+        self.add_css_class("achievements-badge-strip")
+        self.set_hexpand(True)
+        self.badges = []
+
+    def append(self, child):
+        child.set_parent(self)
+        self.badges.append(child)
+
+    def shown(self):
+        """The badges on screen at the last allocation."""
+        return [badge for badge in self.badges if badge.get_child_visible()]
+
+    def do_measure(self, orientation, for_size):
+        size = BADGE_SIZE if self.badges else 0
+        return size, size, -1, -1
+
+    def do_size_allocate(self, width, height, baseline):
+        slots = badge_slots(width, len(self.badges))
+        top = max(0, (height - BADGE_SIZE) // 2)
+        for index, badge in enumerate(self.badges):
+            fits = index < len(slots)
+            badge.set_child_visible(fits)
+            if fits:
+                # Measured first: GTK warns about a child allocated unmeasured.
+                badge.measure(Gtk.Orientation.HORIZONTAL, -1)
+                badge.measure(Gtk.Orientation.VERTICAL, BADGE_SIZE)
+                where = Graphene.Point()
+                where.init(slots[index], top)
+                badge.allocate(BADGE_SIZE, BADGE_SIZE, -1, Gsk.Transform().translate(where))
+
+    def do_dispose(self):
+        for badge in self.badges:
+            badge.unparent()
+        self.badges = []
+        Gtk.Widget.do_dispose(self)
 
 
 def _summary(t, detail):
@@ -127,7 +206,6 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
 
         # The progress first, the count and points under it.
         self.progress = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.progress.set_margin_bottom(6)
         self.bar = Gtk.ProgressBar()
         self.bar.add_css_class("achievements-details-bar")
         self.progress.append(self.bar)
@@ -180,11 +258,18 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
         text, fraction = _summary(self.t, detail)
         self.summary_label.set_label(text)
         self.bar.set_fraction(fraction)
-        self._add(self.progress)
+        # One box in this order: the group puts its rows (See All) in a
+        # boxed list above any other widget, which glued the bar under See
+        # All (issue 1072). Progress, badges, then See All, a group's gap
+        # apart.
+        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SECTION_SPACING)
+        parent = self.progress.get_parent()
+        if parent is not None:
+            parent.remove(self.progress)
+        self.content.append(self.progress)
 
-        strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        strip.add_css_class("achievements-badge-strip")
-        shown = compact_badges(items, COMPACT_BADGES)
+        self.strip = strip = BadgeStrip()
+        shown = compact_badges(items, MAX_BADGES)
         for item in shown:
             holder = _badge_holder()
             when = unlocked_at(item)
@@ -199,7 +284,7 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
             holder.update_property([Gtk.AccessibleProperty.LABEL], [label])
             strip.append(holder)
             self.badges.append(holder)
-        self._add(strip)
+        self.content.append(strip)
 
         total = int(detail.get("total") or len(items))
         self.see_all_row = Adw.ActionRow(
@@ -208,7 +293,12 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
         self.see_all_row.set_activatable(True)
         self.see_all_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
         self.see_all_row.connect("activated", lambda _r: self.open_list())
-        self._add(self.see_all_row)
+        see_all = Gtk.ListBox()
+        see_all.add_css_class("boxed-list")
+        see_all.set_selection_mode(Gtk.SelectionMode.NONE)
+        see_all.append(self.see_all_row)
+        self.content.append(see_all)
+        self._add(self.content)
         self._load_badges(shown)
 
     def open_list(self):

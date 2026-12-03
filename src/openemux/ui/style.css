@@ -528,10 +528,6 @@ button.controller-target.current.lit {
     opacity: 0.55;
 }
 
-.achievements-badge-strip {
-    margin: 6px 0;
-}
-
 .sidebar-menu-button {
     padding: 2px;
     min-width: 24px;

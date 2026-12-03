@@ -727,6 +727,7 @@ TOOLS = (
         "Change one or more app settings.",
         {
             "start_games_fullscreen": {"type": "boolean"},
+            "click_opens_details": {"type": "boolean"},
             "translucent_game_bar": {"type": "boolean"},
             "auto_resume": {"type": "boolean"},
             "show_tips": {"type": "boolean"},

@@ -427,6 +427,31 @@ class TheStartFullscreenSettingTests(_ConfigCase):
         for stored, expected in (("yes", True), (1, True), (0, False)):
             self.config.config["ui"]["start_games_fullscreen"] = stored
             self.assertIs(self.config.get_ui_settings()["start_games_fullscreen"], expected)
+class TheClickOpensDetailsSettingTests(_ConfigCase):
+    """A click on a game opens its details by default (issue 1072)."""
+
+    def test_it_starts_on(self):
+        self.assertIs(self.config.get_click_opens_details(), True)
+        self.assertIs(self.config.get_ui_settings()["click_opens_details"], True)
+
+    def test_it_is_stored_in_the_file(self):
+        self.assertIs(self.config.set_click_opens_details(0), False)
+        self.assertIs(self.config.get_click_opens_details(), False)
+        reloaded = ConfigManager(self.tmp / "config.yaml")
+        self.assertIs(reloaded.get_click_opens_details(), False)
+        self.assertIs(reloaded.get_ui_settings()["click_opens_details"], False)
+
+    def test_a_hand_edited_value_comes_back_a_bool(self):
+        for stored, expected in (("yes", True), (1, True), (0, False), ("", False)):
+            self.config.config["ui"]["click_opens_details"] = stored
+            self.assertIs(self.config.get_click_opens_details(), expected)
+
+    def test_a_config_without_the_key_reads_on(self):
+        self.config.config["ui"].pop("click_opens_details", None)
+        self.assertIs(self.config.get_click_opens_details(), True)
+        self.assertIs(self.config.get_ui_settings()["click_opens_details"], True)
+
+
 class TheBezelSettingsTests(_ConfigCase):
     """One bezel per 4:3 console, none by default (issue #507)."""
 

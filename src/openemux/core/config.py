@@ -449,6 +449,8 @@ DEFAULT_CONFIG = {
         "translucent_game_bar": False,
         # Games open filling the screen instead of in a window (issue #505).
         "start_games_fullscreen": False,
+        # A click on a game opens its details; off, it plays (issue 1072).
+        "click_opens_details": True,
         # The couch layout: whether OpenEmux opens in it, and how big its
         # text is drawn, as a percentage of the design's.
         "big_picture": {"start": False, "text_size": 100},
@@ -983,6 +985,7 @@ class ConfigManager:
             "theme": normalize_theme(ui.get("theme", DEFAULT_THEME)),
             "translucent_game_bar": bool(ui.get("translucent_game_bar", False)),
             "start_games_fullscreen": bool(ui.get("start_games_fullscreen", False)),
+            "click_opens_details": bool(ui.get("click_opens_details", True)),
         }
 
     def set_theme(self, theme):
@@ -1333,6 +1336,17 @@ class ConfigManager:
         ui = self.config.setdefault("ui", {})
         ui["controller_glyphs"] = str(family or "auto")
         self.save_config()
+
+    def get_click_opens_details(self):
+        """Whether a click on a game opens its details rather than playing it
+        (issue 1072). Read at every click, so a change needs no rebuild."""
+        return bool(self.config.get("ui", {}).get("click_opens_details", True))
+
+    def set_click_opens_details(self, enabled):
+        ui = self.config.setdefault("ui", {})
+        ui["click_opens_details"] = bool(enabled)
+        self.save_config()
+        return ui["click_opens_details"]
 
     def get_swap_confirm_cancel(self):
         return bool(self.config.get("ui", {}).get("swap_confirm_cancel", False))

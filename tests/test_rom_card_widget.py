@@ -741,15 +741,54 @@ class ClickingACardTests(_CardCase):
         self.assertEqual(self.grid._pending_open, 0)
         launch.assert_not_called()
 
-    def test_a_double_click_plays_once_and_opens_nothing(self):
+    def test_a_double_click_opens_the_details_once_and_never_plays(self):
+        # Issue 1072: with "Clicking a game opens its details" on, the
+        # second click opens them at once instead of starting the game.
         with mock.patch.object(self.win.game, "launch") as launch, \
                 mock.patch.object(self.win, "open_game_details") as open_details:
             self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+            self.assertTrue(self.grid._pending_open)
+            self.card._on_press(self._gesture(), 2, 1.0, 2.0)
             self.card.on_click(self._gesture(), 2, 1.0, 2.0)
             self.assertEqual(self.grid._pending_open, 0)
             self._settle(lambda: False, seconds=0.05)
+        open_details.assert_called_once_with(self.entry.rom)
+        launch.assert_not_called()
+
+    def test_a_third_click_of_the_same_burst_opens_nothing_more(self):
+        with mock.patch.object(self.win.game, "launch") as launch, \
+                mock.patch.object(self.win, "open_game_details") as open_details:
+            self.card.on_click(self._gesture(), 3, 1.0, 2.0)
+        open_details.assert_not_called()
+        launch.assert_not_called()
+
+    def test_with_the_setting_off_a_click_plays_and_a_double_click_plays_once(self):
+        self.win.config_manager.set_click_opens_details(False)
+        with mock.patch.object(self.win.game, "launch") as launch, \
+                mock.patch.object(self.win, "open_game_details") as open_details:
+            self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+            self.assertEqual(self.grid._pending_open, 0)
+            launch.assert_called_once()
+            self.card.on_click(self._gesture(), 2, 1.0, 2.0)
+            self._settle(lambda: False, seconds=0.05)
         launch.assert_called_once()
         open_details.assert_not_called()
+
+    def test_the_setting_is_read_at_every_click(self):
+        with mock.patch.object(self.win.game, "launch") as launch, \
+                mock.patch.object(self.win, "open_game_details"):
+            self.win.config_manager.set_click_opens_details(False)
+            self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+            launch.assert_called_once()
+            self.win.config_manager.set_click_opens_details(True)
+            self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+            self.assertTrue(self.grid._pending_open)
+            self.grid.cancel_pending_open()
+        launch.assert_called_once()
+
+    def test_without_a_setting_to_ask_a_click_opens_the_details(self):
+        self.card.ctx.click_opens_details = None
+        self.assertTrue(self.card._click_opens_details())
 
     def test_the_second_press_drops_the_open_before_its_release(self):
         # A second press held past the double-click time must not let the
@@ -788,7 +827,9 @@ class ClickingACardTests(_CardCase):
             self.grid._on_unmap()
         cancel.assert_called_once_with()
 
-    def test_the_play_icon_on_the_cover_plays_at_once(self):
+    def test_the_play_icon_on_the_cover_opens_the_details_too(self):
+        # Issue 1072: the icon sits in the middle of the hovered cover, where
+        # most clicks land; it was how games still started on a click.
         self.card._on_hover_enter(None, 0, 0)
         self._settle(lambda: self.card.play_icon.get_mapped(), seconds=0.5)
         if not self.card.play_icon.get_mapped():
@@ -798,15 +839,12 @@ class ClickingACardTests(_CardCase):
         x = bounds.get_x() + bounds.get_width() / 2
         y = bounds.get_y() + bounds.get_height() / 2
         with mock.patch.object(self.win.game, "launch") as launch, \
-                mock.patch.object(self.win, "open_game_details") as open_details:
+                mock.patch.object(self.win, "open_game_details") as open_details, \
+                mock.patch.object(grid_module, "double_click_time_ms", return_value=5):
             self.card.on_click(self._gesture(), 1, x, y)
-        launch.assert_called_once()
-        open_details.assert_not_called()
-        self.assertFalse(self.card._on_play_icon(-50.0, -50.0))
-
-    def test_the_play_icon_is_no_target_while_it_is_hidden(self):
-        self.card.play_overlay.set_visible(False)
-        self.assertFalse(self.card._on_play_icon(1.0, 2.0))
+            self._settle(lambda: open_details.called)
+        open_details.assert_called_once_with(self.entry.rom)
+        launch.assert_not_called()
 
     def test_without_an_open_callback_a_click_launches_as_before(self):
         self.card.on_open_callback = None
