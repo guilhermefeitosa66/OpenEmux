@@ -1870,13 +1870,15 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:**
   1. Press `Ctrl+Up` twice, then `Ctrl+Down` once.
   2. Right-click the topmost console row and read the menu.
-  3. Open Settings → Library → "Console Order" and use the arrows, then "Restore default order".
+  3. Open Settings → Library → "Console Order", Tab to a console row and press `Alt+Down`, then use
+     its "⋮" menu; then "Restore default order".
 - **Expected:** Step 1 moves the console and **keeps the focus on it**, and it stops at the top of
   the consoles rather than climbing above "All", "Favorites" or the playlists. Drag-and-drop is
   unusable with a keyboard or a gamepad and both drive this sidebar, so the keyboard path is not
   optional (issue #386). Step 2 offers "Move up" / "Move down", and the topmost console is offered
   only "Move down" — an entry that can only do nothing is worse than no entry. Step 3 shows the
-  same order, edits it, and the sidebar follows immediately with no restart and no rescan;
+  same order, edits it (no up/down arrows any more: a drag handle, `Alt+Up`/`Alt+Down` and the row
+  menu, issue 1048, RT-1366), and the sidebar follows immediately with no restart and no rescan;
   "Restore default order" brings back the `SYSTEMS` order.
 - **Check:** a screenshot per step; `ui.console_order` after step 3 is `[]`; suite file
   `tests/test_console_order.py`.
@@ -21729,3 +21731,58 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
   (wheel down) over the grid, a `make devbox-shot` after each; `tests/test_window.py`
   (`CtrlWheelZoomTests`, `test_the_shortcuts_window_lists_the_zoom_gestures`) and
   `tests/test_library_view.py` (`CtrlScrollZoomTests`); the touchpad is human only.
+
+### RT-1366 — Consoles are put in order in Preferences by drag, keys or the row menu
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its seeded library (three or more consoles); Settings →
+  Library → "Console Order".
+- **Steps:**
+  1. Look at the rows of "Console Order".
+  2. Drag the last console by its grip and hold it over the upper half of the second row; release.
+  3. Restart the app and open Settings → Library again.
+  4. Tab to a console row; press `Alt+Up` twice, then `Alt+Down` once; press `Alt+Up` on the
+     first row.
+  5. Open the "⋮" menu of the first row, of a middle row and of the last row; choose "Move to
+     Bottom" on the first.
+  6. Start a drag and press `Esc`; start another and drop it outside the list.
+  7. Drag a row towards the bottom edge of the dialog.
+  8. Switch to the dark style; narrow the dialog to about 360 px.
+- **Expected:** 1: every row starts with a grip (six dots) and ends with a "⋮" button; no up/down
+  arrows (issue 1048). 2: while dragging, the row dims, a copy of it follows the pointer and a blue
+  line on the second row's top edge shows where it lands; on release it is second, and the sidebar
+  shows the new order at once. 3: the order is kept. 4: the console moves one place per key and
+  keeps the focus; `Alt+Up` on the first row does nothing. With a screen reader, each move is read as
+  "<console>, position <n> of <count>". 5: the first row offers only "Move Down" and "Move to
+  Bottom", the last only "Move to Top" and "Move Up", a middle one all four; "Move to Bottom" puts
+  the console last. 6: nothing changes, no dimmed row or line is left. 7: the page scrolls while the
+  pointer stays near the edge. 8: grip, text and "⋮" stay readable and nothing is clipped.
+- **Check:** `make devbox-xdo CMD='mousemove X Y mousedown 1 mousemove X Y2 mouseup 1'` over the
+  grip, a `make devbox-shot WIN=1` mid-drag and after; `ui.console_order` in the container's
+  `config.yaml` after steps 2, 4 and 5; the log has one `preferences reorder: console=<id>
+  before=<id>` line per drop. Suite: `tests/test_reorderable_rows.py`, `tests/test_preferences.py`
+  (`TheConsoleOrderRowsTests`).
+- **Restore:** "Restore default order".
+
+### RT-1367 — Artwork providers are reordered by drag, keys or the row menu
+- **Area:** Covers
+- **Mode:** AUTO-UI
+- **Preconditions:** App running; Settings → Library → "Artwork Providers" with its three
+  providers; network for step 4.
+- **Steps:**
+  1. Look at the provider rows.
+  2. Drag "OpenEmux mirror" by its grip onto the upper half of the first row; release. Click its
+     switch, then its "⋮".
+  3. Restart the app and open the same group.
+  4. Open a game's artwork manager, "Search by name".
+  5. Focus "OpenEmux mirror" and press `Alt+Down` until it stops; use "Move to Top" on
+     "libretro thumbnails".
+- **Expected:** 1: grip at the start; switch and "⋮" at the end; no up/down arrows (issue 1048).
+  2: the mirror becomes first with its switch unchanged; after the drag a plain click still flips
+  the switch and opens the menu. 3: the order and the switches are kept. 4: the mirror's results
+  come first. 5: the mirror ends last; "libretro thumbnails" goes first. An older config keeps its
+  provider order on the first start of this version.
+- **Check:** `covers.sync.providers` in the container's `config.yaml` after steps
+  2, 3 and 5; a `make devbox-shot WIN=1` after step 2. Suite: `tests/test_reorderable_rows.py`,
+  `tests/test_preferences.py` (`TheArtworkProviderRowsTests`).
+- **Restore:** Put the providers back as libretro thumbnails, ScreenScraper, OpenEmux mirror, all on.
