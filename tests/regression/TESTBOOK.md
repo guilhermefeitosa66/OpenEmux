@@ -22189,6 +22189,38 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   engine's own short notices during the game may stay in English).
 - **Check:** human only.
 
+### RT-1397 — Play and "Play together" both show and both take a tap (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A SNES game never played (no Resume point), on a phone; then the phone turned
+  to landscape; then, if available, a tablet or a foldable half-open on a table.
+- **Steps:**
+  1. Open the game's page.
+  2. Press "Play"; back in the library, open the page again and press "Play together".
+  3. Repeat 1 in landscape and on the tablet or the half-open foldable.
+- **Expected:** 1: "Play" (the accent button) is shown whole, with "Play together" right under it,
+  a small gap between them; neither covers the other. 2: "Play" starts the game alone; "Play
+  together" starts hosting (the waiting panel, or the Wi-Fi toast). 3: the same stack on every
+  layout.
+- **Check:** human only; `PlayButtonsInstrumentedTest` in the Android repository (on a device:
+  `./gradlew connectedDebugAndroidTest`).
+
+### RT-1398 — The in-game menu's header reads normally in a game together (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones, in a game together (SNES with Snes9x); the phones in
+  Português (Brasil), then in Deutsch.
+- **Steps:**
+  1. On each phone, press the menu button during the game.
+  2. Turn the phone to landscape and open the menu again; repeat on a tablet if available.
+- **Expected:** 1: the menu's header shows the cartridge, the game's title on one line, the
+  subtitle ("Jogando agora · Snes9x") on one line under it, and the badge ("Jogando junto ·
+  Jogador 1", or "Jogador 2" on the other phone) on a line of its own under the subtitle, with the
+  close button at the end. No text runs one letter per line; a text too long for the width ends in
+  "…". 2: the same in landscape and on the tablet.
+- **Check:** human only; `PauseHeaderInstrumentedTest` in the Android repository (on a device:
+  `./gradlew connectedDebugAndroidTest`).
+
 ## Playing together on the same network (issue 1075)
 
 ### RT-1390 — "Play together" shows the address and a one-time code
