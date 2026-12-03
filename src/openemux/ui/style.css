@@ -678,3 +678,17 @@ button.controller-target.current.lit {
 .cheat-row .subtitle {
   font-family: monospace;
 }
+
+/* Playing together (issue 1075): the one-time code reads as code, in two
+   groups, and a joiner that failed the check is a warning box. */
+row.netplay-code .subtitle {
+  font-family: monospace;
+  font-size: 1.5em;
+  font-weight: bold;
+  letter-spacing: 0.15em;
+}
+.netplay-notice {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: alpha(@warning_bg_color, 0.2);
+}

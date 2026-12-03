@@ -163,6 +163,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.config_manager = application.config_manager
         self.locale = self.config_manager.get_locale()
         self._share_coordinator = None
+        #: Playing together (issue 1075), made on first use.
+        self._netplay_coordinator = None
         self.set_title("OpenEmux")
         self._setup_window_icon()
         self.set_default_size(*self._default_window_size())
@@ -1971,6 +1973,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Only entries about the app itself; receiving games sits in the
         # Import button's menu.
         app_section = Gio.Menu()
+        # Playing together on the same network (issue 1075).
+        app_section.append(self.t("netplay.menu.join"), "win.join-game")
         app_section.append(self.t("menu.big_picture"), "win.big-picture")
         app_section.append(self.t("menu.preferences"), "win.preferences")
         app_section.append(self.t("menu.shortcuts"), "win.shortcuts")
@@ -1999,6 +2003,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             ("about", lambda *_: self._show_about(), None),
             ("report-bug", lambda *_: self.show_bug_report(), None),
             ("receive-games", lambda *_: self.receive_games(), None),
+            ("join-game", lambda *_: self.join_game(), None),
             ("search", lambda *_: self._toggle_search(), ["<Ctrl>f"]),
             ("rescan", lambda *_: self._on_refresh_clicked(None), ["F5", "<Ctrl>r"]),
             ("import", lambda *_: self.imports.open_picker(), ["<Ctrl>o"]),
@@ -2774,6 +2779,28 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def receive_games(self):
         self.share.open_receive()
+
+    # -- Playing together (issue 1075) -----------------------------------
+
+    @property
+    def netplay(self):
+        """The coordinator of playing together, made on first use."""
+        if self._netplay_coordinator is None:
+            from openemux.ui.netplay_coordinator import NetplayCoordinator
+            self._netplay_coordinator = NetplayCoordinator(self)
+        return self._netplay_coordinator
+
+    def can_play_together(self, rom):
+        """Is "Play together" offered on ``rom``? Asked by every context menu,
+        so it does not make the coordinator."""
+        from openemux.core.netplay import console_allowed
+        return bool(rom.get("path")) and console_allowed(rom.get("console"))
+
+    def play_together(self, rom):
+        self.netplay.host(rom)
+
+    def join_game(self):
+        self.netplay.join()
 
     def _target_roms_for(self, rom):
         """The roms an action applies to: the selection if it holds ``rom``."""

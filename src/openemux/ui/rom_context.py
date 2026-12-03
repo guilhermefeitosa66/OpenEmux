@@ -122,6 +122,9 @@ class RomContextMenuServices:
         start_fresh = self._start_fresh_entry(rom)
         if start_fresh is not None:
             entries.append(start_fresh)
+        together = self._play_together_entry(rom)
+        if together is not None:
+            entries.append(together)
         core = self._core_submenu(rom)
         if core is not None:
             entries.append(core)
@@ -356,6 +359,17 @@ class RomContextMenuServices:
             self.win.t("context.start_fresh"),
             (lambda r=rom: self.win.game.launch(r, resume=False)),
             "view-refresh-symbolic",
+        )
+
+    def _play_together_entry(self, rom):
+        """Two players on the same network (issue 1075), on the consoles it works for."""
+        can = getattr(self.win, "can_play_together", None)
+        if can is None or not can(rom):
+            return None
+        return (
+            self.win.t("netplay.menu.play_together"),
+            (lambda r=rom: self.win.play_together(r)),
+            "system-users-symbolic",
         )
 
     def _shader_submenu(self, rom):
