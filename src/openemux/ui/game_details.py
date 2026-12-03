@@ -70,7 +70,12 @@ class GameDetailsDialog(Adw.Dialog):
         body.set_margin_bottom(24)
         body.set_margin_start(18)
         body.set_margin_end(18)
+        self.body = body
         body.append(self._build_hero())
+        # The save states right under Play: after it, they are what people
+        # look for first (issue 1072).
+        self.states_group = self._build_states()
+        body.append(self.states_group)
         # RetroAchievements (issue 1026), only while the library shows them.
         self.achievements_group = None
         if win.achievements.enabled():
@@ -84,8 +89,6 @@ class GameDetailsDialog(Adw.Dialog):
             body.append(self.achievements_group)
         self.settings_group = self._build_settings()
         body.append(self.settings_group)
-        self.states_group = self._build_states()
-        body.append(self.states_group)
         body.append(self._build_artwork())
         self.collections_group = self._build_collections()
         body.append(self.collections_group)
@@ -160,7 +163,10 @@ class GameDetailsDialog(Adw.Dialog):
         self.play_button.add_css_class("pill")
         self.play_button.connect("clicked", self._on_play)
         buttons.append(self.play_button)
-        self.favorite_button = Gtk.Button()
+        # An icon beside the label, like the dialog's other actions: the
+        # star the card and the context menu use (issue 1072).
+        self.favorite_content = Adw.ButtonContent()
+        self.favorite_button = Gtk.Button(child=self.favorite_content)
         self.favorite_button.add_css_class("pill")
         self.favorite_button.connect("clicked", self._on_favorite)
         buttons.append(self.favorite_button)
@@ -172,7 +178,10 @@ class GameDetailsDialog(Adw.Dialog):
     def _sync_favorite(self):
         is_favorite = self.win._is_favorite_rom(self.rom)
         key = "context.favorite.remove" if is_favorite else "context.favorite.add"
-        self.favorite_button.set_label(self.t(key))
+        self.favorite_content.set_label(self.t(key))
+        self.favorite_content.set_icon_name(
+            "starred-symbolic" if is_favorite else "non-starred-symbolic"
+        )
 
     def _on_play(self, _button):
         self.win.on_launch_game(self.rom)

@@ -527,10 +527,8 @@ button.controller-target.current.lit {
 .achievement-badge.achievement-badge-locked {
     opacity: 0.55;
 }
+>>>
 
-.achievements-badge-strip {
-    margin: 6px 0;
-}
 
 .sidebar-menu-button {
     padding: 2px;
