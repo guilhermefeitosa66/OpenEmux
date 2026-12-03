@@ -146,8 +146,8 @@ class CacheTests(unittest.TestCase):
     def test_a_refresh_writes_once_at_its_end(self):
         # Issue 1050: every change used to rewrite the whole file.
         self.known()
+        self.cache.set_index(7, {"aa": 10}, {10: 24}, now=50)
         with mock.patch.object(self.cache, "save", wraps=self.cache.save) as save:
-            self.cache.set_index(7, {"aa": 10}, {10: 24}, now=50)
             self.cache.set_progress({10: {"total": 24, "awarded": 3}}, now=60)
             self.cache.set_details(10, {"total": 24, "awarded": 3}, now=60)
             save.assert_not_called()
@@ -155,6 +155,11 @@ class CacheTests(unittest.TestCase):
             self.cache.save_if_dirty()
         save.assert_called_once()
         self.assertEqual(AchievementsCache(self.file).progress_for("/roms/a.nes").awarded, 3)
+
+    def test_a_consoles_game_list_is_written_as_it_arrives(self):
+        # Slow to fetch and rare: closing mid-refresh must not lose it.
+        self.cache.set_index(7, {"aa": 10}, {10: 24}, now=50)
+        self.assertIsNotNone(AchievementsCache(self.file).index_age(7, 60))
 
     def test_a_new_hash_alone_is_worth_a_write(self):
         self.cache.remember_hash("/roms/z.nes", 7, (1, 2), "zz")

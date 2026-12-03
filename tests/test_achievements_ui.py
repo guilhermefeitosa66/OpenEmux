@@ -347,6 +347,19 @@ class CardTests(_Case):
         self.assertEqual(changed.achievements_label.get_label(), "3/3")
         self.assertFalse(changed.achievements_stale())
 
+    def test_signing_out_takes_the_pills_off_every_page(self):
+        # Issue 1050: console pages off screen keep their cards now.
+        self.sign_in()
+        self.win._reload_current_page()
+        grid = self.show_with_cards("SFC")
+        self.win.sidebar.select("FC")
+        self.pump()
+        card = self.cards(grid)[self.sfc["path"]]
+        self.assertTrue(card.achievements_pill.get_visible())
+        self.store.sign_out()
+        self.ach.account_changed()
+        self.assertFalse(card.achievements_pill.get_visible())
+
     def test_an_empty_set_shows_no_pill(self):
         self.sign_in()
         grid = self.show_with_cards("SFC")

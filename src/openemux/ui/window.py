@@ -1253,9 +1253,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         changes so both stay honest.
         """
         scope_label = self.sidebar.label_for(self._current_scope())
-        # Everything the menu is built from. A console click used to rebuild
-        # the whole popover, zoom stepper included, even between two pages
-        # that show the very same menu (issue 1050).
+        # Everything the menu is built from (issue 1050). Every layout change
+        # and every account change asks for a rebuild, and most of them would
+        # build the very same popover, zoom stepper included. A click on
+        # another page still rebuilds it: its heading names the page.
         key = (
             scope_label,
             self.locale,

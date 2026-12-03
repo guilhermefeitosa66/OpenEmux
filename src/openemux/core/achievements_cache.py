@@ -152,7 +152,9 @@ class AchievementsCache:
                 "hashes": {str(k): int(v) for k, v in hashes.items()},
                 "totals": {str(k): int(v) for k, v in totals.items()},
             }
-            self._changed(save=False)
+            # Written as it arrives: a console's list is slow to fetch, rare
+            # (kept for days), and lost with the app closed mid-refresh.
+            self._changed()
 
     def game_id_for(self, rom_path):
         """The RetroAchievements game a ROM is, or None (unknown or no set)."""
