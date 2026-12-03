@@ -35,6 +35,11 @@ NAMED_COLORS = {
     "window_bg": ("window_bg_color",),
     "sidebar_bg": ("sidebar_bg_color", "secondary_sidebar_bg_color"),
     "headerbar_bg": ("headerbar_bg_color",),
+    # Text views, lists and other ``.view`` widgets (issue 1060): libadwaita
+    # paints them in the library's own color, and without this their text
+    # took the theme's ink on the base's background (the metadata notes, the
+    # cheat codes and the log, light text on white on a light base).
+    "library_bg": ("view_bg_color",),
     "card_bg": ("card_bg_color",),
     "popover_bg": ("popover_bg_color", "dialog_bg_color"),
     "text_primary": (
@@ -113,12 +118,18 @@ _CARD_SELECTORS = (
     ".card, .boxed-list, list.boxed-list, .rom-card, popover > contents, "
     ".game-details-view .card"
 )
-_SMALL_RADIUS_SELECTORS = "button, entry, .navigation-sidebar > row, .rom-row"
+#: Pill and round buttons keep their shape (issue 1060): Play, the card's
+#: badges, the controller drawing's targets.
+_SMALL_RADIUS_SELECTORS = (
+    "button:not(.pill):not(.circular):not(.controller-target), entry, "
+    ".navigation-sidebar > row, .rom-row"
+)
 _COVER_SELECTORS = ".rom-cover, .rom-cover-backdrop"
 _BORDER_SELECTORS = ".card, .boxed-list, list.boxed-list, .rom-cover"
 _SHADOW_SELECTORS = ".card, .rom-cover"
 _SIDEBAR_ICONS = ".navigation-sidebar image"
-_TOOLBAR_ICONS = "headerbar image"
+#: The Table's header strip is a toolbar too (issue 1060): its sort arrows.
+_TOOLBAR_ICONS = "headerbar image, .table-columns image"
 
 
 def _variable(name):
@@ -180,6 +191,10 @@ def _shape_rules(clean, effective):
             f"padding-top: {_scaled(6, density)}px; padding-bottom: {_scaled(6, density)}px; }}"
         )
         rules.append(f".rom-card {{ padding: {_scaled(8, density)}px; }}")
+        # A Table row is a card laid sideways, wider than tall (issue 1060).
+        rules.append(
+            f".rom-row {{ padding: {_scaled(6, density)}px {_scaled(10, density)}px; }}"
+        )
         rules.append(f"headerbar {{ min-height: {_scaled(47, density)}px; }}")
     return rules
 

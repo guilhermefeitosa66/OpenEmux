@@ -170,7 +170,10 @@ flowboxchild:focus-visible {
     font-style: italic;
 }
 
-/* ===== Play Overlay ===== */
+/* ===== Play Overlay =====
+   The overlays on a cover (this layer, the star and menu discs, the
+   achievements pill and bar) sit on whatever picture the game has, so they
+   keep their own black and white and never follow the theme (issue 1060). */
 .play-overlay {
     background-color: alpha(black, 0.55);
     border-radius: 8px;
@@ -455,10 +458,27 @@ button.controller-target.current.lit {
     background-color: alpha(black, 0.75);
 }
 
+/* On a Table row the buttons sit on the row, not on art (issue 1060): flat,
+   in the row's own text color, so they read on any theme. */
+.rom-row .rom-menu-button,
+.rom-row .rom-menu-button.favorite-badge {
+    background-color: transparent;
+    color: inherit;
+}
+
+.rom-row .rom-menu-button:hover {
+    background-color: alpha(currentColor, 0.12);
+}
+
+.rom-row .rom-menu-button.favorite-badge.favorite-on,
+.rom-row .rom-menu-button.favorite-badge:hover {
+    color: #f6c90e;
+}
+
 /* A game with an automatic save state: Play resumes it (issue 910). Bottom
    left of the cover, the one corner nothing else uses. */
 .resume-badge {
-    color: white;
+    color: @accent_fg_color;
     background-color: alpha(@accent_bg_color, 0.9);
     border-radius: 999px;
     padding: 4px;

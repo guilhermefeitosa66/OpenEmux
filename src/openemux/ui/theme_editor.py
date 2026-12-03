@@ -42,12 +42,19 @@ from openemux.core.custom_themes import (
     seed_from_palette,
     warnings_for,
 )
+from openemux.core.library_view import VIEW_MODE_LIST
 from openemux.core.systems import get_system_display_name
 from openemux.ui import theming
 from openemux.ui.cartridge_palettes import PaletteArea
 from openemux.ui.color_picker import ColorPicker
 from openemux.ui.file_dialogs import image_filters
-from openemux.ui.theme_preview import NARROW_PREVIEW_HEIGHT, PREVIEW_HEIGHT, ThemePreview
+from openemux.ui.theme_preview import (
+    LAYOUT_GRID,
+    LAYOUT_TABLE,
+    NARROW_PREVIEW_HEIGHT,
+    PREVIEW_HEIGHT,
+    ThemePreview,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +77,10 @@ PREVIEW_IMAGE_SIDE = 480
 PREVIEW_CONSOLES = ("SFC", "GBA", "MD")
 PREVIEW_CONSOLE_SHORT = "SNES"
 PREVIEW_GAMES = ("Star Pilot", "Cave Run", "Puzzle Tower")
+#: The Table's second column (Release date), one per game.
+PREVIEW_DATES = ("1991", "1994", "1996")
+#: The drawn game's achievements: unlocked, total.
+PREVIEW_ACHIEVEMENTS = (12, 20)
 #: Palette dots beside a palette's name in "Start from a Palette".
 PALETTE_DOTS = 5
 
@@ -709,7 +720,9 @@ class ThemeEditorDialog(Adw.Dialog):
         heading = Gtk.Label(label=t("theme_editor.preview"), xalign=0)
         heading.add_css_class("heading")
         self.preview_column.append(heading)
-        self.preview = ThemePreview(self._preview_labels(), self.draft.effective_values())
+        self.preview = ThemePreview(
+            self._preview_labels(), self.draft.effective_values(), self._preview_layout()
+        )
         self.preview.update_property(
             [Gtk.AccessibleProperty.LABEL], [t("theme_editor.preview")]
         )
@@ -729,6 +742,12 @@ class ThemeEditorDialog(Adw.Dialog):
         self.controls.append(self.error_label)
         return self.body
 
+    def _preview_layout(self):
+        """The library as it is shown now: the Table in list view (issue 1060)."""
+        if getattr(self.win, "_view_mode", None) == VIEW_MODE_LIST:
+            return LAYOUT_TABLE
+        return LAYOUT_GRID
+
     def _preview_labels(self):
         # Console names are names, the same in every language; the games
         # are made up, like the devbox's demo library.
@@ -742,6 +761,14 @@ class ThemeEditorDialog(Adw.Dialog):
             "console": PREVIEW_CONSOLE_SHORT,
             "played": t("theme_editor.preview.played"),
             "play": t("details.play"),
+            "columns": [t("metadata.field.title"), t("metadata.field.release_date")],
+            "dates": list(PREVIEW_DATES),
+            "achievements": t(
+                "achievements.cell.progress",
+                unlocked=PREVIEW_ACHIEVEMENTS[0],
+                total=PREVIEW_ACHIEVEMENTS[1],
+                percent=round(100 * PREVIEW_ACHIEVEMENTS[0] / PREVIEW_ACHIEVEMENTS[1]),
+            ),
         }
 
     def set_narrow(self, narrow):

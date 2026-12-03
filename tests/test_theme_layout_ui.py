@@ -351,7 +351,8 @@ class PreviewDrawingTests(unittest.TestCase):
     LABELS = {
         "title": "Super Nintendo", "consoles": ["A", "B", "C"], "favorites": "Fav",
         "games": ["One", "Two", "Three"], "console": "SNES", "played": "Yesterday",
-        "play": "Play",
+        "play": "Play", "achievements": "1/2 · 50%", "columns": ["Title", "Date"],
+        "dates": ["1991"],
     }
 
     def colors(self, **changes):

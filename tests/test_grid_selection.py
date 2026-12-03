@@ -12,7 +12,10 @@ top edge of a row selects that row, the way a file manager does.
 
 import unittest
 
-from openemux.ui.grid_selection import entries_intersecting
+from unittest import mock
+
+from openemux.ui import grid_selection
+from openemux.ui.grid_selection import band_colors, current_band_colors, entries_intersecting
 
 
 #: Two rows of three 100x100 cards, 20px apart, starting at (10, 10).
@@ -74,6 +77,27 @@ class WhatABandCatchesTests(unittest.TestCase):
 
     def test_nothing_on_screen_catches_nothing(self):
         self.assertEqual(entries_intersecting((0, 0, 1000, 1000), []), [])
+
+
+
+class BandColorTests(unittest.TestCase):
+    """The band's color follows a theme's accent (issue 1060)."""
+
+    def test_libadwaitas_blue_without_an_accent(self):
+        self.assertEqual(band_colors(), ("rgba(53, 132, 228, 0.18)", "rgba(53, 132, 228, 0.75)"))
+        self.assertEqual(band_colors(""), band_colors())
+
+    def test_a_themes_accent(self):
+        self.assertEqual(band_colors("#ffd700"),
+                         ("rgba(255, 215, 0, 0.18)", "rgba(255, 215, 0, 0.75)"))
+
+    def test_the_theme_on_screen(self):
+        paint = grid_selection.theming.Paint(base="light", values={"accent_button_bg": "#00ff00"})
+        with mock.patch.object(grid_selection.theming, "current_paint", return_value=paint):
+            self.assertEqual(current_band_colors(), band_colors("#00ff00"))
+        builtin = grid_selection.theming.Paint()
+        with mock.patch.object(grid_selection.theming, "current_paint", return_value=builtin):
+            self.assertEqual(current_band_colors(), band_colors())
 
 
 if __name__ == "__main__":
