@@ -663,6 +663,9 @@ class LibraryPages:
             # Big Picture keeps its own, which the window routes. Not decided
             # here: a page survives a switch between the two layouts.
             on_open_callback=win.on_grid_open,
+            # Whether that click opens them or plays (issue 1072), asked at
+            # every click: the setting needs no rebuild.
+            click_opens_details=win.config_manager.get_click_opens_details,
         )
         # An incremental filter settles over frames; the title's count and
         # the empty state follow it (issue 906).

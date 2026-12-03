@@ -238,6 +238,7 @@ class CardContext:
         on_artwork_state,
         on_open=None,
         on_cancel_open=None,
+        click_opens_details=None,
     ):
         self.t = t
         self.roms_dir = roms_dir
@@ -298,6 +299,9 @@ class CardContext:
         self.on_open = on_open
         # ``on_cancel_open()``: drop a click still waiting to open them.
         self.on_cancel_open = on_cancel_open
+        # ``click_opens_details()``: the user's choice (issue 1072), read at
+        # every click; without it a click with ``on_open`` opens the details.
+        self.click_opens_details = click_opens_details
 
 
 #: What a card that never drew its achievements has shown: not even "none".
@@ -1436,29 +1440,22 @@ class RomItem(Gtk.Box):
             self.on_toggle_selection(self.entry, ctrl, shift)
         if ctrl or shift:
             return
-        # A plain click opens the game's details (issue 1040); the play icon
-        # on the hovered cover and a double-click still play at once. The
-        # grid owns the timing: it holds a click for the double-click time,
-        # and its launch debounce keeps a double-click from starting the game
+        # "Clicking a game opens its details" (issues 1040, 1072): every
+        # plain click opens them, the play icon on the hovered cover and a
+        # double-click included, so a click never starts a game by accident;
+        # Play is in the details. The grid holds a single click for the
+        # double-click time, so the dialog never appears under the second
+        # click, and opens at once on that second click. Off, a click plays,
+        # and the grid's debounce keeps a double-click from starting the game
         # twice (issue #236).
-        if self.on_open_callback and n_press < 2 and not self._on_play_icon(x, y):
-            self.on_open_callback(rom)
+        if self.on_open_callback and self._click_opens_details():
+            self.on_open_callback(rom, at_once=n_press >= 2)
         elif self.on_launch_callback:
             self.on_launch_callback(rom)
 
-    def _on_play_icon(self, x, y):
-        """Whether ``(x, y)``, in the card's coordinates, is on the play icon."""
-        icon = self.play_icon
-        if not icon.get_mapped():
-            return False
-        ok, bounds = icon.compute_bounds(self)
-        if not ok:  # pragma: no cover -- a mapped child always has bounds
-            return False
-        left, top = bounds.get_x(), bounds.get_y()
-        return (
-            left <= x <= left + bounds.get_width()
-            and top <= y <= top + bounds.get_height()
-        )
+    def _click_opens_details(self):
+        check = self.ctx.click_opens_details
+        return True if check is None else bool(check())
 
     def _sync_accessible_description(self):
         """What a screen reader says for this card (issue 915).

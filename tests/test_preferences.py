@@ -2349,6 +2349,14 @@ class TheSystemPageTests(_PreferencesCase):
         prefs = _built_preferences(self.win)
         self.assertTrue(prefs._auto_resume_row.get_active())
 
+    def test_the_click_opens_details_switch_is_stored(self):
+        # Issue 1072: on by default; the grid asks for it at every click.
+        self.assertTrue(self.prefs._click_opens_details_row.get_active())
+        self.prefs._click_opens_details_row.set_active(False)
+        self.assertFalse(self.config.get_click_opens_details())
+        prefs = _built_preferences(self.win)
+        self.assertFalse(prefs._click_opens_details_row.get_active())
+
     def test_the_start_fullscreen_switch_is_stored(self):
         # Issue #505: windowed by default, read again at the next launch.
         self.assertFalse(self.prefs._start_fullscreen_row.get_active())

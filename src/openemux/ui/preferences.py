@@ -316,6 +316,20 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         folder_group.add(self._import_mode_row)
         page.add(folder_group)
 
+        # What a click on a game does (issue 1072): its details, where Play
+        # is, or the game itself. Read at every click.
+        games_group = Adw.PreferencesGroup(title=self.t("prefs.group.games"))
+        self._click_opens_details_row = Adw.SwitchRow(
+            title=self.t("settings.library.click_opens_details.title"),
+            subtitle=self.t("settings.library.click_opens_details.subtitle"),
+        )
+        self._click_opens_details_row.set_active(self.config.get_click_opens_details())
+        self._click_opens_details_row.connect(
+            "notify::active", self._on_click_opens_details_changed
+        )
+        games_group.add(self._click_opens_details_row)
+        page.add(games_group)
+
         maint_group = Adw.PreferencesGroup(title=self.t("prefs.group.maintenance"))
         scan_row = Adw.ActionRow(
             title=self.t("settings.scan.title"),
@@ -3032,6 +3046,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
     def _on_glyph_family_changed(self, row, *_a):
         self.config.set_controller_glyph_family(self._glyph_families[row.get_selected()])
         self.win.apply_controller_preferences()
+
+    def _on_click_opens_details_changed(self, row, *_a):
+        self.config.set_click_opens_details(row.get_active())
 
     def _on_swap_confirm_changed(self, row, *_a):
         self.config.set_swap_confirm_cancel(row.get_active())

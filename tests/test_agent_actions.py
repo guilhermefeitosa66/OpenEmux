@@ -589,7 +589,8 @@ class SettingsTests(_AgentCase):
             self.patch(self.win, name)
         self.win.big_picture_shell = mock.Mock()
         values = {
-            "start_games_fullscreen": True, "translucent_game_bar": False, "auto_resume": False,
+            "start_games_fullscreen": True, "click_opens_details": False,
+            "translucent_game_bar": False, "auto_resume": False,
             "show_tips": False, "show_welcome_on_startup": False, "check_updates_on_startup": False,
             "download_all_cores": True, "show_all_shaders": True, "gamepad_navigation": False,
             "controller_glyphs": "nintendo", "swap_confirm_cancel": True, "big_picture_start": True,

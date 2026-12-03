@@ -912,6 +912,7 @@ class AgentActions:
         big_picture = cfg.get_big_picture_settings()
         return {
             "start_games_fullscreen": ui["start_games_fullscreen"],
+            "click_opens_details": ui["click_opens_details"],
             "translucent_game_bar": ui["translucent_game_bar"],
             "auto_resume": cfg.get_auto_resume(),
             "show_tips": ui["show_tips"],
@@ -949,6 +950,7 @@ class AgentActions:
         win, cfg = self.win, self.config
         setters = {
             "start_games_fullscreen": cfg.set_start_games_fullscreen,
+            "click_opens_details": cfg.set_click_opens_details,
             "translucent_game_bar": cfg.set_translucent_game_bar,
             "show_welcome_on_startup": cfg.set_show_welcome_on_startup,
             "check_updates_on_startup": cfg.set_update_check_on_startup,

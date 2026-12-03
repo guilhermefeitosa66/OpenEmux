@@ -189,6 +189,7 @@ class RomGrid(Gtk.GridView):
         game_info=None,
         achievements=None,
         on_open_callback=None,
+        click_opens_details=None,
         table_art=None,
         title_chars=None,
         column_widths=None,
@@ -211,9 +212,10 @@ class RomGrid(Gtk.GridView):
         self.band_host = band_host
         self.on_launch_callback = on_launch_callback
         # What a plain click on a card does (issue 1040): the game's details.
-        # Held for the double-click time, so the second click of a double-
-        # click can launch instead; None keeps a click launching.
+        # None keeps a click launching; so does ``click_opens_details()``
+        # answering no, the user's choice read at every click (issue 1072).
         self.on_open_callback = on_open_callback
+        self.click_opens_details = click_opens_details
         self._pending_open = 0
         self.roms_dir = roms_dir
         self.ui_settings = ui_settings or {}
@@ -379,6 +381,7 @@ class RomGrid(Gtk.GridView):
             on_launch=self._launch_rom,
             on_open=self._open_rom if self.on_open_callback else None,
             on_cancel_open=self.cancel_pending_open,
+            click_opens_details=click_opens_details,
             on_toggle_favorite=on_toggle_favorite,
             on_reveal_in_files=on_reveal_in_files,
             on_choose_cover=on_choose_cover,
@@ -1452,8 +1455,8 @@ class RomGrid(Gtk.GridView):
         """
         if rom is None or not self.on_launch_callback:
             return
-        # The second click of a double-click: the details it was about to
-        # open give way to the game (issue 1040).
+        # A key that plays: a click still waiting to open the details gives
+        # way to the game.
         self.cancel_pending_open()
         path = rom.get("path")
         now = GLib.get_monotonic_time()
@@ -1462,19 +1465,21 @@ class RomGrid(Gtk.GridView):
         self._last_activation = (path, now)
         self.on_launch_callback(rom)
 
-    def _open_rom(self, rom):
-        """A plain click: the game's details, once a double-click is ruled out.
+    def _open_rom(self, rom, at_once=False):
+        """A click: the game's details, once a double-click is ruled out.
 
         Opening at once would put the modal dialog under the second click of
-        a double-click, which is the quick way to play (issue 1040). So the
-        click waits for the system's double-click time; a launch in between
-        cancels it, and a click on another game replaces it. The card only
-        calls this for a game it is showing. Big Picture has no double-click
-        to wait for: its click opens its own page at once.
+        a double-click, where it could land on one of its buttons (issues
+        1040, 1072). So a single click waits for the system's double-click
+        time; a key in between cancels it, a click on another game replaces
+        it, and the second click of a double-click (``at_once``) opens them
+        straight away. The card only calls this for a game it is showing.
+        Big Picture has no double-click to wait for: its click opens its own
+        page at once.
         """
         self.cancel_pending_open()
         win = getattr(self.context_services, "win", None)
-        if getattr(win, "_big_picture", False):
+        if at_once or getattr(win, "_big_picture", False):
             self.on_open_callback(rom)
             return
         self._pending_open = GLib.timeout_add(
