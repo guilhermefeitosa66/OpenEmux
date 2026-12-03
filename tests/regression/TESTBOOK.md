@@ -19946,8 +19946,8 @@ import replaced. Save states are not part of it. The runner has no Android devic
   2. Pick "Light", then "Dark", then "System"; `make devbox-shot OUT=$SCRATCH/RT-1238.png WIN=1`
      after each.
 - **Expected:** 1: the list reads "System", "Light", "Dark", then the ready-made "Pastel",
-  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), and nothing else; the "Ready-made Themes"
-  cards, a "New Theme…" row and an "Import Theme…" row sit under it. 2: the app paints light, dark, then the desktop's appearance, as before; with any
+  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), and nothing else; the "Themes"
+  cards (a card for every theme, see RT-1397), a "New Theme…" row and an "Import Theme…" row sit under it. 2: the app paints light, dark, then the desktop's appearance, as before; with any
   of the three picked there is no edit (pencil) button and no "More Theme Actions" (⋮) menu beside
   the row.
 - **Check:** suite file `tests/test_theme_picker.py` (`ListTests`); the screenshots for a human look.
@@ -20218,15 +20218,31 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Mode:** MANUAL
 - **Preconditions:** none.
 - **Steps:**
-  1. "Settings" ▸ "System" ▸ "Interface": look at the "Ready-made Themes" cards.
+  1. "Settings" ▸ "System" ▸ "Interface": look at the "Themes" cards.
   2. Click each card in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night".
   3. With "Kitty" picked, quit and start the app again; open Big Picture.
-- **Expected:** 1: five cards, each a small drawing of the app in that theme with its picture.
+- **Expected:** 1: after the "System", "Light" and "Dark" cards (RT-1397), five cards, each a
+  small drawing of the app in that theme with its picture.
   2: each click applies the theme at once (colors and its background picture; Kitty's cat sits by
   a ball of yarn in the library's lower right), the card in use is outlined and "Theme" names it; no contrast
   warning would apply to any of them. 3: Kitty is still in use; Big Picture follows it.
 - **Check:** human only (`tests/test_ready_themes.py` holds the contrast; `tests/test_theme_picker_share.py`
   `ReadyMadeTests` the cards).
+
+### RT-1397 — Every theme has a card; the person's own sit under a separator
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** one theme of your own (made with "New Theme…" or imported).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": look at the cards under "Theme".
+  2. Click "Light", then "Dark", then "System", then your own theme's card.
+  3. Delete your theme (its ⋮ menu ▸ "Delete").
+- **Expected:** 1: under "Themes", cards for "System" (split corner to corner, light over dark),
+  "Light", "Dark" and the five ready-made themes; then a separator, "Your Themes" and a card for
+  your theme, drawn in its colors with its picture. 2: each click applies that theme at once and
+  outlines its card. 3: the "Your Themes" part, separator included, is gone.
+- **Check:** suite file `tests/test_theme_picker_share.py` (`ReadyMadeTests`) for the cards and
+  `tests/test_theme_layout_ui.py` for the drawing; a human look for the rest.
 
 ### RT-1277 — Ready-made themes are read-only; Duplicate makes an editable copy
 - **Area:** Custom themes

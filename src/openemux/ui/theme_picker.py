@@ -15,11 +15,11 @@ import logging
 
 import threading
 
-from gi.repository import Adw, GdkPixbuf, Gio, GLib, Gtk
+from gi.repository import Adw, GdkPixbuf, Gio, GLib, Gtk, Pango
 
 from openemux.core import ready_themes, theme_archive
 from openemux.core.custom_themes import MAX_NAME_LENGTH, Theme
-from openemux.core.theme import READY_MADE, THEMES, THEME_SYSTEM
+from openemux.core.theme import READY_MADE, THEME_DARK, THEME_LIGHT, THEME_SYSTEM, THEMES
 from openemux.ui import theming
 from openemux.ui.theme_editor import open_theme_editor
 from openemux.ui.theme_preview import ThemeCard
@@ -49,7 +49,7 @@ def theme_label(t, store, theme_id):
     return theme.name if theme is not None else t(f"theme.{THEME_SYSTEM}")
 
 
-#: The ready-made theme cards: each theme's picture, framed by its colors.
+#: The theme cards: each theme's picture, framed by its colors.
 CARD_WIDTH, CARD_HEIGHT = 140, 88
 CARD_IMAGE = 320
 
@@ -136,55 +136,101 @@ class ThemePicker:
         self.reload()
         self.combo.connect("notify::selected", self.on_selected)
 
-    # -- the ready-made themes' cards (issue 1012) --------------------------
+    # -- the theme cards (issue 1012) ------------------------------------------
 
     def _build_cards(self):
-        """A card per ready-made theme: its drawn preview and its name."""
+        """A card per theme: its drawn preview and its name.
+
+        The app's own themes (System, Light, Dark and the ready-made ones)
+        come first; the person's themes, made here or imported, sit under a
+        separator, and that part is hidden while there are none.
+        """
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         box.add_css_class("ready-theme-cards")
-        heading = Gtk.Label(label=self.t("theme.ready.heading"), xalign=0)
+        heading = Gtk.Label(label=self.t("theme.cards.heading"), xalign=0)
         heading.add_css_class("heading")
         box.append(heading)
-        self.card_flow = Gtk.FlowBox()
-        self.card_flow.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.card_flow.set_homogeneous(True)
-        self.card_flow.set_min_children_per_line(3)
-        self.card_flow.set_max_children_per_line(5)
-        self.card_flow.set_column_spacing(8)
-        self.card_flow.set_row_spacing(8)
         self.card_buttons = {}
+        self.card_flow = self._flow()
+        for theme_id in THEMES:
+            self.card_flow.append(self._builtin_card(theme_id))
         for theme in ready_themes.all_themes():
             self.card_flow.append(self._card(theme))
         box.append(self.card_flow)
+
+        self.mine_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.mine_box.append(Gtk.Separator(margin_top=4, margin_bottom=4))
+        mine_heading = Gtk.Label(label=self.t("theme.cards.mine"), xalign=0)
+        mine_heading.add_css_class("heading")
+        self.mine_box.append(mine_heading)
+        self.mine_flow = self._flow()
+        self.mine_box.append(self.mine_flow)
+        box.append(self.mine_box)
         for side in ("top", "bottom", "start", "end"):
             getattr(box, f"set_margin_{side}")(12)
         # A row of its own, so the cards sit in the list right under "Theme".
-        row = Adw.PreferencesRow(title=self.t("theme.ready.heading"))
+        row = Adw.PreferencesRow(title=self.t("theme.cards.heading"))
         row.set_activatable(False)
         row.set_child(box)
         return row
 
+    @staticmethod
+    def _flow():
+        flow = Gtk.FlowBox()
+        flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        flow.set_homogeneous(True)
+        flow.set_min_children_per_line(3)
+        flow.set_max_children_per_line(5)
+        flow.set_column_spacing(8)
+        flow.set_row_spacing(8)
+        return flow
+
+    def _fill_mine(self):
+        """The person's own themes' cards, rebuilt from the store."""
+        for theme_id in [i for i in self.card_buttons if i not in THEMES and i not in READY_MADE]:
+            del self.card_buttons[theme_id]
+        self.mine_flow.remove_all()
+        themes = self.store.list()
+        for theme in themes:
+            self.mine_flow.append(self._card(theme))
+        self.mine_box.set_visible(bool(themes))
+
+    def _builtin_card(self, theme_id):
+        """System, Light or Dark. System shows both looks, split corner to corner."""
+        if theme_id == THEME_SYSTEM:
+            colors = Theme("", "", THEME_LIGHT).effective_values()
+            second = Theme("", "", THEME_DARK).effective_values()
+        else:
+            colors, second = Theme("", "", theme_id).effective_values(), None
+        art = ThemeCard(colors, None, CARD_WIDTH, CARD_HEIGHT, second=second)
+        return self._card_button(theme_id, art)
+
     def _card(self, theme):
-        label = theme_label(self.t, self.store, theme.id)
-        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         image = None
         path = theme.image_path("library")
         if path is not None:
             try:
                 pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), CARD_IMAGE, CARD_IMAGE, True)
                 image = (pixbuf, theme.effective("library_image_fit"))
-            except GLib.Error:  # pragma: no cover - a shipped asset that will not load
-                pass
-        column.append(ThemeCard(theme.effective_values(), image, CARD_WIDTH, CARD_HEIGHT))
-        column.append(Gtk.Label(label=label))
+            except GLib.Error as exc:  # a picture of the person's that will not load
+                logger.info("Theme card picture unreadable (%s): %s", path, exc)
+        art = ThemeCard(theme.effective_values(), image, CARD_WIDTH, CARD_HEIGHT)
+        return self._card_button(theme.id, art)
+
+    def _card_button(self, theme_id, art):
+        label = theme_label(self.t, self.store, theme_id)
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        column.append(art)
+        name = Gtk.Label(label=label, ellipsize=Pango.EllipsizeMode.END, max_width_chars=16)
+        column.append(name)
         button = Gtk.Button()
         button.set_child(column)
         button.add_css_class("flat")
         button.add_css_class("ready-theme-card")
         button.set_tooltip_text(label)
         button.update_property([Gtk.AccessibleProperty.LABEL], [label])
-        button.connect("clicked", lambda _b, theme_id=theme.id: self._select_and_apply(theme_id))
-        self.card_buttons[theme.id] = button
+        button.connect("clicked", lambda _b, theme_id=theme_id: self._select_and_apply(theme_id))
+        self.card_buttons[theme_id] = button
         return button
 
     def sync_cards(self):
@@ -215,6 +261,7 @@ class ThemePicker:
             self.combo.set_selected(index)
         finally:
             self._syncing = False
+        self._fill_mine()
         self._sync_actions()
 
     def selected_id(self):

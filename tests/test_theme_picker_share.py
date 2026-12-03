@@ -200,9 +200,42 @@ class ReadyMadeTests(unittest.TestCase):
         self.assertEqual(self.config.get_ui_settings()["theme"], copy.id)
         self.assertTrue(self.store.get(copy.id).image_path("library"))
 
+    def test_the_built_in_themes_have_cards_and_system_shows_both_looks(self):
+        self.picker.card_buttons["dark"].emit("clicked")
+        self.assertEqual(self.config.get_ui_settings()["theme"], "dark")
+        self.assertTrue(self.picker.card_buttons["dark"].has_css_class("ready-theme-current"))
+        art = {theme_id: self.picker.card_buttons[theme_id].get_child().get_first_child()
+               for theme_id in ("system", "light", "dark")}
+        self.assertIsNotNone(art["system"].second)
+        self.assertIsNone(art["light"].second)
+        self.assertNotEqual(art["light"].colors["library_bg"], art["dark"].colors["library_bg"])
+
+    def test_the_person_s_themes_sit_apart_and_follow_the_store(self):
+        self.assertTrue(self.picker.mine_box.get_visible())
+        self.assertIs(self.picker.card_buttons[self.mine.id].get_parent().get_parent(),
+                      self.picker.mine_flow)
+        self.picker.card_buttons[self.mine.id].emit("clicked")
+        self.assertEqual(self.config.get_ui_settings()["theme"], self.mine.id)
+        self.store.delete(self.mine.id)
+        self.picker.reload()
+        self.assertFalse(self.picker.mine_box.get_visible())
+        self.assertNotIn(self.mine.id, self.picker.card_buttons)
+        self.assertIn("pastel", self.picker.card_buttons)
+
+    def test_a_card_whose_picture_will_not_load_still_shows(self):
+        self.select("kitty")
+        copy = self.picker.duplicate()
+        self.assertIn(copy.id, self.picker.card_buttons)
+        self.store.get(copy.id).image_path("library").write_bytes(b"not an image")
+        with self.assertLogs(picker_module.logger, "INFO") as logs:
+            self.picker.reload()
+        self.assertIn(copy.id, self.picker.card_buttons)
+        self.assertTrue(any("unreadable" in line for line in logs.output))
+
     def test_a_card_per_theme_and_a_click_applies_it(self):
-        self.assertEqual(list(self.picker.card_buttons), ["pastel", "dracula", "kitty", "neon",
-                                                          "tokyo-night"])
+        self.assertEqual(list(self.picker.card_buttons),
+                         ["system", "light", "dark", "pastel", "dracula", "kitty", "neon",
+                          "tokyo-night", self.mine.id])
         self.picker.card_buttons["neon"].emit("clicked")
         self.assertEqual(self.config.get_ui_settings()["theme"], "neon")
         self.apply.assert_called_with("neon", store=self.store)
