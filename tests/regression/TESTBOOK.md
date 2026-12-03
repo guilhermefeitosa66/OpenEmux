@@ -22047,3 +22047,121 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
   left.
 - **Check:** `tests/test_achievements_badges.py` (`BadgeSlotsTests`), `tests/test_achievements_ui.py`
   (`test_the_badge_row_shows_as_many_as_fit_its_width`).
+
+## Android — Play together (issue 1076)
+
+Two phones on the same Wi-Fi, each with OpenEmux and the same game file. "Phone A" hosts, "phone
+B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master System.
+
+### RT-1382 — "Play together" shows only where it can work (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A NES game set to FCEUmm, a NES game set to a core outside the list (if the
+  phone has one), and a Game Boy Advance game.
+- **Steps:**
+  1. Open the NES game's page; open the GBA game's page.
+  2. Open the page of the NES game whose core does not play together; press "Play together".
+  3. Press "Use FCEUmm for this game" (or the core the sheet names).
+  4. Turn Wi-Fi off and press "Play together".
+- **Expected:** 1: the NES page has a full-width "Play together" button with a two-people icon under
+  "Play"; the GBA page has none. 2: a sheet "Play together" says which cores play together on
+  that console and which one the game uses now, with "Use … for this game" and "Not now". 3: the
+  game's Emulator row now reads that core (downloaded first if missing). 4: a toast "Connect to a
+  Wi-Fi network to play together." and no game starts.
+- **Check:** human only; `NetplayTest` (`only the four consoles of v1 are offered…`,
+  `the suggested core is an installed one…`).
+
+### RT-1383 — Host and join a game, with the code and the address on screen (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Phones A and B on the same Wi-Fi; the same NES game on both.
+- **Steps:**
+  1. On A, press "Play together" on the game's page.
+  2. On B, press the two-people button at the top of the Shelf ("Join a game"), type A's address
+     and code (in lower case, without the dash), press "Join".
+  3. Play a few seconds with a controller or the touch controls on each phone.
+- **Expected:** 1: A's game starts behind a bottom panel "Waiting for a player" with "Address"
+  (A's Wi-Fi address) and "Code" (six letters and digits, as "K7P-4QX"), the game's name and core,
+  and "Cancel". 2: B shows the host's game with "Same game, same emulator", then starts the game;
+  A's panel closes with a toast "Player 2 joined". 3: A moves player 1 and B moves player 2, on
+  both screens.
+- **Check:** human only; `SessionTest`, `ChannelTest`.
+
+### RT-1384 — Joining tells why it cannot (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones; on B, a different dump of the game (or none).
+- **Steps:**
+  1. On B, "Join a game" with the address "abc def"; then with the code "K7P4Q".
+  2. With a wrong code while A waits.
+  3. With A's address while A is on the Shelf (not hosting); with an address of no phone at all.
+  4. While A waits, with a library that lacks A's exact file.
+  5. While A and another phone already play, join from a third.
+- **Expected:** 1: under the fields, "Type the address the other phone shows, like 192.168.1.20."
+  and "The code is 6 letters and digits, like K7P-4QX." 2: "Wrong code" (after about a second).
+  3: "No game is open" for A, "Couldn't reach the other phone" for the other. 4: "You don't have
+  this game", naming the game and console. 5: "Someone is already playing". In none of them does a
+  game start, and A keeps waiting.
+- **Check:** human only; `JoinMessagesTest`, `PreflightCheckTest`, `SessionTest`.
+
+### RT-1385 — A game together is never announced to the internet (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A debug build hosting a game (RT-1383 step 1).
+- **Steps:**
+  1. `adb shell run-as com.openemux.mobile cat files/launch/current/retroarch.cfg | grep -E 'netplay_(public_announce|password|max_connections|use_mitm_server|nat_traversal|allow_pausing)'`
+- **Expected:** `netplay_public_announce = "false"`, `netplay_password` is the code on screen,
+  `netplay_max_connections = "1"`, `netplay_use_mitm_server = "false"`, `netplay_nat_traversal =
+  "false"`, `netplay_allow_pausing = "false"`. The lobby at lobby.libretro.com never lists the
+  game.
+- **Check:** `NetplayConfigTest` (`a session is never announced publicly and is closed to strangers`).
+
+### RT-1386 — The pause sheet of a game together (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's game together under way.
+- **Steps:**
+  1. On A, open the pause sheet; on B, open it.
+  2. On B, look for Load on the touch skin and in the sheet's states.
+- **Expected:** 1: both sheets show a tag ("Together · Player 1" on A, "Together · Player 2" on B)
+  and "You can't pause while playing together: the game goes on behind this menu."; neither has
+  fast forward, slow motion, rewind, "Restart", "Edit skin" or the RetroArch menu, and the game keeps
+  running. A can save and load states; 2: B has no Load anywhere (the skin's Load button does
+  nothing), only Save.
+- **Check:** human only; `NetplayPauseTest`, `NetplayConfigTest` (`only player 2 loses Load`).
+
+### RT-1387 — Each way a game together ends says why (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones; start a new game together for each step.
+- **Steps:**
+  1. On A, "Quit" from the pause sheet.
+  2. On B, press Home (the app goes to the background).
+  3. Turn A's Wi-Fi off.
+  4. On A, press "Cancel" on the waiting panel before anyone joins.
+- **Expected:** 1: B's game closes; B's Shelf shows "The other player left" / "The game together has
+  ended."; A gets no message. 2: A shows "The other phone left the app"; back in OpenEmux, B shows
+  "OpenEmux went to the background" / "Leaving the app ends the game together on both phones."
+  3: within about ten seconds B shows "Connection lost". 4: A's game closes with no message.
+- **Check:** human only; `SessionTest`, `NetplayEndTest`, `JoinMessagesTest`.
+
+### RT-1388 — A different emulator version is refused before the game starts (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Phones whose copies of the same core differ in version (one updated in Settings,
+  the other not), or one with the game set to another allowed core.
+- **Steps:**
+  1. Host on A, join from B.
+- **Expected:** B shows "Different emulator version" naming the core, the host's version and its own
+  (or "Different emulator"), and asks to update both phones; no game starts.
+- **Check:** `PreflightCheckTest` (`another core or another version is said apart`).
+
+### RT-1389 — Play together's text in every language (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** The phone in Português (Brasil), then in 日本語.
+- **Steps:**
+  1. Open a NES game's page, "Play together", the waiting panel, "Join a game" and a refused join.
+- **Expected:** Every text of these screens is in the phone's language, none in English (the
+  engine's own short notices during the game may stay in English).
+- **Check:** human only.
