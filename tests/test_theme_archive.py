@@ -140,6 +140,28 @@ class ExportTests(ArchiveTestCase):
         # The import folder is gone.
         self.assertEqual(os.listdir(other.root), [imported.id])
 
+    def test_a_theme_file_exports_as_it_always_has(self):
+        # Issue 1060 changed how themes paint, never the file: the same
+        # settings write the same theme.yaml, and an import writes it back.
+        theme = self.store.create(
+            "Midnight", "dark",
+            {"library_bg": "#24283b", "text_primary": "#c0caf5", "corner_radius": 6,
+             "density": "compact"},
+        )
+        export_theme(self.store, theme.id, self.file)
+        with zipfile.ZipFile(self.file) as archive:
+            written = archive.read(THEME_FILE).decode("utf-8")
+        self.assertEqual(
+            written,
+            "version: 1\nname: Midnight\nbase: dark\nlibrary_bg: '#24283b'\n"
+            "text_primary: '#c0caf5'\ncorner_radius: 6\ndensity: compact\n",
+        )
+        imported = import_theme(ThemeStore(self.tmp / "other"), self.file)
+        again = self.tmp / "again.openemux-theme"
+        export_theme(ThemeStore(self.tmp / "other"), imported.id, again)
+        with zipfile.ZipFile(again) as archive:
+            self.assertEqual(archive.read(THEME_FILE).decode("utf-8"), written)
+
     def test_an_image_shared_by_two_keys_is_written_once(self):
         source = self.tmp / "staging"
         (source / "images").mkdir(parents=True)

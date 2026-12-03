@@ -38,6 +38,14 @@ class StylesheetTests(unittest.TestCase):
         self.assertNotIn(":root", css)
         self.assertNotIn("card_bg_color", css)
 
+    def test_the_library_color_also_paints_text_views(self):
+        # Issue 1060: notes, cheat codes and the log are ``.view`` widgets.
+        css = stylesheet({"library_bg": "#000000"}, css_variables=True)
+        self.assertIn("@define-color view_bg_color #000000;", css)
+        self.assertIn("--view-bg-color: #000000;", css)
+        self.assertIn(".library-area { background-color: #000000; }", css)
+        self.assertNotIn("view_bg_color", stylesheet({"card_bg": "#000000"}))
+
     def test_libadwaita_variables_only_when_asked(self):
         css = stylesheet({"popover_bg": "#101010"}, css_variables=True)
         self.assertIn(":root {", css)
@@ -73,7 +81,9 @@ class ShapeRuleTests(unittest.TestCase):
         css = stylesheet({"corner_radius": 20})
         self.assertIn(".card, .boxed-list", css)
         self.assertIn("{ border-radius: 20px; }", css)
-        self.assertIn("button, entry, .navigation-sidebar > row, .rom-row { border-radius: 10px; }", css)
+        self.assertIn(
+            "button:not(.pill):not(.circular):not(.controller-target), entry, "
+            ".navigation-sidebar > row, .rom-row { border-radius: 10px; }", css)
         self.assertIn(".rom-cover, .rom-cover-backdrop { border-radius: 16px; }", css)
         self.assertIn(".rom-cover, .rom-cover-backdrop { border-radius: 0px; }",
                       stylesheet({"corner_radius": 2}))
@@ -99,8 +109,9 @@ class ShapeRuleTests(unittest.TestCase):
 
     def test_icons(self):
         css = stylesheet({"icon_scale": 1.5, "icon_color": "#00ff00"})
-        self.assertIn("headerbar image, .navigation-sidebar image { -gtk-icon-size: 24px; }", css)
-        self.assertIn("headerbar image, .navigation-sidebar image { color: #00ff00; }", css)
+        icons = "headerbar image, .table-columns image, .navigation-sidebar image"
+        self.assertIn(icons + " { -gtk-icon-size: 24px; }", css)
+        self.assertIn(icons + " { color: #00ff00; }", css)
         self.assertIn("-gtk-icon-size: 12px;", stylesheet({"icon_scale": 0.75}))
         self.assertIn("-gtk-icon-size: 18px;", stylesheet({"icon_scale": 1.1}))
         self.assertNotIn("-gtk-icon-size", stylesheet({"icon_color": "#00ff00"}))
@@ -117,6 +128,9 @@ class ShapeRuleTests(unittest.TestCase):
         # 0.85 of libadwaita's sizes.
         self.assertIn(".boxed-list > row, list.boxed-list > row { min-height: 42px; }", css)
         self.assertIn(".rom-card { padding: 7px; }", css)
+        # A Table row keeps its sideways padding, scaled (issue 1060).
+        self.assertIn(".rom-row { padding: 5px 8px; }", css)
+        self.assertLess(css.index(".rom-card {"), css.index(".rom-row {"))
         self.assertIn("headerbar { min-height: 40px; }", css)
         roomy = stylesheet({"density": "comfortable"})
         self.assertIn("headerbar { min-height: 54px; }", roomy)

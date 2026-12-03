@@ -93,6 +93,36 @@ class ApplyThemeTests(unittest.TestCase):
         self.assertEqual(_apply("  DARK ", manager), self._schemes().FORCE_DARK)
 
 
+class _AccentStyleManager(_FakeStyleManager):
+    def __init__(self, red, green, blue):
+        super().__init__()
+        self._rgba = type("RGBA", (), {"red": red, "green": green, "blue": blue})()
+
+    def get_accent_color_rgba(self):
+        return self._rgba
+
+
+@needs_display
+class SystemAccentTests(unittest.TestCase):
+    """The desktop's accent, for the rubber band (issue 1060)."""
+
+    def _accent_with(self, manager):
+        from unittest.mock import patch
+
+        from openemux.ui import theming
+
+        with patch.object(theming.Adw, "StyleManager", _StyleManagerStub(manager)):
+            return theming.system_accent()
+
+    def test_libadwaita_1_6_gives_the_accent(self):
+        self.assertEqual(self._accent_with(_AccentStyleManager(0.21, 0.52, 0.89)), "#3685e3")
+        # Out-of-range channels are clamped.
+        self.assertEqual(self._accent_with(_AccentStyleManager(1.2, -0.1, 0.0)), "#ff0000")
+
+    def test_libadwaita_1_5_has_none(self):
+        self.assertIsNone(self._accent_with(_FakeStyleManager()))
+
+
 @needs_display
 class IsDarkTests(unittest.TestCase):
     """What is on screen now -- not the stored value, which may be `system`."""
