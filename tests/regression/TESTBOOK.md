@@ -20246,7 +20246,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Check:** suite file `tests/test_bigpicture_theme.py` (`ConsoleListTests`); the ready-made
   contrast in `tests/test_ready_themes.py`.
 
-### RT-1371 — Text boxes and the log follow a theme's library color
+### RT-1373 — Text boxes and the log follow a theme's library color
 - **Area:** Custom themes
 - **Mode:** MANUAL
 - **Preconditions:** a custom theme on the **Light** base with "Library" `#000000`, "Primary text"
@@ -20260,10 +20260,10 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Check:** suite file `tests/test_theme_css.py` (`test_the_library_color_also_paints_text_views`);
   the look is human only.
 
-### RT-1372 — The Table under a custom theme: row buttons, sort arrow, density
+### RT-1374 — The Table under a custom theme: row buttons, sort arrow, density
 - **Area:** Custom themes, Table view
 - **Mode:** MANUAL
-- **Preconditions:** the theme of RT-1371 with "Icon color" `#ffd700`; the library in the Table view.
+- **Preconditions:** the theme of RT-1373 with "Icon color" `#ffd700`; the library in the Table view.
 - **Steps:**
   1. Point at a row.
   2. Look at the sort arrow beside a column heading.
@@ -20275,7 +20275,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Check:** suite file `tests/test_theme_css.py` (`test_icons`, `test_density_choice`); the look
   is human only.
 
-### RT-1373 — Pill and round buttons keep their shape under any corner radius
+### RT-1375 — Pill and round buttons keep their shape under any corner radius
 - **Area:** Custom themes
 - **Mode:** MANUAL
 - **Preconditions:** a custom theme in use.
@@ -20289,7 +20289,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Check:** suite file `tests/test_theme_css.py` (`test_corner_radius`, `ParseTests`); the look is
   human only.
 
-### RT-1374 — The rubber band takes the theme's accent
+### RT-1376 — The rubber band takes the theme's accent
 - **Area:** Custom themes, Selection
 - **Mode:** MANUAL
 - **Preconditions:** a custom theme whose "Accent buttons" is `#ffd700`, in use.
@@ -20301,7 +20301,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
   band is the desktop's accent color again (blue unless the desktop picks another).
 - **Check:** suite file `tests/test_grid_selection.py` (`BandColorTests`).
 
-### RT-1375 — The editor's preview shows the library as it is, and the details dialog
+### RT-1377 — The editor's preview shows the library as it is, and the details dialog
 - **Area:** Custom themes
 - **Mode:** MANUAL
 - **Preconditions:** any custom theme.
@@ -20311,7 +20311,8 @@ import replaced. Save states are not part of it. The runner has no Android devic
   3. Change "Accent buttons" and "Game details" and watch the preview.
   4. Make the editor narrow.
 - **Expected:** 1: a grid of three cards, the first outlined. 2: a table instead: "Title" and
-  "Release date" headings, three rows, the first selected. 1–2: the game details are a rounded
+  "Release date" headings, three rows, the first selected and the second on the "Alternate rows"
+  color (issue 1059). 1–2: the game details are a rounded
   dialog on the right with a "Play" pill and an achievements bar ("12/20 · 60%"). 3: the dialog,
   the Play pill and the bar follow. 4: the dialog is left out, as before.
 - **Check:** suite files `tests/test_theme_preview.py` and `tests/test_theme_editor.py`
