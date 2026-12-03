@@ -40,8 +40,11 @@ def clamp_slot(slot):
 class PauseSession:
     """One game's pause-menu state, from launch to quit."""
 
-    def __init__(self, send, clock=time.monotonic, slot=MIN_SLOT, hardcore=False):
+    def __init__(self, send, clock=time.monotonic, slot=MIN_SLOT, hardcore=False, netplay_role=None):
         self._send = send
+        #: ``"host"`` or ``"client"`` during a two-player session (issue
+        #: 1075): no pausing, no speed changes, and no loading on the client.
+        self.netplay_role = netplay_role
         self._clock = clock
         self.started_at = clock()
         self.slot = clamp_slot(slot)
@@ -57,8 +60,22 @@ class PauseSession:
         return max(0, int((self._clock() - self.started_at) // 60))
 
     # -- pausing ---------------------------------------------------------------
+    @property
+    def pause_allowed(self):
+        """Pausing a session is refused by RetroArch, and the game runs on."""
+        return self.netplay_role is None
+
+    @property
+    def load_allowed(self):
+        """A load on the client throws that player out of the session."""
+        return self.netplay_role != "client"
+
     def pause(self):
         """The menu opened: pause the game (once)."""
+        if not self.pause_allowed:
+            # Nothing to send: the menu still opens, over the running game,
+            # and says pausing is off (issue 1075).
+            return True
         if self.paused:
             return True
         if self._send(PAUSE):
@@ -88,6 +105,8 @@ class PauseSession:
         return self._send(f"SAVE_STATE_SLOT {self.slot}")
 
     def load(self):
+        if not self.load_allowed:
+            return False
         return self._send(f"LOAD_STATE_SLOT {self.slot}")
 
     def load_slot(self, slot):
@@ -110,8 +129,8 @@ class PauseSession:
 
     @property
     def speed_allowed(self):
-        """Fast forward and slow motion: off under RetroAchievements hardcore."""
-        return not self.hardcore
+        """Fast forward and slow motion: off under hardcore and in a session."""
+        return not self.hardcore and self.netplay_role is None
 
     def toggle_fast_forward(self):
         if not self.speed_allowed:

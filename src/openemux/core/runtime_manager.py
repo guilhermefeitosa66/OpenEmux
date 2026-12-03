@@ -2,7 +2,7 @@ import logging
 import threading
 import time
 
-from openemux.core import hw_driver, retroarch_log, save_states, window_title
+from openemux.core import hw_driver, netplay, retroarch_log, save_states, window_title
 from openemux.core.retroarch_command import (
     RetroArchCommandClient,
     StdinCommandClient,
@@ -70,10 +70,14 @@ class RuntimeManager:
         # unpacked retry has already been spent on it (issue #248).
         self._launch_request = None
         self._fuse_retry_done = False
+        #: The running game's side of a two-player session, and what reads
+        #: its log for the other player joining and leaving (issue 1075).
+        self.active_netplay = None
+        self._netplay_watcher = None
 
     def launch(
         self, rom_path, console, state_slot=None, force_extract=False, resume=True,
-        check_bios=True,
+        check_bios=True, netplay_launch=None,
     ):
         """Start a game. ``force_extract`` is the FUSE retry, not a user option.
 
@@ -103,10 +107,13 @@ class RuntimeManager:
         if mode == "retroarch_wrapper":
             # A port only where the channel is UDP; a stdin launch has none.
             port = None if uses_stdin_channel() else self._resolve_network_cmd_port()
+            # Only a session passes ``netplay``, so an ordinary launch calls
+            # the launcher exactly as before (issue 1075).
+            session = {"netplay": netplay_launch} if netplay_launch is not None else {}
             proc, error_msg = self.retroarch_launcher.launch_process(
                 rom_path, system_id, state_slot=state_slot, network_cmd_port=port,
                 force_extract=force_extract, resume=resume,
-                check_bios=check_bios,
+                check_bios=check_bios, **session,
             )
             if not proc:
                 return False, error_msg
@@ -131,10 +138,17 @@ class RuntimeManager:
                 "console": system_id,
                 "state_slot": state_slot,
                 "check_bios": check_bios,
+                "netplay_launch": netplay_launch,
             }
             self._fuse_retry_done = force_extract
             self._launched_at = self._clock()
             self._network_cmd_port = port
+            self.active_netplay = netplay_launch
+            self._netplay_watcher = (
+                netplay.NetplayLogWatcher(getattr(proc, "_openemux_log_path", None), netplay_launch.role)
+                if netplay_launch is not None
+                else None
+            )
             return True, None
 
         if mode == "integrated_core":
@@ -383,6 +397,16 @@ class RuntimeManager:
         save/load lives on RetroArch's own hotkeys, not in this UI."""
         return self.send_command("LOAD_STATE")
 
+    def poll_netplay(self):
+        """What RetroArch said about the session since the last call (issue 1075).
+
+        A list of ``netplay`` events, ``[]`` outside a session.
+        """
+        watcher = self._netplay_watcher
+        if watcher is None:
+            return []
+        return watcher.poll()
+
     def poll_active(self):
         """Has the game ended? ``None`` while it runs, a result once it has.
 
@@ -489,6 +513,7 @@ class RuntimeManager:
             state_slot=request.get("state_slot"),
             force_extract=True,
             check_bios=request.get("check_bios", True),
+            **({"netplay_launch": request["netplay_launch"]} if request.get("netplay_launch") else {}),
         )
         if not started:
             logger.warning("unpacked retry did not start: %s", error)
@@ -522,3 +547,5 @@ class RuntimeManager:
             self._command_client_cache = None
         self.active_process = None
         self.active_rom = None
+        self.active_netplay = None
+        self._netplay_watcher = None
