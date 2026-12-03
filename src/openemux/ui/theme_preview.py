@@ -398,12 +398,15 @@ def draw_card(cr, width, height, colors, image=None):
 
 
 class ThemeCard(Gtk.DrawingArea):
-    """``draw_card`` as a widget, clipped to a rounded frame."""
+    """``draw_card`` as a widget, clipped to a rounded frame; ``second`` splits it."""
 
-    def __init__(self, colors, image=None, width=140, height=88):
+    def __init__(self, colors, image=None, width=140, height=88, second=None):
         super().__init__()
         self.colors = colors
         self.image = image
+        #: System's card: a second look, painted over the lower
+        #: right half, corner to corner.
+        self.second = second
         self.set_content_width(width)
         self.set_content_height(height)
         self.add_css_class("ready-theme-art")
@@ -414,4 +417,11 @@ class ThemeCard(Gtk.DrawingArea):
         _path(cr, 0, 0, width, height, 8)
         cr.clip()
         draw_card(cr, width, height, self.colors, self.image)
+        if self.second is not None:
+            cr.move_to(width, 0)
+            cr.line_to(width, height)
+            cr.line_to(0, height)
+            cr.close_path()
+            cr.clip()
+            draw_card(cr, width, height, self.second)
         cr.restore()

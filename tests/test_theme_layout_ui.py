@@ -396,6 +396,8 @@ class PreviewDrawingTests(unittest.TestCase):
         card = ThemeCard(self.colors(), None, 120, 70)
         self.assertEqual(card.get_content_width(), 120)
         card._draw(None, cairo.Context(surface), 120, 70)
+        split = ThemeCard(self.colors(), None, 120, 70, second=self.colors(card_bg="#000000"))
+        split._draw(None, cairo.Context(surface), 120, 70)
 
     def test_the_widget_keeps_images_across_a_color_change(self):
         preview = ThemePreview(self.LABELS, self.colors())
