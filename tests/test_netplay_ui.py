@@ -14,11 +14,10 @@ from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import WindowCase
 
 if HAVE_DISPLAY:
-    from gi.repository import Adw, GLib
+    from gi.repository import Adw
 
     from openemux.core import netplay, netplay_check
     from openemux.core.netplay import CLIENT, HOST, NetplayLaunch
-    from openemux.ui import game_session as session_module
     from openemux.ui import netplay_coordinator as coordinator_module
     from openemux.ui import netplay_dialogs
     from openemux.ui.netplay_coordinator import NetplayCoordinator

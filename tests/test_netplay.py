@@ -1,7 +1,6 @@
 """Playing a two-player game on the same network: the core (issue 1075)."""
 
 import hashlib
-import os
 import socket
 import unittest
 from pathlib import Path
