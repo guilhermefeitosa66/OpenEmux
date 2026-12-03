@@ -184,6 +184,7 @@ start_wl() {
 case "${1:-status}" in
 	start)
 		start_wl
+		load_wl
 		info "Wayland session ready: ${DEVBOX_WAYLAND_DISPLAY} $(devbox-wl-drive ping) in ${DEVBOX_WL_RUN}"
 		;;
 	stop)

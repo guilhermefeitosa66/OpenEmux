@@ -38,6 +38,13 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   it says whether the box can run the app at all. Driving the app on the host display (`make run`)
   is for when the *developer* is the one watching — it takes the mouse and the keyboard for as
   long as the run lasts (issue #345).
+- **`AUTO-UI` on Wayland too.** The same devbox has a headless Wayland session (mutter, issue 994):
+  `WAYLAND=1` on the same targets runs the scenario there — `make devbox-app WAYLAND=1`,
+  `make devbox-xdo WAYLAND=1 CMD='key ctrl+f'`, `make devbox-shot WAYLAND=1 OUT=...`. The verbs are
+  xdotool's (`key`, `type`, `mousemove X Y`, `click 1|3`), but there are no window ids, so `win`,
+  `--match` and `make devbox-res` are X11 only, and `WIN=1` trims the maximised window. A runner
+  that captures on both sessions names the session in each caption (`X11` / `Wayland`). The two
+  sessions take turns for the app: stop it on one before starting it on the other.
 
 - `$SCRATCH` in Check commands is the runner's scratch directory. Probes run from the repository
   root on the `develop` branch with `PYTHONPATH=src .venv/bin/python`.

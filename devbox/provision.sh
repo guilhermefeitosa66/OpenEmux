@@ -97,6 +97,10 @@ done
 # Belongs to the container, not to its home: the home outlives the container
 # (removing one keeps it, and a later create reuses it), so a marker kept there
 # would report a brand-new container as provisioned.
+#
+# It holds the hash of this script: devbox.sh provisions again whenever the
+# script changes, so a container made before a tool or a package was added
+# (devbox-wl, mutter...) catches up on its next use instead of failing.
 sudo mkdir -p /var/lib/openemux-devbox
-sudo touch /var/lib/openemux-devbox/provisioned
+sha256sum "$0" | cut -d' ' -f1 | sudo tee /var/lib/openemux-devbox/provisioned >/dev/null
 info "provisioned -- devbox-verify says whether it works"
