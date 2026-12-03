@@ -20246,6 +20246,77 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Check:** suite file `tests/test_bigpicture_theme.py` (`ConsoleListTests`); the ready-made
   contrast in `tests/test_ready_themes.py`.
 
+### RT-1371 — Text boxes and the log follow a theme's library color
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** a custom theme on the **Light** base with "Library" `#000000`, "Primary text"
+  `#ffffff` and "Cards" `#1a1a1a`, in use; the devbox's library.
+- **Steps:**
+  1. Right-click a game ▸ "Metadata…" and look at "Notes".
+  2. Close it; click the game, then "Cheats" ▸ "Add cheat" and look at the codes box.
+  3. Open the log panel ("Log", bottom right).
+- **Expected:** 1–3: each box is black with white text, readable; before issue 1060 they stayed
+  white under white text. No other surface changed color.
+- **Check:** suite file `tests/test_theme_css.py` (`test_the_library_color_also_paints_text_views`);
+  the look is human only.
+
+### RT-1372 — The Table under a custom theme: row buttons, sort arrow, density
+- **Area:** Custom themes, Table view
+- **Mode:** MANUAL
+- **Preconditions:** the theme of RT-1371 with "Icon color" `#ffd700`; the library in the Table view.
+- **Steps:**
+  1. Point at a row.
+  2. Look at the sort arrow beside a column heading.
+  3. In the editor, "Spacing" ▸ "Density": "Compact", then "Comfortable"; save after each.
+- **Expected:** 1: the row's star and "⋮" are flat icons in the row's text color, with a faint
+  tint under the pointer, not black discs; a favourite's star stays gold. 2: the arrow is gold,
+  like the header bar's icons. 3: the rows get tighter, then roomier, keeping more space at their
+  sides than above and below.
+- **Check:** suite file `tests/test_theme_css.py` (`test_icons`, `test_density_choice`); the look
+  is human only.
+
+### RT-1373 — Pill and round buttons keep their shape under any corner radius
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** a custom theme in use.
+- **Steps:**
+  1. Editor ▸ "Borders and Shadows" ▸ "Corner radius" 0; save. Click a game; look at "Play" and "Add to
+     favorites". Point at a card in "Covers" and look at its star and "⋮". Open a game's
+     "Cheats" with none: look at its buttons.
+  2. Repeat with "Corner radius" 28.
+- **Expected:** 1–2: "Play", "Add to favorites" and the cheats buttons stay pills, the card's
+  badges stay round; ordinary buttons (header bar, dialogs) are square at 0 and rounder at 28.
+- **Check:** suite file `tests/test_theme_css.py` (`test_corner_radius`, `ParseTests`); the look is
+  human only.
+
+### RT-1374 — The rubber band takes the theme's accent
+- **Area:** Custom themes, Selection
+- **Mode:** MANUAL
+- **Preconditions:** a custom theme whose "Accent buttons" is `#ffd700`, in use.
+- **Steps:**
+  1. In "Covers", drag from an empty spot across a few cards, and hold.
+  2. Switch to the Table view and do the same across a few rows.
+  3. Pick "System" and drag again.
+- **Expected:** 1–2: the band is gold, the color the caught cards and rows are marked in. 3: the
+  band is the usual blue.
+- **Check:** suite file `tests/test_grid_selection.py` (`BandColorTests`).
+
+### RT-1375 — The editor's preview shows the library as it is, and the details dialog
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** any custom theme.
+- **Steps:**
+  1. With the library in "Covers", open the theme editor and look at the preview.
+  2. Close it; switch the library to the Table view; open the editor again.
+  3. Change "Accent buttons" and "Game details" and watch the preview.
+  4. Make the editor narrow.
+- **Expected:** 1: a grid of three cards, the first outlined. 2: a table instead: "Title" and
+  "Release date" headings, three rows, the first selected. 1–2: the game details are a rounded
+  dialog on the right with a "Play" pill and an achievements bar ("12/20 · 60%"). 3: the dialog,
+  the Play pill and the bar follow. 4: the dialog is left out, as before.
+- **Check:** suite files `tests/test_theme_preview.py` and `tests/test_theme_editor.py`
+  (`test_the_preview_follows_the_librarys_view`).
+
 ## Android — Themes
 
 User themes in the Android app (openemux-android, `pkg/android/openemux`, issue 1018): Settings ▸

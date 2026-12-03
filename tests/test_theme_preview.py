@@ -108,13 +108,13 @@ class DrawPreviewTests(unittest.TestCase):
         colors = self.colors(details_bg="#0000ff", library_bg="#00ff00", shadow_strength=0)
         surface = self.draw(640, 120, colors)
         self.assertEqual(_pixel(surface, 620, 110), "#00ff00")
-        self.assertEqual(_pixel(surface, 620, 60), "#0000ff")
+        self.assertEqual(_pixel(surface, 628, 60), "#0000ff")
 
     def test_the_table_layout(self):
         colors = self.colors(library_bg="#000000", accent_button_bg="#ff0000",
                              selection_bg="#00ff00", corner_radius=0)
         surface = self.draw(400, 300, colors, layout=LAYOUT_TABLE)
-        sidebar = 120
+        sidebar = 400 // 3  # the 300px sidebar, capped at a third
         # The first row is selected: the accent at 30% over the library.
         first_row = 30 + 18 + 4
         self.assertEqual(_pixel(surface, sidebar + 9, first_row + 2), "#4c0000")

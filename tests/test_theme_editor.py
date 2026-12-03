@@ -81,7 +81,11 @@ class LayoutTests(_EditorCase):
 
     def test_the_preview_follows_the_librarys_view(self):
         # Issue 1060: the Table in list view, the cover grid otherwise.
-        self.win._view_mode = "list"
+        view = mock.patch.object(type(self.win), "_view_mode",
+                                 new=property(lambda _w: self.view_mode))
+        view.start()
+        self.addCleanup(view.stop)
+        self.view_mode = "list"
         dialog = self.editor()
         self.assertEqual(dialog.preview.layout, editor_module.LAYOUT_TABLE)
         labels = dialog.preview.labels
@@ -90,7 +94,7 @@ class LayoutTests(_EditorCase):
         self.assertEqual(len(labels["dates"]), len(labels["games"]))
         self.assertEqual(labels["achievements"], self.said(
             "achievements.cell.progress", unlocked=12, total=20, percent=60))
-        self.win._view_mode = "cartridge"
+        self.view_mode = "cartridge"
         self.assertEqual(self.editor().preview.layout, editor_module.LAYOUT_GRID)
 
     def test_narrow_stacks_the_preview_over_the_controls(self):
