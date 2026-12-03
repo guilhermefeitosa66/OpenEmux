@@ -473,6 +473,18 @@ class HostingTests(_CoordinatorCase):
         self.assertFalse(self.coordinator.host(self.rom))
         self.assertEqual(self.alerts, [("netplay.error.heading", "netplay.error.busy")])
 
+    def test_an_open_join_dialog_is_brought_back(self):
+        self.coordinator.join()
+        self.assertFalse(self.coordinator.host(self.rom))
+        self.assertEqual(self.joins[0].presented, 2)
+
+    def test_the_real_worker_runs_on_a_thread(self):
+        import threading
+
+        ran = threading.Event()
+        coordinator_module._run_in_worker(ran.set)
+        self.assertTrue(ran.wait(2))
+
     def test_a_late_failure_after_the_dialog_closed(self):
         self.coordinator._show_joiner_failed(netplay.MISSING_GAME, "Ana")
         self.assertEqual(self.coordinator._joiner_text(netplay.MISSING_GAME, ""),
@@ -671,6 +683,14 @@ class GameSessionTests(_SessionCase):
         self._launch()
         self.assertEqual(self.done, [(False, self.said("toast.launch_busy"))])
         self.assertEqual([t for t in self.toasts if "launch_busy" in t], [])
+
+    def test_big_pictures_splash_is_closed_on_a_failure(self):
+        splash = mock.Mock()
+        self.runtime.launch_result = (False, "boom")
+        with mock.patch.object(self.session, "_splash", return_value=splash):
+            self._launch()
+        splash.close.assert_called()
+        self.assertEqual(self.done, [(False, "boom")])
 
     def test_stopped_before_it_came_up(self):
         self.defer_worker()

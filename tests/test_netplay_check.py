@@ -293,6 +293,14 @@ class ServerSideTests(unittest.TestCase):
         with self.assertRaises(CheckError):
             check_host("127.0.0.1", "WRONG1", lambda offer: READY, port=port)
 
+    def test_an_idle_wait_keeps_listening(self):
+        server = CheckServer(OFFER, "C", None, None)
+        sock = mock.Mock()
+        sock.accept.side_effect = [socket.timeout("idle"), OSError("closed")]
+        server._sock = sock
+        server._serve()
+        self.assertEqual(sock.accept.call_count, 2)
+
     def test_a_closed_listener_ends_the_loop(self):
         server = CheckServer(OFFER, "C", None, None)
         sock = mock.Mock()
