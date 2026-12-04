@@ -20316,7 +20316,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Preconditions:** a custom theme on the **Light** base with "Library" `#000000`, "Primary text"
   `#ffffff` and "Cards" `#1a1a1a`, in use; the devbox's library.
 - **Steps:**
-  1. Right-click a game ▸ "Game details…" ▸ "Notes" tab and look at the text box.
+  1. Right-click a game ▸ "Game details…" ▸ "Personal" tab and look at the notes box.
   2. Close it; click the game, then "Cheats" ▸ "Add cheat" and look at the codes box.
   3. Open the log panel ("Log", bottom right).
 - **Expected:** 1–3: each box is black with white text, readable; before issue 1060 they stayed
@@ -20614,10 +20614,11 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   1. Right-click a game ▸ "Game details…" ▸ "Game Info" tab.
   2. Fill "Developer" with "Nintendo", "Region" with "USA", "Version" with "Rev 1"; click "Save".
   3. Close the details and open them again on "Game Info".
-- **Expected:** 1: a "Look up on ScreenScraper" row with "Look Up Again", the "Title" group
-  ("Title" entry, "File name" with "Use file name", "Rating"), then the groups "Game" and
-  "Release"; the ROM hack fields, the notes and the file facts (path, size, CRC32, MD5, last
-  played) sit on the "ROM Hack", "Notes" and "File" tabs (issue 1082). 2: a bar with "Save" and
+- **Expected:** 1: the "Title" group (Title, Subtitle) with a "Look Up" button in its header
+  ("Look Up Again" once the game was looked up), then "Game" (Genre, Series, Players, Developer,
+  Publisher), "Release" (Version, Region, Languages, Release date, Product code) and the "ROM hack"
+  row with its switch; the rating and the notes sit on the "Personal" tab and the file facts on
+  "File" (issues 1082, 1086). 2: a bar with "Save" and
   "Revert" appears with the first edit; "Save" keeps the values, the bar goes and the dialog stays
   open. 3: the three values are there; `~/.openemux/game_metadata.json` holds them under the
   ROM's path.
@@ -20808,8 +20809,8 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Steps:**
   1. View mode menu ▸ "Look Up Game Info"; open a game's "Game details…" ▸ "Game Info".
   2. Add a new ROM and rescan.
-- **Expected:** 1: a toast and the "Game Info" tab say "ScreenScraper is off in Preferences > Artwork.";
-  "Look Up Again" is disabled. On a build from source with no account the text is "ScreenScraper
+- **Expected:** 1: a toast and the "Game Info" tab's "Title" group say "ScreenScraper is off in
+  Preferences > Artwork."; its "Look Up" button is disabled. On a build from source with no account the text is "ScreenScraper
   needs an account: add yours in Preferences > Artwork." 2: nothing is looked up.
 - **Check:** `tests/test_metadata_ui.py` (`test_unavailable_lookups_say_why`, `test_lookup_status_lines`).
 
@@ -22362,26 +22363,27 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 
 ## Game details (issue 1082)
 
-### RT-1399 — Game details is one window with six tabs, opening on the Summary
+### RT-1399 — Game details is one window with five tabs, opening on the Summary
 - **Area:** Game details
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app on its synthetic library, locale English, a Game Boy game with
   a save state.
 - **Steps:**
   1. Right-click the Game Boy game ▸ "Game details…". `make devbox-shot OUT=$SCRATCH/rt1399-1.png WIN=1`.
-  2. Click each tab in turn: "Game Info", "ROM Hack", "Artwork", "File", "Notes", taking a
+  2. Click each tab in turn: "Game Info", "Artwork", "File", "Personal", taking a
      `make devbox-shot` of each.
   3. Close the dialog with its close button.
-- **Expected:** 1: one dialog with a view switcher reading "Summary", "Game Info", "ROM Hack",
-  "Artwork", "File", "Notes", open on "Summary": the box drawn from the cover, the title, a line
-  "console · year · region · version" (unknown parts left out), "developer · publisher" when known,
-  the star rating when there is one, the played line (or "Never played"), "Play" and the favorite
-  button; then "Save states", Achievements (when on), "Settings for this game" (Core, Shader,
-  Cheats) and "Playlists". 2: "Game Info" has the "Look up on ScreenScraper" row, the "Title"
-  group (Title, File name with "Use file name", Rating) and the metadata fields; "ROM Hack" the
-  base game, hack author, hack version and base ROM version; "Artwork" the "Cover" group and, on a
-  cartridge console, the "Cartridge" group; "File" the path, size, CRC32, MD5, last played, "Show in
-  file manager", "Rename…" and "Delete ROM…"; "Notes" a text box. No tab pushes a page with a back arrow
+- **Expected:** 1: one dialog with a view switcher reading "Summary", "Game Info", "Artwork",
+  "File", "Personal" (issue 1086: no "ROM Hack" or "Notes" tab), open on "Summary": the box drawn
+  from the cover, the title, a line "console · year · region · version" (unknown parts left out),
+  "developer · publisher" when known, five clickable stars (empty when unrated), the played line
+  (or "Never played"), "Play" and the favorite button; then "Save states", Achievements (when on),
+  "Settings for this game" (Core, Shader, Cheats) and "Playlists". 2: "Game Info" has the "Title"
+  group (Title, Subtitle, "Look Up" in its header), "Game", "Release" and the "ROM hack" row with
+  a switch; "Artwork" the "Cover" group and, on a cartridge console, the "Cartridge" group; "File"
+  the path, size, CRC32, MD5, last played, "Show in file manager", "Rename…", "Rename from
+  Metadata…", the "Rename the file when saving" switch and "Delete ROM…"; "Personal" the "Rating"
+  row and the notes box. No tab pushes a page with a back arrow
   (the "Metadata" page of issue 1072 is gone). 3: the dialog closes at once, nothing asked.
 - **Check:** the screenshots show the above; suite file `tests/test_game_details.py`
   (`TheTabsTests`, `TheSummaryTests`, `TheGameInfoTests`, `TheFileTabTests`, `TheArtworkTabTests`).
@@ -22412,14 +22414,15 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** MANUAL
 - **Preconditions:** A throwaway game, e.g. `<roms>/GB/Test Game (USA).gb`, with no title stored.
 - **Steps:**
-  1. Open its "Game details…" ▸ "Game Info"; read "Title" and "File name".
+  1. In "Game details…" ▸ "File", turn off "Rename the file when saving"; then open "Game Info"
+     and read "Title".
   2. Type `Zelda Test` in "Title"; press "Save".
   3. Look at the card in the cover grid and in the Table (sorted by title); press Ctrl+F and type
      "zelda"; open the game in Big Picture (F11) and read its page; leave Big Picture.
   4. `ls <roms>/GB/`.
-  5. Back in "Game Info", click "Use file name"; press "Save".
-- **Expected:** 1: "Title" is prefilled with the file's name ("Test Game (USA)") and "File name"
-  shows the same. 2: the Save bar goes; `~/.openemux/game_metadata.json` holds `"title": "Zelda
+  5. Back in "Game Info", clear "Title"; press "Save".
+- **Expected:** 1: "Title" is prefilled with the file's name ("Test Game (USA)"); there is no
+  "File name" row in "Game Info" (it is on "File"). 2: the Save bar goes; `~/.openemux/game_metadata.json` holds `"title": "Zelda
   Test"` under the ROM's path. 3: the card, the Table row, the search result, the sort position
   and the Big Picture page all say "Zelda Test". 4: the file is still `Test Game (USA).gb`.
   5: the game is "Test Game (USA)" everywhere again and the `title` key is gone.
@@ -22428,8 +22431,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `tests/test_library_view.py` (`test_a_display_title_moves_a_game_in_every_order`),
   `tests/test_bigpicture_details.py` (`test_a_display_title_names_the_game_and_its_crumbs`),
   `tests/test_game_details.py` (`test_a_display_title_names_the_game`,
-  `test_use_file_name_takes_the_title_away`).
-- **Restore:** step 5.
+  `test_the_title_group_holds_the_title_and_subtitle`).
+- **Restore:** step 5; turn "Rename the file when saving" back on.
 
 ### RT-1402 — A rating shows as stars in the Summary and in a sortable Table column
 - **Area:** Game details
@@ -22437,7 +22440,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Preconditions:** Three games of one console: one rated 5, one rated 2, one unrated; the
   Table view.
 - **Steps:**
-  1. Open the 2-star game's details ▸ "Game Info"; click the fourth star in "Rating"; "Save";
+  1. Open the 2-star game's details ▸ "Personal"; click the fourth star in "Rating"; "Save";
      open "Summary".
   2. Click the "Rating" row's clear button; "Save".
   3. In the Table, tick "Columns" ▸ "Rating"; click the "Rating" header.
@@ -22446,7 +22449,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   the key is gone and the Summary shows no stars. 3: a "Rating" column with stars (read aloud as
   "N of 5 stars"); the sort puts the best rated first and the unrated games last, whichever
   direction.
-- **Check:** `tests/test_game_details.py` (`test_the_rating_row`), `tests/test_game_metadata.py`
+- **Check:** `tests/test_game_details.py` (`test_the_rating_row`, `test_the_summarys_stars_rate_at_once`), `tests/test_game_metadata.py`
   (`test_a_rating_is_one_to_five_or_nothing`, `test_rating_stars`), `tests/test_metadata_ui.py`
   (`test_the_rating_column_draws_stars_and_speaks_words`), `tests/test_library_view.py`
   (`test_ratings_sort_best_first_and_unrated_last`).
@@ -22522,7 +22525,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Preconditions:** ScreenScraper on with an account; a known game with "Developer" typed as
   "Mine" in "Game Info" and the other fields empty.
 - **Steps:**
-  1. Clear "Developer"; click "Look Up Again".
+  1. Clear "Developer"; click "Look Up" (in the "Title" group's header).
   2. Type "Mine" in "Developer" and a title of your own in "Title"; click "Look Up Again"; click
      "Keep mine"; click it again and "Replace".
 - **Expected:** 1: no question; every empty field ScreenScraper knows is filled in the form and
@@ -22541,11 +22544,13 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   1. `make devbox-res RES=520x900`; open a game's details. `make devbox-shot OUT=$SCRATCH/rt1407-1.png`.
   2. Type a letter in "Game Info" ▸ "Genre". `make devbox-shot`. Press "Revert".
   3. `make devbox-res RES=1600x1000` (or the size the devbox had). `make devbox-shot`.
-- **Expected:** 1: under 720 px wide the six tabs sit in a switcher bar at the bottom and the game's
-  title moves to the header; nothing is cut off and there is no horizontal scroll. 2: the Save bar
+- **Expected:** 1: below the width the five tabs need (measured in the language in use, issue
+  1086) they sit in a switcher bar at the bottom, evenly spaced, and the game's title moves to the
+  header; no tab label is ever cut off and there is no horizontal scroll. 2: the Save bar
   shows above the tab bar, both usable. 3: the tabs go back to the header.
 - **Check:** the screenshots show the above; `tests/test_game_details.py`
-  (`test_a_display_title_names_the_game`, which reads the narrow header title).
+  (`test_a_display_title_names_the_game`, which reads the narrow header title;
+  `test_the_tabs_move_down_below_the_width_they_need`).
 - **Restore:** step 3.
 
 ### RT-1408 — A game with no cover shows a placeholder box; cairo draws the cover flat
@@ -22576,7 +22581,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   3. Turn Big Picture on and ask again for step 1.
 - **Expected:** 1: `show_game_details` is called with `game` and `tab: "artwork"`; the details
   open on the "Artwork" tab and the answer is `{"showing": <game>, "tab": "artwork"}`. The tabs are
-  `summary`, `info`, `hack`, `artwork`, `file` and `notes`. 2: `set_metadata` with `title` and
+  `summary`, `info`, `artwork`, `file` and `personal` (the older `hack` and `notes` still open
+  "Game Info" and "Personal"). 2: `set_metadata` with `title` and
   `rating`; an open details dialog shows both at once. 3: refused, the answer naming Big Picture.
 - **Check:** `tests/test_agent_actions.py` (`test_showing_a_games_details_on_a_tab`,
   `test_a_display_title_and_a_rating`); `docs/MCP.md` lists `show_game_details` as "Show a game's
@@ -22676,3 +22682,83 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `test_no_color_row_where_no_console_has_shells`), `tests/test_cartridge_render.py`
   (`test_which_colors_a_console_can_wear`).
 - **Restore:** "Cancel".
+### RT-1415 — The ROM hack switch shows the hack fields and takes the file name's version
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app; a Game Boy Advance ROM named `monomyth_v1_2.gba` in the
+  library (QA: `.claude/pipeline/qa-roms/issue-1086/`), with no metadata.
+- **Steps:**
+  1. Open its "Game details…" ▸ "Game Info"; scroll to the bottom. `make devbox-shot`.
+  2. Turn on the "ROM hack" switch. `make devbox-shot`.
+  3. Press "Save"; close the details and open them again on "Game Info".
+  4. Turn the switch off; "Save"; open them again.
+- **Expected:** 1: the last row is "ROM hack" with its switch off and the row collapsed. 2: the
+  row opens on "Hack author", "Hack version", "Base game", "Base ROM version", in that order;
+  "Hack version" reads `1.2`; "Release" ▸ "Version" stays empty; the Save bar is shown. 3: the
+  switch is on, "Hack version" `1.2`; `game_metadata.json` holds `"rom_hack": "1"` and
+  `"hack_version": "1.2"`. 4: the switch is off and the four hack fields are gone from the file.
+- **Check:** the screenshots show the above; `tests/test_game_details.py` (`TheRomHackTests`).
+- **Restore:** step 4.
+
+### RT-1416 — A lookup puts a hack's version in Hack version
+- **Area:** Game details
+- **Mode:** AUTO-SUITE
+- **Preconditions:** ScreenScraper on with an account; a ROM hack ScreenScraper knows.
+- **Steps:**
+  1. Open its details ▸ "Game Info"; turn on "ROM hack"; click "Look Up".
+- **Expected:** the version ScreenScraper reports lands in "Hack version", never in "Release" ▸
+  "Version". A ROM ScreenScraper flags as a hack, or a file name tagged `(Hack)` / `[h]`, turns
+  the switch on by itself.
+- **Check:** `tests/test_game_details.py` (`test_a_lookup_of_a_hack_fills_hack_version`,
+  `test_a_lookup_that_finds_a_hack_turns_the_switch_on`), `tests/test_metadata_lookup.py`
+  (`test_a_hack_version_goes_to_hack_version`, `test_fetch_fields_routes_a_hack_version`),
+  `tests/test_screenscraper_metadata.py` (`test_a_rom_flagged_as_a_hack`).
+
+### RT-1417 — Rename from Metadata shows the name and renames with everything that follows
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-1415's ROM with "ROM hack" on and "Hack version" `1.2`; a cover set for it.
+- **Steps:**
+  1. On "File", turn off "Rename the file when saving"; in "Game Info" type `Pokemon - Monomyth`
+     in "Title"; "Save".
+  2. Open "File"; read "Rename from Metadata…"; click it. `make devbox-shot`.
+  3. Click "Rename". `ls` the console's ROM folder and its covers folder.
+- **Expected:** 2: the row's subtitle reads `Pokemon - Monomyth (v1.2)`; the rename dialog
+  ("Rename from Metadata") opens with that name selected, editable. 3: the file is
+  `Pokemon - Monomyth (v1.2).gba`; its cover, save states and battery saves follow it and the card
+  keeps its cover. A game with no metadata shows "Not enough metadata to build a name" and the row
+  is disabled.
+- **Check:** the screenshots show the above; `tests/test_game_details.py`
+  (`TheFileNameFromMetadataTests`), `tests/test_rom_naming.py`.
+- **Restore:** "Rename…" back to `monomyth_v1_2`; turn the switch back on.
+
+### RT-1418 — Saving renames the file when the name's fields change
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-1417's game, renamed to `Pokemon - Monomyth (v1.2).gba`; "Rename the file
+  when saving" on (the default).
+- **Steps:**
+  1. "Game Info" ▸ "Region": `USA`; "Save". `ls` the ROM folder; read the "File" tab.
+  2. "Genre": `RPG`; "Save"; `ls`.
+  3. Turn the switch off; "Region": `Europe`; "Save"; `ls`.
+- **Expected:** 1: the file becomes `Pokemon - Monomyth (USA) (v1.2).gba` without the window
+  closing; "File name" and "Path" show the new name. 2: unchanged (the genre is not part of the
+  name). 3: unchanged; the setting holds for every game. A game without a title of its own is
+  never renamed on Save.
+- **Check:** the `ls` output; `tests/test_game_details.py`
+  (`test_save_renames_the_file_after_the_metadata`, `test_save_leaves_the_file_alone_when_it_should`,
+  `test_a_failed_rename_keeps_the_metadata`).
+- **Restore:** turn the switch back on; "Rename…" back to `monomyth_v1_2`; clear the metadata.
+
+### RT-1419 — The stars in Summary rate the game at once
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app; an unrated game.
+- **Steps:**
+  1. Open its details; click the fourth star under the title. `make devbox-shot`.
+  2. Open "Personal".
+  3. Back in "Summary", click the fourth star again.
+- **Expected:** 1: four filled stars, no Save bar. 2: "Rating" shows four stars ("4 of 5 stars").
+  3: the rating is gone in both places, still with no Save bar.
+- **Check:** the screenshot; `tests/test_game_details.py` (`test_the_summarys_stars_rate_at_once`).
+- **Restore:** none (step 3).

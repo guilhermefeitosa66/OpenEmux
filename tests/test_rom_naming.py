@@ -73,14 +73,16 @@ class NameFromMetadataTests(unittest.TestCase):
 
     def test_without_a_title_the_file_name_gives_it(self):
         self.assertEqual(name_from_metadata("Contra (USA) (Rev 1)", {"region": "Japan"}), "Contra (Japan)")
-        self.assertEqual(name_from_metadata("Contra (USA)", None), "Contra")
+        # No metadata to build from: no name, the file's own tags stay.
+        self.assertEqual(name_from_metadata("Contra (USA) (Rev 1)", None), "")
+        self.assertEqual(name_from_metadata("Contra (USA)", {"genre": "Action"}), "")
 
     def test_characters_a_file_name_cannot_hold(self):
         fields = {"title": 'Who? / What: "Me"*', "region": "U<S>A|\x07"}
         self.assertEqual(name_from_metadata("x", fields), "Who What Me (U S A)")
 
     def test_nothing_usable(self):
-        self.assertEqual(name_from_metadata("", {}), "")
+        self.assertEqual(name_from_metadata("", {"region": "USA"}), "")
         self.assertEqual(name_from_metadata("", {"title": " / "}), "")
 
     def test_long_names_are_capped(self):

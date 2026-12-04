@@ -16,6 +16,9 @@ import re
 #: folder within the 255 bytes most file systems allow.
 MAX_NAME_LENGTH = 180
 
+#: The fields a name is built from.
+NAME_PARTS = ("title", "subtitle", "region", "version", "hack_version")
+
 #: Characters no file name may hold on one of the systems OpenEmux runs on
 #: (Windows forbids the most of them).
 _FORBIDDEN = '/\\:*?"<>|'
@@ -96,9 +99,13 @@ def name_from_metadata(file_stem, fields):
     ``<Title>[ - <Subtitle>] (<Region>) (<Version>) (v<Hack version>)``,
     each part only when set. The title is the display title, or the title
     part of the file name when the user gave none, so tags are not doubled.
-    "" when nothing usable is left.
+    "" when the metadata has none of those parts, or nothing usable is left.
     """
     fields = fields or {}
+    if not any(_clean(fields.get(key, "")) for key in NAME_PARTS):
+        # Nothing the metadata adds: the name the file has holds more (its
+        # tags) than one rebuilt from nothing would.
+        return ""
     title = _clean(fields.get("title", "")) or _clean(base_title(file_stem))
     subtitle = _clean(fields.get("subtitle", ""))
     if subtitle and subtitle.casefold() not in title.casefold():
