@@ -22541,7 +22541,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   1. `make devbox-res RES=520x900`; open a game's details. `make devbox-shot OUT=$SCRATCH/rt1407-1.png`.
   2. Type a letter in "Game Info" ▸ "Genre". `make devbox-shot`. Press "Revert".
   3. `make devbox-res RES=1600x1000` (or the size the devbox had). `make devbox-shot`.
-- **Expected:** 1: under 550 px wide the six tabs sit in a switcher bar at the bottom and the game's
+- **Expected:** 1: under 720 px wide the six tabs sit in a switcher bar at the bottom and the game's
   title moves to the header; nothing is cut off and there is no horizontal scroll. 2: the Save bar
   shows above the tab bar, both usable. 3: the tabs go back to the header.
 - **Check:** the screenshots show the above; `tests/test_game_details.py`

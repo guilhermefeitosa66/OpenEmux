@@ -707,6 +707,7 @@ class TheArtworkTabTests(_DetailsCase):
         dialog = self.dialog()
         self.assertEqual(dialog.cover_row.get_subtitle(), self.said("details.artwork.none"))
         self.assertFalse(dialog.cover_rows["remove"].get_visible())
+        self.assertFalse(dialog.cover_thumb.get_visible())
         art = _png(self.covers_dir() / f"{self.rom['name']}.png")
         artwork_sources.record(
             self.win.roms_path, self.rom["console"], COVER_ART, self.rom["name"], art,
@@ -717,6 +718,7 @@ class TheArtworkTabTests(_DetailsCase):
         grids.return_value[0].refresh_rom_artwork.assert_called_once_with(self.rom)
         self.assertEqual(dialog.cover_row.get_subtitle(), self.said("details.artwork.source.manual"))
         self.assertTrue(dialog.cover_rows["remove"].get_visible())
+        self.assertTrue(dialog.cover_thumb.get_visible())
         self.assertEqual(dialog.box_stack.get_visible_child_name(), "box")
         dialog._closed = True
         with mock.patch.object(dialog, "_sync_artwork") as sync:
@@ -749,6 +751,8 @@ class TheArtworkTabTests(_DetailsCase):
         with self.shells():
             dialog = self.dialog()
         rows = dialog.label_rows
+        # The preview sits above the label's rows, not under them.
+        self.assertFalse(dialog.cartridge_preview.is_ancestor(dialog.label_group))
         with mock.patch.object(self.win, "confirm_sync_rom_artwork") as sync, \
                 mock.patch.object(self.win, "open_artwork_manager") as manage:
             rows["sync"].emit("activated")

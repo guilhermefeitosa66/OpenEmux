@@ -47,7 +47,7 @@ logger = logging.getLogger(__name__)
 #: A save state's screenshot beside its row.
 THUMBNAIL_SIZE = 64
 #: Under this width the tabs move to a bar at the bottom.
-NARROW_BREAKPOINT = "max-width: 550sp"
+NARROW_BREAKPOINT = "max-width: 720sp"
 
 #: The tabs, in order: name, title key, icon.
 TABS = (
@@ -80,7 +80,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         #: The "Discard changes?" question while it is open.
         self.leave_question = None
         self.set_title(self.t("details.title"))
-        self.set_content_width(640)
+        self.set_content_width(800)
+        # A floor libadwaita needs for the breakpoint (a phone's width).
+        self.set_size_request(360, 400)
         self.set_content_height(760)
         self.connect("closed", self._on_closed)
         self.connect("close-attempt", lambda _d: self.leave())

@@ -78,7 +78,11 @@ class GameDetailsArtwork:
         page = Adw.PreferencesPage()
         page.add(self._build_cover_group())
         if cartridge_render.has_frame(self.rom["console"]):
-            page.add(self._build_cartridge_group())
+            # The preview in a group of its own, above the rows: a widget
+            # added to a group with rows goes under them, out of sight.
+            preview_group, group = self._build_cartridge_group()
+            page.add(preview_group)
+            page.add(group)
         self._sync_artwork()
         return page
 
@@ -129,7 +133,8 @@ class GameDetailsArtwork:
     # ----- the cartridge ----------------------------------------------------
     def _build_cartridge_group(self):
         console = self.rom["console"]
-        group = Adw.PreferencesGroup(title=self.t("details.artwork.cartridge"))
+        preview_group = Adw.PreferencesGroup(title=self.t("details.artwork.cartridge"))
+        group = Adw.PreferencesGroup()
         self.label_group = group
         self.cartridge_preview = Gtk.Picture()
         self.cartridge_preview.set_size_request(CARTRIDGE_PREVIEW_WIDTH, CARTRIDGE_PREVIEW_WIDTH)
@@ -140,7 +145,7 @@ class GameDetailsArtwork:
         self.cartridge_preview.update_property(
             [Gtk.AccessibleProperty.LABEL], [self.t("details.artwork.preview")]
         )
-        group.add(self.cartridge_preview)
+        preview_group.add(self.cartridge_preview)
         if len(cartridge_render.frame_colors_for(console)) >= 2:
             self.color_row = self._combo_row(
                 group, "context.cartridge_color", self._on_color_selected
@@ -158,7 +163,7 @@ class GameDetailsArtwork:
         self.label_row = Adw.ActionRow(title=self.t("details.artwork.label"))
         group.add(self.label_row)
         self._art_actions(group, LABEL_ART, COVER_ART_TYPE_CARTRIDGE_LABEL, "label")
-        return group
+        return preview_group, group
 
     def _fill_color_row(self, override=None, keep_pending=False):
         console, path = self.rom["console"], self.rom["path"]
@@ -269,6 +274,8 @@ class GameDetailsArtwork:
             self.cover_thumb.set_filename(str(path))
         else:
             self.cover_thumb.set_paintable(None)
+        # No cover, no empty frame beside the row.
+        self.cover_thumb.set_visible(path is not None)
         self.cover_rows["remove"].set_visible(path is not None)
         if self.label_group is not None:
             text, path = self._source_text(LABEL_ART)
