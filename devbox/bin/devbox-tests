@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 #
-# The unit suite, on a real display.
+# The unit suite, in parallel shards, through scripts/run_tests.py (issue 1094).
 #
-#   devbox-tests                       the whole suite
-#   devbox-tests tests/test_grid.py    one file
-#   DEVBOX_WAYLAND=1 devbox-tests      the same, on the headless mutter
+#   devbox-tests                        the whole suite
+#   devbox-tests tests/test_grid.py     one file (or tests.test_grid)
+#   devbox-tests --coverage             ...and the combined coverage report
+#   devbox-tests --affected             only what the branch's changes reach
+#   devbox-tests -j 4                   four shards (default: CPUs, capped by memory)
+#   DEVBOX_WAYLAND=1 devbox-tests       on the headless mutter, in one process
 #
 # Worth running here even though it also runs on the host, for two reasons.
 #
@@ -13,34 +16,32 @@
 # (GTK 4.22 / libadwaita 1.9 here against 4.14 / 1.5 on Mint 22.3, say) -- and
 # the tests that build real widgets are the ones a version difference reaches.
 #
-# And it runs on a display that is not the developer's. The suite does open
+# And it runs on displays that are not the developer's. The suite does open
 # windows (tests/gtk_display.py -- without a display GTK segfaults rather than
-# fails, so those tests need a real one), and on the host they flicker across
-# whatever they are working on.
+# fails, so those tests need a real one). On X11 every shard gets an Xvnc of
+# its own, started by the runner with -displayfd (the box has no Xvfb), and a
+# throwaway session bus: the box's own display on $DEVBOX_DISPLAY is not used,
+# so a run never draws over an app somebody is looking at there.
 set -euo pipefail
 . /openemux/devkit/lib.sh
 
-if [ -n "${DEVBOX_WAYLAND}" ]; then
-	devbox-wl start >/dev/null
-	require_wl
-	load_wl
-	export GDK_BACKEND=wayland
-else
-	devbox-x start >/dev/null
-	require_display
-	load_bus
-	export GDK_BACKEND=x11
-fi
-printf 'devbox-tests on %s\n' "$(session_name)" >&2
-
 cd "${DEVBOX_REPO}"
 export PYTHONPATH=src
-# The display is the box's own Xvnc, not the developer's. distrobox forwards the
+# The displays are the box's, not the developer's. distrobox forwards the
 # host's XDG_SESSION_TYPE and WAYLAND_DISPLAY, which tests/gtk_display.py reads
 # as "this is somebody's desktop" and skips the widget tests for (issue #528).
 export OPENEMUX_TESTS_PRIVATE_DISPLAY=1
 
-if [ $# -gt 0 ]; then
-	exec "${DEVBOX_PYTHON}" -m unittest "$@"
+if [ -n "${DEVBOX_WAYLAND}" ]; then
+	# One compositor, one session: shards would share its focus, so the
+	# Wayland run stays a single process (-j on the command line still wins).
+	devbox-wl start >/dev/null
+	require_wl
+	load_wl
+	export GDK_BACKEND=wayland
+	printf 'devbox-tests on %s\n' "$(session_name)" >&2
+	exec "${DEVBOX_PYTHON}" scripts/run_tests.py --python "${DEVBOX_PYTHON}" \
+		--display inherit -j 1 "$@"
 fi
-exec "${DEVBOX_PYTHON}" -m unittest discover -s tests
+printf 'devbox-tests on private X servers\n' >&2
+exec "${DEVBOX_PYTHON}" scripts/run_tests.py --python "${DEVBOX_PYTHON}" "$@"

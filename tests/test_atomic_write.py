@@ -18,7 +18,20 @@ from openemux.core.atomic_write import (
 )
 from openemux.core.config import ConfigManager
 from openemux.core.playlist_manager import PlaylistManager
+from tests import fast_io
 from tests.platform_marks import posix_only
+
+# Durability is this module's subject: the real fsync, whatever the test run
+# switched off for everybody else (tests/fast_io.py, issue 1094).
+_durable = fast_io.durable()
+
+
+def setUpModule():
+    _durable.start()
+
+
+def tearDownModule():
+    _durable.stop()
 
 
 def _mode_of(path):
@@ -255,6 +268,24 @@ class PlaylistAtomicWriteTests(unittest.TestCase):
                 thread.join()
 
             self.assertEqual(len(manager.list_favorite_paths()), len(roms))
+
+
+class TheWriteReachesTheDiskTests(unittest.TestCase):
+    """The fsync path runs here even in a run that skips it elsewhere (issue 1094)."""
+
+    def test_a_durable_write_fsyncs_the_content(self):
+        with TemporaryDirectory() as tmp_dir:
+            with patch("openemux.core.atomic_write.os.fsync", wraps=os.fsync) as fsync:
+                atomic_write_text(Path(tmp_dir) / "config.yaml", "a: 1\n")
+            # The content, and the directory entry where a directory can be
+            # opened for it (not on Windows).
+            self.assertEqual(fsync.call_count, 1 if os.name == "nt" else 2)
+
+    def test_a_write_that_need_not_last_skips_it(self):
+        with TemporaryDirectory() as tmp_dir:
+            with patch("openemux.core.atomic_write.os.fsync") as fsync:
+                atomic_write_text(Path(tmp_dir) / "session.json", "{}", durable=False)
+            fsync.assert_not_called()
 
 
 @posix_only("it opens a directory for fsync")
