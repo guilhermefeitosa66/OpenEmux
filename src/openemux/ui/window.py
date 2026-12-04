@@ -3737,13 +3737,16 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             if callable(on_done):
                 on_done()
 
-    def _rename_rom_from_ui(self, rom):
+    def _rename_rom_from_ui(self, rom, name=None, heading_key="dialog.rename.heading"):
+        """Ask for a new file name and rename. ``name`` prefills the entry
+        (Rename from Metadata, issue 1086: the name it built, to preview and
+        edit); the game's own name otherwise."""
         entry = Gtk.Entry()
-        entry.set_text(display_text(rom["name"]))
+        entry.set_text(display_text(rom["name"] if name is None else name))
         entry.set_activates_default(True)
 
         dialog = Adw.AlertDialog(
-            heading=self.t("dialog.rename.heading"),
+            heading=self.t(heading_key),
             body=self.t("dialog.rename.body"),
         )
         dialog.set_extra_child(entry)
@@ -3773,6 +3776,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         GLib.idle_add(_focus_entry)
 
     def _apply_rename(self, rom, new_name):
+        """Rename ``rom`` and everything keyed on it; the renamed rom, or None
+        when it failed (a toast says why)."""
         try:
             renamed = rename_rom(
                 Path(self.roms_path),
@@ -3782,7 +3787,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             )
         except RomActionError as exc:
             self._toast(self.t("toast.rom.rename_failed", error=str(exc)), timeout=6)
-            return
+            return None
         self.playlist_manager.repath_rom(rom["console"], rom["path"], renamed["path"])
         self.play_history.repath(rom["path"], renamed["path"])
         self.config_manager.repath_rom_shader(rom["path"], renamed["path"])
@@ -3794,6 +3799,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.achievements.repath(rom["path"], renamed["path"])
         self._toast(self.t("toast.rom.renamed", name=renamed["name"]))
         self._reload_current_page()
+        return renamed
 
     def _confirm_delete_roms(self, roms):
         roms = [rom for rom in roms or [] if rom]
