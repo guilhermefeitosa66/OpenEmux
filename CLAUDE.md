@@ -73,7 +73,7 @@ session skips the widget tests instead, with a note saying why;
 wants to watch. Without Xvfb installed, the run says what to install
 (`make install-sys-deps` does it on Debian/Ubuntu).
 
-For UI work, still: **`make devbox-tests`**. The container has an Xvnc of its own on `:77`,
+For UI work, still: **`make devbox-tests`**. The container has an Xvnc of its own,
 headless unless somebody asks for `make devbox-view`, and it tracks the current
 Ubuntu LTS, so the suite also meets a much newer GTK/libadwaita than a
 developer's desktop typically has.
@@ -104,12 +104,13 @@ Two traps inside the container:
 * `coverage` comes from `python3-coverage`, which `devbox/provision.sh`
   installs. A container built before that was added needs
   `sudo apt-get install -y python3-coverage` inside it once (or
-  `make devbox-rm PURGE=1 && make devbox-up`).
+  `make devbox-down && make devbox-up` for an agent's box,
+  `make devbox-rm PURGE=1 && make devbox-up` for the shared one).
 
 Running the suite on the host is still right for a core-only change: those
 tests need no display and take seconds. `devbox/devbox.sh` (for `devbox-tests`)
 and `devbox/bin/devbox-tests` set
-`OPENEMUX_TESTS_PRIVATE_DISPLAY=1` so the guard knows `:77` is nobody's screen;
+`OPENEMUX_TESTS_PRIVATE_DISPLAY=1` so the guard knows the box's display is nobody's screen;
 without it, the host's `XDG_SESSION_TYPE` that distrobox forwards would skip
 every widget test in there. Anything under `src/openemux/ui/` goes
 through the devbox.
@@ -122,6 +123,7 @@ removed when your work ends (see "Your own devbox" below), and nothing of a
 `make packages` run is left either:
 
 ```bash
+make devbox-down                     # your box: container, Xvnc, home and display, gone
 docker ps                            # anything left from `make packages`
 ```
 
@@ -136,7 +138,8 @@ keyboard with it. Driving it from there — clicking, typing, resizing,
 screenshotting — makes the machine unusable for as long as the test lasts.
 
 **So do not run the app on the host display.** `devbox/` is a distrobox
-container on the current Ubuntu LTS with an X server of its own (Xvnc on `:77`),
+container on the current Ubuntu LTS with an X server of its own (an Xvnc, one
+per agent -- see "Your own devbox" below),
 running the app from this checkout. It is the default way to look at a change:
 
 ```bash
@@ -150,6 +153,7 @@ make devbox-tests                       # the suite against a newer GTK/libadwai
 make devbox-verify                      # is the container able to run the app?
 make devbox-view                        # watch it over VNC, when you want to look
 make devbox                             # a shell inside, tools on PATH
+make devbox-down                        # done: remove your box
 ```
 
 The container has a `$HOME` of its own, so `~/.openemux` in there is throwaway
@@ -157,7 +161,8 @@ and the user's real config and library are never touched. It opens on a
 synthetic library (39 placeholder ROMs across eight consoles, the rest empty on
 purpose) with the bootstrap pre-marked done, the welcome tour off and the
 update check off — `devbox-seed --tour` and `devbox-app start --first-boot` ask
-for the real thing. `make devbox-rm PURGE=1` throws the whole container away.
+for the real thing. `make devbox-down` throws an agent's whole box away (on the
+maintainer's shared box it only stops it; `make devbox-rm PURGE=1` removes that one).
 
 The checkout is mounted at its real path, so an edit saved on the host is live
 in the container: restart the app, do not rebuild anything.
@@ -174,45 +179,44 @@ pipeline seat, a screenshot or video run alike -- and **removes it when its work
 ends**. The shared `openemux-devbox` on `:77` has one display and one app: two
 agents in it test each other's windows, and on 2026-12-04 a video recording
 captured an app another session had restarted from its branch, with that
-session's clicks in the frame. `devbox-lock.sh` serializes one command, not a
-task. So do not start, restart or drive an app you did not start, and do not
-use `:77` for agent work (it stays the maintainer's, for `make devbox-view`).
+session's clicks in the frame. So do not start, restart or drive an app you did
+not start, and do not use `:77` for agent work (it stays the maintainer's, for
+`make devbox-view`).
 
-The scripts already take a name, a home, a display and a VNC port. Pick a free
-display (no `/tmp/.X11-unix/X<n>`) and a free port, check the memory first (a
-devbox is about 2 GB; the first `up` provisions for about 7 minutes), and export
-the four variables in every shell that touches the box:
-
-```bash
-memoria-livre --precisa 2 || memoria-livre --espera 2      # wait, never squeeze in
-n=81; while [ -e /tmp/.X11-unix/X$n ] || ss -ltn | grep -q ":59$n "; do n=$((n+1)); done
-export DEVBOX_NAME=openemux-devbox-<task>                      # e.g. openemux-devbox-dev-1087
-export DEVBOX_ROOT=$HOME/.local/share/$DEVBOX_NAME
-export DEVBOX_DISPLAY=:$n DEVBOX_VNC_PORT=59$n
-./devbox/devbox.sh up                                          # create and provision it
-./devbox/devbox.sh exec env DEVBOX_REPO=$PWD PYTHONWARNINGS=ignore::DeprecationWarning devbox-tests tests.test_grid
-./devbox/devbox.sh app start; ./devbox/devbox.sh shot /path/out.png   # app, shot, xdo, res...
-```
-
-`DEVBOX_REPO=$PWD` points it at a worktree (the box is created with the checkout
-it was started from). Write the name down: it is what you tear down, and the
-only box you may touch.
-
-**When the work ends** -- done, failed or abandoned, before the final answer --
-stop it and remove it, in this order (the X server first, or its socket and
-lock stay behind in the host's `/tmp`), and check nothing is left:
+Nothing to set up (issue 1089): `devbox/devbox.sh` gives each agent its own
+container, home, X display (`:100` and up) and VNC port, named after the
+worktree it runs from (`OpenEmux-wt/dev-1089` → `openemux-devbox-dev-1089`) or,
+in the main checkout, after the Claude Code session; `AGENT=<id>` on any
+`make devbox-*` target names it explicitly. Run the commands **from the
+checkout you are working in**: a worktree's `./devbox/devbox.sh` is that
+worktree's box.
 
 ```bash
-./devbox/devbox.sh app stop; ./devbox/devbox.sh x stop
-distrobox stop -Y "$DEVBOX_NAME"
-./devbox/devbox.sh rm --purge && rmdir "$DEVBOX_ROOT"
-docker ps -a | grep "$DEVBOX_NAME"; ls /tmp/.X11-unix/      # nothing of yours left
+make devbox-up          # your box: memory checked first, created from the base image in seconds
+make devbox-app         # ...and every other devbox-* target, on your box only
+make devbox-where       # its name, home, display and VNC port (eval "$(./devbox/devbox.sh where)")
+make devbox-down        # done, failed or abandoned: container, Xvnc, home and display, gone
+make devbox-list        # every agent's box on the machine; nothing of yours should be left
 ```
 
-Never `distrobox stop` or `rm` a box that is not yours, and never `pkill` by
-name: distrobox shares the host's PID namespace. The pipeline's tools
-(`devbox-lock.sh`, `devbox-reap.sh`, the supervisor) still assume the single
-shared box; issue 1089 moves them to this rule.
+- **Memory first.** A box is about 2 GB; before one is created or started,
+  `devbox.sh` runs `memoria-livre --precisa 2` and waits (up to an hour, saying
+  so) when it does not fit.
+- **Where things are.** The app log is `$DEVBOX_HOME/.devbox/app.log` and
+  captures land in `$DEVBOX_HOME/devbox-out`; inside the box the display is
+  `$DEVBOX_DISPLAY`. Never hard-code `:77` or `~/.local/share/openemux-devbox`.
+- **Teardown is part of the work**: `make devbox-down` before the final answer,
+  on success, failure or an abandoned task. It acts only on your own box.
+  Never `distrobox stop` or `rm` a box that is not yours, and never `pkill` by
+  name: distrobox shares the host's PID namespace.
+- A box made by hand the old way (exporting `DEVBOX_NAME`, `DEVBOX_ROOT`,
+  `DEVBOX_DISPLAY`, `DEVBOX_VNC_PORT`) still works as it did: explicit variables
+  win.
+
+`devbox/README.md` ("One devbox per agent") has the identity rules, the display
+slots, the base image and the measured costs. The pipeline's tools
+(`devbox-lock.sh`, `devbox-reap.sh`, `cleanup.sh`, the supervisor) follow the
+same rule: each worktree's box is removed when its job ends.
 
 This is **not** `packaging/testenv/`: that matrix installs the *release
 artifacts* on six distros and borrows the real display to do it, which is what
@@ -223,7 +227,7 @@ The same tools drive a headless **Wayland** session in the same container
 (issue 994), with `WAYLAND=1`: `make devbox-app WAYLAND=1`,
 `make devbox-xdo WAYLAND=1 CMD='key ctrl+f'`, `make devbox-shot WAYLAND=1 OUT=/tmp/wl.png`.
 xdotool's verbs, no window ids; the app runs on one session at a time. It stops
-with the rest (`./devbox/devbox.sh x stop`, `distrobox stop`); on its own,
+with the rest (`./devbox/devbox.sh x stop`, `make devbox-down`); on its own,
 `make devbox-wl ACTION=stop`.
 
 `make run` is still the right call when the *user* asks to see the app on their
