@@ -73,8 +73,18 @@ _EVENT_HEADER = "=IIi"
 
 #: Names to try, in order, when loading SDL2. The Windows bundle ships
 #: ``SDL2.dll`` beside the app's own DLLs; on Linux the distribution package
-#: installs the versioned soname.
-SDL2_LIBRARY_NAMES = ("SDL2.dll", "libSDL2-2.0.so.0", "libSDL2.so.0", "libSDL2.so")
+#: installs the versioned soname; on macOS it is Homebrew's dylib.
+SDL2_LIBRARY_NAMES = (
+    "SDL2.dll",
+    "libSDL2-2.0.so.0",
+    "libSDL2.so.0",
+    "libSDL2.so",
+    # dlopen does not search Homebrew's lib directory, so its full path
+    # (Apple Silicon, then Intel) is tried as well.
+    "libSDL2-2.0.0.dylib",
+    "/opt/homebrew/lib/libSDL2-2.0.0.dylib",
+    "/usr/local/lib/libSDL2-2.0.0.dylib",
+)
 
 #: Deflection an axis needs before it reads as pressed. SDL always reports the
 #: full signed 16-bit range, so unlike evdev there is nothing to query per axis.

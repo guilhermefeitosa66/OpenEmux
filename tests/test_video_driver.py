@@ -14,12 +14,18 @@ from unittest.mock import patch
 from openemux.core.video_driver import (
     AUTO,
     LINUX_DEFAULT,
+    MACOS_DEFAULT,
     WINDOWS_DEFAULT,
     default_video_driver,
     effective_video_driver,
     preset_backends,
     resolve_video_driver,
 )
+
+from tests.platform_marks import pin_not_macos
+
+# Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.core.video_driver")
 
 
 class WhatGetsWrittenTests(unittest.TestCase):
@@ -91,6 +97,18 @@ class WhichPresetsADriverCanLoadTests(unittest.TestCase):
     def test_the_name_is_matched_case_insensitively(self):
         self.assertEqual(preset_backends("D3D11"), ("slang",))
         self.assertEqual(preset_backends(" GL "), ("glsl",))
+
+
+
+class MacOSDriverTests(unittest.TestCase):
+    """libretro's macOS build is RetroArch_Metal: named, so presets are slang."""
+
+    def test_auto_names_metal(self):
+        with patch("openemux.core.video_driver.IS_MACOS", True):
+            self.assertEqual(default_video_driver(), MACOS_DEFAULT)
+            self.assertEqual(resolve_video_driver(AUTO), MACOS_DEFAULT)
+            self.assertEqual(effective_video_driver(AUTO), "metal")
+        self.assertEqual(preset_backends("metal")[0], "slang")
 
 
 if __name__ == "__main__":

@@ -22,6 +22,10 @@ from unittest import mock
 
 from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import REAL_CORE_REPAIR, REAL_STARTUP_SCAN, WindowCase
+from tests.platform_marks import pin_not_macos
+
+# Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.ui.window")
 
 if HAVE_DISPLAY:
     import gi
@@ -1850,6 +1854,24 @@ class OpeningFoldersTests(WindowCase):
         ) as popen:
             self.win._reveal_rom_in_files(rom)
         self.assertEqual(popen.call_args[0][0][:2], ["explorer", "/select,"])
+
+    def test_on_macos_finder_reveals_the_file(self):
+        rom = self.rom()
+        with mock.patch.object(window_module, "IS_WINDOWS", False), mock.patch.object(
+            window_module, "IS_MACOS", True
+        ), mock.patch.object(window_module.subprocess, "Popen") as popen:
+            self.win._reveal_rom_in_files(rom)
+        self.assertEqual(popen.call_args[0][0], ["open", "-R", str(Path(rom["path"]))])
+
+    def test_a_finder_that_will_not_start_opens_the_parent_folder(self):
+        rom = self.rom()
+        with mock.patch.object(window_module, "IS_WINDOWS", False), mock.patch.object(
+            window_module, "IS_MACOS", True
+        ), mock.patch.object(
+            window_module.subprocess, "Popen", side_effect=OSError("no open")
+        ), mock.patch.object(self.win, "_open_path_in_file_manager") as open_path:
+            self.win._reveal_rom_in_files(rom)
+        open_path.assert_called_once_with(Path(rom["path"]).parent)
 
     def test_an_explorer_that_will_not_start_opens_the_parent_folder(self):
         rom = self.rom()

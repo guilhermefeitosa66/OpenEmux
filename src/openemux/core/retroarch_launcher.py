@@ -29,10 +29,13 @@ from openemux.core.input_profiles import (
 )
 from openemux.core.paths import is_running_in_flatpak
 from openemux.core.platform import (
+    IS_MACOS,
     IS_WINDOWS,
     MACHINE,
+    MACOS_RETROARCH_SUPPORT,
     VENDORED_RETROARCH,
     cfg_path,
+    installed_retroarch_apps,
     popen_kwargs,
 )
 from openemux.core.retroarch_command import uses_stdin_channel
@@ -130,7 +133,9 @@ def x11_display_available(env=None):
     (``window_title``). Without one (a Wayland session with no XWayland)
     RetroArch is left to pick its own backend.
     """
-    if IS_WINDOWS:
+    # macOS: a DISPLAY there means XQuartz, and RetroArch.app is a Cocoa app
+    # that never draws on it.
+    if IS_WINDOWS or IS_MACOS:
         return False
     return bool(((env if env is not None else os.environ).get("DISPLAY") or "").strip())
 
@@ -306,7 +311,9 @@ class RetroArchLauncher:
         packaged = shutil.which("retroarch")
         if packaged:
             return packaged
-        return None
+        # macOS: a RetroArch.app the user installed is never on PATH.
+        apps = installed_retroarch_apps()
+        return str(apps[0]) if apps else None
 
     def _flatpak_fallback_prefix(self):
         """``flatpak run org.libretro.RetroArch``, when that is all there is.
@@ -908,6 +915,8 @@ class RetroArchLauncher:
             )
         if IS_WINDOWS and prefix:
             return Path(prefix[0]).parent / "retroarch.cfg"
+        if IS_MACOS:
+            return Path(MACOS_RETROARCH_SUPPORT).expanduser() / "config" / "retroarch.cfg"
         config_home = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
         return Path(config_home) / "retroarch" / "retroarch.cfg"
 

@@ -14,6 +14,11 @@ from openemux.core.shaders import (
 )
 from tests.platform_marks import IS_WINDOWS
 
+from tests.platform_marks import pin_not_macos
+
+# Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.core.video_driver")
+
 
 class ShaderConfigStoreTests(unittest.TestCase):
     def test_defaults_follow_console_rules(self):

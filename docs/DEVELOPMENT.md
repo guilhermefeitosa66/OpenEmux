@@ -13,6 +13,7 @@ artifacts. For user-facing install instructions, see the main
 - [The in-game controls live inside RetroArch](#the-in-game-controls-live-inside-retroarch)
 - [Developing on Windows](#developing-on-windows)
   - [Gamepads: two backends, one token vocabulary](#gamepads-two-backends-one-token-vocabulary)
+- [Developing on macOS](#developing-on-macos)
 - [Tests](#tests)
   - [Lint](#lint)
   - [Dependencies and the lock files](#dependencies-and-the-lock-files)
@@ -332,6 +333,52 @@ trailing comment. A tag is mutable, and the test job holds `contents: write`
 for the coverage-badge push. `.github/dependabot.yml` proposes updates weekly
 for both `github-actions` and `pip`, so a pin moves through a reviewed PR
 rather than by somebody remembering.
+
+## Developing on macOS
+
+The app runs from source on macOS (Apple Silicon and Intel) with GTK 4,
+libadwaita and PyGObject from [Homebrew](https://brew.sh). There is no macOS
+package yet; this is the development setup.
+
+```bash
+make bootstrap      # brew install the GTK stack and build .venv
+make run
+```
+
+`make bootstrap` runs `install-sys-deps-macos` (Homebrew, no sudo), then
+`dev-ready`, which builds `.venv` from Homebrew's `python3` with
+`--system-site-packages`: PyGObject and pycairo come from Homebrew, built
+against its GTK, and are left out of the pip install. `/usr/bin/python3` on a
+Mac is Apple's and has neither.
+
+What differs from Linux, all decided in `core/platform.py`:
+
+- **Cores** are `.dylib`, downloaded from the buildbot's `apple/osx/<arch>`
+  tree (`arm64` or `x86_64`; the apple tree spells ARM `arm64`). A config
+  carrying another platform's default cores URL is corrected on start.
+- **RetroArch** is an app bundle. The order is the configured binary, `PATH`,
+  the vendored `vendors/RetroArch-macOS/RetroArch.app`, then
+  `/Applications/RetroArch.app` or `~/Applications/RetroArch.app`. Install
+  libretro's `RetroArch_Metal.dmg` into Applications for now:
+  `scripts/vendor_retroarch.py` can unpack that image (`app-in-dmg`), but the
+  manifest has no `macos-universal` entry until its hashes are recorded on a
+  first fetch. The launch override names the `metal` video driver, so shader
+  presets resolve to `.slangp`.
+- **Gamepads** are read through SDL2 (`brew install sdl2`), as on Windows.
+- **Reveal in Files** uses Finder (`open -R`); no freedesktop `.desktop`
+  entry is written.
+
+**Tests.** There is no Xvfb, so a test run on a Mac skips the widget tests
+rather than opening windows on your screen (`tests/gtk_display.py`);
+`OPENEMUX_TESTS_ON_DESKTOP=1` runs them there anyway. The core suite runs as
+on Linux: `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests`. The
+window tests and the coverage floor are checked in Linux CI. Tests that only
+make sense on a filesystem storing raw bytes (non-UTF-8 ROM names, which APFS
+refuses) are skipped with `raw_byte_names` from `tests/platform_marks.py`.
+
+Not done yet: a `.app`/`.dmg` package, CI on a macOS runner, and checking
+gamepad button numbering and RetroArch's command channel against the real
+macOS build.
 
 ## Developing on Windows
 

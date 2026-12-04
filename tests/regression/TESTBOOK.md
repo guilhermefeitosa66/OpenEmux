@@ -22699,3 +22699,23 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `test_every_job_has_a_time_limit`, `test_apt_is_bounded_and_retried`,
   `test_the_windows_log_drops_only_the_gi_events_warning`,
   `test_the_legs_that_can_print_their_slowest_tests_do`, `test_the_required_checks_keep_their_names`).
+
+### RT-1416 — OpenEmux runs from source on macOS with native cores
+- **Area:** Developer tooling & docs
+- **Mode:** MANUAL
+- **Preconditions:** a Mac with Homebrew; a fresh checkout; no `~/.openemux` (or run with a
+  throwaway `HOME`).
+- **Steps:**
+  1. Run `make bootstrap`, then `make run`.
+  2. Let the first-boot screen finish; in a console with a ROM, right-click a game and choose
+     "Show in Files".
+  3. Run `file ~/.config/retroarch/cores/*_libretro.dylib | head -3`.
+- **Expected:** 1: the library window opens. 2: Finder opens with the ROM selected. 3: the cores
+  are `Mach-O 64-bit dynamically linked shared library` for this Mac's architecture; no
+  `*_libretro.so` (ELF) was downloaded.
+- **Check:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_platform
+  tests.test_architecture tests.test_gtk_display` passes on the Mac; suite files
+  `tests/test_platform.py` (`MacOSTests`), `tests/test_window.py`
+  (`test_on_macos_finder_reveals_the_file`).
+- **Restore:** remove the throwaway `HOME`.
+

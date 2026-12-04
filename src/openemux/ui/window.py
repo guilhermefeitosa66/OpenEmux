@@ -48,7 +48,7 @@ from openemux.core.library_view import (
     zoom_percent,
     zoom_step,
 )
-from openemux.core.platform import IS_WINDOWS
+from openemux.core.platform import IS_MACOS, IS_WINDOWS
 from openemux.core import save_states
 from openemux.core.play_history import PlayHistory, format_play_time
 from openemux.core import artwork_sources, cartridge_render
@@ -3240,6 +3240,17 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 return
             except OSError as exc:
                 logger.info("explorer /select failed (%s); opening parent folder", exc)
+            self._open_path_in_file_manager(path.parent)
+            return
+
+        if IS_MACOS:
+            # Finder's own "reveal": no session bus on macOS either.
+            try:
+                subprocess.Popen(["open", "-R", str(path)])
+                logger.info("reveal in finder: path=%s", path)
+                return
+            except OSError as exc:
+                logger.info("open -R failed (%s); opening parent folder", exc)
             self._open_path_in_file_manager(path.parent)
             return
 
