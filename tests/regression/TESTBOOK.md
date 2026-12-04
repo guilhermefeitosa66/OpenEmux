@@ -22686,10 +22686,11 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Expected:** every job has `timeout-minutes`. The apt install of the "Unit tests (Python …)" and
   "Headless start-up" jobs has a step limit, three attempts of at most 5 min each, and repairs a
   half-done install (`dpkg --configure -a`) before trying again; a slow mirror no longer holds a
-  job for half an hour (issue 1093). In the Linux 3.12 and 3.13 logs each of the two `unittest`
-  runs (the rest of the suite, then the window tests) ends with its own "Slowest test durations"
-  table of 25 tests, so there are two; the Windows log ends with one. 3.10 and 3.11 run without
-  it. The
+  job for half an hour (issue 1093). In a Linux log each of the two `unittest` runs (the rest of
+  the suite, then the window tests) ends with its own "Slowest test durations" table of 25 tests,
+  so there are two; the Windows log ends with one. The flag follows the interpreter of `.venv`
+  (`unittest` has it from 3.12): a venv older than 3.12 runs without it. Today every Linux leg's
+  venv comes from the image's `/usr/bin/python3` (3.14), so all four print it. The
   Windows log has no `gi/events.py … DeprecationWarning` lines, while other warnings still show.
   The required checks keep their names.
 - **Check:** suite file `tests/test_ci_workflows.py` (`TestsWorkflowTests`:
