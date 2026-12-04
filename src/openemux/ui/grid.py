@@ -21,7 +21,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Gdk, GLib, Gio, Gtk
 
 from openemux.core import cartridge_render
-from openemux.core.library_search import fold, parse_query, refinement
+from openemux.core.library_search import parse_query, refinement
 from openemux.core.paths import display_text
 from openemux.core.library_view import (
     ACHIEVEMENTS_COLUMN,
@@ -71,6 +71,7 @@ from openemux.ui.rom_card import (  # noqa: F401  (re-exported)
     RomItem,
     entry_matches,
     item_for_widget,
+    search_name_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -974,7 +975,7 @@ class RomGrid(Gtk.GridView):
             return False
         if title is not None:
             entry.display_name = display_text(title or entry.rom.get("name", ""))
-        entry.search_name = fold(entry.display_name) + (" " + search_text if search_text else "")
+        entry.search_name = search_name_for(entry.display_name, entry.rom, search_text)
         card = self._bound.get(entry)
         if card is not None:
             if title is not None:

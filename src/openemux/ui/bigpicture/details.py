@@ -675,7 +675,7 @@ class GameDetail(Gtk.Box):
             # The desktop removes on the click; a pad has no undo for a slip.
             self.shell.confirm(
                 self.t("context.cover.remove"),
-                self.t("big_picture.details.artwork.remove.body", name=rom.get("name", "")),
+                self.t("big_picture.details.artwork.remove.body", name=shown_title(self.win, rom)),
                 self.t("context.cover.remove"),
                 lambda: self.win._remove_cover_for_rom(rom, lambda: self._on_artwork_changed(rom), COVER_ART),
             )

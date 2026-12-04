@@ -89,6 +89,18 @@ logger = logging.getLogger(__name__)
 ART_UNRESOLVED = object()
 
 
+def search_name_for(display_name, rom, metadata_text=""):
+    """What a search matches a game against: the name shown, the file's own
+    name when a title replaces it (issue 1082), and its metadata."""
+    parts = [fold(display_name)]
+    file_name = fold(display_text(rom.get("name", "")))
+    if file_name != parts[0]:
+        parts.append(file_name)
+    if metadata_text:
+        parts.append(metadata_text)
+    return " ".join(parts)
+
+
 class RomEntry(GObject.Object):
     """One library row, as the grid's model sees it.
 
@@ -122,9 +134,7 @@ class RomEntry(GObject.Object):
         # (issue 906): lowercase, accents stripped.
         # The game's metadata joins it (issue 1023), so "Nintendo" or "Rev 1"
         # finds games whose names say neither.
-        self.search_name = fold(self.display_name)
-        if metadata_text:
-            self.search_name += " " + metadata_text
+        self.search_name = search_name_for(self.display_name, rom, metadata_text)
         self.selected = False
         # None until the cover fetch resolves; the "without artwork" filter
         # and the badge only act on False (issue #127).

@@ -3587,6 +3587,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # The couch layout has a page for it, not a dialog.
             self.big_picture_shell.open_details(rom)
             return None
+        current = self.game_details
+        if current is not None and current.path == str(rom.get("path", "")):
+            # Already open on this game: show the tab, never a second window.
+            current.show_tab(tab)
+            return current
         from openemux.ui.game_details import GameDetailsDialog
 
         dialog = GameDetailsDialog(self, rom, tab=tab)

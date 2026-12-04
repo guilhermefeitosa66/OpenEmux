@@ -139,6 +139,7 @@ class GameDetailsForm:
         self.path = str(self.rom["path"])
         #: ``lookup_runner(target, *args)`` starts a thread; tests run inline.
         self._run = lookup_runner or _start_thread
+        self._hashes_started = False
         self._closed = False
         self.rows = {}
         #: The lookup's "replace what you typed?" question while it is open.
@@ -274,7 +275,6 @@ class GameDetailsForm:
             if played
             else self.t("metadata.fact.never"),
         )
-        self._run(self._hash_worker)
         return group
 
     def _build_file_actions(self):
@@ -295,6 +295,15 @@ class GameDetailsForm:
         return group
 
     # ----- the file's checksums ---------------------------------------------
+    def start_hashes(self):
+        """Read the file's CRC32 and MD5, once: a multi-GB disc image takes a
+        while, so only when the File tab is first shown."""
+        if self._hashes_started:
+            return False
+        self._hashes_started = True
+        self._run(self._hash_worker)
+        return True
+
     def _hash_worker(self):
         identity = hasher.rom_identity(self.path, get_supported_extensions(self.rom["console"]))
         GLib.idle_add(self._show_hashes, identity.crc32, identity.md5)
@@ -357,6 +366,15 @@ class GameDetailsForm:
             self.notes_view.get_buffer().set_text(value)
         else:
             self.rows[field].set_text(value)
+
+    def _put_value(self, field, value):
+        """Show a stored value in its row (the title falls back to the file name)."""
+        if field == "title":
+            self.rows["title"].set_text(value or self._file_name())
+        elif field == "rating":
+            self.rating_row.set_rating(value)
+        else:
+            self._set_form_value(field, value)
 
     def _on_lookup_done(self, fields, record):
         if record is not None:

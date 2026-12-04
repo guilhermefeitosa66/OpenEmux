@@ -109,6 +109,12 @@ class TableTests(_MetadataCase):
         card = next(c for c in grid._bound.values() if c.rom["path"] == self.sfc["path"])
         self.assertEqual(card.entry.display_name, "Zzz Last")
         self.assertEqual(card.name_label.get_tooltip_text(), "Zzz Last")
+        # Found by its title and still by its file's name (code review).
+        for query in ("zzz", self.sfc["name"].split()[0].lower()):
+            grid.set_filter(query)
+            self.pump()
+            self.assertIn(self.sfc["path"], [e.rom["path"] for e in grid._filtered], query)
+        grid.set_filter("")
         # Taken away: the file's name is back.
         self.store.set_fields(self.sfc["path"], {"title": ""})
         self.meta.refresh_rom(self.sfc, retitled=True)

@@ -130,7 +130,10 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
 
         self._loaded = self._snapshot()
         self._sync_dirty()
+        # The checksums read the whole file: only once File is looked at.
+        self.stack.connect("notify::visible-child-name", lambda *_a: self._on_tab_shown())
         self.show_tab(tab)
+        self._on_tab_shown()
 
     # ----- tabs -----------------------------------------------------------
     def show_tab(self, name):
@@ -138,6 +141,10 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         name = name if name in TAB_NAMES else "summary"
         self.stack.set_visible_child_name(name)
         return name
+
+    def _on_tab_shown(self):
+        if self.visible_tab() == "file":
+            self.start_hashes()
 
     def visible_tab(self):
         return self.stack.get_visible_child_name()
@@ -181,12 +188,20 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.set_can_close(not dirty)
 
     def save(self):
-        """Keep what the tabs hold: the metadata, then the shell color."""
+        """Keep what the user changed in the tabs: the metadata, then the
+        shell color. Only the fields edited since the window opened are
+        written, over what the store holds now, so a lookup or an agent's
+        change made meanwhile to other fields survives the save."""
+        loaded_values, loaded_color = self._loaded
         values = self.metadata_values()
-        retitled = values["title"] != self.store.title(self.path)
-        self.store.set_fields(self.path, values)
+        changed = {field: value for field, value in values.items() if value != loaded_values.get(field)}
+        retitled = "title" in changed and changed["title"] != self.store.title(self.path)
+        if changed:
+            merged = self.store.get(self.path)
+            merged.update(changed)
+            self.store.set_fields(self.path, merged)
         color = self.pending_color()
-        if color != self.config.get_rom_cartridge_color_override(self.path):
+        if color != loaded_color and color != self.config.get_rom_cartridge_color_override(self.path):
             self.win.set_rom_cartridge_color(self.rom, color)
         logger.info("game details saved: rom=%s", self.rom.get("name"))
         self.win.metadata.refresh_rom(self.rom, retitled=retitled)
@@ -217,9 +232,37 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         again, unless the user is in the middle of an edit of their own."""
         if not self.is_dirty():
             self.revert()
+        else:
+            self._merge_outside_edit()
         self.refresh_hero()
         self._sync_artwork()
         self.refresh_box()
+
+    def _merge_outside_edit(self):
+        """With an edit pending, take the outside change into the fields the
+        user has not touched, and leave theirs as they are."""
+        loaded_values, loaded_color = self._loaded
+        values = self.metadata_values()
+        current = self.store.get(self.path)
+        merged = dict(loaded_values)
+        self._building = True
+        try:
+            for field, value in values.items():
+                if value != loaded_values.get(field):
+                    continue
+                stored = current.get(field, "")
+                self._put_value(field, stored)
+                merged[field] = stored
+        finally:
+            self._building = False
+        color = loaded_color
+        if self.pending_color() == loaded_color:
+            stored = self.config.get_rom_cartridge_color_override(self.path)
+            if self.color_row is not None:
+                self._fill_color_row()
+            color = stored
+        self._loaded = (merged, color)
+        self._sync_dirty()
 
     def leave(self, then=None):
         """Close, asking first when the pending edit would be lost; then

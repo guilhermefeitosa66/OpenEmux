@@ -423,6 +423,23 @@ class TheGameInfoTests(_DetailsCase):
         self.assertEqual(dialog.name_label.get_label(), "Chrono")
         self.assertEqual(dialog.rating_label.get_label(), "★★★★★")
 
+    def test_save_writes_only_what_was_edited_over_what_is_stored_now(self):
+        # Code review: a lookup or an agent may change the game meanwhile.
+        dialog = self.dialog()
+        dialog.rows["region"].set_text("Japan")
+        self.store.set_fields(self.rom["path"], {"genre": "RPG", "developer": "Square"})
+        with self.shells(), mock.patch.object(self.win, "set_rom_cartridge_color") as color:
+            self.config.set_rom_cartridge_color(self.rom["path"], "SFC", "black")
+            dialog.save()
+        color.assert_not_called()
+        self.assertEqual(
+            self.store.get(self.rom["path"]),
+            {"genre": "RPG", "developer": "Square", "region": "Japan"},
+        )
+        with mock.patch.object(self.win.metadata, "refresh_rom") as refresh:
+            dialog.save()  # nothing edited since: nothing written
+        refresh.assert_called_once_with(self.rom, retitled=False)
+
     def test_a_save_that_keeps_the_title_is_no_retitle(self):
         dialog = self.dialog()
         dialog.rows["region"].set_text("Japan")
@@ -572,7 +589,7 @@ class TheLookupTests(_DetailsCase):
 
     def test_the_default_runners_use_threads(self):
         with mock.patch.object(form_module.threading, "Thread") as thread:
-            dialog = GameDetailsDialog(self.win, self.rom, render_runner=idle)
+            dialog = GameDetailsDialog(self.win, self.rom, tab="file", render_runner=idle)
             self.addCleanup(dialog.force_close)
         thread.return_value.start.assert_called()
         with mock.patch.object(art_module.threading, "Thread") as thread, self.shells():
@@ -583,8 +600,19 @@ class TheLookupTests(_DetailsCase):
 
 @needs_display
 class TheFileTabTests(_DetailsCase):
-    def test_the_file_facts(self):
+    def test_the_checksums_wait_for_the_file_tab(self):
+        # Code review: they read the whole file, a multi-GB image included.
         dialog = self.dialog(lookup_runner=inline)
+        self.pump()
+        self.assertEqual(dialog.crc_row.get_subtitle(), self.said("metadata.fact.calculating"))
+        dialog.show_tab("file")
+        self.pump()
+        self.assertEqual(len(dialog.crc_row.get_subtitle()), 8)
+        self.assertFalse(dialog.start_hashes())
+        self.assertTrue(self.dialog(tab="file", lookup_runner=idle)._hashes_started)
+
+    def test_the_file_facts(self):
+        dialog = self.dialog(tab="file", lookup_runner=inline)
         self.pump()
         self.assertEqual(len(dialog.crc_row.get_subtitle()), 8)
         self.assertEqual(len(dialog.md5_row.get_subtitle()), 32)
@@ -600,7 +628,7 @@ class TheFileTabTests(_DetailsCase):
     def test_facts_of_a_missing_file_and_a_played_game(self):
         gone = dict(self.rom, path=self.rom["path"] + ".gone")
         self.win.play_history.record_launch(gone["path"])
-        dialog = self.dialog(lookup_runner=inline, rom=gone)
+        dialog = self.dialog(tab="file", lookup_runner=inline, rom=gone)
         self.pump()
         self.assertEqual(dialog.crc_row.get_subtitle(), self.said("metadata.fact.unknown"))
 
@@ -695,10 +723,38 @@ class TheWayOutTests(_DetailsCase):
         self.assertEqual(dialog.rows["title"].get_text(), "Agent")
         self.assertEqual(dialog.name_label.get_label(), "Agent")
         dialog.rows["region"].set_text("Mine")
-        self.store.set_fields(self.rom["path"], {"title": "Again"})
+        self.store.set_fields(self.rom["path"], {"title": "Again", "region": "USA", "rating": "4"})
         dialog.reload()
+        # The user's own edit stays; the fields they left take the change.
         self.assertEqual(dialog.rows["region"].get_text(), "Mine")
+        self.assertEqual(dialog.rows["title"].get_text(), "Again")
+        self.assertEqual(dialog.rating_row.rating, "4")
         self.assertEqual(dialog.name_label.get_label(), "Again")
+        self.assertTrue(dialog.is_dirty())
+        dialog.save()
+        self.assertEqual(
+            self.store.get(self.rom["path"]), {"title": "Again", "region": "Mine", "rating": "4"}
+        )
+
+    def test_an_outside_color_change_reaches_an_untouched_color_row(self):
+        with self.shells(), mock.patch.object(
+            art_module.cartridge_colors, "order_color_ids", side_effect=lambda ids: list(ids)
+        ):
+            dialog = self.dialog()
+            dialog.rows["region"].set_text("Mine")
+            self.config.set_rom_cartridge_color(self.rom["path"], "SFC", "black")
+            dialog.reload()
+            self.assertEqual(dialog.pending_color(), "black")
+            dialog.color_row.set_selected(0)
+            self.config.set_rom_cartridge_color(self.rom["path"], "SFC", "#123456")
+            dialog.reload()
+        # Picked by the user: theirs stays.
+        self.assertIsNone(dialog.pending_color())
+        with self.shells(colors=("default",)):
+            plain = self.dialog()
+            plain.rows["region"].set_text("x")
+            plain.reload()
+        self.assertIsNone(plain.color_row)
 
 
 @needs_display
@@ -811,6 +867,20 @@ class TheArtworkTabTests(_DetailsCase):
         # Kept by the picker itself: nothing for Save to do.
         self.assertFalse(dialog.is_dirty())
 
+    def test_a_cancelled_custom_color_keeps_the_color_picked_before(self):
+        # Code review: cancelling the picker dropped the staged color.
+        with self.shells(custom=True), mock.patch.object(
+            art_module.cartridge_colors, "order_color_ids", side_effect=lambda ids: list(ids)
+        ):
+            dialog = self.dialog()
+            dialog.color_row.set_selected(1)
+            picker = mock.Mock()
+            with mock.patch.object(self.win, "open_cartridge_color_dialog", return_value=picker):
+                dialog.color_row.pick_button.emit("clicked")
+            picker.connect.call_args.args[1](picker)
+        self.assertEqual(dialog.pending_color(), "black")
+        self.assertTrue(dialog.is_dirty())
+
     def test_saved_colours_are_listed_but_not_where_none_can_be_made(self):
         self.config.cartridge_colors.remember_color("#222222")
         with self.shells(custom=True):
@@ -874,6 +944,9 @@ class TheWindowsWaysInTests(_DetailsCase):
             self.assertTrue(self.win.refresh_game_details(self.rom["path"]))
             self.assertFalse(self.win.refresh_game_details("/elsewhere"))
         reload.assert_called_once_with()
+        # Asked again for the same game: the same window, on the new tab.
+        self.assertIs(self.win.open_game_details(self.rom, tab="notes"), dialog)
+        self.assertEqual(dialog.visible_tab(), "notes")
         dialog.force_close()
         self.pump()
         self.assertIsNone(self.win.game_details)

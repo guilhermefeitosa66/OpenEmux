@@ -214,16 +214,23 @@ class GameDetailsArtwork:
         self._form_changed()
 
     def _on_pick_color(self, _button):
+        before = self.config.get_rom_cartridge_color_override(self.rom["path"])
+        staged = self.pending_color()
         dialog = self.win.open_cartridge_color_dialog(self.rom)
         # The custom dialog keeps its color itself: the row lists it once
         # the dialog is done (never from the row's own notify::selected).
-        dialog.connect("closed", lambda _d: self._after_custom_color())
+        dialog.connect("closed", lambda _d: self._after_custom_color(before, staged))
         return dialog
 
-    def _after_custom_color(self):
-        self._fill_color_row()
-        # Already kept by that dialog: not an edit for Save to keep again.
-        self._loaded = (self._loaded[0], self.pending_color())
+    def _after_custom_color(self, before, staged):
+        stored = self.config.get_rom_cartridge_color_override(self.rom["path"])
+        if stored != before:
+            self._fill_color_row()
+            # Already kept by that dialog: not an edit for Save to keep again.
+            self._loaded = (self._loaded[0], stored)
+        else:
+            # Cancelled: the color picked before it stays staged.
+            self._fill_color_row(override=staged, keep_pending=True)
         self._schedule_preview()
         self._form_changed()
 
