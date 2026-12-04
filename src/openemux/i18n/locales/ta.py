@@ -903,7 +903,6 @@ TRANSLATIONS = {
     "cartridge_color.gold": "தங்கம்",
     "cartridge_color.clear": "ஒளிபுகும்",
     "cartridge_color.custom": "தனிப்பயன்",
-    "cartridge_color.pick": "ஒரு நிறத்தைத் தேர்ந்தெடு…",
     "cartridge_color.dialog.title": "தனிப்பயன் நிறம்",
     "cartridge_color.dialog.apply": "பயன்படுத்து",
     "cartridge_color.dialog.hue": "சாயல்",

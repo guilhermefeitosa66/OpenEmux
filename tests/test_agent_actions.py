@@ -216,6 +216,20 @@ class MetadataTests(_AgentCase):
         )
         self.assertIn("not a known argument", self.refused("set_metadata", games=[self.CT], fields={"x": "y"}))
 
+    def test_a_display_title_and_a_rating(self):
+        # Issue 1082: the title is the name shown, apart from the file's.
+        self.assertEqual(self.ok("get_game", game=self.CT)["title"], "Chrono Trigger")
+        refresh = self.patch(self.win.metadata, "refresh_rom")
+        details = self.patch(self.win, "refresh_game_details")
+        self.ok("set_metadata", games=[self.CT], fields={"title": "Chrono", "rating": "5"})
+        refresh.assert_called_once_with(self.rom(self.CT), retitled=True)
+        details.assert_called_once_with(self.rom(self.CT)["path"])
+        game = self.ok("get_game", game=self.CT)
+        self.assertEqual(game["title"], "Chrono")
+        self.assertEqual(game["metadata"]["rating"], "5")
+        self.ok("set_metadata", games=[self.CT], fields={"genre": "RPG"})
+        self.assertEqual(refresh.call_args.kwargs, {"retitled": False})
+
     def test_lookup_needs_an_account(self):
         with mock.patch("openemux.core.metadata_lookup.unavailable_reason", return_value="no-account"):
             self.assertIn("ScreenScraper account", self.refused("lookup_metadata", games=[self.CT]))
@@ -283,6 +297,15 @@ class ViewTests(_AgentCase):
         self.ok("show_scope", scope="all")
         self.patch(self.win.sidebar, "select", return_value=False)
         self.assertIn("nothing to show", self.refused("show_scope", scope="favorites"))
+
+    def test_showing_a_games_details_on_a_tab(self):
+        result = self.ok("show_game_details", game=self.CT, tab="artwork")
+        self.addCleanup(self.win.game_details.force_close)
+        self.assertEqual(result, {"showing": self.CT, "tab": "artwork"})
+        self.assertEqual(self.win.game_details.visible_tab(), "artwork")
+        self.win._big_picture = True
+        self.addCleanup(setattr, self.win, "_big_picture", False)
+        self.assertIn("Big Picture", self.refused("show_game_details", game=self.CT))
 
     def test_layout_of_the_page_on_screen(self):
         result = self.ok("set_layout", view_mode="list", sort="name_desc", zoom=1.5)

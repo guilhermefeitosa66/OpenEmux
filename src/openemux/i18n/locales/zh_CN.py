@@ -901,7 +901,6 @@ TRANSLATIONS = {
     "cartridge_color.gold": "金色",
     "cartridge_color.clear": "透明",
     "cartridge_color.custom": "自定义",
-    "cartridge_color.pick": "选择颜色…",
     "cartridge_color.dialog.title": "自定义颜色",
     "cartridge_color.dialog.apply": "应用",
     "cartridge_color.dialog.hue": "色相",

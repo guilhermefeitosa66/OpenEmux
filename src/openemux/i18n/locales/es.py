@@ -901,7 +901,6 @@ TRANSLATIONS = {
     "cartridge_color.gold": "Dorado",
     "cartridge_color.clear": "Transparente",
     "cartridge_color.custom": "Personalizado",
-    "cartridge_color.pick": "Elegir un color…",
     "cartridge_color.dialog.title": "Color personalizado",
     "cartridge_color.dialog.apply": "Aplicar",
     "cartridge_color.dialog.hue": "Tono",

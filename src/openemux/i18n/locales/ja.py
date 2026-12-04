@@ -901,7 +901,6 @@ TRANSLATIONS = {
     "cartridge_color.gold": "ゴールド",
     "cartridge_color.clear": "クリア",
     "cartridge_color.custom": "カスタム",
-    "cartridge_color.pick": "色を選択…",
     "cartridge_color.dialog.title": "カスタムカラー",
     "cartridge_color.dialog.apply": "適用",
     "cartridge_color.dialog.hue": "色相",

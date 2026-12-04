@@ -353,6 +353,9 @@ class TableColumnTests(unittest.TestCase):
     DEVELOPERS = {"/b": "Nintendo", "/a": "Sega", "/g": "", "/d": "nintendo"}
 
     def metadata(self, path, field):
+        if field == "title":
+            # No game here has a display title (issue 1082).
+            return ""
         self.assertEqual(field, "developer")
         return self.DEVELOPERS[path]
 
@@ -377,6 +380,34 @@ class TableColumnTests(unittest.TestCase):
         ordered = sort_roms(self.LIBRARY, "meta_developer_desc", metadata=self.metadata)
         # Games with the same value stay A to Z by title.
         self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Gamma"])
+
+    def test_a_display_title_moves_a_game_in_every_order(self):
+        # Issue 1082: "Gamma" shown as "Aardvark" sorts first by name, and
+        # second inside its developer, but its file name is not touched.
+        titles = {"/g": "Aardvark"}
+
+        def metadata(path, field):
+            if field == "title":
+                return titles.get(path, "")
+            return {"/b": "Sega", "/g": "Sega"}.get(path, "")
+
+        self.assertEqual(self.names(sort_roms(self.LIBRARY, "name_asc", metadata=metadata)),
+                         ["Gamma", "Alpha", "Beta", "Delta"])
+        self.assertEqual(self.names(sort_roms(self.LIBRARY, "name_desc", metadata=metadata)),
+                         ["Delta", "Beta", "Alpha", "Gamma"])
+        self.assertEqual(self.names(sort_roms(self.LIBRARY, "meta_developer_asc", metadata=metadata)),
+                         ["Gamma", "Beta", "Alpha", "Delta"])
+
+    def test_ratings_sort_best_first_and_unrated_last(self):
+        ratings = {"/b": "3", "/a": "5", "/d": "1"}
+
+        def metadata(path, field):
+            return "" if field == "title" else ratings.get(path, "")
+
+        ordered = sort_roms(self.LIBRARY, "meta_rating_desc", metadata=metadata)
+        self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Gamma"])
+        ordered = sort_roms(self.LIBRARY, "meta_rating_asc", metadata=metadata)
+        self.assertEqual(self.names(ordered), ["Delta", "Beta", "Alpha", "Gamma"])
 
     def test_without_metadata_it_is_by_title(self):
         ordered = sort_roms(self.LIBRARY, "meta_developer_asc")

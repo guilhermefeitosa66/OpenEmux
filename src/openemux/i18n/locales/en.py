@@ -903,7 +903,6 @@ TRANSLATIONS = {
     "cartridge_color.gold": "Gold",
     "cartridge_color.clear": "Clear",
     "cartridge_color.custom": "Custom",
-    "cartridge_color.pick": "Pick a Color…",
     "cartridge_color.dialog.title": "Custom Color",
     "cartridge_color.dialog.apply": "Apply",
     "cartridge_color.dialog.hue": "Hue",

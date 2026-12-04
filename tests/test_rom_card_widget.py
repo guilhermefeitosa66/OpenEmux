@@ -26,10 +26,6 @@ if HAVE_DISPLAY:
     gi.require_version("Adw", "1")
     from gi.repository import Gdk, GdkPixbuf, Gtk
 
-    from openemux.core.config import (
-        COVER_ART_TYPE_BOXART,
-        COVER_ART_TYPE_CARTRIDGE_LABEL,
-    )
     from openemux.core.library_view import VIEW_MODE_LIST
     from openemux.core.scraper import COVER_ART, LABEL_ART
     from openemux.ui import context_menu
@@ -1383,25 +1379,6 @@ class TheContextMenuActionsTests(_CardCase):
         kinds = [call[0][2] for call in remove.call_args_list]
         self.assertEqual(kinds, [COVER_ART, LABEL_ART])
 
-    def test_syncing_one_game_asks_for_its_box_art(self):
-        with mock.patch.object(self.win, "sync_rom_artwork") as sync:
-            self.card._act_sync_cover(None, None)
-        sync.assert_called_once_with(self.card.rom, COVER_ART_TYPE_BOXART)
-
-    def test_syncing_a_label_asks_for_the_cartridge_label(self):
-        with mock.patch.object(self.win, "sync_rom_artwork") as sync:
-            self.card._act_sync_label(None, None)
-        sync.assert_called_once_with(
-            self.card.rom, COVER_ART_TYPE_CARTRIDGE_LABEL
-        )
-
-    def test_manage_opens_the_artwork_manager_on_the_right_tab(self):
-        with mock.patch.object(self.win, "open_artwork_manager") as manage:
-            self.card._act_manage_cover(None, None)
-            self.card._act_manage_label(None, None)
-        tabs = [call[0][1] for call in manage.call_args_list]
-        self.assertEqual(tabs, [COVER_ART, LABEL_ART])
-
     def test_the_search_button_on_an_empty_cover_opens_the_manager(self):
         # Issue #127: the empty cover is exactly where someone notices art is
         # missing, so the fix starts there.
@@ -1422,10 +1399,6 @@ class TheContextMenuActionsTests(_CardCase):
                 self.card._act_remove_cover,
                 self.card._act_choose_label,
                 self.card._act_remove_label,
-                self.card._act_sync_cover,
-                self.card._act_sync_label,
-                self.card._act_manage_cover,
-                self.card._act_manage_label,
                 self.card._on_search_artwork_clicked,
             ):
                 action(None, None) if action.__name__.startswith("_act") else action(None)

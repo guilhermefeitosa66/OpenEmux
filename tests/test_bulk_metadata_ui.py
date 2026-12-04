@@ -13,7 +13,7 @@ if HAVE_DISPLAY:
     from openemux.ui import bulk_metadata_dialog as dialog_module
     from openemux.ui import library_metadata as library_metadata_module
     from openemux.ui.bulk_metadata_dialog import BulkMetadataDialog
-    from openemux.ui.metadata_dialog import MetadataDialog
+    from openemux.ui.game_details import GameDetailsDialog
 
 ON = {"providers": [{"id": "screenscraper", "enabled": True}],
       "screenscraper_devid": "dev", "screenscraper_devpassword": "pw"}
@@ -53,7 +53,9 @@ class EntryTests(_BulkCase):
         self.assertIsNone(self.meta.edit_games([]))
         single = self.meta.edit_games([self.a])
         self.addCleanup(single.force_close)
-        self.assertIsInstance(single, MetadataDialog)
+        # One game's metadata is its details, on Game Info (issue 1082).
+        self.assertIsInstance(single, GameDetailsDialog)
+        self.assertEqual(single.visible_tab(), "info")
         bulk = self.meta.edit_games([self.a, self.b])
         self.addCleanup(bulk.force_close)
         self.assertIsInstance(bulk, BulkMetadataDialog)
@@ -117,6 +119,22 @@ class FormTests(_BulkCase):
         self.type_into(dialog, "region", "")
         self.assertEqual(dialog.edit.field_state("region"), "untouched")
         self.assertEqual(dialog.rows["region"].note.get_label(), self.said("bulk_metadata.multiple"))
+
+    def test_the_rating_is_a_choice_of_stars(self):
+        # Issue 1082: the bulk editor sets one rating on every game.
+        self.store.set_fields(self.a["path"], {"rating": "2"})
+        self.store.set_fields(self.b["path"], {"rating": "2"})
+        dialog = self.dialog()
+        row = dialog.rows["rating"]
+        self.assertIsInstance(row, dialog_module.RatingComboRow)
+        self.assertEqual(row.get_text(), "2")
+        self.assertEqual(row.get_model().get_string(5), "★★★★★")
+        row.set_selected(5)
+        self.pump()
+        self.assertEqual(dialog.edit.field_state("rating"), "set")
+        row.set_text("nonsense")
+        self.assertEqual(row.get_text(), "")
+        self.assertEqual(row.get_selected(), 0)
 
     def test_clear_for_all_and_keep_each(self):
         dialog = self.dialog()
