@@ -14,6 +14,7 @@ if HAVE_DISPLAY:
     from openemux.ui.box_art import BoxArt, fit, renders_3d
 
 
+@needs_display
 class FitTests(unittest.TestCase):
     def test_a_cover_keeps_its_shape_inside_the_box(self):
         from openemux.ui.box_art import BOX_HEIGHT, BOX_WIDTH
