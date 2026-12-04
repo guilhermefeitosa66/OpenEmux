@@ -424,7 +424,7 @@ def tmpfs_dir(platform, root="/dev/shm", statvfs=getattr(os, "statvfs", None),
 # --- One shard ---------------------------------------------------------------------
 
 
-def shard_command(python, names, coverage=False, verbose=False, dbus=None):
+def shard_command(python, names, coverage=False, verbose=False, dbus=None, durations=0):
     """The command line of one shard."""
     command = [python]
     if coverage:
@@ -432,6 +432,8 @@ def shard_command(python, names, coverage=False, verbose=False, dbus=None):
     command += ["-m", "tests.run_shard"]
     if verbose:
         command.append("-v")
+    if durations:
+        command += ["--durations", str(durations)]
     command += names
     if dbus:
         command = [dbus, "--", *command]
@@ -525,6 +527,8 @@ def parse_args(argv):
                         help="only the test modules reached by changes since BASE "
                              "(default origin/develop), uncommitted ones included")
     parser.add_argument("-v", "--verbose", action="store_true", help="one line per test")
+    parser.add_argument("--durations", type=int, default=0, metavar="N",
+                        help="each shard ends with its N slowest tests (Python 3.12+)")
     parser.add_argument("--python", default=sys.executable, help="interpreter for the shards")
     parser.add_argument("--display", choices=("auto", "inherit"), default="auto",
                         help="auto: a private X server per shard on Linux; "
@@ -678,7 +682,8 @@ class Runner:
             display = shard.server.start()
         env = shard_env(self.env, mode, display, str(tmpdir) if tmpdir else None,
                         args.fast_io, args.renderer, shard.report_path)
-        command = shard_command(args.python, shard.names, args.coverage, args.verbose, dbus)
+        command = shard_command(args.python, shard.names, args.coverage, args.verbose, dbus,
+                                args.durations)
         # Its own process group, so a timeout takes the bus and the tests down too.
         extra = {"start_new_session": True} if self.platform != "win32" else {}
         with open(shard.log, "wb") as log:

@@ -16,6 +16,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from tests.platform_marks import posix_only
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "run_tests.py"
 
@@ -370,6 +372,10 @@ class ShardCommandTests(unittest.TestCase):
         self.assertEqual(launcher.shard_command("py", ["tests.test_a"]),
                          ["py", "-m", "tests.run_shard", "tests.test_a"])
 
+    def test_the_slowest_tests_table(self):
+        self.assertEqual(launcher.shard_command("py", ["tests.test_a"], durations=25),
+                         ["py", "-m", "tests.run_shard", "--durations", "25", "tests.test_a"])
+
     def test_coverage_verbose_and_a_bus(self):
         self.assertEqual(
             launcher.shard_command("py", ["tests.test_a"], coverage=True, verbose=True,
@@ -422,7 +428,7 @@ class FakeServerProcess:
         return 0
 
 
-@unittest.skipIf(sys.platform == "win32", "the private X server is Linux only")
+@posix_only("the private X server reads its display off a pipe with select()")
 class XServerTests(unittest.TestCase):
     def start(self, answer, readable=True, timeout=5):
         def popen(command, pass_fds, **kwargs):
@@ -508,7 +514,7 @@ class ReapAndKillTests(unittest.TestCase):
         process.kill.assert_called_once_with()
         launcher.kill(SimpleNamespace(pid=9), killpg=mock.Mock(side_effect=ProcessLookupError))
 
-    @unittest.skipUnless(hasattr(os, "wait4"), "no wait4 on this platform")
+    @posix_only("os.wait4 is POSIX only")
     def test_a_real_process_is_reaped(self):
         process = subprocess.Popen([sys.executable, "-c", "raise SystemExit(4)"])
         done = None
@@ -531,8 +537,9 @@ class ArgsTests(unittest.TestCase):
     def test_defaults(self):
         args = launcher.parse_args([])
         self.assertEqual((args.names, args.jobs, args.coverage, args.affected, args.display,
-                          args.fast_io, args.renderer, args.timeout, args.update_durations),
-                         ([], 0, False, None, "auto", True, "cairo", 1800, False))
+                          args.fast_io, args.renderer, args.timeout, args.update_durations,
+                          args.durations),
+                         ([], 0, False, None, "auto", True, "cairo", 1800, False, 0))
 
     def test_affected_defaults_to_develop(self):
         self.assertEqual(launcher.parse_args(["--affected"]).affected, "origin/develop")
@@ -658,6 +665,11 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("peak 200 MB", out)
         self.assertIn("-- OK", out)
         self.assertIn("each on its own X server", runner.err_buffer.getvalue())
+
+    def test_the_durations_table_reaches_every_shard(self):
+        runner, _ = self.run_main(["--durations", "25"])
+        for shard in runner.started:
+            self.assertIn("--durations", shard.command)
 
     def test_named_modules_only(self):
         runner, _ = self.run_main(["tests/test_b.py"])

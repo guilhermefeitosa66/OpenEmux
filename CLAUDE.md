@@ -39,17 +39,20 @@ make bootstrap
 # Run the app
 make run
 
-# Run all unit tests -- in the devbox, never on the developer's screen
+# Run all unit tests -- in the devbox, never on the developer's screen (~2 min)
 make devbox-tests
 
-# On the host: a private Xvfb display, never the developer's screen
+# On the host: parallel shards on private Xvfb displays, never the developer's screen
 make test
 
 # Run a single test file there
 make devbox-tests CMD=tests.test_scanner
 
-# The same suite on the host, for the core modules only (see the note below)
-PYTHONPATH=src .venv/bin/python -m unittest discover -s tests
+# Only the tests the branch's changes reach (a first pass, never instead of the full run)
+make devbox-tests CMD=--affected
+
+# The whole suite with the combined coverage report (fail_under applies)
+make devbox-tests CMD=--coverage
 
 # Clean build artifacts
 make clean
@@ -64,14 +67,31 @@ The suite opens real windows. `tests/gtk_display.py` exists because GTK
 **segfaults** rather than failing when a widget is built with no display, so
 every test that builds one is skipped without a display and runs with one.
 
-A host run never uses the developer's screen for that (issue #528). `make test`
-and `make coverage` go through `scripts/run_tests.py`, which runs the suite
-under `xvfb-run -a` with `WAYLAND_DISPLAY` unset and the portals off, so the
-widget tests run and nothing appears. A bare `python -m unittest` on a desktop
-session skips the widget tests instead, with a note saying why;
-`OPENEMUX_TESTS_ON_DESKTOP=1` puts them back on the real screen for someone who
-wants to watch. Without Xvfb installed, the run says what to install
-(`make install-sys-deps` does it on Debian/Ubuntu).
+**One runner for every run: `scripts/run_tests.py`** (issue 1094). CI,
+`make test`, `make coverage` and `make devbox-tests` all go through it. It
+splits the test modules into shards balanced on `tests/durations.json` (one per
+CPU, capped by free memory; `JOBS=N` overrides) and runs each with
+`tests/run_shard.py` in a process of its own, with its own X server (Xvfb, or
+Xvnc in the devbox, started with `-displayfd`), its own session bus,
+`WAYLAND_DISPLAY` unset and the portals off, so the widget tests run and
+nothing appears (issue #528). The shards skip the durability fsync
+(`tests/fast_io.py`; the tests about durability put it back), keep temp files
+on `/dev/shm` and draw with `GSK_RENDERER=cairo`. With `--coverage` the data of
+every shard is combined and the 100% floor checked on the whole. A heavy
+module is spread across shards by test class. The summary at the end gives each
+shard's tests, time and peak memory; `--update-durations` records the module
+times when the suite has changed shape.
+
+A bare `python -m unittest` on a desktop session skips the widget tests
+instead, with a note saying why; `OPENEMUX_TESTS_ON_DESKTOP=1` puts them back
+on the real screen for someone who wants to watch. Without Xvfb installed, the
+run says what to install (`make install-sys-deps` does it on Debian/Ubuntu).
+
+**Affected tests first, the whole suite once before the push.** While working,
+`make devbox-tests CMD=--affected` (or `make test-affected` on the host) runs
+the test files the branch changed and every test file that imports a module it
+changed. Before pushing, the whole suite runs once: it takes about two minutes
+in the devbox, so there is no reason to skip it.
 
 For UI work, still: **`make devbox-tests`**. The container has an Xvnc of its own,
 headless unless somebody asks for `make devbox-view`, and it tracks the current
@@ -79,8 +99,10 @@ Ubuntu LTS, so the suite also meets a much newer GTK/libadwaita than a
 developer's desktop typically has.
 
 ```bash
-make devbox-tests                        # the whole suite
+make devbox-tests                        # the whole suite, in shards
 make devbox-tests CMD=tests.test_grid    # one module
+make devbox-tests CMD=--affected         # what the branch reaches
+make devbox-tests JOBS=4                 # four shards
 ```
 
 **Wayland too** (issue 994): the same container runs a headless mutter, isolated
@@ -88,9 +110,12 @@ like `:77` (a private runtime dir and session bus, input through mutter's
 RemoteDesktop D-Bus API, never `/dev/uinput`). `WAYLAND=1` sends the suite there:
 
 ```bash
-make devbox-tests WAYLAND=1                       # the suite on Wayland
-make devbox-tests WAYLAND=1 CMD=tests.test_grid   # one module
+make devbox-tests WAYLAND=1 CMD=tests.test_grid   # one module on Wayland
+make devbox-tests WAYLAND=1                       # the suite, in one process (slow)
 ```
+
+The Wayland run is one process: the box has a single compositor, and shards
+would share its focus.
 
 Most users run a Wayland session, and popover, focus and grab bugs can show up
 only there; a change to popovers, menus, focus or input deserves a run on both.
@@ -108,7 +133,8 @@ Two traps inside the container:
   `make devbox-rm PURGE=1 && make devbox-up` for the shared one).
 
 Running the suite on the host is still right for a core-only change: those
-tests need no display and take seconds. `devbox/devbox.sh` (for `devbox-tests`)
+tests need no display and take seconds
+(`.venv/bin/python scripts/run_tests.py tests.test_scanner`). `devbox/devbox.sh` (for `devbox-tests`)
 and `devbox/bin/devbox-tests` set
 `OPENEMUX_TESTS_PRIVATE_DISPLAY=1` so the guard knows the box's display is nobody's screen;
 without it, the host's `XDG_SESSION_TYPE` that distrobox forwards would skip
@@ -298,7 +324,7 @@ own screen.
   exercises by hand. The only lines that may be left out are the ones that
   genuinely cannot run (a platform branch this build never reaches), and each
   gets `# pragma: no cover` with a comment saying why. Measure it with
-  `make devbox-tests` under `coverage`; a bare host run under-reports, because
+  `make devbox-tests CMD=--coverage`; a bare host run under-reports, because
   the UI tests skip themselves without a display.
 
 ## Regression test book
