@@ -21264,7 +21264,7 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Mode:** AUTO-SUITE
 - **Preconditions:** RT-1314; a game with more than ten achievements, some unlocked.
 - **Steps:**
-  1. Open the game's details.
+  1. Open the game's details ("Game details…"); they open on the "Summary" tab.
   2. Press the refresh button in the "Achievements" header.
   3. Click "See All (M)".
   4. Press the refresh button in that page's header bar, then its back button.
@@ -21272,14 +21272,15 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   "N of M unlocked · X of Y points" under it, then, a gap below, one row of badges that runs from
   the group's left edge to its right edge with no clipped badge (the latest unlocks first, then
   locked ones, dimmed; hovering one names it with its date or "Locked"; RT-1381), then, a gap
-  below, "See All (M)" in its own rounded row (issue 1072). The Settings, Artwork and Collections
-  groups follow right after, with no achievement list in between (issue 1040). 2: a spinner turns
+  below, "See All (M)" in its own rounded row (issue 1072). On the "Summary" tab (issue 1082) the
+  section keeps all of this: it is never reduced to a single count row. The settings for this game
+  and the Collections groups follow right after, with no achievement list in between (issue 1040). 2: a spinner turns
   while the list is asked for
   again. 3: a page titled "Achievements" with the game's name slides in, with a back button: the
   same summary and bar, then one row per achievement with its badge, title, description,
   "N points" ("· Hardcore" when unlocked in hardcore) and the unlock date or "Locked"; locked
   badges are dimmed. 4: the spinner turns there too and the list redraws; back returns to the
-  details. A game without a set says "RetroAchievements has no achievements for this game." and
+  details, on the "Summary" tab. A game without a set says "RetroAchievements has no achievements for this game." and
   has no "See All".
 - **Check:** `tests/test_achievements_ui.py` (`DetailsTests`), `tests/test_achievements_badges.py`.
 
