@@ -30,14 +30,18 @@ from openemux.core.state_recovery import quarantine_state_file
 logger = logging.getLogger(__name__)
 
 #: The editable fields, in the order the dialog shows them, with their group.
-#: ``title`` is the display name: the dialog edits it through the existing
-#: rename, so it is never stored here.
+#: ``title`` is the display title (issue 1082): stored apart from the file
+#: name, which it never changes; empty means the file name. ``rating`` is the
+#: user's own score, ``"1"`` to ``"5"``.
+GROUP_TITLE = "title"
 GROUP_GAME = "game"
 GROUP_RELEASE = "release"
 GROUP_HACK = "hack"
 GROUP_NOTES = "notes"
 
 FIELD_GROUPS = (
+    ("title", GROUP_TITLE),
+    ("rating", GROUP_TITLE),
     ("subtitle", GROUP_GAME),
     ("genre", GROUP_GAME),
     ("series", GROUP_GAME),
@@ -60,12 +64,20 @@ FIELD_GROUPS = (
 FIELDS = tuple(name for name, _group in FIELD_GROUPS)
 
 #: The fields the Table view can show as a column: all but the notes, which
-#: are free text and would not fit a column.
-TABLE_FIELDS = tuple(name for name in FIELDS if name != "notes")
+#: are free text and would not fit a column, and the title, which the Title
+#: column already shows.
+TABLE_FIELDS = tuple(name for name in FIELDS if name not in ("notes", "title"))
 
 #: The fields the bulk editor sets across many games (issue 1029): the same
-#: as the Table's. Notes are one game's own free text.
+#: as the Table's. Notes are one game's own free text, and so is its title.
 BULK_FIELDS = TABLE_FIELDS
+
+#: The ratings a game can have, lowest first. Empty means unrated.
+RATINGS = ("1", "2", "3", "4", "5")
+
+#: Fields left out of the search text: a rating of "4" would match every
+#: game whose name has a 4 in it.
+UNSEARCHED_FIELDS = ("rating",)
 
 #: Where each lookup's outcome is recorded, beside the fields.
 LOOKUP_KEY = "_lookup"
@@ -96,6 +108,8 @@ def clean_value(field, value):
         return ""
     text = value if isinstance(value, str) else str(value)
     text = text.strip()
+    if field == "rating":
+        return text if text in RATINGS else ""
     limit = MAX_NOTES_LENGTH if field == "notes" else MAX_FIELD_LENGTH
     return text[:limit]
 
@@ -111,6 +125,26 @@ def clean_fields(fields):
             if value:
                 cleaned[field] = value
     return cleaned
+
+
+def display_title(rom, store=None):
+    """The name a game is shown under: its stored title, else the file's name.
+
+    ``rom["name"]`` itself never changes with it: artwork files, caches and
+    side stores are keyed by the name (issue 1082).
+    """
+    name = rom.get("name", "") if isinstance(rom, dict) else ""
+    if store is None or not isinstance(rom, dict):
+        return name
+    return store.value(rom.get("path", ""), "title") or name
+
+
+def rating_stars(rating):
+    """A rating as five stars, ``"4"`` -> ``"★★★★☆"``; empty when unrated."""
+    if rating not in RATINGS:
+        return ""
+    filled = int(rating)
+    return "★" * filled + "☆" * (len(RATINGS) - filled)
 
 
 def _clean_lookup(value):
@@ -187,6 +221,10 @@ class MetadataStore:
             entry = self._entries.get(str(rom_path))
             return entry.get(field, "") if entry else ""
 
+    def title(self, rom_path):
+        """The display title the user gave a game, or "" (issue 1082)."""
+        return self.value(rom_path, "title")
+
     def lookup(self, rom_path):
         """The last lookup's record (``status``, ``by``, ``at``), or None."""
         with self._lock:
@@ -200,7 +238,11 @@ class MetadataStore:
             entry = self._entries.get(str(rom_path))
             if not entry:
                 return ""
-            return fold(" ".join(entry[f] for f in FIELDS if f in entry))
+            return fold(
+                " ".join(
+                    entry[f] for f in FIELDS if f in entry and f not in UNSEARCHED_FIELDS
+                )
+            )
 
     def __contains__(self, rom_path):
         with self._lock:

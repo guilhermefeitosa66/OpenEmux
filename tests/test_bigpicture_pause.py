@@ -259,6 +259,11 @@ class ThePauseMenu(BigPictureCase):
         self.addCleanup(menu.close_menu)
         return menu
 
+    def test_the_header_names_the_game_by_its_title(self):
+        # Issue 1082: the title the user gave, not the file's name.
+        self.win.game_metadata.set_fields(self.rom_["path"], {"title": "My Game"})
+        self.assertEqual(self.open().title_label.get_label(), "My Game")
+
     def test_the_gesture_opens_it_over_the_paused_game(self):
         self.win.navigation.on_gamepad_action("pause_menu")
         self.pump()

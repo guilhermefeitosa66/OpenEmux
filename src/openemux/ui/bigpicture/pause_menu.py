@@ -30,7 +30,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from openemux.core import save_states
 from openemux.core.pause_session import MAX_SLOT, MIN_SLOT, PauseSession
-from openemux.ui.bigpicture.details import stamp
+from openemux.ui.bigpicture.details import shown_title, stamp
 from openemux.ui.bigpicture.splash import core_label
 from openemux.ui.bigpicture.widgets import Row, Tile, once
 
@@ -319,7 +319,7 @@ class PauseMenuWindow(Adw.Window):
 
     def _sync(self):
         t, session = self.t, self.session
-        self.title_label.set_label((self.rom or {}).get("name", ""))
+        self.title_label.set_label(shown_title(self.win, self.rom) if self.rom else "")
         minutes = session.played_minutes()
         parts = [t("big_picture.pause.playing_for", minutes=minutes), self._core_label()]
         self.meta_label.set_label(" · ".join(part for part in parts if part))

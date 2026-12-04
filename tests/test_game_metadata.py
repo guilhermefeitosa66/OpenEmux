@@ -32,16 +32,58 @@ class CleaningTests(unittest.TestCase):
         self.assertEqual(
             clean_fields(
                 {"developer": "Nintendo", "region": " ", "title": "No", "genre": ["RPG"],
-                 "series": {"a": 1}, "evil": "x"}
+                 "series": {"a": 1}, "evil": "x", "rating": "9"}
             ),
-            {"developer": "Nintendo"},
+            {"developer": "Nintendo", "title": "No"},
         )
         self.assertEqual(clean_fields("not a dict"), {})
 
     def test_field_lists(self):
-        self.assertNotIn("title", FIELDS)
+        # The display title and the rating are stored since issue 1082; the
+        # title is never a Table column (the Title column shows it).
+        self.assertEqual(FIELDS[:2], ("title", "rating"))
+        self.assertNotIn("title", TABLE_FIELDS)
+        self.assertIn("rating", TABLE_FIELDS)
         self.assertNotIn("notes", TABLE_FIELDS)
-        self.assertEqual(len(FIELDS), 16)
+        self.assertNotIn("title", game_metadata.BULK_FIELDS)
+        self.assertEqual(len(FIELDS), 18)
+
+    def test_a_rating_is_one_to_five_or_nothing(self):
+        for value in ("1", "5", " 3 "):
+            self.assertEqual(clean_value("rating", value), value.strip())
+        for value in ("0", "6", "4.5", "four", None, 4):
+            expected = "4" if value == 4 else ""
+            self.assertEqual(clean_value("rating", value), expected)
+
+    def test_rating_stars(self):
+        self.assertEqual(game_metadata.rating_stars("4"), "★★★★☆")
+        self.assertEqual(game_metadata.rating_stars("1"), "★☆☆☆☆")
+        self.assertEqual(game_metadata.rating_stars(""), "")
+        self.assertEqual(game_metadata.rating_stars("7"), "")
+
+
+class DisplayTitleTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.store = MetadataStore(Path(self._tmp.name) / "game_metadata.json")
+        self.rom = {"name": "Pokemon LeafGreen (USA) (Rev 1)", "path": ROM}
+
+    def test_the_file_name_until_a_title_is_stored(self):
+        self.assertEqual(game_metadata.display_title(self.rom, self.store), self.rom["name"])
+        self.store.set_fields(ROM, {"title": "Pokémon LeafGreen"})
+        self.assertEqual(self.store.title(ROM), "Pokémon LeafGreen")
+        self.assertEqual(game_metadata.display_title(self.rom, self.store), "Pokémon LeafGreen")
+        # The file's name, the key of everything else, never changes with it.
+        self.assertEqual(self.rom["name"], "Pokemon LeafGreen (USA) (Rev 1)")
+
+    def test_without_a_store_or_a_rom(self):
+        self.assertEqual(game_metadata.display_title(self.rom), self.rom["name"])
+        self.assertEqual(game_metadata.display_title(None, self.store), "")
+
+    def test_the_title_is_searched_and_the_rating_is_not(self):
+        self.store.set_fields(ROM, {"title": "Pokémon Verde", "rating": "4"})
+        self.assertEqual(self.store.search_text(ROM), "pokemon verde")
 
 
 class BulkStoreTests(unittest.TestCase):

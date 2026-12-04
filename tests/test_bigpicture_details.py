@@ -115,6 +115,13 @@ class _DetailsCase(BigPictureCase):
 
 @needs_display
 class ThePage(_DetailsCase):
+    def test_a_display_title_names_the_game_and_its_crumbs(self):
+        # Issue 1082: the title the user gave, the file name otherwise.
+        self.win.game_metadata.set_fields(self.game["path"], {"title": "Chrono"})
+        page = self.open()
+        self.assertEqual(page.title_label.get_label(), "Chrono")
+        self.assertEqual(details_module.shown_title(self.win, self.game), "Chrono")
+
     def test_one_page_shows_the_games_facts_and_is_reused(self):
         page = self.open()
         self.assertIsInstance(self.page, GameDetailsPage)

@@ -19,7 +19,6 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, GObject, Gio, Gtk, Pango
 
 from openemux.core import cartridge_render, cover_cache
-from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.library_view import (
     TABLE_ART_NONE,
     TABLE_BADGES_WIDTH,
@@ -33,6 +32,7 @@ from openemux.core.library_view import (
     scale_length,
 )
 from openemux.core.library_search import fold, matches
+from openemux.core.game_metadata import rating_stars
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, LABEL_ART, is_label_art, resolve_local_art
 from openemux.core.systems import get_system_display_name
@@ -89,6 +89,18 @@ logger = logging.getLogger(__name__)
 ART_UNRESOLVED = object()
 
 
+def search_name_for(display_name, rom, metadata_text=""):
+    """What a search matches a game against: the name shown, the file's own
+    name when a title replaces it (issue 1082), and its metadata."""
+    parts = [fold(display_name)]
+    file_name = fold(display_text(rom.get("name", "")))
+    if file_name != parts[0]:
+        parts.append(file_name)
+    if metadata_text:
+        parts.append(metadata_text)
+    return " ".join(parts)
+
+
 class RomEntry(GObject.Object):
     """One library row, as the grid's model sees it.
 
@@ -110,20 +122,19 @@ class RomEntry(GObject.Object):
 
     __gtype_name__ = "OpenEmuxRomEntry"
 
-    def __init__(self, rom, metadata_text=""):
+    def __init__(self, rom, metadata_text="", title=""):
         super().__init__()
         self.rom = rom
         self.path = str(rom.get("path", ""))
         # Escaped where GTK can see it: rom["name"] keeps the filesystem's own
-        # bytes for the lookups that need them (issue #214).
-        self.display_name = display_text(rom.get("name", ""))
+        # bytes for the lookups that need them (issue #214). A title the user
+        # typed (issue 1082) is shown instead; the name stays the key.
+        self.display_name = display_text(title or rom.get("name", ""))
         # Folded once here, so a keystroke compares against it directly
         # (issue 906): lowercase, accents stripped.
         # The game's metadata joins it (issue 1023), so "Nintendo" or "Rev 1"
         # finds games whose names say neither.
-        self.search_name = fold(self.display_name)
-        if metadata_text:
-            self.search_name += " " + metadata_text
+        self.search_name = search_name_for(self.display_name, rom, metadata_text)
         self.selected = False
         # None until the cover fetch resolves; the "without artwork" filter
         # and the badge only act on False (issue #127).
@@ -758,12 +769,7 @@ class RomItem(Gtk.Box):
         self.set_launching(False)
         self.cartridge_frame_path = self.ctx.frame_for_rom(rom)
 
-        full_name = entry.display_name
-        self.set_tooltip_text(full_name)
-        self.name_label.set_label(
-            full_name if self.compact else self._truncate_name(full_name, self._preview_limit)
-        )
-        self.name_label.set_tooltip_text(full_name)
+        self.sync_name()
         self.sync_play_state()
         self.sync_columns()
         self.sync_achievements()
@@ -1504,6 +1510,18 @@ class RomItem(Gtk.Box):
             [int(position) + 1, int(total)],
         )
 
+    def sync_name(self):
+        """The name under the art: the game's display title (issue 1082)."""
+        entry = self.entry
+        if entry is None:
+            return
+        full_name = entry.display_name
+        self.set_tooltip_text(full_name)
+        self.name_label.set_label(
+            full_name if self.compact else self._truncate_name(full_name, self._preview_limit)
+        )
+        self.name_label.set_tooltip_text(full_name)
+
     def sync_columns(self):
         """Fill the Table cells from the game's metadata (issue 1023)."""
         rom = self.rom
@@ -1512,6 +1530,13 @@ class RomItem(Gtk.Box):
         lookup = self.ctx.metadata_value
         for field, label in self.column_labels:
             value = lookup(str(rom.get("path", "")), field) if lookup else ""
+            if field == "rating":
+                # Stars on screen, words for the screen reader (issue 1082).
+                spoken = self.t("details.rating.value", value=value) if value else ""
+                label.set_label(rating_stars(value))
+                label.set_tooltip_text(spoken or None)
+                label.update_property([Gtk.AccessibleProperty.LABEL], [spoken])
+                continue
             label.set_label(value)
             label.set_tooltip_text(value or None)
 
@@ -1579,10 +1604,6 @@ class RomItem(Gtk.Box):
             ("remove-cover", self._act_remove_cover),
             ("choose-label", self._act_choose_label),
             ("remove-label", self._act_remove_label),
-            ("sync-cover", self._act_sync_cover),
-            ("sync-label", self._act_sync_label),
-            ("manage-cover", self._act_manage_cover),
-            ("manage-label", self._act_manage_label),
             ("rename", self._act_rename),
             ("delete", self._act_delete),
             ("details", self._act_details),
@@ -1726,38 +1747,6 @@ class RomItem(Gtk.Box):
             return
         logger.info("rom context action: remove_label rom=%s", rom.get("name"))
         self.on_remove_cover(rom, self._refresh_cover_after_change, LABEL_ART)
-
-    def _act_sync_cover(self, _action, _param):
-        rom = self.rom
-        if rom is None:
-            return
-        logger.info("rom context action: sync_cover rom=%s", rom.get("name"))
-        if self.context_services is not None:
-            self.context_services.win.sync_rom_artwork(rom, COVER_ART_TYPE_BOXART)
-
-    def _act_sync_label(self, _action, _param):
-        rom = self.rom
-        if rom is None:
-            return
-        logger.info("rom context action: sync_label rom=%s", rom.get("name"))
-        if self.context_services is not None:
-            self.context_services.win.sync_rom_artwork(rom, COVER_ART_TYPE_CARTRIDGE_LABEL)
-
-    def _act_manage_cover(self, _action, _param):
-        rom = self.rom
-        if rom is None:
-            return
-        logger.info("rom context action: manage_cover rom=%s", rom.get("name"))
-        if self.context_services is not None:
-            self.context_services.win.open_artwork_manager(rom, COVER_ART)
-
-    def _act_manage_label(self, _action, _param):
-        rom = self.rom
-        if rom is None:
-            return
-        logger.info("rom context action: manage_label rom=%s", rom.get("name"))
-        if self.context_services is not None:
-            self.context_services.win.open_artwork_manager(rom, LABEL_ART)
 
     def _refresh_cover_after_change(self, fade=False):
         # ``fade`` cross-fades the card when the new art lands (issue #187):

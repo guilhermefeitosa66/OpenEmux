@@ -30,10 +30,17 @@ from openemux.core.bulk_metadata import (
     BulkEdit,
 )
 from openemux.core.filename_pattern import ERROR_UNKNOWN, PatternError, compile_pattern
-from openemux.core.game_metadata import BULK_FIELDS, FIELD_GROUPS, GROUP_HACK, clean_value
+from openemux.core.game_metadata import (
+    BULK_FIELDS,
+    FIELD_GROUPS,
+    GROUP_HACK,
+    RATINGS,
+    clean_value,
+    rating_stars,
+)
 from openemux.core.paths import display_text
 from openemux.ui.library_metadata import TASK_KIND, UNAVAILABLE_KEYS
-from openemux.ui.metadata_dialog import GROUPS
+from openemux.ui.game_details_form import GROUPS
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +48,26 @@ logger = logging.getLogger(__name__)
 NARROW_BREAKPOINT = "max-width: 720sp"
 
 FORM_WIDTH = 440
+
+
+class RatingComboRow(Adw.ComboRow):
+    """The bulk editor's rating (issue 1082): "No rating" or one to five
+    stars, read and written as the text the other rows hold."""
+
+    def __init__(self, t):
+        super().__init__(title=t("metadata.field.rating"))
+        model = Gtk.StringList()
+        model.append(t("details.rating.none"))
+        for value in RATINGS:
+            model.append(rating_stars(value))
+        self.set_model(model)
+
+    def get_text(self):
+        index = self.get_selected()
+        return RATINGS[index - 1] if 0 < index <= len(RATINGS) else ""
+
+    def set_text(self, text):
+        self.set_selected(RATINGS.index(text) + 1 if text in RATINGS else 0)
 
 
 class BulkMetadataDialog(Adw.Dialog):
@@ -119,6 +146,10 @@ class BulkMetadataDialog(Adw.Dialog):
         for side in ("top", "bottom", "start", "end"):
             getattr(box, f"set_margin_{side}")(18)
         box.append(self._build_helpers())
+        # The rating (issue 1082): a choice, not text.
+        rating = Adw.PreferencesGroup()
+        rating.add(self._field_row("rating"))
+        box.append(rating)
         for group_id, title_key in GROUPS:
             box.append(self._build_group(group_id, title_key))
         return box
@@ -169,7 +200,10 @@ class BulkMetadataDialog(Adw.Dialog):
         return group
 
     def _field_row(self, field):
-        row = Adw.EntryRow(title=self.t(f"metadata.field.{field}"))
+        if field == "rating":
+            row = RatingComboRow(self.t)
+        else:
+            row = Adw.EntryRow(title=self.t(f"metadata.field.{field}"))
         shared = self.edit.shared(field)
         row.set_text("" if shared is MIXED else shared)
         row.note = Gtk.Label()
@@ -188,7 +222,8 @@ class BulkMetadataDialog(Adw.Dialog):
         row.revert.set_tooltip_text(self.t("bulk_metadata.keep_each"))
         row.revert.connect("clicked", lambda _b, f=field: self.reset_field(f))
         row.add_suffix(row.revert)
-        row.connect("changed", lambda r, f=field: self._on_field_changed(f, r))
+        signal = "notify::selected" if field == "rating" else "changed"
+        row.connect(signal, lambda r, *_a, f=field: self._on_field_changed(f, r))
         self.rows[field] = row
         return row
 

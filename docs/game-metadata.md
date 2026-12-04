@@ -32,6 +32,8 @@ a value; a missing field means "empty". Nothing in it is required.
 
 | Key | Shown as | Notes |
 | --- | --- | --- |
+| `title` | Title | The name shown in the library; empty means the file name |
+| `rating` | Rating | `1` to `5` (stars); anything else is dropped |
 | `subtitle` | Subtitle | |
 | `genre` | Genre | |
 | `series` | Series | |
@@ -49,9 +51,11 @@ a value; a missing field means "empty". Nothing in it is required.
 | `base_rom_version` | Base ROM version | ROM hacks |
 | `notes` | Notes | Free text, up to 4000 characters |
 
-Every other value is text of up to 512 characters. The game's **title** is not
-here: it is the game's name in the library, which comes from its file name and
-changes only through "Rename".
+Every other value is text of up to 512 characters. The **title** is the name
+the library, the Table, the search, the sort and Big Picture show; it is kept
+apart from the file name, which stays the game's key for its artwork, saves and
+settings and changes only through "Rename". A game without a title is shown
+under its file name. A lookup never sets the title.
 
 `_lookup` is the app's own record of the last ScreenScraper lookup: `status`
 (`found`, `not_found` or `error`), `by` (`checksum` or `name`) and `at` (when).
@@ -64,20 +68,23 @@ overwritten, so a typo never costs you the rest.
 
 ## Where it comes from
 
-- **You**: right-click a game ▸ "Metadata…", or "Game details…" ▸ "Metadata…".
+- **You**: right-click a game ▸ "Game details…", on the Game Info, ROM Hack and
+  Notes tabs. Changes wait in the window until **Save**; leaving with unsaved
+  changes asks first.
 - **ScreenScraper**, while it is on in Preferences ▸ Artwork: games added to the
   library are looked up on their own, by checksum first and then by name; the
   View menu's "Look Up Game Info" asks for every game on the page. A lookup
-  only fills **empty** fields. "Look Up Again" in the dialog may replace yours,
-  after asking.
+  only fills **empty** fields. "Look Up" on the Game Info tab fills empty fields
+  at once and asks before it replaces anything you typed.
 - **Share**: a game sent to another desktop carries its metadata, which fills
   the receiver's empty fields.
 
 ## Editing many games at once
 
 Select several games (Ctrl+click, or Shift+click a range; the Table view is the
-handy place) and click **Edit Metadata** in the selection bar, or "Metadata…" on
-one of them. The bulk editor shows every field but the notes:
+handy place) and click **Edit Metadata** in the selection bar, or "Edit metadata of N games…" on
+one of them. The bulk editor shows every field but the title and the notes (the
+rating is a choice of stars):
 
 - a value all the selected games share is shown as it is;
 - one they disagree on reads **Multiple values** and is left alone unless you

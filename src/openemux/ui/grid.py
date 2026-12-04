@@ -21,7 +21,8 @@ gi.require_version("Adw", "1")
 from gi.repository import Gdk, GLib, Gio, Gtk
 
 from openemux.core import cartridge_render
-from openemux.core.library_search import fold, parse_query, refinement
+from openemux.core.library_search import parse_query, refinement
+from openemux.core.paths import display_text
 from openemux.core.library_view import (
     ACHIEVEMENTS_COLUMN,
     DEFAULT_ZOOM,
@@ -70,6 +71,7 @@ from openemux.ui.rom_card import (  # noqa: F401  (re-exported)
     RomItem,
     entry_matches,
     item_for_widget,
+    search_name_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -396,8 +398,13 @@ class RomGrid(Gtk.GridView):
 
         # -- the model ------------------------------------------------------
         # Each entry's search text carries its metadata (issue 1023).
+        # And its title, when the user gave it one (issue 1082).
         self._entries = [
-            RomEntry(rom, game_info.search_text(rom.get("path", "")) if game_info is not None else "")
+            RomEntry(
+                rom,
+                game_info.search_text(rom.get("path", "")) if game_info is not None else "",
+                game_info.value(rom.get("path", ""), "title") if game_info is not None else "",
+            )
             for rom in roms
         ]
         self._by_path = {entry.path: entry for entry in self._entries}
@@ -956,18 +963,24 @@ class RomGrid(Gtk.GridView):
         """Every game on this grid, in its order, filtered or not."""
         return [entry.rom for entry in self._entries]
 
-    def refresh_rom_metadata(self, path, search_text):
+    def refresh_rom_metadata(self, path, search_text, title=None):
         """A game's metadata changed (issue 1023): its search text and cells.
 
-        Re-runs the filter only when a query is in, since that is the only
-        thing the text decides.
+        ``title`` is its display title now (issue 1082; empty: the file
+        name), or None to leave the name alone. Re-runs the filter only when
+        a query is in, since that is the only thing the text decides.
         """
         entry = self._by_path.get(str(path))
         if entry is None:
             return False
-        entry.search_name = fold(entry.display_name) + (" " + search_text if search_text else "")
+        if title is not None:
+            entry.display_name = display_text(title or entry.rom.get("name", ""))
+        entry.search_name = search_name_for(entry.display_name, entry.rom, search_text)
         card = self._bound.get(entry)
         if card is not None:
+            if title is not None:
+                card.sync_name()
+                card._sync_accessible_description()
             card.sync_columns()
         if self._query:
             self._filter.changed(Gtk.FilterChange.DIFFERENT)

@@ -72,6 +72,7 @@ checks the app makes for a person.
 | `list_save_states` | List save states | read-only |
 | `delete_save_state` | Delete a save state | asks first |
 | `show_scope` | Show a part of the library |  |
+| `show_game_details` | Show a game's details |  |
 | `set_layout` | Change the layout |  |
 | `set_table_columns` | Choose the Table columns, art and widths |  |
 | `set_console_order` | Order the consoles |  |
