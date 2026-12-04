@@ -76,22 +76,42 @@ def _js_event(ev_type, number, value):
 
 
 class _Pipe:
-    """A pipe standing in for a device node, closed with the test."""
+    """A pipe standing in for a device node.
+
+    Each end is closed exactly once, by whoever owns it at the time: the test
+    until the reader opens the read end through the patched ``os.open`` (the
+    reader closes it in its ``finally``, like a real device node), the test
+    again for an end it closes itself. A second ``os.close`` on a number is
+    not harmless: by then another thread may have opened a file that took it,
+    and the stale close takes that file away (issue 1092).
+    """
+
+    _REAL_OPEN = staticmethod(os.open)
 
     def __init__(self, case):
         self.read_fd, self.write_fd = os.pipe()
         os.set_blocking(self.read_fd, False)
+        self._owned = {self.read_fd, self.write_fd}
         case.addCleanup(self._close)
 
     def feed(self, payload):
         os.write(self.write_fd, payload)
 
+    def open(self, path, *args, **kwargs):
+        """``os.open`` for the test: a device node is the read end, handed over."""
+        if not str(path).startswith("/dev/input/"):
+            return self._REAL_OPEN(path, *args, **kwargs)
+        self._owned.remove(self.read_fd)
+        return self.read_fd
+
+    def close_write(self):
+        self._owned.remove(self.write_fd)
+        os.close(self.write_fd)
+
     def _close(self):
-        for fd in (self.read_fd, self.write_fd):
-            try:
-                os.close(fd)
-            except OSError:
-                pass
+        for fd in sorted(self._owned):
+            os.close(fd)
+        self._owned.clear()
 
 
 class TheErrorTests(unittest.TestCase):
@@ -195,9 +215,14 @@ class DrainingWhatIsAlreadyQueuedTests(unittest.TestCase):
         _drain(pipe.read_fd, INPUT_EVENT_SIZE)
 
     def test_a_closed_device_drains_at_once_too(self):
-        pipe = _Pipe(self)
-        os.close(pipe.read_fd)
-        _drain(pipe.read_fd, INPUT_EVENT_SIZE)
+        # A read on a closed descriptor, without closing a real one: the
+        # number of a closed descriptor may belong to another file by the
+        # time the drain reads it (issue 1092).
+        with mock.patch.object(
+            gamepad_reader.os, "read", side_effect=OSError(errno.EBADF, "closed")
+        ) as read:
+            _drain(7, INPUT_EVENT_SIZE)
+        read.assert_called_once()
 
     def test_a_device_at_end_of_file_stops_the_drain(self):
         read_fd, write_fd = os.pipe()
@@ -218,9 +243,7 @@ class _ReaderCase(unittest.TestCase):
         )
         # The reader opens by path; it is handed the test's pipe instead, and
         # closes it on the way out like any real device node.
-        open_patch = mock.patch.object(
-            gamepad_reader.os, "open", return_value=self.pipe.read_fd
-        )
+        open_patch = mock.patch.object(gamepad_reader.os, "open", self.pipe.open)
         open_patch.start()
         self.addCleanup(open_patch.stop)
         # Draining is tested on its own; here it would eat the press.
@@ -262,7 +285,7 @@ class ReadingAnEvdevPressTests(_ReaderCase):
         self.assertEqual(self.tokens, [])
 
     def test_a_device_that_reports_end_of_file_stops_the_reader(self):
-        os.close(self.pipe.write_fd)
+        self.pipe.close_write()
         self.reader._read_evdev(self.device())
         self.assertEqual(self.tokens, [])
 
@@ -290,7 +313,7 @@ class ReadingALegacyJoydevPressTests(_ReaderCase):
         self.assertEqual(self.tokens, ["3"])
 
     def test_a_device_that_reports_end_of_file_stops_the_reader(self):
-        os.close(self.pipe.write_fd)
+        self.pipe.close_write()
         self.reader._read_joydev(self.device())
         self.assertEqual(self.tokens, [])
 

@@ -559,6 +559,31 @@ def _mapping(value):
     return value if isinstance(value, dict) else {}
 
 
+#: How often, and how far apart, a read that Windows refuses is tried again.
+_READ_ATTEMPTS = 10
+_READ_RETRY_DELAY = 0.05
+
+
+def _read_config_text(path):
+    """The text of ``path``, waiting out a writer that is swapping it.
+
+    On Windows, opening a file while another handle replaces it with
+    ``os.replace`` is a sharing violation (``PermissionError``), not a
+    partial file: the swap is atomic and the next open sees the whole new
+    config. Quarantining the file over it would set a healthy config aside
+    and start from the defaults, so the read is tried again for a moment
+    first (issue 1092). A denial that outlasts that is treated as before.
+    """
+    for attempt in range(_READ_ATTEMPTS):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read()
+        except PermissionError:
+            if attempt == _READ_ATTEMPTS - 1:
+                raise
+            time.sleep(_READ_RETRY_DELAY)
+
+
 class ConfigManager:
     def __init__(self, config_file=DEFAULT_CONFIG_FILE):
         self.config_file = Path(config_file)
@@ -628,8 +653,7 @@ class ConfigManager:
             return self.create_default_config()
 
         try:
-            with open(self.config_file, "r", encoding="utf-8") as f:
-                raw = yaml.safe_load(f) or {}
+            raw = yaml.safe_load(_read_config_text(self.config_file)) or {}
             if not isinstance(raw, dict):
                 # A scalar or a list: _merge_defaults would raise on it, and
                 # there is nothing here to merge. Corrupt, not empty.

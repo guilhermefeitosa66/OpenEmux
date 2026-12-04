@@ -201,8 +201,7 @@ class TheBackgroundCoverLookupTests(unittest.TestCase):
                 lambda rom, path: told.append(path),
                 kinds=(LABEL_ART, COVER_ART),
             )
-            cover_cache.pool().shutdown(wait=True)
-            cover_cache._pool = None
+            cover_cache.shutdown_pool(wait=True)
 
         self.assertEqual(told, [str(label)])
 
