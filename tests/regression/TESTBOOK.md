@@ -22741,3 +22741,20 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   (`test_a_frozen_app_tries_its_own_copy_first`), `tests/test_ci_workflows.py`
   (`test_only_the_attach_job_can_write_to_the_release`).
 - **Restore:** drag OpenEmux from Applications to the Bin; remove `~/.openemux`.
+
+### RT-1418 — On macOS the menu shortcuts use Command
+- **Area:** Input
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux running on a Mac (from source or the `.dmg`).
+- **Steps:**
+  1. Press Command+F; press Escape.
+  2. Open the main menu ▸ "Keyboard Shortcuts".
+  3. Press Control+Q; then press Command+Q.
+- **Expected:** 1: the search bar opens and closes. 2: "Search", "Preferences", "Quit", "Import",
+  zoom, "Favorite" and "Select all" show ⌘, not ⌃; "Select or clear the focused game" still shows
+  Ctrl+Space. 3: Control+Q does nothing; Command+Q quits. On Linux and Windows the same shortcuts
+  stay on Ctrl.
+- **Check:** `MANUAL` on a Mac; suite file `tests/test_window.py`
+  (`test_on_macos_the_primary_key_is_command`, `test_the_menu_shortcuts_use_the_platform_primary_key`).
+- **Restore:** start OpenEmux again.
+

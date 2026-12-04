@@ -2536,6 +2536,19 @@ class TheDialogsAndMenusTests(WindowCase):
             ],
         )
 
+    def test_the_menu_shortcuts_use_the_platform_primary_key(self):
+        # Control on Linux (this module pins IS_MACOS off).
+        app = self.win.get_application()
+        _ok, key, mods = Gtk.accelerator_parse(app.get_accels_for_action("win.quit")[0])
+        self.assertEqual((key, mods), (Gdk.KEY_q, Gdk.ModifierType.CONTROL_MASK))
+
+    def test_on_macos_the_primary_key_is_command(self):
+        # GTK reads <Primary> as Control on a Mac too; Command is <Meta>.
+        with mock.patch.object(window_module, "IS_MACOS", True):
+            self.assertEqual(window_module.platform_accel("<Primary><Shift>s"), "<Meta><Shift>s")
+            self.assertEqual(window_module.platform_accel("<Ctrl>space"), "<Ctrl>space")
+        self.assertEqual(window_module.platform_accel("<Primary>q"), "<Primary>q")
+
     def test_the_shortcuts_window_lists_every_group(self):
         with mock.patch.object(Gtk.ShortcutsWindow, "present"):
             self.win._show_shortcuts()
