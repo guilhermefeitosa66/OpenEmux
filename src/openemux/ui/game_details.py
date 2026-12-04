@@ -60,7 +60,7 @@ TABS = (
     ("info", "details.tab.info", "document-edit-symbolic"),
     ("artwork", "details.tab.artwork", "image-x-generic-symbolic"),
     ("file", "details.tab.file", "folder-symbolic"),
-    ("personal", "details.tab.personal", "avatar-default-symbolic"),
+    ("personal", "details.tab.personal", "starred-symbolic"),
 )
 TAB_NAMES = tuple(name for name, _key, _icon in TABS)
 #: Tab names from before issue 1086, still accepted (an agent's tool call).
@@ -133,7 +133,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.add_breakpoint(narrow)
         # The tabs' real width depends on the language and the font: the
         # breakpoint follows it, so no tab is ever clipped (issue 1086).
-        self.connect("map", lambda *_a: self.fit_tabs())
+        self.connect("map", self._on_map)
 
         root = Adw.NavigationPage(title=self.t("details.title"), child=toolbar)
         root.set_tag("details")
@@ -169,6 +169,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         side, since the tabs are centered. 0 when it cannot be measured."""
         _minimum, natural, _b1, _b2 = self.switcher.measure(Gtk.Orientation.HORIZONTAL, -1)
         return natural + 2 * HEADER_SIDE_ROOM if natural > 0 else 0
+
+    def _on_map(self, *_args):
+        self.fit_tabs()
 
     def fit_tabs(self):
         """Move the tabs to the bottom bar below the width they need."""
