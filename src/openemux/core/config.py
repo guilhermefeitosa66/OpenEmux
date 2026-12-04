@@ -451,6 +451,9 @@ DEFAULT_CONFIG = {
         "start_games_fullscreen": False,
         # A click on a game opens its details; off, it plays (issue 1072).
         "click_opens_details": True,
+        # Saving Game details renames the file after the metadata (issue
+        # 1086): the title, region and versions, No-Intro style.
+        "rename_on_save": True,
         # The couch layout: whether OpenEmux opens in it, and how big its
         # text is drawn, as a percentage of the design's.
         "big_picture": {"start": False, "text_size": 100},
@@ -986,6 +989,7 @@ class ConfigManager:
             "translucent_game_bar": bool(ui.get("translucent_game_bar", False)),
             "start_games_fullscreen": bool(ui.get("start_games_fullscreen", False)),
             "click_opens_details": bool(ui.get("click_opens_details", True)),
+            "rename_on_save": bool(ui.get("rename_on_save", True)),
         }
 
     def set_theme(self, theme):
@@ -1347,6 +1351,17 @@ class ConfigManager:
         ui["click_opens_details"] = bool(enabled)
         self.save_config()
         return ui["click_opens_details"]
+
+    def get_rename_on_save(self):
+        """Whether saving Game details renames the file after the metadata
+        (issue 1086). On by default; off for files other programs share."""
+        return bool(self.config.get("ui", {}).get("rename_on_save", True))
+
+    def set_rename_on_save(self, enabled):
+        ui = self.config.setdefault("ui", {})
+        ui["rename_on_save"] = bool(enabled)
+        self.save_config()
+        return ui["rename_on_save"]
 
     def get_swap_confirm_cancel(self):
         return bool(self.config.get("ui", {}).get("swap_confirm_cancel", False))
