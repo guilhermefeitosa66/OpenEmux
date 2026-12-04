@@ -77,7 +77,7 @@ X_LOCK_DIR=${DEVBOX_X_LOCK_DIR:-/tmp}
 # session uses, with VNC on 16000 + n (loopback only, see lib.sh).
 SLOT_FIRST=100
 SLOT_LAST=163
-VNC_PORT_BASE=16000
+VNC_PORT_BASE=${DEVBOX_VNC_PORT_BASE:-16000}
 
 # Lowercase letters, digits and dashes, at most 40: the id ends up in a
 # container name and in a path.

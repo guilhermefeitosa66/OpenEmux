@@ -41,6 +41,19 @@ class DevboxAgentTests(unittest.TestCase):
             path.write_text(body)
             path.chmod(0o755)
         self.main = self.checkout("OpenEmux", worktree=False)
+        self.port_base = self.free_port_base()
+
+    @staticmethod
+    def free_port_base():
+        """A base whose 64 ports nobody listens on, so the allocator's port check passes."""
+        for base in range(41000, 60000, 1000):
+            listening = subprocess.run(
+                ["ss", "-ltnH", f"( sport >= :{base + 100} and sport <= :{base + 163} )"],
+                capture_output=True, text=True,
+            ).stdout.strip() if shutil.which("ss") else ""
+            if not listening:
+                return base
+        raise unittest.SkipTest("no free port range for the allocator")
 
     def checkout(self, name, worktree):
         """A checkout holding devbox.sh: a main one (.git dir) or a worktree (.git file)."""
@@ -62,6 +75,10 @@ class DevboxAgentTests(unittest.TestCase):
             HOME=str(self.tmp / "home"),
             XDG_DATA_HOME=str(self.data),
             DEVBOX_X_LOCK_DIR=str(self.xdir),
+            # A port range nothing on the machine listens on: the real one
+            # (16000 + n) is in use whenever an agent's box is up -- inside
+            # one, too, since the network is the host's.
+            DEVBOX_VNC_PORT_BASE=str(self.port_base),
         )
         env.update(env_extra)
         return subprocess.run(
@@ -88,7 +105,7 @@ class DevboxAgentTests(unittest.TestCase):
         self.assertEqual(box["DEVBOX_AGENT"], "s-9077a4ec")
         self.assertEqual(box["DEVBOX_NAME"], "openemux-devbox-s-9077a4ec")
         self.assertEqual(box["DEVBOX_DISPLAY"], ":100")
-        self.assertEqual(box["DEVBOX_VNC_PORT"], "16100")
+        self.assertEqual(box["DEVBOX_VNC_PORT"], str(self.port_base + 100))
 
     def test_a_worktree_is_its_own_agent(self):
         wt = self.checkout("dev-1089", worktree=True)
