@@ -78,12 +78,21 @@ X_LOCK_DIR=${DEVBOX_X_LOCK_DIR:-/tmp}
 SLOT_FIRST=100
 SLOT_LAST=163
 VNC_PORT_BASE=${DEVBOX_VNC_PORT_BASE:-16000}
+# The throwaway box the base image is built in (see build_base).
+BASE_BUILD_NAME=openemux-devbox_base-build
 
 # Lowercase letters, digits and dashes, at most 40: the id ends up in a
-# container name and in a path.
+# container name and in a path. A longer name is cut and gets a hash of the
+# whole of it, so two worktrees that differ only past the cut (…-wave-1,
+# …-wave-2) do not end up sharing a box.
 sanitize_id() {
-	printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-' '-' \
-		| tr -s '-' | sed 's/^-*//' | cut -c1-40 | sed 's/-*$//'
+	local id
+	id=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-' '-' \
+		| tr -s '-' | sed 's/^-*//; s/-*$//')
+	if [ "${#id}" -gt 40 ]; then
+		id="$(printf '%s' "${id}" | cut -c1-31 | sed 's/-*$//')-$(printf '%s' "$1" | sha256sum | cut -c1-8)"
+	fi
+	printf '%s' "${id}"
 }
 
 resolve_agent() {
@@ -99,6 +108,12 @@ resolve_agent() {
 	# Nothing usable left after sanitizing: never fall back to the shared box
 	# for an agent that asked for one of its own.
 	case "${AGENT}" in ''|s-) die "cannot derive a devbox id -- set DEVBOX_AGENT=<name>" ;; esac
+	# Before 1089, a box of one's own was made by exporting DEVBOX_NAME (and
+	# its root, display and port) by hand. Those boxes keep working as they
+	# were: the explicit variables win, exactly as for the shared box.
+	if [ -z "${DEVBOX_AGENT:-}" ] && [ -n "${DEVBOX_NAME:-}" ]; then
+		AGENT=shared
+	fi
 }
 
 # A display is taken when an X server holds its lock, when a socket for it
@@ -109,7 +124,8 @@ slot_taken() {
 	local n=$1 rec listening holder
 	if [ -e "${X_LOCK_DIR}/.X${n}-lock" ]; then
 		holder=$(tr -d ' \n' <"${X_LOCK_DIR}/.X${n}-lock" 2>/dev/null || true)
-		[ -n "${holder}" ] && kill -0 "${holder}" 2>/dev/null && return 0
+		# /proc, not kill -0: that fails for a live server of another user too.
+		[ -n "${holder}" ] && [ -d "/proc/${holder}" ] && return 0
 	elif [ -e "${X_LOCK_DIR}/.X11-unix/X${n}" ]; then
 		return 0
 	fi
@@ -425,26 +441,39 @@ build_base() {
 	info "building the devbox base image ${tag} (once per provision.sh; a few minutes)"
 	# A throwaway box, provisioned as usual, then committed. Done in a subshell
 	# so the name, home and image it overrides stay there.
+	# Every step is checked by hand: `set -e` is off inside a subshell whose
+	# status is tested with `||`, and a half-provisioned box committed as the
+	# base would be handed to every agent after it.
 	(
-		NAME=openemux-devbox-base-build
+		# An underscore: no agent id can produce this name (sanitize_id).
+		NAME=${BASE_BUILD_NAME}
 		BOX_HOME="${AGENTS_DIR}/.base-build-home"
 		IMAGE=${UBUNTU_IMAGE}
-		DEVBOX_DISPLAY=:${SLOT_LAST} DEVBOX_VNC_PORT=$((VNC_PORT_BASE + SLOT_LAST))
+		# It never starts a session: no display, no port to collide with.
+		DEVBOX_DISPLAY= DEVBOX_VNC_PORT=
 		# What an interrupted build left behind.
 		distrobox rm --force "${NAME}" >/dev/null 2>&1 || true
 		rm -rf "${BOX_HOME:?}"
-		create_container
-		start_and_wait
-		provision
-		"${cm}" stop "${NAME}" >/dev/null
-		"${cm}" commit "${NAME}" "${tag}" >/dev/null
-		distrobox rm --force "${NAME}" >/dev/null
+		create_container || exit 1
+		start_and_wait || exit 1
+		provision || exit 1
+		provisioned || exit 1
+		"${cm}" stop "${NAME}" >/dev/null || exit 1
+		"${cm}" commit "${NAME}" "${tag}" >/dev/null || exit 1
+		distrobox rm --force "${NAME}" >/dev/null 2>&1 || true
 		rm -rf "${BOX_HOME:?}"
-	) || die "could not build ${tag}"
-	# Older bases, made by an older provision.sh. One still in use by a box is
-	# refused by the container manager, which is the right answer.
+	) || die "could not build ${tag} -- see the output above"
+	image_exists "${tag}" || die "the build ended but ${tag} does not exist"
+	# Older bases, made by an older provision.sh: the two newest stay (two
+	# branches with different provision.sh files would otherwise keep deleting
+	# each other's), the rest go. One still in use by a box is refused by the
+	# container manager, which is the right answer. Listed newest first.
+	local kept=0
 	for old in $("${cm}" images --format '{{.Repository}}:{{.Tag}}' openemux-devbox-base 2>/dev/null); do
-		[ "${old}" = "${tag}" ] || "${cm}" rmi "${old}" >/dev/null 2>&1 || true
+		[ "${old}" = "${tag}" ] && continue
+		kept=$((kept + 1))
+		[ "${kept}" -le 2 ] && continue
+		"${cm}" rmi "${old}" >/dev/null 2>&1 || true
 	done
 }
 
@@ -548,6 +577,11 @@ cmd_status() {
 cmd_rm() {
 	local purge=0
 	[ "${1:-}" = "--purge" ] && purge=1
+	# An agent's box with its home gone is a box gone: the record goes too.
+	if [ "${purge}" = 1 ] && [ "${AGENT}" != shared ]; then
+		cmd_down
+		return
+	fi
 	require_distrobox
 	if container_exists; then
 		inside devbox-x stop >/dev/null 2>&1 || true
@@ -610,15 +644,23 @@ cmd_down() {
 		if container_running; then
 			inside devbox-x stop >/dev/null 2>&1 || true
 			distrobox stop -Y "${NAME}" >/dev/null 2>&1 || true
-			info "stopped ${NAME} (the shared box is kept; remove it with: devbox.sh rm)"
+			info "stopped ${NAME} (the shared box is kept; recreate it with: make devbox-rm PURGE=1 && make devbox-up)"
 		fi
 		return 0
 	fi
-	if command -v distrobox >/dev/null 2>&1 && container_exists; then
+	# The container is asked about directly, and any doubt stops here: a
+	# record removed while its container lives on would hand its display to
+	# the next agent and leave a box no tool can find.
+	local cm; cm=$(container_manager)
+	[ -n "${cm}" ] || die "no podman or docker: cannot tell whether ${NAME} exists, so its record stays"
+	"${cm}" info >/dev/null 2>&1 || die "${cm} is not answering: cannot tell whether ${NAME} exists, so its record stays"
+	if "${cm}" inspect "${NAME}" >/dev/null 2>&1; then
 		# The app and the session first, so they end cleanly; removing the
 		# container would kill them anyway (they live in its cgroup).
-		container_running && { inside devbox-x stop >/dev/null 2>&1 || true; }
-		distrobox rm --force "${NAME}" >/dev/null 2>&1 || die "could not remove ${NAME}"
+		container_running && command -v distrobox >/dev/null 2>&1 \
+			&& { inside devbox-x stop >/dev/null 2>&1 || true; }
+		distrobox rm --force "${NAME}" >/dev/null 2>&1 || "${cm}" rm -f "${NAME}" >/dev/null 2>&1 || true
+		! "${cm}" inspect "${NAME}" >/dev/null 2>&1 || die "could not remove ${NAME}; its record stays"
 		info "removed ${NAME}"
 	fi
 	case "${DEVBOX_ROOT}" in
@@ -636,9 +678,15 @@ main() {
 	local cmd=${1:-}
 	[ $# -gt 0 ] && shift || true
 	# An agent's display is reserved the first time it needs one; the
-	# commands that only read or remove never reserve it.
+	# commands that only read or remove never reserve it (they read the
+	# record when there is one).
 	case "${cmd}" in
-		list|down|-h|--help|help|"") ;;
+		list|down|base|-h|--help|help|"") ;;
+		status|view|rm)
+			if [ "${AGENT}" != shared ] && [ -r "${DEVBOX_ROOT}/agent.env" ]; then
+				allocate_slot
+			fi
+			;;
 		*)
 			if [ "${AGENT}" != shared ]; then
 				allocate_slot

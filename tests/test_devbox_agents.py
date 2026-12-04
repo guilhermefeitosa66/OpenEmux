@@ -17,8 +17,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "devbox" / "devbox.sh"
 
-# A container manager and a distrobox that know of no container at all.
-STUB = "#!/bin/sh\nexit 1\n"
+# A container manager that answers but knows of no container at all, and a
+# distrobox to match.
+STUB = "#!/bin/sh\n[ \"$1\" = info ] && exit 0\nexit 1\n"
 DISTROBOX_STUB = "#!/bin/sh\n[ \"$1\" = list ] && { echo 'ID | NAME | STATUS'; exit 0; }\nexit 1\n"
 
 
@@ -157,6 +158,34 @@ class DevboxAgentTests(unittest.TestCase):
         # Its display goes back to the pool.
         self.assertEqual(self.where(self.main, DEVBOX_AGENT="c")["DEVBOX_DISPLAY"],
                          a["DEVBOX_DISPLAY"])
+
+    def test_down_keeps_the_record_when_the_container_manager_is_down(self):
+        a = self.where(self.main, DEVBOX_AGENT="a")
+        (self.bin / "docker").write_text("#!/bin/sh\nexit 1\n")
+        (self.bin / "podman").unlink()
+        result = self.run_box(self.main, "down", DEVBOX_AGENT="a")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("record stays", result.stderr)
+        self.assertTrue(Path(a["DEVBOX_HOME"]).parent.exists())
+
+    def test_a_long_name_is_cut_with_a_hash_of_the_whole(self):
+        one = self.where(self.main, DEVBOX_AGENT="epic-ux-perf-android-testbook-wave-1-and-more")
+        two = self.where(self.main, DEVBOX_AGENT="epic-ux-perf-android-testbook-wave-2-and-more")
+        self.assertNotEqual(one["DEVBOX_AGENT"], two["DEVBOX_AGENT"])
+        self.assertLessEqual(len(one["DEVBOX_AGENT"]), 40)
+        self.assertTrue(one["DEVBOX_AGENT"].startswith("epic-ux-perf-android-testbook"))
+
+    def test_a_hand_made_box_from_before_keeps_its_variables(self):
+        box = self.where(self.main, CLAUDE_CODE_SESSION_ID="abcdef0123",
+                         DEVBOX_NAME="openemux-devbox-mine", DEVBOX_DISPLAY=":91",
+                         DEVBOX_VNC_PORT="5991")
+        self.assertEqual(box["DEVBOX_NAME"], "openemux-devbox-mine")
+        self.assertEqual(box["DEVBOX_DISPLAY"], ":91")
+
+    def test_looking_at_a_box_reserves_nothing(self):
+        self.run_box(self.main, "status", DEVBOX_AGENT="a")
+        self.run_box(self.main, "rm", DEVBOX_AGENT="a")
+        self.assertFalse((self.data / "openemux-devbox-agents" / "a").exists())
 
     def test_list_names_every_agent_box(self):
         self.where(self.main, DEVBOX_AGENT="a")
