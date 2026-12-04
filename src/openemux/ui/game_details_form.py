@@ -449,7 +449,7 @@ class GameDetailsForm:
             key = "metadata.lookup.error"
         else:
             key = None
-        self.title_group.set_description(self.t(key) if key else None)
+        self.title_group.set_description(self.t(key) if key else "")
 
     def start_lookup(self):
         """Look this game up again, off the UI thread.
