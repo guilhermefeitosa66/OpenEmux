@@ -1386,6 +1386,24 @@ class TheContextMenuActionsTests(_CardCase):
             self.card._on_search_artwork_clicked(None)
         manage.assert_called_once_with(self.card.rom, COVER_ART)
 
+    def test_edit_metadata_goes_to_the_window(self):
+        # Issue 1082: the menu's row for a multi-selection.
+        with mock.patch.object(self.win, "edit_metadata_for") as edit:
+            self.card._act_metadata(None, None)
+        edit.assert_called_once_with(self.card.rom)
+        services, self.card.context_services = self.card.context_services, None
+        self.card._act_metadata(None, None)
+        self.card.context_services = services
+        self.assertEqual(edit.call_count, 1)
+
+    def test_whether_the_console_has_a_label_to_show(self):
+        self.assertTrue(self.card.supports_label())
+        entry, self.card.entry = self.card.entry, None
+        try:
+            self.assertFalse(self.card.supports_label())
+        finally:
+            self.card.entry = entry
+
     def test_every_action_on_an_unbound_card_does_nothing(self):
         rename = self._recorder("on_rename_rom")
         self.card.unbind()
