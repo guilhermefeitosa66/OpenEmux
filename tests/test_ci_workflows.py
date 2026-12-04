@@ -209,9 +209,18 @@ class TestsWorkflowTests(unittest.TestCase):
         self.assertIsNotNone(job, "nothing runs the suite on Windows")
         self.assertEqual(job["runs-on"], "windows-latest")
         self.assertTrue(
-            any("unittest discover" in str(step.get("run", "")) for step in job["steps"]),
+            any("scripts/run_tests.py" in str(step.get("run", "")) for step in job["steps"]),
             "the Windows job does not run the suite",
         )
+
+    def test_the_linux_suite_runs_sharded_under_coverage(self):
+        # One runner for CI, `make test` and the devbox (issue 1094): the
+        # shards, their displays and the combined coverage floor live there.
+        runs = [str(step.get("run", "")) for step in self.data["jobs"]["unittest"]["steps"]]
+        suite = [run for run in runs if "scripts/run_tests.py" in run]
+        self.assertEqual(len(suite), 1, "the Linux job does not run the suite through the runner")
+        self.assertIn("--coverage", suite[0])
+        self.assertNotIn("unittest discover", "\n".join(runs))
 
     def _windows_setup(self):
         job = self.data["jobs"]["windows"]
@@ -405,7 +414,7 @@ class TestsWorkflowTests(unittest.TestCase):
         # its own without PYTHONWARNINGS.
         step = next(
             step for step in self.data["jobs"]["windows"]["steps"]
-            if "unittest discover" in str(step.get("run", ""))
+            if "scripts/run_tests.py" in str(step.get("run", ""))
         )
         filters = step["env"]["PYTHONWARNINGS"].split(",")
         self.assertEqual(filters[0], "default")
@@ -420,13 +429,12 @@ class TestsWorkflowTests(unittest.TestCase):
         self.assertIn("--durations 25", windows)
         linux = next(
             step["run"] for step in self.data["jobs"]["unittest"]["steps"]
-            if "coverage run" in str(step.get("run", ""))
+            if "scripts/run_tests.py" in str(step.get("run", ""))
         )
         # unittest has --durations from 3.12 on; 3.10 and 3.11 reject it, so
-        # the flag is decided from the interpreter, not passed to every leg.
-        self.assertIn("sys.version_info < (3, 12)", linux)
-        self.assertIn('durations="--durations 25"', linux)
-        self.assertIn("-m unittest -v $durations", linux)
+        # each shard decides from its interpreter (tests/run_shard.py) and
+        # every leg can pass the flag (issue 1094).
+        self.assertIn("--durations 25", linux)
 
     def test_the_required_checks_keep_their_names(self):
         # The ruleset on develop and main lists these by name; a renamed job
@@ -585,12 +593,11 @@ class HeadlessHostRunTests(unittest.TestCase):
         return match.group(1)
 
     def test_test_and_coverage_go_through_the_launcher(self):
-        self.assertIn("scripts/run_tests.py $(PYTHON) -m unittest discover",
-                      self.recipe("test"))
-        coverage = self.recipe("coverage")
-        self.assertIn("scripts/run_tests.py $(PYTHON) -m coverage run", coverage)
-        # The report reads a data file; it needs no display.
-        self.assertIn("\t$(PYTHON) -m coverage report", coverage)
+        # The runner gives every shard a private X server (issue 1094) and
+        # reports the combined coverage itself.
+        self.assertIn("$(PYTHON) scripts/run_tests.py", self.recipe("test"))
+        self.assertIn("$(PYTHON) scripts/run_tests.py --coverage", self.recipe("coverage"))
+        self.assertIn("$(PYTHON) scripts/run_tests.py --affected", self.recipe("test-affected"))
         self.assertTrue((REPO_ROOT / "scripts/run_tests.py").exists())
 
     def test_install_sys_deps_installs_xvfb(self):

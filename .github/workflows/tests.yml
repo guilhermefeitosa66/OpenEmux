@@ -173,36 +173,27 @@ jobs:
 
       - name: Run unit tests under coverage
         if: env.CODE == 'true'
-        # Two processes, and not for speed: one cannot hold every window the
-        # suite builds. GTK keeps caches for the life of a process, so a run
-        # that constructs a thousand application windows peaks at ~6 GB -- more
-        # than the runner has. What the kernel reaps first is the X server, and
-        # that arrives here as a bare "Terminated" with no failing test to
-        # point at. The split is by the harness that builds those windows, so a
-        # new UI test file joins the right half by importing it.
+        # scripts/run_tests.py, the runner `make test` and the devbox use too
+        # (issue 1094): the test modules split into one shard per vCPU,
+        # balanced on tests/durations.json, each shard in a process of its own
+        # with its own Xvfb (-displayfd, so parallel servers never race for a
+        # display number) and its own session bus. One process could not hold
+        # every window the suite builds anyway -- GTK keeps caches for the life
+        # of a process, and the X server is what the kernel reaped first.
         #
-        # `coverage report` enforces fail_under from pyproject.toml, so a PR
-        # that drops the total below the floor fails here rather than moving
-        # the badge quietly.
+        # The shards skip the durability fsync (tests/fast_io.py; the
+        # durability tests put it back), keep temp files on /dev/shm and draw
+        # with GSK_RENDERER=cairo: this runner has no GPU, so GTK's default
+        # renderer is a software rasteriser too, and a slower one.
         #
-        # Each half ends with its 25 slowest tests where `unittest` can say
-        # (3.12+; older versions reject the flag), so the per-file timings
-        # behind issue 1070 no longer have to be rebuilt from log timestamps.
-        run: |
-          windowed=$(grep -l window_harness tests/test_*.py | sed 's|tests/|tests.|;s|\.py$||')
-          rest=$(ls tests/test_*.py | sed 's|tests/|tests.|;s|\.py$||' | grep -vxF "$windowed")
-          durations=""
-          if .venv/bin/python -c 'import sys; sys.exit(sys.version_info < (3, 12))'; then
-            durations="--durations 25"
-          fi
-          run_suite() {
-            xvfb-run -a env PYTHONPATH=src .venv/bin/python \
-              -m coverage run --parallel-mode -m unittest -v $durations $1
-          }
-          run_suite "$rest"
-          run_suite "$windowed"
-          .venv/bin/python -m coverage combine
-          .venv/bin/python -m coverage report
+        # Each shard measures in --parallel-mode; the runner combines the data
+        # and `coverage report` enforces fail_under from pyproject.toml on the
+        # whole of it, so a PR that drops the total below the floor fails here
+        # rather than moving the badge quietly.
+        #
+        # Each shard ends with its 25 slowest tests where `unittest` can say
+        # (3.12+; tests/run_shard.py leaves the flag out on older versions).
+        run: .venv/bin/python scripts/run_tests.py --python .venv/bin/python --coverage -v --durations 25
 
       # The README's coverage badge is a shields.io endpoint badge fed by
       # badges/coverage.json on the `badges` branch. This job only *computes*
@@ -373,7 +364,10 @@ jobs:
         # 25 slowest tests.
         env:
           PYTHONWARNINGS: default,ignore::DeprecationWarning:gi.events
-        run: PYTHONPATH=src python -m unittest discover -s tests -v --durations 25
+        # The same runner as Linux (issue 1094): shards as plain processes
+        # (Windows has no Xvfb), and no durability fsync -- NTFS
+        # FlushFileBuffers was most of a window test's time here.
+        run: python scripts/run_tests.py -v --durations 25
 
   smoke:
     name: Headless start-up

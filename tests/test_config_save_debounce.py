@@ -20,6 +20,19 @@ import yaml
 
 from openemux.core import atomic_write, config as config_module
 from openemux.core.config import ConfigManager
+from tests import fast_io
+
+# These tests count fsyncs: the real ones, not the no-op a test run puts in
+# their place (tests/fast_io.py, issue 1094).
+_durable = fast_io.durable()
+
+
+def setUpModule():
+    _durable.start()
+
+
+def tearDownModule():
+    _durable.stop()
 
 
 class _DebounceCase(unittest.TestCase):
