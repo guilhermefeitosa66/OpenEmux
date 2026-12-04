@@ -117,11 +117,11 @@ through the devbox.
 **Stop what you started.** The container stays up after the command that needed
 it returns, and the Xvnc inside it goes on running too -- idle, and holding a
 share of the developer's memory for the rest of the day. Ending the activity
-includes ending the processes it raised:
+includes ending the processes it raised: your own devbox comes down and is
+removed when your work ends (see "Your own devbox" below), and nothing of a
+`make packages` run is left either:
 
 ```bash
-distrobox stop -Y openemux-devbox    # keeps the provisioning, frees the memory
-make devbox-rm PURGE=1               # only when the container itself is wrong
 docker ps                            # anything left from `make packages`
 ```
 
@@ -166,6 +166,53 @@ in the container: restart the app, do not rebuild anything.
 host's `/tmp`, network **and PID namespace**, so a display collision or a
 `pkill` by name reaches the developer's own session. Read it before changing
 anything in `devbox/`.
+
+### Your own devbox, never someone else's
+
+**Every agent works in a devbox of its own** -- an interactive session, a
+pipeline seat, a screenshot or video run alike -- and **removes it when its work
+ends**. The shared `openemux-devbox` on `:77` has one display and one app: two
+agents in it test each other's windows, and on 2026-12-04 a video recording
+captured an app another session had restarted from its branch, with that
+session's clicks in the frame. `devbox-lock.sh` serializes one command, not a
+task. So do not start, restart or drive an app you did not start, and do not
+use `:77` for agent work (it stays the maintainer's, for `make devbox-view`).
+
+The scripts already take a name, a home, a display and a VNC port. Pick a free
+display (no `/tmp/.X11-unix/X<n>`) and a free port, check the memory first (a
+devbox is about 2 GB; the first `up` provisions for about 7 minutes), and export
+the four variables in every shell that touches the box:
+
+```bash
+memoria-livre --precisa 2 || memoria-livre --espera 2      # wait, never squeeze in
+n=81; while [ -e /tmp/.X11-unix/X$n ] || ss -ltn | grep -q ":59$n "; do n=$((n+1)); done
+export DEVBOX_NAME=openemux-devbox-<task>                      # e.g. openemux-devbox-dev-1087
+export DEVBOX_ROOT=$HOME/.local/share/$DEVBOX_NAME
+export DEVBOX_DISPLAY=:$n DEVBOX_VNC_PORT=59$n
+./devbox/devbox.sh up                                          # create and provision it
+./devbox/devbox.sh exec env DEVBOX_REPO=$PWD PYTHONWARNINGS=ignore::DeprecationWarning devbox-tests tests.test_grid
+./devbox/devbox.sh app start; ./devbox/devbox.sh shot /path/out.png   # app, shot, xdo, res...
+```
+
+`DEVBOX_REPO=$PWD` points it at a worktree (the box is created with the checkout
+it was started from). Write the name down: it is what you tear down, and the
+only box you may touch.
+
+**When the work ends** -- done, failed or abandoned, before the final answer --
+stop it and remove it, in this order (the X server first, or its socket and
+lock stay behind in the host's `/tmp`), and check nothing is left:
+
+```bash
+./devbox/devbox.sh app stop; ./devbox/devbox.sh x stop
+distrobox stop -Y "$DEVBOX_NAME"
+./devbox/devbox.sh rm --purge && rmdir "$DEVBOX_ROOT"
+docker ps -a | grep "$DEVBOX_NAME"; ls /tmp/.X11-unix/      # nothing of yours left
+```
+
+Never `distrobox stop` or `rm` a box that is not yours, and never `pkill` by
+name: distrobox shares the host's PID namespace. The pipeline's tools
+(`devbox-lock.sh`, `devbox-reap.sh`, the supervisor) still assume the single
+shared box; issue 1089 moves them to this rule.
 
 This is **not** `packaging/testenv/`: that matrix installs the *release
 artifacts* on six distros and borrows the real display to do it, which is what
