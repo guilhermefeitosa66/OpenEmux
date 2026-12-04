@@ -1,6 +1,7 @@
 import io
 import os
 import stat
+import sys
 import threading
 import unittest
 from pathlib import Path
@@ -149,6 +150,15 @@ class ConfigAtomicSaveTests(unittest.TestCase):
                 while not stop.is_set():
                     try:
                         loaded = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+                    except PermissionError as exc:
+                        # Windows refuses an open while a writer's os.replace
+                        # swaps the file: a sharing violation, not a partial
+                        # config, so the read is simply tried again. The
+                        # guarantee under test is the one below (issue 1092).
+                        if sys.platform == "win32":
+                            continue
+                        failures.append(repr(exc))
+                        return
                     except Exception as exc:  # pragma: no cover - the bug
                         failures.append(repr(exc))
                         return

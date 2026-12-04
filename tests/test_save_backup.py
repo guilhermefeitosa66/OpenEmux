@@ -397,6 +397,30 @@ class WhenARestoreCannotWriteTests(unittest.TestCase):
 class RunningInTheBackgroundTests(unittest.TestCase):
     """Both entry points the preferences dialog actually calls."""
 
+    def setUp(self):
+        # The threads save_backup starts, and only those: joining every
+        # daemon thread in the process waited 5 s on each idle cover-decode
+        # worker an earlier test left behind (issue 1092).
+        self.started = []
+        started = self.started
+        real_thread = save_backup.Thread
+
+        class _Recorded(real_thread):
+            def start(self):
+                started.append(self)
+                super().start()
+
+        patch = mock.patch.object(save_backup, "Thread", _Recorded)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def _join_workers(self, timeout=5.0):
+        """Wait for the background threads save_backup started."""
+        self.assertTrue(self.started)
+        for thread in self.started:
+            thread.join(timeout=timeout)
+            self.assertFalse(thread.is_alive())
+
     def test_an_export_reports_its_summary_back(self):
         with TemporaryDirectory() as tmp_dir:
             lib = _Library(tmp_dir)
@@ -404,7 +428,7 @@ class RunningInTheBackgroundTests(unittest.TestCase):
             save_backup.export_saves_async(
                 lib.root / "backup.zip", lib.states, lib.roms, on_done=done.append
             )
-            _join_workers()
+            self._join_workers()
         self.assertEqual(done[0]["states"], 1)
 
     def test_an_export_that_fails_reports_the_error_rather_than_raising(self):
@@ -415,7 +439,7 @@ class RunningInTheBackgroundTests(unittest.TestCase):
             save_backup.export_saves_async(
                 "/nowhere/backup.zip", "/states", "/roms", on_done=done.append
             )
-            _join_workers()
+            self._join_workers()
         self.assertEqual(done[0]["error"], "disk full")
 
     def test_an_import_reports_its_result_back(self):
@@ -428,7 +452,7 @@ class RunningInTheBackgroundTests(unittest.TestCase):
                 archive, lib.root / "fresh-states", lib.root / "fresh-roms",
                 on_done=done.append,
             )
-            _join_workers()
+            self._join_workers()
         self.assertEqual(done[0]["restored"], 2)
 
     def test_an_archive_that_is_not_a_zip_reports_the_error(self):
@@ -439,7 +463,7 @@ class RunningInTheBackgroundTests(unittest.TestCase):
             save_backup.import_saves_async(
                 "/nowhere/backup.zip", "/states", "/roms", on_done=done.append
             )
-            _join_workers()
+            self._join_workers()
         self.assertTrue(done[0]["errors"])
 
     def test_a_caller_that_wants_no_callback_gets_none(self):
@@ -448,20 +472,12 @@ class RunningInTheBackgroundTests(unittest.TestCase):
             save_backup.export_saves_async(
                 lib.root / "backup.zip", lib.states, lib.roms, on_done=None
             )
-            _join_workers()
+            self._join_workers()
             save_backup.import_saves_async(
                 lib.root / "backup.zip", lib.states, lib.roms, on_done=None
             )
-            _join_workers()
+            self._join_workers()
 
-
-def _join_workers(timeout=5.0):
-    """Wait for the background threads save_backup started."""
-    import threading
-
-    for thread in list(threading.enumerate()):
-        if thread is not threading.current_thread() and thread.daemon:
-            thread.join(timeout=timeout)
 
 
 class TheDefaultBackupNameTests(unittest.TestCase):

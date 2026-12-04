@@ -227,6 +227,20 @@ def pool():
         return _pool
 
 
+def shutdown_pool(wait=False):
+    """Stop the process-wide pool and forget it; ``pool()`` builds a new one.
+
+    Its workers wait for work for as long as the process lives, so whoever
+    owns the process (the application, when it quits) lets them go here
+    rather than leaving idle threads behind (issue 1092).
+    """
+    global _pool
+    with _pool_lock:
+        stopping, _pool = _pool, None
+    if stopping is not None:
+        stopping.shutdown(wait=wait)
+
+
 def submit(fn, *args, priority=PRIORITY_NORMAL, **kwargs):
     """Run ``fn`` on the shared decode pool. Returns a :class:`Job`."""
     return pool().submit(fn, *args, priority=priority, **kwargs)

@@ -48,7 +48,7 @@ from openemux.core.first_boot import FirstBootBootstrapper
 from openemux.core.housekeeping import run_startup_housekeeping
 from openemux.core.portable_import import apply_pending_import, should_offer_on_first_start
 from openemux.core.startup_logging import close_startup_log, configure_startup_logging
-from openemux.core import win32_shell
+from openemux.core import cover_cache, win32_shell
 
 
 class OpenEmuxApplication(Adw.Application):
@@ -214,6 +214,9 @@ class OpenEmuxApplication(Adw.Application):
         share = getattr(self.main_window, "_share_coordinator", None)
         if share is not None:
             share.shutdown()
+        # The cover decode workers, idle for the rest of the process
+        # otherwise (issue 1092); a decode still running is not waited on.
+        cover_cache.shutdown_pool()
         # A debounced setting save still waiting (issue 905).
         self.config_manager.flush()
         # One line for the performance checks: a grouped page on a big

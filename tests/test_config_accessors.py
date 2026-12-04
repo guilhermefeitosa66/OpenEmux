@@ -68,6 +68,41 @@ class LoadingAConfigDocumentTests(_ConfigCase):
         self.assertEqual(loaded["setup"]["bootstrap"]["completed_steps"], [])
 
 
+class AWriterSwappingTheFileTests(_ConfigCase):
+    """Windows refuses an open while os.replace swaps the file (issue 1092)."""
+
+    def _denied(self, times):
+        real_open = open
+        calls = {"n": 0}
+
+        def _open(path, *args, **kwargs):
+            if Path(path) == self.config.config_file and calls["n"] < times:
+                calls["n"] += 1
+                raise PermissionError(13, "Permission denied")
+            return real_open(path, *args, **kwargs)
+
+        return mock.patch("builtins.open", _open), calls
+
+    def test_a_brief_denial_is_waited_out_and_the_config_kept(self):
+        self.config.set_roms_path("/games/mine")
+        patch, calls = self._denied(2)
+        with patch, mock.patch.object(config_module.time, "sleep") as sleep:
+            loaded = self.config.load_config()
+        self.assertEqual(calls["n"], 2)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(loaded["roms_path"], "/games/mine")
+        self.assertEqual(list(self.tmp.glob("config.yaml.broken-*")), [])
+
+    def test_a_denial_that_lasts_is_handled_as_an_unreadable_file(self):
+        patch, calls = self._denied(config_module._READ_ATTEMPTS)
+        with patch, mock.patch.object(config_module.time, "sleep"), mock.patch.object(
+            config_module, "quarantine_state_file"
+        ) as quarantine, self.assertLogs("openemux.core.config", level="ERROR"):
+            self.config.load_config()
+        self.assertEqual(calls["n"], config_module._READ_ATTEMPTS)
+        self.assertIsInstance(quarantine.call_args.args[1], PermissionError)
+
+
 class WhereTheArtworkLivesTests(_ConfigCase):
     def test_covers_follow_the_rom_library_by_default(self):
         self.assertEqual(self.config.get_covers_dir(), self.config.get_roms_path())
