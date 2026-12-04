@@ -22678,3 +22678,24 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `test_no_color_row_where_no_console_has_shells`), `tests/test_cartridge_render.py`
   (`test_which_colors_a_console_can_wear`).
 - **Restore:** "Cancel".
+
+### RT-1415 — CI jobs are bounded in time and report their slowest tests
+- **Area:** Developer tooling & docs
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: open `.github/workflows/tests.yml`; then open the log of a "Tests" run
+  on a pull request ("Unit tests (Python 3.12)" and "Unit tests (Windows / MSYS2)").
+- **Expected:** every job has `timeout-minutes`. The apt install of the "Unit tests (Python …)" and
+  "Headless start-up" jobs has a step limit, three attempts of at most 5 min each, and repairs a
+  half-done install (`dpkg --configure -a`) before trying again; a slow mirror no longer holds a
+  job for half an hour (issue 1093). In a Linux log each of the two `unittest` runs (the rest of
+  the suite, then the window tests) ends with its own "Slowest test durations" table of 25 tests,
+  so there are two; the Windows log ends with one. The flag follows the interpreter of `.venv`
+  (`unittest` has it from 3.12): a venv older than 3.12 runs without it. Today every Linux leg's
+  venv comes from the image's `/usr/bin/python3` (3.14), so all four print it. The
+  Windows log has no `gi/events.py … DeprecationWarning` lines, while other warnings still show.
+  The required checks keep their names.
+- **Check:** suite file `tests/test_ci_workflows.py` (`TestsWorkflowTests`:
+  `test_every_job_has_a_time_limit`, `test_apt_is_bounded_and_retried`,
+  `test_the_windows_log_drops_only_the_gi_events_warning`,
+  `test_the_legs_that_can_print_their_slowest_tests_do`, `test_the_required_checks_keep_their_names`).
