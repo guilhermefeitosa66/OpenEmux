@@ -129,6 +129,22 @@ class LoadTests(unittest.TestCase):
         self.assertEqual(times, {"tests.test_a": 2.5, "tests.test_b": 1.0})
 
 
+class ModuleSkippedTests(unittest.TestCase):
+    def test_a_module_that_skips_itself_is_one_skipped_test(self):
+        class Skipping:
+            def loadTestsFromName(self, name):
+                raise unittest.SkipTest("Linux only")
+
+        suite, times = run_shard.load(Skipping(), ["tests.test_linux_only"])
+        # Before the run: a suite lets go of its tests as it runs them.
+        self.assertEqual(run_shard.module_of(next(iter(suite))), "tests.test_linux_only")
+        result = unittest.TestResult()
+        suite.run(result)
+        self.assertEqual((result.testsRun, len(result.skipped)), (1, 1))
+        self.assertEqual(result.skipped[0][1], "Linux only")
+        self.assertIn("tests.test_linux_only", times)
+
+
 class ClassesTests(unittest.TestCase):
     def test_each_class_with_its_test_count(self):
         counts = run_shard.classes_of(_suite(_Cases.Passing, _Cases.Mixed))

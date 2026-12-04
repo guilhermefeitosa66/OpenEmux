@@ -114,6 +114,17 @@ def classes_of(suite):
     return counts
 
 
+def skipped_module(name, reason):
+    """One skipped test standing for a module that skipped itself, as discover does."""
+
+    def test_skipped(self):
+        self.skipTest(reason)
+
+    case = type("ModuleSkipped", (unittest.TestCase,), {name: test_skipped})
+    case.__module__ = name
+    return case(name)
+
+
 def load(loader, names, clock=time.monotonic):
     """The suite of ``names``, and how long importing each module took.
 
@@ -124,7 +135,13 @@ def load(loader, names, clock=time.monotonic):
     times = {}
     for name in names:
         since = clock()
-        suite.addTest(loader.loadTestsFromName(name))
+        try:
+            suite.addTest(loader.loadTestsFromName(name))
+        except unittest.SkipTest as skip:
+            # A module that skips itself at import (a Linux-only interface on
+            # Windows): `discover` turns that into one skipped test, and
+            # loading by name raises it instead.
+            suite.addTest(skipped_module(name, str(skip)))
         module = ".".join(name.split(".")[:2])
         times[module] = times.get(module, 0.0) + clock() - since
     return suite, times
