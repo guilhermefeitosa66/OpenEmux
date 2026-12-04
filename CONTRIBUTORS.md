@@ -212,11 +212,23 @@ to build, test and prepare it for the AUR. Then suggested the release-based pack
 offer, bumped on every release:
 [#991](https://github.com/guilhermefeitosa66/OpenEmux/issues/991) added `openemux`, `openemux-bin`
 and `openemux-appimage`, with a workflow that updates them for each release.
+Then asked for RetroAchievements in the library itself, the way Steam shows achievements:
+[#1026](https://github.com/guilhermefeitosa66/OpenEmux/issues/1026) puts a trophy with the
+unlocked count and a progress bar on every game that has achievements, lists them in the game's
+details, and adds a filter, a sort and a Table column for them. The Android app followed:
+[#1041](https://github.com/guilhermefeitosa66/OpenEmux/issues/1041) brings the same progress to
+its library tiles, the game page and the Table view, read with the user's Web API key.
 
 Reported, with a screen recording, that the submenus of a game's right-click menu ("Load state",
 "Core") flickered open and closed on a KDE Plasma Wayland session
 ([#985](https://github.com/guilhermefeitosa66/OpenEmux/issues/985)). The menu gave the focus back to
 its focused row each time a submenu appeared, which closed the submenu; that refocus is now ignored.
+
+Then proposed one place for everything about a game: [#1082](https://github.com/guilhermefeitosa66/OpenEmux/issues/1082) turned the separate Metadata,
+label and cartridge color entries into a tabbed "Game details" window (Summary, Game Info, ROM
+Hack, Artwork, File, Notes), with a display title kept apart from the file name, a rating per game
+(also a Table column), the game's box drawn in 3D in the Summary, a live cartridge preview, and
+syncs that ask before they replace what the user chose.
 
 Also reported, with start-up logs and a screen recording, that on KDE Wayland the window stopped
 taking clicks after a few minutes of use
@@ -224,10 +236,23 @@ taking clicks after a few minutes of use
 right-click menu's submenus had flickered. The logs narrowed it down to the nested submenus and the
 order their popups came down in: a menu now always closes its submenus innermost first.
 
+Suggested PokeDaisy's libretro cores, with its live Pokémon companion, as alternative cores for
+Game Boy, Game Boy Color, Game Boy Advance and Nintendo DS
+([#1025](https://github.com/guilhermefeitosa66/OpenEmux/issues/1025)). OpenEmux now builds them
+from source in `openemux-cores` and downloads one, verified, when it is chosen. The Android app
+offers them too (issue 1030), built for its ABIs by the same repository.
+
 Asked in issue 983 for a way to pick any cartridge color, because none of the named shells
 matched some of their Pokémon carts. That became the "Pick a Color…" entry and the Custom Color
 dialog: a saturation and brightness plane, a hue slider and a hex field with a live preview of
 the game's own cartridge, on every cartridge console.
+
+Asked in issue 1023 for metadata of their own on each game (version, region, developer, the ROM
+hack a file is and which version of it) instead of cramming it into the title, and in issue 1024
+for filling it from the game databases by checksum. Together they became the Metadata dialog, the
+library's Table view with columns to pick and sort by, search over that metadata, and the
+ScreenScraper lookup that fills the empty fields, kept in a plain file the user owns
+(`docs/game-metadata.md`).
 
 ## How contributions are credited
 

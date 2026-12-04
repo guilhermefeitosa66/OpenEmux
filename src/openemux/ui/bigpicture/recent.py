@@ -14,6 +14,7 @@ from gi.repository import GLib, Gtk, Pango
 from openemux.core import cover_cache, save_states
 from openemux.core.play_history import RECENT_LIMIT
 from openemux.core.scraper import COVER_ART, LABEL_ART, resolve_local_art
+from openemux.ui.bigpicture.details import shown_title
 from openemux.ui.bigpicture.widgets import BigPage, empty_state, page_heading
 
 #: The thumbnail of a row, at scale 1.0.
@@ -23,7 +24,7 @@ THUMB = (128, 96)
 class RecentRow(Gtk.Button):
     """A played game: its picture, its name, where and when it was played."""
 
-    def __init__(self, rom, caption, on_activate):
+    def __init__(self, rom, caption, on_activate, title=None):
         super().__init__()
         self.rom = rom
         self.add_css_class("bp-row")
@@ -38,8 +39,10 @@ class RecentRow(Gtk.Button):
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         text.set_valign(Gtk.Align.CENTER)
         text.set_hexpand(True)
-        name = Gtk.Label(label=rom.get("name", ""), xalign=0.0)
+        # Its display title, when the user gave it one (issue 1082).
+        name = Gtk.Label(label=title or rom.get("name", ""), xalign=0.0)
         name.add_css_class("bp-row-title")
+        self.title_label = name
         name.set_ellipsize(Pango.EllipsizeMode.END)
         text.append(name)
         self.caption = Gtk.Label(label=caption, xalign=0.0)
@@ -98,7 +101,7 @@ class RecentPage(BigPage):
         for rom in roms[:RECENT_LIMIT]:
             console = win.sidebar.label_for(rom.get("console", ""))
             caption = f"{console} · {win.play_caption(rom) or t('details.never_played')}"
-            row = RecentRow(rom, caption, self.shell.open_details)
+            row = RecentRow(rom, caption, self.shell.open_details, title=shown_title(win, rom))
             self.list_box.append(row)
             self.rows.append(row)
             self._load_picture(row)

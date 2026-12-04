@@ -25,6 +25,7 @@ from pathlib import Path
 import yaml
 
 from openemux.core.atomic_write import atomic_write_text
+from openemux.core.extra_cores import extra_core_name, extra_cores_for_console
 from openemux.core.state_recovery import quarantine_state_file
 from openemux.core.paths import from_stored_path, get_real_home, store_path, with_stored_keys
 from openemux.core.platform import (
@@ -114,8 +115,13 @@ def parse_core_info(path):
 
 
 class CoreInfo:
-    def __init__(self, filename, path, display_name, database="", core_name="", version=""):
+    def __init__(
+        self, filename, path, display_name, database="", core_name="", version="", installed=True
+    ):
         self.filename = filename
+        # False for an optional core a picker offers before it is downloaded
+        # (issue 1025): choosing it fetches it first.
+        self.installed = installed
         self.path = path
         self.display_name = display_name
         self.database = database
@@ -176,6 +182,12 @@ class CoreCatalog:
         self.cache_file = Path(cache_file) if cache_file is not None else None
         self._cores = None
         self._lock = threading.RLock()
+        # How a picker names an optional core that is not downloaded yet; the
+        # window sets a translated one (issue 1025).
+        self.downloadable_label = lambda name: name
+        # False where nothing can be downloaded (Flatpak, the updater off):
+        # the pickers then offer only what is installed.
+        self.offer_downloads = True
 
     def _stamps(self):
         """``{directory: mtime_ns}`` of the directories that exist."""
@@ -307,6 +319,8 @@ class CoreCatalog:
         core = self.installed().get(core_filename)
         if core:
             return core.display_name
+        if extra_core_name(core_filename):
+            return extra_core_name(core_filename)
         return humanize_core_filename(core_filename) if core_filename else ""
 
     def identity_for(self, core_filename):
@@ -357,14 +371,37 @@ class CoreCatalog:
                 ordered.append(core)
                 seen.add(filename)
 
+        optional = set(extra_cores_for_console(console))
         extra = []
         for filename, core in installed.items():
             if filename in seen:
                 continue
-            if core.matches_system(system_name):
+            # An optional core is listed for its consoles even when its .info
+            # is missing or names the system differently (issue 1025).
+            if core.matches_system(system_name) or filename in optional:
                 extra.append(core)
         extra.sort(key=lambda c: c.display_name.lower())
         return ordered + extra
+
+    def downloadable_for_console(self, console):
+        """The optional cores for ``console`` not installed yet (issue 1025).
+
+        A picker lists these after :meth:`cores_for_console`'s, so Automatic
+        still names an installed core; choosing one downloads it first.
+        """
+        if not self.offer_downloads:
+            return []
+        installed = self.installed()
+        return [
+            CoreInfo(
+                filename=filename,
+                path="",
+                display_name=self.downloadable_label(extra_core_name(filename)),
+                installed=False,
+            )
+            for filename in extra_cores_for_console(console)
+            if filename not in installed
+        ]
 
 
 class CoreConfigStore:

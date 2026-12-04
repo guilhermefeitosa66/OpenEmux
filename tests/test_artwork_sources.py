@@ -142,6 +142,25 @@ class RecordAndDescribeTests(_Case):
         self.assertEqual(sorted(_entries(self.roms, "GB")), ["A", "B"])
 
 
+class UserChoiceTests(_Case):
+    """What a sync asks before replacing (issue 1082)."""
+
+    def test_no_art_is_nobody_s_choice(self):
+        self.assertFalse(artwork_sources.is_user_choice(self.roms, "GB", "Kirby", COVER_ART))
+
+    def test_synced_art_is_the_sync_s_own(self):
+        art = _art(self.roms, "GB", "Kirby")
+        record(self.roms, "GB", COVER_ART, "Kirby", art, SOURCE_SYNCED)
+        self.assertFalse(artwork_sources.is_user_choice(self.roms, "GB", "Kirby", COVER_ART))
+
+    def test_chosen_or_dropped_art_is_the_user_s(self):
+        art = _art(self.roms, "GB", "Kirby", LABEL_ART)
+        record(self.roms, "GB", LABEL_ART, "Kirby", art, SOURCE_MANUAL)
+        self.assertTrue(artwork_sources.is_user_choice(self.roms, "GB", "Kirby", LABEL_ART))
+        _art(self.roms, "GB", "Mario")
+        self.assertTrue(artwork_sources.is_user_choice(self.roms, "GB", "Mario", COVER_ART))
+
+
 class DamagedFileTests(_Case):
     def _write(self, text):
         path = sources_path(self.roms, "GB", COVER_ART)

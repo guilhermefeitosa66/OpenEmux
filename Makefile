@@ -28,6 +28,13 @@ else
 VENDOR_PYTHON := $(if $(wildcard $(VENV)/bin/python3),$(VENV)/bin/python3,python3)
 endif
 
+# The interpreter the development venv is built from: the system one, never
+# `python3` from PATH, which pyenv/conda/asdf shadow. A venv made from a shim
+# runs the app on whatever version it pointed at that day (a 3.10 venv was
+# found running `make run` while CI and the packages run 3.12+, and the same
+# code is markedly slower there). Override with `make VENV_PYTHON=... venv`.
+VENV_PYTHON ?= $(if $(wildcard /usr/bin/python3),/usr/bin/python3,python3)
+
 # `python -m pip`, never .venv/bin/pip. A console script carries the absolute
 # path of the interpreter it was installed against baked into its shebang, so
 # renaming or moving the checkout breaks it -- which is the state this repo is
@@ -36,13 +43,13 @@ endif
 # form resolves through $(PYTHON) and cannot go stale.
 PIP := $(PYTHON) -m pip
 
-.PHONY: all setup setup-dev venv run test coverage smoke lint icons name-db clean install-sys-deps bootstrap check-retroarch lock-deps
+.PHONY: all setup setup-dev venv dev-ready run test coverage smoke lint icons name-db clean install-sys-deps bootstrap check-retroarch lock-deps
 .PHONY: install-sys-deps-windows vendor-retroarch vendor-retroarch-win64 verify-vendors
 .PHONY: appimage appimage-clean deb rpm flatpak windows windows-clean checksums packages packages-clean aur-git aur-release aur-publish
 .PHONY: distrobox-install testenv-matrix testenv-list testenv-status testenv-rm-all
 .PHONY: ubuntu-x11 ubuntu-wayland debian-x11 debian-wayland fedora-x11 fedora-wayland
 .PHONY: devbox devbox-up devbox-app devbox-shot devbox-xdo devbox-res devbox-rec
-.PHONY: devbox-tests devbox-seed devbox-verify devbox-view devbox-status devbox-rm
+.PHONY: devbox-tests devbox-seed devbox-verify devbox-view devbox-status devbox-rm devbox-wl
 
 all: setup
 
@@ -105,7 +112,7 @@ setup:
 	@$(PYTHON) scripts/check_gtk_stack.py
 else
 venv:
-	python3 -m venv $(VENV)
+	$(VENV_PYTHON) -m venv $(VENV)
 	$(PIP) install --upgrade pip
 
 setup:
@@ -175,8 +182,21 @@ lock-deps:
 # Running the app. Sources the gitignored .env first so a ScreenScraper
 # developer credential there reaches the app as env vars -- no need to store it
 # in ~/.openemux/config.yaml (see docs/DEVELOPMENT.md).
-run:
+#
+# `dev-ready` runs first: it rebuilds a venv made from another Python version
+# than the system's, reinstalls requirements.lock when it changed, and compiles
+# the sources ahead, so a start after a pull or a Python upgrade is as quick as
+# the packaged app (scripts/dev_ready.sh). Quick when nothing changed.
+run: dev-ready
 	set -a; [ -f .env ] && . ./.env; set +a; PYTHONPATH=src $(PYTHON) src/openemux/main.py
+
+ifeq ($(OS),Windows_NT)
+dev-ready:
+	@$(PYTHON) -m compileall -q src/openemux > /dev/null
+else
+dev-ready:
+	@scripts/dev_ready.sh "$(VENV)" "$(VENV_PYTHON)"
+endif
 
 # Run the unit test suite -- on a private Xvfb display, never on the
 # developer's screen: the widget tests open real windows (issue #528).
@@ -413,7 +433,9 @@ testenv-rm-all:
 #
 # It is not packaging/testenv/: that matrix installs release artifacts on six
 # distros, and borrows the real display to do it. See devbox/README.md.
-DEVBOX := ./devbox/devbox.sh
+# WAYLAND=1 on any of the targets below aims it at the container's headless
+# Wayland session (mutter) instead of its X display: make devbox-app WAYLAND=1.
+DEVBOX = $(if $(WAYLAND),DEVBOX_WAYLAND=$(WAYLAND) ,)./devbox/devbox.sh
 
 # The tools take arguments; these are the pass-throughs.
 ACTION ?= start
@@ -457,6 +479,10 @@ devbox-seed:
 
 devbox-verify:
 	@$(DEVBOX) verify
+
+# make devbox-wl ACTION=start|stop|status   the headless Wayland session itself
+devbox-wl:
+	@$(DEVBOX) wl $(ACTION)
 
 devbox-view:
 	@$(DEVBOX) view

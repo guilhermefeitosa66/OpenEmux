@@ -1,7 +1,9 @@
 import copy
 import logging
+import re
 import shutil
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -27,6 +29,10 @@ from openemux.core.library_view import (
     DISPLAY_KEYS,
     normalize_display_value,
     normalize_sort_order,
+    normalize_table_art,
+    DEFAULT_TABLE_COLUMNS,
+    normalize_table_columns,
+    normalize_table_widths,
     normalize_view_mode,
     normalize_zoom,
     renders_cartridge,
@@ -45,6 +51,7 @@ from openemux.core.paths import (
 from openemux.core.console_order import normalize_console_order
 from openemux.core.cores import CoreConfigStore
 from openemux.core.cartridge_colors import CartridgeColorStore
+from openemux.core.cheats import CheatStore
 from openemux.core.core_options import CoreOptionsStore
 from openemux.core.retroachievements import AchievementsStore
 from openemux.core.retroarch_log import clamp_volume_db
@@ -371,6 +378,10 @@ def loaded_config(config):
 #: -- the controls are RetroArch's own now (issue #469).
 RETIRED_RUNTIME_KEYS = ("game_window", "master_volume_db")
 
+#: What a RetroArch audio or video driver name looks like ("pulse", "d3d11",
+#: "sdl2"...): it is written into the game's appendconfig, so nothing else.
+RETROARCH_DRIVER_NAME = re.compile(r"^[a-z0-9_]{1,32}$")
+
 DEFAULT_CONFIG = {
     # Placeholder only: until the user picks a language from the menu, the
     # locale is resolved from the desktop's on every load (see
@@ -438,6 +449,8 @@ DEFAULT_CONFIG = {
         "translucent_game_bar": False,
         # Games open filling the screen instead of in a window (issue #505).
         "start_games_fullscreen": False,
+        # A click on a game opens its details; off, it plays (issue 1072).
+        "click_opens_details": True,
         # The couch layout: whether OpenEmux opens in it, and how big its
         # text is drawn, as a percentage of the design's.
         "big_picture": {"start": False, "text_size": 100},
@@ -448,6 +461,9 @@ DEFAULT_CONFIG = {
     # A console absent from console_overrides has none; custom_names keeps
     # the name of the file a custom image was copied from, for display.
     "bezels": {"console_overrides": {}, "custom_names": {}},
+    # AI agents driving the app through openemux-mcp (issue 1031). Off until
+    # the user turns it on in Settings > AI Agents: offline-first and private.
+    "ai_agents": {"enabled": False},
     "updates": {
         "check_on_startup": True,
         "api_url": DEFAULT_UPDATE_API_URL,
@@ -565,6 +581,8 @@ class ConfigManager:
         # The RetroAchievements account (issue #300). Its own file, owner-only:
         # it holds a token, and config.yaml is not a credential store.
         self.achievements = AchievementsStore(self.store_path("achievements"))
+        # Each game's cheats (issue 1042), applied by the launcher.
+        self.cheats = CheatStore(self.store_path("cheats"))
         # Which view the library was left on (issue #383). Its own file: it is
         # rewritten on every navigation, and config.yaml holds the settings.
         self.session = SessionStore(self.store_path("session"))
@@ -586,6 +604,10 @@ class ConfigManager:
         against a throwaway config directory stays in it.
         """
         return self.store_path("play_history")
+
+    def get_game_metadata_file(self):
+        """Where each game's metadata lives (issue 1023)."""
+        return self.store_path("game_metadata")
 
     def load_config(self):
         """Read ``config.yaml``, keeping it if it cannot be read.
@@ -963,6 +985,7 @@ class ConfigManager:
             "theme": normalize_theme(ui.get("theme", DEFAULT_THEME)),
             "translucent_game_bar": bool(ui.get("translucent_game_bar", False)),
             "start_games_fullscreen": bool(ui.get("start_games_fullscreen", False)),
+            "click_opens_details": bool(ui.get("click_opens_details", True)),
         }
 
     def set_theme(self, theme):
@@ -983,6 +1006,29 @@ class ConfigManager:
             "download_url": str(updates.get("download_url") or DEFAULT_UPDATE_DOWNLOAD_URL),
             "timeout_seconds": timeout,
         }
+
+    def set_update_check_on_startup(self, enabled):
+        """Whether the app looks for a new release when it starts."""
+        updates = self.config.setdefault("updates", {})
+        updates["check_on_startup"] = bool(enabled)
+        self.save_config()
+        return updates["check_on_startup"]
+
+    # ----- AI agents (issue 1031) ------------------------------------------
+    def get_ai_agents_enabled(self):
+        """Whether Settings > AI Agents lets openemux-mcp drive the app."""
+        section = self.config.get("ai_agents")
+        return isinstance(section, dict) and section.get("enabled") is True
+
+    def set_ai_agents_enabled(self, enabled):
+        section = self.config.get("ai_agents")
+        if not isinstance(section, dict):
+            section = self.config["ai_agents"] = {}
+        section["enabled"] = bool(enabled)
+        # Immediately, not debounced: openemux-mcp reads this file to tell
+        # "turned off" from "not running".
+        self.save_config()
+        return section["enabled"]
 
     def get_portable_import_dismissed(self):
         """Whether the first-start offer to import the profile was declined.
@@ -1024,6 +1070,69 @@ class ConfigManager:
         ui = self.config.setdefault("ui", {})
         ui["sort_order"] = normalize_sort_order(order)
         self.save_config_soon()
+
+    def get_table_columns(self):
+        """The Table view's visible columns, besides the title (issue 1023).
+
+        One list for the whole library: it is what the user wants to read
+        about their games, not a layout a console page diverges on. A config
+        with no choice yet gets ``DEFAULT_TABLE_COLUMNS``; an empty list the
+        user left is kept.
+        """
+        ui = self.config.get("ui", {})
+        if "table_columns" not in ui:
+            return normalize_table_columns(DEFAULT_TABLE_COLUMNS)
+        return normalize_table_columns(ui.get("table_columns"))
+
+    def set_table_columns(self, columns):
+        ui = self.config.setdefault("ui", {})
+        ui["table_columns"] = normalize_table_columns(columns)
+        self.save_config_soon()
+
+    def get_table_art(self):
+        """What the Table's art column shows: cover, cartridge or none (issue
+        1039). A config from before it has no key and keeps the cover."""
+        return normalize_table_art(self.config.get("ui", {}).get("table_art"))
+
+    def set_table_art(self, art):
+        ui = self.config.setdefault("ui", {})
+        ui["table_art"] = normalize_table_art(art)
+        self.save_config_soon()
+
+    def get_table_widths(self):
+        """The Table columns the user resized, ``{column: px}`` (issue 1039)."""
+        return normalize_table_widths(self.config.get("ui", {}).get("table_column_widths"))
+
+    def set_table_width(self, column, width):
+        """Save one column's width; ``None`` puts it back to its default."""
+        widths = self.get_table_widths()
+        widths.pop(column, None)
+        if width is not None:
+            widths[column] = width
+        ui = self.config.setdefault("ui", {})
+        ui["table_column_widths"] = normalize_table_widths(widths)
+        self.save_config_soon()
+        return ui["table_column_widths"]
+
+    def ensure_metadata_lookup_since(self, clock=time.time):
+        """When this version first ran, stamping it on the first call.
+
+        The automatic metadata lookup only asks about games added after it
+        (issue 1024), so upgrading with a large library spends none of the
+        user's ScreenScraper quota on its own.
+        """
+        metadata = self.config.get("metadata")
+        if not isinstance(metadata, dict):
+            metadata = self.config["metadata"] = {}
+        try:
+            since = float(metadata.get("lookup_since") or 0.0)
+        except (TypeError, ValueError):
+            since = 0.0
+        if since <= 0:
+            since = float(clock())
+            metadata["lookup_since"] = since
+            self.save_config_soon()
+        return since
 
     def set_render_cartridge_overlay(self, enabled):
         """Legacy entry point: the cartridge frame is a view mode now."""
@@ -1227,6 +1336,17 @@ class ConfigManager:
         ui = self.config.setdefault("ui", {})
         ui["controller_glyphs"] = str(family or "auto")
         self.save_config()
+
+    def get_click_opens_details(self):
+        """Whether a click on a game opens its details rather than playing it
+        (issue 1072). Read at every click, so a change needs no rebuild."""
+        return bool(self.config.get("ui", {}).get("click_opens_details", True))
+
+    def set_click_opens_details(self, enabled):
+        ui = self.config.setdefault("ui", {})
+        ui["click_opens_details"] = bool(enabled)
+        self.save_config()
+        return ui["click_opens_details"]
 
     def get_swap_confirm_cancel(self):
         return bool(self.config.get("ui", {}).get("swap_confirm_cancel", False))
@@ -1434,6 +1554,23 @@ class ConfigManager:
             .get("retroarch", {})
             .get("video_driver", "auto")
         )
+
+    def set_retroarch_audio_driver(self, driver):
+        """``auto``, ``inherit`` or a RetroArch driver name (issue 1031)."""
+        return self._set_retroarch_driver("audio_driver", driver)
+
+    def set_retroarch_video_driver(self, driver):
+        """``auto`` or a RetroArch driver name (issue 1031)."""
+        return self._set_retroarch_driver("video_driver", driver)
+
+    def _set_retroarch_driver(self, key, driver):
+        value = str(driver or "").strip().lower()
+        if not RETROARCH_DRIVER_NAME.match(value):
+            raise ValueError(f"not a driver name: {driver!r}")
+        retroarch = self.config.setdefault("runtime", {}).setdefault("retroarch", {})
+        retroarch[key] = value
+        self.save_config()
+        return value
 
     def get_retroarch_core_hints(self, console):
         canonical = resolve_system_id(console)

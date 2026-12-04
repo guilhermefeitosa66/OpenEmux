@@ -39,6 +39,9 @@ class RecordingHooks(LibraryHooks):
     def set_shader(self, rom_path, console, shader_id):
         self.calls.append(("shader", rom_path.name, console, shader_id))
 
+    def set_game_info(self, rom_path, info):
+        self.calls.append(("info", rom_path.name, info))
+
 
 class Body:
     """An upload body; ``at_end`` runs when the last byte has been read."""
@@ -195,6 +198,21 @@ class MetadataTests(ReceiveTestCase):
         self.receive_all(self.transfer(self.full_game(self.METADATA)), "stc")
         self.assertEqual(self.hooks.calls, [("favorite", "Game.sfc")])
 
+    def test_the_game_info_reaches_a_new_and_an_existing_rom(self):
+        metadata = {"info": {"developer": "Square", "region": 5, "evil": "x", "notes": {"a": 1}}}
+        self.receive_all(self.transfer(self.full_game(metadata)))
+        self.assertEqual(self.hooks.calls, [("info", "Game.sfc", {"developer": "Square", "region": "5"})])
+        self.hooks.calls.clear()
+        self.lib = temp_library(self)
+        self.catalog = make_catalog(self.lib.root / "cores", {"snes9x": ("Snes9x", "1.62.3")})
+        self.lib.file("roms/SFC/Game.sfc", DATA["r"])
+        self.receive_all(self.transfer(self.full_game(metadata)), "stc")
+        self.assertEqual(self.hooks.calls, [("info", "Game.sfc", {"developer": "Square", "region": "5"})])
+
+    def test_game_info_that_is_not_an_object_is_ignored(self):
+        self.receive_all(self.transfer(self.full_game({"info": ["developer"]})))
+        self.assertEqual(self.hooks.calls, [])
+
     def test_a_replaced_rom_gets_none(self):
         self.lib.file("roms/SFC/Game.sfc", b"older", mtime=1)
         transfer = self.transfer(self.full_game(self.METADATA), plan_kwargs={"overrides": {"r": "newest"}})
@@ -213,6 +231,7 @@ class MetadataTests(ReceiveTestCase):
         self.assertIsNone(hooks.set_cartridge_color("x", "SFC", "black"))
         self.assertIsNone(hooks.set_core("x", "core"))
         self.assertIsNone(hooks.set_shader("x", "SFC", "crt"))
+        self.assertIsNone(hooks.set_game_info("x", {"developer": "Square"}))
         plan = plan_receive(manifest(game([])), roms_dir=self.lib.roms, states_dir=self.lib.states,
                             catalog=self.catalog)
         self.assertIsInstance(IncomingTransfer("o", plan, catalog=self.catalog).hooks, LibraryHooks)

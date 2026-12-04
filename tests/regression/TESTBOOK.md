@@ -38,6 +38,13 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   it says whether the box can run the app at all. Driving the app on the host display (`make run`)
   is for when the *developer* is the one watching — it takes the mouse and the keyboard for as
   long as the run lasts (issue #345).
+- **`AUTO-UI` on Wayland too.** The same devbox has a headless Wayland session (mutter, issue 994):
+  `WAYLAND=1` on the same targets runs the scenario there — `make devbox-app WAYLAND=1`,
+  `make devbox-xdo WAYLAND=1 CMD='key ctrl+f'`, `make devbox-shot WAYLAND=1 OUT=...`. The verbs are
+  xdotool's (`key`, `type`, `mousemove X Y`, `click 1|3`), but there are no window ids, so `win`,
+  `--match` and `make devbox-res` are X11 only, and `WIN=1` trims the maximised window. A runner
+  that captures on both sessions names the session in each caption (`X11` / `Wayland`). The two
+  sessions take turns for the app: stop it on one before starting it on the other.
 
 - `$SCRATCH` in Check commands is the runner's scratch directory. Probes run from the repository
   root on the `develop` branch with `PYTHONPATH=src .venv/bin/python`.
@@ -240,8 +247,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person: right-click a game with no core installed for its console, outside
   cartridge view and outside a collection; then again with a core installed, in cartridge view, and
   from inside a collection.
-- **Expected:** "Core" is absent when nothing is installed, "Cartridge color" only in cartridge view
-  and only where the console has more than one shell, "Remove from collection" only while viewing
+- **Expected:** "Core" is absent when nothing is installed, "Cartridge color" never (since issue
+  1082 it lives in the details' "Artwork" tab), "Remove from collection" only while viewing
   one — and in every submenu the check mark sits on the option actually in force. `ui/rom_context.py`
   had no test file and sat at 10%, and its load-state submenu indexed `rom["console"]` directly
   where every sibling guarded it, so a ROM entry missing that key raised `KeyError` out of the
@@ -1254,8 +1261,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   only closes the menu and the second one opens that card's menu; in step 4 the console does not
   switch on that click and no header action runs. The keyboard-opened menus in step 5 close the
   same way. Escape and a menu entry still close the menu, and the entry's action runs exactly once.
-  In step 7 the click acts normally (the game launches): no click is left being swallowed once a
-  menu has closed.
+  In step 7 the click acts normally (the game's details open, issue 1040): no click is left being
+  swallowed once a menu has closed.
 - **Check:** A `make devbox-shot` after each outside click shows no popover (on the devbox's Xvnc an
   open popover renders as a solid black rectangle). In the app log
   (`~/.local/share/openemux-devbox/home/.devbox/app.log`), none of the dismissing clicks of steps
@@ -1273,8 +1280,15 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. Note the modification time of `~/.openemux/config.yaml` in the container.
   3. Restart the app (`make devbox-app ACTION=restart`).
   4. Repeat with "All", and with a collection.
+  5. Give the library play history: launch any game and quit it, or, with the app stopped, record
+     one in the container (`PYTHONPATH=src /usr/bin/python3 -c "from openemux.core.play_history
+     import PlayHistory; PlayHistory().record_launch('<path of any seeded ROM>')"`). Start the app,
+     select "SFC - Super Nintendo" and restart it; then select "Recently played" and restart it
+     again.
 - **Expected:** The app opens on SNES, with the sidebar row selected and the header reading
-  "SFC — Super Nintendo". Nothing was remembered before: the landing page was computed from
+  "SFC — Super Nintendo". Step 5: play history does not change that — the app opens on SNES,
+  then on "Recently played" (issue 1049; issue 910 had sent every library with history to
+  "Recently played"). Nothing was remembered before: the landing page was computed from
   what was on screen right now, and at startup that is nothing (issue #383). `config.yaml` is
   **untouched** — the view is written to `session.json`, a file of its own, because it is rewritten
   on every navigation and the ROM path, the credentials, the per-console cores and the input
@@ -1425,7 +1439,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** App running, a console with covers synced.
 - **Steps:**
   1. Open the "View mode" menu in the header bar and pick "Cartridge", then "Cover", then
-     "List" (reopen the menu for each).
+     "Table" (reopen the menu for each; it was "Compact List" before issue 1023).
 - **Expected:** Each mode renders the same games; no blank canvas, no crash. On "All", "Favorites"
   and a collection too — picking "Cartridge" there used to change nothing at all (issue #385); see
   RT-305. The header shows no Cover / Cartridge / List segmented buttons (issue #675); the
@@ -1454,14 +1468,15 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:**
   1. At 1280 px wide, look at the content header on "All", then on a console page.
   2. Narrow the window to 640 px wide, then to 520 px wide (`make devbox-res RES=520x900`).
-- **Expected:** At every width the header shows search, the theme toggle and the "View mode" menu
-  button, and no Cover / Cartridge / List segmented buttons (issue #675). On a console page at full
-  width the console-input and Preferences buttons sit next to "View mode"; at 640 px they are still
-  there and nothing is clipped; at 520 px they leave the header, as before. "View mode" still
-  opens and switches modes at 520 px.
+- **Expected:** At every width the header shows search, the "View mode" menu button and the
+  Preferences (Settings) button, and no Cover / Cartridge / List segmented buttons (issue #675). On a
+  console page at full width the console-input button sits at the far left of the end buttons
+  (issue 1044, RT-1364); at 640 px every button is still there; at 520 px the console-input, Big
+  Picture and theme buttons leave the header while search, "View mode" and Preferences stay
+  (issue 1044). "View mode" still opens and switches modes at 520 px.
 - **Check:** `make devbox-res RES=1280x800`, `RES=640x900`, `RES=520x900`, with
   `make devbox-shot WIN=1 OUT=/tmp/rt599-<width>.png` after each; no three-button linked group in
-  any capture.
+  any capture; the 520 px capture of a console page has the Preferences icon in its header.
 - **Restore:** Resize back to the canonical geometry.
 
 ### RT-032 — Zoom in, out and reset
@@ -1635,18 +1650,19 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. Scroll through two or three groups.
   3. Zoom in twice (`Ctrl++`), then reset (`Ctrl+0`).
   4. Restart the app.
-  5. Right-click a game in a group whose console has more than one shell colour.
+  5. Right-click a game in a group whose console has more than one shell colour ▸ "Game
+     details…" ▸ "Artwork"; pick a "Cartridge color" and press "Save".
 - **Expected:** Step 1 draws each group's games in **that group's console cartridge** — the shelf
   is the look the app ships with, and it was exactly the look those pages could not have (issue
   #385). Step 2 shows each console's own shell and its own proportions, one group after another,
   and the group of the disc system falls back to covers without costing the rest of the page its
   shelf. Step 3 scales the frames as it does on a console page. Step 4 comes back in cartridge
-  view: the mode is remembered per scope. Step 5 offers "Cartridge color", and picking one
+  view: the mode is remembered per scope. Step 5 offers "Cartridge color", and saving one
   re-composes that card alone.
 - **Check:** a screenshot per step; suite file `tests/test_cartridge_on_mixed_pages.py`;
   `cartridge_colors.config` gains a `rom_overrides` entry for the ROM picked in step 5 and no other.
-- **Restore:** clear the colour picked in step 5 ("Default"); return the page to the view mode it
-  started in.
+- **Restore:** put the colour picked in step 5 back on the console default and "Save"; return the
+  page to the view mode it started in.
 
 ### RT-306 — A console with no cartridge art draws covers, on any page
 - **Area:** Views
@@ -1684,7 +1700,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person: open, in the cartridge view, a game of each cartridge console —
   Atari 2600, 5200 and 7800, ColecoVision, Game Gear, Intellivision, Lynx, Neo Geo Pocket,
   Odyssey², PC Engine, 32X, SG-1000, Virtual Boy, Vectrex and WonderSwan, besides the nine that had
-  one before — and pick "Cartridge color" ▸ "Red" on one of them.
+  one before — and, in one of them's "Game details…" ▸ "Artwork", set "Cartridge color" to "Red"
+  and "Save".
 - **Expected:** Each game sits in its own console's cartridge with its label inside the sticker
   window, and the colour repaints the shell, not the label. Only the disc consoles and the Famicom
   Disk System fall back to covers.
@@ -1716,8 +1733,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person:
   1. Open each of those consoles in the cartridge view.
   2. Zoom to the largest size; then run the app at 2× scale (`GDK_SCALE=2`) and look again.
-  3. On a few of them, PC Engine and WonderSwan included, pick "Cartridge color" ▸ "Black", then
-     "White", then "Clear", then "Red".
+  3. On a few of them, PC Engine and WonderSwan included, set "Cartridge color" (the game's "Game
+     details…" ▸ "Artwork", then "Save") to "Black", then "White", then "Clear", then "Red".
   4. Open the Super Nintendo game in the cartridge view.
 - **Expected:** Every frame in step 1 is the Android app's relief frame: lit from the top left,
   with embossed lettering ("Nintendo GAME BOY", "VIRTUAL BOY", "SEGA", "WonderSwan"...), grooves,
@@ -1862,13 +1879,15 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:**
   1. Press `Ctrl+Up` twice, then `Ctrl+Down` once.
   2. Right-click the topmost console row and read the menu.
-  3. Open Settings → Library → "Console Order" and use the arrows, then "Restore default order".
+  3. Open Settings → Library → "Console Order", Tab to a console row and press `Alt+Down`, then use
+     its "⋮" menu; then "Restore default order".
 - **Expected:** Step 1 moves the console and **keeps the focus on it**, and it stops at the top of
   the consoles rather than climbing above "All", "Favorites" or the playlists. Drag-and-drop is
   unusable with a keyboard or a gamepad and both drive this sidebar, so the keyboard path is not
   optional (issue #386). Step 2 offers "Move up" / "Move down", and the topmost console is offered
   only "Move down" — an entry that can only do nothing is worse than no entry. Step 3 shows the
-  same order, edits it, and the sidebar follows immediately with no restart and no rescan;
+  same order, edits it (no up/down arrows any more: a drag handle, `Alt+Up`/`Alt+Down` and the row
+  menu, issue 1048, RT-1366), and the sidebar follows immediately with no restart and no rescan;
   "Restore default order" brings back the `SYSTEMS` order.
 - **Check:** a screenshot per step; `ui.console_order` after step 3 is `[]`; suite file
   `tests/test_console_order.py`.
@@ -2260,7 +2279,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   devbox home (`~/.local/share/openemux-devbox/home/` from the host), then
   `make devbox-app ACTION=restart`.
 - **Steps:**
-  1. Open "Mega Drive", right-click "Sonic the Hedgehog" and choose "Manage cover…".
+  1. Open "Mega Drive", right-click "Sonic the Hedgehog" ▸ "Game details…" ▸ "Artwork" and
+     choose "Manage cover…".
   2. Capture the window (`make devbox-shot OUT=$SCRATCH/RT-365.png WIN=1`).
 - **Expected:** The window opens on the "Current" tab (not on "Cover"). The "Cover" section shows
   the PNG whole, titled "Local file" with a "Local" pill; the details read
@@ -2277,7 +2297,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:**
   1. Press "Adjust…". The "Import" tab opens with the cover loaded and "Save as" on "Cover".
   2. Press "Rotate right", then "Done".
-  3. Right-click the same game, "Manage cover…" again, and capture the window.
+  3. On the same game's details ▸ "Artwork", "Manage cover…" again, and capture the window.
 - **Expected:** The card in the grid shows the rotated cover. The reopened "Current" tab says
   "Chosen by you" with a "Manual" pill and `Saved <today's date>`.
 - **Check:** The screenshot shows it, and
@@ -2289,7 +2309,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Covers & artwork
 - **Mode:** MANUAL
 - **Preconditions:** Network access; a well-known game whose cover the sync finds, with a cover
-  chosen by hand ("Choose cover image" in its context menu).
+  chosen by hand ("Choose cover image" in its details' "Artwork" tab).
 - **Steps:**
   1. "Manage cover…" → "Reset to Synced Cover" → "Cancel".
   2. "Reset to Synced Cover" again → "Reset".
@@ -2308,7 +2328,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app running on its synthetic library (no covers).
 - **Steps:**
-  1. Open "Game Boy", right-click any game and choose "Manage label…".
+  1. Open "Game Boy", right-click any game ▸ "Game details…" ▸ "Artwork" and choose "Manage
+     label…".
   2. Capture the window.
   3. Press "Search Labels…".
 - **Expected:** "Current" shows two sections, "Cover" and "Label", each with "No cover yet" /
@@ -2324,7 +2345,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** The devbox app running.
 - **Steps:**
   1. `make devbox-res RES=520x900`.
-  2. Open "Manage cover…" on any game and maximise the manager window.
+  2. Open "Manage cover…" (a game's details ▸ "Artwork") and maximise the manager window.
   3. Capture it.
 - **Expected:** The tabs sit at the bottom of the window above "Cancel"/"Done", the header shows
   the window title, the section stacks the preview above its text, and the buttons take the full
@@ -2517,7 +2538,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 ### RT-330 — A console's shader keeps its quality with the bar
 - **Area:** Launch
 - **Mode:** MANUAL
-- **Preconditions:** A console with a shader chosen in "Settings" → "Video" — `geom-crt` on SFC and
+- **Preconditions:** A console with a shader chosen in "Settings" → "Video" → "Shaders" — `geom-crt` on SFC and
   `dot` on GBA are the ones this was found with.
 - **Steps:**
   1. Launch a game on each; look closely at the scanlines / dot grid with the bar shown.
@@ -2661,7 +2682,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-SUITE
 - **Preconditions:** None.
 - **Steps:**
-  1. Open "Settings" → "Video" and find the "Bezels" group, between "In-Game Bar" and "Shaders".
+  1. Open "Settings" → "Video" and click the "Bezels" row in the "Per Console" group (issue 1046).
   2. Look at which consoles it lists, then set "MD — Mega Drive" to "Simple".
   3. Close and reopen "Settings".
 - **Expected:** Every row reads "None" on a fresh config. There are rows for the home consoles (FC,
@@ -2675,7 +2696,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 ### RT-344 — The simple bezel frames a 4:3 game and follows the bar
 - **Area:** Launch
 - **Mode:** MANUAL
-- **Preconditions:** A working MD core and ROM; "Settings" → "Video" → "Bezels" → MD set to
+- **Preconditions:** A working MD core and ROM; "Settings" → "Video" → "Bezels" (the row, then the subpage) → MD set to
   "Simple"; the game window 16:9 (its default shape).
 - **Steps:**
   1. Launch the MD game.
@@ -2720,8 +2741,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 ### RT-346 — A bezel with the semi-transparent bar and with a shader
 - **Area:** Launch
 - **Mode:** MANUAL
-- **Preconditions:** MD set to "Simple" in "Bezels" and to a shader (e.g. `zfast-crt`) in
-  "Shaders".
+- **Preconditions:** MD set to "Simple" in "Settings" → "Video" → "Bezels" and to a shader (e.g.
+  `zfast-crt`) in "Settings" → "Video" → "Shaders".
 - **Steps:**
   1. Launch an MD game; then turn "Semi-transparent control bar" on and launch it again.
 - **Expected:** With the shader, the CRT effect is drawn inside the frame's hole only and the frame
@@ -2733,18 +2754,21 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `tests/test_retroarch_launcher.py`.
 - **Restore:** turn "Semi-transparent control bar" off; set MD's bezel and shader back.
 
-### RT-083 — Double-clicking a game launches it once
+### RT-083 — Double-clicking a game launches it once (click setting off)
 - **Area:** Launch
 - **Mode:** MANUAL
-- **Preconditions:** A working core and ROM.
+- **Preconditions:** A working core and ROM; Settings > Library > Games > "Clicking a game opens its
+  details" **off** (with it on, a double-click opens the details: RT-1349).
 - **Steps:**
   1. Double-click a card the way you would in a file manager.
-- **Expected:** The game starts, and **no** "A game is already running" toast appears. Activation
-  is on a single click, so a double-click emitted it twice: the second launch was correctly
-  refused, but the refusal is an error toast, so anyone who habitually double-clicks got an error
-  on every launch (issue #236).
+- **Expected:** The game starts, **no** "A game is already running" toast appears, and no "Game
+  details" dialog is left open behind it. The second click of a double-click used to ask for a
+  second launch, correctly refused with an error toast (issue #236).
 - **Check:** human only (launching grabs the keyboard for the emulator); the debounce itself in
-  `tests/test_grid_activation.py` (`DoubleClickTests`).
+  `tests/test_grid_activation.py` (`DoubleClickTests`) and the click in
+  `tests/test_rom_card_widget.py`
+  (`test_with_the_setting_off_a_click_plays_and_a_double_click_plays_once`).
+- **Restore:** Turn the setting back on.
 
 ### RT-063 — In-game hotkeys work
 - **Area:** Launch
@@ -4406,7 +4430,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Shaders
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none (works on a copy).
-- **Steps:** As a QA person: pick a shader for a console in "Settings" → "Video" and confirm it is
+- **Steps:** As a QA person: pick a shader for a console in "Settings" → "Video" → "Shaders" and confirm it is
   remembered.
 - **Expected:** The choice is written to `shaders.config` and read back identically.
 - **Check:**
@@ -4430,7 +4454,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** MANUAL
 - **Preconditions:** RT-062 works.
 - **Steps:**
-  1. Set a visually obvious shader (a CRT one) for a console in "Settings" → "Video".
+  1. Set a visually obvious shader (a CRT one) for a console in "Settings" → "Video" → "Shaders".
   2. Launch a game on that console.
 - **Expected:** The rendered image shows the shader effect.
 - **Check:** human only.
@@ -4635,7 +4659,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none (reads the UI sources).
 - **Steps:** As a QA person: open the four pickers the app offers — "Settings" → "ROMs" →
-  the folder button, a game's right-click → "Choose cover…" and → "Choose label…", the artwork
+  the folder button, a game's details → "Artwork" → "Choose cover image" and → "Choose cartridge
+  label image", the artwork
   manager's "Add image", and the header's "Import ROMs…" — and confirm they all look like the
   same chooser.
 - **Expected:** One chooser, the desktop's own. They used to be two: "Import ROMs…" used
@@ -4698,6 +4723,34 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   files. The rules in `tests/test_preferences.py` (`TheSystemPageTests`) and
   `tests/test_window.py` (`TheMissingCoreRepairTests.test_what_each_outcome_says`).
 
+
+### RT-1367 — Settings opens with no perceptible delay
+- **Area:** Settings
+- **Mode:** MANUAL
+- **Preconditions:** App running on a real library (dozens of consoles, cores installed).
+- **Steps:**
+  1. Click "Settings" in the header (or press `Ctrl+,`).
+  2. Close it and open it again a few times; also open it from the controller button (Input page)
+     and from a missing-BIOS banner (BIOS page).
+- **Expected:** The dialog appears at once, with every page listed in its sidebar (Library, BIOS,
+  Input, Video, Cores, System, AI Agents), opened on the page asked for. Only that page is built up
+  front; the others are built when shown or in the background right after (issue 1047). Measured
+  in the devbox: about 75 ms from the click to the first frame, down from about 420 ms.
+- **Check:** human only (perceived delay). The lazy build itself is covered by
+  `tests/test_preferences.py` (`LazyPagesTests`) and `tests/test_window.py`.
+
+### RT-1366 — Settings search finds rows of pages not visited yet
+- **Area:** Settings
+- **Mode:** AUTO-UI
+- **Preconditions:** App running.
+- **Steps:**
+  1. Open "Settings" (it lands on "Library").
+  2. Wait a second, click the search button in the dialog header and type "Verify cores".
+  3. Clear the search and type "Resume where I left off".
+- **Expected:** The first search lists the "Verify cores" row of the "System" page, the second the
+  "Resume where I left off" row of the "Video" page, although neither page was opened.
+- **Check:** One screenshot per search, each showing the result row with its page name ("System",
+  "Video") under it; log gained no `Traceback`.
 
 ## Internationalization
 
@@ -16692,6 +16745,31 @@ the date.
 - **Check:** human only (`adb shell ls -l '<save-state folder>'`: the slot 1 file's time changes and
   no new file appears).
 
+### RT-1380 — Metadata from Game details is a page with a way back
+- **Retired:** 2026-12-03 (issue 1082, one Game details window with tabs).
+- **Reason:** Replaced by the Game details tabs in issue 1082: the metadata form is the "Game Info",
+  "ROM Hack" and "Notes" tabs, there is no pushed page with a back arrow, and the one-game
+  "Metadata…" dialog is gone; see RT-1279, RT-1399 and RT-1403.
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game; its details open.
+- **Steps:**
+  1. Click "Metadata" at the bottom of Game details.
+  2. Press the back arrow without changing anything.
+  3. Open "Metadata" again, type a region, press the back arrow; pick "Keep Editing".
+  4. Press `Escape`; pick "Discard".
+  5. Open "Metadata" again, type a region and press "Save".
+  6. Close the details, right-click the game and pick "Metadata…"; press "Cancel".
+- **Expected:** 1: the form slides in over the details (like "See All"), with a back arrow at the
+  start of the header, "Save" at the end and no close button. 2: back on the details at once.
+  3: a "Discard changes?" alert ("The changes to this game's metadata will be lost."); "Keep
+  Editing" leaves the form as it was. 4: the same alert; "Discard" returns to the details and
+  nothing is saved. 5: back on the details, which stay open; opening "Metadata" again shows the
+  region. 6: the Metadata dialog with "Cancel" and "Save", as before; "Cancel" closes it. The pad's
+  Ⓑ on the form asks the same question.
+- **Check:** `tests/test_metadata_ui.py` (`DetailsPageTests`, `DialogTests`).
+- **Restore:** Clear the region and save.
+
 ## Android — Pause sheet on a phone in portrait
 
 On a phone held upright, the Android app's in-game menu (`game/PauseSheet.kt` in the
@@ -17768,17 +17846,18 @@ has no Android device, so these are `MANUAL`.
   3. Leave a console page and come back to it after scrolling it halfway.
 - **Expected:** 1: the RSS after the zoom out is within 10% of the RSS before the zoom in: the
   re-rendered page tears the previous grids down (entries, cards, textures, selection) instead
-  of leaving them for the garbage collector. 2: each console page sleeps when it is left — it
-  keeps its entries and its scroll position, not its cards — so ten visits add a few MB in
-  total, not 9 MB each, and the RSS back on "All" stays below 400 MB on that library (850 MB
-  before issue 900). 3: the page comes back at the same scroll position with its cards rebuilt.
+  of leaving them for the garbage collector. 2: a console page left keeps its cards while the
+  pages off screen hold fewer than 1000 between them (issue 1050); past that, the one left
+  longest ago sleeps — it keeps its entries and its scroll position, not its cards — so ten
+  visits add a few MB in total, not 9 MB each, and the RSS back on "All" stays below 400 MB on
+  that library (850 MB before issue 900). 3: the page comes back at the same scroll position.
 - **Check:** `./devbox/devbox.sh exec env DEVBOX_REPO=$PWD tools/perf/library_bench.sh mem`:
   `rss_kb` at `zoom_out` is within 10% of `rss_kb` at `all`; `rss_kb` at `all_again` is below
   `400000`. Unit-level: `tests/test_grid_widget.py`
   (`test_leaving_the_page_puts_the_grid_to_sleep_and_coming_back_wakes_it`,
   `test_waking_puts_the_page_back_where_it_was`, `test_tearing_down_lets_go_of_the_entries_and_the_cards`),
   `tests/test_library_pages.py` (`test_a_rebuilt_page_tears_the_previous_grid_down`,
-  `test_forgetting_and_resetting_tear_the_grids_down`).
+  `test_forgetting_and_resetting_tear_the_grids_down`, `ConsolePagesOffScreenTests`).
 
 ### RT-1031 — A cartridge is rendered once per size at the display's scale, and never uploaded twice
 - **Area:** Desktop — Library performance
@@ -17975,10 +18054,10 @@ has no Android device, so these are `MANUAL`.
   5. Pick "Start fresh" on that card; then quit and launch it again with a plain click.
   6. Delete the only game ever played, and leave the page.
 - **Expected:** 1: no "Recently played" row (issue 910). 2: the row appears right under "All",
-  above "Favorites"; the app opens on that page at the next start; the title reads "Recently
-  played". 3: one group, the last game first, every card captioned with when and for how long
-  ("2 h ago · 1 h 20 min played"; only the time when under a minute was played; a date past a
-  week); F5 only re-reads the page, no rescan. 4: the card shows a small play badge at the
+  above "Favorites"; the title reads "Recently played". The next start still opens on the view
+  the app was closed on (RT-299), not on this page. 3: one group, the last game first, every
+  card captioned with when and for how long ("2 h ago · 1 h 20 min played"; only the time when
+  under a minute was played; a date past a week); F5 only re-reads the page, no rescan. 4: the card shows a small play badge at the
   bottom-left corner with the tooltip "Play picks up where you left off"; the menu offers "Start
   fresh" right after "Load state", and the runtime override carries `savestate_auto_save = "true"`
   and `savestate_auto_load = "true"`. 5: "Start fresh" writes `savestate_auto_load = "false"` for
@@ -18124,20 +18203,23 @@ has no Android device, so these are `MANUAL`.
   slot 3; a gamepad for step 5.
 - **Steps:**
   1. Right-click the card and pick "Game details…"; close it and press Alt+Return on the focused
-     card.
-  2. Read the hero row and the three settings rows.
+     card; close it and click the card once.
+  2. Read the "Summary" tab: the hero and the settings rows.
   3. Pick another core in the Core row; read its subtitle; click the reset arrow.
   4. Click "Load" on the slot 3 row.
   5. With the gamepad on a card, press Ⓧ; move with the D-pad, Ⓐ on Play, Ⓑ to close.
-- **Expected:** 1: the same dialog both ways (issue 913): cover, title, console, when and for how
-  long it was played (or "Never played"), the file, "Play" and the favorite toggle. 2: Core, Shader
-  and (where the console has shells) Cartridge color rows show the value in effect; the subtitle
-  reads "Console default: X" while the game has no override of its own. 3: the subtitle changes to
-  "Set for this game" and a reset arrow appears; the arrow puts the row back on "Console default"
-  and clears the override in one step. 4: the game launches into slot 3 and the dialog closes.
-  5: the hint bar reads "Ⓧ Details"; the dialog is walked with the D-pad; Ⓐ on Play launches, Ⓑ
-  closes. The Artwork rows fetch, manage, choose or remove the cover; the Playlists switches add
-  or remove the game; Show in file manager, Rename and Delete sit at the bottom.
+- **Expected:** 1: the same dialog all three ways (issues 913, 1040 and 1082), opening on its
+  "Summary" tab: the box drawn from the cover, the title, console, when and for how long it was
+  played (or "Never played"), "Play" and the favorite toggle, which shows an outline star with
+  "Add to favorites" and a filled star with "Remove from favorites" (issue 1072). Right under
+  them, "Save states"; then Achievements (when on), the settings rows and the Playlists switches.
+  2: Core and Shader rows (and Cheats) show the value in effect; the subtitle reads "Console
+  default: X" while the game has no override of its own. The cartridge color is no longer here:
+  it is on the "Artwork" tab (RT-1404). 3: the subtitle changes to "Set for this game" and a reset
+  arrow appears; the arrow puts the row back on "Console default" and clears the override in one
+  step. 4: the game launches into slot 3 and the dialog closes. 5: the hint bar reads "Ⓧ
+  Details"; the dialog is walked with the D-pad; Ⓐ on Play launches, Ⓑ closes. The artwork rows
+  are on the "Artwork" tab and Show in file manager, Rename and Delete on the "File" tab (RT-1399).
 - **Check:** suite files `tests/test_game_details.py`, `tests/test_rom_context.py`
   (`TheDetailsRowTests`), `tests/test_navigation.py`, `tests/test_navigation_controller.py`
   (`test_the_details_button_goes_through_the_focused_card`), `tests/test_grid_widget.py`
@@ -19571,7 +19653,7 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Steps:**
   1. Right-click a game and sweep the pointer up and down over "Core", "Load State" and the rows
      around them for about ten seconds.
-  2. Close the menu each way in turn, reopening it between them: click "Details"; click outside the
+  2. Close the menu each way in turn, reopening it between them: click "Game details…"; click outside the
      menu on empty grid space; right-click another game; press Escape.
   3. Open a submenu by pointing at it, then pick an entry inside it (a core, a save slot).
   4. Repeat steps 1–3 for five minutes, then left-click a console in the sidebar and a game in the
@@ -19590,35 +19672,40 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** the devbox with the synthetic library, locale English, the library in the
   cartridge view.
 - **Steps:**
-  1. Right-click a Game Boy game ▸ "Cartridge color". `make devbox-shot`.
-  2. Pick "Pick a Color…". `make devbox-shot`.
+  1. Right-click a Game Boy game ▸ "Game details…" ▸ "Artwork" tab; open the "Cartridge color"
+     row's list. `make devbox-shot`.
+  2. Close the list and click the color button beside it ("Pick a custom color"). `make devbox-shot`.
   3. Type `#F2C12E` in "Hex"; then click the "Blue" swatch of the "Shell Colors" palette; then drag
      in the colored plane and move the "Hue" slider, taking a `make devbox-shot` after each.
   4. Type `zz` in "Hex". `make devbox-shot`. Type `#D23C2A` and click "Apply".
-  5. Right-click the same game ▸ "Cartridge color". `make devbox-shot`.
-  6. Restart the app (`make devbox-app ACTION=restart`) and look at the same card; then
-     "Cartridge color" ▸ "Default".
+  5. Open the "Cartridge color" list of the same game again. `make devbox-shot`.
+  6. Restart the app (`make devbox-app ACTION=restart`) and look at the same card; then in its
+     details' "Artwork" tab set "Cartridge color" back to the console default and press "Save".
   7. `make devbox-res RES=480x900`, open the dialog again, `make devbox-shot`; restore the size.
-  8. Right-click another Game Boy game ▸ "Cartridge color". `make devbox-shot`. Pick
-     "Custom #D23C2A".
-  9. Open "Pick a Color…" on a third game: click the first swatch under "Saved"; then right-click
+  8. Open another Game Boy game's details ▸ "Artwork" ▸ the "Cartridge color" list.
+     `make devbox-shot`. Pick "Custom #D23C2A" and press "Save".
+  9. Click the color button on a third game: click the first swatch under "Saved"; then right-click
      it ▸ "Remove". `make devbox-shot` before and after. Cancel.
-- **Expected:** 1: after the named colors, a separator and "Pick a Color…". 2: a "Custom Color"
+- **Expected:** 1: the console default and the named colors, with the color button ("Pick a
+  custom color") beside the row; the right-click menu itself has no "Cartridge color" any more
+  (issue 1082). 2: a "Custom Color"
   dialog with "Cancel" and "Apply", the game's cartridge on the left (its own label) in the shell it
   has now, and on the right the plane, "Hue", "Hex" and twelve swatches. 3: the preview, the plane's
   knob, the slider and the hex field follow each change at once; only the shell changes color,
   never the label or the shadow. 4: `zz` marks the field red and "Apply" turns insensitive, the
-  preview keeping the last good color; after "Apply" the card's shell is that red. 5: a "Custom"
-  row with a red swatch, checked, above "Pick a Color…". 6: the color survives the restart;
-  "Default" brings the authored shell back. 7: the game's cartridge preview sits above the
+  preview keeping the last good color; after "Apply" the card's shell is that red, with no "Save"
+  needed (the dialog keeps its color itself). 5: the row reads "Custom #D23C2A", selected.
+  6: the color survives the restart; the console default plus "Save" brings the authored shell
+  back. 7: the game's cartridge preview sits above the
   controls, never collapsed to an empty gap; scrolling the dialog reaches the last row of swatches.
-  5 (since the saved colors): the row reads "Custom #D23C2A". 8: "Custom #D23C2A" with its swatch
-  is listed (not checked) after the named colors; picking it paints the second game red with no
-  dialog. 9: "Saved" shows `#D23C2A` first and clicking it selects it; after "Remove" it leaves the
+  8: "Custom #D23C2A" is listed (not selected) after the named colors; picking it repaints the
+  tab's cartridge preview at once, and "Save" paints the second game's card red with no dialog. 9: "Saved" shows `#D23C2A` first and clicking it selects it; after "Remove" it leaves the
   row (the row hides when empty), and the games already painted keep their red.
 - **Check:** the screenshots show the above; `tests/test_cartridge_color_dialog.py`,
-  `tests/test_cartridge_palettes.py` (`SavedColorsTests`), `tests/test_rom_context.py`
-  (`CustomCartridgeColorEntriesTests`).
+  `tests/test_cartridge_palettes.py` (`SavedColorsTests`), `tests/test_game_details.py`
+  (`test_a_custom_color_is_listed_and_the_picker_keeps_its_own`), `tests/test_rom_context.py`
+  (`CartridgeColorLeftTheMenuTests`).
+- **Restore:** the second game back on the console default in its "Artwork" tab, then "Save".
 
 ### RT-1227 — A custom cartridge color on every console, in details, Big Picture and Share
 - **Area:** View modes & layout
@@ -19626,13 +19713,14 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** none.
 - **Steps:** As a QA person: give a game of each cartridge console a custom color — including
   pure `#FF0000`, `#00FF00`, `#FFFFFF` and `#000000` on a few — and look at the cards; open a game's
-  details ("Cartridge color" lists "Custom #RRGGBB" for the game's color and for every saved one,
-  and has a color button beside the reset arrow; picking a saved one applies it); open
+  details on its "Artwork" tab ("Cartridge color" lists "Custom #RRGGBB" for the game's color and
+  for every saved one, and has a color button beside the reset arrow; picking a saved one shows it
+  in the preview and "Save" applies it); open
   the same game in Big Picture ("Cartridge color" lists "Custom"; picking "Red" replaces it); share
   a game with a custom color to another desktop.
 - **Expected:** every cartridge console draws the shell in the chosen color with the label window,
   its shadow and any metal contacts as they are in the named colors, no halo around the window;
-  the details page shows "Custom #RRGGBB" and Big Picture "Custom"; the shared game arrives with
+  the details' "Artwork" tab shows "Custom #RRGGBB" and Big Picture "Custom"; the shared game arrives with
   the same color.
 - **Check:**
   ```bash
@@ -19656,8 +19744,9 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** the devbox with the synthetic library, locale English, the library in the
   cartridge view; no palette of the user's yet.
 - **Steps:**
-  1. Right-click a Game Boy game ▸ "Cartridge color" ▸ "Pick a Color…". Click the palette button
-     (it reads "Shell Colors"). `make devbox-shot`.
+  1. Right-click a Game Boy game ▸ "Game details…" ▸ "Artwork" ▸ the color button beside
+     "Cartridge color" ("Pick a custom color"). Click the palette button (it reads "Shell
+     Colors"). `make devbox-shot`.
   2. Pick "Nord". `make devbox-shot`. Cancel, open the dialog again.
   3. Click the palette button ▸ "New Palette…", type `Pokémon carts`, press Enter.
   4. Type `#8BE9FD` in "Hex" and click the "+" after the swatches; type `#F2C12E` and click "+".
@@ -19894,8 +19983,8 @@ import replaced. Save states are not part of it. The runner has no Android devic
   2. Pick "Light", then "Dark", then "System"; `make devbox-shot OUT=$SCRATCH/RT-1238.png WIN=1`
      after each.
 - **Expected:** 1: the list reads "System", "Light", "Dark", then the ready-made "Pastel",
-  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), and nothing else; the "Ready-made Themes"
-  cards, a "New Theme…" row and an "Import Theme…" row sit under it. 2: the app paints light, dark, then the desktop's appearance, as before; with any
+  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), and nothing else; the "Themes"
+  cards (a card for every theme, see RT-1397), a "New Theme…" row and an "Import Theme…" row sit under it. 2: the app paints light, dark, then the desktop's appearance, as before; with any
   of the three picked there is no edit (pencil) button and no "More Theme Actions" (⋮) menu beside
   the row.
 - **Check:** suite file `tests/test_theme_picker.py` (`ListTests`); the screenshots for a human look.
@@ -20016,8 +20105,8 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Area:** Custom themes
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none.
-- **Steps:** A game's card ▸ "Cartridge color" ▸ the custom color item; drag the plane, move "Hue",
-  type in "Hex", "Apply".
+- **Steps:** A game's card ▸ "Game details…" ▸ "Artwork" ▸ the color button beside "Cartridge
+  color" ("Pick a custom color"); drag the plane, move "Hue", type in "Hex", "Apply".
 - **Expected:** exactly as in issue 983: the cartridge preview follows, an invalid hex greys out
   "Apply", Enter in "Hex" applies.
 - **Check:** suite files `tests/test_cartridge_color_dialog.py`, `tests/test_color_picker.py`.
@@ -20134,7 +20223,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Steps:** In the editor, click the color swatch of rows in every section that has colors
   (Colors, Text, Accent, Borders and Shadows, Icons); open the palette list.
 - **Expected:** under the picker of every one of them, the same "Saved" colors and palette picker
-  as card ▸ "Cartridge color" ▸ "Custom…": Shell Colors, the 8 palettes shared with Android
+  as the Custom Color dialog (a game's details ▸ "Artwork" ▸ "Pick a custom color"): Shell Colors, the 8 palettes shared with Android
   (Basic, Dracula, Pastel, Nord, Gruvbox, Neon, Earth, Green screen) and your own; a click on a
   swatch sets the row's color.
 - **Check:** suite file `tests/test_theme_editor_rows.py` (`PaletteTests`).
@@ -20166,15 +20255,31 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Mode:** MANUAL
 - **Preconditions:** none.
 - **Steps:**
-  1. "Settings" ▸ "System" ▸ "Interface": look at the "Ready-made Themes" cards.
+  1. "Settings" ▸ "System" ▸ "Interface": look at the "Themes" cards.
   2. Click each card in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night".
   3. With "Kitty" picked, quit and start the app again; open Big Picture.
-- **Expected:** 1: five cards, each a small drawing of the app in that theme with its picture.
+- **Expected:** 1: after the "System", "Light" and "Dark" cards (RT-1397), five cards, each a
+  small drawing of the app in that theme with its picture.
   2: each click applies the theme at once (colors and its background picture; Kitty's cat sits by
   a ball of yarn in the library's lower right), the card in use is outlined and "Theme" names it; no contrast
   warning would apply to any of them. 3: Kitty is still in use; Big Picture follows it.
 - **Check:** human only (`tests/test_ready_themes.py` holds the contrast; `tests/test_theme_picker_share.py`
   `ReadyMadeTests` the cards).
+
+### RT-1397 — Every theme has a card; the person's own sit under a separator
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** one theme of your own (made with "New Theme…" or imported).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": look at the cards under "Theme".
+  2. Click "Light", then "Dark", then "System", then your own theme's card.
+  3. Delete your theme (its ⋮ menu ▸ "Delete").
+- **Expected:** 1: under "Themes", cards for "System" (split corner to corner, light over dark),
+  "Light", "Dark" and the five ready-made themes; then a separator, "Your Themes" and a card for
+  your theme, drawn in its colors with its picture. 2: each click applies that theme at once and
+  outlines its card. 3: the "Your Themes" part, separator included, is gone.
+- **Check:** suite file `tests/test_theme_picker_share.py` (`ReadyMadeTests`) for the cards and
+  `tests/test_theme_layout_ui.py` for the drawing; a human look for the rest.
 
 ### RT-1277 — Ready-made themes are read-only; Duplicate makes an editable copy
 - **Area:** Custom themes
@@ -20204,6 +20309,78 @@ import replaced. Save states are not part of it. The runner has no Android devic
   warning on the "Console list" row (and on the text rows) in the editor.
 - **Check:** suite file `tests/test_bigpicture_theme.py` (`ConsoleListTests`); the ready-made
   contrast in `tests/test_ready_themes.py`.
+
+### RT-1373 — Text boxes and the log follow a theme's library color
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** a custom theme on the **Light** base with "Library" `#000000`, "Primary text"
+  `#ffffff` and "Cards" `#1a1a1a`, in use; the devbox's library.
+- **Steps:**
+  1. Right-click a game ▸ "Game details…" ▸ "Notes" tab and look at the text box.
+  2. Close it; click the game, then "Cheats" ▸ "Add cheat" and look at the codes box.
+  3. Open the log panel ("Log", bottom right).
+- **Expected:** 1–3: each box is black with white text, readable; before issue 1060 they stayed
+  white under white text. No other surface changed color.
+- **Check:** suite file `tests/test_theme_css.py` (`test_the_library_color_also_paints_text_views`);
+  the look is human only.
+
+### RT-1374 — The Table under a custom theme: row buttons, sort arrow, density
+- **Area:** Custom themes, Table view
+- **Mode:** MANUAL
+- **Preconditions:** the theme of RT-1373 with "Icon color" `#ffd700`; the library in the Table view.
+- **Steps:**
+  1. Point at a row.
+  2. Look at the sort arrow beside a column heading.
+  3. In the editor, "Spacing" ▸ "Density": "Compact", then "Comfortable"; save after each.
+- **Expected:** 1: the row's star and "⋮" are flat icons in the row's text color, with a faint
+  tint under the pointer, not black discs; a favourite's star stays gold. 2: the arrow is gold,
+  like the header bar's icons. 3: the rows get tighter, then roomier, keeping more space at their
+  sides than above and below.
+- **Check:** suite file `tests/test_theme_css.py` (`test_icons`, `test_density_choice`); the look
+  is human only.
+
+### RT-1375 — Pill and round buttons keep their shape under any corner radius
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** a custom theme in use.
+- **Steps:**
+  1. Editor ▸ "Borders and Shadows" ▸ "Corner radius" 0; save. Click a game; look at "Play" and "Add to
+     favorites". Point at a card in "Covers" and look at its star and "⋮". Open a game's
+     "Cheats" with none: look at its buttons.
+  2. Repeat with "Corner radius" 28.
+- **Expected:** 1–2: "Play", "Add to favorites" and the cheats buttons stay pills, the card's
+  badges stay round; ordinary buttons (header bar, dialogs) are square at 0 and rounder at 28.
+- **Check:** suite file `tests/test_theme_css.py` (`test_corner_radius`, `ParseTests`); the look is
+  human only.
+
+### RT-1376 — The rubber band takes the theme's accent
+- **Area:** Custom themes, Selection
+- **Mode:** MANUAL
+- **Preconditions:** a custom theme whose "Accent buttons" is `#ffd700`, in use.
+- **Steps:**
+  1. In "Covers", drag from an empty spot across a few cards, and hold.
+  2. Switch to the Table view and do the same across a few rows.
+  3. Pick "System" and drag again.
+- **Expected:** 1–2: the band is gold, the color the caught cards and rows are marked in. 3: the
+  band is the desktop's accent color again (blue unless the desktop picks another).
+- **Check:** suite file `tests/test_grid_selection.py` (`BandColorTests`).
+
+### RT-1377 — The editor's preview shows the library as it is, and the details dialog
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** any custom theme.
+- **Steps:**
+  1. With the library in "Covers", open the theme editor and look at the preview.
+  2. Close it; switch the library to the Table view; open the editor again.
+  3. Change "Accent buttons" and "Game details" and watch the preview.
+  4. Make the editor narrow.
+- **Expected:** 1: a grid of three cards, the first outlined. 2: a table instead: "Title" and
+  "Release date" headings, three rows, the first selected and the second on the "Alternate rows"
+  color (issue 1059). 1–2: the game details are a rounded
+  dialog on the right with a "Play" pill and an achievements bar ("12/20 · 60%"). 3: the dialog,
+  the Play pill and the bar follow. 4: the dialog is left out, as before.
+- **Check:** suite files `tests/test_theme_preview.py` and `tests/test_theme_editor.py`
+  (`test_the_preview_follows_the_librarys_view`).
 
 ## Android — Themes
 
@@ -20426,3 +20603,1982 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   4. Pick each ready-made theme and look at the shelf.
 - **Expected:** 1: every console card (and All games, Favorites) takes the color, with the theme's text color. 2: a contrast warning naming "Console list". 3: each console's own color is back. 4: each theme gives the console cards its own color, readable.
 - **Check:** human only; `ResolvedThemeTest.everyColorKeyReachesItsTokens`, `UserThemeTest.contrastProblemsOnlyForChangedPairs`, `ReadyThemesTest.theFiveShipWithTheirPictureAndOnlyKnownKeys`.
+
+## Game metadata and the Table view (issues 1023 and 1024)
+
+### RT-1279 — The Game Info tab edits a game's fields and keeps them
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A console with games; the library in any view.
+- **Steps:**
+  1. Right-click a game ▸ "Game details…" ▸ "Game Info" tab.
+  2. Fill "Developer" with "Nintendo", "Region" with "USA", "Version" with "Rev 1"; click "Save".
+  3. Close the details and open them again on "Game Info".
+- **Expected:** 1: a "Look up on ScreenScraper" row with "Look Up Again", the "Title" group
+  ("Title" entry, "File name" with "Use file name", "Rating"), then the groups "Game" and
+  "Release"; the ROM hack fields, the notes and the file facts (path, size, CRC32, MD5, last
+  played) sit on the "ROM Hack", "Notes" and "File" tabs (issue 1082). 2: a bar with "Save" and
+  "Revert" appears with the first edit; "Save" keeps the values, the bar goes and the dialog stays
+  open. 3: the three values are there; `~/.openemux/game_metadata.json` holds them under the
+  ROM's path.
+- **Check:** `tests/test_game_details.py` (`TheGameInfoTests`), `tests/test_game_metadata.py`.
+- **Restore:** Clear the three fields and save.
+
+### RT-1280 — Revert discards; the file only changes through Rename
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1279's details open on a game, on "Game Info".
+- **Steps:**
+  1. Type "Japan" in "Region"; click "Revert".
+  2. Type "Japan" again; open the "File" tab and click "Rename…"; pick "Discard".
+- **Expected:** 1: "Region" is as it was before and the Save bar goes. 2: "Discard changes?" is
+  asked first (RT-1403); after "Discard" the usual Rename dialog opens. Saving metadata, the
+  "Title" included, never renames the file on disk.
+- **Check:** `tests/test_game_details.py` (`test_revert_puts_the_stored_values_back`,
+  `test_the_file_rows_reach_the_windows_actions`, `TheWayOutTests`).
+
+### RT-1281 — Table view shows the columns the user picks, and keeps them
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-1279's values on one game.
+- **Steps:**
+  1. View mode menu ▸ "Table".
+  2. View mode menu ▸ "Columns" ▸ tick "Developer", then "Region", without reopening the menu.
+  3. Restart the app.
+- **Expected:** 1: rows with the thumbnail, title and console only; the header row reads "Title".
+  2: the "Columns" page stays open after each tick (issue 1039) and each column appears at once:
+  "Region" and "Developer" in the header and on every row, lined up; the game of RT-1279 shows
+  "USA" and "Nintendo", the others are blank. The page lists, top to bottom, "Cover", "Cartridge",
+  "Title" (ticked and greyed out, it cannot be unticked), then the metadata columns. In "Cover Grid"
+  and "Cartridge Grid" there is no "Columns" item. 3: the Table and both columns are back.
+- **Check:** `tests/test_metadata_ui.py` (`TableTests`: `test_the_chooser_lists_the_columns_in_display_order`,
+  `test_toggling_columns_applies_at_once_and_keeps_the_menu`); a `make devbox-shot` of the Table.
+- **Restore:** Untick the columns; return to the previous view mode.
+
+### RT-1350 — The Table's art column: Cover, Cartridge or none
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** A console with a cartridge shell drawn (GBA) and covers synced; the Table view.
+- **Steps:**
+  1. View mode menu ▸ "Columns": "Cover" is ticked. Tick "Cartridge".
+  2. Untick "Cartridge".
+  3. Tick "Cover" again, then restart the app with "Cartridge" ticked instead.
+- **Expected:** 1: "Cover" unticks by itself; every row's thumbnail becomes that game's cartridge
+  (a console with no shell drawn keeps its cover); the menu stays open. 2: neither is ticked; the
+  rows have no art and the titles start right after the checkboxes; the header's "Select all"
+  caption goes with the art (the checkbox keeps its tooltip). 3: covers come back; after the
+  restart the rows show cartridges. "Cover" and "Cartridge" are never ticked together.
+- **Check:** `tests/test_metadata_ui.py` (`test_cover_and_cartridge_exclude_each_other`,
+  `test_no_art_hides_the_column_and_skips_the_decode`, `test_cartridge_rows_draw_each_games_shell`);
+  `grep table_art ~/.openemux/config.yaml` reads `cartridge` after step 3.
+- **Restore:** Tick "Cover".
+
+### RT-1351 — The Table's columns sit right after the title, lined up with the header
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** The Table view with "Genre", "Region" and "Developer" ticked, a console with a
+  game whose title is longer than 40 characters.
+- **Steps:**
+  1. Maximize the window.
+  2. Narrow the window to about 700 px wide.
+  3. Untick every metadata column.
+- **Expected:** 1: the columns follow the title with no wide gap; the free space is at the end of the
+  row, before the star; each header ("Title", "Genre", …) starts exactly over its cells; the long
+  title ends in "…". 2: the title column narrows (ellipsizing) before anything else; header and
+  cells stay lined up. 3: the title takes the whole row again, as before issue 1039.
+- **Check:** `tests/test_metadata_ui.py` (`test_header_cells_start_where_the_row_cells_do` at 50%,
+  100% and 200% zoom, `test_the_title_column_sits_next_to_the_columns`); `make devbox-res RES=700x900`
+  and a `make devbox-shot`.
+- **Restore:** Restore the window size and the columns.
+
+### RT-1354 — Dragging a Table header's edge resizes the column
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** The Table view with "Developer" ticked.
+- **Steps:**
+  1. Drag the right edge of the "Title" header 150 px to the left; then the edge of "Developer"
+     100 px to the right.
+  2. Drag the edge of "Developer" far to the left.
+  3. Restart the app.
+  4. Double-click the edge of "Title".
+- **Expected:** 1: while dragging, the header cell and every row's cell move together and stay
+  lined up; long titles end in "…"; the pointer shows the column-resize cursor over the edge. The art
+  column has no edge to drag. 2: the column stops at its minimum width (48 px) and stays readable.
+  3: both widths come back, on this console and on every other page. 4: "Title" returns to its
+  default width (the page's longest title, bounded).
+- **Check:** `tests/test_metadata_ui.py` (`test_dragging_a_header_edge_resizes_header_and_cells`,
+  `test_double_click_resets_a_column_and_widths_outlive_the_page`,
+  `test_a_resized_title_still_gives_way_in_a_narrow_window`); `grep -A3 table_column_widths
+  ~/.openemux/config.yaml` after step 1.
+- **Restore:** Double-click every resized edge.
+
+### RT-1352 — A config from before the art column opens unchanged
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A `config.yaml` with `ui.table_columns` set and no `ui.table_art`.
+- **Steps:**
+  1. Start the app in the Table view.
+- **Expected:** The rows show covers, as before, with the same columns in the same order; "Cover" is
+  ticked in "Columns".
+- **Check:** `tests/test_config_accessors.py` (`test_table_art_defaults_to_the_cover_and_is_normalised`).
+- **Restore:** None.
+
+### RT-1378 — A fresh config opens the Table with the default columns
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A `config.yaml` with no `ui.table_columns` key (a new install, or the key
+  removed); RetroAchievements signed in for the last column.
+- **Steps:**
+  1. Start the app and switch to the Table view.
+  2. Open "Columns", untick every metadata column, restart the app.
+- **Expected:** 1: besides "Title", the columns are Genre, Series, Players, Version, Region,
+  Languages, Developer, Publisher, Release date, Product code and Achievements, in that order
+  (Achievements only while RetroAchievements is on). 2: only "Title" shows; the default does not
+  come back over an empty choice.
+- **Check:** `tests/test_config_accessors.py` (`test_table_columns_default_and_are_normalised`);
+  `grep -A12 table_columns ~/.openemux/config.yaml` after step 2 shows `table_columns: []`.
+- **Restore:** Tick the columns you had before.
+
+### RT-1353 — An AI agent sets the Table's art and columns
+- **Area:** AI agents (MCP)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Allow AI agents to control OpenEmux" on, an MCP client connected.
+- **Steps:**
+  1. Ask the agent to show the Table with cartridges and the Genre column.
+  2. Ask it which art the Table shows.
+- **Expected:** 1: `set_table_columns` is called with `columns` and `art: "cartridge"`; the window
+  follows at once. A call with only `art` keeps the columns; one with `widths`
+  (`{"title": 320}`, `null` for the default) resizes those columns. 2: `get_settings` reports
+  `table_art: "cartridge"` and `table_column_widths`.
+- **Check:** `tests/test_agent_actions.py` (`test_table_columns_and_console_order`); `docs/MCP.md`
+  lists `set_table_columns` as "Choose the Table columns, art and widths".
+- **Restore:** `set_table_columns` with `art: "cover"`.
+
+### RT-1282 — Clicking a column header sorts by it, empty values last
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1281's Table with "Developer", three games with developers and one without.
+- **Steps:**
+  1. Click "Developer" in the header; click it again.
+  2. Click "Title".
+- **Expected:** 1: A to Z with an up arrow after "Developer", then Z to A with a down arrow; the
+  game without a developer is last both times. A toast says "Sorted by Developer". 2: by title.
+- **Check:** `tests/test_metadata_ui.py` (`test_clicking_headers_sorts`), `tests/test_library_view.py` (`TableColumnTests`).
+
+### RT-1283 — Search finds games by their metadata
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1279's values on a game whose name has neither word.
+- **Steps:**
+  1. Press Ctrl+F and type "nintendo"; then "rev 1".
+- **Expected:** The game is found both times, in every view mode.
+- **Check:** `tests/test_metadata_ui.py` (`test_search_finds_metadata`).
+
+### RT-1284 — ScreenScraper fills the empty fields only
+- **Area:** Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** A release build (or a ScreenScraper account in Preferences ▸ Artwork),
+  ScreenScraper on, network; a known No-Intro ROM with "Developer" set by hand to "Mine".
+- **Steps:**
+  1. View mode menu ▸ "Look Up Game Info".
+  2. Open the game's "Game details…" ▸ "Game Info".
+- **Expected:** 1: the banner shows "Looking up game info" with a count and "Cancel"; at the end a
+  toast says how many games got info. 2: publisher, release date, genre, players, region... are
+  filled; "Developer" is still "Mine"; the lookup row says "Found by checksum." (or "Found by
+  name: check it is the right game.").
+- **Check:** human only (network); `tests/test_metadata_lookup.py`, `tests/test_screenscraper_metadata.py`.
+
+### RT-1285 — "Look Up Again" asks before replacing a value in the form, then replaces
+- **Area:** Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** RT-1284's game.
+- **Steps:**
+  1. In its details ▸ "Game Info", click "Look Up Again"; click "Keep mine"; click it again and
+     "Replace"; click "Save".
+- **Expected:** "Replace what you typed?" is asked because "Developer" holds "Mine"; "Keep mine"
+  leaves "Mine" (empty fields are filled either way); "Replace" puts ScreenScraper's developer
+  over "Mine" in the form, kept only by "Save". Fields it does not know keep their values; the
+  title is never set by a lookup (RT-1406).
+- **Check:** human only; `tests/test_game_details.py` (`test_a_lookup_asks_before_replacing_what_was_typed`).
+
+### RT-1286 — No ScreenScraper, no request
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** ScreenScraper turned off in Preferences ▸ Artwork.
+- **Steps:**
+  1. View mode menu ▸ "Look Up Game Info"; open a game's "Game details…" ▸ "Game Info".
+  2. Add a new ROM and rescan.
+- **Expected:** 1: a toast and the "Game Info" tab say "ScreenScraper is off in Preferences > Artwork.";
+  "Look Up Again" is disabled. On a build from source with no account the text is "ScreenScraper
+  needs an account: add yours in Preferences > Artwork." 2: nothing is looked up.
+- **Check:** `tests/test_metadata_ui.py` (`test_unavailable_lookups_say_why`, `test_lookup_status_lines`).
+
+### RT-1287 — Games added after the update are looked up on their own
+- **Area:** Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** RT-1284's setup; a library that existed before this version.
+- **Steps:**
+  1. Start this version once; add one new ROM and rescan.
+- **Expected:** Only the new ROM is looked up (the banner counts 1); the games that were already
+  there are not, until "Look Up Game Info" is used.
+- **Check:** human only; `tests/test_metadata_lookup.py` (`PendingTests`), `tests/test_metadata_ui.py` (`test_new_games_only_and_quietly`).
+
+### RT-1288 — Rename keeps the metadata; delete removes it
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1279's game.
+- **Steps:**
+  1. Rename it; open its "Game details…" ▸ "Game Info". Then delete it.
+- **Expected:** After the rename the values are there; after the delete its entry is gone from
+  `game_metadata.json`.
+- **Check:** `tests/test_metadata_ui.py` (`PathTests`).
+
+### RT-1289 — Upgrading from 1.25.0 keeps everything
+- **Area:** Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** A config and library from 1.25.0 in "Compact List" view.
+- **Steps:**
+  1. Start this version.
+- **Expected:** The library opens unchanged; the view is "Table" with Title only (and the
+  thumbnail and console); no metadata file is written until something is saved or looked up.
+- **Check:** human only; `tests/test_config_accessors.py` (`GameMetadataSettingsTests`).
+
+### RT-1290 — Share carries a game's metadata
+- **Area:** Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** Two desktops on the same network; RT-1279's game on the sender.
+- **Steps:**
+  1. Share the game with the other desktop and accept it there; open its "Game details…" ▸
+     "Game Info".
+- **Expected:** The receiver shows the same Developer, Region and Version. A game the receiver
+  already had keeps the values it had typed itself; only its empty fields are filled.
+- **Check:** human only; `tests/test_share_manifest.py`, `tests/test_share_receive.py`,
+  `tests/test_share_library_hooks.py`.
+
+### RT-1299 — Edit Metadata opens the bulk editor for a selection
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Three games of one console: all with "Developer" "Konami", with the
+  "Region"s "USA", "Japan" and "Europe". The library in Table view.
+- **Steps:**
+  1. Select the three games (Ctrl+click); click "Edit Metadata" in the selection bar.
+  2. Close it; right-click one of the three ▸ "Edit metadata of 3 games…".
+  3. Clear the selection; right-click one game and read the first row.
+- **Expected:** 1 and 2: a dialog "Edit Metadata" with "3 games" under it, "Cancel" and "Apply"
+  (insensitive), a "Fill In" group ("Look up on ScreenScraper", "From file name"), the groups
+  "Game", "Release" and "ROM hack" (no "Notes"), a "Rating" choice ("No rating" or one to five
+  stars), and a "Games" list with the three games, each saying "No changes". "Developer" shows
+  "Konami"; "Region" is empty with "Multiple values" and a "Clear for all games" button. 3: the
+  first row is "Game details…", which opens that game's tabbed details (issue 1082).
+- **Check:** `tests/test_bulk_metadata_ui.py` (`EntryTests`, `FormTests`), `tests/test_rom_context.py`
+  (`test_a_multi_selection_edits_every_game_s_metadata`).
+- **Restore:** Cancel.
+
+### RT-1300 — Set and clear a field for every selected game, with a preview
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1299's three games, selected, with "Edit Metadata" open.
+- **Steps:**
+  1. Type "Konami" in "Publisher"; pick four stars in "Rating".
+  2. Click "Clear for all games" on "Region".
+  3. Click "Keep each game's value" on "Region"; click "Clear for all games" again.
+  4. Click "Apply"; in the prompt, click "Apply".
+- **Expected:** 1: every game in the list says "Publisher: (empty) → Konami" and gains a rating
+  line; "Apply" turns on.
+  2: "Region" says "Cleared for all games" and each game adds "Region: USA → (empty)" (its own
+  value). 3: back to "Multiple values" and no region line, then cleared again. 4: the prompt reads
+  "Change the metadata of 3 games?" with the count of fields that change; then the dialog closes, the Table shows
+  the publisher, no region and (with the "Rating" column on) four stars for the three, and the
+  toast "Metadata changed for 3 games" has an "Undo" button. "Developer" and the notes of each game
+  are untouched.
+- **Check:** `tests/test_bulk_metadata_ui.py` (`FormTests`, `test_the_rating_is_a_choice_of_stars`,
+  `ApplyTests`), `tests/test_bulk_metadata.py`.
+- **Restore:** RT-1301.
+
+### RT-1301 — Undo puts the whole batch back
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1300 just applied, its toast still showing.
+- **Steps:**
+  1. Click "Undo" in the toast.
+- **Expected:** The toast "Metadata change undone"; the three games have their regions back, no
+  publisher and no rating, in the Table and in each game's details ("Game Info").
+- **Check:** `tests/test_bulk_metadata_ui.py` (`ApplyTests.test_confirm_apply_and_undo`).
+- **Restore:** None.
+
+### RT-1302 — Fields from the file names, with a preview
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Games named like "Contra (USA)" and "Contra (Japan)" plus one without
+  parentheses, selected, with "Edit Metadata" open.
+- **Steps:**
+  1. Type `%title% (%foo%)` in "From file name" and press Enter.
+  2. Type `plain` and press Enter.
+  3. Type `%title% (%region%)` and press Enter.
+  4. Click the "Remove the pattern" button; then click "Cancel".
+- **Expected:** 1: the row turns red and says "Unknown field: %foo%". 2: "Use at least one field,
+  like %region%". 3: "Matches 2 of 3 games"; the two list their region from the name ("Region: … →
+  USA"), the third says "No match for the file name pattern"; nothing is written yet. 4: the
+  pattern lines go away; after Cancel, no game changed (no file is ever renamed).
+- **Check:** `tests/test_bulk_metadata_ui.py` (`PatternTests`), `tests/test_filename_pattern.py`.
+- **Restore:** None.
+
+### RT-1303 — Look up all selected games: only empty fields are filled
+- **Area:** Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** ScreenScraper on in Preferences ▸ Artwork with a working account; two
+  well-known games selected, one with "Developer" set to "Mine".
+- **Steps:**
+  1. "Edit Metadata" ▸ "Look Up".
+  2. When it ends, read the list; click "Apply" and confirm.
+  3. Turn ScreenScraper off in Preferences; open "Edit Metadata" again.
+- **Expected:** 1: the button turns into "Stop", the row counts "Looking up… 1 of 2" and the task
+  banner shows the lookup. 2: "Found 2 of 2 games."; the list offers only the empty fields of each
+  game, "Developer" of the first stays "Mine"; after Apply they are in the Table. 3: "Look Up" is
+  insensitive and the row says "ScreenScraper is off in Preferences > Artwork."
+- **Check:** human only; `tests/test_bulk_metadata_ui.py` (`LookupTests`) and
+  `tests/test_metadata_lookup.py` (`FetchManyTests`) cover it without the network.
+- **Restore:** Undo from the toast; turn ScreenScraper back on.
+
+## Android — Game metadata and the Table view
+
+Per-game metadata in the Android app (openemux-android, `pkg/android/openemux`, issue 1028), the
+counterpart of the desktop's (issue 1023): the same keys and limits (`data/GameInfo.kt`), kept as
+an `info` object in each game's entry of `files/meta.json`; a Metadata sheet from the game's details
+(`ui/MetadataSheet.kt`); the List view renamed Table, with up to two picked fields
+(`ui/LibraryTable.kt`); search over the fields; `metadata.info` in Share nearby. The runner has no
+Android device, so these are `MANUAL` (the logic is in openemux-android's `GameInfoTest`,
+`LibraryTableTest`, `StringsMetadataTest`, `ManifestBuilderTest`, `IncomingTransferTest`).
+
+### RT-1291 — The Metadata sheet saves a game's fields
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** The Android app with a few games; locale English.
+- **Steps:**
+  1. Open a game's details; look at the "Metadata" row.
+  2. Tap it; fill "Developer", "Region", "Version" and "Notes"; tap "Save".
+  3. Tap "Metadata" again.
+- **Expected:** 1: the row says "Empty". 2: the sheet closes and the row says "4 fields". 3: the
+  four values are there; the sheet shows the sections Game, Release, ROM hack and Notes.
+- **Check:** human only; `GameInfoTest.theFieldsAreSavedInMetaJsonAndReadBack`.
+
+### RT-1292 — The ROM hack section folds while it is empty
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** A game with no ROM hack field filled.
+- **Steps:**
+  1. Open its "Metadata"; look at "ROM hack".
+  2. Tap "ROM hack"; fill "Base game"; "Save"; open "Metadata" again.
+- **Expected:** 1: "ROM hack" is one folded row. 2: it opens with "Base game", "Hack author",
+  "Hack version" and "Base ROM version"; reopened, the section is already open with the value.
+- **Check:** human only.
+
+### RT-1293 — The title in the sheet renames the game
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** RT-1291's game, and a second game of the same console.
+- **Steps:**
+  1. In its "Metadata", change "Title" and "Save".
+  2. Open "Metadata" again; type the second game's name in "Title".
+- **Expected:** 1: the game is renamed in the library and its details, its metadata still there.
+  2: the rename's "already exists" error shows under the title and "Save" is disabled.
+- **Check:** human only; `GameInfoTest.theFieldsFollowARenameAndGoWithARemoval`.
+
+### RT-1294 — Table shows up to two picked fields
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** Two games with "Developer" and "Region" filled, one with nothing.
+- **Steps:**
+  1. On a console page, tap the third view pill ("Table").
+  2. Tap the fields button beside the sort button; tick "Developer" and "Region"; try "Version".
+  3. Close the menu. Then do the same on a tablet (or a wide window).
+- **Expected:** 1: rows show the title and the console, as the old List did. 2: the menu reads
+  "Show in table", "Title is always shown · Up to two at a time"; with two ticked the others are
+  disabled. 3: each row shows "Developer · …" and "Region · …" under the title, "—" where empty; on a
+  tablet they are columns between "Game" and "Time", aligned with their headers.
+- **Check:** human only; `LibraryTableTest`.
+
+### RT-1295 — The view and the fields survive a restart
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** RT-1294 done.
+- **Steps:**
+  1. Close the app from recents and open it; open the library.
+- **Expected:** The library is in Table with "Developer" and "Region". (Before issue 1028 every
+  launch opened on Cartridges.)
+- **Check:** human only; `LibraryTableTest`.
+
+### RT-1296 — Search finds games by their metadata
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** A game whose "Developer" is "Game Freak" and whose title does not contain it.
+- **Steps:**
+  1. Open the search; type "game freak", then "GAME FREAK".
+- **Expected:** Both find the game; games without the value are not listed. Accents are ignored
+  ("pokemon" finds "Pokémon").
+- **Check:** human only; `GameInfoTest.searchMatchesTheTitleAndEveryFieldCaseAndAccentsAside`.
+
+### RT-1297 — Share nearby carries metadata between Android and the desktop
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** The phone and a desktop (this version) on the same network; a game with
+  metadata on each side; on the phone, the desktop's game already present with "Developer" set to
+  something else.
+- **Steps:**
+  1. Share the phone's game to the desktop; open its "Game details…" ▸ "Game Info" there.
+  2. Share the desktop's game to the phone; open its "Metadata" there.
+- **Expected:** 1 and 2: the receiver shows the sender's fields. A field the receiver already had
+  keeps its own value; only empty ones are filled.
+- **Check:** human only; `ManifestBuilderTest`, `IncomingTransferTest` (openemux-android) and
+  RT-1290's tests on the desktop.
+
+### RT-1298 — Upgrading from the current release keeps the library
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** The current release installed with favorites, colors, play time and art.
+- **Steps:**
+  1. Install this build over it; open the app.
+- **Expected:** Every game, favorite, color, play time and cover is there; the library opens on
+  Cartridges; every "Metadata" row says "Empty".
+- **Check:** human only; `GameInfoTest.aMetaJsonFromBeforeOrWithJunkInItOpensIntact`.
+## Optional cores: PokeDaisy (issue 1025)
+
+PokeDaisy's libretro cores (GB/GBC, GBA, NDS) are built from source in `openemux-cores` and
+downloaded only when a user chooses one. Never Automatic, never fetched at first boot.
+
+### RT-1299 — A not-installed PokeDaisy core is offered in the core pickers
+- **Area:** Optional cores
+- **Mode:** AUTO-SUITE
+- **Preconditions:** No `pokedaisy_*_libretro` file in the cores folder.
+- **Steps:**
+  1. Right-click a Game Boy Advance game and open "Core".
+  2. Open "Preferences" › "Cores" and the "Game Boy Advance" row; then the console's right-click
+     menu in the sidebar › "Core"; then the game's details and Big Picture's core choosers.
+- **Expected:** Each list ends with "PokeDaisy (Game Boy Advance) · download", after the installed
+  cores. "Automatic" still names an installed core. Game Boy and Game Boy Color list
+  "PokeDaisy (Game Boy, Game Boy Color) · download"; Nintendo DS lists
+  "PokeDaisy (Nintendo DS) · download"; other consoles list none.
+- **Check:** `tests/test_cores.py` (`OptionalCoresInThePickersTests`), `tests/test_rom_context.py`,
+  `tests/test_preferences.py`, `tests/test_console_sidebar.py`, `tests/test_game_details.py`,
+  `tests/test_bigpicture_details.py`, `tests/test_bigpicture_settings.py`.
+
+### RT-1300 — Choosing it downloads, verifies and installs it, then saves the choice
+- **Area:** Optional cores
+- **Mode:** MANUAL
+- **Preconditions:** Online; RT-1299's state.
+- **Steps:**
+  1. In a GBA game's right-click menu › "Core", choose "PokeDaisy (Game Boy Advance) · download".
+- **Expected:** The banner shows "Downloading PokeDaisy (Game Boy Advance)…" with "Cancel"; then the
+  toast "PokeDaisy (Game Boy Advance) installed" and the toast that the game's core was set. The
+  cores folder now has `pokedaisy_gba_libretro.so` and `.info`, and `extra_cores.json` in the
+  config folder names its release and SHA-256. The menu shows "PokeDaisy (Game Boy Advance)" checked.
+- **Check:** human only; logic in `tests/test_extra_cores.py`, `tests/test_window_extra_cores.py`.
+- **Restore:** set the game back to "Automatic" and delete the two `pokedaisy_gba_libretro` files.
+
+### RT-1301 — A game set to a missing PokeDaisy core gets it at launch
+- **Area:** Optional cores
+- **Mode:** MANUAL
+- **Preconditions:** A GBA game set to PokeDaisy (RT-1300); then delete `pokedaisy_gba_libretro.so`
+  from the cores folder.
+- **Steps:**
+  1. Launch the game.
+- **Expected:** The launch banner reads "Preparing Game Boy Advance…" while the core comes down; then
+  RetroArch opens with PokeDaisy. With a Pokémon ROM, "L2" opens the companion.
+- **Check:** human only; `tests/test_window_extra_cores.py` (`LaunchingOnAnOptionalCoreTests`).
+
+### RT-1302 — A failed download or a bad checksum keeps the previous core
+- **Area:** Optional cores
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Offline (or a manifest whose SHA-256 does not match).
+- **Steps:**
+  1. Choose "PokeDaisy (Game Boy Advance) · download" in "Preferences" › "Cores".
+  2. Launch a game set to a missing PokeDaisy core.
+- **Expected:** 1: the toast "Could not download PokeDaisy (Game Boy Advance). The game keeps its
+  previous core." (or "… failed its checksum and was not installed."), the row goes back to its
+  previous value, nothing is written to the cores folder. 2: the same message, and the game does
+  not start.
+- **Check:** `tests/test_extra_cores.py`, `tests/test_window_extra_cores.py`,
+  `tests/test_preferences.py`, `tests/test_game_session.py`.
+
+### RT-1303 — An installed PokeDaisy core is updated when a new build is published
+- **Area:** Optional cores
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A PokeDaisy core installed from an older `openemux-cores` release.
+- **Steps:**
+  1. Start OpenEmux online.
+- **Expected:** In the background, the core is replaced by the build the latest manifest names
+  (verified first); with no PokeDaisy core installed, no request is made.
+- **Check:** `tests/test_extra_cores.py` (`RecordAndUpdateTests`), `tests/test_window_extra_cores.py`
+  (`KeepingThemUpToDateTests`).
+
+### RT-1304 — About credits PokeDaisy with its attribution
+- **Area:** Optional cores
+- **Mode:** AUTO-UI
+- **Preconditions:** None.
+- **Steps:**
+  1. Open the main menu › "About OpenEmux" › "Credits"; then "Legal".
+- **Expected:** "Optional cores" lists "Based on PokeDaisy by Lidor Itzhari - …" linking to
+  https://github.com/lidor30/pokedaisy; "Legal" has a "PokeDaisy" section starting with
+  "Based on PokeDaisy by Lidor Itzhari - https://github.com/lidor30/pokedaisy".
+- **Check:** `make devbox-shot` of both pages; `tests/test_window.py`.
+
+### RT-1305 — First boot and Automatic never fetch PokeDaisy
+- **Area:** Optional cores
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A fresh config.
+- **Steps:**
+  1. Finish the first boot and let the background core download run.
+- **Expected:** No `pokedaisy_*` file arrives; "Automatic" for GB, GBC, GBA and NDS names the usual
+  cores.
+- **Check:** `tests/test_extra_cores.py` (`test_never_an_automatic_candidate`).
+
+## Android — Optional cores: PokeDaisy
+
+PokeDaisy's cores in the Android app (openemux-android, `pkg/android/openemux`, issue 1030), the
+counterpart of the desktop's (issue 1025): `openemux-cores` builds them for `arm64-v8a` and
+`x86_64` (`android/`, `build.yml`'s Android job), and the app lists them last in the core choices
+of GB, GBC, GBA and NDS (`data/Console.kt`, `CoreSource.OPENEMUX_CORES`). A pick downloads the core
+from the latest release, checks it and its `.info` against `manifest.json`'s SHA-256 and only then
+saves the choice (`data/ExtraCores.kt`, `data/CorePicks.kt`); a launch downloads it again if it is
+missing. The runner has no Android device, so these are `MANUAL` (the logic is in
+openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
+
+### RT-1306 — Picking PokeDaisy as a console's core downloads it first
+- **Area:** Optional cores (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Android app with internet; the PokeDaisy cores never picked before.
+- **Steps:**
+  1. Settings › "Game Boy Advance" › Default core: find "PokeDaisy (Game Boy Advance)".
+  2. Tap it.
+- **Expected:** It is the last card and carries no "Recommended" badge. While it downloads its
+  description reads "Downloading… <size>" and the previous core stays selected; then a toast says
+  "PokeDaisy (Game Boy Advance) installed." and it becomes the selected card. The same for "Game
+  Boy", "Game Boy Color" ("PokeDaisy (Game Boy, Game Boy Color)") and "Nintendo DS".
+- **Check:** human only; `ExtraCoresTest`, `CorePicksTest` in openemux-android.
+
+### RT-1307 — A game can have PokeDaisy as its own core
+- **Area:** Optional cores (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A GB, GBC, GBA or NDS game in the library.
+- **Steps:**
+  1. Open the game › Core › pick its PokeDaisy core.
+  2. Launch the game.
+- **Expected:** The core downloads if it was not on the device, then the card is selected; the game
+  starts on PokeDaisy's core, with its companion.
+- **Check:** human only; `CorePicksTest` in openemux-android.
+
+### RT-1308 — A missing PokeDaisy core is downloaded at launch
+- **Area:** Optional cores (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A console set to its PokeDaisy core; a debuggable build (to remove the file).
+- **Steps:**
+  1. `adb shell run-as com.openemux.mobile rm files/cores/pokedaisy_gba_libretro_android.so`
+  2. Launch a game of that console.
+- **Expected:** The launch overlay shows "Downloading PokeDaisy (Game Boy Advance)", then the game
+  starts.
+- **Check:** human only; `SetupTest` (`aPokeDaisyCoreComesFromOpenEmuxsOwnReleaseNotTheBuildbot`).
+
+### RT-1309 — Offline, a PokeDaisy pick keeps the previous core
+- **Area:** Optional cores (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A PokeDaisy core not on the device; airplane mode on.
+- **Steps:**
+  1. Pick that PokeDaisy core for its console in Settings.
+- **Expected:** A toast "Couldn't install PokeDaisy (…). No internet connection."; the card that was
+  selected before stays selected.
+- **Check:** human only; `ExtraCoresTest` (`downloadFailuresGetTheirWords`), `CorePicksTest`.
+
+### RT-1310 — A download that does not match its checksum is not installed
+- **Area:** Optional cores (Android)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run openemux-android's unit tests.
+- **Expected:** A core or `.info` whose SHA-256 differs from the manifest leaves nothing in `cores/`
+  or `info/`, no `.part` behind, and the pick fails with "…didn't match its checksum…".
+- **Check:** `./gradlew --no-daemon testDebugUnitTest --tests '*ExtraCoresTest'` in
+  `pkg/android/openemux` (`aCoreThatDoesNotMatchItsChecksumIsNotInstalled`,
+  `anInfoThatDoesNotMatchKeepsTheCoreOutToo`).
+
+### RT-1311 — The licenses carry PokeDaisy's attribution
+- **Area:** Optional cores (Android)
+- **Mode:** MANUAL
+- **Preconditions:** none.
+- **Steps:**
+  1. Settings › About › Licenses (or the licenses pane on a large screen).
+- **Expected:** A "PokeDaisy" row: "GPL-3.0 · Based on PokeDaisy by Lidor Itzhari -
+  https://github.com/lidor30/pokedaisy"; tapping it opens that page.
+- **Check:** human only.
+
+### RT-1312 — "Download all emulators" never fetches PokeDaisy
+- **Area:** Optional cores (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install.
+- **Steps:**
+  1. Settings › "Download all emulators" and let it finish.
+- **Expected:** No `pokedaisy_*` core is downloaded and the pill's count never included them; GB,
+  GBC, GBA and NDS keep their usual default cores.
+- **Check:** human only; `SetupTest` (`aFreshInstallIsIdleWithItsCoresUncounted_thenCountedOnRefresh`).
+
+## RetroAchievements in the library (issue 1026)
+
+### RT-1313 — Signed out, nothing changes and nothing is asked
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Not signed in to RetroAchievements (Preferences ▸ System ▸ RetroAchievements).
+- **Steps:**
+  1. Browse the library in every view; open the view mode menu and "Sort by"; open a game's details.
+- **Expected:** No trophy on any cover, no "Achievement progress" in "Sort by", no "Only with
+  achievements", no "Achievements" column in "Columns", no "Achievements" section in the details.
+  No request goes to retroachievements.org.
+- **Check:** `tests/test_achievements_ui.py` (`test_off_until_signed_in_with_a_key`, `test_signed_out_no_pill`, `test_no_section_while_off`, `test_filter_and_sort_only_while_on`).
+
+### RT-1314 — The Web API key turns the library's achievements on
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** A RetroAchievements account with achievements unlocked in a game of the library.
+- **Steps:**
+  1. Preferences ▸ System ▸ RetroAchievements: sign in.
+  2. Paste the key from "Keys" in the RetroAchievements settings ("Open settings" opens them) into
+     "Web API key" and press Enter.
+- **Expected:** 1: the rows show "Web API key" and the hint. 2: a toast says "Web API key saved"; the
+  banner shows "Checking achievements" and ends; games with achievements show a trophy pill with
+  `unlocked/total` top-right on the cover, and a thin bar at the cover's bottom edge when something is
+  unlocked. Clearing the key and pressing Enter says "Web API key removed" and takes it all away.
+- **Check:** human only; `tests/test_achievements_ui.py` (`test_signing_in_refreshes_and_signing_out_forgets`), `tests/test_preferences.py` (`test_the_web_api_key_row`).
+
+### RT-1315 — Games are identified the way RetroAchievements does
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** RT-1314; a headered NES `.nes`, an SNES `.sfc` (and a headered `.smc` if at
+  hand), a GBA game and a PlayStation, Sega CD or Saturn `.cue` game, each with achievements on
+  retroachievements.org.
+- **Steps:**
+  1. Look at each one's cover.
+- **Expected:** Every one shows the trophy pill with the same total the website lists. A `.chd`
+  image shows none (not identified).
+- **Check:** human only; `tests/test_cheevos_hash.py`.
+
+### RT-1316 — The game details show the achievements in short, and See All lists them
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a game with more than ten achievements, some unlocked.
+- **Steps:**
+  1. Open the game's details ("Game details…"); they open on the "Summary" tab.
+  2. Press the refresh button in the "Achievements" header.
+  3. Click "See All (M)".
+  4. Press the refresh button in that page's header bar, then its back button.
+- **Expected:** 1: an "Achievements" section under the Save states starts with a progress bar and
+  "N of M unlocked · X of Y points" under it, then, a gap below, one row of badges that runs from
+  the group's left edge to its right edge with no clipped badge (the latest unlocks first, then
+  locked ones, dimmed; hovering one names it with its date or "Locked"; RT-1381), then, a gap
+  below, "See All (M)" in its own rounded row (issue 1072). On the "Summary" tab (issue 1082) the
+  section keeps all of this: it is never reduced to a single count row. The settings for this game
+  and the Collections groups follow right after, with no achievement list in between (issue 1040). 2: a spinner turns
+  while the list is asked for
+  again. 3: a page titled "Achievements" with the game's name slides in, with a back button: the
+  same summary and bar, then one row per achievement with its badge, title, description,
+  "N points" ("· Hardcore" when unlocked in hardcore) and the unlock date or "Locked"; locked
+  badges are dimmed. 4: the spinner turns there too and the list redraws; back returns to the
+  details, on the "Summary" tab. A game without a set says "RetroAchievements has no achievements for this game." and
+  has no "See All".
+- **Check:** `tests/test_achievements_ui.py` (`DetailsTests`), `tests/test_achievements_badges.py`.
+
+### RT-1317 — Offline, the library keeps the last answer
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** RT-1316 done once.
+- **Steps:**
+  1. Disconnect from the network and restart OpenEmux.
+  2. Open the same game's details and press refresh.
+- **Expected:** 1: the pills and bars are there. 2: the list stays, and a toast says "Achievements
+  could not be updated. Check the connection and the Web API key."
+- **Check:** human only; `tests/test_achievements_ui.py` (`test_failing_with_a_cached_copy_keeps_it_and_says_so`).
+
+### RT-1318 — What a session unlocks shows when it ends
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** RT-1314; achievements on in game ("Enable achievements" on).
+- **Steps:**
+  1. Play a game with achievements and unlock one; quit the game.
+- **Expected:** Without restarting, the game's pill counts one more and its details list the new
+  unlock with today's date.
+- **Check:** human only; `tests/test_achievements_ui.py` (`test_scans_and_game_sessions_refresh`).
+
+### RT-1319 — Filter and sort by achievements
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314.
+- **Steps:**
+  1. View mode menu ▸ "Only with achievements".
+  2. View mode menu ▸ "Sort by" ▸ "Achievement progress".
+- **Expected:** 1: only games with a trophy remain; turning it off brings the rest back. 2: the most
+  complete games come first, then games with achievements and nothing unlocked, then games without
+  any, A to Z.
+- **Check:** `tests/test_achievements_ui.py` (`test_the_filter`), `tests/test_library_view.py` (`AchievementsSortTests`).
+
+### RT-1320 — The Table's "Achievements" column
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; "Table" view.
+- **Steps:**
+  1. View mode menu ▸ "Columns" ▸ "Achievements".
+  2. Click the column's header, twice.
+- **Expected:** 1: the column shows `15/40 · 37%`, `0/24`, `32/32 · Mastered`, or nothing for a game
+  without a set, matching the pills. 2: rows sort by progress, then the other way; games without a set
+  stay last.
+- **Check:** `tests/test_achievements_ui.py` (`test_the_table_column`), `tests/test_library_view.py` (`test_the_column_both_ways`).
+
+### RT-1321 — Big Picture shows achievements
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314.
+- **Steps:**
+  1. Enter Big Picture; open a console with achievements; open a game.
+  2. Turn on the "With achievements" chip.
+  3. Settings ▸ RetroAchievements.
+- **Expected:** 1: the covers carry the trophy pill; the game's line under its title ends with
+  "N/M achievements". 2: only games with achievements remain. 3: "Progress in the library" says
+  "On" (or, without a key, "Add a Web API key in Preferences on the desktop").
+- **Check:** `tests/test_bigpicture_games.py` (`test_the_achievements_chip`), `tests/test_bigpicture_details.py` (`test_the_achievements_line`), `tests/test_bigpicture_settings.py` (`test_the_library_progress_row`).
+
+### RT-1322 — Signing out takes the progress away
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314.
+- **Steps:**
+  1. Preferences ▸ System ▸ RetroAchievements ▸ "Sign Out".
+- **Expected:** Pills, menus, column and section disappear; `~/.openemux/achievements.json` keeps no
+  progress (only the consoles' game lists) and `cheevos.config` no key.
+- **Check:** `tests/test_achievements_ui.py` (`test_signing_in_refreshes_and_signing_out_forgets`), `tests/test_achievements_cache.py` (`test_clear_progress_keeps_the_index`).
+
+## AI agents through MCP (issue 1031)
+
+`openemux-mcp`, the MCP server an AI agent starts over stdio (`src/openemux/core/mcp/`), and the
+app's end of its private channel (`src/openemux/ui/agent_bridge.py`, `agent_actions.py`); the
+switch and the per-client setups live in Settings › "AI Agents". The tool list and what is left
+out are in `docs/MCP.md`.
+
+### RT-1323 — AI agents are off until the user turns them on
+- **Area:** AI agents
+- **Mode:** AUTO-UI
+- **Preconditions:** The app in the devbox on a fresh config; locale English.
+- **Steps:**
+  1. Open Settings; select the "AI Agents" page.
+  2. Look at "Allow AI agents to control OpenEmux".
+- **Expected:** The page is the last one, with the switch off. Below it, "Set Up Your Agent" lists
+  Claude Code, Codex CLI, Gemini CLI, Claude Desktop, Cursor, VS Code (Copilot), Windsurf, Zed and
+  Antigravity; a note says chat apps that only reach internet servers (Grok) cannot connect.
+- **Check:** `make devbox-shot OUT=/tmp/rt1323.png WIN=1`; `grep -c "listening for openemux-mcp"
+  ~/.local/share/openemux-devbox/home/.devbox/app.log` is 0.
+
+### RT-1324 — The setup matches the package that is running
+- **Area:** AI agents
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-1323.
+- **Steps:**
+  1. Expand "Claude Code"; read the command; click its copy button.
+  2. Expand "Cursor".
+- **Expected:** 1: the group's description names this copy ("source checkout" in the devbox); the
+  command is `claude mcp add --scope user openemux … -- … -m openemux.core.mcp` and a "Copied"
+  toast shows. 2: a JSON snippet with `mcpServers.openemux` and the line "Add it to
+  ~/.cursor/mcp.json". On a Flatpak the command is `flatpak run --command=openemux-mcp
+  io.github.guilhermefeitosa66.OpenEmux`; on an AppImage, the AppImage's path with `--mcp`; on a
+  .deb/.rpm/Arch install, `openemux-mcp`.
+- **Check:** `make devbox-shot OUT=/tmp/rt1324.png WIN=1`; `tests/test_mcp_launch.py`.
+
+### RT-1325 — The server answers without the app's permission, and says where the switch is
+- **Area:** AI agents
+- **Mode:** AUTO-PROBE
+- **Preconditions:** A checkout; AI agents off (the default).
+- **Steps:**
+  1. Start `openemux-mcp`, initialize, list the tools, call `get_status`.
+- **Expected:** The tool list comes back; the call is an error naming "Settings > AI Agents". No
+  OpenEmux window opens.
+- **Check:** `printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_status"}}' | HOME=$(mktemp -d) PYTHONPATH=src .venv/bin/python -m openemux.core.mcp | .venv/bin/python -c "import json,sys; a,b=[json.loads(l) for l in sys.stdin]; assert len(a['result']['tools'])>40; assert b['result']['isError'] and 'AI Agents' in b['result']['content'][0]['text']; print('RT-1325 OK')"`
+
+### RT-1326 — An agent changes the theme, the layout and the details, and each change is announced
+- **Area:** AI agents
+- **Mode:** MANUAL
+- **Preconditions:** The app running with "Allow AI agents to control OpenEmux" on; Claude Code set
+  up with the command from RT-1324.
+- **Steps:**
+  1. Ask the agent: "make me a dark purple OpenEmux theme".
+  2. Ask: "show my Game Boy Advance games as a table sorted by developer".
+  3. Ask: "set the genre of Advance Wars to Strategy".
+- **Expected:** Each change happens in the open window as it is made, with a toast that starts
+  "AI agent:" (one per change, not one per game) and a line `AI agent: <tool> (…)` in the log. 1:
+  a new theme in use, listed in the theme picker. 2: the GBA page in the Table view, sorted by
+  Developer. 3: the Genre column shows "Strategy".
+- **Check:** human only; `tests/test_agent_actions.py`, `tests/test_agent_bridge.py`.
+
+### RT-1327 — Turning the switch off stops every agent at once
+- **Area:** AI agents
+- **Mode:** MANUAL
+- **Preconditions:** RT-1326, with the agent connected.
+- **Steps:**
+  1. Turn "Allow AI agents to control OpenEmux" off.
+  2. Ask the agent for any change.
+- **Expected:** The agent reports that OpenEmux does not allow AI agents right now and names
+  Settings › AI Agents; nothing in the window changes. Turned on again, the next request works
+  without restarting the agent.
+- **Check:** human only; `tests/test_agent_bridge.py` (`test_refused_while_off`),
+  `tests/test_mcp_bridge.py` (`test_an_app_that_restarted_is_reached_again`).
+
+### RT-1328 — Nothing that cannot be undone happens without the user's yes
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. An agent calls `delete_game`, `delete_collection`, `delete_theme`, `delete_save_state` or
+     `remove_artwork` without `confirm: true`.
+- **Expected:** The call is refused before reaching the app, with a message telling the agent to
+  ask the user; with `confirm: true` it goes ahead (a deleted game goes to the trash).
+- **Check:** `tests/test_mcp_server.py` (`test_tools_call_refusals`), `tests/test_agent_actions.py`
+  (`test_delete_needs_confirm_and_reports_what_went`), `tests/test_mcp_catalog.py`.
+
+### RT-1329 — The app is started when it is not running
+- **Area:** AI agents
+- **Mode:** MANUAL
+- **Preconditions:** AI agents on; OpenEmux closed; an agent set up.
+- **Steps:**
+  1. Ask the agent "what's in my OpenEmux library?".
+- **Expected:** OpenEmux opens on its own and the agent answers with the consoles and games. On a
+  first start still setting itself up, the agent is told to try again in a moment.
+- **Check:** human only; `tests/test_mcp_server.py` (`AppBackendTests`).
+
+### RT-1330 — Every package ships openemux-mcp
+- **Area:** AI agents
+- **Mode:** MANUAL
+- **Preconditions:** The release artifacts of `make packages`.
+- **Steps:**
+  1. On each package, run its server command from RT-1324 and type
+     `{"jsonrpc":"2.0","id":1,"method":"ping"}` then Enter.
+- **Expected:** `{"jsonrpc": "2.0", "id": 1, "result": {}}` on every format: Flatpak, AppImage
+  (`--mcp`), .deb, .rpm, Arch/AUR (`openemux-mcp`), and Windows (`openemux-mcp.exe` in a console,
+  which prints to the console rather than opening a window).
+- **Check:** human only; the native builds ping it after install (`packaging/*/build.sh`), the
+  AppImage self-check runs it, `tests/test_mcp_packaging.py`.
+
+### RT-1331 — Passwords and sign-ins stay out of an agent's reach
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. An agent reads `get_settings` and the `openemux://settings` resource.
+- **Expected:** Neither carries the ScreenScraper or RetroAchievements account; no tool sets them.
+- **Check:** `tests/test_mcp_catalog.py` (`test_no_tool_reaches_a_credential`),
+  `tests/test_agent_actions.py` (`test_reading_never_shows_a_credential`).
+
+## Android — RetroAchievements progress in the library
+
+The counterpart in the Android app (openemux-android, `pkg/android/openemux`, issue 1041) of the
+desktop's achievements in the library (issue 1026). With an account signed in **and** a Web API key
+saved (Settings › RetroAchievements › "Progress in the library"), the app hashes the ROMs the way
+RetroAchievements does (`data/CheevosHash.kt`), reads each console's list, the user's completion and
+a game's achievements from the Web API (`data/RaWebApi.kt`) and keeps them in
+`files/achievements/cache.json` (`data/AchievementsCache.kt`, `data/AchievementsSync.kt`). The
+runner has no Android device and the scenarios need a real account, so they are `MANUAL` (the logic
+is in openemux-android's `CheevosHashTest`, `RaWebApiTest`, `AchievementsCacheTest`,
+`AchievementsSyncTest` and `AchievementsLibraryUiTest`).
+
+### RT-1332 — Without a Web API key nothing changes
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Android app signed in to RetroAchievements, no Web API key saved.
+- **Steps:**
+  1. Open a console in the library; open the sort menu, the filter chips and the Table "Fields".
+  2. Open a game's page.
+- **Expected:** No trophy on any tile, no "Completion" sort, no "With achievements" chip, no
+  "Achievements" field, no Achievements card on the page. No request goes to the Web API.
+- **Check:** human only; `AchievementsLibraryUiTest`, `AchievementsSyncTest` in openemux-android.
+
+### RT-1333 — Saving the key shows progress on the tiles
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Signed in; the Web API key from retroachievements.org › Settings › Keys.
+- **Steps:**
+  1. Settings › "RetroAchievements" › "Progress in the library": paste the key, tap "Save".
+  2. Go back to a console with games that have sets, in the Cartridges and the Covers views.
+- **Expected:** The section reads "Key saved" with "Remove". Within a minute every game with a set
+  shows a trophy pill `unlocked/total` at the bottom of its tile and a thin progress bar; a mastered
+  game's pill is purple. A key with spaces or symbols is refused with a message.
+- **Check:** human only; `AchievementsSyncTest` (`cleanWebApiKey`) in openemux-android.
+
+### RT-1334 — Disc and headered games are identified
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done; a headered `.nes`, an SNES `.sfc` (a headered `.smc` if at hand),
+  a GBA game and a PlayStation, Sega CD or Saturn `.cue`, each with a set.
+- **Steps:**
+  1. Open each console in the library.
+- **Expected:** Each of these games shows the trophy pill.
+- **Check:** human only; `CheevosHashTest` in openemux-android.
+
+### RT-1335 — The game page lists the achievements
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done; a game with some achievements unlocked.
+- **Steps:**
+  1. Open the game's page.
+  2. Tap "See all (n)"; tap the refresh button in the sheet.
+- **Expected:** After the Play button, an "Achievements" card with a progress bar, "x of y unlocked ·
+  a of b points" and a row of badges, the latest unlocks first. The sheet lists every achievement
+  with its badge, title, description and points; unlocked ones show the date (and "Hardcore" when
+  earned in hardcore), locked ones are dimmed with "Locked". Refresh reloads the list.
+- **Check:** human only; `RaWebApiTest`, `AchievementsSyncTest` (`badgeRow`) in openemux-android.
+
+### RT-1336 — Returning from a game updates its progress
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done; achievements tracked while playing.
+- **Steps:**
+  1. Play a game and unlock an achievement.
+  2. Leave the game and return to the app.
+- **Expected:** The game's tile and page show the new count without restarting the app.
+- **Check:** human only.
+
+### RT-1337 — Offline, the cached progress stays
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done and the progress loaded once.
+- **Steps:**
+  1. Turn on airplane mode, force-stop the app and open it again.
+  2. Open a game's page and its "See all" sheet; tap refresh.
+- **Expected:** The pills and the game's list still show from the cache. Refresh says it could not
+  load, with "Retry"; nothing is cleared.
+- **Check:** human only; `AchievementsSyncTest` (`a failure keeps what the cache had`) in
+  openemux-android.
+
+### RT-1338 — The "With achievements" chip and the "Completion" sort
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done; a console with games with and without sets.
+- **Steps:**
+  1. Tap the "With achievements" chip.
+  2. Clear it; sort by "Completion".
+- **Expected:** The chip keeps only games with a set, and its count matches. "Completion" puts the
+  most complete first, then sets with nothing unlocked, then games without a set.
+- **Check:** human only; `AchievementsLibraryUiTest` in openemux-android.
+
+### RT-1339 — The Table view shows achievements
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done.
+- **Steps:**
+  1. Switch a console to the Table view; in "Fields", turn on "Achievements".
+- **Expected:** The column shows `unlocked/total · percent` for games with a set and "—" for the
+  others, matching the tiles; the choice survives a restart.
+- **Check:** human only; `AchievementsLibraryUiTest` in openemux-android.
+
+### RT-1340 — Removing the key or signing out hides everything
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done.
+- **Steps:**
+  1. Settings › "RetroAchievements": tap "Remove"; look at the library.
+  2. Save the key again; then "Sign out"; look at the library.
+  3. Sign in and save the key again.
+- **Expected:** After 1 and 2 no pill, chip, sort, field or card shows; signing out also removes
+  the key. After 3 the progress comes back after a refresh.
+- **Check:** human only; `AchievementsSyncTest` in openemux-android.
+
+### RT-1341 — Landscape and wide screens
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done.
+- **Steps:**
+  1. Turn the phone to landscape; open a console and a game's page.
+  2. Repeat on a tablet or an unfolded foldable.
+- **Expected:** The landscape rows carry the pill; the Achievements card shows on the page in every
+  layout, two columns included.
+- **Check:** human only.
+
+## Cheats per game (issue 1042)
+
+Each game's cheat list lives in `~/.openemux/cheats.json` (`core/cheats.py`) and is edited from Game
+details › "Cheats" (`ui/cheats_dialog.py`). At launch, the enabled ones are written as a RetroArch
+`.cht` under the runtime dir (`cheats_<console>_<ts>/<core library name>/<game>.cht`) and the
+`--appendconfig` file gains `cheat_database_path` and `apply_cheats_after_load`; RetroArch loads the
+file when the content loads (`[Cheats] Load game-specific cheatfile` in the launch log). While
+RetroAchievements hardcore is in effect, nothing is written. The effect of a code in a game needs a
+real ROM and a valid code, so those scenarios are `MANUAL`.
+
+### RT-1342 — The Cheats row and the empty list
+- **Area:** Cheats
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running on the synthetic library; no cheats added.
+- **Steps:**
+  1. Open any SNES game's details (Alt+Return on its card).
+  2. Find "Cheats" under "Settings for this game" and activate it.
+- **Expected:** The row's subtitle reads "No cheats". The "Cheats" dialog opens with "No cheats",
+  "Add a code or import a .cht file.", and the buttons "Add cheat" and "Import…".
+- **Check:** a `make devbox-shot WIN=1` of each step shows those texts; `tests/test_cheats_dialog.py`.
+
+### RT-1343 — Add, edit, switch off, reorder and delete cheats
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game's Cheats dialog open.
+- **Steps:**
+  1. "Add cheat" (the + button): Name "Lives", Codes two lines "AAAA" and "BBBB", "Save".
+  2. Add a second cheat with no name and one code.
+  3. Turn the first cheat's switch off; from its ⋮ menu choose "Move down", then "Edit", change a
+     code, "Save"; then "Delete" the other one.
+  4. Close and reopen the dialog.
+- **Expected:** Step 1 lists "Lives" with "AAAA + BBBB" under it, switch on; "Save" is unavailable
+  while the codes box is empty. Step 2 gets the name "Cheat 2". After step 3 and the reopen only
+  "Lives" is left, switched off, with the edited code. Game details reads "1 cheat(s), none enabled".
+- **Check:** `tests/test_cheats_dialog.py` (`TheListTests`, `TheEditorTests`, `TheDetailsRowTests`),
+  `tests/test_cheats.py` (`StoreTests`).
+
+### RT-1344 — Enabled cheats are active from the first frame
+- **Area:** Cheats
+- **Mode:** MANUAL
+- **Preconditions:** A real NES, SNES, GB or GBC, GBA and PlayStation game, each with a known working
+  code (Game Genie / Pro Action Replay / GameShark).
+- **Steps:**
+  1. For each game, add the code as a cheat (switch on) and press "Play".
+  2. Close the game, switch the cheat off, play again.
+- **Expected:** With the switch on, the cheat's effect is there from the start, without opening
+  RetroArch's menu. With it off, the game is unchanged.
+- **Check:** human only. The launch log (`~/.openemux/runtime/retroarch_<console>_<ts>.log`) has
+  `[Cheats] Load game-specific cheatfile` with the switch on and no such line with it off.
+
+### RT-1345 — A game without enabled cheats launches unchanged
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Launch a game with no cheats; launch one whose cheats are all switched off.
+- **Expected:** Neither launch's `runtime_<console>_<ts>.cfg` has `cheat_database_path` or
+  `apply_cheats_after_load`, and no `cheats_<console>_<ts>` folder is written.
+- **Check:** `tests/test_retroarch_launcher.py` (`CheatsAtLaunchTests`), `tests/test_cheats.py`
+  (`LaunchTests`).
+
+### RT-1346 — Export and import a .cht file
+- **Area:** Cheats
+- **Mode:** MANUAL
+- **Preconditions:** A game with two cheats, one on and one off.
+- **Steps:**
+  1. Cheats › ⋮ › "Export .cht file…", save it.
+  2. Delete both cheats; ⋮ › "Import .cht file…", pick the saved file.
+  3. Import a `.cht` from libretro's cheat collection for the same game.
+- **Expected:** Step 1 toasts "Cheats exported to <path>"; the file reads `cheats = 2` with
+  `cheat0_desc`, `cheat0_code`, `cheat0_enable`. Step 2 brings both back with their on/off state
+  ("Imported 2 cheat(s)"). Step 3 adds the cheats that have a code; entries without one are counted
+  ("skipped N without a code").
+- **Check:** human only; logic in `tests/test_cheats.py` (`ParsingTests`, `FilesTests`) and
+  `tests/test_cheats_dialog.py` (`ImportExportTests`).
+
+### RT-1347 — Hardcore keeps cheats out and says so
+- **Area:** Cheats
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements, achievements on; a game with an enabled cheat.
+- **Steps:**
+  1. Preferences › Achievements: turn hardcore on. Open the game's Cheats.
+  2. Play the game.
+  3. Turn hardcore off and play again.
+- **Expected:** Step 1 shows the banner "Hardcore mode is on, so cheats are not applied. Turn it off
+  in Preferences to use them." In step 2 the cheat has no effect and the game stays in hardcore;
+  in step 3 the cheat works.
+- **Check:** human only; `tests/test_cheats.py` (`test_hardcore_leaves_them_out`),
+  `tests/test_retroarch_launcher.py` (`test_hardcore_keeps_them_out`),
+  `tests/test_retroachievements.py` (`HardcoreInEffectTests`).
+
+### RT-1348 — Cheats follow a rename and go with a delete
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A throwaway game with a cheat.
+- **Steps:**
+  1. Rename the game; open its Cheats.
+  2. Delete the game.
+- **Expected:** After the rename the cheat is still there. After the delete, `cheats.json` has no
+  entry for it.
+- **Check:** `tests/test_cheats_dialog.py` (`RenameAndDeleteTests`).
+
+### RT-1349 — A click opens the game's details; no click plays; Enter plays
+- **Area:** Library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A console page with at least three games and a working core; "Clicking a game
+  opens its details" on (Settings > Library > Games; the default).
+- **Steps:**
+  1. In the Cover view, click a game once. Close the dialog. Repeat in the Cartridge and Table
+     views.
+  2. Double-click a game. Close the dialog.
+  3. Hover a cover and click the play icon in its middle. Close the dialog.
+  4. Focus a card with the arrow keys and press `Enter`; then press `Alt+Return`.
+  5. Ctrl+click two games and Shift+click a third.
+- **Expected:** 1: after a short moment (the double-click time) "Game details" opens for that game
+  in every view (issue 1040). 2: "Game details" opens at the second click, once; no game starts
+  (issue 1072). 3: "Game details" opens; no game starts (issue 1072). 4: `Enter` plays;
+  `Alt+Return` opens the details. 5: the selection builds; no game starts and no dialog opens. In
+  Big Picture, a click or Ⓐ on a game still opens its own details page. "Play" in Game details is
+  how a click-started game is played.
+- **Check:** `tests/test_rom_card_widget.py` (`ClickingACardTests`), `tests/test_grid_widget.py`
+  (`test_alt_return_opens_the_game_details`); launching itself is human only (RT-083). With the
+  setting off: RT-1379.
+
+### RT-1365 — Bezels and Shaders open on subpages of Video, with a summary
+- **Area:** Settings
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A fresh config (no bezel, every shader at its default).
+- **Steps:**
+  1. Open "Settings" → "Video".
+  2. Click "Bezels"; set "MD — Mega Drive" to "Simple"; press the back arrow.
+  3. Click "Shaders"; change "SFC — Super Nintendo" to another shader; press the back arrow.
+  4. Click "Shaders" again; click "Restore defaults"; go back.
+  5. In "Shaders", turn "Show all shaders" on; close "Settings" and open it again.
+  6. Type "shader" in the search of "Settings", then "bezel".
+- **Expected:** 1: the page holds "Appearance" (View mode, Sort order), "Game Window", "In-Game Bar"
+  and "Per Console", with a "Bezels" row reading "Off for every console" and a "Shaders" row reading
+  "Default for every console", each with an arrow; no per-console list on the page (issue 1046).
+  2: a "Bezels" subpage with a back arrow holds the description, one row per 4:3 console and the
+  footer; back on Video the row reads "On for 1 console". 3: the "Shaders" subpage has "Show all
+  shaders" and "Restore defaults" above the per-console list; back on Video the row reads "Changed
+  for 1 console". 4: a toast says the defaults are back; the row reads "Default for every
+  console". 5: the switch is still on and the list is longer. 6: the search lists the "Shaders" and
+  "Bezels" rows of Video (picking one lands on the row; activating it opens the subpage); a console
+  name no longer finds a bezel or shader row.
+- **Check:** suite file `tests/test_preferences.py` (`TheVideoSubpagesTests`, `BezelRowsTests`,
+  `TheVideoPageTests`); the search is human only.
+- **Restore:** set MD back to "None"; turn "Show all shaders" off.
+
+## Android — Cheats per game
+
+The counterpart in the Android app (openemux-android, `pkg/android/openemux`, issue 1043) of the
+desktop's cheats (issue 1042), with the same `.cht` format. Each game's cheats live in
+`files/cheats.json` (`data/Cheats.kt`, `CheatStore`), edited from the game page › "Cheats"
+(`ui/CheatsScreen.kt`). At launch the enabled ones are written to
+`files/launch/current/cheats/<core library name>/<game>.cht` and the generated `retroarch.cfg` gains
+`cheat_database_path` and `apply_cheats_after_load`; nothing is written while RetroAchievements
+hardcore is active. The runner has no Android device and a cheat's effect needs a real ROM, so the
+scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatStoreTest`,
+`StringsCheatsTest` and `BackupTest`).
+
+### RT-1355 — The Cheats row and the empty list (Android)
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Android app with an SNES game and no cheats.
+- **Steps:**
+  1. Open the game's page and find "Cheats" with the core, shader, artwork and skin rows.
+  2. Tap it.
+- **Expected:** The row is enabled (no "Coming soon") and reads "No cheats". The "Cheats" screen
+  opens with the game's name to go back, "No cheats", "Add a code or import a .cht file.", and the
+  buttons "Import…" and "Add cheat".
+- **Check:** human only; `StringsCheatsTest`, `CheatsTest` (`summaryNamesTheRowsValue`).
+
+### RT-1356 — Add, edit, switch off, reorder and delete cheats (Android)
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A game's Cheats screen open.
+- **Steps:**
+  1. "Add cheat": Name "Lives", Codes two lines "AAAA" and "BBBB", "Save".
+  2. Add a second cheat with no name and one code.
+  3. Turn the first cheat's switch off; from its "⋮" menu choose "Move down", then "Edit", change a
+     code, "Save"; then "Delete" the other one.
+  4. Go back and open the screen again; close and restart the app and open it once more.
+- **Expected:** Step 1 lists "Lives" with "AAAA + BBBB" under it, switch on; "Save" is unavailable
+  while the codes box is empty, and the sheet names the console's formats ("Formats for Super
+  Nintendo: Game Genie, Pro Action Replay, raw"). Step 2 gets the name "Cheat 2". After step 3 and
+  both reopenings only "Lives" is left, switched off, with the edited code. The game page reads
+  "1 cheat, none enabled".
+- **Check:** human only; `CheatsTest` (`movedSwapsWithinTheList`), `CheatStoreTest`.
+
+### RT-1357 — Enabled cheats are active from the first frame (Android)
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A real NES, SNES, GB or GBC, GBA and PlayStation game, each with a known working
+  code (Game Genie / Pro Action Replay / GameShark).
+- **Steps:**
+  1. For each game, add the code as a cheat (switch on) and press "Play".
+  2. Close the game, switch the cheat off, play again.
+- **Expected:** With the switch on, the effect is there from the start, without opening any menu.
+  With it off, the game is unchanged.
+- **Check:** human only. `adb logcat` shows `OpenEmuxLaunch: launch: cheats filed under …` and
+  RetroArch's `[Cheats]: Load game-specific cheatfile` with the switch on, neither with it off.
+
+### RT-1358 — A game without enabled cheats launches unchanged (Android)
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A debug build (to read the app's files with `adb shell run-as`).
+- **Steps:**
+  1. Launch a game with no cheats; launch one whose cheats are all switched off.
+  2. `adb shell run-as com.openemux.mobile cat files/launch/current/retroarch.cfg`
+- **Expected:** Neither launch's `retroarch.cfg` has `cheat_database_path` or
+  `apply_cheats_after_load`, and `files/launch/current/cheats` does not exist.
+- **Check:** human only; `CheatsTest` (`aGameWithNothingEnabledLaunchesUnchanged`).
+
+### RT-1359 — A .cht moves between the desktop and the phone
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A game with two cheats, one on and one off, on the phone; the desktop app.
+- **Steps:**
+  1. On the phone: Cheats › the import/export button › "Export .cht file…", save it.
+  2. Delete both cheats; "Import .cht file…", pick the saved file.
+  3. Import on the phone a `.cht` exported by the desktop app (RT-1346), and one from libretro's
+     cheat collection.
+  4. Import the phone's file from step 1 in the desktop app's Cheats dialog.
+- **Expected:** Step 1 toasts "Cheats exported"; the file reads `cheats = 2` with `cheat0_desc`,
+  `cheat0_code`, `cheat0_enable`, exactly as the desktop writes it. Step 2 brings both back with
+  their on/off state ("Imported 2 cheats"). Step 3 adds the cheats with a code and says how many
+  were skipped without one. Step 4 shows the same cheats on the desktop.
+- **Check:** human only; `CheatsTest` (`formatWritesWhatTheDesktopWrites`,
+  `aDesktopFileReadsBackTheSame`, `parseToleratesRetroArchSyntax`).
+
+### RT-1360 — Hardcore keeps cheats out and says so (Android)
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements; a game with an enabled cheat.
+- **Steps:**
+  1. Settings › RetroAchievements: turn "Hardcore mode" on. Open the game's page, then its Cheats.
+  2. Play the game.
+  3. Turn hardcore off and play again.
+- **Expected:** Step 1: the game page's row reads "Off in hardcore" and the Cheats screen shows
+  "Hardcore mode is on, so cheats are not applied. Turn it off in Settings to use them." In step 2
+  the cheat has no effect and the session stays in hardcore; in step 3 the cheat works.
+- **Check:** human only; `CheatsTest` (`hardcoreLeavesTheCheatsOut`, `summaryNamesTheRowsValue`).
+
+### RT-1361 — Cheats follow a rename and go with a delete (Android)
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A throwaway game with a cheat.
+- **Steps:**
+  1. Rename the game from its page; open its Cheats.
+  2. Remove the game.
+- **Expected:** After the rename the cheat is still there. After the removal, importing the same ROM
+  again shows "No cheats".
+- **Check:** human only; `CheatStoreTest` (`theLibraryCarriesCheatsThroughRenameAndDelete`).
+
+### RT-1362 — Cheats are in the backup
+- **Area:** Cheats (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A game with cheats.
+- **Steps:**
+  1. Settings › "Back up and restore": make a backup (settings included).
+  2. Delete the cheats, restore the backup.
+- **Expected:** After the restart the game's cheats are back, switches included.
+- **Check:** human only; `BackupTest` (`cheatsGoInTheArchiveAndComeBack`).
+
+### RT-1364 — The header's end buttons follow how often they are used
+- **Area:** Views
+- **Mode:** AUTO-UI
+- **Preconditions:** App running at 1280 px wide, a console with games.
+- **Steps:**
+  1. Select "All" and read the end side of the content header, left to right.
+  2. Select a console page and read it again.
+  3. Go back to "All".
+  4. On the console page, click the controller (console-input) button, close the Preferences dialog
+     it opens with `Escape` (focus returns to the button), then press `Tab` five times.
+- **Expected:** Step 1 reads Big Picture, theme toggle, search, "View mode", Preferences, then the
+  window controls. Step 2 adds the controller (console-input) button at the far left of that group,
+  and none of the other five buttons moves. Step 3 removes it, again with nothing moving. In step 4
+  the focus ring walks the end buttons left to right: controller, Big Picture, theme, search,
+  "View mode", Preferences (issue 1044).
+- **Check:** `make devbox-shot WIN=1 OUT=/tmp/rt1364-<step>.png` after steps 1, 2 and 3, and after
+  each `make devbox-xdo CMD='key Tab'` of step 4 (the focus ring is on the next button each time); crop the
+  header's right half of each: the icons of 1 and 3 are identical, and in 2 every icon sits at the
+  same x as in 1. Suite: `tests/test_window.py` `TheHeaderButtonOrderTests`.
+- **Restore:** None.
+
+### RT-1363 — Ctrl + mouse wheel and pinch zoom the library
+- **Area:** Views
+- **Mode:** AUTO-UI
+- **Preconditions:** App running on a console page with games, zoom at 100%.
+- **Steps:**
+  1. With the pointer over the games, hold `Ctrl` and turn the wheel up one notch at a time until
+     nothing changes; then down one notch at a time until nothing changes.
+  2. Repeat step 1 in the Cover, Cartridge and Table views.
+  3. Release `Ctrl` and turn the wheel.
+  4. On a touchpad: hold `Ctrl` and swipe with two fingers; then pinch and spread.
+  5. Open "Game details" and Preferences and hold `Ctrl` while scrolling inside them; press `F11`
+     and do the same in Big Picture.
+  6. Help › "Keyboard Shortcuts".
+- **Expected:** 1–2: one zoom level per notch (toast "Thumbnails at N%"), stopping at 200% and at 50%; the
+  view menu's zoom buttons show the same percentage and dim at the ends; the zoom survives a
+  restart (issue 1045). 3: the page scrolls and the zoom stays. 4: the swipe changes the zoom a
+  level at a time, not straight to an end; spread zooms in, pinch zooms out. 5: the library zoom
+  does not change. 6: the "Library" group lists "Ctrl + mouse wheel: change thumbnail size" and
+  the pinch and stretch gestures next to the zoom keys.
+- **Check:** `make devbox-xdo CMD='keydown ctrl click 4 keyup ctrl'` (wheel up) and `click 5`
+  (wheel down) over the grid, a `make devbox-shot` after each; `tests/test_window.py`
+  (`CtrlWheelZoomTests`, `test_the_shortcuts_window_lists_the_zoom_gestures`) and
+  `tests/test_library_view.py` (`CtrlScrollZoomTests`); the touchpad is human only.
+
+### RT-1366 — Consoles are put in order in Preferences by drag, keys or the row menu
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its seeded library (three or more consoles); Settings →
+  Library → "Console Order".
+- **Steps:**
+  1. Look at the rows of "Console Order".
+  2. Drag the last console by its grip and hold it over the upper half of the second row; release.
+  3. Restart the app and open Settings → Library again.
+  4. Tab to a console row; press `Alt+Up` twice, then `Alt+Down` once; press `Alt+Up` on the
+     first row.
+  5. Open the "⋮" menu of the first row, of a middle row and of the last row; choose "Move to
+     Bottom" on the first.
+  6. Start a drag and press `Esc`; start another and drop it outside the list.
+  7. Drag a row towards the bottom edge of the dialog.
+  8. Switch to the dark style; narrow the dialog to about 360 px.
+- **Expected:** 1: every row starts with a grip (six dots) and ends with a "⋮" button; no up/down
+  arrows (issue 1048). 2: while dragging, the row dims, a copy of it follows the pointer and a blue
+  line on the second row's top edge shows where it lands; on release it is second, and the sidebar
+  shows the new order at once. 3: the order is kept. 4: the console moves one place per key and
+  keeps the focus; `Alt+Up` on the first row does nothing. With a screen reader, each move is read as
+  "<console>, position <n> of <count>". 5: the first row offers only "Move Down" and "Move to
+  Bottom", the last only "Move to Top" and "Move Up", a middle one all four; "Move to Bottom" puts
+  the console last. 6: nothing changes, no dimmed row or line is left. 7: the page scrolls while the
+  pointer stays near the edge. 8: grip, text and "⋮" stay readable and nothing is clipped.
+- **Check:** `make devbox-xdo CMD='mousemove X Y mousedown 1 mousemove X Y2 mouseup 1'` over the
+  grip, a `make devbox-shot WIN=1` mid-drag and after; `ui.console_order` in the container's
+  `config.yaml` after steps 2, 4 and 5; the log has one `preferences reorder: console=<id>
+  before=<id>` line per drop. Suite: `tests/test_reorderable_rows.py`, `tests/test_preferences.py`
+  (`TheConsoleOrderRowsTests`).
+- **Restore:** "Restore default order".
+
+### RT-1367 — Artwork providers are reordered by drag, keys or the row menu
+- **Area:** Covers
+- **Mode:** AUTO-UI
+- **Preconditions:** App running; Settings → Library → "Artwork Providers" with its three
+  providers; network for step 4.
+- **Steps:**
+  1. Look at the provider rows.
+  2. Drag "OpenEmux mirror" by its grip onto the upper half of the first row; release. Click its
+     switch, then its "⋮".
+  3. Restart the app and open the same group.
+  4. Open a game's artwork manager, "Search by name".
+  5. Focus "OpenEmux mirror" and press `Alt+Down` until it stops; use "Move to Top" on
+     "libretro thumbnails".
+- **Expected:** 1: grip at the start; switch and "⋮" at the end; no up/down arrows (issue 1048).
+  2: the mirror becomes first with its switch unchanged; after the drag a plain click still flips
+  the switch and opens the menu. 3: the order and the switches are kept. 4: the mirror's results
+  come first. 5: the mirror ends last; "libretro thumbnails" goes first. An older config keeps its
+  provider order on the first start of this version.
+- **Check:** `covers.sync.providers` in the container's `config.yaml` after steps
+  2, 3 and 5; a `make devbox-shot WIN=1` after step 2. Suite: `tests/test_reorderable_rows.py`,
+  `tests/test_preferences.py` (`TheArtworkProviderRowsTests`).
+- **Restore:** Put the providers back as libretro thumbnails, ScreenScraper, OpenEmux mirror, all on.
+
+### RT-1368 — Coming back to a console shows its games at once
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox on a library of about 35 games per console, with covers and
+  cartridge labels (`tools/perf/gen_library.py ~/games/perf1050 512 0.8` inside the box).
+- **Steps:**
+  1. In the cartridge view, click every console in the sidebar once.
+  2. Click every console again, in the same order.
+  3. Repeat 1 and 2 in the cover view.
+  4. Edit one game's metadata (Developer) while the page is sorted by Developer, then come back
+     to that console from another one.
+- **Expected:** 1: each console's games appear in well under 150 ms. 2: each page is shown in
+  the next frame (under 50 ms), at the scroll position it was left at, without its cards being
+  built again; the memory does not climb with the visits. 3: the same in the cover view. 4: the
+  page comes back without a rebuild when the edit does not move the game, and re-sorted when it
+  does (issue 1050).
+- **Check:** `./devbox/devbox.sh exec env DEVBOX_REPO=$PWD PROBE_VIEW=cartridge
+  tools/perf/console_switch_probe.sh ~/games/perf1050` (then `PROBE_VIEW=cover`): the summary's
+  `first_paint_ms_median` is below `150`, `return1_paint_ms_median` and `return2_paint_ms_median`
+  below `50`, and the `rss_kb` of the return lines stays flat. Unit-level:
+  `tests/test_library_pages.py` (`test_a_console_page_left_for_another_keeps_its_cards`,
+  `test_a_metadata_edit_that_moves_nothing_keeps_the_page`), `tests/test_grid_widget.py`
+  (`test_a_page_left_with_an_owner_asks_it_instead_of_sleeping`).
+
+### RT-1369 — A RetroAchievements refresh never slows the library down
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-UI
+- **Preconditions:** as RT-1368, signed in to RetroAchievements (the probe simulates an account
+  with a slow web API, so no credentials are needed).
+- **Steps:**
+  1. Start a refresh ("Refresh achievements") and, while its banner is up, click through the
+     consoles.
+  2. Wait for the refresh to end on a console page.
+- **Expected:** 1: switching consoles is as fast as with RetroAchievements off: pages show the
+  progress already cached, and nothing waits on the network or on the cache being written.
+  2: only the cards whose progress changed are redrawn, in place: the page is not rebuilt and
+  keeps its scroll position, unless it is sorted by achievements or filtered to "Only With
+  Achievements". `~/.openemux/achievements.json` is written once per refresh, as compact JSON.
+- **Check:** `./devbox/devbox.sh exec env DEVBOX_REPO=$PWD PROBE_RA=1
+  tools/perf/console_switch_probe.sh ~/games/perf1050`: `return1_paint_ms_median` below `50`
+  with `ra_running` true on those lines. Unit-level: `tests/test_achievements_cache.py`
+  (`test_a_refresh_writes_once_at_its_end`, `test_the_file_is_compact_and_written_outside_the_lock`),
+  `tests/test_achievements_sync.py` (`test_a_refresh_writes_the_file_once`),
+  `tests/test_achievements_ui.py` (`test_a_refresh_redraws_only_the_cards_that_changed`,
+  `test_a_refresh_re_filters_only_for_the_achievements_filter`).
+
+### RT-1370 — The Table view stripes every other row, in the order on screen
+- **Area:** Library views
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app on its synthetic library (a console with 6+ games), theme "System".
+- **Steps:**
+  1. View mode menu ▸ "Table" on a console page.
+  2. Type part of a game's name in the search, so the second game of the list is hidden; clear it.
+  3. Change the sort order from the view mode menu.
+  4. Open "All games" (grouped by console).
+  5. Hover a striped row, then a plain one; rubber-band select across both; move the keyboard focus
+     onto each with the arrow keys.
+  6. View mode menu ▸ "Cover Grid", then "Cartridge Grid".
+- **Expected:** 1: rows 2, 4, 6… have a slightly different background from rows 1, 3, 5…; the
+  difference is subtle, quieter than hover. 2–3: whatever is left on screen still alternates
+  plain, striped, plain… from the top. 4: under each console heading the first row is plain and
+  the rows alternate. 5: the hover tint, the selection tint with its outline and the keyboard focus
+  ring are clearly visible on striped and plain rows alike. 6: no stripe on cards.
+- **Check:** `tests/test_grid_widget.py` (`TableStripeTests`, `NoStripeOutsideTheTableTests`); a
+  `make devbox-shot` after steps 1, 2 and 5.
+- **Restore:** Clear the search; return to the previous view mode and sort order.
+
+### RT-1371 — "Alternate rows" in the theme editor
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running; the Table view on a console page.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "New Theme…", base "Dark", any name, "Create". Section "Colors".
+  2. Look at the "Alternate rows" row, right under "Library". Change "Library" to a strong color.
+  3. Pick a strong color for "Alternate rows"; turn on the switch that applies the theme to the
+     whole app.
+  4. "Save"; reopen the editor on that theme; press the row's reset button.
+  5. Pick the color again, save, export the theme to a file, delete the theme, import the file.
+- **Expected:** 2: the row says "Same as base" and its swatch is a color a little lighter than
+  "Library"; after changing "Library" the swatch follows it. 3: the drawn preview's three list rows
+  under the cards show the new color on the middle one at once; with the switch on, the real
+  Table's rows 2, 4… take it. 4: the color is kept after reopening; reset brings back the derived
+  color and "Same as base". 5: the imported theme has the same "Alternate rows" color.
+- **Check:** `tests/test_theme_preview.py` (`test_table_rows_under_the_cards_stripe_the_middle_one`),
+  `tests/test_custom_themes.py` (`test_the_alternate_row_follows_the_library_until_picked`),
+  `tests/test_theme_archive.py` (`test_round_trip_into_a_fresh_store`); a `make devbox-shot` of the
+  editor after step 3.
+- **Restore:** Delete the test theme; pick the theme that was in use.
+
+### RT-1372 — The stripe on every ready theme, a theme without the key and a library picture
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the Table view on a console page with 6+ games; a custom theme whose
+  `theme.yaml` has no `row_alt_bg` (any theme made before issue 1059, or one with that line deleted).
+- **Steps:**
+  1. Pick "Light", then "Dark".
+  2. Pick each ready theme in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night".
+  3. Pick the custom theme without the key.
+- **Expected:** 1: a subtle stripe on both, the text equally readable on striped and plain rows. 2:
+  on each, the stripe is visible and subtle, the background picture still shows through the striped
+  rows, and the text reads on both. 3: a stripe close to that theme's library color; nothing else in
+  the theme changed.
+- **Check:** `tests/test_ready_themes.py` (every ready theme passes the contrast check, the stripe
+  included), `tests/test_theme_css.py` (`RowAltTests`); a `make devbox-shot` per theme for a human
+  look.
+- **Restore:** Pick the theme that was in use.
+
+## Game details polish and the click setting (issue 1072)
+
+### RT-1379 — "Clicking a game opens its details" off: a click plays
+- **Area:** Library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A console page with games and a working core.
+- **Steps:**
+  1. Open Settings > Library and read the "Games" group.
+  2. Turn "Clicking a game opens its details" off. Close Settings. Click a game in the Cover view,
+     then in the Table view.
+  3. Turn it back on and click a game.
+- **Expected:** 1: the switch is there, on, with "Play from the details. Off: a click plays the
+  game." under it. 2: each click starts the game at once; no "Game details" opens; a double-click
+  starts it once (RT-083). 3: the click opens "Game details" again, with no restart. The value is
+  `ui.click_opens_details` in `config.yaml`, and an AI agent reads and sets it as
+  `click_opens_details` (`get_settings` / `set_settings`).
+- **Check:** `tests/test_preferences.py` (`test_the_click_opens_details_switch_is_stored`),
+  `tests/test_rom_card_widget.py` (`ClickingACardTests`), `tests/test_config_accessors.py`
+  (`TheClickOpensDetailsSettingTests`), `tests/test_agent_actions.py` (`SettingsTests`).
+- **Restore:** Leave the switch on.
+
+### RT-1381 — The details' badge row fills its width with whole badges
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a game with more than ten achievements.
+- **Steps:**
+  1. Open the game's details at the default window size (its "Summary" tab).
+  2. Narrow the window until the dialog shrinks.
+- **Expected:** 1: ten badges, the first flush with the group's left edge and the last with its
+  right edge, evenly spaced; no space left over on the right. 2: fewer badges, still edge to edge;
+  never a badge cut off. A game with only a few achievements shows them side by side from the
+  left.
+- **Check:** `tests/test_achievements_badges.py` (`BadgeSlotsTests`), `tests/test_achievements_ui.py`
+  (`test_the_badge_row_shows_as_many_as_fit_its_width`).
+
+## Android — Play together (issue 1076)
+
+Two phones on the same Wi-Fi, each with OpenEmux and the same game file. "Phone A" hosts, "phone
+B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master System.
+
+### RT-1382 — "Play together" shows only where it can work (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A NES game set to FCEUmm, a NES game set to a core outside the list (if the
+  phone has one), and a Game Boy Advance game.
+- **Steps:**
+  1. Open the NES game's page; open the GBA game's page.
+  2. Open the page of the NES game whose core does not play together; press "Play together".
+  3. Press "Use FCEUmm for this game" (or the core the sheet names).
+  4. Turn Wi-Fi off and press "Play together".
+- **Expected:** 1: the NES page has a full-width "Play together" button with a two-people icon under
+  "Play"; the GBA page has none. 2: a sheet "Play together" says which cores play together on
+  that console and which one the game uses now, with "Use … for this game" and "Not now". 3: the
+  game's Emulator row now reads that core (downloaded first if missing). 4: a toast "Connect to a
+  Wi-Fi network to play together." and no game starts.
+- **Check:** human only; `NetplayTest` (`only the four consoles of v1 are offered…`,
+  `the suggested core is an installed one…`).
+
+### RT-1383 — Host and join a game, with the code and the address on screen (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Phones A and B on the same Wi-Fi; the same NES game on both.
+- **Steps:**
+  1. On A, press "Play together" on the game's page.
+  2. On B, press the two-people button at the top of the Shelf ("Join a game"), type A's address
+     and code (in lower case, without the dash), press "Join".
+  3. Play a few seconds with a controller or the touch controls on each phone.
+- **Expected:** 1: A's game starts behind a bottom panel "Waiting for a player" with "Address"
+  (A's Wi-Fi address) and "Code" (six letters and digits, as "K7P-4QX"), the game's name and core,
+  and "Cancel". 2: B shows the host's game with "Same game, same emulator", then starts the game;
+  A's panel closes with a toast "Player 2 joined". 3: A moves player 1 and B moves player 2, on
+  both screens.
+- **Check:** human only; `SessionTest`, `ChannelTest`.
+
+### RT-1384 — Joining tells why it cannot (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones; on B, a different dump of the game (or none).
+- **Steps:**
+  1. On B, "Join a game" with the address "abc def"; then with the code "K7P4Q".
+  2. With a wrong code while A waits.
+  3. With A's address while A is on the Shelf (not hosting); with an address of no phone at all.
+  4. While A waits, with a library that lacks A's exact file.
+  5. While A and another phone already play, join from a third.
+- **Expected:** 1: under the fields, "Type the address the other phone shows, like 192.168.1.20."
+  and "The code is 6 letters and digits, like K7P-4QX." 2: "Wrong code" (after about a second).
+  3: "No game is open" for A, "Couldn't reach the other phone" for the other. 4: "You don't have
+  this game", naming the game and console. 5: "Someone is already playing". In none of them does a
+  game start, and A keeps waiting.
+- **Check:** human only; `JoinMessagesTest`, `PreflightCheckTest`, `SessionTest`.
+
+### RT-1385 — A game together is never announced to the internet (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A debug build hosting a game (RT-1383 step 1).
+- **Steps:**
+  1. `adb shell run-as com.openemux.mobile cat files/launch/current/retroarch.cfg | grep -E 'netplay_(public_announce|password|max_connections|use_mitm_server|nat_traversal|allow_pausing)'`
+- **Expected:** `netplay_public_announce = "false"`, `netplay_password` is the code on screen,
+  `netplay_max_connections = "1"`, `netplay_use_mitm_server = "false"`, `netplay_nat_traversal =
+  "false"`, `netplay_allow_pausing = "false"`. The lobby at lobby.libretro.com never lists the
+  game.
+- **Check:** `NetplayConfigTest` (`a session is never announced publicly and is closed to strangers`).
+
+### RT-1386 — The pause sheet of a game together (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's game together under way.
+- **Steps:**
+  1. On A, open the pause sheet; on B, open it.
+  2. On B, look for Load on the touch skin and in the sheet's states.
+- **Expected:** 1: both sheets show a tag ("Together · Player 1" on A, "Together · Player 2" on B)
+  and "You can't pause while playing together: the game goes on behind this menu."; neither has
+  fast forward, slow motion, rewind, "Restart", "Edit skin" or the RetroArch menu, and the game keeps
+  running. A can save and load states; 2: B has no Load anywhere (the skin's Load button does
+  nothing), only Save.
+- **Check:** human only; `NetplayPauseTest`, `NetplayConfigTest` (`only player 2 loses Load`).
+
+### RT-1387 — Each way a game together ends says why (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones; start a new game together for each step.
+- **Steps:**
+  1. On A, "Quit" from the pause sheet.
+  2. On B, press Home (the app goes to the background).
+  3. Turn A's Wi-Fi off.
+  4. On A, press "Cancel" on the waiting panel before anyone joins.
+- **Expected:** 1: B's game closes; B's Shelf shows "The other player left" / "The game together has
+  ended."; A gets no message. 2: A shows "The other phone left the app"; back in OpenEmux, B shows
+  "OpenEmux went to the background" / "Leaving the app ends the game together on both phones."
+  3: within about ten seconds B shows "Connection lost". 4: A's game closes with no message.
+- **Check:** human only; `SessionTest`, `NetplayEndTest`, `JoinMessagesTest`.
+
+### RT-1388 — A different emulator version is refused before the game starts (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Phones whose copies of the same core differ in version (one updated in Settings,
+  the other not), or one with the game set to another allowed core.
+- **Steps:**
+  1. Host on A, join from B.
+- **Expected:** B shows "Different emulator version" naming the core, the host's version and its own
+  (or "Different emulator"), and asks to update both phones; no game starts.
+- **Check:** `PreflightCheckTest` (`another core or another version is said apart`).
+
+### RT-1389 — Play together's text in every language (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** The phone in Português (Brasil), then in 日本語.
+- **Steps:**
+  1. Open a NES game's page, "Play together", the waiting panel, "Join a game" and a refused join.
+- **Expected:** Every text of these screens is in the phone's language, none in English (the
+  engine's own short notices during the game may stay in English).
+- **Check:** human only.
+
+### RT-1397 — Play and "Play together" both show and both take a tap (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A SNES game never played (no Resume point), on a phone; then the phone turned
+  to landscape; then, if available, a tablet or a foldable half-open on a table.
+- **Steps:**
+  1. Open the game's page.
+  2. Press "Play"; back in the library, open the page again and press "Play together".
+  3. Repeat 1 in landscape and on the tablet or the half-open foldable.
+- **Expected:** 1: "Play" (the accent button) is shown whole, with "Play together" right under it,
+  a small gap between them; neither covers the other. 2: "Play" starts the game alone; "Play
+  together" starts hosting (the waiting panel, or the Wi-Fi toast). 3: the same stack on every
+  layout.
+- **Check:** human only; `PlayButtonsInstrumentedTest` in the Android repository (on a device:
+  `./gradlew connectedDebugAndroidTest`).
+
+### RT-1398 — The in-game menu's header reads normally in a game together (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones, in a game together (SNES with Snes9x); the phones in
+  Português (Brasil), then in Deutsch.
+- **Steps:**
+  1. On each phone, press the menu button during the game.
+  2. Turn the phone to landscape and open the menu again; repeat on a tablet if available.
+- **Expected:** 1: the menu's header shows the cartridge, the game's title on one line, the
+  subtitle ("Jogando agora · Snes9x") on one line under it, and the badge ("Jogando junto ·
+  Jogador 1", or "Jogador 2" on the other phone) on a line of its own under the subtitle, with the
+  close button at the end. No text runs one letter per line; a text too long for the width ends in
+  "…". 2: the same in landscape and on the tablet.
+- **Check:** human only; `PauseHeaderInstrumentedTest` in the Android repository (on a device:
+  `./gradlew connectedDebugAndroidTest`).
+
+## Playing together on the same network (issue 1075)
+
+### RT-1390 — "Play together" shows the address and a one-time code
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** A Super Nintendo game set to Snes9x (or Automatic, with Snes9x installed).
+  The computer is on a network.
+- **Steps:**
+  1. Right-click the game and pick "Play together".
+  2. Press the copy button next to the code and paste it somewhere.
+  3. Press "Cancel".
+  4. Right-click a Game Boy Advance game.
+- **Expected:** 1: the "Play together" row (two-people icon) is right after "Start fresh" (or the
+  load-state rows); a dialog "Play together" with "<game> · Super Nintendo", the instruction to
+  open "Join a game" on the other computer, an "Address" row with this computer's LAN address, a
+  "Code" row with six characters in two groups ("K7M Q2P"), "Waiting for the other player…" with a
+  spinner, and a note naming ports 55435 and 55436. 2: the six characters without the space.
+  3: the dialog closes; nothing listens on 55436 any more (`ss -ltn | grep 55436` is empty).
+  4: no "Play together" row.
+- **Check:** human only; the pieces are in `tests/test_netplay_ui.py` (`HostDialogTests`,
+  `HostingTests`, `TheWindowsWiringTests`).
+
+### RT-1391 — Two computers play a game together
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** Two Linux computers on the same network, both with OpenEmux and the same
+  file of a two-player game, for each of: Super Nintendo (Snes9x), NES (Nestopia, FCEUmm, Mesen),
+  Mega Drive (Genesis Plus GX, PicoDrive), Master System (Genesis Plus GX, Gearsystem).
+- **Steps:**
+  1. On A, "Play together" on the game.
+  2. On B, main menu > "Join a game", type A's address and code (lower case and with a space is
+     fine), press "Join".
+  3. Play a little on both.
+  4. Repeat for each console and core, and from the AppImage, a DEB/RPM install and the Flatpak.
+- **Expected:** 2: B shows "Checking the game…", then "Starting the game…"; A shows "Starting the
+  game for you and <B's name>…"; both games open and A's dialog closes once B is in. 3: A is
+  player 1, B is player 2, and each controls their own character.
+- **Check:** human only.
+
+### RT-1392 — A wrong code, an unreachable address
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** RT-1391's two computers; A waiting in "Play together".
+- **Steps:**
+  1. On B, "Join a game" with A's address and a wrong code.
+  2. On B, an address where nobody hosts (another computer, or A after pressing "Cancel").
+  3. On B, the right address and code.
+- **Expected:** 1: "That code doesn't match…" inside the dialog, the form keeps what was typed, no
+  game starts on either side. 2: "Couldn't reach <address>…" within a few seconds. 3: the session
+  starts as in RT-1391.
+- **Check:** human only; `tests/test_netplay_check.py` (`ExchangeTests`), `tests/test_netplay_ui.py`
+  (`JoiningTests`).
+
+### RT-1393 — A different file or emulator stops the session before it starts
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** RT-1391's two computers.
+- **Steps:**
+  1. On B, use a copy of the game with one byte changed (same name); join A.
+  2. On B, remove the game; join A.
+  3. On B, delete Snes9x from the cores folder; join A.
+  4. On A, set the game to bsnes and pick "Play together".
+- **Expected:** 1: B: "You don't have the same version of <game>…"; A: a warning box "<B's name>
+  doesn't have the same version of this game…", still waiting; no game starts. 2: B: "You don't
+  have <game>…". 3: B names the emulator and where to install it. 4: an alert "Can't play together
+  with this emulator" saying Super Nintendo games play together with Snes9x.
+- **Check:** human only; `tests/test_netplay_check.py` (`JudgingTests`), `tests/test_netplay_ui.py`.
+
+### RT-1394 — During a session nothing can break it
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** A session running (RT-1391).
+- **Steps:**
+  1. Look at the in-game bar on both computers.
+  2. Press the pause, fast-forward, slow-motion and rewind hotkeys on both; the load-state hotkey
+     on B.
+  3. In Big Picture, open the pause menu on B.
+- **Expected:** 1: no pause, fast-forward or slow-motion buttons on either bar; on B no Load
+  button either. 2: nothing happens and both games keep running together. 3: the menu opens over
+  the running game with "Pausing is off while playing together"; fast forward, slow motion and Load
+  are greyed out.
+- **Check:** human only; `tests/test_netplay_launch.py`, `tests/test_bigpicture_pause.py`
+  (`ThePauseMenuDuringASession`).
+
+### RT-1395 — The other player leaving closes the game with a message
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** A session running (RT-1391).
+- **Steps:**
+  1. Close the game on A.
+  2. Start another session and close the game on B.
+- **Expected:** 1: within a couple of seconds B's game closes and "The other player left" ("<A's
+  name> left the game. You're back in the library.") shows over B's library; A sees the usual
+  "played for" toast. 2: the same, the other way round.
+- **Check:** human only; `tests/test_netplay.py` (`LogWatcherTests`), `tests/test_netplay_ui.py`
+  (`SessionTests`).
+
+### RT-1396 — A session is never announced and allows one player
+- **Area:** Playing together
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. Host a session, then read the newest `~/.openemux/runtime/runtime_*.cfg`.
+- **Expected:** `netplay_public_announce = "false"`, `netplay_max_connections = "1"`, no relay
+  (`netplay_use_mitm_server = "false"`), the code as `netplay_password`, RetroAchievements and
+  rewind off.
+- **Check:** `tests/test_netplay.py` (`LaunchTests`), `tests/test_netplay_launch.py`
+  (`LaunchingASessionTests`).
+
+## Game details (issue 1082)
+
+### RT-1399 — Game details is one window with six tabs, opening on the Summary
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library, locale English, a Game Boy game with
+  a save state.
+- **Steps:**
+  1. Right-click the Game Boy game ▸ "Game details…". `make devbox-shot OUT=$SCRATCH/rt1399-1.png WIN=1`.
+  2. Click each tab in turn: "Game Info", "ROM Hack", "Artwork", "File", "Notes", taking a
+     `make devbox-shot` of each.
+  3. Close the dialog with its close button.
+- **Expected:** 1: one dialog with a view switcher reading "Summary", "Game Info", "ROM Hack",
+  "Artwork", "File", "Notes", open on "Summary": the box drawn from the cover, the title, a line
+  "console · year · region · version" (unknown parts left out), "developer · publisher" when known,
+  the star rating when there is one, the played line (or "Never played"), "Play" and the favorite
+  button; then "Save states", Achievements (when on), "Settings for this game" (Core, Shader,
+  Cheats) and "Playlists". 2: "Game Info" has the "Look up on ScreenScraper" row, the "Title"
+  group (Title, File name with "Use file name", Rating) and the metadata fields; "ROM Hack" the
+  base game, hack author, hack version and base ROM version; "Artwork" the "Cover" group and, on a
+  cartridge console, the "Cartridge" group; "File" the path, size, CRC32, MD5, last played, "Show in
+  file manager", "Rename…" and "Delete ROM…"; "Notes" a text box. No tab pushes a page with a back arrow
+  (the "Metadata" page of issue 1072 is gone). 3: the dialog closes at once, nothing asked.
+- **Check:** the screenshots show the above; suite file `tests/test_game_details.py`
+  (`TheTabsTests`, `TheSummaryTests`, `TheGameInfoTests`, `TheFileTabTests`, `TheArtworkTabTests`).
+
+### RT-1400 — The game menu starts with "Game details…" and has no artwork or color rows
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library, in the cartridge view of "Game Boy".
+- **Steps:**
+  1. Right-click a game; `make devbox-shot OUT=$SCRATCH/rt1400-1.png WIN=1`; press `Escape`.
+  2. Ctrl+click three games; right-click one of them; `make devbox-shot`; press `Escape`.
+  3. Right-click a game outside the selection; `make devbox-shot`; press `Escape`; clear the
+     selection.
+- **Expected:** 1: the first row is "Game details…"; there is no "Metadata…", no "Sync cover…" or
+  "Sync label…", no "Cover image" / "Label image" submenu and no "Cartridge color" submenu
+  (they live in the details' "Game Info" and "Artwork" tabs). Favorite, Load state, Core, Shader,
+  the collection rows, Share, "Show in file manager", "Rename…" and "Delete ROM…" are still there. 2: the
+  first row reads "Edit metadata of 3 games…" and opens the bulk editor (RT-1299). 3: the first
+  row is "Game details…" again, for that one game.
+- **Check:** the screenshots show the above; suite file `tests/test_rom_context.py`
+  (`TheRowsACardOffersTests`: `test_with_the_details_the_artwork_rows_leave_the_menu`,
+  `test_a_multi_selection_edits_every_game_s_metadata`; `CartridgeColorLeftTheMenuTests`,
+  `TheDetailsRowTests`).
+- **Restore:** none (nothing is picked).
+
+### RT-1401 — A display title names the game everywhere without renaming the file
+- **Area:** Game details
+- **Mode:** MANUAL
+- **Preconditions:** A throwaway game, e.g. `<roms>/GB/Test Game (USA).gb`, with no title stored.
+- **Steps:**
+  1. Open its "Game details…" ▸ "Game Info"; read "Title" and "File name".
+  2. Type `Zelda Test` in "Title"; press "Save".
+  3. Look at the card in the cover grid and in the Table (sorted by title); press Ctrl+F and type
+     "zelda"; open the game in Big Picture (F11) and read its page; leave Big Picture.
+  4. `ls <roms>/GB/`.
+  5. Back in "Game Info", click "Use file name"; press "Save".
+- **Expected:** 1: "Title" is prefilled with the file's name ("Test Game (USA)") and "File name"
+  shows the same. 2: the Save bar goes; `~/.openemux/game_metadata.json` holds `"title": "Zelda
+  Test"` under the ROM's path. 3: the card, the Table row, the search result, the sort position
+  and the Big Picture page all say "Zelda Test". 4: the file is still `Test Game (USA).gb`.
+  5: the game is "Test Game (USA)" everywhere again and the `title` key is gone.
+- **Check:** human only; the logic is in `tests/test_game_metadata.py` (`DisplayTitleTests`),
+  `tests/test_metadata_ui.py` (`test_a_display_title_renames_the_card_and_moves_it`),
+  `tests/test_library_view.py` (`test_a_display_title_moves_a_game_in_every_order`),
+  `tests/test_bigpicture_details.py` (`test_a_display_title_names_the_game_and_its_crumbs`),
+  `tests/test_game_details.py` (`test_a_display_title_names_the_game`,
+  `test_use_file_name_takes_the_title_away`).
+- **Restore:** step 5.
+
+### RT-1402 — A rating shows as stars in the Summary and in a sortable Table column
+- **Area:** Game details
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Three games of one console: one rated 5, one rated 2, one unrated; the
+  Table view.
+- **Steps:**
+  1. Open the 2-star game's details ▸ "Game Info"; click the fourth star in "Rating"; "Save";
+     open "Summary".
+  2. Click the "Rating" row's clear button; "Save".
+  3. In the Table, tick "Columns" ▸ "Rating"; click the "Rating" header.
+- **Expected:** 1: four filled stars in the row; the Summary shows four stars;
+  `game_metadata.json` holds `"rating": "4"` (only "1" to "5" are ever stored). 2: "No rating",
+  the key is gone and the Summary shows no stars. 3: a "Rating" column with stars (read aloud as
+  "N of 5 stars"); the sort puts the best rated first and the unrated games last, whichever
+  direction.
+- **Check:** `tests/test_game_details.py` (`test_the_rating_row`), `tests/test_game_metadata.py`
+  (`test_a_rating_is_one_to_five_or_nothing`, `test_rating_stars`), `tests/test_metadata_ui.py`
+  (`test_the_rating_column_draws_stars_and_speaks_words`), `tests/test_library_view.py`
+  (`test_ratings_sort_best_first_and_unrated_last`).
+
+### RT-1403 — Unsaved edits ask before the details close
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library.
+- **Steps:**
+  1. Open a game's details ▸ "Game Info"; type `Test` in "Genre". `make devbox-shot`.
+  2. Press `Escape`. `make devbox-shot`. Click "Cancel".
+  3. Click the dialog's close button; click "Discard".
+  4. Open the same game's details again ▸ "Game Info".
+- **Expected:** 1: a bottom bar with "Unsaved changes", "Revert" and "Save" appears. 2: "Discard
+  changes?" ("What you changed in this game's details has not been saved.") with "Cancel",
+  "Discard" and "Save"; "Cancel" leaves the dialog open with `Test` still typed. 3: the same
+  question; "Discard" closes it. 4: "Genre" is empty — nothing was saved. The same question comes
+  from the pad's back button, "Play", "Load" on a state, "Rename…", "Delete ROM…" and a new
+  playlist; with nothing edited each of them acts at once. Core, Shader, playlist, favorite and
+  artwork actions never set the bar: they act at once, as before.
+- **Check:** the screenshots show the above; `tests/test_game_details.py` (`TheWayOutTests`,
+  `test_an_edit_shows_the_save_bar_and_save_keeps_it`).
+- **Restore:** none (the edit is discarded in step 3).
+
+### RT-1404 — The cartridge color is staged with a live preview and kept by Save
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library, a Game Boy game on the console's
+  default shell, the cartridge view.
+- **Steps:**
+  1. Open the game's details ▸ "Artwork". `make devbox-shot`.
+  2. Pick "Red" in "Cartridge color". `make devbox-shot` (the card in the grid behind included).
+  3. Click "Revert"; pick "Red" again; click "Save". `make devbox-shot`.
+- **Expected:** 1: a "Cartridge" group with the cartridge preview, the "Cartridge color" row (the
+  console default, the named colors and the color button "Pick a custom color"), and the label
+  rows "Choose cartridge label image", "Sync label…", "Manage label…", "Remove cartridge label
+  image". 2: the preview turns red at once and the Save bar appears; the card in the grid is still
+  the default shell. 3: "Revert" brings the preview and the row back to the default; after "Save"
+  the card in the grid is red and `cartridge_colors.config` has a `rom_overrides` entry for it. A
+  console with one shell has no color row; a disc console has no "Cartridge" group.
+- **Check:** the screenshots show the above; `tests/test_game_details.py`
+  (`test_the_color_is_staged_previewed_and_kept_by_save`, `test_revert_puts_the_stored_color_back`,
+  `test_the_preview_renders_the_staged_color`, `test_one_shell_color_means_no_color_row`,
+  `test_no_cartridge_group_where_no_cartridge_is_drawn`).
+- **Restore:** set "Cartridge color" back to the console default and press "Save"; the
+  `rom_overrides` entry is gone.
+
+### RT-1405 — Syncing asks before replacing art the user chose, never over synced art
+- **Area:** Game details
+- **Mode:** MANUAL
+- **Preconditions:** Network and ScreenScraper or the libretro thumbnails reachable; game A with a
+  cover chosen by hand ("Choose cover image"), game B with a synced cover, game C with none; on a
+  cartridge console, game D with a label chosen by hand.
+- **Steps:**
+  1. A's details ▸ "Artwork": read the source line under "Cover"; click "Sync cover…"; click
+     "Cancel"; click it again and "Replace".
+  2. B's details ▸ "Artwork" ▸ "Sync cover…"; then C's.
+  3. D's details ▸ "Artwork" ▸ "Sync label…".
+- **Expected:** 1: the source line reads "Chosen by you"; "Replace the cover you chose?" is asked
+  first, "Cancel" keeps the cover, "Replace" syncs and the line turns to "Synced". A cover found
+  next to the game ("From your folder") asks the same. 2: both sync at once with no question.
+  3: "Replace the label you chose?" first. Before issue 1082 one misclick on the menu's "Sync
+  label" replaced a chosen label without asking.
+- **Check:** human only (network); `tests/test_game_details.py` (`TheSyncQuestionTests`,
+  `test_the_cover_group_says_where_the_cover_came_from`), `tests/test_artwork_sources.py`
+  (`UserChoiceTests`).
+- **Restore:** choose game A's and D's original images again ("Choose cover image" / "Choose
+  cartridge label image") from a copy made before step 1.
+
+### RT-1406 — Look Up fills empty fields at once and asks only over what was typed
+- **Area:** Game details
+- **Mode:** AUTO-SUITE
+- **Preconditions:** ScreenScraper on with an account; a known game with "Developer" typed as
+  "Mine" in "Game Info" and the other fields empty.
+- **Steps:**
+  1. Clear "Developer"; click "Look Up Again".
+  2. Type "Mine" in "Developer" and a title of your own in "Title"; click "Look Up Again"; click
+     "Keep mine"; click it again and "Replace".
+- **Expected:** 1: no question; every empty field ScreenScraper knows is filled in the form and
+  the Save bar appears; nothing is written until "Save". 2: "Replace what you typed?" ("ScreenScraper
+  has other values for <N> fields you filled in…", counting only the fields that differ); "Keep mine" keeps "Mine" and fills the empty
+  ones; "Replace" puts ScreenScraper's developer in. The "Title" is never touched by a lookup.
+- **Check:** `tests/test_game_details.py` (`TheLookupTests`:
+  `test_a_lookup_fills_empty_fields_without_asking`,
+  `test_a_lookup_asks_before_replacing_what_was_typed`); the live request is RT-1284/RT-1285.
+
+### RT-1407 — In a narrow window the tabs move to a bar at the bottom
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library.
+- **Steps:**
+  1. `make devbox-res RES=520x900`; open a game's details. `make devbox-shot OUT=$SCRATCH/rt1407-1.png`.
+  2. Type a letter in "Game Info" ▸ "Genre". `make devbox-shot`. Press "Revert".
+  3. `make devbox-res RES=1600x1000` (or the size the devbox had). `make devbox-shot`.
+- **Expected:** 1: under 720 px wide the six tabs sit in a switcher bar at the bottom and the game's
+  title moves to the header; nothing is cut off and there is no horizontal scroll. 2: the Save bar
+  shows above the tab bar, both usable. 3: the tabs go back to the header.
+- **Check:** the screenshots show the above; `tests/test_game_details.py`
+  (`test_a_display_title_names_the_game`, which reads the narrow header title).
+- **Restore:** step 3.
+
+### RT-1408 — A game with no cover shows a placeholder box; cairo draws the cover flat
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library (no covers), and one game given a cover
+  for the second step (RT-365's PNG).
+- **Steps:**
+  1. Open the details of a game with no cover. `make devbox-shot`.
+  2. Open the details of the game with the cover. `make devbox-shot`.
+  3. Restart the app with `GSK_RENDERER=cairo` and repeat step 2.
+- **Expected:** 1: the Summary shows a flat, dimmed image icon where the box would be, never an
+  empty gap or a broken image. 2: the cover drawn as a box turned a little, its spine showing,
+  keeping its shape. 3: the same cover, flat, with no 3D box (the cairo renderer cannot draw it).
+- **Check:** the screenshots show the above; `tests/test_box_art.py`
+  (`test_renders_3d_is_every_renderer_but_cairo`, `test_it_draws_in_3d_flat_or_not_at_all`),
+  `tests/test_game_details.py` (`test_without_a_cover_a_placeholder_stands_in`,
+  `test_with_a_cover_the_box_shows_it`).
+- **Restore:** restart the app without `GSK_RENDERER`; delete the PNG.
+
+### RT-1409 — An AI agent opens a game's details on a tab
+- **Area:** AI agents (MCP)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Allow AI agents to control OpenEmux" on, an MCP client connected.
+- **Steps:**
+  1. Ask the agent to show a game's artwork.
+  2. Ask it to give the game the title "My Game" and four stars.
+  3. Turn Big Picture on and ask again for step 1.
+- **Expected:** 1: `show_game_details` is called with `game` and `tab: "artwork"`; the details
+  open on the "Artwork" tab and the answer is `{"showing": <game>, "tab": "artwork"}`. The tabs are
+  `summary`, `info`, `hack`, `artwork`, `file` and `notes`. 2: `set_metadata` with `title` and
+  `rating`; an open details dialog shows both at once. 3: refused, the answer naming Big Picture.
+- **Check:** `tests/test_agent_actions.py` (`test_showing_a_games_details_on_a_tab`,
+  `test_a_display_title_and_a_rating`); `docs/MCP.md` lists `show_game_details` as "Show a game's
+  details".
+- **Restore:** `set_metadata` with an empty `title` and `rating`.

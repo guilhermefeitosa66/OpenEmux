@@ -102,6 +102,40 @@ class PruneRuntimeFilesTests(unittest.TestCase):
             self.assertEqual(prune_runtime_files(Path(tmp) / "nope"), 0)
 
 
+class PruneCheatDirectoriesTests(unittest.TestCase):
+    """A launch's cheat directory goes with the rest of it (issue 1042)."""
+
+    def test_an_old_launchs_cheat_directory_is_removed_whole(self):
+        with TemporaryDirectory() as tmp:
+            runtime = Path(tmp)
+            old = runtime / "cheats_sfc_20200101120000"
+            (old / "Snes9x").mkdir(parents=True)
+            (old / "Snes9x" / "game.cht").write_text("cheats = 0\n")
+            recent = runtime / "cheats_sfc_20200201120000"
+            recent.mkdir()
+            stamp = time.time() - 90 * 86400
+            for path in (old, recent):
+                os.utime(path, (stamp, stamp))
+
+            removed = prune_runtime_files(runtime, max_age_days=7, keep_launches=1)
+
+            self.assertEqual(removed, 1)
+            self.assertFalse(old.exists())
+            self.assertTrue(recent.exists())
+
+    def test_a_directory_that_cannot_go_is_kept(self):
+        with TemporaryDirectory() as tmp:
+            runtime = Path(tmp)
+            old = runtime / "cheats_sfc_20200101120000"
+            old.mkdir()
+            stamp = time.time() - 90 * 86400
+            os.utime(old, (stamp, stamp))
+            with mock.patch("openemux.core.housekeeping.shutil.rmtree", side_effect=OSError("busy")):
+                removed = prune_runtime_files(runtime, max_age_days=7, keep_launches=0)
+            self.assertEqual(removed, 0)
+            self.assertTrue(old.exists())
+
+
 class PruneBuildbotCacheTests(unittest.TestCase):
     def test_removes_every_leftover_archive(self):
         with TemporaryDirectory() as tmp:

@@ -221,6 +221,44 @@ class ThemeModelTests(unittest.TestCase):
         self.assertFalse(theme.is_changed("window_bg"))
         self.assertEqual(len(theme.effective_values()), len(THEME_KEYS))
 
+    def test_the_alternate_row_follows_the_library_until_picked(self):
+        # Issue 1059: left alone, it is derived from the effective library.
+        dark = Theme("t", "T", "dark")
+        self.assertEqual(dark.effective("row_alt_bg"), KEYS_BY_NAME["row_alt_bg"].dark)
+        light = Theme("t", "T", "light")
+        self.assertEqual(light.effective("row_alt_bg"), KEYS_BY_NAME["row_alt_bg"].light)
+        self.assertEqual(Theme("t", "T", "dark", {"library_bg": "#000000"}).effective("row_alt_bg"),
+                         "#0d0d0d")
+        picked = Theme("t", "T", "dark", {"library_bg": "#000000", "row_alt_bg": "#123456"})
+        self.assertEqual(picked.effective("row_alt_bg"), "#123456")
+        self.assertEqual(picked.effective_values()["row_alt_bg"], "#123456")
+
+    def test_the_derived_row_is_a_small_shift_toward_the_other_end(self):
+        self.assertEqual(custom_themes.derived_row_alt("#ffffff"), "#f5f5f5")
+        self.assertEqual(custom_themes.derived_row_alt("#1e1e1e"), "#292929")
+        for library in ("#ffffff", "#fff7fa", "#1e1e1e", "#0d0221", "#808080"):
+            ratio = contrast_ratio(library, custom_themes.derived_row_alt(library))
+            self.assertTrue(1.0 < ratio < 1.3, (library, ratio))
+
+    def test_text_on_a_bad_stripe_warns(self):
+        problems = contrast_problems(Theme("t", "T", "dark", {"row_alt_bg": "#d0d0d0"}))
+        self.assertIn(("text_primary", "row_alt_bg"), [(fg, bg) for fg, bg, _r in problems])
+
+    def test_text_on_the_stripe_over_a_picture_is_checked_on_the_blend(self):
+        # A white stripe at 50% over a black picture is mid gray: white text
+        # reads on black, but not on that blend.
+        theme = Theme("t", "T", "dark", {"text_primary": "#ffffff", "row_alt_bg": "#ffffff",
+                                         "library_image": "images/library.png"})
+        problems = contrast_problems(theme, {"library": "#000000"})
+        pairs = [(fg, bg) for fg, bg, _r in problems]
+        self.assertIn(("text_primary", "row_alt_bg"), pairs)
+        self.assertNotIn(("text_primary", "library_image"), pairs)
+        # A dark stripe over the same picture is fine.
+        theme.values["row_alt_bg"] = "#202020"
+        theme.values["text_secondary"] = "#ffffff"
+        problems = contrast_problems(theme, {"library": "#000000"})
+        self.assertNotIn("row_alt_bg", [bg for _fg, bg, _r in problems])
+
     def test_copy_does_not_share_values(self):
         theme = Theme("t", "T", "light", {"card_bg": "#101010"})
         other = theme.copy(name="U")

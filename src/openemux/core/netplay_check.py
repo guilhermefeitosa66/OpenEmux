@@ -1,0 +1,324 @@
+"""The check before two players connect (issue 1075).
+
+RetroArch only *warns* when the two players run different files -- and
+OpenEmux hides that warning -- so a session on two different dumps starts
+and desyncs. Before RetroArch connects, the host's OpenEmux and the joiner's
+talk over this small channel, on the port right above RetroArch's:
+
+1. host -> joiner  ``{"hello": 1, "nonce": <hex>}``
+2. joiner -> host  ``{"proof": HMAC-SHA256(code, nonce)}`` -- the code is not
+   sent as such, and a wrong one is told apart from an unreachable host. It
+   is no secret from someone recording the network, though: six characters
+   can be found from a nonce and its proof by trying them all. That is
+   accepted for a session on one's own network, whose slot is taken by the
+   first player in (``netplay_max_connections`` is 1);
+3. host -> joiner  ``{"offer": {"game": {...}, "core": {...}, "nick": ...}}``
+   or ``{"error": "wrong_code"}``;
+4. joiner -> host  ``{"status": "ready" | <reason>, "nick": ...}`` -- the
+   joiner found the same file and the same core, or says why not;
+5. on ``ready`` the host starts its game, waits until RetroArch listens, and
+   answers ``{"go": <netplay port>}`` (or ``{"error": ...}``); the joiner then
+   starts its own game, connecting.
+
+One JSON object per line, each line bounded, every read with a timeout. The
+server only runs while the host's dialog is open, answers one joiner at a
+time, and stops answering after ``MAX_FAILED_PROOFS`` wrong codes.
+
+Plain sockets and threads, no GTK: the UI hands in callbacks and is called
+back from the server's thread.
+"""
+
+import hashlib
+import hmac
+import json
+import logging
+import secrets
+import socket
+import threading
+
+from openemux.core import netplay
+
+logger = logging.getLogger(__name__)
+
+PROTOCOL = 1
+MAX_LINE = 8192
+IO_TIMEOUT = 10.0
+#: How long the host waits for the joiner's verdict: the joiner may hash
+#: several files of the same size first.
+JUDGE_TIMEOUT = 120.0
+#: How long the joiner waits for "go": the host's game has to start first,
+#: which the host allows ``HOST_START_TIMEOUT`` plus the wait for its port
+#: (``wait_listening``, 30 to 60 s) -- this has to outlast both.
+GO_TIMEOUT = 200.0
+MAX_FAILED_PROOFS = 20
+
+READY = "ready"
+CORE_MISSING = "core_missing"
+CORE_VERSION = "core_version"
+JOINER_STATUSES = (READY, netplay.MISSING_GAME, netplay.DIFFERENT_GAME, CORE_MISSING, CORE_VERSION)
+
+#: The joiner's errors, as the UI names them.
+UNREACHABLE = "unreachable"
+WRONG_CODE = "wrong_code"
+HOST_FAILED = "host_failed"
+PROTOCOL_ERROR = "protocol_error"
+
+
+class CheckError(Exception):
+    """The check could not finish; ``code`` is one of the errors above."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def proof_for(code, nonce):
+    """The joiner's answer to the host's ``nonce``, keyed by the typed code."""
+    key = netplay.normalize_code(code).encode("utf-8")
+    return hmac.new(key, str(nonce).encode("ascii", "replace"), hashlib.sha256).hexdigest()
+
+
+class _Line:
+    """Reads bounded newline-terminated JSON objects from a socket."""
+
+    def __init__(self, sock):
+        self.sock = sock
+        self._buffer = b""
+
+    def send(self, obj):
+        self.sock.sendall(json.dumps(obj).encode("utf-8") + b"\n")
+
+    def receive(self):
+        while b"\n" not in self._buffer:
+            if len(self._buffer) > MAX_LINE:
+                raise CheckError(PROTOCOL_ERROR)
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise CheckError(PROTOCOL_ERROR)
+            self._buffer += chunk
+        line, self._buffer = self._buffer.split(b"\n", 1)
+        if len(line) > MAX_LINE:
+            raise CheckError(PROTOCOL_ERROR)
+        try:
+            value = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise CheckError(PROTOCOL_ERROR) from None
+        if not isinstance(value, dict):
+            raise CheckError(PROTOCOL_ERROR)
+        return value
+
+
+def _listen(port):
+    """A listening socket on every interface, IPv6 too where it can be."""
+    if socket.has_dualstack_ipv6():
+        return socket.create_server(("", port), family=socket.AF_INET6, dualstack_ipv6=True)
+    return socket.create_server(("", port))  # pragma: no cover - no IPv6 on this host
+
+
+class CheckServer:
+    """The host's side, open while it waits for the other player.
+
+    ``offer`` is what a joiner with the right code is told: ``game`` (title,
+    console, sha256, size), ``core`` (filename, name, version) and ``nick``.
+    ``on_joiner(status, nick)`` reports every joiner that got past the code,
+    from the server's thread. ``start_host(nick)`` starts the host's game and
+    returns the netplay port once RetroArch listens, or ``None`` when it could
+    not start; it runs on the server's thread and may block.
+    """
+
+    def __init__(self, offer, code, on_joiner, start_host, port=netplay.CHECK_PORT,
+                 listen=_listen, nonce=lambda: secrets.token_hex(16)):
+        self.offer = offer
+        self.code = code
+        self.on_joiner = on_joiner
+        self.start_host = start_host
+        self.port = port
+        self._listen = listen
+        self._nonce = nonce
+        self._sock = None
+        self._thread = None
+        self._stopped = threading.Event()
+        self.failed_proofs = 0
+        self.started = False
+
+    def start(self):
+        """Open the port; raises ``OSError`` when it is taken."""
+        self._sock = self._listen(self.port)
+        self._sock.settimeout(0.5)
+        self._thread = threading.Thread(target=self._serve, name="openemux-netplay-check", daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._stopped.set()
+        sock, self._sock = self._sock, None
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:  # pragma: no cover - close on a listening socket
+                pass
+
+    def _serve(self):
+        while not self._stopped.is_set():
+            sock = self._sock
+            if sock is None:
+                return
+            try:
+                conn, _addr = sock.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                return
+            with conn:
+                conn.settimeout(IO_TIMEOUT)
+                try:
+                    self.handle(_Line(conn))
+                except (CheckError, OSError) as exc:
+                    logger.info("netplay check: a joiner dropped: %s", exc)
+            if self.started:
+                # One session per dialog: the game is up, nobody else joins.
+                return
+
+    def handle(self, line):
+        """One joiner, start to finish."""
+        if self.failed_proofs >= MAX_FAILED_PROOFS:
+            line.send({"error": WRONG_CODE})
+            return
+        nonce = self._nonce()
+        line.send({"hello": PROTOCOL, "nonce": nonce})
+        answer = line.receive()
+        expected = proof_for(self.code, nonce)
+        if not hmac.compare_digest(str(answer.get("proof", "")), expected):
+            self.failed_proofs += 1
+            line.send({"error": WRONG_CODE})
+            return
+        line.send({"offer": self.offer})
+        line.sock.settimeout(JUDGE_TIMEOUT)
+        reply = line.receive()
+        status = reply.get("status")
+        nick = netplay.clean_nick(reply.get("nick"))
+        if status not in JOINER_STATUSES:
+            raise CheckError(PROTOCOL_ERROR)
+        self.on_joiner(status, nick)
+        if status != READY:
+            return
+        port = self.start_host(nick)
+        if not port:
+            line.send({"error": HOST_FAILED})
+            return
+        self.started = True
+        line.send({"go": int(port)})
+
+
+def check_host(address, code, judge, port=netplay.CHECK_PORT, nick="",
+               connect=socket.create_connection):
+    """The joiner's side: ``(offer, go_port)`` or a ``CheckError``.
+
+    ``judge(offer)`` looks at the host's game and core and returns the
+    joiner's status; anything but ``READY`` ends the check with that status
+    as the error's code, after telling the host.
+    """
+    try:
+        sock = connect((address, port), timeout=IO_TIMEOUT)
+    except OSError:
+        raise CheckError(UNREACHABLE) from None
+    with sock:
+        sock.settimeout(IO_TIMEOUT)
+        line = _Line(sock)
+        try:
+            hello = line.receive()
+            if hello.get("error") == WRONG_CODE:
+                raise CheckError(WRONG_CODE)
+            if hello.get("hello") != PROTOCOL or "nonce" not in hello:
+                raise CheckError(PROTOCOL_ERROR)
+            line.send({"proof": proof_for(code, hello["nonce"])})
+            answer = line.receive()
+            if answer.get("error") == WRONG_CODE:
+                raise CheckError(WRONG_CODE)
+            offer = answer.get("offer")
+            if not _valid_offer(offer):
+                raise CheckError(PROTOCOL_ERROR)
+            sock.settimeout(JUDGE_TIMEOUT)
+            status = judge(offer)
+            sock.settimeout(IO_TIMEOUT)
+            line.send({"status": status, "nick": nick})
+            if status != READY:
+                raise CheckError(status)
+            sock.settimeout(GO_TIMEOUT)
+            final = line.receive()
+        except OSError:
+            # A timeout included: the host went quiet mid-check.
+            raise CheckError(UNREACHABLE) from None
+    go = final.get("go")
+    if isinstance(go, int) and not isinstance(go, bool) and 0 < go < 65536:
+        return offer, go
+    if final.get("error") == HOST_FAILED:
+        raise CheckError(HOST_FAILED)
+    raise CheckError(PROTOCOL_ERROR)
+
+
+def _valid_offer(offer):
+    if not isinstance(offer, dict):
+        return False
+    game, core = offer.get("game"), offer.get("core")
+    if not isinstance(game, dict) or not isinstance(core, dict):
+        return False
+    sha = game.get("sha256")
+    if not isinstance(sha, str) or len(sha) != 64:
+        return False
+    try:
+        int(sha, 16)
+    except ValueError:
+        return False
+    size = game.get("size")
+    if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+        return False
+    if not isinstance(game.get("console"), str) or not isinstance(core.get("filename"), str):
+        return False
+    return all(isinstance(core.get(key, ""), str) for key in ("name", "version")) and \
+        isinstance(game.get("title", ""), str)
+
+
+def judge_offer(offer, roms, catalog, find=netplay.find_matching_rom):
+    """The joiner's verdict on the host's offer: ``(status, rom)``.
+
+    ``roms`` are the joiner's games of that console, ``catalog`` its
+    ``CoreCatalog``. The core has to be the same file, installed, with the
+    same ``.info`` name and version (both unknown counts as the same).
+    """
+    game, core = offer["game"], offer["core"]
+    rom, reason = find(roms, game["sha256"], game["size"], game.get("title", ""))
+    if rom is None:
+        return reason, None
+    # The joiner's own file of that core: ``.so`` and ``.dll`` alike.
+    filename = netplay.local_core_filename(core["filename"])
+    if not netplay.core_allowed(game["console"], filename) or not catalog.is_installed(filename):
+        return CORE_MISSING, rom
+    name, version = catalog.identity_for(filename)
+    if (name or "") != core.get("name", "") or (version or "") != core.get("version", ""):
+        return CORE_VERSION, rom
+    return READY, rom
+
+
+def wait_listening(port, attempts=60, delay=0.5, connect=socket.create_connection, sleep=None,
+                   stopped=None):
+    """Does something accept on ``127.0.0.1:port`` within ``attempts * delay`` seconds?
+
+    The host's RetroArch takes a moment to load the core and open its port;
+    the joiner must not be told to connect before. The probe connection is
+    closed at once; RetroArch logs it as a client that hung up before joining,
+    which the log watcher ignores.
+    """
+    import time
+
+    sleep = sleep or time.sleep
+    for _ in range(attempts):
+        if stopped is not None and stopped():
+            return False
+        try:
+            probe = connect(("127.0.0.1", port), timeout=delay)
+        except OSError:
+            sleep(delay)
+            continue
+        probe.close()
+        return True
+    return False

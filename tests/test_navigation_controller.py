@@ -533,6 +533,31 @@ class ActivatingAndMenusTests(_NavigationCase):
             self.nav._cmd_close_dialog()
         close.assert_called_once()
 
+    def test_b_on_a_pushed_page_goes_back_before_closing(self):
+        # Issue 1040: the details' "See All" page is pushed inside the dialog.
+        dialog = Adw.Dialog()
+        pages = Adw.NavigationView()
+        button = Gtk.Button(label="ok")
+        root_button = Gtk.Button(label="root")
+        pages.add(Adw.NavigationPage(title="root", child=root_button))
+        dialog.set_child(pages)
+        self.show()
+        dialog.present(self.win)
+        self.pump()
+        self.addCleanup(dialog.force_close)
+        pages.push(Adw.NavigationPage(title="list", child=button))
+        self.pump()
+        self.focus_on(button)
+        with mock.patch.object(dialog, "close") as close, mock.patch.object(
+            navigation_module.GLib, "idle_add"
+        ):
+            self.nav._cmd_close_dialog()
+            close.assert_not_called()
+            self.assertEqual(pages.get_visible_page().get_title(), "root")
+            self.focus_on(root_button)
+            self.nav._cmd_close_dialog()
+        close.assert_called_once()
+
     def test_closing_a_dialog_when_none_is_open_does_nothing(self):
         self.focus_on(None)
         self.nav._cmd_close_dialog()

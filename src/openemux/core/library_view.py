@@ -6,11 +6,18 @@ is the vocabulary (which modes exist, which one a config means) and the sizing
 each mode implies.
 """
 
+import math
+
+from openemux.core.game_metadata import TABLE_FIELDS
+from openemux.core.library_search import fold
+
 #: Full box art on a card, laid out on a grid.
 VIEW_MODE_COVER = "cover"
 #: The same grid, with each game drawn inside its console's cartridge.
 VIEW_MODE_CARTRIDGE = "cartridge"
-#: One game per row: a small thumbnail, the title and the console.
+#: One game per row: a small thumbnail, the title and the console, then the
+#: metadata columns the user picked. Shown as "Table" since issue 1023; the
+#: id stays "list", so no config needs migrating.
 VIEW_MODE_LIST = "list"
 
 #: Presentation order, which is also the order the toolbar lists them in.
@@ -52,6 +59,9 @@ SORT_RECENTLY_PLAYED = "recently_played"
 SORT_RECENTLY_ADDED = "recently_added"
 SORT_FILE_SIZE = "file_size"
 SORT_PLATFORM = "platform"
+#: Most complete first (issue 1026). Offered only while the library shows
+#: achievements; stored, it reads as A-Z when they are off.
+SORT_ACHIEVEMENTS = "achievements"
 
 SORT_ORDERS = (
     SORT_NAME_ASC,
@@ -60,6 +70,7 @@ SORT_ORDERS = (
     SORT_RECENTLY_ADDED,
     SORT_FILE_SIZE,
     SORT_PLATFORM,
+    SORT_ACHIEVEMENTS,
 )
 
 #: A-Z is what the library has always shown.
@@ -71,19 +82,174 @@ SORT_ORDERS_NEEDING_FILE_STAT = (SORT_RECENTLY_ADDED, SORT_FILE_SIZE)
 SORT_ORDERS_NEEDING_HISTORY = (SORT_RECENTLY_PLAYED,)
 
 
+#: A Table column sorts by its field (issue 1023): ``meta_<field>_asc`` or
+#: ``meta_<field>_desc``. Not in ``SORT_ORDERS``, which is the "Sort by"
+#: menu; the column headers set them. A version that does not know them
+#: reads the default instead, so going back to it breaks nothing.
+_META_SORT_PREFIX = "meta_"
+_META_SORT_SUFFIXES = ("_asc", "_desc")
+
+
+def metadata_sort_order(field, descending=False):
+    """The sort order of a Table column."""
+    return f"{_META_SORT_PREFIX}{field}{'_desc' if descending else '_asc'}"
+
+
+def parse_metadata_sort(order):
+    """``(field, descending)`` of a column sort order, or None for any other."""
+    candidate = (order or "").strip().lower()
+    if not candidate.startswith(_META_SORT_PREFIX):
+        return None
+    for suffix in _META_SORT_SUFFIXES:
+        if candidate.endswith(suffix):
+            field = candidate[len(_META_SORT_PREFIX) : -len(suffix)]
+            if field in TABLE_COLUMNS:
+                return field, suffix == "_desc"
+    return None
+
+
 def normalize_sort_order(value):
-    """Coerce a stored/typed value to one of ``SORT_ORDERS``."""
+    """Coerce a stored/typed value to one of ``SORT_ORDERS`` or a column's."""
     candidate = (value or "").strip().lower()
-    if candidate in SORT_ORDERS:
+    if candidate in SORT_ORDERS or parse_metadata_sort(candidate):
         return candidate
     return DEFAULT_SORT_ORDER
 
 
-def _title(rom):
-    return (rom.get("name") or "").casefold()
+#: The Table column of RetroAchievements progress (issue 1026): not a
+#: metadata field, its cells come from the achievements cache.
+ACHIEVEMENTS_COLUMN = "achievements"
+
+#: Every column the Table can show, in order.
+TABLE_COLUMNS = TABLE_FIELDS + (ACHIEVEMENTS_COLUMN,)
+
+#: How wide each Table column is, in characters (issue 1023). Fixed, so the
+#: header and every row line up without measuring each other.
+TABLE_COLUMN_CHARS = {
+    "rating": 7,
+    "subtitle": 16,
+    "genre": 12,
+    "series": 14,
+    "players": 6,
+    "version": 8,
+    "region": 12,
+    "languages": 10,
+    "developer": 16,
+    "publisher": 16,
+    "release_date": 12,
+    "product_code": 14,
+    "base_game": 16,
+    "hack_author": 14,
+    "hack_version": 8,
+    "base_rom_version": 8,
+    ACHIEVEMENTS_COLUMN: 14,
+}
 
 
-def sort_roms(roms, order, file_stat=None, last_played=None):
+#: The favourite star and the menu button that end a Table row, in pixels:
+#: a row with columns keeps them this wide whether the menu button shows (on
+#: hover) or not, and the header leaves the same room, so nothing shifts.
+TABLE_BADGES_WIDTH = 76
+
+
+#: The columns a Table shows before the user picks any: the maintainer's own
+#: choice (2026-12-03). A config that has the key keeps what it says, even an
+#: empty list; only one without it starts here.
+DEFAULT_TABLE_COLUMNS = (
+    "genre",
+    "series",
+    "players",
+    "version",
+    "region",
+    "languages",
+    "developer",
+    "publisher",
+    "release_date",
+    "product_code",
+    ACHIEVEMENTS_COLUMN,
+)
+
+
+def normalize_table_columns(value):
+    """The Table's visible columns: known fields, no repeats, field order.
+
+    Title is not among them: it is always shown and cannot be hidden.
+    """
+    if not isinstance(value, (list, tuple)):
+        return []
+    wanted = {str(item) for item in value}
+    return [field for field in TABLE_COLUMNS if field in wanted]
+
+
+#: What the Table's art column shows (issue 1039): the game's cover, its
+#: cartridge (each game's own console shell, the cover where none is drawn),
+#: or nothing at all.
+TABLE_ART_COVER = "cover"
+TABLE_ART_CARTRIDGE = "cartridge"
+TABLE_ART_NONE = "none"
+TABLE_ART_MODES = (TABLE_ART_COVER, TABLE_ART_CARTRIDGE, TABLE_ART_NONE)
+#: What a config from before issue 1039 showed: the cover.
+DEFAULT_TABLE_ART = TABLE_ART_COVER
+
+
+def normalize_table_art(value):
+    """The Table's art choice: one of ``TABLE_ART_MODES``, the cover otherwise."""
+    candidate = str(value or "").strip().lower()
+    return candidate if candidate in TABLE_ART_MODES else DEFAULT_TABLE_ART
+
+
+#: The Table's title column, in characters (issue 1039). It is as wide as the
+#: page's longest title, between the floor and the ceiling, so the columns
+#: chosen sit right after the names instead of at the far edge of the row; a
+#: narrow window takes it down to the minimum, ellipsized, before anything
+#: else gives.
+TABLE_TITLE_MIN_CHARS = 10
+TABLE_TITLE_FLOOR_CHARS = 16
+TABLE_TITLE_MAX_CHARS = 40
+
+
+def table_title_chars(names):
+    """How many characters wide a page's title column is drawn."""
+    longest = max((len(str(name or "")) for name in names), default=0)
+    return max(TABLE_TITLE_FLOOR_CHARS, min(TABLE_TITLE_MAX_CHARS, longest))
+
+
+#: The Table's resizable columns (issue 1039): Title and every metadata
+#: column. The art column follows the zoom instead.
+TABLE_TITLE_COLUMN = "title"
+TABLE_RESIZABLE_COLUMNS = (TABLE_TITLE_COLUMN,) + TABLE_COLUMNS
+#: A resized column is never narrower or wider than this, in pixels.
+TABLE_COLUMN_MIN_WIDTH = 48
+TABLE_COLUMN_MAX_WIDTH = 800
+
+
+def clamp_table_width(width):
+    """A dragged width, kept between the minimum and the maximum."""
+    return max(TABLE_COLUMN_MIN_WIDTH, min(TABLE_COLUMN_MAX_WIDTH, int(round(width))))
+
+
+def normalize_table_widths(value):
+    """The widths the user gave columns: ``{column: px}``, known columns only.
+
+    A column left out is drawn at its default width.
+    """
+    if not isinstance(value, dict):
+        return {}
+    widths = {}
+    for column in TABLE_RESIZABLE_COLUMNS:
+        width = value.get(column)
+        if isinstance(width, (int, float)) and not isinstance(width, bool):
+            widths[column] = clamp_table_width(width)
+    return widths
+
+
+def _title(rom, metadata=None):
+    """A game's sort key by name: its display title (issue 1082), else the file's."""
+    title = metadata(rom.get("path", ""), "title") if metadata is not None else ""
+    return (title or rom.get("name") or "").casefold()
+
+
+def sort_roms(roms, order, file_stat=None, last_played=None, metadata=None, achievements=None):
     """Order a page's ROM entries.
 
     ``file_stat(path)`` returns ``(size_bytes, added_epoch)`` and
@@ -91,6 +257,8 @@ def sort_roms(roms, order, file_stat=None, last_played=None):
     pure and testable, and so the caller decides whether hitting the filesystem
     is worth it for the order in use. A missing lookup sorts as 0, which puts
     unknown entries last in the descending orders where they belong.
+    ``achievements(path)`` returns a game's RetroAchievements progress
+    (``.total``, ``.awarded``) or None.
 
     Every order falls back to the title, so games that tie (same size, never
     played, same platform) still come out in a stable, readable sequence rather
@@ -99,17 +267,29 @@ def sort_roms(roms, order, file_stat=None, last_played=None):
     order = normalize_sort_order(order)
     entries = list(roms)
 
+    def title(rom):
+        return _title(rom, metadata)
+
+    column = parse_metadata_sort(order)
+    if column and column[0] == ACHIEVEMENTS_COLUMN:
+        return _sort_by_achievements(entries, column[1], achievements, title=title)
+    if column:
+        return _sort_by_metadata(entries, *column, metadata=metadata)
+
+    if order == SORT_ACHIEVEMENTS:
+        return _sort_by_achievements(entries, True, achievements, title=title)
+
     if order == SORT_NAME_DESC:
-        return sorted(entries, key=_title, reverse=True)
+        return sorted(entries, key=title, reverse=True)
 
     if order == SORT_PLATFORM:
-        return sorted(entries, key=lambda rom: ((rom.get("console") or ""), _title(rom)))
+        return sorted(entries, key=lambda rom: ((rom.get("console") or ""), title(rom)))
 
     if order == SORT_RECENTLY_PLAYED:
         played = last_played or (lambda _path: 0.0)
         return sorted(
             entries,
-            key=lambda rom: (-played(rom.get("path", "")), _title(rom)),
+            key=lambda rom: (-played(rom.get("path", "")), title(rom)),
         )
 
     if order in SORT_ORDERS_NEEDING_FILE_STAT:
@@ -117,10 +297,38 @@ def sort_roms(roms, order, file_stat=None, last_played=None):
         index = 0 if order == SORT_FILE_SIZE else 1
         return sorted(
             entries,
-            key=lambda rom: (-_stat_value(stat, rom.get("path", ""), index), _title(rom)),
+            key=lambda rom: (-_stat_value(stat, rom.get("path", ""), index), title(rom)),
         )
 
-    return sorted(entries, key=_title)
+    return sorted(entries, key=title)
+
+
+def _sort_by_metadata(entries, field, descending, metadata=None):
+    """A Table column's order: by the field, games without a value last in
+    both directions, then by title (``metadata(path, field)`` -> str)."""
+    value = metadata or (lambda _path, _field: "")
+    keyed = sorted(
+        ((fold(value(rom.get("path", ""), field) or ""), rom) for rom in entries),
+        key=lambda item: _title(item[1], metadata),
+    )
+    # Stable: games with the same value stay A to Z by title either way.
+    filled = sorted((item for item in keyed if item[0]), key=lambda item: item[0], reverse=descending)
+    empty = [rom for key, rom in keyed if not key]
+    return [rom for _key, rom in filled] + empty
+
+
+def _sort_by_achievements(entries, descending, achievements=None, title=_title):
+    """By completion, games without achievements last in both directions.
+
+    A game with a set and nothing unlocked counts as 0%, ahead of the games
+    that have no set at all; ties go A to Z by title.
+    """
+    progress_of = achievements or (lambda _path: None)
+    keyed = sorted(((progress_of(rom.get("path", "")), rom) for rom in entries), key=lambda item: title(item[1]))
+    with_set = [item for item in keyed if item[0] is not None and item[0].total]
+    without = [rom for progress, rom in keyed if progress is None or not progress.total]
+    with_set.sort(key=lambda item: item[0].awarded / item[0].total, reverse=descending)
+    return [rom for _progress, rom in with_set] + without
 
 
 def _stat_value(stat, path, index):
@@ -152,6 +360,53 @@ def zoom_step(value, delta):
 def can_zoom(value, delta):
     """False when a step would fall off the end (used to dim the buttons)."""
     return zoom_step(value, delta) != normalize_zoom(value)
+
+
+#: How much scroll makes one zoom step with Ctrl held (issue 1045): a wheel
+#: reports 1.0 per notch, a touchpad reports pixels of finger travel.
+WHEEL_NOTCH = 1.0
+SURFACE_NOTCH = 60.0
+
+#: How far a pinch has to spread (or close) for one zoom step: about the gap
+#: between two neighbouring ``ZOOM_LEVELS``.
+PINCH_STEP_RATIO = 1.25
+
+
+class ScrollZoomAccumulator:
+    """Turn Ctrl+scroll deltas into whole zoom steps (issue 1045).
+
+    A wheel notch is one step; a touchpad sends many small deltas, which add
+    up here until they are worth a notch, so a swipe does not race through
+    every level. Scrolling up (negative ``dy``) zooms in.
+    """
+
+    def __init__(self):
+        self.pending = 0.0
+
+    def reset(self):
+        self.pending = 0.0
+
+    def feed(self, dy, notch):
+        """The signed number of steps ``dy`` completes, the rest kept."""
+        if self.pending * dy < 0:
+            # Turning back starts the count afresh.
+            self.pending = 0.0
+        self.pending += dy
+        steps = _whole(self.pending / notch)
+        self.pending -= steps * notch
+        return -steps
+
+
+def pinch_steps(scale, ratio=PINCH_STEP_RATIO):
+    """The signed whole zoom steps a pinch's cumulative ``scale`` is worth."""
+    if scale <= 0:
+        return 0
+    return _whole(math.log(scale) / math.log(ratio))
+
+
+def _whole(value):
+    """``value`` truncated toward zero, forgiving float dust (ten 0.1s are 1)."""
+    return int(value + math.copysign(1e-9, value))
 
 
 def zoom_percent(value):

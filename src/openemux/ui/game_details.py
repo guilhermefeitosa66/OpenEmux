@@ -1,12 +1,25 @@
-"""The game details dialog: one place for everything about a game (issue 913).
+"""The game details dialog: one place for everything about a game.
 
-Every per-game setting used to live in the card's context menu, fourteen rows
-and five submenus deep, with nowhere to read "this game runs with core X and
-shader Y, was last played Z and has three save states" at a glance. This
-dialog is that place: the cover, the facts, the three overridable settings
-with their scope said out loud and a one-step reset, the save states with
-Load, the artwork actions and the playlists. The popover keeps the quick
-actions; Alt+Return and the gamepad's X open this.
+Issue 913 gave every per-game setting a home outside the context menu; issue
+1082 made it the only one. The dialog is a window with tabs, the way iTunes
+edited a song:
+
+* **Summary**: the game at a glance (its box in 3D, title, year, region,
+  developer and publisher, rating, play time), Play and Favorite, the save
+  states, the achievements, the core/shader/cheats and the collections;
+* **Game Info**, **ROM Hack**, **Notes** and **File** (``game_details_form``);
+* **Artwork**: the cover, the label and the shell color with a live preview
+  of the cartridge (``game_details_artwork``).
+
+What the tabs edit (the metadata and the shell color) is one pending edit:
+an action bar offers Save and Revert while something changed, and every way
+out (closing, Escape, the pad's Ⓑ, Rename, Play...) asks before it is lost.
+What acts at once still does: Play, Favorite, core, shader, collections and
+the art files.
+
+A click on the game, Alt+Return and the gamepad's X open it (issue 1040: the
+details are the game's hub, as on Android), on Summary; the other ways in
+open it on the tab they are about (``tab``).
 """
 
 import logging
@@ -19,116 +32,355 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gtk, Pango
 
-from openemux.core import cartridge_colors, cartridge_render, save_states
-from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
-from openemux.core.scraper import COVER_ART, LABEL_ART, resolve_local_art
+from openemux.core import save_states
+from openemux.core.game_metadata import display_title, rating_stars
+from openemux.core.paths import display_text
+from openemux.core.scraper import COVER_ART, resolve_local_art
 from openemux.core.systems import get_system_display_name
+from openemux.ui.box_art import BoxArt
+from openemux.ui.cheats_dialog import summary as cheats_summary
+from openemux.ui.game_details_artwork import GameDetailsArtwork
+from openemux.ui.game_details_form import GameDetailsForm
 
 logger = logging.getLogger(__name__)
 
-#: The cover in the dialog's hero row.
-COVER_WIDTH, COVER_HEIGHT = 120, 160
 #: A save state's screenshot beside its row.
 THUMBNAIL_SIZE = 64
+#: Under this width the tabs move to a bar at the bottom.
+NARROW_BREAKPOINT = "max-width: 720sp"
+
+#: The tabs, in order: name, title key, icon.
+TABS = (
+    ("summary", "details.tab.summary", "view-reveal-symbolic"),
+    ("info", "details.tab.info", "document-edit-symbolic"),
+    ("hack", "details.tab.hack", "applications-engineering-symbolic"),
+    ("artwork", "details.tab.artwork", "image-x-generic-symbolic"),
+    ("file", "details.tab.file", "folder-symbolic"),
+    ("notes", "details.tab.notes", "text-x-generic-symbolic"),
+)
+TAB_NAMES = tuple(name for name, _key, _icon in TABS)
 
 
-class GameDetailsDialog(Adw.Dialog):
-    def __init__(self, win, rom):
+def release_year(release_date):
+    """The year of a release date as people type it ("2004-09-07", "2004")."""
+    text = (release_date or "").strip()
+    return text[:4] if len(text) >= 4 and text[:4].isdigit() else ""
+
+
+class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
+    def __init__(self, win, rom, tab="summary", lookup_runner=None, render_runner=None):
         super().__init__()
         self.win = win
         self.rom = rom
         self.t = win.t
         self.config = win.config_manager
         self._building = False
+        self._init_form(lookup_runner)
+        self._init_artwork(render_runner)
+        #: The "Discard changes?" question while it is open.
+        self.leave_question = None
         self.set_title(self.t("details.title"))
-        self.set_content_width(560)
-        self.set_content_height(720)
+        self.set_content_width(800)
+        # A floor libadwaita needs for the breakpoint (a phone's width).
+        self.set_size_request(360, 400)
+        self.set_content_height(760)
+        self.connect("closed", self._on_closed)
+        self.connect("close-attempt", lambda _d: self.leave())
+        #: The header's title when the window is too narrow for the tabs.
+        self.narrow_title = Adw.WindowTitle.new("", "")
 
+        # The tabs are the root page; the achievements' full list is pushed
+        # over them, with a back button (issue 1040).
+        self.navigation = Adw.NavigationView()
         toolbar = Adw.ToolbarView()
         # What a custom theme's "Game details" color paints (issue 1011).
         toolbar.add_css_class("game-details-view")
+        self.stack = Adw.ViewStack()
         header = Adw.HeaderBar()
-        header.set_title_widget(
-            Adw.WindowTitle.new(
-                self.t("details.title"), get_system_display_name(rom["console"])
-            )
-        )
+        self.switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
+        header.set_title_widget(self.switcher)
         toolbar.add_top_bar(header)
 
+        self.pages = {
+            "summary": self._build_summary_page(),
+            "info": self._build_info_page(),
+            "hack": self._build_hack_page(),
+            "artwork": self._build_artwork_page(),
+            "file": self._build_file_page(),
+            "notes": self._build_notes_page(),
+        }
+        for name, title_key, icon in TABS:
+            self.stack.add_titled_with_icon(self.pages[name], name, self.t(title_key), icon)
+        toolbar.set_content(self.stack)
+
+        # Narrow: the tabs go to the bottom, the title to the header.
+        self.switcher_bar = Adw.ViewSwitcherBar(stack=self.stack)
+        toolbar.add_bottom_bar(self.switcher_bar)
+        self.save_bar = self._build_save_bar()
+        toolbar.add_bottom_bar(self.save_bar)
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(NARROW_BREAKPOINT))
+        narrow.add_setter(self.switcher_bar, "reveal", True)
+        narrow.add_setter(header, "title-widget", self.narrow_title)
+        self.add_breakpoint(narrow)
+
+        root = Adw.NavigationPage(title=self.t("details.title"), child=toolbar)
+        root.set_tag("details")
+        self.navigation.add(root)
+        self.set_child(self.navigation)
+
+        self._loaded = self._snapshot()
+        self._sync_dirty()
+        # The checksums read the whole file: only once File is looked at.
+        self.stack.connect("notify::visible-child-name", lambda *_a: self._on_tab_shown())
+        self.show_tab(tab)
+        self._on_tab_shown()
+
+    # ----- tabs -----------------------------------------------------------
+    def show_tab(self, name):
+        """Bring tab ``name`` forward; an unknown name shows Summary."""
+        name = name if name in TAB_NAMES else "summary"
+        self.stack.set_visible_child_name(name)
+        return name
+
+    def _on_tab_shown(self):
+        if self.visible_tab() == "file":
+            self.start_hashes()
+
+    def visible_tab(self):
+        return self.stack.get_visible_child_name()
+
+    def navigation_push(self, page):
+        """Show ``page`` over the details, with a way back (issue 1040)."""
+        self.navigation.push(page)
+
+    # ----- the pending edit ---------------------------------------------------
+    def _build_save_bar(self):
+        bar = Gtk.ActionBar()
+        bar.add_css_class("game-details-save-bar")
+        label = Gtk.Label(label=self.t("details.unsaved"))
+        label.add_css_class("dim-label")
+        bar.pack_start(label)
+        self.save_button = Gtk.Button(label=self.t("details.save"))
+        self.save_button.add_css_class("suggested-action")
+        self.save_button.connect("clicked", lambda _b: self.save())
+        bar.pack_end(self.save_button)
+        self.revert_button = Gtk.Button(label=self.t("details.revert"))
+        self.revert_button.connect("clicked", lambda _b: self.revert())
+        bar.pack_end(self.revert_button)
+        return bar
+
+    def _snapshot(self):
+        return self.metadata_values(), self.pending_color()
+
+    def is_dirty(self):
+        """Whether the tabs hold edits Save has not kept (a lookup's included)."""
+        return self._snapshot() != self._loaded
+
+    def _form_changed(self):
+        if self._building or not hasattr(self, "_loaded"):
+            return
+        self._sync_dirty()
+
+    def _sync_dirty(self):
+        dirty = self.is_dirty()
+        self.save_bar.set_revealed(dirty)
+        # libadwaita asks through close-attempt only while this is False.
+        self.set_can_close(not dirty)
+
+    def save(self):
+        """Keep what the user changed in the tabs: the metadata, then the
+        shell color. Only the fields edited since the window opened are
+        written, over what the store holds now, so a lookup or an agent's
+        change made meanwhile to other fields survives the save."""
+        loaded_values, loaded_color = self._loaded
+        values = self.metadata_values()
+        changed = {field: value for field, value in values.items() if value != loaded_values.get(field)}
+        retitled = "title" in changed and changed["title"] != self.store.title(self.path)
+        if changed:
+            merged = self.store.get(self.path)
+            merged.update(changed)
+            self.store.set_fields(self.path, merged)
+        color = self.pending_color()
+        if color != loaded_color and color != self.config.get_rom_cartridge_color_override(self.path):
+            self.win.set_rom_cartridge_color(self.rom, color)
+        logger.info("game details saved: rom=%s", self.rom.get("name"))
+        self.win.metadata.refresh_rom(self.rom, retitled=retitled)
+        self._loaded = self._snapshot()
+        self._sync_dirty()
+        self.refresh_hero()
+
+    def revert(self):
+        """Put the tabs back as the game is stored."""
+        current = self.store.get(self.path)
+        self._building = True
+        try:
+            for field, row in self.rows.items():
+                row.set_text(current.get(field, ""))
+            self.rows["title"].set_text(current.get("title") or self._file_name())
+            self.rating_row.set_rating(current.get("rating", ""))
+            self.notes_view.get_buffer().set_text(current.get("notes", ""))
+            if self.color_row is not None:
+                self._fill_color_row()
+        finally:
+            self._building = False
+        self._schedule_preview()
+        self._loaded = self._snapshot()
+        self._sync_dirty()
+
+    def reload(self):
+        """The game changed outside the dialog (an agent's edit): read it
+        again, unless the user is in the middle of an edit of their own."""
+        if not self.is_dirty():
+            self.revert()
+        else:
+            self._merge_outside_edit()
+        self.refresh_hero()
+        self._sync_artwork()
+        self.refresh_box()
+
+    def _merge_outside_edit(self):
+        """With an edit pending, take the outside change into the fields the
+        user has not touched, and leave theirs as they are."""
+        loaded_values, loaded_color = self._loaded
+        values = self.metadata_values()
+        current = self.store.get(self.path)
+        merged = dict(loaded_values)
+        self._building = True
+        try:
+            for field, value in values.items():
+                if value != loaded_values.get(field):
+                    continue
+                stored = current.get(field, "")
+                self._put_value(field, stored)
+                merged[field] = stored
+        finally:
+            self._building = False
+        color = loaded_color
+        if self.pending_color() == loaded_color:
+            stored = self.config.get_rom_cartridge_color_override(self.path)
+            if self.color_row is not None:
+                self._fill_color_row()
+            color = stored
+        self._loaded = (merged, color)
+        self._sync_dirty()
+
+    def leave(self, then=None):
+        """Close, asking first when the pending edit would be lost; then
+        run ``then`` (Rename, Play, Delete...). Returns the question, if asked."""
+        if self.leave_question is not None:
+            return self.leave_question
+        if not self.is_dirty():
+            self._go(then)
+            return None
+        self.leave_question = dialog = Adw.AlertDialog(
+            heading=self.t("details.discard.heading"),
+            body=self.t("details.discard.body"),
+        )
+        dialog.add_response("cancel", self.t("dialog.cancel"))
+        dialog.add_response("discard", self.t("details.discard.discard"))
+        dialog.add_response("save", self.t("details.save"))
+        dialog.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_response_appearance("save", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("save")
+        dialog.set_close_response("cancel")
+        dialog.connect("response", lambda _d, response: self._on_leave_response(response, then))
+        dialog.present(self)
+        return dialog
+
+    def _on_leave_response(self, response, then):
+        self.leave_question = None
+        if response == "save":
+            self.save()
+        elif response != "discard":
+            return
+        self._go(then)
+
+    def _go(self, then):
+        self.force_close()
+        if then is not None:
+            then()
+
+    # ----- Summary ------------------------------------------------------------
+    def _build_summary_page(self):
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_vexpand(True)
         clamp = Adw.Clamp()
-        clamp.set_maximum_size(560)
+        clamp.set_maximum_size(600)
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
         body.set_margin_top(18)
         body.set_margin_bottom(24)
         body.set_margin_start(18)
         body.set_margin_end(18)
+        self.body = body
         body.append(self._build_hero())
-        self.settings_group = self._build_settings()
-        body.append(self.settings_group)
+        # The save states right under Play: after it, they are what people
+        # look for first (issue 1072).
         self.states_group = self._build_states()
         body.append(self.states_group)
-        body.append(self._build_artwork())
+        # RetroAchievements (issue 1026), only while the library shows them.
+        self.achievements_group = None
+        if self.win.achievements.enabled():
+            from openemux.ui.achievements_section import AchievementsSection
+
+            # Short, so what follows stays in reach; "See All" pushes the
+            # whole list onto a page of its own (issue 1040).
+            self.achievements_group = AchievementsSection(
+                self.win, self.rom, on_see_all=self.navigation_push
+            )
+            body.append(self.achievements_group)
+        self.settings_group = self._build_settings()
+        body.append(self.settings_group)
         self.collections_group = self._build_collections()
         body.append(self.collections_group)
-        body.append(self._build_file_actions())
         clamp.set_child(body)
         scroller.set_child(clamp)
-        toolbar.set_content(scroller)
-        self.set_child(toolbar)
+        return scroller
 
-    # ----- the hero: cover, name, facts, Play -------------------------------
+    def _title(self):
+        return display_text(display_title(self.rom, self.store))
+
+    def _hero_label(self, *css):
+        label = Gtk.Label()
+        label.set_halign(Gtk.Align.START)
+        label.set_xalign(0.0)
+        label.set_wrap(True)
+        label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        for name in css:
+            label.add_css_class(name)
+        return label
+
     def _build_hero(self):
-        rom = self.rom
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
-        self.cover = Gtk.Picture()
-        self.cover.set_size_request(COVER_WIDTH, COVER_HEIGHT)
-        self.cover.set_content_fit(Gtk.ContentFit.CONTAIN)
-        self.cover.set_valign(Gtk.Align.START)
-        art = resolve_local_art(rom, self.win.roms_path, kinds=(COVER_ART, LABEL_ART))
-        if art:
-            self.cover.set_filename(str(art))
-        else:
-            # Nothing on disk: the artwork rows below are the way to one.
-            placeholder = Gtk.Image.new_from_icon_name("image-x-generic-symbolic")
-            placeholder.set_pixel_size(48)
-            placeholder.set_size_request(COVER_WIDTH, COVER_HEIGHT)
-            placeholder.add_css_class("dim-label")
-            self.cover = placeholder
-        row.append(self.cover)
+        # The box in 3D, or a placeholder where there is no cover yet: the
+        # Artwork tab is the way to one.
+        self.box_art = BoxArt()
+        self.box_placeholder = Gtk.Image.new_from_icon_name("image-x-generic-symbolic")
+        self.box_placeholder.set_pixel_size(48)
+        self.box_placeholder.set_size_request(120, 160)
+        self.box_placeholder.add_css_class("dim-label")
+        self.box_placeholder.add_css_class("box-art-placeholder")
+        self.box_stack = Gtk.Stack()
+        self.box_stack.add_named(self.box_art, "box")
+        self.box_stack.add_named(self.box_placeholder, "placeholder")
+        self.box_stack.set_valign(Gtk.Align.CENTER)
+        row.append(self.box_stack)
+        self.refresh_box()
 
         facts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         facts.set_hexpand(True)
         facts.set_valign(Gtk.Align.CENTER)
-        self.name_label = Gtk.Label(label=rom.get("name", ""))
-        self.name_label.add_css_class("title-2")
-        self.name_label.set_halign(Gtk.Align.START)
-        self.name_label.set_wrap(True)
-        self.name_label.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        self.name_label.set_xalign(0.0)
+        self.name_label = self._hero_label("title-2")
         facts.append(self.name_label)
-        console_label = Gtk.Label(label=get_system_display_name(rom["console"]))
-        console_label.add_css_class("dim-label")
-        console_label.set_halign(Gtk.Align.START)
-        facts.append(console_label)
+        self.release_label = self._hero_label("dim-label")
+        facts.append(self.release_label)
+        self.credits_label = self._hero_label()
+        facts.append(self.credits_label)
+        self.rating_label = self._hero_label("rating-stars")
+        facts.append(self.rating_label)
         # When and for how long (issue 910), or that it was never played.
-        self.played_label = Gtk.Label(
-            label=self.win.play_caption(rom) or self.t("details.never_played")
-        )
-        self.played_label.add_css_class("caption")
-        self.played_label.add_css_class("dim-label")
-        self.played_label.set_halign(Gtk.Align.START)
+        self.played_label = self._hero_label("caption", "dim-label")
         facts.append(self.played_label)
-        self.file_label = Gtk.Label(label=str(rom.get("path", "")))
-        self.file_label.add_css_class("caption")
-        self.file_label.add_css_class("dim-label")
-        self.file_label.set_halign(Gtk.Align.START)
-        self.file_label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
-        self.file_label.set_selectable(True)
-        self.file_label.set_tooltip_text(str(rom.get("path", "")))
-        facts.append(self.file_label)
 
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         buttons.set_margin_top(6)
@@ -137,49 +389,88 @@ class GameDetailsDialog(Adw.Dialog):
         self.play_button.add_css_class("pill")
         self.play_button.connect("clicked", self._on_play)
         buttons.append(self.play_button)
-        self.favorite_button = Gtk.Button()
+        # An icon beside the label, like the dialog's other actions: the
+        # star the card and the context menu use (issue 1072).
+        self.favorite_content = Adw.ButtonContent()
+        self.favorite_button = Gtk.Button(child=self.favorite_content)
         self.favorite_button.add_css_class("pill")
         self.favorite_button.connect("clicked", self._on_favorite)
         buttons.append(self.favorite_button)
-        self._sync_favorite()
         facts.append(buttons)
         row.append(facts)
+        self.refresh_hero()
         return row
+
+    def refresh_box(self):
+        """The box from the cover on disk now, or the placeholder."""
+        art = resolve_local_art(self.rom, self.win.roms_path, kinds=(COVER_ART,))
+        shown = art is not None and self.box_art.set_cover(art)
+        self.box_stack.set_visible_child_name("box" if shown else "placeholder")
+
+    def refresh_hero(self):
+        """Read the hero's facts again, after an edit."""
+        rom = self.rom
+        values = self.store.get(self.path)
+        title = self._title()
+        self.name_label.set_label(title)
+        self.narrow_title.set_title(title)
+        parts = [get_system_display_name(rom["console"]), release_year(values.get("release_date"))]
+        parts += [values.get("region", ""), values.get("version", "")]
+        self.release_label.set_label(" · ".join(part for part in parts if part))
+        credits = " · ".join(
+            part for part in (values.get("developer", ""), values.get("publisher", "")) if part
+        )
+        self.credits_label.set_label(credits)
+        self.credits_label.set_visible(bool(credits))
+        rating = values.get("rating", "")
+        self.rating_label.set_label(rating_stars(rating))
+        self.rating_label.set_visible(bool(rating))
+        if rating:
+            self.rating_label.update_property(
+                [Gtk.AccessibleProperty.LABEL], [self.t("details.rating.value", value=rating)]
+            )
+        self.played_label.set_label(self.win.play_caption(rom) or self.t("details.never_played"))
+        self._sync_favorite()
 
     def _sync_favorite(self):
         is_favorite = self.win._is_favorite_rom(self.rom)
         key = "context.favorite.remove" if is_favorite else "context.favorite.add"
-        self.favorite_button.set_label(self.t(key))
+        self.favorite_content.set_label(self.t(key))
+        self.favorite_content.set_icon_name(
+            "starred-symbolic" if is_favorite else "non-starred-symbolic"
+        )
 
     def _on_play(self, _button):
-        self.win.on_launch_game(self.rom)
-        self.close()
+        self.leave(lambda: self.win.on_launch_game(self.rom))
 
     def _on_favorite(self, _button):
         self.win._toggle_favorite_from_ui(self.rom)
         self._sync_favorite()
 
-    # ----- the three per-game settings --------------------------------------
+    # ----- core, shader, cheats -----------------------------------------------
     def _build_settings(self):
         group = Adw.PreferencesGroup(title=self.t("details.group.settings"))
         self.core_row = self._combo_row(group, "context.core", self._on_core_selected)
         self.shader_row = self._combo_row(group, "context.shader", self._on_shader_selected)
-        self.color_row = None
-        if len(cartridge_render.frame_colors_for(self.rom["console"])) >= 2:
-            self.color_row = self._combo_row(
-                group, "context.cartridge_color", self._on_color_selected
-            )
-            if cartridge_render.supports_custom_color(self.rom["console"]):
-                # Any color (issue 983), beside the reset arrow.
-                pick = Gtk.Button.new_from_icon_name("color-select-symbolic")
-                pick.add_css_class("flat")
-                pick.set_valign(Gtk.Align.CENTER)
-                pick.set_tooltip_text(self.t("cartridge_color.dialog.tooltip"))
-                pick.connect("clicked", self._on_pick_color)
-                self.color_row.add_suffix(pick)
-                self.color_row.pick_button = pick
+        # The game's cheats (issue 1042): what is on, and the way to the list.
+        self.cheats_row = Adw.ActionRow(title=self.t("cheats.title"), activatable=True)
+        self.cheats_row.add_prefix(Gtk.Image.new_from_icon_name("applications-games-symbolic"))
+        self.cheats_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        self.cheats_row.connect("activated", lambda _r: self._on_cheats())
+        group.add(self.cheats_row)
+        self._sync_cheats()
         self._sync_settings()
         return group
+
+    def _sync_cheats(self):
+        self.cheats_row.set_subtitle(
+            cheats_summary(self.t, self.config.cheats, self.rom["path"])
+        )
+
+    def _on_cheats(self):
+        dialog = self.win.open_cheats_dialog(self.rom)
+        dialog.connect("closed", lambda _d: self._sync_cheats())
+        return dialog
 
     def _combo_row(self, group, title_key, on_selected):
         row = Adw.ComboRow(title=self.t(title_key))
@@ -242,7 +533,10 @@ class GameDetailsDialog(Adw.Dialog):
         self._fill_row(
             self.core_row,
             auto_label,
-            [(core.filename, core.display_name) for core in cores],
+            [
+                (core.filename, core.display_name)
+                for core in cores + (catalog.downloadable_for_console(console) if cores else [])
+            ],
             self.config.get_rom_core_override(path),
         )
         shaders = self.win.shader_catalog
@@ -253,35 +547,6 @@ class GameDetailsDialog(Adw.Dialog):
             shaders.get_options(show_all=show_all),
             self.config.get_rom_shader_override(path),
         )
-        if self.color_row is not None:
-            available = cartridge_render.frame_colors_for(console)
-            ordered = [
-                color_id
-                for color_id in cartridge_colors.order_color_ids(available)
-                if color_id != cartridge_colors.DEFAULT_COLOR_ID
-            ]
-            override = self.config.get_rom_cartridge_color_override(path)
-            # The game's own custom color and the saved ones (issue 983);
-            # saved ones only where a custom shell can be made.
-            saved = (
-                self.config.cartridge_colors.saved_colors()
-                if cartridge_render.supports_custom_color(console)
-                else ()
-            )
-            ordered.extend(cartridge_colors.custom_color_choices(saved, override))
-            console_color = self.config.get_cartridge_color_for_console(console)
-            self._fill_row(
-                self.color_row,
-                self._color_label(console_color),
-                [(color_id, self._color_label(color_id)) for color_id in ordered],
-                self.config.get_rom_cartridge_color_override(path),
-            )
-
-    def _color_label(self, color_id):
-        if cartridge_colors.is_custom_color(color_id):
-            return self.t("cartridge_color.custom_hex", hex=str(color_id).upper())
-        key = cartridge_colors.color_name_key(color_id)
-        return self.t(key) if key else str(color_id).replace("-", " ").title()
 
     def _chosen(self, row):
         """The value a combo row's selection stands for; None for the console default."""
@@ -302,8 +567,15 @@ class GameDetailsDialog(Adw.Dialog):
         chosen = self._chosen(row)
         if chosen == self.config.get_rom_core_override(self.rom["path"]):
             return
-        self.win.set_rom_core(self.rom, chosen)
-        self._mark_scope(row, chosen is not None)
+        # An optional core not on disk is downloaded first and saved only
+        # once installed (issue 1025): the row is rebuilt afterwards, outside
+        # this handler, to show what was actually kept.
+        pending = self.win.core_needs_download(chosen)
+        self.win.set_rom_core(
+            self.rom, chosen, on_done=(lambda _applied: self._sync_settings()) if pending else None
+        )
+        if not pending:
+            self._mark_scope(row, chosen is not None)
 
     def _on_shader_selected(self, row, _pspec):
         if self._building:
@@ -313,21 +585,6 @@ class GameDetailsDialog(Adw.Dialog):
             return
         self.win.set_rom_shader(self.rom, chosen)
         self._mark_scope(row, chosen is not None)
-
-    def _on_color_selected(self, row, _pspec):
-        if self._building:
-            return
-        chosen = self._chosen(row)
-        if chosen == self.config.get_rom_cartridge_color_override(self.rom["path"]):
-            return
-        self.win.set_rom_cartridge_color(self.rom, chosen)
-        self._mark_scope(row, chosen is not None)
-
-    def _on_pick_color(self, _button):
-        dialog = self.win.open_cartridge_color_dialog(self.rom)
-        # The row lists "Custom" only once the game has one: rebuild it when
-        # the dialog is done (never from the row's own notify::selected).
-        dialog.connect("closed", lambda _d: self._sync_settings())
 
     def _reset_row(self, row):
         """Back to the console default in one step: the first item is that."""
@@ -371,35 +628,7 @@ class GameDetailsDialog(Adw.Dialog):
         return group
 
     def _on_load_state(self, slot):
-        self.win.launch_rom_at_state(self.rom, slot)
-        self.close()
-
-    # ----- artwork ----------------------------------------------------------
-    def _build_artwork(self):
-        group = Adw.PreferencesGroup(title=self.t("details.group.artwork"))
-        self.fetch_row = self._action_row(
-            group, "details.artwork.fetch", "folder-download-symbolic", self._on_fetch_artwork
-        )
-        self.manage_row = self._action_row(
-            group,
-            "context.cover.manage",
-            "document-properties-symbolic",
-            lambda: self.win.open_artwork_manager(self.rom, COVER_ART),
-        )
-        self.choose_row = self._action_row(
-            group,
-            "context.cover.choose",
-            "image-x-generic-symbolic",
-            lambda: self.win._choose_cover_for_rom(self.rom, self._on_artwork_changed, COVER_ART),
-        )
-        self.remove_row = self._action_row(
-            group,
-            "context.cover.remove",
-            "user-trash-symbolic",
-            lambda: self.win._remove_cover_for_rom(self.rom, self._on_artwork_changed, COVER_ART),
-        )
-        self.remove_row.set_visible(self.win._has_local_cover(self.rom, COVER_ART))
-        return group
+        self.leave(lambda: self.win.launch_rom_at_state(self.rom, slot))
 
     def _action_row(self, group, title_key, icon, on_activate):
         row = Adw.ActionRow(title=self.t(title_key), activatable=True)
@@ -408,16 +637,6 @@ class GameDetailsDialog(Adw.Dialog):
         row.connect("activated", lambda _r: on_activate())
         group.add(row)
         return row
-
-    def _on_fetch_artwork(self):
-        self.win.sync_rom_artwork(self.rom, COVER_ART_TYPE_BOXART)
-        if cartridge_render.has_frame(self.rom["console"]):
-            self.win.sync_rom_artwork(self.rom, COVER_ART_TYPE_CARTRIDGE_LABEL)
-
-    def _on_artwork_changed(self, *_args):
-        self.remove_row.set_visible(self.win._has_local_cover(self.rom, COVER_ART))
-        for grid in self.win.pages.grids():
-            grid.refresh_rom_artwork(self.rom)
 
     # ----- playlists --------------------------------------------------------
     def _build_collections(self):
@@ -435,7 +654,7 @@ class GameDetailsDialog(Adw.Dialog):
             group,
             "collections.new",
             "list-add-symbolic",
-            lambda: (self.win.create_collection_and_add(self.rom), self.close()),
+            lambda: self.leave(lambda: self.win.create_collection_and_add(self.rom)),
         )
         return group
 
@@ -446,21 +665,3 @@ class GameDetailsDialog(Adw.Dialog):
         if row.get_active() == manager.contains(row.slug, self.rom["path"]):
             return
         self.win.toggle_rom_in_collection(self.rom, row.slug)
-
-    # ----- the file ---------------------------------------------------------
-    def _build_file_actions(self):
-        group = Adw.PreferencesGroup()
-        self._action_row(
-            group, "context.reveal", "folder-open-symbolic",
-            lambda: self.win._reveal_rom_in_files(self.rom),
-        )
-        self._action_row(
-            group, "context.rename", "document-edit-symbolic",
-            lambda: (self.close(), self.win._rename_rom_from_ui(self.rom)),
-        )
-        delete = self._action_row(
-            group, "context.delete", "user-trash-symbolic",
-            lambda: (self.close(), self.win._confirm_delete_roms([self.rom])),
-        )
-        delete.add_css_class("error")
-        return group

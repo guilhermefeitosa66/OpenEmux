@@ -427,6 +427,31 @@ class TheStartFullscreenSettingTests(_ConfigCase):
         for stored, expected in (("yes", True), (1, True), (0, False)):
             self.config.config["ui"]["start_games_fullscreen"] = stored
             self.assertIs(self.config.get_ui_settings()["start_games_fullscreen"], expected)
+class TheClickOpensDetailsSettingTests(_ConfigCase):
+    """A click on a game opens its details by default (issue 1072)."""
+
+    def test_it_starts_on(self):
+        self.assertIs(self.config.get_click_opens_details(), True)
+        self.assertIs(self.config.get_ui_settings()["click_opens_details"], True)
+
+    def test_it_is_stored_in_the_file(self):
+        self.assertIs(self.config.set_click_opens_details(0), False)
+        self.assertIs(self.config.get_click_opens_details(), False)
+        reloaded = ConfigManager(self.tmp / "config.yaml")
+        self.assertIs(reloaded.get_click_opens_details(), False)
+        self.assertIs(reloaded.get_ui_settings()["click_opens_details"], False)
+
+    def test_a_hand_edited_value_comes_back_a_bool(self):
+        for stored, expected in (("yes", True), (1, True), (0, False), ("", False)):
+            self.config.config["ui"]["click_opens_details"] = stored
+            self.assertIs(self.config.get_click_opens_details(), expected)
+
+    def test_a_config_without_the_key_reads_on(self):
+        self.config.config["ui"].pop("click_opens_details", None)
+        self.assertIs(self.config.get_click_opens_details(), True)
+        self.assertIs(self.config.get_ui_settings()["click_opens_details"], True)
+
+
 class TheBezelSettingsTests(_ConfigCase):
     """One bezel per 4:3 console, none by default (issue #507)."""
 
@@ -510,3 +535,54 @@ class TheBezelSettingsTests(_ConfigCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GameMetadataSettingsTests(_ConfigCase):
+    """The Table columns and the automatic lookup's start (issues 1023/1024)."""
+
+    def test_the_metadata_file_sits_beside_the_config(self):
+        self.assertEqual(self.config.get_game_metadata_file(), self.tmp / "game_metadata.json")
+
+    def test_table_columns_default_and_are_normalised(self):
+        from openemux.core.library_view import DEFAULT_TABLE_COLUMNS
+
+        self.assertEqual(self.config.get_table_columns(), list(DEFAULT_TABLE_COLUMNS))
+        self.config.set_table_columns([])
+        self.assertEqual(self.config.get_table_columns(), [])
+        self.config.set_table_columns(["region", "bogus", "developer", "region", "notes"])
+        self.assertEqual(self.config.get_table_columns(), ["region", "developer"])
+        self.config.config["ui"]["table_columns"] = "developer"
+        self.assertEqual(self.config.get_table_columns(), [])
+
+    def test_table_art_defaults_to_the_cover_and_is_normalised(self):
+        # A config from before issue 1039 has no key: the cover, as it showed.
+        self.assertEqual(self.config.get_table_art(), "cover")
+        self.config.set_table_art("Cartridge")
+        self.assertEqual(self.config.get_table_art(), "cartridge")
+        self.assertEqual(self.config.config["ui"]["table_art"], "cartridge")
+        self.config.set_table_art("none")
+        self.assertEqual(self.config.get_table_art(), "none")
+        self.config.config["ui"]["table_art"] = "poster"
+        self.assertEqual(self.config.get_table_art(), "cover")
+
+    def test_table_widths_are_saved_per_column_and_reset(self):
+        self.assertEqual(self.config.get_table_widths(), {})
+        self.assertEqual(self.config.set_table_width("title", 300), {"title": 300})
+        self.config.set_table_width("developer", 5)
+        self.assertEqual(self.config.get_table_widths(), {"title": 300, "developer": 48})
+        self.config.set_table_width("title", None)
+        self.assertEqual(self.config.get_table_widths(), {"developer": 48})
+        self.config.set_table_width("bogus", 200)
+        self.assertEqual(self.config.get_table_widths(), {"developer": 48})
+
+    def test_lookup_since_is_stamped_once(self):
+        self.assertEqual(self.config.ensure_metadata_lookup_since(clock=lambda: 50.0), 50.0)
+        self.assertEqual(self.config.ensure_metadata_lookup_since(clock=lambda: 99.0), 50.0)
+        self.config.config["metadata"] = {"lookup_since": "garbage"}
+        self.assertEqual(self.config.ensure_metadata_lookup_since(clock=lambda: 70.0), 70.0)
+        self.config.config["metadata"] = "garbage"
+        self.assertEqual(self.config.ensure_metadata_lookup_since(clock=lambda: 80.0), 80.0)
+
+    def test_a_column_sort_is_kept(self):
+        self.config.set_sort_order("meta_developer_desc")
+        self.assertEqual(self.config.get_sort_order(), "meta_developer_desc")

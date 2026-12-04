@@ -1,0 +1,451 @@
+"""The "Achievements" section of the game details dialog (issues 1026, 1040).
+
+What RetroAchievements has for the game and what the user unlocked in it.
+The details are the game's hub (issue 1040), so the section stays short: a
+progress bar with the count and points under it, one row of as many badges
+as fit its width (the latest unlocks first, then locked ones; issue 1072)
+and "See All", which pushes the
+whole list onto a page of its own inside the dialog: one row per achievement
+(badge, title, description, points, unlock date or "Locked", hardcore said
+out loud), with the refresh button in its header.
+
+Both draw from the cache at once; the section asks for a fresh copy in the
+background, and the refresh buttons ask again.
+"""
+
+import time
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Graphene", "1.0")
+from gi.repository import Adw, Graphene, Gsk, Gtk
+
+from openemux.core import achievements_sync
+from openemux.ui.icons import TROPHY_ICON
+from openemux.ui.library_achievements import compact_badges, format_date, unlocked_at
+
+#: A badge beside its row, in pixels (RetroAchievements' are 64).
+BADGE_SIZE = 44
+
+#: The least room between two badges in the section's row.
+BADGE_GAP = 6
+
+#: The most badges the section's row can hold: as many as fit the 524 px the
+#: details' 560 px clamp leaves inside its margins (issue 1072). Fewer show
+#: when the dialog is narrower.
+MAX_BADGES = 10
+
+#: Between the section's parts (progress, badges, See All): the gap
+#: libadwaita leaves between a group's elements.
+SECTION_SPACING = 12
+
+#: Opening the dialog refreshes a list older than this.
+STALE_SECONDS = 5 * 60
+
+
+def _badge_holder():
+    """A badge's slot: the trophy until the image arrives."""
+    badge = Gtk.Image.new_from_icon_name(TROPHY_ICON)
+    badge.set_pixel_size(BADGE_SIZE // 2)
+    badge.set_hexpand(True)
+    holder = Gtk.Box()
+    holder.set_size_request(BADGE_SIZE, BADGE_SIZE)
+    holder.set_valign(Gtk.Align.CENTER)
+    holder.add_css_class("achievement-badge")
+    holder.append(badge)
+    return holder
+
+
+def badge_slots(width, count, size=BADGE_SIZE, gap=BADGE_GAP):
+    """The x of each badge that fits whole in ``width`` (issue 1072).
+
+    As many of ``count`` as fit with at least ``gap`` between them. When the
+    row is full, the first sits flush left, the last flush right and the
+    leftover is spread between them, so the row ends at the group's edge
+    with no partial badge; a game with fewer badges than that keeps them
+    side by side from the left.
+    """
+    width, count = int(width), int(count)
+    if width < size or count <= 0:
+        return []
+    fits = (width + gap) // (size + gap)
+    if count < fits:
+        return [index * (size + gap) for index in range(count)]
+    if fits == 1:
+        return [0]
+    step = (width - size) / (fits - 1)
+    return [round(index * step) for index in range(fits)]
+
+
+class BadgeStrip(Gtk.Widget):
+    """The section's row of badges: the ones that fit, edge to edge.
+
+    Placed at allocation, so the count follows the dialog's width with no
+    rebuild; the badges that do not fit are kept, unshown.
+    """
+
+    __gtype_name__ = "OpenEmuxAchievementBadgeStrip"
+
+    def __init__(self):
+        super().__init__()
+        self.add_css_class("achievements-badge-strip")
+        self.set_hexpand(True)
+        self.badges = []
+
+    def append(self, child):
+        child.set_parent(self)
+        self.badges.append(child)
+
+    def shown(self):
+        """The badges on screen at the last allocation."""
+        return [badge for badge in self.badges if badge.get_child_visible()]
+
+    def do_measure(self, orientation, for_size):
+        size = BADGE_SIZE if self.badges else 0
+        return size, size, -1, -1
+
+    def do_size_allocate(self, width, height, baseline):
+        slots = badge_slots(width, len(self.badges))
+        top = max(0, (height - BADGE_SIZE) // 2)
+        for index, badge in enumerate(self.badges):
+            fits = index < len(slots)
+            badge.set_child_visible(fits)
+            if fits:
+                # Measured first: GTK warns about a child allocated unmeasured.
+                badge.measure(Gtk.Orientation.HORIZONTAL, -1)
+                badge.measure(Gtk.Orientation.VERTICAL, BADGE_SIZE)
+                where = Graphene.Point()
+                where.init(slots[index], top)
+                badge.allocate(BADGE_SIZE, BADGE_SIZE, -1, Gsk.Transform().translate(where))
+
+    def do_dispose(self):
+        for badge in self.badges:
+            badge.unparent()
+        self.badges = []
+        Gtk.Widget.do_dispose(self)
+
+
+def _summary(t, detail):
+    items = detail.get("achievements") or []
+    total = int(detail.get("total") or len(items))
+    unlocked = int(detail.get("awarded") or 0)
+    earned, points = achievements_sync.points(detail)
+    text = t(
+        "achievements.details.summary",
+        unlocked=unlocked,
+        total=total,
+        earned=earned,
+        points=points,
+    )
+    return text, (min(1.0, unlocked / total) if total else 0.0)
+
+
+class _Badges:
+    """Badge images arriving off the main thread for the current drawing.
+
+    ``self.badges`` holds the slots, in the order the images were asked for;
+    ``self._drawing`` is bumped on every redraw, so images still arriving for
+    an older drawing are dropped, not put on the new slots.
+    """
+
+    def _load_badges(self, items):
+        drawing = self._drawing
+        self.win.achievements.load_badges(
+            items, lambda index, path: self._on_badge(index, path, drawing)
+        )
+
+    def _on_badge(self, index, path, drawing=None):
+        if drawing is not None and drawing != self._drawing:
+            return False
+        if index >= len(self.badges):
+            return False
+        holder = self.badges[index]
+        child = holder.get_first_child()
+        if child is not None:
+            holder.remove(child)
+        picture = Gtk.Picture.new_for_filename(str(path))
+        picture.set_size_request(BADGE_SIZE, BADGE_SIZE)
+        picture.set_can_shrink(True)
+        holder.append(picture)
+        return False
+
+
+class AchievementsSection(_Badges, Adw.PreferencesGroup):
+    def __init__(self, win, rom, clock=time.time, on_see_all=None):
+        super().__init__(title=win.t("achievements.details.title"))
+        self.win = win
+        self.t = win.t
+        self.rom = rom
+        self.path = str(rom.get("path", ""))
+        self._clock = clock
+        #: ``on_see_all(page)``: show the full list's page (the dialog pushes it).
+        self.on_see_all = on_see_all
+        self._rows = []
+        self.badges = []
+        self._drawing = 0
+        #: The last list drawn, for the full page.
+        self.detail = None
+        #: The full list's page while it is open.
+        self.list_page = None
+
+        self.refresh_button = Gtk.Button.new_from_icon_name("view-refresh-symbolic")
+        self.refresh_button.add_css_class("flat")
+        self.refresh_button.set_valign(Gtk.Align.CENTER)
+        self.refresh_button.set_tooltip_text(self.t("achievements.details.refresh"))
+        self.refresh_button.update_property(
+            [Gtk.AccessibleProperty.LABEL], [self.t("achievements.details.refresh")]
+        )
+        self.refresh_button.connect("clicked", lambda _b: self.refresh())
+        self.spinner = Gtk.Spinner()
+        suffix = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        suffix.append(self.spinner)
+        suffix.append(self.refresh_button)
+        self.set_header_suffix(suffix)
+
+        # The progress first, the count and points under it.
+        self.progress = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.bar = Gtk.ProgressBar()
+        self.bar.add_css_class("achievements-details-bar")
+        self.progress.append(self.bar)
+        self.summary_label = Gtk.Label()
+        self.summary_label.set_xalign(0.0)
+        self.summary_label.set_wrap(True)
+        self.summary_label.add_css_class("caption")
+        self.summary_label.add_css_class("dim-label")
+        self.progress.append(self.summary_label)
+
+        self.game_id, detail = win.achievements.details(self.path)
+        if self.game_id is None:
+            self.refresh_button.set_visible(False)
+            self._message(self.t("achievements.details.none"))
+            return
+        self.show(detail)
+        fetched = (detail or {}).get("fetched_at") or 0
+        if detail is None or not 0 <= self._clock() - fetched < STALE_SECONDS:
+            self.refresh()
+
+    # ----- content ------------------------------------------------------------
+    def _clear(self):
+        self._drawing += 1
+        for row in self._rows:
+            self.remove(row)
+        self._rows = []
+        self.badges = []
+
+    def _add(self, widget):
+        self.add(widget)
+        self._rows.append(widget)
+
+    def _message(self, text):
+        self._clear()
+        row = Adw.ActionRow(title=text)
+        row.set_title_lines(0)
+        self._add(row)
+
+    def show(self, detail):
+        """Draw ``detail`` (the cached list), or "Loading..." while there is none."""
+        if detail is None:
+            self._message(self.t("achievements.details.loading"))
+            return
+        self.detail = detail
+        self._clear()
+        items = detail.get("achievements") or []
+        if not items:
+            self._message(self.t("achievements.details.none"))
+            return
+        text, fraction = _summary(self.t, detail)
+        self.summary_label.set_label(text)
+        self.bar.set_fraction(fraction)
+        # One box in this order: the group puts its rows (See All) in a
+        # boxed list above any other widget, which glued the bar under See
+        # All (issue 1072). Progress, badges, then See All, a group's gap
+        # apart.
+        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SECTION_SPACING)
+        parent = self.progress.get_parent()
+        if parent is not None:
+            parent.remove(self.progress)
+        self.content.append(self.progress)
+
+        self.strip = strip = BadgeStrip()
+        shown = compact_badges(items, MAX_BADGES)
+        for item in shown:
+            holder = _badge_holder()
+            when = unlocked_at(item)
+            title = item.get("title") or ""
+            if when:
+                label = self.t("achievements.details.badge_unlocked", title=title, date=format_date(when))
+            else:
+                label = self.t("achievements.details.badge_locked", title=title)
+                holder.add_css_class("achievement-badge-locked")
+            holder.set_tooltip_text(label)
+            holder.set_accessible_role(Gtk.AccessibleRole.IMG)
+            holder.update_property([Gtk.AccessibleProperty.LABEL], [label])
+            strip.append(holder)
+            self.badges.append(holder)
+        self.content.append(strip)
+
+        total = int(detail.get("total") or len(items))
+        self.see_all_row = Adw.ActionRow(
+            title=self.t("achievements.details.see_all", total=total)
+        )
+        self.see_all_row.set_activatable(True)
+        self.see_all_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        self.see_all_row.connect("activated", lambda _r: self.open_list())
+        see_all = Gtk.ListBox()
+        see_all.add_css_class("boxed-list")
+        see_all.set_selection_mode(Gtk.SelectionMode.NONE)
+        see_all.append(self.see_all_row)
+        self.content.append(see_all)
+        self._add(self.content)
+        self._load_badges(shown)
+
+    def open_list(self):
+        """"See All": the whole list, on a page of its own (issue 1040)."""
+        if self.detail is None:
+            return None
+        self.list_page = AchievementsListPage(self)
+        self.list_page.show(self.detail)
+        self.list_page.sync_busy(self.spinner.get_spinning())
+        if self.on_see_all is not None:
+            self.on_see_all(self.list_page)
+        return self.list_page
+
+    # ----- refresh ------------------------------------------------------------
+    def refresh(self):
+        """Ask RetroAchievements for the game's list again."""
+        if self.game_id is None:
+            return False
+        started = self.win.achievements.refresh_game(self.path, on_done=self._on_refreshed)
+        if started:
+            self._sync_busy(True)
+        return started
+
+    def _sync_busy(self, busy):
+        self.refresh_button.set_sensitive(not busy)
+        self.spinner.set_spinning(busy)
+        if self.list_page is not None:
+            self.list_page.sync_busy(busy)
+
+    def _on_refreshed(self, ok):
+        self._sync_busy(False)
+        _game_id, detail = self.win.achievements.details(self.path)
+        if detail is not None:
+            self.show(detail)
+            if self.list_page is not None:
+                self.list_page.show(detail)
+        elif not ok:
+            self._message(self.t("achievements.details.failed"))
+        if not ok and detail is not None:
+            self.win._toast(self.t("achievements.toast.failed"), timeout=5)
+
+
+class AchievementsListPage(_Badges, Adw.NavigationPage):
+    """Every achievement of the game, as the details listed them before 1040."""
+
+    def __init__(self, section):
+        super().__init__(title=section.t("achievements.details.title"))
+        self.set_tag("achievements")
+        self.section = section
+        self.win = section.win
+        self.t = section.t
+        self._rows = []
+        self.badges = []
+        self._drawing = 0
+
+        toolbar = Adw.ToolbarView()
+        # A custom theme paints this page like the details (issue 1011).
+        toolbar.add_css_class("game-details-view")
+        header = Adw.HeaderBar()
+        header.set_title_widget(
+            Adw.WindowTitle.new(
+                self.t("achievements.details.title"), section.rom.get("name", "")
+            )
+        )
+        self.refresh_button = Gtk.Button.new_from_icon_name("view-refresh-symbolic")
+        self.refresh_button.set_tooltip_text(self.t("achievements.details.refresh"))
+        self.refresh_button.update_property(
+            [Gtk.AccessibleProperty.LABEL], [self.t("achievements.details.refresh")]
+        )
+        self.refresh_button.connect("clicked", lambda _b: section.refresh())
+        header.pack_end(self.refresh_button)
+        self.spinner = Gtk.Spinner()
+        header.pack_end(self.spinner)
+        toolbar.add_top_bar(header)
+
+        self.group = Adw.PreferencesGroup()
+        self.bar = Gtk.ProgressBar()
+        self.bar.add_css_class("achievements-details-bar")
+        self.bar.set_margin_bottom(6)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        clamp = Adw.Clamp()
+        clamp.set_maximum_size(560)
+        clamp.set_margin_top(18)
+        clamp.set_margin_bottom(24)
+        clamp.set_margin_start(18)
+        clamp.set_margin_end(18)
+        clamp.set_child(self.group)
+        scroller.set_child(clamp)
+        toolbar.set_content(scroller)
+        self.set_child(toolbar)
+
+    def sync_busy(self, busy):
+        self.refresh_button.set_sensitive(not busy)
+        self.spinner.set_spinning(busy)
+
+    def show(self, detail):
+        self._drawing += 1
+        for row in self._rows:
+            self.group.remove(row)
+        self._rows = []
+        self.badges = []
+        text, fraction = _summary(self.t, detail)
+        self.group.set_description(text)
+        items = detail.get("achievements") or []
+        if not items:
+            # A refresh emptied the set while the page was open.
+            row = Adw.ActionRow(title=self.t("achievements.details.none"))
+            row.set_title_lines(0)
+            self._add(row)
+            return
+        self.bar.set_fraction(fraction)
+        self._add(self.bar)
+        for item in items:
+            self._add(self._row(item))
+        self._load_badges(items)
+
+    def _add(self, widget):
+        self.group.add(widget)
+        self._rows.append(widget)
+
+    def _row(self, item):
+        hardcore = bool(item.get("earned_hardcore"))
+        when = unlocked_at(item)
+        row = Adw.ActionRow(title=item.get("title") or "")
+        row.set_subtitle(item.get("description") or "")
+        row.set_subtitle_lines(0)
+        holder = _badge_holder()
+        row.add_prefix(holder)
+        self.badges.append(holder)
+
+        points_key = "achievements.details.points_hardcore" if hardcore else "achievements.details.points"
+        facts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        facts.set_valign(Gtk.Align.CENTER)
+        points = Gtk.Label(label=self.t(points_key, points=int(item.get("points") or 0)))
+        points.set_xalign(1.0)
+        points.add_css_class("caption-heading")
+        facts.append(points)
+        status = Gtk.Label(
+            label=format_date(when) if when else self.t("achievements.details.locked")
+        )
+        status.set_xalign(1.0)
+        status.add_css_class("caption")
+        status.add_css_class("dim-label")
+        facts.append(status)
+        row.add_suffix(facts)
+        if not when:
+            row.add_css_class("achievement-locked")
+        return row

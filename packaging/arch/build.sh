@@ -93,6 +93,10 @@ pacman -U --noconfirm "./dist/${PKG_NAME}"
 
 echo "==> verify installed files"
 test -x /usr/bin/openemux
+test -x /usr/bin/openemux-mcp
+# The MCP server answers over stdio without the GUI's dependencies (issue 1031).
+MCP_PING="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"ping"}' | timeout 20 openemux-mcp)"
+case "$MCP_PING" in *'"result"'*) ;; *) echo "FAIL: openemux-mcp did not answer a ping: $MCP_PING" >&2; exit 1 ;; esac
 # x86_64 bundles RetroArch; aarch64 has none to bundle and depends on the
 # distribution's retroarch instead, which pacman has just resolved (issue #119).
 if [ "$CARCH" = "x86_64" ]; then
@@ -208,7 +212,7 @@ echo "launcher resolved a working interpreter"
 
 echo "==> the removal must leave nothing of ours behind"
 pacman -Rns --noconfirm openemux >/dev/null
-for path in /usr/share/licenses/openemux /usr/bin/openemux \
+for path in /usr/share/licenses/openemux /usr/bin/openemux /usr/bin/openemux-mcp \
             /usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop \
             /usr/share/pixmaps/io.github.guilhermefeitosa66.OpenEmux.png \
             /usr/share/metainfo/io.github.guilhermefeitosa66.OpenEmux.metainfo.xml \

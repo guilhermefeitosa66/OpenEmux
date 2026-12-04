@@ -19,24 +19,34 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, GObject, Gio, Gtk, Pango
 
 from openemux.core import cartridge_render, cover_cache
-from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.library_view import (
+    TABLE_ART_NONE,
+    TABLE_BADGES_WIDTH,
+    TABLE_COLUMN_CHARS,
+    TABLE_TITLE_COLUMN,
+    TABLE_TITLE_MIN_CHARS,
     cover_fills_box,
     list_thumb_column_width,
+    normalize_table_art,
     normalize_zoom,
     scale_length,
 )
 from openemux.core.library_search import fold, matches
+from openemux.core.game_metadata import rating_stars
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, LABEL_ART, is_label_art, resolve_local_art
 from openemux.core.systems import get_system_display_name
 from openemux.ui.card_layout import (
     CARTRIDGE_RENDER_SCALE,
     FixedSizePicture,
+    TableCell,
     cartridge_frame_svg,
     cartridge_width_in_slot,
     fit_in_slot,
 )
+
+#: The key of the title's size group in ``CardContext.column_groups``.
+TITLE_GROUP = "title"
 
 #: Gdk.Texture objects are immutable and GTK keeps their upload, so one is
 #: made per decoded pixbuf and kept on it: a recycled card scrolling back to
@@ -64,6 +74,7 @@ def texture_for(pixbuf):
         except AttributeError:  # pragma: no cover - a pixbuf stand-in with slots
             pass
     return texture
+from openemux.ui.icons import TROPHY_ICON
 from openemux.ui.context_menu import (
     build_context_popover,
     present_context_popover,
@@ -76,6 +87,18 @@ logger = logging.getLogger(__name__)
 #: The artwork of an entry nobody has looked for yet. Distinct from None,
 #: which is the resolved answer "this game has no artwork".
 ART_UNRESOLVED = object()
+
+
+def search_name_for(display_name, rom, metadata_text=""):
+    """What a search matches a game against: the name shown, the file's own
+    name when a title replaces it (issue 1082), and its metadata."""
+    parts = [fold(display_name)]
+    file_name = fold(display_text(rom.get("name", "")))
+    if file_name != parts[0]:
+        parts.append(file_name)
+    if metadata_text:
+        parts.append(metadata_text)
+    return " ".join(parts)
 
 
 class RomEntry(GObject.Object):
@@ -99,16 +122,19 @@ class RomEntry(GObject.Object):
 
     __gtype_name__ = "OpenEmuxRomEntry"
 
-    def __init__(self, rom):
+    def __init__(self, rom, metadata_text="", title=""):
         super().__init__()
         self.rom = rom
         self.path = str(rom.get("path", ""))
         # Escaped where GTK can see it: rom["name"] keeps the filesystem's own
-        # bytes for the lookups that need them (issue #214).
-        self.display_name = display_text(rom.get("name", ""))
+        # bytes for the lookups that need them (issue #214). A title the user
+        # typed (issue 1082) is shown instead; the name stays the key.
+        self.display_name = display_text(title or rom.get("name", ""))
         # Folded once here, so a keystroke compares against it directly
         # (issue 906): lowercase, accents stripped.
-        self.search_name = fold(self.display_name)
+        # The game's metadata joins it (issue 1023), so "Nintendo" or "Rev 1"
+        # finds games whose names say neither.
+        self.search_name = search_name_for(self.display_name, rom, metadata_text)
         self.selected = False
         # None until the cover fetch resolves; the "without artwork" filter
         # and the badge only act on False (issue #127).
@@ -203,6 +229,13 @@ class CardContext:
         play_caption=None,
         has_auto_state=None,
         fit_titles=False,
+        table_columns=(),
+        column_groups=None,
+        table_art=None,
+        title_chars=None,
+        column_widths=None,
+        metadata_value=None,
+        achievements=None,
         on_launch,
         on_toggle_favorite,
         on_reveal_in_files,
@@ -214,6 +247,9 @@ class CardContext:
         on_delete_rom,
         on_toggle_selection,
         on_artwork_state,
+        on_open=None,
+        on_cancel_open=None,
+        click_opens_details=None,
     ):
         self.t = t
         self.roms_dir = roms_dir
@@ -239,6 +275,23 @@ class CardContext:
         # Big Picture's titles are drawn in a much larger font: there a title
         # is ellipsized to the card instead of widening it (issue 954).
         self.fit_titles = bool(fit_titles)
+        # The Table view's metadata columns (issue 1023), and
+        # ``metadata_value(path, field)`` to fill them; rows only.
+        self.table_columns = tuple(table_columns or ()) if compact else ()
+        self.metadata_value = metadata_value
+        # ``achievements(path)``: the game's RetroAchievements progress
+        # (issue 1026), or None; not given when the library does not show them.
+        self.achievements = achievements
+        #: ``{field: Gtk.SizeGroup}`` shared with the page's header; the
+        #: title's under ``TITLE_GROUP``.
+        self.column_groups = column_groups or {}
+        # What a Table row's art column shows (issue 1039): ``cover``,
+        # ``cartridge`` or ``none``; and how many characters its title column
+        # asks for. Rows only.
+        self.table_art = normalize_table_art(table_art) if compact else None
+        self.title_chars = title_chars if compact else None
+        #: The widths the user dragged the columns to, shared with the header.
+        self.column_widths = column_widths
         self.frame_for_rom = frame_for_rom
         self.context_services = context_services
         self.on_launch = on_launch
@@ -252,6 +305,18 @@ class CardContext:
         self.on_delete_rom = on_delete_rom
         self.on_toggle_selection = on_toggle_selection
         self.on_artwork_state = on_artwork_state
+        # ``on_open(rom)``: what a plain click does (issue 1040), the game's
+        # details on the desktop. Without it a click launches, as before.
+        self.on_open = on_open
+        # ``on_cancel_open()``: drop a click still waiting to open them.
+        self.on_cancel_open = on_cancel_open
+        # ``click_opens_details()``: the user's choice (issue 1072), read at
+        # every click; without it a click with ``on_open`` opens the details.
+        self.click_opens_details = click_opens_details
+
+
+#: What a card that never drew its achievements has shown: not even "none".
+_NOT_SHOWN = object()
 
 
 class RomItem(Gtk.Box):
@@ -282,6 +347,8 @@ class RomItem(Gtk.Box):
         # stale token and is dropped.
         self._generation = 0
         self.on_launch_callback = ctx.on_launch
+        self.on_open_callback = ctx.on_open
+        self.on_cancel_open_callback = ctx.on_cancel_open
         self.on_toggle_favorite = ctx.on_toggle_favorite
         self.on_reveal_in_files = ctx.on_reveal_in_files
         self.on_choose_cover = ctx.on_choose_cover
@@ -339,6 +406,7 @@ class RomItem(Gtk.Box):
         gesture = Gtk.GestureClick()
         # Listen to all mouse buttons (primary + secondary for context menu).
         gesture.set_button(0)
+        gesture.connect("pressed", self._on_press)
         gesture.connect("released", self.on_click)
         self.add_controller(gesture)
 
@@ -518,6 +586,31 @@ class RomItem(Gtk.Box):
             self.resume_badge.set_margin_start(6)
             self._art_host.add_overlay(self.resume_badge)
 
+        # RetroAchievements (issue 1026): unlocked/total top-right, where the
+        # menu button only shows on hover (style.css hides the pill then),
+        # and a thin bar of the progress along the art's bottom edge.
+        self.achievements_pill = None
+        self.achievements_bar = None
+        if not compact:
+            self.achievements_pill = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            self.achievements_pill.add_css_class("achievements-pill")
+            self.achievements_pill.append(Gtk.Image.new_from_icon_name(TROPHY_ICON))
+            self.achievements_label = Gtk.Label()
+            self.achievements_pill.append(self.achievements_label)
+            self.achievements_pill.set_halign(Gtk.Align.END)
+            self.achievements_pill.set_valign(Gtk.Align.START)
+            self.achievements_pill.set_margin_top(6)
+            self.achievements_pill.set_margin_end(6)
+            self.achievements_pill.set_can_target(False)
+            self.achievements_pill.set_visible(False)
+            self._art_host.add_overlay(self.achievements_pill)
+            self.achievements_bar = Gtk.ProgressBar()
+            self.achievements_bar.add_css_class("achievements-bar")
+            self.achievements_bar.set_valign(Gtk.Align.END)
+            self.achievements_bar.set_can_target(False)
+            self.achievements_bar.set_visible(False)
+            self._art_host.add_overlay(self.achievements_bar)
+
         # List rows carry the inbox idiom: a checkbox at the start of the row,
         # always visible, reflecting and driving this ROM's selection
         # (issue #78). Clicking it must never launch the game.
@@ -531,6 +624,10 @@ class RomItem(Gtk.Box):
             self.append(self.select_check)
 
         self.append(self.cover_overlay)
+        # A Table with its art column off (issue 1039): the title starts
+        # right after the checkbox.
+        self.art_shown = ctx.table_art != TABLE_ART_NONE
+        self.cover_overlay.set_visible(self.art_shown)
 
         # A card only has its own width for the title, so the caption is cut to
         # what fits -- which is a function of the zoom, or a zoomed-out card
@@ -573,7 +670,58 @@ class RomItem(Gtk.Box):
             self.console_label.add_css_class("rom-console")
             text_box.append(self.console_label)
 
-        self.append(text_box)
+        # A Table row's title is a column of its own width (issue 1039),
+        # shared with the header's Title; it only takes the row's spare room
+        # when no column follows it.
+        self.title_cell = None
+        if compact and ctx.title_chars:
+            self.title_cell = TableCell(
+                text_box,
+                TABLE_TITLE_COLUMN,
+                TABLE_TITLE_MIN_CHARS,
+                ctx.title_chars,
+                widths=ctx.column_widths,
+                shrink=True,
+                expand=not ctx.table_columns,
+            )
+            group = ctx.column_groups.get(TITLE_GROUP)
+            if group is not None:
+                group.add_widget(self.title_cell)
+            self.append(self.title_cell)
+        else:
+            self.append(text_box)
+
+        # One fixed-width cell per Table column (issue 1023), the same width
+        # the page's header gives it, so they line up without measuring.
+        self.column_labels = []
+        # Each sits in a cell as wide as its column (issue 1039): the
+        # default width in characters, or the one the user dragged it to.
+        for field in ctx.table_columns:
+            label = Gtk.Label()
+            label.set_xalign(0.0)
+            label.set_valign(Gtk.Align.CENTER)
+            label.set_ellipsize(Pango.EllipsizeMode.END)
+            label.add_css_class("dim-label")
+            label.add_css_class("rom-column")
+            cell = TableCell(
+                label,
+                field,
+                TABLE_COLUMN_CHARS[field],
+                TABLE_COLUMN_CHARS[field],
+                widths=ctx.column_widths,
+            )
+            group = ctx.column_groups.get(field)
+            if group is not None:
+                group.add_widget(cell)
+            self.append(cell)
+            self.column_labels.append((field, label))
+
+        if self.column_labels and self.title_cell is not None:
+            # The row's spare room goes after the columns, never between the
+            # title and its data (issue 1039).
+            spacer = Gtk.Box()
+            spacer.set_hexpand(True)
+            self.append(spacer)
 
         if compact:
             # Badges at the end of the row: the star stays put (it marks a
@@ -582,6 +730,11 @@ class RomItem(Gtk.Box):
             badges.set_valign(Gtk.Align.CENTER)
             badges.append(self.favorite_button)
             badges.append(self.menu_button)
+            if self.column_labels:
+                # The menu button only shows on hover: with columns after
+                # the title, the row must not change width when it does.
+                badges.set_size_request(TABLE_BADGES_WIDTH, -1)
+                badges.set_halign(Gtk.Align.END)
             self.append(badges)
 
         self._context_popover = None
@@ -616,13 +769,10 @@ class RomItem(Gtk.Box):
         self.set_launching(False)
         self.cartridge_frame_path = self.ctx.frame_for_rom(rom)
 
-        full_name = entry.display_name
-        self.set_tooltip_text(full_name)
-        self.name_label.set_label(
-            full_name if self.compact else self._truncate_name(full_name, self._preview_limit)
-        )
-        self.name_label.set_tooltip_text(full_name)
+        self.sync_name()
         self.sync_play_state()
+        self.sync_columns()
+        self.sync_achievements()
 
         self._sync_favorite_button(self.is_favorite(rom))
         self.artwork_badge.set_visible(entry.has_artwork is False)
@@ -652,6 +802,7 @@ class RomItem(Gtk.Box):
         self.entry = None
         self.set_selected(False)
         self.remove_css_class("rom-card-hover")
+        self.set_striped(False)
         self.play_overlay.set_visible(False)
         # Until a cartridge arrives, the card shows the placeholder, a box:
         # a recycled card whose next game has no art keeps the dark overlay.
@@ -797,6 +948,10 @@ class RomItem(Gtk.Box):
             # The card is showing a different game now. The decode below would
             # be thrown away, so it is not started at all.
             return
+        if not self.art_shown:
+            # The path was still looked for: the "without artwork" filter
+            # needs the answer. The art itself is never drawn here.
+            return
         if self.cartridge_frame_path:
             pixbuf = self._cartridge_pixbuf(entry, rom, cover_path)
             if pixbuf is not None:
@@ -842,6 +997,9 @@ class RomItem(Gtk.Box):
                 self.cartridge_frame_path,
                 (width, self.cover_height - 2 * self.ctx.shadow_pad),
             )
+        elif self.compact:
+            # A Table row's thumbnail column (issue 1039), the same way.
+            width = cartridge_width_in_slot(self.cartridge_frame_path, self._cover_target_size())
         wanted = (str(self.cartridge_frame_path), width, scale)
         for attempt in (0, 1):
             if entry.composite_key != wanted:
@@ -1250,6 +1408,14 @@ class RomItem(Gtk.Box):
         else:
             self._show_context_menu()
 
+    def _on_press(self, gesture, n_press, _x, _y):
+        """The second press of a double-click drops the details it was about
+        to open (issue 1040), before its release: a press held past the
+        double-click time would otherwise let them open over the game."""
+        if n_press >= 2 and gesture.get_current_button() == Gdk.BUTTON_PRIMARY:
+            if self.on_cancel_open_callback:
+                self.on_cancel_open_callback()
+
     def on_click(self, gesture, n_press, x, y):
         rom = self.rom
         if rom is None:
@@ -1280,10 +1446,24 @@ class RomItem(Gtk.Box):
             self.on_toggle_selection(self.entry, ctrl, shift)
         if ctrl or shift:
             return
-        # A plain click launches. The grid owns the debounce, so a habitual
-        # double-click does not try to start the game twice (issue #236).
-        if self.on_launch_callback:
+        # "Clicking a game opens its details" (issues 1040, 1072): every
+        # plain click opens them, the play icon on the hovered cover and a
+        # double-click included, so a click never starts a game by accident;
+        # Play is in the details. The grid holds a single click for the
+        # double-click time, so the dialog never appears under the second
+        # click, and opens at once on that second click. Off, a click plays,
+        # and the grid's debounce keeps a double-click from starting the game
+        # twice (issue #236).
+        if self.on_open_callback and self._click_opens_details():
+            # A third click of the same burst opens nothing more.
+            if n_press <= 2:
+                self.on_open_callback(rom, at_once=n_press == 2)
+        elif self.on_launch_callback:
             self.on_launch_callback(rom)
+
+    def _click_opens_details(self):
+        check = self.ctx.click_opens_details
+        return True if check is None else bool(check())
 
     def _sync_accessible_description(self):
         """What a screen reader says for this card (issue 915).
@@ -1307,7 +1487,19 @@ class RomItem(Gtk.Box):
         caption = self.ctx.play_caption(rom) if self.ctx.play_caption else None
         if caption:
             parts.append(caption)
+        progress = self._achievements_progress()
+        if progress is not None:
+            parts.append(
+                self.t("achievements.card.a11y", unlocked=progress.awarded, total=progress.total)
+            )
         self.update_property([Gtk.AccessibleProperty.DESCRIPTION], [", ".join(parts)])
+
+    def set_striped(self, striped):
+        """The Table's alternate row background (issue 1059); rows only."""
+        if striped and self.compact:
+            self.add_css_class("rom-row-alt")
+        else:
+            self.remove_css_class("rom-row-alt")
 
     def set_position_in_set(self, position, total):
         """Tell the screen reader "item n of m" (issue 915); the grid knows the order."""
@@ -1317,6 +1509,68 @@ class RomItem(Gtk.Box):
             [Gtk.AccessibleRelation.POS_IN_SET, Gtk.AccessibleRelation.SET_SIZE],
             [int(position) + 1, int(total)],
         )
+
+    def sync_name(self):
+        """The name under the art: the game's display title (issue 1082)."""
+        entry = self.entry
+        if entry is None:
+            return
+        full_name = entry.display_name
+        self.set_tooltip_text(full_name)
+        self.name_label.set_label(
+            full_name if self.compact else self._truncate_name(full_name, self._preview_limit)
+        )
+        self.name_label.set_tooltip_text(full_name)
+
+    def sync_columns(self):
+        """Fill the Table cells from the game's metadata (issue 1023)."""
+        rom = self.rom
+        if rom is None or not self.column_labels:
+            return
+        lookup = self.ctx.metadata_value
+        for field, label in self.column_labels:
+            value = lookup(str(rom.get("path", "")), field) if lookup else ""
+            if field == "rating":
+                # Stars on screen, words for the screen reader (issue 1082).
+                spoken = self.t("details.rating.value", value=value) if value else ""
+                label.set_label(rating_stars(value))
+                label.set_tooltip_text(spoken or None)
+                label.update_property([Gtk.AccessibleProperty.LABEL], [spoken])
+                continue
+            label.set_label(value)
+            label.set_tooltip_text(value or None)
+
+    def _achievements_progress(self):
+        rom = self.rom
+        if rom is None or self.ctx.achievements is None:
+            return None
+        progress = self.ctx.achievements(str(rom.get("path", "")))
+        if progress is None or not progress.total:
+            return None
+        return progress
+
+    def achievements_stale(self):
+        """Whether the progress shown is not the cache's any more (issue 1050)."""
+        return self._achievements_progress() != getattr(self, "_shown_progress", _NOT_SHOWN)
+
+    def sync_achievements(self):
+        """The trophy pill and the progress bar (issue 1026)."""
+        progress = self._achievements_progress()
+        self._shown_progress = progress
+        if self.achievements_pill is None:
+            return
+        self.achievements_pill.set_visible(progress is not None)
+        self.achievements_bar.set_visible(bool(progress and progress.awarded))
+        if progress is None:
+            self._sync_accessible_description()
+            return
+        self.achievements_label.set_label(f"{progress.awarded}/{progress.total}")
+        if progress.awarded >= progress.total:
+            self.achievements_pill.add_css_class("mastered")
+        else:
+            self.achievements_pill.remove_css_class("mastered")
+        self.achievements_bar.set_fraction(min(1.0, progress.awarded / progress.total))
+        self._sync_accessible_description()
 
     def sync_play_state(self):
         """The caption under the title and the resume badge, from the game's history (issue 910)."""
@@ -1350,13 +1604,10 @@ class RomItem(Gtk.Box):
             ("remove-cover", self._act_remove_cover),
             ("choose-label", self._act_choose_label),
             ("remove-label", self._act_remove_label),
-            ("sync-cover", self._act_sync_cover),
-            ("sync-label", self._act_sync_label),
-            ("manage-cover", self._act_manage_cover),
-            ("manage-label", self._act_manage_label),
             ("rename", self._act_rename),
             ("delete", self._act_delete),
             ("details", self._act_details),
+            ("metadata", self._act_metadata),
         ):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", handler)
@@ -1432,6 +1683,13 @@ class RomItem(Gtk.Box):
         logger.info("rom context action: details rom=%s", rom.get("name"))
         self.context_services.win.open_game_details(rom)
 
+    def _act_metadata(self, _action, _param):
+        rom = self.rom
+        if rom is None or self.context_services is None:
+            return
+        logger.info("rom context action: metadata rom=%s", rom.get("name"))
+        self.context_services.win.edit_metadata_for(rom)
+
     def _act_toggle_favorite(self, _action, _param):
         rom = self.rom
         if rom is None:
@@ -1489,38 +1747,6 @@ class RomItem(Gtk.Box):
             return
         logger.info("rom context action: remove_label rom=%s", rom.get("name"))
         self.on_remove_cover(rom, self._refresh_cover_after_change, LABEL_ART)
-
-    def _act_sync_cover(self, _action, _param):
-        rom = self.rom
-        if rom is None:
-            return
-        logger.info("rom context action: sync_cover rom=%s", rom.get("name"))
-        if self.context_services is not None:
-            self.context_services.win.sync_rom_artwork(rom, COVER_ART_TYPE_BOXART)
-
-    def _act_sync_label(self, _action, _param):
-        rom = self.rom
-        if rom is None:
-            return
-        logger.info("rom context action: sync_label rom=%s", rom.get("name"))
-        if self.context_services is not None:
-            self.context_services.win.sync_rom_artwork(rom, COVER_ART_TYPE_CARTRIDGE_LABEL)
-
-    def _act_manage_cover(self, _action, _param):
-        rom = self.rom
-        if rom is None:
-            return
-        logger.info("rom context action: manage_cover rom=%s", rom.get("name"))
-        if self.context_services is not None:
-            self.context_services.win.open_artwork_manager(rom, COVER_ART)
-
-    def _act_manage_label(self, _action, _param):
-        rom = self.rom
-        if rom is None:
-            return
-        logger.info("rom context action: manage_label rom=%s", rom.get("name"))
-        if self.context_services is not None:
-            self.context_services.win.open_artwork_manager(rom, LABEL_ART)
 
     def _refresh_cover_after_change(self, fade=False):
         # ``fade`` cross-fades the card when the new art lands (issue #187):

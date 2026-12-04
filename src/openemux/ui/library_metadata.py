@@ -1,0 +1,511 @@
+"""The library's side of game metadata (issues 1023 and 1024).
+
+One owner for what the window does with metadata, so ``window.py`` only
+delegates: the store, the Table's columns and their header, sorting by a
+column, the dialog, and the ScreenScraper lookup in the task banner.
+"""
+
+import logging
+import threading
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Graphene", "1.0")
+from gi.repository import Adw, Gio, GLib, Graphene, Gtk, Pango
+
+from openemux.core import bulk_metadata, metadata_lookup
+from openemux.core.game_metadata import TABLE_FIELDS, MetadataStore
+from openemux.core.library_view import (
+    ACHIEVEMENTS_COLUMN,
+    SORT_NAME_ASC,
+    SORT_NAME_DESC,
+    TABLE_ART_CARTRIDGE,
+    TABLE_ART_COVER,
+    TABLE_ART_NONE,
+    TABLE_COLUMN_CHARS,
+    TABLE_TITLE_COLUMN,
+    TABLE_TITLE_FLOOR_CHARS,
+    TABLE_TITLE_MIN_CHARS,
+    VIEW_MODE_LIST,
+    metadata_sort_order,
+    normalize_view_mode,
+    parse_metadata_sort,
+)
+
+from openemux.ui.card_layout import ColumnWidths, TableCell
+from openemux.ui.rom_card import TITLE_GROUP
+
+logger = logging.getLogger(__name__)
+
+#: The banner task kind of a lookup.
+TASK_KIND = "metadata"
+
+#: How long the toast with "Undo" after a bulk edit stays up, in seconds.
+UNDO_TIMEOUT = 10
+
+#: What to tell the user when a lookup cannot run, by reason.
+UNAVAILABLE_KEYS = {
+    metadata_lookup.UNAVAILABLE_OFF: "metadata.lookup.off",
+    metadata_lookup.UNAVAILABLE_NO_ACCOUNT: "metadata.lookup.no_account",
+}
+
+#: The chooser's list of columns scrolls past this height, in pixels.
+CHOOSER_MAX_HEIGHT = 360
+
+
+def _window_x(widget, x):
+    """``x`` in ``widget``'s coordinates, in its window's."""
+    root = widget.get_root()
+    if root is None:
+        return x
+    # A widget always has a point in its own root.
+    _ok, point = widget.compute_point(root, Graphene.Point().init(x, 0))
+    return point.x
+
+
+def _drag_x(gesture, widget, dx):
+    """Where a drag on ``widget`` is now, in the window's coordinates."""
+    _ok, start_x, _start_y = gesture.get_start_point()
+    return _window_x(widget, start_x + dx)
+
+
+class LibraryMetadata:
+    def __init__(self, win, thread_runner=None):
+        self.win = win
+        self.store = MetadataStore(win.config_manager.get_game_metadata_file())
+        #: ``thread_runner(target)`` starts the lookup; tests run it inline.
+        self._start_thread = thread_runner or (
+            lambda target: threading.Thread(target=target, daemon=True).start()
+        )
+        self._lookup_cancel = None
+        #: The paths the library held before a scan; None until remembered.
+        self._known = None
+        #: The widths the user dragged the Table's columns to (issue 1039),
+        #: shared by every page's header and rows; saved when a drag ends.
+        self.widths = ColumnWidths(
+            win.config_manager.get_table_widths(), on_saved=win.config_manager.set_table_width
+        )
+        # Games added from now on are looked up on their own (issue 1024).
+        self.lookup_since = win.config_manager.ensure_metadata_lookup_since()
+
+    @property
+    def t(self):
+        return self.win.t
+
+    # ----- the Table's columns --------------------------------------------
+    def columns_for(self, display_settings):
+        """The metadata columns a page shows: the user's, in Table view only."""
+        if normalize_view_mode(display_settings.get("view_mode")) != VIEW_MODE_LIST:
+            return []
+        columns = self.win.config_manager.get_table_columns()
+        if not self._achievements_on():
+            columns = [c for c in columns if c != ACHIEVEMENTS_COLUMN]
+        return columns
+
+    def _achievements_on(self):
+        """Whether the achievements column may show (issue 1026)."""
+        achievements = getattr(self.win, "achievements", None)
+        return bool(achievements is not None and achievements.enabled())
+
+    def register_actions(self):
+        """The lookup of the page in view."""
+        lookup = Gio.SimpleAction.new("lookup-metadata", None)
+        lookup.connect("activate", lambda *_: self.lookup_scope())
+        self.win.add_action(lookup)
+
+    def column_choices(self):
+        """The columns the chooser offers, in the Table's order."""
+        choices = list(TABLE_FIELDS)
+        if self._achievements_on():
+            choices.append(ACHIEVEMENTS_COLUMN)
+        return choices
+
+    def build_column_chooser(self):
+        """The "Columns" page of the view menu (issue 1039).
+
+        A custom item of the popover menu: check buttons inside it do not
+        close the menu, so the user ticks as many columns as they want and
+        each one applies at once. The list follows the row, left to right:
+        Cover and Cartridge (the art column; turning one on turns the other
+        off, both off hides the art), Title -- always shown, so checked and
+        insensitive -- and the metadata columns.
+        """
+        art = self.win.config_manager.get_table_art()
+        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        rows.add_css_class("table-chooser")
+        self.art_checks = {}
+        for mode in (TABLE_ART_COVER, TABLE_ART_CARTRIDGE):
+            check = Gtk.CheckButton(label=self.t(f"table.art.{mode}"))
+            check.set_active(mode == art)
+            check.connect("toggled", lambda c, m=mode: self._on_art_toggled(m, c.get_active()))
+            rows.append(check)
+            self.art_checks[mode] = check
+        title = Gtk.CheckButton(label=self.t("metadata.field.title"))
+        title.set_active(True)
+        title.set_sensitive(False)
+        rows.append(title)
+        self.title_check = title
+        shown = set(self.win.config_manager.get_table_columns())
+        self.column_checks = {}
+        for field in self.column_choices():
+            check = Gtk.CheckButton(label=self.t(f"metadata.field.{field}"))
+            check.set_active(field in shown)
+            check.connect("toggled", lambda c, f=field: self.set_column(f, c.get_active()))
+            rows.append(check)
+            self.column_checks[field] = check
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_propagate_natural_height(True)
+        scroll.set_max_content_height(CHOOSER_MAX_HEIGHT)
+        scroll.set_child(rows)
+        return scroll
+
+    def _on_art_toggled(self, mode, active):
+        """Cover or Cartridge ticked or unticked in the chooser.
+
+        On, it takes the art column and the other one goes off; off, the art
+        is hidden.
+        """
+        if active:
+            # Saved first, so the other one going off finds it no longer
+            # holds the art and leaves it alone: one reload, not two.
+            art = self.set_art(mode)
+            other = TABLE_ART_CARTRIDGE if mode == TABLE_ART_COVER else TABLE_ART_COVER
+            self.art_checks[other].set_active(False)
+            return art
+        if self.win.config_manager.get_table_art() == mode:
+            return self.set_art(TABLE_ART_NONE)
+        return self.win.config_manager.get_table_art()
+
+    def set_column(self, field, shown):
+        """Show or hide one column, at once; the chooser stays open."""
+        columns = self.win.config_manager.get_table_columns()
+        if (field in columns) == shown:
+            return columns
+        columns = columns + [field] if shown else [c for c in columns if c != field]
+        self.win.config_manager.set_table_columns(columns)
+        self.win._reload_current_page()
+        return self.win.config_manager.get_table_columns()
+
+    def toggle_column(self, field):
+        return self.set_column(field, field not in self.win.config_manager.get_table_columns())
+
+    def set_art(self, art):
+        """What the art column shows: cover, cartridge or none."""
+        self.win.config_manager.set_table_art(art)
+        self.win._reload_current_page()
+        return self.win.config_manager.get_table_art()
+
+    def art_for(self, display_settings):
+        """The art column of a page in Table view (None outside it)."""
+        if normalize_view_mode(display_settings.get("view_mode")) != VIEW_MODE_LIST:
+            return None
+        return self.win.config_manager.get_table_art()
+
+    def fill_header(self, box, columns, sort_order, size_groups=None, title_chars=TABLE_TITLE_FLOOR_CHARS):
+        """The Table's header cells: Title, then one button per column.
+
+        Each cell is as wide as its column's cells in the rows (issue 1039):
+        Title ``title_chars`` characters, a column its own characters, or the
+        width the user dragged it to -- and it ends in the handle that drags
+        it. The room left over stays after the last column. ``size_groups``
+        (``{field: Gtk.SizeGroup}``, the title's under ``TITLE_GROUP``) ties
+        each cell to its column's cells in the rows, whatever their fonts.
+
+        ``box`` is emptied first.
+        """
+        child = box.get_first_child()
+        while child is not None:
+            box.remove(child)
+            child = box.get_first_child()
+        column = parse_metadata_sort(sort_order)
+        title_arrow = None
+        if sort_order in (SORT_NAME_ASC, SORT_NAME_DESC):
+            title_arrow = sort_order == SORT_NAME_DESC
+        title = self._header_button(self.t("metadata.field.title"), title_arrow, None)
+        cell = self._header_cell(
+            title, TABLE_TITLE_COLUMN, TABLE_TITLE_MIN_CHARS, title_chars, shrink=True, expand=not columns
+        )
+        if size_groups and TITLE_GROUP in size_groups:
+            size_groups[TITLE_GROUP].add_widget(cell)
+        box.append(cell)
+        for field in columns:
+            arrow = column[1] if column and column[0] == field else None
+            button = self._header_button(self.t(f"metadata.field.{field}"), arrow, field)
+            chars = TABLE_COLUMN_CHARS[field]
+            cell = self._header_cell(button, field, chars, chars)
+            if size_groups and field in size_groups:
+                size_groups[field].add_widget(cell)
+            box.append(cell)
+        return box
+
+    def _header_cell(self, button, column, min_chars, natural_chars, shrink=False, expand=False):
+        """A header button in its column's cell, the resize handle at its end."""
+        content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        button.set_hexpand(True)
+        content.append(button)
+        handle = Gtk.Box()
+        # A Title that takes the whole row (no column after it) has no width
+        # of its own to drag: its allocation would be saved as one.
+        handle.set_visible(not expand)
+        handle.add_css_class("table-resize-handle")
+        handle.set_cursor_from_name("col-resize")
+        handle.set_tooltip_text(self.t("table.resize"))
+        content.append(handle)
+        cell = TableCell(
+            content, column, min_chars, natural_chars, widths=self.widths, shrink=shrink, expand=expand
+        )
+        cell.button = button
+        cell.handle = handle
+        # The handle moves with the edge it drags, so the gesture's offset
+        # (in the handle's own coordinates) is turned into the window's.
+        drag = Gtk.GestureDrag()
+        drag.connect("drag-begin", lambda _g, x, _y: self.begin_resize(cell, _window_x(handle, x)))
+        drag.connect("drag-update", lambda g, dx, _dy: self.resize(cell, _drag_x(g, handle, dx)))
+        drag.connect(
+            "drag-end", lambda g, dx, _dy: self.resize(cell, _drag_x(g, handle, dx), save=True)
+        )
+        handle.add_controller(drag)
+        click = Gtk.GestureClick()
+        click.connect("pressed", lambda _g, presses, _x, _y: presses == 2 and self.reset_width(cell))
+        handle.add_controller(click)
+        return cell
+
+    # ----- resizing a column (issue 1039) ---------------------------------
+    def begin_resize(self, cell, x=0.0):
+        """A drag on a column's edge starts from the width it is drawn at.
+
+        ``x`` is where the pointer is, in the window's coordinates.
+        """
+        cell.drag_start = (cell.get_width() or cell.widths()[1], x)
+        cell.drag_moved = False
+
+    def resize(self, cell, x, save=False):
+        """Header and cells of the column follow the drag; its end saves it.
+
+        ``x`` is the pointer, in the window's coordinates. A press that never
+        moved (the second click of a double-click) leaves the width alone, or
+        it would undo the reset it is part of; a drag that comes back to where
+        it started is still a drag, and ends at the width it started from.
+        """
+        start = getattr(cell, "drag_start", None)
+        if start is None:
+            return None
+        if x == start[1] and not cell.drag_moved:
+            return None
+        cell.drag_moved = True
+        width = self.widths.set(cell.column, start[0] + x - start[1], save=save)
+        if save:
+            cell.drag_start = None
+        return width
+
+    def reset_width(self, cell):
+        """Double-click on the edge: the column's default width again."""
+        cell.drag_start = None
+        self.widths.set(cell.column, None, save=True)
+        return cell.widths()[1]
+
+    def _header_button(self, text, descending, field):
+        label = Gtk.Label(label=text)
+        label.set_xalign(0.0)
+        label.set_ellipsize(Pango.EllipsizeMode.END)
+        # The width comes from the column's size group (the cells set it in
+        # characters); the arrow follows the text of the sorted column.
+        content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        content.set_halign(Gtk.Align.START)
+        content.append(label)
+        arrow = None
+        if descending is not None:
+            arrow = Gtk.Image.new_from_icon_name(
+                "go-down-symbolic" if descending else "go-up-symbolic"
+            )
+            content.append(arrow)
+        button = Gtk.Button()
+        button.set_child(content)
+        button.add_css_class("flat")
+        button.add_css_class("table-header")
+        button.set_tooltip_text(self.t("metadata.sort_by", column=text))
+        button.connect("clicked", lambda _b: self.sort_by(field))
+        button.label = label
+        button.arrow = arrow
+        return button
+
+    def sort_by(self, field):
+        """A header click: by that column (Title for None), flipping on repeat."""
+        current = self.win._sort_order
+        if field is None:
+            order = SORT_NAME_DESC if current == SORT_NAME_ASC else SORT_NAME_ASC
+        else:
+            column = parse_metadata_sort(current)
+            descending = bool(column and column[0] == field and not column[1])
+            order = metadata_sort_order(field, descending)
+        action = self.win.lookup_action("sort-order")
+        if action is not None:
+            action.set_state(GLib.Variant("s", order))
+        self.win._apply_sort_order(order)
+        return order
+
+    def sort_label(self, order):
+        """How a sort order reads in a toast."""
+        column = parse_metadata_sort(order)
+        if column is None:
+            return self.t(f"sort_order.{order}")
+        return self.t(f"metadata.field.{column[0]}")
+
+    # ----- editing ----------------------------------------------------------
+    def open_dialog(self, rom):
+        """One game's metadata: its details, on Game Info (issue 1082)."""
+        return self.win.open_game_details(rom, tab="info")
+
+    def open_bulk_dialog(self, roms):
+        from openemux.ui.bulk_metadata_dialog import BulkMetadataDialog
+
+        dialog = BulkMetadataDialog(self.win, roms)
+        dialog.present(self.win)
+        return dialog
+
+    def edit_games(self, roms):
+        """Edit Metadata on a selection: one game gets its own dialog, more
+        the bulk editor (issue 1029)."""
+        roms = list(roms)
+        if not roms:
+            return None
+        if len(roms) == 1:
+            return self.open_dialog(roms[0])
+        return self.open_bulk_dialog(roms)
+
+    def apply_bulk(self, edit):
+        """Write a bulk edit, refresh what shows it and offer to undo it."""
+        snapshot = edit.apply()
+        logger.info("bulk metadata applied: games=%d", len(snapshot))
+        if not snapshot:
+            # Every game went (renamed or deleted) while the editor was open.
+            self.win._toast(self.t("toast.bulk_metadata.none"), timeout=5)
+            return snapshot
+        self.refresh_paths(snapshot)
+        toast = Adw.Toast(title=self.t("toast.bulk_metadata.applied", count=len(snapshot)))
+        toast.set_timeout(UNDO_TIMEOUT)
+        toast.set_button_label(self.t("toast.bulk_metadata.undo"))
+        toast.connect("button-clicked", lambda _t: self.undo_bulk(snapshot))
+        self.win.toast_overlay.add_toast(toast)
+        return snapshot
+
+    def undo_bulk(self, snapshot):
+        """Put the games of a bulk edit back as they were before it."""
+        restored = bulk_metadata.undo(self.store, snapshot)
+        logger.info("bulk metadata undone: games=%d", len(restored))
+        self.refresh_paths(restored)
+        self.win._toast(self.t("toast.bulk_metadata.undone"), timeout=4)
+        return restored
+
+    def refresh_rom(self, rom, retitled=False):
+        """A game's metadata changed: its search text and Table cells follow."""
+        self.refresh_paths([str(rom.get("path", ""))], retitled=retitled)
+
+    def refresh_paths(self, paths, retitled=False):
+        """Games whose metadata changed: their search text, name and Table
+        cells follow, and a page sorted by a metadata column is sorted again.
+
+        ``retitled``: a display title changed (issue 1082), which moves the
+        game in every order that falls back to the title, so the page is
+        sorted again whatever its order."""
+        grids = list(self.win.pages.grids())
+        for path in paths:
+            text = self.store.search_text(path)
+            title = self.store.title(path)
+            for grid in grids:
+                grid.refresh_rom_metadata(str(path), text, title)
+        if retitled or parse_metadata_sort(self.win._sort_order):
+            self.win._reload_current_page()
+
+    # ----- path changes -----------------------------------------------------
+    def repath(self, old_path, new_path):
+        self.store.repath(old_path, new_path)
+        if self._known is not None:
+            self._known.add(str(new_path))
+
+    def forget(self, rom_path):
+        self.store.forget(rom_path)
+
+    # ----- the lookup -------------------------------------------------------
+    def _settings(self):
+        return self.win.config_manager.get_cover_sync_settings()
+
+    @property
+    def running(self):
+        return self._lookup_cancel is not None
+
+    def lookup_scope(self):
+        """"Look up game info": every game of the page in view."""
+        reason = metadata_lookup.unavailable_reason(self._settings())
+        if reason is not None:
+            self.win._toast(self.t(UNAVAILABLE_KEYS[reason]), timeout=6)
+            return False
+        roms = self.win.scope_roms()
+        if not roms:
+            return False
+        if self.running:
+            self.win._toast(self.t("toast.metadata.busy"), timeout=4)
+            return False
+        return self.start_lookup(roms)
+
+    def remember_library(self, roms):
+        """The games the library holds now, before a scan adds any."""
+        self._known = {str(rom["path"]) for rom in roms}
+
+    def lookup_new_games(self, roms):
+        """After a scan: the games it found that the library did not hold."""
+        known = self._known
+        self._known = {str(rom["path"]) for rom in roms}
+        if known is None or not metadata_lookup.lookup_available(self._settings()):
+            # Nothing remembered from before the scan: no way to tell which
+            # games are new, so none are looked up on their own.
+            return False
+        pending = metadata_lookup.pending_automatic(roms, self.store, self.lookup_since, known)
+        if not pending:
+            return False
+        return self.start_lookup(pending, automatic=True)
+
+    def start_lookup(self, roms, automatic=False):
+        if self.running:
+            return False
+        cancel = threading.Event()
+        self._lookup_cancel = cancel
+        tasks = self.win.tasks
+        task_id = tasks.begin(TASK_KIND, self.t("status.metadata.progress"), on_cancel=cancel.set)
+        settings = self._settings()
+        roms = list(roms)
+        logger.info("metadata lookup start: games=%d automatic=%s", len(roms), automatic)
+
+        def progress(done, total):
+            GLib.idle_add(tasks.update, task_id, done, total, self.t("status.metadata.progress"))
+
+        def worker():
+            try:
+                summary = metadata_lookup.run_lookup(
+                    roms, self.store, settings, should_cancel=cancel.is_set, progress=progress
+                )
+            except Exception:  # noqa: BLE001 - the banner must always finish
+                logger.exception("metadata lookup failed")
+                summary = {"done": 0, "total": len(roms), "found": 0, "filled": 0,
+                           "cancelled": False, "problem": None}
+            GLib.idle_add(self._on_lookup_done, task_id, summary, automatic, roms)
+
+        self._start_thread(worker)
+        return True
+
+    def _on_lookup_done(self, task_id, summary, automatic, roms):
+        self._lookup_cancel = None
+        self.win.tasks.finish(task_id)
+        self.refresh_paths([rom["path"] for rom in roms])
+        if not automatic or summary.get("filled"):
+            key = "toast.metadata.cancelled" if summary.get("cancelled") else "toast.metadata.done"
+            self.win._toast(
+                self.t(key, filled=summary.get("filled", 0), total=summary.get("total", 0)),
+                timeout=5,
+            )
+        if not summary.get("cancelled"):
+            self.win._toast_screenscraper_problem(summary.get("problem"))
+        return False

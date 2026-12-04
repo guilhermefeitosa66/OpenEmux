@@ -86,6 +86,7 @@ into the `density` choice: compact ×0.85, default ×1, comfortable ×1.15).
 | `sidebar_bg` | colors | color | `#rrggbb` | `#ebebeb` | `#303030` | both |
 | `headerbar_bg` | colors | color | `#rrggbb` | `#ebebeb` | `#303030` | both |
 | `library_bg` | colors | color | `#rrggbb` | `#ffffff` | `#1e1e1e` | both |
+| `row_alt_bg` | colors | color | `#rrggbb` | `#f5f5f5` (derived) | `#292929` (derived) | desktop only |
 | `card_bg` | colors | color | `#rrggbb` | `#ffffff` | `#363636` | both |
 | `popover_bg` | colors | color | `#rrggbb` | `#ffffff` | `#383838` | both |
 | `details_bg` | colors | color | `#rrggbb` | `#fafafa` | `#383838` | both |
@@ -124,6 +125,15 @@ into the `density` choice: compact ×0.85, default ×1, comfortable ×1.15).
 `console_list_bg` is Big Picture's console list (the TV layout on the
 desktop, the shelf on Android). Unset, each console card keeps its own color;
 set, every card takes it, with the theme's text on top.
+
+`row_alt_bg` is every other row of the desktop's Table view (zebra
+striping, counted in the order on screen). Unset, it is derived from the
+theme's effective `library_bg`: moved 5% toward white on a dark library, 4%
+toward black on a light one, so a theme that only changed the library still
+gets a matching stripe; the defaults in the table are that derivation of the
+base's library color. Over a library picture the stripe is painted at 50%
+opacity, so the picture shows through. Android ignores the key (its own list
+stripe is not themed), as it ignores any key it does not know.
 
 Contrast: the editor warns when a pair the theme changed falls below WCAG AA,
 4.5:1 for text and 3:1 for `icon_color` (WCAG 1.4.11, non-text), on the

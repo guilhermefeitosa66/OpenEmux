@@ -31,6 +31,8 @@ Issues = "https://github.com/guilhermefeitosa66/OpenEmux/issues"
 
 [project.scripts]
 openemux = "openemux.main:main"
+# The MCP server AI agents start (issue 1031); no GTK.
+openemux-mcp = "openemux.core.mcp.server:main"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

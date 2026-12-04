@@ -115,6 +115,13 @@ class _DetailsCase(BigPictureCase):
 
 @needs_display
 class ThePage(_DetailsCase):
+    def test_a_display_title_names_the_game_and_its_crumbs(self):
+        # Issue 1082: the title the user gave, the file name otherwise.
+        self.win.game_metadata.set_fields(self.game["path"], {"title": "Chrono"})
+        page = self.open()
+        self.assertEqual(page.title_label.get_label(), "Chrono")
+        self.assertEqual(details_module.shown_title(self.win, self.game), "Chrono")
+
     def test_one_page_shows_the_games_facts_and_is_reused(self):
         page = self.open()
         self.assertIsInstance(self.page, GameDetailsPage)
@@ -248,6 +255,24 @@ class ThePage(_DetailsCase):
         self.assertTrue(page.title_label.is_ancestor(info))
         self.assertTrue(page.core_row.is_ancestor(info))
 
+    def test_the_achievements_line(self):
+        # Issue 1026: "15/40 achievements" at the end of the game's line.
+        page = self.open()
+        self.assertNotIn(self.said("big_picture.details.achievements", unlocked=15, total=40),
+                         page.meta_label.get_label())
+        from openemux.core.achievements_cache import Progress
+
+        achievements = self.win.achievements
+        achievements._enabled = True
+        patcher = mock.patch.object(
+            achievements, "progress_for",
+            side_effect=lambda path: Progress(1, 40, 15, 0) if path == self.game["path"] else None,
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        page._sync_meta()
+        self.assertTrue(page.meta_label.get_label().endswith(
+            self.said("big_picture.details.achievements", unlocked=15, total=40)))
 
 @needs_display
 class TheSettingsRows(_DetailsCase):
@@ -280,6 +305,21 @@ class TheSettingsRows(_DetailsCase):
         self.cores.clear()
         page.load(self.game)
         self.assertEqual(page.core_row.value_label.get_label(), self.said("context.core.none"))
+
+    def test_an_optional_core_is_offered_and_saved_once_downloaded(self):
+        # Issue 1025.
+        offered = [mock.Mock(filename="pokedaisy_libretro.so", display_name="PokeDaisy · download")]
+        page = self.open()
+        with mock.patch.object(self.win.core_catalog, "downloadable_for_console", return_value=offered):
+            page.core_row.emit("clicked")
+        self.assertEqual(self.ids()[-1], "pokedaisy_libretro.so")
+        with mock.patch.object(self.win, "core_needs_download", return_value=True), mock.patch.object(
+            self.win, "set_rom_core"
+        ) as set_core, mock.patch.object(page, "_sync_settings") as sync:
+            self.pick("pokedaisy_libretro.so")
+            sync.reset_mock()
+            set_core.call_args.kwargs["on_done"](True)
+        sync.assert_called_once()
 
     def test_the_shader_chooser_writes_the_per_game_shader(self):
         page = self.open()

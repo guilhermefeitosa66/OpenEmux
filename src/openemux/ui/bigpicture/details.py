@@ -23,6 +23,7 @@ from gi.repository import GLib, Gtk, Pango
 
 from openemux.core import cartridge_colors, cartridge_render, cover_cache, save_states
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
+from openemux.core.game_metadata import display_title
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, LABEL_ART, resolve_local_art
 from openemux.ui.bigpicture.widgets import (
@@ -58,6 +59,11 @@ ART_REMOVE = "remove"
 def stamp(mtime):
     """A save state's date and time, the way the desktop writes it."""
     return datetime.fromtimestamp(mtime).strftime("%d/%m/%Y %H:%M")
+
+
+def shown_title(win, rom):
+    """The name a game is shown under: its title, else its file's (issue 1082)."""
+    return display_text(display_title(rom, win.game_metadata))
 
 
 class CoverFrame(Gtk.Overlay):
@@ -275,7 +281,7 @@ class GameDetail(Gtk.Box):
     def load(self, rom):
         """Show ``rom``: every row re-read, the cover fetched in the background."""
         self.rom = rom
-        self.title_label.set_label(rom.get("name", ""))
+        self.title_label.set_label(shown_title(self.win, rom))
         self.path_note.set_label(str(rom.get("path", "")))
         self._read_states()
         self._sync_meta()
@@ -317,6 +323,11 @@ class GameDetail(Gtk.Box):
             self._effective_core_label(),
             win.play_caption(rom) or t("details.never_played"),
         ]
+        # RetroAchievements (issue 1026): "15/40 achievements" when it has a set.
+        achievements = getattr(win, "achievements", None)
+        progress = achievements.progress_for(str(rom.get("path", ""))) if achievements is not None else None
+        if progress is not None and progress.total:
+            parts.append(t("big_picture.details.achievements", unlocked=progress.awarded, total=progress.total))
         self.meta_label.set_label(" · ".join(part for part in parts if part))
         favorite = win._is_favorite_rom(rom)
         self.favorite_button.set_icon_name("starred-symbolic" if favorite else "non-starred-symbolic")
@@ -489,7 +500,7 @@ class GameDetail(Gtk.Box):
 
     # -- the three settings ------------------------------------------------------------------
     def _crumbs(self, title):
-        return [self.rom.get("name", ""), title]
+        return [shown_title(self.win, self.rom), title]
 
     def open_options(self):
         """The Y sheet's entries, Android's options plus the desktop's per-game ones."""
@@ -503,8 +514,8 @@ class GameDetail(Gtk.Box):
             {"id": "remove", "label": t("big_picture.options.remove")},
         ]
         self.shell.open_chooser(
-            self.rom.get("name", ""), options, None, self._pick_option,
-            crumbs=[self.win.sidebar.label_for(self.rom.get("console", "")), self.rom.get("name", "")],
+            shown_title(self.win, self.rom), options, None, self._pick_option,
+            crumbs=[self.win.sidebar.label_for(self.rom.get("console", "")), shown_title(self.win, self.rom)],
             lead=t("big_picture.options.lead"),
         )
 
@@ -525,7 +536,9 @@ class GameDetail(Gtk.Box):
         t = self.t
         cores = self.win.core_catalog.cores_for_console(self.rom["console"])
         options = [{"id": CONSOLE_DEFAULT, "label": t("details.console_default", value=self._auto_core_label())}]
-        options += [{"id": core.filename, "label": core.display_name} for core in cores]
+        # Optional cores not downloaded yet go last (issue 1025).
+        downloadable = self.win.core_catalog.downloadable_for_console(self.rom["console"]) if cores else []
+        options += [{"id": core.filename, "label": core.display_name} for core in cores + downloadable]
         current = self.win.config_manager.get_rom_core_override(self.rom["path"]) or CONSOLE_DEFAULT
         self.shell.open_chooser(
             t("context.core"), options, current, self._pick_core, crumbs=self._crumbs(t("context.core"))
@@ -536,7 +549,12 @@ class GameDetail(Gtk.Box):
         # The chooser hands back the current option too; a write on it would
         # toast "core set" for a change that did not happen.
         if chosen != self.win.config_manager.get_rom_core_override(self.rom["path"]):
-            self.win.set_rom_core(self.rom, chosen)
+            # An optional core is downloaded first; the row follows once it
+            # is saved (issue 1025).
+            pending = self.win.core_needs_download(chosen)
+            self.win.set_rom_core(
+                self.rom, chosen, on_done=(lambda _applied: self._sync_settings()) if pending else None
+            )
         self._sync_settings()
 
     def _open_shader_chooser(self):
@@ -657,7 +675,7 @@ class GameDetail(Gtk.Box):
             # The desktop removes on the click; a pad has no undo for a slip.
             self.shell.confirm(
                 self.t("context.cover.remove"),
-                self.t("big_picture.details.artwork.remove.body", name=rom.get("name", "")),
+                self.t("big_picture.details.artwork.remove.body", name=shown_title(self.win, rom)),
                 self.t("context.cover.remove"),
                 lambda: self.win._remove_cover_for_rom(rom, lambda: self._on_artwork_changed(rom), COVER_ART),
             )
@@ -769,7 +787,7 @@ class GameDetailsPage(BigPage):
 
     def load(self, rom):
         self.detail.load(rom)
-        self.set_crumbs([self.win.sidebar.label_for(rom.get("console", "")), rom.get("name", "")])
+        self.set_crumbs([self.win.sidebar.label_for(rom.get("console", "")), shown_title(self.detail.win, rom)])
         self._focus_play_on_show = True
 
     def on_pad_action(self, action):
@@ -780,7 +798,7 @@ class GameDetailsPage(BigPage):
         moved = self.detail.step_game(delta)
         if moved:
             rom = self.detail.rom
-            self.set_crumbs([self.win.sidebar.label_for(rom.get("console", "")), rom.get("name", "")])
+            self.set_crumbs([self.win.sidebar.label_for(rom.get("console", "")), shown_title(self.detail.win, rom)])
         return moved
 
     def on_shown(self):

@@ -23,3 +23,20 @@ running it with `DEVBOX_REPO` pointing at each.
 The library lives in the box's home (`~/games/big` inside the container), so
 `make devbox-seed --wipe` removes it; the pool of base images under
 `_art_pool/` is what every cover is hard-linked from.
+
+## Console switches (issue 1050)
+
+`console_switch_probe.sh` runs the real app and selects every console in the
+sidebar from inside the process, twice, timing each switch from the click to
+the first painted frame (`sync_ms` for the handler, `paint_ms` until the page
+is on screen) and the RSS after it. `PROBE_VIEW` picks the view mode,
+`PROBE_RA=1` simulates a RetroAchievements account and switches with a refresh
+in flight, `PROBE_PROFILE=<file>` (with `PROBE_PROFILE_KIND=return`, say)
+dumps a cProfile of the switches.
+
+```bash
+./devbox/devbox.sh exec env OPENEMUX_SRC=$PWD/src /usr/bin/python3 -I \
+    tools/perf/gen_library.py /home/$USER/.local/share/openemux-devbox/home/games/perf1050 512 0.8
+./devbox/devbox.sh exec env DEVBOX_REPO=$PWD PROBE_VIEW=cartridge \
+    tools/perf/console_switch_probe.sh /home/$USER/.local/share/openemux-devbox/home/games/perf1050
+```

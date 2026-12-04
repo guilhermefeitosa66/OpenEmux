@@ -13,9 +13,10 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
+import logging
 from threading import Thread
 
-from gi.repository import Adw, Gio, Gtk, Gdk, GLib
+from gi.repository import Adw, Gio, Gtk, Gdk, GLib, Pango
 
 from openemux.core import (
     bezels,
@@ -31,10 +32,10 @@ from openemux.core.config import (
     MAX_BIG_PICTURE_TEXT_SIZE,
     MIN_BIG_PICTURE_TEXT_SIZE,
 )
-from openemux.core.console_order import apply_console_order, move_console
+from openemux.core.console_order import apply_console_order
 from openemux.core.gamepad_backend import list_gamepads, make_capture_reader, make_held_reader
 from openemux.core.gamepad_reader import GAMEPAD_ERROR_KEYS, describe_token
-from openemux.core.library_view import SORT_ORDERS, VIEW_MODES
+from openemux.core.library_view import SORT_ACHIEVEMENTS, SORT_ORDERS, VIEW_MODES
 from openemux.core.input_actions import (
     ACTION_ORDER,
     GLOBAL_HOTKEY_ACTIONS,
@@ -57,8 +58,10 @@ from openemux.core.controller_layouts import layout_for
 from openemux.core.input_capture import InputCaptureSession
 from openemux.core.input_held import HeldKeys, key_token, lit_actions
 from openemux.core.input_tuning import INPUT_TUNING
-from openemux.core.shaders import normalize_shader_id
+from openemux.core.shaders import normalize_shader_id, resolve_default_shader_id
+from openemux.core.mcp.launch import client_setups, package_kind, server_command
 from openemux.core.share.identity import default_device_name
+from openemux.ui.reorderable_rows import RowReorderer, install_autoscroll
 from openemux.ui.theme_picker import ThemePicker
 from openemux.ui.console_icons import console_icon
 from openemux.ui.controller_drawing import ControllerDrawing
@@ -74,6 +77,29 @@ from openemux.core.bios_manager import scan_all_bios_status
 from openemux.i18n import LANGUAGE_META, SUPPORTED_LOCALES, normalize_locale
 
 
+logger = logging.getLogger(__name__)
+
+#: Where a RetroAchievements user finds their Web API key (issue 1026).
+KEYS_URL = "https://retroachievements.org/controlpanel.php"
+
+#: The pages, in sidebar order: name, title key, icon. Each one is an empty
+#: shell until it is first shown (issue 1047): building all seven up front
+#: held the click on Settings for ~400 ms.
+PAGES = (
+    ("library", "prefs.page.library", "folder-symbolic"),
+    ("bios", "prefs.page.bios", "media-floppy-symbolic"),
+    ("input", "prefs.page.input", "input-gaming-symbolic"),
+    ("video", "prefs.page.video", "applications-graphics-symbolic"),
+    ("cores", "prefs.page.cores", "application-x-executable-symbolic"),
+    ("system", "prefs.page.system", "applications-system-symbolic"),
+    ("agents", "prefs.page.agents", "utilities-terminal-symbolic"),
+)
+
+#: How long after the dialog appears the pages nobody opened yet start being
+#: built in the background: past the open animation, so they never cost it a
+#: frame, and soon enough that the search finds their rows.
+BACKGROUND_BUILD_DELAY_MS = 300
+
 #: What to say when a picked bezel image is refused, per
 #: ``bezels.validate_png`` error key (issue #507).
 _BEZEL_ERROR_TOASTS = {
@@ -84,9 +110,13 @@ _BEZEL_ERROR_TOASTS = {
 
 
 class OpenEmuxPreferences(Adw.PreferencesDialog):
-    """Settings dialog. Instantiated fresh each time it is opened."""
+    """Settings dialog. Instantiated fresh each time it is opened.
 
-    def __init__(self, window):
+    Only the page it opens on is built right away; the others are built the
+    first time they are shown, or in the background once the dialog is up.
+    """
+
+    def __init__(self, window, page=None):
         super().__init__()
         self.win = window
         self.config = window.config_manager
@@ -121,8 +151,10 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._held_reader_port = None
         self._active_root = None
         self._active_handler = 0
-        # Filled once the pages are built; the page signals can fire before.
+        # Filled once the shells exist; the page signals can fire before.
         self._pages = {}
+        self._built = set()
+        self._background_source = 0
 
         self._key_controller = Gtk.EventControllerKey()
         self._key_controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -137,6 +169,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         # Never leave a reader thread behind -- nor the window stuck in
         # exclusive-capture mode -- when the dialog goes away.
         self.connect("closed", lambda _d: self._on_closed())
+        # A page is built the moment it is shown -- before the handler below,
+        # which reads the input page's widgets once it is the visible one.
+        self.connect("notify::visible-page", lambda *_a: self._ensure_visible_page())
         # The pad is read for the drawing only while the input page is what
         # the user is looking at: every way in or out of that passes here.
         self.connect("notify::visible-page", lambda *_a: self._sync_held_reader())
@@ -144,22 +179,76 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self.connect("unmap", lambda _d: self._on_unmapped())
 
         # Kept by name so a caller can open the dialog straight on one of
-        # them -- the header's controller button lands on "input".
-        self._pages = {
-            "library": self._build_library_page(),
-            "bios": self._build_bios_page(),
-            "input": self._build_input_page(),
-            "video": self._build_video_page(),
-            "cores": self._build_cores_page(),
-            "system": self._build_system_page(),
-        }
-        for page in self._pages.values():
-            self.add(page)
+        # them -- the header's controller button lands on "input". Every
+        # shell is in the sidebar from the first frame, title and icon.
+        for name, title_key, icon_name in PAGES:
+            shell = Adw.PreferencesPage(title=self.t(title_key), icon_name=icon_name)
+            self._pages[name] = shell
+            self.add(shell)
+        first = page if page in self._pages else PAGES[0][0]
+        self._ensure_page(first)
+        self.set_visible_page(self._pages[first])
+
+    # ----- lazy pages (issue 1047) ------------------------------------------
+    def _ensure_page(self, name):
+        """Build ``name``'s page into its shell, once."""
+        if name in self._built:
+            return
+        # Marked first: a builder may show its own page, which lands here again.
+        # A builder that fails is not retried -- a second run would add its
+        # groups twice -- and the page stays as far as it got.
+        self._built.add(name)
+        try:
+            getattr(self, f"_build_{name}_page")()
+        except Exception:
+            logger.exception("Preferences: building the %s page failed", name)
+
+    def ensure_all_pages(self):
+        """Build every page not built yet."""
+        for name, _title, _icon in PAGES:
+            self._ensure_page(name)
+
+    def _ensure_visible_page(self):
+        if len(self._pages) < len(PAGES):
+            # Still adding the shells: the first one added becomes visible on
+            # its own, and it need not be the page the dialog opens on.
+            return
+        visible = self.get_visible_page()
+        for name, shell in self._pages.items():
+            if shell is visible:
+                self._ensure_page(name)
+                return
+
+    def _start_background_build(self):
+        """Once the dialog is up, build the rest, one page per idle turn.
+
+        One at a time and at low priority, so input and drawing go first; the
+        dialog's search only finds rows that exist, which is why they are
+        built at all before anybody opens them.
+        """
+        self._background_source = GLib.idle_add(
+            self._build_next_page, priority=GLib.PRIORITY_LOW
+        )
+        return False
+
+    def _build_next_page(self):
+        for name, _title, _icon in PAGES:
+            if name not in self._built:
+                self._ensure_page(name)
+                return True
+        self._background_source = 0
+        return False
+
+    def _stop_background_build(self):
+        if self._background_source:
+            GLib.source_remove(self._background_source)
+            self._background_source = 0
 
     def show_page(self, name):
         """Open on a named page. Unknown names leave the dialog as it is."""
         page = self._pages.get(name)
         if page is not None:
+            self._ensure_page(name)
             self.set_visible_page(page)
 
     def select_input_console(self, console_id):
@@ -169,11 +258,13 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         context menu, the console the user right-clicked is the one they mean.
         Setting it emits notify::selected, which rebuilds the rows.
         """
+        self._ensure_page("input")
         if console_id in self._console_ids:
             self._console_combo.set_selected(self._console_ids.index(console_id))
 
     # ----- shared helpers -------------------------------------------------
     def _on_closed(self):
+        self._stop_background_build()
         self._stop_gamepad_reader()
         self._stop_held_reader()
         self._set_exclusive_input(False)
@@ -185,9 +276,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- Library page ---------------------------------------------------
     def _build_library_page(self):
-        page = Adw.PreferencesPage(
-            title=self.t("prefs.page.library"), icon_name="folder-symbolic"
-        )
+        page = self._pages["library"]
 
         folder_group = Adw.PreferencesGroup(title=self.t("prefs.group.roms_folder"))
         self._roms_path_row = Adw.ActionRow(
@@ -227,6 +316,20 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         folder_group.add(self._import_mode_row)
         page.add(folder_group)
 
+        # What a click on a game does (issue 1072): its details, where Play
+        # is, or the game itself. Read at every click.
+        games_group = Adw.PreferencesGroup(title=self.t("prefs.group.games"))
+        self._click_opens_details_row = Adw.SwitchRow(
+            title=self.t("settings.library.click_opens_details.title"),
+            subtitle=self.t("settings.library.click_opens_details.subtitle"),
+        )
+        self._click_opens_details_row.set_active(self.config.get_click_opens_details())
+        self._click_opens_details_row.connect(
+            "notify::active", self._on_click_opens_details_changed
+        )
+        games_group.add(self._click_opens_details_row)
+        page.add(games_group)
+
         maint_group = Adw.PreferencesGroup(title=self.t("prefs.group.maintenance"))
         scan_row = Adw.ActionRow(
             title=self.t("settings.scan.title"),
@@ -251,16 +354,19 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         page.add(self._build_console_order_group())
         page.add(self._build_artwork_providers_group())
         page.add(self._build_screenscraper_group())
+        # Dragging a console past the rows the page shows (issue 1048).
+        self._library_autoscroll = install_autoscroll(page)
+        self._console_reorderer.autoscroll = self._library_autoscroll
+        self._provider_reorderer.autoscroll = self._library_autoscroll
         return page
 
     # ----- Console order ---------------------------------------------------
     def _build_console_order_group(self):
-        """The sidebar's console order, for anyone who is not going to drag.
+        """The sidebar's console order, in one place (issue #386).
 
-        Drag-and-drop is unusable with a keyboard or a gamepad, and both drive
-        the sidebar -- so the arrangement is reachable here too (issue #386).
-        Same shape as the artwork providers above: one uniform row per console
-        with move up/down on the right.
+        Same shape as the artwork providers below: one uniform row per
+        console, a drag handle at its start and a "Move" menu at its end, and
+        Alt+Up / Alt+Down on a focused row (issue 1048, ``RowReorderer``).
 
         The list is the *arrangement*, not the library: a console the stored
         order knows keeps its row even with no games right now, because that
@@ -268,7 +374,13 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         """
         self._console_order_group = Adw.PreferencesGroup(
             title=self.t("prefs.group.console_order"),
-            description=self.t("prefs.console_order.description"),
+            description=self.t("prefs.console_order.description.drag"),
+        )
+        self._console_reorderer = RowReorderer(
+            self.t,
+            "console",
+            lambda: self._console_order_list()[0],
+            self._apply_console_order,
         )
         restore = Gtk.Button(label=self.t("prefs.console_order.restore"))
         restore.set_valign(Gtk.Align.CENTER)
@@ -291,6 +403,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         for row in self._console_order_rows:
             self._console_order_group.remove(row)
         self._console_order_rows = []
+        self._console_reorderer.reset()
         consoles, present = self._console_order_list()
         if not consoles:
             row = Adw.ActionRow(
@@ -312,31 +425,18 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             title=f"{console} - {get_system_display_name(console)}",
             subtitle="" if has_games else self.t("prefs.console_order.no_games"),
         )
-        row.add_prefix(console_icon(console))
-
-        up = Gtk.Button(icon_name="go-up-symbolic")
-        up.set_tooltip_text(self.t("sidebar.move_up"))
-        up.set_valign(Gtk.Align.CENTER)
-        up.add_css_class("flat")
-        up.set_sensitive(index > 0)
-        up.connect("clicked", lambda _b, c=console: self._move_console(c, -1))
-        row.add_suffix(up)
-
-        down = Gtk.Button(icon_name="go-down-symbolic")
-        down.set_tooltip_text(self.t("sidebar.move_down"))
-        down.set_valign(Gtk.Align.CENTER)
-        down.add_css_class("flat")
-        down.set_sensitive(index < count - 1)
-        down.connect("clicked", lambda _b, c=console: self._move_console(c, +1))
-        row.add_suffix(down)
+        self._console_reorderer.install(
+            row, console, index, count, icon=lambda c=console: console_icon(c)
+        )
         return row
 
-    def _move_console(self, console, delta):
-        consoles, _ = self._console_order_list()
-        moved = move_console(consoles, console, delta)
-        if moved == consoles:
-            return
-        self.win.reorder_consoles(moved)
+    def _apply_console_order(self, order, _moved):
+        """Store a dragged or moved arrangement; the sidebar follows at once.
+
+        The list here is the whole arrangement -- the consoles with games and
+        the ones the stored order remembers -- so it is stored as it is.
+        """
+        self.win.reorder_consoles(order)
         self._rebuild_console_order_rows()
 
     def _restore_console_order(self):
@@ -348,13 +448,20 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
     def _build_artwork_providers_group(self):
         """The ordered provider list (issue #76).
 
-        One uniform row per provider so the right-side controls line up:
-        move up/down first, then the enable switch. No per-kind options: an
-        enabled provider fetches every artwork kind it serves.
+        One uniform row per provider so the right-side controls line up: a
+        drag handle at the start, then the enable switch and the "Move" menu
+        (issue 1048). No per-kind options: an enabled provider fetches every
+        artwork kind it serves.
         """
         self._providers_group = Adw.PreferencesGroup(
             title=self.t("prefs.group.artwork_providers"),
             description=self.t("prefs.artwork_providers.description"),
+        )
+        self._provider_reorderer = RowReorderer(
+            self.t,
+            "provider",
+            lambda: [entry["id"] for entry in self.config.get_artwork_providers()],
+            self._apply_provider_order,
         )
         self._provider_rows = []
         self._rebuild_provider_rows()
@@ -364,6 +471,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         for row in self._provider_rows:
             self._providers_group.remove(row)
         self._provider_rows = []
+        self._provider_reorderer.reset()
         providers = self.config.get_artwork_providers()
         for index, entry in enumerate(providers):
             row = self._make_provider_row(entry, index, len(providers))
@@ -379,22 +487,6 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             subtitle=self.t(f"prefs.provider.{provider_id}.subtitle"),
         )
 
-        up = Gtk.Button(icon_name="go-up-symbolic")
-        up.set_tooltip_text(self.t("prefs.provider.move_up"))
-        up.set_valign(Gtk.Align.CENTER)
-        up.add_css_class("flat")
-        up.set_sensitive(index > 0)
-        up.connect("clicked", lambda _b, i=index: self._move_provider(i, -1))
-        row.add_suffix(up)
-
-        down = Gtk.Button(icon_name="go-down-symbolic")
-        down.set_tooltip_text(self.t("prefs.provider.move_down"))
-        down.set_valign(Gtk.Align.CENTER)
-        down.add_css_class("flat")
-        down.set_sensitive(index < count - 1)
-        down.connect("clicked", lambda _b, i=index: self._move_provider(i, +1))
-        row.add_suffix(down)
-
         switch = Gtk.Switch(active=bool(entry.get("enabled", True)))
         switch.set_valign(Gtk.Align.CENTER)
         switch.connect(
@@ -402,6 +494,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             lambda sw, _p, pid=provider_id: self._set_provider_enabled(pid, sw.get_active()),
         )
         row.add_suffix(switch)
+        self._provider_reorderer.install(row, provider_id, index, count)
         return row
 
     def _mutate_providers(self, mutate):
@@ -409,11 +502,14 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         mutate(providers)
         self.config.set_artwork_providers(providers)
 
-    def _move_provider(self, index, delta):
+    def _apply_provider_order(self, order, _moved):
+        """Store the providers in ``order``, each keeping its switch."""
+
         def _mutate(providers):
-            other = index + delta
-            if 0 <= other < len(providers):
-                providers[index], providers[other] = providers[other], providers[index]
+            by_id = {entry["id"]: entry for entry in providers}
+            providers[:] = [by_id[pid] for pid in order if pid in by_id] + [
+                entry for entry in providers if entry["id"] not in order
+            ]
 
         self._mutate_providers(_mutate)
         self._rebuild_provider_rows()
@@ -537,9 +633,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- BIOS page ------------------------------------------------------
     def _build_bios_page(self):
-        page = Adw.PreferencesPage(
-            title=self.t("prefs.page.bios"), icon_name="media-floppy-symbolic"
-        )
+        page = self._pages["bios"]
         self._bios_group = Adw.PreferencesGroup(
             title=self.t("settings.bios.title"),
             description=GLib.markup_escape_text(self.t("bios.instructions")),
@@ -631,6 +725,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     def show_bios_console(self, console_id):
         """Open ``console_id``'s row on the BIOS page, for the page banner."""
+        self._ensure_page("bios")
         for row in getattr(self, "_bios_rows", []):
             if getattr(row, "_bios_console", None) == console_id:
                 row.set_expanded(True)
@@ -837,9 +932,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- Input page -----------------------------------------------------
     def _build_input_page(self):
-        page = Adw.PreferencesPage(
-            title=self.t("prefs.page.input"), icon_name="input-gaming-symbolic"
-        )
+        page = self._pages["input"]
 
         # Bindings reach RetroArch only through the --appendconfig file
         # written at spawn, so a remap only lands in a running game via the
@@ -1471,9 +1564,10 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         return root is None or root.is_active()
 
     def _lights_keys(self):
+        # The page first: until it is shown, the input page may not be built.
         return (
-            self._current_device() == "keyboard"
-            and self.get_visible_page() is self._pages.get("input")
+            self.get_visible_page() is self._pages.get("input")
+            and self._current_device() == "keyboard"
         )
 
     def _is_typing(self):
@@ -1539,8 +1633,13 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 "notify::is-active", lambda *_a: self._sync_held_reader()
             )
         self._sync_held_reader()
+        if not self._background_source and len(self._built) < len(PAGES):
+            self._background_source = GLib.timeout_add(
+                BACKGROUND_BUILD_DELAY_MS, self._start_background_build
+            )
 
     def _on_unmapped(self):
+        self._stop_background_build()
         if self._active_root is not None:
             self._active_root.disconnect(self._active_handler)
             self._active_root = None
@@ -1902,9 +2001,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- Video / Shaders page ------------------------------------------
     def _build_video_page(self):
-        page = Adw.PreferencesPage(
-            title=self.t("prefs.page.video"), icon_name="applications-graphics-symbolic"
-        )
+        page = self._pages["video"]
 
         appearance = Adw.PreferencesGroup(title=self.t("prefs.group.appearance"))
         # The cartridge frame is one of the view modes now, so this row mirrors
@@ -1925,6 +2022,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         appearance.add(self._view_mode_combo)
 
         self._sort_orders = list(SORT_ORDERS)
+        if not self.win.achievements.enabled() and SORT_ACHIEVEMENTS in self._sort_orders:
+            # Offered only while the library shows achievements (issue 1026).
+            self._sort_orders.remove(SORT_ACHIEVEMENTS)
         self._sort_combo = Adw.ComboRow(
             title=self.t("settings.ui.sort_order.title"),
             subtitle=self.t("settings.ui.sort_order.subtitle"),
@@ -1938,19 +2038,6 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         )
         self._sort_combo.connect("notify::selected", self._on_sort_order_changed)
         appearance.add(self._sort_combo)
-
-        self._show_all_switch = Adw.SwitchRow(title=self.t("settings.shaders.show_all"))
-        self._show_all_switch.set_active(
-            self.config.get_shader_settings().get("show_all_shaders", False)
-        )
-        self._show_all_switch.connect("notify::active", self._on_show_all_toggled)
-        appearance.add(self._show_all_switch)
-
-        restore_row = Adw.ActionRow(title=self.t("settings.shaders.restore_defaults"))
-        restore_row.set_activatable(True)
-        restore_row.add_prefix(Gtk.Image.new_from_icon_name("edit-undo-symbolic"))
-        restore_row.connect("activated", lambda _r: self._restore_shader_defaults())
-        appearance.add(restore_row)
         page.add(appearance)
 
         # Windowed or fullscreen, for every game (issue #505). Read at each
@@ -1990,13 +2077,109 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         game_bar.add(self._translucent_bar_row)
         page.add(game_bar)
 
-        page.add(self._build_bezels_group())
+        # The two per-console lists are long, so each lives on a subpage of
+        # its own, reached from a row that sums it up (issue 1046). Built
+        # here, once, and pushed when the row is activated.
+        self._bezels_subpage = self._build_subpage(
+            self.t("prefs.nav.bezels"), [self._build_bezels_group()]
+        )
+        self._shaders_subpage = self._build_subpage(
+            self.t("prefs.nav.shaders"), self._build_shaders_groups()
+        )
+        per_console = Adw.PreferencesGroup(title=self.t("prefs.group.per_console"))
+        self._bezels_nav_row = self._subpage_row(
+            "prefs.nav.bezels", "video-display-symbolic", self._bezels_subpage
+        )
+        per_console.add(self._bezels_nav_row)
+        self._shaders_nav_row = self._subpage_row(
+            "prefs.nav.shaders", "applications-graphics-symbolic", self._shaders_subpage
+        )
+        per_console.add(self._shaders_nav_row)
+        page.add(per_console)
+        self._refresh_video_summaries()
+        return page
+
+    def _build_subpage(self, title, groups):
+        """A subpage of the dialog: a header bar with a back button over
+        ``groups``, laid out like any other preferences page."""
+        content = Adw.PreferencesPage()
+        for group in groups:
+            content.add(group)
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(Adw.HeaderBar())
+        toolbar.set_content(content)
+        return Adw.NavigationPage(title=title, child=toolbar)
+
+    def _subpage_row(self, title_key, icon_name, subpage):
+        row = Adw.ActionRow(title=self.t(title_key))
+        row.set_activatable(True)
+        row.add_prefix(Gtk.Image.new_from_icon_name(icon_name))
+        row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        row.connect("activated", lambda _r: self._open_subpage(subpage))
+        return row
+
+    def _open_subpage(self, subpage):
+        # A page still on the stack (a double activation, or the pop not yet
+        # finished) cannot be pushed a second time.
+        if subpage.get_parent() is None:
+            self.push_subpage(subpage)
+
+    def _bezel_summary(self):
+        count = sum(
+            1 for row in self._bezel_rows.values() if row._bezel_mode != bezels.NONE
+        )
+        if count == 0:
+            return self.t("settings.bezels.summary.none")
+        if count == 1:
+            return self.t("settings.bezels.summary.one")
+        return self.t("settings.bezels.summary.many", count=count)
+
+    def _shader_summary(self):
+        # One read of shaders.config, not one per console: this runs after
+        # every row change.
+        overrides = self.config.get_shader_settings().get("console_overrides") or {}
+        count = sum(
+            1
+            for console_id in SYSTEM_IDS
+            if overrides.get(console_id)
+            and normalize_shader_id(overrides[console_id])
+            != resolve_default_shader_id(console_id)
+        )
+        if count == 0:
+            return self.t("settings.shaders.summary.default")
+        if count == 1:
+            return self.t("settings.shaders.summary.one")
+        return self.t("settings.shaders.summary.many", count=count)
+
+    def _refresh_video_summaries(self):
+        # Called by every change below; the rows exist once the page is built.
+        if getattr(self, "_shaders_nav_row", None) is None:
+            return
+        self._bezels_nav_row.set_subtitle(self._bezel_summary())
+        self._shaders_nav_row.set_subtitle(self._shader_summary())
+
+    def _build_shaders_groups(self):
+        """The Shaders subpage: the options that act on the whole list, then
+        one row per console."""
+        options = Adw.PreferencesGroup()
+        self._show_all_switch = Adw.SwitchRow(title=self.t("settings.shaders.show_all"))
+        self._show_all_switch.set_active(
+            self.config.get_shader_settings().get("show_all_shaders", False)
+        )
+        self._show_all_switch.connect("notify::active", self._on_show_all_toggled)
+        options.add(self._show_all_switch)
+
+        restore_row = Adw.ActionRow(title=self.t("settings.shaders.restore_defaults"))
+        restore_row.set_activatable(True)
+        restore_row.add_prefix(Gtk.Image.new_from_icon_name("edit-undo-symbolic"))
+        restore_row.connect("activated", lambda _r: self._restore_shader_defaults())
+        options.add(restore_row)
+        self._restore_shaders_row = restore_row
 
         self._shaders_group = Adw.PreferencesGroup(title=self.t("prefs.group.shaders"))
-        page.add(self._shaders_group)
         self._shader_rows = []
         self._rebuild_shader_rows()
-        return page
+        return [options, self._shaders_group]
 
     # ----- bezels (issue #507) ---------------------------------------------
     def _build_bezels_group(self):
@@ -2069,6 +2252,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self.config.set_bezel_for_console(console_id, mode)
         row._bezel_mode = mode
         self._refresh_bezel_row(row, console_id)
+        self._refresh_video_summaries()
 
     def _dialog_parent(self):
         """The window a file picker belongs to.
@@ -2112,6 +2296,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         row._bezel_mode = bezels.CUSTOM
         row.set_selected(bezels.BEZEL_MODES.index(bezels.CUSTOM))
         self._refresh_bezel_row(row, console_id)
+        self._refresh_video_summaries()
 
     def _shader_options_for_console(self, console_id):
         show_all = bool(self._show_all_switch.get_active())
@@ -2142,12 +2327,14 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             row.connect("notify::selected", self._on_shader_changed, console_id)
             self._shaders_group.add(row)
             self._shader_rows.append(row)
+        self._refresh_video_summaries()
 
     def _on_shader_changed(self, row, _param, console_id):
         ids = getattr(row, "_shader_ids", [])
         idx = row.get_selected()
         if 0 <= idx < len(ids):
             self.config.set_shader_for_console(console_id, normalize_shader_id(ids[idx]))
+            self._refresh_video_summaries()
 
     def _on_show_all_toggled(self, switch, _param):
         self.config.set_show_all_shaders(switch.get_active())
@@ -2170,9 +2357,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- Cores page -----------------------------------------------------
     def _build_cores_page(self):
-        page = Adw.PreferencesPage(
-            title=self.t("prefs.page.cores"), icon_name="application-x-executable-symbolic"
-        )
+        page = self._pages["cores"]
         group = Adw.PreferencesGroup(
             title=self.t("prefs.group.cores"),
             description=self.t("prefs.group.cores.description"),
@@ -2191,9 +2376,11 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 continue
 
             auto_label = cores[0].display_name
-            filenames = [None] + [core.filename for core in cores]
+            # Optional cores not downloaded yet go last (issue 1025).
+            choices = cores + self.win.core_catalog.downloadable_for_console(console_id)
+            filenames = [None] + [core.filename for core in choices]
             labels = [self.t("settings.cores.automatic", core=auto_label)]
-            labels += [core.display_name for core in cores]
+            labels += [core.display_name for core in choices]
 
             row = Adw.ComboRow(
                 title=title,
@@ -2299,9 +2486,37 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         if not (0 <= idx < len(filenames)):
             return
         chosen = filenames[idx]
-        self.config.set_console_core_override(console_id, chosen)
+        if chosen == self.config.get_console_core_override(console_id):
+            # The echo of a row put back, or relabelled, below.
+            return
+        previous = self.config.get_console_core_override(console_id)
+        self.win.set_console_core(
+            console_id,
+            chosen,
+            on_done=lambda applied: self._on_core_applied(row, console_id, chosen, previous, applied),
+        )
+
+    def _on_core_applied(self, row, console_id, chosen, previous, applied):
+        """After the choice is saved, or refused (issue 1025).
+
+        Runs inside the row's own handler for a core on disk, and later, on
+        the main loop, for an optional core that had to be downloaded; the
+        row is touched only in that later case.
+        """
+        filenames = row._core_filenames
+        if not applied:
+            # The download failed: the row goes back to what is in effect.
+            row.set_selected(filenames.index(previous) if previous in filenames else 0)
+            return
         if chosen:
             self.win._warn_missing_bios_for_core(console_id, chosen)
+            label = self.win.core_catalog.display_name_for(chosen)
+            model = row.get_model()
+            index = filenames.index(chosen)
+            if model.get_string(index) != label:
+                # Downloaded just now: drop the "download" from its label.
+                model.splice(index, 1, [label])
+                row.set_selected(index)
         # The new core has its own options, or none at all.
         self._refresh_core_options()
 
@@ -2312,9 +2527,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- System page ----------------------------------------------------
     def _build_system_page(self):
-        page = Adw.PreferencesPage(
-            title=self.t("prefs.page.system"), icon_name="applications-system-symbolic"
-        )
+        page = self._pages["system"]
 
         lang_group = Adw.PreferencesGroup(title=self.t("prefs.group.language"))
         self._locale_ids = list(SUPPORTED_LOCALES)
@@ -2558,8 +2771,14 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         return page
 
     def set_core_job_running(self, running):
-        """Show the Verify cores row busy, or ready, for the window's repair."""
-        row = self._verify_cores_row
+        """Show the Verify cores row busy, or ready, for the window's repair.
+
+        Before the System page is built there is no row: building it reads
+        the window's state then.
+        """
+        row = getattr(self, "_verify_cores_row", None)
+        if row is None:
+            return
         row.set_sensitive(not running)
         row.set_activatable(not running)
         row.set_subtitle(
@@ -2619,6 +2838,27 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 "notify::active", lambda row, *_a: store.set_hardcore(row.get_active())
             )
             add(hardcore)
+
+            # The library's progress (issue 1026) reads RetroAchievements'
+            # Web API, which takes the user's own key, not the token.
+            self._cheevos_key_row = Adw.PasswordEntryRow(
+                title=self.t("settings.achievements.web_api_key")
+            )
+            self._cheevos_key_row.set_text(store.get_web_api_key())
+            self._cheevos_key_row.set_show_apply_button(True)
+            self._cheevos_key_row.connect("apply", self._on_achievements_key_applied)
+            add(self._cheevos_key_row)
+
+            hint = Adw.ActionRow(
+                title=self.t("settings.achievements.web_api_key.hint"),
+            )
+            hint.set_title_lines(0)
+            link = Gtk.LinkButton.new_with_label(
+                KEYS_URL, self.t("settings.achievements.web_api_key.link")
+            )
+            link.set_valign(Gtk.Align.CENTER)
+            hint.add_suffix(link)
+            add(hint)
             return
 
         self._cheevos_user_row = Adw.EntryRow(
@@ -2655,12 +2895,22 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
         Thread(target=_worker, daemon=True).start()
 
+    def _on_achievements_key_applied(self, row):
+        self.config.achievements.set_web_api_key(row.get_text())
+        enabled = self.win.achievements.account_changed()
+        self._toast(
+            self.t(
+                "toast.achievements.key_saved" if enabled else "toast.achievements.key_removed"
+            )
+        )
+
     def _on_achievements_login_ok(self, username, token):
         self.config.achievements.set_account(username, token)
         # Asking to sign in is asking for achievements; the switch is there to
         # turn them off again, not a second thing to remember.
         self.config.achievements.set_enabled(True)
         self._refresh_achievements()
+        self.win.achievements.account_changed()
         self._toast(self.t("toast.achievements.signed_in", user=username))
         return False
 
@@ -2674,6 +2924,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
     def _on_achievements_sign_out(self, _button):
         self.config.achievements.sign_out()
         self._refresh_achievements()
+        self.win.achievements.account_changed()
         self._toast(self.t("toast.achievements.signed_out"))
 
     # ----- saves backup (issue #293) --------------------------------------
@@ -2796,6 +3047,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self.config.set_controller_glyph_family(self._glyph_families[row.get_selected()])
         self.win.apply_controller_preferences()
 
+    def _on_click_opens_details_changed(self, row, *_a):
+        self.config.set_click_opens_details(row.get_active())
+
     def _on_swap_confirm_changed(self, row, *_a):
         self.config.set_swap_confirm_cancel(row.get_active())
         self.win.apply_controller_preferences()
@@ -2812,6 +3066,96 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         shell = getattr(self.win, "big_picture_shell", None)
         if shell is not None:
             shell.apply_scale()
+
+    # ----- AI Agents page (issue 1031) --------------------------------------
+    #: Where "What Agents Can Do" leads: the tool list and what is left out.
+    AGENTS_DOCS_URL = "https://github.com/guilhermefeitosa66/OpenEmux/blob/main/docs/MCP.md"
+
+    def _build_agents_page(self):
+        page = self._pages["agents"]
+        intro = Adw.PreferencesGroup(description=self.t("settings.agents.description"))
+        self._agents_row = Adw.SwitchRow(
+            title=self.t("settings.agents.allow.title"),
+            subtitle=self.t("settings.agents.allow.subtitle"),
+        )
+        self._agents_row.set_active(self.config.get_ai_agents_enabled())
+        self._agents_row.connect("notify::active", self._on_agents_allowed_changed)
+        intro.add(self._agents_row)
+        page.add(intro)
+
+        kind = package_kind()
+        command = server_command(kind)
+        setup = Adw.PreferencesGroup(
+            title=self.t("settings.agents.setup.title"),
+            description=self.t(
+                "settings.agents.setup.description",
+                package=self.t(f"settings.agents.package.{kind}"),
+            ),
+        )
+        self._agent_setup_rows = {}
+        for entry in client_setups(command):
+            setup.add(self._agent_setup_row(entry))
+        page.add(setup)
+        footer = Adw.PreferencesGroup(description=self.t("settings.agents.remote_only"))
+        page.add(footer)
+
+        docs = Adw.PreferencesGroup()
+        docs_row = Adw.ActionRow(
+            title=self.t("settings.agents.docs.title"),
+            subtitle=self.t("settings.agents.docs.subtitle"),
+        )
+        docs_row.set_activatable(True)
+        docs_row.add_suffix(Gtk.Image.new_from_icon_name("web-browser-symbolic"))
+        docs_row.connect("activated", lambda _r: self.win._open_uri(self.AGENTS_DOCS_URL))
+        docs.add(docs_row)
+        page.add(docs)
+        return page
+
+    def _agent_setup_row(self, entry):
+        """One client: an expander with its command or snippet and a Copy button."""
+        subtitle_key = (
+            "settings.agents.client.command" if entry["kind"] == "command"
+            else "settings.agents.client.snippet"
+        )
+        row = Adw.ExpanderRow(title=entry["name"], subtitle=self.t(subtitle_key))
+        box = Gtk.Box(spacing=6, margin_top=6, margin_bottom=12, margin_start=12, margin_end=12)
+        column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, hexpand=True)
+        if entry["file"]:
+            where = Gtk.Label(
+                label=self.t("settings.agents.client.file", file=entry["file"]),
+                xalign=0, wrap=True, selectable=True,
+            )
+            where.add_css_class("dim-label")
+            where.add_css_class("caption")
+            column.append(where)
+        text = Gtk.Label(label=entry["text"], xalign=0, wrap=True, selectable=True)
+        text.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        text.add_css_class("monospace")
+        text.add_css_class("card")
+        text.add_css_class("agent-setup-text")
+        column.append(text)
+        box.append(column)
+        copy = Gtk.Button(icon_name="edit-copy-symbolic", valign=Gtk.Align.START)
+        copy.add_css_class("flat")
+        copy.set_tooltip_text(self.t("settings.agents.copy"))
+        copy.update_property([Gtk.AccessibleProperty.LABEL], [self.t("settings.agents.copy")])
+        copy.connect("clicked", lambda _b, value=entry["text"]: self._copy_agent_setup(value))
+        box.append(copy)
+        row.add_row(box)
+        self._agent_setup_rows[entry["id"]] = (row, text, copy)
+        return row
+
+    def _copy_agent_setup(self, text):
+        self.get_clipboard().set(text)
+        self._toast(self.t("settings.agents.copied"), timeout=2)
+
+    def _on_agents_allowed_changed(self, row, _param):
+        enabled = row.get_active()
+        if enabled == self.config.get_ai_agents_enabled():
+            return
+        listening = self.win.set_ai_agents_enabled(enabled)
+        if enabled and not listening:
+            self._toast(self.t("settings.agents.listen_failed"), timeout=6)
 
     def _on_open_welcome(self, _row):
         # Close Preferences first so the assistant is not stacked over it.
@@ -2831,7 +3175,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     def _reopen_after_language(self):
         self.close()
-        self.win._open_preferences()
+        # Back where the language was picked.
+        self.win._open_preferences(page="system")
         return False
 
     def refresh_roms_path(self):

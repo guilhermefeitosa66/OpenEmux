@@ -321,3 +321,21 @@ def is_dark():
     is the desktop's, and it can change while the app is open.
     """
     return bool(Adw.StyleManager.get_default().get_dark())
+
+
+def system_accent():
+    """The desktop's accent color as ``#rrggbb``, or None before libadwaita 1.6.
+
+    What ``@accent_bg_color`` is under a theme that leaves "Accent buttons"
+    alone, for what is painted by hand rather than by CSS (the rubber band,
+    issue 1060). libadwaita 1.5, which CI runs, has no accent colors: there
+    it is the default blue the caller falls back to.
+    """
+    getter = getattr(Adw.StyleManager.get_default(), "get_accent_color_rgba", None)
+    if getter is None:
+        return None
+    rgba = getter()
+    return "#" + "".join(
+        f"{int(round(max(0.0, min(1.0, channel)) * 255)):02x}"
+        for channel in (rgba.red, rgba.green, rgba.blue)
+    )

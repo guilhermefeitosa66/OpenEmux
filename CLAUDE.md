@@ -83,6 +83,19 @@ make devbox-tests                        # the whole suite
 make devbox-tests CMD=tests.test_grid    # one module
 ```
 
+**Wayland too** (issue 994): the same container runs a headless mutter, isolated
+like `:77` (a private runtime dir and session bus, input through mutter's
+RemoteDesktop D-Bus API, never `/dev/uinput`). `WAYLAND=1` sends the suite there:
+
+```bash
+make devbox-tests WAYLAND=1                       # the suite on Wayland
+make devbox-tests WAYLAND=1 CMD=tests.test_grid   # one module
+```
+
+Most users run a Wayland session, and popover, focus and grab bugs can show up
+only there; a change to popovers, menus, focus or input deserves a run on both.
+`devbox/README.md` ("Wayland") has the tools and the traps.
+
 Two traps inside the container:
 
 * **`python3` is the developer's pyenv**, which has no PyGObject -- `$HOME` is
@@ -159,6 +172,13 @@ artifacts* on six distros and borrows the real display to do it, which is what
 makes it unusable while somebody is working. Use it for packaging questions,
 before a release; use the devbox to look at the app.
 
+The same tools drive a headless **Wayland** session in the same container
+(issue 994), with `WAYLAND=1`: `make devbox-app WAYLAND=1`,
+`make devbox-xdo WAYLAND=1 CMD='key ctrl+f'`, `make devbox-shot WAYLAND=1 OUT=/tmp/wl.png`.
+xdotool's verbs, no window ids; the app runs on one session at a time. It stops
+with the rest (`./devbox/devbox.sh x stop`, `distrobox stop`); on its own,
+`make devbox-wl ACTION=stop`.
+
 `make run` is still the right call when the *user* asks to see the app on their
 own screen.
 
@@ -187,6 +207,7 @@ own screen.
   - `scraper.py` — local cover image lookup and save helpers
   - `first_boot.py` — `FirstBootBootstrapper`: orchestrates first-boot steps as resumable `BootstrapStep` dataclasses
   - `retroarch_buildbot_updater.py` — downloads cores and shader packs from the RetroArch Buildbot
+  - `mcp/` — `openemux-mcp`, the MCP server AI agents start over stdio (issue 1031): `server.py` (JSON-RPC, no SDK), `catalog.py` (every tool, resource and prompt; `docs/MCP.md` must list the same tools), `bridge.py` (the token-authenticated Unix socket / named pipe to the running app), `launch.py` (which package is running and each client's setup). It must never import GTK; the app side is `ui/agent_bridge.py` + `ui/agent_actions.py`
 
 - `src/openemux/ui/` — GTK4/Adwaita UI:
   - `window.py` — `OpenEmuxWindow`: the main application window. Built on `Adw.NavigationSplitView` (adaptive sidebar + content) with `Adw.ToolbarView` header bars, a primary menu (Preferences/Shortcuts/About), search in an `Adw.SearchBar`, an `Adw.Banner` for background-task progress, and `Adw.StatusPage` empty states. Follows the GNOME HIG.
@@ -261,7 +282,8 @@ Every change — feature, fix, config, chore — goes through a branch and a pul
 3. Open a PR **to `develop`**: `gh pr create`. `develop` is the repo's default branch on GitHub, so this is already the base — pass `--base develop` explicitly anyway when in doubt.
 4. Merging the PR is allowed without asking: `gh pr merge <n> --squash --delete-branch --admin`. (GitHub refuses `gh pr review --approve` on a PR you authored, so skip that step.)
    `--admin` is required because of the branch protection described below; without it `gh` refuses with *"the base branch policy prohibits the merge"*.
-5. After the merge, update the user's local clone: `git checkout develop && git pull`, and delete the local branch (`--delete-branch` only removes the remote one). Remove the worktree if one was used.
+5. After the merge, update the user's local clone, and delete the local branch (`--delete-branch` only removes the remote one). Remove the worktree if one was used.
+   **Every merge into `develop` or `main` ends with the maintainer's local branches up to date**, whoever merged and from wherever: a session, a pipeline worker in a worktree, `/aprovar`, a release. The same goes for `openemux-mobile` in `../openemux-android`. Run `.claude/pipeline/bin/sync-local.sh`. It fast-forwards `develop` and `main` here and `openemux-mobile` there. A checked-out branch with local changes, or one that has diverged, is left alone with a note. It never merges, rebases or resets. The pipeline's `worker.py end` already calls it after every job.
 
 The `gh` CLI is already authenticated for this.
 

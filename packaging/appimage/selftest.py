@@ -133,11 +133,27 @@ def ui_imports():
     return f"version {openemux.__version__}"
 
 
+def mcp_server_answers():
+    # `--mcp` (issue 1031): the server runs on the bundled interpreter with
+    # nothing of GTK, and answers over stdio.
+    import subprocess
+
+    ping = b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
+    out = subprocess.run(
+        [sys.executable, "-m", "openemux.core.mcp"],
+        input=ping, capture_output=True, timeout=30, check=True,
+    ).stdout
+    if b'"result"' not in out:
+        raise RuntimeError(f"no answer to a ping: {out[:200]!r}")
+    return "answers a ping"
+
+
 print(f"self-check inside {os.environ.get('APPDIR', '?')}")
 check("image loaders (png/jpeg/webp/svg)", image_loaders)
 check("Rsvg bindings", rsvg_bindings)
 check("cartridge render (cairo <-> GI)", cartridge_render_works)
 check("bundled symbolic icons", bundled_symbolic_icons)
+check("openemux-mcp", mcp_server_answers)
 check("UI import chain", ui_imports)
 check("shipped bytecode", shipped_bytecode)
 

@@ -179,6 +179,10 @@ require_member './usr/share/doc/openemux/copyright' "$FSYS_MEMBERS"
 
 echo "==> verify installed files"
 test -x /usr/bin/openemux
+test -x /usr/bin/openemux-mcp
+# The MCP server answers over stdio without the GUI's dependencies (issue 1031).
+MCP_PING="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"ping"}' | timeout 20 openemux-mcp)"
+case "$MCP_PING" in *'"result"'*) ;; *) echo "FAIL: openemux-mcp did not answer a ping: $MCP_PING" >&2; exit 1 ;; esac
 # On x86_64 the vendored RetroArch must be in the package, and it must be the
 # executable the launcher will actually exec -- not a directory that arrived
 # with the binary missing. On aarch64 there is none to vendor, and what has to

@@ -128,6 +128,22 @@ class StoreTests(unittest.TestCase):
     def _store(self, tmp_dir):
         return AchievementsStore(Path(tmp_dir) / "cheevos.config")
 
+    def test_the_web_api_key_round_trips_and_leaves_with_the_account(self):
+        # Issue 1026: the library's progress needs the user's Web API key.
+        with TemporaryDirectory() as tmp_dir:
+            store = self._store(tmp_dir)
+            self.assertEqual(store.get_web_api_key(), "")
+            store.set_account("player", "abc123")
+            store.set_web_api_key("  key123  ")
+            self.assertEqual(store.get_web_api_key(), "key123")
+            # Never in the launch override: RetroArch needs only the token.
+            self.assertNotIn("key123", "".join(retroachievements.runtime_overrides(store).values()))
+            store.set_web_api_key("")
+            self.assertEqual(store.get_web_api_key(), "")
+            store.set_web_api_key("key123")
+            store.sign_out()
+            self.assertEqual(store.get_web_api_key(), "")
+
     def test_an_account_round_trips(self):
         with TemporaryDirectory() as tmp_dir:
             store = self._store(tmp_dir)
@@ -221,6 +237,28 @@ class ACredentialsFileThatIsNotAnObjectTests(unittest.TestCase):
             self.assertEqual(store.load(), {})
             kept = list(Path(tmp_dir).glob("retroachievements.json.broken-*"))
             self.assertEqual(len(kept), 1)
+
+
+class HardcoreInEffectTests(unittest.TestCase):
+    """Whether a launch runs in hardcore, which keeps cheats out (issue 1042)."""
+
+    def _store(self, tmp_dir, account=True, enabled=True, hardcore=True):
+        store = AchievementsStore(Path(tmp_dir) / "cheevos.config")
+        if account:
+            store.set_account("player", "abc123")
+        store.set_enabled(enabled)
+        store.set_hardcore(hardcore)
+        return store
+
+    def test_only_on_signed_in_and_hardcore_counts(self):
+        with TemporaryDirectory() as tmp_dir:
+            self.assertTrue(retroachievements.hardcore_in_effect(self._store(tmp_dir)))
+        for state in ({"account": False}, {"enabled": False}, {"hardcore": False}):
+            with self.subTest(**state), TemporaryDirectory() as tmp_dir:
+                self.assertFalse(retroachievements.hardcore_in_effect(self._store(tmp_dir, **state)))
+
+    def test_no_store_is_no_hardcore(self):
+        self.assertFalse(retroachievements.hardcore_in_effect(None))
 
 
 if __name__ == "__main__":

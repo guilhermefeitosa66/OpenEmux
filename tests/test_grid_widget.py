@@ -77,6 +77,17 @@ class FindingACardTests(_GridCase):
             self.grid._on_grid_key_pressed(None, Gdk.KEY_Return, 0, 0)
             launch.assert_called_once()
 
+    def test_a_key_drops_a_click_still_waiting_to_open_the_details(self):
+        # Issue 1040: a click then Alt+Return must not open two dialogs.
+        card = self.grid.card_for(self.entries[0])
+        if card is None:
+            self.skipTest("no card realized")
+        with mock.patch.object(self.grid, "item_for_widget", return_value=card), mock.patch.object(
+            card, "open_details"
+        ), mock.patch.object(self.grid, "cancel_pending_open") as cancel:
+            self.grid._on_grid_key_pressed(None, Gdk.KEY_Return, 0, Gdk.ModifierType.ALT_MASK)
+        cancel.assert_called_once_with()
+
     def test_a_filter_that_matches_nothing_leaves_the_page_empty(self):
         self.grid.set_filter("nothing matches this")
         self.assertEqual(self.grid.count(), 0)
@@ -202,6 +213,78 @@ class TheFactoryCallbacksTests(_GridCase):
         cell = self._Cell()
         self.grid._on_factory_teardown(None, cell)
         self.assertIsNone(cell.get_child())
+
+
+@needs_display
+class TableStripeTests(_GridCase):
+    """Every other Table row is striped, in the order on screen (issue 1059)."""
+
+    def setUp(self):
+        super().setUp()
+        self.win._apply_view_mode(VIEW_MODE_LIST)
+        self.grid = self.show_with_cards("SFC")
+        self.entries = self.grid.entries()
+
+    def striped(self, entry):
+        card = self.grid.card_for(entry)
+        if card is None:
+            self.skipTest("the grid realized no card for that game")
+        return card.has_css_class("rom-row-alt")
+
+    def test_rows_two_four_and_six_are_striped(self):
+        self.assertTrue(self.pump_until(
+            lambda: all(self.grid.card_for(entry) for entry in self.entries)))
+        self.assertEqual([self.striped(entry) for entry in self.entries],
+                         [index % 2 == 1 for index in range(len(self.entries))])
+
+    def test_the_stripe_follows_the_filter(self):
+        first = self.entries[0]
+        self.grid.set_filter(extra=("not-first", lambda rom: rom is not first.rom))
+        self.assertTrue(self.pump_until(lambda: self.grid.count() == len(self.entries) - 1))
+        self.pump()
+        # The second game is the first row now: plain; the third is striped.
+        self.assertFalse(self.striped(self.entries[1]))
+        self.assertTrue(self.striped(self.entries[2]))
+        self.grid.set_filter()
+        self.assertTrue(self.pump_until(lambda: self.grid.count() == len(self.entries)))
+        self.pump()
+        self.assertTrue(self.striped(self.entries[1]))
+
+    def test_a_position_change_on_an_empty_cell_paints_nothing(self):
+        cell = TheFactoryCallbacksTests._Cell()
+        self.grid._on_item_position(cell, None)
+        card = RomItem(self.grid._card_ctx)
+        self.grid._on_item_position(TheFactoryCallbacksTests._Cell(card), None)
+        self.assertFalse(card.has_css_class("rom-row-alt"))
+
+    def test_a_cell_with_no_position_is_not_striped(self):
+        card = self.grid.card_for(self.entries[1])
+        if card is None:
+            self.skipTest("no card realized")
+        cell = mock.Mock(get_child=mock.Mock(return_value=card),
+                         get_position=mock.Mock(return_value=Gtk.INVALID_LIST_POSITION))
+        self.grid._on_item_position(cell, None)
+        self.assertFalse(card.has_css_class("rom-row-alt"))
+
+    def test_an_unbound_row_drops_the_stripe(self):
+        card = self.grid.card_for(self.entries[1])
+        if card is None:
+            self.skipTest("no card realized")
+        card.unbind()
+        self.assertFalse(card.has_css_class("rom-row-alt"))
+
+
+@needs_display
+class NoStripeOutsideTheTableTests(_GridCase):
+    def test_grid_cards_are_never_striped(self):
+        self.assertFalse(self.grid.compact)
+        for entry in self.entries:
+            card = self.grid.card_for(entry)
+            if card is not None:
+                self.assertFalse(card.has_css_class("rom-row-alt"))
+        card = self.card(1)
+        card.set_striped(True)
+        self.assertFalse(card.has_css_class("rom-row-alt"))
 
 
 @needs_display
@@ -597,6 +680,17 @@ class SleepingAndWakingTests(_GridCase):
         self.assertIsNone(self.grid.get_model())
         self.assertEqual(self.grid.bound_cards(), [])
 
+    def test_a_page_left_with_an_owner_asks_it_instead_of_sleeping(self):
+        # Issue 1050: the pages keep the cards of the consoles shown last.
+        hidden = []
+        self.grid.on_hidden = hidden.append
+        self.grid._on_unmap()
+        self.assertEqual(hidden, [self.grid])
+        self.assertFalse(self.grid.is_dormant())
+        self.grid.on_hidden = None
+        self.grid._on_unmap()
+        self.assertTrue(self.grid.is_dormant())
+
     def test_asleep_it_still_measures_as_tall_as_its_rows(self):
         width = self.grid.get_width()
         awake = self.grid.measure(Gtk.Orientation.VERTICAL, width)[1]
@@ -693,10 +787,21 @@ class SleepingAndWakingTests(_GridCase):
         with mock.patch.object(self.grid, "get_vadjustment", return_value=None):
             self.grid._restore_sleep_scroll()
 
-    def test_leaving_the_page_puts_the_grid_to_sleep_and_coming_back_wakes_it(self):
-        # Issue 900: ten console visits used to add about 9 MB each.
+    def test_leaving_the_page_keeps_its_cards_within_the_budget(self):
+        # Issue 1050: coming back used to build every card again.
         self.win.sidebar.select(ALL_CONSOLES_ID)
-        self.assertTrue(self.pump_until(self.grid.is_dormant))
+        self.assertTrue(self.pump_until(lambda: self.grid in self.win.pages._hidden_awake))
+        self.assertFalse(self.grid.is_dormant())
+        self.win.sidebar.select("SFC")
+        self.pump()
+        self.assertFalse(self.grid.is_dormant())
+
+    def test_leaving_the_page_puts_the_grid_to_sleep_and_coming_back_wakes_it(self):
+        # Issue 900: ten console visits used to add about 9 MB each. Past the
+        # budget of cards off screen (issue 1050), the page still sleeps.
+        with mock.patch("openemux.ui.library_pages.HIDDEN_CARD_BUDGET", 0):
+            self.win.sidebar.select(ALL_CONSOLES_ID)
+            self.assertTrue(self.pump_until(self.grid.is_dormant))
         self.win.sidebar.select("SFC")
         self.assertTrue(self.pump_until(lambda: not self.grid.is_dormant()))
 

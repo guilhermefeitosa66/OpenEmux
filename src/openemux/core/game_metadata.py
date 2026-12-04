@@ -1,0 +1,372 @@
+"""What the user knows about each game beyond its file (issue 1023).
+
+Version, region, developer, the ROM hack a file is... none of it belongs in
+the file name, and a ROM entry is rebuilt from the filesystem on every scan,
+so it lives here: one JSON file keyed by ROM path, like the play history.
+
+The file is the user's own local game database, documented in
+``docs/game-metadata.md``: plain JSON they can read, back up and edit. Every
+field is optional and a missing one means "empty"; nothing here is required
+for a game to show up.
+
+ScreenScraper fills it in (``core/metadata_lookup.py``), but only where the
+user left a field empty: a value they typed is never overwritten unless they
+ask for it ("Look up again", after confirming).
+
+Deliberately tolerant, like the other side stores: a file that cannot be read
+is kept aside and the library opens with no metadata rather than an error.
+"""
+
+import json
+import logging
+import threading
+from pathlib import Path
+
+from openemux.core.atomic_write import atomic_write_text
+from openemux.core.library_search import fold
+from openemux.core.paths import from_stored_path, store_path, with_stored_keys
+from openemux.core.state_recovery import quarantine_state_file
+
+logger = logging.getLogger(__name__)
+
+#: The editable fields, in the order the dialog shows them, with their group.
+#: ``title`` is the display title (issue 1082): stored apart from the file
+#: name, which it never changes; empty means the file name. ``rating`` is the
+#: user's own score, ``"1"`` to ``"5"``.
+GROUP_TITLE = "title"
+GROUP_GAME = "game"
+GROUP_RELEASE = "release"
+GROUP_HACK = "hack"
+GROUP_NOTES = "notes"
+
+FIELD_GROUPS = (
+    ("title", GROUP_TITLE),
+    ("rating", GROUP_TITLE),
+    ("subtitle", GROUP_GAME),
+    ("genre", GROUP_GAME),
+    ("series", GROUP_GAME),
+    ("players", GROUP_GAME),
+    ("version", GROUP_RELEASE),
+    ("region", GROUP_RELEASE),
+    ("languages", GROUP_RELEASE),
+    ("developer", GROUP_RELEASE),
+    ("publisher", GROUP_RELEASE),
+    ("release_date", GROUP_RELEASE),
+    ("product_code", GROUP_RELEASE),
+    ("base_game", GROUP_HACK),
+    ("hack_author", GROUP_HACK),
+    ("hack_version", GROUP_HACK),
+    ("base_rom_version", GROUP_HACK),
+    ("notes", GROUP_NOTES),
+)
+
+#: Every stored field key, in order.
+FIELDS = tuple(name for name, _group in FIELD_GROUPS)
+
+#: The fields the Table view can show as a column: all but the notes, which
+#: are free text and would not fit a column, and the title, which the Title
+#: column already shows.
+TABLE_FIELDS = tuple(name for name in FIELDS if name not in ("notes", "title"))
+
+#: The fields the bulk editor sets across many games (issue 1029): the same
+#: as the Table's. Notes are one game's own free text, and so is its title.
+BULK_FIELDS = TABLE_FIELDS
+
+#: The ratings a game can have, lowest first. Empty means unrated.
+RATINGS = ("1", "2", "3", "4", "5")
+
+#: Fields left out of the search text: a rating of "4" would match every
+#: game whose name has a 4 in it.
+UNSEARCHED_FIELDS = ("rating",)
+
+#: Where each lookup's outcome is recorded, beside the fields.
+LOOKUP_KEY = "_lookup"
+LOOKUP_FOUND = "found"
+LOOKUP_NOT_FOUND = "not_found"
+LOOKUP_ERROR = "error"
+LOOKUP_STATUSES = (LOOKUP_FOUND, LOOKUP_NOT_FOUND, LOOKUP_ERROR)
+LOOKUP_BY_CHECKSUM = "checksum"
+LOOKUP_BY_NAME = "name"
+LOOKUP_BY = (LOOKUP_BY_CHECKSUM, LOOKUP_BY_NAME)
+
+#: A field is a line of text; the notes may be a few paragraphs. The caps keep
+#: a hand-edited or shared file from growing without bound (a Share manifest
+#: is limited to 1 MB).
+MAX_FIELD_LENGTH = 512
+MAX_NOTES_LENGTH = 4000
+
+DEFAULT_METADATA_FILE = store_path("game_metadata")
+
+
+def clean_value(field, value):
+    """``value`` as it may be stored for ``field``: a stripped, capped string.
+
+    Anything that is not text (a number in a hand-edited file) is written the
+    way it reads; None and empty mean "no value" and come back as "".
+    """
+    if value is None:
+        return ""
+    text = value if isinstance(value, str) else str(value)
+    text = text.strip()
+    if field == "rating":
+        return text if text in RATINGS else ""
+    limit = MAX_NOTES_LENGTH if field == "notes" else MAX_FIELD_LENGTH
+    return text[:limit]
+
+
+def clean_fields(fields):
+    """The known, non-empty fields of ``fields``, cleaned. Never raises."""
+    if not isinstance(fields, dict):
+        return {}
+    cleaned = {}
+    for field in FIELDS:
+        if field in fields and not isinstance(fields[field], (dict, list)):
+            value = clean_value(field, fields[field])
+            if value:
+                cleaned[field] = value
+    return cleaned
+
+
+def display_title(rom, store=None):
+    """The name a game is shown under: its stored title, else the file's name.
+
+    ``rom["name"]`` itself never changes with it: artwork files, caches and
+    side stores are keyed by the name (issue 1082).
+    """
+    name = rom.get("name", "") if isinstance(rom, dict) else ""
+    if store is None or not isinstance(rom, dict):
+        return name
+    return store.value(rom.get("path", ""), "title") or name
+
+
+def rating_stars(rating):
+    """A rating as five stars, ``"4"`` -> ``"★★★★☆"``; empty when unrated."""
+    if rating not in RATINGS:
+        return ""
+    filled = int(rating)
+    return "★" * filled + "☆" * (len(RATINGS) - filled)
+
+
+def _clean_lookup(value):
+    if not isinstance(value, dict) or value.get("status") not in LOOKUP_STATUSES:
+        return None
+    lookup = {"status": value["status"]}
+    if value.get("by") in LOOKUP_BY:
+        lookup["by"] = value["by"]
+    if isinstance(value.get("at"), str):
+        lookup["at"] = value["at"][:40]
+    return lookup
+
+
+class MetadataStore:
+    """Per-game metadata, persisted as JSON. Safe to use from two threads:
+    the lookup writes from a worker while the UI reads."""
+
+    def __init__(self, metadata_file=DEFAULT_METADATA_FILE):
+        self.metadata_file = Path(metadata_file)
+        self._lock = threading.RLock()
+        self._entries = self._load()
+        #: Paths renamed or deleted while the app runs: a lookup that started
+        #: before must not write its answer back under them.
+        self._gone = set()
+        #: Bumped on every change, so a page can tell it must redraw.
+        self.revision = 0
+
+    # -- persistence -------------------------------------------------------
+    def _load(self):
+        try:
+            with open(self.metadata_file, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+            if not isinstance(data, dict):
+                raise ValueError(f"not an object: {type(data).__name__}")
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as exc:
+            # The only copy of what the user typed: keep it aside.
+            quarantine_state_file(self.metadata_file, exc)
+            return {}
+        entries = {}
+        for path, raw in data.items():
+            if not isinstance(raw, dict):
+                continue
+            entry = clean_fields(raw)
+            lookup = _clean_lookup(raw.get(LOOKUP_KEY))
+            if lookup:
+                entry[LOOKUP_KEY] = lookup
+            if entry:
+                entries[from_stored_path(str(path))] = entry
+        return entries
+
+    def save(self):
+        with self._lock:
+            text = json.dumps(with_stored_keys(self._entries), indent=2, sort_keys=True)
+        try:
+            atomic_write_text(self.metadata_file, text)
+        except OSError as exc:
+            logger.info("game metadata not saved: %s", exc)
+
+    def _changed(self):
+        self.revision += 1
+        self.save()
+
+    # -- queries -----------------------------------------------------------
+    def get(self, rom_path):
+        """The fields of a game (a copy, without the lookup record)."""
+        with self._lock:
+            entry = self._entries.get(str(rom_path)) or {}
+            return {k: v for k, v in entry.items() if k != LOOKUP_KEY}
+
+    def value(self, rom_path, field):
+        with self._lock:
+            entry = self._entries.get(str(rom_path))
+            return entry.get(field, "") if entry else ""
+
+    def title(self, rom_path):
+        """The display title the user gave a game, or "" (issue 1082)."""
+        return self.value(rom_path, "title")
+
+    def lookup(self, rom_path):
+        """The last lookup's record (``status``, ``by``, ``at``), or None."""
+        with self._lock:
+            entry = self._entries.get(str(rom_path))
+            record = entry.get(LOOKUP_KEY) if entry else None
+            return dict(record) if record else None
+
+    def search_text(self, rom_path):
+        """Every value of a game folded for search, one space apart."""
+        with self._lock:
+            entry = self._entries.get(str(rom_path))
+            if not entry:
+                return ""
+            return fold(
+                " ".join(
+                    entry[f] for f in FIELDS if f in entry and f not in UNSEARCHED_FIELDS
+                )
+            )
+
+    def __contains__(self, rom_path):
+        with self._lock:
+            return str(rom_path) in self._entries
+
+    # -- updates -----------------------------------------------------------
+    def set_fields(self, rom_path, fields):
+        """Replace a game's fields with ``fields`` (what the dialog saves).
+
+        The lookup record is kept; a field left empty is removed.
+        """
+        key = str(rom_path)
+        cleaned = clean_fields(fields)
+        with self._lock:
+            self._gone.discard(key)
+            lookup = (self._entries.get(key) or {}).get(LOOKUP_KEY)
+            if lookup:
+                cleaned[LOOKUP_KEY] = lookup
+            if cleaned:
+                self._entries[key] = cleaned
+            elif self._entries.pop(key, None) is None:
+                return
+            self._changed()
+
+    def snapshot(self, paths):
+        """``{path: fields}`` of ``paths`` as they are now (the undo of a batch)."""
+        return {str(path): self.get(path) for path in paths}
+
+    def revive(self, paths):
+        """``paths`` are in the library now: a game deleted earlier in this
+        session and added back is editable again (the bulk editor's selection)."""
+        with self._lock:
+            self._gone.difference_update(str(path) for path in paths)
+
+    def update_many(self, changes_by_path, lookups=None):
+        """Change some fields of many games in one save (the bulk editor).
+
+        ``changes_by_path`` is ``{path: {field: value}}``: only those fields
+        are touched, over what each game holds *now* (an empty value removes
+        the field), so a value written meanwhile by a lookup or the one-game
+        dialog survives. ``lookups`` is ``{path: record}``, lookup records to
+        keep. A game renamed or deleted since is skipped. One write and one
+        revision for the whole batch; returns the paths whose fields changed.
+        """
+        written = []
+        lookups = lookups or {}
+        dirty = False
+        with self._lock:
+            for path in set(changes_by_path) | set(lookups):
+                key = str(path)
+                if key in self._gone:
+                    continue
+                entry = dict(self._entries.get(key) or {})
+                changed = False
+                for field, value in (changes_by_path.get(path) or {}).items():
+                    if field not in FIELDS:
+                        continue
+                    value = clean_value(field, value)
+                    if entry.get(field, "") == value:
+                        continue
+                    changed = True
+                    if value:
+                        entry[field] = value
+                    else:
+                        entry.pop(field, None)
+                record = _clean_lookup(lookups.get(path))
+                if record:
+                    entry[LOOKUP_KEY] = record
+                if not changed and not record:
+                    continue
+                if entry:
+                    self._entries[key] = entry
+                else:
+                    self._entries.pop(key, None)
+                dirty = True
+                if changed:
+                    written.append(key)
+            if dirty:
+                self._changed()
+        return sorted(written)
+
+    def merge_lookup(self, rom_path, fields, lookup=None, overwrite=False):
+        """Fold a lookup's answer into a game; returns the fields it changed.
+
+        Only empty fields are filled, unless ``overwrite`` (the user asked to
+        look up again and confirmed). ``lookup`` is the record to keep.
+        """
+        key = str(rom_path)
+        incoming = clean_fields(fields)
+        record = _clean_lookup(lookup)
+        with self._lock:
+            if key in self._gone:
+                return []
+            entry = dict(self._entries.get(key) or {})
+            changed = [
+                field
+                for field, value in incoming.items()
+                if entry.get(field) != value and (overwrite or not entry.get(field))
+            ]
+            for field in changed:
+                entry[field] = incoming[field]
+            if record:
+                entry[LOOKUP_KEY] = record
+            if not changed and not record:
+                return []
+            self._entries[key] = entry
+            self._changed()
+        return changed
+
+    def repath(self, old_path, new_path):
+        """Follow a renamed ROM, so its metadata is not orphaned."""
+        with self._lock:
+            self._gone.add(str(old_path))
+            self._gone.discard(str(new_path))
+            entry = self._entries.pop(str(old_path), None)
+            if entry is None:
+                return
+            self._entries[str(new_path)] = entry
+            self._changed()
+
+    def forget(self, rom_path):
+        """Drop a game's metadata (the file was deleted)."""
+        with self._lock:
+            self._gone.add(str(rom_path))
+            if self._entries.pop(str(rom_path), None) is None:
+                return
+            self._changed()

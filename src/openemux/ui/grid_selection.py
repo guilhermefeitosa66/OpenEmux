@@ -23,14 +23,37 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Graphene, Gtk
 
+from openemux.core.cartridge_colors import hex_to_rgb
 from openemux.core.selection import SelectionModel
+from openemux.ui import theming
 
 #: How far the pointer may travel between press and release and still count as
 #: a click on empty space rather than the beginning of a drag.
 CLICK_SLOP_PX = 8
 
-BAND_FILL = "rgba(53, 132, 228, 0.18)"
-BAND_EDGE = "rgba(53, 132, 228, 0.75)"
+#: libadwaita's blue, the band's color when no custom theme sets the accent.
+BAND_RGB = (53, 132, 228)
+BAND_FILL_ALPHA = 0.18
+BAND_EDGE_ALPHA = 0.75
+
+
+def band_colors(accent=None):
+    """The band's (fill, edge) CSS colors, in ``accent`` (``#rrggbb``) if given.
+
+    A custom theme's accent button color (issue 1060): the cards the band
+    catches are marked in it (``.rom-card-selected``), so the band is too.
+    """
+    r, g, b = hex_to_rgb(accent) if accent else BAND_RGB
+    return (
+        f"rgba({r}, {g}, {b}, {BAND_FILL_ALPHA})",
+        f"rgba({r}, {g}, {b}, {BAND_EDGE_ALPHA})",
+    )
+
+
+def current_band_colors():
+    """``band_colors`` for the theme on screen, or the desktop's accent."""
+    accent = theming.current_paint().values.get("accent_button_bg")
+    return band_colors(accent or theming.system_accent())
 
 
 class GridSelection:
@@ -427,10 +450,11 @@ class GridSelection:
     def _paint_band(snapshot, x, y, width, height):
         if width < 1 or height < 1:
             return
+        fill_color, edge_color = current_band_colors()
         fill = Gdk.RGBA()
-        fill.parse(BAND_FILL)
+        fill.parse(fill_color)
         edge = Gdk.RGBA()
-        edge.parse(BAND_EDGE)
+        edge.parse(edge_color)
         snapshot.append_color(fill, Graphene.Rect().init(x, y, width, height))
         for rect in (
             (x, y, width, 1),

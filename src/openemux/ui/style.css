@@ -14,6 +14,15 @@
     transition: background-color 0.15s ease, transform 0.15s ease;
 }
 
+/* Every other row of the Table view (issue 1059). A theme redefines the
+   color (theme_css), never this rule; one class and placed before hover,
+   selection and the keyboard focus ring, so each of those paints over it. */
+@define-color row_alt_bg_color alpha(@view_fg_color, 0.04);
+
+.rom-row-alt {
+    background-color: @row_alt_bg_color;
+}
+
 .rom-card-hover {
     background-color: alpha(@accent_bg_color, 0.12);
     transform: translateY(-3px);
@@ -38,16 +47,25 @@
 /* Dragging a console row into place (issue #386): the line it would land on,
    and the row that is travelling. Drawn with a box-shadow inset rather than a
    border, so the row keeps its height and the list below it does not jump. */
-.console-drop-above {
+.console-drop-above,
+.reorder-drop-above {
     box-shadow: inset 0 2px 0 0 @accent_bg_color;
 }
 
-.console-drop-below {
+.console-drop-below,
+.reorder-drop-below {
     box-shadow: inset 0 -2px 0 0 @accent_bg_color;
 }
 
-.console-row-dragging {
+.console-row-dragging,
+.reorder-dragging {
     opacity: 0.45;
+}
+
+/* The copy of a Preferences row that follows the pointer while it is dragged
+   into place (issue 1048). */
+.reorder-drag-icon {
+    box-shadow: 0 4px 14px alpha(black, 0.25);
 }
 
 /* The heading over each console's group on "All", "Favorites" and the
@@ -152,7 +170,10 @@ flowboxchild:focus-visible {
     font-style: italic;
 }
 
-/* ===== Play Overlay ===== */
+/* ===== Play Overlay =====
+   The overlays on a cover (this layer, the star and menu discs, the
+   achievements pill and bar) sit on whatever picture the game has, so they
+   keep their own black and white and never follow the theme (issue 1060). */
 .play-overlay {
     background-color: alpha(black, 0.55);
     border-radius: 8px;
@@ -437,15 +458,74 @@ button.controller-target.current.lit {
     background-color: alpha(black, 0.75);
 }
 
+/* On a Table row the buttons sit on the row, not on art (issue 1060): flat,
+   in the row's own text color, so they read on any theme. */
+.rom-row .rom-menu-button,
+.rom-row .rom-menu-button.favorite-badge {
+    background-color: transparent;
+    color: inherit;
+}
+
+.rom-row .rom-menu-button:hover {
+    background-color: alpha(currentColor, 0.12);
+}
+
+.rom-row .rom-menu-button.favorite-badge.favorite-on,
+.rom-row .rom-menu-button.favorite-badge:hover {
+    color: #f6c90e;
+}
+
 /* A game with an automatic save state: Play resumes it (issue 910). Bottom
    left of the cover, the one corner nothing else uses. */
 .resume-badge {
-    color: white;
+    color: @accent_fg_color;
     background-color: alpha(@accent_bg_color, 0.9);
     border-radius: 999px;
     padding: 4px;
     min-width: 16px;
     min-height: 16px;
+}
+
+/* RetroAchievements on a card (issue 1026): unlocked/total top-right, out of
+   the way of the menu button that takes that corner on hover. */
+.achievements-pill {
+    color: white;
+    background-color: alpha(black, 0.72);
+    border-radius: 999px;
+    padding: 2px 8px 2px 6px;
+    font-size: 0.8em;
+    font-weight: bold;
+    transition: opacity 150ms ease-out;
+}
+
+.achievements-pill.mastered {
+    background-color: alpha(@accent_bg_color, 0.95);
+    color: @accent_fg_color;
+}
+
+.rom-card-hover .achievements-pill {
+    opacity: 0;
+}
+
+.achievements-bar trough {
+    min-height: 4px;
+    border-radius: 0;
+    background-color: alpha(black, 0.45);
+}
+
+.achievements-bar progress {
+    min-height: 4px;
+    border-radius: 0;
+    background-color: @accent_bg_color;
+}
+
+.achievement-badge {
+    border-radius: 6px;
+}
+
+.achievement-locked .achievement-badge,
+.achievement-badge.achievement-badge-locked {
+    opacity: 0.55;
 }
 
 .sidebar-menu-button {
@@ -557,4 +637,69 @@ button.controller-target.current.lit {
 .ready-theme-card.ready-theme-current {
     outline: 2px solid @accent_bg_color;
     outline-offset: -2px;
+}
+
+/* The Table's header row is laid out like a row (issue 1039): the same
+   spacing, and an inset that puts its cells where the rows' are -- a row
+   starts 4px before the header's margin (the grid's margin and the card's
+   share of the gap) and is padded 10px. Not .toolbar: its margins between
+   children doubled the gaps. */
+.table-header-row {
+  padding: 6px;
+}
+
+/* The edge of a Table header cell, dragged to resize its column. */
+.table-resize-handle {
+  min-width: 6px;
+  margin: 4px 0;
+  border-right: 1px solid alpha(currentColor, 0.15);
+}
+
+.table-resize-handle:hover {
+  border-right-color: @accent_color;
+}
+
+/* The Table view's column headers (issue 1023): no padding, so a header is
+   exactly as wide as the cells below it and the columns line up. */
+.table-columns button.table-header {
+  padding-left: 0;
+  padding-right: 0;
+  min-height: 24px;
+  font-weight: bold;
+}
+
+/* The AI Agents page's setup commands and snippets (issue 1031): Adwaita has
+   no code block, so a .card label gets the padding one would have. */
+.agent-setup-text {
+  padding: 8px 10px;
+}
+
+/* A cheat's codes under its name (issue 1042): codes read as code. */
+.cheat-row .subtitle {
+  font-family: monospace;
+}
+
+/* Playing together (issue 1075): the one-time code reads as code, in two
+   groups, and a joiner that failed the check is a warning box. */
+row.netplay-code .subtitle {
+  font-family: monospace;
+  font-size: 1.5em;
+  font-weight: bold;
+  letter-spacing: 0.15em;
+}
+.netplay-notice {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background-color: alpha(@warning_bg_color, 0.2);
+}
+
+/* Game details (issue 1082): the rating's stars, in the theme's warning
+   colour like the favourite star, and the room around the 3D box. */
+label.rating-stars,
+button.rating-star-on {
+    color: @warning_color;
+}
+
+label.rating-stars {
+    font-size: 1.2em;
 }

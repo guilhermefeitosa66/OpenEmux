@@ -21,16 +21,26 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk
+from gi.repository import Adw, GLib, Gtk, Pango
 
 from openemux.core.library_groups import group_roms_by_console
-from openemux.core.library_view import SORT_RECENTLY_PLAYED
+from openemux.core.library_view import (
+    SORT_RECENTLY_PLAYED,
+    TABLE_ART_NONE,
+    TABLE_BADGES_WIDTH,
+    list_thumb_column_width,
+    normalize_zoom,
+    table_title_chars,
+)
+from openemux.core.paths import display_text
 from openemux.core.play_history import RECENT_LIMIT
 from openemux.core.systems import get_system_display_name
 from openemux.ui.console_icons import console_icon
+from openemux.ui.card_layout import FixedWidthCell
 from openemux.ui.grid import GRID_MARGIN, LIST_MARGIN, RomGrid
 from openemux.ui.grid_group import GridGroup, GridSection
 from openemux.ui.grid_selection import BandLayer
+from openemux.ui.rom_card import TITLE_GROUP
 from openemux.ui.grouped_scroll import GroupedScroll
 from openemux.ui.scopes import (
     ALL_CONSOLES_ID,
@@ -52,6 +62,12 @@ def is_mixed_scope(scope):
     return scope in (ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID) or is_collection_scope(scope)
 
 logger = logging.getLogger(__name__)
+
+#: How many cards the console pages off screen may keep between them (issue
+#: 1050). A page the user comes back to with its cards is shown in a frame;
+#: one that slept builds every card again. Past this, the page shown longest
+#: ago sleeps -- what bounds a big library's memory (issue 900).
+HIDDEN_CARD_BUDGET = 1000
 
 
 def _teardown(grid):
@@ -88,6 +104,12 @@ def _return_freed_heap():
     return GLib.SOURCE_REMOVE
 
 
+
+def _achievements_for(win):
+    """The window's achievements for the cards (issue 1026), None when off."""
+    achievements = getattr(win, "achievements", None)
+    return achievements if achievements is not None and achievements.enabled() else None
+
 class LibraryPages:
     """Owns the page, the grid and the load state of every scope.
 
@@ -114,12 +136,16 @@ class LibraryPages:
         self._signatures = {}
         #: Consoles whose BIOS banner was dismissed this session (issue 911).
         self._dismissed_bios = set()
+        #: Console pages off screen still holding their cards, the one left
+        #: longest ago first (issue 1050).
+        self._hidden_awake = []
 
     # ----- the registry ---------------------------------------------------
     def reset(self):
         """Forget every page. The caller empties the content stack itself."""
         for grid in self._grids.values():
             _teardown(grid)
+        self._hidden_awake = []
         self._pages = {}
         self._loaded = {}
         self._grids = {}
@@ -143,7 +169,9 @@ class LibraryPages:
         refreshes for a page that was no longer in the stack.
         """
         self._loaded.pop(scope, None)
-        _teardown(self._grids.pop(scope, None))
+        grid = self._grids.pop(scope, None)
+        self._drop_hidden(grid)
+        _teardown(grid)
         self._signatures.pop(scope, None)
         return self._pages.pop(scope, None)
 
@@ -175,6 +203,32 @@ class LibraryPages:
             grids.extend(grid.grids() if getattr(grid, "is_group", False) else [grid])
         return grids
 
+    # ----- console pages off screen (issue 1050) --------------------------
+    def _on_grid_hidden(self, grid):
+        """A console page left the screen: it keeps its cards, within budget."""
+        self._drop_hidden(grid)
+        self._hidden_awake.append(grid)
+        self._enforce_hidden_budget(leaving=grid)
+
+    def _drop_hidden(self, grid):
+        if grid in self._hidden_awake:
+            self._hidden_awake.remove(grid)
+
+    def _enforce_hidden_budget(self, leaving=None):
+        # Back on screen, asleep or gone: nothing to hold for those. The grid
+        # being hidden right now still reads as mapped from inside its own
+        # unmap, so it is taken at its word.
+        self._hidden_awake = [
+            grid
+            for grid in self._hidden_awake
+            if (grid is leaving or not grid.get_mapped()) and not grid.is_dormant()
+        ]
+        total = sum(len(grid.bound_cards()) for grid in self._hidden_awake)
+        while self._hidden_awake and total > HIDDEN_CARD_BUDGET:
+            grid = self._hidden_awake.pop(0)
+            total -= len(grid.bound_cards())
+            grid.set_dormant(True)
+
     def is_loaded(self, scope):
         return bool(self._loaded.get(scope))
 
@@ -199,12 +253,28 @@ class LibraryPages:
         label = Gtk.Label(label=self.win.t("selection.select_all"))
         label.add_css_class("dim-label")
         label.add_css_class("caption")
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        header.add_css_class("toolbar")
+        label.set_xalign(0.0)
+        label.set_ellipsize(Pango.EllipsizeMode.END)
+        # Laid out like a row (issue 1039): the same spacing and inset, and
+        # "Select all" in a cell over the rows' art column, so Title and the
+        # columns start where their cells do.
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        header.add_css_class("table-header-row")
         header.set_margin_start(LIST_MARGIN)
         header.set_margin_end(LIST_MARGIN)
         header.append(check)
-        header.append(label)
+        art_cell = FixedWidthCell(label)
+        header.append(art_cell)
+        # The Table's column headers (issue 1023): Title, then the metadata
+        # columns the user picked, each a sort button. Filled by render().
+        columns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        columns.set_hexpand(True)
+        columns.add_css_class("table-columns")
+        header.append(columns)
+        # Over the favourite star and the menu button at the end of a row.
+        badges_spacer = Gtk.Box()
+        badges_spacer.set_size_request(TABLE_BADGES_WIDTH, -1)
+        header.append(badges_spacer)
         header.set_visible(False)
 
         scroll = Gtk.ScrolledWindow()
@@ -227,6 +297,8 @@ class LibraryPages:
         # the master checkbox and the selection it reflects.
         page.scroll = scroll
         page.header = header
+        page.columns = columns
+        page.art_cell = art_cell
         page.master_check = check
         page.master_guard = [False]
         page.bios_banner = None
@@ -454,6 +526,12 @@ class LibraryPages:
             display_settings["view_mode"],
             display_settings.get("zoom"),
             self.win.locale,
+            # The Table's columns (issue 1023). Not the metadata's revision:
+            # an edit that moves a game changes the order above, and one that
+            # does not is redrawn on its card. With it, editing one game
+            # rebuilt every page sorted by a column (issue 1050).
+            tuple(self.win.metadata.columns_for(display_settings)),
+            self.win.metadata.art_for(display_settings),
         )
 
     def render(self, console, roms):
@@ -484,10 +562,24 @@ class LibraryPages:
             return
         self._signatures[console] = signature
         page.header.set_visible(False)
+        # One size group per Table column, shared by the header's button and
+        # every row's cell (issue 1023): a bold header and a dim cell are
+        # never the same width at the same character count otherwise.
+        columns = win.metadata.columns_for(display_settings)
+        self._column_groups = {
+            field: Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)
+            for field in list(columns) + [TITLE_GROUP]
+        }
+        # The title column is as wide as the page's longest title, bounded
+        # (issue 1039), so the columns sit right after the names.
+        # Measured on the text the rows show, not the raw names.
+        self._title_chars = table_title_chars(display_text(rom.get("name", "")) for rom in roms)
         # Whatever the page showed before is let go of explicitly, textures
         # and entries included, rather than left for the garbage collector
         # to find the cycle (issue 900).
-        _teardown(self._grids.pop(console, None))
+        old = self._grids.pop(console, None)
+        self._drop_hidden(old)
+        _teardown(old)
         if not roms:
             scroll.set_child(self._empty_page_for(console))
             if console == win.current_console:
@@ -506,6 +598,20 @@ class LibraryPages:
         win.leave_selection_mode(clear=False)
         # The pinned master-checkbox header belongs to list view only.
         page.header.set_visible(grid.compact)
+        if grid.compact:
+            win.metadata.fill_header(
+                page.columns,
+                columns,
+                display_settings["sort_order"],
+                self._column_groups,
+                title_chars=self._title_chars,
+            )
+            # Over the rows' art column, the same width; hidden with it.
+            art_shown = win.metadata.art_for(display_settings) != TABLE_ART_NONE
+            page.art_cell.set_visible(art_shown)
+            page.art_cell.set_width(
+                list_thumb_column_width(normalize_zoom(display_settings.get("zoom")))
+            )
         scroll.set_child(child)
         if console == win.current_console:
             win._update_window_title(console)
@@ -546,10 +652,27 @@ class LibraryPages:
             play_caption=play_caption,
             has_auto_state=win.has_auto_state,
             mixed_cartridges=mixed_cartridges,
+            table_columns=win.metadata.columns_for(display_settings),
+            column_groups=getattr(self, "_column_groups", None),
+            table_art=win.metadata.art_for(display_settings),
+            title_chars=getattr(self, "_title_chars", None),
+            column_widths=win.metadata.widths,
+            game_info=win.game_metadata,
+            achievements=_achievements_for(win),
+            # A click opens the game's details on the desktop (issue 1040);
+            # Big Picture keeps its own, which the window routes. Not decided
+            # here: a page survives a switch between the two layouts.
+            on_open_callback=win.on_grid_open,
+            # Whether that click opens them or plays (issue 1072), asked at
+            # every click: the setting needs no rebuild.
+            click_opens_details=win.config_manager.get_click_opens_details,
         )
         # An incremental filter settles over frames; the title's count and
         # the empty state follow it (issue 906).
         grid.connect_count_changed(win._on_grid_count_changed)
+        # A console page decides here whether it sleeps off screen; a grouped
+        # page's grids sleep on their own, group by group (issue 899).
+        grid.on_hidden = self._on_grid_hidden
         if band_host_is_self:
             grid.band_host = grid
         return grid

@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import logging
 
-from openemux.core import bezels, core_options, hw_driver, overlay_bar, retroachievements
+from openemux.core import bezels, cheats, core_options, hw_driver, overlay_bar, retroachievements
 from openemux.core.appimage_env import host_env
 from openemux.core.audio_driver import resolve_audio_driver
 from openemux.core.bios_catalog import get_required_for_core
@@ -372,6 +372,10 @@ class RetroArchLauncher:
             return None
         return self._resolve_core_name(hint)
 
+    def resolve_core_file(self, core_filename):
+        """Where an installed core with this bare filename is, or ``None``."""
+        return self._resolve_core_name(core_filename)
+
     def resolve_core_path(self, console, rom_path=None):
         """The core a launch of ``rom_path`` would run, or ``None``.
 
@@ -457,7 +461,17 @@ class RetroArchLauncher:
             overlay_dir, image, translucent=translucent, margin_active=margin_active
         )
 
-    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True):
+    def _netplay_overlay(self, overlay_dir, overlay_cfg, netplay):
+        """The launch's bar without the buttons a session forbids, or ``None``."""
+        if overlay_cfg is None:
+            if Path(overlay_dir) == overlay_bar.OVERLAY_DIR:
+                # The package's own folder: nothing is written there.
+                return None
+            name = (overlay_bar.TRANSLUCENT_CFG if self._translucent_bar() else overlay_bar.OVERLAY_CFG).name
+            overlay_cfg = Path(overlay_dir) / name
+        return overlay_bar.write_netplay_overlay(overlay_cfg, client=netplay.is_client)
+
+    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None):
         """Assemble this launch's ``--appendconfig`` file and return its path.
 
         Seven concerns, one file. They used to be one 170-line function whose
@@ -514,6 +528,11 @@ class RetroArchLauncher:
                 getattr(self.config_manager, "achievements", None)
             )
         )
+        # The game's enabled cheats (issue 1042), as the cheat file RetroArch
+        # reads for this content when it loads, unless hardcore is in effect.
+        # Netplay turns cheats off by itself; none are loaded for a session.
+        if netplay is None:
+            overrides.update(self._cheat_overrides(console, core_filename, rom_path, runtime_dir, timestamp))
 
         # Core options live in their own file, not in the config, so
         # --appendconfig cannot carry them (issue #296). What it can carry is
@@ -523,6 +542,10 @@ class RetroArchLauncher:
         )
         if options_path:
             overrides["core_options_path"] = f'"{cfg_path(options_path)}"'
+        if netplay is not None:
+            # Last, so nothing above can undo a session's privacy settings
+            # or give back an action that breaks it (issue 1075).
+            overrides.update(netplay.runtime_overrides())
 
         override_path = runtime_dir / f"runtime_{resolve_system_id(console).lower()}_{timestamp}.cfg"
 
@@ -533,6 +556,24 @@ class RetroArchLauncher:
         return str(override_path)
 
     # ----- the pieces of the override file --------------------------------
+
+    def _cheat_overrides(self, console, core_filename, rom_path, runtime_dir, timestamp):
+        """The cheat file of this launch and the two keys that load it (issue 1042)."""
+        store = getattr(self.config_manager, "cheats", None)
+        if store is None or not rom_path:
+            return {}
+        core_name, _version = self.core_catalog.identity_for(core_filename)
+        return cheats.launch_overrides(
+            store,
+            rom_path,
+            console,
+            core_name,
+            runtime_dir,
+            timestamp,
+            hardcore=retroachievements.hardcore_in_effect(
+                getattr(self.config_manager, "achievements", None)
+            ),
+        )
 
     def _input_overrides(self, console):
         """Bindings, hotkeys, analog modes, controller types, tuning, turbo.
@@ -1048,7 +1089,7 @@ class RetroArchLauncher:
     def launch_process(
         self, rom_path, console, state_slot=None, network_cmd_port=None,
         force_extract=False, resume=True,
-        check_bios=True,
+        check_bios=True, netplay=None,
     ):
         """Start the game, or say why it could not start.
 
@@ -1067,7 +1108,7 @@ class RetroArchLauncher:
         try:
             return self._launch_process(
                 rom_path, console, state_slot, network_cmd_port, force_extract, resume,
-                check_bios=check_bios,
+                check_bios=check_bios, netplay=netplay,
             )
         except Exception as exc:
             logger.exception("retroarch launch failed before starting the process")
@@ -1076,14 +1117,22 @@ class RetroArchLauncher:
     def _launch_process(
         self, rom_path, console, state_slot=None, network_cmd_port=None,
         force_extract=False, resume=True,
-        check_bios=True,
+        check_bios=True, netplay=None,
     ):
+        """``netplay`` is one side of a two-player session (issue 1075): the
+        session's core, settings and bar, and RetroArch's host/connect flags."""
         system_id = resolve_system_id(console)
         launch_prefix, prefix_error = self._launch_prefix(force_extract=force_extract)
         if prefix_error:
             return None, prefix_error
 
-        core_path = self._find_core_path(system_id, rom_path=rom_path)
+        if netplay is not None:
+            # Both players run the host's core, whatever this game is set to.
+            core_path = self._resolve_core_name(netplay.core_filename)
+            if not core_path:
+                return None, f"The core {netplay.core_filename} is not installed."
+        else:
+            core_path = self._find_core_path(system_id, rom_path=rom_path)
         if not core_path:
             candidates = ", ".join(DEFAULT_CORE_CANDIDATES.get(system_id, []))
             message = (
@@ -1162,6 +1211,8 @@ class RetroArchLauncher:
             translucent=self._translucent_bar(),
         )
         overlay_cfg = self._bezel_overlay(system_id, overlay_dir, shader_dir)
+        if netplay is not None:
+            overlay_cfg = self._netplay_overlay(overlay_dir, overlay_cfg, netplay) or overlay_cfg
 
         cmd = [*launch_prefix, "-L", core_path]
         runtime_override = self._write_runtime_override(
@@ -1176,6 +1227,8 @@ class RetroArchLauncher:
             overlay_dir=overlay_dir,
             overlay_cfg=overlay_cfg,
             resume=resume,
+            rom_path=rom_path,
+            netplay=netplay,
         )
         cmd.extend(["--appendconfig", runtime_override])
         if shader_path:
@@ -1195,6 +1248,8 @@ class RetroArchLauncher:
         if "--verbose" not in extra_flags and "-v" not in extra_flags:
             extra_flags.append("--verbose")
         cmd.extend(extra_flags)
+        if netplay is not None:
+            cmd.extend(netplay.cli_args())
         cmd.append(rom_path)
 
         log_handle = None

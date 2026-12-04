@@ -315,12 +315,21 @@ class MixedScopeTests(unittest.TestCase):
         self.assertFalse(is_mixed_scope(None))
 
 
+class _Achievements:
+    def __init__(self, on):
+        self.on = on
+
+    def enabled(self):
+        return self.on
+
+
 class _ScopeStub:
     _sort_orders_for_scope = OpenEmuxWindow._sort_orders_for_scope
     _scope_groups_by_console = OpenEmuxWindow._scope_groups_by_console
 
-    def __init__(self, scope):
+    def __init__(self, scope, achievements=True):
         self.scope = scope
+        self.achievements = _Achievements(achievements)
 
     def _current_scope(self):
         return self.scope
@@ -342,6 +351,11 @@ class SortOrdersOnAGroupedPageTests(unittest.TestCase):
 
     def test_a_console_page_keeps_the_full_list(self):
         self.assertEqual(_ScopeStub("SFC")._sort_orders_for_scope(), list(SORT_ORDERS))
+
+    def test_achievement_progress_only_while_the_library_shows_them(self):
+        # Issue 1026.
+        self.assertNotIn("achievements", _ScopeStub("SFC", achievements=False)._sort_orders_for_scope())
+        self.assertIn("achievements", _ScopeStub("SFC")._sort_orders_for_scope())
 
 
 class TalkingToTheGridAnItemBelongsToTests(unittest.TestCase):

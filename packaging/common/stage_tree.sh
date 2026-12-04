@@ -44,6 +44,8 @@ python3 "$ROOT_DIR/packaging/embed_screenscraper_credentials.py" \
   "$DESTDIR/opt/openemux/src/openemux/core/embedded_credentials.py"
 
 install -Dm755 "$ROOT_DIR/packaging/common/openemux-launcher.sh" "$DESTDIR/usr/bin/openemux"
+# The MCP server AI agents start (issue 1031); no GTK, so a launcher of its own.
+install -Dm755 "$ROOT_DIR/packaging/common/openemux-mcp-launcher.sh" "$DESTDIR/usr/bin/openemux-mcp"
 install -Dm644 "$ROOT_DIR/packaging/common/openemux.desktop" \
   "$DESTDIR/usr/share/applications/$APP_ID.desktop"
 

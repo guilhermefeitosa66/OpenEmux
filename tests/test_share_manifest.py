@@ -208,6 +208,16 @@ class BuildTests(ManifestTestCase):
         self.config = FakeConfig(cores={path: core_file("gone")})
         self.assertNotIn("metadata", self.build([rom], playlists=FakePlaylists()).manifest["games"][0])
 
+    def test_the_game_info_travels_with_the_game(self):
+        rom = self.lib.rom("SFC", "Game.sfc")
+        store = mock.Mock()
+        store.get.return_value = {"developer": " Square ", "region": "", "bogus": "x"}
+        built = self.build([rom], game_info=store)
+        self.assertEqual(built.manifest["games"][0]["metadata"], {"info": {"developer": "Square"}})
+        store.get.assert_called_once_with(rom["path"])
+        store.get.return_value = {}
+        self.assertNotIn("metadata", self.build([rom], game_info=store).manifest["games"][0])
+
     def test_excluded_games(self):
         cue = self.lib.cue_game("PS", "Broken")
         (self.lib.roms / "PS" / "Track 1.bin").unlink()

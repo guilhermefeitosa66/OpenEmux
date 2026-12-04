@@ -848,7 +848,9 @@ class CoresSection(Section):
     def _core_options(self, console):
         cores = self.win.core_catalog.cores_for_console(console)
         options = [{"id": "", "label": self.t("settings.cores.automatic", core=cores[0].display_name)}]
-        options += [{"id": core.filename, "label": core.display_name} for core in cores]
+        # Optional cores not downloaded yet go last (issue 1025).
+        downloadable = self.win.core_catalog.downloadable_for_console(console)
+        options += [{"id": core.filename, "label": core.display_name} for core in cores + downloadable]
         return options
 
     def _current_core(self, console, options):
@@ -869,7 +871,13 @@ class CoresSection(Section):
 
     def _set_core(self, console, filename):
         chosen = filename or None
-        self.config.set_console_core_override(console, chosen)
+        # Downloaded first when it is an optional core not on disk; the row
+        # follows only once the choice is saved (issue 1025).
+        self.win.set_console_core(
+            console, chosen, on_done=lambda applied: applied and self._core_set(console, chosen)
+        )
+
+    def _core_set(self, console, chosen):
         if chosen:
             self.win._warn_missing_bios_for_core(console, chosen)
         self.rows[f"core:{console}"].set_value(self._core_label(console))
@@ -1296,6 +1304,12 @@ class SystemSection(Section):
             self.add("cheevos:hardcore", Row(t("settings.achievements.hardcore.title"),
                                              t("settings.achievements.hardcore.subtitle"), kind=ROW_SWITCH,
                                              active=store.get_hardcore(), on_activate=store.set_hardcore), box)
+            # The library's progress (issue 1026): the key is typed on the
+            # desktop's Preferences, so here it only says whether it is set.
+            library = ("big_picture.settings.achievements.library.on" if store.get_web_api_key()
+                       else "big_picture.settings.achievements.library.off")
+            self.add("cheevos:library", Row(t("big_picture.settings.achievements.library.title"), t(library),
+                                            kind=ROW_INFO), box)
             self.add("cheevos:signout", Row(t("settings.achievements.signout"), kind=ROW_ACTION, destructive=True,
                                             on_activate=self._confirm_sign_out), box)
             return
@@ -1348,6 +1362,7 @@ class SystemSection(Section):
         # turn them off again, not a second thing to remember.
         store.set_enabled(True)
         self._build_achievements_rows()
+        self._achievements_changed()
         self.page.focus_later(self.rows["cheevos:enable"])
         self.win._toast(self.t("toast.achievements.signed_in", user=username))
         return GLib.SOURCE_REMOVE
@@ -1358,6 +1373,12 @@ class SystemSection(Section):
         # username is the annoying half.
         self.win._toast(self.t("toast.achievements.failed", error=message), timeout=5)
         return GLib.SOURCE_REMOVE
+
+    def _achievements_changed(self):
+        """The library follows the account (issue 1026)."""
+        achievements = getattr(self.win, "achievements", None)
+        if achievements is not None:
+            achievements.account_changed()
 
     def _confirm_sign_out(self):
         t = self.t
@@ -1371,6 +1392,7 @@ class SystemSection(Section):
     def _sign_out(self):
         self.config.achievements.sign_out()
         self._build_achievements_rows()
+        self._achievements_changed()
         self.page.focus_later(self.rows["cheevos:user"])
         self.win._toast(self.t("toast.achievements.signed_out"))
 

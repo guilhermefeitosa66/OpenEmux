@@ -26,13 +26,10 @@ if HAVE_DISPLAY:
     gi.require_version("Adw", "1")
     from gi.repository import Gdk, GdkPixbuf, Gtk
 
-    from openemux.core.config import (
-        COVER_ART_TYPE_BOXART,
-        COVER_ART_TYPE_CARTRIDGE_LABEL,
-    )
     from openemux.core.library_view import VIEW_MODE_LIST
     from openemux.core.scraper import COVER_ART, LABEL_ART
     from openemux.ui import context_menu
+    from openemux.ui import grid as grid_module
     from openemux.ui import rom_card as rom_card_module
     from openemux.ui.card_layout import fit_in_slot
     from openemux.ui.rom_card import RomEntry, RomItem, entry_matches, item_for_widget
@@ -720,10 +717,158 @@ class ClickingACardTests(_CardCase):
         gesture.get_current_event_state.return_value = state
         return gesture
 
-    def test_a_plain_click_launches_the_game(self):
+    def _settle(self, until, seconds=3.0):
+        context = rom_card_module.GLib.MainContext.default()
+        deadline = rom_card_module.GLib.get_monotonic_time() + int(seconds * 1_000_000)
+        while not until() and rom_card_module.GLib.get_monotonic_time() < deadline:
+            context.iteration(False)
+
+    def test_a_plain_click_opens_the_details_once_a_double_click_is_ruled_out(self):
+        # Issue 1040: the details are the game's hub, so a click opens them.
+        with mock.patch.object(self.win.game, "launch") as launch, \
+                mock.patch.object(self.win, "open_game_details") as open_details, \
+                mock.patch.object(grid_module, "double_click_time_ms", return_value=5):
+            self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+            # Held for the double-click time, not opened at once.
+            open_details.assert_not_called()
+            self.assertTrue(self.grid._pending_open)
+            self._settle(lambda: open_details.called)
+        open_details.assert_called_once_with(self.entry.rom)
+        self.assertEqual(self.grid._pending_open, 0)
+        launch.assert_not_called()
+
+    def test_a_double_click_opens_the_details_once_and_never_plays(self):
+        # Issue 1072: with "Clicking a game opens its details" on, the
+        # second click opens them at once instead of starting the game.
+        with mock.patch.object(self.win.game, "launch") as launch, \
+                mock.patch.object(self.win, "open_game_details") as open_details:
+            self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+            self.assertTrue(self.grid._pending_open)
+            self.card._on_press(self._gesture(), 2, 1.0, 2.0)
+            self.card.on_click(self._gesture(), 2, 1.0, 2.0)
+            self.assertEqual(self.grid._pending_open, 0)
+            self._settle(lambda: False, seconds=0.05)
+        open_details.assert_called_once_with(self.entry.rom)
+        launch.assert_not_called()
+
+    def test_a_third_click_of_the_same_burst_opens_nothing_more(self):
+        with mock.patch.object(self.win.game, "launch") as launch, \
+                mock.patch.object(self.win, "open_game_details") as open_details:
+            self.card.on_click(self._gesture(), 3, 1.0, 2.0)
+        open_details.assert_not_called()
+        launch.assert_not_called()
+
+    def test_with_the_setting_off_a_click_plays_and_a_double_click_plays_once(self):
+        self.win.config_manager.set_click_opens_details(False)
+        with mock.patch.object(self.win.game, "launch") as launch, \
+                mock.patch.object(self.win, "open_game_details") as open_details:
+            self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+            self.assertEqual(self.grid._pending_open, 0)
+            launch.assert_called_once()
+            self.card.on_click(self._gesture(), 2, 1.0, 2.0)
+            self._settle(lambda: False, seconds=0.05)
+        launch.assert_called_once()
+        open_details.assert_not_called()
+
+    def test_the_setting_is_read_at_every_click(self):
+        with mock.patch.object(self.win.game, "launch") as launch, \
+                mock.patch.object(self.win, "open_game_details"):
+            self.win.config_manager.set_click_opens_details(False)
+            self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+            launch.assert_called_once()
+            self.win.config_manager.set_click_opens_details(True)
+            self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+            self.assertTrue(self.grid._pending_open)
+            self.grid.cancel_pending_open()
+        launch.assert_called_once()
+
+    def test_without_a_setting_to_ask_a_click_opens_the_details(self):
+        self.card.ctx.click_opens_details = None
+        self.assertTrue(self.card._click_opens_details())
+
+    def test_the_second_press_drops_the_open_before_its_release(self):
+        # A second press held past the double-click time must not let the
+        # details open over the game (issue 1040, code review).
+        with mock.patch.object(self.win, "open_game_details"):
+            self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+            self.assertTrue(self.grid._pending_open)
+            self.card._on_press(self._gesture(), 1, 1.0, 2.0)
+            self.card._on_press(self._gesture(button=Gdk.BUTTON_SECONDARY), 2, 1.0, 2.0)
+            self.assertTrue(self.grid._pending_open)
+            self.card._on_press(self._gesture(), 2, 1.0, 2.0)
+            self.assertEqual(self.grid._pending_open, 0)
+            self.card.on_cancel_open_callback = None
+            self.card._on_press(self._gesture(), 2, 1.0, 2.0)
+
+    def test_big_picture_opens_its_page_at_once(self):
+        with mock.patch.object(self.win, "_big_picture", True), \
+                mock.patch.object(self.win, "on_grid_activate") as activate:
+            self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+        activate.assert_called_once_with(self.entry.rom)
+        self.assertEqual(self.grid._pending_open, 0)
+
+    def test_a_click_on_another_game_replaces_the_one_waiting(self):
+        with mock.patch.object(self.win, "open_game_details"):
+            self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+            first = self.grid._pending_open
+            self.card.on_click(self._gesture(), 1, 1.0, 2.0)
+            self.assertNotEqual(self.grid._pending_open, first)
+            self.grid.cancel_pending_open()
+            self.assertEqual(self.grid._pending_open, 0)
+            # Nothing waiting: nothing to cancel.
+            self.grid.cancel_pending_open()
+
+    def test_leaving_the_page_drops_a_click_still_waiting(self):
+        with mock.patch.object(self.grid, "cancel_pending_open") as cancel:
+            self.grid._on_unmap()
+        cancel.assert_called_once_with()
+
+    def test_the_play_icon_on_the_cover_opens_the_details_too(self):
+        # Issue 1072: the icon sits in the middle of the hovered cover, where
+        # most clicks land; it was how games still started on a click.
+        self.card._on_hover_enter(None, 0, 0)
+        self._settle(lambda: self.card.play_icon.get_mapped(), seconds=0.5)
+        if not self.card.play_icon.get_mapped():
+            self.skipTest("the play icon was not mapped on this display")
+        ok, bounds = self.card.play_icon.compute_bounds(self.card)
+        self.assertTrue(ok)
+        x = bounds.get_x() + bounds.get_width() / 2
+        y = bounds.get_y() + bounds.get_height() / 2
+        with mock.patch.object(self.win.game, "launch") as launch, \
+                mock.patch.object(self.win, "open_game_details") as open_details, \
+                mock.patch.object(grid_module, "double_click_time_ms", return_value=5):
+            self.card.on_click(self._gesture(), 1, x, y)
+            self._settle(lambda: open_details.called)
+        open_details.assert_called_once_with(self.entry.rom)
+        launch.assert_not_called()
+
+    def test_without_an_open_callback_a_click_launches_as_before(self):
+        self.card.on_open_callback = None
         with mock.patch.object(self.win.game, "launch") as launch:
             self.card.on_click(self._gesture(), 1, 1.0, 2.0)
         launch.assert_called_once()
+
+    def test_the_double_click_time_comes_from_the_display(self):
+        settings = mock.Mock()
+        settings.get_property.return_value = 250
+        with mock.patch.object(grid_module.Gtk.Settings, "get_default", return_value=settings):
+            self.assertEqual(grid_module.double_click_time_ms(), 250)
+        settings.get_property.return_value = 0
+        with mock.patch.object(grid_module.Gtk.Settings, "get_default", return_value=settings):
+            self.assertEqual(grid_module.double_click_time_ms(), grid_module.DEFAULT_DOUBLE_CLICK_MS)
+        with mock.patch.object(grid_module.Gtk.Settings, "get_default", return_value=None):
+            self.assertEqual(grid_module.double_click_time_ms(), grid_module.DEFAULT_DOUBLE_CLICK_MS)
+
+    def test_the_window_opens_the_details_or_hands_big_picture_its_own(self):
+        rom = self.entry.rom
+        with mock.patch.object(self.win, "open_game_details") as open_details, \
+                mock.patch.object(self.win, "on_grid_activate") as activate:
+            self.win.on_grid_open(rom)
+            open_details.assert_called_once_with(rom)
+            activate.assert_not_called()
+            with mock.patch.object(self.win, "_big_picture", True):
+                self.win.on_grid_open(rom)
+            activate.assert_called_once_with(rom)
 
     def test_a_ctrl_click_selects_instead_of_launching(self):
         # A modifier click must never launch the game.
@@ -1234,31 +1379,30 @@ class TheContextMenuActionsTests(_CardCase):
         kinds = [call[0][2] for call in remove.call_args_list]
         self.assertEqual(kinds, [COVER_ART, LABEL_ART])
 
-    def test_syncing_one_game_asks_for_its_box_art(self):
-        with mock.patch.object(self.win, "sync_rom_artwork") as sync:
-            self.card._act_sync_cover(None, None)
-        sync.assert_called_once_with(self.card.rom, COVER_ART_TYPE_BOXART)
-
-    def test_syncing_a_label_asks_for_the_cartridge_label(self):
-        with mock.patch.object(self.win, "sync_rom_artwork") as sync:
-            self.card._act_sync_label(None, None)
-        sync.assert_called_once_with(
-            self.card.rom, COVER_ART_TYPE_CARTRIDGE_LABEL
-        )
-
-    def test_manage_opens_the_artwork_manager_on_the_right_tab(self):
-        with mock.patch.object(self.win, "open_artwork_manager") as manage:
-            self.card._act_manage_cover(None, None)
-            self.card._act_manage_label(None, None)
-        tabs = [call[0][1] for call in manage.call_args_list]
-        self.assertEqual(tabs, [COVER_ART, LABEL_ART])
-
     def test_the_search_button_on_an_empty_cover_opens_the_manager(self):
         # Issue #127: the empty cover is exactly where someone notices art is
         # missing, so the fix starts there.
         with mock.patch.object(self.win, "open_artwork_manager") as manage:
             self.card._on_search_artwork_clicked(None)
         manage.assert_called_once_with(self.card.rom, COVER_ART)
+
+    def test_edit_metadata_goes_to_the_window(self):
+        # Issue 1082: the menu's row for a multi-selection.
+        with mock.patch.object(self.win, "edit_metadata_for") as edit:
+            self.card._act_metadata(None, None)
+        edit.assert_called_once_with(self.card.rom)
+        services, self.card.context_services = self.card.context_services, None
+        self.card._act_metadata(None, None)
+        self.card.context_services = services
+        self.assertEqual(edit.call_count, 1)
+
+    def test_whether_the_console_has_a_label_to_show(self):
+        self.assertTrue(self.card.supports_label())
+        entry, self.card.entry = self.card.entry, None
+        try:
+            self.assertFalse(self.card.supports_label())
+        finally:
+            self.card.entry = entry
 
     def test_every_action_on_an_unbound_card_does_nothing(self):
         rename = self._recorder("on_rename_rom")
@@ -1273,10 +1417,6 @@ class TheContextMenuActionsTests(_CardCase):
                 self.card._act_remove_cover,
                 self.card._act_choose_label,
                 self.card._act_remove_label,
-                self.card._act_sync_cover,
-                self.card._act_sync_label,
-                self.card._act_manage_cover,
-                self.card._act_manage_label,
                 self.card._on_search_artwork_clicked,
             ):
                 action(None, None) if action.__name__.startswith("_act") else action(None)

@@ -30,7 +30,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from openemux.core import save_states
 from openemux.core.pause_session import MAX_SLOT, MIN_SLOT, PauseSession
-from openemux.ui.bigpicture.details import stamp
+from openemux.ui.bigpicture.details import shown_title, stamp
 from openemux.ui.bigpicture.splash import core_label
 from openemux.ui.bigpicture.widgets import Row, Tile, once
 
@@ -114,6 +114,11 @@ class PauseMenuWindow(Adw.Window):
         self.hardcore_tag.add_css_class("bp-tag-accent")
         self.hardcore_tag.set_valign(Gtk.Align.CENTER)
         title_row.append(self.hardcore_tag)
+        # A two-player session cannot be paused (issue 1075).
+        self.netplay_tag = Gtk.Label(label=t("netplay.pause_off"))
+        self.netplay_tag.add_css_class("bp-tag")
+        self.netplay_tag.set_valign(Gtk.Align.CENTER)
+        title_row.append(self.netplay_tag)
         titles.append(title_row)
         self.meta_label = Gtk.Label(xalign=0.0)
         self.meta_label.add_css_class("bp-pane-meta")
@@ -208,7 +213,11 @@ class PauseMenuWindow(Adw.Window):
             hardcore = bool(
                 achievements.is_signed_in() and achievements.get_enabled() and achievements.get_hardcore()
             )
-            self.session = PauseSession(runtime.send_command, hardcore=hardcore)
+            session_side = getattr(runtime, "active_netplay", None)
+            self.session = PauseSession(
+                runtime.send_command, hardcore=hardcore,
+                netplay_role=session_side.role if session_side is not None else None,
+            )
             launched = getattr(runtime, "_launched_at", None)
             if launched is not None:
                 self.session.started_at = launched
@@ -310,12 +319,14 @@ class PauseMenuWindow(Adw.Window):
 
     def _sync(self):
         t, session = self.t, self.session
-        self.title_label.set_label((self.rom or {}).get("name", ""))
+        self.title_label.set_label(shown_title(self.win, self.rom) if self.rom else "")
         minutes = session.played_minutes()
         parts = [t("big_picture.pause.playing_for", minutes=minutes), self._core_label()]
         self.meta_label.set_label(" · ".join(part for part in parts if part))
         self.hardcore_tag.set_visible(session.hardcore)
+        self.netplay_tag.set_visible(not session.pause_allowed)
         self.fast_tile.set_sensitive(session.speed_allowed)
+        self.menu_tile.set_sensitive(session.menu_allowed)
         self.slow_tile.set_sensitive(session.speed_allowed)
         for tile, on in ((self.fast_tile, session.fast_forward), (self.slow_tile, session.slow_motion),
                          (self.audio_tile, session.muted)):
@@ -335,7 +346,7 @@ class PauseMenuWindow(Adw.Window):
         caption = t("big_picture.pause.slot_used" if used else "big_picture.pause.slot_empty", slot=slot)
         self.save_tile.set_count(caption)
         self.load_tile.set_count(caption)
-        self.load_tile.set_sensitive(used)
+        self.load_tile.set_sensitive(used and self.session.load_allowed)
 
     def _on_slot_changed(self, slot):
         if self.session is not None:

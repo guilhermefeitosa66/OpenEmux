@@ -351,7 +351,8 @@ class PreviewDrawingTests(unittest.TestCase):
     LABELS = {
         "title": "Super Nintendo", "consoles": ["A", "B", "C"], "favorites": "Fav",
         "games": ["One", "Two", "Three"], "console": "SNES", "played": "Yesterday",
-        "play": "Play",
+        "play": "Play", "achievements": "1/2 · 50%", "achievements_share": 0.5, "columns": ["Title", "Date"],
+        "dates": ["1991"],
     }
 
     def colors(self, **changes):
@@ -395,6 +396,8 @@ class PreviewDrawingTests(unittest.TestCase):
         card = ThemeCard(self.colors(), None, 120, 70)
         self.assertEqual(card.get_content_width(), 120)
         card._draw(None, cairo.Context(surface), 120, 70)
+        split = ThemeCard(self.colors(), None, 120, 70, second=self.colors(card_bg="#000000"))
+        split._draw(None, cairo.Context(surface), 120, 70)
 
     def test_the_widget_keeps_images_across_a_color_change(self):
         preview = ThemePreview(self.LABELS, self.colors())

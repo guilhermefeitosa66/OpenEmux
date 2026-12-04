@@ -435,7 +435,10 @@ def _openemux_candidates(console, rom_name, sync_settings, rom_path=None, names=
     return [_build_openemux_art_url(system, candidate) for candidate in names]
 
 
-def _screenscraper_credentials(sync_settings):
+def screenscraper_credentials(sync_settings):
+    """The ScreenScraper credentials a run uses: the user's account on top of
+    the developer credential (their own, else the build's). Shared with the
+    metadata lookup (issue 1024)."""
     devid, devpassword = _resolve_dev_credentials(sync_settings)
     return screenscraper.ScreenScraperCredentials(
         devid=devid,
@@ -464,7 +467,7 @@ def _screenscraper_candidates(console, rom_name, sync_settings, rom_path=None, q
     """ScreenScraper provider. Opt-in; returns [] whenever it is unusable."""
     try:
         return screenscraper.lookup_media_urls(
-            credentials=_screenscraper_credentials(sync_settings),
+            credentials=screenscraper_credentials(sync_settings),
             console=console,
             rom_name=rom_name,
             rom_path=rom_path,

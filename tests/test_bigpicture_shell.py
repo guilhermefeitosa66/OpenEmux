@@ -141,6 +141,12 @@ class TheTabs(BigPictureCase):
         self.pump()
         self.assertIs(self.visible_page(), shell._recent)
         self.assertEqual(shell.nav.get_navigation_stack().get_n_items(), 1)
+        # A game's display title names its row (issue 1082).
+        from openemux.ui.bigpicture.recent import RecentRow
+
+        rom = {"name": "File Name", "path": "/x.sfc", "console": "SFC"}
+        self.assertEqual(RecentRow(rom, "c", lambda *_a: None, title="Shown").title_label.get_label(), "Shown")
+        self.assertEqual(RecentRow(rom, "c", lambda *_a: None).title_label.get_label(), "File Name")
         shell.open_import()
         self.pump()
         self.assertIs(self.visible_page(), shell._import)

@@ -71,7 +71,8 @@ class TheChips(FactsCase):
         roms = [rom("Fav"), rom("Saved"), rom("Bare"), rom("Never")]
         self.assertEqual(
             facets.facet_counts(roms, self.facts),
-            {facets.FAVORITES: 1, facets.HAS_STATE: 1, facets.MISSING_ARTWORK: 1, facets.NEVER_PLAYED: 1},
+            {facets.FAVORITES: 1, facets.HAS_STATE: 1, facets.MISSING_ARTWORK: 1, facets.NEVER_PLAYED: 1,
+             facets.HAS_ACHIEVEMENTS: 0},
         )
 
     def test_toggle_and_normalize(self):
@@ -81,6 +82,21 @@ class TheChips(FactsCase):
         self.assertEqual(facets.toggle(on, "made-up"), on)
         self.assertEqual(facets.normalize(None), frozenset())
         self.assertEqual(facets.normalize(["made-up", facets.HAS_STATE]), {facets.HAS_STATE})
+
+
+
+class AchievementsChipTests(unittest.TestCase):
+    """The "With achievements" chip (issue 1026)."""
+
+    def test_reads_the_given_fact(self):
+        facts = facets.RomFacts((), lambda _c: None, lambda _r: True, lambda _p: 0,
+                                has_achievements=lambda path: path.endswith("Yes.sfc"))
+        self.assertTrue(facts.has(rom("Yes"), facets.HAS_ACHIEVEMENTS))
+        self.assertFalse(facts.has(rom("No"), facets.HAS_ACHIEVEMENTS))
+
+    def test_no_fact_no_game_has_it(self):
+        facts = facets.RomFacts((), lambda _c: None, lambda _r: True, lambda _p: 0)
+        self.assertFalse(facts.has(rom("Yes"), facets.HAS_ACHIEVEMENTS))
 
 
 if __name__ == "__main__":

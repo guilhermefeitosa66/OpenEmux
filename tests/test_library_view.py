@@ -1,6 +1,10 @@
 import unittest
 
 from openemux.core.library_view import (
+    SURFACE_NOTCH,
+    WHEEL_NOTCH,
+    ScrollZoomAccumulator,
+    pinch_steps,
     COVER_FILL_TOLERANCE,
     cover_crop_fraction,
     cover_fills_box,
@@ -334,6 +338,207 @@ class NormalisingOneSettingByNameTests(unittest.TestCase):
     def test_a_key_with_no_rule_is_stored_as_it_came(self):
         # Group-by is a plain console id; there is nothing to normalise.
         self.assertEqual(normalize_display_value("group_by", "SFC"), "SFC")
+
+
+
+class TableColumnTests(unittest.TestCase):
+    """Sorting by a Table column and choosing the columns (issue 1023)."""
+
+    LIBRARY = [
+        {"name": "Beta", "path": "/b"},
+        {"name": "Alpha", "path": "/a"},
+        {"name": "Gamma", "path": "/g"},
+        {"name": "Delta", "path": "/d"},
+    ]
+    DEVELOPERS = {"/b": "Nintendo", "/a": "Sega", "/g": "", "/d": "nintendo"}
+
+    def metadata(self, path, field):
+        if field == "title":
+            # No game here has a display title (issue 1082).
+            return ""
+        self.assertEqual(field, "developer")
+        return self.DEVELOPERS[path]
+
+    def names(self, roms):
+        return [entry["name"] for entry in roms]
+
+    def test_order_names_round_trip(self):
+        from openemux.core.library_view import metadata_sort_order, parse_metadata_sort
+
+        self.assertEqual(metadata_sort_order("region"), "meta_region_asc")
+        self.assertEqual(parse_metadata_sort(metadata_sort_order("region", True)), ("region", True))
+        for value in ("name_asc", "meta_notes_asc", "meta_bogus_desc", "meta_region", None):
+            self.assertIsNone(parse_metadata_sort(value), value)
+        self.assertEqual(normalize_sort_order(" META_Region_Desc "), "meta_region_desc")
+        self.assertEqual(normalize_sort_order("meta_notes_asc"), DEFAULT_SORT_ORDER)
+
+    def test_ascending_puts_empties_last(self):
+        ordered = sort_roms(self.LIBRARY, "meta_developer_asc", metadata=self.metadata)
+        self.assertEqual(self.names(ordered), ["Beta", "Delta", "Alpha", "Gamma"])
+
+    def test_descending_still_puts_empties_last(self):
+        ordered = sort_roms(self.LIBRARY, "meta_developer_desc", metadata=self.metadata)
+        # Games with the same value stay A to Z by title.
+        self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Gamma"])
+
+    def test_a_display_title_moves_a_game_in_every_order(self):
+        # Issue 1082: "Gamma" shown as "Aardvark" sorts first by name, and
+        # second inside its developer, but its file name is not touched.
+        titles = {"/g": "Aardvark"}
+
+        def metadata(path, field):
+            if field == "title":
+                return titles.get(path, "")
+            return {"/b": "Sega", "/g": "Sega"}.get(path, "")
+
+        self.assertEqual(self.names(sort_roms(self.LIBRARY, "name_asc", metadata=metadata)),
+                         ["Gamma", "Alpha", "Beta", "Delta"])
+        self.assertEqual(self.names(sort_roms(self.LIBRARY, "name_desc", metadata=metadata)),
+                         ["Delta", "Beta", "Alpha", "Gamma"])
+        self.assertEqual(self.names(sort_roms(self.LIBRARY, "meta_developer_asc", metadata=metadata)),
+                         ["Gamma", "Beta", "Alpha", "Delta"])
+
+    def test_ratings_sort_best_first_and_unrated_last(self):
+        ratings = {"/b": "3", "/a": "5", "/d": "1"}
+
+        def metadata(path, field):
+            return "" if field == "title" else ratings.get(path, "")
+
+        ordered = sort_roms(self.LIBRARY, "meta_rating_desc", metadata=metadata)
+        self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Gamma"])
+        ordered = sort_roms(self.LIBRARY, "meta_rating_asc", metadata=metadata)
+        self.assertEqual(self.names(ordered), ["Delta", "Beta", "Alpha", "Gamma"])
+
+    def test_without_metadata_it_is_by_title(self):
+        ordered = sort_roms(self.LIBRARY, "meta_developer_asc")
+        self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Gamma"])
+
+    def test_columns_are_normalised(self):
+        from openemux.core.library_view import TABLE_COLUMN_CHARS, normalize_table_columns
+        from openemux.core.game_metadata import TABLE_FIELDS
+
+        self.assertEqual(set(TABLE_COLUMN_CHARS), set(TABLE_FIELDS) | {"achievements"})
+        self.assertEqual(normalize_table_columns(("achievements", "region")), ["region", "achievements"])
+        self.assertEqual(normalize_table_columns(("region", "version", "x", 3)), ["version", "region"])
+        self.assertEqual(normalize_table_columns(None), [])
+
+    def test_table_art_is_normalised(self):
+        from openemux.core.library_view import TABLE_ART_MODES, normalize_table_art
+
+        self.assertEqual(TABLE_ART_MODES, ("cover", "cartridge", "none"))
+        self.assertEqual(normalize_table_art(" NONE "), "none")
+        self.assertEqual(normalize_table_art("cartridge"), "cartridge")
+        self.assertEqual(normalize_table_art("poster"), "cover")
+        self.assertEqual(normalize_table_art(None), "cover")
+
+    def test_table_widths_are_normalised(self):
+        from openemux.core.library_view import normalize_table_widths
+
+        self.assertEqual(normalize_table_widths(None), {})
+        self.assertEqual(
+            normalize_table_widths({"title": 250.6, "region": 9000, "genre": True, "x": 100, "players": "90"}),
+            {"title": 251, "region": 800},
+        )
+
+    def test_title_width_follows_the_longest_title_within_bounds(self):
+        from openemux.core.library_view import (
+            TABLE_TITLE_FLOOR_CHARS,
+            TABLE_TITLE_MAX_CHARS,
+            table_title_chars,
+        )
+
+        self.assertEqual(table_title_chars([]), TABLE_TITLE_FLOOR_CHARS)
+        self.assertEqual(table_title_chars(["Tetris", None]), TABLE_TITLE_FLOOR_CHARS)
+        self.assertEqual(table_title_chars(["Tetris", "x" * 25]), 25)
+        self.assertEqual(table_title_chars(["x" * 90]), TABLE_TITLE_MAX_CHARS)
+
+
+class AchievementsSortTests(unittest.TestCase):
+    """By RetroAchievements progress (issue 1026)."""
+
+    LIBRARY = [
+        {"name": "Beta", "path": "/b"},
+        {"name": "Alpha", "path": "/a"},
+        {"name": "Gamma", "path": "/g"},
+        {"name": "Delta", "path": "/d"},
+        {"name": "Epsilon", "path": "/e"},
+    ]
+
+    def progress(self, path):
+        from openemux.core.achievements_cache import Progress
+
+        return {
+            "/b": Progress(1, 10, 5, 0),
+            "/a": Progress(2, 4, 4, 0),
+            "/g": Progress(3, 8, 0, 0),
+            "/e": Progress(4, 0, 0, 0),
+        }.get(path)
+
+    def names(self, roms):
+        return [entry["name"] for entry in roms]
+
+    def test_most_complete_first_games_without_a_set_last(self):
+        from openemux.core.library_view import SORT_ACHIEVEMENTS
+
+        ordered = sort_roms(self.LIBRARY, SORT_ACHIEVEMENTS, achievements=self.progress)
+        self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"])
+
+    def test_the_column_both_ways(self):
+        ordered = sort_roms(self.LIBRARY, "meta_achievements_asc", achievements=self.progress)
+        self.assertEqual(self.names(ordered), ["Gamma", "Beta", "Alpha", "Delta", "Epsilon"])
+        ordered = sort_roms(self.LIBRARY, "meta_achievements_desc", achievements=self.progress)
+        self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"])
+
+    def test_without_achievements_it_is_by_title(self):
+        from openemux.core.library_view import SORT_ACHIEVEMENTS, normalize_sort_order
+
+        self.assertEqual(normalize_sort_order("achievements"), SORT_ACHIEVEMENTS)
+        ordered = sort_roms(self.LIBRARY, SORT_ACHIEVEMENTS)
+        self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Epsilon", "Gamma"])
+
+
+class CtrlScrollZoomTests(unittest.TestCase):
+    """Ctrl + wheel / touchpad scroll as zoom steps (issue 1045)."""
+
+    def setUp(self):
+        self.acc = ScrollZoomAccumulator()
+
+    def test_one_wheel_notch_up_is_one_step_in(self):
+        self.assertEqual(self.acc.feed(-1.0, WHEEL_NOTCH), 1)
+
+    def test_one_wheel_notch_down_is_one_step_out(self):
+        self.assertEqual(self.acc.feed(1.0, WHEEL_NOTCH), -1)
+
+    def test_high_resolution_fractions_add_up_to_a_notch(self):
+        steps = [self.acc.feed(-0.1, WHEEL_NOTCH) for _ in range(10)]
+        self.assertEqual(sum(steps), 1)
+        self.assertEqual(steps[-1], 1)
+
+    def test_a_touchpad_steps_once_per_notch_of_travel(self):
+        steps = [self.acc.feed(5.0, SURFACE_NOTCH) for _ in range(30)]
+        self.assertEqual(sum(steps), -2)
+        self.assertEqual(steps.count(-1), 2)
+
+    def test_turning_back_drops_what_had_built_up(self):
+        self.acc.feed(50.0, SURFACE_NOTCH)
+        self.assertEqual(self.acc.feed(-50.0, SURFACE_NOTCH), 0)
+        self.assertEqual(self.acc.pending, -50.0)
+
+    def test_reset_starts_from_zero(self):
+        self.acc.feed(0.5, WHEEL_NOTCH)
+        self.acc.reset()
+        self.assertEqual(self.acc.pending, 0.0)
+        self.assertEqual(self.acc.feed(0.5, WHEEL_NOTCH), 0)
+
+    def test_pinch_steps(self):
+        self.assertEqual(pinch_steps(1.0), 0)
+        self.assertEqual(pinch_steps(1.2), 0)
+        self.assertEqual(pinch_steps(1.25), 1)
+        self.assertEqual(pinch_steps(1.6), 2)
+        self.assertEqual(pinch_steps(0.8), -1)
+        self.assertEqual(pinch_steps(0.5), -3)
+        self.assertEqual(pinch_steps(0), 0)
+        self.assertEqual(pinch_steps(-1), 0)
 
 
 if __name__ == "__main__":

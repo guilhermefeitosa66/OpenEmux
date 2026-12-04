@@ -1,0 +1,303 @@
+import json
+import threading
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import mock
+
+from openemux.core import game_metadata
+from openemux.core.game_metadata import (
+    FIELDS,
+    LOOKUP_KEY,
+    MAX_FIELD_LENGTH,
+    MAX_NOTES_LENGTH,
+    TABLE_FIELDS,
+    MetadataStore,
+    clean_fields,
+    clean_value,
+)
+
+ROM = "/roms/GBA/Pokemon LeafGreen.gba"
+
+
+class CleaningTests(unittest.TestCase):
+    def test_values_are_stripped_capped_and_stringified(self):
+        self.assertEqual(clean_value("developer", "  Game Freak  "), "Game Freak")
+        self.assertEqual(clean_value("players", 2), "2")
+        self.assertEqual(clean_value("region", None), "")
+        self.assertEqual(len(clean_value("developer", "x" * 9999)), MAX_FIELD_LENGTH)
+        self.assertEqual(len(clean_value("notes", "x" * 9999)), MAX_NOTES_LENGTH)
+
+    def test_only_known_non_empty_scalar_fields_are_kept(self):
+        self.assertEqual(
+            clean_fields(
+                {"developer": "Nintendo", "region": " ", "title": "No", "genre": ["RPG"],
+                 "series": {"a": 1}, "evil": "x", "rating": "9"}
+            ),
+            {"developer": "Nintendo", "title": "No"},
+        )
+        self.assertEqual(clean_fields("not a dict"), {})
+
+    def test_field_lists(self):
+        # The display title and the rating are stored since issue 1082; the
+        # title is never a Table column (the Title column shows it).
+        self.assertEqual(FIELDS[:2], ("title", "rating"))
+        self.assertNotIn("title", TABLE_FIELDS)
+        self.assertIn("rating", TABLE_FIELDS)
+        self.assertNotIn("notes", TABLE_FIELDS)
+        self.assertNotIn("title", game_metadata.BULK_FIELDS)
+        self.assertEqual(len(FIELDS), 18)
+
+    def test_a_rating_is_one_to_five_or_nothing(self):
+        for value in ("1", "5", " 3 "):
+            self.assertEqual(clean_value("rating", value), value.strip())
+        for value in ("0", "6", "4.5", "four", None, 4):
+            expected = "4" if value == 4 else ""
+            self.assertEqual(clean_value("rating", value), expected)
+
+    def test_rating_stars(self):
+        self.assertEqual(game_metadata.rating_stars("4"), "★★★★☆")
+        self.assertEqual(game_metadata.rating_stars("1"), "★☆☆☆☆")
+        self.assertEqual(game_metadata.rating_stars(""), "")
+        self.assertEqual(game_metadata.rating_stars("7"), "")
+
+
+class DisplayTitleTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.store = MetadataStore(Path(self._tmp.name) / "game_metadata.json")
+        self.rom = {"name": "Pokemon LeafGreen (USA) (Rev 1)", "path": ROM}
+
+    def test_the_file_name_until_a_title_is_stored(self):
+        self.assertEqual(game_metadata.display_title(self.rom, self.store), self.rom["name"])
+        self.store.set_fields(ROM, {"title": "Pokémon LeafGreen"})
+        self.assertEqual(self.store.title(ROM), "Pokémon LeafGreen")
+        self.assertEqual(game_metadata.display_title(self.rom, self.store), "Pokémon LeafGreen")
+        # The file's name, the key of everything else, never changes with it.
+        self.assertEqual(self.rom["name"], "Pokemon LeafGreen (USA) (Rev 1)")
+
+    def test_without_a_store_or_a_rom(self):
+        self.assertEqual(game_metadata.display_title(self.rom), self.rom["name"])
+        self.assertEqual(game_metadata.display_title(None, self.store), "")
+
+    def test_the_title_is_searched_and_the_rating_is_not(self):
+        self.store.set_fields(ROM, {"title": "Pokémon Verde", "rating": "4"})
+        self.assertEqual(self.store.search_text(ROM), "pokemon verde")
+
+
+class BulkStoreTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "game_metadata.json"
+        self.store = MetadataStore(self.path)
+
+    def test_update_many_touches_only_the_given_fields_in_one_save(self):
+        other = "/roms/GBA/Other.gba"
+        gone = "/roms/GBA/Gone.gba"
+        quiet = "/roms/GBA/Quiet.gba"
+        self.store.merge_lookup(ROM, {"region": "USA"}, lookup={"status": "found", "by": "name"})
+        self.store.set_fields(other, {"developer": "A"})
+        self.store.forget(gone)
+        revision = self.store.revision
+        with mock.patch.object(self.store, "save", wraps=self.store.save) as save:
+            written = self.store.update_many(
+                {
+                    ROM: {"developer": " B ", "evil": "x"},
+                    other: {"developer": ""},
+                    gone: {"developer": "C"},
+                    "/roms/GBA/Never.gba": {"region": ""},
+                },
+                lookups={quiet: {"status": "not_found"}, gone: {"status": "found"}},
+            )
+        save.assert_called_once()
+        self.assertEqual(written, sorted([ROM, other]))
+        self.assertEqual(self.store.revision, revision + 1)
+        # The region the lookup wrote is not in the batch: it stays.
+        self.assertEqual(self.store.get(ROM), {"developer": "B", "region": "USA"})
+        self.assertEqual(self.store.lookup(ROM)["status"], "found")
+        self.assertNotIn(other, self.store)
+        self.assertNotIn(gone, self.store)
+        self.assertEqual(self.store.get(quiet), {})
+        self.assertEqual(self.store.lookup(quiet)["status"], "not_found")
+
+    def test_nothing_to_write_saves_nothing(self):
+        self.assertEqual(self.store.update_many({ROM: {"region": ""}}), [])
+        self.assertEqual(self.store.update_many({}, lookups={ROM: {"status": "bogus"}}), [])
+        self.assertEqual(self.store.revision, 0)
+        self.assertFalse(self.path.exists())
+
+    def test_revive_makes_a_deleted_path_editable_again(self):
+        self.store.forget(ROM)
+        self.assertEqual(self.store.update_many({ROM: {"region": "USA"}}), [])
+        self.store.revive([ROM])
+        self.assertEqual(self.store.update_many({ROM: {"region": "USA"}}), [ROM])
+
+    def test_snapshot(self):
+        self.store.set_fields(ROM, {"developer": "A"})
+        self.assertEqual(self.store.snapshot([ROM, "/x"]), {ROM: {"developer": "A"}, "/x": {}})
+
+    def test_bulk_fields_leave_notes_out(self):
+        self.assertNotIn("notes", game_metadata.BULK_FIELDS)
+        self.assertIn("developer", game_metadata.BULK_FIELDS)
+
+
+class StoreTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "game_metadata.json"
+
+    def store(self):
+        return MetadataStore(self.path)
+
+    def test_an_unknown_game_is_empty(self):
+        store = self.store()
+        self.assertEqual(store.get(ROM), {})
+        self.assertEqual(store.value(ROM, "developer"), "")
+        self.assertIsNone(store.lookup(ROM))
+        self.assertEqual(store.search_text(ROM), "")
+        self.assertNotIn(ROM, store)
+        self.assertFalse(self.path.exists())
+
+    def test_fields_survive_a_restart(self):
+        store = self.store()
+        store.set_fields(ROM, {"developer": "Game Freak", "region": "USA"})
+        self.assertEqual(store.revision, 1)
+        reopened = self.store()
+        self.assertEqual(reopened.get(ROM), {"developer": "Game Freak", "region": "USA"})
+        self.assertIn(ROM, reopened)
+        self.assertEqual(reopened.value(ROM, "region"), "USA")
+        on_disk = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(on_disk[ROM]["developer"], "Game Freak")
+
+    def test_saving_keeps_the_lookup_record_and_drops_empty_fields(self):
+        store = self.store()
+        store.merge_lookup(ROM, {"developer": "Game Freak"}, lookup={"status": "found", "by": "checksum"})
+        store.set_fields(ROM, {"developer": "", "region": "Europe"})
+        self.assertEqual(store.get(ROM), {"region": "Europe"})
+        self.assertEqual(store.lookup(ROM), {"status": "found", "by": "checksum"})
+
+    def test_clearing_every_field_removes_the_game(self):
+        store = self.store()
+        store.set_fields(ROM, {"developer": "x"})
+        store.set_fields(ROM, {})
+        self.assertNotIn(ROM, store)
+        revision = store.revision
+        store.set_fields(ROM, {})  # nothing to remove: no write
+        self.assertEqual(store.revision, revision)
+
+    def test_a_lookup_fills_empty_fields_only(self):
+        store = self.store()
+        store.set_fields(ROM, {"developer": "Mine"})
+        changed = store.merge_lookup(ROM, {"developer": "Theirs", "publisher": "Nintendo"})
+        self.assertEqual(changed, ["publisher"])
+        self.assertEqual(store.get(ROM), {"developer": "Mine", "publisher": "Nintendo"})
+
+    def test_looking_up_again_may_replace(self):
+        store = self.store()
+        store.set_fields(ROM, {"developer": "Mine", "publisher": "Nintendo"})
+        changed = store.merge_lookup(ROM, {"developer": "Theirs", "publisher": "Nintendo"}, overwrite=True)
+        self.assertEqual(changed, ["developer"])
+        self.assertEqual(store.value(ROM, "developer"), "Theirs")
+
+    def test_a_lookup_that_brings_nothing_writes_nothing(self):
+        store = self.store()
+        self.assertEqual(store.merge_lookup(ROM, {}), [])
+        self.assertEqual(store.revision, 0)
+        self.assertEqual(store.merge_lookup(ROM, {}, lookup={"status": "bogus"}), [])
+        self.assertFalse(self.path.exists())
+
+    def test_a_not_found_is_still_recorded(self):
+        store = self.store()
+        store.merge_lookup(ROM, {}, lookup={"status": "not_found", "at": "2026-12-01T00:00:00+00:00"})
+        self.assertEqual(store.lookup(ROM)["status"], "not_found")
+        self.assertEqual(store.get(ROM), {})
+
+    def test_search_text_is_folded(self):
+        store = self.store()
+        store.set_fields(ROM, {"developer": "Gáme Freak", "notes": "Rev 1"})
+        self.assertEqual(store.search_text(ROM), "game freak rev 1")
+
+    def test_repath_and_forget(self):
+        store = self.store()
+        store.set_fields(ROM, {"developer": "x"})
+        store.repath(ROM, "/roms/GBA/New.gba")
+        self.assertEqual(store.get("/roms/GBA/New.gba"), {"developer": "x"})
+        self.assertNotIn(ROM, store)
+        revision = store.revision
+        store.repath(ROM, "/elsewhere")
+        store.forget(ROM)
+        self.assertEqual(store.revision, revision)
+        store.forget("/roms/GBA/New.gba")
+        self.assertEqual(self.store().get("/roms/GBA/New.gba"), {})
+
+    def test_a_lookup_never_writes_under_a_path_that_went_away(self):
+        store = self.store()
+        store.forget(ROM)
+        self.assertEqual(store.merge_lookup(ROM, {"developer": "x"}), [])
+        store.repath("/roms/a.gba", "/roms/b.gba")
+        self.assertEqual(store.merge_lookup("/roms/a.gba", {"developer": "x"}), [])
+        self.assertEqual(store.merge_lookup("/roms/b.gba", {"developer": "x"}), ["developer"])
+        # The user typing for that path again brings it back.
+        store.set_fields(ROM, {"region": "USA"})
+        self.assertEqual(store.merge_lookup(ROM, {"developer": "x"}), ["developer"])
+
+    def test_a_corrupt_file_is_kept_aside(self):
+        self.path.write_text("{not json", encoding="utf-8")
+        with mock.patch.object(game_metadata, "quarantine_state_file") as quarantine:
+            store = self.store()
+        quarantine.assert_called_once()
+        self.assertEqual(store.get(ROM), {})
+
+    def test_a_non_object_file_is_kept_aside(self):
+        self.path.write_text("[]", encoding="utf-8")
+        with mock.patch.object(game_metadata, "quarantine_state_file") as quarantine:
+            self.store()
+        quarantine.assert_called_once()
+
+    def test_junk_entries_are_cleaned_on_read(self):
+        self.path.write_text(
+            json.dumps(
+                {
+                    ROM: {"developer": " x ", "evil": "y", LOOKUP_KEY: {"status": "found", "by": "guess", "at": 5}},
+                    "/roms/a.gba": "not an entry",
+                    "/roms/b.gba": {"evil": "only"},
+                    "/roms/c.gba": {LOOKUP_KEY: {"status": "error", "by": "name", "at": "2026"}},
+                    "/roms/d.gba": {LOOKUP_KEY: "nope"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        store = self.store()
+        self.assertEqual(store.get(ROM), {"developer": "x"})
+        self.assertEqual(store.lookup(ROM), {"status": "found"})
+        self.assertNotIn("/roms/a.gba", store)
+        self.assertNotIn("/roms/b.gba", store)
+        self.assertEqual(store.lookup("/roms/c.gba"), {"status": "error", "by": "name", "at": "2026"})
+        self.assertNotIn("/roms/d.gba", store)
+
+    def test_a_failed_write_is_logged_not_raised(self):
+        store = self.store()
+        with mock.patch.object(game_metadata, "atomic_write_text", side_effect=OSError("disk full")):
+            with self.assertLogs(game_metadata.logger, "INFO"):
+                store.set_fields(ROM, {"developer": "x"})
+        self.assertEqual(store.value(ROM, "developer"), "x")
+
+    def test_two_threads_can_write(self):
+        store = self.store()
+
+        def write(index):
+            store.merge_lookup(f"/roms/{index}.gba", {"developer": str(index)})
+
+        threads = [threading.Thread(target=write, args=(i,)) for i in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(len(json.loads(self.path.read_text(encoding="utf-8"))), 8)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -166,6 +166,9 @@ class RetroArchLauncherTests(unittest.TestCase):
             self.assertTrue(resolved.endswith(f"snes9x_libretro{CORE_SUFFIX}"))
             # The public name Share nearby uses resolves the same way (#588).
             self.assertEqual(launcher.resolve_core_path("SFC", "/g/x.sfc"), resolved)
+            # A bare filename on its own, for the optional cores (issue 1025).
+            self.assertEqual(launcher.resolve_core_file(f"snes9x_libretro{CORE_SUFFIX}"), resolved)
+            self.assertIsNone(launcher.resolve_core_file(f"does_not_exist_libretro{CORE_SUFFIX}"))
 
     def test_launch_blocks_when_required_bios_missing(self):
         with TemporaryDirectory() as tmp_dir:
@@ -2167,3 +2170,69 @@ class TheUsersRetroArchConfigTests(unittest.TestCase):
                 RetroArchLauncher._user_retroarch_cfg(None),
                 Path("/home/u/.config/retroarch/retroarch.cfg"),
             )
+
+
+class CheatsAtLaunchTests(_ResolutionCase):
+    """Enabled cheats reach RetroArch as the game's cheat file (issue 1042)."""
+
+    ROM = "/roms/GBA/Some Game.gba"
+
+    def setUp(self):
+        super().setUp()
+        from openemux.core.cheats import CheatStore, make_cheat
+
+        self.make_cheat = make_cheat
+        self.config.cheats = CheatStore(self.base / "cheats.json")
+        patcher = patch.object(
+            self.launcher.core_catalog, "identity_for", return_value=("mGBA", "0.10")
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _lines(self, **kwargs):
+        path = self.launcher._write_runtime_override(
+            "GBA", core_filename=f"mgba_libretro{CORE_SUFFIX}", **kwargs
+        )
+        return Path(path).read_text(encoding="utf-8")
+
+    def test_a_game_without_cheats_launches_unchanged(self):
+        text = self._lines(rom_path=self.ROM)
+        self.assertNotIn("cheat_database_path", text)
+        self.assertNotIn("apply_cheats_after_load", text)
+
+    def test_no_rom_or_no_store_writes_nothing(self):
+        self.config.cheats.set(self.ROM, [self.make_cheat("a", "1")])
+        self.assertNotIn("cheat_database_path", self._lines())
+        self.config.cheats = None
+        self.assertNotIn("cheat_database_path", self._lines(rom_path=self.ROM))
+
+    def test_enabled_cheats_are_handed_over(self):
+        self.config.cheats.set(self.ROM, [self.make_cheat("a", "1")])
+        text = self._lines(rom_path=self.ROM)
+        self.assertIn('apply_cheats_after_load = "true"', text)
+        line = [l for l in text.splitlines() if l.startswith("cheat_database_path")][0]
+        database = Path(line.split("=", 1)[1].strip().strip('"'))
+        self.assertTrue((database / "mGBA" / "Some Game.cht").is_file())
+
+    def test_hardcore_keeps_them_out(self):
+        from openemux.core.retroachievements import AchievementsStore
+
+        self.config.cheats.set(self.ROM, [self.make_cheat("a", "1")])
+        store = AchievementsStore(self.base / "cheevos.config")
+        store.set_account("player", "token")
+        store.set_enabled(True)
+        store.set_hardcore(True)
+        self.config.achievements = store
+        self.assertNotIn("cheat_database_path", self._lines(rom_path=self.ROM))
+
+    def test_a_launch_passes_its_rom_along(self):
+        core = self.base / f"mgba_libretro{CORE_SUFFIX}"
+        core.write_bytes(b"core")
+        (self.base / "retroarch").write_text("#!/bin/sh\n", encoding="utf-8")
+        self.config.cheats.set(self.ROM, [self.make_cheat("a", "1")])
+        with patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen:
+            popen.return_value = Mock(pid=1)
+            self.launcher._launch_process(self.ROM, "GBA")
+        _close_log(popen.return_value)
+        self.assertIn("cheat_database_path", self.launcher.last_runtime_overrides)
+

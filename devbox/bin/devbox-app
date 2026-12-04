@@ -6,6 +6,10 @@
 #   devbox-app stop|restart|status
 #   devbox-app log [-f] [-n N]        the launch log
 #
+# DEVBOX_WAYLAND=1 starts it on the headless mutter (devbox-wl) instead of :77.
+# One session at a time: the app owns the container's ~/.openemux, so starting
+# it on one session while it runs on the other is refused.
+#
 # Not `make run`: the project Makefile runs .venv/bin/python3, and that venv
 # was built on the host against the host's interpreter. In here the GTK stack
 # comes from apt, so the app runs against /usr/bin/python3 directly and the
@@ -14,6 +18,8 @@ set -euo pipefail
 . /openemux/devkit/lib.sh
 
 WINDOW_WAIT=${DEVBOX_WINDOW_WAIT:-45}
+APP_ID=io.github.guilhermefeitosa66.OpenEmux
+MODE=$([ -n "${DEVBOX_WAYLAND}" ] && echo wayland || echo x11)
 
 running_pid() {
 	local pid
@@ -28,13 +34,22 @@ start() {
 	[ "${1:-}" = "--first-boot" ] && first_boot=1
 
 	if running_pid >/dev/null; then
-		info "already running (pid $(running_pid))"
+		local was
+		was=$(cat "${DEVBOX_STATE}/app.mode" 2>/dev/null || echo x11)
+		[ "${was}" = "${MODE}" ] || die "already running on ${was}, not ${MODE} -- devbox-app stop first"
+		info "already running on ${MODE} (pid $(running_pid))"
 		return 0
 	fi
 
-	devbox-x start >/dev/null
-	require_display
-	load_bus
+	if [ "${MODE}" = wayland ]; then
+		devbox-wl start >/dev/null
+		require_wl
+		load_wl
+	else
+		devbox-x start >/dev/null
+		require_display
+		load_bus
+	fi
 
 	if [ "${first_boot}" = 1 ]; then
 		# The real thing: no config, so the app opens FirstBootWindow and
@@ -47,7 +62,8 @@ start() {
 	fi
 
 	: >"${DEVBOX_STATE}/app.log"
-	info "starting OpenEmux from ${DEVBOX_REPO}"
+	info "starting OpenEmux from ${DEVBOX_REPO} on $(session_name)"
+	echo "${MODE}" >"${DEVBOX_STATE}/app.mode"
 
 	# The same .env `make run` reads, so ScreenScraper behaves here the way it
 	# does on the host. It holds a credential: it is sourced, never echoed.
@@ -58,7 +74,7 @@ start() {
 		[ -f .env ] && . ./.env
 		set +a
 		export PYTHONPATH=src
-		export GDK_BACKEND=x11
+		export GDK_BACKEND="${MODE}"
 		exec "${DEVBOX_PYTHON}" src/openemux/main.py
 	) >>"${DEVBOX_STATE}/app.log" 2>&1 &
 	echo $! >"${DEVBOX_STATE}/app.pid"
@@ -71,18 +87,38 @@ start() {
 			rm -f "${DEVBOX_STATE}/app.pid"
 			return 1
 		}
-		wid=$(devbox-win 2>/dev/null || true)
+		wid=$(window_up || true)
 		[ -n "${wid}" ] && break
 		sleep 1
 		waited=$((waited + 1))
 	done
 	[ -n "${wid}" ] || die "no window after ${WINDOW_WAIT}s -- devbox-app log"
+	[ "${MODE}" = wayland ] && wid="(wayland: no window ids)"
 
 	# The window is up well before start-up is done: the library scan and the
 	# playlist rebuild run on background threads. Screenshotting on sight
 	# catches a half-built grid.
 	sleep "${DEVBOX_SETTLE:-4}"
-	info "window ${wid} -- $(xdotool getwindowname "${wid}" 2>/dev/null)"
+	if [ "${MODE}" = wayland ]; then
+		info "up on ${DEVBOX_WAYLAND_DISPLAY} -- devbox-shot to see it"
+	else
+		info "window ${wid} -- $(xdotool getwindowname "${wid}" 2>/dev/null)"
+	fi
+}
+
+# Something non-empty once the app is up. On X11 that is its window. Mutter on
+# its own has no API that lists windows, so on Wayland it is the app's
+# GApplication name on the private session bus -- registered at start-up, just
+# before the window maps; the settle sleep after this covers the difference.
+window_up() {
+	if [ "${MODE}" = x11 ]; then
+		devbox-win 2>/dev/null
+		return
+	fi
+	local out
+	out=$(gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus \
+		--method org.freedesktop.DBus.NameHasOwner "${APP_ID}" 2>/dev/null) || return 1
+	[ "${out}" = "(true,)" ] && echo wayland
 }
 
 stop() {
@@ -102,7 +138,7 @@ stop() {
 		waited=$((waited + 1))
 	done
 	kill -9 "${pid}" 2>/dev/null || true
-	rm -f "${DEVBOX_STATE}/app.pid"
+	rm -f "${DEVBOX_STATE}/app.pid" "${DEVBOX_STATE}/app.mode"
 	info "stopped (pid ${pid})"
 }
 
@@ -112,9 +148,12 @@ case "${1:-status}" in
 	restart) stop; sleep 1; start ;;
 	status)
 		if pid=$(running_pid); then
-			printf 'app       running (pid %s)\n' "${pid}"
-			printf 'windows\n'
-			devbox-win --list | sed 's/^/  /'
+			was=$(cat "${DEVBOX_STATE}/app.mode" 2>/dev/null || echo x11)
+			printf 'app       running on %s (pid %s)\n' "${was}" "${pid}"
+			if [ "${was}" = x11 ]; then
+				printf 'windows\n'
+				DEVBOX_WAYLAND='' devbox-win --list | sed 's/^/  /'
+			fi
 		else
 			printf 'app       not running\n'
 			exit 1

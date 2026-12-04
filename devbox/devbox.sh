@@ -9,6 +9,9 @@
 #   devbox/devbox.sh shot /tmp/a.png  capture it
 #   devbox/devbox.sh xdo key ctrl+f   drive it
 #
+# DEVBOX_WAYLAND=1 in the environment (`make ... WAYLAND=1`) aims every tool
+# at the container's headless Wayland session instead of its X display.
+#
 # The Makefile wraps this: `make devbox`, `make devbox-shot`, ...
 #
 # This is NOT packaging/testenv/. That matrix installs *release artifacts* the
@@ -69,7 +72,10 @@ usage() {
 	  view                     open a VNC viewer on the session
 	  status                   container, session and app at a glance
 	  x start|stop|restart     the virtual display itself
+	  wl start|stop|status     the headless Wayland session itself
 	  rm [--purge]             delete the container (--purge drops its home)
+
+	DEVBOX_WAYLAND=1 aims app, shot, xdo and tests at the Wayland session.
 	EOF
 }
 
@@ -163,10 +169,35 @@ start_and_wait() {
 	die "${NAME} did not finish initialising -- see: $(container_manager) logs ${NAME}"
 }
 
+# Provisioned by the provision.sh it would run now: the marker holds the hash
+# of the script that wrote it, and that is compared with the kit mounted in the
+# container (the checkout it was created from), not with the checkout calling
+# this -- a worktree with a different script would otherwise provision on every
+# call. A container made before a package or a tool was added reads as not
+# provisioned, and gets the new ones.
 provisioned() {
-	local cm; cm=$(container_manager)
+	local cm out
+	cm=$(container_manager)
 	[ -n "${cm}" ] || return 1
-	"${cm}" exec "${NAME}" test -e /var/lib/openemux-devbox/provisioned 2>/dev/null
+	out=$("${cm}" exec "${NAME}" sh -c \
+		'test -e /var/lib/openemux-devbox/provisioned || exit 1
+		printf "%s\\n" "$(cat /var/lib/openemux-devbox/provisioned)"
+		sha256sum /openemux/devkit/provision.sh
+		grep -c sha256sum /openemux/devkit/provision.sh || true' \
+		2>/dev/null) || return 1
+	# A kit from before the hash (it only touches the marker) can never write a
+	# matching one: provisioning again would run on every call, so for that kit
+	# the marker existing is enough, as it always was.
+	[ "$(sed -n 3p <<<"${out}")" != 0 ] || return 0
+	[ "$(sed -n 1p <<<"${out}")" = "$(sed -n 2p <<<"${out}" | cut -d' ' -f1)" ]
+}
+
+container_running() {
+	local cm state
+	cm=$(container_manager)
+	[ -n "${cm}" ] || return 1
+	state=$("${cm}" inspect -f '{{.State.Running}}' "${NAME}" 2>/dev/null) || return 1
+	[ "${state}" = true ]
 }
 
 provision() {
@@ -174,18 +205,27 @@ provision() {
 		return 0
 	fi
 	info "provisioning ${NAME} (first run: installs the desktop bits it needs)"
-	if ! distrobox enter --name "${NAME}" -- bash /openemux/devkit/provision.sh; then
+	# One at a time: several pipeline seats can reach a stale container at once,
+	# and parallel apt runs fail each other on the dpkg lock. The lock lives in
+	# the container's /run (not /tmp, which is the host's); whoever waited
+	# finds the work done and apt has nothing left to install.
+	local run='flock /run/lock/openemux-devbox-provision bash /openemux/devkit/provision.sh'
+	if ! distrobox enter --name "${NAME}" -- sh -c "${run}"; then
 		warn "provisioning failed; restarting ${NAME} and retrying once"
 		start_and_wait
-		distrobox enter --name "${NAME}" -- bash /openemux/devkit/provision.sh
+		distrobox enter --name "${NAME}" -- sh -c "${run}"
 	fi
 }
 
 # Everything that runs inside goes through here. --no-tty keeps the output
 # clean enough to pipe: distrobox allocates a terminal otherwise, and the
 # escape codes end up in whatever is capturing the result.
+#
+# DEVBOX_WAYLAND is handed over explicitly: distrobox does not carry the host's
+# environment into `enter` reliably, and a mode that silently fell back to X11
+# would report a Wayland pass that never touched Wayland.
 inside() {
-	distrobox enter --no-tty --name "${NAME}" -- "$@"
+	distrobox enter --no-tty --name "${NAME}" -- env DEVBOX_WAYLAND="${DEVBOX_WAYLAND:-}" "$@"
 }
 
 cmd_up() {
@@ -198,7 +238,18 @@ cmd_up() {
 
 ensure_up() {
 	require_distrobox
-	container_exists || cmd_up
+	if ! container_exists; then
+		cmd_up
+		return
+	fi
+	# Running but provisioned by an older provision.sh: catch up first. A
+	# stopped container is checked on the next call, once `enter` has
+	# started it -- starting it here just to ask would cost seconds every time.
+	# To stderr: the tools' stdout is often captured (a screenshot path, a
+	# window id), and apt's progress does not belong in it.
+	if container_running && ! provisioned; then
+		provision >&2
+	fi
 }
 
 cmd_view() {
@@ -236,6 +287,7 @@ cmd_status() {
 	[ -n "${cm}" ] && printf 'state       %s\n\n' \
 		"$("${cm}" ps -a --filter "name=^${NAME}$" --format '{{.Status}}' 2>/dev/null)"
 	inside devbox-x status 2>/dev/null || printf 'session     down\n'
+	inside devbox-wl status 2>/dev/null || true
 	inside devbox-app status 2>/dev/null || true
 }
 
@@ -285,6 +337,7 @@ main() {
 		tests)   ensure_up; inside env OPENEMUX_TESTS_PRIVATE_DISPLAY=1 devbox-tests "$@" ;;
 		verify)  ensure_up; inside devbox-verify ;;
 		x)       ensure_up; inside devbox-x "$@" ;;
+		wl)      ensure_up; inside devbox-wl "$@" ;;
 
 		view)    cmd_view ;;
 		status)  cmd_status ;;

@@ -485,6 +485,11 @@ class ReceiveTests(WindowCase):
         offer_id, used_plan, hooks, kwargs = self.service.accepted
         self.assertIs(used_plan, plan)
         self.assertIs(hooks.playlists, self.win.playlist_manager)
+        self.assertIs(hooks.game_info, self.win.game_metadata)
+        with mock.patch.object(self.win.metadata, "refresh_rom") as refresh:
+            hooks.on_game_info("/roms/SFC/Game.sfc")
+            self.pump()
+        refresh.assert_called_once_with({"path": "/roms/SFC/Game.sfc"})
         self.assertIn("shader_ids", kwargs)
         kwargs["on_progress"]({"done_bytes": 3})
         self.assertEqual(self.listener.progress, [{"done_bytes": 3}])

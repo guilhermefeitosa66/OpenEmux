@@ -51,10 +51,23 @@ STORE_FILENAMES = {
     "bios": "bios",
     "shaders": "shaders.config",
     "cores": "cores.config",
+    # Which optional cores (issue 1025) came from which openemux-cores
+    # release, and their SHA-256: how a start knows one is out of date.
+    "extra_cores": "extra_cores.json",
     "cartridge_colors": "cartridge_colors.config",
     "core_options": "core_options.config",
     "achievements": "cheevos.config",
+    # What the library shows of RetroAchievements (issue 1026): hashes, the
+    # consoles' game lists and the user's progress. Rebuilt from the network.
+    "achievements_cache": "achievements.json",
+    # Achievement badge images, downloaded on demand (issue 1026).
+    "achievement_badges": "cache/achievement-badges",
     "play_history": "play_history.json",
+    # What the user knows about each game (issue 1023): the user's own
+    # local game database, documented in docs/game-metadata.md.
+    "game_metadata": "game_metadata.json",
+    # Each game's cheats (issue 1042): name, codes and on/off, in order.
+    "cheats": "cheats.json",
     # Where the library was left (issue #383). Its own file because it is
     # written on every view change; config.yaml is not.
     "session": "session.json",
@@ -73,6 +86,9 @@ STORE_FILENAMES = {
     "bezels": "bezels",
     # Share nearby's device identity: id, key and certificate (issue #587).
     "share": "share",
+    # AI agents' access to the running app (issue 1031): the token that
+    # proves an ``openemux-mcp`` process is this user's.
+    "agents": "agents",
 }
 
 

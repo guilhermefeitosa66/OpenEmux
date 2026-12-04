@@ -22,10 +22,15 @@ from gi.repository import Gdk, GLib, Gio, Gtk
 
 from openemux.core import cartridge_render
 from openemux.core.library_search import parse_query, refinement
+from openemux.core.paths import display_text
 from openemux.core.library_view import (
+    ACHIEVEMENTS_COLUMN,
     DEFAULT_ZOOM,
+    TABLE_ART_CARTRIDGE,
+    VIEW_MODE_CARTRIDGE,
     is_grid_view,
     list_thumb_size,
+    normalize_table_art,
     normalize_view_mode,
     normalize_zoom,
     scale_length,
@@ -66,6 +71,7 @@ from openemux.ui.rom_card import (  # noqa: F401  (re-exported)
     RomItem,
     entry_matches,
     item_for_widget,
+    search_name_for,
 )
 
 logger = logging.getLogger(__name__)
@@ -88,6 +94,20 @@ FILTER_CHANGES = {
 _cards_built = 0
 
 
+def _cell_value(game_info, achievements):
+    """A Table cell's text: the achievements column from the achievements
+    (issue 1026), every other column from the game's metadata."""
+    if achievements is None:
+        return game_info.value if game_info is not None else None
+
+    def value(path, field):
+        if field == ACHIEVEMENTS_COLUMN:
+            return achievements.cell_text(path)
+        return game_info.value(path, field) if game_info is not None else ""
+
+    return value
+
+
 def cards_built():
     """The running count of cards built since the process started."""
     return _cards_built
@@ -97,6 +117,17 @@ def cards_built():
 #: rebuilds its cards at a new size (issue 1000): a window drag allocates
 #: every frame, and the cards are rebuilt once, at the end of it.
 REFIT_DELAY_MS = 150
+
+
+#: GTK's own default, for a display that does not say (issue 1040).
+DEFAULT_DOUBLE_CLICK_MS = 400
+
+
+def double_click_time_ms():
+    """How long a click waits to see whether it is half of a double-click."""
+    settings = Gtk.Settings.get_default()
+    value = settings.get_property("gtk-double-click-time") if settings else 0
+    return value if value and value > 0 else DEFAULT_DOUBLE_CLICK_MS
 
 
 class RomGrid(Gtk.GridView):
@@ -155,6 +186,15 @@ class RomGrid(Gtk.GridView):
         play_caption=None,
         has_auto_state=None,
         mixed_cartridges=False,
+        table_columns=(),
+        column_groups=None,
+        game_info=None,
+        achievements=None,
+        on_open_callback=None,
+        click_opens_details=None,
+        table_art=None,
+        title_chars=None,
+        column_widths=None,
     ):
         # Before anything else: the GObject has to exist before this widget
         # can be configured. The model and the factory are attached at the
@@ -173,6 +213,12 @@ class RomGrid(Gtk.GridView):
         # group to be mapped would take the gesture from all the others.
         self.band_host = band_host
         self.on_launch_callback = on_launch_callback
+        # What a plain click on a card does (issue 1040): the game's details.
+        # None keeps a click launching; so does ``click_opens_details()``
+        # answering no, the user's choice read at every click (issue 1072).
+        self.on_open_callback = on_open_callback
+        self.click_opens_details = click_opens_details
+        self._pending_open = 0
         self.roms_dir = roms_dir
         self.ui_settings = ui_settings or {}
         self.on_selection_changed = on_selection_changed
@@ -191,6 +237,9 @@ class RomGrid(Gtk.GridView):
         self._restore_source = None
         # A grouped grid's sleep after an unmap, run once the unmap is over.
         self._unmap_sleep_source = None
+        #: ``on_hidden(grid)``: who decides whether a console page that left
+        #: the screen sleeps (issue 1050). None: it sleeps at once, as before.
+        self.on_hidden = None
         # Coalesces the per-allocation promotion of the visible cards' fetches.
         self._promotion_pending = False
         # Focus memory: coming back from the sidebar restores this game. The
@@ -258,7 +307,16 @@ class RomGrid(Gtk.GridView):
         # when it asks to ("Recently played", issue 942): each card draws its
         # own console's shell, fitted into the page's uniform slot (issue 996).
         self._mixed_cartridges = bool(mixed_consoles and mixed_cartridges)
-        if self._mixed_cartridges:
+        # A Table showing cartridges (issue 1039) draws each game's own
+        # console shell in its thumbnail column, the way "Recently played"
+        # does on its cards; a console with none drawn shows its cover.
+        table_cartridges = self.compact and normalize_table_art(table_art) == TABLE_ART_CARTRIDGE
+        if table_cartridges:
+            self._mixed_cartridges = True
+            cartridge_frame_path = any_cartridge_frame(
+                (rom.get("console") for rom in roms), VIEW_MODE_CARTRIDGE
+            )
+        elif self._mixed_cartridges:
             cartridge_frame_path = any_cartridge_frame(
                 (rom.get("console") for rom in roms), self.view_mode, compact=self.compact
             )
@@ -266,7 +324,8 @@ class RomGrid(Gtk.GridView):
             cartridge_frame_path = cartridge_frame_for(
                 console, self.view_mode, mixed_consoles=mixed_consoles, compact=self.compact
             )
-        self._shadow_pad = CARTRIDGE_SHADOW_PAD if cartridge_frame_path else 0
+        # A row keeps its thumbnail column: no shadow margin around it.
+        self._shadow_pad = CARTRIDGE_SHADOW_PAD if cartridge_frame_path and not self.compact else 0
         self._spacing = max(0, self._spacing - 2 * self._shadow_pad)
         # GtkGridView has no row/column spacing of its own: the horizontal gap
         # comes from a cell being one gap wider than the card centred in it,
@@ -311,9 +370,20 @@ class RomGrid(Gtk.GridView):
             play_caption=play_caption,
             has_auto_state=has_auto_state,
             fit_titles=bool(self.ui_settings.get("big_picture")),
+            table_columns=table_columns,
+            column_groups=column_groups,
+            table_art=table_art,
+            title_chars=title_chars,
+            column_widths=column_widths,
+            metadata_value=_cell_value(game_info, achievements),
+            # RetroAchievements on the cards (issue 1026); None when off.
+            achievements=achievements.progress_for if achievements is not None else None,
             frame_for_rom=self._frame_path_for_rom,
             context_services=context_services,
             on_launch=self._launch_rom,
+            on_open=self._open_rom if self.on_open_callback else None,
+            on_cancel_open=self.cancel_pending_open,
+            click_opens_details=click_opens_details,
             on_toggle_favorite=on_toggle_favorite,
             on_reveal_in_files=on_reveal_in_files,
             on_choose_cover=on_choose_cover,
@@ -327,7 +397,16 @@ class RomGrid(Gtk.GridView):
         )
 
         # -- the model ------------------------------------------------------
-        self._entries = [RomEntry(rom) for rom in roms]
+        # Each entry's search text carries its metadata (issue 1023).
+        # And its title, when the user gave it one (issue 1082).
+        self._entries = [
+            RomEntry(
+                rom,
+                game_info.search_text(rom.get("path", "")) if game_info is not None else "",
+                game_info.value(rom.get("path", ""), "title") if game_info is not None else "",
+            )
+            for rom in roms
+        ]
         self._by_path = {entry.path: entry for entry in self._entries}
         self._store = Gio.ListStore.new(RomEntry)
         self._store.splice(0, 0, self._entries)
@@ -402,6 +481,8 @@ class RomGrid(Gtk.GridView):
     def _on_unmap(self, *_args):
         self._unwatch_root_focus()
         dismiss_context_popover()
+        # A click on a page the user has since left opens nothing.
+        self.cancel_pending_open()
         # A page the user left keeps its entries and its scroll position, but
         # not its cards and their textures: ten console visits used to add
         # about 9 MB each and keep it for the life of the window (issue 900).
@@ -412,6 +493,12 @@ class RomGrid(Gtk.GridView):
             # (issue 957, QA round 1).
             if self._unmap_sleep_source is None:
                 self._unmap_sleep_source = GLib.idle_add(self._sleep_if_unmapped)
+            return
+        if self.on_hidden is not None:
+            # The pages keep the cards of the consoles shown last: coming
+            # back to one rebuilt every card, and the churn grew the heap on
+            # every visit (issue 1050). They put it to sleep past a budget.
+            self.on_hidden(self)
             return
         self.set_dormant(True)
 
@@ -672,6 +759,12 @@ class RomGrid(Gtk.GridView):
         list_item.set_activatable(False)
         list_item.set_selectable(False)
         list_item.set_child(card)
+        # A card stays bound when cards before it are filtered out, so what
+        # depends on its place on screen -- the Table's stripe (issue 1059),
+        # the screen reader's "item n of m" -- follows the position, not
+        # just the bind. A notify on the item object, never a controller on
+        # the recycled wrapper.
+        list_item.connect("notify::position", self._on_item_position)
 
     def _on_factory_bind(self, _factory, list_item):
         self._bind_cell(list_item)
@@ -685,6 +778,7 @@ class RomGrid(Gtk.GridView):
         # "item n of m" for a screen reader (issue 915): the position in the
         # filtered model, which is the order on screen.
         card.set_position_in_set(list_item.get_position(), self._filtered.get_n_items())
+        self._stripe(list_item, card)
         self._bound[entry] = card
         if entry is self._refocus_entry:
             # Bound mid-layout: the grab waits for the layout to end.
@@ -693,6 +787,22 @@ class RomGrid(Gtk.GridView):
             # It kept the focus through the rebind, so this is where the user
             # stands now.
             self._focused_entry = entry
+
+    def _on_item_position(self, list_item, _param):
+        card = list_item.get_child()
+        if card is None or card.entry is None:
+            return
+        if list_item.get_position() == Gtk.INVALID_LIST_POSITION:
+            card.set_striped(False)
+            return
+        card.set_position_in_set(list_item.get_position(), self._filtered.get_n_items())
+        self._stripe(list_item, card)
+
+    @staticmethod
+    def _stripe(list_item, card):
+        """Rows 2, 4, 6... of the Table, counted in the order on screen."""
+        position = list_item.get_position()
+        card.set_striped(position != Gtk.INVALID_LIST_POSITION and position % 2 == 1)
 
     def _on_factory_unbind(self, _factory, list_item):
         card = list_item.get_child()
@@ -848,6 +958,55 @@ class RomGrid(Gtk.GridView):
         if card is not None:
             card.set_launching(launching)
         return True
+
+    def roms(self):
+        """Every game on this grid, in its order, filtered or not."""
+        return [entry.rom for entry in self._entries]
+
+    def refresh_rom_metadata(self, path, search_text, title=None):
+        """A game's metadata changed (issue 1023): its search text and cells.
+
+        ``title`` is its display title now (issue 1082; empty: the file
+        name), or None to leave the name alone. Re-runs the filter only when
+        a query is in, since that is the only thing the text decides.
+        """
+        entry = self._by_path.get(str(path))
+        if entry is None:
+            return False
+        if title is not None:
+            entry.display_name = display_text(title or entry.rom.get("name", ""))
+        entry.search_name = search_name_for(entry.display_name, entry.rom, search_text)
+        card = self._bound.get(entry)
+        if card is not None:
+            if title is not None:
+                card.sync_name()
+                card._sync_accessible_description()
+            card.sync_columns()
+        if self._query:
+            self._filter.changed(Gtk.FilterChange.DIFFERENT)
+        return True
+
+    def refresh_rom_achievements(self, path):
+        """Re-read one card's achievements (issue 1026); off screen, the next bind does."""
+        entry = self._by_path.get(str(path))
+        if entry is None:
+            return False
+        card = self._bound.get(entry)
+        if card is not None:
+            card.sync_achievements()
+            card.sync_columns()
+        return True
+
+    def refresh_achievements(self):
+        """The cards whose progress changed in a refresh draw it again.
+
+        In place, card by card (issue 1050): the others are left alone, and
+        cards off screen read the cache when they are next bound.
+        """
+        for card in list(self._bound.values()):
+            if card.achievements_stale():
+                card.sync_achievements()
+                card.sync_columns()
 
     def refresh_rom_play_state(self, rom):
         """Re-read one card's play caption and resume badge (issue 910).
@@ -1309,12 +1468,48 @@ class RomGrid(Gtk.GridView):
         """
         if rom is None or not self.on_launch_callback:
             return
+        # Enter, the pad, or a click while clicks play (issue 1072): a click
+        # still waiting to open the details gives way to the game; the
+        # debounce below keeps a double-click from starting it twice.
+        self.cancel_pending_open()
         path = rom.get("path")
         now = GLib.get_monotonic_time()
         if self._is_repeat_activation(path, now):
             return
         self._last_activation = (path, now)
         self.on_launch_callback(rom)
+
+    def _open_rom(self, rom, at_once=False):
+        """A click: the game's details, once a double-click is ruled out.
+
+        Opening at once would put the modal dialog under the second click of
+        a double-click, where it could land on one of its buttons (issues
+        1040, 1072). So a single click waits for the system's double-click
+        time; a key in between cancels it, a click on another game replaces
+        it, and the second click of a double-click (``at_once``) opens them
+        straight away. The card only calls this for a game it is showing.
+        Big Picture has no double-click to wait for: its click opens its own
+        page at once.
+        """
+        self.cancel_pending_open()
+        win = getattr(self.context_services, "win", None)
+        if at_once or getattr(win, "_big_picture", False):
+            self.on_open_callback(rom)
+            return
+        self._pending_open = GLib.timeout_add(
+            double_click_time_ms(), self._open_pending, rom
+        )
+
+    def _open_pending(self, rom):
+        self._pending_open = 0
+        self.on_open_callback(rom)
+        return GLib.SOURCE_REMOVE
+
+    def cancel_pending_open(self):
+        """Drop a click still waiting to open the details."""
+        if self._pending_open:
+            GLib.source_remove(self._pending_open)
+            self._pending_open = 0
 
     def _is_repeat_activation(self, path, now):
         """Whether this activation is the second half of a double-click."""
@@ -1340,6 +1535,8 @@ class RomGrid(Gtk.GridView):
         card = self.item_for_widget(root.get_focus()) if root else None
         if card is None or card.entry is None:
             return False
+        # A click still waiting to open the details gives way to the key.
+        self.cancel_pending_open()
         if is_menu_key:
             card.show_context_menu()
         elif details:

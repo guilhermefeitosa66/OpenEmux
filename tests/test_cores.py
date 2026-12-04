@@ -100,6 +100,45 @@ class CoreCatalogTests(unittest.TestCase):
             self.assertTrue(catalog.is_installed(_core_name("snes9x")))
 
 
+class OptionalCoresInThePickersTests(unittest.TestCase):
+    """PokeDaisy is offered before it is downloaded (issue 1025)."""
+
+    def test_not_installed_optional_cores_are_offered_with_the_label(self):
+        with TemporaryDirectory() as tmp_dir:
+            catalog = CoreCatalog(core_dirs=[Path(tmp_dir)])
+            catalog.downloadable_label = lambda name: f"{name} [get]"
+            offered = catalog.downloadable_for_console("GBA")
+            self.assertEqual([c.filename for c in offered], ["pokedaisy_gba_libretro" + CORE_SUFFIX])
+            self.assertEqual(offered[0].display_name, "PokeDaisy (Game Boy Advance) [get]")
+            self.assertFalse(offered[0].installed)
+            self.assertEqual(catalog.downloadable_for_console("SFC"), [])
+            self.assertEqual(
+                catalog.display_name_for("pokedaisy_gba_libretro" + CORE_SUFFIX), "PokeDaisy (Game Boy Advance)"
+            )
+
+    def test_an_installed_one_is_listed_even_without_its_info(self):
+        with TemporaryDirectory() as tmp_dir:
+            (Path(tmp_dir) / ("pokedaisy_gba_libretro" + CORE_SUFFIX)).write_bytes(b"")
+            catalog = CoreCatalog(core_dirs=[Path(tmp_dir)])
+            self.assertEqual(
+                [c.filename for c in catalog.cores_for_console("GBA")], ["pokedaisy_gba_libretro" + CORE_SUFFIX]
+            )
+            self.assertEqual(catalog.cores_for_console("SFC"), [])
+
+    def test_nothing_is_offered_where_nothing_can_be_downloaded(self):
+        with TemporaryDirectory() as tmp_dir:
+            catalog = CoreCatalog(core_dirs=[Path(tmp_dir)])
+            catalog.offer_downloads = False
+            self.assertEqual(catalog.downloadable_for_console("GBA"), [])
+
+    def test_an_installed_one_is_no_longer_downloadable(self):
+        with TemporaryDirectory() as tmp_dir:
+            (Path(tmp_dir) / ("pokedaisy_gba_libretro" + CORE_SUFFIX)).write_bytes(b"")
+            catalog = CoreCatalog(core_dirs=[Path(tmp_dir)])
+            self.assertEqual(catalog.downloadable_for_console("GBA"), [])
+            self.assertTrue(catalog.installed()["pokedaisy_gba_libretro" + CORE_SUFFIX].installed)
+
+
 class PickableCoresTests(unittest.TestCase):
     """What the deferred sweep fetches: the cores a picker would list (issue 908)."""
 

@@ -916,6 +916,13 @@ class NavigationController:
     def _cmd_close_dialog(self):
         scope = self._scope_for(self._focus_widget())
         if isinstance(scope, Adw.Dialog):
+            # A page pushed inside the dialog (the details' "See All", issue
+            # 1040) goes back first; only its root page closes the dialog.
+            pages = scope.get_child()
+            if isinstance(pages, Adw.NavigationView) and pages.pop():
+                return
+            # The details ask before unsaved edits are lost (issue 1082):
+            # close() goes through their close-attempt.
             scope.close()
             GLib.idle_add(self._restore_focus_idle)
 

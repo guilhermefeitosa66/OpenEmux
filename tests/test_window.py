@@ -246,8 +246,10 @@ class TheLayoutControlsTests(WindowCase):
         self.assertEqual(self.win._sort_order, other)
 
     def test_a_console_page_offers_every_sort_order(self):
+        # All but achievement progress, which needs RetroAchievements on (issue 1026).
         self.assertEqual(
-            self.win._sort_orders_for_scope(), list(window_module.SORT_ORDERS)
+            self.win._sort_orders_for_scope(),
+            [o for o in window_module.SORT_ORDERS if o != window_module.SORT_ACHIEVEMENTS],
         )
 
     def test_a_grouped_page_drops_platform_from_the_orders(self):
@@ -344,6 +346,151 @@ class TheZoomStepperTests(WindowCase):
     def test_the_stepper_survives_being_asked_before_it_exists(self):
         del self.win.zoom_label
         self.win._sync_zoom_controls()
+
+
+class FakeScroll:
+    """What ``_on_zoom_scroll`` reads off its controller."""
+
+    def __init__(self, ctrl=True, unit=None, event=None):
+        self.state = Gdk.ModifierType.CONTROL_MASK if ctrl else Gdk.ModifierType(0)
+        self.unit = Gdk.ScrollUnit.WHEEL if unit is None else unit
+        self.event = event
+
+    def get_current_event(self):
+        return self.event
+
+    def get_current_event_state(self):
+        return self.state
+
+    def get_unit(self):
+        return self.unit
+
+
+@needs_display
+class CtrlWheelZoomTests(WindowCase):
+    """Ctrl + wheel and pinch over the library (issue 1045)."""
+
+    def setUp(self):
+        super().setUp()
+        self.win._apply_zoom(window_module.DEFAULT_ZOOM)
+
+    def levels_from_default(self, steps):
+        return window_module.zoom_step(window_module.DEFAULT_ZOOM, steps)
+
+    def test_the_page_stack_carries_a_capture_scroll_controller_and_a_pinch(self):
+        controllers = [
+            self.win.content_stack.observe_controllers().get_item(i)
+            for i in range(self.win.content_stack.observe_controllers().get_n_items())
+        ]
+        scrolls = [c for c in controllers if isinstance(c, Gtk.EventControllerScroll)]
+        self.assertTrue(any(c.get_propagation_phase() == Gtk.PropagationPhase.CAPTURE for c in scrolls))
+        self.assertTrue(any(isinstance(c, Gtk.GestureZoom) for c in controllers))
+
+    def test_ctrl_and_one_notch_up_zooms_in_one_level(self):
+        self.assertTrue(self.win._on_zoom_scroll(FakeScroll(), 0, -1.0))
+        self.assertEqual(self.win._zoom, self.levels_from_default(1))
+
+    def test_ctrl_and_one_notch_down_zooms_out_one_level(self):
+        self.assertTrue(self.win._on_zoom_scroll(FakeScroll(), 0, 1.0))
+        self.assertEqual(self.win._zoom, self.levels_from_default(-1))
+        self.assertEqual(
+            self.config.get_display_settings(self.win._current_scope())["zoom"], self.win._zoom
+        )
+
+    def test_without_ctrl_the_page_scrolls_and_the_zoom_stays(self):
+        self.assertFalse(self.win._on_zoom_scroll(FakeScroll(ctrl=False), 0, -1.0))
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+
+    def test_releasing_ctrl_forgets_a_half_notch(self):
+        self.win._on_zoom_scroll(FakeScroll(), 0, -0.5)
+        self.win._on_zoom_scroll(FakeScroll(ctrl=False), 0, -0.1)
+        self.win._on_zoom_scroll(FakeScroll(), 0, -0.5)
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+
+    def test_a_touchpad_needs_a_notch_of_travel(self):
+        touchpad = FakeScroll(unit=Gdk.ScrollUnit.SURFACE)
+        for _ in range(11):
+            self.assertTrue(self.win._on_zoom_scroll(touchpad, 0, -5.0))
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+        self.win._on_zoom_scroll(touchpad, 0, -5.0)
+        self.assertEqual(self.win._zoom, self.levels_from_default(1))
+
+    def test_the_end_of_a_scroll_drops_the_rest(self):
+        self.win._on_zoom_scroll(FakeScroll(unit=Gdk.ScrollUnit.SURFACE), 0, -50.0)
+        self.win._scroll_zoom.reset()
+        self.win._on_zoom_scroll(FakeScroll(unit=Gdk.ScrollUnit.SURFACE), 0, -50.0)
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+
+    def test_the_scroll_end_signal_resets_the_count(self):
+        self.win._scroll_zoom.pending = 0.5
+        scrolls = [
+            c for c in (
+                self.win.content_stack.observe_controllers().get_item(i)
+                for i in range(self.win.content_stack.observe_controllers().get_n_items())
+            )
+            if isinstance(c, Gtk.EventControllerScroll)
+        ]
+        for controller in scrolls:
+            controller.emit("scroll-end")
+        self.assertEqual(self.win._scroll_zoom.pending, 0.0)
+
+    def test_a_sideways_ctrl_scroll_is_left_to_the_page(self):
+        self.win._scroll_zoom.pending = -0.5
+        self.assertFalse(self.win._on_zoom_scroll(FakeScroll(), 0, 0.0))
+        self.assertEqual(self.win._scroll_zoom.pending, -0.5)
+
+    def test_a_scroll_in_the_windows_own_surface_zooms(self):
+        event = mock.Mock()
+        event.get_surface.return_value = self.win.content_stack.get_native().get_surface()
+        self.assertTrue(self.win._on_zoom_scroll(FakeScroll(event=event), 0, -1.0))
+        self.assertEqual(self.win._zoom, self.levels_from_default(1))
+
+    def test_a_scroll_inside_a_popover_does_not_zoom(self):
+        event = mock.Mock()
+        event.get_surface.return_value = object()
+        self.assertFalse(self.win._on_zoom_scroll(FakeScroll(event=event), 0, -1.0))
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+
+    def test_a_stack_outside_any_window_does_not_count_as_a_popover(self):
+        event = mock.Mock()
+        with mock.patch.object(self.win.content_stack, "get_native", return_value=None):
+            self.assertFalse(self.win._scroll_from_popover(FakeScroll(event=event)))
+
+    def test_a_pinch_past_a_limit_and_back_returns_to_its_start(self):
+        start = window_module.zoom_step(window_module.ZOOM_LEVELS[-1], -1)
+        self.win._apply_zoom(start)
+        self.win._on_zoom_pinch_begin(None, None)
+        self.win._on_zoom_pinch(None, 1.6)
+        self.assertEqual(self.win._zoom, window_module.ZOOM_LEVELS[-1])
+        self.win._on_zoom_pinch(None, 1.0)
+        self.assertEqual(self.win._zoom, start)
+
+    def test_big_picture_leaves_the_wheel_alone(self):
+        self.win._big_picture = True
+        try:
+            self.assertFalse(self.win._on_zoom_scroll(FakeScroll(), 0, -1.0))
+            self.win._on_zoom_pinch(None, 2.0)
+        finally:
+            self.win._big_picture = False
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+
+    def test_spreading_zooms_in_once_per_threshold(self):
+        self.win._on_zoom_pinch_begin(None, None)
+        self.win._on_zoom_pinch(None, 1.1)
+        self.assertEqual(self.win._zoom, window_module.DEFAULT_ZOOM)
+        self.win._on_zoom_pinch(None, 1.3)
+        self.win._on_zoom_pinch(None, 1.4)
+        self.assertEqual(self.win._zoom, self.levels_from_default(1))
+        self.win._on_zoom_pinch(None, 1.6)
+        self.assertEqual(self.win._zoom, self.levels_from_default(2))
+
+    def test_pinching_zooms_out_and_a_new_pinch_starts_over(self):
+        self.win._on_zoom_pinch_begin(None, None)
+        self.win._on_zoom_pinch(None, 0.75)
+        self.assertEqual(self.win._zoom, self.levels_from_default(-1))
+        self.win._on_zoom_pinch_begin(None, None)
+        self.win._on_zoom_pinch(None, 0.75)
+        self.assertEqual(self.win._zoom, self.levels_from_default(-2))
 
 
 @needs_display
@@ -789,6 +936,117 @@ class NavigatingTheSidebarTests(WindowCase):
     def test_the_header_sync_survives_being_called_before_the_header_exists(self):
         del self.win.console_input_btn
         self.win._sync_console_header_controls()
+
+
+@needs_display
+class TheHeaderButtonOrderTests(WindowCase):
+    """The content header's end buttons, ordered by use (issue 1044)."""
+
+    def _end_buttons(self):
+        """The header's end buttons, left to right, as GTK holds them."""
+        ours = {
+            self.win.console_input_btn: "controller",
+            self.win.big_picture_btn: "big-picture",
+            self.win.theme_btn: "theme",
+            self.win.search_button: "search",
+            self.win.view_mode_button: "view-mode",
+            self.win.preferences_btn: "settings",
+        }
+        box = self.win.preferences_btn.get_parent()
+        order = []
+        child = box.get_first_child()
+        while child is not None:
+            if child in ours:
+                order.append(ours[child])
+            child = child.get_next_sibling()
+        return order
+
+    def test_the_most_used_buttons_sit_at_the_edge(self):
+        self.assertEqual(
+            self._end_buttons(),
+            ["controller", "big-picture", "theme", "search", "view-mode", "settings"],
+        )
+
+    def test_the_buttons_share_one_end_box(self):
+        parent = self.win.preferences_btn.get_parent()
+        for widget in (
+            self.win.console_input_btn,
+            self.win.big_picture_btn,
+            self.win.theme_btn,
+            self.win.search_button,
+            self.win.view_mode_button,
+        ):
+            self.assertIs(widget.get_parent(), parent)
+
+    def test_the_controller_button_comes_and_goes_without_moving_the_others(self):
+        self.win.sidebar.select("SFC")
+        on_console = self._end_buttons()
+        self.assertTrue(self.win.console_input_btn.get_visible())
+        self.win.sidebar.select(ALL_CONSOLES_ID)
+        self.assertFalse(self.win.console_input_btn.get_visible())
+        self.assertEqual(self._end_buttons(), on_console)
+        # The farthest from the edge: nothing packed after it to shift.
+        self.assertEqual(on_console[0], "controller")
+
+    def test_the_buttons_are_drawn_left_to_right_in_that_order(self):
+        # GTK sorts Tab focus by position, so this is the tab order as well.
+        self.win.sidebar.select("SFC")
+        self.win.unmaximize()
+        self.win.set_default_size(1280, 800)
+        self.win.present()
+        expected = [
+            self.win.console_input_btn,
+            self.win.big_picture_btn,
+            self.win.theme_btn,
+            self.win.search_button,
+            self.win.view_mode_button,
+            self.win.preferences_btn,
+        ]
+        self.assertTrue(
+            self.pump_until(
+                lambda: self.win.get_current_breakpoint() is None
+                and all(b.get_mapped() and b.get_width() > 0 for b in expected)
+            )
+        )
+        xs = []
+        for button in expected:
+            ok, bounds = button.compute_bounds(self.win)
+            self.assertTrue(ok)
+            xs.append(bounds.get_x())
+        self.assertEqual(xs, sorted(xs))
+        self.assertEqual(len(set(xs)), len(xs))
+
+    def test_the_narrow_breakpoint_is_the_collapsing_one(self):
+        condition = self.win.narrow_breakpoint.get_condition().to_string()
+        self.assertEqual(condition, "max-width: 550sp")
+
+    def test_narrow_drops_the_least_used_and_keeps_settings(self):
+        self.win.sidebar.select("SFC")
+        self.win.unmaximize()
+        self.win.set_default_size(500, 800)
+        self.win.present()
+        self.pump_until(
+            lambda: self.win.get_current_breakpoint() is self.win.narrow_breakpoint
+        )
+        self.assertIs(self.win.get_current_breakpoint(), self.win.narrow_breakpoint)
+        self.assertFalse(self.win.console_input_btn.get_visible())
+        self.assertFalse(self.win.big_picture_btn.get_visible())
+        self.assertFalse(self.win.theme_btn.get_visible())
+        for kept in (
+            self.win.search_button,
+            self.win.view_mode_button,
+            self.win.preferences_btn,
+        ):
+            self.assertTrue(kept.get_visible())
+
+    def test_the_controller_button_needs_a_console_page_and_room(self):
+        self.win.sidebar.select("SFC")
+        self.win._set_header_narrow(True)
+        self.assertFalse(self.win.console_input_btn.get_visible())
+        self.win._set_header_narrow(False)
+        self.assertTrue(self.win.console_input_btn.get_visible())
+        self.win.sidebar.select(ALL_CONSOLES_ID)
+        self.assertFalse(self.win.console_input_btn.get_visible())
 
 
 @needs_display
@@ -2181,6 +2439,15 @@ class TheDialogsAndMenusTests(WindowCase):
         dialog = self.win._preferences_dialog
         self.assertIs(dialog.get_visible_page(), dialog._pages["input"])
         self.assertEqual(dialog._current_console(), "FC")
+        # Only the page it lands on is built (issue 1047).
+        self.assertEqual(dialog._built, {"input"})
+
+    def test_preferences_opened_on_the_bios_page_skip_the_library(self):
+        with mock.patch.object(window_module.OpenEmuxPreferences, "present"):
+            self.win._open_preferences(page="bios")
+        dialog = self.win._preferences_dialog
+        self.assertIs(dialog.get_visible_page(), dialog._pages["bios"])
+        self.assertNotIn("library", dialog._built)
 
     def test_the_welcome_tour_opens_on_demand(self):
         with mock.patch.object(window_module.WelcomeAssistant, "present") as present:
@@ -2217,13 +2484,21 @@ class TheDialogsAndMenusTests(WindowCase):
                 (self.win.t("about.ack.inspired_by"), ["OpenEmu https://openemu.org/"]),
                 (self.win.t("about.ack.emulation"),
                  ["RetroArch https://www.retroarch.com/", "libretro https://www.libretro.com/"]),
+                # PokeDaisy's 7(b) attribution, verbatim (issue 1025).
+                (self.win.t("about.ack.optional_cores"),
+                 ["Based on PokeDaisy by Lidor Itzhari - https://github.com/lidor30/pokedaisy"]),
             ],
         )
-        legal.assert_called_once()
-        name, notice, license_type, _license = legal.call_args.args
+        self.assertEqual(legal.call_count, 2)
+        name, notice, license_type, _license = legal.call_args_list[0].args
         self.assertEqual(name, self.win.t("about.legal.console_icons"))
         self.assertIn("OpenEmu Team", notice)
         self.assertEqual(license_type, Gtk.License.BSD_3)
+        name, notice, license_type, text = legal.call_args_list[1].args
+        self.assertEqual((name, license_type), ("PokeDaisy", Gtk.License.CUSTOM))
+        self.assertTrue(
+            text.startswith("Based on PokeDaisy by Lidor Itzhari - https://github.com/lidor30/pokedaisy")
+        )
 
     def test_the_about_dialog_links_the_site_the_foundation_and_the_code(self):
         with mock.patch.object(Adw.AboutDialog, "present"), \
@@ -2243,6 +2518,27 @@ class TheDialogsAndMenusTests(WindowCase):
         with mock.patch.object(Gtk.ShortcutsWindow, "present"):
             self.win._show_shortcuts()
 
+    def test_the_shortcuts_window_lists_the_zoom_gestures(self):
+        # Ctrl + wheel and pinch/stretch next to the zoom keys (issue 1045).
+        built = []
+        real = Gtk.ShortcutsShortcut
+
+        def record(*args, **kwargs):
+            shortcut = real(*args, **kwargs)
+            built.append(shortcut)
+            return shortcut
+
+        with mock.patch.object(Gtk.ShortcutsWindow, "present"), \
+                mock.patch.object(window_module.Gtk, "ShortcutsShortcut", side_effect=record):
+            self.win._show_shortcuts()
+        by_title = {s.get_property("title"): s for s in built}
+        wheel = by_title[self.said("shortcuts.zoom_wheel")]
+        self.assertEqual(wheel.get_property("shortcut-type"), Gtk.ShortcutType.GESTURE)
+        self.assertEqual(wheel.get_property("icon").get_names()[0], "input-mouse-symbolic")
+        types = {s.get_property("shortcut-type") for s in built}
+        self.assertIn(Gtk.ShortcutType.GESTURE_PINCH, types)
+        self.assertIn(Gtk.ShortcutType.GESTURE_STRETCH, types)
+
     def app_section(self):
         # One section again since "Receive Games…" moved to the Import
         # button's menu (issue #611): the five entries about the app.
@@ -2250,11 +2546,12 @@ class TheDialogsAndMenusTests(WindowCase):
         self.assertEqual(model.get_n_items(), 1)
         return model.get_item_link(0, "section")
 
-    def test_the_primary_menu_offers_the_six_entries(self):
+    def test_the_primary_menu_offers_the_seven_entries(self):
         # Big Picture leads them (issue 914): the couch layout, one entry
-        # from the menu for a mouse user who does not know F11.
+        # from the menu for a mouse user who does not know F11. "Join a
+        # game" follows it (issue 1075).
         section = self.app_section()
-        self.assertEqual(section.get_n_items(), 6)
+        self.assertEqual(section.get_n_items(), 7)
         self.assertEqual(
             section.get_item_attribute_value(0, "action", None).get_string(), "win.big-picture"
         )
@@ -3716,11 +4013,19 @@ class TheRecentlyPlayedPageTests(WindowCase):
         self.win._update_window_title(RECENT_ID)
         self.assertEqual(self.win.window_title.get_title(), self.said("sidebar.recent"))
 
-    def test_a_library_with_history_opens_on_the_page(self):
-        # The start-up view, over the one the session stored (issue #383).
+    def test_a_library_with_history_still_opens_on_the_stored_view(self):
+        # Play history no longer overrides the view the session stored
+        # (issue 1049, restoring issue #383 over issue 910).
+        self._played(self.rom())
         self.config.session.set_last_view("SFC")
         self.assertEqual(self.win._startup_view(), "SFC")
+        self.win.refresh_library(preferred_view=self.win._startup_view(), force=True)
+        self.assertEqual(self.win.current_console, "SFC")
+        self.assertEqual(self.win.sidebar.selected_id(), "SFC")
+
+    def test_closing_on_the_page_reopens_on_it(self):
         self._played(self.rom())
+        self.config.session.set_last_view(RECENT_ID)
         self.assertEqual(self.win._startup_view(), RECENT_ID)
         self.win.refresh_library(preferred_view=self.win._startup_view(), force=True)
         self.assertEqual(self.win.current_console, RECENT_ID)

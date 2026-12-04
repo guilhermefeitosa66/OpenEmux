@@ -146,7 +146,9 @@ class WindowThemeTests(WindowCase):
         from openemux.ui.game_details import GameDetailsDialog
         dialog = GameDetailsDialog(self.win, self.rom("SFC"))
         self.addCleanup(dialog.force_close)
-        self.assertTrue(dialog.get_child().has_css_class("game-details-view"))
+        # The details are the root page of a navigation (issue 1040).
+        root = dialog.navigation.find_page("details")
+        self.assertTrue(root.get_child().has_css_class("game-details-view"))
 
     def test_the_header_toggle_leaves_a_custom_theme_for_a_built_in(self):
         store = self.config.themes
