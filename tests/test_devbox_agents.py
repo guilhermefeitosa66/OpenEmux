@@ -9,10 +9,11 @@ need a container, so nothing here creates one.
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from tests.platform_marks import linux_only
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "devbox" / "devbox.sh"
@@ -23,10 +24,8 @@ STUB = "#!/bin/sh\n[ \"$1\" = info ] && exit 0\nexit 1\n"
 DISTROBOX_STUB = "#!/bin/sh\n[ \"$1\" = list ] && { echo 'ID | NAME | STATUS'; exit 0; }\nexit 1\n"
 
 
-@unittest.skipUnless(
-    sys.platform.startswith("linux") and shutil.which("bash") and shutil.which("flock"),
-    "devbox.sh is a Linux host tool",
-)
+@linux_only("devbox.sh drives distrobox and reads /proc and the host's /tmp")
+@unittest.skipUnless(shutil.which("bash") and shutil.which("flock"), "needs bash and flock")
 class DevboxAgentTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="devbox-agents-"))
@@ -161,8 +160,10 @@ class DevboxAgentTests(unittest.TestCase):
 
     def test_down_keeps_the_record_when_the_container_manager_is_down(self):
         a = self.where(self.main, DEVBOX_AGENT="a")
-        (self.bin / "docker").write_text("#!/bin/sh\nexit 1\n")
-        (self.bin / "podman").unlink()
+        # Both, not one: a real podman or docker further down PATH (a CI
+        # runner has them) would otherwise answer for the missing stub.
+        for name in ("docker", "podman"):
+            (self.bin / name).write_text("#!/bin/sh\nexit 1\n")
         result = self.run_box(self.main, "down", DEVBOX_AGENT="a")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("record stays", result.stderr)
