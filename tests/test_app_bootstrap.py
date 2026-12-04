@@ -177,6 +177,14 @@ class ThePathOutTests(_ApplicationCase):
             self.app.do_shutdown()
         self.assertFalse(self.config.has_pending_save())
 
+    def test_quitting_lets_the_cover_decode_workers_go(self):
+        # Idle for the rest of the process otherwise (issue 1092).
+        with mock.patch.object(Adw.Application, "do_shutdown"), mock.patch.object(
+            app_module.cover_cache, "shutdown_pool"
+        ) as shutdown_pool:
+            self.app.do_shutdown()
+        shutdown_pool.assert_called_once_with()
+
     def test_quitting_logs_how_many_cards_the_session_built(self):
         # The performance bench reads this line (issue 899); Ctrl+Q never
         # emits the window's close-request, so it is logged here.

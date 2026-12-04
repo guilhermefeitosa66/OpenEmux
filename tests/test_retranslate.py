@@ -68,8 +68,11 @@ class OwnedRegistrationsTests(unittest.TestCase):
         # The zoom stepper: rebuilt on every sidebar click, each build
         # replacing the last. Unowned, N clicks left N registrations behind
         # and every language change replayed all of them.
+        # Three rebuilds are enough: the first replaces, the next ones show
+        # the count does not creep. Each gc.collect walks the whole heap of a
+        # long test process, so fifty of them cost 16 s (issue 1092).
         stepper = None
-        for _ in range(50):
+        for _ in range(3):
             stepper = Widget()  # the previous one is dropped here
             self.registry.add(lambda: self.calls.append("zoom"), owner=stepper)
             gc.collect()

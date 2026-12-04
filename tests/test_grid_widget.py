@@ -691,8 +691,32 @@ class SleepingAndWakingTests(_GridCase):
         self.grid._on_unmap()
         self.assertTrue(self.grid.is_dormant())
 
+    def _settled_scroller_width(self):
+        """The width the scroller hands the grid, once the layout rests there.
+
+        The column retune parks its slack on the end margin from an idle, so
+        for a turn or two after the window takes its size the grid's own
+        allocation is stale against that margin. The app never measures with
+        that number -- the scroller asks at its own width -- but a test that
+        did saw the dormant path count from a width the awake layout had not
+        reached yet: 1208 against 620 on Windows, whose window settles its
+        size late (issue 1092).
+        """
+        scroller = self.grid.get_parent()
+        seen = []
+
+        def _resting():
+            seen.append(
+                (scroller.get_width(), self.grid.get_width(), self.grid.get_margin_end(),
+                 self.grid._column_state)
+            )
+            return len(seen) > 2 and seen[-1] == seen[-2] == seen[-3] and seen[-1][1] > 0
+
+        self.assertTrue(self.pump_until(_resting))
+        return scroller.get_width()
+
     def test_asleep_it_still_measures_as_tall_as_its_rows(self):
-        width = self.grid.get_width()
+        width = self._settled_scroller_width()
         awake = self.grid.measure(Gtk.Orientation.VERTICAL, width)[1]
         self.grid.set_dormant(True)
         asleep = self.grid.measure(Gtk.Orientation.VERTICAL, width)[1]
