@@ -472,8 +472,15 @@ class TheAllPageTests(WindowCase):
         self.scroll_to(0)
         self.assertTrue(self.fc.focus_first_card())
         self.assertTrue(self.pump_until(lambda: self.win.get_focus() is not None))
-        self.assertEqual(self.walk("down", 200, 10), [])
-        self.assertEqual(self.walk("up", 60, 10), [])
+        # Every row of the tall group and a step into the next one, rather
+        # than a fixed 200: each press lays out a scrolled page (about 0.3 s
+        # here), and the presses past the last group proved nothing more.
+        # The way back only has to show the direction holds too (issue 1092).
+        columns = self.fc._column_state[0]
+        rows = -(-len(self.fc.entries()) // columns)
+        self.assertGreater(rows, 100)  # still "a hundred-odd presses"
+        self.assertEqual(self.walk("down", rows + 3, 10), [])
+        self.assertEqual(self.walk("up", 20, 10), [])
 
 
 if __name__ == "__main__":
