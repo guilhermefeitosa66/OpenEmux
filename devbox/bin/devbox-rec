@@ -11,7 +11,7 @@
 #   ffmpeg -i out.mp4 -vf fps=1/2 frames/f_%03d.png
 set -euo pipefail
 . /openemux/devkit/lib.sh
-[ -z "${DEVBOX_WAYLAND}" ] || die "recording is X11 only (unset DEVBOX_WAYLAND for :77)"
+[ -z "${DEVBOX_WAYLAND}" ] || die "recording is X11 only (unset DEVBOX_WAYLAND for the X display)"
 
 PIDFILE="${DEVBOX_STATE}/rec.pid"
 OUTFILE="${DEVBOX_STATE}/rec.out"

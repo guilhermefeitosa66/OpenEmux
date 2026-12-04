@@ -18,7 +18,79 @@ make devbox-app                         # start the app on the virtual display
 make devbox-shot OUT=/tmp/grid.png      # capture it
 make devbox-xdo CMD='key ctrl+f'        # drive it
 make devbox                             # a shell inside, with the tools on PATH
+make devbox-down                        # done: remove it (an agent's box)
 ```
+
+**Every agent has a devbox of its own** — a pipeline worktree, a Claude Code
+session — and removes it when its work ends; the shared box on `:77` is the
+maintainer's. See [One devbox per agent](#one-devbox-per-agent).
+
+## One devbox per agent
+
+A devbox is one X display and one app instance. When agents shared one, they
+stepped on each other: on 2026-12-04 one session restarted the app from its
+worktree while another was recording a video in the same box, and the
+recording picked up the wrong branch's app, with each session's clicks,
+windows and resizes in the other's captures. A lock serialized one command at
+a time, not a whole task. So each agent now gets **its own container, home,
+X display, VNC port and app** (issue 1089).
+
+**Who the agent is** — nobody has to choose; `devbox.sh` works it out:
+
+1. `DEVBOX_AGENT=<id>` (`make devbox-app AGENT=<id>`), when set. `AGENT=shared`
+   names the maintainer's box.
+2. In a git worktree (every pipeline worktree): the worktree's directory name.
+   `OpenEmux-wt/dev-1089` → `openemux-devbox-dev-1089`.
+3. In the main checkout, inside a Claude Code session: that session
+   (`s-<first 8 characters of its id>`).
+4. Otherwise — you, at a terminal, in the main checkout — the shared
+   `openemux-devbox` on `:77`, home `~/.local/share/openemux-devbox/home`,
+   exactly as before. `make devbox-view` keeps opening it.
+
+Two sessions working in the *same* worktree share its box; give one of them
+`AGENT=<something>`.
+
+**What an agent's box is made of:**
+
+- Container `openemux-devbox-<id>`; home and record under
+  `~/.local/share/openemux-devbox-agents/<id>/` (`home/`, and `agent.env`:
+  name, display, port, checkout). `make devbox-where` prints them as shell
+  assignments (`eval "$(./devbox/devbox.sh where)"`); the app log is
+  `$DEVBOX_HOME/.devbox/app.log`, captures land in `$DEVBOX_HOME/devbox-out`.
+- A display from `:100`–`:163` and VNC on `16000 + n` (loopback), picked under
+  a lock the first time the agent needs one: free means no live X server holds
+  its lock, no socket without a lock, no other agent's record and nothing
+  listening on the port. The container is created with it, so it never moves.
+  Inside the box, `$DEVBOX_DISPLAY` names it — never write `:77` in a tool.
+- Created from a **base image**, not provisioned from scratch (below).
+- **Memory first.** Before a container is created or started, `devbox.sh` asks
+  `memoria-livre --precisa 2` (on a machine without that tool, the same rule
+  from `/proc/meminfo`: 2 GB above a 6 GB floor). When it does not fit, it
+  waits, checking every 30 s, for up to an hour (`DEVBOX_MEM_WAIT`), and says
+  so. `DEVBOX_MEM_GB` changes the 2.
+
+**Teardown is part of the work.** `make devbox-down` (or `devbox.sh down`)
+stops the app and the session and removes the container, its home and its
+record, and the display goes back to the pool. It acts only on the caller's
+own box. On the shared box it only stops it. A devbox left running holds
+memory on a machine that runs many agents at once — it froze before when
+memory ran out — so this runs on success, on failure and on an abandoned task.
+The pipeline also runs it from `cleanup.sh` for every worktree of the issue,
+and its supervisor removes boxes whose worktree is gone or whose owner process
+has died. `make devbox-list` shows every agent's box, its state and how long it
+has been idle.
+
+**The base image.** Measured on 2026-12-04 (the maintainer's machine, warm
+apt mirrors): provisioning a box from a bare `ubuntu:26.04` takes **~200 s**
+and leaves a **1.2 GB** writable layer per container; a box created from the
+base image comes up in **~5 s** and adds **~10 kB** of its own (the base, 1.3 GB,
+exists once on the machine; building it took ~290 s). So the
+provisioned system is committed once into `openemux-devbox-base:<hash of
+provision.sh>`, and every agent's box starts from it. The first agent to need
+a base builds it (others wait on a lock rather than race it); a branch that
+changes `provision.sh` gets a new base on first use, and older bases are
+deleted when a new one is built. `make devbox-base` builds it ahead of time;
+`DEVBOX_BASE=0` provisions from scratch instead.
 
 ## This is not `packaging/testenv/`
 
@@ -42,7 +114,9 @@ Use testenv to answer packaging questions. Use the devbox to look at the app.
   host the difference is GTK 4.22 / libadwaita 1.9 in here against 4.14 / 1.5
   outside, so `make devbox-tests` is a second run of the suite against a stack
   the host does not have.
-- **A `$HOME` of its own**, under `~/.local/share/openemux-devbox/home`. The
+- **A `$HOME` of its own**, under `~/.local/share/openemux-devbox-agents/<id>/home`
+  for an agent's box (`make devbox-where`), `~/.local/share/openemux-devbox/home`
+  for the shared one. The
   `~/.openemux` in there is throwaway — your real config, library and playlists
   are never opened. Captures and logs land in that home, which is a plain
   directory on the host, so nothing needs copying out.
@@ -70,14 +144,17 @@ Inside the container, on `PATH`; from the host, one `make` target each.
 | `devbox-wl start\|stop\|status\|env` | `make devbox-wl ACTION=…` | the headless Wayland session |
 | `devbox-win [--list]` | — | which window is the app's |
 
-Housekeeping: `make devbox-status`, `make devbox-view`, `make devbox-rm`
-(`PURGE=1` also drops the home, and with it every capture).
+Housekeeping: `make devbox-status`, `make devbox-view`, `make devbox-where`,
+`make devbox-list`, `make devbox-down` (an agent's box: gone, home and all),
+`make devbox-rm` (`PURGE=1` also drops the home, and with it every capture).
 
 Knobs, all overridable on the command line:
 
 ```bash
 make devbox-up DEVBOX_IMAGE=ubuntu:24.04     # a different base
-make devbox-up DEVBOX_DISPLAY=:78            # if :77 is taken
+make devbox-up AGENT=video                   # a box with a name of your choosing
+make devbox-up AGENT=shared                  # the maintainer's box on :77
+make devbox-up DEVBOX_DISPLAY=:78            # the shared box, if :77 is taken
 make devbox-up DEVBOX_GEOMETRY=1920x1080     # a different screen
 make devbox-up DEVBOX_ROMS=~/games/roms      # your real library instead of the fake one
 ```
@@ -128,7 +205,7 @@ display holds the app and nothing else.
 The Python driver from the `refresh-screenshots` skill
 (`.claude/skills/refresh-screenshots/scripts/{ui,app}.py`) works unchanged in
 here — `wmctrl`, `xwininfo`, ImageMagick and `python3-xlib` are all installed.
-Point `DISPLAY` at `:77` and `app.Session` behaves exactly as it does outside.
+Point `DISPLAY` at the box's display (`$DEVBOX_DISPLAY` inside it) and `app.Session` behaves exactly as it does outside.
 
 ## Wayland
 
@@ -259,7 +336,8 @@ wrong thing *looks* like it works.
 three separate ways for something in here to reach out and touch the desktop
 this is supposed to leave alone:
 
-- The X display number must be one the host will never use (`:77`), because
+- The X display number must be one the host will never use (`:77`, `:100` and
+  up for agents), because
   both places an X server advertises itself are shared. And "something answers
   on `:77`" is not the same question as "that is *my* server": the check is
   that it advertises the VNC extension, which only Xvnc does. Without that
