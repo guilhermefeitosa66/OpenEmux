@@ -224,6 +224,12 @@ Reported, with a screen recording, that the submenus of a game's right-click men
 ([#985](https://github.com/guilhermefeitosa66/OpenEmux/issues/985)). The menu gave the focus back to
 its focused row each time a submenu appeared, which closed the submenu; that refocus is now ignored.
 
+Then proposed one place for everything about a game: [#1082](https://github.com/guilhermefeitosa66/OpenEmux/issues/1082) turned the separate Metadata,
+label and cartridge color entries into a tabbed "Game details" window (Summary, Game Info, ROM
+Hack, Artwork, File, Notes), with a display title kept apart from the file name, a rating per game
+(also a Table column), the game's box drawn in 3D in the Summary, a live cartridge preview, and
+syncs that ask before they replace what the user chose.
+
 Also reported, with start-up logs and a screen recording, that on KDE Wayland the window stopped
 taking clicks after a few minutes of use
 ([#984](https://github.com/guilhermefeitosa66/OpenEmux/issues/984)), most often after the

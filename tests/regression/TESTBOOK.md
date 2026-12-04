@@ -247,8 +247,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person: right-click a game with no core installed for its console, outside
   cartridge view and outside a collection; then again with a core installed, in cartridge view, and
   from inside a collection.
-- **Expected:** "Core" is absent when nothing is installed, "Cartridge color" only in cartridge view
-  and only where the console has more than one shell, "Remove from collection" only while viewing
+- **Expected:** "Core" is absent when nothing is installed, "Cartridge color" never (since issue
+  1082 it lives in the details' "Artwork" tab), "Remove from collection" only while viewing
   one — and in every submenu the check mark sits on the option actually in force. `ui/rom_context.py`
   had no test file and sat at 10%, and its load-state submenu indexed `rom["console"]` directly
   where every sibling guarded it, so a ROM entry missing that key raised `KeyError` out of the
@@ -1650,18 +1650,19 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. Scroll through two or three groups.
   3. Zoom in twice (`Ctrl++`), then reset (`Ctrl+0`).
   4. Restart the app.
-  5. Right-click a game in a group whose console has more than one shell colour.
+  5. Right-click a game in a group whose console has more than one shell colour ▸ "Game
+     details…" ▸ "Artwork"; pick a "Cartridge color" and press "Save".
 - **Expected:** Step 1 draws each group's games in **that group's console cartridge** — the shelf
   is the look the app ships with, and it was exactly the look those pages could not have (issue
   #385). Step 2 shows each console's own shell and its own proportions, one group after another,
   and the group of the disc system falls back to covers without costing the rest of the page its
   shelf. Step 3 scales the frames as it does on a console page. Step 4 comes back in cartridge
-  view: the mode is remembered per scope. Step 5 offers "Cartridge color", and picking one
+  view: the mode is remembered per scope. Step 5 offers "Cartridge color", and saving one
   re-composes that card alone.
 - **Check:** a screenshot per step; suite file `tests/test_cartridge_on_mixed_pages.py`;
   `cartridge_colors.config` gains a `rom_overrides` entry for the ROM picked in step 5 and no other.
-- **Restore:** clear the colour picked in step 5 ("Default"); return the page to the view mode it
-  started in.
+- **Restore:** put the colour picked in step 5 back on the console default and "Save"; return the
+  page to the view mode it started in.
 
 ### RT-306 — A console with no cartridge art draws covers, on any page
 - **Area:** Views
@@ -1699,7 +1700,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person: open, in the cartridge view, a game of each cartridge console —
   Atari 2600, 5200 and 7800, ColecoVision, Game Gear, Intellivision, Lynx, Neo Geo Pocket,
   Odyssey², PC Engine, 32X, SG-1000, Virtual Boy, Vectrex and WonderSwan, besides the nine that had
-  one before — and pick "Cartridge color" ▸ "Red" on one of them.
+  one before — and, in one of them's "Game details…" ▸ "Artwork", set "Cartridge color" to "Red"
+  and "Save".
 - **Expected:** Each game sits in its own console's cartridge with its label inside the sticker
   window, and the colour repaints the shell, not the label. Only the disc consoles and the Famicom
   Disk System fall back to covers.
@@ -1731,8 +1733,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person:
   1. Open each of those consoles in the cartridge view.
   2. Zoom to the largest size; then run the app at 2× scale (`GDK_SCALE=2`) and look again.
-  3. On a few of them, PC Engine and WonderSwan included, pick "Cartridge color" ▸ "Black", then
-     "White", then "Clear", then "Red".
+  3. On a few of them, PC Engine and WonderSwan included, set "Cartridge color" (the game's "Game
+     details…" ▸ "Artwork", then "Save") to "Black", then "White", then "Clear", then "Red".
   4. Open the Super Nintendo game in the cartridge view.
 - **Expected:** Every frame in step 1 is the Android app's relief frame: lit from the top left,
   with embossed lettering ("Nintendo GAME BOY", "VIRTUAL BOY", "SEGA", "WonderSwan"...), grooves,
@@ -2277,7 +2279,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   devbox home (`~/.local/share/openemux-devbox/home/` from the host), then
   `make devbox-app ACTION=restart`.
 - **Steps:**
-  1. Open "Mega Drive", right-click "Sonic the Hedgehog" and choose "Manage cover…".
+  1. Open "Mega Drive", right-click "Sonic the Hedgehog" ▸ "Game details…" ▸ "Artwork" and
+     choose "Manage cover…".
   2. Capture the window (`make devbox-shot OUT=$SCRATCH/RT-365.png WIN=1`).
 - **Expected:** The window opens on the "Current" tab (not on "Cover"). The "Cover" section shows
   the PNG whole, titled "Local file" with a "Local" pill; the details read
@@ -2294,7 +2297,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:**
   1. Press "Adjust…". The "Import" tab opens with the cover loaded and "Save as" on "Cover".
   2. Press "Rotate right", then "Done".
-  3. Right-click the same game, "Manage cover…" again, and capture the window.
+  3. On the same game's details ▸ "Artwork", "Manage cover…" again, and capture the window.
 - **Expected:** The card in the grid shows the rotated cover. The reopened "Current" tab says
   "Chosen by you" with a "Manual" pill and `Saved <today's date>`.
 - **Check:** The screenshot shows it, and
@@ -2306,7 +2309,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Covers & artwork
 - **Mode:** MANUAL
 - **Preconditions:** Network access; a well-known game whose cover the sync finds, with a cover
-  chosen by hand ("Choose cover image" in its context menu).
+  chosen by hand ("Choose cover image" in its details' "Artwork" tab).
 - **Steps:**
   1. "Manage cover…" → "Reset to Synced Cover" → "Cancel".
   2. "Reset to Synced Cover" again → "Reset".
@@ -2325,7 +2328,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app running on its synthetic library (no covers).
 - **Steps:**
-  1. Open "Game Boy", right-click any game and choose "Manage label…".
+  1. Open "Game Boy", right-click any game ▸ "Game details…" ▸ "Artwork" and choose "Manage
+     label…".
   2. Capture the window.
   3. Press "Search Labels…".
 - **Expected:** "Current" shows two sections, "Cover" and "Label", each with "No cover yet" /
@@ -2341,7 +2345,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** The devbox app running.
 - **Steps:**
   1. `make devbox-res RES=520x900`.
-  2. Open "Manage cover…" on any game and maximise the manager window.
+  2. Open "Manage cover…" (a game's details ▸ "Artwork") and maximise the manager window.
   3. Capture it.
 - **Expected:** The tabs sit at the bottom of the window above "Cancel"/"Done", the header shows
   the window title, the section stacks the preview above its text, and the buttons take the full
@@ -4655,7 +4659,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none (reads the UI sources).
 - **Steps:** As a QA person: open the four pickers the app offers — "Settings" → "ROMs" →
-  the folder button, a game's right-click → "Choose cover…" and → "Choose label…", the artwork
+  the folder button, a game's details → "Artwork" → "Choose cover image" and → "Choose cartridge
+  label image", the artwork
   manager's "Add image", and the header's "Import ROMs…" — and confirm they all look like the
   same chooser.
 - **Expected:** One chooser, the desktop's own. They used to be two: "Import ROMs…" used
@@ -16740,6 +16745,31 @@ the date.
 - **Check:** human only (`adb shell ls -l '<save-state folder>'`: the slot 1 file's time changes and
   no new file appears).
 
+### RT-1380 — Metadata from Game details is a page with a way back
+- **Retired:** 2026-12-03 (issue 1082, one Game details window with tabs).
+- **Reason:** Replaced by the Game details tabs in issue 1082: the metadata form is the "Game Info",
+  "ROM Hack" and "Notes" tabs, there is no pushed page with a back arrow, and the one-game
+  "Metadata…" dialog is gone; see RT-1279, RT-1399 and RT-1403.
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game; its details open.
+- **Steps:**
+  1. Click "Metadata" at the bottom of Game details.
+  2. Press the back arrow without changing anything.
+  3. Open "Metadata" again, type a region, press the back arrow; pick "Keep Editing".
+  4. Press `Escape`; pick "Discard".
+  5. Open "Metadata" again, type a region and press "Save".
+  6. Close the details, right-click the game and pick "Metadata…"; press "Cancel".
+- **Expected:** 1: the form slides in over the details (like "See All"), with a back arrow at the
+  start of the header, "Save" at the end and no close button. 2: back on the details at once.
+  3: a "Discard changes?" alert ("The changes to this game's metadata will be lost."); "Keep
+  Editing" leaves the form as it was. 4: the same alert; "Discard" returns to the details and
+  nothing is saved. 5: back on the details, which stay open; opening "Metadata" again shows the
+  region. 6: the Metadata dialog with "Cancel" and "Save", as before; "Cancel" closes it. The pad's
+  Ⓑ on the form asks the same question.
+- **Check:** `tests/test_metadata_ui.py` (`DetailsPageTests`, `DialogTests`).
+- **Restore:** Clear the region and save.
+
 ## Android — Pause sheet on a phone in portrait
 
 On a phone held upright, the Android app's in-game menu (`game/PauseSheet.kt` in the
@@ -18174,22 +18204,22 @@ has no Android device, so these are `MANUAL`.
 - **Steps:**
   1. Right-click the card and pick "Game details…"; close it and press Alt+Return on the focused
      card; close it and click the card once.
-  2. Read the hero row and the three settings rows.
+  2. Read the "Summary" tab: the hero and the settings rows.
   3. Pick another core in the Core row; read its subtitle; click the reset arrow.
   4. Click "Load" on the slot 3 row.
   5. With the gamepad on a card, press Ⓧ; move with the D-pad, Ⓐ on Play, Ⓑ to close.
-- **Expected:** 1: the same dialog all three ways (issues 913 and 1040): cover, title, console, when and for how
-  long it was played (or "Never played"), the file, "Play" and the favorite toggle, which shows an
-  outline star with "Add to favorites" and a filled star with "Remove from favorites" (issue
-  1072). Right under them, "Save states"; then Achievements (when on), the settings rows,
-  Artwork, Collections and the file rows (issue 1072). 2: Core, Shader
-  and (where the console has shells) Cartridge color rows show the value in effect; the subtitle
-  reads "Console default: X" while the game has no override of its own. 3: the subtitle changes to
-  "Set for this game" and a reset arrow appears; the arrow puts the row back on "Console default"
-  and clears the override in one step. 4: the game launches into slot 3 and the dialog closes.
-  5: the hint bar reads "Ⓧ Details"; the dialog is walked with the D-pad; Ⓐ on Play launches, Ⓑ
-  closes. The Artwork rows fetch, manage, choose or remove the cover; the Playlists switches add
-  or remove the game; Show in file manager, Rename and Delete sit at the bottom.
+- **Expected:** 1: the same dialog all three ways (issues 913, 1040 and 1082), opening on its
+  "Summary" tab: the box drawn from the cover, the title, console, when and for how long it was
+  played (or "Never played"), "Play" and the favorite toggle, which shows an outline star with
+  "Add to favorites" and a filled star with "Remove from favorites" (issue 1072). Right under
+  them, "Save states"; then Achievements (when on), the settings rows and the Playlists switches.
+  2: Core and Shader rows (and Cheats) show the value in effect; the subtitle reads "Console
+  default: X" while the game has no override of its own. The cartridge color is no longer here:
+  it is on the "Artwork" tab (RT-1404). 3: the subtitle changes to "Set for this game" and a reset
+  arrow appears; the arrow puts the row back on "Console default" and clears the override in one
+  step. 4: the game launches into slot 3 and the dialog closes. 5: the hint bar reads "Ⓧ
+  Details"; the dialog is walked with the D-pad; Ⓐ on Play launches, Ⓑ closes. The artwork rows
+  are on the "Artwork" tab and Show in file manager, Rename and Delete on the "File" tab (RT-1399).
 - **Check:** suite files `tests/test_game_details.py`, `tests/test_rom_context.py`
   (`TheDetailsRowTests`), `tests/test_navigation.py`, `tests/test_navigation_controller.py`
   (`test_the_details_button_goes_through_the_focused_card`), `tests/test_grid_widget.py`
@@ -19623,7 +19653,7 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Steps:**
   1. Right-click a game and sweep the pointer up and down over "Core", "Load State" and the rows
      around them for about ten seconds.
-  2. Close the menu each way in turn, reopening it between them: click "Details"; click outside the
+  2. Close the menu each way in turn, reopening it between them: click "Game details…"; click outside the
      menu on empty grid space; right-click another game; press Escape.
   3. Open a submenu by pointing at it, then pick an entry inside it (a core, a save slot).
   4. Repeat steps 1–3 for five minutes, then left-click a console in the sidebar and a game in the
@@ -19642,35 +19672,40 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** the devbox with the synthetic library, locale English, the library in the
   cartridge view.
 - **Steps:**
-  1. Right-click a Game Boy game ▸ "Cartridge color". `make devbox-shot`.
-  2. Pick "Pick a Color…". `make devbox-shot`.
+  1. Right-click a Game Boy game ▸ "Game details…" ▸ "Artwork" tab; open the "Cartridge color"
+     row's list. `make devbox-shot`.
+  2. Close the list and click the color button beside it ("Pick a custom color"). `make devbox-shot`.
   3. Type `#F2C12E` in "Hex"; then click the "Blue" swatch of the "Shell Colors" palette; then drag
      in the colored plane and move the "Hue" slider, taking a `make devbox-shot` after each.
   4. Type `zz` in "Hex". `make devbox-shot`. Type `#D23C2A` and click "Apply".
-  5. Right-click the same game ▸ "Cartridge color". `make devbox-shot`.
-  6. Restart the app (`make devbox-app ACTION=restart`) and look at the same card; then
-     "Cartridge color" ▸ "Default".
+  5. Open the "Cartridge color" list of the same game again. `make devbox-shot`.
+  6. Restart the app (`make devbox-app ACTION=restart`) and look at the same card; then in its
+     details' "Artwork" tab set "Cartridge color" back to the console default and press "Save".
   7. `make devbox-res RES=480x900`, open the dialog again, `make devbox-shot`; restore the size.
-  8. Right-click another Game Boy game ▸ "Cartridge color". `make devbox-shot`. Pick
-     "Custom #D23C2A".
-  9. Open "Pick a Color…" on a third game: click the first swatch under "Saved"; then right-click
+  8. Open another Game Boy game's details ▸ "Artwork" ▸ the "Cartridge color" list.
+     `make devbox-shot`. Pick "Custom #D23C2A" and press "Save".
+  9. Click the color button on a third game: click the first swatch under "Saved"; then right-click
      it ▸ "Remove". `make devbox-shot` before and after. Cancel.
-- **Expected:** 1: after the named colors, a separator and "Pick a Color…". 2: a "Custom Color"
+- **Expected:** 1: the console default and the named colors, with the color button ("Pick a
+  custom color") beside the row; the right-click menu itself has no "Cartridge color" any more
+  (issue 1082). 2: a "Custom Color"
   dialog with "Cancel" and "Apply", the game's cartridge on the left (its own label) in the shell it
   has now, and on the right the plane, "Hue", "Hex" and twelve swatches. 3: the preview, the plane's
   knob, the slider and the hex field follow each change at once; only the shell changes color,
   never the label or the shadow. 4: `zz` marks the field red and "Apply" turns insensitive, the
-  preview keeping the last good color; after "Apply" the card's shell is that red. 5: a "Custom"
-  row with a red swatch, checked, above "Pick a Color…". 6: the color survives the restart;
-  "Default" brings the authored shell back. 7: the game's cartridge preview sits above the
+  preview keeping the last good color; after "Apply" the card's shell is that red, with no "Save"
+  needed (the dialog keeps its color itself). 5: the row reads "Custom #D23C2A", selected.
+  6: the color survives the restart; the console default plus "Save" brings the authored shell
+  back. 7: the game's cartridge preview sits above the
   controls, never collapsed to an empty gap; scrolling the dialog reaches the last row of swatches.
-  5 (since the saved colors): the row reads "Custom #D23C2A". 8: "Custom #D23C2A" with its swatch
-  is listed (not checked) after the named colors; picking it paints the second game red with no
-  dialog. 9: "Saved" shows `#D23C2A` first and clicking it selects it; after "Remove" it leaves the
+  8: "Custom #D23C2A" is listed (not selected) after the named colors; picking it repaints the
+  tab's cartridge preview at once, and "Save" paints the second game's card red with no dialog. 9: "Saved" shows `#D23C2A` first and clicking it selects it; after "Remove" it leaves the
   row (the row hides when empty), and the games already painted keep their red.
 - **Check:** the screenshots show the above; `tests/test_cartridge_color_dialog.py`,
-  `tests/test_cartridge_palettes.py` (`SavedColorsTests`), `tests/test_rom_context.py`
-  (`CustomCartridgeColorEntriesTests`).
+  `tests/test_cartridge_palettes.py` (`SavedColorsTests`), `tests/test_game_details.py`
+  (`test_a_custom_color_is_listed_and_the_picker_keeps_its_own`), `tests/test_rom_context.py`
+  (`CartridgeColorLeftTheMenuTests`).
+- **Restore:** the second game back on the console default in its "Artwork" tab, then "Save".
 
 ### RT-1227 — A custom cartridge color on every console, in details, Big Picture and Share
 - **Area:** View modes & layout
@@ -19678,13 +19713,14 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** none.
 - **Steps:** As a QA person: give a game of each cartridge console a custom color — including
   pure `#FF0000`, `#00FF00`, `#FFFFFF` and `#000000` on a few — and look at the cards; open a game's
-  details ("Cartridge color" lists "Custom #RRGGBB" for the game's color and for every saved one,
-  and has a color button beside the reset arrow; picking a saved one applies it); open
+  details on its "Artwork" tab ("Cartridge color" lists "Custom #RRGGBB" for the game's color and
+  for every saved one, and has a color button beside the reset arrow; picking a saved one shows it
+  in the preview and "Save" applies it); open
   the same game in Big Picture ("Cartridge color" lists "Custom"; picking "Red" replaces it); share
   a game with a custom color to another desktop.
 - **Expected:** every cartridge console draws the shell in the chosen color with the label window,
   its shadow and any metal contacts as they are in the named colors, no halo around the window;
-  the details page shows "Custom #RRGGBB" and Big Picture "Custom"; the shared game arrives with
+  the details' "Artwork" tab shows "Custom #RRGGBB" and Big Picture "Custom"; the shared game arrives with
   the same color.
 - **Check:**
   ```bash
@@ -19708,8 +19744,9 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Preconditions:** the devbox with the synthetic library, locale English, the library in the
   cartridge view; no palette of the user's yet.
 - **Steps:**
-  1. Right-click a Game Boy game ▸ "Cartridge color" ▸ "Pick a Color…". Click the palette button
-     (it reads "Shell Colors"). `make devbox-shot`.
+  1. Right-click a Game Boy game ▸ "Game details…" ▸ "Artwork" ▸ the color button beside
+     "Cartridge color" ("Pick a custom color"). Click the palette button (it reads "Shell
+     Colors"). `make devbox-shot`.
   2. Pick "Nord". `make devbox-shot`. Cancel, open the dialog again.
   3. Click the palette button ▸ "New Palette…", type `Pokémon carts`, press Enter.
   4. Type `#8BE9FD` in "Hex" and click the "+" after the swatches; type `#F2C12E` and click "+".
@@ -20068,8 +20105,8 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Area:** Custom themes
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none.
-- **Steps:** A game's card ▸ "Cartridge color" ▸ the custom color item; drag the plane, move "Hue",
-  type in "Hex", "Apply".
+- **Steps:** A game's card ▸ "Game details…" ▸ "Artwork" ▸ the color button beside "Cartridge
+  color" ("Pick a custom color"); drag the plane, move "Hue", type in "Hex", "Apply".
 - **Expected:** exactly as in issue 983: the cartridge preview follows, an invalid hex greys out
   "Apply", Enter in "Hex" applies.
 - **Check:** suite files `tests/test_cartridge_color_dialog.py`, `tests/test_color_picker.py`.
@@ -20186,7 +20223,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Steps:** In the editor, click the color swatch of rows in every section that has colors
   (Colors, Text, Accent, Borders and Shadows, Icons); open the palette list.
 - **Expected:** under the picker of every one of them, the same "Saved" colors and palette picker
-  as card ▸ "Cartridge color" ▸ "Custom…": Shell Colors, the 8 palettes shared with Android
+  as the Custom Color dialog (a game's details ▸ "Artwork" ▸ "Pick a custom color"): Shell Colors, the 8 palettes shared with Android
   (Basic, Dracula, Pastel, Nord, Gruvbox, Neon, Earth, Green screen) and your own; a click on a
   swatch sets the row's color.
 - **Check:** suite file `tests/test_theme_editor_rows.py` (`PaletteTests`).
@@ -20279,7 +20316,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Preconditions:** a custom theme on the **Light** base with "Library" `#000000`, "Primary text"
   `#ffffff` and "Cards" `#1a1a1a`, in use; the devbox's library.
 - **Steps:**
-  1. Right-click a game ▸ "Metadata…" and look at "Notes".
+  1. Right-click a game ▸ "Game details…" ▸ "Notes" tab and look at the text box.
   2. Close it; click the game, then "Cheats" ▸ "Add cheat" and look at the codes box.
   3. Open the log panel ("Log", bottom right).
 - **Expected:** 1–3: each box is black with white text, readable; before issue 1060 they stayed
@@ -20569,32 +20606,36 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 
 ## Game metadata and the Table view (issues 1023 and 1024)
 
-### RT-1279 — The Metadata dialog edits a game's fields and keeps them
+### RT-1279 — The Game Info tab edits a game's fields and keeps them
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
 - **Preconditions:** A console with games; the library in any view.
 - **Steps:**
-  1. Right-click a game ▸ "Metadata…".
+  1. Right-click a game ▸ "Game details…" ▸ "Game Info" tab.
   2. Fill "Developer" with "Nintendo", "Region" with "USA", "Version" with "Rev 1"; click "Save".
-  3. Open "Metadata…" again; then open "Game details…" ▸ "Metadata…".
-- **Expected:** 1: a dialog titled "Metadata" with the game's name under it, "Cancel" and "Save",
-  a "Look up on ScreenScraper" row, the title with "Rename…", the groups "Game", "Release",
-  "ROM hack" (folded) and "Notes", and a "File" group with the console, file name, size, CRC32,
-  MD5 and last played (read-only). 2: the dialog closes. 3: both show the three values;
-  `~/.openemux/game_metadata.json` holds them under the ROM's path.
-- **Check:** `tests/test_metadata_ui.py` (`DialogTests`), `tests/test_game_metadata.py`.
+  3. Close the details and open them again on "Game Info".
+- **Expected:** 1: a "Look up on ScreenScraper" row with "Look Up Again", the "Title" group
+  ("Title" entry, "File name" with "Use file name", "Rating"), then the groups "Game" and
+  "Release"; the ROM hack fields, the notes and the file facts (path, size, CRC32, MD5, last
+  played) sit on the "ROM Hack", "Notes" and "File" tabs (issue 1082). 2: a bar with "Save" and
+  "Revert" appears with the first edit; "Save" keeps the values, the bar goes and the dialog stays
+  open. 3: the three values are there; `~/.openemux/game_metadata.json` holds them under the
+  ROM's path.
+- **Check:** `tests/test_game_details.py` (`TheGameInfoTests`), `tests/test_game_metadata.py`.
 - **Restore:** Clear the three fields and save.
 
-### RT-1280 — Cancel discards; the title only changes through Rename
+### RT-1280 — Revert discards; the file only changes through Rename
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
-- **Preconditions:** RT-1279's dialog open on a game.
+- **Preconditions:** RT-1279's details open on a game, on "Game Info".
 - **Steps:**
-  1. Type "Japan" in "Region"; click "Cancel"; reopen.
-  2. Click "Rename…" next to the title.
-- **Expected:** 1: "Region" is as it was before. 2: the Metadata dialog closes and the usual
-  Rename dialog opens; saving metadata never renames the file.
-- **Check:** `tests/test_metadata_ui.py` (`test_cancel_keeps_nothing`, `test_rename_goes_through_the_existing_rename`).
+  1. Type "Japan" in "Region"; click "Revert".
+  2. Type "Japan" again; open the "File" tab and click "Rename…"; pick "Discard".
+- **Expected:** 1: "Region" is as it was before and the Save bar goes. 2: "Discard changes?" is
+  asked first (RT-1403); after "Discard" the usual Rename dialog opens. Saving metadata, the
+  "Title" included, never renames the file on disk.
+- **Check:** `tests/test_game_details.py` (`test_revert_puts_the_stored_values_back`,
+  `test_the_file_rows_reach_the_windows_actions`, `TheWayOutTests`).
 
 ### RT-1281 — Table view shows the columns the user picks, and keeps them
 - **Area:** Game metadata
@@ -20740,31 +20781,34 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   ScreenScraper on, network; a known No-Intro ROM with "Developer" set by hand to "Mine".
 - **Steps:**
   1. View mode menu ▸ "Look Up Game Info".
-  2. Open the game's "Metadata…".
+  2. Open the game's "Game details…" ▸ "Game Info".
 - **Expected:** 1: the banner shows "Looking up game info" with a count and "Cancel"; at the end a
   toast says how many games got info. 2: publisher, release date, genre, players, region... are
   filled; "Developer" is still "Mine"; the lookup row says "Found by checksum." (or "Found by
   name: check it is the right game.").
 - **Check:** human only (network); `tests/test_metadata_lookup.py`, `tests/test_screenscraper_metadata.py`.
 
-### RT-1285 — "Look Up Again" asks, then replaces
+### RT-1285 — "Look Up Again" asks before replacing a value in the form, then replaces
 - **Area:** Game metadata
 - **Mode:** MANUAL
 - **Preconditions:** RT-1284's game.
 - **Steps:**
-  1. In its "Metadata…", click "Look Up Again"; click "Cancel"; click it again and "Replace".
-- **Expected:** A confirmation "Look up this game again?" first; "Cancel" changes nothing;
-  "Replace" puts ScreenScraper's developer over "Mine". Fields it does not know keep their values.
-- **Check:** human only; `tests/test_metadata_ui.py` (`test_look_up_again_asks_then_replaces`).
+  1. In its details ▸ "Game Info", click "Look Up Again"; click "Keep mine"; click it again and
+     "Replace"; click "Save".
+- **Expected:** "Replace what you typed?" is asked because "Developer" holds "Mine"; "Keep mine"
+  leaves "Mine" (empty fields are filled either way); "Replace" puts ScreenScraper's developer
+  over "Mine" in the form, kept only by "Save". Fields it does not know keep their values; the
+  title is never set by a lookup (RT-1406).
+- **Check:** human only; `tests/test_game_details.py` (`test_a_lookup_asks_before_replacing_what_was_typed`).
 
 ### RT-1286 — No ScreenScraper, no request
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
 - **Preconditions:** ScreenScraper turned off in Preferences ▸ Artwork.
 - **Steps:**
-  1. View mode menu ▸ "Look Up Game Info"; open a game's "Metadata…".
+  1. View mode menu ▸ "Look Up Game Info"; open a game's "Game details…" ▸ "Game Info".
   2. Add a new ROM and rescan.
-- **Expected:** 1: a toast and the dialog say "ScreenScraper is off in Preferences > Artwork.";
+- **Expected:** 1: a toast and the "Game Info" tab say "ScreenScraper is off in Preferences > Artwork.";
   "Look Up Again" is disabled. On a build from source with no account the text is "ScreenScraper
   needs an account: add yours in Preferences > Artwork." 2: nothing is looked up.
 - **Check:** `tests/test_metadata_ui.py` (`test_unavailable_lookups_say_why`, `test_lookup_status_lines`).
@@ -20784,7 +20828,7 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Mode:** AUTO-SUITE
 - **Preconditions:** RT-1279's game.
 - **Steps:**
-  1. Rename it; open its "Metadata…". Then delete it.
+  1. Rename it; open its "Game details…" ▸ "Game Info". Then delete it.
 - **Expected:** After the rename the values are there; after the delete its entry is gone from
   `game_metadata.json`.
 - **Check:** `tests/test_metadata_ui.py` (`PathTests`).
@@ -20804,7 +20848,8 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Mode:** MANUAL
 - **Preconditions:** Two desktops on the same network; RT-1279's game on the sender.
 - **Steps:**
-  1. Share the game with the other desktop and accept it there; open its "Metadata…".
+  1. Share the game with the other desktop and accept it there; open its "Game details…" ▸
+     "Game Info".
 - **Expected:** The receiver shows the same Developer, Region and Version. A game the receiver
   already had keeps the values it had typed itself; only its empty fields are filled.
 - **Check:** human only; `tests/test_share_manifest.py`, `tests/test_share_receive.py`,
@@ -20817,14 +20862,16 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   "Region"s "USA", "Japan" and "Europe". The library in Table view.
 - **Steps:**
   1. Select the three games (Ctrl+click); click "Edit Metadata" in the selection bar.
-  2. Close it; right-click one of the three ▸ "Metadata…".
-  3. Clear the selection; right-click one game ▸ "Metadata…".
+  2. Close it; right-click one of the three ▸ "Edit metadata of 3 games…".
+  3. Clear the selection; right-click one game and read the first row.
 - **Expected:** 1 and 2: a dialog "Edit Metadata" with "3 games" under it, "Cancel" and "Apply"
   (insensitive), a "Fill In" group ("Look up on ScreenScraper", "From file name"), the groups
-  "Game", "Release" and "ROM hack" (no "Notes"), and a "Games" list with the three games, each
-  saying "No changes". "Developer" shows "Konami"; "Region" is empty with "Multiple values" and a
-  "Clear for all games" button. 3: the one-game "Metadata" dialog.
-- **Check:** `tests/test_bulk_metadata_ui.py` (`EntryTests`, `FormTests`).
+  "Game", "Release" and "ROM hack" (no "Notes"), a "Rating" choice ("No rating" or one to five
+  stars), and a "Games" list with the three games, each saying "No changes". "Developer" shows
+  "Konami"; "Region" is empty with "Multiple values" and a "Clear for all games" button. 3: the
+  first row is "Game details…", which opens that game's tabbed details (issue 1082).
+- **Check:** `tests/test_bulk_metadata_ui.py` (`EntryTests`, `FormTests`), `tests/test_rom_context.py`
+  (`test_a_multi_selection_edits_every_game_s_metadata`).
 - **Restore:** Cancel.
 
 ### RT-1300 — Set and clear a field for every selected game, with a preview
@@ -20832,17 +20879,20 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Mode:** AUTO-SUITE
 - **Preconditions:** RT-1299's three games, selected, with "Edit Metadata" open.
 - **Steps:**
-  1. Type "Konami" in "Publisher".
+  1. Type "Konami" in "Publisher"; pick four stars in "Rating".
   2. Click "Clear for all games" on "Region".
   3. Click "Keep each game's value" on "Region"; click "Clear for all games" again.
   4. Click "Apply"; in the prompt, click "Apply".
-- **Expected:** 1: every game in the list says "Publisher: (empty) → Konami"; "Apply" turns on.
+- **Expected:** 1: every game in the list says "Publisher: (empty) → Konami" and gains a rating
+  line; "Apply" turns on.
   2: "Region" says "Cleared for all games" and each game adds "Region: USA → (empty)" (its own
   value). 3: back to "Multiple values" and no region line, then cleared again. 4: the prompt reads
-  "Change the metadata of 3 games?" and "6 fields change…"; then the dialog closes, the Table shows
-  the publisher and no region for the three, and the toast "Metadata changed for 3 games" has an
-  "Undo" button. "Developer" and the notes of each game are untouched.
-- **Check:** `tests/test_bulk_metadata_ui.py` (`FormTests`, `ApplyTests`), `tests/test_bulk_metadata.py`.
+  "Change the metadata of 3 games?" with the count of fields that change; then the dialog closes, the Table shows
+  the publisher, no region and (with the "Rating" column on) four stars for the three, and the
+  toast "Metadata changed for 3 games" has an "Undo" button. "Developer" and the notes of each game
+  are untouched.
+- **Check:** `tests/test_bulk_metadata_ui.py` (`FormTests`, `test_the_rating_is_a_choice_of_stars`,
+  `ApplyTests`), `tests/test_bulk_metadata.py`.
 - **Restore:** RT-1301.
 
 ### RT-1301 — Undo puts the whole batch back
@@ -20851,8 +20901,8 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Preconditions:** RT-1300 just applied, its toast still showing.
 - **Steps:**
   1. Click "Undo" in the toast.
-- **Expected:** The toast "Metadata change undone"; the three games have their regions back and no
-  publisher, in the Table and in each game's "Metadata…".
+- **Expected:** The toast "Metadata change undone"; the three games have their regions back, no
+  publisher and no rating, in the Table and in each game's details ("Game Info").
 - **Check:** `tests/test_bulk_metadata_ui.py` (`ApplyTests.test_confirm_apply_and_undo`).
 - **Restore:** None.
 
@@ -20975,7 +21025,7 @@ Android device, so these are `MANUAL` (the logic is in openemux-android's `GameI
   metadata on each side; on the phone, the desktop's game already present with "Developer" set to
   something else.
 - **Steps:**
-  1. Share the phone's game to the desktop; open its "Metadata…" there.
+  1. Share the phone's game to the desktop; open its "Game details…" ▸ "Game Info" there.
   2. Share the desktop's game to the phone; open its "Metadata" there.
 - **Expected:** 1 and 2: the receiver shows the sender's fields. A field the receiver already had
   keeps its own value; only empty ones are filled.
@@ -22036,33 +22086,12 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
   (`TheClickOpensDetailsSettingTests`), `tests/test_agent_actions.py` (`SettingsTests`).
 - **Restore:** Leave the switch on.
 
-### RT-1380 — Metadata from Game details is a page with a way back
-- **Area:** Game metadata
-- **Mode:** AUTO-SUITE
-- **Preconditions:** A game; its details open.
-- **Steps:**
-  1. Click "Metadata" at the bottom of Game details.
-  2. Press the back arrow without changing anything.
-  3. Open "Metadata" again, type a region, press the back arrow; pick "Keep Editing".
-  4. Press `Escape`; pick "Discard".
-  5. Open "Metadata" again, type a region and press "Save".
-  6. Close the details, right-click the game and pick "Metadata…"; press "Cancel".
-- **Expected:** 1: the form slides in over the details (like "See All"), with a back arrow at the
-  start of the header, "Save" at the end and no close button. 2: back on the details at once.
-  3: a "Discard changes?" alert ("The changes to this game's metadata will be lost."); "Keep
-  Editing" leaves the form as it was. 4: the same alert; "Discard" returns to the details and
-  nothing is saved. 5: back on the details, which stay open; opening "Metadata" again shows the
-  region. 6: the Metadata dialog with "Cancel" and "Save", as before; "Cancel" closes it. The pad's
-  Ⓑ on the form asks the same question.
-- **Check:** `tests/test_metadata_ui.py` (`DetailsPageTests`, `DialogTests`).
-- **Restore:** Clear the region and save.
-
 ### RT-1381 — The details' badge row fills its width with whole badges
 - **Area:** RetroAchievements library
 - **Mode:** AUTO-SUITE
 - **Preconditions:** RT-1314; a game with more than ten achievements.
 - **Steps:**
-  1. Open the game's details at the default window size.
+  1. Open the game's details at the default window size (its "Summary" tab).
   2. Narrow the window until the dialog shrinks.
 - **Expected:** 1: ten badges, the first flush with the group's left edge and the last with its
   right edge, evenly spaced; no space left over on the right. 2: fewer badges, still edge to edge;
@@ -22329,3 +22358,226 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   rewind off.
 - **Check:** `tests/test_netplay.py` (`LaunchTests`), `tests/test_netplay_launch.py`
   (`LaunchingASessionTests`).
+
+## Game details (issue 1082)
+
+### RT-1399 — Game details is one window with six tabs, opening on the Summary
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library, locale English, a Game Boy game with
+  a save state.
+- **Steps:**
+  1. Right-click the Game Boy game ▸ "Game details…". `make devbox-shot OUT=$SCRATCH/rt1399-1.png WIN=1`.
+  2. Click each tab in turn: "Game Info", "ROM Hack", "Artwork", "File", "Notes", taking a
+     `make devbox-shot` of each.
+  3. Close the dialog with its close button.
+- **Expected:** 1: one dialog with a view switcher reading "Summary", "Game Info", "ROM Hack",
+  "Artwork", "File", "Notes", open on "Summary": the box drawn from the cover, the title, a line
+  "console · year · region · version" (unknown parts left out), "developer · publisher" when known,
+  the star rating when there is one, the played line (or "Never played"), "Play" and the favorite
+  button; then "Save states", Achievements (when on), "Settings for this game" (Core, Shader,
+  Cheats) and "Playlists". 2: "Game Info" has the "Look up on ScreenScraper" row, the "Title"
+  group (Title, File name with "Use file name", Rating) and the metadata fields; "ROM Hack" the
+  base game, hack author, hack version and base ROM version; "Artwork" the "Cover" group and, on a
+  cartridge console, the "Cartridge" group; "File" the path, size, CRC32, MD5, last played, "Show in
+  file manager", "Rename…" and "Delete ROM…"; "Notes" a text box. No tab pushes a page with a back arrow
+  (the "Metadata" page of issue 1072 is gone). 3: the dialog closes at once, nothing asked.
+- **Check:** the screenshots show the above; suite file `tests/test_game_details.py`
+  (`TheTabsTests`, `TheSummaryTests`, `TheGameInfoTests`, `TheFileTabTests`, `TheArtworkTabTests`).
+
+### RT-1400 — The game menu starts with "Game details…" and has no artwork or color rows
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library, in the cartridge view of "Game Boy".
+- **Steps:**
+  1. Right-click a game; `make devbox-shot OUT=$SCRATCH/rt1400-1.png WIN=1`; press `Escape`.
+  2. Ctrl+click three games; right-click one of them; `make devbox-shot`; press `Escape`.
+  3. Right-click a game outside the selection; `make devbox-shot`; press `Escape`; clear the
+     selection.
+- **Expected:** 1: the first row is "Game details…"; there is no "Metadata…", no "Sync cover…" or
+  "Sync label…", no "Cover image" / "Label image" submenu and no "Cartridge color" submenu
+  (they live in the details' "Game Info" and "Artwork" tabs). Favorite, Load state, Core, Shader,
+  the collection rows, Share, "Show in file manager", "Rename…" and "Delete ROM…" are still there. 2: the
+  first row reads "Edit metadata of 3 games…" and opens the bulk editor (RT-1299). 3: the first
+  row is "Game details…" again, for that one game.
+- **Check:** the screenshots show the above; suite file `tests/test_rom_context.py`
+  (`TheRowsACardOffersTests`: `test_with_the_details_the_artwork_rows_leave_the_menu`,
+  `test_a_multi_selection_edits_every_game_s_metadata`; `CartridgeColorLeftTheMenuTests`,
+  `TheDetailsRowTests`).
+- **Restore:** none (nothing is picked).
+
+### RT-1401 — A display title names the game everywhere without renaming the file
+- **Area:** Game details
+- **Mode:** MANUAL
+- **Preconditions:** A throwaway game, e.g. `<roms>/GB/Test Game (USA).gb`, with no title stored.
+- **Steps:**
+  1. Open its "Game details…" ▸ "Game Info"; read "Title" and "File name".
+  2. Type `Zelda Test` in "Title"; press "Save".
+  3. Look at the card in the cover grid and in the Table (sorted by title); press Ctrl+F and type
+     "zelda"; open the game in Big Picture (F11) and read its page; leave Big Picture.
+  4. `ls <roms>/GB/`.
+  5. Back in "Game Info", click "Use file name"; press "Save".
+- **Expected:** 1: "Title" is prefilled with the file's name ("Test Game (USA)") and "File name"
+  shows the same. 2: the Save bar goes; `~/.openemux/game_metadata.json` holds `"title": "Zelda
+  Test"` under the ROM's path. 3: the card, the Table row, the search result, the sort position
+  and the Big Picture page all say "Zelda Test". 4: the file is still `Test Game (USA).gb`.
+  5: the game is "Test Game (USA)" everywhere again and the `title` key is gone.
+- **Check:** human only; the logic is in `tests/test_game_metadata.py` (`DisplayTitleTests`),
+  `tests/test_metadata_ui.py` (`test_a_display_title_renames_the_card_and_moves_it`),
+  `tests/test_library_view.py` (`test_a_display_title_moves_a_game_in_every_order`),
+  `tests/test_bigpicture_details.py` (`test_a_display_title_names_the_game_and_its_crumbs`),
+  `tests/test_game_details.py` (`test_a_display_title_names_the_game`,
+  `test_use_file_name_takes_the_title_away`).
+- **Restore:** step 5.
+
+### RT-1402 — A rating shows as stars in the Summary and in a sortable Table column
+- **Area:** Game details
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Three games of one console: one rated 5, one rated 2, one unrated; the
+  Table view.
+- **Steps:**
+  1. Open the 2-star game's details ▸ "Game Info"; click the fourth star in "Rating"; "Save";
+     open "Summary".
+  2. Click the "Rating" row's clear button; "Save".
+  3. In the Table, tick "Columns" ▸ "Rating"; click the "Rating" header.
+- **Expected:** 1: four filled stars in the row; the Summary shows four stars;
+  `game_metadata.json` holds `"rating": "4"` (only "1" to "5" are ever stored). 2: "No rating",
+  the key is gone and the Summary shows no stars. 3: a "Rating" column with stars (read aloud as
+  "N of 5 stars"); the sort puts the best rated first and the unrated games last, whichever
+  direction.
+- **Check:** `tests/test_game_details.py` (`test_the_rating_row`), `tests/test_game_metadata.py`
+  (`test_a_rating_is_one_to_five_or_nothing`, `test_rating_stars`), `tests/test_metadata_ui.py`
+  (`test_the_rating_column_draws_stars_and_speaks_words`), `tests/test_library_view.py`
+  (`test_ratings_sort_best_first_and_unrated_last`).
+
+### RT-1403 — Unsaved edits ask before the details close
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library.
+- **Steps:**
+  1. Open a game's details ▸ "Game Info"; type `Test` in "Genre". `make devbox-shot`.
+  2. Press `Escape`. `make devbox-shot`. Click "Cancel".
+  3. Click the dialog's close button; click "Discard".
+  4. Open the same game's details again ▸ "Game Info".
+- **Expected:** 1: a bottom bar with "Unsaved changes", "Revert" and "Save" appears. 2: "Discard
+  changes?" ("What you changed in this game's details has not been saved.") with "Cancel",
+  "Discard" and "Save"; "Cancel" leaves the dialog open with `Test` still typed. 3: the same
+  question; "Discard" closes it. 4: "Genre" is empty — nothing was saved. The same question comes
+  from the pad's back button, "Play", "Load" on a state, "Rename…", "Delete ROM…" and a new
+  playlist; with nothing edited each of them acts at once. Core, Shader, playlist, favorite and
+  artwork actions never set the bar: they act at once, as before.
+- **Check:** the screenshots show the above; `tests/test_game_details.py` (`TheWayOutTests`,
+  `test_an_edit_shows_the_save_bar_and_save_keeps_it`).
+- **Restore:** none (the edit is discarded in step 3).
+
+### RT-1404 — The cartridge color is staged with a live preview and kept by Save
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library, a Game Boy game on the console's
+  default shell, the cartridge view.
+- **Steps:**
+  1. Open the game's details ▸ "Artwork". `make devbox-shot`.
+  2. Pick "Red" in "Cartridge color". `make devbox-shot` (the card in the grid behind included).
+  3. Click "Revert"; pick "Red" again; click "Save". `make devbox-shot`.
+- **Expected:** 1: a "Cartridge" group with the cartridge preview, the "Cartridge color" row (the
+  console default, the named colors and the color button "Pick a custom color"), and the label
+  rows "Choose cartridge label image", "Sync label…", "Manage label…", "Remove cartridge label
+  image". 2: the preview turns red at once and the Save bar appears; the card in the grid is still
+  the default shell. 3: "Revert" brings the preview and the row back to the default; after "Save"
+  the card in the grid is red and `cartridge_colors.config` has a `rom_overrides` entry for it. A
+  console with one shell has no color row; a disc console has no "Cartridge" group.
+- **Check:** the screenshots show the above; `tests/test_game_details.py`
+  (`test_the_color_is_staged_previewed_and_kept_by_save`, `test_revert_puts_the_stored_color_back`,
+  `test_the_preview_renders_the_staged_color`, `test_one_shell_color_means_no_color_row`,
+  `test_no_cartridge_group_where_no_cartridge_is_drawn`).
+- **Restore:** set "Cartridge color" back to the console default and press "Save"; the
+  `rom_overrides` entry is gone.
+
+### RT-1405 — Syncing asks before replacing art the user chose, never over synced art
+- **Area:** Game details
+- **Mode:** MANUAL
+- **Preconditions:** Network and ScreenScraper or the libretro thumbnails reachable; game A with a
+  cover chosen by hand ("Choose cover image"), game B with a synced cover, game C with none; on a
+  cartridge console, game D with a label chosen by hand.
+- **Steps:**
+  1. A's details ▸ "Artwork": read the source line under "Cover"; click "Sync cover…"; click
+     "Cancel"; click it again and "Replace".
+  2. B's details ▸ "Artwork" ▸ "Sync cover…"; then C's.
+  3. D's details ▸ "Artwork" ▸ "Sync label…".
+- **Expected:** 1: the source line reads "Chosen by you"; "Replace the cover you chose?" is asked
+  first, "Cancel" keeps the cover, "Replace" syncs and the line turns to "Synced". A cover found
+  next to the game ("From your folder") asks the same. 2: both sync at once with no question.
+  3: "Replace the label you chose?" first. Before issue 1082 one misclick on the menu's "Sync
+  label" replaced a chosen label without asking.
+- **Check:** human only (network); `tests/test_game_details.py` (`TheSyncQuestionTests`,
+  `test_the_cover_group_says_where_the_cover_came_from`), `tests/test_artwork_sources.py`
+  (`UserChoiceTests`).
+- **Restore:** choose game A's and D's original images again ("Choose cover image" / "Choose
+  cartridge label image") from a copy made before step 1.
+
+### RT-1406 — Look Up fills empty fields at once and asks only over what was typed
+- **Area:** Game details
+- **Mode:** AUTO-SUITE
+- **Preconditions:** ScreenScraper on with an account; a known game with "Developer" typed as
+  "Mine" in "Game Info" and the other fields empty.
+- **Steps:**
+  1. Clear "Developer"; click "Look Up Again".
+  2. Type "Mine" in "Developer" and a title of your own in "Title"; click "Look Up Again"; click
+     "Keep mine"; click it again and "Replace".
+- **Expected:** 1: no question; every empty field ScreenScraper knows is filled in the form and
+  the Save bar appears; nothing is written until "Save". 2: "Replace what you typed?" ("ScreenScraper
+  has other values for <N> fields you filled in…", counting only the fields that differ); "Keep mine" keeps "Mine" and fills the empty
+  ones; "Replace" puts ScreenScraper's developer in. The "Title" is never touched by a lookup.
+- **Check:** `tests/test_game_details.py` (`TheLookupTests`:
+  `test_a_lookup_fills_empty_fields_without_asking`,
+  `test_a_lookup_asks_before_replacing_what_was_typed`); the live request is RT-1284/RT-1285.
+
+### RT-1407 — In a narrow window the tabs move to a bar at the bottom
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library.
+- **Steps:**
+  1. `make devbox-res RES=520x900`; open a game's details. `make devbox-shot OUT=$SCRATCH/rt1407-1.png`.
+  2. Type a letter in "Game Info" ▸ "Genre". `make devbox-shot`. Press "Revert".
+  3. `make devbox-res RES=1600x1000` (or the size the devbox had). `make devbox-shot`.
+- **Expected:** 1: under 550 px wide the six tabs sit in a switcher bar at the bottom and the game's
+  title moves to the header; nothing is cut off and there is no horizontal scroll. 2: the Save bar
+  shows above the tab bar, both usable. 3: the tabs go back to the header.
+- **Check:** the screenshots show the above; `tests/test_game_details.py`
+  (`test_a_display_title_names_the_game`, which reads the narrow header title).
+- **Restore:** step 3.
+
+### RT-1408 — A game with no cover shows a placeholder box; cairo draws the cover flat
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library (no covers), and one game given a cover
+  for the second step (RT-365's PNG).
+- **Steps:**
+  1. Open the details of a game with no cover. `make devbox-shot`.
+  2. Open the details of the game with the cover. `make devbox-shot`.
+  3. Restart the app with `GSK_RENDERER=cairo` and repeat step 2.
+- **Expected:** 1: the Summary shows a flat, dimmed image icon where the box would be, never an
+  empty gap or a broken image. 2: the cover drawn as a box turned a little, its spine showing,
+  keeping its shape. 3: the same cover, flat, with no 3D box (the cairo renderer cannot draw it).
+- **Check:** the screenshots show the above; `tests/test_box_art.py`
+  (`test_renders_3d_is_every_renderer_but_cairo`, `test_it_draws_in_3d_flat_or_not_at_all`),
+  `tests/test_game_details.py` (`test_without_a_cover_a_placeholder_stands_in`,
+  `test_with_a_cover_the_box_shows_it`).
+- **Restore:** restart the app without `GSK_RENDERER`; delete the PNG.
+
+### RT-1409 — An AI agent opens a game's details on a tab
+- **Area:** AI agents (MCP)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Allow AI agents to control OpenEmux" on, an MCP client connected.
+- **Steps:**
+  1. Ask the agent to show a game's artwork.
+  2. Ask it to give the game the title "My Game" and four stars.
+  3. Turn Big Picture on and ask again for step 1.
+- **Expected:** 1: `show_game_details` is called with `game` and `tab: "artwork"`; the details
+  open on the "Artwork" tab and the answer is `{"showing": <game>, "tab": "artwork"}`. The tabs are
+  `summary`, `info`, `hack`, `artwork`, `file` and `notes`. 2: `set_metadata` with `title` and
+  `rating`; an open details dialog shows both at once. 3: refused, the answer naming Big Picture.
+- **Check:** `tests/test_agent_actions.py` (`test_showing_a_games_details_on_a_tab`,
+  `test_a_display_title_and_a_rating`); `docs/MCP.md` lists `show_game_details` as "Show a game's
+  details".
+- **Restore:** `set_metadata` with an empty `title` and `rating`.
