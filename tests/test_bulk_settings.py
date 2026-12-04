@@ -87,6 +87,39 @@ class BulkSettingsTests(unittest.TestCase):
         self.assertEqual(store.read(SHADER, B), "lcd")
         self.assertNotIn(gone["path"], restored)
 
+    def test_a_value_stored_as_no_override_still_undoes(self):
+        # Picking the console's own shader drops the game's override: the
+        # undo must still give the game its own value back.
+        class _Clearing(_Store):
+            def write(self, key, rom, value):
+                super().write(key, rom, None if value == "crt" else value)
+
+        store = _Clearing({(SHADER, A["path"]): "scanlines"})
+        settings = BulkSettings([A], store.read)
+        settings.set(SHADER, "crt")
+        snapshot = settings.apply(store.write)
+        self.assertEqual(snapshot, {A["path"]: [(SHADER, "scanlines", None)]})
+        self.assertEqual(undo(snapshot, [A], store.read, store.write), [A["path"]])
+        self.assertEqual(store.read(SHADER, A), "scanlines")
+
+    def test_a_write_that_changed_nothing_is_left_out(self):
+        class _Ignoring(_Store):
+            def write(self, key, rom, value):
+                self.writes.append((key, rom["path"], value))
+
+        store = _Ignoring()
+        settings = BulkSettings([A], store.read)
+        settings.set(SHADER, "crt")
+        self.assertEqual(settings.apply(store.write), {})
+
+    def test_games_gone_since_are_skipped(self):
+        store = _Store()
+        settings = BulkSettings([A, B], store.read)
+        settings.set(FAVORITE, True)
+        snapshot = settings.apply(store.write, skip=lambda path: path == B["path"])
+        self.assertEqual(list(snapshot), [A["path"]])
+        self.assertIsNone(store.read(FAVORITE, B))
+
 
 if __name__ == "__main__":
     unittest.main()

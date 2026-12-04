@@ -223,7 +223,10 @@ class StoreTests(unittest.TestCase):
     def test_repath_and_forget(self):
         store = self.store()
         store.set_fields(ROM, {"developer": "x"})
+        self.assertFalse(store.is_gone(ROM))
         store.repath(ROM, "/roms/GBA/New.gba")
+        self.assertTrue(store.is_gone(ROM))
+        self.assertFalse(store.is_gone("/roms/GBA/New.gba"))
         self.assertEqual(store.get("/roms/GBA/New.gba"), {"developer": "x"})
         self.assertNotIn(ROM, store)
         revision = store.revision

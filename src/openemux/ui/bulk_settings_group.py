@@ -50,6 +50,9 @@ class GameSettingsAccess:
     def can_apply(self, key, rom, value):
         console = rom["console"]
         if key == CARTRIDGE_COLOR:
+            if value is None:
+                # Back to the console's shell: every game can, shells or not.
+                return True
             return len(cartridge_render.frame_colors_for(console)) >= 2 and cartridge_render.can_wear(
                 console, value
             )

@@ -27,6 +27,7 @@ class BulkSettings:
     def __init__(self, roms, read, can_apply=None):
         self.roms = list(roms)
         self.paths = [str(rom["path"]) for rom in self.roms]
+        self._read = read
         self._can_apply = can_apply or (lambda _key, _rom, _value: True)
         self.before = {
             key: {str(rom["path"]): read(key, rom) for rom in self.roms} for key in SETTINGS
@@ -80,15 +81,27 @@ class BulkSettings:
         counts = [len(self.changes(path)) for path in self.paths]
         return sum(1 for count in counts if count), sum(counts)
 
-    def apply(self, write):
-        """Write every change; returns the undo, ``{path: [(key, old, new)]}``."""
+    def apply(self, write, skip=None):
+        """Write every change; returns the undo, ``{path: [(key, old, saved)]}``.
+
+        ``saved`` is what the game holds after the write, read back: a value
+        equal to the console's own is stored as no override at all, and the
+        undo has to recognise that to put the game's own value back. A
+        write that left the game as it was is no change. ``skip(path)`` leaves
+        out a game renamed or deleted while the editor was open.
+        """
         snapshot = {}
         for rom, path in zip(self.roms, self.paths):
-            changes = self.changes(path)
-            for key, _old, new in changes:
+            if skip is not None and skip(path):
+                continue
+            written = []
+            for key, old, new in self.changes(path):
                 write(key, rom, new)
-            if changes:
-                snapshot[path] = changes
+                saved = self._read(key, rom)
+                if saved != old:
+                    written.append((key, old, saved))
+            if written:
+                snapshot[path] = written
         return snapshot
 
 

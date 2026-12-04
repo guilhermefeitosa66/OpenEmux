@@ -516,6 +516,8 @@ class GameSettingsTests(_BulkCase):
         self.assertTrue(access.can_apply("favorite", self.a, True))
         self.assertTrue(access.can_apply("cartridge_color", self.a, "red"))
         self.assertFalse(access.can_apply("cartridge_color", {"console": "PS"}, "red"))
+        # Back to the console's shell: any game can, shells or not.
+        self.assertTrue(access.can_apply("cartridge_color", {"console": "PS"}, None))
         access.finish({self.a["path"]: [("shader", None, "crt")]})  # no favorite: no refresh
 
 

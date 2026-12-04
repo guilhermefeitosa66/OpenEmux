@@ -382,7 +382,9 @@ class LibraryMetadata:
         ``settings`` (a :class:`BulkSettings`, issue 1087) is written with it
         through ``access``, and the one toast undoes both."""
         snapshot = edit.apply() if edit.summary()[0] else {}
-        settings_snapshot = settings.apply(access.write) if settings is not None else {}
+        settings_snapshot = (
+            settings.apply(access.write, skip=self.store.is_gone) if settings is not None else {}
+        )
         if settings_snapshot:
             access.finish(settings_snapshot)
         games = set(snapshot) | set(settings_snapshot)
@@ -407,10 +409,13 @@ class LibraryMetadata:
     def undo_bulk(self, snapshot, settings_snapshot=None, roms=(), access=None):
         """Put the games of a bulk edit back as they were before it."""
         restored = bulk_metadata.undo(self.store, snapshot)
+        settings_restored = []
         if settings_snapshot:
-            bulk_settings.undo(settings_snapshot, roms, access.read, access.write)
+            settings_restored = bulk_settings.undo(settings_snapshot, roms, access.read, access.write)
             access.finish(settings_snapshot)
-        logger.info("bulk edit undone: games=%d", len(restored))
+        logger.info(
+            "bulk edit undone: games=%d settings=%d", len(restored), len(settings_restored)
+        )
         self.refresh_paths(restored)
         self.win._toast(self.t("toast.bulk_metadata.undone"), timeout=4)
         return restored

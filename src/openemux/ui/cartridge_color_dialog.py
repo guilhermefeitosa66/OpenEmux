@@ -268,13 +268,17 @@ class CartridgeColorDialog(Adw.Dialog):
             # card draw, which runs on the main thread: the previewed game's
             # console decides, the selection's other consoles come along.
             made = cartridge_render.custom_frame_for(console, color)
+            # A console whose shell could not be made keeps its games' own
+            # color: saving it would draw the default shell under a check.
+            consoles = {console} if made is not None else set()
             for other in others:
-                cartridge_render.custom_frame_for(other, color)
-            GLib.idle_add(self._applied, color, made is not None)
+                if cartridge_render.custom_frame_for(other, color) is not None:
+                    consoles.add(other)
+            GLib.idle_add(self._applied, color, made is not None, consoles)
 
         self._spawn(work)
 
-    def _applied(self, color, made):
+    def _applied(self, color, made, consoles=None):
         self.set_can_close(True)
         self.cancel_button.set_sensitive(True)
         if not made:
@@ -288,7 +292,10 @@ class CartridgeColorDialog(Adw.Dialog):
         # game that wears it is set to it again from a menu.
         self.win.config_manager.cartridge_colors.remember_color(color)
         if len(self.targets) > 1:
-            self.win.set_rom_cartridge_colors(self.targets, color)
+            targets = [
+                r for r in self.targets if consoles is None or r["console"] in consoles
+            ]
+            self.win.set_rom_cartridge_colors(targets, color)
         else:
             self.win.set_rom_cartridge_color(self.rom, color)
         self.close()
