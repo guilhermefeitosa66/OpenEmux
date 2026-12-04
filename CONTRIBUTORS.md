@@ -228,7 +228,12 @@ Then proposed one place for everything about a game: [#1082](https://github.com/
 label and cartridge color entries into a tabbed "Game details" window (Summary, Game Info, ROM
 Hack, Artwork, File, Notes), with a display title kept apart from the file name, a rating per game
 (also a Table column), the game's box drawn in 3D in the Summary, a live cartridge preview, and
-syncs that ask before they replace what the user chose.
+syncs that ask before they replace what the user chose. Then a detailed follow-up,
+[#1086](https://github.com/guilhermefeitosa66/OpenEmux/issues/1086): Game Info sorted into Title,
+Game, Release and a ROM hack row with a switch (a hack's version kept apart from the original
+game's), a Personal tab for the rating and the notes, clickable stars in the Summary, "Rename from
+Metadata" with a setting that keeps the file name in step with the metadata, and tabs that move to
+the bottom bar before they are cut off.
 
 Also reported, with start-up logs and a screen recording, that on KDE Wayland the window stopped
 taking clicks after a few minutes of use

@@ -852,15 +852,16 @@ class TheFileNameFromMetadataTests(_DetailsCase):
     def test_rename_from_metadata_previews_the_name(self):
         dialog = self.dialog(tab="file")
         stem = Path(self.rom["path"]).stem
-        # Nothing to add to the file's own name yet: nothing to rename to.
-        self.assertEqual(dialog.name_from_form(), stem)
+        # No metadata yet: nothing to build a name from.
+        self.assertEqual(dialog.name_from_form(), "")
+        self.assertEqual(dialog.rename_metadata_row.get_subtitle(), self.said("details.rename_metadata.none"))
         self.assertFalse(dialog.rename_metadata_row.get_sensitive())
         dialog.rows["region"].set_text("Japan")
         self.assertEqual(dialog.rename_metadata_row.get_subtitle(), f"{stem} (Japan)")
         self.assertTrue(dialog.rename_metadata_row.get_sensitive())
-        with mock.patch.object(form_module.rom_naming, "name_from_metadata", return_value=""):
+        # The name the file has already: nothing to rename to.
+        with mock.patch.object(form_module.rom_naming, "name_from_metadata", return_value=stem):
             dialog._sync_rename_preview()
-        self.assertEqual(dialog.rename_metadata_row.get_subtitle(), self.said("details.rename_metadata.none"))
         self.assertFalse(dialog.rename_metadata_row.get_sensitive())
 
     def test_rename_from_metadata_opens_the_rename_dialog_prefilled(self):
