@@ -22678,7 +22678,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Restore:** "Cancel".
 
 ### RT-1415 — CI jobs are bounded in time and report their slowest tests
-- **Area:** Startup
+- **Area:** Developer tooling & docs
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none.
 - **Steps:** As a QA person: open `.github/workflows/tests.yml`; then open the log of a "Tests" run
@@ -22686,8 +22686,10 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Expected:** every job has `timeout-minutes`. The apt install of the "Unit tests (Python …)" and
   "Headless start-up" jobs has a step limit, three attempts of at most 5 min each, and repairs a
   half-done install (`dpkg --configure -a`) before trying again; a slow mirror no longer holds a
-  job for half an hour (issue 1093). The Linux 3.12 and 3.13 logs and the Windows log end their
-  test runs with a "Slowest test durations" table of 25 tests; 3.10 and 3.11 run without it. The
+  job for half an hour (issue 1093). In the Linux 3.12 and 3.13 logs each of the two `unittest`
+  runs (the rest of the suite, then the window tests) ends with its own "Slowest test durations"
+  table of 25 tests, so there are two; the Windows log ends with one. 3.10 and 3.11 run without
+  it. The
   Windows log has no `gi/events.py … DeprecationWarning` lines, while other warnings still show.
   The required checks keep their names.
 - **Check:** suite file `tests/test_ci_workflows.py` (`TestsWorkflowTests`:

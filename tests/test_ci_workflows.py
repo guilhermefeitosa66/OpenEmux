@@ -393,6 +393,9 @@ class TestsWorkflowTests(unittest.TestCase):
                 self.assertIn("dpkg --configure -a", run)
                 self.assertIn("Acquire::Retries", run)
                 self.assertIn("Acquire::http::Timeout", run)
+                # An apt that outlived its killed attempt must not fail the next
+                # one on the dpkg lock.
+                self.assertIn("DPkg::Lock::Timeout", run)
                 self.assertTrue(run.rstrip().endswith("exit 1"),
                                 "running out of attempts must fail the step")
 

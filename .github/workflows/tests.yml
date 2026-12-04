@@ -98,9 +98,9 @@ jobs:
     name: Unit tests (Python ${{ matrix.python-version }})
     needs: changes
     runs-on: ubuntu-latest
-    # Green runs take 11 to 26 min; this leaves room for a full apt retry
-    # budget on top of the slowest of them.
-    timeout-minutes: 45
+    # Green runs take 11 to 26 min; this leaves room for the apt step's whole
+    # 24 min budget on top of the slowest of them.
+    timeout-minutes: 55
     # Gated step by step rather than with a job-level `if`: a matrix job that is
     # skipped as a whole reports one check under its unexpanded name, so the
     # four required "Unit tests (Python 3.1x)" checks would never arrive.
@@ -134,14 +134,18 @@ jobs:
 
       - name: Install system dependencies (GTK4 / libadwaita / GObject-introspection)
         if: env.CODE == 'true'
-        timeout-minutes: 18
+        timeout-minutes: 24
         # The median install takes 0.4 min, but a mirror that trickles one
         # package a minute once held this step for 31 min (issue 1093). So
         # apt drops a dead connection after 30 s, and an attempt that is still
         # running after 5 min is killed and started again on a fresh
         # connection; the .debs it fetched stay in apt's cache, so the next
         # attempt resumes rather than starting over. `dpkg --configure -a`
-        # finishes whatever an interrupted attempt left half-installed. A
+        # finishes whatever an interrupted attempt left half-installed, and
+        # an apt or dpkg that outlived its killed attempt (sudo does not pass a
+        # KILL on) is waited for through DPkg::Lock::Timeout instead of
+        # failing the next attempt on the lock. The step limit covers three
+        # attempts, their kill grace and the repairs in between. A
         # package that does not exist fails all three attempts in seconds and
         # the job goes red as before.
         #
@@ -151,13 +155,13 @@ jobs:
         # it they skip themselves (tests/gtk_display.py).
         run: |
           printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "30";' \
-            'Acquire::https::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/80-ci-bounded
+            'Acquire::https::Timeout "30";' 'DPkg::Lock::Timeout "120";' | sudo tee /etc/apt/apt.conf.d/80-ci-bounded
           for attempt in 1 2 3; do
             if timeout --kill-after=30s 300 make install-sys-deps; then
               exit 0
             fi
             echo "::warning::apt attempt $attempt failed or ran past 5 min"
-            sudo dpkg --configure -a || true
+            sudo timeout 180 dpkg --configure -a || true
           done
           exit 1
 
@@ -377,7 +381,7 @@ jobs:
     # Skipped for a Markdown-only change; a skipped job counts as passing.
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -388,25 +392,29 @@ jobs:
           python-version: '3.12'
 
       - name: Install system dependencies (GTK4 / libadwaita / GObject-introspection)
-        timeout-minutes: 18
+        timeout-minutes: 24
         # The median install takes 0.4 min, but a mirror that trickles one
         # package a minute once held this step for 31 min (issue 1093). So
         # apt drops a dead connection after 30 s, and an attempt that is still
         # running after 5 min is killed and started again on a fresh
         # connection; the .debs it fetched stay in apt's cache, so the next
         # attempt resumes rather than starting over. `dpkg --configure -a`
-        # finishes whatever an interrupted attempt left half-installed. A
+        # finishes whatever an interrupted attempt left half-installed, and
+        # an apt or dpkg that outlived its killed attempt (sudo does not pass a
+        # KILL on) is waited for through DPkg::Lock::Timeout instead of
+        # failing the next attempt on the lock. The step limit covers three
+        # attempts, their kill grace and the repairs in between. A
         # package that does not exist fails all three attempts in seconds and
         # the job goes red as before. xvfb comes from this same list.
         run: |
           printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "30";' \
-            'Acquire::https::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/80-ci-bounded
+            'Acquire::https::Timeout "30";' 'DPkg::Lock::Timeout "120";' | sudo tee /etc/apt/apt.conf.d/80-ci-bounded
           for attempt in 1 2 3; do
             if timeout --kill-after=30s 300 make install-sys-deps; then
               exit 0
             fi
             echo "::warning::apt attempt $attempt failed or ran past 5 min"
-            sudo dpkg --configure -a || true
+            sudo timeout 180 dpkg --configure -a || true
           done
           exit 1
 
