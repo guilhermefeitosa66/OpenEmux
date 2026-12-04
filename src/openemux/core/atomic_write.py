@@ -17,9 +17,19 @@ interrupted write leaves the previous file untouched.
 import logging
 import os
 import tempfile
+import time
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+#: Windows refuses ``os.replace`` over a file another handle has open -- a
+#: reader of the same config, an antivirus or an indexer scanning it -- with
+#: ``PermissionError``. The handle goes away within moments, so the rename is
+#: tried again for a short while rather than losing the save (issue 1092).
+#: Elsewhere a denied rename is a real permission problem and fails at once.
+_RETRY_DENIED_REPLACE = os.name == "nt"
+_REPLACE_ATTEMPTS = 10
+_REPLACE_RETRY_DELAY = 0.05
 
 #: What a file gets when it does not exist yet. Matches what ``open(path,
 #: "w")`` produced before -- ``tempfile.mkstemp`` opens owner-only, and a
@@ -135,7 +145,7 @@ class StagedFile:
         """
         try:
             if replace:
-                os.replace(self.tmp_path, self.path)
+                _replace(self.tmp_path, self.path)
             else:
                 self._commit_new()
         except BaseException:
@@ -163,6 +173,19 @@ class StagedFile:
         if not self.done:
             self.tmp_path.unlink(missing_ok=True)
             self.done = True
+
+
+def _replace(source, target):
+    """``os.replace``, waiting out a handle Windows says is still open."""
+    attempts = _REPLACE_ATTEMPTS if _RETRY_DENIED_REPLACE else 1
+    for attempt in range(attempts):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(_REPLACE_RETRY_DELAY)
 
 
 def stage_stream(path, source, chunk_size=1024 * 1024, mode=None, on_chunk=None):
