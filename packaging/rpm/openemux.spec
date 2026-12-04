@@ -187,6 +187,12 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Fri Dec 04 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.26.0-1
+- One Game details window with tabs, a display title, a rating and a 3D box
+- Game metadata, ScreenScraper lookup, bulk editing and the Table view
+- RetroAchievements progress in the library, cheats per game, PokeDaisy cores
+- Play together on the same network, and an MCP server for AI agents
+
 * Tue Nov 24 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.25.0-1
 - Themes: create your own, five ready-made ones, a theme editor with live preview, Big Picture follows the theme
 - Any cartridge colour, with saved colours and palettes
