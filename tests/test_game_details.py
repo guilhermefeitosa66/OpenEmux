@@ -76,7 +76,8 @@ class _DetailsCase(WindowCase):
             supports_custom_color=mock.Mock(return_value=custom),
         )
 
-    def covers_dir(self, kind=COVER_ART):
+    def covers_dir(self, kind=None):
+        kind = kind or COVER_ART
         return self.home.console_dir(self.rom["console"]) / kind
 
 
