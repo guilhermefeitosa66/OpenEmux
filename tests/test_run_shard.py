@@ -194,6 +194,17 @@ class MainTests(unittest.TestCase):
             self.assertEqual(run_shard.main(), 0)
         self.assertEqual(json.loads(out.getvalue()), {"tests.test_x": {}})
 
+    def test_the_slowest_tests_where_unittest_can_say(self):
+        with mock.patch.object(run_shard.unittest, "TextTestRunner") as runner:
+            runner.return_value.run.return_value = mock.Mock(
+                durations={}, wasSuccessful=lambda: True)
+            with mock.patch.object(run_shard.sys, "version_info", (3, 12)):
+                self.main(["--durations", "25", "tests.test_a"], env={})
+            self.assertEqual(runner.call_args.kwargs["durations"], 25)
+            with mock.patch.object(run_shard.sys, "version_info", (3, 11)):
+                self.main(["--durations", "25", "tests.test_a"], env={})
+            self.assertNotIn("durations", runner.call_args.kwargs)
+
     def test_warnings_follow_the_command_line(self):
         with mock.patch.object(run_shard.unittest, "TextTestRunner") as runner, \
                 mock.patch.object(run_shard.sys, "warnoptions", ["ignore"]):

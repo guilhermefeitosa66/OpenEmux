@@ -138,7 +138,7 @@ Inside the container, on `PATH`; from the host, one `make` target each.
 | `devbox-res [WxH]` | `make devbox-res RES=520x900` | resize the screen |
 | `devbox-rec start\|stop` | `make devbox-rec CMD=start` | record it |
 | `devbox-seed [--wipe] [--tour]` | `make devbox-seed` | config + library |
-| `devbox-tests [args]` | `make devbox-tests` | the unit suite |
+| `devbox-tests [args]` | `make devbox-tests` | the unit suite, in shards (below) |
 | `devbox-verify` | `make devbox-verify` | is any of this working? |
 | `devbox-x start\|stop\|status` | — | the virtual display |
 | `devbox-wl start\|stop\|status\|env` | `make devbox-wl ACTION=…` | the headless Wayland session |
@@ -158,6 +158,37 @@ make devbox-up DEVBOX_DISPLAY=:78            # the shared box, if :77 is taken
 make devbox-up DEVBOX_GEOMETRY=1920x1080     # a different screen
 make devbox-up DEVBOX_ROMS=~/games/roms      # your real library instead of the fake one
 ```
+
+## Running the suite
+
+`devbox-tests` goes through `scripts/run_tests.py`, the same runner as CI and
+`make test` (issue 1094). It splits the test modules into shards balanced on
+`tests/durations.json` and runs each in a process of its own, with an Xvnc of
+its own (the box has no Xvfb; the runner starts it with `-displayfd`, so it
+takes a free display number by itself, and with a VNC socket in the run's
+directory instead of a port) and a throwaway session bus. The box's own display
+on `$DEVBOX_DISPLAY` is not used, so a run never draws over the app you are
+looking at. The shards skip the durability fsync, keep temp files on
+`/dev/shm` and draw with cairo.
+
+```bash
+make devbox-tests                        # the whole suite: about 2 minutes
+make devbox-tests CMD=tests.test_grid    # one module
+make devbox-tests CMD=--affected         # only what the branch reaches
+make devbox-tests CMD=--coverage         # the combined coverage report
+make devbox-tests JOBS=4                 # four shards
+make devbox-tests CMD=--no-fast-io       # keep the fsync, the disk and GTK's renderer
+```
+
+The number of shards is the CPU count, capped by `MemAvailable` (2.5 GB a
+shard above a 6 GB floor); the end of the run prints each shard's tests, time
+and peak memory. A module that alone would take longer than 15 s, or than a
+shard's share, is spread over several shards by test class: `test_preferences`
+held 8.7 GB in one process.
+
+`--affected` is the quick first pass for an agent: the test files the branch
+changed and every test file that imports a module it changed, against
+`origin/develop`. It never replaces the whole suite before a push.
 
 ## The library it opens on
 
@@ -315,9 +346,11 @@ parent is `devbox-wl`, which exits right after start.
 
 ### Tests on Wayland
 
-The whole suite runs there, split like CI (the windowed half on its own) for
-the same reason as on X11: about 7 minutes for the plain half and 18 for the
-windowed one. No test is skipped for being on Wayland. One fails there and only
+The whole suite runs there in **one process** (`devbox-tests` passes `-j 1`
+with `WAYLAND=1`): there is a single compositor, and shards on it would share
+its focus. That is slow, so on Wayland run the modules a change touches
+(`make devbox-tests WAYLAND=1 CMD=tests.test_grid`). No test is skipped for
+being on Wayland. One fails there and only
 there:
 
 | Test | On Wayland | Why |
@@ -343,6 +376,10 @@ this is supposed to leave alone:
   that it advertises the VNC extension, which only Xvnc does. Without that
   assertion a display collision would not fail — it would connect, and every
   keystroke below would land on your screen.
+- The test run's X servers (one per shard) do not take a fixed number: the
+  runner starts them with `-displayfd`, and the server itself takes the lowest
+  free display, checking the lock files in the shared `/tmp`. They live for
+  one shard and are stopped by pid when it ends.
 - Nothing is ever killed by name. `pkill openemux` in here would take down the
   copy *you* have open. Only pids this kit wrote down.
 - `pgrep -x openbox` matches **your** window manager. Asking the process table

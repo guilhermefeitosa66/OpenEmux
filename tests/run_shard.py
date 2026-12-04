@@ -1,6 +1,6 @@
 """One shard of the test run (issue 1094).
 
-    python -m tests.run_shard [-v] tests.test_grid tests.test_window ...
+    python -m tests.run_shard [-v] [--durations N] tests.test_grid tests.test_window ...
 
 ``scripts/run_tests.py`` splits the suite into shards and starts each one
 through this module, in a process of its own: it does what ``python -m
@@ -136,16 +136,20 @@ def main(argv=None, env=None, stream=None, loader=None, out=None):
     stream = sys.stderr if stream is None else stream
     verbosity = 1
     listing = False
+    durations = None
     names = []
-    for arg in argv:
+    args = iter(argv)
+    for arg in args:
         if arg in ("-v", "--verbose"):
             verbosity = 2
         elif arg == "--list":
             listing = True
+        elif arg == "--durations":
+            durations = int(next(args, "0"))
         else:
             names.append(arg)
     if not names:
-        stream.write("usage: python -m tests.run_shard [-v | --list] name [name ...]\n")
+        stream.write("usage: python -m tests.run_shard [-v] [--durations N] [--list] name [name ...]\n")
         return 2
     loader = unittest.defaultTestLoader if loader is None else loader
     if listing:
@@ -157,8 +161,13 @@ def main(argv=None, env=None, stream=None, loader=None, out=None):
     # What unittest.main does: show warnings once each, unless the run said
     # otherwise (-W or PYTHONWARNINGS).
     warnings = None if sys.warnoptions else "default"
+    options = {}
+    if durations and sys.version_info >= (3, 12):
+        # The slowest tests of the shard; unittest only has it from 3.12 on.
+        options["durations"] = durations
     runner = unittest.TextTestRunner(
-        stream=stream, verbosity=verbosity, resultclass=TimingResult, warnings=warnings
+        stream=stream, verbosity=verbosity, resultclass=TimingResult, warnings=warnings,
+        **options,
     )
     result = runner.run(suite)
     for module, seconds in load_times.items():
