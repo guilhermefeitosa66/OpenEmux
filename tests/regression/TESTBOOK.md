@@ -22732,12 +22732,17 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   3. Let the first boot finish; play a game; connect a gamepad and remap one button in
      Preferences → Input.
   4. In Preferences → AI Agents, read the setup command.
+  5. Turn on "Start games in fullscreen"; start a game with an intro that moves on its own, click
+     its window, and touch nothing for ten seconds.
 - **Expected:** 1: the window shows "OpenEmux" and an "Applications" shortcut. 2: after "Open
   Anyway" the library opens, with the OpenEmux icon in the Dock. 3: cover art shows (WebP), the
   game starts in RetroArch, and the pad's press is captured. 4: the command names
-  `/Applications/OpenEmux.app/Contents/MacOS/OpenEmux --mcp`.
+  `/Applications/OpenEmux.app/Contents/MacOS/OpenEmux --mcp`. 5: the game keeps playing, and the
+  RetroArch log (`~/.openemux/runtime/retroarch_*.log`) shows `[GLCore]`, not Metal, which
+  freezes in fullscreen until a key or the mouse moves.
 - **Check:** `MANUAL`; the pieces under it: suite files `tests/test_mcp_launch.py`
-  (`test_the_macos_app_is_recognised_by_its_hook`), `tests/test_gamepad_sdl.py`
+  (`test_the_macos_app_is_recognised_by_its_hook`), `tests/test_video_driver.py`
+  (`test_auto_names_glcore`), `tests/test_gamepad_sdl.py`
   (`test_a_frozen_app_tries_its_own_copy_first`), `tests/test_ci_workflows.py`
   (`test_only_the_attach_job_can_write_to_the_release`).
 - **Restore:** drag OpenEmux from Applications to the Bin; remove `~/.openemux`.

@@ -101,14 +101,14 @@ class WhichPresetsADriverCanLoadTests(unittest.TestCase):
 
 
 class MacOSDriverTests(unittest.TestCase):
-    """libretro's macOS build is RetroArch_Metal: named, so presets are slang."""
+    """macOS names glcore, not Metal, which stalls in fullscreen; presets are slang."""
 
-    def test_auto_names_metal(self):
+    def test_auto_names_glcore(self):
         with patch("openemux.core.video_driver.IS_MACOS", True):
             self.assertEqual(default_video_driver(), MACOS_DEFAULT)
             self.assertEqual(resolve_video_driver(AUTO), MACOS_DEFAULT)
-            self.assertEqual(effective_video_driver(AUTO), "metal")
-        self.assertEqual(preset_backends("metal")[0], "slang")
+            self.assertEqual(effective_video_driver(AUTO), "glcore")
+        self.assertEqual(preset_backends("glcore")[0], "slang")
 
 
 if __name__ == "__main__":

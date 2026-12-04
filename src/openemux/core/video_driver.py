@@ -35,9 +35,13 @@ AUTO = "auto"
 #: The driver RetroArch picks for itself when nothing names one. Windows is
 #: ``d3d11`` (issue #366's log says so); every desktop Linux build is ``gl``.
 WINDOWS_DEFAULT = "d3d11"
-#: libretro's macOS build is ``RetroArch_Metal``; named in the override like
-#: Windows' driver, so presets resolve to ``.slangp`` against what runs.
-MACOS_DEFAULT = "metal"
+#: Named in the override like Windows' driver, so presets resolve to
+#: ``.slangp`` against what runs. Not RetroArch's own ``metal``: with Metal,
+#: RetroArch 1.22 stalls in fullscreen whenever its window is focused -- it
+#: runs a frame only when an input event wakes its loop, so a game sits frozen
+#: unless a key is held or the mouse moves. ``glcore`` keeps playing, and loads
+#: the same slang presets.
+MACOS_DEFAULT = "glcore"
 LINUX_DEFAULT = "gl"
 
 #: Presets by the driver that can load them. A driver in neither set loads no
