@@ -352,6 +352,11 @@ class MetadataStore:
             self._changed()
         return changed
 
+    def is_gone(self, rom_path):
+        """Whether the game at ``rom_path`` was renamed or deleted since."""
+        with self._lock:
+            return str(rom_path) in self._gone
+
     def repath(self, old_path, new_path):
         """Follow a renamed ROM, so its metadata is not orphaned."""
         with self._lock:

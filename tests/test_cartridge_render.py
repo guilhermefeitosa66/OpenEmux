@@ -688,6 +688,18 @@ class FrameAssetLookupTests(unittest.TestCase):
         for console in ("PS", "MCD", "PCECD"):
             self.assertNotIn(console, consoles)
 
+    def test_which_colors_a_console_can_wear(self):
+        # A bulk color skips the games that cannot take it (issue 1087).
+        from unittest import mock
+
+        self.assertTrue(cartridge_render.can_wear("PS", None))
+        self.assertTrue(cartridge_render.can_wear("SFC", "black"))
+        self.assertFalse(cartridge_render.can_wear("PS", "black"))
+        with mock.patch.object(cartridge_render, "supports_custom_color", return_value=True):
+            self.assertTrue(cartridge_render.can_wear("SFC", "#123456"))
+        with mock.patch.object(cartridge_render, "supports_custom_color", return_value=False):
+            self.assertFalse(cartridge_render.can_wear("SFC", "#123456"))
+
     def test_has_frame_matches_the_asset_on_disk(self):
         self.assertTrue(cartridge_render.has_frame("SFC"))
         self.assertFalse(cartridge_render.has_frame("PS"))

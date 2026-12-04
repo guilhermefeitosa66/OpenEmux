@@ -39,6 +39,7 @@ from openemux.core.game_metadata import (
     rating_stars,
 )
 from openemux.core.paths import display_text
+from openemux.ui.bulk_settings_group import BulkSettingsGroup
 from openemux.ui.library_metadata import TASK_KIND, UNAVAILABLE_KEYS
 from openemux.ui.game_details_form import GROUPS
 
@@ -90,6 +91,9 @@ class BulkMetadataDialog(Adw.Dialog):
         self._preview_queued = False
         self.rows = {}
         self.game_rows = {}
+        #: Shell color, shader, core and favorite (issue 1087).
+        self.settings_group = BulkSettingsGroup(win, self.roms, self.queue_preview)
+        self.settings = self.settings_group.settings
         self.set_title(self.t("bulk_metadata.title"))
         self.set_content_width(920)
         self.set_content_height(720)
@@ -145,6 +149,7 @@ class BulkMetadataDialog(Adw.Dialog):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=24)
         for side in ("top", "bottom", "start", "end"):
             getattr(box, f"set_margin_{side}")(18)
+        box.append(self.settings_group.group)
         box.append(self._build_helpers())
         # The rating (issue 1082): a choice, not text.
         rating = Adw.PreferencesGroup()
@@ -438,16 +443,27 @@ class BulkMetadataDialog(Adw.Dialog):
             return False
         for path, row in self.game_rows.items():
             lines = [self._change_text(*change) for change in self.edit.changes(path)]
+            lines.extend(self.settings_group.change_lines(path))
             if self.edit.pattern_missed(path):
                 lines.append(self.t("bulk_metadata.pattern.no_match"))
             row.set_subtitle(" · ".join(lines) if lines else self.t("bulk_metadata.no_changes"))
-        games, _fields = self.edit.summary()
+        games, _fields = self.summary()
         self.apply_button.set_sensitive(games > 0)
         return False
 
+    def summary(self):
+        """``(games, changes)`` over the metadata and the game settings."""
+        changed = 0
+        total = 0
+        for path in self.edit.paths:
+            count = len(self.edit.changes(path)) + len(self.settings.changes(path))
+            changed += 1 if count else 0
+            total += count
+        return changed, total
+
     # ----- applying -------------------------------------------------------------
     def confirm_apply(self):
-        games, fields = self.edit.summary()
+        games, fields = self.summary()
         if not games:
             return None
         dialog = Adw.AlertDialog(
@@ -466,7 +482,9 @@ class BulkMetadataDialog(Adw.Dialog):
     def _on_confirm_response(self, _dialog, response):
         if response != "apply":
             return
-        self.win.metadata.apply_bulk(self.edit)
+        self.win.metadata.apply_bulk(
+            self.edit, settings=self.settings, access=self.settings_group.access
+        )
         self.close()
 
     def _on_closed(self, _dialog):

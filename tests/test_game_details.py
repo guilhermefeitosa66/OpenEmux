@@ -835,6 +835,20 @@ class TheArtworkTabTests(_DetailsCase):
             dialog.save()
         set_color.assert_called_once_with(self.rom, "black")
 
+    def test_every_color_carries_its_swatch(self):
+        # Issue 1087: the names alone did not say which color.
+        self.config.set_cartridge_color_for_console("SFC", "red")
+        with self.shells(), mock.patch.object(
+            art_module.cartridge_colors, "order_color_ids", side_effect=lambda ids: list(ids)
+        ):
+            dialog = self.dialog()
+        label = self.said("details.console_default", value=self.said("cartridge_color.red"))
+        self.assertEqual(
+            dialog.color_row.swatches,
+            {self.said("cartridge_color.black"): "#26262A", label: "#B23A34"},
+        )
+        self.assertIsNotNone(dialog.color_row.get_factory())
+
     def test_revert_puts_the_stored_color_back(self):
         with self.shells(), mock.patch.object(
             art_module.cartridge_colors, "order_color_ids", side_effect=lambda ids: list(ids)

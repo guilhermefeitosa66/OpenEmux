@@ -247,8 +247,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person: right-click a game with no core installed for its console, outside
   cartridge view and outside a collection; then again with a core installed, in cartridge view, and
   from inside a collection.
-- **Expected:** "Core" is absent when nothing is installed, "Cartridge color" never (since issue
-  1082 it lives in the details' "Artwork" tab), "Remove from collection" only while viewing
+- **Expected:** "Core" is absent when nothing is installed, "Cartridge color" only in cartridge
+  view and for a console with two or more shells (issue 1082 took it out, issue 1087 brought it
+  back; it is also in the details' "Artwork" tab), "Remove from collection" only while viewing
   one — and in every submenu the check mark sits on the option actually in force. `ui/rom_context.py`
   had no test file and sat at 10%, and its load-state submenu indexed `rom["console"]` directly
   where every sibling guarded it, so a ROM entry missing that key raised `KeyError` out of the
@@ -19686,9 +19687,8 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
      `make devbox-shot`. Pick "Custom #D23C2A" and press "Save".
   9. Click the color button on a third game: click the first swatch under "Saved"; then right-click
      it ▸ "Remove". `make devbox-shot` before and after. Cancel.
-- **Expected:** 1: the console default and the named colors, with the color button ("Pick a
-  custom color") beside the row; the right-click menu itself has no "Cartridge color" any more
-  (issue 1082). 2: a "Custom Color"
+- **Expected:** 1: the console default and the named colors, each with its color swatch (issue
+  1087), with the color button ("Pick a custom color") beside the row. 2: a "Custom Color"
   dialog with "Cancel" and "Apply", the game's cartridge on the left (its own label) in the shell it
   has now, and on the right the plane, "Hue", "Hex" and twelve swatches. 3: the preview, the plane's
   knob, the slider and the hex field follow each change at once; only the shell changes color,
@@ -19704,7 +19704,7 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Check:** the screenshots show the above; `tests/test_cartridge_color_dialog.py`,
   `tests/test_cartridge_palettes.py` (`SavedColorsTests`), `tests/test_game_details.py`
   (`test_a_custom_color_is_listed_and_the_picker_keeps_its_own`), `tests/test_rom_context.py`
-  (`CartridgeColorLeftTheMenuTests`).
+  (`CustomCartridgeColorEntriesTests`).
 - **Restore:** the second game back on the console default in its "Artwork" tab, then "Save".
 
 ### RT-1227 — A custom cartridge color on every console, in details, Big Picture and Share
@@ -20855,17 +20855,17 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Check:** human only; `tests/test_share_manifest.py`, `tests/test_share_receive.py`,
   `tests/test_share_library_hooks.py`.
 
-### RT-1299 — Edit Metadata opens the bulk editor for a selection
+### RT-1299 — Edit opens the bulk editor for a selection
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
 - **Preconditions:** Three games of one console: all with "Developer" "Konami", with the
   "Region"s "USA", "Japan" and "Europe". The library in Table view.
 - **Steps:**
-  1. Select the three games (Ctrl+click); click "Edit Metadata" in the selection bar.
-  2. Close it; right-click one of the three ▸ "Edit metadata of 3 games…".
+  1. Select the three games (Ctrl+click); click "Edit" in the selection bar (issue 1087; it was "Edit Metadata").
+  2. Close it; right-click one of the three ▸ "Edit 3 games…".
   3. Clear the selection; right-click one game and read the first row.
-- **Expected:** 1 and 2: a dialog "Edit Metadata" with "3 games" under it, "Cancel" and "Apply"
-  (insensitive), a "Fill In" group ("Look up on ScreenScraper", "From file name"), the groups
+- **Expected:** 1 and 2: a dialog "Edit Games" with "3 games" under it, "Cancel" and "Apply"
+  (insensitive), a "Game Settings" group first (RT-1413), a "Fill In" group ("Look up on ScreenScraper", "From file name"), the groups
   "Game", "Release" and "ROM hack" (no "Notes"), a "Rating" choice ("No rating" or one to five
   stars), and a "Games" list with the three games, each saying "No changes". "Developer" shows
   "Konami"; "Region" is empty with "Multiple values" and a "Clear for all games" button. 3: the
@@ -20877,7 +20877,7 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 ### RT-1300 — Set and clear a field for every selected game, with a preview
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
-- **Preconditions:** RT-1299's three games, selected, with "Edit Metadata" open.
+- **Preconditions:** RT-1299's three games, selected, with "Edit" open.
 - **Steps:**
   1. Type "Konami" in "Publisher"; pick four stars in "Rating".
   2. Click "Clear for all games" on "Region".
@@ -20887,9 +20887,9 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   line; "Apply" turns on.
   2: "Region" says "Cleared for all games" and each game adds "Region: USA → (empty)" (its own
   value). 3: back to "Multiple values" and no region line, then cleared again. 4: the prompt reads
-  "Change the metadata of 3 games?" with the count of fields that change; then the dialog closes, the Table shows
+  "Change 3 games?" with the count of changes; then the dialog closes, the Table shows
   the publisher, no region and (with the "Rating" column on) four stars for the three, and the
-  toast "Metadata changed for 3 games" has an "Undo" button. "Developer" and the notes of each game
+  toast "3 games changed" has an "Undo" button. "Developer" and the notes of each game
   are untouched.
 - **Check:** `tests/test_bulk_metadata_ui.py` (`FormTests`, `test_the_rating_is_a_choice_of_stars`,
   `ApplyTests`), `tests/test_bulk_metadata.py`.
@@ -20901,7 +20901,7 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Preconditions:** RT-1300 just applied, its toast still showing.
 - **Steps:**
   1. Click "Undo" in the toast.
-- **Expected:** The toast "Metadata change undone"; the three games have their regions back, no
+- **Expected:** The toast "Change undone"; the three games have their regions back, no
   publisher and no rating, in the Table and in each game's details ("Game Info").
 - **Check:** `tests/test_bulk_metadata_ui.py` (`ApplyTests.test_confirm_apply_and_undo`).
 - **Restore:** None.
@@ -20910,7 +20910,7 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
 - **Preconditions:** Games named like "Contra (USA)" and "Contra (Japan)" plus one without
-  parentheses, selected, with "Edit Metadata" open.
+  parentheses, selected, with "Edit" open.
 - **Steps:**
   1. Type `%title% (%foo%)` in "From file name" and press Enter.
   2. Type `plain` and press Enter.
@@ -20929,9 +20929,9 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Preconditions:** ScreenScraper on in Preferences ▸ Artwork with a working account; two
   well-known games selected, one with "Developer" set to "Mine".
 - **Steps:**
-  1. "Edit Metadata" ▸ "Look Up".
+  1. "Edit" ▸ "Look Up".
   2. When it ends, read the list; click "Apply" and confirm.
-  3. Turn ScreenScraper off in Preferences; open "Edit Metadata" again.
+  3. Turn ScreenScraper off in Preferences; open "Edit" again.
 - **Expected:** 1: the button turns into "Stop", the row counts "Looking up… 1 of 2" and the task
   banner shows the lookup. 2: "Found 2 of 2 games."; the list offers only the empty fields of each
   game, "Developer" of the first stays "Mine"; after Apply they are in the Table. 3: "Look Up" is
@@ -22399,7 +22399,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   "Sync label…", no "Cover image" / "Label image" submenu and no "Cartridge color" submenu
   (they live in the details' "Game Info" and "Artwork" tabs). Favorite, Load state, Core, Shader,
   the collection rows, Share, "Show in file manager", "Rename…" and "Delete ROM…" are still there. 2: the
-  first row reads "Edit metadata of 3 games…" and opens the bulk editor (RT-1299). 3: the first
+  first row reads "Edit 3 games…" and opens the bulk editor (RT-1299). 3: the first
   row is "Game details…" again, for that one game.
 - **Check:** the screenshots show the above; suite file `tests/test_rom_context.py`
   (`TheRowsACardOffersTests`: `test_with_the_details_the_artwork_rows_leave_the_menu`,
@@ -22582,3 +22582,97 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `test_a_display_title_and_a_rating`); `docs/MCP.md` lists `show_game_details` as "Show a game's
   details".
 - **Restore:** `set_metadata` with an empty `title` and `rating`.
+
+## Cartridge colors in the menu and bulk game settings (issue 1087)
+
+### RT-1410 — Every color in Game details' "Cartridge color" list carries its swatch
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox with the synthetic library, locale English, a console with colored
+  shells (Super Nintendo).
+- **Steps:**
+  1. Open a Super Nintendo game's "Game details…" ▸ "Artwork" tab. `make devbox-shot WIN=1`.
+  2. Open the "Cartridge color" list. `make devbox-shot WIN=1`.
+- **Expected:** 1: the closed row shows the swatch of the color in effect beside its name
+  ("Console default (…)" with a blank space where the console has no named color). 2: every color
+  of the list has a small rounded square in its own color beside the name, the light ones (White,
+  Clear) with a thin outline; a saved custom color shows its own hex color.
+- **Check:** the screenshots show the above; `tests/test_game_details.py`
+  (`test_every_color_carries_its_swatch`), `tests/test_swatch_combo.py`.
+- **Restore:** close the list and the dialog without saving.
+
+### RT-1411 — Right-click ▸ "Cartridge color" changes one game's shell
+- **Area:** View modes & layout
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox with the synthetic library, locale English, the library in the
+  Cartridge view, no selection.
+- **Steps:**
+  1. Right-click a Super Nintendo card ▸ "Cartridge color". `make devbox-shot`.
+  2. Pick "Red". `make devbox-shot`.
+  3. Right-click it again ▸ "Cartridge color" ▸ "Default".
+  4. Switch to the Cover view and right-click the same card.
+- **Expected:** 1: a submenu with "Default" (checked) first, then the named colors each with its
+  swatch, then the saved custom colors and "Custom color…" when this console can have any color.
+  2: the card's shell turns red; nothing else on the shelf is redrawn. 3: the authored shell is back.
+  4: no "Cartridge color" in the menu (no shell is drawn there).
+- **Check:** the screenshots show the above; `tests/test_rom_context.py`
+  (`CartridgeColorSubmenuTests`, `CustomCartridgeColorEntriesTests`).
+- **Restore:** step 3.
+
+### RT-1412 — On a multi-selection, the menu colors every selected cartridge
+- **Area:** View modes & layout
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-1411's preconditions.
+- **Steps:**
+  1. Ctrl+click three Super Nintendo cards; right-click one of them. `make devbox-shot`.
+  2. "Cartridge color of 3 games" ▸ "Blue". `make devbox-shot`.
+  3. Right-click one of them again ▸ the color submenu.
+  4. Right-click one of them ▸ the color submenu ▸ "Custom color…"; type `#2E7DD1`, "Apply".
+  5. Right-click one of them ▸ the color submenu ▸ "Default".
+- **Expected:** 1: the submenu reads "Cartridge color of 3 games". 2: the three shells turn blue
+  at once. 3: "Blue" is checked; with the selection wearing different colors no row is checked.
+  4: the dialog previews the clicked game; "Apply" paints all three. 5: the three are back on the
+  authored shell. A game whose console has no shell in the color picked (a Favorites page mixing
+  consoles) keeps its own.
+- **Check:** the screenshots show the above; `tests/test_rom_context.py`
+  (`CartridgeColorOnASelectionTests`), `tests/test_bulk_metadata_ui.py`
+  (`BulkColorFromTheWindowTests`), `tests/test_cartridge_color_dialog.py`
+  (`test_a_selection_gets_the_color_and_every_console_its_shell`).
+- **Restore:** step 5; remove `#2E7DD1` from "Saved" in the Custom Color dialog if it was not there.
+
+### RT-1413 — "Edit" sets the shell color, shader, core and favorite of every selected game
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** two Super Nintendo games, one with the shell "Black", neither a favorite; a
+  core installed for the console.
+- **Steps:**
+  1. Select both; click "Edit" in the selection bar; read "Game Settings".
+  2. Pick "Red" in "Cartridge color", a shader in "Shader", a core in "Core" and "Favorite" in
+     "Favorite"; read the "Games" list.
+  3. Click the "Keep each game's value" arrow on "Cartridge color"; pick "Red" again.
+  4. "Apply" and confirm; then "Undo" in the toast.
+- **Expected:** 1: "Game Settings" with "Cartridge color" (each color with its swatch) showing
+  "Multiple values" (the games disagree), "Shader" and "Core" on "Console default" and "Favorite"
+  on "Not a favorite". "Core" is offered only while every selected game is on one console. 2: each
+  game lists its changes, e.g. "Cartridge color: Black → Red", "Favorite: Not a favorite →
+  Favorite"; "Apply" turns on. 3: the color row goes back to "Multiple values" and the color lines
+  leave the list. 4: the prompt counts metadata and settings together; after it both shells are
+  red, the shader and core are set for both, both are in Favorites (the sidebar row appears) and
+  the toast "2 games changed" offers "Undo", which puts all of it back.
+- **Check:** `tests/test_bulk_metadata_ui.py` (`GameSettingsTests`), `tests/test_bulk_settings.py`,
+  `tests/test_playlist_manager.py` (`test_many_at_once_in_one_write`).
+- **Restore:** "Undo" in step 4.
+
+### RT-1414 — A game that cannot take a setting is left alone and says so
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a Super Nintendo game and a PlayStation game selected (Favorites page).
+- **Steps:**
+  1. "Edit" ▸ "Cartridge color" ▸ "Red"; read the "Games" list.
+- **Expected:** the Super Nintendo game lists "Cartridge color: … → Red"; the PlayStation game says
+  "Cartridge color: not available for this game" and is not counted in the prompt. With only games
+  of consoles without shells selected, the "Cartridge color" row is absent.
+- **Check:** `tests/test_bulk_metadata_ui.py` (`test_a_game_that_cannot_take_it_says_so`,
+  `test_no_color_row_where_no_console_has_shells`), `tests/test_cartridge_render.py`
+  (`test_which_colors_a_console_can_wear`).
+- **Restore:** "Cancel".

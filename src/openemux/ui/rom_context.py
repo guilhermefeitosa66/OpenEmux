@@ -12,10 +12,16 @@ showing and returns rows. Presenting them is still the card's business, since
 the popover is parented to it.
 """
 
+from openemux.core import cartridge_colors, cartridge_render
+from openemux.core.library_view import renders_cartridge
 from openemux.core.scraper import COVER_ART, LABEL_ART
 from openemux.ui.context_menu import SEPARATOR, Submenu
 from openemux.ui.icons import SHARE_ICON
 from openemux.ui.scopes import is_collection_scope
+
+
+#: The selected games wear different shell colors: no row is checked.
+MIXED_COLORS = object()
 
 
 def card_menu_entries(card):
@@ -48,9 +54,9 @@ def card_menu_entries(card):
         ),
     )
 
-    # The artwork lives in the details' Artwork tab (issue 1082): sync,
-    # manage and the shell color left the menu, where one misclick replaced
-    # a chosen label without asking. A card with no details to open keeps
+    # The artwork lives in the details' Artwork tab (issue 1082): sync and
+    # manage left the menu, where one misclick replaced a chosen label
+    # without asking. The shell color came back (issue 1087). A card with no details to open keeps
     # its own way to choose or remove the art it shows (issue #77).
     if services is None:
         showing_label = bool(card.cartridge_frame_path) and card.supports_label()
@@ -116,6 +122,9 @@ class RomContextMenuServices:
         shader = self._shader_submenu(rom)
         if shader is not None:
             entries.append(shader)
+        color = self._cartridge_color_submenu(rom)
+        if color is not None:
+            entries.append(color)
         entries.append(self._add_to_collection_submenu(rom))
         remove = self._remove_from_collection_entry(rom)
         if remove is not None:
@@ -218,6 +227,85 @@ class RomContextMenuServices:
         for core in catalog.cores_for_console(console):
             return core.display_name
         return self.win.t("context.core.none")
+
+    def _cartridge_color_submenu(self, rom):
+        """Pick the shell color -- only where a shell is being drawn.
+
+        Back in the menu after issue 1082 took it out (issue 1087). Absent
+        (``None``) outside the Cartridge view, for consoles with no frame and
+        for consoles whose only shell is the default: a menu with one choice
+        is noise. On a card that is part of a multi-selection it colors every
+        selected game; one whose console has no shell in that color keeps its
+        own. The check marks the color every one of them already wears.
+        """
+        console = rom.get("console")
+        path = rom.get("path")
+        if not console or not path:
+            return None
+        if not renders_cartridge(self.win.current_view_mode):
+            return None
+        available = cartridge_render.frame_colors_for(console)
+        if len(available) < 2:
+            return None
+
+        config = self.win.config_manager
+        t = self.win.t
+        targets = self.win._target_roms_for(rom)
+        overrides = {config.get_rom_cartridge_color_override(r["path"]) for r in targets}
+        current = overrides.pop() if len(overrides) == 1 else MIXED_COLORS
+
+        def _label(color_id):
+            key = cartridge_colors.color_name_key(color_id)
+            # An id on disk but not in the table still shows up, title-cased.
+            return t(key) if key else color_id.replace("-", " ").title()
+
+        def _apply(color_id):
+            if len(targets) > 1:
+                return lambda: self.win.set_rom_cartridge_colors(targets, color_id)
+            return lambda: self.win.set_rom_cartridge_color(rom, color_id)
+
+        def _check(color_id):
+            return "emblem-ok-symbolic" if current == color_id else None
+
+        entries = []
+        for color_id in cartridge_colors.order_color_ids(available):
+            if color_id == cartridge_colors.DEFAULT_COLOR_ID:
+                # Clearing the override; "" keeps the labels aligned with the
+                # swatch column of the color rows below.
+                entries.append((_label(color_id), _apply(None), _check(None), ""))
+                entries.append(SEPARATOR)
+                continue
+            entries.append(
+                (_label(color_id), _apply(color_id), _check(color_id), cartridge_colors.color_swatch(color_id))
+            )
+        # Any color (issue 983): the one in use -- listed even where no new
+        # one can be made, so the menu still says what is in use -- then the
+        # saved ones and the picker.
+        can_pick = cartridge_render.supports_custom_color(console)
+        in_use = current if current is not MIXED_COLORS else None
+        custom = cartridge_colors.custom_color_choices(
+            config.cartridge_colors.saved_colors() if can_pick else (), in_use
+        )
+        if custom or can_pick:
+            entries.append(SEPARATOR)
+        for color in custom:
+            entries.append(
+                (t("cartridge_color.custom_hex", hex=color.upper()), _apply(color), _check(color), color)
+            )
+        if can_pick:
+            entries.append(
+                (
+                    t("cartridge_color.pick"),
+                    (lambda: self.win.open_cartridge_color_dialog(rom, targets=targets)),
+                    None,
+                    "",
+                )
+            )
+        if len(targets) > 1:
+            label = t("context.cartridge_color.many", count=len(targets))
+        else:
+            label = t("context.cartridge_color")
+        return Submenu(label, entries, "color-select-symbolic")
 
     def _load_state_submenu(self, rom):
         """Pick a save-state slot to launch this ROM from (issue #73 redo).

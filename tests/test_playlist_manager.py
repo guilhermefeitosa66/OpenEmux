@@ -56,6 +56,21 @@ class HasFavoritesTests(unittest.TestCase):
             manager.toggle_favorite(rom)
             self.assertFalse(manager.has_favorites())
 
+    def test_many_at_once_in_one_write(self):
+        # The bulk editor's Favorite row (issue 1087).
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            manager = self._manager(base)
+            a = str(base / "roms" / "SFC" / "A.sfc")
+            b = str(base / "roms" / "SFC" / "B.sfc")
+            manager.toggle_favorite({"path": a})
+            self.assertEqual(manager.set_favorites([a, b], True), 1)
+            self.assertEqual(manager.list_favorite_paths(), {a, b})
+            self.assertEqual(manager.set_favorites([a, b], True), 0)
+            self.assertEqual(manager.set_favorites([a], False), 1)
+            self.assertEqual(manager.list_favorite_paths(), {b})
+            self.assertEqual(manager.set_favorites([a], False), 0)
+
     def test_an_unreachable_favorite_still_counts(self):
         # A favorite on an unplugged drive is missing, not gone -- so the row
         # stays and the games come back with the drive (issue #210).
