@@ -86,7 +86,9 @@ class AWriterSwappingTheFileTests(_ConfigCase):
     def test_a_brief_denial_is_waited_out_and_the_config_kept(self):
         self.config.set_roms_path("/games/mine")
         patch, calls = self._denied(2)
-        with patch, mock.patch.object(config_module.time, "sleep") as sleep:
+        with patch, mock.patch.object(config_module, "_RETRY_DENIED_READ", True), mock.patch.object(
+            config_module.time, "sleep"
+        ) as sleep:
             loaded = self.config.load_config()
         self.assertEqual(calls["n"], 2)
         self.assertEqual(sleep.call_count, 2)
@@ -95,12 +97,34 @@ class AWriterSwappingTheFileTests(_ConfigCase):
 
     def test_a_denial_that_lasts_is_handled_as_an_unreadable_file(self):
         patch, calls = self._denied(config_module._READ_ATTEMPTS)
-        with patch, mock.patch.object(config_module.time, "sleep"), mock.patch.object(
+        with patch, mock.patch.object(config_module, "_RETRY_DENIED_READ", True), mock.patch.object(
+            config_module.time, "sleep"
+        ), mock.patch.object(
             config_module, "quarantine_state_file"
         ) as quarantine, self.assertLogs("openemux.core.config", level="ERROR"):
             self.config.load_config()
         self.assertEqual(calls["n"], config_module._READ_ATTEMPTS)
         self.assertIsInstance(quarantine.call_args.args[1], PermissionError)
+
+
+class ADeniedReadElsewhereTests(_ConfigCase):
+    def test_off_windows_a_denied_read_is_not_retried(self):
+        real_open = open
+        calls = []
+
+        def _open(path, *args, **kwargs):
+            if Path(path) == self.config.config_file:
+                calls.append(path)
+                raise PermissionError(13, "Permission denied")
+            return real_open(path, *args, **kwargs)
+
+        with mock.patch("builtins.open", _open), mock.patch.object(
+            config_module, "_RETRY_DENIED_READ", False
+        ), mock.patch.object(config_module, "quarantine_state_file"), self.assertLogs(
+            "openemux.core.config", level="ERROR"
+        ):
+            self.config.load_config()
+        self.assertEqual(len(calls), 1)
 
 
 class WhereTheArtworkLivesTests(_ConfigCase):

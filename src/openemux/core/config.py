@@ -1,5 +1,6 @@
 import copy
 import logging
+import os
 import re
 import shutil
 import threading
@@ -560,6 +561,8 @@ def _mapping(value):
 
 
 #: How often, and how far apart, a read that Windows refuses is tried again.
+#: Only there: elsewhere a denied read is a real permission problem.
+_RETRY_DENIED_READ = os.name == "nt"
 _READ_ATTEMPTS = 10
 _READ_RETRY_DELAY = 0.05
 
@@ -574,12 +577,13 @@ def _read_config_text(path):
     and start from the defaults, so the read is tried again for a moment
     first (issue 1092). A denial that outlasts that is treated as before.
     """
-    for attempt in range(_READ_ATTEMPTS):
+    attempts = _READ_ATTEMPTS if _RETRY_DENIED_READ else 1
+    for attempt in range(attempts):
         try:
             with open(path, "r", encoding="utf-8") as f:
                 return f.read()
         except PermissionError:
-            if attempt == _READ_ATTEMPTS - 1:
+            if attempt == attempts - 1:
                 raise
             time.sleep(_READ_RETRY_DELAY)
 
