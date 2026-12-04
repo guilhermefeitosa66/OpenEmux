@@ -14,12 +14,14 @@ they ask to look a game up again and confirm.
 import logging
 from datetime import datetime, timezone
 
-from openemux.core import screenscraper
+from openemux.core import rom_naming, screenscraper
 from openemux.core.cover_sync import screenscraper_credentials
 from openemux.core.game_metadata import (
     LOOKUP_ERROR,
     LOOKUP_FOUND,
     LOOKUP_NOT_FOUND,
+    is_rom_hack,
+    route_hack_version,
 )
 
 logger = logging.getLogger(__name__)
@@ -83,11 +85,14 @@ def _now():
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
-def fetch_fields(rom, sync_settings, quota=None, opener=None):
+def fetch_fields(rom, sync_settings, quota=None, opener=None, hack=False):
     """Ask ScreenScraper about one game without writing anything.
 
     Returns ``(fields, record)``: the fields it knows (never the title) and
-    the lookup record to keep (``status``, ``by``, ``at``).
+    the lookup record to keep (``status``, ``by``, ``at``). For a ROM hack
+    (``hack``, ScreenScraper's own flag or a hack tag in the file name) the
+    version found is the hack's and comes back as ``hack_version`` (issue
+    1086).
     """
     fields, by, status = screenscraper.lookup_game_metadata(
         screenscraper_credentials(sync_settings or {}),
@@ -104,7 +109,10 @@ def fetch_fields(rom, sync_settings, quota=None, opener=None):
         record = {"status": LOOKUP_NOT_FOUND, "at": _now()}
     else:
         record = {"status": LOOKUP_ERROR, "at": _now()}
-    return {key: value for key, value in fields.items() if key != "title"}, record
+    fields = {key: value for key, value in fields.items() if key != "title"}
+    if by and rom_naming.has_hack_tag(rom.get("name") or ""):
+        fields["rom_hack"] = "1"
+    return route_hack_version(fields, hack), record
 
 
 def lookup_one(rom, store, sync_settings, overwrite=False, quota=None, opener=None):
@@ -115,7 +123,9 @@ def lookup_one(rom, store, sync_settings, overwrite=False, quota=None, opener=No
     an answer (quota, network, refusal) is recorded as an error, so the
     automatic pass does not ask again; "Look up game info" does.
     """
-    fields, record = fetch_fields(rom, sync_settings, quota=quota, opener=opener)
+    fields, record = fetch_fields(
+        rom, sync_settings, quota=quota, opener=opener, hack=is_rom_hack(store.get(rom["path"]))
+    )
     changed = store.merge_lookup(rom["path"], fields, lookup=record, overwrite=overwrite)
     return changed, record
 

@@ -41,12 +41,53 @@ class CleaningTests(unittest.TestCase):
     def test_field_lists(self):
         # The display title and the rating are stored since issue 1082; the
         # title is never a Table column (the Title column shows it).
-        self.assertEqual(FIELDS[:2], ("title", "rating"))
+        # Issue 1086 put the subtitle with the title and the rating with the
+        # notes, and added the ROM hack switch.
+        self.assertEqual(FIELDS[:2], ("title", "subtitle"))
+        self.assertEqual(FIELDS[-2:], ("rating", "notes"))
         self.assertNotIn("title", TABLE_FIELDS)
         self.assertIn("rating", TABLE_FIELDS)
         self.assertNotIn("notes", TABLE_FIELDS)
+        self.assertNotIn("rom_hack", TABLE_FIELDS)
+        self.assertEqual(set(TABLE_FIELDS), set(FIELDS) - {"title", "notes", "rom_hack"})
         self.assertNotIn("title", game_metadata.BULK_FIELDS)
-        self.assertEqual(len(FIELDS), 18)
+        self.assertEqual(len(FIELDS), 19)
+        self.assertEqual(
+            game_metadata.HACK_FIELDS,
+            ("hack_author", "hack_version", "base_game", "base_rom_version"),
+        )
+
+    def test_the_rom_hack_flag_is_one_or_nothing(self):
+        for value in ("1", "true", "Yes", 1, True):
+            self.assertEqual(clean_value("rom_hack", value), "1")
+        for value in ("0", "", None, "no", False):
+            self.assertEqual(clean_value("rom_hack", value), "")
+
+    def test_is_rom_hack(self):
+        self.assertTrue(game_metadata.is_rom_hack({"rom_hack": "1"}))
+        self.assertTrue(game_metadata.is_rom_hack({"base_game": "FireRed"}))
+        self.assertFalse(game_metadata.is_rom_hack({"version": "1.2"}))
+        self.assertFalse(game_metadata.is_rom_hack(None))
+
+    def test_a_hack_version_goes_to_hack_version(self):
+        route = game_metadata.route_hack_version
+        self.assertEqual(route({"version": "1.2", "region": "USA"}, True),
+                         {"hack_version": "1.2", "region": "USA"})
+        self.assertEqual(route({"version": "1.2", "rom_hack": "1"}, False),
+                         {"hack_version": "1.2", "rom_hack": "1"})
+        # The hack version already known wins; Release > Version stays empty.
+        self.assertEqual(route({"version": "1.2", "hack_version": "1.3"}, True), {"hack_version": "1.3"})
+        self.assertEqual(route({"region": "USA"}, True), {"region": "USA"})
+        self.assertEqual(route({"version": "Rev 1"}, False), {"version": "Rev 1"})
+        # A revision is the original game's, hack or not.
+        self.assertEqual(route({"version": "Rev 1"}, True), {"version": "Rev 1"})
+        self.assertEqual(route(None, False), {})
+
+    def test_the_flag_is_not_searched(self):
+        with TemporaryDirectory() as tmp:
+            store = MetadataStore(Path(tmp) / "m.json")
+            store.set_fields(ROM, {"rom_hack": "1", "base_game": "FireRed"})
+            self.assertEqual(store.search_text(ROM), "firered")
 
     def test_a_rating_is_one_to_five_or_nothing(self):
         for value in ("1", "5", " 3 "):
