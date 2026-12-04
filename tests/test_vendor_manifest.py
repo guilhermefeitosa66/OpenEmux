@@ -137,6 +137,9 @@ class ArchitectureTests(unittest.TestCase):
 
         with unittest.mock.patch.object(script.sys, "platform", "win32"):
             self.assertEqual(script.default_artifact_name(), "win64")
+        # One universal bundle, whichever Mac.
+        with unittest.mock.patch.object(script.sys, "platform", "darwin"):
+            self.assertEqual(script.default_artifact_name(), "macos-universal")
 
 
 class CacheNamingTests(unittest.TestCase):

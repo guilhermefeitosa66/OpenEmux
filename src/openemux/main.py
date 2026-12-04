@@ -15,7 +15,7 @@ from openemux.core.paths import (
     migrate_legacy_config_dir,
     portable_root,
 )
-from openemux.core.platform import IS_WINDOWS
+from openemux.core.platform import IS_MACOS, IS_WINDOWS
 from openemux.core.portable import apply_portable_environment
 from openemux.core.startup_logging import append_startup_error, configure_startup_logging
 
@@ -38,7 +38,9 @@ def _ensure_gtk_typelibs():
     shipped bundle, where the launcher sets GI_TYPELIB_PATH), and every path
     probed below is meaningless.
     """
-    if IS_WINDOWS or is_running_in_appimage():
+    # macOS: Homebrew's (or the bundle's) GObject-introspection already knows
+    # its own typelib directory.
+    if IS_WINDOWS or IS_MACOS or is_running_in_appimage():
         return
 
     system_dirs = [
@@ -381,8 +383,8 @@ def _remove_generated_desktop_entry():
 def _ensure_desktop_integration():
     # freedesktop .desktop entries mean nothing on Windows, and a Start Menu
     # shortcut is the installer's job -- an app run from a source checkout has
-    # no business writing one.
-    if IS_WINDOWS:
+    # no business writing one. The same holds for a macOS .app bundle.
+    if IS_WINDOWS or IS_MACOS:
         return
 
     project_root = get_project_root()

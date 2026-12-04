@@ -58,6 +58,7 @@ vendors/snes9x/gtk/build/
 vendors/RetroArch-Win64/
 vendors/RetroArch-Linux-x86_64/
 vendors/RetroArch-Linux-aarch64/
+vendors/RetroArch-macOS/
 vendors/.cache/
 vendors/*.7z
 vendors/*.AppImage

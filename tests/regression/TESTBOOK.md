@@ -22699,3 +22699,67 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `test_every_job_has_a_time_limit`, `test_apt_is_bounded_and_retried`,
   `test_the_windows_log_drops_only_the_gi_events_warning`,
   `test_the_legs_that_can_print_their_slowest_tests_do`, `test_the_required_checks_keep_their_names`).
+
+### RT-1416 — OpenEmux runs from source on macOS with native cores
+- **Area:** Developer tooling & docs
+- **Mode:** MANUAL
+- **Preconditions:** a Mac with Homebrew; a fresh checkout; no `~/.openemux` (or run with a
+  throwaway `HOME`).
+- **Steps:**
+  1. Run `make bootstrap`, then `make run`.
+  2. Let the first-boot screen finish; in a console with a ROM, right-click a game and choose
+     "Show in Files".
+  3. Run `file ~/.config/retroarch/cores/*_libretro.dylib | head -3`.
+- **Expected:** 1: the library window opens. 2: Finder opens with the ROM selected. 3: the cores
+  are `Mach-O 64-bit dynamically linked shared library` for this Mac's architecture; no
+  `*_libretro.so` (ELF) was downloaded.
+- **Check:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_platform
+  tests.test_architecture tests.test_gtk_display` passes on the Mac; suite files
+  `tests/test_platform.py` (`MacOSTests`), `tests/test_window.py`
+  (`test_on_macos_finder_reveals_the_file`).
+- **Restore:** remove the throwaway `HOME`.
+
+### RT-1417 — The macOS .dmg installs and opens on a Mac without Homebrew
+- **Area:** Packaging
+- **Mode:** MANUAL
+- **Preconditions:** an Apple Silicon Mac on the release's minimum macOS (14 for a release build),
+  ideally without Homebrew; `OpenEmux-<version>-macos-arm64.dmg` from the release or from `make
+  dmg`; `RetroArch.app` in Applications unless the `.dmg` bundles one.
+- **Steps:**
+  1. Open the `.dmg`; drag "OpenEmux" onto "Applications".
+  2. Open OpenEmux from Applications; when macOS refuses it, open System Settings → Privacy &
+     Security and click "Open Anyway".
+  3. Let the first boot finish; play a game; connect a gamepad and remap one button in
+     Preferences → Input.
+  4. In Preferences → AI Agents, read the setup command.
+  5. Turn on "Start games in fullscreen"; start a game with an intro that moves on its own, click
+     its window, and touch nothing for ten seconds.
+- **Expected:** 1: the window shows "OpenEmux" and an "Applications" shortcut. 2: after "Open
+  Anyway" the library opens, with the OpenEmux icon in the Dock. 3: cover art shows (WebP), the
+  game starts in RetroArch, and the pad's press is captured. 4: the command names
+  `/Applications/OpenEmux.app/Contents/MacOS/OpenEmux --mcp`. 5: the game keeps playing, and the
+  RetroArch log (`~/.openemux/runtime/retroarch_*.log`) shows `[GLCore]`, not Metal, which
+  freezes in fullscreen until a key or the mouse moves.
+- **Check:** `MANUAL`; the pieces under it: suite files `tests/test_mcp_launch.py`
+  (`test_the_macos_app_is_recognised_by_its_hook`), `tests/test_video_driver.py`
+  (`test_auto_names_glcore`), `tests/test_gamepad_sdl.py`
+  (`test_a_frozen_app_tries_its_own_copy_first`), `tests/test_ci_workflows.py`
+  (`test_only_the_attach_job_can_write_to_the_release`).
+- **Restore:** drag OpenEmux from Applications to the Bin; remove `~/.openemux`.
+
+### RT-1418 — On macOS the menu shortcuts use Command
+- **Area:** Input
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux running on a Mac (from source or the `.dmg`).
+- **Steps:**
+  1. Press Command+F; press Escape.
+  2. Open the main menu ▸ "Keyboard Shortcuts".
+  3. Press Control+Q; then press Command+Q.
+- **Expected:** 1: the search bar opens and closes. 2: "Search", "Preferences", "Quit", "Import",
+  zoom, "Favorite" and "Select all" show ⌘, not ⌃; "Select or clear the focused game" still shows
+  Ctrl+Space. 3: Control+Q does nothing; Command+Q quits. On Linux and Windows the same shortcuts
+  stay on Ctrl.
+- **Check:** `MANUAL` on a Mac; suite file `tests/test_window.py`
+  (`test_on_macos_the_primary_key_is_command`, `test_the_menu_shortcuts_use_the_platform_primary_key`).
+- **Restore:** start OpenEmux again.
+

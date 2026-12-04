@@ -44,22 +44,22 @@ class PackagesWorkflowTests(unittest.TestCase):
         self.assertIn("aur", formats)
         formats.discard("aur")
         self.assertEqual(
-            formats, {"appimage", "deb", "rpm", "arch", "flatpak", "windows"}
+            formats, {"appimage", "deb", "rpm", "arch", "flatpak", "windows", "macos"}
         )
         for fmt in sorted(formats):
             with self.subTest(format=fmt):
                 self.assertIn(f'"{fmt}"', self.text)
 
-    def _plan(self, event, choice=""):
+    def _plan(self, event, choice="", release_tag=""):
         """Run the plan step's own script, the way the workflow runs it."""
         import json
         import subprocess
         import textwrap
 
-        marker = 'python3 - "$EVENT" "$CHOICE" <<\'PY\' >> "$GITHUB_OUTPUT"\n'
+        marker = 'python3 - "$EVENT" "$CHOICE" "$RELEASE_TAG" <<\'PY\' >> "$GITHUB_OUTPUT"\n'
         body = self.text.split(marker)[1].split("\n          PY\n")[0]
         result = subprocess.run(
-            ["python3", "-c", textwrap.dedent(body), event, choice],
+            ["python3", "-c", textwrap.dedent(body), event, choice, release_tag],
             capture_output=True, text=True, check=True,
         )
         line = next(l for l in result.stdout.splitlines() if l.startswith("jobs="))
@@ -85,8 +85,34 @@ class PackagesWorkflowTests(unittest.TestCase):
             # nothing cross-builds a Windows bundle from ARM.
             ("arch", "x86_64"),
             ("windows", "x86_64"),
+            # Apple Silicon only.
+            ("macos", "aarch64"),
         ]))
         self.assertIn("schedule", self.text)
+
+    def test_the_macos_app_is_built_on_the_oldest_apple_silicon_runner(self):
+        # The Homebrew bottles it is made of set the oldest macOS it runs on.
+        self.assertEqual(self._plan("workflow_dispatch", "macos"), [("macos", "aarch64")])
+        self.assertIn('"runs-on": "macos-14"', self.text)
+        self.assertNotIn(("macos", "aarch64"), self._plan("pull_request"))
+
+    def test_attaching_to_a_release_builds_the_macos_app_alone(self):
+        self.assertEqual(
+            self._plan("workflow_dispatch", "all", release_tag="v9.9.9"), [("macos", "aarch64")]
+        )
+
+    def test_only_the_attach_job_can_write_to_the_release(self):
+        self.assertEqual(self.data["permissions"], {"contents": "read"})
+        self.assertNotIn("permissions", self.data["jobs"]["build"])
+        attach = self.data["jobs"]["attach-macos"]
+        self.assertEqual(attach["permissions"], {"contents": "write"})
+        self.assertEqual(attach["needs"], "build")
+        run = "\n".join(str(step.get("run", "")) for step in attach["steps"])
+        # The .dmg goes up with a SHA256SUMS that lists it once, re-run or not.
+        self.assertIn("gh release upload", run)
+        self.assertIn("SHA256SUMS", run)
+        self.assertIn("--clobber", run)
+        self.assertIn("grep -v", run)
 
     def test_there_is_no_windows_bundle_for_arm(self):
         # Out of scope in the issue, and nothing cross-builds one from ARM.

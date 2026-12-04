@@ -52,14 +52,18 @@ DESKTOP_NOTE = (
 def on_developer_desktop(env=None, platform=None):
     """True when a widget built now would land on somebody's real screen.
 
-    Linux only: Windows and macOS have no Xvfb to send the run to instead, and
-    their behaviour is left as it was.
+    On macOS always, unless opted in: there is no private display to use.
+    Windows is left as it was.
     """
     env = os.environ if env is None else env
     platform = sys.platform if platform is None else platform
-    if not platform.startswith("linux"):
-        return False
     if env.get(OPT_IN) == "1" or env.get(PRIVATE_DISPLAY) == "1":
+        return False
+    if platform == "darwin":
+        # A macOS GUI session has no session variables to look for and no
+        # Xvfb to send the run to: any window drawn there is on the screen.
+        return True
+    if not platform.startswith("linux"):
         return False
     return bool(
         env.get("WAYLAND_DISPLAY")

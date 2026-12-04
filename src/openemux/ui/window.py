@@ -48,7 +48,7 @@ from openemux.core.library_view import (
     zoom_percent,
     zoom_step,
 )
-from openemux.core.platform import IS_WINDOWS
+from openemux.core.platform import IS_MACOS, IS_WINDOWS
 from openemux.core import save_states
 from openemux.core.play_history import PlayHistory, format_play_time
 from openemux.core import artwork_sources, cartridge_render
@@ -155,6 +155,16 @@ def _custom_frame_listener(window_ref):
 
     return listener
 
+
+
+def platform_accel(accel):
+    """``accel`` with ``<Primary>`` spelled as this platform's primary modifier.
+
+    GTK parses ``<Primary>`` as Control everywhere, macOS included, where the
+    primary modifier is Command -- ``<Meta>`` to GTK. Without this, Control+Q
+    would quit on a Mac and Command+Q would not.
+    """
+    return accel.replace("<Primary>", "<Meta>") if IS_MACOS else accel
 
 class OpenEmuxWindow(Adw.ApplicationWindow):
     def __init__(self, application, **kwargs):
@@ -1998,42 +2008,44 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _install_actions(self):
         # Plain-key accels (Delete, F2, F5) are safe next to the search entry:
         # a focused entry consumes the key press before window accels run.
+        # Written <Primary> and registered through platform_accel(), which
+        # makes it Command on macOS.
         for name, handler, accels in (
             ("welcome", lambda *_: self._open_welcome(), None),
-            ("preferences", lambda *_: self._open_preferences(), ["<Ctrl>comma"]),
-            ("shortcuts", lambda *_: self._show_shortcuts(), ["<Ctrl>question"]),
+            ("preferences", lambda *_: self._open_preferences(), ["<Primary>comma"]),
+            ("shortcuts", lambda *_: self._show_shortcuts(), ["<Primary>question"]),
             ("about", lambda *_: self._show_about(), None),
             ("report-bug", lambda *_: self.show_bug_report(), None),
             ("receive-games", lambda *_: self.receive_games(), None),
             ("join-game", lambda *_: self.join_game(), None),
-            ("search", lambda *_: self._toggle_search(), ["<Ctrl>f"]),
-            ("rescan", lambda *_: self._on_refresh_clicked(None), ["F5", "<Ctrl>r"]),
-            ("import", lambda *_: self.imports.open_picker(), ["<Ctrl>o"]),
-            ("sync-covers", lambda *_: self._sync_covers_for_current_scope(), ["<Ctrl><Shift>s"]),
+            ("search", lambda *_: self._toggle_search(), ["<Primary>f"]),
+            ("rescan", lambda *_: self._on_refresh_clicked(None), ["F5", "<Primary>r"]),
+            ("import", lambda *_: self.imports.open_picker(), ["<Primary>o"]),
+            ("sync-covers", lambda *_: self._sync_covers_for_current_scope(), ["<Primary><Shift>s"]),
             ("delete-rom", lambda *_: self._delete_selected_or_focused(), ["Delete"]),
-            ("select-all", lambda *_: self._select_all_visible(), ["<Ctrl>a"]),
-            ("select-none", lambda *_: self._clear_selection(), ["<Ctrl><Shift>a"]),
+            ("select-all", lambda *_: self._select_all_visible(), ["<Primary>a"]),
+            ("select-none", lambda *_: self._clear_selection(), ["<Primary><Shift>a"]),
             ("rename-rom", lambda *_: self._rename_focused_rom(), ["F2"]),
-            ("toggle-favorite", lambda *_: self._favorite_focused_rom(), ["<Ctrl>d"]),
+            ("toggle-favorite", lambda *_: self._favorite_focused_rom(), ["<Primary>d"]),
             ("focus-pane", lambda *_: self.navigation.toggle_pane_focus(), ["F6"]),
             # Both the main-row and keypad forms: on many layouts Ctrl+"+"
             # arrives as Ctrl+= (no shift), which is why that one is listed too.
-            ("zoom-in", lambda *_: self._step_zoom(1), ["<Ctrl>plus", "<Ctrl>equal", "<Ctrl>KP_Add"]),
-            ("zoom-out", lambda *_: self._step_zoom(-1), ["<Ctrl>minus", "<Ctrl>KP_Subtract"]),
-            ("zoom-reset", lambda *_: self._apply_zoom(DEFAULT_ZOOM), ["<Ctrl>0"]),
+            ("zoom-in", lambda *_: self._step_zoom(1), ["<Primary>plus", "<Primary>equal", "<Primary>KP_Add"]),
+            ("zoom-out", lambda *_: self._step_zoom(-1), ["<Primary>minus", "<Primary>KP_Subtract"]),
+            ("zoom-reset", lambda *_: self._apply_zoom(DEFAULT_ZOOM), ["<Primary>0"]),
             # Big Picture (issue 914): the couch layout. F11 is handled in
             # the capture phase (_on_big_picture_key), not as an accel: with
             # both, one press toggled twice. The Guide button, the header
             # button and the main menu reach the same action.
             ("big-picture", lambda *_: self.toggle_big_picture(), None),
-            ("quit", lambda *_: self.get_application().quit(), ["<Ctrl>q"]),
+            ("quit", lambda *_: self.get_application().quit(), ["<Primary>q"]),
         ):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", handler)
             self.add_action(action)
             app = self.get_application()
             if accels and app is not None:
-                app.set_accels_for_action(f"win.{name}", accels)
+                app.set_accels_for_action(f"win.{name}", [platform_accel(a) for a in accels])
 
         # Stateful, so the header menu draws the current layout as the selected
         # radio entry instead of three identical rows.
@@ -2423,22 +2435,22 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # documents them live, in context.
         groups = (
             ("shortcuts.group.general", (
-                ("<Ctrl>f", "shortcuts.search"),
+                ("<Primary>f", "shortcuts.search"),
                 ("F11", "shortcuts.big_picture"),
-                ("<Ctrl>comma", "shortcuts.preferences"),
-                ("<Ctrl>q", "shortcuts.quit"),
+                ("<Primary>comma", "shortcuts.preferences"),
+                ("<Primary>q", "shortcuts.quit"),
             )),
             ("shortcuts.group.library", (
                 ("F5", "shortcuts.rescan"),
-                ("<Ctrl>o", "shortcuts.import"),
-                ("<Ctrl><Shift>s", "shortcuts.sync_covers"),
+                ("<Primary>o", "shortcuts.import"),
+                ("<Primary><Shift>s", "shortcuts.sync_covers"),
                 ("Tab", "shortcuts.focus_pane"),
                 ("F6", "shortcuts.focus_pane"),
                 ("Right", "shortcuts.enter_grid"),
                 ("BackSpace", "shortcuts.back_to_sidebar"),
-                ("<Ctrl>plus", "shortcuts.zoom_in"),
-                ("<Ctrl>minus", "shortcuts.zoom_out"),
-                ("<Ctrl>0", "shortcuts.zoom_reset"),
+                ("<Primary>plus", "shortcuts.zoom_in"),
+                ("<Primary>minus", "shortcuts.zoom_out"),
+                ("<Primary>0", "shortcuts.zoom_reset"),
                 (Gtk.ShortcutType.GESTURE, "shortcuts.zoom_wheel"),
                 (Gtk.ShortcutType.GESTURE_STRETCH, "shortcuts.zoom_in"),
                 (Gtk.ShortcutType.GESTURE_PINCH, "shortcuts.zoom_out"),
@@ -2447,11 +2459,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 ("Return", "shortcuts.open_rom"),
                 ("<Alt>Return", "shortcuts.details"),
                 ("Menu", "shortcuts.context_menu"),
-                ("<Ctrl>d", "shortcuts.favorite"),
+                ("<Primary>d", "shortcuts.favorite"),
                 ("F2", "shortcuts.rename"),
                 ("Delete", "shortcuts.delete"),
-                ("<Ctrl>a", "shortcuts.select_all"),
-                ("<Ctrl><Shift>a", "shortcuts.select_none"),
+                ("<Primary>a", "shortcuts.select_all"),
+                ("<Primary><Shift>a", "shortcuts.select_none"),
                 ("<Shift>Up", "shortcuts.select_range"),
                 ("<Ctrl>space", "shortcuts.select_toggle"),
             )),
@@ -2461,7 +2473,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             group = Gtk.ShortcutsGroup(title=self.t(group_key))
             for accel, key in entries:
                 if isinstance(accel, str):
-                    shortcut = Gtk.ShortcutsShortcut(accelerator=accel, title=self.t(key))
+                    shortcut = Gtk.ShortcutsShortcut(accelerator=platform_accel(accel), title=self.t(key))
                 else:
                     # A mouse or touchpad gesture rather than keys (issue 1045).
                     shortcut = Gtk.ShortcutsShortcut(shortcut_type=accel, title=self.t(key))
@@ -3240,6 +3252,17 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 return
             except OSError as exc:
                 logger.info("explorer /select failed (%s); opening parent folder", exc)
+            self._open_path_in_file_manager(path.parent)
+            return
+
+        if IS_MACOS:
+            # Finder's own "reveal": no session bus on macOS either.
+            try:
+                subprocess.Popen(["open", "-R", str(path)])
+                logger.info("reveal in finder: path=%s", path)
+                return
+            except OSError as exc:
+                logger.info("open -R failed (%s); opening parent folder", exc)
             self._open_path_in_file_manager(path.parent)
             return
 
