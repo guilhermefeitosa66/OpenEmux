@@ -354,6 +354,97 @@ class TestsWorkflowTests(unittest.TestCase):
         self.assertIn("scripts/smoke_start.py", run)
         self.assertTrue((REPO_ROOT / "scripts/smoke_start.py").exists())
 
+    # Issue 1093: bounded jobs, a bounded apt, a readable Windows log and a
+    # slowest-tests table.
+
+    def _steps(self):
+        for job_id, job in self.data["jobs"].items():
+            for step in job.get("steps", []):
+                yield job_id, step
+
+    def test_every_job_has_a_time_limit(self):
+        # Without one a stuck step holds the runner, and the pull request's
+        # required check, for GitHub's six-hour default.
+        for job_id, job in self.data["jobs"].items():
+            with self.subTest(job=job_id):
+                limit = job.get("timeout-minutes")
+                self.assertIsInstance(limit, int)
+                self.assertGreater(limit, 0)
+                self.assertLessEqual(limit, 60)
+
+    def test_apt_is_bounded_and_retried(self):
+        # A trickling mirror once held the install for 31 min. Every step that
+        # reaches apt has a limit of its own, kills an attempt that runs past
+        # it and tries again.
+        apt_steps = [
+            (job_id, step) for job_id, step in self._steps()
+            if re.search(r"install-sys-deps|apt(-get)? ", str(step.get("run", "")))
+        ]
+        self.assertEqual(
+            sorted(job_id for job_id, _ in apt_steps), ["smoke", "unittest"],
+            "apt runs where it was not expected, or not where it was",
+        )
+        for job_id, step in apt_steps:
+            with self.subTest(job=job_id):
+                run = step["run"]
+                self.assertIsInstance(step.get("timeout-minutes"), int)
+                self.assertIn("for attempt in 1 2 3; do", run)
+                self.assertRegex(run, r"timeout (--kill-after=\S+ )?\d+ make install-sys-deps")
+                self.assertIn("dpkg --configure -a", run)
+                self.assertIn("Acquire::Retries", run)
+                self.assertIn("Acquire::http::Timeout", run)
+                self.assertTrue(run.rstrip().endswith("exit 1"),
+                                "running out of attempts must fail the step")
+
+    def test_the_windows_log_drops_only_the_gi_events_warning(self):
+        # PyGObject's gi/events.py printed the same DeprecationWarning ~20,000
+        # times. `default` keeps every other warning, as unittest would do on
+        # its own without PYTHONWARNINGS.
+        step = next(
+            step for step in self.data["jobs"]["windows"]["steps"]
+            if "unittest discover" in str(step.get("run", ""))
+        )
+        filters = step["env"]["PYTHONWARNINGS"].split(",")
+        self.assertEqual(filters[0], "default")
+        self.assertIn("ignore::DeprecationWarning:gi.events", filters)
+        self.assertNotIn("ignore::DeprecationWarning", filters,
+                         "every DeprecationWarning would go, not just that one")
+
+    def test_the_legs_that_can_print_their_slowest_tests_do(self):
+        windows = " ".join(
+            str(step.get("run", "")) for step in self.data["jobs"]["windows"]["steps"]
+        )
+        self.assertIn("--durations 25", windows)
+        linux = next(
+            step["run"] for step in self.data["jobs"]["unittest"]["steps"]
+            if "coverage run" in str(step.get("run", ""))
+        )
+        # unittest has --durations from 3.12 on; 3.10 and 3.11 reject it, so
+        # the flag is decided from the interpreter, not passed to every leg.
+        self.assertIn("sys.version_info < (3, 12)", linux)
+        self.assertIn('durations="--durations 25"', linux)
+        self.assertIn("-m unittest -v $durations", linux)
+
+    def test_the_required_checks_keep_their_names(self):
+        # The ruleset on develop and main lists these by name; a renamed job
+        # reports under a new name and every pull request waits forever for
+        # the old one. ("Static analysis & dependency audit" is security.yml's.)
+        jobs = self.data["jobs"]
+        names = {jobs[job_id]["name"] for job_id in ("lint", "windows", "smoke")}
+        names |= {
+            jobs["unittest"]["name"].replace("${{ matrix.python-version }}", version)
+            for version in jobs["unittest"]["strategy"]["matrix"]["python-version"]
+        }
+        self.assertEqual(names, {
+            "Lint",
+            "Unit tests (Python 3.10)",
+            "Unit tests (Python 3.11)",
+            "Unit tests (Python 3.12)",
+            "Unit tests (Python 3.13)",
+            "Unit tests (Windows / MSYS2)",
+            "Headless start-up",
+        })
+
 
 class SmokeScriptTests(unittest.TestCase):
     """The script is CI's only guard on start-up; a few properties are load-bearing."""
