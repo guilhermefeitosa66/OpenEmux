@@ -22688,14 +22688,38 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Expected:** every job has `timeout-minutes`. The apt install of the "Unit tests (Python …)" and
   "Headless start-up" jobs has a step limit, three attempts of at most 5 min each, and repairs a
   half-done install (`dpkg --configure -a`) before trying again; a slow mirror no longer holds a
-  job for half an hour (issue 1093). In a Linux log each of the two `unittest` runs (the rest of
-  the suite, then the window tests) ends with its own "Slowest test durations" table of 25 tests,
-  so there are two; the Windows log ends with one. The flag follows the interpreter of `.venv`
-  (`unittest` has it from 3.12): a venv older than 3.12 runs without it. Today every Linux leg's
+  job for half an hour (issue 1093). Every shard of the run (issue 1094) ends with its own
+  "Slowest test durations" table of 25 tests, so a log has one per shard, on Linux and on Windows.
+  Each shard decides from its interpreter (`unittest` has the flag from 3.12;
+  `tests/run_shard.py` leaves it out on older ones). Today every Linux leg's
   venv comes from the image's `/usr/bin/python3` (3.14), so all four print it. The
   Windows log has no `gi/events.py … DeprecationWarning` lines, while other warnings still show.
   The required checks keep their names.
 - **Check:** suite file `tests/test_ci_workflows.py` (`TestsWorkflowTests`:
   `test_every_job_has_a_time_limit`, `test_apt_is_bounded_and_retried`,
   `test_the_windows_log_drops_only_the_gi_events_warning`,
-  `test_the_legs_that_can_print_their_slowest_tests_do`, `test_the_required_checks_keep_their_names`).
+  `test_the_legs_that_can_print_their_slowest_tests_do`, `test_the_required_checks_keep_their_names`),
+  `tests/test_run_shard.py` (`test_the_slowest_tests_where_unittest_can_say`).
+
+## The sharded test runner (issue 1094)
+
+### RT-1416 — The suite runs in parallel shards, each off the developer's screen
+- **Area:** Developer tooling & docs
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a checkout or worktree; for steps 1 to 4, its devbox (`make devbox-up`).
+- **Steps:** As a developer: run `make devbox-tests`; then `make devbox-tests CMD=tests.test_grid`;
+  then `make devbox-tests CMD=--coverage`; then touch a core module (say
+  `src/openemux/core/scanner.py`) and run `make devbox-tests CMD=--affected`; finally, on the host
+  with Xvfb installed, `make test`.
+- **Expected:** the whole suite ends in about two minutes with a summary of one line per shard
+  (tests, failures, time, peak memory, none over 4 GB) and a total "Ran N tests ... -- OK" that is
+  not lower than `develop`'s. The single module runs alone. `--coverage` prints one combined
+  report at 100%. `--affected` names the test modules it picked (the ones that import the
+  changed module) and runs only those. On the host no window appears on the desktop; without
+  Xvfb the run says what to install and the widget tests skip. A module that took more than 15 s
+  is spread across shards by test class. The test-run durability switch never reaches the app:
+  only `tests/run_shard.py` installs it.
+- **Check:** suite files `tests/test_run_tests_launcher.py` (`RunnerTests`, `SpreadTests`,
+  `AffectedTests`, `WiringTests`), `tests/test_run_shard.py` (`FastIoTests`, `MainTests`),
+  `tests/test_atomic_write.py` (`TheWriteReachesTheDiskTests`), `tests/test_ci_workflows.py`
+  (`test_the_linux_suite_runs_sharded_under_coverage`).
