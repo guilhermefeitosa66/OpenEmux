@@ -340,6 +340,20 @@ def supports_custom_color(console, assets_dir=None) -> bool:
     return rsvg_available() and custom_frame_sources(console, assets_dir) is not None
 
 
+def can_wear(console, color_id, assets_dir=None) -> bool:
+    """Whether a game on ``console`` can wear ``color_id`` (issue 1087).
+
+    ``None`` (back to the console's shell) always can. A named color needs
+    its shell on disk for that console, a custom one a console custom shells
+    can be made for. A bulk change of many consoles' games skips the rest.
+    """
+    if color_id is None:
+        return True
+    if is_custom_color(color_id):
+        return supports_custom_color(console, assets_dir)
+    return normalize_color_id(color_id) in frame_colors_for(console, assets_dir)
+
+
 def custom_frame_for(
     console, color_hex, assets_dir=None, frames_dir=None, generate=True
 ) -> Path | None:

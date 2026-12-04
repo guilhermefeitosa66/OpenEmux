@@ -3407,9 +3407,23 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         for grid in self.pages.grids():
             grid.refresh_rom_frame(rom)
 
-    def open_cartridge_color_dialog(self, rom):
-        """The Custom Color dialog for one game's shell (issue 983)."""
-        return open_cartridge_color_dialog(self, rom)
+    def set_rom_cartridge_colors(self, roms, color_id):
+        """One shell color for many games (issue 1087); returns how many took it.
+
+        A game whose console has no shell in that color keeps its own: a
+        multi-selection may span consoles (Favorites, a collection).
+        """
+        applied = 0
+        for rom in roms:
+            if cartridge_render.can_wear(rom["console"], color_id):
+                self.set_rom_cartridge_color(rom, color_id)
+                applied += 1
+        return applied
+
+    def open_cartridge_color_dialog(self, rom, targets=None):
+        """The Custom Color dialog for one game's shell (issue 983), or for
+        every game of ``targets`` (issue 1087)."""
+        return open_cartridge_color_dialog(self, rom, targets=targets)
 
     def confirm_sync_rom_artwork(self, rom, art_kind, parent=None, on_finished=None):
         """Sync one game's art, asking first when it would replace art the
@@ -3657,6 +3671,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         toast = Adw.Toast(title=self.t(toast_key, name=rom["name"]))
         toast.set_timeout(3)
         self.add_toast(toast)
+        self.after_favorites_changed()
+        return is_now_favorite
+
+    def after_favorites_changed(self):
+        """The favorites changed: their page, the sidebar row and Big Picture follow."""
         if self.current_console == FAVORITES_ID:
             self.pages.ensure_favorites_loaded()
         elif self.pages.grid_for(FAVORITES_ID) is not None:
@@ -3665,7 +3684,6 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # out -- unless the user is standing on the page (issue #382).
         self.sidebar.sync_favorites_row()
         self._notify_big_picture_library()
-        return is_now_favorite
 
     def _choose_cover_for_rom(self, rom, on_done=None, kind=COVER_ART):
         title_key = "dialog.label.choose.title" if kind == LABEL_ART else "dialog.cover.choose.title"

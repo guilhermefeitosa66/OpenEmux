@@ -75,11 +75,14 @@ def _spawn(target):
 
 
 class CartridgeColorDialog(Adw.Dialog):
-    def __init__(self, win, rom, spawn=None):
+    def __init__(self, win, rom, spawn=None, targets=None):
         super().__init__()
         self.win = win
         self.t = win.t
         self.rom = rom
+        #: Every game the color goes to: ``rom`` alone, or the selection it
+        #: was opened from (issue 1087). ``rom`` is the one previewed.
+        self.targets = list(targets) if targets else [rom]
         self._spawn = spawn or _spawn
         self._preview_busy = False
         self._preview_color = None
@@ -258,11 +261,15 @@ class CartridgeColorDialog(Adw.Dialog):
         self.error_label.set_visible(False)
         color = self.color
         console = self.rom["console"]
+        others = sorted({r["console"] for r in self.targets} - {console})
 
         def work():
-            # The full-size shell, generated here rather than on the first
-            # card draw, which runs on the main thread.
+            # The full-size shells, generated here rather than on the first
+            # card draw, which runs on the main thread: the previewed game's
+            # console decides, the selection's other consoles come along.
             made = cartridge_render.custom_frame_for(console, color)
+            for other in others:
+                cartridge_render.custom_frame_for(other, color)
             GLib.idle_add(self._applied, color, made is not None)
 
         self._spawn(work)
@@ -280,12 +287,15 @@ class CartridgeColorDialog(Adw.Dialog):
         # saved, so one the user removed from "Saved" stays removed when a
         # game that wears it is set to it again from a menu.
         self.win.config_manager.cartridge_colors.remember_color(color)
-        self.win.set_rom_cartridge_color(self.rom, color)
+        if len(self.targets) > 1:
+            self.win.set_rom_cartridge_colors(self.targets, color)
+        else:
+            self.win.set_rom_cartridge_color(self.rom, color)
         self.close()
         return GLib.SOURCE_REMOVE
 
 
-def open_cartridge_color_dialog(win, rom, spawn=None):
-    dialog = CartridgeColorDialog(win, rom, spawn=spawn)
+def open_cartridge_color_dialog(win, rom, spawn=None, targets=None):
+    dialog = CartridgeColorDialog(win, rom, spawn=spawn, targets=targets)
     dialog.present(win)
     return dialog

@@ -196,6 +196,23 @@ class ApplyTests(_DialogCase):
         set_color.assert_called_once_with(self.game, "#2e7dd1")
         close.assert_called_once()
 
+    def test_a_selection_gets_the_color_and_every_console_its_shell(self):
+        # Issue 1087: opened from a multi-selection's menu.
+        other = self.rom("FC")
+        dialog = CartridgeColorDialog(self.win, self.game, spawn=_now, targets=[self.game, other])
+        self.addCleanup(dialog.force_close)
+        self.pump()
+        dialog.hex_entry.set_text("#2e7dd1")
+        with mock.patch.object(dialog_module.cartridge_render, "custom_frame_for") as make, \
+                mock.patch.object(self.win, "set_rom_cartridge_colors") as set_colors, \
+                mock.patch.object(dialog, "close"):
+            dialog.apply_button.emit("clicked")
+            self.pump()
+        self.assertEqual(
+            make.call_args_list, [mock.call("SFC", "#2e7dd1"), mock.call("FC", "#2e7dd1")]
+        )
+        set_colors.assert_called_once_with([self.game, other], "#2e7dd1")
+
     def test_a_shell_that_cannot_be_made_is_not_stored(self):
         dialog = self.dialog()
         with mock.patch.object(dialog_module.cartridge_render, "custom_frame_for", return_value=None), \
