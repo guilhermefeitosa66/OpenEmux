@@ -22719,3 +22719,25 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   (`test_on_macos_finder_reveals_the_file`).
 - **Restore:** remove the throwaway `HOME`.
 
+### RT-1417 — The macOS .dmg installs and opens on a Mac without Homebrew
+- **Area:** Packaging
+- **Mode:** MANUAL
+- **Preconditions:** an Apple Silicon Mac on the release's minimum macOS (14 for a release build),
+  ideally without Homebrew; `OpenEmux-<version>-macos-arm64.dmg` from the release or from `make
+  dmg`; `RetroArch.app` in Applications unless the `.dmg` bundles one.
+- **Steps:**
+  1. Open the `.dmg`; drag "OpenEmux" onto "Applications".
+  2. Open OpenEmux from Applications; when macOS refuses it, open System Settings → Privacy &
+     Security and click "Open Anyway".
+  3. Let the first boot finish; play a game; connect a gamepad and remap one button in
+     Preferences → Input.
+  4. In Preferences → AI Agents, read the setup command.
+- **Expected:** 1: the window shows "OpenEmux" and an "Applications" shortcut. 2: after "Open
+  Anyway" the library opens, with the OpenEmux icon in the Dock. 3: cover art shows (WebP), the
+  game starts in RetroArch, and the pad's press is captured. 4: the command names
+  `/Applications/OpenEmux.app/Contents/MacOS/OpenEmux --mcp`.
+- **Check:** `MANUAL`; the pieces under it: suite files `tests/test_mcp_launch.py`
+  (`test_the_macos_app_is_recognised_by_its_hook`), `tests/test_gamepad_sdl.py`
+  (`test_a_frozen_app_tries_its_own_copy_first`), `tests/test_ci_workflows.py`
+  (`test_only_the_attach_job_can_write_to_the_release`).
+- **Restore:** drag OpenEmux from Applications to the Bin; remove `~/.openemux`.

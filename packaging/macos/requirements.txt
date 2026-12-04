@@ -1,0 +1,4 @@
+# Build tools for the macOS app (packaging/macos/build.sh), pinned. The app's own
+# dependencies come from requirements.lock; GTK, PyGObject and pycairo from Homebrew.
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.10

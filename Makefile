@@ -56,7 +56,7 @@ PIP := $(PYTHON) -m pip
 
 .PHONY: all setup setup-dev venv dev-ready run test coverage smoke lint icons name-db clean install-sys-deps bootstrap check-retroarch lock-deps
 .PHONY: install-sys-deps-windows install-sys-deps-macos vendor-retroarch vendor-retroarch-win64 verify-vendors
-.PHONY: appimage appimage-clean deb rpm flatpak windows windows-clean checksums packages packages-clean aur-git aur-release aur-publish
+.PHONY: appimage appimage-clean deb rpm flatpak windows windows-clean dmg dmg-clean checksums packages packages-clean aur-git aur-release aur-publish
 .PHONY: distrobox-install testenv-matrix testenv-list testenv-status testenv-rm-all
 .PHONY: ubuntu-x11 ubuntu-wayland debian-x11 debian-wayland fedora-x11 fedora-wayland
 .PHONY: devbox devbox-up devbox-app devbox-shot devbox-xdo devbox-res devbox-rec
@@ -345,6 +345,17 @@ flatpak:
 windows: vendor-retroarch-win64
 	./packaging/build.sh windows
 
+# The Apple Silicon app and disk image, on a Mac. Not part of `packages`, which
+# runs in Docker on Linux: the release .dmg is built and attached by the Packages
+# workflow on a macOS runner (`release_tag`); see packaging/macos/build.sh.
+dmg:
+	./packaging/build.sh macos
+
+# The build venv is kept with the rest of build/macos: rebuilding it is
+# a few minutes of pip for nothing.
+dmg-clean:
+	rm -rf build/macos/dist build/macos/work build/macos/src dist/OpenEmux-*-macos-arm64.dmg
+
 # One SHA256SUMS over every artifact in dist/, so a download can be verified
 # with `sha256sum -c SHA256SUMS`. SHA-256 rather than MD5: MD5 collisions are
 # practical, which makes it useless against a tampered file -- the one thing
@@ -372,7 +383,7 @@ windows-clean:
 	rm -rf build/win/extracted build/win/OpenEmux dist/OpenEmux-*-windows-x86_64.zip dist/OpenEmux-*-setup.exe
 
 # Remove every packaged artifact
-packages-clean: appimage-clean windows-clean
+packages-clean: appimage-clean windows-clean dmg-clean
 	rm -rf dist/*.deb dist/*.rpm dist/*.pkg.tar.* dist/*.flatpak dist/SHA256SUMS flatpak-repo build/aur
 	@# The flatpak build runs as root inside its container, so the tree it
 	@# leaves behind is root-owned and rm(1) on the host cannot touch it.

@@ -24,6 +24,7 @@ artifacts. For user-facing install instructions, see the main
   - [Fedora (`.rpm`)](#fedora-rpm)
   - [Flatpak](#flatpak)
   - [Windows (portable zip + installer)](#windows-portable-zip--installer)
+  - [macOS (.dmg, Apple Silicon)](#macos-dmg-apple-silicon)
   - [Building for ARM without an ARM machine](#building-for-arm-without-an-arm-machine)
   - [What ARM does not get](#what-arm-does-not-get)
   - [Build everything](#build-everything)
@@ -376,9 +377,9 @@ window tests and the coverage floor are checked in Linux CI. Tests that only
 make sense on a filesystem storing raw bytes (non-UTF-8 ROM names, which APFS
 refuses) are skipped with `raw_byte_names` from `tests/platform_marks.py`.
 
-Not done yet: a `.app`/`.dmg` package, CI on a macOS runner, and checking
-gamepad button numbering and RetroArch's command channel against the real
-macOS build.
+The release package is a `.dmg`: see [macOS (.dmg, Apple
+Silicon)](#macos-dmg-apple-silicon). Not checked yet against the real macOS
+RetroArch: gamepad button numbering and its command channel.
 
 ## Developing on Windows
 
@@ -770,6 +771,35 @@ that exists on no user's machine. Without the override every HTTPS request fails
 to verify, which on first boot means no cores and no cover art: the app installs
 cleanly and then cannot fetch anything. The build's phase-5 check greps the
 staged bundle for exactly that kind of baked-in build-machine path.
+
+### macOS (.dmg, Apple Silicon)
+
+```bash
+make dmg        # on an Apple Silicon Mac: dist/OpenEmux-<version>-macos-arm64.dmg
+```
+
+`packaging/macos/build.sh` (reached through `packaging/build.sh macos`) runs
+natively, not in Docker. PyInstaller turns the app plus Homebrew's GTK 4,
+libadwaita, typelibs, pixbuf loaders (WebP included), schemas, icon themes and
+SDL2/SDL3 into `OpenEmux.app`, with every dylib repointed into the bundle;
+the build tools are pinned in `packaging/macos/requirements.txt`. The
+`openemux` package ships as plain `.py` files so `Path(__file__)` lookups
+work, and a runtime hook points the project root at `Contents/Resources`, where
+a vendored `RetroArch.app` goes at the same relative path as in a checkout.
+Without one the app uses `/Applications/RetroArch.app`.
+
+- **Apple Silicon only.** Intel Macs are served by OpenEmu itself.
+- **Oldest macOS** is the one the Homebrew bottles were built for, so the
+  release is built on `macos-14` (macOS 14+). A local build carries this
+  Mac's version as its minimum and is for testing.
+- **Unsigned** apart from the ad-hoc signature Apple Silicon requires. Without
+  a Developer ID and notarization, Gatekeeper refuses the first open; users
+  allow it once in System Settings → Privacy & Security → "Open Anyway".
+- **Releases:** the Packages workflow builds it on the schedule and on
+  `targets: macos`; dispatched with `release_tag`, it builds from that tag
+  and a separate job attaches the `.dmg` to the release with a refreshed
+  `SHA256SUMS` (step 9 of [Cutting a release](#cutting-a-release)). CI builds
+  carry no ScreenScraper credential.
 
 ### Building for ARM without an ARM machine
 
@@ -1257,6 +1287,10 @@ starts from `develop` and lands on `main`.
    `gh workflow run publish.yml --repo guilhermefeitosa66/openemux-flatpak -f ref=vX.Y.Z`.
    That workflow builds the tag from step 8, which is the second place a tag on
    the wrong commit shows up — as a published Flatpak one version behind.
+   Then the macOS `.dmg`, which `make packages` cannot build:
+   `gh workflow run packages.yml -f release_tag=vX.Y.Z`. It builds from the tag
+   on a macOS runner and attaches `OpenEmux-X.Y.Z-macos-arm64.dmg` with an
+   updated `SHA256SUMS`; check that both jobs pass.
 10. Merge `main` back into `develop` and push, so the version bump is not
     stranded on the release branch.
 

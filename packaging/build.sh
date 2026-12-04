@@ -4,6 +4,10 @@
 # defined by packaging/docker/<target>.Dockerfile, so the host only needs
 # Docker, and artifacts land in dist/.
 #
+# `macos` builds natively, not in a container: the Apple Silicon .app and .dmg
+# are made of Homebrew's GTK stack and only a Mac can sign or image them
+# (packaging/macos/build.sh).
+#
 # `aur` is the odd one out: it builds the AUR's openemux-git recipe from a clone
 # of this checkout in the Arch image, and writes the files to publish to
 # build/aur/ -- never dist/, which is what a release uploads (issue #986).
@@ -17,9 +21,9 @@ set -euo pipefail
 
 TARGET="${1:-}"
 case "$TARGET" in
-  appimage|deb|rpm|arch|flatpak|windows|aur|aur-release) ;;
+  appimage|deb|rpm|arch|flatpak|windows|macos|aur|aur-release) ;;
   *)
-    echo "usage: $0 {appimage|deb|rpm|arch|flatpak|windows|aur|aur-release}" >&2
+    echo "usage: $0 {appimage|deb|rpm|arch|flatpak|windows|macos|aur|aur-release}" >&2
     exit 2
     ;;
 esac
@@ -34,6 +38,12 @@ if [ -f "$ROOT_DIR/.env" ]; then
   set -a
   . "$ROOT_DIR/.env"
   set +a
+fi
+
+if [ "$TARGET" = "macos" ]; then
+  # Stages its own copy of the sources, like every other target, so the
+  # credential check below does not apply to it.
+  exec ./packaging/macos/build.sh
 fi
 
 if ! command -v docker >/dev/null 2>&1; then
