@@ -63,7 +63,8 @@ class PatternTests(unittest.TestCase):
             self.assertEqual(str(caught.exception), ERROR_EMPTY)
 
     def test_tokens(self):
-        self.assertEqual(TOKENS[:3], ("title", "any", "subtitle"))
+        # The rating is a bulk field (issue 1082), so a pattern may read it too.
+        self.assertEqual(TOKENS[:4], ("title", "any", "rating", "subtitle"))
         self.assertNotIn("notes", TOKENS)
 
 
