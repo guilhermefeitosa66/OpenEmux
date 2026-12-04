@@ -25,6 +25,7 @@ from pathlib import Path
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.library_search import fold
 from openemux.core.paths import from_stored_path, store_path, with_stored_keys
+from openemux.core.rom_naming import is_hack_version
 from openemux.core.state_recovery import quarantine_state_file
 
 logger = logging.getLogger(__name__)
@@ -187,8 +188,12 @@ def route_hack_version(fields, hack):
     fields = dict(fields or {})
     if not (hack or fields.get("rom_hack") == "1"):
         return fields
-    version = fields.pop("version", "")
-    if version and not fields.get("hack_version"):
+    version = fields.get("version", "")
+    if not is_hack_version(version):
+        # "Rev 1" is the original game's revision even in a hack's name.
+        return fields
+    del fields["version"]
+    if not fields.get("hack_version"):
         fields["hack_version"] = version
     return fields
 

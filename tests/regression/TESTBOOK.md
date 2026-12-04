@@ -22682,6 +22682,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `test_no_color_row_where_no_console_has_shells`), `tests/test_cartridge_render.py`
   (`test_which_colors_a_console_can_wear`).
 - **Restore:** "Cancel".
+
 ### RT-1415 — The ROM hack switch shows the hack fields and takes the file name's version
 - **Area:** Game details
 - **Mode:** AUTO-UI

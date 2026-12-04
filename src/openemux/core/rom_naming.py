@@ -12,9 +12,9 @@ renaming, artwork, saves and all).
 
 import re
 
-#: Longest name built, without the extension: room for the extension and the
-#: folder within the 255 bytes most file systems allow.
-MAX_NAME_LENGTH = 180
+#: Longest name built, in UTF-8 bytes, without the extension: room for the
+#: extension within the 255 bytes most file systems allow.
+MAX_NAME_BYTES = 180
 
 #: The fields a name is built from.
 NAME_PARTS = ("title", "subtitle", "region", "version", "hack_version")
@@ -57,6 +57,18 @@ def version_from_file_name(stem):
     return _plain_version(trailing.group(1)) if trailing else ""
 
 
+def hack_version_from_file_name(stem):
+    """The hack's own version a file name carries (``v1.2`` -> ``1.2``), or
+    "": a ``(Rev 1)`` tag is the original game's revision, not the hack's."""
+    stem = (stem or "").strip()
+    for tag in _TAG_VERSION.finditer(stem):
+        value = tag.group(1)
+        if is_hack_version(value):
+            return _plain_version(value.lstrip("vV"))
+    trailing = _TRAILING_VERSION.search(stem)
+    return _plain_version(trailing.group(1)) if trailing else ""
+
+
 def has_hack_tag(stem):
     """Whether a file name marks itself as a hack: ``(Hack)``, ``[h1]``..."""
     return bool(_HACK_TAG.search(stem or ""))
@@ -78,6 +90,48 @@ def base_title(stem):
     return text or original
 
 
+#: Region names No-Intro puts in a file name's first tag: a tag made only of
+#: these is the region, which the metadata's region replaces.
+REGION_WORDS = frozenset(
+    word.casefold()
+    for word in (
+        "USA", "Europe", "Japan", "World", "Asia", "Korea", "China", "Taiwan", "Hong Kong",
+        "Brazil", "Australia", "Canada", "France", "Germany", "Spain", "Italy", "Netherlands",
+        "Sweden", "Denmark", "Norway", "Finland", "Russia", "UK", "Scandinavia", "Mexico",
+        "Portugal", "Greece", "Poland", "India", "Unknown",
+    )
+)
+_TAG = re.compile(r"\(([^()]*)\)|\[([^\[\]]*)\]")
+
+
+def _is_region(text):
+    parts = [part.strip().casefold() for part in text.split(",")]
+    return bool(parts) and all(part in REGION_WORDS for part in parts)
+
+
+def _is_version(text):
+    return bool(_TAG_VERSION.fullmatch(f"({text})"))
+
+
+def kept_tags(stem, region=True, version=True):
+    """The tags of a file name the metadata does not rebuild, in order:
+    ``(En,Fr,De)``, ``(Disc 1)``, ``(Beta)``, ``[!]``... A region tag goes
+    when ``region`` (the metadata writes its own), a version tag when
+    ``version``; otherwise they stay (issue 1086)."""
+    trailing = _TRAILING_TAGS.search(stem or "")
+    if not trailing:
+        return [], []
+    parens, brackets = [], []
+    for match in _TAG.finditer(trailing.group(0)):
+        if match.group(1) is not None:
+            text = match.group(1).strip()
+            if text and not (region and _is_region(text)) and not (version and _is_version(text)):
+                parens.append(f"({_clean(text)})")
+        elif match.group(2).strip():
+            brackets.append(f"[{_clean(match.group(2))}]")
+    return parens, brackets
+
+
 def _clean(text):
     """One part of a name: forbidden and control characters out, spaces
     collapsed."""
@@ -86,6 +140,13 @@ def _clean(text):
         for char in text or ""
     )
     return " ".join(text.split())
+
+
+def is_hack_version(version):
+    """Whether a version reads as a hack's own (``1.2``, ``v1.2``) rather
+    than the original game's revision (``Rev 1``), which stays in Version."""
+    text = (version or "").strip()
+    return bool(re.fullmatch(r"v?\d+(?:[._]\d+)*[a-z]?", text, re.IGNORECASE))
 
 
 def _version_tag(version):
@@ -112,14 +173,29 @@ def name_from_metadata(file_stem, fields):
         title = f"{title} - {subtitle}" if title else subtitle
     if not title:
         return ""
-    parts = [title]
     region = _clean(fields.get("region", ""))
-    if region:
-        parts.append(f"({region})")
     version = _clean(fields.get("version", ""))
-    if version:
-        parts.append(f"({_version_tag(version)})")
     hack_version = _clean(fields.get("hack_version", ""))
+    parens, brackets = kept_tags(file_stem, region=bool(region), version=bool(version or hack_version))
+    tags = []
+    if region:
+        tags.append(f"({region})")
+    tags.extend(parens)
+    if version:
+        tags.append(f"({_version_tag(version)})")
     if hack_version and hack_version != version:
-        parts.append(f"({_version_tag(hack_version)})")
-    return " ".join(parts)[:MAX_NAME_LENGTH].strip(" .")
+        tags.append(f"({_version_tag(hack_version)})")
+    tags.extend(brackets)
+    suffix = " ".join(tags)
+    # The cap is in bytes (file systems count them), and it shortens the
+    # title, never a tag: a cut tag would be read back wrong.
+    room = MAX_NAME_BYTES - len(suffix.encode("utf-8")) - (1 if suffix else 0)
+    title = _fit_bytes(title, max(room, 1)).strip(" .")
+    if not title:
+        return ""
+    return f"{title} {suffix}" if suffix else title
+
+
+def _fit_bytes(text, limit):
+    """``text`` cut to at most ``limit`` UTF-8 bytes, on a character boundary."""
+    return text.encode("utf-8")[:limit].decode("utf-8", "ignore")
