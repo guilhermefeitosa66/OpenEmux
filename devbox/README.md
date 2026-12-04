@@ -83,7 +83,8 @@ has been idle.
 **The base image.** Measured on 2026-12-04 (the maintainer's machine, warm
 apt mirrors): provisioning a box from a bare `ubuntu:26.04` takes **~200 s**
 and leaves a **1.2 GB** writable layer per container; a box created from the
-base image comes up in **BASE_SECS** and adds only **BASE_SIZE**. So the
+base image comes up in **~5 s** and adds **~10 kB** of its own (the base, 1.3 GB,
+exists once on the machine; building it took ~290 s). So the
 provisioned system is committed once into `openemux-devbox-base:<hash of
 provision.sh>`, and every agent's box starts from it. The first agent to need
 a base builds it (others wait on a lock rather than race it); a branch that
