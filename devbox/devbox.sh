@@ -32,17 +32,12 @@ set -euo pipefail
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
 
-NAME=${DEVBOX_NAME:-openemux-devbox}
 # The current Ubuntu LTS, on purpose, and not the 24.04 the packages target:
 # this container is where the app is developed, so it should be the newer GTK
 # and libadwaita -- the floor is what packaging/testenv/ is for.
-IMAGE=${DEVBOX_IMAGE:-ubuntu:26.04}
-DEVBOX_ROOT=${DEVBOX_ROOT:-${XDG_DATA_HOME:-${HOME}/.local/share}/openemux-devbox}
-BOX_HOME="${DEVBOX_ROOT}/home"
-
-# See devbox/lib.sh for why :77 and why loopback.
-DEVBOX_DISPLAY=${DEVBOX_DISPLAY:-:77}
-DEVBOX_VNC_PORT=${DEVBOX_VNC_PORT:-5977}
+UBUNTU_IMAGE=ubuntu:26.04
+IMAGE=${DEVBOX_IMAGE:-${UBUNTU_IMAGE}}
+DATA_HOME=${XDG_DATA_HOME:-${HOME}/.local/share}
 DEVBOX_GEOMETRY=${DEVBOX_GEOMETRY:-1600x1000}
 #: A real ROM library to use instead of the synthetic one. Empty by default --
 #: see devbox-seed for why a synthetic library is the better default.
@@ -51,6 +46,140 @@ DEVBOX_ROMS=${DEVBOX_ROMS:-}
 info() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m==> %s\033[0m\n' "$*" >&2; }
 die()  { printf '\033[1;31m==> %s\033[0m\n' "$*" >&2; exit 1; }
+
+# --- One devbox per agent (issue 1089) -------------------------------------
+#
+# A devbox is one X display and one app instance. Shared between agents, one
+# agent's restart, clicks and resizes land in another's screenshots and
+# recordings -- that happened, with a video being recorded at the time. So
+# every agent gets a box of its own: a container, a home, a display and a VNC
+# port that nobody else uses. Who "the agent" is, without anybody having to
+# say so:
+#
+#   1. DEVBOX_AGENT, when set (`make devbox-app AGENT=x`). `shared` names the
+#      maintainer's box of rule 4.
+#   2. A git worktree (its .git is a file, as in every pipeline worktree): the
+#      worktree's directory name. One worktree, one task, one box.
+#   3. The main checkout inside a Claude Code session: that session.
+#   4. Otherwise -- somebody at a terminal in the main checkout -- the shared
+#      box: `openemux-devbox` on :77, the one `make devbox-view` has always
+#      opened.
+#
+# An agent's box lives under AGENTS_DIR/<id>: its home, and agent.env, the
+# record of its name, display, port and checkout. `devbox.sh down` removes the
+# container and that whole directory.
+AGENTS_DIR=${DEVBOX_AGENTS_DIR:-${DATA_HOME}/openemux-devbox-agents}
+# Where X servers leave their lock files and sockets: /tmp, which distrobox
+# shares with the host, so every display on the machine shows up here. Only
+# the tests point it elsewhere.
+X_LOCK_DIR=${DEVBOX_X_LOCK_DIR:-/tmp}
+# The agents' displays: :100 to :163, far above anything a desktop or a nested
+# session uses, with VNC on 16000 + n (loopback only, see lib.sh).
+SLOT_FIRST=100
+SLOT_LAST=163
+VNC_PORT_BASE=16000
+
+# Lowercase letters, digits and dashes, at most 40: the id ends up in a
+# container name and in a path.
+sanitize_id() {
+	printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-' '-' \
+		| tr -s '-' | sed 's/^-*//' | cut -c1-40 | sed 's/-*$//'
+}
+
+resolve_agent() {
+	if [ -n "${DEVBOX_AGENT:-}" ]; then
+		AGENT=$(sanitize_id "${DEVBOX_AGENT}")
+	elif [ -f "${REPO_ROOT}/.git" ]; then
+		AGENT=$(sanitize_id "$(basename -- "${REPO_ROOT}")")
+	elif [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+		AGENT=s-$(sanitize_id "${CLAUDE_CODE_SESSION_ID:0:8}")
+	else
+		AGENT=shared
+	fi
+	# Nothing usable left after sanitizing: never fall back to the shared box
+	# for an agent that asked for one of its own.
+	case "${AGENT}" in ''|s-) die "cannot derive a devbox id -- set DEVBOX_AGENT=<name>" ;; esac
+}
+
+# A display is taken when an X server holds its lock, when a socket for it
+# exists with no lock to explain it, when another agent's record names it, or
+# when something listens on its VNC port. A lock whose process is gone is what
+# a killed container leaves behind: free (devbox-x clears it on start).
+slot_taken() {
+	local n=$1 rec listening holder
+	if [ -e "${X_LOCK_DIR}/.X${n}-lock" ]; then
+		holder=$(tr -d ' \n' <"${X_LOCK_DIR}/.X${n}-lock" 2>/dev/null || true)
+		[ -n "${holder}" ] && kill -0 "${holder}" 2>/dev/null && return 0
+	elif [ -e "${X_LOCK_DIR}/.X11-unix/X${n}" ]; then
+		return 0
+	fi
+	for rec in "${AGENTS_DIR}"/*/agent.env; do
+		[ -r "${rec}" ] || continue
+		grep -qx "DEVBOX_DISPLAY=:${n}" "${rec}" && return 0
+	done
+	if command -v ss >/dev/null 2>&1; then
+		listening=$(ss -ltnH "sport = :$((VNC_PORT_BASE + n))" 2>/dev/null || true)
+		[ -n "${listening}" ] && return 0
+	fi
+	return 1
+}
+
+# The agent's display and port: the ones it was given before, or the first
+# free pair, chosen under a lock so two agents starting at once cannot both
+# take it. The container is created with them in its environment, so they
+# never change for the life of that container.
+allocate_slot() {
+	local rec="${DEVBOX_ROOT}/agent.env" n
+	if [ ! -r "${rec}" ]; then
+		mkdir -p "${AGENTS_DIR}"
+		exec 8>"${AGENTS_DIR}/slots.lock"
+		flock -w 60 8 || die "could not take ${AGENTS_DIR}/slots.lock"
+		if [ ! -r "${rec}" ]; then
+			for n in $(seq "${SLOT_FIRST}" "${SLOT_LAST}"); do
+				slot_taken "${n}" && continue
+				mkdir -p "${DEVBOX_ROOT}"
+				{
+					printf 'DEVBOX_AGENT=%s\n' "${AGENT}"
+					printf 'DEVBOX_NAME=%s\n' "${NAME}"
+					printf 'DEVBOX_DISPLAY=:%s\n' "${n}"
+					printf 'DEVBOX_VNC_PORT=%s\n' "$((VNC_PORT_BASE + n))"
+					printf 'DEVBOX_CHECKOUT=%s\n' "${REPO_ROOT}"
+					printf 'DEVBOX_CREATED=%s\n' "$(date +%s)"
+				} >"${rec}.tmp"
+				mv "${rec}.tmp" "${rec}"
+				break
+			done
+		fi
+		exec 8>&-
+		[ -r "${rec}" ] || die "no free devbox display between :${SLOT_FIRST} and :${SLOT_LAST} -- see the boxes nobody removed: devbox.sh list"
+	fi
+	# Read, never sourced: it is a file on disk, and a value is all it holds.
+	DEVBOX_DISPLAY=$(sed -n 's/^DEVBOX_DISPLAY=//p' "${rec}")
+	DEVBOX_VNC_PORT=$(sed -n 's/^DEVBOX_VNC_PORT=//p' "${rec}")
+}
+
+# When the box was used last, and by whom: what the pipeline's reaper reads to
+# tell a box in use from one its agent forgot (owner gone, idle for long).
+mark_used() {
+	[ "${AGENT}" = shared ] && return 0
+	[ -d "${DEVBOX_ROOT}" ] || return 0
+	printf '%s %s\n' "$(date +%s)" "${CLAUDE_PID:-${PPID}}" >"${DEVBOX_ROOT}/last-used"
+}
+
+resolve_agent
+if [ "${AGENT}" = shared ]; then
+	NAME=${DEVBOX_NAME:-openemux-devbox}
+	DEVBOX_ROOT=${DEVBOX_ROOT:-${DATA_HOME}/openemux-devbox}
+	# See devbox/lib.sh for why :77 and why loopback.
+	DEVBOX_DISPLAY=${DEVBOX_DISPLAY:-:77}
+	DEVBOX_VNC_PORT=${DEVBOX_VNC_PORT:-5977}
+else
+	NAME=openemux-devbox-${AGENT}
+	DEVBOX_ROOT=${AGENTS_DIR}/${AGENT}
+	DEVBOX_DISPLAY=
+	DEVBOX_VNC_PORT=
+fi
+BOX_HOME="${DEVBOX_ROOT}/home"
 
 usage() {
 	cat <<-EOF
@@ -74,6 +203,16 @@ usage() {
 	  x start|stop|restart     the virtual display itself
 	  wl start|stop|status     the headless Wayland session itself
 	  rm [--purge]             delete the container (--purge drops its home)
+
+	  down                     the end of the work: remove this agent's box,
+	                           its home and its display (the shared box: stop)
+	  where                    this caller's box, as shell assignments
+	  list                     every agent's box on this machine
+	  base                     build the base image agents' boxes start from
+
+	Each agent gets a box of its own (issue 1089): DEVBOX_AGENT=<id>, else the
+	worktree's name, else the Claude Code session; a plain terminal in the main
+	checkout gets the shared box on :77. See README.md, "One devbox per agent".
 
 	DEVBOX_WAYLAND=1 aims app, shot, xdo and tests at the Wayland session.
 	EOF
@@ -228,9 +367,117 @@ inside() {
 	distrobox enter --no-tty --name "${NAME}" -- env DEVBOX_WAYLAND="${DEVBOX_WAYLAND:-}" "$@"
 }
 
+# --- Memory ----------------------------------------------------------------
+#
+# A devbox holds ~2 GB while it runs, on a machine that runs many agents at
+# once and has frozen when memory ran out. So a container is only created or
+# started when that fits and still leaves the floor free; when it does not,
+# the command waits (up to DEVBOX_MEM_WAIT seconds) rather than squeezing in.
+# `memoria-livre` is the machine's own tool for exactly this question; without
+# it (another machine), the same rule is read from /proc/meminfo.
+DEVBOX_MEM_GB=${DEVBOX_MEM_GB:-2}
+DEVBOX_MEM_WAIT=${DEVBOX_MEM_WAIT:-3600}
+
+memory_fits() {
+	if command -v memoria-livre >/dev/null 2>&1; then
+		memoria-livre --precisa "${DEVBOX_MEM_GB}" >/dev/null 2>&1
+		return
+	fi
+	awk -v n="${DEVBOX_MEM_GB}" -v floor="${MEMORIA_PISO_GB:-6}" \
+		'/^MemAvailable:/ { exit !($2 / 1048576 - n >= floor) }' /proc/meminfo
+}
+
+need_memory() {
+	[ "${DEVBOX_MEM_CHECK:-1}" = 0 ] && return 0
+	memory_fits && return 0
+	warn "not enough free memory for ${NAME} (needs ${DEVBOX_MEM_GB} GB above the floor) -- waiting up to $((DEVBOX_MEM_WAIT / 60)) min"
+	local waited=0
+	while [ "${waited}" -lt "${DEVBOX_MEM_WAIT}" ]; do
+		sleep 30
+		waited=$((waited + 30))
+		memory_fits && { info "memory freed up after ${waited}s"; return 0; }
+	done
+	die "still not enough free memory for ${NAME} after $((DEVBOX_MEM_WAIT / 60)) min -- giving up"
+}
+
+# --- The base image --------------------------------------------------------
+#
+# Provisioning a box from a bare Ubuntu image takes minutes (see README, "One
+# devbox per agent"), and every agent starting from zero would pay it on every
+# task. So the provisioned system is committed once into an image named after
+# the provision.sh that made it, and agents' boxes are created from that: the
+# provisioned marker inside already matches, provision() has nothing to do,
+# and the box is up in seconds. A provision.sh that changes (a branch adding a
+# package) hashes differently and gets its own base on first use.
+base_tag() {
+	printf 'openemux-devbox-base:%s' "$(sha256sum "${SCRIPT_DIR}/provision.sh" | cut -c1-12)"
+}
+
+image_exists() {
+	local cm; cm=$(container_manager)
+	[ -n "${cm}" ] && "${cm}" image inspect "$1" >/dev/null 2>&1
+}
+
+build_base() {
+	local tag=$1 cm old
+	cm=$(container_manager)
+	info "building the devbox base image ${tag} (once per provision.sh; a few minutes)"
+	# A throwaway box, provisioned as usual, then committed. Done in a subshell
+	# so the name, home and image it overrides stay there.
+	(
+		NAME=openemux-devbox-base-build
+		BOX_HOME="${AGENTS_DIR}/.base-build-home"
+		IMAGE=${UBUNTU_IMAGE}
+		DEVBOX_DISPLAY=:${SLOT_LAST} DEVBOX_VNC_PORT=$((VNC_PORT_BASE + SLOT_LAST))
+		# What an interrupted build left behind.
+		distrobox rm --force "${NAME}" >/dev/null 2>&1 || true
+		rm -rf "${BOX_HOME:?}"
+		create_container
+		start_and_wait
+		provision
+		"${cm}" stop "${NAME}" >/dev/null
+		"${cm}" commit "${NAME}" "${tag}" >/dev/null
+		distrobox rm --force "${NAME}" >/dev/null
+		rm -rf "${BOX_HOME:?}"
+	) || die "could not build ${tag}"
+	# Older bases, made by an older provision.sh. One still in use by a box is
+	# refused by the container manager, which is the right answer.
+	for old in $("${cm}" images --format '{{.Repository}}:{{.Tag}}' openemux-devbox-base 2>/dev/null); do
+		[ "${old}" = "${tag}" ] || "${cm}" rmi "${old}" >/dev/null 2>&1 || true
+	done
+}
+
+# Sets IMAGE to the base, building it first when it does not exist yet. Under
+# a lock: agents starting together wait for the first build, not race it.
+use_base() {
+	local tag; tag=$(base_tag)
+	if ! image_exists "${tag}"; then
+		mkdir -p "${AGENTS_DIR}"
+		exec 7>"${AGENTS_DIR}/base.lock"
+		if ! flock -n 7; then
+			info "another agent is building the base image; waiting for it"
+			flock -w 3600 7 || die "the base image build took over an hour -- see ${AGENTS_DIR}"
+		fi
+		image_exists "${tag}" || build_base "${tag}"
+		exec 7>&-
+	fi
+	IMAGE=${tag}
+}
+
 cmd_up() {
 	require_distrobox
-	container_exists || create_container
+	if ! container_exists; then
+		need_memory
+		# An agent's box comes from the base image unless an image was asked
+		# for (DEVBOX_IMAGE) or the base is turned off (DEVBOX_BASE=0). The
+		# shared box keeps provisioning in place, as it always has.
+		if [ "${AGENT}" != shared ] && [ -z "${DEVBOX_IMAGE:-}" ] && [ "${DEVBOX_BASE:-1}" != 0 ]; then
+			use_base
+		fi
+		create_container
+	elif ! container_running; then
+		need_memory
+	fi
 	start_and_wait
 	provision
 	inside devbox-x start
@@ -247,8 +494,12 @@ ensure_up() {
 	# started it -- starting it here just to ask would cost seconds every time.
 	# To stderr: the tools' stdout is often captured (a screenshot path, a
 	# window id), and apt's progress does not belong in it.
-	if container_running && ! provisioned; then
-		provision >&2
+	if container_running; then
+		provisioned || provision >&2
+	else
+		# `inside` starts a stopped container on its own; the memory question
+		# comes first. To stderr, like the line above.
+		need_memory >&2
 	fi
 }
 
@@ -271,7 +522,9 @@ cmd_view() {
 }
 
 cmd_status() {
-	printf 'container   %s (%s)\n' "${NAME}" "${IMAGE}"
+	printf 'agent       %s\n' "${AGENT}"
+	printf 'container   %s\n' "${NAME}"
+	printf 'display     %s\n' "${DEVBOX_DISPLAY}"
 	printf 'home        %s\n' "${BOX_HOME}"
 	printf 'checkout    %s\n' "${REPO_ROOT}"
 	printf 'captures    %s/devbox-out\n' "${BOX_HOME}"
@@ -308,9 +561,90 @@ cmd_rm() {
 	fi
 }
 
+# Where this caller's box is, as shell assignments (`eval "$(devbox.sh
+# where)"`): what a skill or a person needs to find the app log, the captures
+# or the display, now that the home is not one fixed path. Creates no
+# container; an agent's display is reserved here if it had none yet.
+cmd_where() {
+	printf 'DEVBOX_AGENT=%q\n' "${AGENT}"
+	printf 'DEVBOX_NAME=%q\n' "${NAME}"
+	printf 'DEVBOX_HOME=%q\n' "${BOX_HOME}"
+	printf 'DEVBOX_DISPLAY=%q\n' "${DEVBOX_DISPLAY}"
+	printf 'DEVBOX_VNC_PORT=%q\n' "${DEVBOX_VNC_PORT}"
+	printf 'DEVBOX_CHECKOUT=%q\n' "${REPO_ROOT}"
+}
+
+# Every agent box on this machine, from the records, with its container state.
+cmd_list() {
+	local cm rec id name disp checkout state used age
+	cm=$(container_manager)
+	printf '%-28s %-6s %-12s %-8s %s\n' AGENT DISPLAY STATE IDLE CHECKOUT
+	for rec in "${AGENTS_DIR}"/*/agent.env; do
+		[ -r "${rec}" ] || continue
+		id=$(sed -n 's/^DEVBOX_AGENT=//p' "${rec}")
+		name=$(sed -n 's/^DEVBOX_NAME=//p' "${rec}")
+		disp=$(sed -n 's/^DEVBOX_DISPLAY=//p' "${rec}")
+		checkout=$(sed -n 's/^DEVBOX_CHECKOUT=//p' "${rec}")
+		state=absent
+		if [ -n "${cm}" ]; then
+			state=$("${cm}" inspect -f '{{.State.Status}}' "${name}" 2>/dev/null) || state=absent
+		fi
+		age=-
+		if [ -r "$(dirname "${rec}")/last-used" ]; then
+			used=$(cut -d' ' -f1 "$(dirname "${rec}")/last-used")
+			age="$(( ($(date +%s) - used) / 60 ))m"
+		fi
+		[ -d "${checkout}" ] || checkout="${checkout} (gone)"
+		printf '%-28s %-6s %-12s %-8s %s\n' "${id}" "${disp}" "${state}" "${age}" "${checkout}"
+	done
+}
+
+# The end of an agent's work: its container, its Xvnc and its home, gone, and
+# the display back in the pool. Never anyone else's: the name is the caller's
+# own (or the DEVBOX_AGENT it names). The shared box is the maintainer's, so
+# for it this only stops it -- `rm` still exists for that one.
+cmd_down() {
+	if [ "${AGENT}" = shared ]; then
+		require_distrobox
+		if container_running; then
+			inside devbox-x stop >/dev/null 2>&1 || true
+			distrobox stop -Y "${NAME}" >/dev/null 2>&1 || true
+			info "stopped ${NAME} (the shared box is kept; remove it with: devbox.sh rm)"
+		fi
+		return 0
+	fi
+	if command -v distrobox >/dev/null 2>&1 && container_exists; then
+		# The app and the session first, so they end cleanly; removing the
+		# container would kill them anyway (they live in its cgroup).
+		container_running && { inside devbox-x stop >/dev/null 2>&1 || true; }
+		distrobox rm --force "${NAME}" >/dev/null 2>&1 || die "could not remove ${NAME}"
+		info "removed ${NAME}"
+	fi
+	case "${DEVBOX_ROOT}" in
+		"${AGENTS_DIR}"/?*)
+			if [ -e "${DEVBOX_ROOT}" ]; then
+				rm -rf "${DEVBOX_ROOT:?}"
+				info "removed ${DEVBOX_ROOT}"
+			fi
+			;;
+		*) die "refusing to remove ${DEVBOX_ROOT}: not under ${AGENTS_DIR}" ;;
+	esac
+}
+
 main() {
 	local cmd=${1:-}
 	[ $# -gt 0 ] && shift || true
+	# An agent's display is reserved the first time it needs one; the
+	# commands that only read or remove never reserve it.
+	case "${cmd}" in
+		list|down|-h|--help|help|"") ;;
+		*)
+			if [ "${AGENT}" != shared ]; then
+				allocate_slot
+				mark_used
+			fi
+			;;
+	esac
 	case "${cmd}" in
 		up)      cmd_up ;;
 		enter)
@@ -342,6 +676,10 @@ main() {
 		view)    cmd_view ;;
 		status)  cmd_status ;;
 		rm)      cmd_rm "$@" ;;
+		down)    cmd_down ;;
+		where)   cmd_where ;;
+		list)    cmd_list ;;
+		base)    require_distrobox; use_base; info "base image ${IMAGE}" ;;
 		-h|--help|help|"") usage ;;
 		*) usage; exit 1 ;;
 	esac

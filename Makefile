@@ -50,6 +50,7 @@ PIP := $(PYTHON) -m pip
 .PHONY: ubuntu-x11 ubuntu-wayland debian-x11 debian-wayland fedora-x11 fedora-wayland
 .PHONY: devbox devbox-up devbox-app devbox-shot devbox-xdo devbox-res devbox-rec
 .PHONY: devbox-tests devbox-seed devbox-verify devbox-view devbox-status devbox-rm devbox-wl
+.PHONY: devbox-down devbox-where devbox-list devbox-base
 
 all: setup
 
@@ -435,7 +436,14 @@ testenv-rm-all:
 # distros, and borrows the real display to do it. See devbox/README.md.
 # WAYLAND=1 on any of the targets below aims it at the container's headless
 # Wayland session (mutter) instead of its X display: make devbox-app WAYLAND=1.
-DEVBOX = $(if $(WAYLAND),DEVBOX_WAYLAND=$(WAYLAND) ,)./devbox/devbox.sh
+#
+# One devbox per agent (issue 1089): an agent -- a pipeline worktree, a Claude
+# Code session -- gets a box of its own, and removes it when its work ends:
+#   make devbox-up           bring this agent's box up (any target does)
+#   make devbox-down         remove it: container, Xvnc, home, display
+#   make devbox-where        where its home and display are
+# AGENT=<id> on any target names the box; AGENT=shared is the maintainer's :77.
+DEVBOX = $(if $(WAYLAND),DEVBOX_WAYLAND=$(WAYLAND) ,)$(if $(AGENT),DEVBOX_AGENT=$(AGENT) ,)./devbox/devbox.sh
 
 # The tools take arguments; these are the pass-throughs.
 ACTION ?= start
@@ -494,6 +502,20 @@ devbox-status:
 # ~/.openemux, the synthetic library and every capture taken so far.
 devbox-rm:
 	@$(DEVBOX) rm $(if $(PURGE),--purge,)
+
+# The end of an agent's work: its container, Xvnc, home and display, gone.
+# On the shared box it only stops it.
+devbox-down:
+	@$(DEVBOX) down
+
+devbox-where:
+	@$(DEVBOX) where
+
+devbox-list:
+	@$(DEVBOX) list
+
+devbox-base:
+	@$(DEVBOX) base
 
 # The VENV guard matters: on Windows VENV is empty, and an unguarded
 # `rm -rf $(VENV)` would expand to a bare `rm -rf` in the repo root.
