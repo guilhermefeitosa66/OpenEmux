@@ -129,6 +129,25 @@ class LoadTests(unittest.TestCase):
         self.assertEqual(times, {"tests.test_a": 2.5, "tests.test_b": 1.0})
 
 
+class WatchdogTests(unittest.TestCase):
+    def test_a_shard_past_its_time_dumps_its_stacks_and_exits(self):
+        dump = mock.Mock()
+        stream = io.StringIO()
+        self.assertTrue(run_shard.arm_watchdog({run_shard.WATCHDOG: "1770"}, stream, dump))
+        dump.assert_called_once_with(1770.0, exit=True, file=stream)
+
+    def test_no_watchdog_unless_the_runner_set_one(self):
+        dump = mock.Mock()
+        for env in ({}, {run_shard.WATCHDOG: "soon"}, {run_shard.WATCHDOG: "0"}):
+            self.assertFalse(run_shard.arm_watchdog(env, io.StringIO(), dump))
+        dump.assert_not_called()
+
+    def test_the_default_stream_is_stderr(self):
+        dump = mock.Mock()
+        run_shard.arm_watchdog({run_shard.WATCHDOG: "5"}, dump_later=dump)
+        self.assertIs(dump.call_args.kwargs["file"], run_shard.sys.stderr)
+
+
 class ModuleSkippedTests(unittest.TestCase):
     def test_a_module_that_skips_itself_is_one_skipped_test(self):
         class Skipping:
@@ -186,10 +205,13 @@ class MainTests(unittest.TestCase):
         self.assertEqual(self.main(["tests.test_a"], env={}), 0)
         self.assertFalse(self.report.exists())
 
-    def test_the_switch_is_installed_before_the_tests_load(self):
-        with mock.patch.object(fast_io, "install") as install:
-            self.main(["tests.test_a"], env={fast_io.NO_FSYNC: "1"})
-        install.assert_called_once_with({fast_io.NO_FSYNC: "1"})
+    def test_the_switch_and_the_watchdog_are_set_before_the_tests_load(self):
+        env = {fast_io.NO_FSYNC: "1", run_shard.WATCHDOG: "60"}
+        with mock.patch.object(fast_io, "install") as install, \
+                mock.patch.object(run_shard, "arm_watchdog") as arm:
+            self.main(["tests.test_a"], env=env)
+        install.assert_called_once_with(env)
+        arm.assert_called_once_with(env)
 
     def test_list_runs_nothing_and_prints_the_classes(self):
         self.assertEqual(self.main(["--list", "tests.test_a", "tests.test_broken"]), 0)

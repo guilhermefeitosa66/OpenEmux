@@ -193,7 +193,12 @@ jobs:
         #
         # Each shard ends with its 25 slowest tests where `unittest` can say
         # (3.12+; tests/run_shard.py leaves the flag out on older versions).
-        run: .venv/bin/python scripts/run_tests.py --python .venv/bin/python --coverage -v --durations 25
+        #
+        # A shard takes one to three minutes here. One that hangs dumps every
+        # thread's stack at 570 s (tests/run_shard.py's watchdog) and is
+        # killed at 600, so a hang names its test and costs ten minutes, not
+        # the job's whole budget.
+        run: .venv/bin/python scripts/run_tests.py --python .venv/bin/python --coverage -v --durations 25 --timeout 600
 
       # The README's coverage badge is a shields.io endpoint badge fed by
       # badges/coverage.json on the `badges` branch. This job only *computes*
@@ -367,7 +372,7 @@ jobs:
         # The same runner as Linux (issue 1094): shards as plain processes
         # (Windows has no Xvfb), and no durability fsync -- NTFS
         # FlushFileBuffers was most of a window test's time here.
-        run: python scripts/run_tests.py -v --durations 25
+        run: python scripts/run_tests.py -v --durations 25 --timeout 600
 
   smoke:
     name: Headless start-up
