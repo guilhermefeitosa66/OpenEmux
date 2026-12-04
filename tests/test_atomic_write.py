@@ -107,6 +107,59 @@ class AtomicWriteTextTests(unittest.TestCase):
             self.assertEqual(target.read_text(encoding="utf-8"), "roms_path: /elsewhere\n")
 
 
+class AReplaceWindowsRefusesTests(unittest.TestCase):
+    """Another handle on the target makes Windows deny the rename (issue 1092)."""
+
+    def _denied(self, times):
+        from openemux.core import atomic_write as module
+
+        real_replace = os.replace
+        calls = {"n": 0}
+
+        def _replace(source, target):
+            calls["n"] += 1
+            if calls["n"] <= times:
+                raise PermissionError(13, "Access is denied")
+            return real_replace(source, target)
+
+        return module, patch.object(module.os, "replace", _replace), calls
+
+    def test_on_windows_a_brief_denial_is_waited_out(self):
+        module, replace, calls = self._denied(2)
+        with TemporaryDirectory() as tmp_dir:
+            target = Path(tmp_dir) / "config.yaml"
+            with replace, patch.object(module, "_RETRY_DENIED_REPLACE", True), patch.object(
+                module.time, "sleep"
+            ) as sleep:
+                atomic_write_text(target, "roms_path: /games\n")
+            self.assertEqual(target.read_text(encoding="utf-8"), "roms_path: /games\n")
+            self.assertEqual(calls["n"], 3)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(_leftovers(tmp_dir), [])
+
+    def test_on_windows_a_denial_that_lasts_still_fails(self):
+        attempts = 4
+        module, replace, calls = self._denied(attempts)
+        with TemporaryDirectory() as tmp_dir:
+            target = Path(tmp_dir) / "config.yaml"
+            with replace, patch.object(module, "_RETRY_DENIED_REPLACE", True), patch.object(
+                module, "_REPLACE_ATTEMPTS", attempts
+            ), patch.object(module.time, "sleep"):
+                with self.assertRaises(PermissionError):
+                    atomic_write_text(target, "x")
+            self.assertEqual(calls["n"], attempts)
+            self.assertEqual(_leftovers(tmp_dir), [])
+
+    def test_elsewhere_a_denied_rename_fails_at_once(self):
+        module, replace, calls = self._denied(1)
+        with TemporaryDirectory() as tmp_dir:
+            target = Path(tmp_dir) / "config.yaml"
+            with replace, patch.object(module, "_RETRY_DENIED_REPLACE", False):
+                with self.assertRaises(PermissionError):
+                    atomic_write_text(target, "x")
+            self.assertEqual(calls["n"], 1)
+
+
 class AtomicWriteLinesTests(unittest.TestCase):
     def test_writes_one_newline_terminated_line_each(self):
         with TemporaryDirectory() as tmp_dir:
