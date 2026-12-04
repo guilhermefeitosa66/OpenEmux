@@ -337,8 +337,16 @@ class ThePriorityQueueTests(unittest.TestCase):
         job = pool.submit(lambda: None)
         pool.shutdown(wait=False)
         release.set()
-        self.assertFalse(job.done())
+        # Dropped, and settled as such: nothing waits on it forever.
+        self.assertTrue(job.cancelled())
         self.assertEqual(pool.pending(), 0)
+
+    def test_work_handed_to_a_pool_that_was_shut_down_is_cancelled(self):
+        pool = cover_cache.DecodePool(1)
+        pool.shutdown(wait=True)
+        job = pool.submit(lambda: 1)
+        self.assertTrue(job.cancelled())
+        self.assertTrue(job.done())
 
 
 class RememberedKeysTests(unittest.TestCase):
