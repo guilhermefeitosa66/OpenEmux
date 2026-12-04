@@ -12,12 +12,14 @@ here (issue 1094). One process used to run the whole suite: 37 minutes in the
 devbox and 14 per CI job, on one core, with most of a window test's time
 spent in ``fsync`` and in a software GPU renderer. So:
 
-* **Shards.** The test modules are split into N groups balanced by how long
+* **Shards.** The test modules are split into groups balanced by how long
   each module took last time (``tests/durations.json``; ``--update-durations``
-  rewrites it), and each group runs in a process of its own through
-  ``tests/run_shard.py``. N is the CPU count, capped by free memory (each
-  shard gets :data:`SHARD_BUDGET_GB` above a floor) and by the number of
-  modules; ``-j`` overrides it.
+  rewrites it), and each group runs in a fresh process of its own through
+  ``tests/run_shard.py``, N at a time. N is the CPU count, capped by free
+  memory (each process gets :data:`SHARD_BUDGET_GB` above a floor) and by the
+  number of modules; ``-j`` overrides it. There are :data:`SHARDS_PER_JOB`
+  times more shards than N: a process grows with every window it builds, and
+  four shards on a 16 GB runner reached 5.5 GB each.
 * **A display of its own per shard, on Linux.** Widget tests open real windows
   (``tests/gtk_display.py``), and on a developer's machine the display they
   find is their own screen (issue #528). Each shard gets a private X server
@@ -61,6 +63,9 @@ OPT_IN = "OPENEMUX_TESTS_ON_DESKTOP"
 PRIVATE_DISPLAY = "OPENEMUX_TESTS_PRIVATE_DISPLAY"
 NO_FSYNC = "OPENEMUX_TESTS_NO_FSYNC"
 REPORT = "OPENEMUX_TESTS_REPORT"
+WATCHDOG = "OPENEMUX_TESTS_WATCHDOG"
+#: Seconds before its timeout a shard dumps its threads' stacks and exits.
+WATCHDOG_MARGIN = 30
 
 #: Memory one shard is allowed to grow into, in GB.
 SHARD_BUDGET_GB = 2.5
@@ -73,6 +78,9 @@ DEFAULT_TIMEOUT = 1800
 X_START_TIMEOUT = 20
 #: The screen every shard's X server has: what ``xvfb-run`` gave before.
 SCREEN = "1280x1024"
+#: Shards per process slot: the suite is cut this much finer than the number
+#: of processes running at once, and each shard is a new process.
+SHARDS_PER_JOB = 4
 #: A module that took longer than this, in seconds, is spread across shards
 #: by test class (see :func:`spread`).
 SPREAD_SECONDS = 15.0
@@ -441,7 +449,7 @@ def shard_command(python, names, coverage=False, verbose=False, dbus=None, durat
 
 
 def shard_env(env, mode, display=None, tmpdir=None, fast_io=True, renderer="cairo",
-              report=None):
+              report=None, timeout=None):
     """The environment of one shard."""
     env = headless_env(env) if mode == "own" else dict(env)
     if display is not None:
@@ -458,6 +466,8 @@ def shard_env(env, mode, display=None, tmpdir=None, fast_io=True, renderer="cair
             env.setdefault("GSK_RENDERER", renderer)
     if report is not None:
         env[REPORT] = str(report)
+    if timeout is not None:
+        env[WATCHDOG] = str(max(timeout - WATCHDOG_MARGIN, timeout / 2))
     return env
 
 
@@ -628,9 +638,13 @@ class Runner:
         durations = load_durations(self.durations)
         modules = {module_key(name) for name in names}
         jobs = args.jobs or default_jobs(self.cpu_count(), self.meminfo(), len(modules))
-        weights = spread(weigh(names, durations), jobs,
+        # More, smaller shards than processes at a time: each shard is a fresh
+        # process, so what a process accumulates (GTK keeps every window's
+        # caches for its life) stays a fraction of the suite.
+        batches = jobs * SHARDS_PER_JOB
+        weights = spread(weigh(names, durations), batches,
                          lambda heavy: self.list_classes(args.python, heavy))
-        groups = split(weights, jobs)
+        groups = split(weights, batches)
 
         server = find_x_server(self.which)
         mode = decide_display(args.display, self.env, self.platform, server)
@@ -647,16 +661,17 @@ class Runner:
             # Stale data of an interrupted run would be combined with this one.
             self.call([args.python, "-m", "coverage", "erase"], cwd=self.repo)
 
-        self.say(f"{len(names)} test module(s) in {len(groups)} shard(s)"
+        self.say(f"{len(names)} test module(s) in {len(groups)} shard(s), "
+                 f"{min(jobs, len(groups))} at a time"
                  f"{', under coverage' if args.coverage else ''}"
                  f"{', each on its own X server' if mode == 'own' else ''}\n")
         shards = [Shard(i + 1, group, workdir) for i, group in enumerate(groups)]
         started = self.clock()
         try:
             try:
-                for shard in shards:
-                    self._start(shard, args, mode, server, dbus, workdir, tmpdir)
-                self._wait(shards, args.timeout)
+                self._wait(shards, jobs, args.timeout,
+                           lambda shard: self._start(shard, args, mode, server, dbus,
+                                                     workdir, tmpdir))
             finally:
                 for shard in shards:
                     if shard.process is not None and shard.code is None:
@@ -681,7 +696,7 @@ class Runner:
             shard.server = self.x_server(server[0], server[1], workdir)
             display = shard.server.start()
         env = shard_env(self.env, mode, display, str(tmpdir) if tmpdir else None,
-                        args.fast_io, args.renderer, shard.report_path)
+                        args.fast_io, args.renderer, shard.report_path, args.timeout)
         command = shard_command(args.python, shard.names, args.coverage, args.verbose, dbus,
                                 args.durations)
         # Its own process group, so a timeout takes the bus and the tests down too.
@@ -691,10 +706,16 @@ class Runner:
                                        stdout=log, stderr=subprocess.STDOUT, **extra)
         shard.started = self.clock()
 
-    def _wait(self, shards, timeout):
-        pending = list(shards)
+    def _wait(self, shards, jobs, timeout, start):
+        """Run the shards, ``jobs`` at a time, in order."""
+        queue = list(shards)
+        running = []
         while True:
-            for shard in list(pending):
+            while queue and len(running) < jobs:
+                shard = queue.pop(0)
+                start(shard)
+                running.append(shard)
+            for shard in list(running):
                 done = self.reap(shard.process)
                 now = self.clock()
                 if done is None and now - shard.started > timeout:
@@ -708,8 +729,8 @@ class Runner:
                     done = (-9, None)
                 if done is not None:
                     self._finish(shard, done, now)
-                    pending.remove(shard)
-            if not pending:
+                    running.remove(shard)
+            if not queue and not running:
                 return
             self.sleep(0.2)
 
@@ -766,8 +787,15 @@ class Runner:
         self.say(f"Recorded the module times in {self.durations}\n")
 
 
-def main(argv=None, runner=None):
+def _terminate(signum, frame):
+    """SIGTERM (a CI cancel, `timeout`, the pipeline) ends the run like Ctrl+C:
+    the shards, their X servers and the run's directory are cleaned up."""
+    raise KeyboardInterrupt
+
+
+def main(argv=None, runner=None, install=signal.signal):
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    install(signal.SIGTERM, _terminate)
     return (Runner() if runner is None else runner).main(args)
 
 

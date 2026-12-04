@@ -19,6 +19,7 @@ too long (or too big) for one shard across several, class by class.
 It is not a test file (``discover`` only collects ``test*.py``).
 """
 
+import faulthandler
 import json
 import os
 import sys
@@ -29,6 +30,10 @@ from tests import fast_io
 
 #: Where the runner wants the JSON report of this shard.
 REPORT = "OPENEMUX_TESTS_REPORT"
+#: Seconds after which a shard that is still running prints every thread's
+#: stack and exits: the runner sets it a little under its own timeout, so a
+#: hung test says where it hung instead of being killed in silence.
+WATCHDOG = "OPENEMUX_TESTS_WATCHDOG"
 
 
 def module_of(test):
@@ -114,6 +119,18 @@ def classes_of(suite):
     return counts
 
 
+def arm_watchdog(env, stream=None, dump_later=faulthandler.dump_traceback_later):
+    """Print every thread's stack and exit if the shard outlives ``WATCHDOG`` seconds."""
+    try:
+        seconds = float(env.get(WATCHDOG, ""))
+    except ValueError:
+        return False
+    if seconds <= 0:
+        return False
+    dump_later(seconds, exit=True, file=sys.stderr if stream is None else stream)
+    return True
+
+
 def skipped_module(name, reason):
     """One skipped test standing for a module that skipped itself, as discover does."""
 
@@ -174,6 +191,7 @@ def main(argv=None, env=None, stream=None, loader=None, out=None):
         (sys.stdout if out is None else out).write(json.dumps(listed) + "\n")
         return 0
     fast_io.install(env)
+    arm_watchdog(env)
     suite, load_times = load(loader, names)
     # What unittest.main does: show warnings once each, unless the run said
     # otherwise (-W or PYTHONWARNINGS).

@@ -341,6 +341,13 @@ class ShardEnvTests(unittest.TestCase):
         self.assertEqual(env["GSK_RENDERER"], "cairo")
         self.assertEqual(env["OPENEMUX_TESTS_REPORT"], "/r.json")
 
+    def test_the_watchdog_goes_off_before_the_timeout(self):
+        self.assertEqual(launcher.shard_env({}, "direct", timeout=1800)["OPENEMUX_TESTS_WATCHDOG"],
+                         "1770")
+        self.assertEqual(launcher.shard_env({}, "direct", timeout=40)["OPENEMUX_TESTS_WATCHDOG"],
+                         "20.0")
+        self.assertNotIn("OPENEMUX_TESTS_WATCHDOG", launcher.shard_env({}, "direct"))
+
     def test_other_modes_keep_the_environment(self):
         env = launcher.shard_env(DESKTOP, "inherit")
         self.assertEqual(env["WAYLAND_DISPLAY"], "wayland-0")
@@ -647,10 +654,12 @@ class RunnerTests(unittest.TestCase):
         return runner, code
 
     def test_the_whole_suite_in_shards_each_on_its_own_server(self):
-        runner, code = self.run_main()
+        runner, code = self.run_main(["-j", "1"])
         self.assertEqual(code, 0)
-        self.assertEqual(len(runner.started), 2)
-        self.assertEqual(len(runner.servers), 2)
+        # One process at a time, but each module in a fresh one.
+        self.assertEqual(len(runner.started), 3)
+        self.assertEqual(len(runner.servers), 3)
+        self.assertIn("3 shard(s), 1 at a time", runner.err_buffer.getvalue())
         first = runner.started[0]
         self.assertEqual(first.command[:3], ["/usr/bin/dbus-run-session", "--", sys.executable])
         self.assertEqual(first.env["DISPLAY"], ":10")
@@ -661,10 +670,12 @@ class RunnerTests(unittest.TestCase):
         out = runner.out_buffer.getvalue()
         self.assertIn("output of shard 1", out)
         self.assertIn("output of shard 2", out)
-        self.assertIn("Ran 6 tests in 2 shard(s)", out)
-        self.assertIn("peak 200 MB", out)
+        self.assertIn("output of shard 3", out)
+        self.assertIn("Ran 9 tests in 3 shard(s)", out)
+        self.assertIn("peak 300 MB", out)
         self.assertIn("-- OK", out)
         self.assertIn("each on its own X server", runner.err_buffer.getvalue())
+        self.assertEqual(first.env["OPENEMUX_TESTS_WATCHDOG"], "1770")
 
     def test_the_durations_table_reaches_every_shard(self):
         runner, _ = self.run_main(["--durations", "25"])
@@ -712,13 +723,15 @@ class RunnerTests(unittest.TestCase):
     def test_an_interrupted_run_kills_what_it_started(self):
         runner = FakeRunner(self.repo)
 
-        def interrupted(shards, timeout):
+        def interrupted(process):
             raise KeyboardInterrupt
 
-        runner._wait = interrupted
+        runner.reap = interrupted
         with self.assertRaises(KeyboardInterrupt):
-            runner.main(launcher.parse_args([]))
+            runner.main(launcher.parse_args(["-j", "2"]))
+        # Two were running; the third never started.
         self.assertEqual(runner.killed, [1, 2])
+        self.assertEqual(len(runner.started), 2)
         for server in runner.servers:
             server.stop.assert_called()
 
@@ -733,10 +746,26 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("below the floor", runner.err_buffer.getvalue())
 
-    def test_memory_and_cpus_decide_the_shards(self):
+    def test_memory_and_cpus_decide_how_many_run_at_once(self):
         runner, _ = self.run_main(setup={"cpus": 8, "memory": (62.0, 8.0)})
-        self.assertEqual(len(runner.started), 1)
+        self.assertIn("1 at a time", runner.err_buffer.getvalue())
         runner, _ = self.run_main(["-j", "3"], setup={"cpus": 1})
+        self.assertIn("3 at a time", runner.err_buffer.getvalue())
+
+    def test_only_jobs_shards_run_at_once(self):
+        runner = FakeRunner(self.repo, script={1: {"code": "stuck"}})
+        running = []
+
+        def reap(process):
+            running.append(len(runner.started))
+            if process.code == "stuck" and runner.time < 1:
+                return None
+            return (0, 1.0)
+
+        runner.reap = reap
+        runner.main(launcher.parse_args(["-j", "2"]))
+        # While shard 1 hung on, shard 3 waited for shard 2's slot.
+        self.assertEqual(running[:2], [2, 2])
         self.assertEqual(len(runner.started), 3)
 
     def test_temporary_files_go_to_tmpfs(self):
@@ -792,7 +821,7 @@ class RunnerTests(unittest.TestCase):
         report = {"run": 1, "failures": 0, "errors": 0, "skipped": 0, "ok": True,
                   "durations": {"tests.test_a": 2.0}}
         self.run_main(["--update-durations", "-j", "2"],
-                      script={1: {"report": report}, 2: {"report": report}})
+                      script={1: {"report": report}, 2: {"report": report}, 3: {"report": None}})
         recorded = json.loads(durations.read_text(encoding="utf-8"))
         self.assertEqual(recorded, {"tests.test_a": 4.0, "tests.test_gone": 3})
 
@@ -804,11 +833,16 @@ class RunnerTests(unittest.TestCase):
             runner._finish(shard, (0, None), 1.0)
         self.assertIn("(no output)", runner.out_buffer.getvalue())
 
-    def test_main_parses_the_command_line(self):
+    def test_main_parses_the_command_line_and_cleans_up_on_sigterm(self):
         runner = mock.Mock()
         runner.main.return_value = 7
-        self.assertEqual(launcher.main(["-j", "2"], runner=runner), 7)
+        install = mock.Mock()
+        self.assertEqual(launcher.main(["-j", "2"], runner=runner, install=install), 7)
         self.assertEqual(runner.main.call_args.args[0].jobs, 2)
+        signum, handler = install.call_args.args
+        self.assertEqual(signum, launcher.signal.SIGTERM)
+        with self.assertRaises(KeyboardInterrupt):
+            handler(signum, None)
 
 
 class ListClassesTests(unittest.TestCase):
