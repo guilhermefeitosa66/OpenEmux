@@ -88,6 +88,18 @@
   </keywords>
 
   <releases>
+    <release version="1.26.0" date="2026-12-04">
+      <description>
+        <p>Every game gets a home.</p>
+        <ul>
+          <li>One Game details window with tabs: summary, game info, ROM hack, artwork, file and notes, with a rating and a 3D box</li>
+          <li>Game metadata with ScreenScraper lookup, bulk editing and a Table view with the columns you pick</li>
+          <li>RetroAchievements progress on the covers, and cheats per game</li>
+          <li>Play a two-player game together with a friend on the same network</li>
+          <li>Optional PokeDaisy cores, and an MCP server so AI agents can control OpenEmux</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.25.0" date="2026-11-24">
       <description>
         <p>Themes: make OpenEmux look the way you want.</p>
