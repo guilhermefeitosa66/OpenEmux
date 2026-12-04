@@ -356,11 +356,8 @@ class LibraryMetadata:
 
     # ----- editing ----------------------------------------------------------
     def open_dialog(self, rom):
-        from openemux.ui.metadata_dialog import MetadataDialog
-
-        dialog = MetadataDialog(self.win, rom)
-        dialog.present(self.win)
-        return dialog
+        """One game's metadata: its details, on Game Info (issue 1082)."""
+        return self.win.open_game_details(rom, tab="info")
 
     def open_bulk_dialog(self, roms):
         from openemux.ui.bulk_metadata_dialog import BulkMetadataDialog
@@ -403,19 +400,24 @@ class LibraryMetadata:
         self.win._toast(self.t("toast.bulk_metadata.undone"), timeout=4)
         return restored
 
-    def refresh_rom(self, rom):
+    def refresh_rom(self, rom, retitled=False):
         """A game's metadata changed: its search text and Table cells follow."""
-        self.refresh_paths([str(rom.get("path", ""))])
+        self.refresh_paths([str(rom.get("path", ""))], retitled=retitled)
 
-    def refresh_paths(self, paths):
-        """Games whose metadata changed: their search text and Table cells
-        follow, and a page sorted by a metadata column is sorted again."""
+    def refresh_paths(self, paths, retitled=False):
+        """Games whose metadata changed: their search text, name and Table
+        cells follow, and a page sorted by a metadata column is sorted again.
+
+        ``retitled``: a display title changed (issue 1082), which moves the
+        game in every order that falls back to the title, so the page is
+        sorted again whatever its order."""
         grids = list(self.win.pages.grids())
         for path in paths:
             text = self.store.search_text(path)
+            title = self.store.title(path)
             for grid in grids:
-                grid.refresh_rom_metadata(str(path), text)
-        if parse_metadata_sort(self.win._sort_order):
+                grid.refresh_rom_metadata(str(path), text, title)
+        if retitled or parse_metadata_sort(self.win._sort_order):
             self.win._reload_current_page()
 
     # ----- path changes -----------------------------------------------------

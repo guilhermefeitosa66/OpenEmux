@@ -12,8 +12,6 @@ showing and returns rows. Presenting them is still the card's business, since
 the popover is parented to it.
 """
 
-from openemux.core import cartridge_colors, cartridge_render
-from openemux.core.library_view import renders_cartridge
 from openemux.core.scraper import COVER_ART, LABEL_ART
 from openemux.ui.context_menu import SEPARATOR, Submenu
 from openemux.ui.icons import SHARE_ICON
@@ -31,11 +29,17 @@ def card_menu_entries(card):
     rom = card.rom
     is_favorite = card.is_favorite(rom)
     entries = []
-    if card.context_services is not None:
-        # Everything below, and the facts, in one dialog (issue 913).
-        entries.append((t("context.details"), "rom.details", "document-properties-symbolic"))
-        # What the user knows about the game (issue 1023).
-        entries.append((t("context.metadata"), "rom.metadata", "text-x-generic-symbolic"))
+    services = card.context_services
+    if services is not None:
+        # Everything about the game, in one window with tabs (issues 913 and
+        # 1082). A card that is part of a multi-selection edits them all.
+        count = services.selection_count(rom)
+        if count > 1:
+            entries.append(
+                (t("context.metadata.many", count=count), "rom.metadata", "text-x-generic-symbolic")
+            )
+        else:
+            entries.append((t("context.details"), "rom.details", "document-properties-symbolic"))
     entries.append(
         (
             t("context.favorite.remove") if is_favorite else t("context.favorite.add"),
@@ -44,48 +48,29 @@ def card_menu_entries(card):
         ),
     )
 
-    # One artwork kind at a time, following what the card is actually
-    # showing: the label inside a cartridge, the box art everywhere else
-    # (issue #77).
-    #
-    # Everything that acts on that artwork lives in one submenu. Choose,
-    # remove and manage were three sibling rows at the top level, which is
-    # most of the menu's length spent on something that is not the common
-    # case. Sync stays outside: it is the one-click "just fetch it".
-    showing_label = bool(card.cartridge_frame_path) and card.supports_label()
-    kind, art_dir = ("label", LABEL_ART) if showing_label else ("cover", COVER_ART)
-
-    services = card.context_services
-    if services is not None:
-        entries.append(
-            (t(f"context.{kind}.sync"), f"rom.sync-{kind}", "folder-download-symbolic")
-        )
-
-    artwork_entries = []
-    if services is not None:
-        artwork_entries.append(
+    # The artwork lives in the details' Artwork tab (issue 1082): sync,
+    # manage and the shell color left the menu, where one misclick replaced
+    # a chosen label without asking. A card with no details to open keeps
+    # its own way to choose or remove the art it shows (issue #77).
+    if services is None:
+        showing_label = bool(card.cartridge_frame_path) and card.supports_label()
+        kind, art_dir = ("label", LABEL_ART) if showing_label else ("cover", COVER_ART)
+        artwork_entries = [
             (
-                t(f"context.{kind}.manage"),
-                f"rom.manage-{kind}",
-                "document-properties-symbolic",
+                t(f"context.{kind}.choose"),
+                f"rom.choose-{kind}",
+                "insert-image-symbolic" if showing_label else "image-x-generic-symbolic",
+            )
+        ]
+        if card.has_local_cover(rom, art_dir):
+            artwork_entries.append(
+                (t(f"context.{kind}.remove"), f"rom.remove-{kind}", "user-trash-symbolic")
+            )
+        entries.append(
+            Submenu(
+                t(f"context.{kind}.artwork"), artwork_entries, "image-x-generic-symbolic"
             )
         )
-    artwork_entries.append(
-        (
-            t(f"context.{kind}.choose"),
-            f"rom.choose-{kind}",
-            "insert-image-symbolic" if showing_label else "image-x-generic-symbolic",
-        )
-    )
-    if card.has_local_cover(rom, art_dir):
-        artwork_entries.append(
-            (t(f"context.{kind}.remove"), f"rom.remove-{kind}", "user-trash-symbolic")
-        )
-    entries.append(
-        Submenu(
-            t(f"context.{kind}.artwork"), artwork_entries, "image-x-generic-symbolic"
-        )
-    )
 
     # Data-driven submenus. Their own section, between the artwork rows and
     # the file actions.
@@ -131,15 +116,16 @@ class RomContextMenuServices:
         shader = self._shader_submenu(rom)
         if shader is not None:
             entries.append(shader)
-        color = self._cartridge_color_submenu(rom)
-        if color is not None:
-            entries.append(color)
         entries.append(self._add_to_collection_submenu(rom))
         remove = self._remove_from_collection_entry(rom)
         if remove is not None:
             entries.append(remove)
         entries.append(self._share_entry(rom))
         return entries
+
+    def selection_count(self, rom):
+        """How many games the menu acts on: the selection ``rom`` is part of, or 1."""
+        return len(self.win._target_roms_for(rom))
 
     def _share_entry(self, rom):
         # Always offered: when sharing cannot work here, the dialog says why.
@@ -232,84 +218,6 @@ class RomContextMenuServices:
         for core in catalog.cores_for_console(console):
             return core.display_name
         return self.win.t("context.core.none")
-
-    def _cartridge_color_submenu(self, rom):
-        """Pick this ROM's shell color -- only where a shell is being drawn.
-
-        Absent (returns ``None``) outside cartridge view, for consoles with no
-        frame, and for consoles whose only shell is the default: a menu with
-        one choice is noise.
-        """
-        console = rom.get("console")
-        path = rom.get("path")
-        if not console or not path:
-            return None
-        if not renders_cartridge(self.win.current_view_mode):
-            return None
-        available = cartridge_render.frame_colors_for(console)
-        if len(available) < 2:
-            return None
-
-        config = self.win.config_manager
-        t = self.win.t
-        override = config.get_rom_cartridge_color_override(path)
-
-        def _label(color_id):
-            key = cartridge_colors.color_name_key(color_id)
-            # An id on disk but not in the table still shows up, title-cased.
-            return t(key) if key else color_id.replace("-", " ").title()
-
-        entries = []
-        for color_id in cartridge_colors.order_color_ids(available):
-            if color_id == cartridge_colors.DEFAULT_COLOR_ID:
-                # Clearing the override; "" keeps the labels aligned with the
-                # swatch column of the color rows below.
-                entries.append(
-                    (
-                        _label(color_id),
-                        (lambda r=rom: self.win.set_rom_cartridge_color(r, None)),
-                        "emblem-ok-symbolic" if not override else None,
-                        "",
-                    )
-                )
-                entries.append(SEPARATOR)
-                continue
-            entries.append(
-                (
-                    _label(color_id),
-                    (lambda r=rom, c=color_id: self.win.set_rom_cartridge_color(r, c)),
-                    "emblem-ok-symbolic" if override == color_id else None,
-                    cartridge_colors.color_swatch(color_id),
-                )
-            )
-        # Any color (issue 983): the one this game has -- listed even where
-        # no new one can be made, so the menu still says what is in use --
-        # then the saved ones and the picker.
-        can_pick = cartridge_render.supports_custom_color(console)
-        custom = cartridge_colors.custom_color_choices(
-            config.cartridge_colors.saved_colors() if can_pick else (), override
-        )
-        if custom or can_pick:
-            entries.append(SEPARATOR)
-        for color in custom:
-            entries.append(
-                (
-                    t("cartridge_color.custom_hex", hex=color.upper()),
-                    (lambda r=rom, c=color: self.win.set_rom_cartridge_color(r, c)),
-                    "emblem-ok-symbolic" if override == color else None,
-                    color,
-                )
-            )
-        if can_pick:
-            entries.append(
-                (
-                    t("cartridge_color.pick"),
-                    (lambda r=rom: self.win.open_cartridge_color_dialog(r)),
-                    None,
-                    "",
-                )
-            )
-        return Submenu(t("context.cartridge_color"), entries, "color-select-symbolic")
 
     def _load_state_submenu(self, rom):
         """Pick a save-state slot to launch this ROM from (issue #73 redo).

@@ -32,6 +32,7 @@ from openemux.core.cover_sync import (
 )
 from openemux.core import cartridge_render
 from openemux.core.custom_themes import KEYS_BY_NAME, clean_name, validate_value
+from openemux.core.game_metadata import display_title
 from openemux.core.input_actions import get_actions_for_console, retroarch_key_token
 from openemux.core.library_search import fold, matches, parse_query
 from openemux.core.library_view import (
@@ -243,6 +244,8 @@ class AgentActions:
         ]
         details = self.summary(rom)
         details.update({
+            # The name it is shown under (issue 1082): its metadata title, else the file's.
+            "title": display_title(rom, self.win.metadata.store),
             "metadata": self.win.metadata.store.get(path),
             "collections": collections,
             "last_played": history.last_played(path) or None,
@@ -374,8 +377,11 @@ class AgentActions:
             fields = store.get(rom["path"])
             for name, value in args["fields"].items():
                 fields[name] = value
+            retitled = "title" in args["fields"]
             store.set_fields(rom["path"], fields)
-            self.win.metadata.refresh_rom(rom)
+            self.win.metadata.refresh_rom(rom, retitled=retitled)
+            # An open details window on the game shows the change (issue 1082).
+            self.win.refresh_game_details(rom["path"])
         return {"updated": len(roms)}
 
     def tool_lookup_metadata(self, args):
@@ -451,6 +457,13 @@ class AgentActions:
             self.win.search_bar.set_search_mode(bool(args["search"]))
             self.win.search_entry.set_text(args["search"])
         return {"showing": self.scope_word(scope_id)}
+
+    def tool_show_game_details(self, args):
+        rom = self.resolve(args["game"])
+        if self.win._big_picture:
+            raise AgentError("Big Picture is open: close it (set_big_picture) to show the details window.")
+        dialog = self.win.open_game_details(rom, tab=args.get("tab", "summary"))
+        return {"showing": self.game_id(rom), "tab": dialog.visible_tab()}
 
     def tool_set_layout(self, args):
         win = self.win

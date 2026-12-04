@@ -23,6 +23,7 @@ from gi.repository import GLib, Gtk, Pango
 
 from openemux.core import cartridge_colors, cartridge_render, cover_cache, save_states
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
+from openemux.core.game_metadata import display_title
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, LABEL_ART, resolve_local_art
 from openemux.ui.bigpicture.widgets import (
@@ -58,6 +59,11 @@ ART_REMOVE = "remove"
 def stamp(mtime):
     """A save state's date and time, the way the desktop writes it."""
     return datetime.fromtimestamp(mtime).strftime("%d/%m/%Y %H:%M")
+
+
+def shown_title(win, rom):
+    """The name a game is shown under: its title, else its file's (issue 1082)."""
+    return display_text(display_title(rom, win.game_metadata))
 
 
 class CoverFrame(Gtk.Overlay):
@@ -275,7 +281,7 @@ class GameDetail(Gtk.Box):
     def load(self, rom):
         """Show ``rom``: every row re-read, the cover fetched in the background."""
         self.rom = rom
-        self.title_label.set_label(rom.get("name", ""))
+        self.title_label.set_label(shown_title(self.win, rom))
         self.path_note.set_label(str(rom.get("path", "")))
         self._read_states()
         self._sync_meta()
@@ -494,7 +500,7 @@ class GameDetail(Gtk.Box):
 
     # -- the three settings ------------------------------------------------------------------
     def _crumbs(self, title):
-        return [self.rom.get("name", ""), title]
+        return [shown_title(self.win, self.rom), title]
 
     def open_options(self):
         """The Y sheet's entries, Android's options plus the desktop's per-game ones."""
@@ -508,8 +514,8 @@ class GameDetail(Gtk.Box):
             {"id": "remove", "label": t("big_picture.options.remove")},
         ]
         self.shell.open_chooser(
-            self.rom.get("name", ""), options, None, self._pick_option,
-            crumbs=[self.win.sidebar.label_for(self.rom.get("console", "")), self.rom.get("name", "")],
+            shown_title(self.win, self.rom), options, None, self._pick_option,
+            crumbs=[self.win.sidebar.label_for(self.rom.get("console", "")), shown_title(self.win, self.rom)],
             lead=t("big_picture.options.lead"),
         )
 
@@ -781,7 +787,7 @@ class GameDetailsPage(BigPage):
 
     def load(self, rom):
         self.detail.load(rom)
-        self.set_crumbs([self.win.sidebar.label_for(rom.get("console", "")), rom.get("name", "")])
+        self.set_crumbs([self.win.sidebar.label_for(rom.get("console", "")), shown_title(self.detail.win, rom)])
         self._focus_play_on_show = True
 
     def on_pad_action(self, action):
@@ -792,7 +798,7 @@ class GameDetailsPage(BigPage):
         moved = self.detail.step_game(delta)
         if moved:
             rom = self.detail.rom
-            self.set_crumbs([self.win.sidebar.label_for(rom.get("console", "")), rom.get("name", "")])
+            self.set_crumbs([self.win.sidebar.label_for(rom.get("console", "")), shown_title(self.detail.win, rom)])
         return moved
 
     def on_shown(self):

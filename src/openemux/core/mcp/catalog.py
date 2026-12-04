@@ -393,6 +393,24 @@ TOOLS = (
         idempotent=True,
     ),
     Tool(
+        "show_game_details",
+        "Show a game's details",
+        "Open a game's details window on one of its tabs: summary, info (title, "
+        "rating and the other details), hack (ROM hack), artwork (cover, label "
+        "and cartridge color), file or notes.",
+        {
+            "game": GAME,
+            "tab": {
+                "type": "string",
+                "enum": ["summary", "info", "hack", "artwork", "file", "notes"],
+                "description": "The tab to open on; summary when left out.",
+            },
+        },
+        ("game",),
+        area="view",
+        idempotent=True,
+    ),
+    Tool(
         "set_layout",
         "Change the layout",
         "View mode (Cover, Cartridge, or the Table, \"list\"), sort order and "

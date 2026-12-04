@@ -199,6 +199,16 @@ def describe(roms_dir, console, rom_name, kind):
     )
 
 
+def is_user_choice(roms_dir, console, rom_name, kind):
+    """Whether this ROM's art of ``kind`` is one the user put there (issue 1082).
+
+    Chosen in the app, or a file they dropped in the folder: anything but
+    art the sync wrote. A sync over it asks first.
+    """
+    state = describe(roms_dir, console, rom_name, kind)
+    return state is not None and state.source != SOURCE_SYNCED
+
+
 class _Batch:
     """Buffers :func:`record` calls for a bulk sync and writes each file once."""
 

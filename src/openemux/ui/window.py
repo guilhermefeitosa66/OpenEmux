@@ -192,6 +192,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # ScreenScraper lookup (issues 1023 and 1024).
         self.metadata = LibraryMetadata(self)
         self.game_metadata = self.metadata.store
+        #: The Game details dialog on screen, if any (issue 1082).
+        self.game_details = None
         # RetroAchievements in the library (issue 1026).
         self.achievements = LibraryAchievements(self)
         self.visible_consoles = []
@@ -3409,6 +3411,33 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """The Custom Color dialog for one game's shell (issue 983)."""
         return open_cartridge_color_dialog(self, rom)
 
+    def confirm_sync_rom_artwork(self, rom, art_kind, parent=None, on_finished=None):
+        """Sync one game's art, asking first when it would replace art the
+        user chose (issue 1082): a misclick must not throw away a cover or a
+        label they picked. Returns the question, or None when it synced
+        straight away (no art, or art the sync wrote)."""
+        kind = LABEL_ART if art_kind == COVER_ART_TYPE_CARTRIDGE_LABEL else COVER_ART
+        if not artwork_sources.is_user_choice(Path(self.roms_path), rom["console"], rom["name"], kind):
+            self.sync_rom_artwork(rom, art_kind, on_finished=on_finished)
+            return None
+        if kind == LABEL_ART:
+            heading, body = "details.sync.replace.label.heading", "details.sync.replace.label.body"
+        else:
+            heading, body = "details.sync.replace.cover.heading", "details.sync.replace.cover.body"
+        dialog = Adw.AlertDialog(heading=self.t(heading), body=self.t(body))
+        dialog.add_response("cancel", self.t("dialog.cancel"))
+        dialog.add_response("replace", self.t("details.sync.replace.confirm"))
+        dialog.set_response_appearance("replace", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+        dialog.connect(
+            "response",
+            lambda _d, response: response == "replace"
+            and self.sync_rom_artwork(rom, art_kind, on_finished=on_finished),
+        )
+        dialog.present(parent or self)
+        return dialog
+
     def sync_rom_artwork(self, rom, art_kind, on_finished=None):
         """Fetch one ROM's artwork of ``art_kind`` right away, in the background.
 
@@ -3547,15 +3576,37 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """Launch ``rom`` and load the state parked on ``slot`` (issue #180)."""
         self.game.launch_at_state(rom, slot)
 
-    def open_game_details(self, rom):
-        """The game details dialog (issue 913): from the menu, Alt+Return or the pad's X."""
+    def open_game_details(self, rom, tab="summary"):
+        """The game details dialog (issue 913): from the menu, Alt+Return or the pad's X.
+
+        ``tab`` is the one it opens on (issue 1082): every way in lands on
+        the part of the game it is about. Returns the dialog (None in Big
+        Picture, whose layout has a page for it).
+        """
         if self._big_picture:
             # The couch layout has a page for it, not a dialog.
             self.big_picture_shell.open_details(rom)
-            return
+            return None
         from openemux.ui.game_details import GameDetailsDialog
 
-        GameDetailsDialog(self, rom).present(self)
+        dialog = GameDetailsDialog(self, rom, tab=tab)
+        self.game_details = dialog
+        dialog.connect("closed", self._on_game_details_closed)
+        dialog.present(self)
+        return dialog
+
+    def _on_game_details_closed(self, dialog):
+        if self.game_details is dialog:
+            self.game_details = None
+
+    def refresh_game_details(self, path):
+        """Something outside the details changed a game (an agent's edit):
+        an open details dialog on it reads it again. True when one did."""
+        dialog = self.game_details
+        if dialog is None or str(dialog.rom.get("path", "")) != str(path):
+            return False
+        dialog.reload()
+        return True
 
     def open_cheats_dialog(self, rom):
         """A game's cheats (issue 1042), over whatever asked for them."""
@@ -3566,12 +3617,12 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         return dialog
 
     def open_metadata_dialog(self, rom):
-        """The Metadata dialog (issue 1023): from the details and the menu."""
+        """A game's metadata (issue 1023): its details on Game Info (issue 1082)."""
         return self.metadata.open_dialog(rom)
 
     def edit_metadata_for(self, rom):
-        """A card's "Metadata…": the bulk editor when ``rom`` is part of a
-        multi-selection (issue 1029), its own dialog otherwise."""
+        """Edit metadata from a card: the bulk editor when ``rom`` is part of
+        a multi-selection (issue 1029), its details on Game Info otherwise."""
         return self.metadata.edit_games(self._target_roms_for(rom))
 
     def scope_roms(self):
