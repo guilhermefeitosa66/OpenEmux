@@ -110,7 +110,7 @@ def fetch_fields(rom, sync_settings, quota=None, opener=None, hack=False):
     else:
         record = {"status": LOOKUP_ERROR, "at": _now()}
     fields = {key: value for key, value in fields.items() if key != "title"}
-    if rom_naming.has_hack_tag(rom.get("name") or ""):
+    if by and rom_naming.has_hack_tag(rom.get("name") or ""):
         fields["rom_hack"] = "1"
     return route_hack_version(fields, hack), record
 

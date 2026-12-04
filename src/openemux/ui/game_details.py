@@ -134,6 +134,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         # The tabs' real width depends on the language and the font: the
         # breakpoint follows it, so no tab is ever clipped (issue 1086).
         self.connect("map", self._on_map)
+        # Opened narrow, the tabs are out of the header and cannot be
+        # measured: again when they come back to it.
+        narrow.connect("unapply", self._on_map)
 
         root = Adw.NavigationPage(title=self.t("details.title"), child=toolbar)
         root.set_tag("details")
@@ -175,6 +178,8 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
 
     def fit_tabs(self):
         """Move the tabs to the bottom bar below the width they need."""
+        if self.switcher.get_root() is None:
+            return None
         width = self.tabs_width()
         if width <= 0:
             return None
@@ -251,6 +256,10 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         the file name *is* the title, and rebuilding it from the other fields
         alone would drop what only the name holds (languages, dump tags)."""
         if not self.config.get_rename_on_save() or not self.store.title(self.path):
+            return None
+        runtime = self.win.runtime_manager
+        if runtime.is_running() and (runtime.active_rom or {}).get("path") == self.path:
+            # Its saves are being written under the old name: not now.
             return None
         stem = Path(self.path).stem
         name = rom_naming.name_from_metadata(stem, self.store.get(self.path))

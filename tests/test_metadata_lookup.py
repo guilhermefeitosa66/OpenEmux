@@ -95,6 +95,10 @@ class LookupOneTests(StoreTestCase):
         self.assertEqual(asked, {"hack_version": "1.2"})
         # A hack tag in the file name turns the switch on too.
         self.assertEqual(tagged, {"hack_version": "1.2", "rom_hack": "1"})
+        # Only when ScreenScraper answered: a failed lookup sets nothing.
+        with patch.object(screenscraper, "lookup_game_metadata", return_value=({}, None, "error")):
+            failed, _ = metadata_lookup.fetch_fields(rom("Game (Hack)"), ON)
+        self.assertEqual(failed, {})
 
     def test_overwrite_is_passed_on(self):
         self.store.set_fields(rom("Game")["path"], {"developer": "Mine"})

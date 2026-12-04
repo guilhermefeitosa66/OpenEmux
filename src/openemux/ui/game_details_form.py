@@ -274,8 +274,8 @@ class GameDetailsForm:
         """The switch was just turned on: a version in the file name is the
         hack's (issue 1086). It fills an empty Hack version and, when Release
         > Version holds that same version, it moves rather than stays there."""
-        version = rom_naming.version_from_file_name(Path(self.path).stem) or (
-            rom_naming.version_from_file_name(self._file_name())
+        version = rom_naming.hack_version_from_file_name(Path(self.path).stem) or (
+            rom_naming.hack_version_from_file_name(self._file_name())
         )
         if not version:
             return
@@ -395,6 +395,9 @@ class GameDetailsForm:
             name = rom_naming.name_from_metadata(
                 Path(self.path).stem, self.store.get(self.path)
             )
+            if name == Path(self.path).stem:
+                # Saving on the way out already renamed it to that.
+                return
             self.win._rename_rom_from_ui(
                 self.rom, name=name or None, heading_key="details.rename_metadata.heading"
             )

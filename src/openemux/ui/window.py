@@ -3785,7 +3785,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 new_name,
                 states_dir=self.config_manager.get_console_states_dir(rom["console"]),
             )
-        except RomActionError as exc:
+        except (RomActionError, OSError) as exc:
+            # OSError: a read-only folder, a name the file system refuses.
             self._toast(self.t("toast.rom.rename_failed", error=str(exc)), timeout=6)
             return None
         self.playlist_manager.repath_rom(rom["console"], rom["path"], renamed["path"])

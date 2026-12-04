@@ -130,14 +130,18 @@ class TheTabsTests(_DetailsCase):
         dialog = self.dialog()
         width = dialog.tabs_width()
         self.assertGreater(width, 2 * game_details_module.HEADER_SIDE_ROOM)
-        self.assertEqual(dialog.fit_tabs(), f"max-width: {width}px")
-        self.assertEqual(dialog.narrow.get_condition().to_string(), f"max-width: {width}px")
-        with mock.patch.object(dialog.switcher, "measure", return_value=(0, 0, -1, -1)):
-            self.assertEqual(dialog.tabs_width(), 0)
-            self.assertIsNone(dialog.fit_tabs())
+        with mock.patch.object(dialog.switcher, "get_root", return_value=self.win):
+            self.assertEqual(dialog.fit_tabs(), f"max-width: {width}px")
+            self.assertEqual(dialog.narrow.get_condition().to_string(), f"max-width: {width}px")
+            with mock.patch.object(dialog.switcher, "measure", return_value=(0, 0, -1, -1)):
+                self.assertEqual(dialog.tabs_width(), 0)
+                self.assertIsNone(dialog.fit_tabs())
         with mock.patch.object(dialog, "fit_tabs") as fit:
             dialog._on_map(dialog)
         fit.assert_called_once_with()
+        # Out of the header (opened narrow): not measured until it is back.
+        with mock.patch.object(dialog.switcher, "get_root", return_value=None):
+            self.assertIsNone(dialog.fit_tabs())
 
     def test_the_tabs_are_the_navigations_root_page(self):
         dialog = self.dialog()
@@ -632,6 +636,14 @@ class TheRomHackTests(_DetailsCase):
         self.assertEqual(dialog.rows["hack_version"].get_text(), "1.2")
         self.assertEqual(dialog.rows["version"].get_text(), "")
 
+    def test_a_revision_in_the_name_is_not_the_hacks(self):
+        rom = self.hack_rom("SMW (USA) (Rev 1) [h1]")
+        self.store.set_fields(rom["path"], {"version": "Rev 1"})
+        dialog = self.dialog(rom=rom)
+        dialog.hack_row.set_enable_expansion(True)
+        self.assertEqual(dialog.rows["hack_version"].get_text(), "")
+        self.assertEqual(dialog.rows["version"].get_text(), "Rev 1")
+
     def test_what_was_typed_is_kept(self):
         rom = self.hack_rom()
         self.store.set_fields(rom["path"], {"version": "Rev 1"})
@@ -875,6 +887,17 @@ class TheFileNameFromMetadataTests(_DetailsCase):
             self.rom, name="Chrono (Japan)", heading_key="details.rename_metadata.heading"
         )
 
+    def test_rename_from_metadata_after_a_save_that_renamed(self):
+        # Saving on the way out renamed the file already: no second dialog.
+        self.store.set_fields(self.rom["path"], {"title": Path(self.rom["path"]).stem, "region": "Japan"})
+        dialog = self.dialog(tab="file")
+        with mock.patch.object(form_module.rom_naming, "name_from_metadata",
+                               return_value=Path(self.rom["path"]).stem), \
+                mock.patch.object(self.win, "_rename_rom_from_ui") as rename, \
+                mock.patch.object(dialog, "force_close"):
+            dialog.rename_from_metadata()
+        rename.assert_not_called()
+
     def test_rename_from_metadata_asks_about_unsaved_edits_first(self):
         dialog = self.dialog(tab="file")
         dialog.rows["title"].set_text("Chrono")
@@ -948,6 +971,29 @@ class TheFileNameFromMetadataTests(_DetailsCase):
         with mock.patch.object(self.win, "_apply_rename") as rename:
             dialog.save()
         rename.assert_not_called()
+
+    def test_no_rename_while_the_game_runs(self):
+        self.win.config_manager.set_rename_on_save(True)
+        dialog = self.dialog()
+        dialog.rows["title"].set_text("Chrono")
+        runtime = self.win.runtime_manager
+        with mock.patch.object(runtime, "is_running", return_value=True), \
+                mock.patch.object(runtime, "active_rom", {"path": self.rom["path"]}), \
+                mock.patch.object(self.win, "_apply_rename") as rename:
+            dialog.save()
+        rename.assert_not_called()
+        dialog.rows["region"].set_text("Japan")
+        with mock.patch.object(runtime, "is_running", return_value=True), \
+                mock.patch.object(runtime, "active_rom", {"path": "/other.sfc"}), \
+                mock.patch.object(self.win, "_apply_rename", return_value=None) as rename:
+            dialog.save()
+        rename.assert_called_once()
+
+    def test_a_rename_the_file_system_refuses_says_so(self):
+        with mock.patch.object(window_module, "rename_rom", side_effect=PermissionError("read-only")), \
+                mock.patch.object(self.win, "_toast") as toast:
+            self.assertIsNone(self.win._apply_rename(self.rom, "Chrono"))
+        toast.assert_called_once()
 
     def test_a_failed_rename_keeps_the_metadata(self):
         self.win.config_manager.set_rename_on_save(True)

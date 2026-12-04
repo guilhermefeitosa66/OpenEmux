@@ -79,6 +79,8 @@ class CleaningTests(unittest.TestCase):
         self.assertEqual(route({"version": "1.2", "hack_version": "1.3"}, True), {"hack_version": "1.3"})
         self.assertEqual(route({"region": "USA"}, True), {"region": "USA"})
         self.assertEqual(route({"version": "Rev 1"}, False), {"version": "Rev 1"})
+        # A revision is the original game's, hack or not.
+        self.assertEqual(route({"version": "Rev 1"}, True), {"version": "Rev 1"})
         self.assertEqual(route(None, False), {})
 
     def test_the_flag_is_not_searched(self):

@@ -4,9 +4,12 @@ import unittest
 
 from openemux.core import rom_naming
 from openemux.core.rom_naming import (
-    MAX_NAME_LENGTH,
+    MAX_NAME_BYTES,
     base_title,
+    hack_version_from_file_name,
     has_hack_tag,
+    is_hack_version,
+    kept_tags,
     name_from_metadata,
     version_from_file_name,
 )
@@ -69,10 +72,10 @@ class NameFromMetadataTests(unittest.TestCase):
         self.assertEqual(name_from_metadata("x", fields), "Zelda - A Link to the Past")
 
     def test_subtitle_alone(self):
-        self.assertEqual(name_from_metadata("(USA)", {"subtitle": "Part 2"}), "(USA) - Part 2")
+        self.assertEqual(name_from_metadata("", {"subtitle": "Part 2"}), "Part 2")
 
     def test_without_a_title_the_file_name_gives_it(self):
-        self.assertEqual(name_from_metadata("Contra (USA) (Rev 1)", {"region": "Japan"}), "Contra (Japan)")
+        self.assertEqual(name_from_metadata("Contra (USA) (Rev 1)", {"region": "Japan"}), "Contra (Japan) (Rev 1)")
         # No metadata to build from: no name, the file's own tags stay.
         self.assertEqual(name_from_metadata("Contra (USA) (Rev 1)", None), "")
         self.assertEqual(name_from_metadata("Contra (USA)", {"genre": "Action"}), "")
@@ -85,11 +88,45 @@ class NameFromMetadataTests(unittest.TestCase):
         self.assertEqual(name_from_metadata("", {"region": "USA"}), "")
         self.assertEqual(name_from_metadata("", {"title": " / "}), "")
 
-    def test_long_names_are_capped(self):
+    def test_long_names_are_capped_in_bytes_keeping_the_tags_whole(self):
         name = name_from_metadata("x", {"title": "A" * 400, "region": "USA"})
-        self.assertEqual(len(name), MAX_NAME_LENGTH)
-        self.assertEqual(name_from_metadata("x", {"title": "A" * (MAX_NAME_LENGTH - 1) + " B"}),
-                         "A" * (MAX_NAME_LENGTH - 1))
+        self.assertEqual(len(name.encode("utf-8")), MAX_NAME_BYTES)
+        self.assertTrue(name.endswith("A (USA)"))
+        wide = name_from_metadata("x", {"title": "漢" * 150, "region": "Europe"})
+        self.assertLessEqual(len(wide.encode("utf-8")), MAX_NAME_BYTES)
+        self.assertTrue(wide.endswith("漢 (Europe)"))
+        self.assertEqual(name_from_metadata("x", {"title": "A" * (MAX_NAME_BYTES - 1) + " B"}),
+                         "A" * (MAX_NAME_BYTES - 1))
+        # Tags that leave no room: one byte of title, or none at all.
+        self.assertEqual(name_from_metadata("x", {"title": "Zed", "region": "R" * 300})[:2], "Z ")
+        self.assertEqual(name_from_metadata("x", {"title": ".Zed", "region": "R" * 300}), "")
+
+    def test_tags_the_metadata_does_not_rebuild_stay(self):
+        stem = "Test Game (USA) (En,Fr,De) (Rev 1) (Disc 1) [!]"
+        self.assertEqual(name_from_metadata(stem, {"title": "Zelda"}),
+                         "Zelda (USA) (En,Fr,De) (Rev 1) (Disc 1) [!]")
+        self.assertEqual(name_from_metadata(stem, {"title": "Zelda", "region": "Japan", "version": "Rev 2"}),
+                         "Zelda (Japan) (En,Fr,De) (Disc 1) (Rev 2) [!]")
+        # Two discs keep two names.
+        self.assertNotEqual(name_from_metadata("FF7 (USA) (Disc 1)", {"title": "FF7"}),
+                            name_from_metadata("FF7 (USA) (Disc 2)", {"title": "FF7"}))
+
+    def test_kept_tags(self):
+        self.assertEqual(kept_tags("Game (USA, Europe) (Beta) [h1] [] ()"), (["(Beta)"], ["[h1]"]))
+        self.assertEqual(kept_tags("Game (USA, Europe) (v1.1)", region=False, version=False),
+                         (["(USA, Europe)", "(v1.1)"], []))
+        self.assertEqual(kept_tags("Game"), ([], []))
+        self.assertEqual(kept_tags(None), ([], []))
+
+    def test_a_hacks_own_version(self):
+        self.assertTrue(is_hack_version("1.2"))
+        self.assertTrue(is_hack_version("v1_2b"))
+        self.assertFalse(is_hack_version("Rev 1"))
+        self.assertFalse(is_hack_version(None))
+        self.assertEqual(hack_version_from_file_name("SMW (USA) (Rev 1) [h1]"), "")
+        self.assertEqual(hack_version_from_file_name("X (Rev 1) (v1.3)"), "1.3")
+        self.assertEqual(hack_version_from_file_name("monomyth_v1_2"), "1.2")
+        self.assertEqual(hack_version_from_file_name(None), "")
 
     def test_version_tag(self):
         self.assertEqual(rom_naming._version_tag("Rev A"), "Rev A")
