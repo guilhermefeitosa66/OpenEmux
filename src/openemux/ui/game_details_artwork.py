@@ -23,6 +23,7 @@ from gi.repository import Adw, GLib, Gtk
 from openemux.core import artwork_sources, cartridge_colors, cartridge_render
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art
+from openemux.ui.swatch_combo import use_swatches
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +151,9 @@ class GameDetailsArtwork:
             self.color_row = self._combo_row(
                 group, "context.cartridge_color", self._on_color_selected
             )
+            # Each color with its swatch, as the right-click menu shows it
+            # (issue 1087): a name alone does not say which green.
+            use_swatches(self.color_row)
             if cartridge_render.supports_custom_color(console):
                 # Any color (issue 983), beside the reset arrow.
                 pick = Gtk.Button.new_from_icon_name("color-select-symbolic")
@@ -185,6 +189,11 @@ class GameDetailsArtwork:
         )
         ordered.extend(cartridge_colors.custom_color_choices(saved, override or stored))
         console_color = self.config.get_cartridge_color_for_console(console)
+        console_label = self.t("details.console_default", value=self._color_label(console_color))
+        self.color_row.swatches = {
+            self._color_label(color_id): cartridge_colors.color_swatch(color_id) for color_id in ordered
+        }
+        self.color_row.swatches[console_label] = cartridge_colors.color_swatch(console_color)
         self._fill_row(
             self.color_row,
             self._color_label(console_color),
