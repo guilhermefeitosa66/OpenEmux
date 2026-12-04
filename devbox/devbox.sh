@@ -158,12 +158,13 @@ allocate_slot() {
 	DEVBOX_VNC_PORT=$(sed -n 's/^DEVBOX_VNC_PORT=//p' "${rec}")
 }
 
-# When the box was used last, and by whom: what the pipeline's reaper reads to
-# tell a box in use from one its agent forgot (owner gone, idle for long).
+# When the box was used last, and by which Claude Code process (none from a
+# plain terminal): what the pipeline's reaper reads to tell a box in use from
+# one its agent forgot (owner gone, idle for long).
 mark_used() {
 	[ "${AGENT}" = shared ] && return 0
 	[ -d "${DEVBOX_ROOT}" ] || return 0
-	printf '%s %s\n' "$(date +%s)" "${CLAUDE_PID:-${PPID}}" >"${DEVBOX_ROOT}/last-used"
+	printf '%s %s\n' "$(date +%s)" "${CLAUDE_PID:-}" >"${DEVBOX_ROOT}/last-used"
 }
 
 resolve_agent

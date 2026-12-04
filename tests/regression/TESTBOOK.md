@@ -30,12 +30,14 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `AUTO-UI`/`AUTO-PROBE` scenarios are **self-restoring** (toggle and toggle back, edit a copy,
   backup-then-restore) and the scenario must spell out the restore step.
 - **Where `AUTO-UI` runs: the devbox, not the developer's screen.** `make devbox-up` creates the
-  container (`devbox/`), `make devbox-app` starts the app on its own X server from this checkout,
+  runner's own container (`devbox/`; one per agent, issue 1089), `make devbox-app` starts the app
+  on its own X server from this checkout,
   `make devbox-xdo CMD='...'` drives it, `make devbox-shot OUT=... WIN=1` captures it and
   `make devbox-res RES=520x900` resizes it. The container has a `$HOME` of its own, so no scenario
   can reach the real config or library, and the app's log is readable from the host at
-  `~/.local/share/openemux-devbox/home/.devbox/app.log`. Run `make devbox-verify` before a batch:
-  it says whether the box can run the app at all. Driving the app on the host display (`make run`)
+  `$DEVBOX_HOME/.devbox/app.log` (`eval "$(./devbox/devbox.sh where)"` sets `DEVBOX_HOME`). Run
+  `make devbox-verify` before a batch: it says whether the box can run the app at all, and
+  `make devbox-down` after it, to remove the box. Driving the app on the host display (`make run`)
   is for when the *developer* is the one watching — it takes the mouse and the keyboard for as
   long as the run lasts (issue #345).
 - **`AUTO-UI` on Wayland too.** The same devbox has a headless Wayland session (mutter, issue 994):
