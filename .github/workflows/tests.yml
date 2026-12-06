@@ -200,17 +200,6 @@ jobs:
         # the job's whole budget.
         run: .venv/bin/python scripts/run_tests.py --python .venv/bin/python --coverage -v --durations 25 --timeout 600
 
-      - name: MEASURE (temporary, issue 1094)
-        if: always() && env.CODE == 'true' && matrix.python-version == '3.12'
-        run: |
-          for cfg in "--no-fast-io --renderer default" "--renderer default" "--no-fast-io"; do
-            start=$(date +%s)
-            .venv/bin/python scripts/run_tests.py --python .venv/bin/python --timeout 600 $cfg > measure.log 2>&1 || true
-            echo "MEASURE [$cfg]: $(( $(date +%s) - start )) s: $(grep -E '^Ran [0-9]+ tests in' measure.log)"
-          done
-          GSK_DEBUG=renderer .venv/bin/python scripts/run_tests.py --python .venv/bin/python --renderer default -j 1 tests.test_grid_widget > measure.log 2>&1 || true
-          echo "MEASURE renderer (default):"; grep -iE 'renderer|using' measure.log | sort | uniq -c | sort -rn | head -5
-
       # The README's coverage badge is a shields.io endpoint badge fed by
       # badges/coverage.json on the `badges` branch. This job only *computes*
       # the payload and hands it over as an artifact; the `badge` job below is
@@ -384,22 +373,6 @@ jobs:
         # (Windows has no Xvfb), and no durability fsync -- NTFS
         # FlushFileBuffers was most of a window test's time here.
         run: python scripts/run_tests.py -v --durations 25 --timeout 600
-
-      - name: MEASURE (temporary, issue 1094)
-        if: always()
-        env:
-          PYTHONWARNINGS: default,ignore::DeprecationWarning:gi.events
-        shell: msys2 {0}
-        run: |
-          for cfg in "--no-fast-io --renderer default" "--renderer default" "--no-fast-io"; do
-            start=$(date +%s)
-            python scripts/run_tests.py --timeout 600 $cfg > measure.log 2>&1 || true
-            echo "MEASURE [$cfg]: $(( $(date +%s) - start )) s: $(grep -E '^Ran [0-9]+ tests in' measure.log)"
-          done
-          GSK_DEBUG=renderer python scripts/run_tests.py --renderer default -j 1 tests.test_grid_widget > measure.log 2>&1 || true
-          echo "MEASURE renderer (default):"; grep -iE 'renderer|using' measure.log | sort | uniq -c | sort -rn | head -5
-          GSK_DEBUG=renderer python scripts/run_tests.py -j 1 tests.test_grid_widget > measure.log 2>&1 || true
-          echo "MEASURE renderer (runner):"; grep -iE 'renderer|using' measure.log | sort | uniq -c | sort -rn | head -5
 
   smoke:
     name: Headless start-up
