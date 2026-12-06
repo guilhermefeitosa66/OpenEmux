@@ -18,6 +18,7 @@ from openemux.core.atomic_write import (
 )
 from openemux.core.config import ConfigManager
 from openemux.core.playlist_manager import PlaylistManager
+from openemux.core.platform import IS_WINDOWS
 from tests import fast_io
 from tests.platform_marks import posix_only
 
@@ -162,6 +163,15 @@ class ConfigAtomicSaveTests(unittest.TestCase):
                 while not stop.is_set():
                     try:
                         loaded = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+                    except PermissionError:
+                        # Windows refuses to open a file while os.replace is
+                        # swapping it: the config is never seen truncated,
+                        # just not seen at that instant. A loaded runner
+                        # (parallel shards) hits that window often.
+                        if IS_WINDOWS:
+                            continue
+                        failures.append("PermissionError")  # pragma: no cover - the bug
+                        return  # pragma: no cover - the bug
                     except Exception as exc:  # pragma: no cover - the bug
                         failures.append(repr(exc))
                         return
