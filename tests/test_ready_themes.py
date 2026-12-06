@@ -61,6 +61,13 @@ class ReadyThemeTests(unittest.TestCase):
             "tokyo-night": ("Tokyo Night", "dark"),
         })
 
+    def test_dracula_sidebar_text_is_the_foreground_not_pink(self):
+        # Pink (#ff79c6) on every console name pulled the eye to the sidebar;
+        # Dracula keeps its accents for small spots, the text is its foreground.
+        values = ready_themes.get("dracula").values
+        self.assertEqual(values["sidebar_text_primary"], values["text_primary"])
+        self.assertEqual(values["sidebar_text_primary"], "#f8f8f2")
+
     def test_contrast_passes_with_the_picture_at_its_default_dim(self):
         with TemporaryDirectory() as cache:
             for theme in ready_themes.all_themes():

@@ -20264,8 +20264,10 @@ import replaced. Save states are not part of it. The runner has no Android devic
   small drawing of the app in that theme with its picture.
   2: each click applies the theme at once (colors and its background picture; Kitty's cat sits by
   a ball of yarn in the library's lower right), the card in use is outlined and "Theme" names it; no contrast
-  warning would apply to any of them. 3: Kitty is still in use; Big Picture follows it.
-- **Check:** human only (`tests/test_ready_themes.py` holds the contrast; `tests/test_theme_picker_share.py`
+  warning would apply to any of them. With "Dracula", the console names in the sidebar are off-white
+  like the rest of the text, not pink; purple stays on the accent and icons. 3: Kitty is still in use;
+  Big Picture follows it.
+- **Check:** human only (`tests/test_ready_themes.py` holds the contrast and Dracula's sidebar text; `tests/test_theme_picker_share.py`
   `ReadyMadeTests` the cards).
 
 ### RT-1397 — Every theme has a card; the person's own sit under a separator
