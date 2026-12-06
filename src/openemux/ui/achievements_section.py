@@ -24,6 +24,7 @@ from gi.repository import Adw, Graphene, Gsk, Gtk
 
 from openemux.core import achievements_sync
 from openemux.ui.icons import TROPHY_ICON
+from openemux.ui.image_files import picture_for_file
 from openemux.ui.library_achievements import compact_badges, format_date, unlocked_at
 
 #: A badge beside its row, in pixels (RetroAchievements' are 64).
@@ -165,7 +166,7 @@ class _Badges:
         child = holder.get_first_child()
         if child is not None:
             holder.remove(child)
-        picture = Gtk.Picture.new_for_filename(str(path))
+        picture = picture_for_file(path)
         picture.set_size_request(BADGE_SIZE, BADGE_SIZE)
         picture.set_can_shrink(True)
         holder.append(picture)

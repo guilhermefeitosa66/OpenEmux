@@ -259,6 +259,12 @@ library's Table view with columns to pick and sort by, search over that metadata
 ScreenScraper lookup that fills the empty fields, kept in a plain file the user owns
 (`docs/game-metadata.md`).
 
+Reported, with the diagnosis and a check on macOS, that WebP covers showed as an empty thumbnail
+in Game details' Artwork tab on GTK 4.24 (issue 1098): GTK's own file loader handed every format
+it does not read itself to its SVG loader. The app now decodes each image file it shows, so WebP,
+GIF and extensionless files render everywhere, and saving in the artwork manager updates an open
+Game details.
+
 ## How contributions are credited
 
 - **Reporting an issue counts.** If your report or suggestion leads to a change,

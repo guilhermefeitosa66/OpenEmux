@@ -20,6 +20,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from openemux.i18n import LANGUAGE_META, SUPPORTED_LOCALES, normalize_locale  # noqa: E402
+from openemux.ui.image_files import picture_for_file  # noqa: E402
 
 #: (slide id, sidebar icon, illustration filename). The heading/body strings are
 #: looked up as ``welcome.<id>.title`` / ``welcome.<id>.body``.
@@ -188,7 +189,7 @@ class WelcomeAssistant(Adw.Dialog):
         path = _IMAGE_DIR / name
         if not path.exists():
             return None
-        picture = Gtk.Picture.new_for_filename(str(path))
+        picture = picture_for_file(path)
         picture.set_content_fit(Gtk.ContentFit.CONTAIN)
         picture.set_can_shrink(True)
         picture.set_size_request(-1, 300)

@@ -8,7 +8,7 @@ from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import WindowCase
 
 if HAVE_DISPLAY:
-    from gi.repository import Adw
+    from gi.repository import Adw, Gdk, Gtk
 
     from openemux.core import artwork_sources, metadata_lookup, save_states
     from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
@@ -50,6 +50,28 @@ class _Core:
     def __init__(self, filename, display_name):
         self.filename = filename
         self.display_name = display_name
+
+
+def _descendants(widget):
+    child = widget.get_first_child()
+    while child is not None:
+        yield child
+        yield from _descendants(child)
+        child = child.get_next_sibling()
+
+
+def _webp(path):
+    """A small WebP at ``path``, or None when gdk-pixbuf cannot write one here."""
+    from gi.repository import GdkPixbuf, GLib
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 4, 6)
+    pixbuf.fill(0x336699FF)
+    try:
+        pixbuf.savev(str(path), "webp", [], [])
+    except GLib.Error:
+        return None
+    return path
 
 
 def _png(path):
@@ -397,6 +419,12 @@ class TheSaveStatesTests(_DetailsCase):
         self._state(0)
         dialog = self.dialog()
         self.assertEqual([row.slot for row in dialog.state_rows], [0, 3])
+        shots = [p for p in _descendants(dialog.state_rows[1]) if isinstance(p, Gtk.Picture)]
+        self.assertEqual(len(shots), 1)
+        self.assertIsInstance(shots[0].get_paintable(), Gdk.Texture)
+        self.assertFalse(
+            [p for p in _descendants(dialog.state_rows[0]) if isinstance(p, Gtk.Picture)]
+        )
         with mock.patch.object(self.win, "launch_rom_at_state") as launch, \
                 mock.patch.object(dialog, "force_close") as close:
             dialog.state_rows[1].get_activatable_widget().emit("clicked")
@@ -1134,11 +1162,33 @@ class TheArtworkTabTests(_DetailsCase):
         self.assertEqual(dialog.cover_row.get_subtitle(), self.said("details.artwork.source.manual"))
         self.assertTrue(dialog.cover_rows["remove"].get_visible())
         self.assertTrue(dialog.cover_thumb.get_visible())
+        self.assertIsInstance(dialog.cover_thumb.get_paintable(), Gdk.Texture)
         self.assertEqual(dialog.box_stack.get_visible_child_name(), "box")
         dialog._closed = True
         with mock.patch.object(dialog, "_sync_artwork") as sync:
             dialog._on_artwork_changed()
         sync.assert_not_called()
+
+    def test_a_webp_cover_shows_as_a_decoded_thumbnail(self):
+        # Issue 1098: GTK 4.24's set_filename gave WebP an empty SVG.
+        if _webp(self.covers_dir() / f"{self.rom['name']}.webp") is None:
+            self.skipTest("gdk-pixbuf cannot write WebP here")
+        dialog = self.dialog()
+        self.assertTrue(dialog.cover_thumb.get_visible())
+        paintable = dialog.cover_thumb.get_paintable()
+        self.assertIsInstance(paintable, Gdk.Texture)
+        self.assertEqual((paintable.get_width(), paintable.get_height()), (4, 6))
+
+    def test_refresh_artwork_reads_the_art_again_unless_closed(self):
+        dialog = self.dialog()
+        with mock.patch.object(dialog, "_sync_artwork") as sync, \
+                mock.patch.object(dialog, "refresh_box") as box:
+            dialog.refresh_artwork()
+            sync.assert_called_once_with()
+            box.assert_called_once_with()
+            dialog._closed = True
+            dialog.refresh_artwork()
+        sync.assert_called_once_with()
 
     def test_the_cover_rows_go_through_the_window(self):
         dialog = self.dialog()
@@ -1282,7 +1332,7 @@ class TheArtworkTabTests(_DetailsCase):
             dialog = self.dialog(render_runner=inline)
             self.pump()
             self.assertEqual(render.call_args.args[0], label)
-            self.assertIsNotNone(dialog.cartridge_preview.get_paintable())
+            self.assertIsInstance(dialog.cartridge_preview.get_paintable(), Gdk.Texture)
             dialog.color_row.set_selected(1)
             self.pump()
         self.assertEqual(frame.call_args_list[-1].kwargs["color"], dialog.color_row.options[0])

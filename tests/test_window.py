@@ -3447,6 +3447,19 @@ class ReloadingAfterASyncTests(WindowCase):
             self.win.refresh_rom_artwork(self.rom(), fade=True)
         refresh.assert_called_once_with(self.rom(), fade=True)
 
+    def test_one_rom_artwork_refresh_reaches_its_open_game_details(self):
+        # Issue 1098: saving in the artwork manager updates an open Game details.
+        dialog = mock.Mock()
+        dialog.rom = self.rom()
+        self.win.game_details = dialog
+        self.win.refresh_rom_artwork(self.rom())
+        dialog.refresh_artwork.assert_called_once_with()
+        other = dict(self.rom(), path="/elsewhere/other.sfc")
+        self.win.refresh_rom_artwork(other)
+        dialog.refresh_artwork.assert_called_once_with()
+        self.win.game_details = None
+        self.win.refresh_rom_artwork(self.rom())
+
 
 @needs_display
 class TheSyncScopeDefaultTests(WindowCase):

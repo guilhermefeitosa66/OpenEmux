@@ -3496,6 +3496,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """Re-fetch one ROM's card artwork after the manager saved a file."""
         for grid in self.pages.grids():
             grid.refresh_rom_artwork(rom, fade=fade)
+        # An open Game details on this game shows the new art too (issue 1098).
+        dialog = self.game_details
+        if dialog is not None and str(dialog.rom.get("path", "")) == str(rom.get("path", "")):
+            dialog.refresh_artwork()
 
     # -- play history and resume (issue 910) --------------------------------
 

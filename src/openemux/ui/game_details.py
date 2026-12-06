@@ -41,6 +41,7 @@ from openemux.ui.box_art import BoxArt
 from openemux.ui.cheats_dialog import summary as cheats_summary
 from openemux.ui.game_details_artwork import GameDetailsArtwork
 from openemux.ui.game_details_form import GameDetailsForm, RatingStars
+from openemux.ui.image_files import picture_for_file
 
 logger = logging.getLogger(__name__)
 
@@ -693,7 +694,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
                 subtitle=datetime.fromtimestamp(state.mtime).strftime("%d/%m/%Y %H:%M"),
             )
             if state.thumbnail is not None and Path(state.thumbnail).is_file():
-                shot = Gtk.Picture.new_for_filename(str(state.thumbnail))
+                shot = picture_for_file(state.thumbnail)
                 shot.set_size_request(THUMBNAIL_SIZE, THUMBNAIL_SIZE)
                 shot.set_content_fit(Gtk.ContentFit.COVER)
                 row.add_prefix(shot)
