@@ -1844,7 +1844,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   3. Click "Settings" on the second toast.
 - **Expected:** The usual "Cover sync done" toast, then "ScreenScraper refused the request.
   Some artwork was not fetched. Check your ScreenScraper account." with a "Settings" button
-  that opens Settings on the "Library" page, where the ScreenScraper account is. A daily-quota
+  that opens Settings on the "Accounts" page, at "ScreenScraper Account", with the focus in
+  "ScreenScraper username". A daily-quota
   answer (`430`) says "ScreenScraper daily quota reached…" and a connection error says
   "ScreenScraper could not be reached…". A sync where ScreenScraper only answered or said "not
   found" shows no second toast, and neither does a cancelled sync.
@@ -20806,13 +20807,14 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 ### RT-1286 — No ScreenScraper, no request
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
-- **Preconditions:** ScreenScraper turned off in Preferences ▸ Artwork.
+- **Preconditions:** ScreenScraper turned off in Settings → Library → Artwork.
 - **Steps:**
   1. View mode menu ▸ "Look Up Game Info"; open a game's "Game details…" ▸ "Game Info".
   2. Add a new ROM and rescan.
-- **Expected:** 1: a toast and the "Game Info" tab say "ScreenScraper is off in Preferences > Artwork.";
-  "Look Up Again" is disabled. On a build from source with no account the text is "ScreenScraper
-  needs an account: add yours in Preferences > Artwork." 2: nothing is looked up.
+- **Expected:** 1: a toast and the "Game Info" tab say "ScreenScraper is off in Settings → Library →
+  Artwork."; the toast has a "Settings" button, and "Look Up Again" stays clickable (RT-1418 says
+  where both lead). On a build from source with no account the text is "ScreenScraper needs an
+  account: add yours in Settings → Accounts." 2: nothing is looked up.
 - **Check:** `tests/test_metadata_ui.py` (`test_unavailable_lookups_say_why`, `test_lookup_status_lines`).
 
 ### RT-1287 — Games added after the update are looked up on their own
@@ -20928,16 +20930,17 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 ### RT-1303 — Look up all selected games: only empty fields are filled
 - **Area:** Game metadata
 - **Mode:** MANUAL
-- **Preconditions:** ScreenScraper on in Preferences ▸ Artwork with a working account; two
+- **Preconditions:** ScreenScraper on in Settings → Library → Artwork with a working account; two
   well-known games selected, one with "Developer" set to "Mine".
 - **Steps:**
   1. "Edit" ▸ "Look Up".
   2. When it ends, read the list; click "Apply" and confirm.
-  3. Turn ScreenScraper off in Preferences; open "Edit" again.
+  3. Turn ScreenScraper off in Settings → Library → Artwork; open "Edit" again.
 - **Expected:** 1: the button turns into "Stop", the row counts "Looking up… 1 of 2" and the task
   banner shows the lookup. 2: "Found 2 of 2 games."; the list offers only the empty fields of each
-  game, "Developer" of the first stays "Mine"; after Apply they are in the Table. 3: "Look Up" is
-  insensitive and the row says "ScreenScraper is off in Preferences > Artwork."
+  game, "Developer" of the first stays "Mine"; after Apply they are in the Table. 3: the row says
+  "ScreenScraper is off in Settings → Library → Artwork."; "Look Up" stays clickable and opens
+  Settings at "Library" → "Artwork" instead of looking anything up.
 - **Check:** human only; `tests/test_bulk_metadata_ui.py` (`LookupTests`) and
   `tests/test_metadata_lookup.py` (`FetchManyTests`) cover it without the network.
 - **Restore:** Undo from the toast; turn ScreenScraper back on.
@@ -21677,11 +21680,13 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
 - **Mode:** MANUAL
 - **Preconditions:** Signed in to RetroAchievements, achievements on; a game with an enabled cheat.
 - **Steps:**
-  1. Preferences › Achievements: turn hardcore on. Open the game's Cheats.
+  1. Settings › Accounts › RetroAchievements: turn "Hardcore mode" on. Open the game's Cheats.
   2. Play the game.
   3. Turn hardcore off and play again.
 - **Expected:** Step 1 shows the banner "Hardcore mode is on, so cheats are not applied. Turn it off
-  in Preferences to use them." In step 2 the cheat has no effect and the game stays in hardcore;
+  in Settings → Accounts → RetroAchievements to use them." with a "Settings" button, which opens
+  Settings on "Accounts" with the focus on "Hardcore mode"; closing Settings with hardcore turned
+  off takes the banner away. In step 2 the cheat has no effect and the game stays in hardcore;
   in step 3 the cheat works.
 - **Check:** human only; `tests/test_cheats.py` (`test_hardcore_leaves_them_out`),
   `tests/test_retroarch_launcher.py` (`test_hardcore_keeps_them_out`),
@@ -22705,6 +22710,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `test_every_job_has_a_time_limit`, `test_apt_is_bounded_and_retried`,
   `test_the_windows_log_drops_only_the_gi_events_warning`,
   `test_the_legs_that_can_print_their_slowest_tests_do`, `test_the_required_checks_keep_their_names`).
+
 ## Settings layout and accounts
 
 Every setting sits on the page a user would look for it on, and every message that names a place in
@@ -22736,6 +22742,28 @@ fixes it.
   by"), "Console Order", "Artwork" ("Sync Covers" first, then the providers), "Maintenance" ("Scan
   ROMs" only) and "Share Nearby". The "Video" page no longer has an "Appearance" group.
 - **Check:** suite file `tests/test_preferences.py` (`TheLibraryPageLayoutTests`).
+
+### RT-1418 — A lookup that cannot run opens Settings where it is fixed
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** ScreenScraper turned off in Settings → Library → Artwork.
+- **Steps:**
+  1. Open a game's "Game details…" ▸ "Game Info"; read the lookup row, click "Look Up Again".
+  2. Close Settings; turn ScreenScraper on in Settings → Library → Artwork with no account on a
+     build from source without developer credentials; repeat step 1.
+  3. Select two games, "Edit" ▸ "Look Up"; and View mode menu ▸ "Look Up Game Info", then the
+     toast's "Settings" button.
+- **Expected:** 1: the row says "ScreenScraper is off in Settings → Library → Artwork."; the button is
+  clickable and opens Settings on "Library" with the focus on "Sync Covers" in "Artwork"; nothing
+  is looked up. Closing Settings with ScreenScraper turned on updates the row. 2: the row says
+  "ScreenScraper needs an account: add yours in Settings → Accounts."; the click opens "Accounts"
+  with the focus in "ScreenScraper username". 3: the bulk editor's "Look Up" and the toast's
+  "Settings" lead to the same places. In Big Picture the same calls open the "Artwork" or
+  "ScreenScraper" entry of its Settings.
+- **Check:** suite files `tests/test_game_details.py` (`test_an_unavailable_lookup_opens_settings`),
+  `tests/test_bulk_metadata_ui.py` (`test_an_unavailable_lookup_opens_settings`),
+  `tests/test_metadata_ui.py` (`test_unavailable_lookups_say_why`), `tests/test_window.py`
+  (`PreferencePlacesTests`).
 
 ### RT-1419 — The ScreenScraper account and its provider switch lead to each other
 - **Area:** Settings

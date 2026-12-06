@@ -510,10 +510,17 @@ class PathTests(_MetadataCase):
 @needs_display
 class LookupTests(_MetadataCase):
     def test_unavailable_lookups_say_why(self):
-        with self.settings({"providers": [{"id": "screenscraper", "enabled": False}]}):
+        shown = []
+        with self.settings({"providers": [{"id": "screenscraper", "enabled": False}]}), \
+                mock.patch.object(self.win, "add_toast", shown.append):
             self.assertFalse(self.meta.lookup_scope())
             self.assertFalse(self.meta.lookup_new_games([self.sfc]))
-        self.assertIn(self.said("metadata.lookup.off"), self.toasts)
+        self.assertEqual([toast.get_title() for toast in shown], [self.said("metadata.lookup.off")])
+        # Its button opens Settings where ScreenScraper is turned on.
+        self.assertEqual(shown[0].get_button_label(), self.said("toast.screenscraper.open_prefs"))
+        with mock.patch.object(self.win, "_open_preferences") as open_prefs:
+            shown[0].emit("button-clicked")
+        open_prefs.assert_called_once_with(place="artwork")
         with self.settings({"providers": ON["providers"]}), mock.patch(
             "openemux.core.cover_sync.embedded_credentials.get_embedded_dev_credentials",
             return_value=("", ""),

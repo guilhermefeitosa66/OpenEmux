@@ -119,7 +119,7 @@ from openemux.ui.rom_context import RomContextMenuServices
 from openemux.ui.task_banner import TaskBanner
 from openemux.ui.agent_bridge import AgentBridgeHost
 from openemux.ui.navigation import NavigationController
-from openemux.ui.preferences import OpenEmuxPreferences
+from openemux.ui.preferences import PLACES as PREFERENCE_PLACES, OpenEmuxPreferences
 from openemux.ui import theme_css, theming
 from openemux.ui.welcome import WelcomeAssistant
 
@@ -2331,11 +2331,20 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return
         self.search_button.set_active(not self.search_button.get_active())
 
-    def _open_preferences(self, page=None, console=None):
+    def _open_preferences(self, page=None, console=None, place=None):
+        """Open Settings on ``page``, or scrolled to a named ``place``.
+
+        A place (``preferences.PLACES``) is where a button or a toast sends
+        the user to fix what it needs: an account, a provider switch. Big
+        Picture's Settings has a section of the same name for each. Returns
+        the desktop dialog, or None in Big Picture.
+        """
         if self._big_picture:
             # Settings has a page set of its own in the couch layout.
-            self.big_picture_shell.open_settings(page, console=console)
-            return
+            self.big_picture_shell.open_settings(place or page, console=console)
+            return None
+        if place is not None:
+            page = PREFERENCE_PLACES[place][0]
         # Built on the page it opens on, and only that one (issue 1047).
         self._preferences_dialog = OpenEmuxPreferences(self, page=page)
         if console is not None:
@@ -2343,7 +2352,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # otherwise open on whatever the library is showing, which is not
             # necessarily the console that was right-clicked.
             self._preferences_dialog.select_input_console(console)
+        if place is not None:
+            self._preferences_dialog.show_place(place)
         self._preferences_dialog.present(self)
+        return self._preferences_dialog
 
     def _open_welcome(self):
         WelcomeAssistant(self).present(self)
@@ -4382,7 +4394,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         Those ROMs are counted as missed like any game without art, which is
         how a wrong account used to fail with no word at all (issue #506).
-        The button opens the page holding the ScreenScraper account.
+        The button opens Settings at the ScreenScraper account.
         """
         key = self.SCREENSCRAPER_PROBLEM_TOASTS.get(problem)
         if key is None:
@@ -4390,7 +4402,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         toast = Adw.Toast(title=self.t(key))
         toast.set_timeout(8)
         toast.set_button_label(self.t("toast.screenscraper.open_prefs"))
-        toast.connect("button-clicked", lambda _t: self._open_preferences(page="library"))
+        toast.connect("button-clicked", lambda _t: self._open_preferences(place="screenscraper"))
         self.add_toast(toast)
         return toast
 

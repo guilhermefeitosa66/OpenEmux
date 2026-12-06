@@ -9,7 +9,7 @@ from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import WindowCase
 
 if HAVE_DISPLAY:
-    from gi.repository import GLib, Gtk
+    from gi.repository import Adw, GLib, Gtk
 
     from openemux.core import cheats
     from openemux.core.cheats import make_cheat
@@ -98,6 +98,22 @@ class TheListTests(_CheatsCase):
         with mock.patch.object(dialog_module.retroachievements, "hardcore_in_effect", return_value=True):
             dialog = self.dialog()
         self.assertTrue(dialog.banner.get_revealed())
+
+    def test_the_banner_button_opens_the_hardcore_switch(self):
+        prefs = Adw.Dialog()
+        with mock.patch.object(dialog_module.retroachievements, "hardcore_in_effect", return_value=True):
+            dialog = self.dialog()
+        self.assertEqual(dialog.banner.get_button_label(), self.said("toast.screenscraper.open_prefs"))
+        with mock.patch.object(self.win, "_open_preferences", return_value=prefs) as open_prefs:
+            dialog.banner.emit("button-clicked")
+        open_prefs.assert_called_once_with(place="hardcore")
+        # Turned off there, the banner goes away when Settings closes.
+        with mock.patch.object(dialog_module.retroachievements, "hardcore_in_effect", return_value=False):
+            prefs.emit("closed")
+        self.assertFalse(dialog.banner.get_revealed())
+        # In Big Picture there is no dialog to wait for.
+        with mock.patch.object(self.win, "_open_preferences", return_value=None):
+            dialog.banner.emit("button-clicked")
 
     def test_the_buttons_and_the_row_open_the_editor(self):
         self.store.set(self.rom["path"], [make_cheat("A", "1")])
