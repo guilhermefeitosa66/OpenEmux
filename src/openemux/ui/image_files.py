@@ -9,19 +9,20 @@ serves WebP, so covers went blank.
 So the UI never hands GTK a file name to show: it decodes the file here and
 gives the picture the texture. ``Gdk.Texture.new_from_filename`` comes
 first -- it reads the built-in formats natively and the rest through
-gdk-pixbuf -- and the GdkPixbuf decode the library grid already uses is the
-fallback, for a GTK that would not reach the pixbuf loaders.
+gdk-pixbuf -- and a plain GdkPixbuf decode is the fallback, for a GTK that
+would not reach the pixbuf loaders. It stays out of the grid's cover cache:
+these are not covers, and full-size images there would push the grid's out.
 """
 
 import logging
+from pathlib import Path
 
 import gi
 
 gi.require_version("Gdk", "4.0")
+gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gtk", "4.0")
-from gi.repository import Gdk, GLib, Gtk
-
-from openemux.core import cover_cache
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 logger = logging.getLogger(__name__)
 
@@ -32,14 +33,16 @@ def load_texture(path):
     No path, a missing file or one no decoder can read all give ``None``;
     a file that exists and still cannot be read is logged.
     """
-    if not path:
+    if not path or not Path(path).is_file():
         return None
     try:
         return Gdk.Texture.new_from_filename(str(path))
     except GLib.Error as exc:
-        logger.info("image: texture decode failed, trying gdk-pixbuf: path=%s error=%s", path, exc)
-    pixbuf = cover_cache.load_cover(path)
-    if pixbuf is None:
+        first = exc
+    try:
+        pixbuf = GdkPixbuf.Pixbuf.new_from_file(str(path))
+    except GLib.Error as exc:
+        logger.warning("image: not decoded: path=%s texture=%s pixbuf=%s", path, first, exc)
         return None
     return Gdk.Texture.new_for_pixbuf(pixbuf)
 

@@ -11,7 +11,6 @@ from tests.gtk_display import HAVE_DISPLAY, needs_display
 if HAVE_DISPLAY:
     from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
-    from openemux.core import cover_cache
     from openemux.ui import image_files
     from openemux.ui.image_files import load_texture, picture_for_file, set_picture_file
 
@@ -59,18 +58,20 @@ class ImageFilesTests(unittest.TestCase):
         error = GLib.Error("no loader")
         with mock.patch.object(
             image_files.Gdk.Texture, "new_from_filename", side_effect=error
-        ), mock.patch.object(cover_cache, "load_cover", return_value=_pixbuf(8, 2)) as load, \
-                self.assertLogs(image_files.logger, "INFO"):
+        ), mock.patch.object(
+            image_files.GdkPixbuf.Pixbuf, "new_from_file", return_value=_pixbuf(8, 2)
+        ) as load:
             texture = load_texture(self.png)
-        load.assert_called_once_with(self.png)
+        load.assert_called_once_with(str(self.png))
         self.assertDecoded(texture, (8, 2))
 
     def test_a_file_nothing_can_read_is_no_texture(self):
         bad = self.tmp / "bad.webp"
         bad.write_text("not a picture")
-        with self.assertLogs(image_files.logger, "INFO"):
+        with self.assertLogs(image_files.logger, "WARNING"):
             self.assertIsNone(load_texture(bad))
-        with self.assertLogs(image_files.logger, "INFO"):
+        # A missing file is the ordinary "no image": nothing to log.
+        with self.assertNoLogs(image_files.logger):
             self.assertIsNone(load_texture(self.tmp / "missing.png"))
 
     def test_set_picture_file_shows_or_clears(self):
@@ -82,7 +83,7 @@ class ImageFilesTests(unittest.TestCase):
         set_picture_file(picture, self.png)
         bad = self.tmp / "bad.png"
         bad.write_text("not a picture")
-        with self.assertLogs(image_files.logger, "INFO"):
+        with self.assertLogs(image_files.logger, "WARNING"):
             self.assertFalse(set_picture_file(picture, bad))
         self.assertIsNone(picture.get_paintable())
 
