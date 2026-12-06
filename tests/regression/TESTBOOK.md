@@ -22116,9 +22116,10 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   phone has one), and a Game Boy Advance game.
 - **Steps:**
   1. Open the NES game's page; open the GBA game's page.
-  2. Open the page of the NES game whose core does not play together; press "Play together".
+  2. Open the page of the NES game whose core does not play together; press "Play together", then
+     "Host a game".
   3. Press "Use FCEUmm for this game" (or the core the sheet names).
-  4. Turn Wi-Fi off and press "Play together".
+  4. Turn Wi-Fi off and press "Play together", then "Host a game".
 - **Expected:** 1: the NES page has a full-width "Play together" button with a two-people icon under
   "Play"; the GBA page has none. 2: a sheet "Play together" says which cores play together on
   that console and which one the game uses now, with "Use … for this game" and "Not now". 3: the
@@ -22132,16 +22133,16 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** MANUAL
 - **Preconditions:** Phones A and B on the same Wi-Fi; the same NES game on both.
 - **Steps:**
-  1. On A, press "Play together" on the game's page.
-  2. On B, press the two-people button at the top of the Shelf ("Join a game"), type A's address
-     and code (in lower case, without the dash), press "Join".
+  1. On A, press "Play together" on the game's page, then "Host a game".
+  2. On B, open the same game's page, press "Play together", then "Join someone's game"; type A's
+     address and code (in lower case, without the dash), press "Join".
   3. Play a few seconds with a controller or the touch controls on each phone.
 - **Expected:** 1: A's game starts behind a bottom panel "Waiting for a player" with "Address"
   (A's Wi-Fi address) and "Code" (six letters and digits, as "K7P-4QX"), the game's name and core,
   and "Cancel". 2: B shows the host's game with "Same game, same emulator", then starts the game;
   A's panel closes with a toast "Player 2 joined", and B never shows the emulator's "Enter netplay
-  server password" dialog (issue 1103). The same holds with the code typed as "K7P4QX" or with
-  spaces. 3: A moves player 1 and B moves player 2, on both screens.
+  server password" dialog (issue 1103). The code field shows what is typed in capitals with the
+  dash (issue 1104). 3: A moves player 1 and B moves player 2, on both screens.
 - **Check:** human only; `SessionTest`, `ChannelTest`, `NetplayEndTest`.
 
 ### RT-1384 — Joining tells why it cannot (Android)
@@ -22149,13 +22150,14 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** MANUAL
 - **Preconditions:** RT-1383's phones; on B, a different dump of the game (or none).
 - **Steps:**
-  1. On B, "Join a game" with the address "abc def"; then with the code "K7P4Q".
+  1. On B, from the game's "Play together" › "Join someone's game", with the address "abc def";
+     then with the code "K7P4Q".
   2. With a wrong code while A waits.
   3. With A's address while A is on the Shelf (not hosting); with an address of no phone at all.
   4. While A waits, with a library that lacks A's exact file.
   5. While A and another phone already play, join from a third.
 - **Expected:** 1: under the fields, "Type the address the other phone shows, like 192.168.1.20."
-  and "The code is 6 letters and digits, like K7P-4QX." 2: "Wrong code" (after about a second).
+  and "The code has 6 letters and numbers, like K7P-4QX." 2: "Wrong code" (after about a second).
   3: "No game is open" for A, "Couldn't reach the other phone" for the other. 4: "You don't have
   this game", naming the game and console. 5: "Someone is already playing". In none of them does a
   game start, and A keeps waiting.
@@ -22222,7 +22224,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** MANUAL
 - **Preconditions:** The phone in Português (Brasil), then in 日本語.
 - **Steps:**
-  1. Open a NES game's page, "Play together", the waiting panel, "Join a game" and a refused join.
+  1. Open a NES game's page, "Play together" (the Host / Join sheet), the waiting panel, "Join
+     someone's game" and a refused join, the other-game one included (RT-1425).
 - **Expected:** Every text of these screens is in the phone's language, none in English (the
   engine's own short notices during the game may stay in English).
 - **Check:** human only.
@@ -22238,7 +22241,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   3. Repeat 1 in landscape and on the tablet or the half-open foldable.
 - **Expected:** 1: "Play" (the accent button) is shown whole, with "Play together" right under it,
   a small gap between them; neither covers the other. 2: "Play" starts the game alone; "Play
-  together" starts hosting (the waiting panel, or the Wi-Fi toast). 3: the same stack on every
+  together" opens the sheet with "Host a game" and "Join someone's game" (issue 1104). 3: the same stack on every
   layout.
 - **Check:** human only; `PlayButtonsInstrumentedTest` in the Android repository (on a device:
   `./gradlew connectedDebugAndroidTest`).
@@ -22258,6 +22261,68 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   "…". 2: the same in landscape and on the tablet.
 - **Check:** human only; `PauseHeaderInstrumentedTest` in the Android repository (on a device:
   `./gradlew connectedDebugAndroidTest`).
+
+### RT-1422 — "Play together" asks Host or Join, and the library has no join button (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones; on A, a NES game set to FCEUmm.
+- **Steps:**
+  1. Look at the top of the Shelf, on a phone and on a tablet (or in landscape).
+  2. On A, open the game's page and press "Play together".
+  3. Press "Cancel"; press "Play together" again, then "Host a game".
+  4. On B, the same game's page: "Play together", then "Join someone's game".
+- **Expected:** 1: no two-people "Join a game" button anywhere in the library header. 2: a sheet
+  "Play together" ("Two phones on the same Wi-Fi, each with this same game.") with "Host a game"
+  (player 1), "Join someone's game" (player 2) and "Cancel". 3: the sheet closes, then A hosts as
+  in RT-1383 (the waiting panel; its text says to open this same game on the other phone, choose
+  "Play together", then "Join someone's game"). 4: the screen "Join someone's game", its back link
+  reading the game's title; back returns to the game's page.
+- **Check:** human only; `JoinMessagesTest` in the Android repository.
+
+### RT-1423 — The last host's address comes filled in (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones; B has never joined (or has cleared the app's data).
+- **Steps:**
+  1. On B, open the join screen from a game: note the Address field.
+  2. Join A's game (RT-1383), then quit on both phones; A hosts another game that B also has.
+  3. On B, open that other game's page, "Play together", "Join someone's game".
+  4. Press the "×" at the end of the Address field.
+- **Expected:** 1: the Address field is empty and has the cursor. 3: the Address field already
+  holds A's address and the cursor is in "Code": typing only the code and "Join" starts the game
+  together. 4: the address is cleared; the "×" is gone while the field is empty. The address is
+  kept even when a join is refused after A answered (another game, another version).
+- **Check:** human only; `NetplayAddressMemoryTest` in the Android repository.
+
+### RT-1424 — The code field types the code's way (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** The join screen open from a game (RT-1422 step 4).
+- **Steps:**
+  1. In "Code", type `k7p4qx` with the phone's keyboard.
+  2. Delete everything; type `0`, `O`, `1`, `I`, `L`, `-`, `#` and a space.
+  3. Type `K7P4QX` then one more letter.
+  4. Delete everything; paste `k7p-4qx` copied from a note.
+  5. Backspace from the end until the field is empty.
+- **Expected:** 1: the keyboard opens in capitals; the field shows `K7P-4QX`, the dash appearing
+  as the fourth character is typed. 2: nothing is added. 3: the seventh letter is ignored.
+  4: `K7P-4QX`. 5: each backspace removes one character; the dash goes with the fourth.
+- **Check:** `NetplayTest` (`the code field keeps capitals of the code's own characters, six at
+  most`) and `CodeDashTransformationTest` in the Android repository.
+
+### RT-1425 — Joining from another game names the host's game (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones; A hosts a NES game; B has that game and another NES game.
+- **Steps:**
+  1. On B, open the other game's page, "Play together", "Join someone's game"; type A's address
+     and code, press "Join".
+  2. Back, open the game A hosts, and join the same way.
+- **Expected:** 1: a red card "The other phone is playing another game" / "The other phone is
+  playing <A's game> (<console>), not <B's game>. Open <A's game> in your library and join from
+  there."; no game starts and A keeps waiting. 2: the game starts together.
+- **Check:** `PreflightCheckTest` (`joining from another game names the host's`) and
+  `JoinMessagesTest` in the Android repository.
 
 ## Playing together on the same network (issue 1075)
 
