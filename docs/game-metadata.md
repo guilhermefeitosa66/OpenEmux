@@ -71,7 +71,7 @@ overwritten, so a typo never costs you the rest.
 - **You**: right-click a game ▸ "Game details…", on the Game Info, ROM Hack and
   Notes tabs. Changes wait in the window until **Save**; leaving with unsaved
   changes asks first.
-- **ScreenScraper**, while it is on in Preferences ▸ Artwork: games added to the
+- **ScreenScraper**, while it is on in Settings ▸ Library ▸ Artwork: games added to the
   library are looked up on their own, by checksum first and then by name; the
   View menu's "Look Up Game Info" asks for every game on the page. A lookup
   only fills **empty** fields. "Look Up" on the Game Info tab fills empty fields

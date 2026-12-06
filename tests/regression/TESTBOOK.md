@@ -15910,7 +15910,7 @@ the date.
   (n/m)"), a bar when the task has a total and a spinner when not, and a red "Stop" while it can be
   stopped; the corner chip shows the same title. 3: "Every console" with the game count and one row
   per console with games; on the right the panel and "Providers, in order" listing the enabled
-  providers as the config orders them, with the note about Settings › Library. 4: the sync starts
+  providers as the config orders them, with the note about Settings → Artwork. 4: the sync starts
   for that console (toast "Cover sync started…"); "Stop" marks it stopping and disappears; when it
   ends the panel is idle again.
 - **Check:** suite file `tests/test_bigpicture_tasks.py` (`TheImportPage`, `TheProgressPanel`,
@@ -21341,7 +21341,7 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   3. Settings ▸ "Accounts" ▸ RetroAchievements.
 - **Expected:** 1: the covers carry the trophy pill; the game's line under its title ends with
   "N/M achievements". 2: only games with achievements remain. 3: "Progress in the library" says
-  "On" (or, without a key, "Add a Web API key in Preferences on the desktop").
+  "On" (or, without a key, "Add a Web API key in Settings → Accounts on the desktop").
 - **Check:** `tests/test_bigpicture_games.py` (`test_the_achievements_chip`), `tests/test_bigpicture_details.py` (`test_the_achievements_line`), `tests/test_bigpicture_settings.py` (`test_the_library_progress_row`).
 
 ### RT-1322 — Signing out takes the progress away
