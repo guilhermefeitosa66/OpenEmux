@@ -22138,9 +22138,10 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Expected:** 1: A's game starts behind a bottom panel "Waiting for a player" with "Address"
   (A's Wi-Fi address) and "Code" (six letters and digits, as "K7P-4QX"), the game's name and core,
   and "Cancel". 2: B shows the host's game with "Same game, same emulator", then starts the game;
-  A's panel closes with a toast "Player 2 joined". 3: A moves player 1 and B moves player 2, on
-  both screens.
-- **Check:** human only; `SessionTest`, `ChannelTest`.
+  A's panel closes with a toast "Player 2 joined", and B never shows the emulator's "Enter netplay
+  server password" dialog (issue 1103). The same holds with the code typed as "K7P4QX" or with
+  spaces. 3: A moves player 1 and B moves player 2, on both screens.
+- **Check:** human only; `SessionTest`, `ChannelTest`, `NetplayEndTest`.
 
 ### RT-1384 — Joining tells why it cannot (Android)
 - **Area:** Play together (Android)
@@ -22194,10 +22195,14 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   2. On B, press Home (the app goes to the background).
   3. Turn A's Wi-Fi off.
   4. On A, press "Cancel" on the waiting panel before anyone joins.
+  5. With a debug build whose host engine password differs from the code A shows, join from B with
+     A's code.
 - **Expected:** 1: B's game closes; B's Shelf shows "The other player left" / "The game together has
   ended."; A gets no message. 2: A shows "The other phone left the app"; back in OpenEmux, B shows
   "OpenEmux went to the background" / "Leaving the app ends the game together on both phones."
   3: within about ten seconds B shows "Connection lost". 4: A's game closes with no message.
+  5: B's game closes and B's Shelf shows "Wrong code"; no emulator password dialog is left on
+  screen (issue 1103).
 - **Check:** human only; `SessionTest`, `NetplayEndTest`, `JoinMessagesTest`.
 
 ### RT-1388 — A different emulator version is refused before the game starts (Android)
