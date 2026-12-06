@@ -396,13 +396,13 @@ TOOLS = (
         "show_game_details",
         "Show a game's details",
         "Open a game's details window on one of its tabs: summary, info (title, "
-        "rating and the other details), hack (ROM hack), artwork (cover, label "
-        "and cartridge color), file or notes.",
+        "the game, its release and the ROM hack it is), artwork (cover, label "
+        "and cartridge color), file, or personal (rating and notes).",
         {
             "game": GAME,
             "tab": {
                 "type": "string",
-                "enum": ["summary", "info", "hack", "artwork", "file", "notes"],
+                "enum": ["summary", "info", "artwork", "file", "personal"],
                 "description": "The tab to open on; summary when left out.",
             },
         },

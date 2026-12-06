@@ -77,6 +77,29 @@ class LookupOneTests(StoreTestCase):
         self.assertEqual((record["status"], record["by"]), ("found", "name"))
         self.assertNotIn(rom("Game")["path"], self.store)
 
+    def test_a_hack_version_goes_to_hack_version(self):
+        # The stored switch (issue 1086): the version found is the hack's.
+        self.store.set_fields(rom("Game")["path"], {"rom_hack": "1"})
+        (changed, _record), _ = self.lookup(({"version": "v1.2", "region": "USA"}, "name", "ok"))
+        self.assertEqual(sorted(changed), ["hack_version", "region"])
+        self.assertEqual(self.store.value(rom("Game")["path"], "hack_version"), "v1.2")
+        self.assertEqual(self.store.value(rom("Game")["path"], "version"), "")
+
+    def test_fetch_fields_routes_a_hack_version(self):
+        answer = ({"version": "1.2"}, "name", "ok")
+        with patch.object(screenscraper, "lookup_game_metadata", return_value=answer):
+            plain, _ = metadata_lookup.fetch_fields(rom("Game"), ON)
+            asked, _ = metadata_lookup.fetch_fields(rom("Game"), ON, hack=True)
+            tagged, _ = metadata_lookup.fetch_fields(rom("Game (Hack)"), ON)
+        self.assertEqual(plain, {"version": "1.2"})
+        self.assertEqual(asked, {"hack_version": "1.2"})
+        # A hack tag in the file name turns the switch on too.
+        self.assertEqual(tagged, {"hack_version": "1.2", "rom_hack": "1"})
+        # Only when ScreenScraper answered: a failed lookup sets nothing.
+        with patch.object(screenscraper, "lookup_game_metadata", return_value=({}, None, "error")):
+            failed, _ = metadata_lookup.fetch_fields(rom("Game (Hack)"), ON)
+        self.assertEqual(failed, {})
+
     def test_overwrite_is_passed_on(self):
         self.store.set_fields(rom("Game")["path"], {"developer": "Mine"})
         (changed, _record), _ = self.lookup(({"developer": "Square"}, "name", "ok"), overwrite=True)

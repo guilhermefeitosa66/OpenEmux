@@ -97,6 +97,12 @@ class ParseTests(unittest.TestCase):
             {"genre": "Platform", "region": "World", "version": "v1.1"},
         )
 
+    def test_a_rom_flagged_as_a_hack(self):
+        payload = {"response": {"jeu": {"rom": {"hack": "1", "romfilename": "Monomyth (v1.2).gba"}}}}
+        self.assertEqual(parse_game_metadata(payload), {"version": "v1.2", "rom_hack": "1"})
+        payload["response"]["jeu"]["rom"]["hack"] = "0"
+        self.assertEqual(parse_game_metadata(payload), {"version": "v1.2"})
+
     def test_anything_malformed_is_skipped(self):
         for payload in (
             None,

@@ -430,6 +430,15 @@ class TheStartFullscreenSettingTests(_ConfigCase):
 class TheClickOpensDetailsSettingTests(_ConfigCase):
     """A click on a game opens its details by default (issue 1072)."""
 
+    def test_rename_on_save_is_on_by_default_and_kept(self):
+        # Issue 1086: saving Game details renames the file after the metadata.
+        self.assertIs(self.config.get_rename_on_save(), True)
+        self.assertIs(self.config.get_ui_settings()["rename_on_save"], True)
+        self.assertIs(self.config.set_rename_on_save(0), False)
+        self.assertIs(self.config.get_rename_on_save(), False)
+        self.config.config["ui"].pop("rename_on_save", None)
+        self.assertIs(self.config.get_rename_on_save(), True)
+
     def test_it_starts_on(self):
         self.assertIs(self.config.get_click_opens_details(), True)
         self.assertIs(self.config.get_ui_settings()["click_opens_details"], True)

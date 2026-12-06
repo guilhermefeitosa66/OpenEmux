@@ -25,6 +25,7 @@ from pathlib import Path
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.library_search import fold
 from openemux.core.paths import from_stored_path, store_path, with_stored_keys
+from openemux.core.rom_naming import is_hack_version
 from openemux.core.state_recovery import quarantine_state_file
 
 logger = logging.getLogger(__name__)
@@ -32,41 +33,70 @@ logger = logging.getLogger(__name__)
 #: The editable fields, in the order the dialog shows them, with their group.
 #: ``title`` is the display title (issue 1082): stored apart from the file
 #: name, which it never changes; empty means the file name. ``rating`` is the
-#: user's own score, ``"1"`` to ``"5"``.
+#: user's own score, ``"1"`` to ``"5"``. ``rom_hack`` is ``"1"`` for a game the
+#: user marked as a ROM hack (issue 1086): the switch of the details' ROM hack
+#: row, which also decides where a version read from the file name goes.
 GROUP_TITLE = "title"
 GROUP_GAME = "game"
 GROUP_RELEASE = "release"
 GROUP_HACK = "hack"
-GROUP_NOTES = "notes"
+GROUP_PERSONAL = "personal"
 
 FIELD_GROUPS = (
     ("title", GROUP_TITLE),
-    ("rating", GROUP_TITLE),
-    ("subtitle", GROUP_GAME),
+    ("subtitle", GROUP_TITLE),
     ("genre", GROUP_GAME),
     ("series", GROUP_GAME),
     ("players", GROUP_GAME),
+    ("developer", GROUP_GAME),
+    ("publisher", GROUP_GAME),
     ("version", GROUP_RELEASE),
     ("region", GROUP_RELEASE),
     ("languages", GROUP_RELEASE),
-    ("developer", GROUP_RELEASE),
-    ("publisher", GROUP_RELEASE),
     ("release_date", GROUP_RELEASE),
     ("product_code", GROUP_RELEASE),
-    ("base_game", GROUP_HACK),
+    ("rom_hack", GROUP_HACK),
+    # The hack first, then what it is based on (issue 1086).
     ("hack_author", GROUP_HACK),
     ("hack_version", GROUP_HACK),
+    ("base_game", GROUP_HACK),
     ("base_rom_version", GROUP_HACK),
-    ("notes", GROUP_NOTES),
+    ("rating", GROUP_PERSONAL),
+    ("notes", GROUP_PERSONAL),
 )
 
 #: Every stored field key, in order.
 FIELDS = tuple(name for name, _group in FIELD_GROUPS)
 
-#: The fields the Table view can show as a column: all but the notes, which
-#: are free text and would not fit a column, and the title, which the Title
-#: column already shows.
-TABLE_FIELDS = tuple(name for name in FIELDS if name not in ("notes", "title"))
+#: The fields filled in by hand for a ROM hack, in order (``rom_hack`` is the
+#: switch that shows them).
+HACK_FIELDS = tuple(
+    name for name, group in FIELD_GROUPS if group == GROUP_HACK and name != "rom_hack"
+)
+
+#: The fields the Table view can show as a column, in the order its columns
+#: go: all but the notes, which are free text and would not fit a column, the
+#: title, which the Title column already shows, and the ROM hack flag, which
+#: only says whether the hack fields apply. The order is the Table's own, kept
+#: when issue 1086 regrouped the fields of the details.
+TABLE_FIELDS = (
+    "rating",
+    "subtitle",
+    "genre",
+    "series",
+    "players",
+    "version",
+    "region",
+    "languages",
+    "developer",
+    "publisher",
+    "release_date",
+    "product_code",
+    "base_game",
+    "hack_author",
+    "hack_version",
+    "base_rom_version",
+)
 
 #: The fields the bulk editor sets across many games (issue 1029): the same
 #: as the Table's. Notes are one game's own free text, and so is its title.
@@ -77,7 +107,7 @@ RATINGS = ("1", "2", "3", "4", "5")
 
 #: Fields left out of the search text: a rating of "4" would match every
 #: game whose name has a 4 in it.
-UNSEARCHED_FIELDS = ("rating",)
+UNSEARCHED_FIELDS = ("rating", "rom_hack")
 
 #: Where each lookup's outcome is recorded, beside the fields.
 LOOKUP_KEY = "_lookup"
@@ -110,6 +140,8 @@ def clean_value(field, value):
     text = text.strip()
     if field == "rating":
         return text if text in RATINGS else ""
+    if field == "rom_hack":
+        return "1" if text.lower() in ("1", "true", "yes") else ""
     limit = MAX_NOTES_LENGTH if field == "notes" else MAX_FIELD_LENGTH
     return text[:limit]
 
@@ -137,6 +169,33 @@ def display_title(rom, store=None):
     if store is None or not isinstance(rom, dict):
         return name
     return store.value(rom.get("path", ""), "title") or name
+
+
+def is_rom_hack(fields):
+    """Whether ``fields`` describe a ROM hack: the flag, or any hack field
+    filled in (data saved before issue 1086 has no flag)."""
+    fields = fields or {}
+    return fields.get("rom_hack") == "1" or any(fields.get(name) for name in HACK_FIELDS)
+
+
+def route_hack_version(fields, hack):
+    """``fields`` with the version moved to Hack version for a ROM hack.
+
+    A version read off a hack's file name or found by a lookup is the hack's
+    own (``v1.2``), not the original game's revision (issue 1086). A Hack
+    version already present wins. Returns a new dict.
+    """
+    fields = dict(fields or {})
+    if not (hack or fields.get("rom_hack") == "1"):
+        return fields
+    version = fields.get("version", "")
+    if not is_hack_version(version):
+        # "Rev 1" is the original game's revision even in a hack's name.
+        return fields
+    del fields["version"]
+    if not fields.get("hack_version"):
+        fields["hack_version"] = version
+    return fields
 
 
 def rating_stars(rating):

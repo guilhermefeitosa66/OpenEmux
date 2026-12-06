@@ -762,6 +762,9 @@ def parse_game_metadata(payload, region_priority=None):
     fields["languages"] = ", ".join(code.capitalize() for code in languages)
     tag = _VERSION_TAG_RE.search(_text(rom.get("romfilename")))
     fields["version"] = tag.group(1) if tag else ""
+    # ScreenScraper flags a hack's ROM (issue 1086): its version is the
+    # hack's, which the lookup then keeps in Hack version.
+    fields["rom_hack"] = "1" if str(rom.get("hack") or "") == "1" else ""
     return {key: value for key, value in fields.items() if value}
 
 
