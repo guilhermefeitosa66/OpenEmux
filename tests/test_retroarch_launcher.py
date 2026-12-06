@@ -2172,6 +2172,50 @@ class TheUsersRetroArchConfigTests(unittest.TestCase):
             )
 
 
+class RewindAtLaunchTests(_ResolutionCase):
+    """The rewind hotkey works: RetroArch's rewind is switched on at launch."""
+
+    def _overrides(self, console="GBA", **kwargs):
+        self.launcher._write_runtime_override(console, **kwargs)
+        return self.launcher.last_runtime_overrides
+
+    def _hardcore(self, hardcore):
+        from openemux.core.retroachievements import AchievementsStore
+
+        store = AchievementsStore(self.base / "cheevos.config")
+        store.set_account("player", "token")
+        store.set_enabled(True)
+        store.set_hardcore(hardcore)
+        self.config.achievements = store
+
+    def test_a_light_console_launches_with_rewind_on(self):
+        self.assertEqual(self._overrides("GBA")["rewind_enable"], '"true"')
+
+    def test_an_alias_is_resolved_before_the_check(self):
+        self.assertEqual(self._overrides("SNES")["rewind_enable"], '"true"')
+
+    def test_the_heavy_consoles_leave_it_to_retroarch(self):
+        for console in ("N64", "PS", "SATURN", "GC", "PSP", "NDS"):
+            with self.subTest(console=console):
+                self.assertNotIn("rewind_enable", self._overrides(console))
+
+    def test_hardcore_leaves_it_off(self):
+        self._hardcore(True)
+        self.assertNotIn("rewind_enable", self._overrides("GBA"))
+
+    def test_achievements_without_hardcore_keep_it_on(self):
+        self._hardcore(False)
+        self.assertEqual(self._overrides("GBA")["rewind_enable"], '"true"')
+
+    def test_netplay_still_turns_it_off(self):
+        from openemux.core.netplay import HOST, NetplayLaunch
+
+        session = NetplayLaunch(
+            role=HOST, code="1234", nick="p1", core_filename=f"mgba_libretro{CORE_SUFFIX}"
+        )
+        self.assertEqual(self._overrides("GBA", netplay=session)["rewind_enable"], '"false"')
+
+
 class CheatsAtLaunchTests(_ResolutionCase):
     """Enabled cheats reach RetroArch as the game's cheat file (issue 1042)."""
 
