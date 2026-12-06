@@ -622,9 +622,9 @@ class _ArtworkDialog(Adw.Dialog):
 
         header = Adw.HeaderBar(show_start_title_buttons=False, show_end_title_buttons=False)
         header.set_title_widget(Adw.WindowTitle(title=self.get_title(), subtitle=rom.get("name", "")))
-        cancel = Gtk.Button(label=self.t("dialog.cancel"))
-        cancel.connect("clicked", lambda _b: self.close())
-        header.pack_start(cancel)
+        self.cancel_btn = Gtk.Button(label=self.t("dialog.cancel"))
+        self.cancel_btn.connect("clicked", lambda _b: self.close())
+        header.pack_start(self.cancel_btn)
         self.accept_btn = Gtk.Button(label=self.t(self.ACCEPT_KEY.format(noun=self.noun)))
         self.accept_btn.add_css_class("suggested-action")
         self.accept_btn.connect("clicked", lambda _b: self.save())

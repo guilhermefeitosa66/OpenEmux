@@ -111,7 +111,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         # the Artwork tab's previews take one, never the ROM import the main
         # window starts on a drop.
         self.drop_guard = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
-        self.drop_guard.connect("drop", lambda *_a: False)
+        self.drop_guard.connect("drop", self._refuse_drop)
         toolbar.add_controller(self.drop_guard)
         self.stack = Adw.ViewStack()
         header = Adw.HeaderBar()
@@ -157,6 +157,11 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.stack.connect("notify::visible-child-name", lambda *_a: self._on_tab_shown())
         self.show_tab(tab)
         self._on_tab_shown()
+
+    @staticmethod
+    def _refuse_drop(*_args):
+        """A file dropped outside the Artwork tab's previews: taken, and refused."""
+        return False
 
     # ----- tabs -----------------------------------------------------------
     def show_tab(self, name):

@@ -1,11 +1,11 @@
-"""The per-ROM artwork manager (issue #77), end to end in widgets.
+"""The artwork dialogs of the Artwork tab (issue 1097), end to end in widgets.
 
-`ui/artwork_manager.py` sat at 0%: no test file imported it at all, while it
-owns three decisions a user notices immediately -- which search result is the
-picked one, what a crop rectangle means in pixbuf pixels, and whether "Save"
-wrote anything. All three are guarded by `if`s that only run once the widgets
-exist, so this builds the real window against a stand-in main window and drives
-it.
+They own three decisions a user notices immediately -- which search result
+is the picked one, what a crop rectangle means in pixbuf pixels, and whether
+saving wrote anything. All three are guarded by `if`s that only run once the
+widgets exist, so this builds the real dialogs against a stand-in main window
+and drives them. (The search and the editor came from the artwork manager of
+issue #77, whose window issue 1097 folded into the Artwork tab.)
 
 The search itself is never let out: `search_artwork_async` and
 `suggest_artwork_async` are replaced, so nothing here touches the network and
@@ -29,14 +29,19 @@ if HAVE_DISPLAY:
     gi.require_version("Gtk", "4.0")
     gi.require_version("Adw", "1")
     gi.require_version("GdkPixbuf", "2.0")
-    from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, Gtk
+    from gi.repository import Adw, Gdk, GdkPixbuf, GLib, Gtk
 
     Adw.init()
 
     from openemux.core import artwork_search, artwork_sources
     from openemux.core.hasher import compute_crc32
-    from openemux.ui import artwork_manager
-    from openemux.ui.artwork_manager import ArtworkManagerWindow, _PreviewArea
+    from openemux.ui import artwork_dialogs
+    from openemux.ui.artwork_dialogs import (
+        ArtworkAdjustDialog,
+        ArtworkMatchDialog,
+        _Editor,
+        _PreviewArea,
+    )
 
 
 class _Candidate:
@@ -55,15 +60,6 @@ class _ConfigManager:
 
     def get_cover_sync_settings(self):
         return dict(self.settings)
-
-
-#: Every picker the import tab opens registers itself here, so a test can
-#: reach the one it just caused and answer it.
-_dialog_instances = []
-
-
-def _gio_file(path):
-    return Gio.File.new_for_path(str(path))
 
 
 def _wait_for(predicate, timeout=5.0):
@@ -90,10 +86,10 @@ def _write_png(path, width=40, height=60, colour=0xFF0000FF):
 # `object` without a display only so the module still imports, and its
 # @needs_display classes skip, instead of failing at collection.
 class _MainWindow(Gtk.Window if HAVE_DISPLAY else object):
-    """Only what the artwork manager reaches for on its parent window.
+    """Only what the artwork dialogs reach for on the main window.
 
-    A real `Gtk.Window`, because the manager passes it as `transient_for` and
-    hands it to `Gtk.FileDialog.open()`; everything else is recorded.
+    A real `Gtk.Window`, so a dialog can be presented over it; everything
+    else is recorded.
     """
 
     def __init__(self, roms_path):
@@ -122,10 +118,9 @@ class _MainWindow(Gtk.Window if HAVE_DISPLAY else object):
 
 
 class _ArtworkManagerCase(unittest.TestCase):
-    """Builds a real manager window over a throwaway library."""
+    """Builds a real Pick another match… dialog over a throwaway library."""
 
-    label_supported = True
-    art_dir = None
+    art_dir = COVER_ART
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -158,12 +153,15 @@ class _ArtworkManagerCase(unittest.TestCase):
         self.win = _MainWindow(self.roms)
         self.addCleanup(self.win.destroy)
         self.rom = {"name": "Chrono Trigger", "console": "SFC", "path": ""}
-        kwargs = {"label_supported": self.label_supported}
-        if self.art_dir is not None:
-            kwargs["art_dir"] = self.art_dir
-        self.manager = ArtworkManagerWindow(self.win, self.rom, **kwargs)
-        self.addCleanup(self.manager.destroy)
-        # What the manager's own overlay showed; ``self.win.toasts`` is what
+        self.saved = []
+        # The dialog searches as it opens (MatchDialogTests checks it); the
+        # search tests below start each search themselves.
+        with mock.patch.object(artwork_dialogs._SearchTab, "search_if_idle"):
+            self.manager = ArtworkMatchDialog(
+                self.win, self.rom, art_dir=self.art_dir, on_saved=lambda: self.saved.append(True)
+            )
+        self.addCleanup(self.manager.force_close)
+        # What the dialog's own overlay showed; ``self.win.toasts`` is what
         # went to the main window instead.
         self.toasts = []
         overlay = self.manager.toast_overlay
@@ -171,7 +169,7 @@ class _ArtworkManagerCase(unittest.TestCase):
         overlay.add_toast = lambda toast: (self.toasts.append(toast.get_title()), add_toast(toast))
 
     def cover_tab(self):
-        return self.manager.cover_tab
+        return self.manager.search
 
     def add_result(self, tab, candidate, size=(40, 60)):
         """Push a decoded candidate into the results grid, as a search would."""
@@ -181,79 +179,6 @@ class _ArtworkManagerCase(unittest.TestCase):
         pixbuf.fill(0x00FF00FF)
         tab._add_result(tab._search_seq, candidate, pixbuf, size[0], size[1])
         return tab.results.get_child_at_index(len(tab._candidates) - 1)
-
-
-@needs_display
-class TheWindowIsBuiltFromWhatTheConsoleSupportsTests(_ArtworkManagerCase):
-    def test_a_console_with_labels_gets_all_three_tabs(self):
-        self.assertIsNotNone(self.manager.label_tab)
-        names = []
-        for page in self.manager.stack.get_pages():
-            names.append(page.get_name())
-        self.assertEqual(names, ["current", "cover", "label", "import"])
-
-    def test_the_current_tab_is_the_one_that_opens(self):
-        # Issue #510: the art the game has now, before any search.
-        self.assertEqual(self.manager.stack.get_visible_child_name(), "current")
-
-    def test_focus_starts_on_the_cover_section(self):
-        section = self.manager.current_tab.sections[COVER_ART]
-        self.assertIs(self.manager.get_focus(), section.first_button())
-
-    def test_the_scratch_directory_exists_for_the_downloads_to_land_in(self):
-        self.assertTrue(self.manager.temp_dir.is_dir())
-        self.assertEqual(self.manager.temp_dir.parent, self.temp_root)
-
-    def test_the_hash_search_waits_for_a_hash_before_it_can_be_used(self):
-        self.assertFalse(self.cover_tab().by_hash_btn.get_sensitive())
-
-    def test_a_toast_shows_on_the_manager_not_under_it(self):
-        self.manager.toast("hello")
-        self.assertEqual(self.toasts, ["hello"])
-        self.assertEqual(self.win.toasts, [])
-
-    def test_a_toast_said_while_closing_goes_to_the_main_window(self):
-        self.manager.toast("bye", after_close=True)
-        self.assertEqual(self.win.toasts, ["bye"])
-        self.assertEqual(self.toasts, [])
-
-
-@needs_display
-class AConsoleWithoutLabelsTests(_ArtworkManagerCase):
-    label_supported = False
-
-    def test_the_label_tab_is_not_offered_at_all(self):
-        self.assertIsNone(self.manager.label_tab)
-        names = [page.get_name() for page in self.manager.stack.get_pages()]
-        self.assertEqual(names, ["current", "cover", "import"])
-
-    def test_the_current_tab_shows_the_cover_only(self):
-        self.assertEqual(list(self.manager.current_tab.sections), [COVER_ART])
-
-    def test_the_import_destination_offers_covers_only(self):
-        self.assertEqual(self.manager.import_tab._dest_dirs, [COVER_ART])
-
-    def test_asking_for_the_label_destination_leaves_covers_selected(self):
-        # Nothing to switch to: a console with no label art must not end up
-        # with the dropdown pointing past the end of its own model.
-        self.manager.import_tab.set_default_destination(LABEL_ART)
-        self.assertEqual(self.manager.import_tab.destination_dir(), COVER_ART)
-
-
-@needs_display
-class OpenedOnTheLabelTests(_ArtworkManagerCase):
-    art_dir = LABEL_ART
-
-    def test_the_current_tab_opens_with_the_label_section_focused(self):
-        # Right-clicking "Change label" opens on the art as it is now (issue
-        # #510), with the label's own actions under the keyboard.
-        self.assertEqual(self.manager.stack.get_visible_child_name(), "current")
-        section = self.manager.current_tab.sections[LABEL_ART]
-        self.assertIs(self.manager.get_focus(), section.first_button())
-
-    def test_the_import_destination_follows_the_same_choice(self):
-        self.assertEqual(self.manager.import_tab.destination_dir(), LABEL_ART)
-
 
 @needs_display
 class TheSearchTabTests(_ArtworkManagerCase):
@@ -338,7 +263,7 @@ class TheSearchTabTests(_ArtworkManagerCase):
         rom_file.write_bytes(b"cartridge contents")
         self.manager.rom["path"] = str(rom_file)
         tab = self.cover_tab()
-        with mock.patch.object(artwork_manager.GLib, "idle_add") as idle_add:
+        with mock.patch.object(artwork_dialogs.GLib, "idle_add") as idle_add:
             tab._prefill_hash()
             _wait_for(lambda: idle_add.call_count == 1)
         callback, digest = idle_add.call_args[0]
@@ -357,7 +282,7 @@ class TheSearchTabTests(_ArtworkManagerCase):
             zf.writestr("game.sfc", data)
         self.manager.rom["path"] = str(archive)
         tab = self.cover_tab()
-        with mock.patch.object(artwork_manager.GLib, "idle_add") as idle_add:
+        with mock.patch.object(artwork_dialogs.GLib, "idle_add") as idle_add:
             tab._prefill_hash()
             _wait_for(lambda: idle_add.call_count == 1)
         digest = idle_add.call_args[0][1]
@@ -367,7 +292,7 @@ class TheSearchTabTests(_ArtworkManagerCase):
     def test_a_rom_that_cannot_be_read_yields_an_empty_hash(self):
         self.manager.rom["path"] = str(self.tmp / "gone.sfc")
         tab = self.cover_tab()
-        with mock.patch.object(artwork_manager.GLib, "idle_add") as idle_add:
+        with mock.patch.object(artwork_dialogs.GLib, "idle_add") as idle_add:
             tab._prefill_hash()
             _wait_for(lambda: idle_add.call_count == 1)
         self.assertEqual(idle_add.call_args[0][1], "")
@@ -438,20 +363,20 @@ class TheResultsGridTests(_ArtworkManagerCase):
         self.assertIsNotNone(self.tab.results.get_child_at_index(0))
 
     def test_a_stale_decode_never_touches_the_cover_cache(self):
-        with mock.patch.object(artwork_manager.cover_cache, "load_cover") as load:
+        with mock.patch.object(artwork_dialogs.cover_cache, "load_cover") as load:
             self.tab._decode_result(self.tab._search_seq - 1, _Candidate("x.png"))
         load.assert_not_called()
 
     def test_a_decode_after_the_window_closed_is_dropped(self):
         self.manager.closed = True
-        with mock.patch.object(artwork_manager.cover_cache, "load_cover") as load:
+        with mock.patch.object(artwork_dialogs.cover_cache, "load_cover") as load:
             self.tab._decode_result(self.tab._search_seq, _Candidate("x.png"))
         load.assert_not_called()
 
     def test_an_undecodable_pixbuf_adds_no_card(self):
         pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 10, 10)
         with mock.patch.object(
-            artwork_manager.Gdk.Texture,
+            artwork_dialogs.Gdk.Texture,
             "new_for_pixbuf",
             side_effect=GLib.Error("bad texture"),
         ):
@@ -469,7 +394,7 @@ class TheResultsGridTests(_ArtworkManagerCase):
 
     def test_an_image_the_cache_cannot_decode_adds_no_card(self):
         with mock.patch.object(
-            artwork_manager.cover_cache, "load_cover", return_value=None
+            artwork_dialogs.cover_cache, "load_cover", return_value=None
         ):
             self.tab._decode_result(self.tab._search_seq, _Candidate("x.png"))
         self.assertIsNone(self.tab.results.get_child_at_index(0))
@@ -495,7 +420,10 @@ class WhenTheSearchFinishesTests(_ArtworkManagerCase):
     def test_an_empty_label_search_just_says_so(self):
         # The mirror behind the suggestions carries no cartridge labels, so
         # there is nothing to fall through to.
-        tab = self.manager.label_tab
+        with mock.patch.object(artwork_dialogs._SearchTab, "search_if_idle"):
+            dialog = ArtworkMatchDialog(self.win, self.rom, art_dir=LABEL_ART)
+        self.addCleanup(dialog.force_close)
+        tab = dialog.search
         tab._start_search(by_hash=False)
         tab._search_done(tab._search_seq, 0)
         self.assertEqual(tab.status.get_text(), "artwork.search.none")
@@ -559,277 +487,6 @@ class TheNameBaseSuggestionsTests(_ArtworkManagerCase):
             self.tab._search_seq - 1, artwork_search.SUGGESTION_MODE_FTS, 4
         )
         self.assertEqual(self.tab.status.get_text(), "kept")
-
-
-@needs_display
-class TheImportTabTests(_ArtworkManagerCase):
-    def setUp(self):
-        super().setUp()
-        self.tab = self.manager.import_tab
-
-    def test_it_opens_on_the_drop_invitation_with_nothing_to_act_on(self):
-        self.assertEqual(self.tab.area.get_visible_child_name(), "empty")
-        self.assertFalse(self.tab._action_bar.get_sensitive())
-
-    def test_loading_an_image_swaps_in_the_preview(self):
-        self.assertTrue(self.tab.load_file(_write_png(self.tmp / "art.png")))
-        self.assertEqual(self.tab.area.get_visible_child_name(), "image")
-        self.assertTrue(self.tab._action_bar.get_sensitive())
-        self.assertIsNotNone(self.tab.pixbuf)
-
-    def test_a_file_that_is_not_an_image_extension_is_refused(self):
-        path = self.tmp / "notes.txt"
-        path.write_text("not an image")
-        self.assertFalse(self.tab.load_file(path))
-        self.assertEqual(self.toasts, ["toast.cover.invalid_extension"])
-
-    def test_a_png_that_is_not_really_a_png_is_refused_too(self):
-        path = self.tmp / "broken.png"
-        path.write_bytes(b"nope")
-        self.assertFalse(self.tab.load_file(path))
-        self.assertEqual(self.toasts, ["toast.cover.invalid_extension"])
-        self.assertIsNone(self.tab.pixbuf)
-
-    def test_clearing_goes_back_to_the_drop_area(self):
-        self.tab.load_file(_write_png(self.tmp / "art.png"))
-        self.tab._clear_image()
-        self.assertIsNone(self.tab.pixbuf)
-        self.assertEqual(self.tab.area.get_visible_child_name(), "empty")
-        self.assertFalse(self.tab._action_bar.get_sensitive())
-
-    def test_a_rotation_replaces_the_working_copy_and_leaves_the_file_alone(self):
-        source = _write_png(self.tmp / "art.png", width=40, height=60)
-        before = source.read_bytes()
-        self.tab.load_file(source)
-        self.tab._transform(
-            lambda p: p.rotate_simple(GdkPixbuf.PixbufRotation.CLOCKWISE)
-        )
-        self.assertEqual(self.tab.pixbuf.get_width(), 60)
-        self.assertEqual(self.tab.pixbuf.get_height(), 40)
-        self.assertEqual(source.read_bytes(), before)
-
-    def test_a_transform_with_no_image_loaded_does_nothing(self):
-        self.tab._transform(lambda p: p.flip(True))
-        self.assertIsNone(self.tab.pixbuf)
-
-    def test_a_transform_that_fails_keeps_the_previous_image(self):
-        self.tab.load_file(_write_png(self.tmp / "art.png"))
-        kept = self.tab.pixbuf
-        self.tab._transform(lambda _p: None)
-        self.assertIs(self.tab.pixbuf, kept)
-
-    def test_reset_brings_back_the_image_as_it_was_loaded(self):
-        self.tab.load_file(_write_png(self.tmp / "art.png", width=40, height=60))
-        self.tab._transform(
-            lambda p: p.rotate_simple(GdkPixbuf.PixbufRotation.CLOCKWISE)
-        )
-        self.tab._reset()
-        self.assertEqual(self.tab.pixbuf.get_width(), 40)
-
-    def test_reset_with_nothing_loaded_is_harmless(self):
-        self.tab._reset()
-        self.assertIsNone(self.tab.pixbuf)
-
-    def test_the_crop_toggle_shows_the_apply_button_and_the_rectangle(self):
-        self.tab.load_file(_write_png(self.tmp / "art.png"))
-        self.tab.crop_toggle.set_active(True)
-        self.assertTrue(self.tab.crop_apply.get_visible())
-        self.assertTrue(self.tab.preview.crop_mode)
-        self.tab.crop_toggle.set_active(False)
-        self.assertFalse(self.tab.crop_apply.get_visible())
-        self.assertIsNone(self.tab.preview.crop_rect)
-
-    def test_applying_a_crop_with_no_rectangle_leaves_the_image_alone(self):
-        self.tab.load_file(_write_png(self.tmp / "art.png", width=40, height=60))
-        self.tab._apply_crop()
-        self.assertEqual(self.tab.pixbuf.get_width(), 40)
-
-    def test_applying_a_crop_cuts_the_working_copy_down(self):
-        self.tab.load_file(_write_png(self.tmp / "art.png", width=40, height=60))
-        with mock.patch.object(
-            self.tab.preview, "crop_in_pixbuf_coords", return_value=(4, 6, 20, 30)
-        ):
-            self.tab._apply_crop()
-        self.assertEqual(self.tab.pixbuf.get_width(), 20)
-        self.assertEqual(self.tab.pixbuf.get_height(), 30)
-
-    def test_choosing_the_label_destination_sticks(self):
-        self.tab.set_default_destination(LABEL_ART)
-        self.assertEqual(self.tab.destination_dir(), LABEL_ART)
-
-    def test_a_dropped_file_is_loaded(self):
-        path = _write_png(self.tmp / "art.png")
-        file_list = Gdk.FileList.new_from_array([_gio_file(path)])
-        self.assertTrue(self.tab._on_drop(None, file_list, 0, 0))
-        self.assertIsNotNone(self.tab.pixbuf)
-
-    def test_dropping_something_that_is_not_a_file_list_is_ignored(self):
-        self.assertFalse(self.tab._on_drop(None, object(), 0, 0))
-
-    def test_dropping_a_file_the_tab_cannot_read_reports_no_load(self):
-        path = self.tmp / "notes.txt"
-        path.write_text("x")
-        file_list = Gdk.FileList.new_from_array([_gio_file(path)])
-        self.assertFalse(self.tab._on_drop(None, file_list, 0, 0))
-
-
-@needs_display
-class TheFilePickerTests(_ArtworkManagerCase):
-    """The picker itself is never opened; only what it hands back matters."""
-
-    class _Dialog:
-        instances = []
-
-        def __init__(self):
-            self.title = None
-            self.accept_label = None
-            self.filters = None
-            self.default_filter = None
-            self.modal = None
-            self.callback = None
-            _dialog_instances.append(self)
-
-        def set_title(self, value):
-            self.title = value
-
-        def set_accept_label(self, value):
-            self.accept_label = value
-
-        def set_modal(self, value):
-            self.modal = value
-
-        def set_filters(self, value):
-            self.filters = value
-
-        def set_default_filter(self, value):
-            self.default_filter = value
-
-        def open(self, _parent, _cancellable, callback):
-            self.callback = callback
-
-    def setUp(self):
-        super().setUp()
-        global _dialog_instances
-        _dialog_instances = []
-        patcher = mock.patch.object(
-            artwork_manager.Gtk, "FileDialog", TheFilePickerTests._Dialog
-        )
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.manager.import_tab._choose_file()
-        self.dialog = _dialog_instances[0]
-
-    def test_the_picker_is_configured_with_the_translated_strings(self):
-        self.assertEqual(self.dialog.title, "artwork.import.add")
-        self.assertEqual(self.dialog.accept_label, "dialog.start")
-        self.assertTrue(self.dialog.modal)
-        self.assertIsNotNone(self.dialog.filters)
-
-    def test_a_chosen_file_is_loaded(self):
-        path = _write_png(self.tmp / "art.png")
-
-        class _Result:
-            def open_finish(self, _result):
-                return _gio_file(path)
-
-        self.dialog.callback(_Result(), None)
-        self.assertIsNotNone(self.manager.import_tab.pixbuf)
-
-    def test_dismissing_the_picker_loads_nothing(self):
-        class _Dismissed:
-            def open_finish(self, _result):
-                raise GLib.Error("cancelled")
-
-        self.dialog.callback(_Dismissed(), None)
-        self.assertIsNone(self.manager.import_tab.pixbuf)
-
-    def test_a_chosen_uri_with_no_local_path_is_skipped(self):
-        class _Remote:
-            def open_finish(self, _result):
-                return Gio.File.new_for_uri("https://example.invalid/a.png")
-
-        self.dialog.callback(_Remote(), None)
-        self.assertIsNone(self.manager.import_tab.pixbuf)
-
-
-@needs_display
-class SavingTests(_ArtworkManagerCase):
-    def setUp(self):
-        super().setUp()
-        self.manager.stack.set_visible_child_name("cover")
-
-    def test_saving_a_picked_cover_writes_it_into_the_library(self):
-        tab = self.cover_tab()
-        self.add_result(tab, _Candidate(_write_png(self.tmp / "a.png")))
-        self.manager._save(close_after=False)
-        self.assertTrue((self.roms / "SFC" / COVER_ART / "Chrono Trigger.png").is_file())
-        self.assertEqual(self.toasts, ["toast.cover.updated"])
-        self.assertEqual(self.win.refreshed, [self.rom])
-
-    def test_saving_a_picked_label_says_label_not_cover(self):
-        self.manager.stack.set_visible_child_name("label")
-        tab = self.manager.label_tab
-        self.add_result(tab, _Candidate(_write_png(self.tmp / "a.png")))
-        self.manager._save(close_after=False)
-        self.assertTrue((self.roms / "SFC" / LABEL_ART / "Chrono Trigger.png").is_file())
-        self.assertEqual(self.toasts, ["toast.label.updated"])
-
-    def test_saving_with_nothing_picked_says_so_and_writes_nothing(self):
-        self.manager._save(close_after=False)
-        self.assertEqual(self.toasts, ["artwork.toast.nothing_selected"])
-        self.assertEqual(self.win.refreshed, [])
-
-    def test_saving_an_imported_image_writes_the_edited_copy(self):
-        self.manager.stack.set_visible_child_name("import")
-        self.manager.import_tab.load_file(_write_png(self.tmp / "art.png"))
-        self.manager._save(close_after=False)
-        self.assertTrue((self.roms / "SFC" / COVER_ART / "Chrono Trigger.png").is_file())
-
-    def test_saving_an_import_to_the_label_destination_honours_the_dropdown(self):
-        self.manager.stack.set_visible_child_name("import")
-        self.manager.import_tab.load_file(_write_png(self.tmp / "art.png"))
-        self.manager.import_tab.set_default_destination(LABEL_ART)
-        self.manager._save(close_after=False)
-        self.assertTrue((self.roms / "SFC" / LABEL_ART / "Chrono Trigger.png").is_file())
-
-    def test_saving_an_empty_import_tab_says_nothing_was_picked(self):
-        self.manager.stack.set_visible_child_name("import")
-        self.manager._save(close_after=False)
-        self.assertEqual(self.toasts, ["artwork.toast.nothing_selected"])
-
-    def test_a_failed_write_is_reported_rather_than_raised(self):
-        tab = self.cover_tab()
-        self.add_result(tab, _Candidate(_write_png(self.tmp / "a.png")))
-        with mock.patch.object(
-            artwork_manager, "save_local_art", side_effect=OSError("disk full")
-        ):
-            self.manager._save(close_after=False)
-        self.assertEqual(self.toasts, ["artwork.toast.save_failed"])
-        self.assertEqual(self.win.refreshed, [])
-
-    def test_done_saves_and_closes(self):
-        tab = self.cover_tab()
-        self.add_result(tab, _Candidate(_write_png(self.tmp / "a.png")))
-        with mock.patch.object(self.manager, "close") as close:
-            self.manager._save(close_after=True)
-        close.assert_called_once()
-        # The manager is gone by the time the toast would show.
-        self.assertEqual(self.win.toasts, ["toast.cover.updated"])
-        self.assertEqual(self.toasts, [])
-
-
-@needs_display
-class ClosingTests(_ArtworkManagerCase):
-    def test_closing_removes_the_scratch_directory_and_stops_the_searches(self):
-        temp_dir = self.manager.temp_dir
-        (temp_dir / "leftover.png").write_bytes(b"x")
-        self.assertFalse(self.manager._on_close_request(self.manager))
-        self.assertTrue(self.manager.closed)
-        self.assertFalse(temp_dir.exists())
-
-    def test_closing_twice_does_not_raise_over_the_gone_directory(self):
-        self.manager._on_close_request(self.manager)
-        self.manager._on_close_request(self.manager)
 
 
 @needs_display
@@ -1044,431 +701,210 @@ class TheDrawingTests(unittest.TestCase):
 
 
 
-def _pump(predicate, timeout=5.0):
-    """Run the main loop until ``predicate`` holds: the preview decodes on the
-    cover pool and lands through an idle callback."""
-    context = GLib.MainContext.default()
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        while context.pending():
-            context.iteration(False)
-        if predicate():
-            return True
-        time.sleep(0.01)
-    raise AssertionError("the preview never arrived")
-
-
-class _CurrentTabCase(_ArtworkManagerCase):
-    """The Current tab (issue #510), over art written before the window opens."""
-
-    def setUp(self):
-        self._art = {}
-        super().setUp()
-
-    def write_art(self, kind=COVER_ART, source=None, size=(40, 60), **meta):
-        (self.roms / "SFC" / kind).mkdir(parents=True, exist_ok=True)
-        path = _write_png(self.roms / "SFC" / kind / "Chrono Trigger.png", *size)
-        if source is not None:
-            artwork_sources.record(self.roms, "SFC", kind, "Chrono Trigger", path, source, **meta)
-        return path
-
-    def section(self, kind=COVER_ART):
-        return self.manager.current_tab.sections[kind]
-
-    def visible(self, section):
-        buttons = (
-            section.pick_btn, section.replace_btn, section.adjust_btn,
-            section.sync_btn, section.search_btn, section.import_btn,
-        )
-        return [b.get_label() for b in buttons if b.get_visible()]
-
-
 @needs_display
-class TheCurrentTabShowsTheArtAsItIsTests(_CurrentTabCase):
-    def test_a_game_with_no_art_gets_the_empty_state(self):
-        section = self.section()
-        self.assertEqual(section.source_title.get_text(), "artwork.current.missing.cover")
-        self.assertEqual(section.pill.get_text(), "artwork.current.pill.missing")
-        self.assertTrue(section.pill.has_css_class("missing"))
-        self.assertEqual(section.details.get_text(), "artwork.current.missing.cover_hint")
-        self.assertEqual(
-            self.visible(section),
-            ["artwork.current.sync_now", "artwork.current.search_covers", "artwork.current.import"],
-        )
-        self.assertFalse(section.reset_box.get_visible())
-        self.assertEqual(section.preview_stack.get_visible_child_name(), "missing")
-        self.assertIs(section.first_button(), section.sync_btn)
+class MatchDialogTests(_ArtworkManagerCase):
+    """Pick another match… : the search for one slot, as a dialog (issue 1097)."""
 
-    def test_the_label_section_has_its_own_empty_wording(self):
-        section = self.section(LABEL_ART)
-        self.assertEqual(section.details.get_text(), "artwork.current.missing.label_hint")
-        self.assertIn("artwork.current.search_labels", self.visible(section))
+    def test_it_is_named_after_the_slot_and_the_game(self):
+        self.assertEqual(self.manager.get_title(), "artwork.match.title.cover")
+        self.assertEqual(self.manager.accept_btn.get_label(), "artwork.match.use.cover")
 
-    def test_a_synced_cover_shows_its_source_and_no_reset(self):
-        self.write_art(source=artwork_sources.SOURCE_SYNCED, provider="libretro")
-        section = self.section()
-        section.refresh()
-        self.assertEqual(section.source_title.get_text(), "artwork.current.source.synced")
-        self.assertTrue(section.pill.has_css_class("synced"))
-        self.assertEqual(
-            section.details.get_text(), "artwork.current.details · artwork.current.synced_on"
-        )
-        self.assertEqual(
-            self.visible(section),
-            ["artwork.current.pick", "artwork.current.replace", "artwork.current.adjust"],
-        )
-        self.assertFalse(section.reset_box.get_visible())
-        self.assertIs(section.first_button(), section.pick_btn)
+    def test_the_label_dialog_says_label(self):
+        with mock.patch.object(artwork_dialogs._SearchTab, "search_if_idle"):
+            dialog = ArtworkMatchDialog(self.win, self.rom, art_dir=LABEL_ART)
+        self.addCleanup(dialog.force_close)
+        self.assertEqual(dialog.get_title(), "artwork.match.title.label")
+        self.assertEqual(dialog.accept_btn.get_label(), "artwork.match.use.label")
+        # The mirror behind the suggestions has no labels.
+        self.assertIsNone(dialog.search.suggest_btn)
 
-    def test_a_chosen_cover_offers_the_reset(self):
-        self.write_art(source=artwork_sources.SOURCE_MANUAL)
-        section = self.section()
-        section.refresh()
-        self.assertEqual(section.pill.get_text(), "artwork.current.pill.manual")
-        self.assertEqual(
-            section.details.get_text(), "artwork.current.details · artwork.current.saved_on"
-        )
-        self.assertTrue(section.reset_box.get_visible())
-
-    def test_a_cover_with_no_record_is_a_local_file(self):
-        self.write_art()
-        section = self.section()
-        section.refresh()
-        self.assertEqual(section.source_title.get_text(), "artwork.current.source.local")
-        self.assertEqual(
-            section.details.get_text(), "artwork.current.details · artwork.current.local_hint"
-        )
-        self.assertTrue(section.reset_box.get_visible())
-
-    def test_a_record_without_a_date_shows_just_the_image_details(self):
-        self.write_art(source=artwork_sources.SOURCE_SYNCED)
-        with mock.patch.object(artwork_sources, "_parse_updated", return_value=None):
-            self.section().refresh()
-        self.assertEqual(self.section().details.get_text(), "artwork.current.details")
-
-    def test_the_details_name_the_format_size_and_date(self):
-        self.manager.t = lambda key, **kw: f"{key}:{sorted(kw.items())}"
-        self.write_art(source=artwork_sources.SOURCE_SYNCED, size=(30, 50))
-        section = self.section()
-        section.refresh()
-        text = section.details.get_text()
-        self.assertIn("('format', 'PNG'), ('height', 50), ('width', 30)", text)
-        self.assertIn("artwork.current.synced_on:[('date', '", text)
-
-    def test_a_jpeg_is_called_jpg(self):
-        path = self.roms / "SFC" / COVER_ART / "Chrono Trigger.jpg"
-        path.parent.mkdir(parents=True)
-        pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 20, 20)
-        pixbuf.fill(0x336699FF)
-        pixbuf.savev(str(path), "jpeg", [], [])
-        self.manager.t = lambda key, **kw: f"{key}:{kw.get('format', '')}"
-        self.section().refresh()
-        self.assertTrue(self.section().details.get_text().startswith("artwork.current.details:JPG"))
-
-    def test_the_preview_arrives_from_the_decode_pool(self):
-        self.write_art(source=artwork_sources.SOURCE_SYNCED)
-        section = self.section()
-        section.refresh()
-        _pump(lambda: section.preview_stack.get_visible_child_name() == "picture")
-        self.assertIsNotNone(section.picture.get_paintable())
-
-    def test_a_file_that_is_not_an_image_says_it_cannot_be_read(self):
-        path = self.roms / "SFC" / COVER_ART / "Chrono Trigger.png"
-        path.parent.mkdir(parents=True)
-        path.write_bytes(b"not an image at all")
-        section = self.section()
-        section.refresh()
-        self.assertEqual(section.details.get_text(), "artwork.current.unreadable")
-        self.assertEqual(section.missing_label.get_text(), "artwork.current.unreadable")
-        # Still a file the user can replace.
-        self.assertIn("artwork.current.replace", self.visible(section))
-
-    def test_a_decode_that_fails_shows_the_placeholder(self):
-        section = self.section()
-        section._set_preview(section._preview_seq, None)
-        self.assertEqual(section.preview_stack.get_visible_child_name(), "missing")
-        self.assertEqual(section.missing_label.get_text(), "artwork.current.unreadable")
-
-    def test_a_pixbuf_the_texture_refuses_shows_the_placeholder(self):
-        section = self.section()
-        with mock.patch.object(
-            artwork_manager.Gdk.Texture, "new_for_pixbuf", side_effect=GLib.Error("bad")
-        ):
-            section._set_preview(section._preview_seq, mock.Mock())
-        self.assertEqual(section.preview_stack.get_visible_child_name(), "missing")
-
-    def test_a_stale_preview_is_dropped(self):
-        section = self.section()
-        section._set_preview(section._preview_seq - 1, mock.Mock())
-        self.assertIsNone(section.picture.get_paintable())
-
-    def test_a_preview_after_the_window_closed_is_dropped(self):
-        section = self.section()
-        self.manager.closed = True
-        section._set_preview(section._preview_seq, mock.Mock())
-        self.assertIsNone(section.picture.get_paintable())
-
-
-@needs_display
-class TheCurrentTabActionsTests(_CurrentTabCase):
-    def test_pick_another_match_opens_the_search_and_starts_it(self):
-        self.write_art(source=artwork_sources.SOURCE_SYNCED)
-        section = self.section()
-        section.refresh()
-        section.pick_btn.emit("clicked")
-        self.assertEqual(self.manager.stack.get_visible_child_name(), "cover")
+    def test_it_opens_searching_by_name(self):
+        dialog = ArtworkMatchDialog(self.win, self.rom)
+        self.addCleanup(dialog.force_close)
         self.assertEqual(len(self.searches), 1)
         self.assertIsNone(self.searches[0]["rom_path"])
 
-    def test_a_search_already_running_is_not_restarted(self):
-        self.manager.cover_tab._start_search(by_hash=False)
-        self.section().search_btn.emit("clicked")
-        self.assertEqual(len(self.searches), 1)
+    def test_use_is_off_until_a_result_is_picked(self):
+        self.assertFalse(self.manager.accept_btn.get_sensitive())
+        self.add_result(self.cover_tab(), _Candidate(_write_png(self.tmp / "a.png")))
+        self.assertTrue(self.manager.accept_btn.get_sensitive())
 
-    def test_results_already_found_are_kept(self):
-        tab = self.manager.cover_tab
-        self.add_result(tab, _Candidate(_write_png(self.tmp / "a.png")))
-        self.section().search_btn.emit("clicked")
-        self.assertEqual(self.searches, [])
+    def test_the_scratch_directory_exists_for_the_downloads_to_land_in(self):
+        self.assertTrue(self.manager.temp_dir.is_dir())
+        self.assertEqual(self.manager.temp_dir.parent, self.temp_root)
 
-    def test_search_labels_goes_to_the_label_tab(self):
-        self.section(LABEL_ART).search_btn.emit("clicked")
-        self.assertEqual(self.manager.stack.get_visible_child_name(), "label")
-        self.assertEqual(self.searches[0]["art_kind"], self.manager.label_tab.art_kind)
+    def test_the_hash_search_waits_for_a_hash_before_it_can_be_used(self):
+        self.assertFalse(self.cover_tab().by_hash_btn.get_sensitive())
 
-    def test_import_presets_the_destination_and_lands_on_import(self):
-        dialogs = []
-
-        class _Dialog(TheFilePickerTests._Dialog):
-            def open(self, _parent, _cancellable, callback):
-                dialogs.append(callback)
-
-        path = _write_png(self.tmp / "art.png")
-
-        class _Result:
-            def open_finish(self, _result):
-                return _gio_file(path)
-
-        with mock.patch.object(artwork_manager.Gtk, "FileDialog", _Dialog):
-            self.section(LABEL_ART).import_btn.emit("clicked")
-        # Nothing moves until a file is in: a dismissed chooser leaves the
-        # Import tab aimed where it was.
-        self.assertEqual(self.manager.import_tab.destination_dir(), COVER_ART)
-        self.assertEqual(self.manager.stack.get_visible_child_name(), "current")
-        dialogs[0](_Result(), None)
-        self.assertEqual(self.manager.import_tab.destination_dir(), LABEL_ART)
-        self.assertEqual(self.manager.stack.get_visible_child_name(), "import")
-        self.assertEqual(self.manager.import_tab.origin, "file")
-
-    def test_a_chosen_file_that_will_not_load_stays_on_current(self):
-        dialogs = []
-
-        class _Dialog(TheFilePickerTests._Dialog):
-            def open(self, _parent, _cancellable, callback):
-                dialogs.append(callback)
-
-        bad = self.tmp / "notes.txt"
-        bad.write_text("x")
-
-        class _Result:
-            def open_finish(self, _result):
-                return _gio_file(bad)
-
-        with mock.patch.object(artwork_manager.Gtk, "FileDialog", _Dialog):
-            self.section().import_btn.emit("clicked")
-        dialogs[0](_Result(), None)
-        self.assertEqual(self.manager.stack.get_visible_child_name(), "current")
-
-    def test_adjust_loads_the_current_file_into_the_editor(self):
-        self.write_art(LABEL_ART, source=artwork_sources.SOURCE_SYNCED)
-        section = self.section(LABEL_ART)
-        section.refresh()
-        section.adjust_btn.emit("clicked")
-        tab = self.manager.import_tab
-        self.assertEqual(self.manager.stack.get_visible_child_name(), "import")
-        self.assertEqual(tab.destination_dir(), LABEL_ART)
-        self.assertEqual(tab.origin, "adjusted")
-        self.assertIsNotNone(tab.pixbuf)
-
-    def test_adjust_on_a_file_that_will_not_load_stays_on_current(self):
-        path = self.roms / "SFC" / COVER_ART / "Chrono Trigger.png"
-        path.parent.mkdir(parents=True)
-        path.write_bytes(b"junk")
-        section = self.section()
-        section.refresh()
-        section.adjust_btn.emit("clicked")
-        self.assertEqual(self.manager.stack.get_visible_child_name(), "current")
-
-    def test_adjust_with_no_art_does_nothing(self):
-        self.section()._adjust()
-        self.assertEqual(self.manager.stack.get_visible_child_name(), "current")
-
-
-@needs_display
-class SavingFromTheCurrentTabTests(_CurrentTabCase):
-    def test_save_is_off_on_current_and_back_elsewhere(self):
-        self.assertFalse(self.manager.save_btn.get_sensitive())
-        self.manager.stack.set_visible_child_name("import")
-        self.assertTrue(self.manager.save_btn.get_sensitive())
-
-    def test_done_on_current_closes_without_a_toast(self):
-        with mock.patch.object(self.manager, "close") as close:
-            self.manager._save(close_after=True)
-        close.assert_called_once()
-        self.assertEqual(self.toasts, [])
+    def test_a_toast_shows_in_the_dialog_not_under_it(self):
+        self.manager.toast("hello")
+        self.assertEqual(self.toasts, ["hello"])
         self.assertEqual(self.win.toasts, [])
 
-    def test_save_on_current_does_nothing(self):
+
+@needs_display
+class MatchSavingTests(_ArtworkManagerCase):
+    def test_saving_a_picked_cover_writes_it_and_records_where_it_came_from(self):
+        self.add_result(self.cover_tab(), _Candidate(_write_png(self.tmp / "a.png"), provider="screenscraper"))
         with mock.patch.object(self.manager, "close") as close:
-            self.manager._save(close_after=False)
-        close.assert_not_called()
-        self.assertEqual(self.toasts, [])
+            self.assertTrue(self.manager.save())
+        saved = self.roms / "SFC" / COVER_ART / "Chrono Trigger.png"
+        self.assertTrue(saved.is_file())
+        state = artwork_sources.describe(self.roms, "SFC", "Chrono Trigger", COVER_ART)
+        self.assertEqual(state.source, artwork_sources.SOURCE_MANUAL)
+        # The dialog closes, so the toast goes to the window under it.
+        self.assertEqual(self.win.toasts, ["toast.cover.updated"])
+        self.assertEqual(self.win.refreshed, [self.rom])
+        self.assertEqual(self.saved, [True])
+        close.assert_called_once()
 
-    def test_an_adjusted_save_is_recorded_and_shown_as_chosen(self):
-        self.write_art(source=artwork_sources.SOURCE_SYNCED)
-        section = self.section()
-        section.refresh()
-        section.adjust_btn.emit("clicked")
-        self.manager.import_tab._transform(
-            lambda p: p.rotate_simple(GdkPixbuf.PixbufRotation.CLOCKWISE)
-        )
-        self.manager._save(close_after=False)
-        entries = artwork_sources._load(artwork_sources.sources_path(self.roms, "SFC", COVER_ART))
-        self.assertEqual(entries["Chrono Trigger"]["origin"], "adjusted")
-        self.assertEqual(section.state.source, artwork_sources.SOURCE_MANUAL)
+    def test_saving_a_picked_label_says_label_not_cover(self):
+        with mock.patch.object(artwork_dialogs._SearchTab, "search_if_idle"):
+            dialog = ArtworkMatchDialog(self.win, self.rom, art_dir=LABEL_ART)
+        self.addCleanup(dialog.force_close)
+        self.add_result(dialog.search, _Candidate(_write_png(self.tmp / "a.png")))
+        with mock.patch.object(dialog, "close"):
+            dialog.save()
+        self.assertTrue((self.roms / "SFC" / LABEL_ART / "Chrono Trigger.png").is_file())
+        self.assertEqual(self.win.toasts, ["toast.label.updated"])
 
-    def test_a_picked_result_is_recorded_with_its_provider(self):
-        self.manager.stack.set_visible_child_name("cover")
-        self.add_result(
-            self.manager.cover_tab, _Candidate(_write_png(self.tmp / "a.png"), "screenscraper")
-        )
-        self.manager._save(close_after=False)
-        entries = artwork_sources._load(artwork_sources.sources_path(self.roms, "SFC", COVER_ART))
-        self.assertEqual(entries["Chrono Trigger"]["origin"], "search")
-        self.assertEqual(entries["Chrono Trigger"]["provider"], "screenscraper")
-        self.assertEqual(self.section().state.source, artwork_sources.SOURCE_MANUAL)
+    def test_saving_with_nothing_picked_says_so_and_writes_nothing(self):
+        self.assertFalse(self.manager.save())
+        self.assertEqual(self.toasts, ["artwork.toast.nothing_selected"])
+        self.assertEqual(self.win.refreshed, [])
+        self.assertEqual(self.saved, [])
+
+    def test_a_failed_write_is_reported_rather_than_raised(self):
+        self.add_result(self.cover_tab(), _Candidate(_write_png(self.tmp / "a.png")))
+        with mock.patch.object(
+            artwork_dialogs, "save_local_art", side_effect=OSError("disk full")
+        ):
+            self.assertFalse(self.manager.save())
+        self.assertEqual(self.toasts, ["artwork.toast.save_failed"])
+        self.assertEqual(self.win.refreshed, [])
+
+    def test_the_use_button_saves(self):
+        self.add_result(self.cover_tab(), _Candidate(_write_png(self.tmp / "a.png")))
+        with mock.patch.object(self.manager, "close"):
+            self.manager.accept_btn.emit("clicked")
+        self.assertEqual(self.saved, [True])
+
+    def test_a_dialog_with_no_callback_saves_all_the_same(self):
+        with mock.patch.object(artwork_dialogs._SearchTab, "search_if_idle"):
+            dialog = ArtworkMatchDialog(self.win, self.rom)
+        self.addCleanup(dialog.force_close)
+        self.add_result(dialog.search, _Candidate(_write_png(self.tmp / "a.png")))
+        with mock.patch.object(dialog, "close"):
+            self.assertTrue(dialog.save())
 
 
 @needs_display
-class ResettingToTheSyncedArtTests(_CurrentTabCase):
+class ClosingTests(_ArtworkManagerCase):
+    def test_closing_removes_the_scratch_directory_and_stops_the_searches(self):
+        temp_dir = self.manager.temp_dir
+        (temp_dir / "leftover.png").write_bytes(b"x")
+        self.manager._on_closed(self.manager)
+        self.assertTrue(self.manager.closed)
+        self.assertFalse(temp_dir.exists())
+
+    def test_closing_twice_does_not_raise_over_the_gone_directory(self):
+        self.manager._on_closed(self.manager)
+        self.manager._on_closed(self.manager)
+
+    def test_cancel_closes(self):
+        with mock.patch.object(self.manager, "close") as close:
+            self.manager.cancel_btn.emit("clicked")
+        close.assert_called_once()
+
+
+@needs_display
+class TheEditorTests(unittest.TestCase):
+    """Adjust… 's editor: every edit applies to a working copy."""
+
     def setUp(self):
-        super().setUp()
-        self.write_art(source=artwork_sources.SOURCE_MANUAL)
-        self.section().refresh()
-        self.presented = []
-        patcher = mock.patch.object(
-            artwork_manager.Adw.AlertDialog,
-            "present",
-            lambda dialog, parent: self.presented.append(dialog),
-        )
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.editor = _Editor(lambda key, **_kw: key)
+        self.pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 40, 60)
+        self.pixbuf.fill(0xFF0000FF)
+        self.editor.set_image(self.pixbuf)
 
-    def test_the_reset_asks_first(self):
-        self.section().reset_btn.emit("clicked")
-        dialog = self.presented[0]
-        self.assertEqual(dialog.get_heading(), "artwork.reset.title_cover")
-        self.assertEqual(dialog.get_default_response(), "cancel")
-        self.assertEqual(
-            dialog.get_response_appearance("reset"), Adw.ResponseAppearance.DESTRUCTIVE
-        )
+    def test_rotating_swaps_the_sides_of_the_working_copy(self):
+        self.editor._transform(lambda p: p.rotate_simple(GdkPixbuf.PixbufRotation.CLOCKWISE))
+        self.assertEqual((self.editor.pixbuf.get_width(), self.editor.pixbuf.get_height()), (60, 40))
+        self.assertEqual(self.pixbuf.get_width(), 40)
 
-    def test_cancelling_the_reset_starts_nothing(self):
-        section = self.section()
-        section.reset_btn.emit("clicked")
-        self.presented[0].emit("response", "cancel")
-        self.assertEqual(self.win.synced, [])
+    def test_every_transform_button_edits_the_copy(self):
+        transforms = self.editor.get_last_child().get_first_child().get_next_sibling().get_next_sibling()
+        button = transforms.get_first_child()
+        while button is not None:
+            before = self.editor.pixbuf
+            button.emit("clicked")
+            self.assertIsNot(self.editor.pixbuf, before)
+            button = button.get_next_sibling()
 
-    def test_confirming_runs_the_sync_for_that_kind(self):
-        section = self.section()
-        section.reset_btn.emit("clicked")
-        self.presented[0].emit("response", "reset")
-        rom, kind, _hook = self.win.synced[0]
-        self.assertIs(rom, self.rom)
-        self.assertEqual(kind, artwork_manager.COVER_ART_TYPE_BOXART)
-        self.assertEqual(section.reset_btn.get_label(), "artwork.current.syncing")
-        self.assertFalse(section.reset_btn.get_sensitive())
+    def test_a_transform_that_fails_keeps_the_previous_image(self):
+        self.editor._transform(lambda p: None)
+        self.assertIs(self.editor.pixbuf, self.pixbuf)
 
-    def test_the_label_reset_syncs_labels(self):
-        self.write_art(LABEL_ART, source=artwork_sources.SOURCE_MANUAL)
-        section = self.section(LABEL_ART)
-        section.refresh()
-        section._start_sync(section.reset_btn)
-        self.assertEqual(self.win.synced[0][1], artwork_manager.COVER_ART_TYPE_CARTRIDGE_LABEL)
+    def test_reset_brings_back_the_image_as_it_was_loaded(self):
+        self.editor._transform(lambda p: p.flip(True))
+        self.editor._reset()
+        self.assertIs(self.editor.pixbuf, self.pixbuf)
 
-    def test_a_refused_sync_gives_the_button_back(self):
-        self.win.sync_starts = False
-        section = self.section()
-        section._start_sync(section.reset_btn)
-        self.assertEqual(section.reset_btn.get_label(), "artwork.current.reset_cover")
-        self.assertTrue(section.reset_btn.get_sensitive())
-        self.assertEqual(self.toasts, ["toast.sync_running"])
+    def test_the_crop_toggle_shows_the_apply_button_and_the_rectangle(self):
+        self.editor.crop_toggle.set_active(True)
+        self.assertTrue(self.editor.crop_apply.get_visible())
+        self.assertTrue(self.editor.preview.crop_mode)
+        self.editor.crop_toggle.set_active(False)
+        self.assertFalse(self.editor.crop_apply.get_visible())
 
-    def test_a_second_press_while_syncing_is_ignored(self):
-        section = self.section()
-        section._start_sync(section.reset_btn)
-        section._start_sync(section.reset_btn)
-        self.assertEqual(len(self.win.synced), 1)
+    def test_applying_a_crop_with_no_rectangle_leaves_the_image_alone(self):
+        self.editor._apply_crop()
+        self.assertIs(self.editor.pixbuf, self.pixbuf)
 
-    def test_a_sync_that_found_art_shows_it_as_synced(self):
-        section = self.section()
-        section._start_sync(section.reset_btn)
-        self.write_art(source=artwork_sources.SOURCE_SYNCED)
-        self.win.synced[0][2]()
-        self.assertEqual(section.state.source, artwork_sources.SOURCE_SYNCED)
-        self.assertEqual(section.reset_btn.get_label(), "artwork.current.reset_cover")
-        self.assertEqual(self.toasts, [])
-
-    def test_a_sync_that_found_nothing_says_the_cover_stays(self):
-        section = self.section()
-        section._start_sync(section.reset_btn)
-        self.win.synced[0][2]()
-        self.assertEqual(self.toasts, ["artwork.toast.reset_not_found"])
-        self.assertEqual(section.state.source, artwork_sources.SOURCE_MANUAL)
-
-    def test_sync_now_on_a_missing_cover_that_finds_nothing_says_so(self):
-        shutil.rmtree(self.roms / "SFC" / COVER_ART)
-        section = self.section()
-        section.refresh()
-        section.sync_btn.emit("clicked")
-        self.assertEqual(section.sync_btn.get_label(), "artwork.current.syncing")
-        self.win.synced[0][2]()
-        self.assertEqual(section.sync_btn.get_label(), "artwork.current.sync_now")
-        self.assertEqual(self.toasts, ["artwork.toast.reset_not_found"])
-
-    def test_a_sync_finishing_after_the_window_closed_is_ignored(self):
-        section = self.section()
-        section._start_sync(section.reset_btn)
-        self.manager.closed = True
-        self.win.synced[0][2]()
-        self.assertEqual(self.toasts, [])
+    def test_applying_a_crop_cuts_the_working_copy_down(self):
+        with mock.patch.object(self.editor.preview, "crop_in_pixbuf_coords", return_value=(5, 5, 10, 20)):
+            self.editor.crop_apply.emit("clicked")
+        self.assertEqual((self.editor.pixbuf.get_width(), self.editor.pixbuf.get_height()), (10, 20))
 
 
 @needs_display
-class TheNarrowLayoutTests(_CurrentTabCase):
-    def test_narrow_stacks_the_sections_and_their_buttons(self):
-        tab = self.manager.current_tab
-        tab.set_narrow(True)
-        section = self.section()
-        self.assertEqual(section.card.get_orientation(), Gtk.Orientation.VERTICAL)
-        self.assertEqual(section.actions.get_orientation(), Gtk.Orientation.VERTICAL)
-        self.assertEqual(section.reset_btn.get_halign(), Gtk.Align.FILL)
-        self.assertEqual(tab.clamp.get_margin_start(), 12)
-        tab.set_narrow(False)
-        self.assertEqual(section.card.get_orientation(), Gtk.Orientation.HORIZONTAL)
-        self.assertEqual(tab.clamp.get_margin_start(), 24)
+class AdjustDialogTests(_ArtworkManagerCase):
+    """Adjust… : the editor on the slot's current image (issue 1097)."""
 
-    def test_the_breakpoint_drives_the_layout(self):
-        breakpoint = self.manager.narrow_breakpoint
-        breakpoint.emit("apply")
-        self.assertEqual(self.section().card.get_orientation(), Gtk.Orientation.VERTICAL)
-        breakpoint.emit("unapply")
-        self.assertEqual(self.section().card.get_orientation(), Gtk.Orientation.HORIZONTAL)
+    def _dialog(self, art_dir=COVER_ART):
+        source = _write_png(self.tmp / "current.png", 40, 60)
+        pixbuf = ArtworkAdjustDialog.load(source)
+        dialog = ArtworkAdjustDialog(
+            self.win, self.rom, art_dir, pixbuf, on_saved=lambda: self.saved.append(True)
+        )
+        self.addCleanup(dialog.force_close)
+        return dialog, source
 
-    def test_the_breakpoint_is_the_narrow_width(self):
-        condition = self.manager.narrow_breakpoint.get_condition().to_string()
-        self.assertEqual(condition, artwork_manager.NARROW_BREAKPOINT)
+    def test_a_readable_image_loads(self):
+        self.assertIsNotNone(ArtworkAdjustDialog.load(_write_png(self.tmp / "a.png")))
 
+    def test_a_file_that_is_not_an_image_does_not(self):
+        bad = self.tmp / "bad.png"
+        bad.write_bytes(b"not a png")
+        self.assertIsNone(ArtworkAdjustDialog.load(bad))
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_it_opens_on_the_image_with_save(self):
+        dialog, _source = self._dialog()
+        self.assertEqual(dialog.get_title(), "artwork.adjust.title.cover")
+        self.assertEqual(dialog.accept_btn.get_label(), "artwork.action.save")
+        self.assertEqual(dialog.editor.pixbuf.get_width(), 40)
+
+    def test_saving_writes_the_edited_copy_to_the_slot_and_leaves_the_source_alone(self):
+        dialog, source = self._dialog(LABEL_ART)
+        before = source.read_bytes()
+        dialog.editor._transform(lambda p: p.rotate_simple(GdkPixbuf.PixbufRotation.CLOCKWISE))
+        with mock.patch.object(dialog, "close"):
+            self.assertTrue(dialog.save())
+        saved = self.roms / "SFC" / LABEL_ART / "Chrono Trigger.png"
+        written = GdkPixbuf.Pixbuf.new_from_file(str(saved))
+        self.assertEqual((written.get_width(), written.get_height()), (60, 40))
+        self.assertEqual(source.read_bytes(), before)
+        state = artwork_sources.describe(self.roms, "SFC", "Chrono Trigger", LABEL_ART)
+        self.assertEqual(state.source, artwork_sources.SOURCE_MANUAL)
+        self.assertEqual(self.win.toasts, ["toast.label.updated"])
+        self.assertEqual(self.saved, [True])
