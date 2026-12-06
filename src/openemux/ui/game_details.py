@@ -30,7 +30,8 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk, Pango
+gi.require_version("Gdk", "4.0")
+from gi.repository import Adw, Gdk, Gtk, Pango
 
 from openemux.core import rom_naming, save_states
 from openemux.core.game_metadata import display_title, is_rom_hack
@@ -106,6 +107,12 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         toolbar = Adw.ToolbarView()
         # What a custom theme's "Game details" color paints (issue 1011).
         toolbar.add_css_class("game-details-view")
+        # A file dropped anywhere in the dialog stops here (issue 1097): only
+        # the Artwork tab's previews take one, never the ROM import the main
+        # window starts on a drop.
+        self.drop_guard = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+        self.drop_guard.connect("drop", lambda *_a: False)
+        toolbar.add_controller(self.drop_guard)
         self.stack = Adw.ViewStack()
         header = Adw.HeaderBar()
         self.switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
@@ -574,8 +581,8 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         """Rebuild a combo row: "Console default (X)" first, then the options.
 
         ``options`` is ``[(value, label)]``; ``override`` the per-game value
-        in effect or ``None``. The subtitle says which scope the value comes
-        from, and the reset arrow shows only while this game has its own.
+        in effect or ``None``. The reset arrow shows only while this game has
+        its own.
         """
         self._building = True
         try:
@@ -595,11 +602,11 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             self._building = False
 
     def _mark_scope(self, row, overridden):
-        """The subtitle and the reset arrow say where the value in effect comes from."""
-        if overridden:
-            row.set_subtitle(self.t("details.scope.game"))
-        else:
-            row.set_subtitle(self.t("details.scope.console", value=row.console_label))
+        """The reset arrow says this game has its own value.
+
+        No subtitle (issue 1097): the selection already reads "Console
+        default (X)" or the game's own choice, and the arrow says the rest.
+        """
         row.reset_button.set_visible(overridden)
 
     def _sync_settings(self):
@@ -642,9 +649,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
     # Each handler writes only when the selection differs from what is stored,
     # and never rebuilds the row from inside its own notify::selected: a
     # set_model there corrupted the combo row (and a write on every echoed
-    # notification was a loop of saves that never ended). The scope line and
-    # the reset arrow are updated in place; the console default's label does
-    # not change with a per-game choice.
+    # notification was a loop of saves that never ended). The reset arrow is
+    # updated in place; the console default's label does not change with a
+    # per-game choice.
     def _on_core_selected(self, row, _pspec):
         if self._building:
             return

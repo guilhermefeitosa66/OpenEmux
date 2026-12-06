@@ -334,7 +334,7 @@ class ConsoleSidebar:
     # not part of the hardware arrangement.
     #
     # The payload is the console id as a string. The window already accepts
-    # dropped *files* on the content stack and on the artwork manager; a
+    # dropped *files* on the content stack and on the Artwork tab's previews; a
     # string target matches neither, so the two cannot swallow each other.
 
     def _is_console_row(self, console_id):
