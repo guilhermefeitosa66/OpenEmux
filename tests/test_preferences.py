@@ -198,11 +198,11 @@ class _PreferencesCase(unittest.TestCase):
 
 @needs_display
 class TheDialogOpensOnEverythingItOwnsTests(_PreferencesCase):
-    def test_all_seven_pages_are_built(self):
-        # AI Agents is the seventh (issue 1031).
+    def test_all_eight_pages_are_built(self):
+        # AI Agents (issue 1031), and Accounts for every sign-in.
         self.assertEqual(
             sorted(self.prefs._pages),
-            ["agents", "bios", "cores", "input", "library", "system", "video"],
+            ["accounts", "agents", "bios", "cores", "input", "library", "system", "video"],
         )
 
     def test_a_named_page_can_be_opened_straight_away(self):
@@ -425,12 +425,17 @@ class TheScreenScraperAccountTests(_PreferencesCase):
         self.assertEqual(settings["screenscraper_devid"], "devid")
         self.assertEqual(settings["screenscraper_devpassword"], "devpass")
 
-    def test_the_account_rows_go_away_when_the_provider_is_off(self):
+    def test_the_account_rows_stay_when_the_provider_is_off_and_a_row_says_so(self):
         self._set_screenscraper(False)
-        self.assertFalse(self.prefs._ss_user_row.get_visible())
-        self.assertFalse(self.prefs._ss_advanced_row.get_visible())
-        self.assertFalse(self.prefs._ss_hint_row.get_visible())
-        self.assertFalse(self.prefs._ss_embedded_hint_row.get_visible())
+        self.assertTrue(self.prefs._ss_user_row.get_visible())
+        self.assertTrue(self.prefs._ss_advanced_row.get_visible())
+        self.assertTrue(self.prefs._ss_off_row.get_visible())
+        self._set_screenscraper(True)
+        self.assertFalse(self.prefs._ss_off_row.get_visible())
+
+    def test_switching_the_provider_off_on_the_library_page_reaches_the_accounts_page(self):
+        self.prefs._set_provider_enabled("screenscraper", False)
+        self.assertTrue(self.prefs._ss_off_row.get_visible())
 
     def test_a_build_with_no_embedded_credential_asks_for_one(self):
         self.prefs._ss_embedded = False
@@ -443,6 +448,137 @@ class TheScreenScraperAccountTests(_PreferencesCase):
         self._set_screenscraper(True)
         self.assertFalse(self.prefs._ss_hint_row.get_visible())
         self.assertTrue(self.prefs._ss_embedded_hint_row.get_visible())
+
+
+@needs_display
+class TheAccountsPageTests(_PreferencesCase):
+    def test_it_holds_screenscraper_then_retroachievements(self):
+        self.assertEqual(
+            _group_titles(self.prefs._pages["accounts"]),
+            ["prefs.group.screenscraper", "prefs.group.achievements"],
+        )
+
+    def test_no_other_page_holds_an_account(self):
+        for name, page in self.prefs._pages.items():
+            if name == "accounts":
+                continue
+            titles = _group_titles(page)
+            self.assertNotIn("prefs.group.screenscraper", titles, name)
+            self.assertNotIn("prefs.group.achievements", titles, name)
+
+    def test_the_system_page_ends_with_troubleshooting(self):
+        self.assertEqual(
+            _group_titles(self.prefs._pages["system"])[-1], "prefs.group.troubleshooting"
+        )
+
+    def test_the_focus_row_is_the_username_signed_out_and_the_key_signed_in(self):
+        self.assertIs(self.prefs._achievements_focus_row, self.prefs._cheevos_user_row)
+        self.config.achievements.set_account("player1", "token")
+        self.prefs._refresh_achievements()
+        self.assertIs(self.prefs._achievements_focus_row, self.prefs._cheevos_key_row)
+        self.assertIsNotNone(self.prefs._cheevos_hardcore_row)
+
+
+@needs_display
+class TheLibraryPageLayoutTests(_PreferencesCase):
+    def test_the_groups_in_order(self):
+        self.assertEqual(
+            _group_titles(self.prefs._pages["library"]),
+            [
+                "prefs.group.roms_folder",
+                "prefs.group.games",
+                "prefs.group.console_order",
+                "prefs.group.artwork",
+                "prefs.group.maintenance",
+                "prefs.group.share",
+            ],
+        )
+
+    def test_view_mode_and_sort_order_sit_in_the_games_group(self):
+        games = self.prefs._click_opens_details_row.get_ancestor(Adw.PreferencesGroup)
+        self.assertIs(self.prefs._view_mode_combo.get_ancestor(Adw.PreferencesGroup), games)
+        self.assertIs(self.prefs._sort_combo.get_ancestor(Adw.PreferencesGroup), games)
+
+    def test_sync_covers_heads_the_artwork_group_and_stays_first(self):
+        group = self.prefs._providers_group
+        self.assertIs(self.prefs._sync_covers_row.get_ancestor(Adw.PreferencesGroup), group)
+        # A reorder rebuilds the provider rows; the sync row stays above them.
+        order = [entry["id"] for entry in self.config.get_artwork_providers()]
+        self.prefs._apply_provider_order(list(reversed(order)), order[-1])
+        rows = [row for row in _walk(group) if isinstance(row, Adw.ActionRow)]
+        self.assertIs(rows[0], self.prefs._sync_covers_row)
+
+    def test_sync_covers_opens_the_sync_dialog(self):
+        self.prefs._sync_covers_row.emit("activated")
+        self.assertEqual(len(self.called("_show_sync_covers_dialog")), 1)
+
+
+@needs_display
+class PlacesTests(_PreferencesCase):
+    def setUp(self):
+        super().setUp()
+        self.focused = []
+        patcher = mock.patch.object(Gtk.Widget, "grab_focus", lambda w: self.focused.append(w))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _drain(self):
+        context = GLib.MainContext.default()
+        while context.pending():
+            context.iteration(False)
+
+    def test_each_place_opens_its_page_and_focuses_its_row(self):
+        expected = {
+            "artwork": ("library", lambda: self.prefs._sync_covers_row),
+            "screenscraper": ("accounts", lambda: self.prefs._ss_user_row),
+            "achievements": ("accounts", lambda: self.prefs._cheevos_user_row),
+        }
+        for place, (page, row) in expected.items():
+            self.focused.clear()
+            self.prefs.show_place(place)
+            self._drain()
+            self.assertIs(self.prefs.get_visible_page(), self.prefs._pages[page], place)
+            self.assertIn(row(), self.focused, place)
+
+    def test_hardcore_focuses_the_switch_once_signed_in(self):
+        self.config.achievements.set_account("player1", "token")
+        self.prefs._refresh_achievements()
+        self.prefs.show_place("hardcore")
+        self._drain()
+        self.assertIn(self.prefs._cheevos_hardcore_row, self.focused)
+
+    def test_a_place_whose_row_is_not_there_only_opens_the_page(self):
+        # Signed out, there is no hardcore switch to focus.
+        self.prefs.show_place("hardcore")
+        self._drain()
+        self.assertIs(self.prefs.get_visible_page(), self.prefs._pages["accounts"])
+        self.assertEqual(self.focused, [])
+
+    def test_an_unknown_place_leaves_the_dialog_as_it_is(self):
+        before = self.prefs.get_visible_page()
+        self.prefs.show_place("nowhere")
+        self.assertIs(self.prefs.get_visible_page(), before)
+
+    def test_the_off_row_leads_to_the_provider_switch(self):
+        self.prefs._ss_off_row.emit("activated")
+        self._drain()
+        self.assertIs(self.prefs.get_visible_page(), self.prefs._pages["library"])
+        self.assertIn(self.prefs._sync_covers_row, self.focused)
+
+    def test_the_screenscraper_provider_row_leads_to_its_account(self):
+        buttons = [
+            widget
+            for row in self.prefs._provider_rows
+            for widget in _walk(row)
+            if isinstance(widget, Gtk.Button)
+            and widget.get_icon_name() == "system-users-symbolic"
+        ]
+        self.assertEqual(len(buttons), 1)
+        self.assertEqual(buttons[0].get_tooltip_text(), "prefs.screenscraper.account_button")
+        buttons[0].emit("clicked")
+        self._drain()
+        self.assertIs(self.prefs.get_visible_page(), self.prefs._pages["accounts"])
+        self.assertIn(self.prefs._ss_user_row, self.focused)
 
 
 @needs_display
@@ -1999,7 +2135,6 @@ class TheVideoSubpagesTests(_PreferencesCase):
         self.assertEqual(
             _group_titles(self.prefs._pages["video"]),
             [
-                "prefs.group.appearance",
                 "prefs.group.launch_mode",
                 "prefs.group.game_bar",
                 "prefs.group.per_console",

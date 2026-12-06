@@ -2194,7 +2194,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Covers
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none.
-- **Steps:** As a QA person: on a fresh install, open "Preferences" and find "Artwork Providers".
+- **Steps:** As a QA person: on a fresh install, open "Settings" → "Library" and find "Artwork".
 - **Expected:** The list reads "libretro thumbnails", "ScreenScraper", "OpenEmux mirror", all
   three switched on. ScreenScraper used to come up off: a new config has no provider list, so it
   took the migration meant for pre-1.9 configs, whose old `cover_source` default meant
@@ -2927,7 +2927,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** MANUAL
 - **Preconditions:** A RetroAchievements account, and a game that has achievements.
 - **Steps:**
-  1. Open "Settings" → "System" → "RetroAchievements", sign in, and confirm the group now says
+  1. Open "Settings" → "Accounts" → "RetroAchievements", sign in, and confirm the group now says
      "Signed in as …".
   2. Launch the game and play until an achievement would unlock.
   3. Read the newest `runtime_*.cfg` in `~/.openemux/runtime/` and `~/.openemux/cheevos.config`.
@@ -4736,7 +4736,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. Close it and open it again a few times; also open it from the controller button (Input page)
      and from a missing-BIOS banner (BIOS page).
 - **Expected:** The dialog appears at once, with every page listed in its sidebar (Library, BIOS,
-  Input, Video, Cores, System, AI Agents), opened on the page asked for. Only that page is built up
+  Input, Video, Cores, System, Accounts, AI Agents), opened on the page asked for. Only that page is built up
   front; the others are built when shown or in the background right after (issue 1047). Measured
   in the devbox: about 75 ms from the click to the first frame, down from about 420 ms.
 - **Check:** human only (perceived delay). The lazy build itself is covered by
@@ -10197,7 +10197,7 @@ stands in for the other device; multicast may not cross the container.
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app running.
 - **Steps:**
-  1. Open "Settings", page "System", group "Share Nearby", type `QA Box` in "Device Name" and press
+  1. Open "Settings", page "Library", group "Share Nearby", type `QA Box` in "Device Name" and press
      Enter.
   2. Close Settings and open "Receive Games…".
 - **Expected:** The receive dialog reads "Visible as “QA Box”".
@@ -21240,7 +21240,7 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Mode:** MANUAL
 - **Preconditions:** A RetroAchievements account with achievements unlocked in a game of the library.
 - **Steps:**
-  1. Preferences ▸ System ▸ RetroAchievements: sign in.
+  1. Settings ▸ Accounts ▸ RetroAchievements: sign in.
   2. Paste the key from "Keys" in the RetroAchievements settings ("Open settings" opens them) into
      "Web API key" and press Enter.
 - **Expected:** 1: the rows show "Web API key" and the hint. 2: a toast says "Web API key saved"; the
@@ -21731,8 +21731,9 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
   4. Click "Shaders" again; click "Restore defaults"; go back.
   5. In "Shaders", turn "Show all shaders" on; close "Settings" and open it again.
   6. Type "shader" in the search of "Settings", then "bezel".
-- **Expected:** 1: the page holds "Appearance" (View mode, Sort order), "Game Window", "In-Game Bar"
-  and "Per Console", with a "Bezels" row reading "Off for every console" and a "Shaders" row reading
+- **Expected:** 1: the page holds "Game Window", "In-Game Bar" and "Per Console" (View mode and
+  Sort order are on "Library" → "Games" now, RT-1417), with a "Bezels" row reading "Off for every
+  console" and a "Shaders" row reading
   "Default for every console", each with an arrow; no per-console list on the page (issue 1046).
   2: a "Bezels" subpage with a back arrow holds the description, one row per 4:3 console and the
   footer; back on Video the row reads "On for 1 console". 3: the "Shaders" subpage has "Show all
@@ -21941,8 +21942,8 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
 ### RT-1367 — Artwork providers are reordered by drag, keys or the row menu
 - **Area:** Covers
 - **Mode:** AUTO-UI
-- **Preconditions:** App running; Settings → Library → "Artwork Providers" with its three
-  providers; network for step 4.
+- **Preconditions:** App running; Settings → Library → "Artwork" with its three providers under
+  "Sync Covers"; network for step 4.
 - **Steps:**
   1. Look at the provider rows.
   2. Drag "OpenEmux mirror" by its grip onto the upper half of the first row; release. Click its
@@ -22704,3 +22705,49 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `test_every_job_has_a_time_limit`, `test_apt_is_bounded_and_retried`,
   `test_the_windows_log_drops_only_the_gi_events_warning`,
   `test_the_legs_that_can_print_their_slowest_tests_do`, `test_the_required_checks_keep_their_names`).
+## Settings layout and accounts
+
+Every setting sits on the page a user would look for it on, and every message that names a place in
+Settings names one that exists (`ui/preferences.py`, `PLACES`). The sign-ins share an "Accounts"
+page; a button whose service is not set up stays clickable and opens Settings at the place that
+fixes it.
+
+### RT-1416 — Settings has an "Accounts" page with every sign-in
+- **Area:** Settings
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Settings" and look at the pages in its sidebar; open "Accounts".
+  2. Open "Library" and "System".
+- **Expected:** 1: the pages read Library, BIOS, Input, Video, Cores, System, Accounts, AI Agents.
+  "Accounts" holds "ScreenScraper Account" (username, password, "Advanced" and the credentials
+  note) and "RetroAchievements" (sign-in, or once signed in "Track achievements", "Hardcore mode"
+  and "Web API key"). 2: neither page has a ScreenScraper or RetroAchievements group any more;
+  "System" ends with "Troubleshooting".
+- **Check:** suite file `tests/test_preferences.py` (`TheAccountsPageTests`).
+
+### RT-1417 — The Library page holds the library's look, its artwork and sharing
+- **Area:** Settings
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Settings" → "Library" and read its groups from the top.
+- **Expected:** "ROMs Folder", "Games" ("Clicking a game opens its details", "View mode", "Sort games
+  by"), "Console Order", "Artwork" ("Sync Covers" first, then the providers), "Maintenance" ("Scan
+  ROMs" only) and "Share Nearby". The "Video" page no longer has an "Appearance" group.
+- **Check:** suite file `tests/test_preferences.py` (`TheLibraryPageLayoutTests`).
+
+### RT-1419 — The ScreenScraper account and its provider switch lead to each other
+- **Area:** Settings
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Settings → Library → "Artwork": click the people icon on the "ScreenScraper" row.
+  2. Back on "Library", turn ScreenScraper off; open "Accounts".
+  3. Click "ScreenScraper is turned off".
+- **Expected:** 1: Settings shows "Accounts" with the focus in "ScreenScraper username". 2: the
+  account rows are still there (one typed while off is kept), and a first row "ScreenScraper is
+  turned off" says to turn it on in Settings → Library → Artwork; with ScreenScraper on, that row is
+  hidden. 3: Settings shows "Library" with the focus on "Sync Covers".
+- **Check:** suite file `tests/test_preferences.py` (`PlacesTests`).
+- **Restore:** Turn ScreenScraper back on.
