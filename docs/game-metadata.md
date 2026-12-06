@@ -33,29 +33,46 @@ a value; a missing field means "empty". Nothing in it is required.
 | Key | Shown as | Notes |
 | --- | --- | --- |
 | `title` | Title | The name shown in the library; empty means the file name |
-| `rating` | Rating | `1` to `5` (stars); anything else is dropped |
 | `subtitle` | Subtitle | |
 | `genre` | Genre | |
 | `series` | Series | |
 | `players` | Players | `1`, `1-2`, `1-4` |
-| `version` | Version | `1.0`, `1.1`, `Rev 1` |
-| `region` | Region | `USA`, `Europe`, `Japan`, `World`... |
-| `languages` | Languages | `En, Fr, De` |
 | `developer` | Developer | |
 | `publisher` | Publisher | |
+| `version` | Version | The original game's revision: `1.1`, `Rev 1` |
+| `region` | Region | `USA`, `Europe`, `Japan`, `World`... |
+| `languages` | Languages | `En, Fr, De` |
 | `release_date` | Release date | A full date or just the year |
 | `product_code` | Product code | e.g. `AGB-BPGE-USA` |
-| `base_game` | Base game | ROM hacks |
+| `rom_hack` | ROM hack (switch) | `1` for a ROM hack; anything else is dropped |
 | `hack_author` | Hack author | ROM hacks |
-| `hack_version` | Hack version | ROM hacks |
+| `hack_version` | Hack version | ROM hacks: the hack's own version, `1.2` |
+| `base_game` | Base game | ROM hacks |
 | `base_rom_version` | Base ROM version | ROM hacks |
+| `rating` | Rating | `1` to `5` (stars); anything else is dropped |
 | `notes` | Notes | Free text, up to 4000 characters |
 
 Every other value is text of up to 512 characters. The **title** is the name
 the library, the Table, the search, the sort and Big Picture show; it is kept
 apart from the file name, which stays the game's key for its artwork, saves and
-settings and changes only through "Rename". A game without a title is shown
-under its file name. A lookup never sets the title.
+settings. A game without a title is shown under its file name. A lookup never
+sets the title.
+
+The file name can follow the metadata, No-Intro style:
+`Title - Subtitle (Region) (Rev 1) (v1.2)`, each part only when it is set, the
+last one being a ROM hack's own version. "Rename from Metadata…" on the File
+tab shows that name, to edit, before renaming; "Rename the file when saving"
+(on by default, for every game) does it on **Save** whenever the title,
+subtitle, region or a version changed, for games that have a title of their
+own. A rename moves the artwork, save states, battery saves, playlists and
+per-game settings with the file. Turn it off when other programs (RetroArch
+playlists, Syncthing, other frontends) use the same files.
+
+A game is a ROM hack when `rom_hack` is `1` or any hack field is filled in. For
+a hack, a version found in its file name (`Monomyth v1.2`, `monomyth_v1_2`) or
+by a lookup is the hack's: it goes into `hack_version`, never `version`.
+ScreenScraper's own hack flag, or a `(Hack)` / `[h]` tag in the file name, turns
+`rom_hack` on.
 
 `_lookup` is the app's own record of the last ScreenScraper lookup: `status`
 (`found`, `not_found` or `error`), `by` (`checksum` or `name`) and `at` (when).
@@ -68,13 +85,15 @@ overwritten, so a typo never costs you the rest.
 
 ## Where it comes from
 
-- **You**: right-click a game ▸ "Game details…", on the Game Info, ROM Hack and
-  Notes tabs. Changes wait in the window until **Save**; leaving with unsaved
+- **You**: right-click a game ▸ "Game details…", on the Game Info tab (the
+  ROM hack fields are behind its "ROM hack" switch) and the Personal tab
+  (rating and notes; the stars in Summary rate at once). Changes wait in the window until **Save**; leaving with unsaved
   changes asks first.
 - **ScreenScraper**, while it is on in Preferences ▸ Artwork: games added to the
   library are looked up on their own, by checksum first and then by name; the
   View menu's "Look Up Game Info" asks for every game on the page. A lookup
-  only fills **empty** fields. "Look Up" on the Game Info tab fills empty fields
+  only fills **empty** fields. "Look Up" (in the Title group's header of the
+  Game Info tab) fills empty fields
   at once and asks before it replaces anything you typed.
 - **Share**: a game sent to another desktop carries its metadata, which fills
   the receiver's empty fields.
