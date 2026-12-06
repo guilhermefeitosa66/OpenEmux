@@ -179,17 +179,21 @@ class ServerTests(_Live):
         server._serve(conn)
         self.assertEqual(conn.poll.call_count, 2)
         # stop() when the connection meant to wake accept() cannot be opened:
-        # nobody at the socket (Unix), a pipe that refuses (Windows).
+        # a pipe that refuses (Windows).
         listener = mock.Mock()
         server._listener = listener
-        server._family, server._address = "AF_UNIX", str(self.tmp / "nobody.sock")
-        server.stop()
-        listener.close.assert_called_once_with()
-        self.assertFalse(server.running)
         server._family = "AF_PIPE"
         with mock.patch.object(bridge, "Client", side_effect=OSError("refused")) as client:
-            server._wake()
+            server.stop()
         client.assert_called_once()
+        listener.close.assert_called_once_with()
+        self.assertFalse(server.running)
+
+    @posix_only("a Unix socket; MSYS2's Python has no AF_UNIX")
+    def test_a_wake_up_with_nobody_at_the_socket_is_no_error(self):
+        server = BridgeServer(lambda r: r, self.config_dir, self.environ, windows=False)
+        server._address = str(self.tmp / "nobody.sock")
+        server._wake()
 
     def test_the_wake_up_ends_the_loop_without_a_warning(self):
         server = BridgeServer(lambda r: r, self.config_dir, self.environ)
