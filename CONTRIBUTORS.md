@@ -234,6 +234,11 @@ Game, Release and a ROM hack row with a switch (a hack's version kept apart from
 game's), a Personal tab for the rating and the notes, clickable stars in the Summary, "Rename from
 Metadata" with a setting that keeps the file name in step with the metadata, and tabs that move to
 the bottom bar before they are cut off.
+And another, [#1097](https://github.com/guilhermefeitosa66/OpenEmux/issues/1097): the Artwork tab
+gives the cover and the cartridge one layout (a large preview with a drop shadow, then its rows),
+takes an image dropped on either preview, and absorbs the separate artwork manager window: its
+search became "Pick another match…" and its editor "Adjust…", both started from the slot, with
+less repeated text on the rows.
 
 Also reported, with start-up logs and a screen recording, that on KDE Wayland the window stopped
 taking clicks after a few minutes of use

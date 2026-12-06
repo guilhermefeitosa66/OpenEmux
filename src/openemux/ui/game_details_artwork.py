@@ -49,14 +49,14 @@ ROW_KEYS = {
         "choose": ("details.artwork.choose", "image-x-generic-symbolic"),
         "sync": ("details.artwork.sync", "folder-download-symbolic"),
         "pick": ("details.artwork.pick", "system-search-symbolic"),
-        "adjust": ("details.artwork.adjust", "image-edit-symbolic"),
+        "adjust": ("details.artwork.adjust", "document-edit-symbolic"),
         "remove": ("details.artwork.remove", "user-trash-symbolic"),
     },
     "label": {
         "choose": ("details.artwork.label.choose", "image-x-generic-symbolic"),
         "sync": ("details.artwork.label.sync", "folder-download-symbolic"),
         "pick": ("details.artwork.label.pick", "system-search-symbolic"),
-        "adjust": ("details.artwork.label.adjust", "image-edit-symbolic"),
+        "adjust": ("details.artwork.label.adjust", "document-edit-symbolic"),
         "remove": ("details.artwork.label.remove", "user-trash-symbolic"),
     },
 }
