@@ -43,6 +43,7 @@ shard failed or timed out, or coverage missed its floor.
 """
 
 import argparse
+import itertools
 import json
 import os
 import re
@@ -126,7 +127,11 @@ def changed_files(base, repo=REPO, run=subprocess.run):
     )
     files = set()
     for command in commands:
-        done = run(command, cwd=repo, capture_output=True, text=True)
+        try:
+            done = run(command, cwd=repo, capture_output=True, text=True)
+        except FileNotFoundError as error:
+            raise RuntimeError("--affected needs git, and there is none here; "
+                               "run `make test-affected` on the host") from error
         if done.returncode != 0:
             raise RuntimeError(f"`{' '.join(command)}` failed: {done.stderr.strip()}")
         files.update(line.strip() for line in done.stdout.splitlines() if line.strip())
@@ -172,25 +177,31 @@ def affected_modules(files, repo=REPO):
     """The test modules a set of changed files reaches.
 
     A changed test module is picked as it is; a changed module of the app or a
-    changed test helper picks every test module that imports it.
+    changed test helper picks every test module that imports it. Any other
+    file (a script, a workflow, a packaging file) picks the test modules that
+    name it: its path, or its file name in quotes.
     """
     repo = Path(repo)
     modules = all_modules(repo)
     picked = set()
     targets = []
+    others = []
     for path in files:
         dotted = dotted_name(path)
         if dotted is None:
-            continue
-        if dotted in modules:
+            name = path.rsplit("/", 1)[-1]
+            others.append((path, f'"{name}"', f"'{name}'"))
+        elif dotted in modules:
             picked.add(dotted)
         else:
             targets.append(dotted)
-    if targets:
+    if targets or others:
         for module in modules:
             path = repo / "tests" / f"{module.split('.', 1)[1]}.py"
             source = path.read_text(encoding="utf-8")
-            if any(imports(source, target) for target in targets):
+            if any(imports(source, target) for target in targets) or any(
+                any(needle in source for needle in needles) for needles in others
+            ):
                 picked.add(module)
     return sorted(picked)
 
@@ -356,7 +367,7 @@ def headless_env(env):
     return env
 
 
-def x_server_command(kind, path, fd, socket_dir):
+def x_server_command(kind, path, fd, socket_path):
     """The command line of a private X server that reports its display on ``fd``."""
     command = [path, "-displayfd", str(fd), "-nolisten", "tcp"]
     if kind == "Xvfb":
@@ -364,11 +375,16 @@ def x_server_command(kind, path, fd, socket_dir):
     # Xvnc will not start without somewhere to listen for VNC: a socket in the
     # run's own directory, never a TCP port.
     return [*command, "-geometry", SCREEN, "-depth", "24", "-rfbport", "-1",
-            "-rfbunixpath", str(Path(socket_dir) / f"vnc-{fd}"), "-SecurityTypes", "None"]
+            "-rfbunixpath", str(socket_path), "-SecurityTypes", "None"]
 
 
 class XServer:
     """A private X server for one shard."""
+
+    # Names each server's VNC socket. Not the pipe's fd: start() closes it,
+    # so the next server's pipe gets the same number, and two Xvnc at once
+    # fought over one socket path.
+    _serial = itertools.count(1)
 
     def __init__(self, kind, path, socket_dir, popen=subprocess.Popen,
                  clock=time.monotonic, wait_readable=None):
@@ -379,16 +395,20 @@ class XServer:
         )
         self.process = None
         self.display = None
+        self.socket_path = Path(socket_dir) / f"vnc-{next(self._serial)}"
 
     def start(self, timeout=X_START_TIMEOUT):
         """Start it and return ``:N``, the display it took."""
         read_fd, write_fd = os.pipe()
         try:
             self.process = self.popen(
-                x_server_command(self.kind, self.path, write_fd, self.socket_dir),
+                x_server_command(self.kind, self.path, write_fd, self.socket_path),
                 pass_fds=(write_fd,), stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
+        except BaseException:
+            os.close(read_fd)
+            raise
         finally:
             os.close(write_fd)
         try:
@@ -698,10 +718,17 @@ class Runner:
             self.call([args.python, "-m", "coverage", "combine", "-q"], cwd=self.repo)
             # Only the files short of 100%, with the lines: the full table is
             # some 400 rows of 100% that hide the one that is not.
-            if self.call([args.python, "-m", "coverage", "report", "--show-missing",
-                          "--skip-covered"], cwd=self.repo) != 0:
+            report = [args.python, "-m", "coverage", "report", "--show-missing", "--skip-covered"]
+            whole = not args.names and args.affected is None
+            if not whole:
+                # A part of the suite never covers the whole app: the floor
+                # is for the full run.
+                report.append("--fail-under=0")
+            if self.call(report, cwd=self.repo) != 0:
                 self.say("Coverage is below the floor (fail_under in pyproject.toml).\n")
                 code = 1
+            elif not whole:
+                self.say("Coverage of a part of the suite: the floor applies to the whole run.\n")
         return code
 
     def _start(self, shard, args, mode, server, dbus, workdir, tmpdir):
@@ -727,7 +754,17 @@ class Runner:
         while True:
             while queue and len(running) < jobs:
                 shard = queue.pop(0)
-                start(shard)
+                try:
+                    start(shard)
+                except (OSError, RuntimeError) as error:
+                    # Its X server would not start (a loaded runner, a broken
+                    # box): that shard fails, the others run and the summary
+                    # still comes.
+                    self.say(f"shard {shard.index} could not start: {error}\n")
+                    shard.code, shard.seconds = 1, 0.0
+                    if shard.server is not None:
+                        shard.server.stop()
+                    continue
                 running.append(shard)
             for shard in list(running):
                 done = self.reap(shard.process)

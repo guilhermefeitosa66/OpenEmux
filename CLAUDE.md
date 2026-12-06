@@ -113,11 +113,11 @@ RemoteDesktop D-Bus API, never `/dev/uinput`). `WAYLAND=1` sends the suite there
 
 ```bash
 make devbox-tests WAYLAND=1 CMD=tests.test_grid   # one module on Wayland
-make devbox-tests WAYLAND=1                       # the suite, in one process (slow)
+make devbox-tests WAYLAND=1                       # the suite, one shard at a time (slow)
 ```
 
-The Wayland run is one process: the box has a single compositor, and shards
-would share its focus.
+The Wayland run goes one shard at a time: the box has a single compositor, and
+shards running at once would share its focus.
 
 Most users run a Wayland session, and popover, focus and grab bugs can show up
 only there; a change to popovers, menus, focus or input deserves a run on both.

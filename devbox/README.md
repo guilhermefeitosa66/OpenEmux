@@ -346,9 +346,9 @@ parent is `devbox-wl`, which exits right after start.
 
 ### Tests on Wayland
 
-The whole suite runs there in **one process** (`devbox-tests` passes `-j 1`
-with `WAYLAND=1`): there is a single compositor, and shards on it would share
-its focus. That is slow, so on Wayland run the modules a change touches
+The whole suite runs there **one shard at a time** (`devbox-tests` passes
+`-j 1` with `WAYLAND=1`): there is a single compositor, and shards running at
+once would share its focus. That is slow, so on Wayland run the modules a change touches
 (`make devbox-tests WAYLAND=1 CMD=tests.test_grid`). No test is skipped for
 being on Wayland. One fails there and only
 there:

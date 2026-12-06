@@ -105,6 +105,17 @@ class AffectedTests(unittest.TestCase):
         self.assertNotIn("tests.test_comment", self.affected("src/openemux/ui/grid.py"))
         self.assertIn("tests.test_comment", self.affected("src/openemux/ui/window.py"))
 
+    def test_a_file_outside_the_package_runs_the_tests_that_name_it(self):
+        repo = make_repo(Path(self.tmp.name) / "other", {
+            "test_runner": 'load(REPO / "scripts" / "run_tests.py")\n',
+            "test_flow": "WORKFLOW = '.github/workflows/tests.yml'\n",
+            "test_none": "from openemux.core import config\n",
+        })
+        affected = launcher.affected_modules
+        self.assertEqual(affected(["scripts/run_tests.py"], repo), ["tests.test_runner"])
+        self.assertEqual(affected([".github/workflows/tests.yml"], repo), ["tests.test_flow"])
+        self.assertEqual(affected(["README.md"], repo), [])
+
     def test_a_changed_helper_runs_its_users(self):
         self.assertEqual(self.affected("tests/window_harness.py"), ["tests.test_window"])
 
@@ -138,6 +149,13 @@ class AffectedTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "bad revision"):
             launcher.changed_files("nope", self.repo, run)
+
+    def test_no_git_at_all_says_where_to_run_it(self):
+        def run(command, **kwargs):
+            raise FileNotFoundError("git")
+
+        with self.assertRaisesRegex(RuntimeError, "make test-affected"):
+            launcher.changed_files("origin/develop", self.repo, run)
 
 
 class SplitTests(unittest.TestCase):
@@ -308,9 +326,16 @@ class DisplayTests(unittest.TestCase):
         self.assertEqual(xvfb[:3], ["/usr/bin/Xvfb", "-displayfd", "7"])
         self.assertIn("tcp", xvfb)
         self.assertIn("1280x1024x24", xvfb)
-        xvnc = launcher.x_server_command("Xvnc", "/usr/bin/Xvnc", 7, "/run")
+        xvnc = launcher.x_server_command("Xvnc", "/usr/bin/Xvnc", 7, Path("/run") / "vnc-3")
         self.assertEqual(xvnc[xvnc.index("-rfbport") + 1], "-1")
-        self.assertEqual(xvnc[xvnc.index("-rfbunixpath") + 1], str(Path("/run") / "vnc-7"))
+        self.assertEqual(xvnc[xvnc.index("-rfbunixpath") + 1], str(Path("/run") / "vnc-3"))
+
+    def test_each_server_has_a_socket_of_its_own(self):
+        # Not named after the pipe's fd, which the next server gets back.
+        first = launcher.XServer("Xvnc", "Xvnc", "/run")
+        second = launcher.XServer("Xvnc", "Xvnc", "/run")
+        self.assertNotEqual(first.socket_path, second.socket_path)
+        self.assertEqual(first.socket_path.parent, Path("/run"))
 
 
 class HeadlessEnvTests(unittest.TestCase):
@@ -471,6 +496,23 @@ class XServerTests(unittest.TestCase):
     def test_a_server_that_never_answers_times_out(self):
         with self.assertRaisesRegex(RuntimeError, "within 5 s"):
             self.start(b"", readable=False)
+
+    def test_a_server_that_cannot_be_run_leaves_no_pipe_open(self):
+        opened = []
+        real_pipe = os.pipe
+
+        def pipe():
+            fds = real_pipe()
+            opened.extend(fds)
+            return fds
+
+        server = launcher.XServer("Xvfb", "/nowhere/Xvfb", "/run",
+                                  popen=mock.Mock(side_effect=FileNotFoundError("no Xvfb")))
+        with mock.patch.object(launcher.os, "pipe", pipe), self.assertRaises(FileNotFoundError):
+            server.start()
+        for fd in opened:
+            with self.assertRaises(OSError):
+                os.fstat(fd)
 
     def test_a_deadline_already_gone_stops_waiting(self):
         server = launcher.XServer("Xvfb", "X", "/run", popen=lambda *a, **k: FakeServerProcess(),
@@ -762,6 +804,32 @@ class RunnerTests(unittest.TestCase):
         runner, code = self.run_main(["--coverage"], script={"coverage-report": 2})
         self.assertEqual(code, 1)
         self.assertIn("below the floor", runner.err_buffer.getvalue())
+
+    def test_coverage_of_part_of_the_suite_is_reported_without_the_floor(self):
+        runner, code = self.run_main(["--coverage", "tests.test_a"])
+        self.assertEqual(code, 0)
+        self.assertEqual(runner.calls[-1][3:],
+                         ["report", "--show-missing", "--skip-covered", "--fail-under=0"])
+        self.assertIn("the floor applies to the whole run", runner.err_buffer.getvalue())
+
+    def test_a_shard_whose_server_will_not_start_fails_alone(self):
+        def x_server(kind, path, socket_dir):
+            server = mock.Mock()
+            if not runner_servers:
+                server.start.side_effect = RuntimeError("Xvfb did not start a display within 20 s")
+            else:
+                server.start.return_value = ":11"
+            runner_servers.append(server)
+            return server
+
+        runner_servers = []
+        runner, code = self.run_main(["-j", "1"], setup={"x_server": x_server})
+        self.assertEqual(code, 1)
+        self.assertEqual(len(runner.started), 2)  # the other two still ran
+        runner_servers[0].stop.assert_called()
+        err = runner.err_buffer.getvalue()
+        self.assertIn("shard 1 could not start: Xvfb did not start a display", err)
+        self.assertIn("FAILED (shard 1)", runner.out_buffer.getvalue())
 
     def test_memory_and_cpus_decide_how_many_run_at_once(self):
         runner, _ = self.run_main(setup={"cpus": 8, "memory": (62.0, 8.0)})

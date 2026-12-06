@@ -7,7 +7,7 @@
 #   devbox-tests --coverage             ...and the combined coverage report
 #   devbox-tests --affected             only what the branch's changes reach
 #   devbox-tests -j 4                   four shards (default: CPUs, capped by memory)
-#   DEVBOX_WAYLAND=1 devbox-tests       on the headless mutter, in one process
+#   DEVBOX_WAYLAND=1 devbox-tests       on the headless mutter, one shard at a time
 #
 # Worth running here even though it also runs on the host, for two reasons.
 #
@@ -32,9 +32,19 @@ export PYTHONPATH=src
 # as "this is somebody's desktop" and skips the widget tests for (issue #528).
 export OPENEMUX_TESTS_PRIVATE_DISPLAY=1
 
+# --affected asks git what the branch changed, and the box has no git: the
+# host's answers through distrobox-host-exec (the checkout is the same path).
+if ! command -v git >/dev/null 2>&1 && command -v distrobox-host-exec >/dev/null 2>&1; then
+	shim="${HOME}/.cache/devbox-tests/bin"
+	mkdir -p "${shim}"
+	printf '#!/bin/sh\nexec distrobox-host-exec git "$@"\n' >"${shim}/git"
+	chmod +x "${shim}/git"
+	export PATH="${shim}:${PATH}"
+fi
+
 if [ -n "${DEVBOX_WAYLAND}" ]; then
 	# One compositor, one session: shards would share its focus, so the
-	# Wayland run stays a single process (-j on the command line still wins).
+	# Wayland run goes one shard at a time (-j on the command line still wins).
 	devbox-wl start >/dev/null
 	require_wl
 	load_wl
@@ -42,6 +52,12 @@ if [ -n "${DEVBOX_WAYLAND}" ]; then
 	printf 'devbox-tests on %s\n' "$(session_name)" >&2
 	exec "${DEVBOX_PYTHON}" scripts/run_tests.py --python "${DEVBOX_PYTHON}" \
 		--display inherit -j 1 "$@"
+fi
+# Without a server to start, the runner would fall back to whatever DISPLAY
+# lib.sh exported, which nobody started or checked: refuse instead.
+if ! command -v Xvnc >/dev/null 2>&1 && ! command -v Xvfb >/dev/null 2>&1; then
+	printf 'devbox-tests: neither Xvnc nor Xvfb is installed in this box; rebuild it (make devbox-down && make devbox-up)\n' >&2
+	exit 1
 fi
 printf 'devbox-tests on private X servers\n' >&2
 exec "${DEVBOX_PYTHON}" scripts/run_tests.py --python "${DEVBOX_PYTHON}" "$@"
