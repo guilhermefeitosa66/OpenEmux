@@ -1720,6 +1720,23 @@ class TheCoverPickerTests(WindowCase):
         self.assertFalse(self.win.set_rom_art_from_file(self.rom(), str(source)))
         self.assertIn(self.said("toast.cover.invalid_extension"), self.toasts)
 
+    def test_the_slot_s_own_file_dropped_back_is_reported_not_raised(self):
+        rom = self.rom()
+        target = self.home.roms / "SFC" / COVER_ART / f"{rom['name']}.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"\x89PNG\r\n\x1a\n")
+        told = []
+        self.assertFalse(self.win.set_rom_art_from_file(rom, str(target), notify=told.append))
+        self.assertEqual(told, [self.said("artwork.toast.save_failed")])
+
+    def test_the_outcome_goes_to_whoever_asked_to_be_told(self):
+        rom = self.rom()
+        source = self.tmp / "art.png"
+        source.write_bytes(b"\x89PNG\r\n\x1a\n")
+        told = []
+        self.assertTrue(self.win.set_rom_art_from_file(rom, str(source), notify=told.append))
+        self.assertEqual(told, [self.said("toast.cover.updated", name=rom["name"])])
+
     def test_the_label_picker_is_titled_after_the_label(self):
         self.win._choose_cover_for_rom(self.rom(), kind=LABEL_ART)
         self.dialogs[-1].set_title.assert_called_once_with(
@@ -3089,8 +3106,10 @@ class TheGameAndInputHandoffTests(WindowCase):
         target = self.home.roms / "SFC" / COVER_ART / f"{rom['name']}.png"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"not a png")
-        self.assertIsNone(self.win.open_artwork_adjust(rom, COVER_ART))
-        self.assertIn(self.said("toast.cover.invalid_extension"), self.toasts)
+        told = []
+        self.assertIsNone(self.win.open_artwork_adjust(rom, COVER_ART, notify=told.append))
+        self.assertEqual(told, [self.said("artwork.toast.unreadable")])
+        self.assertIn(self.said("artwork.toast.unreadable"), self.toasts)
 
 
 @needs_display

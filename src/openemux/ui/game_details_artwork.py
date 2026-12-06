@@ -162,10 +162,10 @@ class GameDetailsArtwork:
                 self.rom, art_type, parent=self, on_finished=lambda: self._after_sync(slot)
             ),
             "pick": lambda: self.win.open_artwork_match(
-                self.rom, art_dir, parent=self, on_saved=self._on_artwork_changed
+                self.rom, art_dir, parent=self, on_saved=self._on_artwork_changed, notify=self.toast
             ),
             "adjust": lambda: self.win.open_artwork_adjust(
-                self.rom, art_dir, parent=self, on_saved=self._on_artwork_changed
+                self.rom, art_dir, parent=self, on_saved=self._on_artwork_changed, notify=self.toast
             ),
             "remove": lambda: self.win._remove_cover_for_rom(self.rom, self._on_artwork_changed, art_dir),
         }
@@ -192,7 +192,8 @@ class GameDetailsArtwork:
         art_dir, _art_type = SLOTS[slot]
         logger.info("artwork drop: rom=%s slot=%s", self.rom.get("name"), slot)
         return self.win.set_rom_art_from_file(
-            self.rom, paths[0], art_dir, on_done=self._on_artwork_changed, origin="drop"
+            self.rom, paths[0], art_dir, on_done=self._on_artwork_changed, origin="drop",
+            notify=self.toast,
         )
 
     def _after_sync(self, slot):
@@ -201,7 +202,7 @@ class GameDetailsArtwork:
         art_dir, _art_type = SLOTS[slot]
         state = artwork_sources.describe(self._roms_dir(), self.rom["console"], self.rom["name"], art_dir)
         if state is None or state.source != artwork_sources.SOURCE_SYNCED:
-            self.win._toast(self.t("artwork.toast.reset_not_found", name=self.rom.get("name", "")))
+            self.toast(self.t("artwork.toast.reset_not_found", name=self.rom.get("name", "")))
 
     # ----- the cover ----------------------------------------------------------
     def _build_cover_group(self):

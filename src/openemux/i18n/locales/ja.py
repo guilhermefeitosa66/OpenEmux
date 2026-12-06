@@ -830,6 +830,7 @@ TRANSLATIONS = {
     "artwork.action.save": "保存",
     "artwork.toast.nothing_selected": "保存する対象が選ばれていません",
     "artwork.toast.save_failed": "画像を保存できませんでした",
+    "artwork.toast.unreadable": "画像を読み込めませんでした",
     "artwork.toast.reset_not_found": "{name} の同期アートワークは見つかりませんでした。今のものを残します。",
     "context.shader": "シェーダー",
     "context.shader.use_console": "コンソールの設定を使う ({shader})",

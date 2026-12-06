@@ -830,6 +830,7 @@ TRANSLATIONS = {
     "artwork.action.save": "Speichern",
     "artwork.toast.nothing_selected": "Nichts zum Speichern ausgewählt",
     "artwork.toast.save_failed": "Das Bild konnte nicht gespeichert werden",
+    "artwork.toast.unreadable": "Das Bild konnte nicht gelesen werden",
     "artwork.toast.reset_not_found": "Für {name} wurde kein synchronisiertes Artwork gefunden. Das aktuelle bleibt.",
     "context.shader": "Shader",
     "context.shader.use_console": "Konsolen-Einstellung verwenden ({shader})",

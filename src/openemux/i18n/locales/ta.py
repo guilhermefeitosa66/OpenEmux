@@ -832,6 +832,7 @@ TRANSLATIONS = {
     "artwork.action.save": "சேமி",
     "artwork.toast.nothing_selected": "சேமிக்க எதுவும் தேர்ந்தெடுக்கப்படவில்லை",
     "artwork.toast.save_failed": "படத்தைச் சேமிக்க முடியவில்லை",
+    "artwork.toast.unreadable": "படத்தைப் படிக்க முடியவில்லை",
     "artwork.toast.reset_not_found": "{name} க்கு ஒத்திசைத்த படம் எதுவும் கிடைக்கவில்லை. தற்போதையதே இருக்கும்.",
     "context.shader": "ஷேடர்",
     "context.shader.use_console": "கன்சோல் அமைப்பைப் பயன்படுத்து ({shader})",

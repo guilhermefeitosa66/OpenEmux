@@ -830,6 +830,7 @@ TRANSLATIONS = {
     "artwork.action.save": "保存",
     "artwork.toast.nothing_selected": "没有选中可保存的内容",
     "artwork.toast.save_failed": "无法保存图片",
+    "artwork.toast.unreadable": "无法读取图片",
     "artwork.toast.reset_not_found": "没有为 {name} 找到同步的图片，保留当前的。",
     "context.shader": "着色器",
     "context.shader.use_console": "使用主机设置（{shader}）",

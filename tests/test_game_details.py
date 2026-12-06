@@ -167,7 +167,8 @@ class TheTabsTests(_DetailsCase):
 
     def test_the_tabs_are_the_navigations_root_page(self):
         dialog = self.dialog()
-        self.assertIs(dialog.get_child(), dialog.navigation)
+        self.assertIs(dialog.get_child(), dialog.toast_overlay)
+        self.assertIs(dialog.toast_overlay.get_child(), dialog.navigation)
         self.assertEqual(dialog.navigation.get_visible_page().get_tag(), "details")
         page = Adw.NavigationPage(title="x", child=Adw.Bin())
         dialog.navigation_push(page)
@@ -1243,6 +1244,8 @@ class TheArtworkTabTests(_DetailsCase):
         self.assertIs(pick.call_args.kwargs["parent"], dialog)
         self.assertEqual(adjust.call_args.args, (self.rom, COVER_ART))
         self.assertEqual(adjust.call_args.kwargs["on_saved"], dialog._on_artwork_changed)
+        self.assertEqual(adjust.call_args.kwargs["notify"], dialog.toast)
+        self.assertEqual(pick.call_args.kwargs["notify"], dialog.toast)
         self.assertEqual(remove.call_args.args[2], COVER_ART)
 
     def test_a_sync_that_found_nothing_says_the_art_stays(self):
@@ -1250,7 +1253,8 @@ class TheArtworkTabTests(_DetailsCase):
         with mock.patch.object(self.win, "confirm_sync_rom_artwork") as sync:
             dialog.slot_rows["cover"]["sync"].emit("activated")
         on_finished = sync.call_args.kwargs["on_finished"]
-        with mock.patch.object(self.win, "_toast") as toast:
+        # Said over Game details, not under it on the window (issue 510).
+        with mock.patch.object(dialog, "toast") as toast:
             on_finished()
         toast.assert_called_once_with(self.said("artwork.toast.reset_not_found", name=self.rom["name"]))
         art = _png(self.covers_dir() / f"{self.rom['name']}.png")
@@ -1258,9 +1262,18 @@ class TheArtworkTabTests(_DetailsCase):
             self.win.roms_path, self.rom["console"], COVER_ART, self.rom["name"], art,
             artwork_sources.SOURCE_SYNCED,
         )
-        with mock.patch.object(self.win, "_toast") as toast:
+        with mock.patch.object(dialog, "toast") as toast:
             on_finished()
         toast.assert_not_called()
+
+    def test_its_toasts_show_over_the_dialog(self):
+        dialog = self.dialog()
+        shown = []
+        with mock.patch.object(dialog.toast_overlay, "add_toast", side_effect=shown.append):
+            dialog.toast("hello", timeout=5)
+        self.assertEqual(shown[0].get_title(), "hello")
+        self.assertEqual(shown[0].get_timeout(), 5)
+        self.assertIs(dialog.get_child(), dialog.toast_overlay)
 
     def test_no_cartridge_group_where_no_cartridge_is_drawn(self):
         with mock.patch.object(art_module.cartridge_render, "has_frame", return_value=False):
@@ -1301,6 +1314,7 @@ class TheArtworkTabTests(_DetailsCase):
         self.assertEqual(set_art.call_args.args, (self.rom, str(source), COVER_ART))
         self.assertEqual(set_art.call_args.kwargs["origin"], "drop")
         self.assertEqual(set_art.call_args.kwargs["on_done"], dialog._on_artwork_changed)
+        self.assertEqual(set_art.call_args.kwargs["notify"], dialog.toast)
         self.assertEqual(dialog.previews["cover"].get_visible_child_name(), "empty")
 
     def test_a_dropped_image_lands_in_the_library(self):

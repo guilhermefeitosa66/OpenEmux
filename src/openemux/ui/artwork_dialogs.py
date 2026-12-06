@@ -604,7 +604,7 @@ class _ArtworkDialog(Adw.Dialog):
     ACCEPT_KEY = ""
     TITLE_KEY = ""
 
-    def __init__(self, win, rom, art_dir, on_saved=None):
+    def __init__(self, win, rom, art_dir, on_saved=None, notify=None):
         super().__init__()
         self.win = win
         self.rom = rom
@@ -613,6 +613,9 @@ class _ArtworkDialog(Adw.Dialog):
         self.t = win.t
         self.closed = False
         self.on_saved = on_saved
+        #: Where the outcome is said once the dialog closes: Game details'
+        #: own toasts when it opened the dialog, the window's otherwise.
+        self.notify = notify or win._toast
         self.sync_settings = win.config_manager.get_cover_sync_settings()
         self.temp_dir = artwork_search.artwork_temp_root() / uuid.uuid4().hex
         self.temp_dir.mkdir(parents=True, exist_ok=True)
@@ -659,10 +662,13 @@ class _ArtworkDialog(Adw.Dialog):
             self.toast(self.t("artwork.toast.nothing_selected"))
             return False
         key = "toast.label.updated" if self.art_dir == LABEL_ART else "toast.cover.updated"
-        self.win._toast(self.t(key, name=self.rom.get("name", "")))
-        self.win.refresh_rom_artwork(self.rom)
+        self.notify(self.t(key, name=self.rom.get("name", "")))
+        # Whoever asked for the dialog refreshes what it shows; the library
+        # cards otherwise (once, not twice).
         if callable(self.on_saved):
             self.on_saved()
+        else:
+            self.win.refresh_rom_artwork(self.rom)
         self.close()
         return True
 
@@ -686,8 +692,8 @@ class ArtworkMatchDialog(_ArtworkDialog):
     TITLE_KEY = "artwork.match.title.{noun}"
     ACCEPT_KEY = "artwork.match.use.{noun}"
 
-    def __init__(self, win, rom, art_dir=COVER_ART, on_saved=None):
-        super().__init__(win, rom, art_dir, on_saved=on_saved)
+    def __init__(self, win, rom, art_dir=COVER_ART, on_saved=None, notify=None):
+        super().__init__(win, rom, art_dir, on_saved=on_saved, notify=notify)
         # Wide enough for two result cards side by side at the grid's top zoom.
         self.set_content_width(820)
         self.set_content_height(620)
@@ -714,8 +720,8 @@ class ArtworkAdjustDialog(_ArtworkDialog):
     TITLE_KEY = "artwork.adjust.title.{noun}"
     ACCEPT_KEY = "artwork.action.save"
 
-    def __init__(self, win, rom, art_dir, pixbuf, on_saved=None):
-        super().__init__(win, rom, art_dir, on_saved=on_saved)
+    def __init__(self, win, rom, art_dir, pixbuf, on_saved=None, notify=None):
+        super().__init__(win, rom, art_dir, on_saved=on_saved, notify=notify)
         self.set_content_width(780)
         self.set_content_height(620)
         self.editor = _Editor(self.t)
@@ -729,6 +735,14 @@ class ArtworkAdjustDialog(_ArtworkDialog):
             return GdkPixbuf.Pixbuf.new_from_file(str(path))
         except GLib.Error:
             return None
+
+    def save(self):
+        """Nothing edited: close, and leave the art (and where it came from)
+        as it was, instead of re-saving it as chosen by the user."""
+        if self.editor.pixbuf is self.editor._original:
+            self.close()
+            return False
+        return super().save()
 
     def _write(self):
         working = self.temp_dir / "adjusted.png"

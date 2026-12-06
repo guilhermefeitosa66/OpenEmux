@@ -29,7 +29,7 @@ if HAVE_DISPLAY:
     gi.require_version("Gtk", "4.0")
     gi.require_version("Adw", "1")
     gi.require_version("GdkPixbuf", "2.0")
-    from gi.repository import Adw, Gdk, GdkPixbuf, GLib, Gtk
+    from gi.repository import Adw, GdkPixbuf, GLib, Gtk
 
     Adw.init()
 
@@ -754,9 +754,30 @@ class MatchSavingTests(_ArtworkManagerCase):
         self.assertEqual(state.source, artwork_sources.SOURCE_MANUAL)
         # The dialog closes, so the toast goes to the window under it.
         self.assertEqual(self.win.toasts, ["toast.cover.updated"])
-        self.assertEqual(self.win.refreshed, [self.rom])
+        # Whoever asked for the dialog refreshes; the cards are not done twice.
+        self.assertEqual(self.win.refreshed, [])
         self.assertEqual(self.saved, [True])
         close.assert_called_once()
+
+    def test_with_no_one_to_tell_it_refreshes_the_cards_itself(self):
+        with mock.patch.object(artwork_dialogs._SearchTab, "search_if_idle"):
+            dialog = ArtworkMatchDialog(self.win, self.rom)
+        self.addCleanup(dialog.force_close)
+        self.add_result(dialog.search, _Candidate(_write_png(self.tmp / "a.png")))
+        with mock.patch.object(dialog, "close"):
+            self.assertTrue(dialog.save())
+        self.assertEqual(self.win.refreshed, [self.rom])
+
+    def test_the_outcome_goes_to_whoever_asked_to_be_told(self):
+        told = []
+        with mock.patch.object(artwork_dialogs._SearchTab, "search_if_idle"):
+            dialog = ArtworkMatchDialog(self.win, self.rom, notify=told.append)
+        self.addCleanup(dialog.force_close)
+        self.add_result(dialog.search, _Candidate(_write_png(self.tmp / "a.png")))
+        with mock.patch.object(dialog, "close"):
+            dialog.save()
+        self.assertEqual(told, ["toast.cover.updated"])
+        self.assertEqual(self.win.toasts, [])
 
     def test_saving_a_picked_label_says_label_not_cover(self):
         with mock.patch.object(artwork_dialogs._SearchTab, "search_if_idle"):
@@ -908,3 +929,12 @@ class AdjustDialogTests(_ArtworkManagerCase):
         self.assertEqual(state.source, artwork_sources.SOURCE_MANUAL)
         self.assertEqual(self.win.toasts, ["toast.label.updated"])
         self.assertEqual(self.saved, [True])
+
+    def test_saving_with_no_edit_closes_and_leaves_the_art_alone(self):
+        dialog, _source = self._dialog()
+        with mock.patch.object(dialog, "close") as close:
+            self.assertFalse(dialog.save())
+        close.assert_called_once()
+        self.assertFalse((self.roms / "SFC" / COVER_ART / "Chrono Trigger.png").exists())
+        self.assertEqual(self.win.toasts, [])
+        self.assertEqual(self.saved, [])

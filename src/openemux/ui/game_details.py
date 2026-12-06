@@ -149,7 +149,10 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         root = Adw.NavigationPage(title=self.t("details.title"), child=toolbar)
         root.set_tag("details")
         self.navigation.add(root)
-        self.set_child(self.navigation)
+        # Toasts of its own (issue 1097): the window's sit under the dialog,
+        # and on a narrow window the dialog covers them.
+        self.toast_overlay = Adw.ToastOverlay(child=self.navigation)
+        self.set_child(self.toast_overlay)
 
         self._loaded = self._snapshot()
         self._sync_dirty()
@@ -157,6 +160,12 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.stack.connect("notify::visible-child-name", lambda *_a: self._on_tab_shown())
         self.show_tab(tab)
         self._on_tab_shown()
+
+    def toast(self, text, timeout=3):
+        """Say ``text`` over the dialog, where it can be seen."""
+        toast = Adw.Toast(title=text)
+        toast.set_timeout(timeout)
+        self.toast_overlay.add_toast(toast)
 
     @staticmethod
     def _refuse_drop(*_args):

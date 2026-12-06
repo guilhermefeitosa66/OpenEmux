@@ -5256,8 +5256,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none.
 - **Steps:**
-  1. As a QA person: open "Manage artwork" for a ROM, then kill the app instead of closing the
-     window. Relaunch and check `~/.cache/openemux/artwork-manager`.
+  1. As a QA person: open a game's details ▸ "Artwork" ▸ "Pick another match…", then kill the
+     app instead of closing the dialog. Relaunch and check `~/.cache/openemux/artwork-manager`.
 - **Expected:** The orphaned session directory is gone. A directory young enough to belong to a
   live session is left alone.
 - **Check:**

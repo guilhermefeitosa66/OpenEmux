@@ -3480,29 +3480,30 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._start_artwork_sync(passes, replace_existing=True, on_finished=_finished)
         return True
 
-    def open_artwork_match(self, rom, art_dir=COVER_ART, parent=None, on_saved=None):
+    def open_artwork_match(self, rom, art_dir=COVER_ART, parent=None, on_saved=None, notify=None):
         """Pick another match… for one slot (issue 1097): the search the
-        artwork manager used to hold, as a dialog over ``parent``."""
+        artwork manager used to hold, as a dialog over ``parent``. ``notify``
+        says the outcome where it shows (Game details' own toasts)."""
         from openemux.ui.artwork_dialogs import ArtworkMatchDialog
 
-        dialog = ArtworkMatchDialog(self, rom, art_dir=art_dir, on_saved=on_saved)
+        dialog = ArtworkMatchDialog(self, rom, art_dir=art_dir, on_saved=on_saved, notify=notify)
         dialog.present(parent or self)
         return dialog
 
-    def open_artwork_adjust(self, rom, art_dir=COVER_ART, parent=None, on_saved=None):
+    def open_artwork_adjust(self, rom, art_dir=COVER_ART, parent=None, on_saved=None, notify=None):
         """Adjust… (issue 1097): the editor on the slot's current image.
 
         Returns the dialog, or None when the slot has no art or its file
-        cannot be decoded (a toast says so).
+        cannot be decoded (``notify``, or a toast, says so).
         """
         from openemux.ui.artwork_dialogs import ArtworkAdjustDialog
 
         path = find_local_art(Path(self.roms_path), rom["console"], rom["name"], art_dir)
         pixbuf = ArtworkAdjustDialog.load(path) if path is not None else None
         if pixbuf is None:
-            self._toast(self.t("toast.cover.invalid_extension"))
+            (notify or self._toast)(self.t("artwork.toast.unreadable"))
             return None
-        dialog = ArtworkAdjustDialog(self, rom, art_dir, pixbuf, on_saved=on_saved)
+        dialog = ArtworkAdjustDialog(self, rom, art_dir, pixbuf, on_saved=on_saved, notify=notify)
         dialog.present(parent or self)
         return dialog
 
@@ -3727,25 +3728,31 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         dialog.open(self, None, _on_chosen)
 
-    def set_rom_art_from_file(self, rom, path, kind=COVER_ART, on_done=None, origin="menu"):
+    def set_rom_art_from_file(self, rom, path, kind=COVER_ART, on_done=None, origin="menu", notify=None):
         """Save the image at ``path`` as ``rom``'s art of ``kind``, as chosen by
         the user: from the file chooser, or dropped on a preview in the
-        Artwork tab (issue 1097). Returns whether it was saved."""
+        Artwork tab (issue 1097). ``notify`` says the outcome where it shows
+        (Game details' own toasts); the window's toasts otherwise. Returns
+        whether it was saved."""
+        notify = notify or self._toast
         suffix = Path(path).suffix.lower().lstrip(".")
         if suffix not in SUPPORTED_COVER_EXTS:
-            toast = Adw.Toast(title=self.t("toast.cover.invalid_extension"))
-            toast.set_timeout(4)
-            self.add_toast(toast)
+            notify(self.t("toast.cover.invalid_extension"))
             return False
-        saved = save_local_art(Path(self.roms_path), rom["console"], rom["name"], path, kind)
-        artwork_sources.record(
-            Path(self.roms_path), rom["console"], kind, rom["name"], saved,
-            artwork_sources.SOURCE_MANUAL, origin=origin,
-        )
+        try:
+            saved = save_local_art(Path(self.roms_path), rom["console"], rom["name"], path, kind)
+            artwork_sources.record(
+                Path(self.roms_path), rom["console"], kind, rom["name"], saved,
+                artwork_sources.SOURCE_MANUAL, origin=origin,
+            )
+        except (OSError, ValueError) as exc:
+            # An unreadable file, or the slot's own file dropped back on it
+            # (shutil.SameFileError is an OSError).
+            logger.warning("artwork from file failed: rom=%s error=%s", rom.get("name"), exc)
+            notify(self.t("artwork.toast.save_failed"))
+            return False
         updated_key = "toast.label.updated" if kind == LABEL_ART else "toast.cover.updated"
-        toast = Adw.Toast(title=self.t(updated_key, name=rom["name"]))
-        toast.set_timeout(3)
-        self.add_toast(toast)
+        notify(self.t(updated_key, name=rom["name"]))
         if callable(on_done):
             on_done()
         return True
