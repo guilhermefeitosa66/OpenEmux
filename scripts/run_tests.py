@@ -685,7 +685,10 @@ class Runner:
             shutil.rmtree(workdir, ignore_errors=True)
         if args.coverage:
             self.call([args.python, "-m", "coverage", "combine", "-q"], cwd=self.repo)
-            if self.call([args.python, "-m", "coverage", "report"], cwd=self.repo) != 0:
+            # Only the files short of 100%, with the lines: the full table is
+            # some 400 rows of 100% that hide the one that is not.
+            if self.call([args.python, "-m", "coverage", "report", "--show-missing",
+                          "--skip-covered"], cwd=self.repo) != 0:
                 self.say("Coverage is below the floor (fail_under in pyproject.toml).\n")
                 code = 1
         return code
@@ -742,10 +745,24 @@ class Runner:
         self.out.write(f"\n===== shard {shard.index}: {len(shard.names)} module(s), "
                        f"exit {shard.code} =====\n")
         try:
-            self.out.write(shard.log.read_text(encoding="utf-8", errors="replace"))
+            self.write_log(shard.log.read_text(encoding="utf-8", errors="replace"))
         except OSError:
             self.out.write("(no output)\n")
         self.out.flush()
+
+    def write_log(self, text):
+        """Write a shard's output, whatever the console can encode.
+
+        A Windows console is cp1252: one character outside it (the U+FFFD a
+        broken byte was replaced with, a test's non-Latin title) raised
+        UnicodeEncodeError and took the whole run down with the shards still
+        running.
+        """
+        try:
+            self.out.write(text)
+        except UnicodeEncodeError:
+            encoding = getattr(self.out, "encoding", None) or "ascii"
+            self.out.write(text.encode(encoding, "replace").decode(encoding))
 
     def _summary(self, shards, wall):
         total = {"run": 0, "failures": 0, "errors": 0, "skipped": 0}

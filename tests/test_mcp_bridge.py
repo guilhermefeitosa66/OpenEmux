@@ -162,6 +162,30 @@ class ServerTests(_Live):
         server._accept_loop(late)
         conn.close.assert_called_once()
 
+    def test_the_paths_a_busy_machine_may_not_take_on_its_own(self):
+        # The live tests reach these only when the threads happen to be
+        # scheduled that way; on a loaded runner they may not be, and the
+        # coverage floor must not depend on it.
+        server = BridgeServer(lambda r: {"ok": True}, self.config_dir, self.environ)
+        refused = mock.Mock(accept=mock.Mock(
+            side_effect=[AuthenticationError("bad token"), OSError("closed")]))
+        with self.assertLogs("openemux.core.mcp.bridge", "WARNING"):
+            server._accept_loop(refused)  # a refusal is logged and the loop goes on
+        self.assertEqual(refused.accept.call_count, 2)
+        # An idle client: the poll times out and the loop polls again.
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        conn.poll.side_effect = [False, EOFError()]
+        server._serve(conn)
+        self.assertEqual(conn.poll.call_count, 2)
+        # stop() when the connection meant to wake accept() cannot be opened.
+        listener = mock.Mock()
+        server._listener = listener
+        with mock.patch.object(bridge, "Client", side_effect=OSError("refused")):
+            server.stop()
+        listener.close.assert_called_once_with()
+        self.assertFalse(server.running)
+
     def test_serve_stops_when_the_answer_cannot_be_sent(self):
         server = BridgeServer(lambda r: {"ok": True}, self.config_dir, self.environ)
         conn = mock.MagicMock()

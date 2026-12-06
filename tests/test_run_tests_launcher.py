@@ -497,6 +497,7 @@ class XServerTests(unittest.TestCase):
 
 
 class ReapAndKillTests(unittest.TestCase):
+    @posix_only("os.WNOHANG and os.wait4 are POSIX only")
     def test_reap_reports_the_exit_code_and_the_peak(self):
         process = SimpleNamespace(pid=7, returncode=None)
         usage = SimpleNamespace(ru_maxrss=2048 * 1024)
@@ -510,15 +511,21 @@ class ReapAndKillTests(unittest.TestCase):
         self.assertEqual(launcher.reap(SimpleNamespace(poll=lambda: 1), wait4=None), (1, None))
         self.assertIsNone(launcher.reap(SimpleNamespace(poll=lambda: None), wait4=None))
 
+    @posix_only("process groups and SIGKILL are POSIX only")
     def test_kill_takes_the_whole_group(self):
         killpg = mock.Mock()
         launcher.kill(SimpleNamespace(pid=9), killpg=killpg)
         self.assertEqual(killpg.call_args.args[0], 9)
 
-    def test_kill_without_groups_and_a_process_already_gone(self):
+    def test_kill_without_groups(self):
         process = mock.Mock()
         launcher.kill(process, killpg=None)
         process.kill.assert_called_once_with()
+        gone = mock.Mock(**{"kill.side_effect": ProcessLookupError})
+        launcher.kill(gone, killpg=None)  # already gone: nothing to do
+
+    @posix_only("process groups and SIGKILL are POSIX only")
+    def test_kill_a_group_already_gone(self):
         launcher.kill(SimpleNamespace(pid=9), killpg=mock.Mock(side_effect=ProcessLookupError))
 
     @posix_only("os.wait4 is POSIX only")
@@ -592,7 +599,7 @@ class FakeRunner(launcher.Runner):
 
     def call_(self, command, cwd=None):
         self.calls.append(command)
-        return self.script.get("coverage-report", 0) if command[-1] == "report" else 0
+        return self.script.get("coverage-report", 0) if "report" in command else 0
 
     def git(self, command, **kwargs):
         return SimpleNamespace(returncode=0, stdout="\n".join(self.git_files), stderr="")
@@ -738,7 +745,8 @@ class RunnerTests(unittest.TestCase):
     def test_coverage_is_erased_combined_and_reported(self):
         runner, code = self.run_main(["--coverage"])
         self.assertEqual(code, 0)
-        self.assertEqual([c[3:] for c in runner.calls], [["erase"], ["combine", "-q"], ["report"]])
+        self.assertEqual([c[3:] for c in runner.calls], [["erase"], ["combine", "-q"],
+                          ["report", "--show-missing", "--skip-covered"]])
         self.assertIn("--parallel-mode", runner.started[0].command)
 
     def test_coverage_under_the_floor_fails_the_run(self):
@@ -832,6 +840,18 @@ class RunnerTests(unittest.TestCase):
             shard.started = 0.0
             runner._finish(shard, (0, None), 1.0)
         self.assertIn("(no output)", runner.out_buffer.getvalue())
+
+    def test_a_log_the_console_cannot_encode_is_written_anyway(self):
+        raw = io.BytesIO()
+        console = io.TextIOWrapper(raw, encoding="cp1252", newline="\n")
+        runner = FakeRunner(self.repo)
+        runner.out = console
+        runner.write_log("ok \ufffd \u65e5\n")
+        console.flush()
+        self.assertEqual(raw.getvalue(), b"ok ? ?\n")
+        runner.out = io.StringIO()
+        runner.write_log("\u65e5\n")
+        self.assertEqual(runner.out.getvalue(), "\u65e5\n")
 
     def test_main_parses_the_command_line_and_cleans_up_on_sigterm(self):
         runner = mock.Mock()
