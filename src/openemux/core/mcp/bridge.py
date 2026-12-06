@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import secrets
+import socket
 import threading
 from multiprocessing.connection import AuthenticationError, Client, Listener
 from pathlib import Path
@@ -174,12 +175,7 @@ class BridgeServer:
             return
         self._listener = None
         self._stopping.set()
-        # accept() does not return on close() everywhere: a connection of our
-        # own wakes it, fails the token check and finds the flag set.
-        try:
-            Client(self._address, family=self._family, authkey=b"wake").close()
-        except (OSError, AuthenticationError, EOFError):
-            pass
+        self._wake()
         listener.close()
         if self._thread is not None:
             self._thread.join(timeout=2)
@@ -189,13 +185,33 @@ class BridgeServer:
             thread.join(timeout=2)
         log.info("AI agents: no longer listening")
 
+    def _wake(self):
+        """Wake accept(), which does not return on close() everywhere.
+
+        A connection of our own fails the token check, and the loop finds the
+        flag set. On a Unix socket it is a bare connect, closed at once: a
+        multiprocessing Client would wait for the challenge with no timeout,
+        and when the loop had already left (it checks the flag after every
+        connection) nobody ever sent one, and stop() hung for good.
+        """
+        try:
+            if self._family == "AF_UNIX":
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+                    sock.settimeout(2)
+                    sock.connect(self._address)
+            else:
+                Client(self._address, family=self._family, authkey=b"wake").close()
+        except (OSError, AuthenticationError, EOFError):
+            pass
+
     def _accept_loop(self, listener):
         while not self._stopping.is_set():
             try:
                 conn = listener.accept()
             except (AuthenticationError, EOFError, ConnectionError) as exc:
-                if not self._stopping.is_set():
-                    log.warning("AI agents: refused a connection (%s)", exc)
+                if self._stopping.is_set():
+                    return  # stop()'s own wake-up
+                log.warning("AI agents: refused a connection (%s)", exc)
                 continue
             except OSError:
                 return

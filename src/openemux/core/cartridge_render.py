@@ -576,7 +576,10 @@ class CartridgeFrame:
         # panic, so every use of them is serialised here. Since issue 902 the
         # handles are only used to rasterize the frame and the label stencil
         # once per size; the per-ROM composition reads those surfaces.
-        self._lock = threading.Lock()
+        # Reentrant: render() holds it around _shadow(), which goes back to
+        # _rasterized() when another thread has just cached a different size,
+        # and a plain Lock deadlocked every decode worker there.
+        self._lock = threading.RLock()
         # Label geometry, stencil and the rasterized frame per output size,
         # computed once instead of once per ROM (they only depend on the
         # frame and the size); the baked shadow likewise.

@@ -96,7 +96,7 @@ def _stage(path, write_body, open_mode, encoding, mode, errors=None, durable=Tru
             # power loss leaves an intact name over an empty file.
             handle.flush()
             if durable:
-                os.fsync(handle.fileno())
+                _fsync(handle.fileno())
         os.chmod(tmp_path, mode)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
@@ -211,6 +211,17 @@ def atomic_write_lines(path, lines, encoding="utf-8", errors=None):
     return atomic_write_text(path, body, encoding=encoding, errors=errors)
 
 
+def _fsync(fd):
+    """``os.fsync``, behind a name of its own.
+
+    The test run replaces it with a no-op (``tests/fast_io.py``, issue 1094):
+    a window test writes one playlist per console, and their fsyncs were most
+    of its time. Durability is still tested where it is the subject -- those
+    tests put this back.
+    """
+    os.fsync(fd)
+
+
 def _existing_mode(path):
     try:
         return os.stat(path).st_mode & 0o777
@@ -231,7 +242,7 @@ def _fsync_directory(directory):
     except OSError:
         return
     try:
-        os.fsync(dir_fd)
+        _fsync(dir_fd)
     except OSError as exc:  # pragma: no cover - filesystem dependent
         logger.debug("atomic write: directory not synced: %s (%s)", directory, exc)
     finally:
