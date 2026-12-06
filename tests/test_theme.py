@@ -12,7 +12,9 @@ from openemux.core.theme import (
     THEME_SYSTEM,
     THEMES,
     is_custom_theme_id,
+    normalize_slot,
     normalize_theme,
+    resolve_slot,
     toggled_theme,
 )
 
@@ -49,6 +51,94 @@ class ToggledThemeTests(unittest.TestCase):
     def test_dark_offers_light_and_back(self):
         self.assertEqual(toggled_theme(True), THEME_LIGHT)
         self.assertEqual(toggled_theme(False), THEME_DARK)
+
+
+class ToggledThemeSlotTests(unittest.TestCase):
+    def test_the_toggle_goes_to_the_other_slot(self):
+        # Showing the dark slot's theme, the toggle pins the light slot's.
+        self.assertEqual(toggled_theme(True, "pastel", "dracula"), "pastel")
+        self.assertEqual(toggled_theme(False, "pastel", "dracula"), "dracula")
+
+
+class NormalizeSlotTests(unittest.TestCase):
+    def test_the_slots_own_built_in_is_kept(self):
+        self.assertEqual(normalize_slot("light", THEME_LIGHT), THEME_LIGHT)
+        self.assertEqual(normalize_slot(" DARK", THEME_DARK), THEME_DARK)
+
+    def test_system_and_the_other_built_in_are_the_slots_default(self):
+        for value in (THEME_SYSTEM, THEME_DARK, "nonsense!", None):
+            self.assertEqual(normalize_slot(value, THEME_LIGHT), THEME_LIGHT, repr(value))
+        self.assertEqual(normalize_slot(THEME_LIGHT, THEME_DARK), THEME_DARK)
+
+    def test_theme_ids_are_kept_for_the_painter_to_check(self):
+        self.assertEqual(normalize_slot("dracula", THEME_DARK), "dracula")
+        self.assertEqual(normalize_slot("midnight", THEME_LIGHT), "midnight")
+
+
+class _Theme:
+    def __init__(self, theme_id, base):
+        self.id, self.base = theme_id, base
+
+
+class _Store:
+    def __init__(self, *themes):
+        self.themes = {theme.id: theme for theme in themes}
+
+    def get(self, theme_id):
+        return self.themes.get(theme_id)
+
+
+class ResolveSlotTests(unittest.TestCase):
+    def test_a_built_in_is_painted_plain(self):
+        self.assertIsNone(resolve_slot(THEME_DARK, THEME_DARK, _Store()))
+
+    def test_a_theme_of_the_slots_base_is_painted(self):
+        night = _Theme("night", THEME_DARK)
+        self.assertIs(resolve_slot("night", THEME_DARK, _Store(night)), night)
+
+    def test_a_missing_theme_falls_back_to_the_built_in(self):
+        self.assertIsNone(resolve_slot("deleted", THEME_DARK, _Store()))
+        self.assertIsNone(resolve_slot("deleted", THEME_DARK, None))
+
+    def test_a_theme_of_the_other_base_falls_back_too(self):
+        day = _Theme("day", THEME_LIGHT)
+        self.assertIsNone(resolve_slot("day", THEME_DARK, _Store(day)))
+
+
+class ThemeSlotConfigTests(unittest.TestCase):
+    def _manager(self, tmp_dir):
+        return ConfigManager(config_file=Path(tmp_dir) / "config.yaml")
+
+    def test_an_older_config_has_plain_light_and_dark_slots(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager = self._manager(tmp_dir)
+            for key in ("theme_light", "theme_dark"):
+                manager.config["ui"].pop(key, None)
+            ui = manager.get_ui_settings()
+            self.assertEqual((ui["theme_light"], ui["theme_dark"]), (THEME_LIGHT, THEME_DARK))
+
+    def test_slots_round_trip(self):
+        with TemporaryDirectory() as tmp_dir:
+            cfg_path = Path(tmp_dir) / "config.yaml"
+            manager = ConfigManager(config_file=cfg_path)
+            self.assertEqual(manager.set_theme_slot(THEME_LIGHT, "pastel"), "pastel")
+            self.assertEqual(manager.set_theme_slot(THEME_DARK, "dracula"), "dracula")
+            manager.flush()
+            ui = ConfigManager(config_file=cfg_path).get_ui_settings()
+            self.assertEqual((ui["theme_light"], ui["theme_dark"]), ("pastel", "dracula"))
+
+    def test_a_slot_refuses_system_and_the_other_built_in(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager = self._manager(tmp_dir)
+            self.assertEqual(manager.set_theme_slot(THEME_LIGHT, THEME_SYSTEM), THEME_LIGHT)
+            self.assertEqual(manager.set_theme_slot(THEME_DARK, THEME_LIGHT), THEME_DARK)
+            manager.config["ui"]["theme_dark"] = "Bad value!"
+            self.assertEqual(manager.get_ui_settings()["theme_dark"], THEME_DARK)
+
+    def test_there_are_only_two_slots(self):
+        with TemporaryDirectory() as tmp_dir:
+            with self.assertRaises(ValueError):
+                self._manager(tmp_dir).set_theme_slot(THEME_SYSTEM, THEME_LIGHT)
 
 
 class ThemeConfigTests(unittest.TestCase):

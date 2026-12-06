@@ -259,6 +259,11 @@ library's Table view with columns to pick and sort by, search over that metadata
 ScreenScraper lookup that fills the empty fields, kept in a plain file the user owns
 (`docs/game-metadata.md`).
 
+Asked for "System" to follow the desktop with themes of their choosing rather than plain Light
+and Dark ([#1117](https://github.com/guilhermefeitosa66/OpenEmux/issues/1117)): under "System",
+a "Light theme" and a "Dark theme" pick which theme the desktop's light and dark styles show, and
+the app switches between them live.
+
 ## How contributions are credited
 
 - **Reporting an issue counts.** If your report or suggestion leads to a change,

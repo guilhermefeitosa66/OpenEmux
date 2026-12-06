@@ -16,6 +16,14 @@ the stylesheet is reloaded when it is ready, unless something else was
 painted meanwhile. The sizes the widgets read themselves (grid gap, card
 size, sidebar width) and Big Picture's palette are not CSS here: whoever
 needs them registers with ``add_listener`` and reads ``current_paint()``.
+
+Under ``system`` the color scheme stays at the desktop's (``DEFAULT``) and the
+slot matching it (``ui.theme_light`` / ``ui.theme_dark``) is painted over it;
+``notify::dark`` repaints the other slot when the desktop flips. Each slot
+holds a theme of its own base, so the scheme the desktop picks is always the
+one the slot's colors were made for. A forced scheme (a live preview, Big
+Picture) is never taken for the desktop's: the slot only follows while the
+scheme is ``DEFAULT`` and nothing is suspended.
 """
 
 import logging
@@ -33,7 +41,9 @@ from gi.repository import Adw, Gdk, GLib, Gtk
 
 from openemux.core import theme_images
 from openemux.core.custom_themes import IMAGE_AREAS, IMAGE_SURFACES, KEYS_BY_NAME
-from openemux.core.theme import THEME_DARK, THEME_LIGHT, THEME_SYSTEM, normalize_theme
+from openemux.core.theme import (
+    THEME_DARK, THEME_LIGHT, THEME_SYSTEM, normalize_slot, normalize_theme, resolve_slot,
+)
 from openemux.ui import theme_css
 
 logger = logging.getLogger(__name__)
@@ -61,6 +71,12 @@ _cache_dir = None
 #: paint does not reload over a newer one.
 _generation = 0
 _listeners = []
+#: System mode's slots and where their themes come from: (store, light, dark).
+_slots = (None, THEME_LIGHT, THEME_DARK)
+#: The slot theme painted under ``system`` (None outside it), so a
+#: ``notify::dark`` that changes nothing repaints nothing.
+_system_shown = None
+_dark_handler = None
 #: Processed backgrounds being rendered, and who waits for each one.
 _rendering = set()
 _waiting = {}
@@ -226,8 +242,11 @@ def _stylesheet():
     )
 
 
-def paint(base, values, folder=None):
-    """Paint ``values`` over ``base`` (light or dark) right now."""
+def paint(base, values, folder=None, scheme=None):
+    """Paint ``values`` over ``base`` (light or dark) right now.
+
+    ``scheme`` is the ``Adw.ColorScheme`` to set; by default the base's.
+    """
     global _paint, _generation
     _generation += 1
     generation = _generation
@@ -241,7 +260,9 @@ def paint(base, values, folder=None):
 
     _paint = Paint(base, values, folder,
                    prepare_backgrounds(base, values, folder, on_ready=landed))
-    Adw.StyleManager.get_default().set_color_scheme(_COLOR_SCHEMES[base])
+    Adw.StyleManager.get_default().set_color_scheme(
+        _COLOR_SCHEMES[base] if scheme is None else scheme
+    )
     _refresh()
 
 
@@ -251,14 +272,25 @@ def _refresh():
     _notify()
 
 
-def apply_theme(theme, store=None):
+def apply_settings(config):
+    """Put the theme ``config`` stores on screen, System's slots included."""
+    ui = config.get_ui_settings()
+    return apply_theme(ui["theme"], store=config.themes,
+                       slots=(ui["theme_light"], ui["theme_dark"]))
+
+
+def apply_theme(theme, store=None, slots=None):
     """Put ``theme`` on screen: a built-in one, or a custom id from ``store``.
 
-    A custom id with no readable theme behind it paints ``system``. Returns
-    the theme id that was actually applied.
+    A custom id with no readable theme behind it paints ``system``.
+    ``slots`` is System mode's (light, dark) pair; left out, it is plain
+    Light and Dark. Returns the theme id that was actually applied.
     """
-    global _applied
+    global _applied, _slots, _system_shown
     theme = normalize_theme(theme)
+    light, dark = slots if slots is not None else (THEME_LIGHT, THEME_DARK)
+    _slots = (store, normalize_slot(light, THEME_LIGHT), normalize_slot(dark, THEME_DARK))
+    _system_shown = None
     custom = None
     if theme not in (THEME_SYSTEM, THEME_LIGHT, THEME_DARK):
         custom = store.get(theme) if store is not None else None
@@ -270,8 +302,52 @@ def apply_theme(theme, store=None):
         paint(custom.base, custom.values, custom.folder)
         return theme
     _applied = (theme, None, {}, None)
-    _paint_builtin(theme)
+    if theme == THEME_SYSTEM:
+        _paint_system()
+    else:
+        _paint_builtin(theme)
     return theme
+
+
+def _paint_system():
+    """The slot the desktop asks for, over the desktop's own scheme."""
+    global _system_shown
+    _watch_dark()
+    style = Adw.StyleManager.get_default()
+    # Back to DEFAULT first: get_dark() is the desktop's only from there.
+    style.set_color_scheme(Adw.ColorScheme.DEFAULT)
+    _system_shown, theme = _system_choice(style)
+    if theme is None:
+        _paint_builtin(THEME_SYSTEM)
+    else:
+        paint(theme.base, theme.values, theme.folder, scheme=Adw.ColorScheme.DEFAULT)
+
+
+def _system_choice(style):
+    """(what it is called, the theme or None) of the slot the desktop asks for."""
+    store, light, dark = _slots
+    slot = THEME_DARK if style.get_dark() else THEME_LIGHT
+    theme = resolve_slot(dark if slot == THEME_DARK else light, slot, store)
+    return (theme.id if theme is not None else slot), theme
+
+
+def _watch_dark():
+    global _dark_handler
+    if _dark_handler is None:
+        _dark_handler = Adw.StyleManager.get_default().connect(
+            "notify::dark", lambda *_args: _on_dark_changed()
+        )
+
+
+def _on_dark_changed():
+    """The desktop flipped: paint System's other slot, if that is what shows."""
+    if _applied[0] != THEME_SYSTEM or _suspended or _system_shown is None:
+        return
+    style = Adw.StyleManager.get_default()
+    if style.get_color_scheme() != Adw.ColorScheme.DEFAULT:
+        return  # a preview or Big Picture forced it: not the desktop talking
+    if _system_choice(style)[0] != _system_shown:
+        _paint_system()
 
 
 def _paint_builtin(theme):
@@ -288,7 +364,9 @@ def _paint_builtin(theme):
 def restore():
     """Put back what the last ``apply_theme`` painted (after a live preview)."""
     theme, base, values, folder = _applied
-    if base is None:
+    if theme == THEME_SYSTEM:
+        _paint_system()
+    elif base is None:
         _paint_builtin(theme)
     else:
         paint(base, values, folder)
@@ -307,6 +385,8 @@ def set_suspended(suspended):
     # The scheme is Big Picture's to give back; only the colors return here.
     if _paint.base is not None:
         _load_css(_stylesheet())
+    # The desktop may have flipped while Big Picture held the scheme.
+    _on_dark_changed()
 
 
 def applied_theme():

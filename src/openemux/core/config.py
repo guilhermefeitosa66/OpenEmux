@@ -59,7 +59,7 @@ from openemux.core.session_store import SessionStore
 from openemux.core.shaders import ShaderConfigStore
 from openemux.core.systems import LEGACY_ID_MAP, SYSTEM_IDS, resolve_system_id
 from openemux.core.custom_themes import ThemeStore
-from openemux.core.theme import DEFAULT_THEME, normalize_theme
+from openemux.core.theme import DEFAULT_THEME, THEME_DARK, THEME_LIGHT, normalize_slot, normalize_theme
 from openemux.core.pause_trigger import normalize_mode as normalize_pause_trigger
 from openemux.core.update_checker import (
     DEFAULT_API_URL as DEFAULT_UPDATE_API_URL,
@@ -441,6 +441,9 @@ DEFAULT_CONFIG = {
         "gamepad_navigation": True,
         # Light, dark, or whatever the desktop is doing (issue #198).
         "theme": DEFAULT_THEME,
+        # What "System" shows while the desktop asks for light, and for dark.
+        "theme_light": THEME_LIGHT,
+        "theme_dark": THEME_DARK,
         # The user's own order for the console rows (issue #386). Empty means
         # the SYSTEMS order, which is what everyone had before.
         "console_order": [],
@@ -986,6 +989,8 @@ class ConfigManager:
             "gamepad_navigation": bool(ui.get("gamepad_navigation", True)),
             "show_welcome_on_startup": bool(ui.get("show_welcome_on_startup", True)),
             "theme": normalize_theme(ui.get("theme", DEFAULT_THEME)),
+            "theme_light": normalize_slot(ui.get("theme_light", THEME_LIGHT), THEME_LIGHT),
+            "theme_dark": normalize_slot(ui.get("theme_dark", THEME_DARK), THEME_DARK),
             "translucent_game_bar": bool(ui.get("translucent_game_bar", False)),
             "start_games_fullscreen": bool(ui.get("start_games_fullscreen", False)),
             "click_opens_details": bool(ui.get("click_opens_details", True)),
@@ -997,6 +1002,16 @@ class ConfigManager:
         ui["theme"] = normalize_theme(theme)
         self.save_config_soon()
         return ui["theme"]
+
+    def set_theme_slot(self, slot, theme):
+        """Fill System mode's ``light`` or ``dark`` slot; returns what was stored."""
+        if slot not in (THEME_LIGHT, THEME_DARK):
+            raise ValueError(f"no theme slot {slot!r}")
+        ui = self.config.setdefault("ui", {})
+        key = f"theme_{slot}"
+        ui[key] = normalize_slot(theme, slot)
+        self.save_config_soon()
+        return ui[key]
 
     def get_update_settings(self):
         updates = self.config.get("updates", {})

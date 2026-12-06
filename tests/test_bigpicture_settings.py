@@ -910,7 +910,8 @@ class TheSystemSection(SettingsCase):
             self.win, "_sync_theme_button"
         ) as sync_button, mock.patch.object(self.shell, "adopt_color_scheme") as adopt:
             self.pick("dark")
-        apply_theme.assert_called_once_with("dark", store=self.config.themes)
+        apply_theme.assert_called_once_with("dark", store=self.config.themes,
+                                            slots=("light", "dark"))
         sync_button.assert_called_once()
         adopt.assert_called_once()
         self.assertEqual(self.config.get_ui_settings()["theme"], "dark")
