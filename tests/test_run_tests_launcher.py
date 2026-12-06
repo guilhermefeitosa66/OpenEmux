@@ -156,6 +156,15 @@ class SplitTests(unittest.TestCase):
         shards = launcher.split(launcher.weigh(["tests.test_a", "tests.test_b", "tests.test_c"], {}), 3)
         self.assertEqual(sorted(map(len, shards)), [1, 1, 1])
 
+    def test_the_uinput_modules_share_a_shard_classes_and_all(self):
+        weights = {"tests.test_a": 9, "tests.test_pad.One": 4, "tests.test_pad.Two": 4,
+                   "tests.test_stick": 4, "tests.test_b": 8}
+        shards = launcher.split(weights, 4, together={"tests.test_pad", "tests.test_stick"})
+        self.assertIn(["tests.test_pad.One", "tests.test_pad.Two", "tests.test_stick"], shards)
+        self.assertEqual(len(shards), 3)
+        self.assertEqual(launcher.TOGETHER,
+                         {"tests.test_ui_gamepad_device", "tests.test_gamepad_sdl_device"})
+
     def test_never_more_shards_than_names(self):
         self.assertEqual(launcher.split({"tests.test_a": 1}, 8), [["tests.test_a"]])
 

@@ -78,7 +78,9 @@ nothing appears (issue #528). The shards skip the durability fsync
 (`tests/fast_io.py`; the tests about durability put it back), keep temp files
 on `/dev/shm` and draw with `GSK_RENDERER=cairo`. With `--coverage` the data of
 every shard is combined and the 100% floor checked on the whole. A heavy
-module is spread across shards by test class. The summary at the end gives each
+module is spread across shards by test class; the two that drive virtual
+gamepads through `/dev/uinput` always share one shard, since those devices are
+the whole machine's. The summary at the end gives each
 shard's tests, time and peak memory; `--update-durations` records the module
 times when the suite has changed shape.
 

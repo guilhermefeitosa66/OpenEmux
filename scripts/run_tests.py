@@ -249,18 +249,29 @@ def spread(weights, jobs, listed):
     return spread_weights
 
 
-def split(weights, jobs):
+# Modules that make virtual gamepads through /dev/uinput. The devices are the
+# whole machine's, so two shards running them at once read each other's
+# buttons: they always share one shard, classes included.
+TOGETHER = frozenset({"tests.test_ui_gamepad_device", "tests.test_gamepad_sdl_device"})
+
+
+def split(weights, jobs, together=TOGETHER):
     """Up to ``jobs`` groups of names of about equal weight.
 
-    Longest first, each onto the lightest group so far.
+    Longest first, each onto the lightest group so far. Names of the modules
+    in ``together`` go as one unit, into the same group.
     """
-    names = list(weights)
-    shards = [[] for _ in range(max(1, min(jobs, len(names))))]
+    units = {}
+    for name in weights:
+        key = "" if module_key(name) in together else name
+        units.setdefault(key, []).append(name)
+    unit_weight = {key: sum(weights[name] for name in names) for key, names in units.items()}
+    shards = [[] for _ in range(max(1, min(jobs, len(units))))]
     loads = [0.0] * len(shards)
-    for name in sorted(names, key=lambda n: (-weights[n], n)):
+    for key in sorted(units, key=lambda k: (-unit_weight[k], k)):
         lightest = loads.index(min(loads))
-        shards[lightest].append(name)
-        loads[lightest] += weights[name]
+        shards[lightest].extend(units[key])
+        loads[lightest] += unit_weight[key]
     return [sorted(shard) for shard in shards if shard]
 
 
