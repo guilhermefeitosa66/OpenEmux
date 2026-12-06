@@ -78,7 +78,9 @@ from openemux.ui.scopes import ALL_CONSOLES_ID
 GROUPS = (
     ("big_picture.settings.group.appearance", (("theme", "settings.system.theme.title"),
                                                ("language", "settings.system.language.title"))),
-    ("big_picture.settings.group.achievements", (("achievements", "big_picture.settings.achievements"),)),
+    # Every sign-in under one heading, as on the desktop's Accounts page.
+    ("big_picture.settings.group.accounts", (("achievements", "big_picture.settings.achievements"),
+                                             ("screenscraper", "big_picture.settings.screenscraper"))),
     ("big_picture.settings.group.artwork", (("artwork", "prefs.group.artwork_providers"),)),
     ("big_picture.settings.group.consoles", (("consoles", None),)),
     ("big_picture.settings.group.share", (("share", "prefs.share.device_name"),)),
@@ -98,6 +100,8 @@ SECTION_ALIASES = {
     "video": "system",
     "cores": "consoles",
     "interface": "theme",
+    "accounts": "achievements",
+    "hardcore": "achievements",
 }
 CONSOLE_PREFIX = "console:"
 PAUSE_TRIGGER_LABELS = {
@@ -407,7 +411,6 @@ class LibrarySection(Section):
         self.provider_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         providers.append(self.provider_box)
         self._build_provider_rows()
-        self._build_screenscraper_group()
 
     # -- the folder and the import mode -----------------------------------------
     def _import_mode(self):
@@ -535,13 +538,19 @@ class LibrarySection(Section):
                     entry["enabled"] = bool(enabled)
 
         self._mutate_providers(_mutate)
-        self._sync_screenscraper_rows()
+        # The account's section says whether the provider is on: read again
+        # the next time it is shown.
+        self.page._stale.add("screenscraper")
 
     # -- the ScreenScraper account ------------------------------------------------------
     def _build_screenscraper_group(self):
         t = self.t
         box = self.group(t("prefs.group.screenscraper"), t("prefs.screenscraper.description"))
         settings = self.config.get_cover_sync_settings()
+        # The account rows are always there, as on the desktop; while the
+        # provider is off, the first row says so and leads to its switch.
+        self.add("ss_off", Row(t("prefs.screenscraper.off.title"), t("prefs.screenscraper.off.subtitle"),
+                               kind=ROW_ACTION, on_activate=lambda: self.page.show_section("artwork")), box)
         for key, setting, title_key, password in (
             ("ss_user", "screenscraper_user", "prefs.screenscraper.user", False),
             ("ss_password", "screenscraper_password", "prefs.screenscraper.password", True),
@@ -592,12 +601,11 @@ class LibrarySection(Section):
             entry["id"] == "screenscraper" and entry.get("enabled", True)
             for entry in self.config.get_artwork_providers()
         )
-        for key in ("ss_user", "ss_password", "ss_advanced"):
-            self.rows[key].set_visible(uses)
+        self.rows["ss_off"].set_visible(not uses)
         for key in ("ss_devid", "ss_devpassword"):
-            self.rows[key].set_visible(uses and self.ss_advanced_open)
-        self.rows["ss_hint"].set_visible(uses and not self.ss_embedded)
-        self.rows["ss_hint_embedded"].set_visible(uses and self.ss_embedded)
+            self.rows[key].set_visible(self.ss_advanced_open)
+        self.rows["ss_hint"].set_visible(not self.ss_embedded)
+        self.rows["ss_hint_embedded"].set_visible(self.ss_embedded)
 
 
 # -- BIOS ------------------------------------------------------------------------------
@@ -1415,6 +1423,13 @@ class ArtworkSection(LibrarySection):
         self._build_artwork()
 
 
+class ScreenScraperSection(LibrarySection):
+    name = "screenscraper"
+
+    def _build(self):
+        self._build_screenscraper_group()
+
+
 class ThemeSection(SystemSection):
     name = "theme"
 
@@ -1581,8 +1596,8 @@ class SettingsPage(BigPage):
         self.stack.add_named(empty_state("emblem-system-symbolic", t("big_picture.settings.choose")), "empty")
         self.body.append(self.stack)
         self.sections = {}
-        for section_class in (BiosSection, ThemeSection, LanguageSection, AchievementsSection, ArtworkSection,
-                              ShareSection, RomsSection, ControllersSection, UpdatesSection, SystemSection,
+        for section_class in (BiosSection, ThemeSection, LanguageSection, AchievementsSection,
+                              ScreenScraperSection, ArtworkSection, ShareSection, RomsSection, ControllersSection, UpdatesSection, SystemSection,
                               AboutSection):
             section = section_class(self)
             self.sections[section.name] = section
@@ -1638,6 +1653,7 @@ class SettingsPage(BigPage):
             "theme": theme_label(t, config.themes, config.get_ui_settings()["theme"]),
             "language": SystemSection._language_label(self.sections["language"]._locale()),
             "share": config.get_share_device_name() or default_device_name(),
+            "screenscraper": config.get_cover_sync_settings().get("screenscraper_user", ""),
             "roms": str(config.get_roms_path()),
             "controllers": t(PAUSE_TRIGGER_LABELS[config.get_big_picture_settings()["pause_trigger"]]),
             "updates": __version__,
@@ -1882,7 +1898,7 @@ class SettingsPage(BigPage):
 __all__ = [
     "SettingsPage", "Section", "LibrarySection", "BiosSection", "BiosConsolePage", "VideoSection",
     "CoresSection", "SystemSection", "UnavailableSection", "OrderedRow", "GROUPS", "SECTION_NAMES",
-    "ConsoleSection", "RomsSection", "ArtworkSection", "ThemeSection", "LanguageSection",
+    "ConsoleSection", "RomsSection", "ArtworkSection", "ScreenScraperSection", "ThemeSection", "LanguageSection",
     "AchievementsSection", "ShareSection", "ControllersSection", "UpdatesSection", "AboutSection",
     "console_title", "bios_import_summary", "bios_rejection_reason",
 ]

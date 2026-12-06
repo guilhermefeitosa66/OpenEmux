@@ -21338,7 +21338,7 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Steps:**
   1. Enter Big Picture; open a console with achievements; open a game.
   2. Turn on the "With achievements" chip.
-  3. Settings ▸ RetroAchievements.
+  3. Settings ▸ "Accounts" ▸ RetroAchievements.
 - **Expected:** 1: the covers carry the trophy pill; the game's line under its title ends with
   "N/M achievements". 2: only games with achievements remain. 3: "Progress in the library" says
   "On" (or, without a key, "Add a Web API key in Preferences on the desktop").
@@ -22751,3 +22751,16 @@ fixes it.
   hidden. 3: Settings shows "Library" with the focus on "Sync Covers".
 - **Check:** suite file `tests/test_preferences.py` (`PlacesTests`).
 - **Restore:** Turn ScreenScraper back on.
+
+### RT-1420 — Big Picture lists its accounts under one heading
+- **Area:** Desktop — Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on.
+- **Steps:**
+  1. Open "Settings"; read the left column; open "ScreenScraper", then "Artwork".
+  2. With ScreenScraper off in "Artwork", open "ScreenScraper" and press A on its first row.
+- **Expected:** 1: an "Accounts" heading lists "RetroAchievements" and "ScreenScraper"; the
+  "ScreenScraper" entry holds the account rows; "Artwork" ("Search order and sources") holds "Sync
+  Covers" and the providers, and no account. 2: the first row says "ScreenScraper is turned off";
+  A opens "Artwork".
+- **Check:** suite file `tests/test_bigpicture_settings.py` (`TheAccountsEntriesTests`).
