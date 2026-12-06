@@ -22741,7 +22741,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 ### RT-1418 — Rename from Metadata shows the name and renames with everything that follows
 - **Area:** Game details
 - **Mode:** AUTO-UI
-- **Preconditions:** RT-1415's ROM with "ROM hack" on and "Hack version" `1.2`; a cover set for it.
+- **Preconditions:** RT-1416's ROM with "ROM hack" on and "Hack version" `1.2`; a cover set for it.
 - **Steps:**
   1. On "File", turn off "Rename the file when saving"; in "Game Info" type `Pokemon - Monomyth`
      in "Title"; "Save".
@@ -22759,7 +22759,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 ### RT-1419 — Saving renames the file when the name's fields change
 - **Area:** Game details
 - **Mode:** AUTO-UI
-- **Preconditions:** RT-1417's game, renamed to `Pokemon - Monomyth (v1.2).gba`; "Rename the file
+- **Preconditions:** RT-1418's game, renamed to `Pokemon - Monomyth (v1.2).gba`; "Rename the file
   when saving" on (the default).
 - **Steps:**
   1. "Game Info" ▸ "Region": `USA`; "Save". `ls` the ROM folder; read the "File" tab.
