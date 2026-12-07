@@ -296,6 +296,12 @@ and Dark ([#1117](https://github.com/guilhermefeitosa66/OpenEmux/issues/1117)): 
 a "Light theme" and a "Dark theme" pick which theme the desktop's light and dark styles show, and
 the app switches between them live.
 
+### laurorual ([@laurorual](https://github.com/laurorual))
+
+Suggested a cleaner layout for the game folders (issue 1147): instead of one empty folder per
+console created up front, a console's folder appears only when something goes in it. On Android
+the library no longer fills a fresh install with empty folders for all 33 consoles (issue 1152).
+
 ## How contributions are credited
 
 - **Reporting an issue counts.** If your report or suggestion leads to a change,

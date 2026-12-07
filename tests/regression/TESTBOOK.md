@@ -16006,6 +16006,72 @@ openemux-android's `GameInfoTest`, `RomNamingTest`, `MetadataLookupTest`, `CartC
 - **Check:** human only; `RomRenameTest`.
 
 
+## Android — Console folders made on demand (issue 1152)
+
+The library scan no longer makes `roms/<ID>` for every console
+([openemux-android](https://github.com/guilhermefeitosa66/openemux-android), `data/Library.kt`):
+a console's folder appears when something is put in it (an import, a game received through Share
+nearby, a backup restored), and the states, saves and play-time folders when a game is launched.
+A missing console folder is a console with no games; a `roms/` folder that cannot be listed still
+leaves the shelf as it was (issue 608). `$PKG` is `com.openemux.mobile`; the folders are
+under `/sdcard/Android/data/$PKG/files/`. The scan rules are unit-tested in `LibraryStartupTest`.
+
+### RT-1564 — A fresh install has no console folders
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** The app not installed (`adb uninstall $PKG`), then installed.
+- **Steps:**
+  1. Open the app, finish the first boot, close it.
+  2. `adb shell ls /sdcard/Android/data/$PKG/files/`, then `adb shell ls /sdcard/Android/data/$PKG/files/roms`.
+- **Expected:** 1: the library opens on the empty shelf. 2: there is no `roms` folder, or it is
+  empty; no `GBA`, `SFC`, `DC`, `ARCADE` or any other console folder.
+- **Check:** human only; `LibraryStartupTest.aFreshInstallIsAnEmptyLibraryAndGetsNoConsoleFolder`.
+
+### RT-1565 — Importing a game makes its console's folder, and only that one
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** RT-1564's install; a Game Boy Advance ROM on the phone.
+- **Steps:**
+  1. Settings › Import, pick the `.gba` file.
+  2. `adb shell ls /sdcard/Android/data/$PKG/files/roms`.
+- **Expected:** 1: the game is on the Game Boy Advance shelf. 2: only `GBA` is listed.
+- **Check:** human only; `RomIntakeTest`, `LibraryStartupTest.aScanCreatesNoFolderForAConsoleWithNoGames`.
+
+### RT-1566 — Play, save a state and import a battery save into missing folders
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** RT-1565's game, never played (no `states/GBA` or `saves/GBA`).
+- **Steps:**
+  1. Open the game's screen: no save states listed. Play it, save a state from the pause menu, quit.
+  2. Open the game's screen again.
+  3. In the game's details, import a battery save (`.srm`) for it.
+- **Expected:** 1: the game starts normally. 2: the state is listed with its picture;
+  `states/GBA` exists. 3: the save is installed and the next launch uses it.
+- **Check:** human only; `LibraryStartupTest.aGameWithNoStatesFolderHasNoStates`, `GameFilesTest`.
+
+### RT-1567 — Receiving a game through Share nearby makes its console's folder
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** Two phones on the same network; the receiving one has no folder for the
+  sent game's console.
+- **Steps:**
+  1. Send the game from the other phone and accept it.
+- **Expected:** The game is received and listed on its console's shelf; that console's folder
+  now exists under `roms/`.
+- **Check:** human only; `IncomingTransferTest`, `PlacementTest`.
+
+### RT-1568 — An install with the old empty folders keeps working
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** A version before issue 1152 installed and opened once (every console has an
+  empty `roms/<ID>`), with a few games.
+- **Steps:**
+  1. Update to this version over it and open the app.
+  2. `adb shell ls /sdcard/Android/data/$PKG/files/roms`.
+- **Expected:** 1: the same games on the same shelves. 2: the empty folders are still there;
+  nothing was removed.
+- **Check:** human only; `LibraryStartupTest.aScanCreatesNoFolderForAConsoleWithNoGames`.
+
 ## Retired
 
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
