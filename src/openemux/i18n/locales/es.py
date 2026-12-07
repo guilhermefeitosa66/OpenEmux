@@ -1042,6 +1042,7 @@ TRANSLATIONS = {
     "import.drop_hint": "Suelta los archivos aquí para importarlos",
     "toast.sync_no_consoles": "No hay consolas indexadas para sincronizar carátulas",
     "import.extracted": "{count} archivo(s) descomprimido(s): el core de esta consola no lee ROMs desde un .zip",
+    "import.missing_tracks": "{count} pista(s) que lista la hoja del disco no estaban en la importación",
     "import.console.heading": "¿Qué consola?",
     "import.console.body": "Elige dónde guardar estas ROMs. La detección automática usa la extensión de cada archivo.",
     "import.console.auto": "Detectar automáticamente",

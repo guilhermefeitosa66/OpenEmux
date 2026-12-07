@@ -251,9 +251,10 @@ class ImportFlow:
         unknown = len(summary["unknown"])
         errors = len(summary["errors"])
         extracted = len(summary.get("extracted", []))
+        missing = len(summary.get("missing_tracks", []))
         logger.info(
-            "rom import done: imported=%d extracted=%d skipped=%d unknown=%d errors=%d",
-            imported, extracted, skipped, unknown, errors,
+            "rom import done: imported=%d extracted=%d skipped=%d unknown=%d errors=%d missing_tracks=%d",
+            imported, extracted, skipped, unknown, errors, missing,
         )
 
         if imported:
@@ -270,7 +271,11 @@ class ImportFlow:
             if extracted:
                 # Say so explicitly: the user chose a .zip and got loose files.
                 message = f"{message} — {self.win.t('import.extracted', count=extracted)}"
-            self.win._toast(message, timeout=6 if extracted else 5)
+            if missing:
+                # A disc sheet came without some of its tracks: the game is in
+                # the library but will not start until they are (issue #1155).
+                message = f"{message} — {self.win.t('import.missing_tracks', count=missing)}"
+            self.win._toast(message, timeout=6 if extracted or missing else 5)
         elif unknown or errors:
             self.win._toast(self.win.t("import.failed", unknown=unknown + errors), timeout=5)
         else:

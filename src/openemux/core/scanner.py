@@ -1,6 +1,4 @@
 import logging
-import os
-import re
 from pathlib import Path
 
 from openemux.core.dir_walk import directory_stamps, walk_entries
@@ -9,12 +7,10 @@ from openemux.core.archives import (
     archive_rom_name,
     loads_archives_natively,
 )
+from openemux.core.disc_sheets import cue_references, same_file_key
 from openemux.core.systems import get_supported_extensions, resolve_system_id
 
 logger = logging.getLogger(__name__)
-
-
-_CUE_FILE_RE = re.compile(r'^\s*FILE\s+(?:"([^"]+)"|([^\s]+))', re.IGNORECASE)
 
 #: Folders under a console that hold the app's own files, never games.
 _SKIPPED_FOLDERS = ("covers", "bios")
@@ -94,7 +90,7 @@ class RomScanner:
         roms = []
         for rom in found:
             path = Path(rom["path"])
-            if path.suffix.lower() == ".bin" and referenced and _same_file_key(path) in referenced:
+            if path.suffix.lower() == ".bin" and referenced and same_file_key(path) in referenced:
                 logger.debug("scan_roms hidden helper track: console=%s path=%s", system_id, path)
                 continue
             roms.append(rom)
@@ -123,27 +119,8 @@ class RomScanner:
     def _cue_referenced_bins(cue_files):
         referenced = set()
         for cue_file in cue_files:
-            try:
-                lines = cue_file.read_text(encoding="utf-8", errors="ignore").splitlines()
-            except Exception:
-                continue
-
-            for line in lines:
-                match = _CUE_FILE_RE.match(line)
-                if not match:
-                    continue
-                name = (match.group(1) or match.group(2) or "").strip()
-                if not name:
-                    continue
+            for name in cue_references(cue_file) or ():
                 referenced_file = cue_file.parent / name
                 if referenced_file.suffix.lower() == ".bin":
-                    # Normalised, not resolved: resolve() stats every segment,
-                    # and a cue and its tracks sit in the same folder, reached
-                    # by the same walk (issue 901).
-                    referenced.add(_same_file_key(referenced_file))
+                    referenced.add(same_file_key(referenced_file))
         return referenced
-
-
-def _same_file_key(path):
-    """One spelling for a path, so a cue's ``FILE`` line matches the walked track."""
-    return os.path.normcase(os.path.normpath(os.fspath(path)))

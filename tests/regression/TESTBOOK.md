@@ -992,6 +992,55 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   ```
 - **Restore:** none — the probe works entirely inside `$SCRATCH`.
 
+### RT-1564 — A disc game imported as .cue + .bin stays in one console
+- **Area:** Library
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none (uses a temporary directory).
+- **Steps:** As a QA person: put `Game.cue` (listing `Game (Track 1).bin` and
+  `Game (Track 2).bin`), only the first of those tracks, and a lone `Sonic.bin` in a folder. Drag
+  the folder onto the window and choose "detect automatically" in the "Which console?" dialog.
+  Accept the suggestions.
+- **Expected:** Only `.cue` and `.bin` are asked about, and only because of `Sonic.bin`: the
+  tracks the sheet lists are never asked about on their own. `Game.cue` and `Game (Track 1).bin`
+  both land under PlayStation, and the library shows one "Game". `Sonic.bin` lands under Mega
+  Drive as before. The finished toast adds that 1 track listed by a disc sheet was not in the
+  import. The tracks used to be detected on their own and went to Mega Drive (issue #1155).
+- **Check:**
+  ```bash
+  SCRATCH="$SCRATCH" PYTHONPATH=src .venv/bin/python - <<'EOF'
+  import os, shutil
+  from pathlib import Path
+  from openemux.core.rom_importer import collect_ambiguous_extensions, import_roms
+  from openemux.core.scanner import RomScanner
+
+  base = Path(os.environ["SCRATCH"]) / "rt1564"
+  shutil.rmtree(base, ignore_errors=True)
+  src = base / "src"
+  src.mkdir(parents=True)
+  (src / "Game.cue").write_text(
+      'FILE "Game (Track 1).bin" BINARY\n  TRACK 01 MODE2/2352\n'
+      'FILE "Game (Track 2).bin" BINARY\n  TRACK 02 AUDIO\n')
+  (src / "Game (Track 1).bin").write_bytes(b"track-one")
+  (src / "Sonic.bin").write_bytes(b"cartridge")
+
+  assert set(collect_ambiguous_extensions([src])) == {".cue", ".bin"}
+  (src / "Sonic.bin").rename(base / "Sonic.bin")
+  assert set(collect_ambiguous_extensions([src])) == {".cue"}
+  (base / "Sonic.bin").rename(src / "Sonic.bin")
+
+  result = import_roms([src], base / "roms")
+  assert sorted(p.name for p in (base / "roms/PS").iterdir()) == ["Game (Track 1).bin", "Game.cue"]
+  assert [p.name for p in (base / "roms/MD").iterdir()] == ["Sonic.bin"]
+  assert [Path(m["track"]).name for m in result["missing_tracks"]] == ["Game (Track 2).bin"]
+  assert [r["name"] for r in RomScanner(base / "roms").scan_console("PS")] == ["Game"]
+  print("RT-1564 OK")
+  EOF
+  ```
+  The toast is covered by `tests/test_import_flow.py`
+  (`test_tracks_a_disc_sheet_lists_but_the_import_lacked_are_mentioned`); copy, move, link and a
+  `.zip` holding the sheet and its tracks by `tests/test_rom_importer.py` (`DiscSheetImportTests`).
+- **Restore:** none — the probe works entirely inside `$SCRATCH`.
+
 ### RT-017 — An interrupted import never leaves a half-extracted ROM
 - **Area:** Library
 - **Mode:** AUTO-PROBE
