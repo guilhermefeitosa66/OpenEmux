@@ -333,6 +333,11 @@ class ConsoleListingTests(unittest.TestCase):
             with mock.patch.object(Path, "stat", side_effect=OSError("gone")):
                 self.assertEqual(save_states.list_console_states(root), {})
 
+    def test_a_folder_that_cannot_be_checked_is_not_a_folder(self):
+        unreadable = mock.Mock()
+        unreadable.is_dir.side_effect = PermissionError("denied")
+        self.assertFalse(save_states._is_dir(unreadable))
+
     def test_delete_with_a_remover_hands_it_both_files(self):
         with TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)
