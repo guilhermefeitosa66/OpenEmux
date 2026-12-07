@@ -9,7 +9,10 @@ read sheets through here (issue #1155).
 
 import os
 import re
-import shlex
+
+#: One field of a ``.gdi`` line: a quoted name, or a run of non-blanks. Not
+#: shell rules: an unquoted ``Tom's.raw`` is a plain name, not an open quote.
+GDI_FIELD_RE = re.compile(r'"([^"]*)"|(\S+)')
 
 #: A cue sheet's ``FILE "name" BINARY`` line; the name may be unquoted.
 CUE_FILE_RE = re.compile(r'^\s*FILE\s+(?:"([^"]+)"|([^\s]+))', re.IGNORECASE)
@@ -50,10 +53,7 @@ def gdi_references(gdi_path):
         return None
     names = []
     for line in lines[1:]:
-        try:
-            fields = shlex.split(line)
-        except ValueError:
-            continue
+        fields = [quoted or bare for quoted, bare in GDI_FIELD_RE.findall(line)]
         if len(fields) >= 6:
             names.append(fields[4])
     return names

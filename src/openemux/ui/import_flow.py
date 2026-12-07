@@ -271,13 +271,18 @@ class ImportFlow:
             if extracted:
                 # Say so explicitly: the user chose a .zip and got loose files.
                 message = f"{message} — {self.win.t('import.extracted', count=extracted)}"
-            if missing:
-                # A disc sheet came without some of its tracks: the game is in
-                # the library but will not start until they are (issue #1155).
-                message = f"{message} — {self.win.t('import.missing_tracks', count=missing)}"
-            self.win._toast(message, timeout=6 if extracted or missing else 5)
+            timeout = 6 if extracted else 5
         elif unknown or errors:
-            self.win._toast(self.win.t("import.failed", unknown=unknown + errors), timeout=5)
+            message = self.win.t("import.failed", unknown=unknown + errors)
+            timeout = 5
         else:
-            self.win._toast(self.win.t("import.nothing_new"), timeout=4)
+            message = self.win.t("import.nothing_new")
+            timeout = 4
+        if missing:
+            # A disc sheet came without some of its tracks: the game will not
+            # start until they are there, whatever else the import did
+            # (issue 1155).
+            message = f"{message} — {self.win.t('import.missing_tracks', count=missing)}"
+            timeout = 6
+        self.win._toast(message, timeout=timeout)
         return False

@@ -144,6 +144,7 @@ class _ImportPlan:
         other_by_key = {same_file_key(path): path for path in other}
         listed_by = {}
         self.missing = []
+        missing_keys = set()
 
         for sheet in [path for path in files if _is_importable_sheet(path)]:
             sheet_key = same_file_key(sheet)
@@ -153,10 +154,17 @@ class _ImportPlan:
                 if key == sheet_key:
                     continue
                 if key not in by_key:
-                    if key not in other_by_key:
-                        self.missing.append({"sheet": str(sheet), "track": str(track)})
+                    if key in other_by_key:
+                        by_key[key] = other_by_key.pop(key)
+                    elif track.is_file():
+                        # Only the sheet was chosen: the tracks beside it on
+                        # disk are part of the game, so they come along.
+                        by_key[key] = track
+                    else:
+                        if key not in missing_keys:
+                            missing_keys.add(key)
+                            self.missing.append({"sheet": str(sheet), "track": str(track)})
                         continue
-                    by_key[key] = other_by_key.pop(key)
                     files.append(by_key[key])
                 listed_by.setdefault(key, sheet)
 
@@ -213,6 +221,17 @@ def _same_contents(source, dest):
     if source.stat().st_size != dest.stat().st_size:
         return False
     return _file_digest(source) == _file_digest(dest)
+
+
+def _clashes(source, dest):
+    """Whether ``dest`` holds a file that is neither ``source`` nor a copy of it."""
+    try:
+        if not dest.exists() or dest.resolve() == source.resolve():
+            return False
+        return not _same_contents(source, dest)
+    except OSError:
+        # Unreadable either side: not knowing is no licence to overwrite.
+        return True
 
 
 def _link_or_equivalent(source, dest):
@@ -324,9 +343,30 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
     for missing in plan.missing:
         logger.warning("rom_import: %s lists %s, which is not in the import", missing["sheet"], missing["track"])
 
+    # A disc game goes in whole or not at all: a track whose name is taken in
+    # the console folder by a different file cannot be renamed (the sheet
+    # would point at the other file), so the sheet and every track of its
+    # game are refused before anything is written.
+    clashes = {}
+    for source in files:
+        sheet = plan.sheet_of(source)
+        console = console_for(sheet) if sheet is not None else None
+        if console is None:
+            continue
+        dest = library_layout.console_dir(roms_dir, console) / plan.destination(source)
+        if _clashes(source, dest):
+            clashes.setdefault(same_file_key(sheet), f"a different file named {dest.name} is already in {dest.parent}")
+
     for index, source in enumerate(files, start=1):
         sheet = plan.sheet_of(source)
         console = console_for(sheet or source)
+
+        clash = clashes.get(same_file_key(sheet or source))
+        if clash is not None:
+            logger.warning("rom_import: not importing %s: %s", source, clash)
+            result["errors"].append({"path": str(source), "error": clash})
+            _emit(on_progress, index, total, source, console, "error")
+            continue
 
         if not console:
             logger.info("rom_import: unknown console for %s", source)
@@ -363,7 +403,6 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
                 continue
 
             dest = target_dir / plan.destination(source)
-            dest.parent.mkdir(parents=True, exist_ok=True)
 
             if dest.exists() and dest.resolve() == source.resolve():
                 result["skipped"].append(str(dest))
@@ -376,10 +415,7 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
                 _emit(on_progress, index, total, source, console, "skipped")
                 continue
 
-            if sheet is not None and dest.exists():
-                # A renamed track would leave the sheet pointing at the file
-                # that was already there, so stop at the clash instead.
-                raise FileExistsError(f"a different file named {dest.name} is already in {dest.parent}")
+            dest.parent.mkdir(parents=True, exist_ok=True)
             dest = _unique_destination(dest)
             if mode == IMPORT_MOVE:
                 shutil.move(str(source), str(dest))

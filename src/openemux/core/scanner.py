@@ -66,7 +66,7 @@ class RomScanner:
         # One walk, one stat per file (issue 901): the tree used to be walked
         # twice -- once for the cue sheets, once for the ROMs -- with an
         # is_file() per entry on top of what os.walk already knew. The cue
-        # sheets are collected on the way and read afterwards, so the .bin
+        # sheets are collected on the way and read afterwards, so the
         # tracks they reference can be dropped from what was found.
         found = []
         cue_files = []
@@ -97,11 +97,11 @@ class RomScanner:
                 logger.debug("scan_roms found rom: console=%s rom=%s path=%s", system_id, file.stem, file)
                 found.append(self._rom(file.stem, file, system_id, info))
 
-        referenced = self._cue_referenced_bins(cue_files)
+        referenced = self._cue_referenced_tracks(cue_files)
         roms = []
         for rom in found:
             path = Path(rom["path"])
-            if path.suffix.lower() == ".bin" and referenced and same_file_key(path) in referenced:
+            if referenced and same_file_key(path) in referenced:
                 logger.debug("scan_roms hidden helper track: console=%s path=%s", system_id, path)
                 continue
             roms.append(rom)
@@ -142,11 +142,12 @@ class RomScanner:
         }
 
     @staticmethod
-    def _cue_referenced_bins(cue_files):
+    def _cue_referenced_tracks(cue_files):
+        # Every file a sheet lists, not only .bin: an .iso or .img track is
+        # part of its sheet's game too, and listing it alone would show the
+        # game twice (issue 1155).
         referenced = set()
         for cue_file in cue_files:
             for name in cue_references(cue_file) or ():
-                referenced_file = cue_file.parent / name
-                if referenced_file.suffix.lower() == ".bin":
-                    referenced.add(same_file_key(referenced_file))
+                referenced.add(same_file_key(cue_file.parent / name))
         return referenced
