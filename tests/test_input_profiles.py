@@ -7,6 +7,7 @@ from openemux.core.input_profiles import (
     ANALOG_DPAD_LEFT_STICK,
     apply_v4_keyboard_defaults,
     apply_v5_keyboard_defaults,
+    apply_v6_keyboard_defaults,
     ANALOG_DPAD_OFF,
     ANALOG_DPAD_RIGHT_STICK,
     DEVICE_IDS,
@@ -353,7 +354,7 @@ class V4KeyboardDefaultsMigrationTests(unittest.TestCase):
                 tmp_dir, self._v3_profile({"a": "z", "audio_mute": "f9"})
             )
             bindings = profile["devices"]["keyboard"]["bindings"]
-            self.assertEqual(bindings["reset_game"], "r")
+            self.assertEqual(bindings["reset_game"], "f10")
             self.assertEqual(bindings["turbo"], "t")
             self.assertEqual(bindings["state_slot_increase"], "pageup")
             self.assertEqual(bindings["state_slot_decrease"], "pagedown")
@@ -382,7 +383,7 @@ class V4KeyboardDefaultsMigrationTests(unittest.TestCase):
             stored = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(stored["version"], PROFILE_VERSION)
             self.assertEqual(
-                stored["devices"]["keyboard"]["bindings"]["reset_game"], "r"
+                stored["devices"]["keyboard"]["bindings"]["reset_game"], "f10"
             )
 
     def test_it_does_not_run_twice(self):
@@ -507,6 +508,100 @@ class V5KeyboardDefaultsMigrationTests(unittest.TestCase):
             ]["bindings"]
             for action in ("rewind", "pause_toggle", "disk_next", "l_up"):
                 self.assertEqual(pad.get(action, ""), "", action)
+
+
+class V6KeyboardDefaultsMigrationTests(unittest.TestCase):
+    """Issue 1106: reset moves from `r` to `f10` on existing profiles."""
+
+    def _v5_profile(self, keyboard_bindings, console="SFC"):
+        return {
+            "version": 5,
+            "console": console,
+            "active_device": "keyboard",
+            "devices": {
+                "keyboard": {
+                    "type": "keyboard",
+                    "enabled": True,
+                    "bindings": keyboard_bindings,
+                },
+                "gamepad_p1": {
+                    "type": "gamepad",
+                    "enabled": True,
+                    "bindings": {"reset_game": "r"},
+                },
+            },
+        }
+
+    def _load(self, tmp_dir, profile, console="SFC"):
+        path = Path(tmp_dir) / f"{console}.config"
+        path.write_text(json.dumps(profile), encoding="utf-8")
+        loaded = InputProfileManager(tmp_dir).load_profile(console)
+        return loaded, path
+
+    def _keyboard(self, profile):
+        return profile["devices"]["keyboard"]["bindings"]
+
+    def test_the_old_default_moves_to_f10(self):
+        with TemporaryDirectory() as tmp_dir:
+            profile, _path = self._load(tmp_dir, self._v5_profile({"reset_game": "r"}))
+            self.assertEqual(self._keyboard(profile)["reset_game"], "f10")
+
+    def test_the_old_default_matches_whatever_its_case(self):
+        with TemporaryDirectory() as tmp_dir:
+            profile, _path = self._load(tmp_dir, self._v5_profile({"reset_game": " R "}))
+            self.assertEqual(self._keyboard(profile)["reset_game"], "f10")
+
+    def test_it_is_persisted_at_version_6(self):
+        with TemporaryDirectory() as tmp_dir:
+            _profile, path = self._load(tmp_dir, self._v5_profile({"reset_game": "r"}))
+            stored = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(stored["version"], 6)
+            self.assertEqual(PROFILE_VERSION, 6)
+            self.assertEqual(
+                stored["devices"]["keyboard"]["bindings"]["reset_game"], "f10"
+            )
+
+    def test_a_key_the_user_picked_stays(self):
+        with TemporaryDirectory() as tmp_dir:
+            profile, _path = self._load(
+                tmp_dir, self._v5_profile({"reset_game": "backspace"})
+            )
+            self.assertEqual(self._keyboard(profile)["reset_game"], "backspace")
+
+    def test_a_released_reset_stays_released(self):
+        with TemporaryDirectory() as tmp_dir:
+            profile, _path = self._load(tmp_dir, self._v5_profile({"reset_game": ""}))
+            self.assertEqual(self._keyboard(profile)["reset_game"], "")
+
+    def test_r_stays_when_f10_already_does_something_else(self):
+        # No modifier on a keyboard: both actions would fire on one key.
+        with TemporaryDirectory() as tmp_dir:
+            profile, _path = self._load(
+                tmp_dir,
+                self._v5_profile({"reset_game": "r", "audio_mute": "F10", "turbo": None}),
+            )
+            bindings = self._keyboard(profile)
+            self.assertEqual(bindings["reset_game"], "r")
+            self.assertEqual(bindings["audio_mute"], "f10")
+
+    def test_the_pad_is_not_touched(self):
+        with TemporaryDirectory() as tmp_dir:
+            profile, _path = self._load(tmp_dir, self._v5_profile({"reset_game": "r"}))
+            pad = profile["devices"]["gamepad_p1"]["bindings"]
+            self.assertNotEqual(pad.get("reset_game", ""), "f10")
+
+    def test_choosing_r_again_sticks(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager = InputProfileManager(tmp_dir)
+            profile = manager.load_profile("SFC")
+            self.assertEqual(self._keyboard(profile)["reset_game"], "f10")
+            profile["devices"]["keyboard"]["bindings"]["reset_game"] = "r"
+            manager.save_profile("SFC", profile)
+            again = InputProfileManager(tmp_dir).load_profile("SFC")
+            self.assertEqual(self._keyboard(again)["reset_game"], "r")
+
+    def test_bindings_that_are_not_a_mapping_are_tolerated(self):
+        self.assertEqual(apply_v6_keyboard_defaults(None, {"reset_game": "f10"}), {})
 
 
 class UnreachableGamepadButtonMigrationTests(unittest.TestCase):

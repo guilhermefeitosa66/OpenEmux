@@ -12,7 +12,7 @@ from openemux.core.input_actions import (
 )
 from openemux.core.systems import resolve_system_id
 
-PROFILE_VERSION = 5
+PROFILE_VERSION = 6
 
 #: Lowest pad button index that no common controller exposes. An Xbox-style
 #: pad stops at 10, so anything from here up can never be pressed.
@@ -208,6 +208,40 @@ V5_KEYBOARD_ACTIONS = (
 )
 
 
+#: Keyboard defaults changed in profile version 6, and the value each one
+#: replaces: the previous default, which nobody can tell apart from a choice
+#: (issue 1106). Reset moved off `r`, a slip away from the shoulder keys, and
+#: RetroArch restarts the game the moment it fires.
+V6_KEYBOARD_DEFAULTS = {"reset_game": ("r",)}
+
+
+def apply_v6_keyboard_defaults(bindings, defaults):
+    """Move the version-6 keyboard defaults off their old keys.
+
+    Only a value that is still the old default changes, so a key the user
+    picked (or a binding they released) stays. A keyboard has no hotkey
+    modifier, so the new key is taken only while no other action holds it:
+    two actions on one key would both fire.
+    """
+    if not isinstance(bindings, dict):
+        bindings = {}
+    updated = dict(bindings)
+    for action, replaceable in V6_KEYBOARD_DEFAULTS.items():
+        new_value = defaults.get(action, "")
+        current = str(updated.get(action, "")).strip().lower()
+        if current not in replaceable:
+            continue
+        taken = {
+            str(value).strip().lower()
+            for other, value in updated.items()
+            if other != action and value is not None
+        }
+        if new_value in taken:
+            continue
+        updated[action] = new_value
+    return updated
+
+
 def apply_v5_keyboard_defaults(bindings, defaults):
     """Fill the version-5 keyboard bindings that are still unset."""
     if not isinstance(bindings, dict):
@@ -346,6 +380,8 @@ class InputProfileManager:
                 bindings = apply_v4_keyboard_defaults(bindings, keyboard_defaults)
             if loaded_version < 5 and default_device["type"] == "keyboard":
                 bindings = apply_v5_keyboard_defaults(bindings, keyboard_defaults)
+            if loaded_version < 6 and default_device["type"] == "keyboard":
+                bindings = apply_v6_keyboard_defaults(bindings, keyboard_defaults)
             default_device["bindings"] = normalize_bindings(bindings, default_device["type"], console=system_id)
             if device_id in EXTRA_PORT_DEVICE_IDS:
                 default_device["enabled"] = bool(loaded_device.get("enabled", False))
