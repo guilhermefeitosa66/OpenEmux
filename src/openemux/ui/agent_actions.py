@@ -46,7 +46,7 @@ from openemux.core.mcp.launch import package_kind
 from openemux.core.mcp.theme_reference import agent_keys
 from openemux.core.rom_importer import collect_ambiguous_extensions
 from openemux.core.scraper import COVER_ART, LABEL_ART, SUPPORTED_COVER_EXTS
-from openemux.core.systems import SYSTEM_IDS, get_system_display_name
+from openemux.core.systems import SYSTEM_IDS, get_system_display_name, resolve_system_id
 from openemux.core.theme import READY_MADE, THEMES, THEME_SYSTEM
 from openemux.ui.scopes import (
     ALL_CONSOLES_ID,
@@ -111,8 +111,29 @@ class AgentActions:
             for candidate in library.values():
                 if str(candidate["path"]) == game:
                     return candidate
+            rom = self._resolve_by_console_id(game, library)
+        if rom is None:
             raise AgentError(f"No game {game!r} in the library. Use list_games to find it.")
         return rom
+
+    def _resolve_by_console_id(self, game, library):
+        """``SFC/Game.sfc`` after the folder was renamed to ``snes`` (issue 1147).
+
+        Ids an agent kept from before a rename name the console id as the
+        folder; tried against every folder of that console.
+        """
+        parts = PurePosixPath(str(game).replace("\\", "/")).parts
+        if len(parts) < 2:
+            return None
+        console = resolve_system_id(parts[0])
+        if console not in SYSTEM_IDS:
+            return None
+        rest = PurePosixPath(*parts[1:]).as_posix()
+        for folder in self.config.library_layout().entries_for(console):
+            rom = library.get(f"{folder.name}/{rest}")
+            if rom is not None:
+                return rom
+        return None
 
     def resolve_many(self, games):
         library = self.library()

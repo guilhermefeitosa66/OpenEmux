@@ -796,12 +796,12 @@ back to `/Applications/RetroArch.app`; the release build sets
 - **A beta**, tested by the community: nobody on the project has a Mac to run
   it on. Every release says so (`release/macos-beta-section.md`).
 - **Two architectures**, each built natively on its own runner:
-  `macos-arm64` on `macos-14` and `macos-x86_64` on `macos-15-intel`. The
+  `macos-arm64` on `macos-15` and `macos-x86_64` on `macos-15-intel`. The
   RetroArch inside is the same universal bundle in both. The Intel build is
   untested by anyone so far.
 - **Oldest macOS** is the one the Homebrew bottles were built for, so it is the
-  runner's: macOS 14 for Apple Silicon, macOS 15 for Intel (`macos-13`, the
-  last older Intel image, is retired). A local build carries this Mac's
+  runner's: macOS 15 for both (`macos-14` and `macos-13`, the older
+  Apple Silicon and Intel images, are retired). A local build carries this Mac's
   version as its minimum and is for testing.
 - **Unsigned** apart from the ad-hoc signature Apple Silicon requires. Without
   a Developer ID and notarization, Gatekeeper refuses the first open; users

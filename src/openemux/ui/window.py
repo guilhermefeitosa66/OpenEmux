@@ -96,6 +96,7 @@ from openemux.core.gamepad_backend import make_navigator
 from openemux.ui.cartridge_color_dialog import open_cartridge_color_dialog
 from openemux.ui.grid import RomGrid
 from openemux.ui.game_session import GameSession
+from openemux.ui.console_folders import ConsoleFolderActions
 from openemux.ui.import_flow import ImportFlow
 from openemux.ui.open_files import OpenFilesFlow
 from openemux.ui.log_panel import BugReportDialog, LogPanel
@@ -248,6 +249,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # scans running or queued now have refreshed it (run_after_rescan).
         self._after_rescan = []
         self.imports = ImportFlow(self)
+        # Renaming, merging and assigning console folders (issue 1147).
+        self.folder_actions = ConsoleFolderActions(self)
         # A ROM double-clicked in the file manager (OpenEmuxApplication.do_open).
         self.open_files = OpenFilesFlow(self)
         # Callbacks that re-apply translated text, registered where each
@@ -4004,6 +4007,22 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         GLib.idle_add(_focus_entry)
 
+    def repath_rom_everywhere(self, console, old_path, new_path):
+        """Point every store keyed by ROM path at the ROM's new path.
+
+        After a ROM rename, and for each game a console-folder rename or
+        merge moved (issue 1147).
+        """
+        self.playlist_manager.repath_rom(console, old_path, new_path)
+        self.play_history.repath(old_path, new_path)
+        self.config_manager.repath_rom_shader(old_path, new_path)
+        self.config_manager.repath_rom_core(old_path, new_path)
+        self.config_manager.repath_rom_cartridge_color(old_path, new_path)
+        self.collection_manager.repath_rom(old_path, new_path)
+        self.metadata.repath(old_path, new_path)
+        self.config_manager.cheats.repath(old_path, new_path)
+        self.achievements.repath(old_path, new_path)
+
     def _apply_rename(self, rom, new_name):
         """Rename ``rom`` and everything keyed on it; the renamed rom, or None
         when it failed (a toast says why)."""
@@ -4019,15 +4038,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # OSError: a read-only folder, a name the file system refuses.
             self._toast(self.t("toast.rom.rename_failed", error=str(exc)), timeout=6)
             return None
-        self.playlist_manager.repath_rom(rom["console"], rom["path"], renamed["path"])
-        self.play_history.repath(rom["path"], renamed["path"])
-        self.config_manager.repath_rom_shader(rom["path"], renamed["path"])
-        self.config_manager.repath_rom_core(rom["path"], renamed["path"])
-        self.config_manager.repath_rom_cartridge_color(rom["path"], renamed["path"])
-        self.collection_manager.repath_rom(rom["path"], renamed["path"])
-        self.metadata.repath(rom["path"], renamed["path"])
-        self.config_manager.cheats.repath(rom["path"], renamed["path"])
-        self.achievements.repath(rom["path"], renamed["path"])
+        self.repath_rom_everywhere(rom["console"], rom["path"], renamed["path"])
         self._toast(self.t("toast.rom.renamed", name=renamed["name"]))
         self._reload_current_page()
         return renamed
@@ -4332,6 +4343,12 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # What the library held before, so the games the scan finds can be
         # told apart and looked up (issue 1024).
         self.metadata.remember_library(self._library_roms())
+        # A folder rename a crash interrupted is finished before the scan
+        # reads the folders (issue 1147).
+        try:
+            self.folder_actions.recover()
+        except Exception:
+            logger.exception("folder op recovery failed")
         self._rescan_all_consoles(show_toast=False, only_changed=True)
 
     def _show_sync_covers_dialog(self):

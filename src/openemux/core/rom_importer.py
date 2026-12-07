@@ -18,6 +18,7 @@ from openemux.core.archives import (
     is_archive,
     loads_archives_natively,
 )
+from openemux.core import library_layout
 from openemux.core.arcade import ARCADE, is_arcade, is_bios_set, is_known_set
 from openemux.core.dir_walk import walk_files
 from openemux.core.systems import SYSTEM_IDS, get_supported_extensions
@@ -250,8 +251,9 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
             continue
 
         try:
-            target_dir = roms_dir / console
-            target_dir.mkdir(parents=True, exist_ok=True)
+            # The console's primary folder, made now if this is its first
+            # game (issue 1147): whatever the user named it.
+            target_dir = library_layout.ensure_console_dir(roms_dir, console)
 
             # Cores that need a real file on disk cannot read a ROM out of an
             # archive, so unpack rather than copying the container across.

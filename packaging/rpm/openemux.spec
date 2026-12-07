@@ -193,6 +193,11 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Mon Dec 07 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.27.0-1
+- Save States and Screenshots pages
+- Five new ready-made themes with light variants, sharp backgrounds at any size and a fade between themes
+- Game Boy games in color, open a ROM from the file manager, Play together from each game
+
 * Fri Dec 04 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.26.0-1
 - One Game details window with tabs, a display title, a rating and a 3D box
 - Game metadata, ScreenScraper lookup, bulk editing and the Table view

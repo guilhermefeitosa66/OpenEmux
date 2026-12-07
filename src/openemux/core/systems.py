@@ -304,6 +304,50 @@ LEGACY_ID_MAP = {
     "GBA": "GBA",
 }
 
+#: Folder names other frontends and handhelds give each console (issue 1147):
+#: EmulationStation/ES-DE, Batocera, RetroArch's playlist names, Onion and
+#: muOS, plus the plain display names. Written already normalised (see
+#: ``library_layout.normalize_folder_name``: casefolded, with spaces, dashes,
+#: underscores, dots and apostrophes dropped), so ``Super Nintendo``,
+#: ``super_nintendo`` and ``SUPERNINTENDO`` are one entry. These match folders
+#: on disk only; ``resolve_system_id`` keeps reading id strings as it always
+#: did. Names that mean several consoles (``nintendo``, ``sega``, ``atari``,
+#: ``ngc``) are left out on purpose: a folder called that is assigned by hand.
+FOLDER_ALIASES = {
+    "A2600": ("atari2600", "2600", "a2600"),
+    "A5200": ("atari5200", "5200", "a5200"),
+    "A7800": ("atari7800", "7800", "a7800"),
+    "LYNX": ("lynx", "atarilynx"),
+    "CV": ("cv", "colecovision", "coleco"),
+    "FDS": ("fds", "famicomdisksystem", "familycomputerdisksystem"),
+    "FC": ("fc", "nes", "famicom", "nintendoentertainmentsystem", "familycomputer"),
+    "GB": ("gb", "gameboy", "nintendogameboy"),
+    "GBC": ("gbc", "gameboycolor", "nintendogameboycolor"),
+    "GBA": ("gba", "gameboyadvance", "nintendogameboyadvance"),
+    "GG": ("gg", "gamegear", "segagamegear"),
+    "INTV": ("intv", "intellivision", "mattelintellivision"),
+    "NGP": ("ngp", "ngpc", "neogeopocket", "neogeopocketcolor"),
+    "N64": ("n64", "nintendo64"),
+    "NDS": ("nds", "nintendods"),
+    "GC": ("gc", "gamecube", "nintendogamecube"),
+    "O2": ("o2", "odyssey2", "magnavoxodyssey2", "videopac", "philipsvideopac"),
+    "SG1000": ("sg1000", "segasg1000"),
+    "S32X": ("s32x", "32x", "sega32x"),
+    "MCD": ("mcd", "segacd", "megacd", "segamegacd"),
+    "MD": ("md", "genesis", "megadrive", "segagenesis", "segamegadrive"),
+    "SMS": ("sms", "mastersystem", "segamastersystem"),
+    "SATURN": ("saturn", "segasaturn"),
+    "PS": ("ps", "ps1", "psx", "psone", "playstation", "sonyplaystation"),
+    "PSP": ("psp", "playstationportable", "sonyplaystationportable"),
+    "SFC": ("sfc", "snes", "supernintendo", "supernes", "superfamicom", "nintendosnes", "snessfc"),
+    "PCE": ("pce", "pcengine", "tg16", "turbografx", "turbografx16", "necpcengine"),
+    "PCECD": ("pcecd", "pcenginecd", "tgcd", "turbografxcd", "turbografx16cd"),
+    "VECTREX": ("vectrex", "gcevectrex"),
+    "VB": ("vb", "virtualboy", "nintendovirtualboy"),
+    "WS": ("ws", "wsc", "wonderswan", "wonderswancolor", "bandaiwonderswan"),
+    "ARCADE": ("arcade", "fbneo", "finalburnneo", "fba", "finalburnalpha"),
+}
+
 ALIAS_TO_ID = {}
 for system in SYSTEMS:
     ALIAS_TO_ID[system["id"].upper()] = system["id"]

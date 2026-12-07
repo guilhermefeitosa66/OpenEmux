@@ -302,6 +302,15 @@ sets are imported whole and keep their names, BIOS sets recognized, set titles f
 libretro-database, and FinalBurn Neo offered for download in "Cores" with its non-commercial
 license said, never fetched by itself.
 
+### laurorual ([@laurorual](https://github.com/laurorual))
+
+Moved a muOS library from an R36S handheld into OpenEmux and reported what got in the way
+(issue 1147): folders named the way other frontends name them (`SNES`) were ignored, and the app
+filled the ROMs folder with empty folders for every console. Console folders are now recognised
+by their common names or by the files inside, created only when something goes in them, and can
+be renamed, merged and cleaned up from Settings. On Android the library no longer fills a fresh
+install with empty folders for all 33 consoles (issue 1152).
+
 ## How contributions are credited
 
 - **Reporting an issue counts.** If your report or suggestion leads to a change,

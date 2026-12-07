@@ -5505,7 +5505,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   folder), then open "Settings" → "BIOS" and launch a game that needs a BIOS.
 - **Expected:** The page lists every console with its files reported missing, and the pre-launch
   check says which BIOS is missing. Both used to `mkdir` the directory unguarded on a path they
-  only ever read, so both raised `OSError`.
+  only ever read, so both raised `OSError`. Since issue 1147 neither creates the folder at all.
 - **Check:** suite file `tests/test_robustness_gaps.py` (`UnwritableBiosDirTests`).
 
 ### RT-182 — Choosing an unwritable ROMs folder is reported, not a crash
@@ -5515,10 +5515,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person: in "Settings" → "ROMs", pick a folder on a read-only disk.
 - **Expected:** A toast says the folder was set but could not be laid out. The layout call used to
   create 93 directories with nothing caught, and the exception escaped into the GTK main loop from
-  the folder-change handler, taking the rest of it down mid-way. (It also built the same 93
-  directories twice; once, after the migration, is enough.)
+  the folder-change handler, taking the rest of it down mid-way. Since issue 1147 it creates only
+  the ROMs folder itself: no console folder is made until a game goes in (RT-1569).
 - **Check:** suite file `tests/test_robustness_gaps.py` (`EnsureRomDirectoriesTests`), including
-  `test_the_console_directories_are_created_once_not_twice`.
+  `test_no_console_directory_is_created`.
 
 ### RT-183 — An unreadable states subdirectory does not break the states menu
 - **Area:** Robustness
@@ -15715,10 +15715,407 @@ engine's mute state, whatever muted the game.
   starts with sound and the tile shows "Mute".
 - **Check:** human only.
 
+## Android — Desktop parity (issue 1146)
+
+The Android app catching up with the desktop's work of issues 983 to 1142 (openemux-android,
+`pkg/android/openemux`): the ready-made themes, System mode's light and dark themes and the
+background picture; Game details in tabs (display title, rating, 3D box, Info, Artwork, File,
+Personal, ROM hack, rename from metadata, ScreenScraper Look Up); any cartridge colour, saved
+colours and palettes, per game, per console and for a selection; the Accounts page; the Save States
+and Screenshots pages; a ROM opened from a file manager landing on its details; Game Boy colours;
+Sega Dreamcast and Arcade. The runner has no Android device, so these are `MANUAL`; the logic is in
+openemux-android's `GameInfoTest`, `RomNamingTest`, `MetadataLookupTest`, `CartColorsTest`,
+`GameDetailTabsTest`, `CapturesTest`, `OpenedGameTest`, `ArcadeNamesTest`, `ConsoleOptionsTest`,
+`RomIntakeTest`, `SetupTest` and `StringsMetadataTest`. `$PKG` is `com.openemux.mobile`.
+
+### RT-1542 — The fifteen ready-made themes are offered, with their pictures
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** The Android app, locale English.
+- **Steps:**
+  1. Open "Settings" › "Theme" and look at the ready-made themes.
+  2. Pick "Everforest", then "Rosé Pine", then "Tokyo Night", returning to the library after each.
+- **Expected:** 1: Dracula, Everforest, Everforest Light, Gruvbox, Gruvbox Light, Kitty, Neon, Nord,
+  Nord Light, Pastel, Rosé Pine, Rosé Pine Dawn, Solarized, Solarized Light and Tokyo Night are
+  listed (fifteen). 2: each one recolours the app with a short fade, and its picture shows sharp and
+  uncropped behind the library.
+- **Check:** human only.
+
+### RT-1543 — System mode follows the phone with a chosen light and dark theme
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** RT-1542's app.
+- **Steps:**
+  1. In "Theme", choose "System"; set "Light theme" to "Nord Light" and "Dark theme" to
+     "Gruvbox".
+  2. Switch the phone between light and dark mode (quick settings), back to the app each time.
+- **Expected:** 1: both slots show the chosen theme, each with its description ("Shown when the
+  phone is in light mode" / "...dark mode"). 2: the app wears Nord Light in light mode and Gruvbox
+  in dark mode, with no restart.
+- **Check:** human only.
+
+### RT-1544 — The background picture can be turned off and dimmed
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A theme with a picture (Everforest).
+- **Steps:**
+  1. In "Theme" › "Background", turn "Background picture" off, then on; move "Strength" to its
+     lowest and highest.
+- **Expected:** Off, the library shows the theme's plain colour; on, the picture comes back; the
+  strength changes how strongly it shows. The choice survives an app restart.
+- **Check:** human only.
+- **Restore:** Turn the picture back on.
+
+### RT-1545 — Game details has five tabs
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A library with a cartridge game (Game Boy Advance) and a disc game (PlayStation)
+  with a cover.
+- **Steps:**
+  1. Open the cartridge game; tap each tab: "Summary", "Info", "Artwork", "File", "Personal".
+  2. Open the disc game's "Summary".
+  3. Repeat 1 in landscape, and on a tablet or a wide window where the library shows the game beside
+     the list.
+- **Expected:** 1: a bar with the console's name, the favourite and the share button stays on top
+  in every tab; Summary keeps Play/Continue, the save states, the achievements and the settings
+  rows (core, shader, artwork, controller skin, cheats); the other tabs show their own pages. 2: the
+  cover is drawn as a box turned a little, with a dark spine on its left. 3: the tabs are there in
+  every layout and nothing overlaps.
+- **Check:** human only.
+
+### RT-1546 — The display title changes what the library shows, never the file
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A game `Contra (USA).nes`; in "File", "Rename the file when saving" off.
+- **Steps:**
+  1. In "Info", type "Contra" in "Title" and tap "Save".
+  2. Go back to the library; search "contra"; open "File".
+  3. Clear "Title" and save.
+- **Expected:** 1: under an empty title the field said `Empty: the library shows "Contra (USA)".`;
+  after saving, the top bar says "Contra". 2: the library and the search show "Contra"; "File name"
+  is still `Contra (USA).nes`. 3: the library shows "Contra (USA)" again.
+- **Check:** human only; `GameInfoTest.theFieldsAreTheDesktopsInItsOrder`.
+
+### RT-1547 — Stars rate a game at once, and the same star clears it
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** An unrated game.
+- **Steps:**
+  1. On "Summary", tap the fourth star.
+  2. Open "Personal"; tap "Clear"; then tap the second star there and tap it again.
+  3. Switch the library to "Table" and add the "Rating" field.
+- **Expected:** 1: four stars fill at once, with no Save. 2: the Personal tab showed the same four
+  stars; "Clear" empties them; the second star sets two and tapping it again clears the rating.
+  3: the Table row shows the rating as stars ("★★☆☆☆"), or a dash when unrated.
+- **Check:** human only; `GameDetailTabsTest.tappingTheSameStarClears`.
+
+### RT-1548 — The ROM hack switch shows the hack's fields
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A game with no hack field filled.
+- **Steps:**
+  1. Open "Info"; look at "ROM hack".
+  2. Turn it on; fill "Hack author"; "Save"; leave and open "Info" again.
+- **Expected:** 1: a switch, off, saying "Author, hack version, base game", and no hack fields.
+  2: "Hack author", "Hack version", "Base game" and "Base ROM version" appear in that order; after
+  reopening the switch is on and the value is there.
+- **Check:** human only; `GameInfoTest.aHackIsTheFlagOrAHackField`.
+
+### RT-1549 — Look Up fills only the empty fields, never the title
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** ScreenScraper on in "Settings" › "Artwork providers"; a well-known No-Intro ROM
+  (a Game Boy Advance game); its "Developer" typed by hand as "Mine".
+- **Steps:**
+  1. In "Info", tap "Look Up".
+  2. Tap "Revert".
+  3. Turn ScreenScraper off in "Artwork providers" and tap "Look Up" again.
+- **Expected:** 1: the button reads "Looking up…", then the empty fields (genre, publisher, release
+  date, region...) fill and the note says "Filled the empty fields from ScreenScraper. Save to keep
+  them."; "Developer" is still "Mine" and "Title" is untouched. 2: the form goes back to what was
+  saved. 3: nothing is asked of the network and the note says to turn on ScreenScraper.
+- **Check:** human only; `MetadataLookupTest`.
+- **Restore:** Turn ScreenScraper back on.
+
+### RT-1550 — Rename from metadata, and the rename when saving
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A game `Contra (USA).nes` with "Region" set to "Japan" in "Info".
+- **Steps:**
+  1. Open "File"; look at "Rename from metadata"; tap it.
+  2. Confirm the rename.
+  3. Turn "Rename the file when saving" on; in "Info" set "Title" to "Contra" and "Version" to
+     "Rev 1"; "Save".
+- **Expected:** 1: its subtitle reads `Contra (Japan)` and the rename sheet opens on that name.
+  2: "File name" reads `Contra (Japan).nes`; saves and states followed. 3: the file becomes
+  `Contra (Japan) (Rev 1).nes`. On an Arcade game the File tab offers no rename and says why.
+- **Check:** human only; `RomNamingTest`, `GameDetailTabsTest.theNameFromMetadata`.
+- **Restore:** Rename the file back.
+
+### RT-1551 — The File tab says what the file is
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** Any game.
+- **Steps:**
+  1. Open "File".
+- **Expected:** "File name", "Folder", "Size", "CRC32" and "MD5" ("Reading…" for a moment on a
+  big disc image), then the export/import card and "Remove from library" at the end.
+- **Check:** human only; compare with `crc32` / `md5sum` of the file on a computer.
+
+### RT-1552 — The Artwork tab opens each change on the right art
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A cartridge game with a cover and a label.
+- **Steps:**
+  1. Open "Artwork". Tap "Choose image…" under "Cover", go back; tap "Adjust…" under "Cartridge",
+     go back; tap "Pick another match…" under "Cartridge".
+- **Expected:** The tab shows the cover and the cartridge side by side on a wide screen, one above
+  the other on a phone, each with its rows. Each row opens the artwork manager on that tab and on
+  that art (the cover's import, the label's editor, the label's search).
+- **Check:** human only.
+
+### RT-1553 — Any cartridge colour by hex, saved for next time
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A Super Nintendo game.
+- **Steps:**
+  1. In "Artwork", tap the "Cartridge color" row; under "Any color" type `1E90FF` and tap "Apply".
+  2. Close the sheet; reopen it and pick the "Saved" palette.
+  3. Pick "Nord", then "Shells" and "Red"; then "Use default".
+- **Expected:** 1: the preview and the game's cartridge turn that blue, shaded like the named
+  shells; the row says `#1E90FF`. 2: the blue is in "Saved" (at most eight colours, newest first).
+  3: Nord's colours apply the same way; "Red" uses the red shell; "Use default" puts the console's
+  colour back and the row says "(default)".
+- **Check:** human only; `CartColorsTest`.
+
+### RT-1554 — One colour for a selection of games, and for a console
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** Three cartridge games and one disc game.
+- **Steps:**
+  1. Long-press to select the four; tap the palette button in the selection bar; pick "Pastel"'s
+     first colour.
+  2. In the console's settings, open "Cartridge color" and type a hex.
+- **Expected:** 1: the sheet's title says "Cartridge color for 3 games"; the three cartridges take
+  the colour, the disc game is untouched. 2: every game of that console without a colour of its
+  own takes it.
+- **Check:** human only.
+- **Restore:** "Use default" on both.
+
+### RT-1555 — Share nearby carries a hex cartridge colour
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** RT-1553's game with `#1e90ff`; the desktop app on the same network.
+- **Steps:**
+  1. Share the game to the desktop; then share a desktop game with a custom colour to the phone.
+- **Expected:** Both arrive with their hex colour.
+- **Check:** human only.
+
+### RT-1556 — Settings has an Accounts page for RetroAchievements and ScreenScraper
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** None.
+- **Steps:**
+  1. Open "Settings"; look for the account rows; open "Accounts".
+  2. Open "Settings" › "Artwork providers".
+- **Expected:** 1: an "Accounts" section replaces "Achievements"; the page has RetroAchievements
+  (sign in, achievements, hardcore) and then ScreenScraper's account. 2: the providers page keeps
+  the provider switches and has a row that opens "Accounts" for the ScreenScraper account.
+- **Check:** human only.
+
+### RT-1557 — The Save States page lists every game's states
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** States saved in two games.
+- **Steps:**
+  1. Open "Settings" › "Save States".
+  2. Tap a state; choose "Play from this state"; quit the game.
+  3. Tap a state; "Game details"; back; tap it again and "Delete…", confirm.
+- **Expected:** 1: states grouped by game, newest first, with their thumbnails; a switch to
+  "Screenshots" at the top. 2: the game starts from that state. 3: details opens on the game; the
+  state is gone from the page and from the game's details.
+- **Check:** human only; `CapturesTest`.
+
+### RT-1558 — The Screenshots page shares and deletes
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** Two screenshots taken from a game's pause menu.
+- **Steps:**
+  1. Open "Settings" › "Screenshots"; tap a picture; "Share".
+  2. Tap the other; "Delete screenshot"; confirm.
+- **Expected:** 1: grouped by game; the share sheet offers the PNG. 2: "Delete this screenshot?"
+  asks first; the picture is gone.
+- **Check:** human only.
+
+### RT-1559 — A ROM opened from a file manager lands on its details
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A `.gba` file in Downloads that the library does not have.
+- **Steps:**
+  1. In the phone's file manager, open the file with OpenEmux.
+- **Expected:** The import runs and, when it ends, the game's details open, with "Play" one tap
+  away. Opening several files at once lands on the library, as before.
+- **Check:** human only; `OpenedGameTest`.
+
+### RT-1560 — Game Boy games in colour
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** An original Game Boy game; the Gambatte core.
+- **Steps:**
+  1. In "Settings" › Game Boy, set "Colors" to "Game Boy Color"; play the game.
+  2. Set it to "Off" and play again.
+- **Expected:** 1: the game shows in colour. 2: back to the green-grey. The row says "With Gambatte
+  only".
+- **Check:** human only; `ConsoleOptionsTest`.
+
+### RT-1561 — Sega Dreamcast games import and play
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A Dreamcast `.chd` or `.gdi` (with its tracks) you own; `dc_boot.bin` if you
+  have it.
+- **Steps:**
+  1. Import the game and the BIOS; play it.
+  2. In "Settings" › Sega Dreamcast, turn "Threaded rendering" off and play again.
+- **Expected:** 1: the game lands under "Sega Dreamcast" with its tracks, the BIOS is recognised
+  and Flycast runs it with the Dreamcast skin. 2: it still runs; save states are reliable.
+- **Check:** human only; `RomIntakeTest`, `BiosImportTest`.
+
+### RT-1562 — Arcade: FinalBurn Neo is downloaded only on request
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install (first boot done); an arcade set you own, such as a `.zip`
+  FinalBurn Neo knows.
+- **Steps:**
+  1. Import the set; try to play it.
+  2. Open "Settings" › Arcade; read the card; tap "Download FinalBurn Neo"; play the game again.
+- **Expected:** 1: the game lands under "Arcade" with its real name (not the zip's short name),
+  and Play says the core is not downloaded yet. 2: the card says FinalBurn Neo is not part of
+  OpenEmux and its licence allows non-commercial use only; the download shows its progress; the
+  game then plays. First boot never downloaded it.
+- **Check:** human only; `SetupTest`, `ArcadeNamesTest`.
+
+### RT-1563 — Arcade sets keep their file names and BIOS sets stay hidden
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** RT-1562's game and `neogeo.zip`.
+- **Steps:**
+  1. Import `neogeo.zip`; look at the Arcade shelf.
+  2. Try to rename the arcade game; receive one from another phone that already has it.
+- **Expected:** 1: `neogeo.zip` is in the Arcade folder but not listed. 2: rename is refused with
+  "An arcade game keeps its file name..."; Share nearby offers no "Keep both" for it.
+- **Check:** human only; `RomRenameTest`.
+
+
+## Android — Console folders made on demand (issue 1152)
+
+The library scan no longer makes `roms/<ID>` for every console
+([openemux-android](https://github.com/guilhermefeitosa66/openemux-android), `data/Library.kt`):
+a console's folder appears when something is put in it (an import, a game received through Share
+nearby, a backup restored), and the states, saves and play-time folders when a game is launched.
+A missing console folder is a console with no games; a `roms/` folder that cannot be listed still
+leaves the shelf as it was (issue 608). `$PKG` is `com.openemux.mobile`; the folders are
+under `/sdcard/Android/data/$PKG/files/`. The scan rules are unit-tested in `LibraryStartupTest`.
+
+### RT-1564 — A fresh install has no console folders
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** The app not installed (`adb uninstall $PKG`), then installed.
+- **Steps:**
+  1. Open the app, finish the first boot, close it.
+  2. `adb shell ls /sdcard/Android/data/$PKG/files/`, then `adb shell ls /sdcard/Android/data/$PKG/files/roms`.
+- **Expected:** 1: the library opens on the empty shelf. 2: there is no `roms` folder, or it is
+  empty; no `GBA`, `SFC`, `DC`, `ARCADE` or any other console folder.
+- **Check:** human only; `LibraryStartupTest.aFreshInstallIsAnEmptyLibraryAndGetsNoConsoleFolder`.
+
+### RT-1565 — Importing a game makes its console's folder, and only that one
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** RT-1564's install; a Game Boy Advance ROM on the phone.
+- **Steps:**
+  1. Settings › Import, pick the `.gba` file.
+  2. `adb shell ls /sdcard/Android/data/$PKG/files/roms`.
+- **Expected:** 1: the game is on the Game Boy Advance shelf. 2: only `GBA` is listed.
+- **Check:** human only; `RomIntakeTest`, `LibraryStartupTest.aScanCreatesNoFolderForAConsoleWithNoGames`.
+
+### RT-1566 — Play, save a state and import a battery save into missing folders
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** RT-1565's game, never played (no `states/GBA` or `saves/GBA`).
+- **Steps:**
+  1. Open the game's screen: no save states listed. Play it, save a state from the pause menu, quit.
+  2. Open the game's screen again.
+  3. In the game's details, import a battery save (`.srm`) for it.
+- **Expected:** 1: the game starts normally. 2: the state is listed with its picture;
+  `states/GBA` exists. 3: the save is installed and the next launch uses it.
+- **Check:** human only; `LibraryStartupTest.aGameWithNoStatesFolderHasNoStates`, `GameFilesTest`.
+
+### RT-1567 — Receiving a game through Share nearby makes its console's folder
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** Two phones on the same network; the receiving one has no folder for the
+  sent game's console.
+- **Steps:**
+  1. Send the game from the other phone and accept it.
+- **Expected:** The game is received and listed on its console's shelf; that console's folder
+  now exists under `roms/`.
+- **Check:** human only; `IncomingTransferTest`, `PlacementTest`.
+
+### RT-1568 — An install with the old empty folders keeps working
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** A version before issue 1152 installed and opened once (every console has an
+  empty `roms/<ID>`), with a few games.
+- **Steps:**
+  1. Update to this version over it and open the app.
+  2. `adb shell ls /sdcard/Android/data/$PKG/files/roms`.
+- **Expected:** 1: the same games on the same shelves. 2: the empty folders are still there;
+  nothing was removed.
+- **Check:** human only; `LibraryStartupTest.aScanCreatesNoFolderForAConsoleWithNoGames`.
+
 ## Retired
 
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
 the date.
+
+### RT-1291 — The Metadata sheet saves a game's fields
+- **Retired:** 2026-12-07 (issue 1146, Game details in tabs).
+- **Reason:** The Metadata sheet is gone: the fields are on the "Info" and "Personal" tabs of Game details; see RT-1545 to RT-1548.
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** The Android app with a few games; locale English.
+- **Steps:**
+  1. Open a game's details; look at the "Metadata" row.
+  2. Tap it; fill "Developer", "Region", "Version" and "Notes"; tap "Save".
+  3. Tap "Metadata" again.
+- **Expected:** 1: the row says "Empty". 2: the sheet closes and the row says "4 fields". 3: the
+  four values are there; the sheet shows the sections Game, Release, ROM hack and Notes.
+- **Check:** human only; `GameInfoTest.theFieldsAreSavedInMetaJsonAndReadBack`.
+
+### RT-1292 — The ROM hack section folds while it is empty
+- **Retired:** 2026-12-07 (issue 1146, Game details in tabs).
+- **Reason:** The folded ROM hack row became a switch on the "Info" tab; see RT-1548.
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** A game with no ROM hack field filled.
+- **Steps:**
+  1. Open its "Metadata"; look at "ROM hack".
+  2. Tap "ROM hack"; fill "Base game"; "Save"; open "Metadata" again.
+- **Expected:** 1: "ROM hack" is one folded row. 2: it opens with "Base game", "Hack author",
+  "Hack version" and "Base ROM version"; reopened, the section is already open with the value.
+- **Check:** human only.
+
+### RT-1293 — The title in the sheet renames the game
+- **Retired:** 2026-12-07 (issue 1146, Game details in tabs).
+- **Reason:** The title is a display title now and never renames the file; renaming is on the "File" tab; see RT-1546 and RT-1550.
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** RT-1291's game, and a second game of the same console.
+- **Steps:**
+  1. In its "Metadata", change "Title" and "Save".
+  2. Open "Metadata" again; type the second game's name in "Title".
+- **Expected:** 1: the game is renamed in the library and its details, its metadata still there.
+  2: the rename's "already exists" error shows under the title and "Save" is disabled.
+- **Check:** human only; `GameInfoTest.theFieldsFollowARenameAndGoWithARemoval`.
 
 ### RT-365 — The artwork manager opens on the current cover and says where it came from
 - **Retired:** 2026-12-06 (issue 1097, the artwork manager folded into the Artwork tab).
@@ -21551,45 +21948,11 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 
 Per-game metadata in the Android app (openemux-android, `pkg/android/openemux`, issue 1028), the
 counterpart of the desktop's (issue 1023): the same keys and limits (`data/GameInfo.kt`), kept as
-an `info` object in each game's entry of `files/meta.json`; a Metadata sheet from the game's details
-(`ui/MetadataSheet.kt`); the List view renamed Table, with up to two picked fields
+an `info` object in each game's entry of `files/meta.json`; edited on Game details' "Info" and
+"Personal" tabs since issue 1146 (`ui/GameDetailTabs.kt`); the List view renamed Table, with up to two picked fields
 (`ui/LibraryTable.kt`); search over the fields; `metadata.info` in Share nearby. The runner has no
 Android device, so these are `MANUAL` (the logic is in openemux-android's `GameInfoTest`,
 `LibraryTableTest`, `StringsMetadataTest`, `ManifestBuilderTest`, `IncomingTransferTest`).
-
-### RT-1291 — The Metadata sheet saves a game's fields
-- **Area:** Android — Game metadata
-- **Mode:** MANUAL
-- **Preconditions:** The Android app with a few games; locale English.
-- **Steps:**
-  1. Open a game's details; look at the "Metadata" row.
-  2. Tap it; fill "Developer", "Region", "Version" and "Notes"; tap "Save".
-  3. Tap "Metadata" again.
-- **Expected:** 1: the row says "Empty". 2: the sheet closes and the row says "4 fields". 3: the
-  four values are there; the sheet shows the sections Game, Release, ROM hack and Notes.
-- **Check:** human only; `GameInfoTest.theFieldsAreSavedInMetaJsonAndReadBack`.
-
-### RT-1292 — The ROM hack section folds while it is empty
-- **Area:** Android — Game metadata
-- **Mode:** MANUAL
-- **Preconditions:** A game with no ROM hack field filled.
-- **Steps:**
-  1. Open its "Metadata"; look at "ROM hack".
-  2. Tap "ROM hack"; fill "Base game"; "Save"; open "Metadata" again.
-- **Expected:** 1: "ROM hack" is one folded row. 2: it opens with "Base game", "Hack author",
-  "Hack version" and "Base ROM version"; reopened, the section is already open with the value.
-- **Check:** human only.
-
-### RT-1293 — The title in the sheet renames the game
-- **Area:** Android — Game metadata
-- **Mode:** MANUAL
-- **Preconditions:** RT-1291's game, and a second game of the same console.
-- **Steps:**
-  1. In its "Metadata", change "Title" and "Save".
-  2. Open "Metadata" again; type the second game's name in "Title".
-- **Expected:** 1: the game is renamed in the library and its details, its metadata still there.
-  2: the rename's "already exists" error shows under the title and "Save" is disabled.
-- **Check:** human only; `GameInfoTest.theFieldsFollowARenameAndGoWithARemoval`.
 
 ### RT-1294 — Table shows up to two picked fields
 - **Area:** Android — Game metadata
@@ -24265,6 +24628,154 @@ fixes it.
   (`test_a_file_opened_while_a_game_runs_does_not_raise_the_library`); the `RuntimeManager.launch`
   refusal is covered by `tests/test_runtime_manager.py`.
 
+## Console folders (issue 1147)
+
+### RT-1569 — A new ROMs folder gets no console folders until a game goes in
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: in "Settings" → "Library", choose an empty folder as the ROMs folder.
+  Look at it in the file manager. Import one `.sfc` game, then sync covers for it.
+- **Expected:** Choosing the folder creates no console folder at all. The import creates only
+  `SFC/`, without `covers/`, `labels/` or `bios/`; the cover sync then creates `SFC/covers/`.
+- **Check:** suite files `tests/test_robustness_gaps.py` (`EnsureRomDirectoriesTests`),
+  `tests/test_console_folder_paths.py` (`TheImporterTests`, `TheArtTests`).
+
+### RT-1570 — A muOS / ES-DE library is recognised as it is
+- **Area:** Console folders
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:** As a QA person: point the ROMs folder at a library with `SNES/`, `GBA/`, `Genesis/`,
+  `Random/` (holding only `.sfc` files) and `Discs/` (holding only `.cue`/`.bin`), then refresh.
+- **Expected:** The Super Nintendo games of `SNES/` and `Random/`, the Game Boy Advance games and
+  the Mega Drive games of `Genesis/` all show under their consoles. `Discs/` is not guessed.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python - <<'PY'
+  import tempfile, pathlib
+  from openemux.core.library_layout import LibraryLayout
+  root = pathlib.Path(tempfile.mkdtemp())
+  for name in ("SNES/a.sfc", "GBA/b.gba", "Genesis/c.md", "Random/d.sfc", "Discs/e.cue", "Discs/e.bin"):
+      (root / name).parent.mkdir(exist_ok=True); (root / name).write_bytes(b"x")
+  layout = LibraryLayout(root)
+  got = {e.name: (e.console, e.how) for e in layout.entries}
+  assert got == {"SNES": ("SFC", "alias"), "GBA": ("GBA", "id"), "Genesis": ("MD", "alias"),
+                 "Random": ("SFC", "detected")}, got
+  assert [e.name for e in layout.unassigned] == ["Discs"]
+  print("RT-1570 OK")
+  PY
+  ```
+
+### RT-1571 — An unassigned folder is assigned in Settings
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** a ROMs folder with a folder of `.cue`/`.bin` PlayStation discs named `Discs`.
+- **Steps:** Open "Settings" → "Library" → "Console Folders". Expand "Unassigned Folders". In the
+  `Discs` row choose "PlayStation".
+- **Expected:** The folder leaves "Unassigned Folders", a "PlayStation" row lists `Discs`, and the
+  discs show in the library under PlayStation. Choosing "Not a console folder" instead keeps it out
+  of the library and keeps it in the list with that choice shown.
+- **Check:** human only (logic: `tests/test_library_layout.py` `TheConfigManagerTests`,
+  `tests/test_console_folders.py` `TheGroupTests`).
+
+### RT-1572 — "Console Folders" lists each console with its folder names
+- **Area:** Console folders
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox library (its folders are named by id).
+- **Steps:**
+  1. Start the app (`make devbox-app`) and open "Settings" → "Library".
+  2. Scroll to "Console Folders" and capture it (`make devbox-shot OUT=$SCRATCH/RT-1572.png WIN=1`).
+- **Expected:** One row per console that has a folder, titled with the console's name and with the
+  folder name (`SFC`, `GBA`...) as subtitle, each with a "Folder actions" menu button; at the end a
+  "Remove Empty Folders…" row.
+- **Check:** the screenshot shows the group as described.
+
+### RT-1573 — Renaming a console folder moves it and everything follows
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** a Super Nintendo game in `SFC/` that is a favorite, in a collection, has play
+  time, a custom title, a per-game shader, a cover, a label and a battery save.
+- **Steps:** "Settings" → "Library" → "Console Folders" → "Super Nintendo" → "Folder actions" →
+  "Rename Folder…". Type `snes`, "Continue", then "Rename".
+- **Expected:** The dialog says "“SFC” will be renamed to “snes”" while typing, the confirmation
+  counts the games, covers, labels and saves. Afterwards the folder is `snes/` on disk and the game
+  keeps all of the above and launches. The toast "Moved to “snes”" offers "Undo".
+- **Check:** human only (logic: `tests/test_folder_ops.py` `MoveTests`,
+  `tests/test_console_folders.py` `RenameTests`).
+
+### RT-1574 — Merging never overwrites a file, and Undo puts both folders back
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** `SFC/` and `snes/` both hold games; one file name exists in both with
+  different content.
+- **Steps:** Rename `SFC` to `snes` ("Merge"), read the toast, then press "Undo".
+- **Expected:** The confirmation says the clashing file stays in `SFC`. After the merge the
+  clashing file is still in `SFC/` and `snes/` still has its own version; the toast says how many
+  files were left. "Undo" restores both folders as they were.
+- **Check:** human only (logic: `tests/test_folder_ops.py` `MoveTests.test_a_merge_never_overwrites`).
+
+### RT-1575 — A rename the app did not finish is finished at the next start
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: kill the app in the middle of a large folder merge, then start it.
+- **Expected:** The toast "A folder change interrupted last time was finished" shows, and every
+  file is in the target folder.
+- **Check:** suite files `tests/test_folder_ops.py` (`JournalTests`),
+  `tests/test_console_folders.py` (`RecoveryTests`).
+
+### RT-1576 — "Remove Empty Folders…" lists what goes and what stays
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** an install from before issue 1147, with the 93 empty folders; one console
+  folder with only orphan covers, one with a `notes.txt`.
+- **Steps:** "Settings" → "Library" → "Console Folders" → "Remove Empty Folders…".
+- **Expected:** The dialog lists the empty folders, then "These folders are kept:" with the
+  orphan-covers folder ("has artwork for games that are not here") and the one with the text file
+  ("has other files"). "Cancel" is the default. "Remove" sends the listed folders to the trash and
+  the toast says how many. With nothing to remove, the toast "No empty folders" shows instead.
+- **Check:** human only (logic: `tests/test_folder_ops.py` `EmptyFolderTests`).
+
+### RT-1577 — "Open folder" and "Import BIOS" work on a console with no folder
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** no `GBA/` folder in the ROMs folder.
+- **Steps:** As a QA person: right-click "Game Boy Advance" in the sidebar → "Open folder"; in
+  "Settings" → "BIOS" import a BIOS for a console with no folder.
+- **Expected:** The file manager opens the console's folder, created on the spot; the BIOS lands
+  in `<folder>/bios/`, created on the spot.
+- **Check:** suite files `tests/test_console_sidebar.py`
+  (`test_open_folder_opens_a_renamed_folder`), `tests/test_library_layout.py`
+  (`test_ensure_console_dir_makes_the_primary`).
+
+### RT-1578 — Share nearby lands a game in the receiver's own folder
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** two desktops; the sender keeps Super Nintendo in `snes/`, the receiver in
+  `SFC/`.
+- **Steps:** Send a game with its cover, label and battery save.
+- **Expected:** On the receiver it lands in `SFC/`, with its art in `SFC/covers/` and
+  `SFC/labels/`, and the save beside the game.
+- **Check:** human only (logic: `tests/test_console_folder_paths.py` `TheShareTests`).
+
+### RT-1579 — The sidebar tooltip names the console's real folders
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: hover a console whose games are in `SFC/` and `Super Nintendo/`.
+- **Expected:** The tooltip reads "Folder: SFC, Super Nintendo".
+- **Check:** suite file `tests/test_console_sidebar.py` (`test_the_tooltip_names_the_real_folders`).
+
+### RT-1580 — An AI agent's old game id still works after a rename
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: rename `SFC` to `snes`, then ask an agent to launch
+  `SFC/Chrono Trigger.sfc`.
+- **Expected:** The game is found; `list_games` names it `snes/Chrono Trigger.sfc` from then on.
+- **Check:** suite file `tests/test_agent_actions.py`
+  (`test_an_id_from_before_a_folder_rename_still_resolves`).
+
 ## Arcade games with FinalBurn Neo (issue 1142)
 
 One "Arcade" system for FinalBurn Neo ROM sets. A set is a zip FinalBurn Neo opens by its exact
@@ -24272,7 +24783,7 @@ name (`sf2.zip`), so OpenEmux never extracts, renames or rewrites it. FinalBurn 
 non-commercial use only: OpenEmux never bundles it and never downloads it unasked; the user picks it
 in "Settings" › "Cores".
 
-### RT-1542 — "Arcade" is a system, with the cabinet icon
+### RT-1581 — "Arcade" is a system, with the cabinet icon
 - **Area:** Arcade
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app running (`make devbox-app`).
@@ -24283,7 +24794,7 @@ in "Settings" › "Cores".
 - **Check:** the screenshot shows "Arcade" with the cabinet icon; `tests/test_systems.py`,
   `tests/test_console_icons.py`.
 
-### RT-1543 — FinalBurn Neo is never downloaded at first boot or by "download all cores"
+### RT-1582 — FinalBurn Neo is never downloaded at first boot or by "download all cores"
 - **Area:** Arcade
 - **Mode:** AUTO-SUITE
 - **Preconditions:** A fresh config, online.
@@ -24295,7 +24806,7 @@ in "Settings" › "Cores".
 - **Check:** `tests/test_first_boot.py` (`TheOptInCoreTests`), `tests/test_systems.py`
   (`TheOptInCoreTests`).
 
-### RT-1544 — "Cores" offers FinalBurn Neo with its license note, and choosing it downloads it
+### RT-1583 — "Cores" offers FinalBurn Neo with its license note, and choosing it downloads it
 - **Area:** Arcade
 - **Mode:** MANUAL
 - **Preconditions:** Online; no `fbneo_libretro` file in the cores folder.
@@ -24311,7 +24822,7 @@ in "Settings" › "Cores".
   `tests/test_bigpicture_settings.py`, `tests/test_window_extra_cores.py`.
 - **Restore:** delete the two `fbneo_libretro` files.
 
-### RT-1545 — Launching an arcade game without FinalBurn Neo explains where to get it
+### RT-1584 — Launching an arcade game without FinalBurn Neo explains where to get it
 - **Area:** Arcade
 - **Mode:** AUTO-SUITE
 - **Preconditions:** An arcade set in the library; no `fbneo_libretro` file in the cores folder.
@@ -24323,7 +24834,7 @@ in "Settings" › "Cores".
   "Settings" › "Cores". "Open Cores settings" opens Settings on the "Cores" page; "Cancel" closes it.
 - **Check:** `tests/test_game_session.py`, `tests/test_window_extra_cores.py`.
 
-### RT-1546 — Importing an arcade set keeps it whole and keeps its name
+### RT-1585 — Importing an arcade set keeps it whole and keeps its name
 - **Area:** Arcade
 - **Mode:** AUTO-SUITE
 - **Preconditions:** `sf2.zip` and `neogeo.zip` (any content) outside the library.
@@ -24337,7 +24848,7 @@ in "Settings" › "Cores".
 - **Check:** `tests/test_rom_importer.py` (`ArcadeImportTests`), `tests/test_scanner.py`
   (`ArcadeScanTests`), `tests/test_playlist_manager.py`, `tests/test_import_flow.py`.
 
-### RT-1547 — A zip holding one console ROM still goes to that console
+### RT-1586 — A zip holding one console ROM still goes to that console
 - **Area:** Arcade
 - **Mode:** AUTO-SUITE
 - **Preconditions:** `tetris.zip` holding only `Tetris.gb` (`tetris` is also an arcade set name).
@@ -24346,7 +24857,7 @@ in "Settings" › "Cores".
 - **Expected:** It is handled as a Game Boy game, as before this change, not as an arcade set.
 - **Check:** `tests/test_rom_importer.py` (`ArcadeImportTests`).
 
-### RT-1548 — An arcade game cannot be renamed
+### RT-1587 — An arcade game cannot be renamed
 - **Area:** Arcade
 - **Mode:** AUTO-SUITE
 - **Preconditions:** An arcade set in the library.
@@ -24359,7 +24870,7 @@ in "Settings" › "Cores".
 - **Check:** `tests/test_rom_actions.py` (`AnArcadeSetKeepsItsNameTests`), `tests/test_rom_context.py`,
   `tests/test_game_details.py`, `tests/test_bigpicture_details.py`, `tests/test_agent_actions.py`.
 
-### RT-1549 — Share nearby never keeps an arcade set beside another of its name
+### RT-1588 — Share nearby never keeps an arcade set beside another of its name
 - **Area:** Arcade
 - **Mode:** AUTO-SUITE
 - **Preconditions:** `roms/ARCADE/sf2.zip` on the receiving device; a different `sf2.zip` offered.

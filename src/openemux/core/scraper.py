@@ -13,7 +13,7 @@ import threading
 from pathlib import Path
 import shutil
 
-from openemux.core import cover_cache
+from openemux.core import cover_cache, library_layout
 
 SUPPORTED_COVER_EXTS = ("png", "jpg", "jpeg", "webp")
 
@@ -80,35 +80,67 @@ COVER_ART = "covers"
 LABEL_ART = "labels"
 
 
+def art_dirs(roms_dir: Path, console: str, kind: str = COVER_ART) -> list[Path]:
+    """Every ``kind`` folder of the console, the primary folder's first.
+
+    A console may live in several folders (issue 1147); its art is looked up
+    in all of them and written to the primary one. With no folder yet, the
+    primary's ``kind`` folder, which does not exist.
+    """
+    folders = library_layout.console_dirs(roms_dir, console) or [
+        library_layout.console_dir(roms_dir, console)
+    ]
+    return [folder / kind for folder in folders]
+
+
+def art_dir(roms_dir: Path, console: str, kind: str = COVER_ART) -> Path:
+    """Where new ``kind`` art of the console is written (not created)."""
+    return library_layout.console_dir(roms_dir, console) / kind
+
+
 def get_art_path_candidates(
     roms_dir: Path, console: str, rom_name: str, kind: str = COVER_ART
 ) -> list[Path]:
-    return [Path(roms_dir) / console / kind / f"{rom_name}.{ext}" for ext in SUPPORTED_COVER_EXTS]
+    return [
+        directory / f"{rom_name}.{ext}"
+        for directory in art_dirs(roms_dir, console, kind)
+        for ext in SUPPORTED_COVER_EXTS
+    ]
 
 
-#: One listing per artwork directory, keyed by ``(roms_dir, console, kind)``
-#: and stamped with the directory's mtime: ``{stem: path}`` (issue 907).
+#: One listing per artwork directory, keyed by the directory and stamped with
+#: its mtime: ``{stem: path}`` (issue 907).
 _ART_INDEX = {}
 _ART_INDEX_LOCK = threading.Lock()
 _EXT_RANK = {ext: rank for rank, ext in enumerate(SUPPORTED_COVER_EXTS)}
 
 
 def local_art_index(roms_dir: Path, console: str, kind: str = COVER_ART) -> dict:
-    """Every image in a console's ``kind`` directory, as ``{stem: path}``.
+    """Every image in a console's ``kind`` directories, as ``{stem: path}``.
 
-    Built with one ``scandir`` and kept until the directory's mtime moves --
-    adding, removing or renaming a file moves it, and the writers in this
-    module drop the listing themselves for the case where the change lands
-    inside one filesystem clock tick. Before this, every card bind probed up
-    to eight candidate names with ``exists()`` on the decode pool: a 3000-game
-    library was 24,000 syscalls per page build, each one a round trip on a
-    network home (issue 907).
+    Built with one ``scandir`` per directory and kept until the directory's
+    mtime moves -- adding, removing or renaming a file moves it, and the
+    writers in this module drop the listing themselves for the case where the
+    change lands inside one filesystem clock tick. Before this, every card
+    bind probed up to eight candidate names with ``exists()`` on the decode
+    pool: a 3000-game library was 24,000 syscalls per page build, each one a
+    round trip on a network home (issue 907).
 
     When several extensions exist for one stem, the first in
-    :data:`SUPPORTED_COVER_EXTS` wins, as the candidate order always did.
+    :data:`SUPPORTED_COVER_EXTS` wins, as the candidate order always did; when
+    several folders have one, the primary folder's wins.
     """
-    directory = Path(roms_dir) / console / kind
-    key = (str(roms_dir), console, kind)
+    directories = art_dirs(roms_dir, console, kind)
+    if len(directories) == 1:
+        return _directory_art_index(directories[0])
+    merged = {}
+    for directory in reversed(directories):
+        merged.update(_directory_art_index(directory))
+    return merged
+
+
+def _directory_art_index(directory: Path) -> dict:
+    key = str(directory)
     try:
         stamp = directory.stat().st_mtime_ns
     except OSError:
@@ -143,17 +175,20 @@ def local_art_index(roms_dir: Path, console: str, kind: str = COVER_ART) -> dict
 
 
 def forget_art_index(roms_dir: Path = None, console: str = None, kind: str = None):
-    """Drop the cached listings, all of them or one directory's.
+    """Drop the cached listings, all of them or one console's ``kind`` folders.
 
     For the writers that change a directory and look it up again right away:
     two writes inside one clock tick leave the directory's mtime where it
     was, so the stamp alone would keep serving the old listing.
     """
-    with _ART_INDEX_LOCK:
-        if roms_dir is None:
+    if roms_dir is None:
+        with _ART_INDEX_LOCK:
             _ART_INDEX.clear()
-            return
-        _ART_INDEX.pop((str(roms_dir), console, kind), None)
+        return
+    directories = art_dirs(roms_dir, console, kind)
+    with _ART_INDEX_LOCK:
+        for directory in directories:
+            _ART_INDEX.pop(str(directory), None)
 
 
 def find_local_art(
@@ -203,8 +238,7 @@ def save_local_art(
     if ext not in SUPPORTED_COVER_EXTS:
         raise ValueError(f"Unsupported cover extension: {source.suffix}")
 
-    target = Path(roms_dir) / console / kind / f"{rom_name}.{ext}"
-    target.parent.mkdir(parents=True, exist_ok=True)
+    target = library_layout.ensure_console_dir(roms_dir, console, kind) / f"{rom_name}.{ext}"
     # Copy first, clean up after -- the order cover_sync already uses. Removing
     # the old art up front meant a copy that failed (full disk, source gone,
     # permissions) left the ROM with no art at all, having had a perfectly

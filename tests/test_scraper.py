@@ -3,7 +3,7 @@ from unittest import mock
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from openemux.core import cover_cache
+from openemux.core import cover_cache, library_layout
 from openemux.core import scraper
 from openemux.core.scraper import (
     COVER_ART,
@@ -251,6 +251,9 @@ class TheArtworkIndexTests(unittest.TestCase):
             roms = Path(tmp_dir) / "roms"
             covers = self._covers(Path(tmp_dir))
             (covers / "Game.png").write_bytes(b"x")
+            # The ROM root's own listing (issue 1147) is read once too, and
+            # is not what this counts.
+            library_layout.layout_for(roms)
             with mock.patch.object(scraper.os, "scandir", wraps=scraper.os.scandir) as scan:
                 for _ in range(50):  # a page of cards
                     find_local_art(roms, "SFC", "Game")

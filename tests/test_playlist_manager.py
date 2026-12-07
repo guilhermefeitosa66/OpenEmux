@@ -19,6 +19,9 @@ class _DummyConfig:
     def get_roms_path(self):
         return self._roms_path
 
+    def refresh_library_layout(self):
+        return None
+
 
 class HasFavoritesTests(unittest.TestCase):
     """Whether anything is starred at all -- the sidebar row's condition (#382)."""

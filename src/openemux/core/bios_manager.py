@@ -50,25 +50,11 @@ def get_console_bios_dir(config_manager, console):
     return config_manager.get_console_bios_dir(system_id)
 
 
-def _ensure_readable_dir(directory):
-    """Create ``directory`` if we can, and carry on if we cannot.
-
-    Both callers below only ever *read* this directory. Creating it is a
-    convenience -- it is where the user drops their BIOS files -- so a
-    read-only mount or a permission problem must answer "nothing here",
-    not raise out of the preferences page and the pre-launch check
-    (issue #234).
-    """
-    try:
-        directory.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        logger.warning("bios dir not created: path=%s error=%s", directory, exc)
-
-
 def scan_console_bios_status(config_manager, console):
     system_id = resolve_system_id(console)
+    # Only looked at, never created (issue 1147): a missing bios/ is "no
+    # BIOS yet", and the folder is made when the first file is imported.
     bios_dir = get_console_bios_dir(config_manager, system_id)
-    _ensure_readable_dir(bios_dir)
 
     union = get_console_bios_union(system_id)
     required = [_evaluate_entry(entry, bios_dir) for entry in union.get("required", [])]
@@ -103,18 +89,15 @@ def scan_all_bios_status(config_manager):
     return result
 
 
-def find_missing_required_for_core(config_manager, console, core_filename, ensure_dir=True):
+def find_missing_required_for_core(config_manager, console, core_filename, ensure_dir=None):
     """The required files ``core_filename`` lacks for ``console``, by label.
 
-    ``ensure_dir=False`` is for a check that only looks (the sidebar's
-    warnings, issue 911): creating the folder is a courtesy for the one
-    console about to be launched, not something to do to every console in
-    the library at start-up.
+    Only looks: the BIOS folder is never created by a check, at start-up or
+    before a launch (issue 1147). ``ensure_dir`` is accepted and ignored, for
+    callers written when it could.
     """
     system_id = resolve_system_id(console)
     bios_dir = get_console_bios_dir(config_manager, system_id)
-    if ensure_dir:
-        _ensure_readable_dir(bios_dir)
     missing = []
     for entry in get_required_for_core(system_id, core_filename):
         evaluated = _evaluate_entry(entry, bios_dir)
