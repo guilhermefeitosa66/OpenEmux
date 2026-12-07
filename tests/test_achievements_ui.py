@@ -452,6 +452,11 @@ class DetailsTests(_Case):
 
     def test_the_section_is_compact(self):
         badge = Path(self.tmp) / "b.png"
+        from gi.repository import GdkPixbuf
+
+        pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 4, 4)
+        pixbuf.fill(0x336699FF)
+        pixbuf.savev(str(badge), "png", [], [])
         with mock.patch.object(module, "fetch_badge", return_value=badge):
             dialog = GameDetailsDialog(self.win, self.sfc)
             self.pump()
@@ -486,6 +491,8 @@ class DetailsTests(_Case):
         self.assertTrue(group.badges[2].has_css_class("achievement-badge-locked"))
         self.assertFalse(group.badges[0].has_css_class("achievement-badge-locked"))
         self.assertIsInstance(group.badges[0].get_first_child(), Gtk.Picture)
+        from gi.repository import Gdk
+        self.assertIsInstance(group.badges[0].get_first_child().get_paintable(), Gdk.Texture)
         self.assertFalse(group._on_badge(99, badge))
         # A badge for an older drawing is dropped.
         first = group.badges[1].get_first_child()

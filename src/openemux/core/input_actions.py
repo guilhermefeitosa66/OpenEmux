@@ -269,11 +269,15 @@ DEFAULT_KEYBOARD_BINDINGS = {
     "audio_mute": "m",
     "fast_forward_toggle": "f6",
     "fullscreen_toggle": "f",
-    "reset_game": "r",
+    # Not `r` (issue 1106): RetroArch restarts the game the instant reset is
+    # pressed, with no confirmation, and `r` sits among the shoulder keys
+    # (`e`, `d`, `q`). F10 is out of the way of the gameplay keys and of
+    # F2/F4; F12 was the other candidate, but drop-down terminals take it.
+    "reset_game": "f10",
     # Issue #153, the initial letter wherever one was free. `s` is the X
     # button and `j`/`l` are the analog stick (#158), so screenshot and eject
     # fall back to the F-key block the other frontend hotkeys already use.
-    "rewind": "w",             # reWind -- `r` is Restart
+    "rewind": "w",             # reWind
     "pause_toggle": "p",       # Pause
     "slowmotion_toggle": "o",  # slOw
     "fast_forward_hold": "h",  # Hold

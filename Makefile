@@ -54,7 +54,7 @@ VENV_PYTHON ?= $(if $(wildcard /usr/bin/python3),/usr/bin/python3,python3)
 # form resolves through $(PYTHON) and cannot go stale.
 PIP := $(PYTHON) -m pip
 
-.PHONY: all setup setup-dev venv dev-ready run test coverage smoke lint icons name-db clean install-sys-deps bootstrap check-retroarch lock-deps
+.PHONY: all setup setup-dev venv dev-ready run test test-affected coverage smoke lint icons name-db clean install-sys-deps bootstrap check-retroarch lock-deps
 .PHONY: install-sys-deps-windows install-sys-deps-macos vendor-retroarch vendor-retroarch-win64 verify-vendors
 .PHONY: appimage appimage-clean deb rpm flatpak windows windows-clean dmg dmg-clean checksums packages packages-clean aur-git aur-release aur-publish
 .PHONY: distrobox-install testenv-matrix testenv-list testenv-status testenv-rm-all
@@ -228,11 +228,20 @@ dev-ready:
 	@scripts/dev_ready.sh "$(VENV)" "$(VENV_PYTHON)"
 endif
 
-# Run the unit test suite -- on a private Xvfb display, never on the
-# developer's screen: the widget tests open real windows (issue #528).
-# scripts/run_tests.py says what to install when xvfb-run is missing.
+# Run the unit test suite in parallel shards (issue 1094), each on a private
+# X server, never on the developer's screen: the widget tests open real
+# windows (issue #528). scripts/run_tests.py says what to install when Xvfb is
+# missing. JOBS=4 sets the number of shards; TESTS=tests.test_grid picks
+# modules.
+TEST_JOBS = $(if $(JOBS),-j $(JOBS))
 test:
-	PYTHONPATH=src $(PYTHON) scripts/run_tests.py $(PYTHON) -m unittest discover -s tests
+	$(PYTHON) scripts/run_tests.py $(TEST_JOBS) $(TESTS)
+
+# Only the test modules the branch's changes reach (changed test files, and
+# every test file that imports a changed module), against origin/develop.
+# A quick first pass, never a substitute for `make test` before a push.
+test-affected:
+	$(PYTHON) scripts/run_tests.py --affected $(TEST_JOBS)
 
 # Correctness-only lint: no formatting opinions, no style rules. See the
 # [tool.ruff] block in pyproject.toml for what is selected and why.
@@ -241,9 +250,10 @@ lint:
 
 # Run the unit test suite under coverage.py and print the report
 # (needs `make setup-dev`; configuration lives in pyproject.toml)
+# The shards measure in --parallel-mode; the runner combines the data and
+# `coverage report` enforces fail_under on the whole of it.
 coverage:
-	PYTHONPATH=src $(PYTHON) scripts/run_tests.py $(PYTHON) -m coverage run -m unittest discover -s tests
-	$(PYTHON) -m coverage report
+	$(PYTHON) scripts/run_tests.py --coverage $(TEST_JOBS)
 
 # Start the real app, wait for its window and quit -- the check the unit suite
 # cannot make, since it never constructs an Adw.Application (issue #242). Runs
@@ -519,10 +529,14 @@ devbox-res:
 devbox-rec:
 	@$(DEVBOX) rec $(if $(CMD),$(CMD),status)
 
-# The unit suite inside the box, where a real display means the GTK-widget
-# tests run instead of skipping. make devbox-tests CMD=tests.test_grid
+# The unit suite inside the box, in parallel shards, each on an Xvnc of its
+# own, so the GTK-widget tests run instead of skipping (issue 1094).
+#   make devbox-tests CMD=tests.test_grid      one module
+#   make devbox-tests CMD=--coverage           the combined coverage report
+#   make devbox-tests CMD=--affected           only what the branch reaches
+#   make devbox-tests JOBS=4                   four shards
 devbox-tests:
-	@$(DEVBOX) tests $(CMD)
+	@$(DEVBOX) tests $(TEST_JOBS) $(CMD)
 
 devbox-seed:
 	@$(DEVBOX) seed $(if $(WIPE),--wipe,)

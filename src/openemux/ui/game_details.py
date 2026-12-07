@@ -30,7 +30,8 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk, Pango
+gi.require_version("Gdk", "4.0")
+from gi.repository import Adw, Gdk, Gtk, Pango
 
 from openemux.core import rom_naming, save_states
 from openemux.core.game_metadata import display_title, is_rom_hack
@@ -41,6 +42,7 @@ from openemux.ui.box_art import BoxArt
 from openemux.ui.cheats_dialog import summary as cheats_summary
 from openemux.ui.game_details_artwork import GameDetailsArtwork
 from openemux.ui.game_details_form import GameDetailsForm, RatingStars
+from openemux.ui.image_files import picture_for_file
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +107,12 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         toolbar = Adw.ToolbarView()
         # What a custom theme's "Game details" color paints (issue 1011).
         toolbar.add_css_class("game-details-view")
+        # A file dropped anywhere in the dialog stops here (issue 1097): only
+        # the Artwork tab's previews take one, never the ROM import the main
+        # window starts on a drop.
+        self.drop_guard = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+        self.drop_guard.connect("drop", self._refuse_drop)
+        toolbar.add_controller(self.drop_guard)
         self.stack = Adw.ViewStack()
         header = Adw.HeaderBar()
         self.switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
@@ -141,7 +149,10 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         root = Adw.NavigationPage(title=self.t("details.title"), child=toolbar)
         root.set_tag("details")
         self.navigation.add(root)
-        self.set_child(self.navigation)
+        # Toasts of its own (issue 1097): the window's sit under the dialog,
+        # and on a narrow window the dialog covers them.
+        self.toast_overlay = Adw.ToastOverlay(child=self.navigation)
+        self.set_child(self.toast_overlay)
 
         self._loaded = self._snapshot()
         self._sync_dirty()
@@ -149,6 +160,17 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.stack.connect("notify::visible-child-name", lambda *_a: self._on_tab_shown())
         self.show_tab(tab)
         self._on_tab_shown()
+
+    def toast(self, text, timeout=3):
+        """Say ``text`` over the dialog, where it can be seen."""
+        toast = Adw.Toast(title=text)
+        toast.set_timeout(timeout)
+        self.toast_overlay.add_toast(toast)
+
+    @staticmethod
+    def _refuse_drop(*_args):
+        """A file dropped outside the Artwork tab's previews: taken, and refused."""
+        return False
 
     # ----- tabs -----------------------------------------------------------
     def show_tab(self, name):
@@ -573,8 +595,8 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         """Rebuild a combo row: "Console default (X)" first, then the options.
 
         ``options`` is ``[(value, label)]``; ``override`` the per-game value
-        in effect or ``None``. The subtitle says which scope the value comes
-        from, and the reset arrow shows only while this game has its own.
+        in effect or ``None``. The reset arrow shows only while this game has
+        its own.
         """
         self._building = True
         try:
@@ -594,11 +616,11 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             self._building = False
 
     def _mark_scope(self, row, overridden):
-        """The subtitle and the reset arrow say where the value in effect comes from."""
-        if overridden:
-            row.set_subtitle(self.t("details.scope.game"))
-        else:
-            row.set_subtitle(self.t("details.scope.console", value=row.console_label))
+        """The reset arrow says this game has its own value.
+
+        No subtitle (issue 1097): the selection already reads "Console
+        default (X)" or the game's own choice, and the arrow says the rest.
+        """
         row.reset_button.set_visible(overridden)
 
     def _sync_settings(self):
@@ -641,9 +663,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
     # Each handler writes only when the selection differs from what is stored,
     # and never rebuilds the row from inside its own notify::selected: a
     # set_model there corrupted the combo row (and a write on every echoed
-    # notification was a loop of saves that never ended). The scope line and
-    # the reset arrow are updated in place; the console default's label does
-    # not change with a per-game choice.
+    # notification was a loop of saves that never ended). The reset arrow is
+    # updated in place; the console default's label does not change with a
+    # per-game choice.
     def _on_core_selected(self, row, _pspec):
         if self._building:
             return
@@ -693,7 +715,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
                 subtitle=datetime.fromtimestamp(state.mtime).strftime("%d/%m/%Y %H:%M"),
             )
             if state.thumbnail is not None and Path(state.thumbnail).is_file():
-                shot = Gtk.Picture.new_for_filename(str(state.thumbnail))
+                shot = picture_for_file(state.thumbnail)
                 shot.set_size_request(THUMBNAIL_SIZE, THUMBNAIL_SIZE)
                 shot.set_content_fit(Gtk.ContentFit.COVER)
                 row.add_prefix(shot)

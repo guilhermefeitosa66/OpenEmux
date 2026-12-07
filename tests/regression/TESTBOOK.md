@@ -2274,88 +2274,6 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   ```
 - **Restore:** none — the probe works entirely inside `$SCRATCH`.
 
-### RT-365 — The artwork manager opens on the current cover and says where it came from
-- **Area:** Covers & artwork
-- **Mode:** AUTO-UI
-- **Preconditions:** The devbox app running on its synthetic library (`make devbox-app`). A PNG
-  copied by hand to `~/games/roms/MD/covers/Sonic the Hedgehog (USA, Europe).png` inside the
-  devbox home (`~/.local/share/openemux-devbox/home/` from the host), then
-  `make devbox-app ACTION=restart`.
-- **Steps:**
-  1. Open "Mega Drive", right-click "Sonic the Hedgehog" ▸ "Game details…" ▸ "Artwork" and
-     choose "Manage cover…".
-  2. Capture the window (`make devbox-shot OUT=$SCRATCH/RT-365.png WIN=1`).
-- **Expected:** The window opens on the "Current" tab (not on "Cover"). The "Cover" section shows
-  the PNG whole, titled "Local file" with a "Local" pill; the details read
-  `PNG · <width> × <height> · Found in the library folder`; the buttons are "Pick Another Match…",
-  "Replace From File…" and "Adjust…", and below a separator "Reset to Synced Cover". "Save" in the
-  footer is greyed out.
-- **Check:** The screenshot shows all of the above; the app log has no `Traceback`.
-- **Restore:** Delete the copied PNG (it lives in the throwaway devbox home).
-
-### RT-366 — Adjusting the current cover saves it as chosen by you
-- **Area:** Covers & artwork
-- **Mode:** AUTO-UI
-- **Preconditions:** RT-365's state (a hand-copied cover, the manager open on "Current").
-- **Steps:**
-  1. Press "Adjust…". The "Import" tab opens with the cover loaded and "Save as" on "Cover".
-  2. Press "Rotate right", then "Done".
-  3. On the same game's details ▸ "Artwork", "Manage cover…" again, and capture the window.
-- **Expected:** The card in the grid shows the rotated cover. The reopened "Current" tab says
-  "Chosen by you" with a "Manual" pill and `Saved <today's date>`.
-- **Check:** The screenshot shows it, and
-  `~/games/roms/MD/covers/.openemux-sources.json` (devbox home) holds an entry for
-  `Sonic the Hedgehog (USA, Europe)` with `"source": "manual"` and `"origin": "adjusted"`.
-- **Restore:** Delete the cover and `.openemux-sources.json` from the devbox home.
-
-### RT-367 — Reset to the synced cover replaces a chosen cover
-- **Area:** Covers & artwork
-- **Mode:** MANUAL
-- **Preconditions:** Network access; a well-known game whose cover the sync finds, with a cover
-  chosen by hand ("Choose cover image" in its details' "Artwork" tab).
-- **Steps:**
-  1. "Manage cover…" → "Reset to Synced Cover" → "Cancel".
-  2. "Reset to Synced Cover" again → "Reset".
-  3. Repeat with the network off on another game with a chosen cover.
-- **Expected:** "Cancel" changes nothing. "Reset" turns the button into "Syncing…" until the sync
-  ends, then the section shows the synced cover, "Synced" with an "Automatic" pill, and the reset
-  row is gone. Offline, the toast "No synced artwork was found for <name>. The current one stays."
-  appears inside the artwork manager, not on the library window under it, and the chosen cover is
-  still there. The toast used to go to the main window, where the manager hid it (issue #510, QA
-  round 1).
-- **Check:** human only; suite file `tests/test_artwork_manager.py`
-  (`test_a_sync_that_found_nothing_says_the_cover_stays`, `test_a_toast_shows_on_the_manager_not_under_it`).
-
-### RT-368 — A game without art offers sync, search and import
-- **Area:** Covers & artwork
-- **Mode:** AUTO-UI
-- **Preconditions:** The devbox app running on its synthetic library (no covers).
-- **Steps:**
-  1. Open "Game Boy", right-click any game ▸ "Game details…" ▸ "Artwork" and choose "Manage
-     label…".
-  2. Capture the window.
-  3. Press "Search Labels…".
-- **Expected:** "Current" shows two sections, "Cover" and "Label", each with "No cover yet" /
-  "No label yet", a "Missing" pill, and the buttons "Sync Now", "Search Covers…" (or
-  "Search Labels…") and "Import From File…"; keyboard focus is on the Label section's "Sync Now".
-  "Search Labels…" switches to the "Label" tab with a by-name search running. On a console with
-  no cartridge frame ("Sony PlayStation") only the "Cover" section exists.
-- **Check:** The screenshots show it; the app log has no `Traceback`.
-
-### RT-369 — The artwork manager works in a narrow window
-- **Area:** Covers & artwork
-- **Mode:** AUTO-UI
-- **Preconditions:** The devbox app running.
-- **Steps:**
-  1. `make devbox-res RES=520x900`.
-  2. Open "Manage cover…" (a game's details ▸ "Artwork") and maximise the manager window.
-  3. Capture it.
-- **Expected:** The tabs sit at the bottom of the window above "Cancel"/"Done", the header shows
-  the window title, the section stacks the preview above its text, and the buttons take the full
-  width. Nothing is cut off and there is no horizontal scroll.
-- **Check:** The screenshot shows it.
-- **Restore:** `make devbox-res RES=1600x1000` (or the resolution the devbox had before).
-
 ## Launch & runtime
 
 ### RT-060 — RetroArch is available
@@ -4427,6 +4345,44 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Restore:** `flatpak override --user --reset io.github.guilhermefeitosa66.OpenEmux` after a real
   run.
 
+### RT-1450 — The keyboard restarts the game on F10, not R
+- **Area:** Input
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Preferences" → "Input", pick any console and "Keyboard", and press "Reset defaults".
+  2. Look at "Restart game".
+- **Expected:** "Restart game" is `F10`, and no other keyboard action uses `F10`. Launched, the game
+  gets `input_reset = "f10"` (issue 1106: `R` sat among the shoulder keys `E`, `D` and `Q`, and
+  RetroArch restarts at once, with no confirmation).
+- **Check:** suite file `tests/test_input_actions.py` (`ResetGameHotkeyTests.test_the_keyboard_default_is_f10`,
+  `KeyboardDefaultsTests`).
+
+### RT-1451 — An existing profile moves from R to F10, and a chosen key stays
+- **Area:** Input
+- **Mode:** AUTO-SUITE
+- **Preconditions:** keyboard input profiles saved by a version before profile version 6.
+- **Steps:**
+  1. Have three consoles whose keyboard "Restart game" is `R` on one, `Backspace` on another and
+     released (no key) on the third; on a fourth, `R` for "Restart game" and `F10` for "Mute".
+  2. Start the new version and open "Preferences" → "Input" for each.
+  3. On the first console, set "Restart game" back to `R` and restart the app.
+- **Expected:** Step 2: the first console shows `F10`; `Backspace` and the released binding stay as
+  they were; the fourth keeps `R` (taking `F10` would make one key do two things). Step 3: `R`
+  stays: the change happens once. Pads are never touched.
+- **Check:** suite file `tests/test_input_profiles.py` (`V6KeyboardDefaultsMigrationTests`).
+
+### RT-1452 — In game, F10 restarts and R does nothing
+- **Area:** Input
+- **Mode:** MANUAL
+- **Preconditions:** a working core and ROM; the console's keyboard profile on its defaults.
+- **Steps:**
+  1. Launch the game with the keyboard and play until something changed on screen.
+  2. Press `R`.
+  3. Press `F10`.
+- **Expected:** Step 2 does nothing. Step 3 restarts the game at once.
+- **Check:** human only.
+
 ## Shaders
 
 ### RT-080 — Shader selection round-trips through the store
@@ -4662,10 +4618,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none (reads the UI sources).
 - **Steps:** As a QA person: open the four pickers the app offers — "Settings" → "ROMs" →
-  the folder button, a game's details → "Artwork" → "Choose cover image" and → "Choose cartridge
-  label image", the artwork
-  manager's "Add image", and the header's "Import ROMs…" — and confirm they all look like the
-  same chooser.
+  the folder button, a game's details → "Artwork" → "Choose image…" and → "Choose label
+  image…", and the header's "Import ROMs…" — and confirm they all look like the same chooser.
 - **Expected:** One chooser, the desktop's own. They used to be two: "Import ROMs…" used
   `Gtk.FileDialog`, which goes through the XDG portal, while the other three used the in-process
   `Gtk.FileChooserDialog`, deprecated since GTK 4.10 and invisible to the portal — so under
@@ -4810,7 +4764,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** i18n
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none.
-- **Steps:** As a QA person: run the app in a non-English locale, open "Choose cover image", and
+- **Steps:** As a QA person: run the app in a non-English locale, open a game's details →
+  "Artwork" → "Choose image…", and
   try to launch a second game while one is running.
 - **Expected:** Both read in the chosen language. Each used to be English whatever the locale: the
   file picker's filter said `Images` beside an Open/Cancel pair the portal had translated, and the
@@ -5301,8 +5256,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none.
 - **Steps:**
-  1. As a QA person: open "Manage artwork" for a ROM, then kill the app instead of closing the
-     window. Relaunch and check `~/.cache/openemux/artwork-manager`.
+  1. As a QA person: open a game's details ▸ "Artwork" ▸ "Pick another match…", then kill the
+     app instead of closing the dialog. Relaunch and check `~/.cache/openemux/artwork-manager`.
 - **Expected:** The orphaned session directory is gone. A directory young enough to belong to a
   live session is left alone.
 - **Check:**
@@ -15610,6 +15565,98 @@ engine's mute state, whatever muted the game.
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
 the date.
 
+### RT-365 — The artwork manager opens on the current cover and says where it came from
+- **Retired:** 2026-12-06 (issue 1097, the artwork manager folded into the Artwork tab).
+- **Reason:** The artwork manager window and its "Manage cover…" / "Manage label…" rows are gone: the Artwork tab of Game details shows the art and its rows, "Pick another match…" is the search and "Adjust…" the editor, each a dialog; see RT-1453 to RT-1459.
+- **Area:** Covers & artwork
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running on its synthetic library (`make devbox-app`). A PNG
+  copied by hand to `~/games/roms/MD/covers/Sonic the Hedgehog (USA, Europe).png` inside the
+  devbox home (`~/.local/share/openemux-devbox/home/` from the host), then
+  `make devbox-app ACTION=restart`.
+- **Steps:**
+  1. Open "Mega Drive", right-click "Sonic the Hedgehog" ▸ "Game details…" ▸ "Artwork" and
+     choose "Manage cover…".
+  2. Capture the window (`make devbox-shot OUT=$SCRATCH/RT-365.png WIN=1`).
+- **Expected:** The window opens on the "Current" tab (not on "Cover"). The "Cover" section shows
+  the PNG whole, titled "Local file" with a "Local" pill; the details read
+  `PNG · <width> × <height> · Found in the library folder`; the buttons are "Pick Another Match…",
+  "Replace From File…" and "Adjust…", and below a separator "Reset to Synced Cover". "Save" in the
+  footer is greyed out.
+- **Check:** The screenshot shows all of the above; the app log has no `Traceback`.
+- **Restore:** Delete the copied PNG (it lives in the throwaway devbox home).
+
+### RT-366 — Adjusting the current cover saves it as chosen by you
+- **Retired:** 2026-12-06 (issue 1097, the artwork manager folded into the Artwork tab).
+- **Reason:** The artwork manager window and its "Manage cover…" / "Manage label…" rows are gone: the Artwork tab of Game details shows the art and its rows, "Pick another match…" is the search and "Adjust…" the editor, each a dialog; see RT-1453 to RT-1459.
+- **Area:** Covers & artwork
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-365's state (a hand-copied cover, the manager open on "Current").
+- **Steps:**
+  1. Press "Adjust…". The "Import" tab opens with the cover loaded and "Save as" on "Cover".
+  2. Press "Rotate right", then "Done".
+  3. On the same game's details ▸ "Artwork", "Manage cover…" again, and capture the window.
+- **Expected:** The card in the grid shows the rotated cover. The reopened "Current" tab says
+  "Chosen by you" with a "Manual" pill and `Saved <today's date>`.
+- **Check:** The screenshot shows it, and
+  `~/games/roms/MD/covers/.openemux-sources.json` (devbox home) holds an entry for
+  `Sonic the Hedgehog (USA, Europe)` with `"source": "manual"` and `"origin": "adjusted"`.
+- **Restore:** Delete the cover and `.openemux-sources.json` from the devbox home.
+
+### RT-367 — Reset to the synced cover replaces a chosen cover
+- **Retired:** 2026-12-06 (issue 1097, the artwork manager folded into the Artwork tab).
+- **Reason:** The artwork manager window and its "Manage cover…" / "Manage label…" rows are gone: the Artwork tab of Game details shows the art and its rows, "Pick another match…" is the search and "Adjust…" the editor, each a dialog; see RT-1453 to RT-1459.
+- **Area:** Covers & artwork
+- **Mode:** MANUAL
+- **Preconditions:** Network access; a well-known game whose cover the sync finds, with a cover
+  chosen by hand ("Choose cover image" in its details' "Artwork" tab).
+- **Steps:**
+  1. "Manage cover…" → "Reset to Synced Cover" → "Cancel".
+  2. "Reset to Synced Cover" again → "Reset".
+  3. Repeat with the network off on another game with a chosen cover.
+- **Expected:** "Cancel" changes nothing. "Reset" turns the button into "Syncing…" until the sync
+  ends, then the section shows the synced cover, "Synced" with an "Automatic" pill, and the reset
+  row is gone. Offline, the toast "No synced artwork was found for <name>. The current one stays."
+  appears inside the artwork manager, not on the library window under it, and the chosen cover is
+  still there. The toast used to go to the main window, where the manager hid it (issue #510, QA
+  round 1).
+- **Check:** human only; suite file `tests/test_artwork_manager.py`
+  (`test_a_sync_that_found_nothing_says_the_cover_stays`, `test_a_toast_shows_on_the_manager_not_under_it`).
+
+### RT-368 — A game without art offers sync, search and import
+- **Retired:** 2026-12-06 (issue 1097, the artwork manager folded into the Artwork tab).
+- **Reason:** The artwork manager window and its "Manage cover…" / "Manage label…" rows are gone: the Artwork tab of Game details shows the art and its rows, "Pick another match…" is the search and "Adjust…" the editor, each a dialog; see RT-1453 to RT-1459.
+- **Area:** Covers & artwork
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running on its synthetic library (no covers).
+- **Steps:**
+  1. Open "Game Boy", right-click any game ▸ "Game details…" ▸ "Artwork" and choose "Manage
+     label…".
+  2. Capture the window.
+  3. Press "Search Labels…".
+- **Expected:** "Current" shows two sections, "Cover" and "Label", each with "No cover yet" /
+  "No label yet", a "Missing" pill, and the buttons "Sync Now", "Search Covers…" (or
+  "Search Labels…") and "Import From File…"; keyboard focus is on the Label section's "Sync Now".
+  "Search Labels…" switches to the "Label" tab with a by-name search running. On a console with
+  no cartridge frame ("Sony PlayStation") only the "Cover" section exists.
+- **Check:** The screenshots show it; the app log has no `Traceback`.
+
+### RT-369 — The artwork manager works in a narrow window
+- **Retired:** 2026-12-06 (issue 1097, the artwork manager folded into the Artwork tab).
+- **Reason:** The artwork manager window and its "Manage cover…" / "Manage label…" rows are gone: the Artwork tab of Game details shows the art and its rows, "Pick another match…" is the search and "Adjust…" the editor, each a dialog; see RT-1453 to RT-1459.
+- **Area:** Covers & artwork
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running.
+- **Steps:**
+  1. `make devbox-res RES=520x900`.
+  2. Open "Manage cover…" (a game's details ▸ "Artwork") and maximise the manager window.
+  3. Capture it.
+- **Expected:** The tabs sit at the bottom of the window above "Cancel"/"Done", the header shows
+  the window title, the section stacks the preview above its text, and the buttons take the full
+  width. Nothing is cut off and there is no horizontal scroll.
+- **Check:** The screenshot shows it.
+- **Restore:** `make devbox-res RES=1600x1000` (or the resolution the devbox had before).
+
 ### RT-1045 — Big Picture: the couch layout replaces the zoomed desktop
 - **Retired:** 2026-11-14 (issue 957, Big Picture follows the Android gamepad layout).
 - **Reason:** The layout this scenario describes was replaced; see RT-1181.
@@ -18208,7 +18255,7 @@ has no Android device, so these are `MANUAL`.
   1. Right-click the card and pick "Game details…"; close it and press Alt+Return on the focused
      card; close it and click the card once.
   2. Read the "Summary" tab: the hero and the settings rows.
-  3. Pick another core in the Core row; read its subtitle; click the reset arrow.
+  3. Pick another core in the Core row; click the reset arrow.
   4. Click "Load" on the slot 3 row.
   5. With the gamepad on a card, press Ⓧ; move with the D-pad, Ⓐ on Play, Ⓑ to close.
 - **Expected:** 1: the same dialog all three ways (issues 913, 1040 and 1082), opening on its
@@ -18216,10 +18263,10 @@ has no Android device, so these are `MANUAL`.
   played (or "Never played"), "Play" and the favorite toggle, which shows an outline star with
   "Add to favorites" and a filled star with "Remove from favorites" (issue 1072). Right under
   them, "Save states"; then Achievements (when on), the settings rows and the Playlists switches.
-  2: Core and Shader rows (and Cheats) show the value in effect; the subtitle reads "Console
-  default: X" while the game has no override of its own. The cartridge color is no longer here:
-  it is on the "Artwork" tab (RT-1404). 3: the subtitle changes to "Set for this game" and a reset
-  arrow appears; the arrow puts the row back on "Console default" and clears the override in one
+  2: Core and Shader rows (and Cheats) show the value in effect; while the game has no override
+  of its own the row reads "Console default (X)", with no subtitle under the title (issue 1097).
+  The cartridge color is no longer here: it is on the "Artwork" tab (RT-1404). 3: the row shows
+  the core picked, still with no subtitle, and a reset arrow appears; the arrow puts the row back on "Console default" and clears the override in one
   step. 4: the game launches into slot 3 and the dialog closes. 5: the hint bar reads "Ⓧ
   Details"; the dialog is walked with the D-pad; Ⓐ on Play launches, Ⓑ closes. The artwork rows
   are on the "Artwork" tab and Show in file manager, Rename and Delete on the "File" tab (RT-1399).
@@ -21949,7 +21996,7 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
   2. Drag "OpenEmux mirror" by its grip onto the upper half of the first row; release. Click its
      switch, then its "⋮".
   3. Restart the app and open the same group.
-  4. Open a game's artwork manager, "Search by name".
+  4. Open a game's details ▸ "Artwork" ▸ "Pick another match…" (it searches by name).
   5. Focus "OpenEmux mirror" and press `Alt+Down` until it stops; use "Move to Top" on
      "libretro thumbnails".
 - **Expected:** 1: grip at the start; switch and "⋮" at the end; no up/down arrows (issue 1048).
@@ -22116,9 +22163,10 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   phone has one), and a Game Boy Advance game.
 - **Steps:**
   1. Open the NES game's page; open the GBA game's page.
-  2. Open the page of the NES game whose core does not play together; press "Play together".
+  2. Open the page of the NES game whose core does not play together; press "Play together", then
+     "Host a game".
   3. Press "Use FCEUmm for this game" (or the core the sheet names).
-  4. Turn Wi-Fi off and press "Play together".
+  4. Turn Wi-Fi off and press "Play together", then "Host a game".
 - **Expected:** 1: the NES page has a full-width "Play together" button with a two-people icon under
   "Play"; the GBA page has none. 2: a sheet "Play together" says which cores play together on
   that console and which one the game uses now, with "Use … for this game" and "Not now". 3: the
@@ -22132,16 +22180,16 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** MANUAL
 - **Preconditions:** Phones A and B on the same Wi-Fi; the same NES game on both.
 - **Steps:**
-  1. On A, press "Play together" on the game's page.
-  2. On B, press the two-people button at the top of the Shelf ("Join a game"), type A's address
-     and code (in lower case, without the dash), press "Join".
+  1. On A, press "Play together" on the game's page, then "Host a game".
+  2. On B, open the same game's page, press "Play together", then "Join someone's game"; type A's
+     address and code (in lower case, without the dash), press "Join".
   3. Play a few seconds with a controller or the touch controls on each phone.
 - **Expected:** 1: A's game starts behind a bottom panel "Waiting for a player" with "Address"
   (A's Wi-Fi address) and "Code" (six letters and digits, as "K7P-4QX"), the game's name and core,
   and "Cancel". 2: B shows the host's game with "Same game, same emulator", then starts the game;
   A's panel closes with a toast "Player 2 joined", and B never shows the emulator's "Enter netplay
-  server password" dialog (issue 1103). The same holds with the code typed as "K7P4QX" or with
-  spaces. 3: A moves player 1 and B moves player 2, on both screens.
+  server password" dialog (issue 1103). The code field shows what is typed in capitals with the
+  dash (issue 1104). 3: A moves player 1 and B moves player 2, on both screens.
 - **Check:** human only; `SessionTest`, `ChannelTest`, `NetplayEndTest`.
 
 ### RT-1384 — Joining tells why it cannot (Android)
@@ -22149,13 +22197,14 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** MANUAL
 - **Preconditions:** RT-1383's phones; on B, a different dump of the game (or none).
 - **Steps:**
-  1. On B, "Join a game" with the address "abc def"; then with the code "K7P4Q".
+  1. On B, from the game's "Play together" › "Join someone's game", with the address "abc def";
+     then with the code "K7P4Q".
   2. With a wrong code while A waits.
   3. With A's address while A is on the Shelf (not hosting); with an address of no phone at all.
   4. While A waits, with a library that lacks A's exact file.
   5. While A and another phone already play, join from a third.
 - **Expected:** 1: under the fields, "Type the address the other phone shows, like 192.168.1.20."
-  and "The code is 6 letters and digits, like K7P-4QX." 2: "Wrong code" (after about a second).
+  and "The code has 6 letters and numbers, like K7P-4QX." 2: "Wrong code" (after about a second).
   3: "No game is open" for A, "Couldn't reach the other phone" for the other. 4: "You don't have
   this game", naming the game and console. 5: "Someone is already playing". In none of them does a
   game start, and A keeps waiting.
@@ -22222,7 +22271,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** MANUAL
 - **Preconditions:** The phone in Português (Brasil), then in 日本語.
 - **Steps:**
-  1. Open a NES game's page, "Play together", the waiting panel, "Join a game" and a refused join.
+  1. Open a NES game's page, "Play together" (the Host / Join sheet), the waiting panel, "Join
+     someone's game" and a refused join, the other-game one included (RT-1425).
 - **Expected:** Every text of these screens is in the phone's language, none in English (the
   engine's own short notices during the game may stay in English).
 - **Check:** human only.
@@ -22238,7 +22288,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   3. Repeat 1 in landscape and on the tablet or the half-open foldable.
 - **Expected:** 1: "Play" (the accent button) is shown whole, with "Play together" right under it,
   a small gap between them; neither covers the other. 2: "Play" starts the game alone; "Play
-  together" starts hosting (the waiting panel, or the Wi-Fi toast). 3: the same stack on every
+  together" opens the sheet with "Host a game" and "Join someone's game" (issue 1104). 3: the same stack on every
   layout.
 - **Check:** human only; `PlayButtonsInstrumentedTest` in the Android repository (on a device:
   `./gradlew connectedDebugAndroidTest`).
@@ -22259,6 +22309,68 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Check:** human only; `PauseHeaderInstrumentedTest` in the Android repository (on a device:
   `./gradlew connectedDebugAndroidTest`).
 
+### RT-1422 — "Play together" asks Host or Join, and the library has no join button (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones; on A, a NES game set to FCEUmm.
+- **Steps:**
+  1. Look at the top of the Shelf, on a phone and on a tablet (or in landscape).
+  2. On A, open the game's page and press "Play together".
+  3. Press "Cancel"; press "Play together" again, then "Host a game".
+  4. On B, the same game's page: "Play together", then "Join someone's game".
+- **Expected:** 1: no two-people "Join a game" button anywhere in the library header. 2: a sheet
+  "Play together" ("Two phones on the same Wi-Fi, each with this same game.") with "Host a game"
+  (player 1), "Join someone's game" (player 2) and "Cancel". 3: the sheet closes, then A hosts as
+  in RT-1383 (the waiting panel; its text says to open this same game on the other phone, choose
+  "Play together", then "Join someone's game"). 4: the screen "Join someone's game", its back link
+  reading the game's title; back returns to the game's page.
+- **Check:** human only; `JoinMessagesTest` in the Android repository.
+
+### RT-1423 — The last host's address comes filled in (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones; B has never joined (or has cleared the app's data).
+- **Steps:**
+  1. On B, open the join screen from a game: note the Address field.
+  2. Join A's game (RT-1383), then quit on both phones; A hosts another game that B also has.
+  3. On B, open that other game's page, "Play together", "Join someone's game".
+  4. Press the "×" at the end of the Address field.
+- **Expected:** 1: the Address field is empty and has the cursor. 3: the Address field already
+  holds A's address and the cursor is in "Code": typing only the code and "Join" starts the game
+  together. 4: the address is cleared; the "×" is gone while the field is empty. The address is
+  kept even when a join is refused after A answered (another game, another version).
+- **Check:** human only; `NetplayAddressMemoryTest` in the Android repository.
+
+### RT-1424 — The code field types the code's way (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** The join screen open from a game (RT-1422 step 4).
+- **Steps:**
+  1. In "Code", type `k7p4qx` with the phone's keyboard.
+  2. Delete everything; type `0`, `O`, `1`, `I`, `L`, `-`, `#` and a space.
+  3. Type `K7P4QX` then one more letter.
+  4. Delete everything; paste `k7p-4qx` copied from a note.
+  5. Backspace from the end until the field is empty.
+- **Expected:** 1: the keyboard opens in capitals; the field shows `K7P-4QX`, the dash appearing
+  as the fourth character is typed. 2: nothing is added. 3: the seventh letter is ignored.
+  4: `K7P-4QX`. 5: each backspace removes one character; the dash goes with the fourth.
+- **Check:** `NetplayTest` (`the code field keeps capitals of the code's own characters, six at
+  most`) and `CodeDashTransformationTest` in the Android repository.
+
+### RT-1425 — Joining from another game names the host's game (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones; A hosts a NES game; B has that game and another NES game.
+- **Steps:**
+  1. On B, open the other game's page, "Play together", "Join someone's game"; type A's address
+     and code, press "Join".
+  2. Back, open the game A hosts, and join the same way.
+- **Expected:** 1: a red card "The other phone is playing another game" / "The other phone is
+  playing <A's game> (<console>), not <B's game>. Open <A's game> in your library and join from
+  there."; no game starts and A keeps waiting. 2: the game starts together.
+- **Check:** `PreflightCheckTest` (`joining from another game names the host's`) and
+  `JoinMessagesTest` in the Android repository.
+
 ## Playing together on the same network (issue 1075)
 
 ### RT-1390 — "Play together" shows the address and a one-time code
@@ -22267,15 +22379,17 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Preconditions:** A Super Nintendo game set to Snes9x (or Automatic, with Snes9x installed).
   The computer is on a network.
 - **Steps:**
-  1. Right-click the game and pick "Play together".
+  1. Right-click the game and pick "Play together", then "Host a game".
   2. Press the copy button next to the code and paste it somewhere.
   3. Press "Cancel".
   4. Right-click a Game Boy Advance game.
 - **Expected:** 1: the "Play together" row (two-people icon) is right after "Start fresh" (or the
-  load-state rows); a dialog "Play together" with "<game> · Super Nintendo", the instruction to
-  open "Join a game" on the other computer, an "Address" row with this computer's LAN address, a
-  "Code" row with six characters in two groups ("K7M Q2P"), "Waiting for the other player…" with a
-  spinner, and a note naming ports 55435 and 55436. 2: the six characters without the space.
+  load-state rows) and opens a submenu "Host a game" / "Join someone's game"; a dialog "Play
+  together" with "<game> · Super Nintendo", the instruction to right-click this same game on the
+  other computer, choose "Play together", then "Join someone's game", an "Address" row with this
+  computer's LAN address, a "Code" row with six characters in two groups joined by a dash
+  ("K7M-Q2P"), "Waiting for the other player…" with a spinner, and a note naming ports 55435 and
+  55436. 2: the six characters without the dash.
   3: the dialog closes; nothing listens on 55436 any more (`ss -ltn | grep 55436` is empty).
   4: no "Play together" row.
 - **Check:** human only; the pieces are in `tests/test_netplay_ui.py` (`HostDialogTests`,
@@ -22288,14 +22402,15 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   file of a two-player game, for each of: Super Nintendo (Snes9x), NES (Nestopia, FCEUmm, Mesen),
   Mega Drive (Genesis Plus GX, PicoDrive), Master System (Genesis Plus GX, Gearsystem).
 - **Steps:**
-  1. On A, "Play together" on the game.
-  2. On B, main menu > "Join a game", type A's address and code (lower case and with a space is
-     fine), press "Join".
+  1. On A, "Play together" > "Host a game" on the game.
+  2. On B, right-click the same game, "Play together" > "Join someone's game", type A's address and
+     code (lower case is fine), press "Join".
   3. Play a little on both.
   4. Repeat for each console and core, and from the AppImage, a DEB/RPM install and the Flatpak.
 - **Expected:** 2: B shows "Checking the game…", then "Starting the game…"; A shows "Starting the
-  game for you and <B's name>…"; both games open and A's dialog closes once B is in. 3: A is
-  player 1, B is player 2, and each controls their own character.
+  game for you and <B's name>…"; both games open and A's dialog closes once B is in. No "Enter
+  netplay server password" dialog from the emulator appears on B (or A) at any point (issue 1105).
+  3: A is player 1, B is player 2, and each controls their own character.
 - **Check:** human only.
 
 ### RT-1392 — A wrong code, an unreachable address
@@ -22303,11 +22418,11 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** MANUAL
 - **Preconditions:** RT-1391's two computers; A waiting in "Play together".
 - **Steps:**
-  1. On B, "Join a game" with A's address and a wrong code.
+  1. On B, "Join someone's game" (from the same game) with A's address and a wrong code.
   2. On B, an address where nobody hosts (another computer, or A after pressing "Cancel").
   3. On B, the right address and code.
 - **Expected:** 1: "That code doesn't match…" inside the dialog, the form keeps what was typed, no
-  game starts on either side. 2: "Couldn't reach <address>…" within a few seconds. 3: the session
+  game starts on either side and no emulator password prompt appears. 2: "Couldn't reach <address>…" within a few seconds. 3: the session
   starts as in RT-1391.
 - **Check:** human only; `tests/test_netplay_check.py` (`ExchangeTests`), `tests/test_netplay_ui.py`
   (`JoiningTests`).
@@ -22363,10 +22478,76 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Steps:**
   1. Host a session, then read the newest `~/.openemux/runtime/runtime_*.cfg`.
 - **Expected:** `netplay_public_announce = "false"`, `netplay_max_connections = "1"`, no relay
-  (`netplay_use_mitm_server = "false"`), the code as `netplay_password`, RetroAchievements and
-  rewind off.
+  (`netplay_use_mitm_server = "false"`), an empty `netplay_password` (the check with the code lets
+  the player in; a RetroArch password makes the joiner's emulator ask for it, issue 1105; the host
+  stops a session joined under a name the check did not let in), RetroAchievements and rewind off.
 - **Check:** `tests/test_netplay.py` (`LaunchTests`), `tests/test_netplay_launch.py`
   (`LaunchingASessionTests`).
+
+### RT-1442 — "Play together" asks Host or Join; the main menu has no "Join a game"
+- **Area:** Playing together
+- **Mode:** AUTO-UI
+- **Preconditions:** A Super Nintendo game set to Snes9x.
+- **Steps:**
+  1. Open the main menu (the ☰ button).
+  2. Right-click the game and hover "Play together".
+  3. Pick "Join someone's game".
+- **Expected:** 1: no "Join a game" row. 2: a submenu with "Host a game" and "Join someone's
+  game". 3: a dialog "Join someone's game" with "<game> · Super Nintendo" under the title, an
+  "Address" and a "Code" field, "Cancel" and a greyed "Join".
+- **Check:** `tests/test_netplay_ui.py` (`TheWindowsWiringTests`, `JoinDialogTests`),
+  `tests/test_rom_context.py` (`test_play_together_follows_start_fresh_where_it_is_offered`).
+
+### RT-1443 — The last host's address comes filled in, after a restart too
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** RT-1391's two computers; B has never joined (no `netplay:` in B's
+  `~/.openemux/config.yaml`).
+- **Steps:**
+  1. On B, "Join someone's game" from a game: note the fields.
+  2. Join A's game (RT-1391), then quit the game on both and close OpenEmux on B.
+  3. Open OpenEmux on B again, and "Join someone's game" from a game.
+  4. Type an address where nobody hosts and a code, "Join"; close the dialog and open it again.
+- **Expected:** 1: Address empty, the cursor in it. 3: Address holds A's address and the cursor is
+  in "Code": typing only the code and "Join" starts the game together;
+  `grep -A1 '^netplay:' ~/.openemux/config.yaml` shows `last_address: <A's address>`. 4: still A's
+  address (an address that never answered is not kept). A refused join after A answered (wrong
+  code, another game) keeps it.
+- **Check:** `tests/test_config_netplay.py`; `tests/test_netplay_ui.py`
+  (`test_an_address_that_answered_is_remembered_and_one_that_did_not_is_not`).
+
+### RT-1444 — The code field types the code's way
+- **Area:** Playing together
+- **Mode:** AUTO-UI
+- **Preconditions:** The "Join someone's game" dialog open (RT-1442).
+- **Steps:**
+  1. In "Code", type `k7p4qx`.
+  2. Clear it; type `0`, `O`, `1`, `I`, `L`, `-`, `#` and a space.
+  3. Type `K7P4QX` and one more letter.
+  4. Clear it; paste `k7p 4qx`.
+  5. Backspace from the end until the field is empty.
+- **Expected:** 1: `K7P-4QX`, the dash appearing with the fourth character and the cursor staying
+  at the end (typed key by key, not pasted). 2: nothing is added.
+  3: the seventh letter is ignored. 4: `K7P-4QX`, and "Join" is enabled once there is an address.
+  5: each backspace removes one character; the dash goes with the fourth.
+- **Check:** `tests/test_netplay.py` (`test_the_field_types_the_codes_way`), `tests/test_netplay_ui.py`
+  (`test_the_code_field_types_the_codes_way`).
+
+### RT-1445 — Joining from another game names the host's game
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** RT-1391's two computers; A hosts a NES game; B has that game and another NES
+  game.
+- **Steps:**
+  1. On B, right-click the other game, "Play together" > "Join someone's game"; A's address and
+     code, "Join".
+  2. Close it; join from the game A hosts.
+- **Expected:** 1: B: "The other computer is playing <A's game> (NES), not <B's game>. Right-click
+  <A's game> in your library and join from there."; A's dialog shows "<B's name> opened another
+  game. They need to join from this one." and keeps waiting; no game starts. 2: the game starts
+  together.
+- **Check:** `tests/test_netplay_check.py` (`test_started_from_another_game`), `tests/test_netplay_ui.py`
+  (`test_joining_from_another_game_names_the_hosts`).
 
 ## Game details (issue 1082)
 
@@ -22490,10 +22671,10 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   1. Open the game's details ▸ "Artwork". `make devbox-shot`.
   2. Pick "Red" in "Cartridge color". `make devbox-shot` (the card in the grid behind included).
   3. Click "Revert"; pick "Red" again; click "Save". `make devbox-shot`.
-- **Expected:** 1: a "Cartridge" group with the cartridge preview, the "Cartridge color" row (the
-  console default, the named colors and the color button "Pick a custom color"), and the label
-  rows "Choose cartridge label image", "Sync label…", "Manage label…", "Remove cartridge label
-  image". 2: the preview turns red at once and the Save bar appears; the card in the grid is still
+- **Expected:** 1: a "Cartridge" group with the cartridge preview, the label rows "Choose label
+  image…", "Sync label", "Pick another label…" and, once it has a label, "Adjust label…" and
+  "Remove label", then the "Cartridge color" row (the console default, the named colors and the
+  color button "Pick a custom color"), with no subtitle (issue 1097). 2: the preview turns red at once and the Save bar appears; the card in the grid is still
   the default shell. 3: "Revert" brings the preview and the row back to the default; after "Save"
   the card in the grid is red and `cartridge_colors.config` has a `rom_overrides` entry for it. A
   console with one shell has no color row; a disc console has no "Cartridge" group.
@@ -22508,23 +22689,27 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Area:** Game details
 - **Mode:** MANUAL
 - **Preconditions:** Network and ScreenScraper or the libretro thumbnails reachable; game A with a
-  cover chosen by hand ("Choose cover image"), game B with a synced cover, game C with none; on a
+  cover chosen by hand ("Choose image…"), game B with a synced cover, game C with none; on a
   cartridge console, game D with a label chosen by hand.
 - **Steps:**
-  1. A's details ▸ "Artwork": read the source line under "Cover"; click "Sync cover…"; click
-     "Cancel"; click it again and "Replace".
-  2. B's details ▸ "Artwork" ▸ "Sync cover…"; then C's.
-  3. D's details ▸ "Artwork" ▸ "Sync label…".
-- **Expected:** 1: the source line reads "Chosen by you"; "Replace the cover you chose?" is asked
-  first, "Cancel" keeps the cover, "Replace" syncs and the line turns to "Synced". A cover found
-  next to the game ("From your folder") asks the same. 2: both sync at once with no question.
+  1. A's details ▸ "Artwork": read the "Sync" row; click it; click "Cancel"; click it again and
+     "Replace".
+  2. B's details ▸ "Artwork" ▸ "Sync"; then C's.
+  3. D's details ▸ "Artwork" ▸ "Sync label".
+- **Expected:** 1: the "Sync" row reads "Replaces the cover you chose" under its title (the only
+  place the art's origin is shown since issue 1097); "Replace the cover you chose?" is asked
+  first, "Cancel" keeps the cover, "Replace" syncs and the line under "Sync" goes away. A cover
+  found next to the game asks the same, its row reading "Replaces the cover from your folder".
+  A sync that finds nothing says "No synced artwork was found for <name>. The current one stays." 2: both sync at once with no question.
   3: "Replace the label you chose?" first. Before issue 1082 one misclick on the menu's "Sync
   label" replaced a chosen label without asking.
 - **Check:** human only (network); `tests/test_game_details.py` (`TheSyncQuestionTests`,
-  `test_the_cover_group_says_where_the_cover_came_from`), `tests/test_artwork_sources.py`
+  `test_the_cover_section_is_a_preview_and_its_rows`,
+  `test_a_cover_from_the_folder_says_so_on_sync_and_a_synced_one_says_nothing`,
+  `test_a_sync_that_found_nothing_says_the_art_stays`), `tests/test_artwork_sources.py`
   (`UserChoiceTests`).
-- **Restore:** choose game A's and D's original images again ("Choose cover image" / "Choose
-  cartridge label image") from a copy made before step 1.
+- **Restore:** choose game A's and D's original images again ("Choose image…" / "Choose label
+  image…") from a copy made before step 1.
 
 ### RT-1406 — Look Up fills empty fields at once and asks only over what was typed
 - **Area:** Game details
@@ -22699,17 +22884,18 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Expected:** every job has `timeout-minutes`. The apt install of the "Unit tests (Python …)" and
   "Headless start-up" jobs has a step limit, three attempts of at most 5 min each, and repairs a
   half-done install (`dpkg --configure -a`) before trying again; a slow mirror no longer holds a
-  job for half an hour (issue 1093). In a Linux log each of the two `unittest` runs (the rest of
-  the suite, then the window tests) ends with its own "Slowest test durations" table of 25 tests,
-  so there are two; the Windows log ends with one. The flag follows the interpreter of `.venv`
-  (`unittest` has it from 3.12): a venv older than 3.12 runs without it. Today every Linux leg's
+  job for half an hour (issue 1093). Every shard of the run (issue 1094) ends with its own
+  "Slowest test durations" table of 25 tests, so a log has one per shard, on Linux and on Windows.
+  Each shard decides from its interpreter (`unittest` has the flag from 3.12;
+  `tests/run_shard.py` leaves it out on older ones). Today every Linux leg's
   venv comes from the image's `/usr/bin/python3` (3.14), so all four print it. The
   Windows log has no `gi/events.py … DeprecationWarning` lines, while other warnings still show.
   The required checks keep their names.
 - **Check:** suite file `tests/test_ci_workflows.py` (`TestsWorkflowTests`:
   `test_every_job_has_a_time_limit`, `test_apt_is_bounded_and_retried`,
   `test_the_windows_log_drops_only_the_gi_events_warning`,
-  `test_the_legs_that_can_print_their_slowest_tests_do`, `test_the_required_checks_keep_their_names`).
+  `test_the_legs_that_can_print_their_slowest_tests_do`, `test_the_required_checks_keep_their_names`),
+  `tests/test_run_shard.py` (`test_the_slowest_tests_where_unittest_can_say`).
 
 ### RT-1416 — The ROM hack switch shows the hack fields and takes the file name's version
 - **Area:** Game details
@@ -22792,7 +22978,207 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Check:** the screenshot; `tests/test_game_details.py` (`test_the_summarys_stars_rate_at_once`).
 - **Restore:** none (step 3).
 
-### RT-1421 — OpenEmux runs from source on macOS with native cores
+## The sharded test runner (issue 1094)
+
+### RT-1421 — The suite runs in parallel shards, each off the developer's screen
+- **Area:** Developer tooling & docs
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a checkout or worktree; for steps 1 to 4, its devbox (`make devbox-up`).
+- **Steps:** As a developer: run `make devbox-tests`; then `make devbox-tests CMD=tests.test_grid`;
+  then `make devbox-tests CMD=--coverage`; then touch a core module (say
+  `src/openemux/core/scanner.py`) and run `make devbox-tests CMD=--affected`; finally, on the host
+  with Xvfb installed, `make test`.
+- **Expected:** the whole suite ends in about two minutes with a summary of one line per shard
+  (tests, failures, time, peak memory, none over 4 GB) and a total "Ran N tests ... -- OK" that is
+  not lower than `develop`'s. The single module runs alone. `--coverage` prints one combined
+  report at 100%. `--affected` names the test modules it picked (the ones that import the
+  changed module) and runs only those. On the host no window appears on the desktop; without
+  Xvfb the run says what to install and the widget tests skip. A module that took more than 15 s
+  is spread across shards by test class. The test-run durability switch never reaches the app:
+  only `tests/run_shard.py` installs it.
+- **Check:** suite files `tests/test_run_tests_launcher.py` (`RunnerTests`, `SpreadTests`,
+  `AffectedTests`, `WiringTests`), `tests/test_run_shard.py` (`FastIoTests`, `MainTests`),
+  `tests/test_atomic_write.py` (`TheWriteReachesTheDiskTests`), `tests/test_ci_workflows.py`
+  (`test_the_linux_suite_runs_sharded_under_coverage`).
+
+## Image files decoded by the app (issue 1098)
+
+### RT-1440 — WebP, GIF and extensionless covers show in Game details → Artwork
+- **Area:** Library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a game whose cover is a `.webp` file (put one at
+  `covers/<CONSOLE>/<title>.webp`, or pick a result in "Pick another match…"); a second game
+  with a PNG cover. Best on GTK 4.24 or newer, where GTK's own file loader shows such files as an
+  empty picture.
+- **Steps:**
+  1. Open "Game details…" for the WebP game and pick the "Artwork" tab.
+  2. Do the same for the PNG game, and for a game with no cover.
+  3. On a cartridge console, look at the cartridge preview on the same tab; on the "Summary" tab,
+     at the save-state thumbnails; open the welcome screen, an achievements section with badges
+     and the theme editor's "Library image" row with a WebP picked.
+- **Expected:** 1: the cover preview shows the cover, never an empty space. 2: the PNG cover
+  shows as before; with no cover the preview is the library's empty box (issue 1097). 3: every
+  picture shows its image. The app decodes each image file itself (`Gdk.Texture`, with gdk-pixbuf
+  as the fallback) instead of handing GTK the file name, so the format GTK guesses from the name
+  no longer matters.
+- **Check:** suite files `tests/test_image_files.py`, `tests/test_game_details.py`
+  (`test_a_webp_cover_shows_as_a_decoded_texture`,
+  `test_the_cover_section_is_a_preview_and_its_rows`, `test_the_preview_renders_the_staged_color`,
+  `test_each_state_gets_a_row_and_load_launches_into_it`), `tests/test_theme_editor_rows.py`
+  (`test_a_picked_image_is_staged_shown_and_saved`), `tests/test_welcome_assistant.py`
+  (`test_an_image_that_is_there_is_drawn`), `tests/test_achievements_ui.py`
+  (`test_the_section_is_compact`).
+
+### RT-1441 — Saving a new cover updates an open Game details
+- **Area:** Library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a game with a cover; an internet connection for the search.
+- **Steps:**
+  1. Open "Game details…" for the game, "Artwork" tab, "Pick another match…" (since issue 1097
+     the artwork manager's search).
+  2. Pick a different cover and click "Use This Cover".
+  3. Look at Game details, without closing it, then at its "Summary" tab.
+- **Expected:** the cover preview is the new cover and the "Sync" row reads "Replaces the cover
+  you chose"; the 3D box on "Summary" is drawn from the new cover too. Before, the dialog kept the old
+  art until it was reopened. A Game details open on another game is left as it was.
+- **Check:** suite files `tests/test_window.py`
+  (`test_one_rom_artwork_refresh_reaches_its_open_game_details`), `tests/test_game_details.py`
+  (`test_refresh_artwork_reads_the_art_again_unless_closed`).
+
+## The Artwork tab, one layout and drop to set (issue 1097)
+
+The artwork manager window is folded into Game details' "Artwork" tab: the cover and the cartridge
+share one layout, an image dropped on a preview sets that slot, and the manager's search and editor
+are the "Pick another match…" and "Adjust…" dialogs. Suggested by mtesseracttech.
+
+### RT-1453 — Cover and Cartridge share one layout, with no repeated text
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library; a Game Boy game (a cartridge is
+  drawn), with a cover copied by hand to `~/games/roms/GB/covers/<game>.png` in the devbox home and
+  `make devbox-app ACTION=restart`.
+- **Steps:**
+  1. Open the game's details ▸ "Artwork". `make devbox-shot OUT=$SCRATCH/RT-1453-light.png WIN=1`.
+  2. Switch the app to the dark style; capture again.
+  3. Open a PlayStation game's details ▸ "Artwork"; capture.
+- **Expected:** 1: a "Cover" title, the cover large (the library card at 100%) with the library's
+  drop shadow, then the rows "Choose image…", "Sync" (reading "Replaces the cover from your
+  folder" under it), "Pick another match…", "Adjust…", "Remove". A "Cartridge" title, the
+  cartridge at the same width with its shadow, then "Choose label image…", "Sync label", "Pick
+  another label…" and "Cartridge color". There is no "Cover" or "Label" row, no "Chosen by you",
+  "Synced" or "From your folder" line, no "Manage…" row and no subtitle under "Cartridge color".
+  2: the same, readable in dark. 3: only the "Cover" section. A game with no cover shows the
+  library's empty box with "Drop an image here", and no "Adjust…" or "Remove".
+- **Check:** the screenshots show the above; the app log has no `Traceback`; suite
+  `tests/test_game_details.py` (`test_the_cover_section_is_a_preview_and_its_rows`,
+  `test_the_label_rows_go_through_the_window`, `test_no_cartridge_group_where_no_cartridge_is_drawn`).
+- **Restore:** delete the copied cover (it lives in the throwaway devbox home).
+
+### RT-1454 — An image dropped on a preview sets that slot, and nowhere else in the dialog
+- **Area:** Game details
+- **Mode:** MANUAL
+- **Preconditions:** The app on the desktop (drag and drop needs a file manager); a Super Nintendo
+  game; a PNG and a JPG in a folder, and a `.txt` file.
+- **Steps:**
+  1. Open the game's details ▸ "Artwork". Drag the PNG from the file manager over the cover; hold
+     it there; drop it.
+  2. Drag the JPG onto the cartridge preview and drop it.
+  3. Drop the PNG on the "Sync" row, on the tab bar and on the "Summary" tab.
+  4. Drop the `.txt` on the cover.
+- **Expected:** 1: while held, the cover shows a dashed accent outline with "Drop to set the
+  cover"; dropped, the cover changes in the tab and in the library at once, "Cover updated" is
+  shown, and the "Sync" row now reads "Replaces the cover you chose". 2: "Drop to set the label",
+  then the cartridge shows the JPG as its label. 3: nothing happens and no ROM import starts. 4: a
+  toast says the file is not a supported image and nothing changes. The file dropped is copied,
+  never moved.
+- **Check:** human only; suite `tests/test_game_details.py`
+  (`test_dropping_an_image_on_the_cover_sets_the_cover`, `test_a_dropped_image_lands_in_the_library`,
+  `test_a_drop_anywhere_else_in_the_dialog_is_refused`), `tests/test_window.py`
+  (`test_a_dropped_image_is_saved_as_chosen_by_the_user`,
+  `test_a_dropped_file_that_is_not_an_image_is_refused`).
+- **Restore:** "Remove" and "Remove label" on the game (or "Sync" to get the synced art back).
+
+### RT-1455 — "Pick another match…" searches for that slot and saves the pick
+- **Area:** Game details
+- **Mode:** MANUAL
+- **Preconditions:** Network; a well-known Super Nintendo game.
+- **Steps:**
+  1. Its details ▸ "Artwork" ▸ "Pick another match…".
+  2. Wait for the results; pick a different cover; click "Use This Cover".
+  3. "Pick another label…"; "Search by Hash"; then "Cancel" on a running search; close with
+     "Cancel".
+- **Expected:** 1: a dialog over Game details titled "Pick Another Cover" with the game's name
+  under it, already searching by name; "Use This Cover" is greyed out until a result is picked.
+  2: the dialog closes, "Cover updated" is shown, and the cover changes in the tab and in the
+  library; the "Sync" row reads "Replaces the cover you chose". 3: "Pick Another Label" has no
+  "Suggestions" button; "Cancel" (red) stops the search and says so; the dialog's "Cancel" closes
+  it with nothing changed.
+- **Check:** human only (network); suite `tests/test_artwork_dialogs.py` (`MatchDialogTests`,
+  `MatchSavingTests`, `TheSearchTabTests`).
+- **Restore:** "Sync" on the game.
+
+### RT-1456 — "Adjust…" edits the slot's current image and leaves the source alone
+- **Area:** Game details
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a game with a cover set from a file kept outside the library.
+- **Steps:**
+  1. Its details ▸ "Artwork" ▸ "Adjust…".
+  2. "Rotate right", then "Crop", move the box, "Apply crop"; "Save".
+  3. "Adjust…" again; "Reset"; "Cancel".
+- **Expected:** 1: "Adjust Cover" opens with the cover loaded, the crop and flip/rotate buttons and
+  "Reset"; there is no "Save as" choice. 2: the dialog closes; the cover in the tab and in the
+  library is rotated and cropped, kept as chosen by you; the file it came from is unchanged on
+  disk. 3: "Reset" brings back the image as it opened; "Cancel" changes nothing. On the cartridge
+  the same dialog is "Adjust Label".
+- **Check:** suite `tests/test_artwork_dialogs.py` (`AdjustDialogTests`, `TheEditorTests`),
+  `tests/test_window.py` (`test_adjust_opens_the_editor_on_the_slot_s_current_image`,
+  `test_adjust_with_no_art_or_unreadable_art_opens_nothing`).
+- **Restore:** none (suite only).
+
+### RT-1457 — "Search artwork…" on an empty card opens "Pick another match…"
+- **Area:** Covers & artwork
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a game with no cover, the library in the cover view.
+- **Steps:**
+  1. Click "Search artwork…" on its card.
+- **Expected:** the "Pick Another Cover" dialog opens over the library, searching by name; picking
+  a result and "Use This Cover" sets the card's cover. No separate artwork window opens.
+- **Check:** suite `tests/test_rom_card_widget.py`
+  (`test_the_search_button_on_an_empty_cover_opens_the_search`), `tests/test_window.py`
+  (`test_pick_another_match_opens_over_the_window_on_its_slot`).
+- **Restore:** none (suite only).
+
+### RT-1458 — Core, Shader and Cartridge color have no scope subtitle
+- **Area:** Game details
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a Super Nintendo game with two cores installed.
+- **Steps:**
+  1. Its details ▸ "Summary": read the Core and Shader rows; pick another core.
+  2. "Artwork": pick "Black" in "Cartridge color".
+- **Expected:** 1: no line under "Core" or "Shader" either way: the row itself reads "Console
+  default (…)" or the core picked, and the reset arrow appears beside a per-game choice. 2: the
+  same for "Cartridge color" (no "Set for this game").
+- **Check:** suite `tests/test_game_details.py` (`test_the_rows_show_the_console_default_and_its_source`,
+  `test_picking_a_core_sets_the_override_and_reset_clears_it`,
+  `test_the_color_is_staged_previewed_and_kept_by_save`).
+- **Restore:** none (suite only).
+
+### RT-1459 — The Artwork tab and its dialogs fit a narrow window
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running; a Game Boy game.
+- **Steps:**
+  1. `make devbox-res RES=520x900`.
+  2. Open the game's details ▸ "Artwork"; capture it; scroll to the cartridge; capture.
+  3. Open "Pick another match…"; capture; "Cancel". Open "Adjust…" (after choosing a cover);
+     capture.
+- **Expected:** the tabs move to the bottom; both previews stay centered above their rows and
+  nothing is cut off or scrolls sideways; both dialogs fit the window with their header buttons
+  visible.
+- **Check:** the screenshots show the above.
+- **Restore:** `make devbox-res RES=1600x1000` (or the resolution the devbox had before).
+
+### RT-1460 — OpenEmux runs from source on macOS with native cores
 - **Area:** Developer tooling & docs
 - **Mode:** MANUAL
 - **Preconditions:** a Mac with Homebrew; a fresh checkout; no `~/.openemux` (or run with a
@@ -22811,7 +23197,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   (`test_on_macos_finder_reveals_the_file`).
 - **Restore:** remove the throwaway `HOME`.
 
-### RT-1422 — The macOS .dmg installs and opens on a Mac without Homebrew
+### RT-1461 — The macOS .dmg installs and opens on a Mac without Homebrew
 - **Area:** Packaging
 - **Mode:** MANUAL
 - **Preconditions:** an Apple Silicon Mac on the release's minimum macOS (14 for a release build),
@@ -22839,7 +23225,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   (`test_only_the_attach_job_can_write_to_the_release`).
 - **Restore:** drag OpenEmux from Applications to the Bin; remove `~/.openemux`.
 
-### RT-1423 — On macOS the menu shortcuts use Command
+### RT-1462 — On macOS the menu shortcuts use Command
 - **Area:** Input
 - **Mode:** MANUAL
 - **Preconditions:** OpenEmux running on a Mac (from source or the `.dmg`).

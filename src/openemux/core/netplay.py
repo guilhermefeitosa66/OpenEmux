@@ -8,8 +8,9 @@ people can use it safely without knowing RetroArch's menus:
   files, since a core that merely declares nothing passes that gate;
 * the settings every session is forced onto -- never announced to the public
   lobby (RetroArch's default is to announce), no relay, no NAT traversal, one
-  connection, a one-time password, and the actions that would break the
-  session unbound;
+  connection, no RetroArch password (the check decides who gets in: a stock
+  RetroArch client always asks the person for one when the host sets it,
+  issue 1105), and the actions that would break the session unbound;
 * the one-time code both people type, and this computer's address;
 * finding the same file in the joiner's library by its SHA-256;
 * reading RetroArch's launch log while the session runs, since the log is
@@ -109,10 +110,23 @@ def normalize_code(text):
 
 
 def format_code(code):
-    """The code as shown, in two groups of three: ``K7M Q2P``."""
+    """The code as shown, in two groups of three: ``K7M-Q2P``."""
     code = normalize_code(code)
     half = len(code) // 2
-    return f"{code[:half]} {code[half:]}" if half else code
+    return f"{code[:half]}-{code[half:]}" if half else code
+
+
+def mask_code(text):
+    """What the code field shows for ``text``: ``K7P-4Q`` (issue 1105).
+
+    Capitals, only the code's own characters, six at most, and a dash once
+    there is a fourth -- so typing, deleting and pasting all read alike.
+    """
+    kept = [c for c in str(text or "").upper() if c in CODE_ALPHABET][:CODE_LENGTH]
+    half = CODE_LENGTH // 2
+    if len(kept) > half:
+        kept.insert(half, "-")
+    return "".join(kept)
 
 
 def default_nick(hostname=socket.gethostname):
@@ -223,6 +237,8 @@ class NetplayLaunch:
     core_filename: str
     address: str = ""
     port: int = NETPLAY_PORT
+    #: The host only: the joiner's name, as the check vouched for it.
+    peer_nick: str = ""
 
     @property
     def is_client(self):
@@ -245,7 +261,12 @@ class NetplayLaunch:
             "netplay_allow_slaves": '"false"',
             "netplay_start_as_spectator": '"false"',
             "netplay_allow_pausing": '"false"',
-            "netplay_password": _quoted(self.code),
+            # No password: a stock RetroArch client opens its own "Enter
+            # netplay server password" dialog whenever the host demands one,
+            # whatever the client's config says (issue 1105). The check
+            # (the code) gates the host's game instead, and one connection
+            # is allowed.
+            "netplay_password": '""',
             "netplay_spectate_password": '""',
             "netplay_nickname": _quoted(self.nick),
             "netplay_ip_port": f'"{int(self.port)}"',
@@ -274,12 +295,30 @@ JOINED = "joined"
 PEER_LEFT = "peer_left"
 WRONG_PASSWORD = "wrong_password"
 CONNECT_FAILED = "connect_failed"
+#: On the host: someone other than the player the check let through joined.
+INTRUDER = "intruder"
 
 #: RetroArch 1.22.2's own lines (``intl/msg_hash_us.h``), as ``[Netplay] ...``
 #: in the launch log. "You have joined" is said on both sides: on the host it
 #: is the host taking player 1, so it only counts for the client.
 _SELF_JOINED = re.compile(r"\[Netplay\] You have joined as player \d+")
-_PEER_JOINED = re.compile(r"\[Netplay\] (?!You have).+ has joined as player \d+")
+_PEER_JOINED = re.compile(r"\[Netplay\] (?!You have)(.+) has joined as player \d+")
+#: RetroArch renames a player whose name is the host's: ``name (2)``, the
+#: name cut so the whole still fits the nickname field (``select_nickname``).
+_RENAMED = re.compile(r"^(.*) \((\d+)\)$")
+
+
+def same_player(reported, expected):
+    """Is ``reported`` (RetroArch's name for who joined) the player named ``expected``?"""
+    if reported == expected:
+        return True
+    renamed = _RENAMED.match(reported)
+    if not renamed:
+        return False
+    base = renamed.group(1)
+    return base == expected or (expected.startswith(base) and len(reported) == NICK_MAX)
+
+
 _HOST_HANGUP = re.compile(
     r"\[Netplay\] (?:.+ has disconnected|A netplay client has disconnected"
     r"|Player .+ has left the game)"
@@ -300,11 +339,21 @@ class NetplayLogWatcher:
     Read incrementally, from where the last poll stopped. On the host, a
     hangup before anyone joined is not the other player leaving: it is the
     readiness probe, or someone with a wrong password, and is ignored.
+
+    ``peer_nick`` (the host) is the name the check vouched for: a player
+    joining under another name is someone else on the network who got to
+    the open port first, reported as ``INTRUDER``. This is a tripwire, not
+    a lock: RetroArch has no password here (issue 1105), so someone on the
+    same network who guesses the joiner's name and connects in the seconds
+    between the check and the real joiner is not told apart; the real
+    joiner then finds the one slot taken. That is the same trust in one's
+    own network the check itself rests on (``netplay_check``).
     """
 
-    def __init__(self, log_path, role):
+    def __init__(self, log_path, role, peer_nick=""):
         self.log_path = log_path
         self.role = role
+        self.peer_nick = clean_nick(peer_nick)
         self.joined = False
         self._offset = 0
         self._partial = ""
@@ -340,7 +389,10 @@ class NetplayLogWatcher:
             if _CONNECT_FAILED.search(line):
                 return CONNECT_FAILED
             return None
-        if _PEER_JOINED.search(line):
+        joined = _PEER_JOINED.search(line)
+        if joined:
+            if self.peer_nick and not same_player(clean_nick(joined.group(1)), self.peer_nick):
+                return INTRUDER
             self.joined = True
             return JOINED
         if self.joined and _HOST_HANGUP.search(line):
