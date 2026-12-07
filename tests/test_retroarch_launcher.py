@@ -2239,7 +2239,13 @@ class CheatsAtLaunchTests(_ResolutionCase):
 
 
 class RetroArchsAssetsTests(_ResolutionCase):
-    """Every launch reads the fonts and icons OpenEmux downloaded (issue 1108)."""
+    """The vendored RetroArch reads the fonts and icons OpenEmux downloaded (issue 1108)."""
+
+    def setUp(self):
+        super().setUp()
+        self.vendored = self.base / VENDORED_RETROARCH
+        self.vendored.parent.mkdir(parents=True)
+        self.vendored.write_text("#!/bin/sh\n", encoding="utf-8")
 
     def _install_assets(self):
         root = self.config.get_runtime_dir() / "retroarch_assets"
@@ -2248,41 +2254,51 @@ class RetroArchsAssetsTests(_ResolutionCase):
             (root / marker).write_bytes(b"x")
         return root
 
-    def _overrides(self, launch_prefix=None, windows=False, flatpak=False):
-        with patch("openemux.core.retroarch_launcher.IS_WINDOWS", windows), patch(
-            "openemux.core.retroarch_launcher.is_running_in_flatpak", return_value=flatpak
-        ):
+    def _overrides(self, launch_prefix, windows=False):
+        with patch("openemux.core.retroarch_launcher.IS_WINDOWS", windows):
             path = self.launcher._write_runtime_override("GBA", launch_prefix=launch_prefix)
         return Path(path).read_text(encoding="utf-8").splitlines()
 
-    def test_the_downloaded_assets_are_named(self):
+    @staticmethod
+    def _named(lines):
+        return [line for line in lines if line.startswith("assets_directory")]
+
+    def test_the_vendored_retroarch_is_pointed_at_them(self):
         root = self._install_assets()
-        lines = self._overrides(launch_prefix=[str(self.base / "retroarch")])
-        self.assertIn(f'assets_directory = "{retroarch_launcher.cfg_path(root)}"', lines)
+        lines = self._overrides([str(self.vendored)])
+        self.assertEqual(
+            self._named(lines), [f'assets_directory = "{retroarch_launcher.cfg_path(root)}"']
+        )
 
     def test_before_the_download_nothing_is_named(self):
-        lines = self._overrides()
-        self.assertFalse([line for line in lines if line.startswith("assets_directory")])
+        self.assertEqual(self._named(self._overrides([str(self.vendored)])), [])
 
-    def test_windows_flatpak_and_the_retroarch_flatpak_keep_their_own(self):
+    def test_a_retroarch_of_the_users_own_keeps_its_assets(self):
+        # A distribution package, a configured binary or the RetroArch
+        # Flatpak: their own assets may hold other XMB themes and sounds.
         self._install_assets()
-        for kwargs in (
-            {"windows": True},
-            {"flatpak": True},
-            {"launch_prefix": ["flatpak", "run", "--die-with-parent", "org.libretro.RetroArch"]},
+        for prefix in (
+            ["/usr/bin/retroarch"],
+            [str(self.base / "retroarch")],
+            ["flatpak", "run", "--die-with-parent", "org.libretro.RetroArch"],
+            ["flatpak-spawn", "--host", "flatpak", "run", "org.libretro.RetroArch"],
+            [],
+            None,
         ):
-            with self.subTest(**{key: str(value) for key, value in kwargs.items()}):
-                lines = self._overrides(**kwargs)
-                self.assertFalse([line for line in lines if line.startswith("assets_directory")])
+            with self.subTest(prefix=prefix):
+                self.assertEqual(self._named(self._overrides(prefix)), [])
+
+    def test_windows_keeps_the_assets_beside_retroarch_exe(self):
+        self._install_assets()
+        self.assertEqual(self._named(self._overrides([str(self.vendored)], windows=True)), [])
 
     def test_a_launch_passes_its_prefix_along(self):
         self._install_assets()
-        core = self.base / f"mgba_libretro{CORE_SUFFIX}"
-        core.write_bytes(b"core")
-        (self.base / "retroarch").write_text("#!/bin/sh\n", encoding="utf-8")
+        self.config.binary_path = str(self.vendored)
+        (self.base / f"mgba_libretro{CORE_SUFFIX}").write_bytes(b"core")
         with patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen, patch(
             "openemux.core.retroarch_launcher.IS_WINDOWS", False
-        ), patch("openemux.core.retroarch_launcher.is_running_in_flatpak", return_value=False):
+        ):
             popen.return_value = Mock(pid=1)
             self.launcher._launch_process("/roms/GBA/a.gba", "GBA")
         _close_log(popen.return_value)

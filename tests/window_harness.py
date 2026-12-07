@@ -146,8 +146,7 @@ class WindowCase(unittest.TestCase):
         # A throwaway home has no RetroArch assets, and the window would fetch
         # them at start-up (issue 1108); the tests that want that ask for it.
         assets_patch = mock.patch(
-            "openemux.core.first_boot.FirstBootBootstrapper.needs_menu_assets",
-            return_value=False,
+            "openemux.ui.window.menu_assets_owed", return_value=False
         )
         assets_patch.start()
         self.addCleanup(assets_patch.stop)

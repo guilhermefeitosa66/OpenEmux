@@ -25,7 +25,7 @@ from openemux.core.extra_cores import (
     is_extra_core,
 )
 from openemux.core.retroarch_buildbot_updater import RetroArchBuildbotUpdater
-from openemux.core.first_boot import FirstBootBootstrapper, _first_failure_reason
+from openemux.core.first_boot import FirstBootBootstrapper, _first_failure_reason, menu_assets_owed
 from openemux.core.library_view import (
     DEFAULT_ZOOM,
     SORT_ACHIEVEMENTS,
@@ -613,7 +613,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if is_running_in_flatpak():
             return False
         sweep_owed = self.config_manager.deferred_assets_pending()
-        if not sweep_owed and not FirstBootBootstrapper(self.config_manager).needs_menu_assets():
+        if not sweep_owed and not menu_assets_owed(self.config_manager):
             return False
         self._core_job_running = True
         cancel_event = Event()
@@ -650,6 +650,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Owed still, and not by the user's choice: say so where it stays
         # readable, with a way to try again now (issue 909).
         failed = bool(summary.get("failed")) or bool(summary.get("error"))
+        # RetroArch's fonts and icons fetched alone (issue 1108) are retried
+        # at every start until they arrive; a banner about cores and shaders
+        # nobody asked for, on every start of an offline machine, is not.
+        if summary.get("assets_only"):
+            failed = False
         self.assets_banner.set_revealed(failed and not summary.get("cancelled"))
         # Both catalogs cached what was on disk when the window opened; the
         # cores and presets that just arrived are invisible until they rescan.

@@ -4,18 +4,52 @@ from dataclasses import dataclass
 from openemux import __version__
 from openemux.core.cores import core_search_dirs, pickable_core_filenames
 from openemux.core.paths import get_project_root, is_running_in_flatpak
-from openemux.core.platform import CORE_SUFFIX, IS_WINDOWS
+from openemux.core.platform import CORE_SUFFIX, IS_WINDOWS, VENDORED_RETROARCH
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.retroarch_buildbot_updater import (
     SHADER_PACKS,
     RetroArchBuildbotUpdater,
     has_menu_assets,
+    menu_assets_dir,
     shader_pack_for,
 )
 from openemux.core.scanner import RomScanner
 from openemux.core.systems import SYSTEM_IDS, curated_core_filenames, get_runtime_core_candidates
 
 logger = logging.getLogger(__name__)
+
+
+def vendored_retroarch_present():
+    """Whether this install carries the RetroArch OpenEmux vendors."""
+    return (get_project_root() / VENDORED_RETROARCH).exists()
+
+
+def menu_assets_apply():
+    """Whether this install is one that needs RetroArch's assets fetched.
+
+    Only where the game runs in the vendored Linux RetroArch, which has no
+    ``assets/`` (issue 1108). Not on Windows, whose portable tree carries its
+    own beside ``retroarch.exe``; not inside Flatpak, where the RetroArch
+    Flatpak ships its own; not where no RetroArch is vendored (the ARM
+    packages), since the distribution's RetroArch has its own and the
+    launcher would not point it at ours.
+    """
+    return not IS_WINDOWS and not is_running_in_flatpak() and vendored_retroarch_present()
+
+
+def menu_assets_owed(config_manager):
+    """Whether RetroArch's fonts and icons are still to be fetched (issue 1108).
+
+    True on an install whose first boot predates them, too: the deferred
+    sweep may be long done, and this is what brings them down at the next
+    start without a reinstall. Never with the updater turned off. Cheap
+    enough for the main loop: three ``stat`` calls.
+    """
+    if not menu_assets_apply():
+        return False
+    if not config_manager.get_retroarch_updater_settings().get("enabled", True):
+        return False
+    return not has_menu_assets(menu_assets_dir(config_manager.get_runtime_dir()))
 
 
 @dataclass
@@ -250,7 +284,7 @@ class FirstBootBootstrapper:
             shaders_summary = self.updater.download_shader_packs_if_missing(
                 on_progress=on_progress, packs=packs
             )
-        if cancelled or not self.menu_assets_apply():
+        if cancelled or not menu_assets_apply():
             assets_summary = {"total": 0, "downloaded": 0, "failed": 0, "failures": []}
         else:
             # RetroArch's fonts and icons, without which its notifications
@@ -290,29 +324,6 @@ class FirstBootBootstrapper:
             "cancelled": cancelled,
         }
 
-    @staticmethod
-    def menu_assets_apply():
-        """Whether this install is one that needs RetroArch's assets fetched.
-
-        Not on Windows, where the vendored RetroArch is a portable tree with
-        its own ``assets/`` beside ``retroarch.exe``; not inside Flatpak,
-        where the game runs in the RetroArch Flatpak, which ships its own.
-        """
-        return not IS_WINDOWS and not is_running_in_flatpak()
-
-    def needs_menu_assets(self):
-        """Whether RetroArch's fonts and icons are still owed (issue 1108).
-
-        True on an install whose first boot predates them, too: the deferred
-        sweep may be long done, and this is what brings them down at the next
-        start without a reinstall. Never with the updater turned off.
-        """
-        if not self.menu_assets_apply():
-            return False
-        if not self.updater.settings.get("enabled", True):
-            return False
-        return not has_menu_assets(self.updater.menu_assets_dir)
-
     def download_menu_assets(self, on_progress=None, cancel_event=None):
         """Fetch only RetroArch's fonts and icons, for a sweep already done.
 
@@ -323,6 +334,7 @@ class FirstBootBootstrapper:
             on_progress=on_progress, cancel_event=cancel_event
         )
         return {
+            "assets_only": True,
             "assets": assets_summary,
             "failed": int(assets_summary.get("failed", 0)),
             "cancelled": bool(assets_summary.get("cancelled")),

@@ -71,6 +71,27 @@ MENU_ASSET_MARKERS = (
 #: never the user's ``~/.config/retroarch/assets`` (issue #118).
 MENU_ASSETS_DIRNAME = "retroarch_assets"
 
+class DownloadCancelled(Exception):
+    """A download stopped because its cancel event was set."""
+
+
+class _CancellableStream:
+    """A readable stream that stops at the next read once ``cancel_event`` is set.
+
+    ``shutil.copyfileobj`` reads in chunks, so a cancel reaches a large
+    download within one chunk instead of after the whole file (issue 1108).
+    """
+
+    def __init__(self, source, cancel_event):
+        self._source = source
+        self._cancel_event = cancel_event
+
+    def read(self, size=-1):
+        if self._cancel_event.is_set():
+            raise DownloadCancelled()
+        return self._source.read(size)
+
+
 #: What ``_install_artifact`` returns for an artifact it never started because
 #: the sweep was cancelled -- neither a success nor a failure.
 _CANCELLED = object()
@@ -406,7 +427,7 @@ class RetroArchBuildbotUpdater:
         except OSError as exc:
             logger.debug("buildbot cache file not removed: path=%s error=%s", path, exc)
 
-    def _download_file_with_retries(self, url, destination):
+    def _download_file_with_retries(self, url, destination, cancel_event=None):
         """Fetch ``url`` into ``destination``, streamed, with a backoff.
 
         Two things this used to get wrong (issue #240): the retries fired back
@@ -435,8 +456,11 @@ class RetroArchBuildbotUpdater:
             try:
                 # url is an https artifact link from the RetroArch buildbot listing
                 with urllib.request.urlopen(url, timeout=timeout) as resp:  # nosec B310
-                    self._stream_to_file(resp, destination)
+                    source = resp if cancel_event is None else _CancellableStream(resp, cancel_event)
+                    self._stream_to_file(source, destination)
                 return
+            except DownloadCancelled:
+                raise
             except Exception as exc:  # noqa: BLE001 - retried or re-raised below
                 last_error = exc
                 if not self._is_retryable(exc):
@@ -598,9 +622,9 @@ class RetroArchBuildbotUpdater:
         archive_path = self.cache_dir / "assets.zip"
         staging = target.with_name(f"{MENU_ASSETS_DIRNAME}.part")
         try:
-            self._download_file_with_retries(url, archive_path)
+            self._download_file_with_retries(url, archive_path, cancel_event=cancel_event)
             shutil.rmtree(staging, ignore_errors=True)
-            self._extract_menu_assets(archive_path, staging)
+            self._extract_menu_assets(archive_path, staging, cancel_event=cancel_event)
             if not has_menu_assets(staging):
                 raise RuntimeError("archive has no Ozone fonts or menu icons")
             # Whatever an earlier, incomplete install left goes only now
@@ -608,6 +632,9 @@ class RetroArchBuildbotUpdater:
             shutil.rmtree(target, ignore_errors=True)
             staging.replace(target)
             summary["downloaded"] = 1
+        except DownloadCancelled:
+            summary["cancelled"] = 1
+            logger.info("buildbot menu assets download cancelled")
         except Exception as exc:
             summary["failed"] = 1
             summary["failures"].append({"artifact": MENU_ASSETS_DIRNAME, "error": str(exc)})
@@ -618,11 +645,13 @@ class RetroArchBuildbotUpdater:
             shutil.rmtree(staging, ignore_errors=True)
         return summary
 
-    def _extract_menu_assets(self, archive_path, target_dir):
+    def _extract_menu_assets(self, archive_path, target_dir, cancel_event=None):
         """Extract the ``is_menu_asset`` members of ``archive_path``."""
         target_dir.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(archive_path, "r") as archive:
             for member in archive.namelist():
+                if cancel_event is not None and cancel_event.is_set():
+                    raise DownloadCancelled()
                 if member.endswith("/") or not is_menu_asset(member):
                     continue
                 destination = self._safe_destination(target_dir, member)

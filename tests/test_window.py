@@ -3821,9 +3821,11 @@ class TheDeferredAssetDownloadTests(WindowCase):
         # Issue 1108: a first boot from before the assets were part of the
         # sweep gets them at the next start, with a label that says so.
         fake = mock.Mock()
-        fake.needs_menu_assets.return_value = True
-        fake.download_menu_assets.return_value = {"failed": 0, "cancelled": False}
-        with mock.patch.object(window_module, "FirstBootBootstrapper", return_value=fake), \
+        fake.download_menu_assets.return_value = {
+            "assets_only": True, "failed": 0, "cancelled": False,
+        }
+        with mock.patch.object(window_module, "menu_assets_owed", return_value=True), \
+                mock.patch.object(window_module, "FirstBootBootstrapper", return_value=fake), \
                 mock.patch.object(window_module, "Thread") as thread:
             self.assertTrue(self.win._start_deferred_asset_download())
             self.assertEqual(self.win.banner.get_title(), self.said("status.assets.downloading"))
@@ -3832,13 +3834,18 @@ class TheDeferredAssetDownloadTests(WindowCase):
         fake.download_deferred_assets.assert_not_called()
         self.assertTrue(self.pump_until(lambda: not self.win._core_job_running))
 
+    def test_a_failed_assets_only_fetch_shows_no_banner(self):
+        # Retried at the next start instead: an offline machine must not open
+        # on a cores-and-shaders failure banner every time.
+        self.win._on_deferred_assets_done_ui(
+            "task", {"assets_only": True, "failed": 1, "cancelled": False}
+        )
+        self.assertFalse(self.win.assets_banner.get_revealed())
+
     def test_nothing_starts_when_the_assets_are_there_too(self):
-        fake = mock.Mock()
-        fake.needs_menu_assets.return_value = False
-        with mock.patch.object(window_module, "FirstBootBootstrapper", return_value=fake):
+        with mock.patch.object(window_module, "menu_assets_owed", return_value=False):
             self.assertFalse(self.win._start_deferred_asset_download())
         self.assertEqual(len(self.win.tasks), 0)
-
 
 @needs_display
 class TheMissingCoreRepairTests(WindowCase):

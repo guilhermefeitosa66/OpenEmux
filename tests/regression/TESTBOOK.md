@@ -441,8 +441,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   XMB theme, no `sounds/`). `ozone/regular.ttf`, `ozone/bold.ttf` and
   `xmb/monochrome/png/menu_check.png` exist; `buildbot_cache` holds no `assets.zip` and there is no
   `retroarch_assets.part` folder. If the download fails, the sweep stays owed and the retry banner
-  appears, as for the cores. On Windows nothing is downloaded (the bundled RetroArch ships its own
-  `assets/`); inside Flatpak neither (the RetroArch Flatpak ships its own).
+  appears, as for the cores; Cancel on the banner stops the download within a moment. On Windows
+  nothing is downloaded (the bundled RetroArch ships its own `assets/`), nor inside Flatpak (the
+  RetroArch Flatpak ships its own), nor where no RetroArch is vendored (the ARM packages use the
+  distribution's, which has its own).
 - **Check:** `ls "$DEVBOX_HOME/.openemux/runtime/retroarch_assets"` prints `COPYING glui ozone pkg xmb`
   and `ls "$DEVBOX_HOME/.openemux/runtime/retroarch_assets/xmb"` prints `monochrome`; suite files
   `tests/test_retroarch_buildbot_updater.py` (`TheMenuAssetsTests`), `tests/test_first_boot.py`
@@ -459,8 +461,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. Wait for it to go away, then restart OpenEmux.
 - **Expected:** Step 1 shows "Downloading RetroArch's fonts and icons" with a "Cancel" button; the
   library is usable meanwhile, and no core is downloaded again. Afterwards the folder exists as in
-  RT-1460. Step 2 starts no download at all. Offline, the start-up fetch fails quietly into the
-  retry banner and the library still opens; with the updater off nothing is fetched.
+  RT-1460. Step 2 starts no download at all. Offline, the start-up fetch fails quietly: no banner,
+  the library opens as usual, and it is tried again at the next start. With the updater off
+  nothing is fetched.
 - **Check:** screenshot of step 1; `ls "$DEVBOX_HOME/.openemux/runtime/retroarch_assets/ozone/regular.ttf"`
   succeeds after step 2; suite files `tests/test_window.py` (`TheDeferredAssetDownloadTests`),
   `tests/test_first_boot.py` (`RetroArchsMenuAssetsTests`).
@@ -483,7 +486,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   the window: smaller in a small window, larger in fullscreen, never covering most of the game. The
   latest `~/.openemux/runtime/runtime_*.cfg` has `assets_directory` pointing at
   `~/.openemux/runtime/retroarch_assets`; the user's own `~/.config/retroarch/retroarch.cfg` is
-  not changed.
+  not changed. With a RetroArch of the user's own (`runtime.retroarch.binary`, a distribution
+  package, the RetroArch Flatpak) no `assets_directory` is written: it keeps its own assets.
 - **Check:** human only (the look); `grep assets_directory "$(ls -t ~/.openemux/runtime/runtime_*.cfg | head -1)"`
   prints the folder; suite file `tests/test_retroarch_launcher.py` (`RetroArchsAssetsTests`).
 

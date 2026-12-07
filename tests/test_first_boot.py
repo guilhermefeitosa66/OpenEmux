@@ -1,5 +1,6 @@
 import threading
 import unittest
+from contextlib import ExitStack
 import urllib.error
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -777,9 +778,6 @@ class _FakeListing:
         return self.payload
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class RetroArchsMenuAssetsTests(unittest.TestCase):
     """The fonts and icons RetroArch's notifications and menu read (issue 1108)."""
@@ -789,14 +787,19 @@ class RetroArchsMenuAssetsTests(unittest.TestCase):
         cfg.config["runtime"]["retroarch"]["updater"]["enabled"] = enabled
         return cfg, FirstBootBootstrapper(cfg)
 
-    def _on_linux(self, windows=False, flatpak=False):
-        return (
-            patch("openemux.core.first_boot.IS_WINDOWS", windows),
-            patch("openemux.core.first_boot.is_running_in_flatpak", return_value=flatpak),
+    def _on_linux(self, windows=False, flatpak=False, vendored=True):
+        stack = ExitStack()
+        stack.enter_context(patch("openemux.core.first_boot.IS_WINDOWS", windows))
+        stack.enter_context(
+            patch("openemux.core.first_boot.is_running_in_flatpak", return_value=flatpak)
         )
+        stack.enter_context(
+            patch("openemux.core.first_boot.vendored_retroarch_present", return_value=vendored)
+        )
+        return stack
 
-    def _install_markers(self, bootstrapper):
-        root = bootstrapper.updater.menu_assets_dir
+    def _install_markers(self, cfg):
+        root = cfg.get_runtime_dir() / "retroarch_assets"
         for marker in ("ozone/regular.ttf", "ozone/bold.ttf", "xmb/monochrome/png/menu_check.png"):
             (root / marker).parent.mkdir(parents=True, exist_ok=True)
             (root / marker).write_bytes(b"x")
@@ -815,8 +818,7 @@ class RetroArchsMenuAssetsTests(unittest.TestCase):
                     return fn(**kwargs)
 
                 setattr(bootstrapper.updater, name, _noting)
-            windows, flatpak = self._on_linux()
-            with windows, flatpak:
+            with self._on_linux():
                 result = bootstrapper.download_deferred_assets()
         self.assertEqual(order, ["download_shader_packs_if_missing", "download_menu_assets_if_missing"])
         self.assertIn("cancel_event", recorder.calls["assets"])
@@ -829,8 +831,7 @@ class RetroArchsMenuAssetsTests(unittest.TestCase):
             cfg, bootstrapper = self._bootstrapper(tmp_dir)
             cfg.mark_deferred_assets_pending()
             _RecordingUpdater(bootstrapper.updater, assets=assets)
-            windows, flatpak = self._on_linux()
-            with windows, flatpak, self.assertLogs("openemux.core.first_boot", "WARNING") as logs:
+            with self._on_linux(), self.assertLogs("openemux.core.first_boot", "WARNING") as logs:
                 result = bootstrapper.download_deferred_assets()
         self.assertTrue(cfg.deferred_assets_pending())
         self.assertEqual(result["failed"], 1)
@@ -841,8 +842,7 @@ class RetroArchsMenuAssetsTests(unittest.TestCase):
             cfg, bootstrapper = self._bootstrapper(tmp_dir)
             cfg.mark_deferred_assets_pending()
             _RecordingUpdater(bootstrapper.updater, assets=_clean(cancelled=1))
-            windows, flatpak = self._on_linux()
-            with windows, flatpak, self.assertLogs("openemux.core.first_boot", "WARNING"):
+            with self._on_linux(), self.assertLogs("openemux.core.first_boot", "WARNING"):
                 result = bootstrapper.download_deferred_assets()
         self.assertTrue(result["cancelled"])
         self.assertTrue(cfg.deferred_assets_pending())
@@ -854,45 +854,44 @@ class RetroArchsMenuAssetsTests(unittest.TestCase):
             cfg, bootstrapper = self._bootstrapper(tmp_dir)
             cfg.mark_deferred_assets_pending()
             recorder = _RecordingUpdater(bootstrapper.updater)
-            windows, flatpak = self._on_linux()
-            with windows, flatpak, self.assertLogs("openemux.core.first_boot", "WARNING"):
+            with self._on_linux(), self.assertLogs("openemux.core.first_boot", "WARNING"):
                 result = bootstrapper.download_deferred_assets(cancel_event=cancel)
         self.assertNotIn("assets", recorder.calls)
         self.assertEqual(result["assets"]["failed"], 0)
 
-    def test_windows_never_asks_for_them(self):
-        with TemporaryDirectory() as tmp_dir:
-            cfg, bootstrapper = self._bootstrapper(tmp_dir)
-            cfg.mark_deferred_assets_pending()
-            recorder = _RecordingUpdater(bootstrapper.updater)
-            windows, flatpak = self._on_linux(windows=True)
-            with windows, flatpak:
-                bootstrapper.download_deferred_assets()
-                needed = bootstrapper.needs_menu_assets()
-        self.assertNotIn("assets", recorder.calls)
-        self.assertFalse(needed)
+    def test_an_install_they_do_not_apply_to_never_asks_for_them(self):
+        for where in ({"windows": True}, {"flatpak": True}, {"vendored": False}):
+            with self.subTest(**where), TemporaryDirectory() as tmp_dir:
+                cfg, bootstrapper = self._bootstrapper(tmp_dir)
+                cfg.mark_deferred_assets_pending()
+                recorder = _RecordingUpdater(bootstrapper.updater)
+                with self._on_linux(**where):
+                    bootstrapper.download_deferred_assets()
+                    owed = first_boot.menu_assets_owed(cfg)
+                self.assertNotIn("assets", recorder.calls)
+                self.assertFalse(owed)
 
-    def test_they_are_needed_only_on_linux_outside_flatpak_with_the_updater_on(self):
-        cases = (
-            ({}, True, True),
-            ({"windows": True}, True, False),
-            ({"flatpak": True}, True, False),
-            ({}, False, False),
-        )
-        for where, enabled, expected in cases:
-            with self.subTest(where=where, enabled=enabled), TemporaryDirectory() as tmp_dir:
-                _, bootstrapper = self._bootstrapper(tmp_dir, enabled=enabled)
-                windows, flatpak = self._on_linux(**where)
-                with windows, flatpak:
-                    self.assertIs(bootstrapper.needs_menu_assets(), expected)
-
-    def test_they_are_not_needed_once_on_disk(self):
+    def test_they_are_owed_only_with_the_updater_on_and_until_on_disk(self):
         with TemporaryDirectory() as tmp_dir:
-            _, bootstrapper = self._bootstrapper(tmp_dir)
-            self._install_markers(bootstrapper)
-            windows, flatpak = self._on_linux()
-            with windows, flatpak:
-                self.assertFalse(bootstrapper.needs_menu_assets())
+            cfg, _ = self._bootstrapper(tmp_dir)
+            with self._on_linux():
+                self.assertTrue(first_boot.menu_assets_owed(cfg))
+                self._install_markers(cfg)
+                self.assertFalse(first_boot.menu_assets_owed(cfg))
+        with TemporaryDirectory() as tmp_dir:
+            cfg, _ = self._bootstrapper(tmp_dir, enabled=False)
+            with self._on_linux():
+                self.assertFalse(first_boot.menu_assets_owed(cfg))
+
+    def test_the_vendored_retroarch_is_looked_for_in_the_project(self):
+        with TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            with patch("openemux.core.first_boot.get_project_root", return_value=root):
+                self.assertFalse(first_boot.vendored_retroarch_present())
+                binary = root / first_boot.VENDORED_RETROARCH
+                binary.parent.mkdir(parents=True)
+                binary.write_bytes(b"")
+                self.assertTrue(first_boot.vendored_retroarch_present())
 
     def test_an_install_whose_sweep_is_done_fetches_only_them(self):
         with TemporaryDirectory() as tmp_dir:
@@ -903,6 +902,7 @@ class RetroArchsMenuAssetsTests(unittest.TestCase):
         self.assertEqual(list(recorder.calls), ["assets"])
         self.assertIs(recorder.calls["assets"]["cancel_event"], cancel)
         self.assertEqual((result["failed"], result["cancelled"]), (0, False))
+        self.assertTrue(result["assets_only"])
         self.assertEqual(result["assets"]["downloaded"], 1)
 
     def test_the_standalone_fetch_reports_a_failure_and_a_cancellation(self):
@@ -915,3 +915,6 @@ class RetroArchsMenuAssetsTests(unittest.TestCase):
                 _RecordingUpdater(bootstrapper.updater, assets=assets)
                 result = bootstrapper.download_menu_assets()
                 self.assertEqual((result["failed"], result["cancelled"]), expected)
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1222,6 +1222,40 @@ class TheMenuAssetsTests(unittest.TestCase):
         self.assertEqual(summary["downloaded"], 1)
         self.assertIn("unsafe member", "\n".join(logs.output))
 
+    def test_a_cancel_during_the_download_stops_it_and_leaves_nothing(self):
+        cancel = threading.Event()
+        payload = _zip_bytes(_ASSETS_ZIP_MEMBERS)
+
+        class _CancelledMidway(_FakeResponse):
+            def read(self, size=-1):
+                cancel.set()  # the user clicks Cancel after the first chunk
+                return super().read(size)
+
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            with patch("urllib.request.urlopen", return_value=_CancelledMidway(payload)) as urlopen:
+                summary = updater.download_menu_assets_if_missing(cancel_event=cancel)
+            self.assertEqual(urlopen.call_count, 1)  # never retried
+            self.assertFalse(updater.menu_assets_dir.exists())
+            self.assertEqual(list(updater.cache_dir.iterdir()), [])
+        self.assertEqual((summary["cancelled"], summary["failed"]), (1, 0))
+
+    def test_a_cancel_during_the_extraction_stops_it_and_leaves_nothing(self):
+        cancel = threading.Event()
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            real_download = updater._download_file_with_retries
+
+            def _download_then_cancel(url, destination, cancel_event=None):
+                real_download(url, destination)
+                cancel.set()
+
+            updater._download_file_with_retries = _download_then_cancel
+            summary, _ = self._download(updater, cancel_event=cancel)
+            self.assertFalse(updater.menu_assets_dir.exists())
+            self.assertFalse(updater.menu_assets_dir.with_name("retroarch_assets.part").exists())
+        self.assertEqual((summary["cancelled"], summary["failed"]), (1, 0))
+
     def test_which_members_belong_to_the_subset(self):
         is_menu_asset = retroarch_buildbot_updater.is_menu_asset
         self.assertTrue(is_menu_asset("COPYING"))

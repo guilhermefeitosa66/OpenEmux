@@ -696,19 +696,26 @@ class RetroArchLauncher:
         proportion with the window (issue 1108). With them, the widgets scale
         with the window's diagonal, as in a stock RetroArch.
 
-        Only once the subset is on disk, so a launch before the download
-        names nothing, as before. Never on Windows (the portable tree reads
-        its own ``assets/`` beside ``retroarch.exe``) nor for the RetroArch
-        Flatpak, which ships its own and may not see OpenEmux's directory.
+        Only for the vendored RetroArch, and only once the subset is on
+        disk, so a launch before the download names nothing, as before. A
+        RetroArch the user installed (a distribution package, a binary named
+        in ``runtime.retroarch.binary``, the RetroArch Flatpak) keeps its own
+        assets -- other XMB themes and the menu sounds included. Never on
+        Windows, whose portable tree reads its own ``assets/``.
         """
-        if IS_WINDOWS or is_running_in_flatpak():
-            return {}
-        if RETROARCH_FLATPAK_ID in (launch_prefix or ()):
+        if IS_WINDOWS or not self._launches_vendored_retroarch(launch_prefix):
             return {}
         assets_dir = menu_assets_dir(self.config_manager.get_runtime_dir())
         if not has_menu_assets(assets_dir):
             return {}
         return {"assets_directory": f'"{cfg_path(assets_dir)}"'}
+
+    def _launches_vendored_retroarch(self, launch_prefix):
+        """Whether ``launch_prefix`` runs the RetroArch OpenEmux vendors."""
+        if not launch_prefix:
+            return False
+        vendored = Path(os.path.abspath(self.project_root / VENDORED_RETROARCH))
+        return Path(os.path.abspath(launch_prefix[0])) == vendored
 
     def _bios_overrides(self, console, core_filename):
         """Point the core at this console's BIOS folder, if it needs one."""
