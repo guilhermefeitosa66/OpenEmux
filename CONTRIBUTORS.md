@@ -228,7 +228,17 @@ Then proposed one place for everything about a game: [#1082](https://github.com/
 label and cartridge color entries into a tabbed "Game details" window (Summary, Game Info, ROM
 Hack, Artwork, File, Notes), with a display title kept apart from the file name, a rating per game
 (also a Table column), the game's box drawn in 3D in the Summary, a live cartridge preview, and
-syncs that ask before they replace what the user chose.
+syncs that ask before they replace what the user chose. Then a detailed follow-up,
+[#1086](https://github.com/guilhermefeitosa66/OpenEmux/issues/1086): Game Info sorted into Title,
+Game, Release and a ROM hack row with a switch (a hack's version kept apart from the original
+game's), a Personal tab for the rating and the notes, clickable stars in the Summary, "Rename from
+Metadata" with a setting that keeps the file name in step with the metadata, and tabs that move to
+the bottom bar before they are cut off.
+And another, [#1097](https://github.com/guilhermefeitosa66/OpenEmux/issues/1097): the Artwork tab
+gives the cover and the cartridge one layout (a large preview with a drop shadow, then its rows),
+takes an image dropped on either preview, and absorbs the separate artwork manager window: its
+search became "Pick another match…" and its editor "Adjust…", both started from the slot, with
+less repeated text on the rows.
 
 Also reported, with start-up logs and a screen recording, that on KDE Wayland the window stopped
 taking clicks after a few minutes of use
@@ -253,6 +263,28 @@ for filling it from the game databases by checksum. Together they became the Met
 library's Table view with columns to pick and sort by, search over that metadata, and the
 ScreenScraper lookup that fills the empty fields, kept in a plain file the user owns
 (`docs/game-metadata.md`).
+
+Reported, with the diagnosis and a check on macOS, that WebP covers showed as an empty thumbnail
+in Game details' Artwork tab on GTK 4.24 (issue 1098): GTK's own file loader handed every format
+it does not read itself to its SVG loader. The app now decodes each image file it shows, so WebP,
+GIF and extensionless files render everywhere, and saving in the artwork manager updates an open
+Game details.
+
+Proposed moving the keyboard's default restart key from `R` to `F10` (issue 1106): `R` sits among
+the shoulder keys, and RetroArch restarts the game the moment it is pressed. New profiles start on
+`F10`, and existing ones move from `R` to `F10` unless the user had picked another key.
+
+Ported OpenEmux to macOS in PR 1101: the app runs from source on a Mac with Homebrew's GTK stack
+(`.dylib` cores from the buildbot's `apple/osx` tree, RetroArch as an app bundle, gamepads through
+SDL2, Finder for "Show in Files"), the menu shortcuts use Command, games run on `glcore` because
+Metal freezes in fullscreen, and PyInstaller builds an `OpenEmux.app` in a `.dmg`. That became
+the macOS beta (issue 1110): Apple Silicon and Intel disk images with RetroArch inside, built by
+hand at release time.
+
+Asked for "System" to follow the desktop with themes of their choosing rather than plain Light
+and Dark ([#1117](https://github.com/guilhermefeitosa66/OpenEmux/issues/1117)): under "System",
+a "Light theme" and a "Dark theme" pick which theme the desktop's light and dark styles show, and
+the app switches between them live.
 
 ## How contributions are credited
 

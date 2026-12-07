@@ -1,0 +1,27 @@
+version: 1
+name: 'Solarized Light'
+base: light
+window_bg: '#fdf6e3'
+headerbar_bg: '#eee8d5'
+sidebar_bg: '#eee8d5'
+library_bg: '#fdf6e3'
+console_list_bg: '#fdf6e3'
+card_bg: '#fdf6e3'
+popover_bg: '#fdf6e3'
+details_bg: '#fdf6e3'
+text_primary: '#073642'
+text_secondary: '#586e75'
+sidebar_text_primary: '#073642'
+sidebar_text_secondary: '#4f656c'
+accent: '#207972'
+selection_bg: '#e3dcc6'
+accent_button_bg: '#2aa198'
+accent_button_fg: '#002b36'
+border_color: '#eee8d5'
+shadow_color: '#586e75'
+corner_radius: 10.0
+shadow_strength: 0.15
+icon_color: '#2076b2'
+library_image: images/library.png
+library_image_dim: 0.3
+library_image_blur: 0.0

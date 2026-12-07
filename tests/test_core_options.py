@@ -23,6 +23,15 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(core_options.core_stem("/a/b/ppsspp_libretro.so"), "ppsspp")
         self.assertEqual(core_options.core_stem(""), "")
 
+    def test_a_macos_core_has_the_same_options(self):
+        # macOS cores are .dylib; without the suffix here their options were
+        # never offered nor written.
+        self.assertEqual(core_options.core_stem("mednafen_psx_hw_libretro.dylib"), "mednafen_psx_hw")
+        self.assertEqual(
+            core_options.options_for_core("mednafen_psx_hw_libretro.dylib"),
+            core_options.options_for_core("mednafen_psx_hw_libretro.so"),
+        )
+
     def test_a_core_with_no_entry_has_no_options(self):
         self.assertEqual(core_options.options_for_core("snes9x_libretro.so"), [])
 

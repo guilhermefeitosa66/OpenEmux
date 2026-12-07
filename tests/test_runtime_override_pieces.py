@@ -23,6 +23,11 @@ from openemux.core import retroarch_command, retroarch_launcher, video_driver
 from openemux.core.retroarch_launcher import RetroArchLauncher
 from tests.test_retroarch_launcher import _DummyConfig
 
+from tests.platform_marks import pin_not_macos
+
+# Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.core.video_driver", "openemux.core.retroarch_launcher", "openemux.core.platform")
+
 
 def _launcher(tmp="/tmp/openemux-test", **config_attrs):
     config = _DummyConfig(Path(tmp), "/usr/bin/retroarch", "/cores/core.so")

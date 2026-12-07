@@ -18,6 +18,11 @@ from pathlib import Path
 
 IS_WINDOWS = sys.platform == "win32"
 
+#: macOS. Not a Linux variant here: no X11, no D-Bus session, no evdev, no
+#: FHS. Cores are ``.dylib`` from the buildbot's ``apple/osx`` tree and
+#: RetroArch is an ``.app`` bundle.
+IS_MACOS = sys.platform == "darwin"
+
 
 def _machine(raw=None):
     """The CPU architecture, spelled the way the artifacts spell it.
@@ -44,27 +49,39 @@ MACHINE = _machine()
 #: the canonical form, and the extension is resolved at lookup time instead
 #: (see :func:`normalize_core_filename`). Editing 50+ data literals per platform
 #: would be the same information written twice.
-CORE_SUFFIX = ".dll" if IS_WINDOWS else ".so"
+CORE_SUFFIX = ".dll" if IS_WINDOWS else ".dylib" if IS_MACOS else ".so"
 
 #: Every core extension we recognize, regardless of the host. A user can point
-#: the app at a directory holding either, so parsing must accept both even
-#: though only one is ever downloaded.
-CORE_SUFFIXES = (".so", ".dll")
+#: the app at a directory holding any of them, so parsing must accept all three
+#: even though only one is ever downloaded.
+CORE_SUFFIXES = (".so", ".dll", ".dylib")
 
 #: Path segment of the RetroArch buildbot that serves cores for this platform:
 #: https://buildbot.libretro.com/nightly/<BUILDBOT_OS>/<BUILDBOT_ARCH>/latest/
-BUILDBOT_OS = "windows" if IS_WINDOWS else "linux"
+#: macOS is two segments deep (``apple/osx``); the URL template takes it as is.
+BUILDBOT_OS = "windows" if IS_WINDOWS else "apple/osx" if IS_MACOS else "linux"
 
 #: The other half of that path. The buildbot serves 217 cores for x86_64 and
 #: 153 for aarch64, so an ARM install pointed at the x86_64 tree downloads
 #: cores that can never load -- and says nothing, because they download fine.
-BUILDBOT_ARCH = MACHINE
+#: The apple tree spells ARM ``arm64`` where linux spells it ``aarch64``.
+BUILDBOT_ARCH = "arm64" if IS_MACOS and MACHINE == "aarch64" else MACHINE
 
 #: Every buildbot path OpenEmux might have written into a config, so a config
 #: carrying another platform's default can be recognised as *a default* rather
 #: than as a choice the user made (see config.migrate_cores_base_url).
-BUILDBOT_OSES = ("linux", "windows")
-BUILDBOT_ARCHES = ("x86_64", "aarch64")
+#:
+#: Listed as (os, arch) pairs rather than a cross product: the apple tree
+#: spells ARM ``arm64``, so a product of every OS and every spelling would
+#: invent trees like ``linux/arm64`` that never existed.
+BUILDBOT_TREES = (
+    ("linux", "x86_64"),
+    ("linux", "aarch64"),
+    ("windows", "x86_64"),
+    ("windows", "aarch64"),
+    ("apple/osx", "x86_64"),
+    ("apple/osx", "arm64"),
+)
 
 #: Relative path, from the project root, of the vendored RetroArch. Managed by
 #: scripts/vendor_retroarch.py -- see vendors/manifest.json.
@@ -80,18 +97,33 @@ BUILDBOT_ARCHES = ("x86_64", "aarch64")
 #: RetroArch that failed to launch, it is a file the kernel refuses to execute,
 #: and the launcher has a fallback chain for the case where none is vendored
 #: (retroarch_launcher._resolve_retroarch_binary).
+#:
+#: On macOS it is the executable inside the universal ``RetroArch.app`` that
+#: libretro publishes as ``RetroArch_Metal.dmg`` (one bundle, both arches).
 VENDORED_RETROARCH = (
     "vendors/RetroArch-Win64/retroarch.exe"
     if IS_WINDOWS
+    else "vendors/RetroArch-macOS/RetroArch.app/Contents/MacOS/RetroArch"
+    if IS_MACOS
     else f"vendors/RetroArch-Linux-{MACHINE}/usr/bin/retroarch"
 )
+
+#: Where a user-installed RetroArch.app lives on macOS, in search order. Read
+#: only: OpenEmux launches it but never writes inside the bundle.
+MACOS_RETROARCH_APPS = (
+    "/Applications/RetroArch.app/Contents/MacOS/RetroArch",
+    "~/Applications/RetroArch.app/Contents/MacOS/RetroArch",
+)
+
+#: RetroArch's own data folder on macOS (cores, config, saves).
+MACOS_RETROARCH_SUPPORT = "~/Library/Application Support/RetroArch"
 
 #: What ``VENDORED_RETROARCH`` used to be, for a config.yaml written before
 #: issue #328. Both architectures, because a config carried between machines
 #: names whichever one wrote it; see config.migrate_retroarch_binary.
 LEGACY_VENDORED_RETROARCH = (
     ()
-    if IS_WINDOWS
+    if IS_WINDOWS or IS_MACOS
     else tuple(
         f"vendors/RetroArch-Linux-{arch}.AppImage" for arch in ("x86_64", "aarch64")
     )
@@ -158,6 +190,8 @@ def user_retroarch_dirs():
         if not appdata:
             return []
         return [Path(appdata) / "RetroArch" / "cores"]
+    if IS_MACOS:
+        return [Path(MACOS_RETROARCH_SUPPORT).expanduser() / "cores"]
     # Linux keeps its equivalents in cores.core_search_dirs, which knows about
     # the Flatpak layout as well; nothing to add here.
     return []
@@ -177,7 +211,8 @@ def system_core_dirs():
     on ARM the pickers showed nothing for a console whose Automatic launch
     worked. Read at call time, so a test can fake the machine.
     """
-    if IS_WINDOWS:
+    if IS_WINDOWS or IS_MACOS:
+        # Homebrew and MacPorts package no libretro cores either.
         return []
     return [
         "/usr/lib/libretro",
@@ -197,6 +232,21 @@ def bundled_core_dir(project_root):
     if not IS_WINDOWS:
         return None
     return Path(project_root) / "vendors" / "RetroArch-Win64" / "cores"
+
+
+def installed_retroarch_apps():
+    """A user-installed ``RetroArch.app`` executable on macOS, if any exist.
+
+    Elsewhere RetroArch is found on ``PATH``; a macOS app bundle never is.
+    """
+    if not IS_MACOS:
+        return []
+    found = []
+    for candidate in MACOS_RETROARCH_APPS:
+        path = Path(candidate).expanduser()
+        if path.exists():
+            found.append(path)
+    return found
 
 
 def popen_kwargs():

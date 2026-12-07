@@ -63,6 +63,30 @@
         "and x86_64 and nothing else -- so there is no linux-aarch64 entry here",
         "and the ARM packages use the distribution's RetroArch (issue #119)."
       ]
+    },
+    "macos-universal": {
+      "description": "RetroArch for macOS, universal (Apple Silicon and Intel)",
+      "kind": "app-in-dmg",
+      "version": "1.22.2",
+      "released": "2025-11-20",
+      "url": "https://buildbot.libretro.com/stable/1.22.2/apple/osx/universal/RetroArch_Metal.dmg",
+      "size": 232801022,
+      "sha256": "81b79121ba26d539064ae13b4d0419a120c3d165afbe656cf5f5412b15fdb434",
+      "tree_sha256": "2bc1aa8cb390c4034a887b7b84a73f6b51427b65407525f9c1539e28b8667e09",
+      "dest": "vendors/RetroArch-macOS",
+      "entrypoint": "RetroArch.app/Contents/MacOS/RetroArch",
+      "committed": false,
+      "license": "GPL-3.0-or-later",
+      "source": "https://github.com/libretro/RetroArch",
+      "_note": [
+        "One universal RetroArch.app serves both macOS .dmg files (issue 1110):",
+        "stable/<version>/apple/osx/ has no arm64 tree, and its x86_64 tree holds",
+        "only an older non-Metal build. Unpacked with hdiutil + ditto, so only a",
+        "Mac can fetch it; tree_sha256 hashes the .app's regular files and file",
+        "symlinks (the frameworks' Versions/Current links), not its extended",
+        "attributes. Despite the name it runs glcore too, which OpenEmux selects",
+        "on macOS (core/video_driver.py: Metal stalls in fullscreen)."
+      ]
     }
   },
   "retroarch_licence": {

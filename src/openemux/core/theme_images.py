@@ -14,13 +14,23 @@ change, on a worker thread (``render``), into a cache file whose name is a
 hash of everything that went into it (``processed_path``). The average color
 of the result feeds the editor's contrast check.
 
+A ready-made theme also ships the SVG its PNG was drawn from, laid out to
+adapt to any shape (``tools/theme_backgrounds.py``). The window draws that
+one live (``core/theme_scene``, ``ui/scene_background``); here it can be
+processed *at a given pixel size* (``render(..., size=(w, h), fallback=png)``,
+rasterised by GdkPixbuf's SVG loader, librsvg), which is how the contrast
+check looks at the picture at every window shape. :func:`render_size` steps
+a size, so a caller rendering per size makes a handful, not one per pixel.
+
 Widget-free, like ``cover_cache``: GdkPixbuf only, so it runs off the main
 thread and in the host test run.
 """
 
 import hashlib
 import logging
+import math
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -43,6 +53,16 @@ MAX_PIXELS_SIDE = 8192
 MAX_SIDE = 2048
 #: Processed backgrounds kept in the cache; older ones are removed.
 CACHE_KEEP = 24
+#: An SVG background is rendered at the area's size rounded up to this many
+#: pixels on each side, and painted stretched to fit: a step changes the
+#: picture's shape by a few percent at most, which nobody sees, and dragging a
+#: window's edge across a whole screen renders a few dozen sizes, not
+#: thousands.
+SIZE_STEP = 128
+#: The most pixels an SVG background is rendered at (a 5120x2880 screen at
+#: scale 1, or 5K at 2x scaled down a little): each copy in the pipeline is
+#: four bytes a pixel.
+MAX_RENDER_PIXELS = 16_000_000
 
 #: File signatures of the formats a theme may carry.
 _SIGNATURES = (
@@ -147,12 +167,84 @@ def _blur(pixbuf, radius):
     return pixbuf
 
 
-def processed_path(source, dim, blur, surface, cache_dir):
+def render_size(width, height, scale=1):
+    """The pixel size to render an SVG background at for an area of this size.
+
+    ``width`` x ``height`` logical pixels at ``scale``, each side rounded up
+    to :data:`SIZE_STEP` and kept under :data:`MAX_RENDER_PIXELS`. None for an
+    area with no size yet.
+    """
+    width, height = width * scale, height * scale
+    if width < 1 or height < 1:
+        return None
+    width = math.ceil(width / SIZE_STEP) * SIZE_STEP
+    height = math.ceil(height / SIZE_STEP) * SIZE_STEP
+    if width * height > MAX_RENDER_PIXELS:
+        shrink = math.sqrt(MAX_RENDER_PIXELS / (width * height))
+        width, height = int(width * shrink), int(height * shrink)
+    return width, height
+
+
+_ROOT = re.compile(rb"<svg\b[^>]*>", re.DOTALL)
+_SIZE_ATTRIBUTES = re.compile(rb'\s(?:width|height|preserveAspectRatio)\s*=\s*("[^"]*"|\'[^\']*\')')
+
+
+def sized_svg(data, width, height):
+    """The SVG ``data`` (bytes) with its root set to ``width`` x ``height``.
+
+    The ready-made scenes have no ``viewBox`` on their root: their pieces are
+    laid out in percentages and anchored to the edges, so writing the size in
+    is all it takes to lay them out for it. An SVG with a ``viewBox`` (drawn
+    for one shape) is scaled to cover the size instead, cropped as CSS's
+    ``cover`` would, but sharp. Raises ValueError when there is no root.
+    """
+    match = _ROOT.search(data)
+    if match is None:
+        raise ValueError("no <svg> element")
+    tag = _SIZE_ATTRIBUTES.sub(b"", match.group(0))
+    extra = f' width="{int(width)}" height="{int(height)}"'
+    if b"viewBox" in tag:
+        extra += ' preserveAspectRatio="xMidYMid slice"'
+    tag = tag[:4] + extra.encode() + tag[4:]
+    return data[:match.start()] + tag + data[match.end():]
+
+
+def rasterise_svg(path, width, height):
+    """``path`` rendered at ``width`` x ``height`` as a pixbuf.
+
+    Raises GLib.Error (no SVG loader, a broken file), OSError or ValueError.
+    """
+    data = sized_svg(Path(path).read_bytes(), width, height)
+    loader = GdkPixbuf.PixbufLoader.new_with_type("svg")
+    try:
+        loader.set_size(int(width), int(height))
+        loader.write(data)
+    finally:
+        loader.close()
+    pixbuf = loader.get_pixbuf()
+    if pixbuf is None:  # pragma: no cover - close() raises first for a bad file
+        raise ValueError("the SVG loader gave no picture")
+    return pixbuf
+
+
+def _load(source, size, fallback):
+    if size is None:
+        return GdkPixbuf.Pixbuf.new_from_file(str(source))
+    try:
+        return rasterise_svg(source, *size)
+    except (GLib.Error, OSError, ValueError) as exc:
+        if fallback is None:
+            raise GLib.Error(str(exc)) from exc
+        logger.warning("Could not draw %s, using %s: %s", source, fallback, exc)
+        return GdkPixbuf.Pixbuf.new_from_file(str(fallback))
+
+
+def processed_path(source, dim, blur, surface, cache_dir, size=None):
     """Where the processed copy of ``source`` with these settings lives.
 
     The name hashes the source's identity (path, size, change time) and the
     settings, so a changed picture or setting is a new file, never a stale
-    one.
+    one. ``size`` is the pixel size an SVG is rendered at.
     """
     source = Path(source)
     try:
@@ -161,23 +253,28 @@ def processed_path(source, dim, blur, surface, cache_dir):
     except OSError:
         identity = str(source)
     key = f"{identity}|{int(dim)}|{int(blur)}|{parse_hex(surface) or surface}"
+    if size is not None:
+        key += f"|{int(size[0])}x{int(size[1])}"
     digest = hashlib.sha1(key.encode("utf-8", "surrogateescape"), usedforsecurity=False).hexdigest()[:20]
     return Path(cache_dir) / f"{digest}.png"
 
 
-def render(source, dim, blur, surface, cache_dir, protect=()):
+def render(source, dim, blur, surface, cache_dir, protect=(), size=None, fallback=None):
     """Make (or reuse) the processed copy; returns its path, or None on failure.
 
     ``protect`` are cache files the pruning that follows must keep (the
     backgrounds on screen). Each render writes its own temporary file, so two
     renders of the same picture never trip over each other.
+
+    With ``size`` (width, height), ``source`` is an SVG rendered at that
+    size; when it cannot be, the picture ``fallback`` is used in its place.
     """
-    target = processed_path(source, dim, blur, surface, cache_dir)
+    target = processed_path(source, dim, blur, surface, cache_dir, size)
     if target.is_file():
         return target
     surface = parse_hex(surface) or "#000000"
     try:
-        image = GdkPixbuf.Pixbuf.new_from_file(str(source))
+        image = _load(source, size, fallback)
         width, height = image.get_width(), image.get_height()
         # Flattened onto the area's color: a transparent picture shows the
         # theme's surface through it, as it would on screen.

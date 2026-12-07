@@ -29,12 +29,16 @@ from openemux.core.input_profiles import (
 )
 from openemux.core.paths import is_running_in_flatpak
 from openemux.core.platform import (
+    IS_MACOS,
     IS_WINDOWS,
     MACHINE,
+    MACOS_RETROARCH_SUPPORT,
     VENDORED_RETROARCH,
     cfg_path,
+    installed_retroarch_apps,
     popen_kwargs,
 )
+from openemux.core.retroarch_buildbot_updater import has_menu_assets, menu_assets_dir
 from openemux.core.retroarch_command import uses_stdin_channel
 from openemux.core.shaders import ShaderCatalog, normalize_shader_id
 from openemux.core.systems import SYSTEM_IDS, get_runtime_core_candidates, resolve_system_id
@@ -136,7 +140,9 @@ def x11_display_available(env=None):
     (``window_title``). Without one (a Wayland session with no XWayland)
     RetroArch is left to pick its own backend.
     """
-    if IS_WINDOWS:
+    # macOS: a DISPLAY there means XQuartz, and RetroArch.app is a Cocoa app
+    # that never draws on it.
+    if IS_WINDOWS or IS_MACOS:
         return False
     return bool(((env if env is not None else os.environ).get("DISPLAY") or "").strip())
 
@@ -312,7 +318,9 @@ class RetroArchLauncher:
         packaged = shutil.which("retroarch")
         if packaged:
             return packaged
-        return None
+        # macOS: a RetroArch.app the user installed is never on PATH.
+        apps = installed_retroarch_apps()
+        return str(apps[0]) if apps else None
 
     def _flatpak_fallback_prefix(self):
         """``flatpak run org.libretro.RetroArch``, when that is all there is.
@@ -494,7 +502,7 @@ class RetroArchLauncher:
             overlay_cfg = Path(overlay_dir) / name
         return overlay_bar.write_netplay_overlay(overlay_cfg, client=netplay.is_client)
 
-    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None):
+    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None):
         """Assemble this launch's ``--appendconfig`` file and return its path.
 
         Seven concerns, one file. They used to be one 170-line function whose
@@ -520,6 +528,7 @@ class RetroArchLauncher:
         overrides.update(self._joypad_driver_overrides())
         overrides.update(self._desktop_ui_overrides())
         overrides.update(DEFAULT_NOTIFICATION_OVERRIDES)
+        overrides.update(self._asset_overrides(launch_prefix))
         overrides.update(self._bios_overrides(console, core_filename))
         overrides.update(self._shader_overrides(shader_path, shader_enabled))
         overrides.update(self._session_overrides(network_cmd_port))
@@ -706,6 +715,38 @@ class RetroArchLauncher:
         # without it Select feels unresponsive in games that use it.
         overrides["input_hotkey_block_delay"] = '"5"'
         return overrides
+
+    def _asset_overrides(self, launch_prefix=None):
+        """Point RetroArch at the fonts and icons OpenEmux downloaded.
+
+        The vendored Linux RetroArch carries no ``assets/``, and its default
+        ``assets_directory`` (``~/.config/retroarch/assets``) is empty unless
+        the user once updated a stock RetroArch's assets. With no Ozone faces
+        there, every notification -- achievement popups included -- and the
+        menu fell back to RetroArch's bitmap font, pixelated and out of
+        proportion with the window (issue 1108). With them, the widgets scale
+        with the window's diagonal, as in a stock RetroArch.
+
+        Only for the vendored RetroArch, and only once the subset is on
+        disk, so a launch before the download names nothing, as before. A
+        RetroArch the user installed (a distribution package, a binary named
+        in ``runtime.retroarch.binary``, the RetroArch Flatpak) keeps its own
+        assets -- other XMB themes and the menu sounds included. Never on
+        Windows, whose portable tree reads its own ``assets/``.
+        """
+        if IS_WINDOWS or not self._launches_vendored_retroarch(launch_prefix):
+            return {}
+        assets_dir = menu_assets_dir(self.config_manager.get_runtime_dir())
+        if not has_menu_assets(assets_dir):
+            return {}
+        return {"assets_directory": f'"{cfg_path(assets_dir)}"'}
+
+    def _launches_vendored_retroarch(self, launch_prefix):
+        """Whether ``launch_prefix`` runs the RetroArch OpenEmux vendors."""
+        if not launch_prefix:
+            return False
+        vendored = Path(os.path.abspath(self.project_root / VENDORED_RETROARCH))
+        return Path(os.path.abspath(launch_prefix[0])) == vendored
 
     def _bios_overrides(self, console, core_filename):
         """Point the core at this console's BIOS folder, if it needs one."""
@@ -932,6 +973,8 @@ class RetroArchLauncher:
             )
         if IS_WINDOWS and prefix:
             return Path(prefix[0]).parent / "retroarch.cfg"
+        if IS_MACOS:
+            return Path(MACOS_RETROARCH_SUPPORT).expanduser() / "config" / "retroarch.cfg"
         config_home = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
         return Path(config_home) / "retroarch" / "retroarch.cfg"
 
@@ -1253,6 +1296,7 @@ class RetroArchLauncher:
             resume=resume,
             rom_path=rom_path,
             netplay=netplay,
+            launch_prefix=launch_prefix,
         )
         cmd.extend(["--appendconfig", runtime_override])
         if shader_path:

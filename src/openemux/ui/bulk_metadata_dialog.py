@@ -33,14 +33,16 @@ from openemux.core.filename_pattern import ERROR_UNKNOWN, PatternError, compile_
 from openemux.core.game_metadata import (
     BULK_FIELDS,
     FIELD_GROUPS,
+    GROUP_GAME,
     GROUP_HACK,
+    GROUP_TITLE,
     RATINGS,
     clean_value,
     rating_stars,
 )
 from openemux.core.paths import display_text
 from openemux.ui.bulk_settings_group import BulkSettingsGroup
-from openemux.ui.library_metadata import TASK_KIND, UNAVAILABLE_KEYS
+from openemux.ui.library_metadata import TASK_KIND, UNAVAILABLE_KEYS, open_unavailable_place
 from openemux.ui.game_details_form import GROUPS
 
 logger = logging.getLogger(__name__)
@@ -188,7 +190,10 @@ class BulkMetadataDialog(Adw.Dialog):
         return group
 
     def _build_group(self, group_id, title_key):
-        fields = [name for name, group in FIELD_GROUPS if group == group_id and name in BULK_FIELDS]
+        groups = (GROUP_TITLE, GROUP_GAME) if group_id == GROUP_GAME else (group_id,)
+        # The subtitle sits with the title in the details (issue 1086); here,
+        # with no title to edit, it opens the Game group as before.
+        fields = [name for name, group in FIELD_GROUPS if group in groups and name in BULK_FIELDS]
         group = Adw.PreferencesGroup(title=self.t(title_key))
         parent = group
         if group_id == GROUP_HACK:
@@ -345,7 +350,9 @@ class BulkMetadataDialog(Adw.Dialog):
 
     def _sync_lookup_status(self):
         reason = metadata_lookup.unavailable_reason(self._lookup_settings())
-        self.lookup_button.set_sensitive(reason is None)
+        # Clickable either way: when the lookup cannot run, the click opens
+        # Settings where it is fixed, and the subtitle says what is missing.
+        self.lookup_button.set_sensitive(True)
         self.lookup_row.set_subtitle(
             self.t(UNAVAILABLE_KEYS[reason]) if reason is not None else self.t("bulk_metadata.lookup.hint")
         )
@@ -354,7 +361,18 @@ class BulkMetadataDialog(Adw.Dialog):
         if self._lookup_cancel is not None:
             self.stop_lookup()
             return False
+        reason = metadata_lookup.unavailable_reason(self._lookup_settings())
+        if reason is not None:
+            prefs = open_unavailable_place(self.win, reason)
+            if prefs is not None:
+                # Back from Settings, the row says whether it can run now.
+                prefs.connect("closed", self._on_settings_closed)
+            return False
         return self.start_lookup()
+
+    def _on_settings_closed(self, _prefs):
+        if not self._closed:
+            self._sync_lookup_status()
 
     def start_lookup(self):
         """Ask ScreenScraper about every selected game, off the UI thread.

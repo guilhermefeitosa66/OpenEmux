@@ -30,7 +30,9 @@ imported unless the backend is actually selected (see ``gamepad_backend``).
 import ctypes
 import ctypes.util
 import logging
+import os
 import struct
+import sys
 import threading
 import time
 from collections import deque
@@ -73,8 +75,18 @@ _EVENT_HEADER = "=IIi"
 
 #: Names to try, in order, when loading SDL2. The Windows bundle ships
 #: ``SDL2.dll`` beside the app's own DLLs; on Linux the distribution package
-#: installs the versioned soname.
-SDL2_LIBRARY_NAMES = ("SDL2.dll", "libSDL2-2.0.so.0", "libSDL2.so.0", "libSDL2.so")
+#: installs the versioned soname; on macOS it is Homebrew's dylib.
+SDL2_LIBRARY_NAMES = (
+    "SDL2.dll",
+    "libSDL2-2.0.so.0",
+    "libSDL2.so.0",
+    "libSDL2.so",
+    # dlopen does not search Homebrew's lib directory, so its full path
+    # (Apple Silicon, then Intel) is tried as well.
+    "libSDL2-2.0.0.dylib",
+    "/opt/homebrew/lib/libSDL2-2.0.0.dylib",
+    "/usr/local/lib/libSDL2-2.0.0.dylib",
+)
 
 #: Deflection an axis needs before it reads as pressed. SDL always reports the
 #: full signed 16-bit range, so unlike evdev there is nothing to query per axis.
@@ -194,7 +206,20 @@ class SdlLibrary:
         return int(self._sdl.SDL_JoystickGetAxis(handle, index))
 
 
-def load_sdl2(loader=None, names=SDL2_LIBRARY_NAMES):
+def library_names(frozen_dir=None):
+    """:data:`SDL2_LIBRARY_NAMES`, led by the copy a frozen app ships.
+
+    The macOS app carries SDL2 (and the SDL3 that Homebrew's sdl2-compat
+    loads from beside it) in Contents/Frameworks, which ``dlopen`` does not
+    search for a bare name -- and a user's Mac has no Homebrew to fall back on.
+    """
+    frozen_dir = frozen_dir if frozen_dir is not None else getattr(sys, "_MEIPASS", None)
+    if not frozen_dir:
+        return SDL2_LIBRARY_NAMES
+    return (os.path.join(frozen_dir, "libSDL2-2.0.0.dylib"), *SDL2_LIBRARY_NAMES)
+
+
+def load_sdl2(loader=None, names=None):
     """Load SDL2 and return an :class:`SdlLibrary`, or raise :class:`SdlUnavailable`.
 
     Every name in ``names`` is tried before giving up, and only then the
@@ -203,6 +228,7 @@ def load_sdl2(loader=None, names=SDL2_LIBRARY_NAMES):
     the one the Windows bundle ships.
     """
     loader = loader or ctypes.CDLL
+    names = library_names() if names is None else names
     attempts = []
     for name in names:
         try:

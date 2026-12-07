@@ -210,17 +210,21 @@ class WhichSubmenusAppearTests(unittest.TestCase):
         self.assertEqual(entries[-1][0], "share.menu.single")
 
     def test_play_together_follows_start_fresh_where_it_is_offered(self):
-        # Issue 1075: only on the consoles that can be played together.
+        # Issue 1075: only on the consoles that can be played together;
+        # issue 1105: a submenu, to host the game or to join from it.
         window = _Window(auto_state=True, play_together=True)
         entries = RomContextMenuServices(window).build_submenus(ROM)
-        labels = [entry[0] for entry in entries if isinstance(entry, tuple)]
-        self.assertEqual(labels[:2], ["context.start_fresh", "netplay.menu.play_together"])
-        row = [e for e in entries if isinstance(e, tuple) and e[0] == "netplay.menu.play_together"][0]
-        self.assertEqual(row[2], "system-users-symbolic")
-        row[1]()
-        self.assertEqual(window.calls, [("play_together", (ROM,), {})])
+        labels = [getattr(e, "label", None) or e[0] for e in entries if e is not SEPARATOR]
+        start = labels.index("context.start_fresh")
+        self.assertEqual(labels[start + 1], "netplay.menu.play_together")
+        menu = [e for e in entries if isinstance(e, Submenu) and e.label == "netplay.menu.play_together"][0]
+        self.assertEqual((menu.label, menu.icon_name), ("netplay.menu.play_together", "system-users-symbolic"))
+        self.assertEqual([e[0] for e in menu.entries], ["netplay.menu.host", "netplay.menu.join_game"])
+        menu.entries[0][1]()
+        menu.entries[1][1]()
+        self.assertEqual(window.calls, [("play_together", (ROM,), {}), ("join_game", (ROM,), {})])
         plain = RomContextMenuServices(_Window(auto_state=True)).build_submenus(ROM)
-        self.assertNotIn("netplay.menu.play_together", [e[0] for e in plain if isinstance(e, tuple)])
+        self.assertNotIn("netplay.menu.play_together", [getattr(e, "label", None) for e in plain])
 
     def test_share_offers_the_game_or_the_selection_it_belongs_to(self):
         other = {**ROM, "path": "/roms/SFC/Other.sfc"}

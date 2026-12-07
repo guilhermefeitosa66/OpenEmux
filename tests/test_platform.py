@@ -93,8 +93,9 @@ class PlatformDefaultsTests(unittest.TestCase):
         with mock.patch.object(platform, "IS_WINDOWS", False):
             self.assertIsNone(platform.bundled_core_dir("/app"))
 
-    def test_a_user_install_is_searched_only_on_windows(self):
-        with mock.patch.object(platform, "IS_WINDOWS", False):
+    def test_a_user_install_is_not_searched_on_linux(self):
+        with mock.patch.object(platform, "IS_WINDOWS", False), \
+                mock.patch.object(platform, "IS_MACOS", False):
             self.assertEqual(platform.user_retroarch_dirs(), [])
         with mock.patch.object(platform, "IS_WINDOWS", True):
             with mock.patch.dict("os.environ", {"APPDATA": "C:/Users/me/AppData/Roaming"}):
@@ -106,7 +107,8 @@ class PlatformDefaultsTests(unittest.TestCase):
         # RetroArch, and searching a POSIX layout there only costs stat calls.
         with mock.patch.object(platform, "IS_WINDOWS", True):
             self.assertEqual(platform.system_core_dirs(), [])
-        with mock.patch.object(platform, "IS_WINDOWS", False):
+        with mock.patch.object(platform, "IS_WINDOWS", False), \
+                mock.patch.object(platform, "IS_MACOS", False):
             self.assertIn("/usr/lib/libretro", platform.system_core_dirs())
 
     def test_a_missing_appdata_is_not_an_error(self):
@@ -126,9 +128,70 @@ class PlatformDefaultsTests(unittest.TestCase):
         # These two travel together: a Windows URL serving .dll and a .so
         # filter would download 223 archives and extract nothing from any.
         self.assertEqual(
-            (platform.BUILDBOT_OS, platform.CORE_SUFFIX) in {("windows", ".dll"), ("linux", ".so")},
+            (platform.BUILDBOT_OS, platform.CORE_SUFFIX)
+            in {("windows", ".dll"), ("linux", ".so"), ("apple/osx", ".dylib")},
             True,
         )
+
+
+def _platform_as(sys_platform, machine="arm64"):
+    """A fresh copy of the platform module evaluated as if on ``sys_platform``.
+
+    The constants are computed at import, so patching ``IS_MACOS`` after the
+    fact would not move them; loading the module again under a patched
+    ``sys.platform`` does.
+    """
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("_platform_probe", platform.__file__)
+    module = importlib.util.module_from_spec(spec)
+    with mock.patch("sys.platform", sys_platform), \
+            mock.patch("platform.machine", return_value=machine):
+        spec.loader.exec_module(module)
+    return module
+
+
+class MacOSTests(unittest.TestCase):
+    def test_cores_are_dylibs_from_the_apple_tree(self):
+        mac = _platform_as("darwin", "arm64")
+        self.assertTrue(mac.IS_MACOS)
+        self.assertEqual(mac.CORE_SUFFIX, ".dylib")
+        self.assertEqual(mac.BUILDBOT_OS, "apple/osx")
+        # The apple tree spells ARM "arm64", not linux's "aarch64".
+        self.assertEqual(mac.BUILDBOT_ARCH, "arm64")
+        self.assertEqual(_platform_as("darwin", "x86_64").BUILDBOT_ARCH, "x86_64")
+
+    def test_the_vendored_retroarch_is_the_app_bundle(self):
+        mac = _platform_as("darwin")
+        self.assertTrue(mac.VENDORED_RETROARCH.endswith("RetroArch.app/Contents/MacOS/RetroArch"))
+        self.assertEqual(mac.LEGACY_VENDORED_RETROARCH, ())
+
+    def test_linux_keeps_aarch64(self):
+        linux = _platform_as("linux", "aarch64")
+        self.assertFalse(linux.IS_MACOS)
+        self.assertEqual((linux.BUILDBOT_OS, linux.BUILDBOT_ARCH), ("linux", "aarch64"))
+
+    def test_a_dylib_normalizes_like_the_other_spellings(self):
+        self.assertEqual(core_stem("mgba_libretro.dylib"), "mgba_libretro")
+        self.assertEqual(
+            normalize_core_filename("mgba_libretro.dylib"),
+            normalize_core_filename("mgba_libretro.so"),
+        )
+
+    def test_user_cores_live_in_application_support(self):
+        with mock.patch.object(platform, "IS_WINDOWS", False), \
+                mock.patch.object(platform, "IS_MACOS", True):
+            dirs = platform.user_retroarch_dirs()
+            self.assertEqual(platform.system_core_dirs(), [])
+        self.assertEqual(len(dirs), 1)
+        self.assertTrue(dirs[0].as_posix().endswith("Library/Application Support/RetroArch/cores"))
+
+    def test_installed_apps_are_found_only_on_macos(self):
+        with mock.patch.object(platform, "IS_MACOS", False):
+            self.assertEqual(platform.installed_retroarch_apps(), [])
+        with mock.patch.object(platform, "IS_MACOS", True), \
+                mock.patch.object(platform, "MACOS_RETROARCH_APPS", ("/nope/RetroArch", __file__)):
+            self.assertEqual([str(p) for p in platform.installed_retroarch_apps()], [__file__])
 
 
 if __name__ == "__main__":

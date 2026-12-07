@@ -597,7 +597,7 @@ class AgentActions:
         from openemux.ui import theming
 
         stored = self.config.set_theme(theme_id)
-        theming.apply_theme(stored, store=self.themes)
+        theming.apply_settings(self.config)
         self.win._sync_theme_button()
         return stored
 

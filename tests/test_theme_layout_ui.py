@@ -17,6 +17,7 @@ if HAVE_DISPLAY:
     gi.require_version("GdkPixbuf", "2.0")
     from gi.repository import Adw, Gdk, GdkPixbuf, Gtk
 
+    from openemux.core import ready_themes
     from openemux.core.custom_themes import THEME_KEYS, ThemeStore
     from openemux.ui import theming
     from openemux.ui.theme_preview import ThemePreview, draw_preview
@@ -39,6 +40,8 @@ def _reset():
     theming._rendering.clear()
     theming._waiting.clear()
     theming._cache_dir = None
+    theming._picture_shown = True
+    theming._picture_strength = 100
     Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.DEFAULT)
 
 
@@ -79,6 +82,146 @@ class _Case(unittest.TestCase):
         # read from the text theming loads, while its provider holds any.
         loaded = theming._provider is not None and theming._provider.to_string()
         return theming._stylesheet() if loaded else ""
+
+
+@needs_display
+class LibrarySceneTests(_Case):
+    """What the window draws live behind the library (``ui/scene_background``)."""
+
+    def setUp(self):
+        super().setUp()
+        self.kitty = ready_themes.get("kitty")
+
+    def paint_kitty(self, **changes):
+        theming.paint(self.kitty.base, {**self.kitty.values, **changes}, self.kitty.folder)
+
+    def test_only_a_shipped_themes_own_picture_is_drawn(self):
+        folder = self.kitty.folder
+        self.assertEqual(theming.drawing_for(folder, "library", "images/library.png"),
+                         folder / "library.svg")
+        self.assertIsNone(theming.drawing_for(None, "library", "images/library.png"))
+        self.assertIsNone(theming.drawing_for(folder, "library", "images/mine.png"))
+        self.assertIsNone(theming.drawing_for(folder, "sidebar", "images/sidebar.png"))
+        # A copy elsewhere (a duplicate, an import) is painted as it is.
+        (self.images / "library.svg").write_text("<svg/>")
+        self.assertIsNone(theming.drawing_for(self.images, "library", "images/library.png"))
+
+    def test_a_ready_made_theme_names_its_scene_dim_and_color(self):
+        self.paint_kitty()
+        scene = theming.library_scene()
+        self.assertEqual(scene.drawing, self.kitty.folder / "library.svg")
+        self.assertEqual(scene.dim, int(round(self.kitty.effective("library_image_dim") * 100)))
+        self.assertEqual(scene.surface, self.kitty.effective("library_bg"))
+        # The PNG's processed copy is still painted under it, by CSS.
+        self.run_idle()
+        self.assertEqual(theming.current_paint().backgrounds["library"]["fit"], "cover")
+
+    def test_the_strength_fades_the_scene(self):
+        self.paint_kitty()
+        theming.set_background_picture(True, 50)
+        dim = int(round(self.kitty.effective("library_image_dim") * 100))
+        self.assertEqual(theming.library_scene().dim, theming.faded_dim(dim, 50))
+
+    def test_no_scene_without_a_drawing_a_picture_or_the_desktop(self):
+        self.assertIsNone(theming.library_scene())  # a built-in theme
+        theming.paint("dark", {"library_image": "images/library.png"}, self.images)
+        self.assertIsNone(theming.library_scene())  # the person's own picture
+        self.paint_kitty(library_image_blur=4)
+        self.assertIsNone(theming.library_scene())  # blurred: only the copy shows that
+        self.paint_kitty()
+        theming.set_background_picture(False)
+        self.assertIsNone(theming.library_scene())
+        theming.set_background_picture(True)
+        theming.set_suspended(True)
+        self.assertIsNone(theming.library_scene())  # Big Picture paints its own
+        theming.set_suspended(False)
+        self.assertIsNotNone(theming.library_scene())
+
+    def test_big_picture_coming_and_going_is_heard(self):
+        self.paint_kitty()
+        heard = []
+        theming.add_listener(lambda: heard.append(theming.library_scene()))
+        self.addCleanup(theming._listeners.clear)
+        theming.set_suspended(True)
+        theming.set_suspended(False)
+        self.assertIsNone(heard[0])
+        self.assertIsNotNone(heard[1])
+
+
+@needs_display
+class BackgroundPictureSettingTests(_Case):
+    """The person's "Background picture" switch and strength, over every theme."""
+
+    VALUES = {"library_image": "images/library.png", "library_image_dim": 0.4}
+
+    def paint(self):
+        theming.paint("dark", self.VALUES, self.images)
+        self.run_idle()
+
+    def test_faded_dim(self):
+        self.assertEqual(theming.faded_dim(40, 100), 40)
+        self.assertEqual(theming.faded_dim(40, 50), 70)
+        self.assertEqual(theming.faded_dim(40, 0), 100)
+        self.assertEqual(theming.faded_dim(0, 25), 75)
+
+    def test_off_or_nothing_left_paints_no_picture(self):
+        self.paint()
+        self.assertIn("background-image", self.css())
+        theming.set_background_picture(False, 100)
+        self.assertNotIn("background-image", self.css())
+        self.assertEqual(theming.current_paint().backgrounds, {})
+        theming.set_background_picture(True, 0)
+        self.assertNotIn("background-image", self.css())
+        self.assertFalse(theming.picture_shown())
+        theming.set_background_picture(True, 100)
+        self.assertIn("background-image", self.css())
+
+    def test_a_weaker_strength_renders_a_fainter_copy_keyed_by_it(self):
+        self.paint()
+        full = theming.current_paint().backgrounds["library"]["path"]
+        theming.set_background_picture(True, 50)
+        # Until the fainter copy lands, the picture on screen stays.
+        self.assertEqual(theming.current_paint().backgrounds["library"]["path"], full)
+        self.run_idle()
+        half = theming.current_paint().backgrounds["library"]["path"]
+        self.assertNotEqual(half, full)
+        source = self.images / "images" / "library.png"
+        self.assertEqual(half, theming.theme_images.processed_path(
+            source, 70, 0, theming.background_settings("dark", self.VALUES, "library")[2],
+            self.cache))
+        self.assertNotEqual(theming.theme_images.average_color(half),
+                            theming.theme_images.average_color(full))
+
+    def test_the_same_setting_again_or_a_built_in_theme_repaints_nothing(self):
+        with mock.patch.object(theming, "_repaint_backgrounds") as repaint:
+            theming.set_background_picture(True, 100)
+            theming.set_background_picture(False, 30)  # a built-in on screen
+        repaint.assert_not_called()
+        self.assertEqual((theming._picture_shown, theming._picture_strength), (False, 30))
+        theming.set_background_picture(True, 250)
+        self.assertEqual(theming._picture_strength, 100)
+
+    def test_the_theme_editor_still_sees_the_theme_as_it_is(self):
+        theming.set_background_picture(True, 50)
+        theming.prepare_backgrounds("dark", self.VALUES, self.images)
+        self.run_idle()
+        ready = theming.prepare_backgrounds("dark", self.VALUES, self.images)
+        source = self.images / "images" / "library.png"
+        surface = theming.background_settings("dark", self.VALUES, "library")[2]
+        self.assertEqual(ready["library"]["path"],
+                         theming.theme_images.processed_path(source, 40, 0, surface, self.cache))
+        theming.set_background_picture(False, 50)
+        self.assertIn("library", theming.prepare_backgrounds("dark", self.VALUES, self.images))
+
+    def test_big_picture_hears_the_change_while_it_is_up(self):
+        self.paint()
+        heard = []
+        theming.add_listener(lambda: heard.append(dict(theming.current_paint().backgrounds)))
+        self.addCleanup(theming._listeners.clear)
+        theming.set_suspended(True)
+        theming.set_background_picture(False)
+        self.assertEqual(heard[-1], {})
+        self.assertEqual(self.css(), "")  # the desktop's provider stays empty meanwhile
 
 
 @needs_display

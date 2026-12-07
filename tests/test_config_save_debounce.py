@@ -20,6 +20,19 @@ import yaml
 
 from openemux.core import atomic_write, config as config_module
 from openemux.core.config import ConfigManager
+from tests import fast_io
+
+# These tests count fsyncs: the real ones, not the no-op a test run puts in
+# their place (tests/fast_io.py, issue 1094).
+_durable = fast_io.durable()
+
+
+def setUpModule():
+    _durable.start()
+
+
+def tearDownModule():
+    _durable.stop()
 
 
 class _DebounceCase(unittest.TestCase):
@@ -130,8 +143,12 @@ class TenZoomStepsAreOneWriteTests(_DebounceCase):
             atomic_write, "_replace_atomically", wraps=atomic_write._replace_atomically
         ) as replace:
             self.manager.flush()
-        self.assertEqual(replace.call_count, 1)
-        self.assertTrue(replace.call_args[1].get("durable", True))
+        # Only this config's writes: the patch is process-wide, and a thread
+        # another test module left behind may write a file of its own meanwhile
+        # (it did, in a shard on Windows, issue 1094).
+        mine = [call for call in replace.call_args_list if Path(call.args[0]) == self.path]
+        self.assertEqual(len(mine), 1)
+        self.assertTrue(mine[0].kwargs.get("durable", True))
 
 
 class NonDurableWritesTests(unittest.TestCase):

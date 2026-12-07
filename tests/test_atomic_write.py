@@ -18,7 +18,21 @@ from openemux.core.atomic_write import (
 )
 from openemux.core.config import ConfigManager
 from openemux.core.playlist_manager import PlaylistManager
+from openemux.core.platform import IS_WINDOWS
+from tests import fast_io
 from tests.platform_marks import posix_only
+
+# Durability is this module's subject: the real fsync, whatever the test run
+# switched off for everybody else (tests/fast_io.py, issue 1094).
+_durable = fast_io.durable()
+
+
+def setUpModule():
+    _durable.start()
+
+
+def tearDownModule():
+    _durable.stop()
 
 
 def _mode_of(path):
@@ -106,6 +120,59 @@ class AtomicWriteTextTests(unittest.TestCase):
             self.assertEqual(target.read_text(encoding="utf-8"), "roms_path: /elsewhere\n")
 
 
+class AReplaceWindowsRefusesTests(unittest.TestCase):
+    """Another handle on the target makes Windows deny the rename (issue 1092)."""
+
+    def _denied(self, times):
+        from openemux.core import atomic_write as module
+
+        real_replace = os.replace
+        calls = {"n": 0}
+
+        def _replace(source, target):
+            calls["n"] += 1
+            if calls["n"] <= times:
+                raise PermissionError(13, "Access is denied")
+            return real_replace(source, target)
+
+        return module, patch.object(module.os, "replace", _replace), calls
+
+    def test_on_windows_a_brief_denial_is_waited_out(self):
+        module, replace, calls = self._denied(2)
+        with TemporaryDirectory() as tmp_dir:
+            target = Path(tmp_dir) / "config.yaml"
+            with replace, patch.object(module, "_RETRY_DENIED_REPLACE", True), patch.object(
+                module.time, "sleep"
+            ) as sleep:
+                atomic_write_text(target, "roms_path: /games\n")
+            self.assertEqual(target.read_text(encoding="utf-8"), "roms_path: /games\n")
+            self.assertEqual(calls["n"], 3)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(_leftovers(tmp_dir), [])
+
+    def test_on_windows_a_denial_that_lasts_still_fails(self):
+        attempts = 4
+        module, replace, calls = self._denied(attempts)
+        with TemporaryDirectory() as tmp_dir:
+            target = Path(tmp_dir) / "config.yaml"
+            with replace, patch.object(module, "_RETRY_DENIED_REPLACE", True), patch.object(
+                module, "_REPLACE_ATTEMPTS", attempts
+            ), patch.object(module.time, "sleep"):
+                with self.assertRaises(PermissionError):
+                    atomic_write_text(target, "x")
+            self.assertEqual(calls["n"], attempts)
+            self.assertEqual(_leftovers(tmp_dir), [])
+
+    def test_elsewhere_a_denied_rename_fails_at_once(self):
+        module, replace, calls = self._denied(1)
+        with TemporaryDirectory() as tmp_dir:
+            target = Path(tmp_dir) / "config.yaml"
+            with replace, patch.object(module, "_RETRY_DENIED_REPLACE", False):
+                with self.assertRaises(PermissionError):
+                    atomic_write_text(target, "x")
+            self.assertEqual(calls["n"], 1)
+
+
 class AtomicWriteLinesTests(unittest.TestCase):
     def test_writes_one_newline_terminated_line_each(self):
         with TemporaryDirectory() as tmp_dir:
@@ -149,6 +216,15 @@ class ConfigAtomicSaveTests(unittest.TestCase):
                 while not stop.is_set():
                     try:
                         loaded = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+                    except PermissionError:
+                        # Windows refuses to open a file while os.replace is
+                        # swapping it: the config is never seen truncated,
+                        # just not seen at that instant. A loaded runner
+                        # (parallel shards) hits that window often.
+                        if IS_WINDOWS:
+                            continue
+                        failures.append("PermissionError")  # pragma: no cover - the bug
+                        return  # pragma: no cover - the bug
                     except Exception as exc:  # pragma: no cover - the bug
                         failures.append(repr(exc))
                         return
@@ -255,6 +331,24 @@ class PlaylistAtomicWriteTests(unittest.TestCase):
                 thread.join()
 
             self.assertEqual(len(manager.list_favorite_paths()), len(roms))
+
+
+class TheWriteReachesTheDiskTests(unittest.TestCase):
+    """The fsync path runs here even in a run that skips it elsewhere (issue 1094)."""
+
+    def test_a_durable_write_fsyncs_the_content(self):
+        with TemporaryDirectory() as tmp_dir:
+            with patch("openemux.core.atomic_write.os.fsync", wraps=os.fsync) as fsync:
+                atomic_write_text(Path(tmp_dir) / "config.yaml", "a: 1\n")
+            # The content, and the directory entry where a directory can be
+            # opened for it (not on Windows).
+            self.assertEqual(fsync.call_count, 1 if os.name == "nt" else 2)
+
+    def test_a_write_that_need_not_last_skips_it(self):
+        with TemporaryDirectory() as tmp_dir:
+            with patch("openemux.core.atomic_write.os.fsync") as fsync:
+                atomic_write_text(Path(tmp_dir) / "session.json", "{}", durable=False)
+            fsync.assert_not_called()
 
 
 @posix_only("it opens a directory for fsync")

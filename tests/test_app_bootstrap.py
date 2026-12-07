@@ -73,8 +73,9 @@ class ActivatingTheApplicationTests(_ApplicationCase):
         # looking at (issue #198).
         with mock.patch("openemux.ui.theming.apply_theme") as apply_theme:
             self.app.do_activate()
+        ui = self.config.get_ui_settings()
         apply_theme.assert_called_once_with(
-            self.config.get_ui_settings()["theme"], store=self.config.themes
+            ui["theme"], store=self.config.themes, slots=(ui["theme_light"], ui["theme_dark"])
         )
 
     def test_theme_leftovers_are_tidied_once_per_process(self):
@@ -94,6 +95,17 @@ class ActivatingTheApplicationTests(_ApplicationCase):
         with mock.patch("openemux.ui.theming.apply_theme"):
             self.app.do_activate()
         self.assertEqual(self.config.get_ui_settings()["theme"], "neon-2")
+
+    def test_a_system_slot_on_a_now_reserved_id_follows_its_theme(self):
+        folder = self.config.themes.root / "neon"
+        folder.mkdir(parents=True)
+        (folder / "theme.yaml").write_text("version: 1\nname: Neon\nbase: dark\n")
+        self.config.set_theme_slot("dark", "neon")
+        with mock.patch("openemux.ui.theming.apply_theme"):
+            self.app.do_activate()
+        ui = self.config.get_ui_settings()
+        self.assertEqual((ui["theme"], ui["theme_dark"], ui["theme_light"]),
+                         ("system", "neon-2", "light"))
 
     def test_the_bundled_icons_are_registered_before_any_window_exists(self):
         with mock.patch("openemux.ui.icons.register_bundled_icons") as register:
@@ -176,6 +188,14 @@ class ThePathOutTests(_ApplicationCase):
         with mock.patch.object(Adw.Application, "do_shutdown"):
             self.app.do_shutdown()
         self.assertFalse(self.config.has_pending_save())
+
+    def test_quitting_lets_the_cover_decode_workers_go(self):
+        # Idle for the rest of the process otherwise (issue 1092).
+        with mock.patch.object(Adw.Application, "do_shutdown"), mock.patch.object(
+            app_module.cover_cache, "shutdown_pool"
+        ) as shutdown_pool:
+            self.app.do_shutdown()
+        shutdown_pool.assert_called_once_with()
 
     def test_quitting_logs_how_many_cards_the_session_built(self):
         # The performance bench reads this line (issue 899); Ctrl+Q never

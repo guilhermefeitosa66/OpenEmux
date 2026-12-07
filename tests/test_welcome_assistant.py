@@ -77,7 +77,8 @@ class TheTourIsBuiltFromItsSlidesTests(_WelcomeCase):
         )
         if existing is None:
             self.skipTest("this build ships no welcome images")
-        self.assertIsNotNone(self.assistant._picture(existing))
+        picture = self.assistant._picture(existing)
+        self.assertIsInstance(picture.get_paintable(), Gdk.Texture)
 
 
 @needs_display

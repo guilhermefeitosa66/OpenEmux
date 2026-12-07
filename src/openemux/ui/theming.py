@@ -16,6 +16,27 @@ the stylesheet is reloaded when it is ready, unless something else was
 painted meanwhile. The sizes the widgets read themselves (grid gap, card
 size, sidebar width) and Big Picture's palette are not CSS here: whoever
 needs them registers with ``add_listener`` and reads ``current_paint()``.
+
+Under ``system`` the color scheme stays at the desktop's (``DEFAULT``) and the
+slot matching it (``ui.theme_light`` / ``ui.theme_dark``) is painted over it;
+``notify::dark`` repaints the other slot when the desktop flips. Each slot
+holds a theme of its own base, so the scheme the desktop picks is always the
+one the slot's colors were made for. A forced scheme (a live preview, Big
+Picture) is never taken for the desktop's: the slot only follows while the
+scheme is ``DEFAULT`` and nothing is suspended.
+
+A ready-made theme's library picture is drawn live by the window
+(``ui/scene_background``) from its SVG, laid out for whatever shape the
+library has as it is resized; :func:`library_scene` says what to draw. The
+PNG's processed copy is still painted under it by CSS: what shows until the
+scene is drawn, and what Big Picture paints.
+
+The person's "Background picture" setting applies over every theme
+(``set_background_picture``): off paints no picture at all, and a strength
+under 100% fades the picture further toward the area's color than the
+theme's own dim -- never less, so the theme's contrast check still holds.
+The strength is folded into the dim the render is keyed by, and the theme
+editor, which checks the theme as it is, is not affected.
 """
 
 import logging
@@ -31,9 +52,11 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 from gi.repository import Adw, Gdk, GLib, Gtk
 
-from openemux.core import theme_images
+from openemux.core import ready_themes, theme_images
 from openemux.core.custom_themes import IMAGE_AREAS, IMAGE_SURFACES, KEYS_BY_NAME
-from openemux.core.theme import THEME_DARK, THEME_LIGHT, THEME_SYSTEM, normalize_theme
+from openemux.core.theme import (
+    THEME_DARK, THEME_LIGHT, THEME_SYSTEM, normalize_slot, normalize_theme, resolve_slot,
+)
 from openemux.ui import theme_css
 
 logger = logging.getLogger(__name__)
@@ -61,9 +84,18 @@ _cache_dir = None
 #: paint does not reload over a newer one.
 _generation = 0
 _listeners = []
+#: System mode's slots and where their themes come from: (store, light, dark).
+_slots = (None, THEME_LIGHT, THEME_DARK)
+#: The slot theme painted under ``system`` (None outside it), so a
+#: ``notify::dark`` that changes nothing repaints nothing.
+_system_shown = None
+_dark_handler = None
 #: Processed backgrounds being rendered, and who waits for each one.
 _rendering = set()
 _waiting = {}
+#: The "Background picture" setting: shown at all, and how strongly (0-100).
+_picture_shown = True
+_picture_strength = 100
 
 
 @dataclass
@@ -73,7 +105,8 @@ class Paint:
     base: str = None
     values: dict = field(default_factory=dict)
     folder: Path = None
-    #: area -> {"uri", "fit", "path"} for the backgrounds ready to show.
+    #: area -> {"uri", "fit", "path", "source"} for the backgrounds ready to
+    #: show; "source" is the picture (or drawing) it was made from.
     backgrounds: dict = field(default_factory=dict)
 
     def effective(self, key):
@@ -141,15 +174,94 @@ def background_settings(base, values, area):
     )
 
 
-def prepare_backgrounds(base, values, folder, on_ready=None):
+def drawing_for(folder, area, name):
+    """The SVG a ready-made theme's ``area`` picture is drawn from, or None.
+
+    Only the shipped themes have one, beside their PNG; a picture a person
+    imported (or a copy of a ready-made theme) is painted as it is.
+    """
+    if folder is None or name != f"images/{area}.png":
+        return None
+    folder = Path(folder)
+    if folder.parent != ready_themes.ASSETS_DIR:
+        return None
+    drawing = folder / f"{area}.svg"
+    return drawing if drawing.is_file() else None
+
+
+def faded_dim(dim, strength):
+    """``dim`` (percent) with the picture shown at ``strength`` percent of it.
+
+    At 100 the theme's own dim; at 0 the picture is all surface color.
+    """
+    return int(round(100 - (100 - dim) * strength / 100))
+
+
+def set_background_picture(shown, strength=100):
+    """The person's "Background picture" setting, applied to what is on screen.
+
+    Big Picture included: it paints from ``current_paint()`` and hears the
+    change through the listeners.
+    """
+    global _picture_shown, _picture_strength
+    strength = max(0, min(100, int(strength)))
+    if (shown, strength) == (_picture_shown, _picture_strength):
+        return
+    _picture_shown, _picture_strength = bool(shown), strength
+    if _paint.base is None:
+        return
+    _repaint_backgrounds()
+
+
+@dataclass(frozen=True)
+class LibraryScene:
+    """What the window draws live behind the library (``ui/scene_background``)."""
+
+    drawing: Path
+    #: Percent of the area's color laid over the picture.
+    dim: int
+    surface: str
+
+
+def library_scene():
+    """The ready-made scene to draw behind the library right now, or None.
+
+    None under a theme with no drawing, with the picture off (or at 0%),
+    while Big Picture is up, and for a blurred picture, which only its
+    processed copy can show.
+    """
+    if _suspended or _paint.base is None or not picture_shown():
+        return None
+    drawing = drawing_for(_paint.folder, "library", _paint.values.get("library_image"))
+    if drawing is None:
+        return None
+    dim, blur, surface, _fit = background_settings(_paint.base, _paint.values, "library")
+    if blur > 0:
+        return None
+    return LibraryScene(drawing, faded_dim(int(round(dim * 100)), _picture_strength), surface)
+
+
+def picture_shown():
+    """Whether the setting lets any picture show (off or 0% shows none)."""
+    return _picture_shown and _picture_strength > 0
+
+
+def prepare_backgrounds(base, values, folder, on_ready=None, on_screen=False):
     """The processed backgrounds of a theme that are ready now, by area.
 
     Each one not yet in the cache is rendered on a worker thread, and
     ``on_ready()`` runs on the main loop when it lands. Returns
-    ``{area: {"path", "uri", "fit"}}``.
+    ``{area: {"path", "uri", "fit", "source"}}``.
+
+    ``on_screen`` is for what the window paints: the person's "Background
+    picture" setting applies, and while a picture renders the one on screen
+    from the same source stays. Without it (the theme editor) the theme is
+    taken as it is.
     """
     ready = {}
     if folder is None or _cache_dir is None:
+        return ready
+    if on_screen and not picture_shown():
         return ready
     for area in IMAGE_AREAS:
         name = values.get(f"{area}_image")
@@ -159,16 +271,18 @@ def prepare_backgrounds(base, values, folder, on_ready=None):
         dim, blur, surface, fit = background_settings(base, values, area)
         # The format stores the dim as a fraction; the renderer takes percent.
         dim = int(round(dim * 100))
+        if on_screen:
+            dim = faded_dim(dim, _picture_strength)
         target = theme_images.processed_path(source, dim, blur, surface, _cache_dir)
         if target.is_file():
-            ready[area] = {"path": target, "uri": target.as_uri(), "fit": fit}
+            ready[area] = {"path": target, "uri": target.as_uri(), "fit": fit, "source": source}
             continue
 
-        if on_ready is not None:
-            _waiting.setdefault(target, []).append(on_ready)
-        if target in _rendering:
-            continue  # one render per picture: it calls every waiter back
-        _rendering.add(target)
+        shown = _paint.backgrounds.get(area)
+        if on_screen and shown is not None and shown.get("source") == source:
+            ready[area] = shown  # the same picture at the old strength, until then
+        if not _queue(target, on_ready):
+            continue
         # What is on screen must survive the pruning this render does.
         protect = [background["path"] for background in _paint.backgrounds.values()]
 
@@ -181,6 +295,37 @@ def prepare_backgrounds(base, values, folder, on_ready=None):
     return ready
 
 
+def _queue(target, on_ready):
+    """Note who waits for ``target``; True when its render must be started."""
+    if on_ready is not None:
+        _waiting.setdefault(target, []).append(on_ready)
+    if target in _rendering:
+        return False  # one render per picture: it calls every waiter back
+    _rendering.add(target)
+    return True
+
+
+def _repaint_backgrounds():
+    """Prepare the backgrounds of what is on screen again, and paint them."""
+    paint = _paint
+    _paint.backgrounds = prepare_backgrounds(
+        paint.base, paint.values, paint.folder,
+        on_ready=_repaint_when_ready(_generation, paint.base, paint.values, paint.folder),
+        on_screen=True,
+    )
+    _refresh()
+
+
+def _repaint_when_ready(generation, base, values, folder):
+    def landed():
+        # A background finished: paint again, unless something newer did.
+        if generation == _generation:
+            _paint.backgrounds = prepare_backgrounds(base, values, folder, on_screen=True)
+            _refresh()
+
+    return landed
+
+
 def _landed(target, ok):
     """A render finished (on the main loop): call back whoever waited for it."""
     _rendering.discard(target)
@@ -189,8 +334,6 @@ def _landed(target, ok):
         for callback in waiters:
             callback()
     return GLib.SOURCE_REMOVE
-
-
 
 
 def uses_css_variables():
@@ -226,22 +369,21 @@ def _stylesheet():
     )
 
 
-def paint(base, values, folder=None):
-    """Paint ``values`` over ``base`` (light or dark) right now."""
+def paint(base, values, folder=None, scheme=None):
+    """Paint ``values`` over ``base`` (light or dark) right now.
+
+    ``scheme`` is the ``Adw.ColorScheme`` to set; by default the base's.
+    """
     global _paint, _generation
     _generation += 1
     generation = _generation
     values = dict(values)
-
-    def landed():
-        # A background finished: paint again, unless something newer did.
-        if generation == _generation:
-            _paint.backgrounds = prepare_backgrounds(base, values, folder)
-            _refresh()
-
+    landed = _repaint_when_ready(generation, base, values, folder)
     _paint = Paint(base, values, folder,
-                   prepare_backgrounds(base, values, folder, on_ready=landed))
-    Adw.StyleManager.get_default().set_color_scheme(_COLOR_SCHEMES[base])
+                   prepare_backgrounds(base, values, folder, on_ready=landed, on_screen=True))
+    Adw.StyleManager.get_default().set_color_scheme(
+        _COLOR_SCHEMES[base] if scheme is None else scheme
+    )
     _refresh()
 
 
@@ -251,14 +393,25 @@ def _refresh():
     _notify()
 
 
-def apply_theme(theme, store=None):
+def apply_settings(config):
+    """Put the theme ``config`` stores on screen, System's slots included."""
+    ui = config.get_ui_settings()
+    return apply_theme(ui["theme"], store=config.themes,
+                       slots=(ui["theme_light"], ui["theme_dark"]))
+
+
+def apply_theme(theme, store=None, slots=None):
     """Put ``theme`` on screen: a built-in one, or a custom id from ``store``.
 
-    A custom id with no readable theme behind it paints ``system``. Returns
-    the theme id that was actually applied.
+    A custom id with no readable theme behind it paints ``system``.
+    ``slots`` is System mode's (light, dark) pair; left out, it is plain
+    Light and Dark. Returns the theme id that was actually applied.
     """
-    global _applied
+    global _applied, _slots, _system_shown
     theme = normalize_theme(theme)
+    light, dark = slots if slots is not None else (THEME_LIGHT, THEME_DARK)
+    _slots = (store, normalize_slot(light, THEME_LIGHT), normalize_slot(dark, THEME_DARK))
+    _system_shown = None
     custom = None
     if theme not in (THEME_SYSTEM, THEME_LIGHT, THEME_DARK):
         custom = store.get(theme) if store is not None else None
@@ -270,8 +423,52 @@ def apply_theme(theme, store=None):
         paint(custom.base, custom.values, custom.folder)
         return theme
     _applied = (theme, None, {}, None)
-    _paint_builtin(theme)
+    if theme == THEME_SYSTEM:
+        _paint_system()
+    else:
+        _paint_builtin(theme)
     return theme
+
+
+def _paint_system():
+    """The slot the desktop asks for, over the desktop's own scheme."""
+    global _system_shown
+    _watch_dark()
+    style = Adw.StyleManager.get_default()
+    # Back to DEFAULT first: get_dark() is the desktop's only from there.
+    style.set_color_scheme(Adw.ColorScheme.DEFAULT)
+    _system_shown, theme = _system_choice(style)
+    if theme is None:
+        _paint_builtin(THEME_SYSTEM)
+    else:
+        paint(theme.base, theme.values, theme.folder, scheme=Adw.ColorScheme.DEFAULT)
+
+
+def _system_choice(style):
+    """(what it is called, the theme or None) of the slot the desktop asks for."""
+    store, light, dark = _slots
+    slot = THEME_DARK if style.get_dark() else THEME_LIGHT
+    theme = resolve_slot(dark if slot == THEME_DARK else light, slot, store)
+    return (theme.id if theme is not None else slot), theme
+
+
+def _watch_dark():
+    global _dark_handler
+    if _dark_handler is None:
+        _dark_handler = Adw.StyleManager.get_default().connect(
+            "notify::dark", lambda *_args: _on_dark_changed()
+        )
+
+
+def _on_dark_changed():
+    """The desktop flipped: paint System's other slot, if that is what shows."""
+    if _applied[0] != THEME_SYSTEM or _suspended or _system_shown is None:
+        return
+    style = Adw.StyleManager.get_default()
+    if style.get_color_scheme() != Adw.ColorScheme.DEFAULT:
+        return  # a preview or Big Picture forced it: not the desktop talking
+    if _system_choice(style)[0] != _system_shown:
+        _paint_system()
 
 
 def _paint_builtin(theme):
@@ -288,7 +485,9 @@ def _paint_builtin(theme):
 def restore():
     """Put back what the last ``apply_theme`` painted (after a live preview)."""
     theme, base, values, folder = _applied
-    if base is None:
+    if theme == THEME_SYSTEM:
+        _paint_system()
+    elif base is None:
         _paint_builtin(theme)
     else:
         paint(base, values, folder)
@@ -303,10 +502,13 @@ def set_suspended(suspended):
     if suspended:
         if _provider is not None:
             _load_css("")
-        return
-    # The scheme is Big Picture's to give back; only the colors return here.
-    if _paint.base is not None:
-        _load_css(_stylesheet())
+    else:
+        # The scheme is Big Picture's to give back; only the colors return here.
+        if _paint.base is not None:
+            _load_css(_stylesheet())
+        # The desktop may have flipped while Big Picture held the scheme.
+        _on_dark_changed()
+    _notify()  # the live scene hides under Big Picture, and comes back after
 
 
 def applied_theme():

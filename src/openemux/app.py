@@ -48,7 +48,7 @@ from openemux.core.first_boot import FirstBootBootstrapper
 from openemux.core.housekeeping import run_startup_housekeeping
 from openemux.core.portable_import import apply_pending_import, should_offer_on_first_start
 from openemux.core.startup_logging import close_startup_log, configure_startup_logging
-from openemux.core import win32_shell
+from openemux.core import cover_cache, win32_shell
 
 
 class OpenEmuxApplication(Adw.Application):
@@ -191,11 +191,16 @@ class OpenEmuxApplication(Adw.Application):
             self._themes_tidied = True
             themes.purge_leftovers()
             moved = themes.move_reserved_ids()
-            current = self.config_manager.get_ui_settings()["theme"]
-            if current in moved:
-                self.config_manager.set_theme(moved[current])
+            ui = self.config_manager.get_ui_settings()
+            if ui["theme"] in moved:
+                self.config_manager.set_theme(moved[ui["theme"]])
+            for slot in ("light", "dark"):
+                if ui[f"theme_{slot}"] in moved:
+                    self.config_manager.set_theme_slot(slot, moved[ui[f"theme_{slot}"]])
         theming.set_cache_dir(self.config_manager.store_path("theme_backgrounds"))
-        theming.apply_theme(self.config_manager.get_ui_settings()["theme"], store=themes)
+        ui = self.config_manager.get_ui_settings()
+        theming.set_background_picture(ui["background_picture"], ui["background_strength"])
+        theming.apply_settings(self.config_manager)
 
     def do_shutdown(self):
         # Last line of defence against a game outliving the app. Closing the
@@ -214,6 +219,9 @@ class OpenEmuxApplication(Adw.Application):
         share = getattr(self.main_window, "_share_coordinator", None)
         if share is not None:
             share.shutdown()
+        # The cover decode workers, idle for the rest of the process
+        # otherwise (issue 1092); a decode still running is not waited on.
+        cover_cache.shutdown_pool()
         # A debounced setting save still waiting (issue 905).
         self.config_manager.flush()
         # One line for the performance checks: a grouped page on a big

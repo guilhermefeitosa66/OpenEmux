@@ -62,6 +62,7 @@ from openemux.core.shaders import normalize_shader_id, resolve_default_shader_id
 from openemux.core.mcp.launch import client_setups, package_kind, server_command
 from openemux.core.share.identity import default_device_name
 from openemux.ui.reorderable_rows import RowReorderer, install_autoscroll
+from openemux.ui import theming
 from openemux.ui.theme_picker import ThemePicker
 from openemux.ui.console_icons import console_icon
 from openemux.ui.controller_drawing import ControllerDrawing
@@ -92,13 +93,29 @@ PAGES = (
     ("video", "prefs.page.video", "applications-graphics-symbolic"),
     ("cores", "prefs.page.cores", "application-x-executable-symbolic"),
     ("system", "prefs.page.system", "applications-system-symbolic"),
+    # Every sign-in in one place: the services are unrelated to each other,
+    # and more of them are expected (Steam, other metadata sources).
+    ("accounts", "prefs.page.accounts", "system-users-symbolic"),
     ("agents", "prefs.page.agents", "utilities-terminal-symbolic"),
 )
+
+#: The places inside a page that the app sends the user to by name -- a
+#: button whose service needs an account, a toast about one: the page, and
+#: the widget on it that takes the focus (which scrolls it into view).
+PLACES = {
+    "artwork": ("library", "_sync_covers_row"),
+    "screenscraper": ("accounts", "_ss_user_row"),
+    "achievements": ("accounts", "_achievements_focus_row"),
+    "hardcore": ("accounts", "_cheevos_hardcore_row"),
+}
 
 #: How long after the dialog appears the pages nobody opened yet start being
 #: built in the background: past the open animation, so they never cost it a
 #: frame, and soon enough that the search finds their rows.
 BACKGROUND_BUILD_DELAY_MS = 300
+#: How long the "Picture strength" slider must rest before the picture is
+#: drawn again at it.
+BACKGROUND_STRENGTH_DELAY_MS = 250
 
 #: What to say when a picked bezel image is refused, per
 #: ``bezels.validate_png`` error key (issue #507).
@@ -251,6 +268,25 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             self._ensure_page(name)
             self.set_visible_page(page)
 
+    def show_place(self, place):
+        """Open on a named place (``PLACES``): its page, scrolled to it.
+
+        The focus goes to the place's first row, which also scrolls it into
+        view -- once the page has been laid out, hence the idle. Unknown
+        names leave the dialog as it is.
+        """
+        if place not in PLACES:
+            return
+        page_name, attribute = PLACES[place]
+        self.show_page(page_name)
+        GLib.idle_add(self._focus_place, attribute)
+
+    def _focus_place(self, attribute):
+        widget = getattr(self, attribute, None)
+        if widget is not None:
+            widget.grab_focus()
+        return False
+
     def select_input_console(self, console_id):
         """Point the Input page at a console, whatever the library is showing.
 
@@ -328,7 +364,13 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             "notify::active", self._on_click_opens_details_changed
         )
         games_group.add(self._click_opens_details_row)
+        # How the library lays the games out, and in which order: the
+        # library's own look, so here rather than with the game's picture.
+        self._build_library_layout_rows(games_group)
         page.add(games_group)
+
+        page.add(self._build_console_order_group())
+        page.add(self._build_artwork_providers_group())
 
         maint_group = Adw.PreferencesGroup(title=self.t("prefs.group.maintenance"))
         scan_row = Adw.ActionRow(
@@ -340,25 +382,50 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         scan_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
         scan_row.connect("activated", lambda _r: self.win._show_scan_roms_dialog())
         maint_group.add(scan_row)
-
-        sync_row = Adw.ActionRow(
-            title=self.t("settings.sync.title"),
-            subtitle=self.t("settings.sync.subtitle"),
-        )
-        sync_row.set_activatable(True)
-        sync_row.add_prefix(Gtk.Image.new_from_icon_name("folder-download-symbolic"))
-        sync_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
-        sync_row.connect("activated", lambda _r: self.win._show_sync_covers_dialog())
-        maint_group.add(sync_row)
         page.add(maint_group)
-        page.add(self._build_console_order_group())
-        page.add(self._build_artwork_providers_group())
-        page.add(self._build_screenscraper_group())
+        page.add(self._build_share_group())
         # Dragging a console past the rows the page shows (issue 1048).
         self._library_autoscroll = install_autoscroll(page)
         self._console_reorderer.autoscroll = self._library_autoscroll
         self._provider_reorderer.autoscroll = self._library_autoscroll
         return page
+
+    def _build_library_layout_rows(self, group):
+        """View mode and sort order, into the Library page's Games group."""
+        # The cartridge frame is one of the view modes now, so this row mirrors
+        # the header's switcher rather than owning a switch of its own.
+        self._view_modes = list(VIEW_MODES)
+        self._view_mode_combo = Adw.ComboRow(
+            title=self.t("settings.ui.view_mode.title"),
+            subtitle=self.t("settings.ui.view_mode.subtitle"),
+        )
+        self._view_mode_combo.set_model(
+            Gtk.StringList.new([self.t(f"view_mode.{mode}") for mode in self._view_modes])
+        )
+        current_mode = self.config.get_ui_settings()["view_mode"]
+        self._view_mode_combo.set_selected(
+            self._view_modes.index(current_mode) if current_mode in self._view_modes else 0
+        )
+        self._view_mode_combo.connect("notify::selected", self._on_view_mode_changed)
+        group.add(self._view_mode_combo)
+
+        self._sort_orders = list(SORT_ORDERS)
+        if not self.win.achievements.enabled() and SORT_ACHIEVEMENTS in self._sort_orders:
+            # Offered only while the library shows achievements (issue 1026).
+            self._sort_orders.remove(SORT_ACHIEVEMENTS)
+        self._sort_combo = Adw.ComboRow(
+            title=self.t("settings.ui.sort_order.title"),
+            subtitle=self.t("settings.ui.sort_order.subtitle"),
+        )
+        self._sort_combo.set_model(
+            Gtk.StringList.new([self.t(f"sort_order.{order}") for order in self._sort_orders])
+        )
+        current_order = self.config.get_ui_settings()["sort_order"]
+        self._sort_combo.set_selected(
+            self._sort_orders.index(current_order) if current_order in self._sort_orders else 0
+        )
+        self._sort_combo.connect("notify::selected", self._on_sort_order_changed)
+        group.add(self._sort_combo)
 
     # ----- Console order ---------------------------------------------------
     def _build_console_order_group(self):
@@ -454,9 +521,20 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         artwork kind it serves.
         """
         self._providers_group = Adw.PreferencesGroup(
-            title=self.t("prefs.group.artwork_providers"),
+            title=self.t("prefs.group.artwork"),
             description=self.t("prefs.artwork_providers.description"),
         )
+        # Fetching the art sits with where it comes from. First in the group:
+        # the provider rows below are rebuilt (and appended) on every change.
+        self._sync_covers_row = Adw.ActionRow(
+            title=self.t("settings.sync.title"),
+            subtitle=self.t("settings.sync.subtitle"),
+        )
+        self._sync_covers_row.set_activatable(True)
+        self._sync_covers_row.add_prefix(Gtk.Image.new_from_icon_name("folder-download-symbolic"))
+        self._sync_covers_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        self._sync_covers_row.connect("activated", lambda _r: self.win._show_sync_covers_dialog())
+        self._providers_group.add(self._sync_covers_row)
         self._provider_reorderer = RowReorderer(
             self.t,
             "provider",
@@ -494,6 +572,15 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             lambda sw, _p, pid=provider_id: self._set_provider_enabled(pid, sw.get_active()),
         )
         row.add_suffix(switch)
+        if provider_id == "screenscraper":
+            # Its account is on the Accounts page; one click away from here.
+            account = Gtk.Button(icon_name="system-users-symbolic")
+            account.set_valign(Gtk.Align.CENTER)
+            account.add_css_class("flat")
+            account.set_tooltip_text(self.t("prefs.screenscraper.account_button"))
+            account.update_property([Gtk.AccessibleProperty.LABEL], [self.t("prefs.screenscraper.account_button")])
+            account.connect("clicked", lambda _b: self.show_place("screenscraper"))
+            row.add_suffix(account)
         self._provider_reorderer.install(row, provider_id, index, count)
         return row
 
@@ -521,7 +608,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                     entry["enabled"] = bool(enabled)
 
         self._mutate_providers(_mutate)
-        self._update_screenscraper_rows_visibility()
+        if hasattr(self, "_ss_user_row"):
+            self._update_screenscraper_rows_visibility()
 
     def _build_share_group(self):
         """The name Share nearby announces this device by (issue #589)."""
@@ -539,12 +627,27 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         return group
 
     def _build_screenscraper_group(self):
-        """ScreenScraper account rows, shown while that provider is enabled."""
+        """The ScreenScraper account, on the Accounts page.
+
+        The account rows are always there: this is the page for accounts,
+        and one typed in while the provider is off is kept for when it is on.
+        While it is off, a row says so and leads to the switch.
+        """
         settings = self.config.get_cover_sync_settings()
         group = Adw.PreferencesGroup(
             title=self.t("prefs.group.screenscraper"),
             description=self.t("prefs.screenscraper.description"),
         )
+
+        self._ss_off_row = Adw.ActionRow(
+            title=self.t("prefs.screenscraper.off.title"),
+            subtitle=self.t("prefs.screenscraper.off.subtitle"),
+        )
+        self._ss_off_row.set_activatable(True)
+        self._ss_off_row.add_prefix(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
+        self._ss_off_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        self._ss_off_row.connect("activated", lambda _r: self.show_place("artwork"))
+        group.add(self._ss_off_row)
 
         self._ss_user_row = Adw.EntryRow(title=self.t("prefs.screenscraper.user"))
         self._ss_user_row.set_text(settings.get("screenscraper_user", ""))
@@ -617,19 +720,11 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             entry["id"] == "screenscraper" and entry.get("enabled", True)
             for entry in self.config.get_artwork_providers()
         )
-        # The dev credential lives inside the collapsed "Advanced" expander, so
-        # the group just shows/hides the normal user-account rows, the expander,
-        # and the matching hint.
-        for row in (
-            self._ss_user_row,
-            self._ss_password_row,
-            self._ss_advanced_row,
-        ):
-            row.set_visible(uses_screenscraper)
+        self._ss_off_row.set_visible(not uses_screenscraper)
         # "Ready to use" when the build carries the credential, otherwise the
         # "credentials needed" hint (the user must supply one under Advanced).
-        self._ss_hint_row.set_visible(uses_screenscraper and not self._ss_embedded)
-        self._ss_embedded_hint_row.set_visible(uses_screenscraper and self._ss_embedded)
+        self._ss_hint_row.set_visible(not self._ss_embedded)
+        self._ss_embedded_hint_row.set_visible(self._ss_embedded)
 
     # ----- BIOS page ------------------------------------------------------
     def _build_bios_page(self):
@@ -2003,43 +2098,6 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
     def _build_video_page(self):
         page = self._pages["video"]
 
-        appearance = Adw.PreferencesGroup(title=self.t("prefs.group.appearance"))
-        # The cartridge frame is one of the view modes now, so this row mirrors
-        # the header's switcher rather than owning a switch of its own.
-        self._view_modes = list(VIEW_MODES)
-        self._view_mode_combo = Adw.ComboRow(
-            title=self.t("settings.ui.view_mode.title"),
-            subtitle=self.t("settings.ui.view_mode.subtitle"),
-        )
-        self._view_mode_combo.set_model(
-            Gtk.StringList.new([self.t(f"view_mode.{mode}") for mode in self._view_modes])
-        )
-        current_mode = self.config.get_ui_settings()["view_mode"]
-        self._view_mode_combo.set_selected(
-            self._view_modes.index(current_mode) if current_mode in self._view_modes else 0
-        )
-        self._view_mode_combo.connect("notify::selected", self._on_view_mode_changed)
-        appearance.add(self._view_mode_combo)
-
-        self._sort_orders = list(SORT_ORDERS)
-        if not self.win.achievements.enabled() and SORT_ACHIEVEMENTS in self._sort_orders:
-            # Offered only while the library shows achievements (issue 1026).
-            self._sort_orders.remove(SORT_ACHIEVEMENTS)
-        self._sort_combo = Adw.ComboRow(
-            title=self.t("settings.ui.sort_order.title"),
-            subtitle=self.t("settings.ui.sort_order.subtitle"),
-        )
-        self._sort_combo.set_model(
-            Gtk.StringList.new([self.t(f"sort_order.{order}") for order in self._sort_orders])
-        )
-        current_order = self.config.get_ui_settings()["sort_order"]
-        self._sort_combo.set_selected(
-            self._sort_orders.index(current_order) if current_order in self._sort_orders else 0
-        )
-        self._sort_combo.connect("notify::selected", self._on_sort_order_changed)
-        appearance.add(self._sort_combo)
-        page.add(appearance)
-
         # Windowed or fullscreen, for every game (issue #505). Read at each
         # launch, like the bar below.
         launch_mode = Adw.PreferencesGroup(title=self.t("prefs.group.launch_mode"))
@@ -2555,15 +2613,58 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         interface_group = Adw.PreferencesGroup(title=self.t("prefs.group.interface"))
 
         # First rows of the group: it is the setting that changes the most on
-        # screen. "System" is the default and keeps following the desktop --
-        # the header's toggle only ever picks light or dark. The user's own
-        # themes follow the built-ins (issue 1011).
+        # screen. "System" is the default and keeps following the desktop,
+        # with a light and a dark theme of the person's choosing under it --
+        # the header's toggle pins one of those two. The user's own themes
+        # follow the built-ins (issue 1011).
         self.theme_picker = ThemePicker(self)
         self._theme_combo = self.theme_picker.combo
         interface_group.add(self.theme_picker.combo)
+        for row in self.theme_picker.slot_rows.values():
+            interface_group.add(row)
         interface_group.add(self.theme_picker.cards)
         interface_group.add(self.theme_picker.new_row)
         interface_group.add(self.theme_picker.import_row)
+
+        # Over every theme, ready-made and the person's own: no picture, or a
+        # fainter one than the theme sets (never a stronger one, so the
+        # theme's text stays as readable as its contrast check says).
+        ui = self.config.get_ui_settings()
+        self._background_picture_row = Adw.SwitchRow(
+            title=self.t("settings.system.background_picture.title"),
+            subtitle=self.t("settings.system.background_picture.subtitle"),
+        )
+        self._background_picture_row.set_active(ui["background_picture"])
+        self._background_picture_row.connect("notify::active", self._on_background_picture_changed)
+        interface_group.add(self._background_picture_row)
+        self._background_strength_scale = Gtk.Scale.new_with_range(
+            Gtk.Orientation.HORIZONTAL, 0, 100, 5
+        )
+        self._background_strength_scale.set_value(ui["background_strength"])
+        self._background_strength_scale.set_draw_value(True)
+        self._background_strength_scale.set_value_pos(Gtk.PositionType.LEFT)
+        self._background_strength_scale.set_format_value_func(self._format_strength)
+        self._background_strength_scale.set_hexpand(True)
+        self._background_strength_scale.set_size_request(220, -1)
+        self._background_strength_scale.set_valign(Gtk.Align.CENTER)
+        # A wheel turned over the slider while scrolling down the page would
+        # walk it to 0% and take the picture away unnoticed: the wheel
+        # scrolls the page here, and the slider moves by dragging or keys.
+        wheel = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
+        wheel.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        wheel.connect("scroll", self._scroll_page_not_strength)
+        self._background_strength_scale.add_controller(wheel)
+        self._background_strength_source = 0
+        self._background_strength_scale.connect(
+            "value-changed", self._on_background_strength_changed
+        )
+        self._background_strength_row = Adw.ActionRow(
+            title=self.t("settings.system.background_strength.title"),
+            subtitle=self.t("settings.system.background_strength.subtitle"),
+        )
+        self._background_strength_row.add_suffix(self._background_strength_scale)
+        self._background_strength_row.set_sensitive(ui["background_picture"])
+        interface_group.add(self._background_strength_row)
 
         self._tips_row = Adw.SwitchRow(
             title=self.t("settings.system.tips.title"),
@@ -2656,34 +2757,6 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         welcome_group.add(open_welcome_row)
         page.add(welcome_group)
 
-        # Troubleshooting: the log, and the way to hand it to the developer.
-        # Worded for someone who has never filed a bug report.
-        trouble_group = Adw.PreferencesGroup(
-            title=self.t("prefs.group.troubleshooting"),
-            description=self.t("settings.system.troubleshooting.description"),
-        )
-        self._log_panel_row = Adw.SwitchRow(
-            title=self.t("settings.system.log_panel.title"),
-            subtitle=self.t("settings.system.log_panel.subtitle"),
-        )
-        self._log_panel_row.add_prefix(Gtk.Image.new_from_icon_name("utilities-terminal-symbolic"))
-        self._log_panel_row.set_active(self.config.get_ui_settings()["show_log_panel"])
-        self._log_panel_row.connect(
-            "notify::active", lambda row, *_a: self.win.set_log_panel_visible(row.get_active())
-        )
-        trouble_group.add(self._log_panel_row)
-
-        self._report_row = Adw.ActionRow(
-            title=self.t("settings.system.report.title"),
-            subtitle=self.t("settings.system.report.subtitle"),
-        )
-        self._report_row.set_activatable(True)
-        self._report_row.add_prefix(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
-        self._report_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
-        self._report_row.connect("activated", lambda _r: self.win.show_bug_report())
-        trouble_group.add(self._report_row)
-        page.add(trouble_group)
-
         saves_group = Adw.PreferencesGroup(title=self.t("prefs.group.saves"))
         export_row = Adw.ActionRow(
             title=self.t("settings.system.saves.export.title"),
@@ -2710,16 +2783,6 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         portable_group = PortableImportGroup.build(self.win.locale, self._toast)
         if portable_group is not None:
             page.add(portable_group)
-
-        page.add(self._build_share_group())
-
-        self._achievements_group = Adw.PreferencesGroup(
-            title=self.t("prefs.group.achievements"),
-            description=self.t("prefs.group.achievements.description"),
-        )
-        page.add(self._achievements_group)
-        self._achievements_rows = []
-        self._refresh_achievements()
 
         setup_group = Adw.PreferencesGroup(title=self.t("prefs.group.setup"))
         state = self.config.get_bootstrap_state()
@@ -2768,6 +2831,48 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self.set_core_job_running(self.win._core_repair_running)
         setup_group.add(self._verify_cores_row)
         page.add(setup_group)
+
+        # Troubleshooting: the log, and the way to hand it to the developer.
+        # Worded for someone who has never filed a bug report.
+        trouble_group = Adw.PreferencesGroup(
+            title=self.t("prefs.group.troubleshooting"),
+            description=self.t("settings.system.troubleshooting.description"),
+        )
+        self._log_panel_row = Adw.SwitchRow(
+            title=self.t("settings.system.log_panel.title"),
+            subtitle=self.t("settings.system.log_panel.subtitle"),
+        )
+        self._log_panel_row.add_prefix(Gtk.Image.new_from_icon_name("utilities-terminal-symbolic"))
+        self._log_panel_row.set_active(self.config.get_ui_settings()["show_log_panel"])
+        self._log_panel_row.connect(
+            "notify::active", lambda row, *_a: self.win.set_log_panel_visible(row.get_active())
+        )
+        trouble_group.add(self._log_panel_row)
+
+        self._report_row = Adw.ActionRow(
+            title=self.t("settings.system.report.title"),
+            subtitle=self.t("settings.system.report.subtitle"),
+        )
+        self._report_row.set_activatable(True)
+        self._report_row.add_prefix(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
+        self._report_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        self._report_row.connect("activated", lambda _r: self.win.show_bug_report())
+        trouble_group.add(self._report_row)
+        page.add(trouble_group)
+        return page
+
+    # ----- Accounts page --------------------------------------------------
+    def _build_accounts_page(self):
+        page = self._pages["accounts"]
+        page.add(self._build_screenscraper_group())
+
+        self._achievements_group = Adw.PreferencesGroup(
+            title=self.t("prefs.group.achievements"),
+            description=self.t("prefs.group.achievements.description"),
+        )
+        page.add(self._achievements_group)
+        self._achievements_rows = []
+        self._refresh_achievements()
         return page
 
     def set_core_job_running(self, running):
@@ -2793,6 +2898,14 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._verify_cores_spinner.set_spinning(running)
 
     # ----- RetroAchievements (issue #300) ---------------------------------
+    @property
+    def _achievements_focus_row(self):
+        """Where "set up RetroAchievements" lands: the Web API key once signed
+        in (what the library's progress still needs), else the username."""
+        if self.config.achievements.is_signed_in():
+            return self._cheevos_key_row
+        return self._cheevos_user_row
+
     def _refresh_achievements(self):
         """Rebuild the group for whichever state the account is in.
 
@@ -2829,7 +2942,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             )
             add(enable)
 
-            hardcore = Adw.SwitchRow(
+            self._cheevos_hardcore_row = hardcore = Adw.SwitchRow(
                 title=self.t("settings.achievements.hardcore.title"),
                 subtitle=self.t("settings.achievements.hardcore.subtitle"),
             )
@@ -3039,6 +3152,42 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         # The resume badges follow the setting, so the page on screen
         # re-reads its cards (issue 910).
         self.win._reload_current_page()
+
+    def _on_background_picture_changed(self, row, *_a):
+        shown = row.get_active()
+        self.config.set_background_picture(shown)
+        self._background_strength_row.set_sensitive(shown)
+        theming.set_background_picture(shown, self.config.get_ui_settings()["background_strength"])
+
+    def _scroll_page_not_strength(self, controller, _dx, dy):
+        scrolled = self._background_strength_scale.get_ancestor(Gtk.ScrolledWindow)
+        if scrolled is not None:
+            adjustment = scrolled.get_vadjustment()
+            # A wheel's notch is one step; a touchpad already gives pixels
+            # (GTK 4.8 says which; before it, every scroll counts in notches).
+            get_unit = getattr(controller, "get_unit", None)
+            if get_unit is None or get_unit() == Gdk.ScrollUnit.WHEEL:
+                dy *= max(adjustment.get_step_increment(), 48)
+            adjustment.set_value(adjustment.get_value() + dy)
+        return True
+
+    def _format_strength(self, _scale, value, *_args):
+        return f"{int(round(value))}%"
+
+    def _on_background_strength_changed(self, _scale):
+        # A drag moves the slider many times a second; the picture is drawn
+        # again once it rests.
+        if self._background_strength_source:
+            GLib.source_remove(self._background_strength_source)
+        self._background_strength_source = GLib.timeout_add(
+            BACKGROUND_STRENGTH_DELAY_MS, self._apply_background_strength
+        )
+
+    def _apply_background_strength(self):
+        self._background_strength_source = 0
+        strength = self.config.set_background_strength(self._background_strength_scale.get_value())
+        theming.set_background_picture(self.config.get_ui_settings()["background_picture"], strength)
+        return GLib.SOURCE_REMOVE
 
     def _on_gamepad_nav_changed(self, row, *_a):
         self.win._apply_gamepad_navigation(row.get_active())

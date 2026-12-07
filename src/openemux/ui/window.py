@@ -25,7 +25,7 @@ from openemux.core.extra_cores import (
     is_extra_core,
 )
 from openemux.core.retroarch_buildbot_updater import RetroArchBuildbotUpdater
-from openemux.core.first_boot import FirstBootBootstrapper, _first_failure_reason
+from openemux.core.first_boot import FirstBootBootstrapper, _first_failure_reason, menu_assets_owed
 from openemux.core.library_view import (
     DEFAULT_ZOOM,
     SORT_ACHIEVEMENTS,
@@ -48,7 +48,7 @@ from openemux.core.library_view import (
     zoom_percent,
     zoom_step,
 )
-from openemux.core.platform import IS_WINDOWS
+from openemux.core.platform import IS_MACOS, IS_WINDOWS
 from openemux.core import save_states
 from openemux.core.play_history import PlayHistory, format_play_time
 from openemux.core import artwork_sources, cartridge_render
@@ -96,6 +96,7 @@ from openemux.ui.library_achievements import LibraryAchievements
 from openemux.ui.library_metadata import LibraryMetadata
 from openemux.ui.library_pages import LibraryPages, is_mixed_scope
 from openemux.ui.retranslate import RetranslateRegistry
+from openemux.ui.scene_background import SceneBackground
 from openemux.ui.console_icons import console_icon
 from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
 from openemux.ui.console_sidebar import ConsoleSidebar
@@ -119,7 +120,7 @@ from openemux.ui.rom_context import RomContextMenuServices
 from openemux.ui.task_banner import TaskBanner
 from openemux.ui.agent_bridge import AgentBridgeHost
 from openemux.ui.navigation import NavigationController
-from openemux.ui.preferences import OpenEmuxPreferences
+from openemux.ui.preferences import PLACES as PREFERENCE_PLACES, OpenEmuxPreferences
 from openemux.ui import theme_css, theming
 from openemux.ui.welcome import WelcomeAssistant
 
@@ -155,6 +156,16 @@ def _custom_frame_listener(window_ref):
 
     return listener
 
+
+
+def platform_accel(accel):
+    """``accel`` with ``<Primary>`` spelled as this platform's primary modifier.
+
+    GTK parses ``<Primary>`` as Control everywhere, macOS included, where the
+    primary modifier is Command -- ``<Meta>`` to GTK. Without this, Control+Q
+    would quit on a Mac and Command+Q would not.
+    """
+    return accel.replace("<Primary>", "<Meta>") if IS_MACOS else accel
 
 class OpenEmuxWindow(Adw.ApplicationWindow):
     def __init__(self, application, **kwargs):
@@ -604,17 +615,21 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         #442); the remaining ~200 cores and the second shader pack come down
         here, under the task banner, while the library is already usable.
         Owed until a sweep finishes clean, so a sweep cut short by closing the
-        app resumes at the next launch.
+        app resumes at the next launch. An install whose sweep was done before
+        RetroArch's fonts and icons were part of it fetches only those, once
+        (issue 1108).
         """
         if self._core_job_running:
             return False
-        if is_running_in_flatpak() or not self.config_manager.deferred_assets_pending():
+        if is_running_in_flatpak():
+            return False
+        sweep_owed = self.config_manager.deferred_assets_pending()
+        if not sweep_owed and not menu_assets_owed(self.config_manager):
             return False
         self._core_job_running = True
         cancel_event = Event()
-        task_id = self.tasks.begin(
-            "cores", self.t("status.cores.downloading"), on_cancel=cancel_event.set
-        )
+        label = "status.cores.downloading" if sweep_owed else "status.assets.downloading"
+        task_id = self.tasks.begin("cores", self.t(label), on_cancel=cancel_event.set)
 
         def _on_progress(evt):
             GLib.idle_add(
@@ -623,9 +638,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         def _worker():
             try:
-                summary = FirstBootBootstrapper(self.config_manager).download_deferred_assets(
-                    on_progress=_on_progress, cancel_event=cancel_event
+                bootstrapper = FirstBootBootstrapper(self.config_manager)
+                download = (
+                    bootstrapper.download_deferred_assets
+                    if sweep_owed
+                    else bootstrapper.download_menu_assets
                 )
+                summary = download(on_progress=_on_progress, cancel_event=cancel_event)
             except Exception as exc:
                 # The done handler is what clears the running flag; a worker
                 # that dies before reaching it must still reach it (#214).
@@ -642,6 +661,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Owed still, and not by the user's choice: say so where it stays
         # readable, with a way to try again now (issue 909).
         failed = bool(summary.get("failed")) or bool(summary.get("error"))
+        # RetroArch's fonts and icons fetched alone (issue 1108) are retried
+        # at every start until they arrive; a banner about cores and shaders
+        # nobody asked for, on every start of an offline machine, is not.
+        if summary.get("assets_only"):
+            failed = False
         self.assets_banner.set_revealed(failed and not summary.get("cancelled"))
         # Both catalogs cached what was on disk when the window opened; the
         # cores and presets that just arrived are invisible until they rescan.
@@ -1119,9 +1143,19 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # are re-said on a language change too.
         self._translatable(lambda: self._sync_search_scope(self.current_console))
         content_overlay = Gtk.Overlay()
-        content_overlay.set_child(self.content_stack)
-        # What a custom theme's "Library" color paints (issue 1011).
-        self.content_stack.add_css_class("library-area")
+        # What a custom theme's "Library" color and picture paint (issue
+        # 1011), on the overlay so the live scene below can draw over it.
+        content_overlay.add_css_class("library-area")
+        # A ready-made theme's picture, laid out live for the library's shape
+        # under the pages, which take the overlay's size.
+        self.scene_background = SceneBackground()
+        # The overlay takes its expansion from this child, not from the
+        # pages: without it, Big Picture's box would give the pages no height.
+        self.scene_background.set_hexpand(True)
+        self.scene_background.set_vexpand(True)
+        content_overlay.set_child(self.scene_background)
+        content_overlay.add_overlay(self.content_stack)
+        content_overlay.set_measure_overlay(self.content_stack, True)
         content_overlay.add_overlay(self.search_empty)
         toolbar.set_content(content_overlay)
         # Big Picture borrows the overlay -- the page stack and the search's
@@ -1231,9 +1265,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         return False
 
     def _on_theme_toggle_clicked(self, _button):
-        theme = toggled_theme(theming.is_dark())
+        ui = self.config_manager.get_ui_settings()
+        theme = toggled_theme(theming.is_dark(), ui["theme_light"], ui["theme_dark"])
         self.config_manager.set_theme(theme)
-        theming.apply_theme(theme)
+        theming.apply_settings(self.config_manager)
         self._sync_theme_button()
 
     def _build_view_mode_button(self):
@@ -1976,8 +2011,6 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Import button's menu.
         app_section = Gio.Menu()
         app_section.append(self.t("menu.big_picture"), "win.big-picture")
-        # Playing together on the same network (issue 1075).
-        app_section.append(self.t("netplay.menu.join"), "win.join-game")
         app_section.append(self.t("menu.preferences"), "win.preferences")
         app_section.append(self.t("menu.shortcuts"), "win.shortcuts")
         app_section.append(self.t("menu.welcome"), "win.welcome")
@@ -1998,42 +2031,43 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _install_actions(self):
         # Plain-key accels (Delete, F2, F5) are safe next to the search entry:
         # a focused entry consumes the key press before window accels run.
+        # Written <Primary> and registered through platform_accel(), which
+        # makes it Command on macOS.
         for name, handler, accels in (
             ("welcome", lambda *_: self._open_welcome(), None),
-            ("preferences", lambda *_: self._open_preferences(), ["<Ctrl>comma"]),
-            ("shortcuts", lambda *_: self._show_shortcuts(), ["<Ctrl>question"]),
+            ("preferences", lambda *_: self._open_preferences(), ["<Primary>comma"]),
+            ("shortcuts", lambda *_: self._show_shortcuts(), ["<Primary>question"]),
             ("about", lambda *_: self._show_about(), None),
             ("report-bug", lambda *_: self.show_bug_report(), None),
             ("receive-games", lambda *_: self.receive_games(), None),
-            ("join-game", lambda *_: self.join_game(), None),
-            ("search", lambda *_: self._toggle_search(), ["<Ctrl>f"]),
-            ("rescan", lambda *_: self._on_refresh_clicked(None), ["F5", "<Ctrl>r"]),
-            ("import", lambda *_: self.imports.open_picker(), ["<Ctrl>o"]),
-            ("sync-covers", lambda *_: self._sync_covers_for_current_scope(), ["<Ctrl><Shift>s"]),
+            ("search", lambda *_: self._toggle_search(), ["<Primary>f"]),
+            ("rescan", lambda *_: self._on_refresh_clicked(None), ["F5", "<Primary>r"]),
+            ("import", lambda *_: self.imports.open_picker(), ["<Primary>o"]),
+            ("sync-covers", lambda *_: self._sync_covers_for_current_scope(), ["<Primary><Shift>s"]),
             ("delete-rom", lambda *_: self._delete_selected_or_focused(), ["Delete"]),
-            ("select-all", lambda *_: self._select_all_visible(), ["<Ctrl>a"]),
-            ("select-none", lambda *_: self._clear_selection(), ["<Ctrl><Shift>a"]),
+            ("select-all", lambda *_: self._select_all_visible(), ["<Primary>a"]),
+            ("select-none", lambda *_: self._clear_selection(), ["<Primary><Shift>a"]),
             ("rename-rom", lambda *_: self._rename_focused_rom(), ["F2"]),
-            ("toggle-favorite", lambda *_: self._favorite_focused_rom(), ["<Ctrl>d"]),
+            ("toggle-favorite", lambda *_: self._favorite_focused_rom(), ["<Primary>d"]),
             ("focus-pane", lambda *_: self.navigation.toggle_pane_focus(), ["F6"]),
             # Both the main-row and keypad forms: on many layouts Ctrl+"+"
             # arrives as Ctrl+= (no shift), which is why that one is listed too.
-            ("zoom-in", lambda *_: self._step_zoom(1), ["<Ctrl>plus", "<Ctrl>equal", "<Ctrl>KP_Add"]),
-            ("zoom-out", lambda *_: self._step_zoom(-1), ["<Ctrl>minus", "<Ctrl>KP_Subtract"]),
-            ("zoom-reset", lambda *_: self._apply_zoom(DEFAULT_ZOOM), ["<Ctrl>0"]),
+            ("zoom-in", lambda *_: self._step_zoom(1), ["<Primary>plus", "<Primary>equal", "<Primary>KP_Add"]),
+            ("zoom-out", lambda *_: self._step_zoom(-1), ["<Primary>minus", "<Primary>KP_Subtract"]),
+            ("zoom-reset", lambda *_: self._apply_zoom(DEFAULT_ZOOM), ["<Primary>0"]),
             # Big Picture (issue 914): the couch layout. F11 is handled in
             # the capture phase (_on_big_picture_key), not as an accel: with
             # both, one press toggled twice. The Guide button, the header
             # button and the main menu reach the same action.
             ("big-picture", lambda *_: self.toggle_big_picture(), None),
-            ("quit", lambda *_: self.get_application().quit(), ["<Ctrl>q"]),
+            ("quit", lambda *_: self.get_application().quit(), ["<Primary>q"]),
         ):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", handler)
             self.add_action(action)
             app = self.get_application()
             if accels and app is not None:
-                app.set_accels_for_action(f"win.{name}", accels)
+                app.set_accels_for_action(f"win.{name}", [platform_accel(a) for a in accels])
 
         # Stateful, so the header menu draws the current layout as the selected
         # radio entry instead of three identical rows.
@@ -2331,11 +2365,20 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return
         self.search_button.set_active(not self.search_button.get_active())
 
-    def _open_preferences(self, page=None, console=None):
+    def _open_preferences(self, page=None, console=None, place=None):
+        """Open Settings on ``page``, or scrolled to a named ``place``.
+
+        A place (``preferences.PLACES``) is where a button or a toast sends
+        the user to fix what it needs: an account, a provider switch. Big
+        Picture's Settings has a section of the same name for each. Returns
+        the desktop dialog, or None in Big Picture.
+        """
         if self._big_picture:
             # Settings has a page set of its own in the couch layout.
-            self.big_picture_shell.open_settings(page, console=console)
-            return
+            self.big_picture_shell.open_settings(place or page, console=console)
+            return None
+        if place is not None:
+            page = PREFERENCE_PLACES[place][0]
         # Built on the page it opens on, and only that one (issue 1047).
         self._preferences_dialog = OpenEmuxPreferences(self, page=page)
         if console is not None:
@@ -2343,7 +2386,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # otherwise open on whatever the library is showing, which is not
             # necessarily the console that was right-clicked.
             self._preferences_dialog.select_input_console(console)
+        if place is not None:
+            self._preferences_dialog.show_place(place)
         self._preferences_dialog.present(self)
+        return self._preferences_dialog
 
     def _open_welcome(self):
         WelcomeAssistant(self).present(self)
@@ -2423,22 +2469,22 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # documents them live, in context.
         groups = (
             ("shortcuts.group.general", (
-                ("<Ctrl>f", "shortcuts.search"),
+                ("<Primary>f", "shortcuts.search"),
                 ("F11", "shortcuts.big_picture"),
-                ("<Ctrl>comma", "shortcuts.preferences"),
-                ("<Ctrl>q", "shortcuts.quit"),
+                ("<Primary>comma", "shortcuts.preferences"),
+                ("<Primary>q", "shortcuts.quit"),
             )),
             ("shortcuts.group.library", (
                 ("F5", "shortcuts.rescan"),
-                ("<Ctrl>o", "shortcuts.import"),
-                ("<Ctrl><Shift>s", "shortcuts.sync_covers"),
+                ("<Primary>o", "shortcuts.import"),
+                ("<Primary><Shift>s", "shortcuts.sync_covers"),
                 ("Tab", "shortcuts.focus_pane"),
                 ("F6", "shortcuts.focus_pane"),
                 ("Right", "shortcuts.enter_grid"),
                 ("BackSpace", "shortcuts.back_to_sidebar"),
-                ("<Ctrl>plus", "shortcuts.zoom_in"),
-                ("<Ctrl>minus", "shortcuts.zoom_out"),
-                ("<Ctrl>0", "shortcuts.zoom_reset"),
+                ("<Primary>plus", "shortcuts.zoom_in"),
+                ("<Primary>minus", "shortcuts.zoom_out"),
+                ("<Primary>0", "shortcuts.zoom_reset"),
                 (Gtk.ShortcutType.GESTURE, "shortcuts.zoom_wheel"),
                 (Gtk.ShortcutType.GESTURE_STRETCH, "shortcuts.zoom_in"),
                 (Gtk.ShortcutType.GESTURE_PINCH, "shortcuts.zoom_out"),
@@ -2447,11 +2493,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 ("Return", "shortcuts.open_rom"),
                 ("<Alt>Return", "shortcuts.details"),
                 ("Menu", "shortcuts.context_menu"),
-                ("<Ctrl>d", "shortcuts.favorite"),
+                ("<Primary>d", "shortcuts.favorite"),
                 ("F2", "shortcuts.rename"),
                 ("Delete", "shortcuts.delete"),
-                ("<Ctrl>a", "shortcuts.select_all"),
-                ("<Ctrl><Shift>a", "shortcuts.select_none"),
+                ("<Primary>a", "shortcuts.select_all"),
+                ("<Primary><Shift>a", "shortcuts.select_none"),
                 ("<Shift>Up", "shortcuts.select_range"),
                 ("<Ctrl>space", "shortcuts.select_toggle"),
             )),
@@ -2461,7 +2507,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             group = Gtk.ShortcutsGroup(title=self.t(group_key))
             for accel, key in entries:
                 if isinstance(accel, str):
-                    shortcut = Gtk.ShortcutsShortcut(accelerator=accel, title=self.t(key))
+                    shortcut = Gtk.ShortcutsShortcut(accelerator=platform_accel(accel), title=self.t(key))
                 else:
                     # A mouse or touchpad gesture rather than keys (issue 1045).
                     shortcut = Gtk.ShortcutsShortcut(shortcut_type=accel, title=self.t(key))
@@ -2801,8 +2847,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def play_together(self, rom):
         self.netplay.host(rom)
 
-    def join_game(self):
-        self.netplay.join()
+    def join_game(self, rom):
+        self.netplay.join(rom)
 
     def _target_roms_for(self, rom):
         """The roms an action applies to: the selection if it holds ``rom``."""
@@ -3243,6 +3289,17 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self._open_path_in_file_manager(path.parent)
             return
 
+        if IS_MACOS:
+            # Finder's own "reveal": no session bus on macOS either.
+            try:
+                subprocess.Popen(["open", "-R", str(path)])
+                logger.info("reveal in finder: path=%s", path)
+                return
+            except OSError as exc:
+                logger.info("open -R failed (%s); opening parent folder", exc)
+            self._open_path_in_file_manager(path.parent)
+            return
+
         try:
             connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
             connection.call_sync(
@@ -3480,22 +3537,41 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._start_artwork_sync(passes, replace_existing=True, on_finished=_finished)
         return True
 
-    def open_artwork_manager(self, rom, art_dir=COVER_ART):
-        """The per-ROM artwork manager (issue #77), on the tab for ``art_dir``."""
-        from openemux.ui.artwork_manager import ArtworkManagerWindow
+    def open_artwork_match(self, rom, art_dir=COVER_ART, parent=None, on_saved=None, notify=None):
+        """Pick another match… for one slot (issue 1097): the search the
+        artwork manager used to hold, as a dialog over ``parent``. ``notify``
+        says the outcome where it shows (Game details' own toasts)."""
+        from openemux.ui.artwork_dialogs import ArtworkMatchDialog
 
-        window = ArtworkManagerWindow(
-            self,
-            rom,
-            art_dir=art_dir,
-            label_supported=cartridge_render.has_frame(rom["console"]),
-        )
-        window.present()
+        dialog = ArtworkMatchDialog(self, rom, art_dir=art_dir, on_saved=on_saved, notify=notify)
+        dialog.present(parent or self)
+        return dialog
+
+    def open_artwork_adjust(self, rom, art_dir=COVER_ART, parent=None, on_saved=None, notify=None):
+        """Adjust… (issue 1097): the editor on the slot's current image.
+
+        Returns the dialog, or None when the slot has no art or its file
+        cannot be decoded (``notify``, or a toast, says so).
+        """
+        from openemux.ui.artwork_dialogs import ArtworkAdjustDialog
+
+        path = find_local_art(Path(self.roms_path), rom["console"], rom["name"], art_dir)
+        pixbuf = ArtworkAdjustDialog.load(path) if path is not None else None
+        if pixbuf is None:
+            (notify or self._toast)(self.t("artwork.toast.unreadable"))
+            return None
+        dialog = ArtworkAdjustDialog(self, rom, art_dir, pixbuf, on_saved=on_saved, notify=notify)
+        dialog.present(parent or self)
+        return dialog
 
     def refresh_rom_artwork(self, rom, fade=False):
-        """Re-fetch one ROM's card artwork after the manager saved a file."""
+        """Re-fetch one ROM's card artwork after its art changed on disk."""
         for grid in self.pages.grids():
             grid.refresh_rom_artwork(rom, fade=fade)
+        # An open Game details on this game shows the new art too (issue 1098).
+        dialog = self.game_details
+        if dialog is not None and str(dialog.rom.get("path", "")) == str(rom.get("path", "")):
+            dialog.refresh_artwork()
 
     # -- play history and resume (issue 910) --------------------------------
 
@@ -3704,27 +3780,39 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             if selected is None:
                 return
             path = selected.get_path()
-            if not path:
-                return
-            suffix = Path(path).suffix.lower().lstrip(".")
-            if suffix not in SUPPORTED_COVER_EXTS:
-                toast = Adw.Toast(title=self.t("toast.cover.invalid_extension"))
-                toast.set_timeout(4)
-                self.add_toast(toast)
-                return
+            if path:
+                self.set_rom_art_from_file(rom, path, kind, on_done=on_done, origin="menu")
+
+        dialog.open(self, None, _on_chosen)
+
+    def set_rom_art_from_file(self, rom, path, kind=COVER_ART, on_done=None, origin="menu", notify=None):
+        """Save the image at ``path`` as ``rom``'s art of ``kind``, as chosen by
+        the user: from the file chooser, or dropped on a preview in the
+        Artwork tab (issue 1097). ``notify`` says the outcome where it shows
+        (Game details' own toasts); the window's toasts otherwise. Returns
+        whether it was saved."""
+        notify = notify or self._toast
+        suffix = Path(path).suffix.lower().lstrip(".")
+        if suffix not in SUPPORTED_COVER_EXTS:
+            notify(self.t("toast.cover.invalid_extension"))
+            return False
+        try:
             saved = save_local_art(Path(self.roms_path), rom["console"], rom["name"], path, kind)
             artwork_sources.record(
                 Path(self.roms_path), rom["console"], kind, rom["name"], saved,
-                artwork_sources.SOURCE_MANUAL, origin="menu",
+                artwork_sources.SOURCE_MANUAL, origin=origin,
             )
-            updated_key = "toast.label.updated" if kind == LABEL_ART else "toast.cover.updated"
-            toast = Adw.Toast(title=self.t(updated_key, name=rom["name"]))
-            toast.set_timeout(3)
-            self.add_toast(toast)
-            if callable(on_done):
-                on_done()
-
-        dialog.open(self, None, _on_chosen)
+        except (OSError, ValueError) as exc:
+            # An unreadable file, or the slot's own file dropped back on it
+            # (shutil.SameFileError is an OSError).
+            logger.warning("artwork from file failed: rom=%s error=%s", rom.get("name"), exc)
+            notify(self.t("artwork.toast.save_failed"))
+            return False
+        updated_key = "toast.label.updated" if kind == LABEL_ART else "toast.cover.updated"
+        notify(self.t(updated_key, name=rom["name"]))
+        if callable(on_done):
+            on_done()
+        return True
 
     def _remove_cover_for_rom(self, rom, on_done=None, kind=COVER_ART):
         removed = remove_local_art(Path(self.roms_path), rom["console"], rom["name"], kind)
@@ -3737,13 +3825,16 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             if callable(on_done):
                 on_done()
 
-    def _rename_rom_from_ui(self, rom):
+    def _rename_rom_from_ui(self, rom, name=None, heading_key="dialog.rename.heading"):
+        """Ask for a new file name and rename. ``name`` prefills the entry
+        (Rename from Metadata, issue 1086: the name it built, to preview and
+        edit); the game's own name otherwise."""
         entry = Gtk.Entry()
-        entry.set_text(display_text(rom["name"]))
+        entry.set_text(display_text(rom["name"] if name is None else name))
         entry.set_activates_default(True)
 
         dialog = Adw.AlertDialog(
-            heading=self.t("dialog.rename.heading"),
+            heading=self.t(heading_key),
             body=self.t("dialog.rename.body"),
         )
         dialog.set_extra_child(entry)
@@ -3773,6 +3864,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         GLib.idle_add(_focus_entry)
 
     def _apply_rename(self, rom, new_name):
+        """Rename ``rom`` and everything keyed on it; the renamed rom, or None
+        when it failed (a toast says why)."""
         try:
             renamed = rename_rom(
                 Path(self.roms_path),
@@ -3780,9 +3873,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 new_name,
                 states_dir=self.config_manager.get_console_states_dir(rom["console"]),
             )
-        except RomActionError as exc:
+        except (RomActionError, OSError) as exc:
+            # OSError: a read-only folder, a name the file system refuses.
             self._toast(self.t("toast.rom.rename_failed", error=str(exc)), timeout=6)
-            return
+            return None
         self.playlist_manager.repath_rom(rom["console"], rom["path"], renamed["path"])
         self.play_history.repath(rom["path"], renamed["path"])
         self.config_manager.repath_rom_shader(rom["path"], renamed["path"])
@@ -3794,6 +3888,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.achievements.repath(rom["path"], renamed["path"])
         self._toast(self.t("toast.rom.renamed", name=renamed["name"]))
         self._reload_current_page()
+        return renamed
 
     def _confirm_delete_roms(self, roms):
         roms = [rom for rom in roms or [] if rom]
@@ -4382,7 +4477,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         Those ROMs are counted as missed like any game without art, which is
         how a wrong account used to fail with no word at all (issue #506).
-        The button opens the page holding the ScreenScraper account.
+        The button opens Settings at the ScreenScraper account.
         """
         key = self.SCREENSCRAPER_PROBLEM_TOASTS.get(problem)
         if key is None:
@@ -4390,7 +4485,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         toast = Adw.Toast(title=self.t(key))
         toast.set_timeout(8)
         toast.set_button_label(self.t("toast.screenscraper.open_prefs"))
-        toast.connect("button-clicked", lambda _t: self._open_preferences(page="library"))
+        toast.connect("button-clicked", lambda _t: self._open_preferences(place="screenscraper"))
         self.add_toast(toast)
         return toast
 

@@ -1,5 +1,6 @@
 import copy
 import logging
+import os
 import re
 import shutil
 import threading
@@ -14,9 +15,8 @@ from openemux.core import bezels
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.platform import (
     BUILDBOT_ARCH,
-    BUILDBOT_ARCHES,
     BUILDBOT_OS,
-    BUILDBOT_OSES,
+    BUILDBOT_TREES,
     LEGACY_VENDORED_RETROARCH,
     VENDORED_RETROARCH,
 )
@@ -59,7 +59,7 @@ from openemux.core.session_store import SessionStore
 from openemux.core.shaders import ShaderConfigStore
 from openemux.core.systems import LEGACY_ID_MAP, SYSTEM_IDS, resolve_system_id
 from openemux.core.custom_themes import ThemeStore
-from openemux.core.theme import DEFAULT_THEME, normalize_theme
+from openemux.core.theme import DEFAULT_THEME, THEME_DARK, THEME_LIGHT, normalize_slot, normalize_theme
 from openemux.core.pause_trigger import normalize_mode as normalize_pause_trigger
 from openemux.core.update_checker import (
     DEFAULT_API_URL as DEFAULT_UPDATE_API_URL,
@@ -128,8 +128,7 @@ DEFAULT_CORES_BASE_URL = BUILDBOT_CORES_URL.format(os=BUILDBOT_OS, arch=BUILDBOT
 #: this machine's. Anything else is the user's own and is left alone.
 KNOWN_CORES_BASE_URLS = frozenset(
     BUILDBOT_CORES_URL.format(os=os_name, arch=arch)
-    for os_name in BUILDBOT_OSES
-    for arch in BUILDBOT_ARCHES
+    for os_name, arch in BUILDBOT_TREES
 )
 
 
@@ -205,6 +204,9 @@ UPDATER_DEFAULTS = {
     "core_info_base_url": "https://buildbot.libretro.com/assets/frontend/info.zip",
     "shader_glsl_url": "https://buildbot.libretro.com/assets/frontend/shaders_glsl.zip",
     "shader_slang_url": "https://buildbot.libretro.com/assets/frontend/shaders_slang.zip",
+    # RetroArch's fonts and icons; only the subset the notifications and the
+    # menus read is kept (issue 1108).
+    "assets_url": "https://buildbot.libretro.com/assets/frontend/assets.zip",
     "request_timeout_sec": 30,
     "retries": 3,
     "parallel_downloads": 8,
@@ -441,6 +443,9 @@ DEFAULT_CONFIG = {
         "gamepad_navigation": True,
         # Light, dark, or whatever the desktop is doing (issue #198).
         "theme": DEFAULT_THEME,
+        # What "System" shows while the desktop asks for light, and for dark.
+        "theme_light": THEME_LIGHT,
+        "theme_dark": THEME_DARK,
         # The user's own order for the console rows (issue #386). Empty means
         # the SYSTEMS order, which is what everyone had before.
         "console_order": [],
@@ -451,6 +456,9 @@ DEFAULT_CONFIG = {
         "start_games_fullscreen": False,
         # A click on a game opens its details; off, it plays (issue 1072).
         "click_opens_details": True,
+        # Saving Game details renames the file after the metadata (issue
+        # 1086): the title, region and versions, No-Intro style.
+        "rename_on_save": True,
         # The couch layout: whether OpenEmux opens in it, and how big its
         # text is drawn, as a percentage of the design's.
         "big_picture": {"start": False, "text_size": 100},
@@ -555,6 +563,49 @@ def _mapping(value):
     return value if isinstance(value, dict) else {}
 
 
+#: How often, and how far apart, a read that Windows refuses is tried again.
+#: Only there: elsewhere a denied read is a real permission problem.
+_RETRY_DENIED_READ = os.name == "nt"
+_READ_ATTEMPTS = 10
+_READ_RETRY_DELAY = 0.05
+
+
+def _read_config_text(path):
+    """The text of ``path``, waiting out a writer that is swapping it.
+
+    On Windows, opening a file while another handle replaces it with
+    ``os.replace`` is a sharing violation (``PermissionError``), not a
+    partial file: the swap is atomic and the next open sees the whole new
+    config. Quarantining the file over it would set a healthy config aside
+    and start from the defaults, so the read is tried again for a moment
+    first (issue 1092). A denial that outlasts that is treated as before.
+    """
+    attempts = _READ_ATTEMPTS if _RETRY_DENIED_READ else 1
+    for attempt in range(attempts):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return f.read()
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(_READ_RETRY_DELAY)
+
+
+def normalize_background_strength(value):
+    """A background-picture strength as a whole percent, 0-100; 100 when unreadable.
+
+    100 is the picture as the theme sets it; less fades it further toward the
+    area's color (``theming``), never past what the theme allows.
+    """
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return 100
+    if value != value:  # NaN
+        return 100
+    return int(round(min(100.0, max(0.0, value))))
+
+
 class ConfigManager:
     def __init__(self, config_file=DEFAULT_CONFIG_FILE):
         self.config_file = Path(config_file)
@@ -624,8 +675,7 @@ class ConfigManager:
             return self.create_default_config()
 
         try:
-            with open(self.config_file, "r", encoding="utf-8") as f:
-                raw = yaml.safe_load(f) or {}
+            raw = yaml.safe_load(_read_config_text(self.config_file)) or {}
             if not isinstance(raw, dict):
                 # A scalar or a list: _merge_defaults would raise on it, and
                 # there is nothing here to merge. Corrupt, not empty.
@@ -983,16 +1033,46 @@ class ConfigManager:
             "gamepad_navigation": bool(ui.get("gamepad_navigation", True)),
             "show_welcome_on_startup": bool(ui.get("show_welcome_on_startup", True)),
             "theme": normalize_theme(ui.get("theme", DEFAULT_THEME)),
+            "theme_light": normalize_slot(ui.get("theme_light", THEME_LIGHT), THEME_LIGHT),
+            "theme_dark": normalize_slot(ui.get("theme_dark", THEME_DARK), THEME_DARK),
             "translucent_game_bar": bool(ui.get("translucent_game_bar", False)),
             "start_games_fullscreen": bool(ui.get("start_games_fullscreen", False)),
             "click_opens_details": bool(ui.get("click_opens_details", True)),
+            "rename_on_save": bool(ui.get("rename_on_save", True)),
+            "background_picture": bool(ui.get("background_picture", True)),
+            "background_strength": normalize_background_strength(
+                ui.get("background_strength", 100)
+            ),
         }
+
+    def set_background_picture(self, enabled):
+        """Whether a theme's background picture is shown at all."""
+        ui = self.config.setdefault("ui", {})
+        ui["background_picture"] = bool(enabled)
+        self.save_config_soon()
+
+    def set_background_strength(self, strength):
+        """How much of a theme's picture shows, 0-100 (100: as the theme has it)."""
+        ui = self.config.setdefault("ui", {})
+        ui["background_strength"] = normalize_background_strength(strength)
+        self.save_config_soon()
+        return ui["background_strength"]
 
     def set_theme(self, theme):
         ui = self.config.setdefault("ui", {})
         ui["theme"] = normalize_theme(theme)
         self.save_config_soon()
         return ui["theme"]
+
+    def set_theme_slot(self, slot, theme):
+        """Fill System mode's ``light`` or ``dark`` slot; returns what was stored."""
+        if slot not in (THEME_LIGHT, THEME_DARK):
+            raise ValueError(f"no theme slot {slot!r}")
+        ui = self.config.setdefault("ui", {})
+        key = f"theme_{slot}"
+        ui[key] = normalize_slot(theme, slot)
+        self.save_config_soon()
+        return ui[key]
 
     def get_update_settings(self):
         updates = self.config.get("updates", {})
@@ -1348,6 +1428,17 @@ class ConfigManager:
         self.save_config()
         return ui["click_opens_details"]
 
+    def get_rename_on_save(self):
+        """Whether saving Game details renames the file after the metadata
+        (issue 1086). On by default; off for files other programs share."""
+        return bool(self.config.get("ui", {}).get("rename_on_save", True))
+
+    def set_rename_on_save(self, enabled):
+        ui = self.config.setdefault("ui", {})
+        ui["rename_on_save"] = bool(enabled)
+        self.save_config()
+        return ui["rename_on_save"]
+
     def get_swap_confirm_cancel(self):
         return bool(self.config.get("ui", {}).get("swap_confirm_cancel", False))
 
@@ -1443,6 +1534,24 @@ class ConfigManager:
         if not isinstance(share, dict):
             share = self.config["share"] = {}
         share["device_name"] = (name or "").strip()
+        self.save_config()
+
+    #: Longer than any host name or IPv6 address with a zone.
+    NETPLAY_ADDRESS_MAX = 255
+
+    def get_netplay_last_address(self):
+        """The address of the last host the joiner reached (issue 1105); "" when none."""
+        netplay = self.config.get("netplay")
+        address = netplay.get("last_address", "") if isinstance(netplay, dict) else ""
+        if not isinstance(address, str):
+            return ""
+        return address.strip()[: self.NETPLAY_ADDRESS_MAX]
+
+    def set_netplay_last_address(self, address):
+        netplay = self.config.get("netplay")
+        if not isinstance(netplay, dict):
+            netplay = self.config["netplay"] = {}
+        netplay["last_address"] = str(address or "").strip()[: self.NETPLAY_ADDRESS_MAX]
         self.save_config()
 
     def get_runtime_mode(self):

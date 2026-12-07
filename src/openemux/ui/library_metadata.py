@@ -51,6 +51,18 @@ UNAVAILABLE_KEYS = {
     metadata_lookup.UNAVAILABLE_NO_ACCOUNT: "metadata.lookup.no_account",
 }
 
+#: Where Settings opens to fix each reason (``preferences.PLACES``): the
+#: provider's switch, or the account.
+UNAVAILABLE_PLACES = {
+    metadata_lookup.UNAVAILABLE_OFF: "artwork",
+    metadata_lookup.UNAVAILABLE_NO_ACCOUNT: "screenscraper",
+}
+
+
+def open_unavailable_place(win, reason):
+    """Open Settings where ``reason`` is fixed; the desktop dialog, or None."""
+    return win._open_preferences(place=UNAVAILABLE_PLACES[reason])
+
 #: The chooser's list of columns scrolls past this height, in pixels.
 CHOOSER_MAX_HEIGHT = 360
 
@@ -461,7 +473,11 @@ class LibraryMetadata:
         """"Look up game info": every game of the page in view."""
         reason = metadata_lookup.unavailable_reason(self._settings())
         if reason is not None:
-            self.win._toast(self.t(UNAVAILABLE_KEYS[reason]), timeout=6)
+            toast = Adw.Toast(title=self.t(UNAVAILABLE_KEYS[reason]))
+            toast.set_timeout(6)
+            toast.set_button_label(self.t("toast.screenscraper.open_prefs"))
+            toast.connect("button-clicked", lambda _t: open_unavailable_place(self.win, reason))
+            self.win.add_toast(toast)
             return False
         roms = self.win.scope_roms()
         if not roms:

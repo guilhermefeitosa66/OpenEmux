@@ -195,6 +195,9 @@ class ImageRowTests(_RowsCase):
         self.assertEqual(row.get_subtitle(), self.said("theme_editor.image.size", width=40, height=20))
         self.assertTrue(dialog.rows["library_image_dim"].get_sensitive())
         self.assertTrue(row.remove_button.get_sensitive())
+        # A decoded image, never GTK's file loader (issue 1098).
+        from gi.repository import Gdk
+        self.assertIsInstance(row.thumbnail.get_paintable(), Gdk.Texture)
         staging = dialog.staging
         dialog.save()
         self.assertFalse(staging.exists())
