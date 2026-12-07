@@ -68,6 +68,9 @@ class _CollectionManager:
     def contains(self, slug, path):
         return (slug, path) in self._members
 
+    def is_smart(self, slug):
+        return any(c["slug"] == slug and c.get("kind") == "smart" for c in self._collections)
+
 
 class _SavedColors:
     """The saved custom colors (issue 983) the submenu reads."""

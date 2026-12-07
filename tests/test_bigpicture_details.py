@@ -372,6 +372,16 @@ class TheSettingsRows(_DetailsCase):
 
 @needs_display
 class ThePlaylistsArtworkAndFileRows(_DetailsCase):
+    def test_a_smart_playlist_is_not_offered(self):
+        # Its games follow its rules (issue 1170): no row, no mark.
+        manager = self.win.collection_manager
+        manager.create_smart("All SNES", {"match": "all", "rules": [{"field": "console", "op": "any_of", "value": ["SFC"]}]})
+        slug = manager.create("RPGs")
+        page = self.open()
+        self.assertEqual(page.playlists_row.value_label.get_label(), "")
+        page.playlists_row.emit("clicked")
+        self.assertEqual(self.ids(), [slug, NEW_PLAYLIST])
+
     def test_the_playlists_chooser_toggles_membership_and_comes_back(self):
         manager = self.win.collection_manager
         slug = manager.create("RPGs")

@@ -26,6 +26,18 @@ SOURCE_ROOTS = ("src/openemux", "tools", "scripts", "tests")
 #: -- the console list, the action list, the theme names -- so a key under one
 #: of these prefixes is reachable even though no literal spells it out.
 DYNAMIC_PREFIXES = (
+    # Smart playlists (issue 1170): the editor walks every field, operator,
+    # unit, limit order, match and template of core.smart_collections.
+    "smart.field.",
+    "smart.op.",
+    "smart.unit.",
+    "smart.limit.last_played",
+    "smart.limit.play_count",
+    "smart.limit.rating",
+    "smart.limit.added",
+    "smart.limit.random",
+    "smart.match.",
+    "smart.template.",
     # Console folders (issue 1147): why a name is refused, why an empty
     # folder is kept, and the confirm button of a rename or a merge.
     "folders.invalid.",

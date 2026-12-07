@@ -2197,6 +2197,172 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** The collection appears in the sidebar with its games and is cleanly removed.
 - **Check:** human only (mutates the sidebar; kept out of automation on purpose).
 
+### RT-1960 — "New smart playlist…" makes a playlist from rules and opens it
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A library with games on at least two consoles.
+- **Steps:**
+  1. In the sidebar footer, open the arrow beside "New playlist" and choose "New smart playlist…".
+  2. Type a name, set the first rule to "Console" "is any of" one console, and press "Save".
+- **Expected:** The dialog's count says how many games match before saving. After "Save", the
+  playlist appears in the sidebar with the smart-playlist icon (a folder with a magnifier), the
+  window moves to it, a toast says "Smart playlist “<name>” created", and the page lists exactly
+  that console's games. "Save" stays off until there is a name and every rule is complete.
+- **Check:** `tests/test_smart_playlists_ui.py` (`TheControllerTests`, `TheEditorTests`,
+  `TheSidebarTests.test_the_new_button_offers_a_smart_playlist`).
+
+### RT-1961 — Each rule field reads what the library stores, and an empty field never matches a comparison
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. Make smart playlists over each field: console, title, genre, series, developer, publisher,
+     region, languages, players, release year, rating, ROM hack, favorite, in playlist, times
+     played, play time, last played, date added, has save state, missing artwork, has achievements,
+     achievements (%), core.
+- **Expected:** Text compares without case or accents; "Players" uses the highest number of
+  "1-4"; "Release year" the first four-digit year; "not in the last" includes games never played.
+  A game whose field is empty is never matched by a comparison ("Players is at least 2" skips a
+  game with no players value) and is matched by "is empty". The achievements fields match nothing
+  while the library does not show achievements.
+- **Check:** `tests/test_smart_collections.py`.
+
+### RT-1962 — Match all / any and the limit
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A smart playlist with two rules that different games meet.
+- **Steps:**
+  1. In "Edit rules…", switch "Match" between "All rules" and "Any rule".
+  2. Turn on "Limit the number of games", set "Games" to 1 and pick each "Chosen by" order.
+- **Expected:** "All rules" lists only games meeting both rules, "Any rule" games meeting either.
+  The limit keeps that many games, picked by the order chosen; the page keeps the library's own
+  sort. "Random (changes daily)" keeps the same games all day. The dialog's count matches what the
+  page then shows.
+- **Check:** `tests/test_smart_collections.py` (`MatchingAndLimits`),
+  `tests/test_smart_playlists_ui.py` (`test_editing_shows_the_rules_and_saves_them`).
+
+### RT-1963 — A smart playlist on screen follows the data under it
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A smart playlist with the rule "Favorite" "yes", open in the window.
+- **Steps:**
+  1. Favorite a game from another page, come back; then favorite one from a search on this page.
+  2. Play a game, edit a game's genre, add a game to a playlist named in an "In playlist" rule.
+- **Expected:** The page updates without a restart after a favorite changes, a game ends, metadata
+  is saved (one game or bulk) and a playlist's games change. Several changes at once update it
+  once.
+- **Check:** `tests/test_smart_playlists_ui.py` (`KeepingThePageCurrentTests`).
+
+### RT-1964 — The right-click menu of a smart playlist
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A smart playlist in the sidebar.
+- **Steps:**
+  1. Right-click its sidebar row.
+  2. Choose "Edit rules…", change a rule and save; then "Convert to regular playlist".
+- **Expected:** The menu has "Edit rules…", "Rename playlist…", "Convert to regular playlist",
+  the layout submenu and "Delete playlist"; a hand-made playlist's menu has no "Edit rules…" and no
+  "Convert". "Convert" asks first ("This cannot be undone"); on "Convert" the playlist keeps the
+  games that matched, loses its rules and its icon becomes a regular playlist's, and a toast says
+  how many games it kept.
+- **Check:** `tests/test_smart_playlists_ui.py` (`TheSidebarTests`,
+  `test_convert_asks_first_and_keeps_todays_games`), `tests/test_collections.py`
+  (`SmartPlaylistTests`).
+
+### RT-1965 — Games are never added to or removed from a smart playlist by hand
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A smart playlist and a hand-made one.
+- **Steps:**
+  1. Right-click a game and open "Add to playlist"; open its Game details' playlists group.
+  2. In Big Picture, open a game's details and its "Playlists" row.
+  3. Open the smart playlist and right-click one of its games.
+- **Expected:** Only hand-made playlists are listed in every one of them. On the smart playlist's
+  page there is no "Remove from playlist".
+- **Check:** `tests/test_smart_playlists_ui.py` (`ThePagesTests`), `tests/test_bigpicture_details.py`
+  (`test_a_smart_playlist_is_not_offered`).
+
+### RT-1966 — An empty smart playlist says why, and offers its rules
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A smart playlist no game matches (for example "Favorite" "yes" with no
+  favorites).
+- **Steps:**
+  1. Open it.
+- **Expected:** The sidebar row stays. The page says "No games match these rules" with an
+  "Edit rules" button that opens the rule editor.
+- **Check:** `tests/test_smart_playlists_ui.py` (`test_an_empty_smart_page_offers_its_rules`).
+
+### RT-1967 — Ready-made starting points
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Some games with a genre set; RetroAchievements signed out.
+- **Steps:**
+  1. Open "New smart playlist…" and walk the "Start from" list.
+  2. Pick "Genre…" and choose a genre.
+- **Expected:** "Never played", "Recently added", "Two or more players", "Highly rated",
+  "Forgotten favorites", "Most played", "ROM hacks" and "Genre…" each fill in their rules and the
+  name (a name typed by hand is kept). "Has achievements" is offered only while achievements show.
+  "Genre…" lists the library's genres with how many games each has, and names the playlist after
+  the genre. None of them appears in the sidebar until saved.
+- **Check:** `tests/test_smart_playlists_ui.py` (`TheEditorTests`), `tests/test_smart_collections.py`
+  (`Templates`).
+
+### RT-1968 — Big Picture shows smart playlists on the Shelf
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A smart playlist that matches some games.
+- **Steps:**
+  1. Open Big Picture and look at the Shelf; press A on the smart playlist's card.
+- **Expected:** The card sits with the playlists, with the smart-playlist icon and the number of
+  games that match; A opens those games, whose console chip shows the same icon.
+- **Check:** `tests/test_smart_playlists_ui.py` (`BigPictureTests`).
+
+### RT-1969 — AI agents can make and change smart collections
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "AI agents" on in Settings.
+- **Steps:**
+  1. Over MCP, call `create_smart_collection`, `list_collections`, `list_games` with the scope
+     `collection:<id>`, `set_smart_collection_rules`, then `add_to_collection` on it.
+- **Expected:** The collection is created and listed with `kind: smart` and its rules; its games
+  are the ones that match; new rules replace the old; `add_to_collection` and
+  `remove_from_collection` refuse it and say to change its rules. A rule with an operator its field
+  does not take is refused with the operators it does take. `docs/MCP.md` lists both tools.
+- **Check:** `tests/test_agent_actions.py` (`SmartCollectionTests`), `tests/test_mcp_catalog.py`.
+
+### RT-1970 — A broken rules file costs only that playlist's rules
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A smart playlist.
+- **Steps:**
+  1. Write garbage into its `~/.openemux/playlists/collections/<slug>.rules.yaml` and open it.
+  2. Separately, rewrite `collections.yaml` without its `kind: smart` line (what an older version
+     does) and restart.
+- **Expected:** (1) The file is set aside as `<slug>.rules.yaml.broken-<time>`, the playlist stays
+  a smart playlist with no rules (empty), and nothing else is lost. (2) The playlist is still smart,
+  with its rules.
+- **Check:** `tests/test_collections.py` (`SmartPlaylistTests`).
+
+### RT-1971 — Rules over a large library are quick
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. Evaluate five rules and a limit over 5,000 games.
+- **Expected:** Well under a second (the target is under 100 ms on a desktop).
+- **Check:** `tests/test_smart_collections.py` (`LargeLibraries`).
+
+### RT-1972 — The rule engine answers headlessly
+- **Area:** Smart playlists
+- **Mode:** AUTO-PROBE
+- **Preconditions:** None.
+- **Steps:**
+  1. Run the Check command.
+- **Expected:** Of two games, the favorite one is in "Favorite yes", the other in "Console is any
+  of FC", and an unknown rule matches nothing.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "from openemux.core import smart_collections as s; f=s.SmartFacts(favorites=['/a']); r=[{'path':'/a','name':'A','console':'SFC'},{'path':'/b','name':'B','console':'FC'}]; e=lambda d: [x['name'] for x in s.evaluate(r, d, f)]; assert e({'rules':[{'field':'favorite','op':'yes'}]})==['A']; assert e({'rules':[{'field':'console','op':'any_of','value':['FC']}]})==['B']; assert e({'rules':[{'field':'status','op':'is','value':'x'}]})==[]; print('RT-1972 OK')"`
+
 ## Covers & artwork
 
 ### RT-050 — Local covers render in the grid

@@ -23,6 +23,7 @@ from gi.repository import GLib, Gtk, Pango
 
 from openemux.core import cartridge_colors, cartridge_render, cover_cache, save_states
 from openemux.core.rom_actions import can_rename
+from openemux.core.collections import KIND_SMART
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.game_metadata import display_title
 from openemux.core.paths import display_text
@@ -412,7 +413,8 @@ class GameDetail(Gtk.Box):
         names = [
             collection["name"]
             for collection in manager.list_collections()
-            if manager.contains(collection["slug"], self.rom["path"])
+            if collection.get("kind") != KIND_SMART
+            and manager.contains(collection["slug"], self.rom["path"])
         ]
         self.playlists_row.set_value(", ".join(names))
 
@@ -616,6 +618,9 @@ class GameDetail(Gtk.Box):
         manager = self.win.collection_manager
         options = []
         for collection in manager.list_collections():
+            if collection.get("kind") == KIND_SMART:
+                # Its games follow its rules (issue 1170).
+                continue
             in_it = manager.contains(collection["slug"], self.rom["path"])
             options.append({
                 "id": collection["slug"],
