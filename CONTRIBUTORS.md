@@ -296,6 +296,11 @@ and Dark ([#1117](https://github.com/guilhermefeitosa66/OpenEmux/issues/1117)): 
 a "Light theme" and a "Dark theme" pick which theme the desktop's light and dark styles show, and
 the app switches between them live.
 
+Found that an imported GameCube `IPL.bin` never reached Dolphin, which looks for it in a folder
+per region, and traced where with strace (issue 1163). The Android app had the same gap (issue
+1174): it now copies the dump into the folder of its own region, told from its checksum, and turns
+off Dolphin's "Skip GameCube BIOS", so a game of that region plays the GameCube boot animation.
+
 ### laurorual ([@laurorual](https://github.com/laurorual))
 
 Moved a muOS library from an R36S handheld into OpenEmux and reported what got in the way
