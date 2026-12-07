@@ -338,12 +338,12 @@ class ThemePicker:
             return
         self.config.set_theme_slot(slot, self.slot_ids[slot][index])
         if self.config.get_ui_settings()["theme"] == THEME_SYSTEM:
-            theming.apply_settings(self.config)
+            self.win.theme_fade.run(lambda: theming.apply_settings(self.config))
             self.win._sync_theme_button()
 
     def _use(self, theme_id):
         self.config.set_theme(theme_id)
-        theming.apply_settings(self.config)
+        self.win.theme_fade.run(lambda: theming.apply_settings(self.config))
         self._sync_actions()
         # "System" that lands on the same appearance emits no notify::dark,
         # so the header icon is refreshed here rather than left to that.
@@ -352,7 +352,7 @@ class ThemePicker:
     def _select_and_apply(self, theme_id):
         self.config.set_theme(theme_id)
         self.reload()
-        theming.apply_settings(self.config)
+        self.win.theme_fade.run(lambda: theming.apply_settings(self.config))
         self.win._sync_theme_button()
 
     def _failed(self, exc):

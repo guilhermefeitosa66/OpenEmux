@@ -16,7 +16,20 @@ if HAVE_DISPLAY:
     from openemux.ui.theme_picker import ThemePicker, copy_name, theme_choices, theme_label
 
 
+class _Fade:
+    """The window's crossfade, run at once: what the picker fades is the change."""
+
+    def __init__(self):
+        self.runs = 0
+
+    def run(self, change):
+        self.runs += 1
+        change()
+
+
 class _Window:
+    theme_fade = None
+
     def __init__(self):
         self.synced = 0
 
@@ -30,6 +43,7 @@ class _Window:
 class _Prefs:
     def __init__(self, config):
         self.win = _Window()
+        self.win.theme_fade = _Fade()
         self.config = config
         self.t = self.win.t
         self.toasts = []
@@ -105,6 +119,7 @@ class ListTests(_PickerCase):
         self.select(picker, "night")
         self.assertEqual(self.config.get_ui_settings()["theme"], "night")
         self.apply.assert_called_once_with("night", store=self.store, slots=("light", "dark"))
+        self.assertEqual(self.prefs.win.theme_fade.runs, 1)  # faded into, not snapped
         self.assertEqual(self.prefs.win.synced, 1)
 
     def test_an_impossible_index_changes_nothing(self):

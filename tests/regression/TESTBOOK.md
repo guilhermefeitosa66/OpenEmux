@@ -20824,6 +20824,24 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Check:** suite files `tests/test_config_accessors.py` (`BackgroundPictureSettingTests`),
   `tests/test_theme_layout_ui.py` (`BackgroundPictureSettingTests`), `tests/test_preferences.py`.
 
+
+### RT-1477 — Switching themes fades from the old look to the new one
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** "Dracula" in use, the desktop's animations on.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click "Kitty", watching the library behind the dialog.
+  2. Close Settings; click the header's light/dark button twice.
+  3. Turn the desktop's animations off (GNOME: Settings ▸ Accessibility ▸ "Reduce Animation";
+     elsewhere `gsettings set org.gnome.desktop.interface enable-animations false`); repeat step 2.
+  4. Open Settings again and click three theme cards quickly one after another.
+- **Expected:** 1: the library keeps Dracula for a moment, then fades into Kitty in about a quarter
+  of a second, the cat already there as it fades in (no plain color first, no picture popping in
+  after); the Settings dialog itself changes at once. 2: each click fades the same way. 3: the theme
+  changes at once, with no fade. 4: no stutter and no leftover image: each click fades on from what
+  was on screen, and the last theme picked stays.
+- **Check:** human only (`tests/test_theme_crossfade.py` holds the logic).
+- **Restore:** animations back on; pick the theme that was in use.
 ### RT-1278 — Big Picture's console list follows the theme
 - **Area:** Custom themes, Big Picture
 - **Mode:** MANUAL
