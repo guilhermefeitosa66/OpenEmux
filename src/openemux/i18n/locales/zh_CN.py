@@ -489,6 +489,7 @@ TRANSLATIONS = {
     "status.covers.starting": "正在开始同步封面...",
     "status.covers.progress": "正在同步封面",
     "status.cores.downloading": "正在下载其余内核",
+    "status.assets.downloading": "正在下载 RetroArch 的字体和图标",
     "status.cores.repairing": "正在下载缺少的内核",
     "status.cores.restoring": "正在恢复缺少的内核",
     "toast.cores.verify.ok": "所有内核均已安装",

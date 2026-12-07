@@ -491,6 +491,7 @@ TRANSLATIONS = {
     "status.covers.starting": "Iniciando sync de capas...",
     "status.covers.progress": "Sincronizando capas",
     "status.cores.downloading": "Baixando os cores restantes",
+    "status.assets.downloading": "Baixando as fontes e os ícones do RetroArch",
     "status.cores.repairing": "Baixando os cores que faltam",
     "status.cores.restoring": "Restaurando os cores que faltam",
     "toast.cores.verify.ok": "Todos os cores estão instalados",

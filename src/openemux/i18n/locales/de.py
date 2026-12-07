@@ -489,6 +489,7 @@ TRANSLATIONS = {
     "status.covers.starting": "Cover-Synchronisierung wird gestartet...",
     "status.covers.progress": "Cover werden synchronisiert",
     "status.cores.downloading": "Restliche Kerne werden heruntergeladen",
+    "status.assets.downloading": "Schriften und Symbole von RetroArch werden heruntergeladen",
     "status.cores.repairing": "Fehlende Kerne werden heruntergeladen",
     "status.cores.restoring": "Fehlende Kerne werden wiederhergestellt",
     "toast.cores.verify.ok": "Alle Kerne sind installiert",

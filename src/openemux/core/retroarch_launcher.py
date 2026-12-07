@@ -35,6 +35,7 @@ from openemux.core.platform import (
     cfg_path,
     popen_kwargs,
 )
+from openemux.core.retroarch_buildbot_updater import has_menu_assets, menu_assets_dir
 from openemux.core.retroarch_command import uses_stdin_channel
 from openemux.core.shaders import ShaderCatalog, normalize_shader_id
 from openemux.core.systems import SYSTEM_IDS, get_runtime_core_candidates, resolve_system_id
@@ -471,7 +472,7 @@ class RetroArchLauncher:
             overlay_cfg = Path(overlay_dir) / name
         return overlay_bar.write_netplay_overlay(overlay_cfg, client=netplay.is_client)
 
-    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None):
+    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None):
         """Assemble this launch's ``--appendconfig`` file and return its path.
 
         Seven concerns, one file. They used to be one 170-line function whose
@@ -497,6 +498,7 @@ class RetroArchLauncher:
         overrides.update(self._joypad_driver_overrides())
         overrides.update(self._desktop_ui_overrides())
         overrides.update(DEFAULT_NOTIFICATION_OVERRIDES)
+        overrides.update(self._asset_overrides(launch_prefix))
         overrides.update(self._bios_overrides(console, core_filename))
         overrides.update(self._shader_overrides(shader_path, shader_enabled))
         overrides.update(self._session_overrides(network_cmd_port))
@@ -682,6 +684,31 @@ class RetroArchLauncher:
         # without it Select feels unresponsive in games that use it.
         overrides["input_hotkey_block_delay"] = '"5"'
         return overrides
+
+    def _asset_overrides(self, launch_prefix=None):
+        """Point RetroArch at the fonts and icons OpenEmux downloaded.
+
+        The vendored Linux RetroArch carries no ``assets/``, and its default
+        ``assets_directory`` (``~/.config/retroarch/assets``) is empty unless
+        the user once updated a stock RetroArch's assets. With no Ozone faces
+        there, every notification -- achievement popups included -- and the
+        menu fell back to RetroArch's bitmap font, pixelated and out of
+        proportion with the window (issue 1108). With them, the widgets scale
+        with the window's diagonal, as in a stock RetroArch.
+
+        Only once the subset is on disk, so a launch before the download
+        names nothing, as before. Never on Windows (the portable tree reads
+        its own ``assets/`` beside ``retroarch.exe``) nor for the RetroArch
+        Flatpak, which ships its own and may not see OpenEmux's directory.
+        """
+        if IS_WINDOWS or is_running_in_flatpak():
+            return {}
+        if RETROARCH_FLATPAK_ID in (launch_prefix or ()):
+            return {}
+        assets_dir = menu_assets_dir(self.config_manager.get_runtime_dir())
+        if not has_menu_assets(assets_dir):
+            return {}
+        return {"assets_directory": f'"{cfg_path(assets_dir)}"'}
 
     def _bios_overrides(self, console, core_filename):
         """Point the core at this console's BIOS folder, if it needs one."""
@@ -1229,6 +1256,7 @@ class RetroArchLauncher:
             resume=resume,
             rom_path=rom_path,
             netplay=netplay,
+            launch_prefix=launch_prefix,
         )
         cmd.extend(["--appendconfig", runtime_override])
         if shader_path:

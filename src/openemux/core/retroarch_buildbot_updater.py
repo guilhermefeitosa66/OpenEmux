@@ -46,6 +46,31 @@ DOWNLOAD_CHUNK_BYTES = 256 * 1024
 #: The two shader packs, by the preset backend each one serves.
 SHADER_PACKS = {"glsl": "shaders_glsl", "slang": "shaders_slang"}
 
+#: The part of RetroArch's ``assets.zip`` OpenEmux keeps (issue 1108). The
+#: notification widgets read their fonts from ``ozone/`` and their icons from
+#: ``xmb/monochrome/png``; the Ozone menu needs both too, XMB's default theme
+#: is ``monochrome`` and GLUI reads ``glui/``. ``pkg/`` holds the OSD font and
+#: the fallback fonts for CJK and other scripts -- its top level only, the
+#: subfolders are console-port artwork. The other XMB themes and the menu
+#: sounds stay out: 20 MiB on disk instead of the archive's whole 90.
+MENU_ASSET_TREES = ("ozone/", "xmb/monochrome/", "glui/")
+MENU_ASSET_FLAT_DIRS = ("pkg/",)
+MENU_ASSET_FILES = ("COPYING",)
+
+#: Files whose presence means the subset is installed: without the two Ozone
+#: faces the widgets fall back to RetroArch's bitmap font -- the blocky,
+#: oversized text of issue 1108 -- and without the icons the messages lose
+#: theirs.
+MENU_ASSET_MARKERS = (
+    "ozone/regular.ttf",
+    "ozone/bold.ttf",
+    "xmb/monochrome/png/menu_check.png",
+)
+
+#: Where the subset lives, under OpenEmux's runtime directory. OpenEmux's own,
+#: never the user's ``~/.config/retroarch/assets`` (issue #118).
+MENU_ASSETS_DIRNAME = "retroarch_assets"
+
 #: What ``_install_artifact`` returns for an artifact it never started because
 #: the sweep was cancelled -- neither a success nor a failure.
 _CANCELLED = object()
@@ -64,6 +89,26 @@ def shader_pack_for(video_driver_setting):
     return SHADER_PACKS[backends[0]] if backends else None
 
 
+def is_menu_asset(member_name):
+    """Whether an ``assets.zip`` member belongs to the subset OpenEmux keeps."""
+    if member_name in MENU_ASSET_FILES or member_name.startswith(MENU_ASSET_TREES):
+        return True
+    return any(
+        member_name.startswith(prefix) and "/" not in member_name[len(prefix):]
+        for prefix in MENU_ASSET_FLAT_DIRS
+    )
+
+
+def menu_assets_dir(runtime_dir):
+    """The directory the menu asset subset is installed in."""
+    return Path(runtime_dir) / MENU_ASSETS_DIRNAME
+
+
+def has_menu_assets(directory):
+    """Whether ``directory`` holds the subset the widgets and menus need."""
+    return all((Path(directory) / marker).is_file() for marker in MENU_ASSET_MARKERS)
+
+
 class RetroArchBuildbotUpdater:
     def __init__(self, config_manager):
         self.config_manager = config_manager
@@ -73,6 +118,7 @@ class RetroArchBuildbotUpdater:
         self.core_dir = self._resolve_core_dir()
         self.shader_glsl_dir = self.runtime_dir / "shaders_glsl"
         self.shader_slang_dir = self.runtime_dir / "shaders_slang"
+        self.menu_assets_dir = menu_assets_dir(self.runtime_dir)
         self.project_root = get_project_root()
         self.bundled_core_dir = self.project_root / "vendors" / "retroarch-assets" / "cores"
         self.bundled_shader_glsl_dir = self.project_root / "vendors" / "retroarch-assets" / "shaders_glsl"
@@ -501,6 +547,90 @@ class RetroArchBuildbotUpdater:
                 # packs are tens of megabytes each (issue #221).
                 self._discard(archive_path)
         return summary
+
+    def download_menu_assets_if_missing(self, on_progress=None, cancel_event=None):
+        """Fetch the fonts and icons RetroArch's notifications and menus read.
+
+        The vendored Linux RetroArch is an unwrapped AppImage with no
+        ``assets/`` of its own, and RetroArch's default ``assets_directory``
+        is empty unless the user once ran a stock RetroArch and pressed
+        "Update Assets". Without the Ozone faces every notification and the
+        menu fell back to the built-in bitmap font: pixelated and out of
+        proportion with the window (issue 1108). The subset is extracted next
+        to its final place and moved in only once it is complete, so a cut
+        download never leaves a tree that looks installed; the zip is deleted
+        either way, like the shader packs'.
+        """
+        target = self.menu_assets_dir
+        summary = {
+            "total": 1,
+            "downloaded": 0,
+            "skipped": 0,
+            "failed": 0,
+            "failures": [],
+            "target": str(target),
+        }
+        if not self.settings.get("enabled", True):
+            summary.update(total=0, disabled=True)
+            return summary
+        if has_menu_assets(target):
+            summary["skipped"] = 1
+            return summary
+        if cancel_event is not None and cancel_event.is_set():
+            summary["cancelled"] = 1
+            return summary
+        if on_progress:
+            on_progress(
+                {
+                    "type": "download_progress",
+                    "current": 1,
+                    "total": 1,
+                    "core_name": MENU_ASSETS_DIRNAME,
+                }
+            )
+        url = self.settings.get("assets_url", "")
+        if not url:
+            summary["failed"] = 1
+            summary["failures"].append({"artifact": MENU_ASSETS_DIRNAME, "error": "missing url"})
+            return summary
+
+        self.ensure_environment()
+        archive_path = self.cache_dir / "assets.zip"
+        staging = target.with_name(f"{MENU_ASSETS_DIRNAME}.part")
+        try:
+            self._download_file_with_retries(url, archive_path)
+            shutil.rmtree(staging, ignore_errors=True)
+            self._extract_menu_assets(archive_path, staging)
+            if not has_menu_assets(staging):
+                raise RuntimeError("archive has no Ozone fonts or menu icons")
+            # Whatever an earlier, incomplete install left goes only now
+            # that its replacement is whole.
+            shutil.rmtree(target, ignore_errors=True)
+            staging.replace(target)
+            summary["downloaded"] = 1
+        except Exception as exc:
+            summary["failed"] = 1
+            summary["failures"].append({"artifact": MENU_ASSETS_DIRNAME, "error": str(exc)})
+            logger.warning("buildbot menu assets download failed: error=%s", exc)
+        finally:
+            # 75 MB of zip for 20 MiB kept: never left in the cache.
+            self._discard(archive_path)
+            shutil.rmtree(staging, ignore_errors=True)
+        return summary
+
+    def _extract_menu_assets(self, archive_path, target_dir):
+        """Extract the ``is_menu_asset`` members of ``archive_path``."""
+        target_dir.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            for member in archive.namelist():
+                if member.endswith("/") or not is_menu_asset(member):
+                    continue
+                destination = self._safe_destination(target_dir, member)
+                if destination is None:
+                    logger.warning("buildbot assets archive: skipping unsafe member: %s", member)
+                    continue
+                with archive.open(member, "r") as source:
+                    self._stream_to_file(source, destination)
 
     def install_core_info(self, on_progress=None):
         """Install the libretro ``.info`` files beside the cores, and report it.

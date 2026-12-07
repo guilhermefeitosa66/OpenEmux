@@ -4,11 +4,12 @@ from dataclasses import dataclass
 from openemux import __version__
 from openemux.core.cores import core_search_dirs, pickable_core_filenames
 from openemux.core.paths import get_project_root, is_running_in_flatpak
-from openemux.core.platform import CORE_SUFFIX
+from openemux.core.platform import CORE_SUFFIX, IS_WINDOWS
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.retroarch_buildbot_updater import (
     SHADER_PACKS,
     RetroArchBuildbotUpdater,
+    has_menu_assets,
     shader_pack_for,
 )
 from openemux.core.scanner import RomScanner
@@ -249,13 +250,25 @@ class FirstBootBootstrapper:
             shaders_summary = self.updater.download_shader_packs_if_missing(
                 on_progress=on_progress, packs=packs
             )
+        if cancelled or not self.menu_assets_apply():
+            assets_summary = {"total": 0, "downloaded": 0, "failed": 0, "failures": []}
+        else:
+            # RetroArch's fonts and icons, without which its notifications
+            # and menu draw a bitmap font (issue 1108).
+            assets_summary = self.updater.download_menu_assets_if_missing(
+                on_progress=on_progress, cancel_event=cancel_event
+            )
         failed = (
             int(playable_summary.get("failed", 0))
             + int(cores_summary.get("failed", 0))
             + int(shaders_summary.get("failed", 0))
+            + int(assets_summary.get("failed", 0))
         )
-        cancelled = cancelled or bool(cores_summary.get("cancelled")) or bool(
-            playable_summary.get("cancelled")
+        cancelled = (
+            cancelled
+            or bool(cores_summary.get("cancelled"))
+            or bool(playable_summary.get("cancelled"))
+            or bool(assets_summary.get("cancelled"))
         )
         if not failed and not cancelled:
             self.config_manager.mark_deferred_assets_done()
@@ -264,14 +277,55 @@ class FirstBootBootstrapper:
                 "deferred asset download left owed: failed=%d cancelled=%s first=%s",
                 failed,
                 cancelled,
-                _first_failure_reason(playable_summary, cores_summary, shaders_summary),
+                _first_failure_reason(
+                    playable_summary, cores_summary, shaders_summary, assets_summary
+                ),
             )
         return {
             "playable": playable_summary,
             "cores": cores_summary,
             "shaders": shaders_summary,
+            "assets": assets_summary,
             "failed": failed,
             "cancelled": cancelled,
+        }
+
+    @staticmethod
+    def menu_assets_apply():
+        """Whether this install is one that needs RetroArch's assets fetched.
+
+        Not on Windows, where the vendored RetroArch is a portable tree with
+        its own ``assets/`` beside ``retroarch.exe``; not inside Flatpak,
+        where the game runs in the RetroArch Flatpak, which ships its own.
+        """
+        return not IS_WINDOWS and not is_running_in_flatpak()
+
+    def needs_menu_assets(self):
+        """Whether RetroArch's fonts and icons are still owed (issue 1108).
+
+        True on an install whose first boot predates them, too: the deferred
+        sweep may be long done, and this is what brings them down at the next
+        start without a reinstall. Never with the updater turned off.
+        """
+        if not self.menu_assets_apply():
+            return False
+        if not self.updater.settings.get("enabled", True):
+            return False
+        return not has_menu_assets(self.updater.menu_assets_dir)
+
+    def download_menu_assets(self, on_progress=None, cancel_event=None):
+        """Fetch only RetroArch's fonts and icons, for a sweep already done.
+
+        Shaped like ``download_deferred_assets``'s summary, so the window's
+        done handler reads either one.
+        """
+        assets_summary = self.updater.download_menu_assets_if_missing(
+            on_progress=on_progress, cancel_event=cancel_event
+        )
+        return {
+            "assets": assets_summary,
+            "failed": int(assets_summary.get("failed", 0)),
+            "cancelled": bool(assets_summary.get("cancelled")),
         }
 
     def download_console_core(self, console, on_progress=None, cancel_event=None):
