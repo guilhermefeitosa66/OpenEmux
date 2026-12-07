@@ -4649,7 +4649,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   turns present. No new Flatpak permission was needed.
 - **Check:** human only (needs the Flatpak build on a desktop session).
 
-### RT-1565 — A core with only optional BIOS files is pointed at the console's BIOS folder
+### RT-1602 — A core with only optional BIOS files is pointed at the console's BIOS folder
 - **Area:** BIOS
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none.
@@ -4664,7 +4664,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite files `tests/test_runtime_override_pieces.py` (`TheBiosPieceTests`) and
   `tests/test_bios_catalog.py` (`WhichCoresReadTheBiosFolderTests`).
 
-### RT-1566 — The Master System boot screen plays with an imported `bios.sms`
+### RT-1603 — The Master System boot screen plays with an imported `bios.sms`
 - **Area:** BIOS
 - **Mode:** MANUAL
 - **Preconditions:** A real Master System BIOS dump named `bios.sms` and a Master System game;
