@@ -21,7 +21,7 @@ from openemux.core.bios_importer import canonical_bios_names
 from openemux.core.game_metadata import clean_fields
 from openemux.core.save_backup import is_battery_save
 from openemux.core.save_states import list_states
-from openemux.core.scanner import _CUE_FILE_RE
+from openemux.core.disc_sheets import cue_references, m3u_entries
 from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art
 from openemux.core.share.protocol import (
     ITEM_KINDS,
@@ -96,30 +96,6 @@ def _is_bare(name):
     return bool(name) and "/" not in name and "\\" not in name and name not in (".", "..")
 
 
-def _cue_references(cue_path):
-    """The file names a cue sheet references, or ``None`` when unreadable."""
-    try:
-        lines = cue_path.read_text(encoding="utf-8", errors="ignore").splitlines()
-    except OSError:
-        return None
-    names = []
-    for line in lines:
-        match = _CUE_FILE_RE.match(line)
-        if match:
-            name = (match.group(1) or match.group(2) or "").strip()
-            if name:
-                names.append(name)
-    return names
-
-
-def _m3u_entries(m3u_path):
-    try:
-        lines = m3u_path.read_text(encoding="utf-8", errors="ignore").splitlines()
-    except OSError:
-        return None
-    return [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
-
-
 def _referenced(directory, names, role, parts):
     """Append ``names`` to ``parts``; ``False`` when one leaves the directory or is missing."""
     for name in names:
@@ -146,18 +122,18 @@ def collect_unit(rom):
     directory = main.parent
     if suffix == ".cue":
         parts = [(main, "cue")]
-        names = _cue_references(main)
+        names = cue_references(main)
         if names is None or not _referenced(directory, names, "bin", parts):
             return None
         return Unit(main, parts)
     if suffix == ".m3u":
         parts = [(main, "m3u")]
-        discs = _m3u_entries(main)
+        discs = m3u_entries(main)
         if discs is None or not _referenced(directory, discs, "disc", parts):
             return None
         for disc in discs:
             if disc.lower().endswith(".cue"):
-                names = _cue_references(directory / disc)
+                names = cue_references(directory / disc)
                 if names is None or not _referenced(directory, names, "bin", parts):
                     return None
         return Unit(main, parts)

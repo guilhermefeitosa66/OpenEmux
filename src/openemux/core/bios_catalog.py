@@ -6,12 +6,20 @@ from openemux.core.systems import get_runtime_core_candidates, resolve_system_id
 # Requirement entries:
 # - {"file": "<filename>", "cores": ["core_libretro.so", ...]?}
 # - {"any_of": ["file1", "file2"], "cores": [...]} (satisfied if any file exists)
+# - "in_system_dir": False on either, for a file the core does not look for at
+#   the top of RetroArch's system folder (see core_reads_bios_folder).
+#
+# An entry with no "cores" counts for every core of the console, and any entry,
+# optional ones included, makes the launcher point the core's system folder at
+# the console's BIOS folder (issue 1156). On a console with no required file,
+# name the cores of every optional one: an entry for all of them would move the
+# system folder of cores that keep data of their own there (Dolphin's Sys).
 #
 # A console may also name a "system_subdir": the folder, inside RetroArch's
 # system directory, where its core looks for the files. Its BIOS files then
-# live in that subfolder of the console's BIOS folder, and every launch points
-# RetroArch's system directory at the BIOS folder, BIOS present or not: the
-# core keeps its own files there too (see bios_files_dir).
+# live in that subfolder of the console's BIOS folder (see bios_files_dir). The
+# launcher points the system directory at the BIOS folder by the rule above, so
+# the core finds them there and keeps its own files beside them.
 CONSOLE_BIOS_REQUIREMENTS = {
     "A5200": {
         "required": [
@@ -62,6 +70,8 @@ CONSOLE_BIOS_REQUIREMENTS = {
             {"file": "bios_MD.bin", "cores": ["genesis_plus_gx_libretro.so"]},
         ],
     },
+    # melonDS writes its firmware settings back into firmware.bin and keeps a
+    # firmware.bin.bak beside it: the imported dump changes once it is used.
     "NDS": {
         "required": [],
         "optional": [
@@ -136,7 +146,11 @@ CONSOLE_BIOS_REQUIREMENTS = {
     "GC": {
         "required": [],
         "optional": [
-            {"file": "IPL.bin", "cores": ["dolphin_libretro.so"]},
+            # Dolphin never reads IPL.bin from the top of the system folder: it
+            # looks in <save dir>/User/GC/<region>/ and then in
+            # <system dir>/dolphin-emu/Sys/GC/<region>/, so pointing it at this
+            # console's BIOS folder would not reach the file (issue 1156).
+            {"file": "IPL.bin", "cores": ["dolphin_libretro.so"], "in_system_dir": False},
         ],
     },
     # Flycast boots without a BIOS (its own HLE BIOS) and reads a real one
@@ -216,6 +230,17 @@ def get_optional_for_core(console, core_filename):
     system_id = resolve_system_id(console)
     requirements = get_console_bios_requirements(system_id)
     return [entry for entry in requirements.get("optional", []) if _core_matches_entry(entry, core_filename)]
+
+
+def core_reads_bios_folder(console, core_filename):
+    """Whether the core looks for any of the console's BIOS files, required or
+    optional, at the top of RetroArch's system folder (issue 1156).
+
+    Optional files count too: a core that runs without them still uses them
+    when they are there (DS firmware, the Master System boot screen).
+    """
+    entries = get_required_for_core(console, core_filename) + get_optional_for_core(console, core_filename)
+    return any(entry.get("in_system_dir", True) for entry in entries)
 
 
 def consoles_with_bios_entries():

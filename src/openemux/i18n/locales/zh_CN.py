@@ -1045,6 +1045,7 @@ TRANSLATIONS = {
     "import.drop_hint": "将文件拖放到此处以导入",
     "toast.sync_no_consoles": "没有已索引的主机可同步封面",
     "import.extracted": "已解压 {count} 个压缩包：此主机的核心无法直接读取 .zip 中的 ROM",
+    "import.missing_tracks": "光盘清单中列出的 {count} 个音轨不在本次导入中",
     "import.console.heading": "哪台主机?",
     "import.console.body": "选择这些 ROM 的存放位置。自动检测会使用每个文件的扩展名。",
     "import.console.auto": "自动检测",

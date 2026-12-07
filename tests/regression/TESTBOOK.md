@@ -992,6 +992,67 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   ```
 - **Restore:** none — the probe works entirely inside `$SCRATCH`.
 
+### RT-1581 — A disc game imported as .cue + .bin stays in one console
+- **Area:** Library
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none (uses a temporary directory).
+- **Steps:** As a QA person: put `Game.cue` (listing `Game (Track 1).bin` and
+  `Game (Track 2).bin`), only the first of those tracks, and a lone `Sonic.bin` in a folder. Drag
+  the folder onto the window and choose "detect automatically" in the "Which console?" dialog.
+  Accept the suggestions.
+- **Expected:** Only `.cue` and `.bin` are asked about, and only because of `Sonic.bin`: the
+  tracks the sheet lists are never asked about on their own. `Game.cue` and `Game (Track 1).bin`
+  both land under PlayStation, and the library shows one "Game". `Sonic.bin` lands under Mega
+  Drive as before. The finished toast adds that 1 track listed by a disc sheet was not in the
+  import. The tracks used to be detected on their own and went to Mega Drive (issue #1155).
+  Choosing only `Game.cue` in the file chooser brings the tracks beside it on disk along. When a
+  track's name is already taken in the console folder by a different file, nothing of that game
+  is imported (no sheet without its track): the toast counts it as failed.
+- **Check:**
+  ```bash
+  SCRATCH="$SCRATCH" PYTHONPATH=src .venv/bin/python - <<'EOF'
+  import os, shutil
+  from pathlib import Path
+  from openemux.core.rom_importer import collect_ambiguous_extensions, import_roms
+  from openemux.core.scanner import RomScanner
+
+  base = Path(os.environ["SCRATCH"]) / "rt1581"
+  shutil.rmtree(base, ignore_errors=True)
+  src = base / "src"
+  src.mkdir(parents=True)
+  (src / "Game.cue").write_text(
+      'FILE "Game (Track 1).bin" BINARY\n  TRACK 01 MODE2/2352\n'
+      'FILE "Game (Track 2).bin" BINARY\n  TRACK 02 AUDIO\n')
+  (src / "Game (Track 1).bin").write_bytes(b"track-one")
+  (src / "Sonic.bin").write_bytes(b"cartridge")
+
+  assert set(collect_ambiguous_extensions([src])) == {".cue", ".bin"}
+  (src / "Sonic.bin").rename(base / "Sonic.bin")
+  assert set(collect_ambiguous_extensions([src])) == {".cue"}
+  (base / "Sonic.bin").rename(src / "Sonic.bin")
+
+  result = import_roms([src], base / "roms")
+  assert sorted(p.name for p in (base / "roms/PS").iterdir()) == ["Game (Track 1).bin", "Game.cue"]
+  assert [p.name for p in (base / "roms/MD").iterdir()] == ["Sonic.bin"]
+  assert [Path(m["track"]).name for m in result["missing_tracks"]] == ["Game (Track 2).bin"]
+  assert [r["name"] for r in RomScanner(base / "roms").scan_console("PS")] == ["Game"]
+
+  (src / "Game (Track 2).bin").write_bytes(b"track-two")
+  only = import_roms([src / "Game.cue"], base / "only-sheet")
+  assert sorted(p.name for p in (base / "only-sheet/PS").iterdir()) == [
+      "Game (Track 1).bin", "Game (Track 2).bin", "Game.cue"]
+  (base / "clash/PS").mkdir(parents=True)
+  (base / "clash/PS/Game (Track 2).bin").write_bytes(b"another game")
+  clash = import_roms([src / "Game.cue"], base / "clash")
+  assert clash["imported"] == [] and len(clash["errors"]) == 3
+  print("RT-1581 OK")
+  EOF
+  ```
+  The toast is covered by `tests/test_import_flow.py`
+  (`test_tracks_a_disc_sheet_lists_but_the_import_lacked_are_mentioned`); copy, move, link and a
+  `.zip` holding the sheet and its tracks by `tests/test_rom_importer.py` (`DiscSheetImportTests`).
+- **Restore:** none — the probe works entirely inside `$SCRATCH`.
+
 ### RT-017 — An interrupted import never leaves a half-extracted ROM
 - **Area:** Library
 - **Mode:** AUTO-PROBE
@@ -4651,7 +4712,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 
 ## Dreamcast
 
-### RT-1581 — The Dreamcast is a console, with its icon, its folder and Flycast
+### RT-1604 — The Dreamcast is a console, with its icon, its folder and Flycast
 - **Area:** Dreamcast
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none.
@@ -4672,10 +4733,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   assert dc['extensions'] == ['.chd', '.gdi', '.cdi', '.cue', '.m3u'], dc['extensions']
   assert get_runtime_core_candidates('DC')[0] in curated_core_filenames()
   assert CONSOLE_ICON_FILES['DC'] == 'dreamcast__dreamcast_library@2x.png'
-  print('RT-1581 OK')"
+  print('RT-1604 OK')"
   ```
 
-### RT-1582 — A .gdi game is one entry; its tracks are neither games nor saves
+### RT-1605 — A .gdi game is one entry; its tracks are neither games nor saves
 - **Area:** Dreamcast
 - **Mode:** AUTO-SUITE
 - **Preconditions:** a throwaway Dreamcast `.gdi` game with its `.bin` and `.raw` tracks in `DC/`.
@@ -4690,7 +4751,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   (`test_a_disc_sheets_tracks_stay_put`), `tests/test_systems.py` (`DreamcastTests`). The launch
   after the rename is for the human.
 
-### RT-1583 — A Dreamcast game starts without a BIOS, and uses an imported one
+### RT-1606 — A Dreamcast game starts without a BIOS, and uses an imported one
 - **Area:** Dreamcast
 - **Mode:** MANUAL
 - **Preconditions:** a Dreamcast game the user owns; no file in the Dreamcast BIOS folder.
@@ -4707,7 +4768,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `tests/test_retroarch_launcher.py`
   (`test_the_dreamcast_always_gets_its_bios_folder_as_the_system_directory`).
 
-### RT-1584 — The Dreamcast pad: four buttons, two triggers and the stick
+### RT-1607 — The Dreamcast pad: four buttons, two triggers and the stick
 - **Area:** Dreamcast
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none.
@@ -4728,10 +4789,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   for a in ('l1', 'r1', 'r_up'):
       assert a not in actions, a
   assert layout_for('DC') is None
-  print('RT-1584 OK')"
+  print('RT-1607 OK')"
   ```
 
-### RT-1585 — The Dreamcast memory cards are in "Export saves" and come back
+### RT-1608 — The Dreamcast memory cards are in "Export saves" and come back
 - **Area:** Dreamcast
 - **Mode:** AUTO-SUITE
 - **Preconditions:** a Dreamcast game that has saved to its memory card once.
@@ -4744,7 +4805,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite file `tests/test_save_backup.py` (`DreamcastTests`). The game session is for the
   human.
 
-### RT-1586 — Threaded rendering is a Dreamcast core option, on by default
+### RT-1609 — Threaded rendering is a Dreamcast core option, on by default
 - **Area:** Dreamcast
 - **Mode:** AUTO-PROBE
 - **Preconditions:** Flycast installed, and the Dreamcast on its default core.
@@ -4763,9 +4824,37 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   [o] = core_options.options_for_core('flycast_libretro.so', 'DC')
   assert (o.key, o.default) == ('reicast_threaded_rendering', 'enabled'), (o.key, o.default)
   assert core_options.sanitize('flycast_libretro.so', {o.key: 'disabled'}, 'DC') == {o.key: 'disabled'}
-  print('RT-1586 OK')"
+  print('RT-1609 OK')"
   ```
 - **Restore:** set it back to "On (faster)".
+### RT-1602 — A core with only optional BIOS files is pointed at the console's BIOS folder
+- **Area:** BIOS
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a Nintendo DS game with DeSmuME or melonDS, a Master System
+  or Game Gear game with Gearsystem, and a GameCube game with Dolphin. Read the launch's
+  `runtime_<console>_*.cfg`.
+- **Expected:** DS, Master System and Game Gear launches set `system_directory` to that console's
+  BIOS folder, as a PlayStation launch does, though none of their files is required. Dolphin's
+  launch sets no `system_directory`: it reads `IPL.bin` from `dolphin-emu/Sys/GC/<region>/`, not
+  from the top of the folder, and keeps its `Sys` data there. A Master System launch with a core
+  the file is not for (Genesis Plus GX) sets none either.
+- **Check:** suite files `tests/test_runtime_override_pieces.py` (`TheBiosPieceTests`) and
+  `tests/test_bios_catalog.py` (`WhichCoresReadTheBiosFolderTests`).
+
+### RT-1603 — The Master System boot screen plays with an imported `bios.sms`
+- **Area:** BIOS
+- **Mode:** MANUAL
+- **Preconditions:** A real Master System BIOS dump named `bios.sms` and a Master System game;
+  Gearsystem is the Master System core.
+- **Steps:**
+  1. "Settings" → "BIOS" → "Import" on "SMS — Master System" and pick `bios.sms`.
+  2. Launch the game. In RetroArch's "Quick Menu" → "Core Options" → "System", set
+     "Master System BIOS (restart)" to "Enabled". Close the game.
+  3. Launch the game again from OpenEmux.
+- **Expected:** The SEGA boot screen plays before the game starts. Without step 1 the game
+  starts straight away, with the option on or off.
+- **Check:** human only (needs a BIOS dump, which cannot be shipped or generated).
 
 ## Settings & configuration
 
@@ -24893,3 +24982,30 @@ fixes it.
 - **Expected:** The game is found; `list_games` names it `snes/Chrono Trigger.sfc` from then on.
 - **Check:** suite file `tests/test_agent_actions.py`
   (`test_an_id_from_before_a_folder_rename_still_resolves`).
+
+### RT-1600 — A console with no cover list does not close the Android app
+- **Area:** Android — Library
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone (1.27.1 or later), with a Dreamcast or Arcade game in the
+  library.
+- **Steps:**
+  1. Open the app; wait for the cover sync to finish.
+  2. Close it from Recents and open it again.
+- **Expected:** 1 and 2: the library opens and stays open. The Dreamcast or Arcade game shows with
+  no synced cover (or with a cover set by hand) and plays. No "Something went wrong" sheet appears.
+- **Check:** `adb logcat -b crash -d` shows no `FileNotFoundException: covers/covers_` after the
+  start; `CoversTitlesTest` (openemux-android).
+
+### RT-1601 — An unexpected error on Android is shown, logged and leads back to the library
+- **Area:** Android — App
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:** An error nothing caught happens off the main thread, or in a coroutine on the main
+  thread (a defect; there is no button for it).
+- **Expected:** The app stays open. A "Something went wrong" sheet appears over the current screen,
+  with "Show details" (the error and its trace) and "Back to the library", which closes it and
+  returns to the shelf. The error is in logcat (tag `OpenEmux`) and in the app's
+  `files/logs/errors.log`. An error that does close the app is shown on the next start with "OpenEmux
+  closed because of an error last time."
+- **Check:** `AppErrorsTest` (openemux-android): survivable threads, log rotation, the crash kept for
+  the next start, the first error kept until dismissed.

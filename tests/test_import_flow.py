@@ -360,6 +360,21 @@ class WhenTheImportFinishesTests(_ImportCase):
             any(self.said("import.extracted", count=1) in text for text in self.toasts)
         )
 
+    def test_tracks_a_disc_sheet_lists_but_the_import_lacked_are_mentioned(self):
+        missing = [{"sheet": "/tmp/Game.cue", "track": "/tmp/Game (Track 2).bin"}]
+        summary = dict(_summary(imported=["/roms/PS/Game.cue"]), missing_tracks=missing)
+        self.finish(summary)
+        self.assertTrue(
+            any(self.said("import.missing_tracks", count=1) in text for text in self.toasts)
+        )
+
+    def test_missing_tracks_are_mentioned_when_nothing_was_imported(self):
+        missing = [{"sheet": "/tmp/Game.cue", "track": "/tmp/Game (Track 2).bin"}]
+        for summary in (_summary(skipped=["/roms/PS/Game.cue"]), _summary(errors=["/tmp/Game.cue"])):
+            with self.subTest(summary=summary):
+                self.finish(dict(summary, missing_tracks=missing))
+                self.assertIn(self.said("import.missing_tracks", count=1), self.toasts[-1])
+
     def test_an_import_that_brought_nothing_in_says_which_files_failed(self):
         self.finish(_summary(unknown=["/tmp/x.bin"], errors=["/tmp/y.bin"]))
         self.assertEqual(self.toasts, [self.said("import.failed", unknown=2)])

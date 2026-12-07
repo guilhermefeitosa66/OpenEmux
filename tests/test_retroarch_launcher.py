@@ -244,9 +244,10 @@ class RetroArchLauncherTests(unittest.TestCase):
         self.assertIn("system_directory", content)
 
     def test_the_dreamcast_always_gets_its_bios_folder_as_the_system_directory(self):
-        # Issue 1141: Flycast's BIOS is optional, so nothing is required, but
-        # it reads an imported one from <system>/dc/ and keeps its memory
-        # cards there; a console with an optional BIOS only gets nothing.
+        # Issue 1141: Flycast's BIOS is optional, but it reads an imported one
+        # from <system>/dc/ and keeps its memory cards there, so it gets the
+        # folder by the rule of issue 1156. GameCube does not: Dolphin reads
+        # IPL.bin from its own subfolders, not the top (issue 1163).
         with TemporaryDirectory() as tmp_dir:
             base = Path(tmp_dir)
             cfg = _DummyConfig(base, base / "retroarch", base / "core")

@@ -1045,6 +1045,7 @@ TRANSLATIONS = {
     "import.drop_hint": "Dateien hier ablegen, um sie zu importieren",
     "toast.sync_no_consoles": "Keine indizierten Konsolen für die Cover-Synchronisierung",
     "import.extracted": "{count} Archiv(e) entpackt: der Core dieser Konsole liest keine ROMs aus einer .zip",
+    "import.missing_tracks": "{count} vom Disc-Sheet aufgeführte Spur(en) fehlten im Import",
     "import.console.heading": "Welche Konsole?",
     "import.console.body": "Wähle, wo diese ROMs abgelegt werden sollen. Die automatische Erkennung nutzt die Dateiendung.",
     "import.console.auto": "Automatisch erkennen",

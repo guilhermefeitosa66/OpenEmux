@@ -1045,6 +1045,7 @@ TRANSLATIONS = {
     "import.drop_hint": "ここにファイルをドロップしてインポート",
     "toast.sync_no_consoles": "カバーを同期できるインデックス済みコンソールがありません",
     "import.extracted": "{count} 個のアーカイブを展開しました: このコンソールのコアは .zip 内の ROM を読み込めません",
+    "import.missing_tracks": "ディスクのシートにある {count} 個のトラックがインポートに含まれていませんでした",
     "import.console.heading": "どのコンソール?",
     "import.console.body": "これらの ROM の保存先を選んでください。自動検出は各ファイルの拡張子を使います。",
     "import.console.auto": "自動検出",
