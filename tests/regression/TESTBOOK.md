@@ -22332,15 +22332,17 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Preconditions:** A Super Nintendo game set to Snes9x (or Automatic, with Snes9x installed).
   The computer is on a network.
 - **Steps:**
-  1. Right-click the game and pick "Play together".
+  1. Right-click the game and pick "Play together", then "Host a game".
   2. Press the copy button next to the code and paste it somewhere.
   3. Press "Cancel".
   4. Right-click a Game Boy Advance game.
 - **Expected:** 1: the "Play together" row (two-people icon) is right after "Start fresh" (or the
-  load-state rows); a dialog "Play together" with "<game> · Super Nintendo", the instruction to
-  open "Join a game" on the other computer, an "Address" row with this computer's LAN address, a
-  "Code" row with six characters in two groups ("K7M Q2P"), "Waiting for the other player…" with a
-  spinner, and a note naming ports 55435 and 55436. 2: the six characters without the space.
+  load-state rows) and opens a submenu "Host a game" / "Join someone's game"; a dialog "Play
+  together" with "<game> · Super Nintendo", the instruction to right-click this same game on the
+  other computer, choose "Play together", then "Join someone's game", an "Address" row with this
+  computer's LAN address, a "Code" row with six characters in two groups joined by a dash
+  ("K7M-Q2P"), "Waiting for the other player…" with a spinner, and a note naming ports 55435 and
+  55436. 2: the six characters without the dash.
   3: the dialog closes; nothing listens on 55436 any more (`ss -ltn | grep 55436` is empty).
   4: no "Play together" row.
 - **Check:** human only; the pieces are in `tests/test_netplay_ui.py` (`HostDialogTests`,
@@ -22353,14 +22355,15 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   file of a two-player game, for each of: Super Nintendo (Snes9x), NES (Nestopia, FCEUmm, Mesen),
   Mega Drive (Genesis Plus GX, PicoDrive), Master System (Genesis Plus GX, Gearsystem).
 - **Steps:**
-  1. On A, "Play together" on the game.
-  2. On B, main menu > "Join a game", type A's address and code (lower case and with a space is
-     fine), press "Join".
+  1. On A, "Play together" > "Host a game" on the game.
+  2. On B, right-click the same game, "Play together" > "Join someone's game", type A's address and
+     code (lower case is fine), press "Join".
   3. Play a little on both.
   4. Repeat for each console and core, and from the AppImage, a DEB/RPM install and the Flatpak.
 - **Expected:** 2: B shows "Checking the game…", then "Starting the game…"; A shows "Starting the
-  game for you and <B's name>…"; both games open and A's dialog closes once B is in. 3: A is
-  player 1, B is player 2, and each controls their own character.
+  game for you and <B's name>…"; both games open and A's dialog closes once B is in. No "Enter
+  netplay server password" dialog from the emulator appears on B (or A) at any point (issue 1105).
+  3: A is player 1, B is player 2, and each controls their own character.
 - **Check:** human only.
 
 ### RT-1392 — A wrong code, an unreachable address
@@ -22368,11 +22371,11 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** MANUAL
 - **Preconditions:** RT-1391's two computers; A waiting in "Play together".
 - **Steps:**
-  1. On B, "Join a game" with A's address and a wrong code.
+  1. On B, "Join someone's game" (from the same game) with A's address and a wrong code.
   2. On B, an address where nobody hosts (another computer, or A after pressing "Cancel").
   3. On B, the right address and code.
 - **Expected:** 1: "That code doesn't match…" inside the dialog, the form keeps what was typed, no
-  game starts on either side. 2: "Couldn't reach <address>…" within a few seconds. 3: the session
+  game starts on either side and no emulator password prompt appears. 2: "Couldn't reach <address>…" within a few seconds. 3: the session
   starts as in RT-1391.
 - **Check:** human only; `tests/test_netplay_check.py` (`ExchangeTests`), `tests/test_netplay_ui.py`
   (`JoiningTests`).
@@ -22428,10 +22431,75 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Steps:**
   1. Host a session, then read the newest `~/.openemux/runtime/runtime_*.cfg`.
 - **Expected:** `netplay_public_announce = "false"`, `netplay_max_connections = "1"`, no relay
-  (`netplay_use_mitm_server = "false"`), the code as `netplay_password`, RetroAchievements and
-  rewind off.
+  (`netplay_use_mitm_server = "false"`), an empty `netplay_password` (the check with the code lets
+  the player in; a RetroArch password makes the joiner's emulator ask for it, issue 1105),
+  RetroAchievements and rewind off.
 - **Check:** `tests/test_netplay.py` (`LaunchTests`), `tests/test_netplay_launch.py`
   (`LaunchingASessionTests`).
+
+### RT-1442 — "Play together" asks Host or Join; the main menu has no "Join a game"
+- **Area:** Playing together
+- **Mode:** AUTO-UI
+- **Preconditions:** A Super Nintendo game set to Snes9x.
+- **Steps:**
+  1. Open the main menu (the ☰ button).
+  2. Right-click the game and hover "Play together".
+  3. Pick "Join someone's game".
+- **Expected:** 1: no "Join a game" row. 2: a submenu with "Host a game" and "Join someone's
+  game". 3: a dialog "Join someone's game" with "<game> · Super Nintendo" under the title, an
+  "Address" and a "Code" field, "Cancel" and a greyed "Join".
+- **Check:** `tests/test_netplay_ui.py` (`TheWindowsWiringTests`, `JoinDialogTests`),
+  `tests/test_rom_context.py` (`test_play_together_follows_start_fresh_where_it_is_offered`).
+
+### RT-1443 — The last host's address comes filled in, after a restart too
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** RT-1391's two computers; B has never joined (no `netplay:` in B's
+  `~/.openemux/config.yaml`).
+- **Steps:**
+  1. On B, "Join someone's game" from a game: note the fields.
+  2. Join A's game (RT-1391), then quit the game on both and close OpenEmux on B.
+  3. Open OpenEmux on B again, and "Join someone's game" from a game.
+  4. Type an address where nobody hosts and a code, "Join"; close the dialog and open it again.
+- **Expected:** 1: Address empty, the cursor in it. 3: Address holds A's address and the cursor is
+  in "Code": typing only the code and "Join" starts the game together;
+  `grep -A1 '^netplay:' ~/.openemux/config.yaml` shows `last_address: <A's address>`. 4: still A's
+  address (an address that never answered is not kept). A refused join after A answered (wrong
+  code, another game) keeps it.
+- **Check:** `tests/test_config_netplay.py`; `tests/test_netplay_ui.py`
+  (`test_an_address_that_answered_is_remembered_and_one_that_did_not_is_not`).
+
+### RT-1444 — The code field types the code's way
+- **Area:** Playing together
+- **Mode:** AUTO-UI
+- **Preconditions:** The "Join someone's game" dialog open (RT-1442).
+- **Steps:**
+  1. In "Code", type `k7p4qx`.
+  2. Clear it; type `0`, `O`, `1`, `I`, `L`, `-`, `#` and a space.
+  3. Type `K7P4QX` and one more letter.
+  4. Clear it; paste `k7p 4qx`.
+  5. Backspace from the end until the field is empty.
+- **Expected:** 1: `K7P-4QX`, the dash appearing with the fourth character. 2: nothing is added.
+  3: the seventh letter is ignored. 4: `K7P-4QX`, and "Join" is enabled once there is an address.
+  5: each backspace removes one character; the dash goes with the fourth.
+- **Check:** `tests/test_netplay.py` (`test_the_field_types_the_codes_way`), `tests/test_netplay_ui.py`
+  (`test_the_code_field_types_the_codes_way`).
+
+### RT-1445 — Joining from another game names the host's game
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** RT-1391's two computers; A hosts a NES game; B has that game and another NES
+  game.
+- **Steps:**
+  1. On B, right-click the other game, "Play together" > "Join someone's game"; A's address and
+     code, "Join".
+  2. Close it; join from the game A hosts.
+- **Expected:** 1: B: "The other computer is playing <A's game> (NES), not <B's game>. Right-click
+  <A's game> in your library and join from there."; A's dialog shows "<B's name> opened another
+  game. They need to join from this one." and keeps waiting; no game starts. 2: the game starts
+  together.
+- **Check:** `tests/test_netplay_check.py` (`test_started_from_another_game`), `tests/test_netplay_ui.py`
+  (`test_joining_from_another_game_names_the_hosts`).
 
 ## Game details (issue 1082)
 

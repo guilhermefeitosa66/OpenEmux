@@ -294,11 +294,14 @@ def judge_offer(offer, roms, catalog, find=netplay.find_matching_rom, picked=Non
     ``CoreCatalog``. The core has to be the same file, installed, with the
     same ``.info`` name and version (both unknown counts as the same).
     ``picked`` is the game the joiner started from: the host's file found
-    under another entry is ``OTHER_GAME``. It is searched first, so a copy
-    of the same file elsewhere in the library does not count against it.
+    under another entry is ``OTHER_GAME``. When it is of the host's console
+    it is searched first, so a copy of the same file elsewhere in the
+    library does not count against it.
     """
     game, core = offer["game"], offer["core"]
-    if picked is not None:
+    if picked is not None and netplay.resolve_system_id(picked.get("console")) == netplay.resolve_system_id(
+        game["console"]
+    ):
         roms = [picked, *(rom for rom in roms if rom.get("path") != picked.get("path"))]
     rom, reason = find(roms, game["sha256"], game["size"], game.get("title", ""))
     if rom is None:

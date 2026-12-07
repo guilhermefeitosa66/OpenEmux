@@ -358,7 +358,7 @@ class JudgingTests(unittest.TestCase):
         self.assertEqual(self._judge(catalog, offer=offer)[0], READY)
 
     def test_started_from_another_game(self):
-        picked = {"name": "Other", "path": "/roms/other.sfc"}
+        picked = {"name": "Other", "console": "SNES", "path": "/roms/other.sfc"}
         seen = {}
 
         def find(roms, *args):
@@ -369,6 +369,18 @@ class JudgingTests(unittest.TestCase):
         self.assertEqual((status, rom), (OTHER_GAME, self.ROM))
         # The picked game is searched first and only once.
         self.assertEqual(seen["roms"], [picked, self.ROM])
+
+    def test_started_from_a_game_of_another_console(self):
+        picked = {"name": "Other", "console": "MD", "path": "/roms/other.md"}
+        seen = {}
+
+        def find(roms, *args):
+            seen["roms"] = roms
+            return self.ROM, None
+
+        status, _rom = judge_offer(OFFER, [self.ROM], _Catalog(), find=find, picked=picked)
+        self.assertEqual(status, OTHER_GAME)
+        self.assertEqual(seen["roms"], [self.ROM])
 
     def test_started_from_the_hosts_game(self):
         status, _rom = judge_offer(OFFER, [self.ROM], _Catalog(), find=lambda *a: (self.ROM, None), picked=self.ROM)
