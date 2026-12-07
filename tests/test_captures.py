@@ -32,7 +32,8 @@ class CollectTests(unittest.TestCase):
             _file(root / "FC" / "Gone Game.state", 50)
             _file(root / "FC" / "Metroid.state.auto", 400)
             (root / "NOPE").mkdir()  # not a console
-            (root / "sfc").mkdir()  # an alias spelling, not the folder the app writes
+            if not (root / "sfc").exists():  # Windows and macOS: same folder as SFC
+                (root / "sfc").mkdir()  # an alias spelling, not the folder the app writes
             (root / "GBA").mkdir()  # a console with nothing in it
             _file(root / "stray.txt", 1)
             groups = captures.collect(KIND_STATES, root, ROMS.get)
