@@ -213,6 +213,7 @@ class ServerTests(_Live):
         listener = mock.Mock()
         server._listener = listener
         server._family = "AF_PIPE"
+        server._thread = mock.Mock(is_alive=mock.Mock(return_value=True))
         with mock.patch.object(bridge, "Client", side_effect=OSError("refused")) as client:
             server.stop()
         client.assert_called_once()
