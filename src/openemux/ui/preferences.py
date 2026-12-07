@@ -571,9 +571,10 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             "notify::active",
             lambda sw, _p, pid=provider_id: self._set_provider_enabled(pid, sw.get_active()),
         )
-        row.add_suffix(switch)
         if provider_id == "screenscraper":
             # Its account is on the Accounts page; one click away from here.
+            # It goes before the switch: every provider row ends with the
+            # switch and the reorder menu, so the switches line up (issue 1139).
             account = Gtk.Button(icon_name="system-users-symbolic")
             account.set_valign(Gtk.Align.CENTER)
             account.add_css_class("flat")
@@ -581,6 +582,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             account.update_property([Gtk.AccessibleProperty.LABEL], [self.t("prefs.screenscraper.account_button")])
             account.connect("clicked", lambda _b: self.show_place("screenscraper"))
             row.add_suffix(account)
+        row.add_suffix(switch)
         self._provider_reorderer.install(row, provider_id, index, count)
         return row
 

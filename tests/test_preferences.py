@@ -396,6 +396,45 @@ class TheArtworkProviderRowsTests(_PreferencesCase):
         self.assertIs(self.prefs._console_reorderer.autoscroll, self.prefs._library_autoscroll)
         self.assertIs(self.prefs._provider_reorderer.autoscroll, self.prefs._library_autoscroll)
 
+    def _suffix_kinds(self, row):
+        """The row's switch, account button and menu, in the order shown."""
+        kinds = []
+        for widget in _walk(row):
+            if isinstance(widget, Gtk.Switch):
+                kinds.append("switch")
+            elif isinstance(widget, Gtk.MenuButton):
+                kinds.append("menu")
+            elif (
+                isinstance(widget, Gtk.Button)
+                and widget.get_icon_name() == "system-users-symbolic"
+            ):
+                kinds.append("account")
+        return kinds
+
+    def _assert_switches_line_up(self):
+        # Issue 1139: every row ends with switch + menu, so the switches form
+        # one column; ScreenScraper's account button goes before its switch.
+        rows = self.prefs._provider_rows
+        self.assertGreater(len(rows), 1)
+        ids = [p["id"] for p in self.config.get_artwork_providers()]
+        self.assertIn("screenscraper", ids)
+        for provider_id, row in zip(ids, rows):
+            expected = ["switch", "menu"]
+            if provider_id == "screenscraper":
+                expected = ["account"] + expected
+            self.assertEqual(self._suffix_kinds(row), expected, provider_id)
+
+    def test_every_provider_row_ends_with_its_switch_and_menu(self):
+        self._assert_switches_line_up()
+
+    def test_the_switches_still_line_up_after_a_reorder(self):
+        ids = [p["id"] for p in self.config.get_artwork_providers()]
+        self.prefs._apply_provider_order(list(reversed(ids)), ids[-1])
+        self.assertEqual(
+            [p["id"] for p in self.config.get_artwork_providers()], list(reversed(ids))
+        )
+        self._assert_switches_line_up()
+
     def test_disabling_a_provider_is_stored(self):
         provider_id = self.config.get_artwork_providers()[0]["id"]
         self.prefs._set_provider_enabled(provider_id, False)

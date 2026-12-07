@@ -23881,14 +23881,18 @@ fixes it.
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none.
 - **Steps:**
-  1. Settings → Library → "Artwork": click the people icon on the "ScreenScraper" row.
+  1. Settings → Library → "Artwork": look at the provider rows, then click the people icon on the
+     "ScreenScraper" row.
   2. Back on "Library", turn ScreenScraper off; open "Accounts".
   3. Click "ScreenScraper is turned off".
-- **Expected:** 1: Settings shows "Accounts" with the focus in "ScreenScraper username". 2: the
+- **Expected:** 1: the people icon sits to the left of the ScreenScraper switch; the switches of
+  every provider line up in one column, and so do their ⋮ menus, also after moving ScreenScraper to
+  another place and in a narrow window (issue 1139). The click shows "Accounts" with the focus in
+  "ScreenScraper username". 2: the
   account rows are still there (one typed while off is kept), and a first row "ScreenScraper is
   turned off" says to turn it on in Settings → Library → Artwork; with ScreenScraper on, that row is
   hidden. 3: Settings shows "Library" with the focus on "Sync Covers".
-- **Check:** suite file `tests/test_preferences.py` (`PlacesTests`).
+- **Check:** suite file `tests/test_preferences.py` (`PlacesTests`, `TheArtworkProviderRowsTests`).
 - **Restore:** Turn ScreenScraper back on.
 
 ### RT-1470 — Big Picture lists its accounts under one heading
