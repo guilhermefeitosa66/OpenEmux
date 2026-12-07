@@ -1005,6 +1005,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   both land under PlayStation, and the library shows one "Game". `Sonic.bin` lands under Mega
   Drive as before. The finished toast adds that 1 track listed by a disc sheet was not in the
   import. The tracks used to be detected on their own and went to Mega Drive (issue #1155).
+  Choosing only `Game.cue` in the file chooser brings the tracks beside it on disk along. When a
+  track's name is already taken in the console folder by a different file, nothing of that game
+  is imported (no sheet without its track): the toast counts it as failed.
 - **Check:**
   ```bash
   SCRATCH="$SCRATCH" PYTHONPATH=src .venv/bin/python - <<'EOF'
@@ -1033,6 +1036,15 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   assert [p.name for p in (base / "roms/MD").iterdir()] == ["Sonic.bin"]
   assert [Path(m["track"]).name for m in result["missing_tracks"]] == ["Game (Track 2).bin"]
   assert [r["name"] for r in RomScanner(base / "roms").scan_console("PS")] == ["Game"]
+
+  (src / "Game (Track 2).bin").write_bytes(b"track-two")
+  only = import_roms([src / "Game.cue"], base / "only-sheet")
+  assert sorted(p.name for p in (base / "only-sheet/PS").iterdir()) == [
+      "Game (Track 1).bin", "Game (Track 2).bin", "Game.cue"]
+  (base / "clash/PS").mkdir(parents=True)
+  (base / "clash/PS/Game (Track 2).bin").write_bytes(b"another game")
+  clash = import_roms([src / "Game.cue"], base / "clash")
+  assert clash["imported"] == [] and len(clash["errors"]) == 3
   print("RT-1581 OK")
   EOF
   ```

@@ -42,6 +42,10 @@ class DiscSheetTests(unittest.TestCase):
         )
         self.assertEqual(gdi_references(gdi), ["track01.bin", "track 02.raw", "track03.bin"])
 
+    def test_a_gdi_name_with_an_apostrophe_is_read(self):
+        gdi = self._write("Game.gdi", "1\n1 0 4 2352 Tom's.raw 0\n")
+        self.assertEqual(gdi_references(gdi), ["Tom's.raw"])
+
     def test_an_m3u_lists_its_discs_without_comments(self):
         m3u = self._write("Game.m3u", "#EXTM3U\nGame (Disc 1).cue\n\n  Game (Disc 2).cue  \n")
         self.assertEqual(m3u_entries(m3u), ["Game (Disc 1).cue", "Game (Disc 2).cue"])

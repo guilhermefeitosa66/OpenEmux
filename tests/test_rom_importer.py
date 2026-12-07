@@ -192,10 +192,6 @@ class ImportRomsTests(unittest.TestCase):
         self.assertGreater(len(ambiguous[".bin"]), 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ArchiveExtractionTests(unittest.TestCase):
     """Cores flagged needs_fullpath cannot read a ROM out of a zip, so importing
     an archive for one of those systems must unpack it rather than copy it."""
@@ -544,11 +540,6 @@ class LinkFallbackTests(unittest.TestCase):
         self.assertEqual(len(result["imported"]), 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-
 class DiscSheetImportTests(unittest.TestCase):
     """A sheet and the tracks it lists are one game, in one console (issue #1155)."""
 
@@ -622,11 +613,24 @@ class DiscSheetImportTests(unittest.TestCase):
         )
         self.assertEqual(self._names("PS"), ["Game (Track 1).bin", "Game.cue"])
 
-    def test_choosing_only_the_sheet_reports_its_tracks(self):
-        cue = self._game()
+    def test_choosing_only_the_sheet_brings_the_tracks_beside_it(self):
+        cue = self._game(["Game (Track 1).bin", "tracks/Game (Track 2).bin"])
+        result = import_roms([cue], self.roms)
+        self.assertEqual(result["missing_tracks"], [])
+        self.assertEqual(self._names("PS"), ["Game (Track 1).bin", "Game.cue", "tracks/Game (Track 2).bin"])
+
+    def test_choosing_only_the_sheet_still_reports_a_track_not_on_disk(self):
+        cue = self._write("Game.cue", 'FILE "Game (Track 1).bin" BINARY\n')
         result = import_roms([cue], self.roms)
         self.assertEqual([m["track"] for m in result["missing_tracks"]], [str(self.src / "Game (Track 1).bin")])
         self.assertEqual(self._names("PS"), ["Game.cue"])
+
+    def test_a_missing_track_two_sheets_list_is_counted_once(self):
+        listing = 'FILE "Game (Track 2).bin" BINARY\n'
+        self._write("Game.cue", listing)
+        self._write("Game (alt).cue", listing)
+        result = import_roms([self.src], self.roms)
+        self.assertEqual([Path(m["track"]).name for m in result["missing_tracks"]], ["Game (Track 2).bin"])
 
     def test_tracks_in_a_subfolder_keep_their_place(self):
         self._game(["tracks/Game (Track 1).bin"])
@@ -692,9 +696,45 @@ class DiscSheetImportTests(unittest.TestCase):
         clash.parent.mkdir(parents=True)
         clash.write_bytes(b"another game")
         result = import_roms([self.src], self.roms)
-        self.assertEqual([e["path"] for e in result["errors"]], [str(self.src / "Game (Track 1).bin")])
+        self.assertEqual(
+            sorted(e["path"] for e in result["errors"]),
+            [str(self.src / "Game (Track 1).bin"), str(self.src / "Game.cue")],
+        )
+        self.assertIn("Game (Track 1).bin", result["errors"][0]["error"])
         self.assertEqual(clash.read_bytes(), b"another game")
         self.assertFalse((self.roms / "PS" / "Game (Track 1) (2).bin").exists())
+
+    def test_a_clash_on_one_track_imports_nothing_of_that_game(self):
+        # The sheet and its other tracks stay out too: half a disc that boots
+        # the wrong track is worse than an error.
+        self._game(["Game (Track 1).bin", "tracks/Game (Track 2).bin"])
+        self._write("Other.cue", 'FILE "Other.bin" BINARY\n')
+        self._write("Other.bin")
+        clash = self.roms / "PS" / "tracks" / "Game (Track 2).bin"
+        clash.parent.mkdir(parents=True)
+        clash.write_bytes(b"another game")
+        result = import_roms([self.src], self.roms)
+        self.assertEqual(len(result["errors"]), 3)
+        self.assertEqual(sorted(Path(p).name for p in result["imported"]), ["Other.bin", "Other.cue"])
+        self.assertEqual(self._names("PS"), ["Other.bin", "Other.cue", "tracks/Game (Track 2).bin"])
+
+    def test_an_unreadable_existing_file_counts_as_a_clash(self):
+        self._game()
+        existing = self.roms / "PS" / "Game (Track 1).bin"
+        existing.parent.mkdir(parents=True)
+        existing.write_bytes(b"Game (Track 1).bin")
+        with mock.patch("openemux.core.rom_importer._same_contents", side_effect=OSError("io")):
+            result = import_roms([self.src], self.roms)
+        self.assertEqual(len(result["errors"]), 2)
+        self.assertEqual(result["imported"], [])
+
+    def test_a_skipped_track_leaves_no_empty_folder_behind(self):
+        self._game(["Game (Track 1).bin", "tracks/Game (Track 2).bin"])
+        clash = self.roms / "PS" / "Game (Track 1).bin"
+        clash.parent.mkdir(parents=True)
+        clash.write_bytes(b"another game")
+        import_roms([self.src], self.roms)
+        self.assertFalse((self.roms / "PS" / "tracks").exists())
 
     def test_a_reimported_game_is_skipped_whole(self):
         self._game()
@@ -712,8 +752,21 @@ class DiscSheetImportTests(unittest.TestCase):
         self.assertEqual(self._names("PS"), ["Disc (Track 1).bin", "Disc.cue"])
         self.assertFalse((self.roms / "MD").exists())
 
+    def test_an_iso_track_is_not_a_second_game(self):
+        self._write("Game.cue", 'FILE "Game.iso" BINARY\nFILE "Game (Track 2).wav" WAVE\n')
+        self._write("Game.iso")
+        self._write("Game (Track 2).wav")
+        import_roms([self.src], self.roms, console_overrides={".cue": "MCD"})
+        self.assertEqual(self._names("MCD"), ["Game (Track 2).wav", "Game.cue", "Game.iso"])
+        roms = RomScanner(self.roms).scan_console("MCD")
+        self.assertEqual([rom["path"] for rom in roms], [str(self.roms / "MCD" / "Game.cue")])
+
     def test_the_scanner_shows_one_game(self):
         self._game(["Game (Track 1).bin", "Game (Track 2).bin"])
         import_roms([self.src], self.roms)
         roms = RomScanner(self.roms).scan_console("PS")
         self.assertEqual([rom["name"] for rom in roms], ["Game"])
+
+
+if __name__ == "__main__":
+    unittest.main()
