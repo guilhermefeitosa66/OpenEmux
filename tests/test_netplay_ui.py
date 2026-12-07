@@ -52,12 +52,12 @@ class HostDialogTests(unittest.TestCase):
     def test_the_address_and_the_code_with_copy_buttons(self):
         dialog = self._dialog(("192.168.1.20", "10.0.0.5"))
         self.assertEqual([row.get_subtitle() for row in dialog.address_rows], ["192.168.1.20", "10.0.0.5"])
-        self.assertEqual(dialog.code_row.get_subtitle(), "K7M Q2P")
+        self.assertEqual(dialog.code_row.get_subtitle(), "K7M-Q2P")
         self.assertEqual(dialog.status.get_label(), "netplay.host.waiting")
         self.assertTrue(dialog.footnote.get_label().startswith("netplay.host.footnote"))
         self.assertFalse(dialog.notice.get_visible())
 
-    def test_copying_the_code_drops_the_space(self):
+    def test_copying_the_code_drops_the_dash(self):
         dialog = self._dialog()
         with mock.patch.object(netplay_dialogs.GLib, "timeout_add_seconds", lambda _s, cb: cb()):
             dialog.code_row.copy_button.emit("clicked")
@@ -106,13 +106,49 @@ class HostDialogTests(unittest.TestCase):
 
 @needs_display
 class JoinDialogTests(unittest.TestCase):
-    def _dialog(self, address=""):
+    def _dialog(self, address="", game=""):
         self.joins = []
         self.cancelled = []
         return netplay_dialogs.JoinDialog(
             _t, lambda a, c: self.joins.append((a, c)), on_cancel=lambda: self.cancelled.append(True),
-            address=address,
+            address=address, game=game, console="Super Nintendo" if game else "",
         )
+
+    def test_it_names_the_game_it_was_opened_on(self):
+        dialog = self._dialog(game="Super Game")
+        self.assertTrue(dialog.subtitle.get_visible())
+        self.assertEqual(dialog.subtitle.get_label(), "netplay.host.subtitle(console=Super Nintendo,game=Super Game)")
+        self.assertFalse(self._dialog().subtitle.get_visible())
+
+    def test_a_remembered_address_puts_the_cursor_in_the_code(self):
+        with mock.patch.object(netplay_dialogs.JoinDialog, "set_focus") as focus:
+            dialog = self._dialog("192.168.1.20")
+        focus.assert_called_once_with(dialog.code_row)
+        self.assertEqual(dialog.address_row.get_text(), "192.168.1.20")
+        with mock.patch.object(netplay_dialogs.JoinDialog, "set_focus") as focus:
+            dialog = self._dialog()
+        focus.assert_called_once_with(dialog.address_row)
+
+    def test_the_code_field_types_the_codes_way(self):
+        dialog = self._dialog("192.168.1.20")
+        dialog.code_row.set_text("k7p4")
+        self.assertEqual(dialog.code_row.get_text(), "K7P-4")
+        self.assertEqual(dialog.code_row.get_position(), len("K7P-4"))
+        dialog.code_row.set_text("K7P-4QX0OIL#z")
+        self.assertEqual(dialog.code_row.get_text(), "K7P-4QX")
+        self.assertTrue(dialog.join_button.get_sensitive())
+        dialog.code_row.set_text("k7p 4qx")  # pasted
+        self.assertEqual(dialog.code_row.get_text(), "K7P-4QX")
+        dialog.code_row.set_text("K7P-")  # the character after the dash deleted
+        self.assertEqual(dialog.code_row.get_text(), "K7P")
+        dialog.code_row.set_text("")
+        self.assertEqual(dialog.code_row.get_text(), "")
+
+    def test_the_mask_does_not_run_inside_itself(self):
+        dialog = self._dialog()
+        dialog._masking = True
+        dialog.code_row.set_text("k7p4")
+        self.assertEqual(dialog.code_row.get_text(), "k7p4")
 
     def test_join_waits_for_an_address_and_a_whole_code(self):
         dialog = self._dialog()
@@ -125,6 +161,7 @@ class JoinDialogTests(unittest.TestCase):
         self.assertTrue(dialog.join_button.get_sensitive())
         dialog.join_button.emit("clicked")
         self.assertEqual(self.joins, [("192.168.1.20", "K7MQ2P")])
+        self.assertEqual(dialog.code_row.get_text(), "K7M-Q2P")
         dialog.code_row.emit("entry-activated")
         self.assertEqual(len(self.joins), 2)
 
@@ -275,9 +312,21 @@ class _Playlists:
         return list(self.roms)
 
 
+class _Config:
+    def __init__(self):
+        self.last_address = ""
+
+    def get_netplay_last_address(self):
+        return self.last_address
+
+    def set_netplay_last_address(self, address):
+        self.last_address = address
+
+
 class _FakeWindow:
     def __init__(self, rom_path):
         self.t = _t
+        self.config_manager = _Config()
         self.runtime_manager = _FakeRuntime()
         self.core_catalog = _Catalog()
         self.game = _Game()
@@ -385,6 +434,8 @@ class HostingTests(_CoordinatorCase):
         rom, launch = self.win.game.launches[0]
         self.assertIs(rom, self.rom)
         self.assertEqual((launch.role, launch.code, launch.nick), (HOST, "K7MQ2P", "pc"))
+        # The joiner the check let through, so someone else racing in is caught.
+        self.assertEqual(launch.peer_nick, "Ana")
         self.assertEqual(launch.core_filename, "snes9x_libretro.so")
         self.assertIn(("show_starting", ("Ana",)), self.hosts[0].calls)
         self.assertEqual(self.coordinator.session["role"], HOST)
@@ -477,7 +528,7 @@ class HostingTests(_CoordinatorCase):
     def test_busy_brings_the_open_dialog_back_or_says_so(self):
         self.coordinator.host(self.rom)
         self.assertFalse(self.coordinator.host(self.rom))
-        self.assertFalse(self.coordinator.join())
+        self.assertFalse(self.coordinator.join(self.rom))
         self.assertEqual(self.hosts[0].presented, 3)
         self.hosts[0].cancel()
         self.win.runtime_manager.running = True
@@ -485,7 +536,7 @@ class HostingTests(_CoordinatorCase):
         self.assertEqual(self.alerts, [("netplay.error.heading", "netplay.error.busy")])
 
     def test_an_open_join_dialog_is_brought_back(self):
-        self.coordinator.join()
+        self.coordinator.join(self.rom)
         self.assertFalse(self.coordinator.host(self.rom))
         self.assertEqual(self.joins[0].presented, 2)
 
@@ -515,7 +566,7 @@ class JoiningTests(_CoordinatorCase):
         self.win.playlist_manager = _Playlists([self.rom])
 
     def _join(self, address="192.168.1.20", code="K7MQ2P"):
-        self.assertTrue(self.coordinator.join())
+        self.assertTrue(self.coordinator.join(self.rom))
         self.coordinator._join(address, code)
         return self.joins[-1]
 
@@ -532,14 +583,54 @@ class JoiningTests(_CoordinatorCase):
         self.assertTrue(dialog.finished)
         self.assertIsNone(self.coordinator.join_dialog)
         self.assertEqual(self.coordinator.session["peer"], "living-room-pc")
-        self.assertEqual(self.coordinator.last_address, "192.168.1.20")
+        self.assertEqual(self.win.config_manager.last_address, "192.168.1.20")
 
-    def test_the_address_is_remembered(self):
-        self.check_result = netplay_check.CheckError(netplay_check.UNREACHABLE)
-        self._join(address="10.0.0.9")
+    def test_the_dialog_is_for_the_game_with_the_last_address(self):
+        self.win.config_manager.last_address = "10.0.0.9"
+        self.assertTrue(self.coordinator.join(self.rom))
+        kwargs = self.joins[-1].kwargs
+        self.assertEqual((kwargs["address"], kwargs["game"], kwargs["console"]),
+                         ("10.0.0.9", "Super Game", "Super Nintendo"))
         self.joins[-1].cancel()
-        self.coordinator.join()
-        self.assertEqual(self.joins[-1].kwargs["address"], "10.0.0.9")
+        self.assertIsNone(self.coordinator._join_rom)
+        self.assertFalse(self.coordinator.join({"console": "GBA", "path": "/x.gba"}))
+
+    def test_an_address_that_answered_is_remembered_and_one_that_did_not_is_not(self):
+        for code, kept in (
+            (netplay_check.UNREACHABLE, False),
+            (netplay_check.PROTOCOL_ERROR, False),
+            (netplay_check.WRONG_CODE, True),
+            (netplay.DIFFERENT_GAME, True),
+        ):
+            self.win.config_manager.last_address = ""
+            self.check_result = netplay_check.CheckError(code)
+            self._join(address="10.0.0.9")
+            self.joins[-1].cancel()
+            self.assertEqual(self.win.config_manager.last_address, "10.0.0.9" if kept else "", code)
+
+    def test_joining_from_another_game_names_the_hosts(self):
+        from pathlib import Path
+
+        other_path = Path(self._dir.name) / "Other Game.sfc"
+        other_path.write_bytes(b"other")
+        other = {"name": "Other Game", "console": "SFC", "path": str(other_path)}
+        self.win.playlist_manager = _Playlists([self.rom, other])
+        self.check_result = self.offer
+        self.assertTrue(self.coordinator.join(other))
+        self.coordinator._join("192.168.1.20", "K7MQ2P")
+        self.assertEqual(
+            self.joins[-1].calls[-1],
+            ("show_error", ("netplay.error.other_game(console=Super Nintendo,game=Super Game,picked=Other Game)",)),
+        )
+        self.assertEqual(self.win.game.launches, [])
+
+    def test_the_host_hears_the_joiner_started_from_another_game(self):
+        self.coordinator.host(self.rom)
+        _FakeServer.instances[0].on_joiner(netplay_check.OTHER_GAME, "Ana")
+        self.assertEqual(
+            self.hosts[0].calls,
+            [("show_joiner_failed", ("netplay.host.joiner.other_game(core=<snes9x_libretro.so>,name=Ana)",))],
+        )
 
     def test_a_game_that_does_not_start_keeps_the_dialog(self):
         self.check_result = self.offer
@@ -603,7 +694,7 @@ class JoiningTests(_CoordinatorCase):
         self.assertEqual(dialog.calls[-1], ("show_error", ("netplay.error.protocol_error",)))
 
     def test_a_check_that_ends_after_the_dialog_closed_is_dropped(self):
-        self.coordinator.join()
+        self.coordinator.join(self.rom)
         dialog = self.joins[-1]
         self.coordinator._worker = lambda target: None
         self.coordinator._join("1.2.3.4", "K7MQ2P")
@@ -657,6 +748,15 @@ class SessionTests(_CoordinatorCase):
         self.assertTrue(self.coordinator.on_game_ended({}))
         self.assertEqual(self.alerts[0][0], "netplay.failed.heading")
         self.assertTrue(self.hosts[0].finished)
+
+    def test_someone_else_joining_the_host_stops_the_game(self):
+        self._host_session()
+        with self.assertLogs(coordinator_module.logger, "WARNING"):
+            self.win.runtime_manager.events = [netplay.INTRUDER]
+            self.coordinator.poll_session()
+        self.assertEqual(self.win.game.stopped, 1)
+        self.assertTrue(self.coordinator.on_game_ended({}))
+        self.assertEqual(self.alerts[0][0], "netplay.failed.heading")
 
     def test_a_game_closed_on_this_side_ends_quietly(self):
         self._host_session()
@@ -753,19 +853,22 @@ class GameSessionTests(_SessionCase):
 
 @needs_display
 class TheWindowsWiringTests(WindowCase):
-    def test_the_primary_menu_has_join_a_game(self):
+    def test_the_primary_menu_has_no_join_a_game(self):
+        # Joining starts from the game itself (issue 1105).
         model = self.win.primary_menu_button.get_menu_model()
         section = model.get_item_link(0, "section")
         actions = [
             section.get_item_attribute_value(i, "action", None).get_string()
             for i in range(section.get_n_items())
         ]
-        self.assertEqual(actions.index("win.big-picture") + 1, actions.index("win.join-game"))
+        self.assertNotIn("win.join-game", actions)
+        self.assertIsNone(self.win.lookup_action("join-game"))
 
-    def test_the_action_opens_the_join_dialog(self):
+    def test_join_someones_game_on_a_game(self):
+        rom = self.rom("SFC")
         with mock.patch.object(NetplayCoordinator, "join") as join:
-            self.win.activate_action("win.join-game", None)
-        join.assert_called_once()
+            self.win.join_game(rom)
+        join.assert_called_once_with(rom)
         self.assertIs(self.win.netplay, self.win.netplay)
 
     def test_play_together_on_a_game(self):
@@ -776,21 +879,29 @@ class TheWindowsWiringTests(WindowCase):
             self.win.play_together(rom)
         host.assert_called_once_with(rom)
 
-    def test_the_context_menu_row(self):
+    def test_the_context_menu_asks_host_or_join(self):
+        from openemux.ui.context_menu import Submenu
         from openemux.ui.rom_context import RomContextMenuServices
 
         services = RomContextMenuServices(self.win)
         rom = self.rom("SFC")
-        rows = [entry for entry in services.build_submenus(rom) if isinstance(entry, tuple)]
-        labels = [row[0] for row in rows]
+        menus = [entry for entry in services.build_submenus(rom) if isinstance(entry, Submenu)]
+        labels = [menu.label for menu in menus]
         self.assertIn(self.said("netplay.menu.play_together"), labels)
-        row = rows[labels.index(self.said("netplay.menu.play_together"))]
-        self.assertEqual(row[2], "system-users-symbolic")
-        with mock.patch.object(self.win, "play_together") as play:
-            row[1]()
+        menu = menus[labels.index(self.said("netplay.menu.play_together"))]
+        self.assertEqual(menu.icon_name, "system-users-symbolic")
+        self.assertEqual(
+            [entry[0] for entry in menu.entries],
+            [self.said("netplay.menu.host"), self.said("netplay.menu.join_game")],
+        )
+        with mock.patch.object(self.win, "play_together") as play, \
+                mock.patch.object(self.win, "join_game") as join:
+            menu.entries[0][1]()
+            menu.entries[1][1]()
         play.assert_called_once_with(rom)
+        join.assert_called_once_with(rom)
         gba = dict(rom, console="GBA")
-        labels = [entry[0] for entry in services.build_submenus(gba) if isinstance(entry, tuple)]
+        labels = [getattr(entry, "label", None) for entry in services.build_submenus(gba)]
         self.assertNotIn(self.said("netplay.menu.play_together"), labels)
 
 
