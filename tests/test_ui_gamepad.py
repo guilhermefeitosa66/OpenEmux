@@ -319,6 +319,22 @@ class SuspendGuardTests(unittest.TestCase):
         self.assertFalse(nav._suspended())
 
 
+def _never_close_the_fake_descriptor(case):
+    """Keep the loop's closes away from the process's real descriptors.
+
+    These tests hand the reader a made-up descriptor number (7) for a pad
+    that does not exist, and the loop closes its pads when it ends. With the
+    real ``os.close`` that closed whatever the process had open as 7, behind
+    its owner's back: the next file opened took the number while the owner
+    still used it, and in a single long run every window test after this file
+    read playlists and sources with their head missing (issue 1092). Tests
+    that check the close patch it again.
+    """
+    patcher = patch("openemux.core.ui_gamepad.os.close")
+    case.closed = patcher.start()
+    case.addCleanup(patcher.stop)
+
+
 class _FakeDevice:
     def __init__(self, name, event_path):
         self.name = name
@@ -615,6 +631,7 @@ class TheReaderLoopTests(unittest.TestCase):
     """The loop, run for exactly one turn rather than on its own thread."""
 
     def setUp(self):
+        _never_close_the_fake_descriptor(self)
         self.actions = []
         self.connected = []
         self.disconnected = []
@@ -773,6 +790,7 @@ class WhatTheReaderMakesOfATurnTests(unittest.TestCase):
     """The turn a real pad produces: kernel bytes in, actions and timing out."""
 
     def setUp(self):
+        _never_close_the_fake_descriptor(self)
         self.actions = []
         self.suspended = [False]
         self.nav = GamepadNavigator(
@@ -886,6 +904,7 @@ class WhenTheLastPadIsUnpluggedTests(unittest.TestCase):
 @linux_only("it reads /dev/input event bytes")
 class WhatTheReaderMakesOfTheBytesTests(unittest.TestCase):
     def setUp(self):
+        _never_close_the_fake_descriptor(self)
         self.actions = []
         self.nav = GamepadNavigator(on_action=self.actions.append)
         self.pads = {7: OpenPad(make_tracker(), "Pad One", "/dev/input/event20")}
