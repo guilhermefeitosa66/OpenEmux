@@ -153,6 +153,36 @@ class ServerTests(_Live):
         self.assertFalse(server.running)
         self.assertFalse(self.client().available())
 
+    def test_stop_does_not_wake_an_accept_loop_that_already_ended(self):
+        # Nobody would answer the wake-up handshake, and the connection would
+        # wait in the listener's backlog for good (issue 1092).
+        server = self.start()
+        server._stopping.set()
+        server._thread.join(timeout=5)
+        ended = mock.Mock(is_alive=mock.Mock(return_value=False))
+        server._thread = ended
+        with mock.patch.object(server, "_wake", side_effect=AssertionError("woke a dead loop")):
+            server.stop()
+        self.assertFalse(server.running)
+
+    def test_a_wake_up_nobody_answers_does_not_hang_stop(self):
+        server = self.start()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        stuck = threading.Thread(target=release.wait)
+        stuck.start()
+        self.addCleanup(stuck.join)
+        real_thread = server._thread
+        server._thread = stuck
+        with mock.patch.object(bridge, "WAKE_SECONDS", 0.05), mock.patch.object(
+            server, "_wake", side_effect=lambda: release.wait(5)
+        ):
+            started = time.monotonic()
+            server.stop()
+        self.assertLess(time.monotonic() - started, 4)
+        release.set()
+        real_thread.join(timeout=5)
+
     def test_accept_loop_edges(self):
         server = BridgeServer(lambda r: r, self.config_dir, self.environ)
         closed = mock.Mock(accept=mock.Mock(side_effect=OSError("closed")))
@@ -183,6 +213,7 @@ class ServerTests(_Live):
         listener = mock.Mock()
         server._listener = listener
         server._family = "AF_PIPE"
+        server._thread = mock.Mock(is_alive=mock.Mock(return_value=True))
         with mock.patch.object(bridge, "Client", side_effect=OSError("refused")) as client:
             server.stop()
         client.assert_called_once()

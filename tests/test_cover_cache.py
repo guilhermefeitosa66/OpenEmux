@@ -225,6 +225,21 @@ class PoolTests(unittest.TestCase):
     def test_the_pool_is_shared(self):
         self.assertIs(cover_cache.pool(), cover_cache.pool())
 
+    def test_shutting_the_shared_pool_down_lets_its_workers_go(self):
+        # The app's quit path (issue 1092): an idle worker no longer waits
+        # for the rest of the process, and the next use gets a fresh pool.
+        first = cover_cache.pool()
+        self.assertEqual(first.submit(lambda: 1).result(5), 1)
+        workers = list(first._threads)
+        cover_cache.shutdown_pool(wait=True)
+        self.assertFalse(any(thread.is_alive() for thread in workers))
+        self.assertIsNot(cover_cache.pool(), first)
+
+    def test_shutting_down_with_no_shared_pool_is_harmless(self):
+        cover_cache.shutdown_pool()
+        cover_cache.shutdown_pool()
+        self.assertIsNotNone(cover_cache.pool())
+
 
 class ThePriorityQueueTests(unittest.TestCase):
     """A card on screen jumps the queue; a stale job costs nothing (issue 899)."""
@@ -322,8 +337,16 @@ class ThePriorityQueueTests(unittest.TestCase):
         job = pool.submit(lambda: None)
         pool.shutdown(wait=False)
         release.set()
-        self.assertFalse(job.done())
+        # Dropped, and settled as such: nothing waits on it forever.
+        self.assertTrue(job.cancelled())
         self.assertEqual(pool.pending(), 0)
+
+    def test_work_handed_to_a_pool_that_was_shut_down_is_cancelled(self):
+        pool = cover_cache.DecodePool(1)
+        pool.shutdown(wait=True)
+        job = pool.submit(lambda: 1)
+        self.assertTrue(job.cancelled())
+        self.assertTrue(job.done())
 
 
 class RememberedKeysTests(unittest.TestCase):

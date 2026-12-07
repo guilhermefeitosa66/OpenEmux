@@ -115,22 +115,33 @@ class TheEvdevHeldReaderTests(unittest.TestCase):
         self.errors = []
         self.read_fd, self.write_fd = os.pipe()
         os.set_blocking(self.read_fd, False)
+        # Each end is closed once, by its owner: the reader closes the read
+        # end it opened, _read the write end, the cleanup whatever is still
+        # the test's. A second close of a number can take a file another
+        # thread opened since (issue 1092).
+        self._owned = {self.read_fd, self.write_fd}
         self.addCleanup(self._close)
         self.reader = GamepadHeldReader(on_change=self.changes.append, on_error=self.errors.append)
+        real_open = os.open
+
+        def _open(path, *args, **kwargs):
+            if not str(path).startswith("/dev/input/"):
+                return real_open(path, *args, **kwargs)
+            self._owned.remove(self.read_fd)
+            return self.read_fd
+
         for target, attribute, value in (
-            (gamepad_reader.os, "open", self.read_fd),
-            (gamepad_reader, "_read_axis_ranges", {}),
+            (gamepad_reader.os, "open", _open),
+            (gamepad_reader, "_read_axis_ranges", mock.Mock(return_value={})),
         ):
-            patch = mock.patch.object(target, attribute, return_value=value)
+            patch = mock.patch.object(target, attribute, value)
             patch.start()
             self.addCleanup(patch.stop)
 
     def _close(self):
-        for fd in (self.read_fd, self.write_fd):
-            try:
-                os.close(fd)
-            except OSError:
-                pass
+        for fd in sorted(self._owned):
+            os.close(fd)
+        self._owned.clear()
 
     def _device(self):
         return GamepadDevice(
@@ -143,6 +154,7 @@ class TheEvdevHeldReaderTests(unittest.TestCase):
         # throws stale events away has to be out of the way; the pipe's end
         # of file is what ends the read.
         os.write(self.write_fd, b"".join(events))
+        self._owned.remove(self.write_fd)
         os.close(self.write_fd)
         with mock.patch.object(gamepad_reader, "_drain"):
             if legacy:
