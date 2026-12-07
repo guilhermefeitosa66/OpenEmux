@@ -12,13 +12,13 @@ from tests.window_harness import WindowCase
 setUpModule, tearDownModule = pin_not_macos("openemux.ui.window")
 
 if HAVE_DISPLAY:
-    from gi.repository import Adw, Gdk, GLib, Gtk
+    from gi.repository import Gdk, GLib, Gtk
 
     from openemux.core import save_states
     from openemux.core.captures import KIND_SCREENSHOTS, KIND_STATES
     from openemux.ui import captures as captures_module
     from openemux.ui import window as window_module
-    from openemux.ui.captures import CapturesPage, hotkey_label, show_menu, state_title
+    from openemux.ui.captures import hotkey_label, show_menu, state_title
     from openemux.ui.scopes import FAVORITES_ID, SAVE_STATES_ID, SCREENSHOTS_ID
 
 
