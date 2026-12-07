@@ -1,5 +1,6 @@
 """The game details dialog (issues 913 and 1082), built against the real window."""
 
+import os
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -13,6 +14,7 @@ if HAVE_DISPLAY:
     from openemux.core import artwork_sources, metadata_lookup, save_states
     from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
     from openemux.core.scraper import COVER_ART, LABEL_ART
+    from openemux.ui import captures as captures_module
     from openemux.ui import game_details as game_details_module
     from openemux.ui import game_details_artwork as art_module
     from openemux.ui import game_details_form as form_module
@@ -285,8 +287,10 @@ class TheSectionOrderTests(_DetailsCase):
         dialog = self.dialog()
         children = _children(dialog.body)
         self.assertIs(children[1], dialog.states_group)
+        # The screenshots right under the states (issue 1133).
+        self.assertIs(children[2], dialog.screenshots_group)
         self.assertIsNone(dialog.achievements_group)
-        self.assertIs(children[2], dialog.settings_group)
+        self.assertIs(children[3], dialog.settings_group)
         self.assertIs(children[-1], dialog.collections_group)
 
     def test_the_achievements_come_after_the_save_states(self):
@@ -295,8 +299,8 @@ class TheSectionOrderTests(_DetailsCase):
             dialog = self.dialog()
         children = _children(dialog.body)
         self.assertEqual(
-            children[1:4],
-            [dialog.states_group, dialog.achievements_group, dialog.settings_group],
+            children[1:5],
+            [dialog.states_group, dialog.screenshots_group, dialog.achievements_group, dialog.settings_group],
         )
 
 
@@ -438,6 +442,89 @@ class TheSaveStatesTests(_DetailsCase):
             dialog = self.dialog()
         self.assertIsNotNone(dialog.states_group.get_first_child())
         self.assertEqual(dialog.state_rows, [])
+
+
+@needs_display
+class TheCaptureActionsTests(_DetailsCase):
+    """Issue 1133: a state's menu, the folder buttons and the screenshots."""
+
+    def _state(self, slot=1, mtime=100):
+        states_dir = self.config.get_console_states_dir(self.rom["console"])
+        states_dir.mkdir(parents=True, exist_ok=True)
+        path = states_dir / f"{save_states.rom_state_stem(self.rom['path'])}.state{slot}"
+        path.write_bytes(b"state")
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def _shot(self, stamp="261201-100000", mtime=100):
+        shots_dir = self.config.get_console_screenshots_dir(self.rom["console"])
+        path = _png(shots_dir / f"{save_states.rom_state_stem(self.rom['path'])}-{stamp}.png")
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def _menu(self, button):
+        with mock.patch.object(captures_module, "show_menu") as shown, \
+                mock.patch.object(game_details_module, "show_menu", shown):
+            button.emit("clicked")
+        return shown.call_args[0][1]
+
+    def test_no_files_no_folder_buttons(self):
+        dialog = self.dialog()
+        self.assertFalse(dialog.states_reveal.get_visible())
+        self.assertFalse(dialog.screenshots_reveal.get_visible())
+        self.assertEqual(dialog.screenshot_tiles, [])
+        self.assertIsNone(dialog.see_all_screenshots)
+
+    def test_the_states_button_selects_every_state_newest_first(self):
+        old, new = self._state(1, 100), self._state(2, 200)
+        dialog = self.dialog()
+        self.assertTrue(dialog.states_reveal.get_visible())
+        with mock.patch.object(self.win, "_reveal_in_file_manager") as reveal:
+            dialog.states_reveal.emit("clicked")
+        reveal.assert_called_once_with([new, old])
+
+    def test_a_state_rows_menu_offers_the_folder_and_delete(self):
+        self._state(1)
+        dialog = self.dialog()
+        entries = self._menu(dialog.state_rows[0].more)
+        labels = [entry[0] for entry in entries if entry is not None]
+        self.assertEqual(labels, [self.win.t("captures.reveal"), self.win.t("captures.delete")])
+
+    def test_screenshots_show_the_newest_and_see_all_lists_them_all(self):
+        for index in range(4):
+            self._shot(stamp=f"26120{index}-100000", mtime=100 + index)
+        dialog = self.dialog()
+        self.assertEqual(len(dialog.screenshot_tiles), 3)
+        self.assertEqual(dialog.see_all_screenshots.get_title(), self.win.t("details.screenshots.see_all", count=4))
+        with mock.patch.object(dialog, "navigation_push") as push:
+            dialog.see_all_screenshots.emit("activated")
+        page = push.call_args[0][0]
+        self.assertEqual(page.get_tag(), "screenshots")
+        self.assertEqual(len(dialog.all_screenshot_tiles), 4)
+        entries = self._menu(dialog.screenshot_tiles[0])
+        self.assertNotIn(self.win.t("captures.details"), [e[0] for e in entries if e is not None])
+
+    def test_no_screenshot_says_how_to_take_one(self):
+        dialog = self.dialog()
+        row = dialog.screenshots_group.get_first_child()
+        self.assertIsNotNone(row)
+        texts = [w.get_title() for w in _descendants(dialog.screenshots_group) if isinstance(w, Adw.ActionRow)]
+        self.assertIn(self.win.t("details.screenshots.empty", hotkey="F8"), texts)
+
+    def test_a_delete_rebuilds_both_groups_and_leaves_the_full_list(self):
+        path = self._shot()
+        dialog = self.dialog()
+        dialog.see_all_screenshots.emit("activated")
+        self.assertEqual(dialog.navigation.get_visible_page().get_tag(), "screenshots")
+        old_states, old_shots = dialog.states_group, dialog.screenshots_group
+        path.unlink()
+        dialog.refresh_captures()
+        self.assertIsNot(dialog.states_group, old_states)
+        self.assertIsNot(dialog.screenshots_group, old_shots)
+        self.assertEqual(dialog.screenshot_tiles, [])
+        self.assertEqual(dialog.navigation.get_visible_page().get_tag(), "details")
+        dialog.refresh_captures()
+        self.assertEqual(dialog.navigation.get_visible_page().get_tag(), "details")
 
 
 @needs_display

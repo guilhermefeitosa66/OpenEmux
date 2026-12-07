@@ -68,6 +68,20 @@ class TheSaveStatePieceTests(unittest.TestCase):
         self.assertEqual(overrides["state_slot"], '"3"')
 
 
+class TheScreenshotPieceTests(unittest.TestCase):
+    """Screenshots in OpenEmux's own tree, named after the game (issue 1133)."""
+
+    def test_screenshots_land_in_the_directory_they_are_given(self):
+        overrides = RetroArchLauncher._screenshot_overrides(Path("/screenshots/SFC"))
+        self.assertIn("/screenshots/SFC", overrides["screenshot_directory"])
+
+    def test_the_users_own_sorting_and_naming_are_overridden(self):
+        overrides = RetroArchLauncher._screenshot_overrides(Path("/screenshots/SFC"))
+        self.assertEqual(overrides["sort_screenshots_by_content_enable"], '"false"')
+        self.assertEqual(overrides["screenshots_in_content_dir"], '"false"')
+        self.assertEqual(overrides["auto_screenshot_filename"], '"true"')
+
+
 class TheWindowPieceTests(unittest.TestCase):
     """RetroArch's own window, healed of what the game window leaked (#469)."""
 

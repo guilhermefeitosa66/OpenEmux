@@ -23,7 +23,7 @@ gi.require_version("Graphene", "1.0")
 from gi.repository import Gdk, GLib, Graphene, Gsk, Gtk
 
 from openemux.core.systems import get_icon_name
-from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, is_collection_scope
+from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, SAVE_STATES_ID, SCREENSHOTS_ID, is_collection_scope
 
 logger = logging.getLogger(__name__)
 
@@ -145,6 +145,10 @@ def scope_icon_name(scope_id):
         return "starred-symbolic"
     if scope_id == RECENT_ID:
         return "document-open-recent-symbolic"
+    if scope_id == SAVE_STATES_ID:
+        return "media-floppy-symbolic"
+    if scope_id == SCREENSHOTS_ID:
+        return "camera-photo-symbolic"
     if is_collection_scope(scope_id):
         return "user-bookmarks-symbolic"
     return None

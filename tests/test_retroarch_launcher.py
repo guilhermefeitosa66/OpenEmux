@@ -108,6 +108,9 @@ class _DummyConfig:
     def get_console_states_dir(self, console):
         return self.base_dir / "states" / console
 
+    def get_console_screenshots_dir(self, console):
+        return self.base_dir / "screenshots" / console
+
 
 
 class RetroArchLauncherTests(unittest.TestCase):
@@ -546,6 +549,20 @@ class RetroArchLauncherTests(unittest.TestCase):
         self.assertIn('savestate_thumbnail_enable = "true"', lines)
         self.assertIn('state_slot = "0"', lines)
 
+    def test_override_owns_the_screenshot_directory(self):
+        # Issue 1133: screenshots land in OpenEmux's per-console tree, which
+        # exists before RetroArch reads its config (it drops a missing one).
+        lines = self._override_lines(None)
+        shot_lines = [line for line in lines if line.startswith('screenshot_directory = "')]
+        self.assertEqual(len(shot_lines), 1)
+        self.assertIn("/screenshots/GBA", shot_lines[0])
+        self.assertIn('auto_screenshot_filename = "true"', lines)
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            cfg = _DummyConfig(base, base / "retroarch", base / f"mgba_libretro{CORE_SUFFIX}")
+            RetroArchLauncher(base, cfg)._write_runtime_override("GBA")
+            self.assertTrue((base / "screenshots" / "GBA").is_dir())
+
     def test_the_users_cfg_is_parsed_again_only_when_it_changed(self):
         # Issue 904: the override note used to parse the whole retroarch.cfg
         # on every launch.
@@ -969,9 +986,12 @@ class RetroArchLauncherTests(unittest.TestCase):
             },
         }
         def _stable(lines):
-            # savestate_directory embeds each run's temp dir; not what this
-            # test compares.
-            return [l for l in lines if not l.startswith("savestate_directory")]
+            # savestate_directory and screenshot_directory embed each run's
+            # temp dir; not what this test compares.
+            return [
+                l for l in lines
+                if not l.startswith(("savestate_directory", "screenshot_directory"))
+            ]
 
         self.assertEqual(
             _stable(self._override_lines(legacy_only)),

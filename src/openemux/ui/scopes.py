@@ -20,6 +20,11 @@ FAVORITES_ID = "__favorites__"
 #: (issue 910). Absent until the first launch, like Favorites until the
 #: first star.
 RECENT_ID = "__recent__"
+#: The "Save States" and "Screenshots" pages (issue 1133): every capture of
+#: every game. Absent until there is one, like Favorites.
+SAVE_STATES_ID = "__states__"
+SCREENSHOTS_ID = "__screenshots__"
+CAPTURE_SCOPES = (SAVE_STATES_ID, SCREENSHOTS_ID)
 #: The onboarding page a library with nothing in it lands on (issue #224).
 LIBRARY_EMPTY_ID = "library-empty"
 #: A collection's sidebar/scope id is this prefix plus its slug.
@@ -34,11 +39,23 @@ def collection_slug(scope):
     return scope[len(COLLECTION_ID_PREFIX):] if is_collection_scope(scope) else None
 
 
+def is_capture_scope(scope):
+    """Whether ``scope`` is one of the two capture pages (issue 1133)."""
+    return scope in CAPTURE_SCOPES
+
+
 def collection_scope(slug):
     return f"{COLLECTION_ID_PREFIX}{slug}"
 
 
-def sidebar_row_ids(consoles, collection_slugs=(), has_favorites=False, has_recent=False):
+def sidebar_row_ids(
+    consoles,
+    collection_slugs=(),
+    has_favorites=False,
+    has_recent=False,
+    has_states=False,
+    has_screenshots=False,
+):
     """The rows the sidebar shows for this library, in order.
 
     With nothing in the library there are none. Every row here is a view
@@ -68,6 +85,10 @@ def sidebar_row_ids(consoles, collection_slugs=(), has_favorites=False, has_rece
         # (issue 910). Only once something was launched.
         *([RECENT_ID] if has_recent else []),
         *([FAVORITES_ID] if has_favorites else []),
+        # Every save state and screenshot (issue 1133): views over the
+        # captures, not the ROMs, so after the views over the library.
+        *([SAVE_STATES_ID] if has_states else []),
+        *([SCREENSHOTS_ID] if has_screenshots else []),
         # Collections sit between Favorites and the consoles: user groupings
         # above the hardware, mixing consoles like All does.
         *[collection_scope(slug) for slug in collection_slugs],
@@ -91,7 +112,13 @@ def default_landing_view(has_favorites=False, has_recent=False):
 
 
 def landing_view(
-    visible_consoles, target_view, collection_slugs=(), has_favorites=False, has_recent=False
+    visible_consoles,
+    target_view,
+    collection_slugs=(),
+    has_favorites=False,
+    has_recent=False,
+    has_states=False,
+    has_screenshots=False,
 ):
     """Which page a rebuilt library lands on.
 
@@ -122,6 +149,12 @@ def landing_view(
         known.add(FAVORITES_ID)
     if has_recent:
         known.add(RECENT_ID)
+    # A capture page stays put across a rescan while its row exists (issue
+    # 1133), the same rule as Favorites.
+    if has_states:
+        known.add(SAVE_STATES_ID)
+    if has_screenshots:
+        known.add(SCREENSHOTS_ID)
     if target_view in known:
         return target_view
     return fallback

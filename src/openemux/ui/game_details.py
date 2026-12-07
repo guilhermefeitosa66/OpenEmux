@@ -33,7 +33,8 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, Gtk, Pango
 
-from openemux.core import rom_naming, save_states
+from openemux.core import rom_naming, save_states, screenshots
+from openemux.core.captures import KIND_SCREENSHOTS
 from openemux.core.game_metadata import display_title, is_rom_hack
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, resolve_local_art
@@ -42,12 +43,16 @@ from openemux.ui.box_art import BoxArt
 from openemux.ui.cheats_dialog import summary as cheats_summary
 from openemux.ui.game_details_artwork import GameDetailsArtwork
 from openemux.ui.game_details_form import GameDetailsForm, RatingStars
+from openemux.ui.captures import attach_menu, capture_tile, hotkey_label, show_menu, stamp, thumbnail_texture
 from openemux.ui.image_files import picture_for_file
 
 logger = logging.getLogger(__name__)
 
 #: A save state's screenshot beside its row.
 THUMBNAIL_SIZE = 64
+#: How many screenshots the Summary shows before "See All" (issue 1133):
+#: as many as fit the clamp's width.
+SCREENSHOT_STRIP = 3
 #: Under this width the tabs move to a bar at the bottom, until the window
 #: has measured the width its tabs really need (issue 1086).
 NARROW_BREAKPOINT = "max-width: 720sp"
@@ -411,6 +416,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         # look for first (issue 1072).
         self.states_group = self._build_states()
         body.append(self.states_group)
+        # The game's screenshots under its states (issue 1133).
+        self.screenshots_group = self._build_screenshots()
+        body.append(self.screenshots_group)
         # RetroAchievements (issue 1026), only while the library shows them.
         self.achievements_group = None
         if self.win.achievements.enabled():
@@ -701,7 +709,13 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         rom = self.rom
         states_dir = self.config.get_console_states_dir(rom["console"])
         found = save_states.list_states(states_dir, rom["path"])
+        self.states = found
         self.state_rows = []
+        # The game's state files, the newest first, selected in the file
+        # manager (issue 1133).
+        newest = sorted(found, key=lambda state: state.mtime, reverse=True)
+        self.states_reveal = self._reveal_button([state.path for state in newest])
+        group.set_header_suffix(self.states_reveal)
         if self.win.has_auto_state(rom):
             auto = Adw.ActionRow(
                 title=self.t("details.states.auto"),
@@ -724,6 +738,13 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             load.set_valign(Gtk.Align.CENTER)
             load.connect("clicked", lambda _b, slot=state.slot: self._on_load_state(slot))
             row.add_suffix(load)
+            more = Gtk.Button.new_from_icon_name("view-more-symbolic")
+            more.add_css_class("flat")
+            more.set_valign(Gtk.Align.CENTER)
+            more.set_tooltip_text(self.t("context.more_options"))
+            more.connect("clicked", lambda button, s=state: show_menu(button, self._state_entries(s)))
+            row.add_suffix(more)
+            row.more = more
             row.set_activatable_widget(load)
             row.slot = state.slot
             group.add(row)
@@ -734,6 +755,104 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
 
     def _on_load_state(self, slot):
         self.leave(lambda: self.win.launch_rom_at_state(self.rom, slot))
+
+    def _state_entries(self, state):
+        """A state row's menu: Load is its own button, so no Play here."""
+        return self.win.capture_actions.state_entries(
+            self.rom, state, with_play=False, with_details=False, parent=self
+        )
+
+    def _reveal_button(self, paths):
+        """The header button that shows ``paths`` in the file manager; hidden with none."""
+        button = Gtk.Button.new_from_icon_name("folder-open-symbolic")
+        button.add_css_class("flat")
+        button.set_valign(Gtk.Align.CENTER)
+        button.set_tooltip_text(self.t("captures.reveal"))
+        button.set_visible(bool(paths))
+        button.connect("clicked", lambda _b: self.win.capture_actions.reveal(paths))
+        return button
+
+    # ----- screenshots (issue 1133) -------------------------------------------
+    def _build_screenshots(self):
+        group = Adw.PreferencesGroup(title=self.t("details.group.screenshots"))
+        rom = self.rom
+        shots_dir = self.config.get_console_screenshots_dir(rom["console"])
+        self.screenshots = screenshots.list_screenshots(shots_dir, rom["path"])
+        self.screenshots_reveal = self._reveal_button([shot.path for shot in self.screenshots])
+        group.set_header_suffix(self.screenshots_reveal)
+        self.screenshot_tiles = []
+        self.see_all_screenshots = None
+        if not self.screenshots:
+            key = hotkey_label(self.config, KIND_SCREENSHOTS, rom["console"])
+            group.add(Adw.ActionRow(title=self.t("details.screenshots.empty", hotkey=key)))
+            return group
+        strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        strip.set_homogeneous(True)
+        strip.set_halign(Gtk.Align.START)
+        for shot in self.screenshots[:SCREENSHOT_STRIP]:
+            tile = self._screenshot_tile(shot)
+            strip.append(tile)
+            self.screenshot_tiles.append(tile)
+        group.add(strip)
+        self.see_all_screenshots = self._action_row(
+            group, "details.screenshots.see_all", "view-grid-symbolic", self._open_all_screenshots
+        )
+        self.see_all_screenshots.set_title(
+            self.t("details.screenshots.see_all", count=len(self.screenshots))
+        )
+        return group
+
+    def _screenshot_entries(self, shot):
+        return self.win.capture_actions.screenshot_entries(self.rom, shot, with_details=False, parent=self)
+
+    def _screenshot_tile(self, shot):
+        tile = capture_tile(thumbnail_texture(shot.path), stamp(shot.mtime))
+        tile.item = shot
+        tile.connect("clicked", lambda button, s=shot: show_menu(button, self._screenshot_entries(s)))
+        attach_menu(tile, lambda s=shot: self._screenshot_entries(s))
+        return tile
+
+    def _open_all_screenshots(self):
+        """Every screenshot of the game, on a page over the details."""
+        flow = Gtk.FlowBox()
+        flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        flow.set_homogeneous(True)
+        flow.set_halign(Gtk.Align.START)
+        flow.set_valign(Gtk.Align.START)
+        flow.set_max_children_per_line(6)
+        flow.set_column_spacing(12)
+        flow.set_row_spacing(12)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(flow, f"set_margin_{side}")(18)
+        self.all_screenshot_tiles = []
+        for shot in self.screenshots:
+            tile = self._screenshot_tile(shot)
+            flow.append(tile)
+            self.all_screenshot_tiles.append(tile)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        scroller.set_child(flow)
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(Adw.HeaderBar())
+        toolbar.set_content(scroller)
+        page = Adw.NavigationPage(title=self.t("details.group.screenshots"), child=toolbar)
+        page.set_tag("screenshots")
+        self.screenshots_page = page
+        self.navigation_push(page)
+        return page
+
+    def refresh_captures(self):
+        """Read the game's states and screenshots again (one was deleted)."""
+        for name, build in (("states_group", self._build_states), ("screenshots_group", self._build_screenshots)):
+            old = getattr(self, name)
+            new = build()
+            self.body.insert_child_after(new, old)
+            self.body.remove(old)
+            setattr(self, name, new)
+        if self.navigation.get_visible_page() is not self.navigation.find_page("details"):
+            # The full list was open: it showed the file that just went.
+            self.navigation.pop_to_tag("details")
 
     def _action_row(self, group, title_key, icon, on_activate):
         row = Adw.ActionRow(title=self.t(title_key), activatable=True)

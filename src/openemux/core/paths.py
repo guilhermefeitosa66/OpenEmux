@@ -48,6 +48,8 @@ STORE_FILENAMES = {
     "input": "input",
     "runtime": "runtime",
     "states": "states",
+    # Screenshots taken in game (issue 1133), one folder per console.
+    "screenshots": "screenshots",
     "bios": "bios",
     "shaders": "shaders.config",
     "cores": "cores.config",

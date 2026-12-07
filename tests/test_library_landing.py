@@ -15,7 +15,10 @@ from openemux.ui.scopes import (
     LIBRARY_EMPTY_ID,
     collection_scope,
     RECENT_ID,
+    SAVE_STATES_ID,
+    SCREENSHOTS_ID,
     default_landing_view,
+    is_capture_scope,
     landing_view,
     sidebar_row_ids,
 )
@@ -302,6 +305,31 @@ class TheRecentlyPlayedRowTests(unittest.TestCase):
     def test_the_page_is_a_destination_only_while_the_row_exists(self):
         self.assertEqual(landing_view(["FC"], RECENT_ID, has_recent=True), RECENT_ID)
         self.assertEqual(landing_view(["FC"], RECENT_ID, has_recent=False), ALL_CONSOLES_ID)
+
+
+
+class CaptureRowsTests(unittest.TestCase):
+    """The "Save States" and "Screenshots" rows (issue 1133)."""
+
+    def test_they_follow_favorites_and_come_before_the_collections(self):
+        self.assertEqual(
+            sidebar_row_ids(["SFC"], ["mine"], has_favorites=True, has_recent=True, has_states=True, has_screenshots=True),
+            [ALL_CONSOLES_ID, RECENT_ID, FAVORITES_ID, SAVE_STATES_ID, SCREENSHOTS_ID, collection_scope("mine"), "SFC"],
+        )
+
+    def test_each_row_only_with_something_in_it(self):
+        self.assertEqual(sidebar_row_ids(["SFC"], has_screenshots=True), [ALL_CONSOLES_ID, SCREENSHOTS_ID, "SFC"])
+        self.assertEqual(sidebar_row_ids([], has_states=True), [])
+
+    def test_a_capture_page_is_a_destination_only_while_its_row_exists(self):
+        self.assertEqual(landing_view(["FC"], SAVE_STATES_ID, has_states=True), SAVE_STATES_ID)
+        self.assertEqual(landing_view(["FC"], SCREENSHOTS_ID, has_screenshots=True), SCREENSHOTS_ID)
+        self.assertEqual(landing_view(["FC"], SCREENSHOTS_ID), ALL_CONSOLES_ID)
+
+    def test_the_capture_scopes(self):
+        self.assertTrue(is_capture_scope(SAVE_STATES_ID))
+        self.assertTrue(is_capture_scope(SCREENSHOTS_ID))
+        self.assertFalse(is_capture_scope(RECENT_ID))
 
 
 if __name__ == "__main__":
