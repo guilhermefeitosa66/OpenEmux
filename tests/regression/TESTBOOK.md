@@ -4427,6 +4427,44 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Restore:** `flatpak override --user --reset io.github.guilhermefeitosa66.OpenEmux` after a real
   run.
 
+### RT-1450 — The keyboard restarts the game on F10, not R
+- **Area:** Input
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Preferences" → "Input", pick any console and "Keyboard", and press "Reset defaults".
+  2. Look at "Restart game".
+- **Expected:** "Restart game" is `F10`, and no other keyboard action uses `F10`. Launched, the game
+  gets `input_reset = "f10"` (issue 1106: `R` sat among the shoulder keys `E`, `D` and `Q`, and
+  RetroArch restarts at once, with no confirmation).
+- **Check:** suite file `tests/test_input_actions.py` (`ResetGameHotkeyTests.test_the_keyboard_default_is_f10`,
+  `KeyboardDefaultsTests`).
+
+### RT-1451 — An existing profile moves from R to F10, and a chosen key stays
+- **Area:** Input
+- **Mode:** AUTO-SUITE
+- **Preconditions:** keyboard input profiles saved by a version before profile version 6.
+- **Steps:**
+  1. Have three consoles whose keyboard "Restart game" is `R` on one, `Backspace` on another and
+     released (no key) on the third; on a fourth, `R` for "Restart game" and `F10` for "Mute".
+  2. Start the new version and open "Preferences" → "Input" for each.
+  3. On the first console, set "Restart game" back to `R` and restart the app.
+- **Expected:** Step 2: the first console shows `F10`; `Backspace` and the released binding stay as
+  they were; the fourth keeps `R` (taking `F10` would make one key do two things). Step 3: `R`
+  stays: the change happens once. Pads are never touched.
+- **Check:** suite file `tests/test_input_profiles.py` (`V6KeyboardDefaultsMigrationTests`).
+
+### RT-1452 — In game, F10 restarts and R does nothing
+- **Area:** Input
+- **Mode:** MANUAL
+- **Preconditions:** a working core and ROM; the console's keyboard profile on its defaults.
+- **Steps:**
+  1. Launch the game with the keyboard and play until something changed on screen.
+  2. Press `R`.
+  3. Press `F10`.
+- **Expected:** Step 2 does nothing. Step 3 restarts the game at once.
+- **Check:** human only.
+
 ## Shaders
 
 ### RT-080 — Shader selection round-trips through the store

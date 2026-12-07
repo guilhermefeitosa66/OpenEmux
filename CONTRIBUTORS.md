@@ -265,6 +265,10 @@ it does not read itself to its SVG loader. The app now decodes each image file i
 GIF and extensionless files render everywhere, and saving in the artwork manager updates an open
 Game details.
 
+Proposed moving the keyboard's default restart key from `R` to `F10` (issue 1106): `R` sits among
+the shoulder keys, and RetroArch restarts the game the moment it is pressed. New profiles start on
+`F10`, and existing ones move from `R` to `F10` unless the user had picked another key.
+
 ## How contributions are credited
 
 - **Reporting an issue counts.** If your report or suggestion leads to a change,
