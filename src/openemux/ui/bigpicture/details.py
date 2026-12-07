@@ -37,8 +37,13 @@ from openemux.ui.bigpicture.widgets import (
     note,
     once,
 )
+from openemux.ui.library_achievements import duration_text
 
 logger = logging.getLogger(__name__)
+
+#: Whether the detail line shows the game's median time to beat when it is
+#: cached (issue 1172). Big Picture never fetches it itself.
+BIG_PICTURE_TIME_TO_BEAT = True
 
 #: The cover, at scale 1.0, in px: the pixbuf is decoded to fit twice this,
 #: so it stays sharp on any screen; the ``bp-details-cover`` rule sizes it
@@ -328,6 +333,12 @@ class GameDetail(Gtk.Box):
         progress = achievements.progress_for(str(rom.get("path", ""))) if achievements is not None else None
         if progress is not None and progress.total:
             parts.append(t("big_picture.details.achievements", unlocked=progress.awarded, total=progress.total))
+        # Its median time to beat when the details already fetched it (issue
+        # 1172): read from the cache, never asked for from here.
+        if achievements is not None and BIG_PICTURE_TIME_TO_BEAT:
+            beat = duration_text(t, achievements.time_to_beat(str(rom.get("path", ""))))
+            if beat:
+                parts.append(t("big_picture.details.time_to_beat", time=beat))
         self.meta_label.set_label(" · ".join(part for part in parts if part))
         favorite = win._is_favorite_rom(rom)
         self.favorite_button.set_icon_name("starred-symbolic" if favorite else "non-starred-symbolic")
