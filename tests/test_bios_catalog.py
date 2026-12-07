@@ -267,6 +267,16 @@ class WhichCoresReadTheBiosFolderTests(unittest.TestCase):
         self.assertFalse(core_reads_bios_folder("SMS", "genesis_plus_gx_libretro.so"))
         self.assertFalse(core_reads_bios_folder("SFC", "snes9x_libretro.so"))
 
+    def test_a_console_with_no_required_file_names_the_cores_of_each_optional_one(self):
+        # An optional entry for every core would move the system folder of
+        # cores that keep data of their own in it (issue 1156).
+        for system_id, data in CONSOLE_BIOS_REQUIREMENTS.items():
+            if data.get("required"):
+                continue
+            for entry in data.get("optional", []):
+                with self.subTest(system=system_id, entry=entry):
+                    self.assertTrue(entry.get("cores"))
+
     def test_a_file_the_core_reads_from_its_own_subfolder_does_not(self):
         self.assertFalse(core_reads_bios_folder("GC", "dolphin_libretro.so"))
 

@@ -15,12 +15,14 @@ block -- the one that heals what the old game window leaked into users'
 assembled file.
 """
 
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from openemux.core import retroarch_command, retroarch_launcher, video_driver
 from openemux.core.retroarch_launcher import RetroArchLauncher
+from openemux.core.platform import cfg_path
 from tests.test_retroarch_launcher import _DummyConfig
 
 from tests.platform_marks import pin_not_macos
@@ -180,17 +182,24 @@ class TheBiosPieceTests(unittest.TestCase):
         launcher, _config = _launcher()
         self.assertEqual(launcher._bios_overrides("PS", None), {})
 
+    def _bios_launcher(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return _launcher(tmp.name)
+
+    def _expected(self, config, console):
+        return {"system_directory": f'"{cfg_path(config.get_console_bios_dir(console))}"'}
+
     def test_a_core_with_a_required_bios_gets_the_console_folder(self):
-        launcher, config = _launcher()
+        launcher, config = self._bios_launcher()
         self.assertEqual(
-            launcher._bios_overrides("PS", "mednafen_psx_libretro.so"),
-            {"system_directory": f'"{config.get_console_bios_dir("PS")}"'},
+            launcher._bios_overrides("PS", "mednafen_psx_libretro.so"), self._expected(config, "PS")
         )
 
     def test_a_core_with_only_optional_bios_gets_the_console_folder_too(self):
         # Issue 1156: the DS firmware and the Master System and Game Gear
         # boot ROMs are optional, and the core only finds them there.
-        launcher, config = _launcher()
+        launcher, config = self._bios_launcher()
         for console, core in (
             ("NDS", "desmume_libretro.so"),
             ("NDS", "melonds_libretro.so"),
@@ -198,10 +207,21 @@ class TheBiosPieceTests(unittest.TestCase):
             ("GG", "gearsystem_libretro.so"),
         ):
             with self.subTest(console=console, core=core):
-                self.assertEqual(
-                    launcher._bios_overrides(console, core),
-                    {"system_directory": f'"{config.get_console_bios_dir(console)}"'},
-                )
+                self.assertEqual(launcher._bios_overrides(console, core), self._expected(config, console))
+
+    def test_the_folder_is_made_when_the_console_has_none_yet(self):
+        # RetroArch drops a system_directory that does not exist.
+        launcher, config = self._bios_launcher()
+        self.assertFalse(config.get_console_bios_dir("NDS").exists())
+        launcher._bios_overrides("NDS", "melonds_libretro.so")
+        self.assertTrue(config.get_console_bios_dir("NDS").is_dir())
+
+    def test_a_folder_that_cannot_be_made_is_still_passed(self):
+        launcher, config = self._bios_launcher()
+        with patch.object(Path, "mkdir", side_effect=PermissionError("read-only")):
+            with self.assertLogs("openemux.core.retroarch_launcher", "WARNING"):
+                overrides = launcher._bios_overrides("NDS", "melonds_libretro.so")
+        self.assertEqual(overrides, self._expected(config, "NDS"))
 
     def test_a_core_the_optional_file_is_not_for_gets_none(self):
         launcher, _config = _launcher()
