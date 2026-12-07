@@ -43,9 +43,10 @@ jobs:
         include:
           # The bundle is made of Homebrew bottles poured for the runner's
           # macOS, so the runner sets the oldest macOS each .dmg runs on.
-          # macos-14 is the oldest Apple Silicon image.
+          # macos-15 is the oldest Apple Silicon image GitHub still offers
+          # (macos-14 is retired: "not supported" before any step runs).
           - arch: arm64
-            runner: macos-14
+            runner: macos-15
           # The only Intel image GitHub still offers (macos-13 is retired), so
           # the Intel .dmg needs macOS 15. Untested by anyone on the project:
           # the release notes say so.

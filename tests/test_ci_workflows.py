@@ -237,9 +237,9 @@ class MacosWorkflowTests(unittest.TestCase):
         build = self.data["jobs"]["build"]
         self.assertFalse(build["strategy"]["fail-fast"])
         legs = {leg["arch"]: leg["runner"] for leg in build["strategy"]["matrix"]["include"]}
-        # macos-14 is the oldest Apple Silicon image; macos-15-intel the only
+        # macos-15 is the oldest Apple Silicon image left; macos-15-intel the only
         # Intel one left. Each sets the oldest macOS its .dmg runs on.
-        self.assertEqual(legs, {"arm64": "macos-14", "x86_64": "macos-15-intel"})
+        self.assertEqual(legs, {"arm64": "macos-15", "x86_64": "macos-15-intel"})
         self.assertEqual(build["runs-on"], "${{ matrix.runner }}")
 
     def test_the_build_checks_out_the_release_tag(self):
