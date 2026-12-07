@@ -707,7 +707,7 @@ class AgentActions:
         options = []
         if core_file:
             chosen = self.config.core_options.get_for_console(console, core_file)
-            for option in options_for_core(core_file):
+            for option in options_for_core(core_file, console):
                 options.append({
                     "key": option.key,
                     "values": option.values,
@@ -780,7 +780,7 @@ class AgentActions:
         console = args["console"]
         core_path = self.win.runtime_manager.retroarch_launcher.resolve_core_path(console)
         core_file = Path(core_path).name if core_path else None
-        option = next((o for o in options_for_core(core_file or "") if o.key == args["key"]), None)
+        option = next((o for o in options_for_core(core_file or "", console) if o.key == args["key"]), None)
         if option is None:
             raise AgentError(f"{console}'s core has no option {args['key']!r}. See get_console_settings.")
         if not option.is_valid(args["value"]):

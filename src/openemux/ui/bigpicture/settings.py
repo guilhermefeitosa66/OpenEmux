@@ -907,14 +907,14 @@ class CoresSection(Section):
         store = self.config.core_options
         for console in self.consoles:
             core_filename = self._resolved_core_for(console)
-            options = core_options.options_for_core(core_filename)
+            options = core_options.options_for_core(core_filename, console)
             if not options:
                 continue
             chosen = store.get_for_console(console, core_filename)
             for option in options:
                 row = Row(
                     self.t(option.label_key), console_title(console), kind=ROW_CHOICE,
-                    value=core_options.value_label(self._option_value(option, chosen)),
+                    value=core_options.value_label(self._option_value(option, chosen), option, self.t),
                     on_activate=lambda console=console, core=core_filename, option=option: self._pick_option(
                         console, core, option
                     ),
@@ -931,14 +931,14 @@ class CoresSection(Section):
         chosen = self.config.core_options.get_for_console(console, core_filename)
         self.page.choose(
             self.rows[f"option:{console}:{option.key}"], self.t(option.label_key),
-            [{"id": value, "label": core_options.value_label(value)} for value in option.values],
+            [{"id": value, "label": core_options.value_label(value, option, self.t)} for value in option.values],
             self._option_value(option, chosen),
             lambda value: self._set_option(console, core_filename, option, value), lead=console_title(console),
         )
 
     def _set_option(self, console, core_filename, option, value):
         self.config.core_options.set_for_console(console, core_filename, option.key, value)
-        self.rows[f"option:{console}:{option.key}"].set_value(core_options.value_label(value))
+        self.rows[f"option:{console}:{option.key}"].set_value(core_options.value_label(value, option, self.t))
 
 
 # -- System ------------------------------------------------------------------------------------

@@ -575,6 +575,10 @@ class RetroArchLauncher:
         )
         if options_path:
             overrides["core_options_path"] = f'"{cfg_path(options_path)}"'
+            # RetroArch reads core_options_path only with its global options
+            # file on; otherwise it reads its own per-core .opt and ignores
+            # ours (issue #1134). Ours already carries that .opt's values.
+            overrides["global_core_options"] = '"true"'
         if netplay is not None:
             # Last, so nothing above can undo a session's privacy settings
             # or give back an action that breaks it (issue 1075).
@@ -1136,6 +1140,11 @@ class RetroArchLauncher:
         Name>.opt``, and the display name is its own lookup -- but every
         option a core owns is prefixed with the core's own name, so the file
         can be recognised by its contents instead.
+
+        Only that per-core file counts. The same folder also holds per-game
+        and per-folder overrides (``Gambatte/Alleyway.opt``), and since
+        ``global_core_options`` makes RetroArch read the file we write, one
+        game's override taken as the base would reach every game.
         """
         prefix = core_options.option_prefix(core_filename)
         if not prefix:
@@ -1148,6 +1157,8 @@ class RetroArchLauncher:
         except OSError:
             return {}
         for candidate in candidates:
+            if candidate.stem != candidate.parent.name:
+                continue
             values = core_options.read_options_file(candidate)
             if any(key.startswith(prefix) for key in values):
                 return values
