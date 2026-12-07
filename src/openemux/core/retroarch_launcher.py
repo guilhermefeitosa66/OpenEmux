@@ -551,6 +551,10 @@ class RetroArchLauncher:
         )
         if options_path:
             overrides["core_options_path"] = f'"{cfg_path(options_path)}"'
+            # RetroArch reads core_options_path only with its global options
+            # file on; otherwise it reads its own per-core .opt and ignores
+            # ours (issue #1134). Ours already carries that .opt's values.
+            overrides["global_core_options"] = '"true"'
         if netplay is not None:
             # Last, so nothing above can undo a session's privacy settings
             # or give back an action that breaks it (issue 1075).

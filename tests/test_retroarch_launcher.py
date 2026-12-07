@@ -1455,6 +1455,18 @@ class CoreOptionsOverrideTests(unittest.TestCase):
             options_path = named[0].split("=", 1)[1].strip().strip('"')
             written = Path(options_path).read_text(encoding="utf-8")
         self.assertIn('beetle_psx_hw_internal_resolution = "4x"', written)
+        # Without it RetroArch reads its per-core .opt instead (issue #1134).
+        self.assertIn('global_core_options = "true"', lines)
+
+    def test_nothing_chosen_leaves_the_global_options_setting_alone(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            launcher = self._launcher(base)
+            override = launcher._write_runtime_override(
+                "PS", core_filename=f"mednafen_psx_hw_libretro{CORE_SUFFIX}"
+            )
+            lines = Path(override).read_text(encoding="utf-8").splitlines()
+        self.assertFalse(any(line.startswith("global_core_options") for line in lines))
 
     def test_a_console_with_a_different_core_gets_nothing(self):
         with TemporaryDirectory() as tmp_dir:
