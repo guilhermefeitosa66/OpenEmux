@@ -124,6 +124,12 @@ DEFAULT_NOTIFICATION_OVERRIDES = {
     "notification_show_fast_forward": '"true"',
 }
 
+#: Consoles whose save states are too large, or whose cores too heavy, for
+#: rewind to stay smooth: RetroArch snapshots the whole state every frame to
+#: rewind, which on these costs frames and memory. Rewind is left as the
+#: user's retroarch.cfg has it there (off unless they turned it on).
+REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "SATURN", "GC", "PSP", "NDS"})
+
 
 def x11_display_available(env=None):
     """Is there an X display RetroArch can be put on (XWayland included)?
@@ -439,6 +445,23 @@ class RetroArchLauncher:
         """
         return {"video_fullscreen": '"true"' if self._start_fullscreen() else '"false"'}
 
+    def _rewind_overrides(self, console):
+        """Turn rewind on, so the rewind hotkey (W by default) does something.
+
+        RetroArch ships with ``rewind_enable`` off, and the hotkey is a dead key
+        until it is on. Not on the heavy consoles (see
+        ``REWIND_HEAVY_SYSTEMS``), and not under RetroAchievements hardcore,
+        which forbids rewinding. Netplay turns it off again for a session: its
+        overrides are written last.
+        """
+        if resolve_system_id(console) in REWIND_HEAVY_SYSTEMS:
+            return {}
+        if retroachievements.hardcore_in_effect(
+            getattr(self.config_manager, "achievements", None)
+        ):
+            return {}
+        return {"rewind_enable": '"true"'}
+
     def _bezel_overlay(self, console, overlay_dir, shader_dir):
         """The bar with the console's bezel under it, or ``None`` (issue #507).
 
@@ -523,6 +546,7 @@ class RetroArchLauncher:
         )
         overrides.update(self._window_overrides())
         overrides.update(self._launch_mode_overrides())
+        overrides.update(self._rewind_overrides(console))
         # The game's controls are drawn by RetroArch itself (issue #469).
         # With a bezel, the bar's pages with it drawn under them (issue #507).
         overrides.update(overlay_bar.runtime_overrides(

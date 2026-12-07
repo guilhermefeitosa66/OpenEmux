@@ -4411,6 +4411,24 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Restore:** `flatpak override --user --reset io.github.guilhermefeitosa66.OpenEmux` after a real
   run.
 
+### RT-1504 — The rewind hotkey rewinds the game
+- **Area:** Input
+- **Mode:** MANUAL
+- **Preconditions:** a Game Boy Advance, SNES or Mega Drive game in the library; RetroAchievements
+  hardcore off; the keyboard profile's "Rewind" still on its default `W`.
+- **Steps:**
+  1. Start the game and play for about ten seconds.
+  2. Hold `W`, then let go.
+  3. Turn on RetroAchievements hardcore in "Preferences", start the same game again and hold `W`.
+  4. Start a Nintendo 64, PlayStation, Saturn, GameCube, PSP or DS game and hold `W`.
+- **Expected:** In step 2 the game runs backwards while `W` is held and carries on from there when
+  it is let go. In step 3 nothing rewinds (hardcore forbids it). In step 4 nothing rewinds either,
+  unless rewind was turned on in RetroArch's own settings: OpenEmux leaves it off on those consoles,
+  where saving a state every frame costs frames. `F10` still restarts the game.
+- **Check:** human only; the launch config is covered by `tests/test_retroarch_launcher.py`
+  (`RewindAtLaunchTests`).
+- **Restore:** turn RetroAchievements hardcore back off if it was off before.
+
 ### RT-1450 — The keyboard restarts the game on F10, not R
 - **Area:** Input
 - **Mode:** AUTO-SUITE
