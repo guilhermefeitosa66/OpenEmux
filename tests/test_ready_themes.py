@@ -23,8 +23,9 @@ from openemux.core.theme import (
 
 
 class ReadyThemeTests(unittest.TestCase):
-    def test_the_five_ids_shared_with_android(self):
-        self.assertEqual(READY_MADE, ("pastel", "dracula", "kitty", "neon", "tokyo-night"))
+    def test_the_ids_android_shares_and_rose_pine(self):
+        self.assertEqual(READY_MADE, ("pastel", "dracula", "kitty", "neon", "tokyo-night",
+                                      "rose-pine", "rose-pine-dawn"))
         self.assertEqual([theme.id for theme in ready_themes.all_themes()], list(READY_MADE))
 
     def test_each_has_its_picture_and_a_valid_base(self):
@@ -59,7 +60,8 @@ class ReadyThemeTests(unittest.TestCase):
         self.assertEqual(names, {
             "pastel": ("Pastel", "light"), "dracula": ("Dracula", "dark"),
             "kitty": ("Kitty", "dark"), "neon": ("Neon", "dark"),
-            "tokyo-night": ("Tokyo Night", "dark"),
+            "tokyo-night": ("Tokyo Night", "dark"), "rose-pine": ("Rosé Pine", "dark"),
+            "rose-pine-dawn": ("Rosé Pine Dawn", "light"),
         })
 
     def test_dracula_sidebar_text_is_the_foreground_not_pink(self):
@@ -68,6 +70,15 @@ class ReadyThemeTests(unittest.TestCase):
         values = ready_themes.get("dracula").values
         self.assertEqual(values["sidebar_text_primary"], values["text_primary"])
         self.assertEqual(values["sidebar_text_primary"], "#f8f8f2")
+    def test_sidebar_text_is_never_brighter_than_the_body_text(self):
+        # The sidebar must not pull the eye away from the library: its text
+        # takes the palette's foreground, and only the accent, the icons and
+        # the selection carry the bright colors.
+        for theme_id in ("rose-pine", "rose-pine-dawn"):
+            theme = ready_themes.get(theme_id)
+            self.assertEqual(theme.values["sidebar_text_primary"], theme.values["text_primary"])
+            self.assertEqual(theme.values["sidebar_text_secondary"],
+                             theme.values["text_secondary"])
 
     def test_contrast_passes_with_the_picture_at_its_default_dim(self):
         with TemporaryDirectory() as cache:
@@ -169,6 +180,7 @@ class ReservedIdTests(unittest.TestCase):
             self.assertEqual(store.get("dracula").name, "Dracula")
             self.assertEqual(store.new_id("Dracula"), "dracula-2")
             self.assertEqual(store.new_id("Tokyo Night"), "tokyo-night-2")
+            self.assertEqual(store.new_id("Rose Pine"), "rose-pine-2")
             self.assertEqual(store.list(), [])
 
     def test_duplicating_one_gives_an_editable_copy_with_its_picture(self):

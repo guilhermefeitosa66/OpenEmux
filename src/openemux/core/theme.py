@@ -32,7 +32,8 @@ THEMES = (THEME_SYSTEM, THEME_LIGHT, THEME_DARK)
 #: three above, with the same ids on Android. Their colors and pictures are in
 #: ``openemux.core.ready_themes``; the ids are reserved here so a user theme
 #: can never take one.
-READY_MADE = ("pastel", "dracula", "kitty", "neon", "tokyo-night")
+READY_MADE = ("pastel", "dracula", "kitty", "neon", "tokyo-night", "rose-pine",
+              "rose-pine-dawn")
 
 DEFAULT_THEME = THEME_SYSTEM
 

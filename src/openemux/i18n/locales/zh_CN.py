@@ -419,6 +419,8 @@ TRANSLATIONS = {
     "theme.ready.kitty": "小猫",
     "theme.ready.neon": "霓虹",
     "theme.ready.tokyo-night": "东京之夜",
+    "theme.ready.rose-pine": "Rosé Pine",
+    "theme.ready.rose-pine-dawn": "Rosé Pine Dawn",
     "header.theme.to_light": "切换到浅色主题",
     "header.theme.to_dark": "切换到深色主题",
     "settings.system.gamepad_nav.title": "用手柄操作界面",

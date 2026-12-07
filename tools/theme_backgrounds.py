@@ -12,7 +12,9 @@ The scenes are the Android app's (``openemux-android``,
 again for a desktop window, which is wide: the same motifs -- Pastel's clouds
 and pastel waves, Dracula's moon, bats and pines, Kitty's cat by a ball of
 yarn, Neon's striped sun and grid, Tokyo Night's skyline -- where a wide
-window shows them.
+window shows them. Rosé Pine was drawn for the desktop first: plants -- ferns,
+broad leaves, buds and a pine or two -- in the bottom corners under a dusk sky;
+Rosé Pine Dawn is the same scene in the morning's pale light.
 
 One SVG fits every window shape
 -------------------------------
@@ -31,14 +33,14 @@ anchored to an edge or a corner:
 * what runs the width of the window (ground, hills, a skyline, stars) is
   drawn from :data:`SPAN_LEFT` to :data:`SPAN_RIGHT`, well past the box, in a
   centered layer: a 32:9 window sees it all the way to its edges;
-* a subject (Kitty's cat, Dracula's moon) sits in the corner layer it
+* a subject (Kitty's cat, Dracula's moon, Rosé Pine's plants) sits in the corner layer it
   belongs to, inside the box, so it is never cut off and never drifts to the
   middle of a wide window.
 
 At 16:10 the result is exactly the box; wider, the scene grows sideways;
 taller, the sky grows upward.
 
-    PYTHONPATH=src python3 tools/theme_backgrounds.py
+    PYTHONPATH=src python3 tools/theme_backgrounds.py [<id> ...]
 
 Run it again after changing a drawing; the output is deterministic (seeded).
 """
@@ -383,12 +385,202 @@ def tokyo_night():
     ], defs)
 
 
+def _quad(p0, p1, p2, t):
+    """The point at ``t`` on a quadratic curve, and the angle of its tangent there."""
+    x = (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0]
+    y = (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1]
+    dx = 2 * (1 - t) * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0])
+    dy = 2 * (1 - t) * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1])
+    return x, y, math.degrees(math.atan2(dy, dx))
+
+
+def _leaf(length, width):
+    """A pointed leaf along +x from the origin."""
+    return (f"M0 0 Q{length * 0.45:.0f} {-width:.0f} {length:.0f} 0 "
+            f"Q{length * 0.45:.0f} {width:.0f} 0 0Z")
+
+
+def _fern(base, bend, tip, color, leaflet, opacity=1.0):
+    """A frond: a curved stem with paired leaflets shrinking toward the tip."""
+    out = [f'<g opacity="{opacity:.2f}">',
+           f'<path d="M{base[0]} {base[1]} Q{bend[0]} {bend[1]} {tip[0]} {tip[1]}" '
+           f'stroke="{color}" stroke-width="3" fill="none"/>']
+    steps = 16
+    for i in range(1, steps):
+        t = i / steps
+        x, y, angle = _quad(base, bend, tip, t)
+        size = leaflet * (1 - t * 0.75)
+        for side in (-62, 62):
+            out.append(f'<path transform="translate({x:.0f} {y:.0f}) rotate({angle + side:.0f})" '
+                       f'd="{_leaf(size, size * 0.3)}" fill="{color}"/>')
+    out.append("</g>")
+    return "".join(out)
+
+
+def _broad_leaf(clip, x, y, angle, length, color, vein, notch):
+    """A broad leaf on a stalk, notched at the edges: the monstera's mood, our own outline.
+
+    ``clip`` names the clip path that keeps the notches inside the leaf, so
+    it must be unique in the document.
+    """
+    width = length * 0.42
+    tip = length * 1.1
+    notches = []
+    for i in range(1, 5):
+        at = tip * (0.2 + i * 0.14)
+        # How wide the leaf is there, so each notch starts past the edge.
+        t = at / tip
+        edge = 2 * width * t * (1 - t) * 1.1
+        for side in (-1, 1):
+            notches.append(f"M{at + length * 0.06:.0f} {side * edge * 1.3:.0f} "
+                           f"L{at:.0f} {side * edge * 0.45:.0f}")
+    return (
+        f'<g transform="translate({x:.0f} {y:.0f}) rotate({angle:.0f})">'
+        f'<clipPath id="{clip}"><path d="{_leaf(tip, width)}"/></clipPath>'
+        f'<path d="{_leaf(tip, width)}" fill="{color}"/>'
+        f'<path d="M0 0 L{length:.0f} 0" stroke="{vein}" stroke-width="2.5" opacity="0.7"/>'
+        f'<path d="{" ".join(notches)}" stroke="{notch}" stroke-width="7" '
+        f'stroke-linecap="round" clip-path="url(#{clip})"/></g>'
+    )
+
+
+def _stem(base, bend, tip, color, leaf_color, leaves, size):
+    """A leafy stem: small leaves alternating up a curved stalk."""
+    out = [f'<path d="M{base[0]} {base[1]} Q{bend[0]} {bend[1]} {tip[0]} {tip[1]}" '
+           f'stroke="{color}" stroke-width="3" fill="none"/>']
+    for i in range(1, leaves + 1):
+        x, y, angle = _quad(base, bend, tip, i / (leaves + 1))
+        side = -50 if i % 2 else 50
+        out.append(f'<path transform="translate({x:.0f} {y:.0f}) rotate({angle + side:.0f})" '
+                   f'd="{_leaf(size, size * 0.35)}" fill="{leaf_color}"/>')
+    return "".join(out)
+
+
+def _bud(x, y, height, color, stalk, lean=0):
+    return (f'<path d="M{x} {y} Q{x + lean / 2} {y - height / 2} {x + lean} {y - height}" '
+            f'stroke="{stalk}" stroke-width="2.5" fill="none"/>'
+            f'<ellipse cx="{x + lean}" cy="{y - height - 6}" rx="6" ry="9" fill="{color}"/>')
+
+
+def _pine(x, base, height, color):
+    tiers = []
+    for t in range(4):
+        top = base - height + t * height / 5
+        spread = height * (0.12 + t * 0.06)
+        tiers.append(f"M{x - spread:.0f} {top + height / 3.2:.0f} L{x} {top:.0f} "
+                     f"L{x + spread:.0f} {top + height / 3.2:.0f}Z")
+    return f'<path d="{" ".join(tiers)}" fill="{color}"/>'
+
+
+def botanical(rng, c, prefix):
+    """Rosé Pine's scene, in the palette ``c``: the layers and their defs.
+
+    The sky is a gradient that stretches; a soft glow, the ground and a few
+    sprouts run the whole span along the bottom; the plants grow in the two
+    bottom corners, standing on the ground line, so the middle of the
+    window stays clear for the covers. ``prefix`` keeps the
+    ids of one variant apart from another's.
+    """
+    rose, gold = c["glow"]
+    strength = c["glow_strength"]
+    # Clear at the top, warming to rose and then gold at the horizon (the
+    # ground line, 73% of the way down the band).
+    defs = gradient(f"{prefix}sky", c["sky"]) + (
+        f'<linearGradient id="{prefix}glow" x1="0" y1="0" x2="0" y2="1">'
+        f'<stop offset="0" stop-color="{rose}" stop-opacity="0"/>'
+        f'<stop offset="0.45" stop-color="{rose}" stop-opacity="{strength * 0.6:.2f}"/>'
+        f'<stop offset="0.73" stop-color="{gold}" stop-opacity="{strength:.2f}"/>'
+        f'<stop offset="1" stop-color="{gold}" stop-opacity="0"/></linearGradient>'
+    )
+    span = SPAN_RIGHT - SPAN_LEFT
+    glow = f'<rect x="{SPAN_LEFT}" y="560" width="{span}" height="440" fill="url(#{prefix}glow)"/>'
+    ground_line = (880, 14, 2400)
+    ground = (f'<g opacity="0.5">{wave(ground_line[0] - 2, *ground_line[1:], c["rim"])}</g>'
+              + wave(*ground_line, c["ground"]))
+    sprouts = []
+    for _ in range(wide(10)):
+        x = rng.uniform(SPAN_LEFT, SPAN_RIGHT)
+        if 300 < x < 1300:
+            continue  # the middle stays clear
+        y = wave_y(x, *ground_line) + 6
+        h = rng.uniform(10, 22)
+        sprouts.append(f"M{x:.0f} {y:.0f} q-3 {-h / 2:.0f} -8 {-h:.0f} "
+                       f"M{x:.0f} {y:.0f} q3 {-h / 2:.0f} 8 {-h:.0f}")
+    sprout_path = (f'<path d="{" ".join(sprouts)}" stroke="{c["pine"]}" stroke-width="2" '
+                   'fill="none"/>')
+
+    def leaf(name, *args):
+        return _broad_leaf(f"{prefix}{name}", *args, c["vein"], c["notch"])
+
+    left = "".join([
+        _pine(70, 880, 330, c["far_pine"]),
+        _pine(150, 885, 230, c["near_pine"]),
+        _fern((40, 900), (60, 640), (250, 470), c["pine"], 46),
+        _fern((120, 900), (140, 720), (330, 620), c["foam"], 34, 0.85),
+        leaf("l1", 20, 860, -48, 230, c["pine"]),
+        leaf("l2", 150, 890, -28, 190, c["deep"]),
+        _stem((260, 895), (250, 760), (340, 690), c["pine"], c["rose"], 7, 34),
+        _fern((10, 880), (0, 700), (90, 560), c["frond"], 26, 0.55),
+        _bud(300, 895, 70, c["rose"], c["pine"], 8), _bud(345, 897, 48, c["gold"], c["pine"], -6),
+        _bud(390, 898, 30, c["iris"], c["pine"], 4),
+    ])
+    right = "".join([
+        _pine(90, 870, 380, c["far_pine"]),
+        _pine(185, 880, 260, c["near_pine"]),
+        leaf("r1", 10, 880, -40, 260, c["deep"]),
+        _fern((60, 890), (40, 620), (220, 440), c["foam"], 44, 0.8),
+        _stem((170, 890), (150, 740), (260, 640), c["pine"], c["foam"], 8, 32),
+        _fern((140, 895), (200, 760), (360, 700), c["pine"], 30),
+        leaf("r2", 120, 892, -18, 160, c["pine"]),
+        _fern((30, 875), (110, 690), (150, 540), c["frond"], 24, 0.5),
+        _bud(280, 893, 60, c["rose"], c["pine"], -6), _bud(320, 895, 38, c["iris"], c["pine"], 5),
+        _bud(360, 896, 26, c["gold"], c["pine"]),
+    ])
+    layers = [
+        (BOTTOM, glow + ground + sprout_path),
+        (BOTTOM_LEFT, left),
+        # Drawn as the left one is, then mirrored onto the right edge of the box.
+        (BOTTOM_RIGHT, f'<g transform="translate({WIDTH} 0) scale(-1 1)">{right}</g>'),
+    ]
+    if c.get("stars"):
+        layers.insert(0, (TOP, stars(rng, 50, c["stars"], 0, 380, opacity=(0.2, 0.6))))
+    return f"url(#{prefix}sky)", layers, defs
+
+
+def rose_pine():
+    sky, layers, defs = botanical(random.Random(6), {
+        "sky": [(0, "#191724"), (0.45, "#1F1D2E"), (0.72, "#2A2539"), (0.86, "#3A2F44"),
+                (1, "#3A2F44")],
+        "glow": ("#EBBCBA", "#F6C177"), "glow_strength": 0.22,
+        "stars": "#E0DEF4", "ground": "#15131F", "rim": "#31748F",
+        "pine": "#31748F", "deep": "#286479", "foam": "#9CCFD8", "rose": "#EBBCBA",
+        "gold": "#F6C177", "iris": "#C4A7E7", "frond": "#E0DEF4",
+        "far_pine": "#1F2D3D", "near_pine": "#22384A", "vein": "#9CCFD8", "notch": "#1F1D2E",
+    }, "rp-")
+    return svg(sky, layers, defs)
+
+
+def rose_pine_dawn():
+    sky, layers, defs = botanical(random.Random(7), {
+        "sky": [(0, "#FAF4ED"), (0.5, "#F7F0EA"), (0.75, "#F4E6DF"), (0.88, "#F2DFD6"),
+                (1, "#F2DFD6")],
+        "glow": ("#D7827E", "#EA9D34"), "glow_strength": 0.18,
+        "ground": "#E9DED6", "rim": "#286983",
+        "pine": "#286983", "deep": "#1F5A70", "foam": "#56949F", "rose": "#D7827E",
+        "gold": "#EA9D34", "iris": "#907AA9", "frond": "#575279",
+        "far_pine": "#DFDAD9", "near_pine": "#CECACD", "vein": "#FAF4ED", "notch": "#F4E6DF",
+    }, "rpd-")
+    return svg(sky, layers, defs)
+
+
 DRAWINGS = {
     "pastel": pastel,
     "dracula": dracula,
     "kitty": kitty,
     "neon": neon,
     "tokyo-night": tokyo_night,
+    "rose-pine": rose_pine,
+    "rose-pine-dawn": rose_pine_dawn,
 }
 
 
@@ -402,8 +594,11 @@ def render(svg_path, png_path):
     surface.write_to_png(str(png_path))
 
 
-def main():
+def main(argv=()):
+    """Draw every theme, or only the ids named on the command line."""
     for theme_id, draw in DRAWINGS.items():
+        if argv and theme_id not in argv:
+            continue
         folder = OUT / theme_id
         (folder / "images").mkdir(parents=True, exist_ok=True)
         source = folder / "library.svg"
@@ -415,4 +610,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

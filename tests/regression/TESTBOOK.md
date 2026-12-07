@@ -20132,7 +20132,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
   2. Pick "Light", then "Dark", then "System"; `make devbox-shot OUT=$SCRATCH/RT-1238.png WIN=1`
      after each.
 - **Expected:** 1: the list reads "System", "Light", "Dark", then the ready-made "Pastel",
-  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), and nothing else; while "System" is
+  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), "Rosé Pine", "Rosé Pine Dawn", and nothing else; while "System" is
   picked, a "Light theme" and a "Dark theme" row follow it (RT-1430); the "Themes"
   cards (a card for every theme, see RT-1397), a "New Theme…" row and an "Import Theme…" row sit under it. 2: the app paints light, dark, then the desktop's appearance, as before; with any
   of the three picked there is no edit (pencil) button and no "More Theme Actions" (⋮) menu beside
@@ -20476,9 +20476,10 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Preconditions:** none.
 - **Steps:**
   1. "Settings" ▸ "System" ▸ "Interface": look at the "Themes" cards.
-  2. Click each card in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night".
+  2. Click each card in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night", "Rosé Pine",
+     "Rosé Pine Dawn".
   3. With "Kitty" picked, quit and start the app again; open Big Picture.
-- **Expected:** 1: after the "System", "Light" and "Dark" cards (RT-1397), five cards, each a
+- **Expected:** 1: after the "System", "Light" and "Dark" cards (RT-1397), seven cards, each a
   small drawing of the app in that theme with its picture.
   2: each click applies the theme at once (colors and its background picture; Kitty's cat sits by
   a ball of yarn in the library's lower right), the card in use is outlined and "Theme" names it; no contrast
@@ -20487,6 +20488,43 @@ import replaced. Save states are not part of it. The runner has no Android devic
   Big Picture follows it.
 - **Check:** human only (`tests/test_ready_themes.py` holds the contrast and Dracula's sidebar text; `tests/test_theme_picker_share.py`
   `ReadyMadeTests` the cards).
+
+### RT-1469 — Rosé Pine: plants under a dusk sky, and a sidebar as calm as the library
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`), on the synthetic library.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Rosé Pine" card; close Settings.
+  2. With the sidebar visible, `make devbox-shot OUT=$SCRATCH/RT-1469.png WIN=1`.
+  3. Open a console's game menu (right-click a cover) and the main menu.
+- **Expected:** 1: the window turns a deep violet-black; behind the library, a dusk sky warming to
+  a soft rose glow at the horizon, with ferns, broad leaves, buds and pines in the two bottom
+  corners and the middle left clear for the covers. 2: the sidebar is a shade darker than the library; its
+  console names are the same off-white as the library's text and its counts and headings a muted
+  lavender, never a bright color; only the selected console's row, the icons (rose) and the accent
+  (iris) stand out. 3: the menus sit on a slightly lighter violet with readable text.
+- **Check:** suite file `tests/test_ready_themes.py` (contrast, picture,
+  `test_sidebar_text_is_never_brighter_than_the_body_text`); the screenshot for a human look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1470 — Rosé Pine Dawn: the same plants in a pale morning light
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`), on the synthetic library.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Rosé Pine Dawn" card; close Settings.
+  2. With the sidebar visible, `make devbox-shot OUT=$SCRATCH/RT-1470.png WIN=1`.
+  3. `make devbox-res RES=520x900`, then back to `RES=1600x1000`.
+- **Expected:** 1: the window turns a warm off-white; behind the library, a pale sky warming to a
+  soft rose and gold at the horizon, with ferns, broad leaves, buds and faint pines in the two
+  bottom corners and the middle clear. 2: the sidebar is a shade darker than the library; its
+  console names are the same dark violet-grey as the library's text, its counts a lighter grey;
+  the accent and the buttons are a deep teal, the icons a muted rose. Every text reads clearly.
+  3: the light look stays (it is a light theme), and the plants keep to the corners at both sizes.
+- **Check:** suite file `tests/test_ready_themes.py` (contrast at every window shape, the scene
+  reaching both sides, `test_sidebar_text_is_never_brighter_than_the_body_text`); the screenshot
+  for a human look.
+- **Restore:** pick the theme that was in use before step 1.
 
 ### RT-1397 — Every theme has a card; the person's own sit under a separator
 - **Area:** Custom themes
@@ -22380,7 +22418,8 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
   `theme.yaml` has no `row_alt_bg` (any theme made before issue 1059, or one with that line deleted).
 - **Steps:**
   1. Pick "Light", then "Dark".
-  2. Pick each ready theme in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night".
+  2. Pick each ready theme in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night",
+     "Rosé Pine", "Rosé Pine Dawn".
   3. Pick the custom theme without the key.
 - **Expected:** 1: a subtle stripe on both, the text equally readable on striped and plain rows. 2:
   on each, the stripe is visible and subtle, the background picture still shows through the striped

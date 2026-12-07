@@ -421,6 +421,8 @@ TRANSLATIONS = {
     "theme.ready.kitty": "பூனைக்குட்டி",
     "theme.ready.neon": "நியான்",
     "theme.ready.tokyo-night": "Tokyo Night",
+    "theme.ready.rose-pine": "Rosé Pine",
+    "theme.ready.rose-pine-dawn": "Rosé Pine Dawn",
     "header.theme.to_light": "வெளிர் தீமுக்கு மாறு",
     "header.theme.to_dark": "கரும் தீமுக்கு மாறு",
     "settings.system.gamepad_nav.title": "கேம்பேடு மூலம் இடைமுகத்தைக் கட்டுப்படுத்து",
