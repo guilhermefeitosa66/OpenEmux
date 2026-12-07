@@ -61,9 +61,21 @@ def _entries(directory):
         return []
 
 
+def _is_dir(path):
+    """``path.is_dir()``, False when it cannot be checked.
+
+    Before Python 3.13, Path.is_dir() raises any OSError other than "no such
+    file" (a permission error, a file removed mid-scan) instead of answering.
+    """
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
 def _scan_dirs(directory):
     """The console directory and each per-core subdirectory under it."""
-    return [directory] + [entry for entry in _entries(directory) if entry.is_dir()]
+    return [directory] + [entry for entry in _entries(directory) if _is_dir(entry)]
 
 
 def list_states(states_dir, rom_path):
@@ -232,7 +244,7 @@ def list_console_states(states_dir, include_auto=False):
     :func:`list_states`.
     """
     directory = Path(states_dir)
-    if not directory.is_dir():
+    if not _is_dir(directory):
         return {}
     found = {}
     for scan_dir in _scan_dirs(directory):
