@@ -220,6 +220,9 @@ CONSOLE_GAMEPLAY_ACTIONS = {
     "A7800": _gameplay("a", "b", "x"),
     # FreeIntv's third action button is on Y.
     "INTV": _gameplay("a", "b", "y"),
+    # FinalBurn Neo: up to six buttons on Y, X, L, B, A and R (its "Classic"
+    # layout: punches on Y X L, kicks on B A R), Coin on Select (issue 1142).
+    "ARCADE": GAMEPLAY_ACTIONS_4BTN_SHOULDER,
 }
 
 DEFAULT_KEYBOARD_BINDINGS = {

@@ -456,6 +456,42 @@ class TheBiosDialogTests(_SessionCase):
 
 
 @needs_display
+class TheOptInCoreDialogTests(_SessionCase):
+    """Issue 1142: FinalBurn Neo is never fetched unasked; the launch says where it is."""
+
+    def _ask(self):
+        self.core_state = "opt_in"
+        rom = dict(self.rom(), console="ARCADE")
+        with self.caught_dialog() as caught:
+            self.session.launch(rom)
+        self.assertEqual(self.runtime.launched, [])
+        self.assertEqual(self.toasts, [])
+        self.assertEqual(len(caught), 1)
+        return caught[0]
+
+    def test_the_dialog_names_the_core_and_its_license(self):
+        dialog = self._ask()
+        self.assertEqual(dialog.get_heading(), self.said("opt_in_core.dialog.heading", core="FinalBurn Neo"))
+        self.assertEqual(
+            dialog.get_body(),
+            self.said("opt_in_core.dialog.body", console="Arcade", core="FinalBurn Neo"),
+        )
+
+    def test_open_takes_the_user_to_the_cores_page(self):
+        dialog = self._ask()
+        with mock.patch.object(self.win, "open_cores_settings") as open_cores:
+            dialog.emit("response", "open")
+        open_cores.assert_called_once_with()
+
+    def test_cancel_does_nothing(self):
+        dialog = self._ask()
+        with mock.patch.object(self.win, "open_cores_settings") as open_cores:
+            dialog.emit("response", "cancel")
+        open_cores.assert_not_called()
+        self.assertEqual(self.runtime.launched, [])
+
+
+@needs_display
 class LaunchingAtASaveStateTests(_SessionCase):
     def test_the_slot_is_seeded_and_the_state_loaded_once_the_game_is_up(self):
         rom = self.rom()

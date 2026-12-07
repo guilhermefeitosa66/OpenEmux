@@ -15,6 +15,7 @@ import logging
 from pathlib import Path
 
 from openemux.core import artwork_sources, cartridge_render, save_states, screenshots
+from openemux.core.arcade import is_arcade
 from openemux.core.file_trash import move_to_trash
 from openemux.core.archives import (
     archive_entries,
@@ -123,6 +124,16 @@ def _rename_sibling_saves(old_path, new_path, console):
     return moved
 
 
+def can_rename(rom):
+    """Whether the game's file may be renamed at all.
+
+    Not an arcade set (issue 1142): FinalBurn Neo opens it by its exact set
+    name, so ``sf2.zip`` under any other name is a game that no longer starts.
+    Its title can still change, since that is stored apart from the file.
+    """
+    return not is_arcade(rom.get("console"))
+
+
 def rename_rom(roms_dir, rom, new_name, cache_dir=None, states_dir=None, screenshots_dir=None):
     """Rename a ROM and everything keyed on its name.
 
@@ -136,6 +147,8 @@ def rename_rom(roms_dir, rom, new_name, cache_dir=None, states_dir=None, screens
     everything keyed on the display name deliberately stays put; only the
     container file and its stem-keyed companions move.
     """
+    if not can_rename(rom):
+        raise RomActionError("an arcade set keeps its name: FinalBurn Neo opens it by that name")
     new_name = sanitize_rom_name(new_name)
     console = rom["console"]
     old_name = rom["name"]

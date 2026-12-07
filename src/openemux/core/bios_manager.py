@@ -1,6 +1,7 @@
 import logging
 from pathlib import Path
 
+from openemux.core.arcade import is_arcade
 from openemux.core.bios_catalog import (
     get_console_bios_union,
     get_required_for_core,
@@ -72,6 +73,15 @@ def scan_console_bios_status(config_manager, console):
     union = get_console_bios_union(system_id)
     required = [_evaluate_entry(entry, bios_dir) for entry in union.get("required", [])]
     optional = [_evaluate_entry(entry, bios_dir) for entry in union.get("optional", [])]
+    if is_arcade(system_id):
+        # FinalBurn Neo also finds a BIOS set next to the games, which is
+        # where importing one puts it (issue 1142).
+        games_dir = Path(bios_dir).parent
+        for index, entry in enumerate(union.get("optional", [])):
+            if not optional[index]["present"]:
+                beside_games = _evaluate_entry(entry, games_dir)
+                if beside_games["present"]:
+                    optional[index] = beside_games
     return {
         "console": system_id,
         "display_name": get_system_display_name(system_id),

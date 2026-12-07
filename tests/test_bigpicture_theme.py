@@ -18,11 +18,12 @@ from openemux.ui.bigpicture import theme
 
 #: ``stylesheet(scale)`` before issue 1012, frozen: a sheet with no theme
 #: must stay byte for byte what it was.
+# Updated for issue 1142: the Arcade shelf color is the one added rule.
 FROZEN = {
-    0.6: "f452ea4e830cb6ce5d372c55a81a7c450945e549afa640fbeaf7098893f9f0f9",
-    1.0: "ec49dbeebda35bef56d745ea550269d849f682fd3f35c6f865f7ce15d72a466d",
-    1.333: "ac3e1ba4014e369ca75207f598d9a347b21bcbc14e9d43e89c9c6718ae3f4c11",
-    2.2: "482b2f3d5ce998bd31119e016da171628cdcae3879e8ea65671e9b7c1180bc60",
+    0.6: "58d7585ae4242e0d00492b927fe633bbd4f85a80180af935286175627204baa4",
+    1.0: "36899c618d9126474c66aed189b6923d426e69a9aa98aa2958b1c266ecf1b749",
+    1.333: "f048bca2452f54dbd8ab12aefc1f68c2771ee77af8380a210cca31062711dcf6",
+    2.2: "1c5490c2631b993556dfd35a7114fa214f2419099c5dc88e667b52d242def66c",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST

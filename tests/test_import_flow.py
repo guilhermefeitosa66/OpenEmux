@@ -37,13 +37,14 @@ def _local_path(path):
     return Gio.File.new_for_path(path).get_path()
 
 
-def _summary(imported=(), skipped=(), unknown=(), errors=(), extracted=()):
+def _summary(imported=(), skipped=(), unknown=(), errors=(), extracted=(), kept=()):
     return {
         "imported": list(imported),
         "skipped": list(skipped),
         "unknown": list(unknown),
         "errors": list(errors),
         "extracted": list(extracted),
+        "kept": list(kept),
     }
 
 
@@ -359,6 +360,15 @@ class WhenTheImportFinishesTests(_ImportCase):
         self.assertTrue(
             any(self.said("import.extracted", count=1) in text for text in self.toasts)
         )
+
+    def test_an_arcade_set_left_out_for_its_taken_name_is_said(self):
+        # Issue 1142: an arcade set is never renamed to fit in beside another.
+        self.finish(_summary(imported=["/roms/ARCADE/mslug.zip"], kept=["/tmp/sf2.zip"]))
+        self.assertTrue(any(self.said("import.kept", count=1) in text for text in self.toasts))
+
+    def test_an_import_of_only_taken_arcade_names_says_just_that(self):
+        self.finish(_summary(kept=["/tmp/sf2.zip"]))
+        self.assertEqual(self.toasts, [self.said("import.kept", count=1)])
 
     def test_an_import_that_brought_nothing_in_says_which_files_failed(self):
         self.finish(_summary(unknown=["/tmp/x.bin"], errors=["/tmp/y.bin"]))

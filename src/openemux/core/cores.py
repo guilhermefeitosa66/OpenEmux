@@ -39,7 +39,10 @@ from openemux.core.systems import (
     SYSTEM_IDS,
     curated_core_filenames,
     get_runtime_core_candidates,
+    get_opt_in_core_candidates,
     get_thumbnail_system,
+    is_opt_in_core,
+    opt_in_core_name,
 )
 
 logger = logging.getLogger(__name__)
@@ -159,7 +162,9 @@ def pickable_core_filenames(info_dirs):
             seen.add(info_path.stem)
             fields = parse_core_info(info_path)
             databases = {db.strip() for db in fields.get("database", "").split("|") if db.strip()}
-            if databases & systems:
+            if databases & systems and not is_opt_in_core(info_path.stem + CORE_SUFFIX):
+                # An opt-in core claims its system too, and is still only ever
+                # fetched by the user (issue 1142).
                 wanted.add(info_path.stem + CORE_SUFFIX)
     return sorted(wanted)
 
@@ -321,6 +326,8 @@ class CoreCatalog:
             return core.display_name
         if extra_core_name(core_filename):
             return extra_core_name(core_filename)
+        if opt_in_core_name(core_filename):
+            return opt_in_core_name(core_filename)
         return humanize_core_filename(core_filename) if core_filename else ""
 
     def identity_for(self, core_filename):
@@ -392,14 +399,22 @@ class CoreCatalog:
         if not self.offer_downloads:
             return []
         installed = self.installed()
+        offered = [
+            (filename, extra_core_name(filename)) for filename in extra_cores_for_console(console)
+        ]
+        # A core the user fetches on purpose from the buildbot (issue 1142).
+        offered += [
+            (filename, opt_in_core_name(filename))
+            for filename in get_opt_in_core_candidates(console)
+        ]
         return [
             CoreInfo(
                 filename=filename,
                 path="",
-                display_name=self.downloadable_label(extra_core_name(filename)),
+                display_name=self.downloadable_label(name),
                 installed=False,
             )
-            for filename in extra_cores_for_console(console)
+            for filename, name in offered
             if filename not in installed
         ]
 

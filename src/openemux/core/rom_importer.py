@@ -18,6 +18,7 @@ from openemux.core.archives import (
     is_archive,
     loads_archives_natively,
 )
+from openemux.core.arcade import ARCADE, is_arcade, is_bios_set, is_known_set
 from openemux.core.dir_walk import walk_files
 from openemux.core.systems import SYSTEM_IDS, get_supported_extensions
 
@@ -73,7 +74,14 @@ def detect_console(path):
 
 
 def _detect_console_from_archive(path):
-    """Resolve the console of a zip from the ROM files it contains."""
+    """Resolve the console of a zip from the ROM files it contains.
+
+    An arcade set (issue 1142) is a zip named after the set, holding chip
+    dumps whose ``.bin`` and ``.rom`` names would point at a dozen consoles:
+    a zip whose name is a known set, or a BIOS set, is Arcade. Unless it holds
+    exactly one file a console claims by its own extension -- ``tetris`` is
+    an arcade set and also what a zipped Game Boy ``tetris.gb`` is called.
+    """
     try:
         with zipfile.ZipFile(path) as archive:
             names = [info.filename for info in archive.infolist() if not info.is_dir()]
@@ -84,9 +92,20 @@ def _detect_console_from_archive(path):
     candidates = []
     for name in names:
         for system_id in EXTENSION_TO_SYSTEMS.get(Path(name).suffix.lower(), []):
-            if system_id not in candidates:
+            if system_id != ARCADE and system_id not in candidates:
                 candidates.append(system_id)
+    if (is_known_set(path) or is_bios_set(path)) and not _one_console_rom(names):
+        return [ARCADE]
     return candidates
+
+
+def _one_console_rom(names):
+    """Whether a zip's entries are a single ROM one console claims by extension."""
+    files = [name for name in names if not Path(name).name.startswith((".", "__MACOSX"))]
+    if len(files) != 1:
+        return False
+    owners = [c for c in EXTENSION_TO_SYSTEMS.get(Path(files[0]).suffix.lower(), []) if c != ARCADE]
+    return len(owners) == 1
 
 
 def _is_importable(path):
@@ -198,7 +217,8 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
     ``forced_console`` overrides detection entirely and sends every file to that
     console -- the UI uses it when the user picked a target explicitly.
 
-    Returns ``{"imported": [...], "skipped": [...], "unknown": [...], "errors": [...]}``.
+    Returns ``{"imported": [...], "skipped": [...], "unknown": [...], "errors": [...],
+    "extracted": [...], "kept": [...]}``.
     """
     mode = normalize_import_mode(mode or (IMPORT_MOVE if move else IMPORT_COPY))
     roms_dir = Path(roms_dir)
@@ -210,11 +230,15 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
     # "extracted" lists the archives that had to be unpacked because the target
     # console's core cannot read a ROM out of a zip; the UI surfaces this so the
     # behavior difference between consoles is visible rather than surprising.
-    result = {"imported": [], "skipped": [], "unknown": [], "errors": [], "extracted": []}
+    # "kept" lists the arcade sets left out because a different file of the
+    # same name is already there: an arcade set cannot be renamed (issue 1142).
+    result = {
+        "imported": [], "skipped": [], "unknown": [], "errors": [], "extracted": [], "kept": [],
+    }
 
     for index, source in enumerate(files, start=1):
         suffix = source.suffix.lower()
-        console = forced_console or overrides.get(suffix)
+        console = forced_console or _arcade_set(source) or overrides.get(suffix)
         if not console:
             candidates = detect_console(source)
             console = candidates[0] if candidates else None
@@ -265,6 +289,14 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
                 _emit(on_progress, index, total, source, console, "skipped")
                 continue
 
+            if dest.exists() and is_arcade(console):
+                # FinalBurn Neo opens a set by its exact name: "sf2 (2).zip"
+                # would be a file no game can use (issue 1142).
+                logger.info("rom_import: arcade set kept out, name taken: %s", dest)
+                result["kept"].append(str(source))
+                _emit(on_progress, index, total, source, console, "kept")
+                continue
+
             dest = _unique_destination(dest)
             if mode == IMPORT_MOVE:
                 shutil.move(str(source), str(dest))
@@ -289,6 +321,18 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
         len(result["errors"]),
     )
     return result
+
+
+def _arcade_set(source):
+    """``ARCADE`` for a zip that is an arcade set, else None.
+
+    Decided per file, ahead of the per-extension answer the "which console?"
+    dialog gives for ``.zip``: that answer is for the zips that hold a console
+    ROM, and would otherwise send every arcade set in the same import along.
+    """
+    if source.suffix.lower() in ARCHIVE_EXTENSIONS and detect_console(source) == [ARCADE]:
+        return ARCADE
+    return None
 
 
 def _emit(on_progress, current, total, source, console, status):

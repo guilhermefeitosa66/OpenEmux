@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from openemux.core.arcade import is_arcade
 from openemux.core.archives import ARCHIVE_EXTENSIONS
 from openemux.core.bios_importer import canonical_bios_names
 from openemux.core.save_backup import (
@@ -338,6 +339,10 @@ class _Planner:
             return finish(ROM_EXISTING, existing, existing.parent, stem)
 
         policy = self.policy(main)
+        if is_arcade(console) and policy == ON_COLLISION_KEEP_BOTH:
+            # An arcade set cannot take another name: FinalBurn Neo opens it
+            # by its set name (issue 1142). The one already here stays.
+            policy = ON_COLLISION_SKIP
         taken_here = any(path in self.taken for path in candidates)
         def invalid():
             plan.absent_reason = SkipReason.INVALID_ITEM
@@ -358,6 +363,13 @@ class _Planner:
             if not self.send_unit(plan, pairs, console_dir, policy, replacing=True):
                 return invalid()
             return finish(ROM_REPLACED, existing, existing.parent, stem)
+
+        if is_arcade(console):
+            # Its name is taken by another file of this offer.
+            for item in roms:
+                self.skip(plan, item, SkipReason.EXISTS_SKIP)
+            plan.absent_reason = SkipReason.EXISTS_SKIP
+            return finish(ROM_ABSENT, None, None, stem)
 
         # Keep both: the unit gets a free name; a multi-file unit also a free
         # folder. Its other parts keep their names -- the cue or m3u

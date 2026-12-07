@@ -296,6 +296,12 @@ and Dark ([#1117](https://github.com/guilhermefeitosa66/OpenEmux/issues/1117)): 
 a "Light theme" and a "Dark theme" pick which theme the desktop's light and dark styles show, and
 the app switches between them live.
 
+Researched and proposed arcade games with FinalBurn Neo
+([#1142](https://github.com/guilhermefeitosa66/OpenEmux/issues/1142)): an "Arcade" system whose ROM
+sets are imported whole and keep their names, BIOS sets recognized, set titles from
+libretro-database, and FinalBurn Neo offered for download in "Cores" with its non-commercial
+license said, never fetched by itself.
+
 ## How contributions are credited
 
 - **Reporting an issue counts.** If your report or suggestion leads to a change,

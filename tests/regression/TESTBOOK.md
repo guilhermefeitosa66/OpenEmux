@@ -24264,3 +24264,107 @@ fixes it.
 - **Check:** suite file `tests/test_app_bootstrap.py`
   (`test_a_file_opened_while_a_game_runs_does_not_raise_the_library`); the `RuntimeManager.launch`
   refusal is covered by `tests/test_runtime_manager.py`.
+
+## Arcade games with FinalBurn Neo (issue 1142)
+
+One "Arcade" system for FinalBurn Neo ROM sets. A set is a zip FinalBurn Neo opens by its exact
+name (`sf2.zip`), so OpenEmux never extracts, renames or rewrites it. FinalBurn Neo is free for
+non-commercial use only: OpenEmux never bundles it and never downloads it unasked; the user picks it
+in "Settings" › "Cores".
+
+### RT-1542 — "Arcade" is a system, with the cabinet icon
+- **Area:** Arcade
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running (`make devbox-app`).
+- **Steps:**
+  1. Look at the console list in the sidebar.
+- **Expected:** "Arcade" is listed, with the arcade cabinet icon (sharp, not blurry, on a HiDPI
+  screen too).
+- **Check:** the screenshot shows "Arcade" with the cabinet icon; `tests/test_systems.py`,
+  `tests/test_console_icons.py`.
+
+### RT-1543 — FinalBurn Neo is never downloaded at first boot or by "download all cores"
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A fresh config, online.
+- **Steps:**
+  1. Go through the first-boot download, with and without "Download all cores" turned on.
+  2. Use "Repair cores".
+- **Expected:** No `fbneo_libretro` file appears in the cores folder at any point. Every other
+  console's core is downloaded as before.
+- **Check:** `tests/test_first_boot.py` (`TheOptInCoreTests`), `tests/test_systems.py`
+  (`TheOptInCoreTests`).
+
+### RT-1544 — "Cores" offers FinalBurn Neo with its license note, and choosing it downloads it
+- **Area:** Arcade
+- **Mode:** MANUAL
+- **Preconditions:** Online; no `fbneo_libretro` file in the cores folder.
+- **Steps:**
+  1. Open "Settings" › "Cores" and find the "Arcade" row.
+  2. Choose "FinalBurn Neo · download".
+- **Expected:** 1: the row shows "None" and the note "FinalBurn Neo is free for non-commercial use
+  only, so it is never downloaded on its own. Choose it to download it." 2: the download banner,
+  then the toast that FinalBurn Neo was installed; `fbneo_libretro.so` and its `.info` are in the
+  cores folder, and the row shows "FinalBurn Neo". Big Picture's settings offer the same choice.
+- **Check:** human only; logic in `tests/test_cores.py` (`TheOptInCoreTests`),
+  `tests/test_first_boot.py` (`TheOptInCoreTests`), `tests/test_preferences.py`,
+  `tests/test_bigpicture_settings.py`, `tests/test_window_extra_cores.py`.
+- **Restore:** delete the two `fbneo_libretro` files.
+
+### RT-1545 — Launching an arcade game without FinalBurn Neo explains where to get it
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** An arcade set in the library; no `fbneo_libretro` file in the cores folder.
+- **Steps:**
+  1. Launch the arcade game.
+  2. Press "Open Cores settings".
+- **Expected:** Nothing is downloaded. A dialog "FinalBurn Neo is needed" says that Arcade games
+  play with FinalBurn Neo, that its license allows non-commercial use only and that it is chosen in
+  "Settings" › "Cores". "Open Cores settings" opens Settings on the "Cores" page; "Cancel" closes it.
+- **Check:** `tests/test_game_session.py`, `tests/test_window_extra_cores.py`.
+
+### RT-1546 — Importing an arcade set keeps it whole and keeps its name
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `sf2.zip` and `neogeo.zip` (any content) outside the library.
+- **Steps:**
+  1. Import both files ("Add Games" or drag and drop).
+- **Expected:** Both land in `roms/ARCADE/` as `sf2.zip` and `neogeo.zip`, unextracted and
+  unrenamed, without asking which console. `sf2` shows in the Arcade library; `neogeo` does not (it is
+  a BIOS set, listed in the BIOS page instead). Importing a different `sf2.zip` again leaves the
+  first one in place and the toast says one arcade set was left out because a file with the same name
+  is already there — never `sf2 (2).zip`.
+- **Check:** `tests/test_rom_importer.py` (`ArcadeImportTests`), `tests/test_scanner.py`
+  (`ArcadeScanTests`), `tests/test_playlist_manager.py`, `tests/test_import_flow.py`.
+
+### RT-1547 — A zip holding one console ROM still goes to that console
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `tetris.zip` holding only `Tetris.gb` (`tetris` is also an arcade set name).
+- **Steps:**
+  1. Import it.
+- **Expected:** It is handled as a Game Boy game, as before this change, not as an arcade set.
+- **Check:** `tests/test_rom_importer.py` (`ArcadeImportTests`).
+
+### RT-1548 — An arcade game cannot be renamed
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** An arcade set in the library.
+- **Steps:**
+  1. Right-click it; open its details; open it in Big Picture's details.
+  2. Ask an AI agent over MCP to rename it.
+- **Expected:** No "Rename" entry in the menu, no rename rows in the details, no rename button in
+  Big Picture. The agent gets an error saying an arcade set keeps its name. Other consoles' games
+  still offer "Rename".
+- **Check:** `tests/test_rom_actions.py` (`AnArcadeSetKeepsItsNameTests`), `tests/test_rom_context.py`,
+  `tests/test_game_details.py`, `tests/test_bigpicture_details.py`, `tests/test_agent_actions.py`.
+
+### RT-1549 — Share nearby never keeps an arcade set beside another of its name
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `roms/ARCADE/sf2.zip` on the receiving device; a different `sf2.zip` offered.
+- **Steps:**
+  1. Receive it with the default "Keep both".
+- **Expected:** The incoming set is skipped as already there; no `sf2 (2).zip` is written.
+  "Replace" still replaces it.
+- **Check:** `tests/test_share_placement.py` (`ArcadeTests`).

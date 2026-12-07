@@ -9,6 +9,7 @@ from openemux.core.archives import archive_rom_name, rename_archive_rom_entry
 from openemux.core.rom_actions import (
     RomActionError,
     _gio_trash,
+    can_rename,
     delete_rom,
     rename_rom,
     sanitize_rom_name,
@@ -78,6 +79,22 @@ class DeleteRomTests(unittest.TestCase):
             Path(rom["path"]).unlink()
             with self.assertRaises(RomActionError):
                 delete_rom(Path(tmp), rom, trash=lambda path: True)
+
+
+class AnArcadeSetKeepsItsNameTests(unittest.TestCase):
+    """FinalBurn Neo opens a set by its name, so it is never renamed (issue 1142)."""
+
+    def test_only_an_arcade_game_cannot_be_renamed(self):
+        self.assertFalse(can_rename({"console": "ARCADE"}))
+        self.assertTrue(can_rename({"console": "GB"}))
+
+    def test_the_rename_is_refused_and_the_file_left_alone(self):
+        with TemporaryDirectory() as tmp:
+            roms_dir = Path(tmp) / "roms"
+            rom = _rom(roms_dir, console="ARCADE", name="sf2", suffix=".zip")
+            with self.assertRaises(RomActionError):
+                rename_rom(roms_dir, rom, "Street Fighter II")
+            self.assertTrue(Path(rom["path"]).exists())
 
 
 class RenameRomTests(unittest.TestCase):

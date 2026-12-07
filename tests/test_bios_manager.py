@@ -63,6 +63,25 @@ class BiosManagerTests(unittest.TestCase):
         self.assertTrue(required)
 
 
+class ArcadeBiosSetsTests(unittest.TestCase):
+    """FinalBurn Neo's BIOS sets count next to the games too (issue 1142)."""
+
+    def test_a_bios_set_is_found_in_the_bios_folder_or_beside_the_games(self):
+        with TemporaryDirectory() as tmp_dir:
+            cfg = _DummyConfig(tmp_dir)
+            bios_dir = cfg.get_console_bios_dir("ARCADE")
+            bios_dir.mkdir(parents=True)
+            (bios_dir / "pgm.zip").write_bytes(b"pgm")
+            (bios_dir.parent / "neogeo.zip").write_bytes(b"neogeo")
+
+            status = scan_console_bios_status(cfg, "ARCADE")
+
+        present = {entry["label"] for entry in status["optional"] if entry["present"]}
+        self.assertEqual(present, {"pgm.zip", "neogeo.zip"})
+        self.assertEqual(status["required"], [])
+        self.assertEqual(len(status["optional"]), 20)
+
+
 class HowARequirementIsLabelledTests(unittest.TestCase):
     """The label is what the BIOS page shows for one requirement."""
 

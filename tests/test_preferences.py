@@ -2329,6 +2329,20 @@ class TheCoresPageTests(_PreferencesCase):
         self.prefs = _built_preferences(self.win)
         return self._core_row("SFC")
 
+    def test_a_core_fetched_only_on_purpose_says_why_and_offers_itself(self):
+        # Issue 1142: FinalBurn Neo is never downloaded unasked.
+        catalog = self.win.core_catalog
+        catalog.downloadable = {"ARCADE": [_Core("fbneo_libretro.so", "FinalBurn Neo · download")]}
+        self.prefs = _built_preferences(self.win)
+        row = self._core_row("ARCADE")
+        self.assertEqual(row._core_filenames, [None, "fbneo_libretro.so"])
+        self.assertEqual(row.get_model().get_string(0), self.prefs.t("settings.cores.none"))
+        self.assertEqual(row.get_subtitle(), self.prefs.t("settings.cores.opt_in", core="FinalBurn Neo"))
+        # A console whose only offer is an optional core says just "none".
+        catalog.downloadable = {"ARCADE": [_Core("pokedaisy_libretro.so", "PokeDaisy · download")]}
+        self.prefs = _built_preferences(self.win)
+        self.assertEqual(self._core_row("ARCADE").get_subtitle(), self.prefs.t("settings.cores.none"))
+
     def test_an_optional_core_is_offered_after_the_installed_ones(self):
         # Issue 1025.
         row = self._with_pokedaisy()

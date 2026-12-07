@@ -31,6 +31,7 @@ from openemux.core.cover_sync import (
     build_artwork_passes,
 )
 from openemux.core import cartridge_render
+from openemux.core.rom_actions import can_rename
 from openemux.core.custom_themes import KEYS_BY_NAME, clean_name, validate_value
 from openemux.core.game_metadata import display_title
 from openemux.core.input_actions import get_actions_for_console, retroarch_key_token
@@ -292,6 +293,8 @@ class AgentActions:
         name = args["name"].strip()
         if not name:
             raise AgentError("The new name is empty.")
+        if not can_rename(rom):
+            raise AgentError("An arcade game keeps its set name; FinalBurn Neo opens it by that name.")
         before = set(self.library())
         self.win._apply_rename(rom, name)
         added = sorted(set(self.library()) - before)

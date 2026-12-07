@@ -67,7 +67,12 @@ from openemux.ui.theme_picker import ThemePicker
 from openemux.ui.console_icons import console_icon
 from openemux.ui.controller_drawing import ControllerDrawing
 from openemux.ui.portable_import_dialog import PortableImportGroup
-from openemux.core.systems import SYSTEM_IDS, get_system_display_name, resolve_system_id
+from openemux.core.systems import (
+    SYSTEM_IDS,
+    get_system_display_name,
+    opt_in_core_name,
+    resolve_system_id,
+)
 from openemux.core.bios_importer import (
     REASON_ERROR,
     REASON_OTHER_CONSOLE,
@@ -2427,8 +2432,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
         for console_id in SYSTEM_IDS:
             cores = self.win.core_catalog.cores_for_console(console_id)
+            downloadable = self.win.core_catalog.downloadable_for_console(console_id)
             title = f"{console_id} — {get_system_display_name(console_id)}"
-            if not cores:
+            if not cores and not downloadable:
                 # Nothing installed: say so rather than offer an empty picker.
                 row = Adw.ActionRow(title=title, subtitle=self.t("settings.cores.none"))
                 row.add_prefix(console_icon(console_id))
@@ -2436,17 +2442,22 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 group.add(row)
                 continue
 
-            auto_label = cores[0].display_name
             # Optional cores not downloaded yet go last (issue 1025).
-            choices = cores + self.win.core_catalog.downloadable_for_console(console_id)
+            choices = cores + downloadable
             filenames = [None] + [core.filename for core in choices]
-            labels = [self.t("settings.cores.automatic", core=auto_label)]
+            if cores:
+                auto_label = cores[0].display_name
+                labels = [self.t("settings.cores.automatic", core=auto_label)]
+                subtitle = self.t("settings.cores.auto_resolves", core=auto_label)
+            else:
+                # Only a core the user fetches on purpose runs it (issue
+                # 1142): nothing to resolve yet, and its license said.
+                labels = [self.t("settings.cores.none")]
+                opt_in = opt_in_core_name(downloadable[0].filename)
+                subtitle = self.t("settings.cores.opt_in", core=opt_in) if opt_in else labels[0]
             labels += [core.display_name for core in choices]
 
-            row = Adw.ComboRow(
-                title=title,
-                subtitle=self.t("settings.cores.auto_resolves", core=auto_label),
-            )
+            row = Adw.ComboRow(title=title, subtitle=subtitle)
             row.add_prefix(console_icon(console_id))
             row.set_model(Gtk.StringList.new(labels))
             override = self.config.get_console_core_override(console_id)

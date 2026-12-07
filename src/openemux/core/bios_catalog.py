@@ -1,5 +1,6 @@
 from copy import deepcopy
 
+from openemux.core.arcade import BIOS_SETS
 from openemux.core.platform import normalize_core_filename
 from openemux.core.systems import get_runtime_core_candidates, resolve_system_id
 
@@ -7,6 +8,13 @@ from openemux.core.systems import get_runtime_core_candidates, resolve_system_id
 # - {"file": "<filename>", "cores": ["core_libretro.so", ...]?}
 # - {"any_of": ["file1", "file2"], "cores": [...]} (satisfied if any file exists)
 CONSOLE_BIOS_REQUIREMENTS = {
+    # The BIOS sets FinalBurn Neo marks as such (issue 1142), every one
+    # optional: each is needed by some games only (neogeo.zip by 256 of them).
+    # FinalBurn Neo also finds them next to the games, its own default.
+    "ARCADE": {
+        "required": [],
+        "optional": [{"file": f"{name}.zip"} for name in sorted(BIOS_SETS)],
+    },
     "A5200": {
         "required": [
             {"file": "5200.rom"},

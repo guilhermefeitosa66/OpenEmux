@@ -18,6 +18,8 @@ SHELF_COLORS = {
     "A2600": "#6B4A2E",
     "A5200": "#5A4A3E",
     "A7800": "#4E4A58",
+    # Not in the Android app (issue 1142): a dark cabinet red.
+    "ARCADE": "#5A2E46",
     "LYNX": "#3E4A5E",
     "CV": "#2E3E5A",
     "FDS": "#8A3A3A",
@@ -59,6 +61,7 @@ SHORT_NAMES = {
     "A2600": "2600",
     "A5200": "5200",
     "A7800": "7800",
+    "ARCADE": "ARCADE",
     "LYNX": "LYNX",
     "CV": "COLECO",
     "FDS": "FDS",

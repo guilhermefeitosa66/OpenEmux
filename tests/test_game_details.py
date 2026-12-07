@@ -1120,6 +1120,15 @@ class TheFileNameFromMetadataTests(_DetailsCase):
             dialog.save()
         rename.assert_not_called()
 
+    def test_an_arcade_set_is_never_renamed_on_save(self):
+        # Issue 1142: FinalBurn Neo opens the set by its file name.
+        self.win.config_manager.set_rename_on_save(True)
+        dialog = self.dialog()
+        self.store.set_fields(self.rom["path"], {"title": "Street Fighter II"})
+        dialog.reload()
+        dialog.rom = dict(dialog.rom, console="ARCADE")
+        self.assertIsNone(dialog._rename_after_save())
+
     def test_no_rename_while_the_game_runs(self):
         self.win.config_manager.set_rename_on_save(True)
         dialog = self.dialog()

@@ -547,3 +547,81 @@ class LinkFallbackTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+class ArcadeImportTests(unittest.TestCase):
+    """An arcade set is imported whole, under its own name (issue 1142)."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.src = self.root / "src"
+        self.src.mkdir()
+        self.roms = self.root / "roms"
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _zip(self, name, entries, folder=None):
+        path = (folder or self.src) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path, "w") as archive:
+            for entry, data in entries.items():
+                archive.writestr(entry, data)
+        return path
+
+    def test_a_known_set_is_arcade_though_its_chips_look_like_console_roms(self):
+        sf2 = self._zip("sf2.zip", {"sf2_09.bin": b"a", "sf2_18.11c": b"b", "s92_01.bin": b"c"})
+        self.assertEqual(detect_console(sf2), ["ARCADE"])
+
+    def test_a_bios_set_is_arcade_too(self):
+        # konamigx is a BIOS set the libretro list does not carry.
+        self.assertEqual(detect_console(self._zip("konamigx.zip", {"a.bin": b"a", "b.bin": b"b"})), ["ARCADE"])
+
+    def test_one_console_rom_inside_wins_over_a_set_name(self):
+        # "tetris" is an arcade set, and what a zipped Game Boy Tetris is called.
+        self.assertEqual(detect_console(self._zip("tetris.zip", {"tetris.gb": b"gb"})), ["GB"])
+
+    def test_a_zip_of_an_unknown_name_keeps_the_console_rules(self):
+        self.assertEqual(detect_console(self._zip("Zelda.zip", {"Zelda.sfc": b"x"})), ["SFC"])
+        self.assertNotIn("ARCADE", detect_console(self._zip("mystery.zip", {"a.bin": b"x"})))
+
+    def test_a_7z_is_arcade(self):
+        self.assertEqual(detect_console("mslug.7z"), ["ARCADE"])
+
+    def test_it_is_copied_as_it_is_never_extracted(self):
+        sf2 = self._zip("sf2.zip", {"sf2_09.bin": b"a", "sf2_18.11c": b"b"})
+        summary = import_roms([sf2], self.roms)
+        dest = self.roms / "ARCADE" / "sf2.zip"
+        self.assertEqual(summary["imported"], [str(dest)])
+        self.assertEqual(summary["extracted"], [])
+        self.assertEqual(dest.read_bytes(), sf2.read_bytes())
+
+    def test_an_answer_for_other_zips_does_not_carry_it_off(self):
+        # The "which console?" answer is per extension: it is for the zip
+        # holding a .bin, not for the arcade set imported with it.
+        sf2 = self._zip("sf2.zip", {"sf2_09.bin": b"a", "sf2_18.11c": b"b"})
+        game = self._zip("Sonic.zip", {"Sonic.bin": b"md"})
+        summary = import_roms([sf2, game], self.roms, console_overrides={".zip": "MD"})
+        self.assertIn(str(self.roms / "ARCADE" / "sf2.zip"), summary["imported"])
+        self.assertIn(str(self.roms / "MD" / "Sonic.zip"), summary["imported"])
+
+    def test_a_name_already_taken_is_kept_out_not_renamed(self):
+        existing = self._zip("sf2.zip", {"old.bin": b"old"}, folder=self.roms / "ARCADE")
+        incoming = self._zip("sf2.zip", {"sf2_09.bin": b"new", "other.bin": b"x"})
+        summary = import_roms([incoming], self.roms)
+        self.assertEqual(summary["kept"], [str(incoming)])
+        self.assertEqual(summary["imported"], [])
+        self.assertEqual(sorted(p.name for p in existing.parent.iterdir()), ["sf2.zip"])
+
+    def test_the_same_set_again_is_simply_skipped(self):
+        sf2 = self._zip("sf2.zip", {"sf2_09.bin": b"a", "b.bin": b"b"})
+        import_roms([sf2], self.roms)
+        summary = import_roms([sf2], self.roms)
+        self.assertEqual(summary["skipped"], [str(self.roms / "ARCADE" / "sf2.zip")])
+        self.assertEqual(summary["kept"], [])
+
+    def test_a_forced_console_still_wins(self):
+        sf2 = self._zip("sf2.zip", {"sf2_09.bin": b"a", "b.bin": b"b"})
+        summary = import_roms([sf2], self.roms, forced_console="MD")
+        self.assertEqual(summary["imported"], [str(self.roms / "MD" / "sf2.zip")])

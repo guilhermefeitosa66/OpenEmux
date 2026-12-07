@@ -47,7 +47,7 @@ from openemux.core.paths import is_running_in_flatpak
 from openemux.core.shaders import normalize_shader_id
 from openemux.core.share.identity import default_device_name
 from openemux.core.big_picture_shelf import full_name
-from openemux.core.systems import SYSTEM_IDS, get_system_display_name
+from openemux.core.systems import SYSTEM_IDS, get_system_display_name, opt_in_core_name
 from openemux.core.update_checker import check_for_update_async
 from openemux import __version__
 from openemux.i18n import LANGUAGE_META, SUPPORTED_LOCALES, normalize_locale
@@ -855,7 +855,12 @@ class CoresSection(Section):
 
     def _core_options(self, console):
         cores = self.win.core_catalog.cores_for_console(console)
-        options = [{"id": "", "label": self.t("settings.cores.automatic", core=cores[0].display_name)}]
+        if cores:
+            first = self.t("settings.cores.automatic", core=cores[0].display_name)
+        else:
+            # Only a core the user fetches on purpose runs it (issue 1142).
+            first = self.t("settings.cores.none")
+        options = [{"id": "", "label": first}]
         # Optional cores not downloaded yet go last (issue 1025).
         downloadable = self.win.core_catalog.downloadable_for_console(console)
         options += [{"id": core.filename, "label": core.display_name} for core in cores + downloadable]
@@ -1530,9 +1535,17 @@ class ConsoleSection(VideoSection, CoresSection):
         t, console = self.t, self.console
         cores_box = self.group(console_title(console))
         cores = self.win.core_catalog.cores_for_console(console)
+        downloadable = self.win.core_catalog.downloadable_for_console(console)
         if cores:
             self.add(f"core:{console}", Row(t("context.core"), t("settings.cores.auto_resolves", core=cores[0].display_name),
                                             kind=ROW_CHOICE, value=self._core_label(console),
+                                            on_activate=lambda: self._pick_core(console)), cores_box)
+        elif downloadable:
+            # A core the user downloads on purpose, its license said (issue 1142).
+            opt_in = opt_in_core_name(downloadable[0].filename)
+            note = t("settings.cores.opt_in", core=opt_in) if opt_in else t("settings.cores.none")
+            self.add(f"core:{console}", Row(t("context.core"), note, kind=ROW_CHOICE,
+                                            value=self._core_label(console),
                                             on_activate=lambda: self._pick_core(console)), cores_box)
         else:
             self.add(f"core:{console}", Row(t("context.core"), t("settings.cores.none"), kind=ROW_INFO), cores_box)
