@@ -73,6 +73,9 @@ STORE_FILENAMES = {
     # Where the library was left (issue #383). Its own file because it is
     # written on every view change; config.yaml is not.
     "session": "session.json",
+    # The journal of each console-folder rename or merge (issue 1147): what
+    # finishes one a crash interrupted, and what undoes one.
+    "folder_ops": "folder-ops",
     "artwork_index": "artwork-index",
     "cartridge_cache": "cache/cartridges",
     # Shells generated for a custom cartridge color (issue 983), one per

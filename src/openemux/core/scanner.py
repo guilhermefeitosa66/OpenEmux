@@ -1,6 +1,7 @@
 import logging
 from pathlib import Path
 
+from openemux.core import library_layout
 from openemux.core.dir_walk import directory_stamps, walk_entries
 from openemux.core.archives import (
     ARCHIVE_EXTENSIONS,
@@ -12,35 +13,47 @@ from openemux.core.systems import get_supported_extensions, resolve_system_id
 
 logger = logging.getLogger(__name__)
 
-#: Folders under a console that hold the app's own files, never games.
-_SKIPPED_FOLDERS = ("covers", "bios")
-
 
 class RomScanner:
     def __init__(self, base_path):
         self.base_path = Path(base_path)
 
     def console_path(self, console):
-        return self.base_path / resolve_system_id(console)
+        """The console's primary folder (issue 1147); it may not exist."""
+        return library_layout.console_dir(self.base_path, console)
+
+    def console_paths(self, console):
+        """Every folder of the console that exists, the primary first."""
+        return library_layout.console_dirs(self.base_path, console)
 
     def fingerprint(self, console):
         """The console tree's directory mtimes: what a rescan would re-read.
 
         Compared with the one stored at the last scan to skip consoles whose
         folders have not changed since (issue 901); an empty dict for a
-        console folder that does not exist.
+        console with no folder. With several folders (issue 1147) each one's
+        stamps are keyed by its name, so a folder appearing or going away is
+        a change too.
         """
-        console_path = self.console_path(console)
-        if not console_path.is_dir():
-            return {}
-        return directory_stamps(console_path)
+        folders = self.console_paths(console)
+        if len(folders) == 1 and folders[0].name == resolve_system_id(console):
+            # The layout every library had before issue 1147: keep its
+            # fingerprint's shape, so an upgrade does not rescan everything.
+            return directory_stamps(folders[0])
+        stamps = {}
+        for folder in folders:
+            for relative, stamp in directory_stamps(folder).items():
+                stamps[f"{folder.name}/{relative}"] = stamp
+        return stamps
 
     def scan_console(self, console):
         system_id = resolve_system_id(console)
-        console_path = self.base_path / system_id
-        logger.info("scan_roms started: console=%s path=%s", system_id, console_path)
-        if not console_path.exists():
-            logger.info("scan_roms skipped: console path does not exist console=%s path=%s", system_id, console_path)
+        folders = self.console_paths(system_id)
+        logger.info(
+            "scan_roms started: console=%s paths=%s", system_id, [str(path) for path in folders]
+        )
+        if not folders:
+            logger.info("scan_roms skipped: console has no folder console=%s", system_id)
             return []
 
         # Everything per file below logs at DEBUG. A scan runs for all 31
@@ -57,9 +70,7 @@ class RomScanner:
         # tracks they reference can be dropped from what was found.
         found = []
         cue_files = []
-        for file, info in walk_entries(console_path):
-            if any(part.lower() in _SKIPPED_FOLDERS for part in file.parts):
-                continue
+        for file, info in self._walk(folders):
             if info is None:
                 # A link pointing nowhere, or a file that vanished mid-scan.
                 continue
@@ -98,6 +109,21 @@ class RomScanner:
         sorted_roms = sorted(roms, key=lambda x: x["name"])
         logger.info("scan_roms finished: console=%s total=%d", system_id, len(sorted_roms))
         return sorted_roms
+
+    @staticmethod
+    def _walk(folders):
+        """Every file of the console's folders, skipping the app's own subfolders.
+
+        ``covers/``, ``labels/`` and ``bios/`` are matched below each console
+        folder, not on the absolute path: a ROM root under a folder called
+        ``bios`` or ``Covers`` used to scan as empty (issue 1147).
+        """
+        for folder in folders:
+            for file, info in walk_entries(folder):
+                parts = file.relative_to(folder).parts[:-1]
+                if any(library_layout.is_reserved_subfolder(part) for part in parts):
+                    continue
+                yield file, info
 
     @staticmethod
     def _rom(name, path, system_id, info):

@@ -296,6 +296,15 @@ and Dark ([#1117](https://github.com/guilhermefeitosa66/OpenEmux/issues/1117)): 
 a "Light theme" and a "Dark theme" pick which theme the desktop's light and dark styles show, and
 the app switches between them live.
 
+### laurorual ([@laurorual](https://github.com/laurorual))
+
+Moved a muOS library from an R36S handheld into OpenEmux and reported what got in the way
+(issue 1147): folders named the way other frontends name them (`SNES`) were ignored, and the app
+filled the ROMs folder with empty folders for every console. Console folders are now recognised
+by their common names or by the files inside, created only when something goes in them, and can
+be renamed, merged and cleaned up from Settings. On Android the library no longer fills a fresh
+install with empty folders for all 33 consoles (issue 1152).
+
 ## How contributions are credited
 
 - **Reporting an issue counts.** If your report or suggestion leads to a change,

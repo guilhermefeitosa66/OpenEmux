@@ -18,6 +18,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from tests.gtk_display import HAVE_DISPLAY, needs_display
@@ -37,6 +38,7 @@ if HAVE_DISPLAY:
     from openemux.core.input_actions import GLOBAL_HOTKEY_ACTIONS
     from openemux.core.shaders import ShaderCatalog
     from openemux.ui import preferences as prefs_module
+    from openemux.ui.console_folders import ConsoleFolderActions
     from openemux.ui.preferences import OpenEmuxPreferences
 
 
@@ -123,6 +125,12 @@ class _Window:
         self._core_repair_running = False
         self.achievements = _Achievements()
         self.theme_fade = _ImmediateFade()
+        # The console folders group (issue 1147) asks what is running.
+        self.imports = SimpleNamespace(running=False)
+        self._cover_sync_running = False
+        self._scan_running = False
+        self._share_coordinator = None
+        self.folder_actions = ConsoleFolderActions(self)
 
     def t(self, key, **kwargs):
         return key
@@ -534,6 +542,7 @@ class TheLibraryPageLayoutTests(_PreferencesCase):
             _group_titles(self.prefs._pages["library"]),
             [
                 "prefs.group.roms_folder",
+                "prefs.group.console_folders",
                 "prefs.group.games",
                 "prefs.group.console_order",
                 "prefs.group.artwork",
