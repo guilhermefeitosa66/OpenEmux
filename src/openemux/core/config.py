@@ -57,6 +57,7 @@ from openemux.core.retroachievements import AchievementsStore
 from openemux.core.retroarch_log import clamp_volume_db
 from openemux.core.session_store import SessionStore
 from openemux.core.shaders import ShaderConfigStore
+from openemux.core import library_layout
 from openemux.core.systems import LEGACY_ID_MAP, SYSTEM_IDS, resolve_system_id
 from openemux.core.custom_themes import ThemeStore
 from openemux.core.theme import DEFAULT_THEME, THEME_DARK, THEME_LIGHT, normalize_slot, normalize_theme
@@ -640,6 +641,7 @@ class ConfigManager:
         # The user's own themes (issue 1011): a folder each, read on demand.
         self.themes = ThemeStore(self.store_path("themes"))
         self.config = self.load_config()
+        self._register_library_layout()
 
     def store_path(self, name):
         """The default path of one store, beside this manager's config file.
@@ -954,6 +956,7 @@ class ConfigManager:
         new_path = Path(path_value).expanduser()
         self.config["roms_path"] = str(new_path)
         self.save_config()
+        self._register_library_layout()
 
     def get_locale(self):
         return normalize_locale(self.config.get("locale", "en"))
@@ -966,14 +969,116 @@ class ConfigManager:
         self.save_config()
 
     def get_console_dir(self, system_id):
-        canonical = resolve_system_id(system_id)
-        return self.get_roms_path() / canonical
+        """The console's primary folder (issue 1147); it may not exist yet."""
+        return library_layout.console_dir(self.get_roms_path(), system_id)
 
-    def get_console_covers_dir(self, system_id):
-        return self.get_console_dir(system_id) / "covers"
+    def ensure_console_dir(self, system_id, sub=None):
+        """The console's primary folder (or its ``sub`` folder), created now."""
+        return library_layout.ensure_console_dir(self.get_roms_path(), system_id, sub)
+
+    # -- Console folders (issue 1147) ---------------------------------------
+
+    def _library_folder_settings(self):
+        library = self.config.get("library", {})
+        if not isinstance(library, dict):
+            library = {}
+        return library_layout.normalize_folder_config(
+            library.get("folders"), library.get("detected_folders"), library.get("ignored_folders")
+        )
+
+    def _register_library_layout(self):
+        library_layout.configure(self.get_roms_path(), *self._library_folder_settings())
+
+    def _store_library_folder_settings(self, folders, detected, ignored):
+        library = self.config.setdefault("library", {})
+        for key, value in (
+            ("folders", folders),
+            ("detected_folders", detected),
+            ("ignored_folders", ignored),
+        ):
+            if value:
+                library[key] = value
+            else:
+                library.pop(key, None)
+        self.save_config()
+        self._register_library_layout()
+
+    def library_layout(self, refresh=False):
+        """The ROM root as the library sees it: each folder and its console."""
+        return library_layout.layout_for(self.get_roms_path(), refresh=refresh)
+
+    def refresh_library_layout(self):
+        """Read the ROM root again, keeping what inference found for good.
+
+        An inferred folder is written down the first time, so it stays with
+        the console it was seen as while files come and go.
+        """
+        layout = self.library_layout(refresh=True)
+        if layout.new_detections:
+            folders, detected, ignored = self._library_folder_settings()
+            detected.update(layout.new_detections)
+            self._store_library_folder_settings(folders, detected, ignored)
+            layout = self.library_layout()
+        return layout
+
+    def assign_console_folder(self, name, console):
+        """Make folder ``name`` hold ``console`` (``None``: not a console folder)."""
+        folders, detected, ignored = self._library_folder_settings()
+        for names in folders.values():
+            if name in names:
+                names.remove(name)
+        folders = {key: value for key, value in folders.items() if value}
+        detected.pop(name, None)
+        ignored = [entry for entry in ignored if entry != name]
+        if console is None:
+            ignored.append(name)
+        else:
+            system_id = resolve_system_id(console)
+            names = folders.setdefault(system_id, [])
+            if not names:
+                # The console's current primary stays the primary: assigning
+                # a second folder must not redirect where imports go.
+                current = self.library_layout().entries_for(system_id)
+                if current and current[0].name != name:
+                    names.append(current[0].name)
+            names.append(name)
+        self._store_library_folder_settings(folders, detected, ignored)
+
+    def follow_console_folder_move(self, console, old, new, was_primary, old_remains):
+        """The settings after folder ``old`` of ``console`` became ``new``.
+
+        ``new`` takes ``old``'s place: the primary folder if ``old`` was, one
+        more folder of the console otherwise. ``old_remains`` is a merge
+        that left clashing files behind, so ``old`` is still a folder of the
+        console; else it leaves the settings.
+        """
+        system_id = resolve_system_id(console)
+        folders, detected, ignored = self._library_folder_settings()
+        before = folders.get(system_id, [])
+        current = [entry.name for entry in self.library_layout().entries_for(system_id)]
+        names = [entry for entry in before if entry not in (old, new)]
+        if was_primary or (current and current[0] == new):
+            # ``old`` was the primary, or was merged into it: the primary
+            # stays the primary.
+            names.insert(0, new)
+        else:
+            if not names:
+                # The primary is a folder named by id or alias, not written
+                # down: written now, so it stays ahead of ``new``.
+                names.extend([name for name in current if name not in (old, new)][:1])
+            names.append(new)
+        if old_remains and old in before:
+            names.append(old)
+        folders[system_id] = names
+        detected.pop(new, None)
+        if not old_remains:
+            detected.pop(old, None)
+        ignored = [entry for entry in ignored if entry != new]
+        self._store_library_folder_settings(folders, detected, ignored)
 
     def get_console_bios_dir(self, system_id):
-        return self.get_console_dir(system_id) / "bios"
+        """The console's ``bios/``: the first of its folders that has one."""
+        return library_layout.bios_dir(self.get_roms_path(), resolve_system_id(system_id))
 
     def get_covers_dir(self):
         covers_cfg = self.config.get("covers", {}).get("dir")
@@ -1898,7 +2003,7 @@ class ConfigManager:
         self.save_config()
 
     def ensure_rom_directories(self):
-        """Lay out the library: three directories per console, plus its own.
+        """Lay out the library: the ROM root and the app's own folders.
 
         Returns the paths it could not create. Every call site can carry on
         without them -- the app shows an empty library rather than failing --
@@ -1922,10 +2027,11 @@ class ConfigManager:
             logger.warning("library migration could not run: error=%s", exc)
             failed.append(base_path)
 
-        for system_id in SYSTEM_IDS:
-            _try_mkdir(self.get_console_dir(system_id), failed)
-            _try_mkdir(self.get_console_covers_dir(system_id), failed)
-            _try_mkdir(self.get_console_bios_dir(system_id), failed)
+        # The ROM root only (issue 1147). Console folders, and their covers/,
+        # labels/ and bios/, are made when the first file goes into them: a
+        # library used to start as 93 empty folders, most of them for
+        # consoles the user will never own a game of.
+        _try_mkdir(base_path, failed)
 
         try:
             self.ensure_input_profiles()
@@ -1962,16 +2068,13 @@ class ConfigManager:
                 if not new_playlist.exists():
                     shutil.copy2(old_playlist, new_playlist)
 
-            old_dir = base_path / old_id
-            new_dir = base_path / new_id
-            if old_dir.exists() and old_dir.is_dir():
-                self._move_tree_contents(old_dir, new_dir, skip_dirs={"covers", "bios"})
-                self._move_tree_contents(old_dir / "covers", new_dir / "covers")
-                self._move_tree_contents(old_dir / "bios", new_dir / "bios")
-                self._remove_empty_tree(old_dir)
-
+            # The old ``nes``/``snes``/``gba`` console folders are no longer
+            # moved into the ids (issue 1147): those names are recognised
+            # where they are, and a move here -- this runs on any config that
+            # lacks the migration version -- would undo a user's rename.
             legacy_covers_dir = base_path / "covers" / old_id
             if legacy_covers_dir.exists():
+                new_dir = library_layout.console_dir(base_path, new_id)
                 self._move_tree_contents(legacy_covers_dir, new_dir / "covers")
                 self._remove_empty_tree(legacy_covers_dir)
 
@@ -1981,19 +2084,15 @@ class ConfigManager:
         migration["version"] = MIGRATION_VERSION
         self.save_config()
 
-    def _move_tree_contents(self, src_dir, dst_dir, skip_dirs=None):
+    def _move_tree_contents(self, src_dir, dst_dir):
         src_dir = Path(src_dir)
         dst_dir = Path(dst_dir)
         if not src_dir.exists() or not src_dir.is_dir():
             return
 
-        skip_dirs = {entry.lower() for entry in (skip_dirs or set())}
         dst_dir.mkdir(parents=True, exist_ok=True)
 
         for entry in src_dir.iterdir():
-            if entry.is_dir() and entry.name.lower() in skip_dirs:
-                continue
-
             target = dst_dir / entry.name
             if target.exists():
                 if entry.is_dir():

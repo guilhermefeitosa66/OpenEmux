@@ -5505,7 +5505,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   folder), then open "Settings" → "BIOS" and launch a game that needs a BIOS.
 - **Expected:** The page lists every console with its files reported missing, and the pre-launch
   check says which BIOS is missing. Both used to `mkdir` the directory unguarded on a path they
-  only ever read, so both raised `OSError`.
+  only ever read, so both raised `OSError`. Since issue 1147 neither creates the folder at all.
 - **Check:** suite file `tests/test_robustness_gaps.py` (`UnwritableBiosDirTests`).
 
 ### RT-182 — Choosing an unwritable ROMs folder is reported, not a crash
@@ -5515,10 +5515,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person: in "Settings" → "ROMs", pick a folder on a read-only disk.
 - **Expected:** A toast says the folder was set but could not be laid out. The layout call used to
   create 93 directories with nothing caught, and the exception escaped into the GTK main loop from
-  the folder-change handler, taking the rest of it down mid-way. (It also built the same 93
-  directories twice; once, after the migration, is enough.)
+  the folder-change handler, taking the rest of it down mid-way. Since issue 1147 it creates only
+  the ROMs folder itself: no console folder is made until a game goes in (RT-1569).
 - **Check:** suite file `tests/test_robustness_gaps.py` (`EnsureRomDirectoriesTests`), including
-  `test_the_console_directories_are_created_once_not_twice`.
+  `test_no_console_directory_is_created`.
 
 ### RT-183 — An unreadable states subdirectory does not break the states menu
 - **Area:** Robustness
@@ -24627,6 +24627,154 @@ fixes it.
 - **Check:** suite file `tests/test_app_bootstrap.py`
   (`test_a_file_opened_while_a_game_runs_does_not_raise_the_library`); the `RuntimeManager.launch`
   refusal is covered by `tests/test_runtime_manager.py`.
+
+## Console folders (issue 1147)
+
+### RT-1569 — A new ROMs folder gets no console folders until a game goes in
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: in "Settings" → "Library", choose an empty folder as the ROMs folder.
+  Look at it in the file manager. Import one `.sfc` game, then sync covers for it.
+- **Expected:** Choosing the folder creates no console folder at all. The import creates only
+  `SFC/`, without `covers/`, `labels/` or `bios/`; the cover sync then creates `SFC/covers/`.
+- **Check:** suite files `tests/test_robustness_gaps.py` (`EnsureRomDirectoriesTests`),
+  `tests/test_console_folder_paths.py` (`TheImporterTests`, `TheArtTests`).
+
+### RT-1570 — A muOS / ES-DE library is recognised as it is
+- **Area:** Console folders
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:** As a QA person: point the ROMs folder at a library with `SNES/`, `GBA/`, `Genesis/`,
+  `Random/` (holding only `.sfc` files) and `Discs/` (holding only `.cue`/`.bin`), then refresh.
+- **Expected:** The Super Nintendo games of `SNES/` and `Random/`, the Game Boy Advance games and
+  the Mega Drive games of `Genesis/` all show under their consoles. `Discs/` is not guessed.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python - <<'PY'
+  import tempfile, pathlib
+  from openemux.core.library_layout import LibraryLayout
+  root = pathlib.Path(tempfile.mkdtemp())
+  for name in ("SNES/a.sfc", "GBA/b.gba", "Genesis/c.md", "Random/d.sfc", "Discs/e.cue", "Discs/e.bin"):
+      (root / name).parent.mkdir(exist_ok=True); (root / name).write_bytes(b"x")
+  layout = LibraryLayout(root)
+  got = {e.name: (e.console, e.how) for e in layout.entries}
+  assert got == {"SNES": ("SFC", "alias"), "GBA": ("GBA", "id"), "Genesis": ("MD", "alias"),
+                 "Random": ("SFC", "detected")}, got
+  assert [e.name for e in layout.unassigned] == ["Discs"]
+  print("RT-1570 OK")
+  PY
+  ```
+
+### RT-1571 — An unassigned folder is assigned in Settings
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** a ROMs folder with a folder of `.cue`/`.bin` PlayStation discs named `Discs`.
+- **Steps:** Open "Settings" → "Library" → "Console Folders". Expand "Unassigned Folders". In the
+  `Discs` row choose "PlayStation".
+- **Expected:** The folder leaves "Unassigned Folders", a "PlayStation" row lists `Discs`, and the
+  discs show in the library under PlayStation. Choosing "Not a console folder" instead keeps it out
+  of the library and keeps it in the list with that choice shown.
+- **Check:** human only (logic: `tests/test_library_layout.py` `TheConfigManagerTests`,
+  `tests/test_console_folders.py` `TheGroupTests`).
+
+### RT-1572 — "Console Folders" lists each console with its folder names
+- **Area:** Console folders
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox library (its folders are named by id).
+- **Steps:**
+  1. Start the app (`make devbox-app`) and open "Settings" → "Library".
+  2. Scroll to "Console Folders" and capture it (`make devbox-shot OUT=$SCRATCH/RT-1572.png WIN=1`).
+- **Expected:** One row per console that has a folder, titled with the console's name and with the
+  folder name (`SFC`, `GBA`...) as subtitle, each with a "Folder actions" menu button; at the end a
+  "Remove Empty Folders…" row.
+- **Check:** the screenshot shows the group as described.
+
+### RT-1573 — Renaming a console folder moves it and everything follows
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** a Super Nintendo game in `SFC/` that is a favorite, in a collection, has play
+  time, a custom title, a per-game shader, a cover, a label and a battery save.
+- **Steps:** "Settings" → "Library" → "Console Folders" → "Super Nintendo" → "Folder actions" →
+  "Rename Folder…". Type `snes`, "Continue", then "Rename".
+- **Expected:** The dialog says "“SFC” will be renamed to “snes”" while typing, the confirmation
+  counts the games, covers, labels and saves. Afterwards the folder is `snes/` on disk and the game
+  keeps all of the above and launches. The toast "Moved to “snes”" offers "Undo".
+- **Check:** human only (logic: `tests/test_folder_ops.py` `MoveTests`,
+  `tests/test_console_folders.py` `RenameTests`).
+
+### RT-1574 — Merging never overwrites a file, and Undo puts both folders back
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** `SFC/` and `snes/` both hold games; one file name exists in both with
+  different content.
+- **Steps:** Rename `SFC` to `snes` ("Merge"), read the toast, then press "Undo".
+- **Expected:** The confirmation says the clashing file stays in `SFC`. After the merge the
+  clashing file is still in `SFC/` and `snes/` still has its own version; the toast says how many
+  files were left. "Undo" restores both folders as they were.
+- **Check:** human only (logic: `tests/test_folder_ops.py` `MoveTests.test_a_merge_never_overwrites`).
+
+### RT-1575 — A rename the app did not finish is finished at the next start
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: kill the app in the middle of a large folder merge, then start it.
+- **Expected:** The toast "A folder change interrupted last time was finished" shows, and every
+  file is in the target folder.
+- **Check:** suite files `tests/test_folder_ops.py` (`JournalTests`),
+  `tests/test_console_folders.py` (`RecoveryTests`).
+
+### RT-1576 — "Remove Empty Folders…" lists what goes and what stays
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** an install from before issue 1147, with the 93 empty folders; one console
+  folder with only orphan covers, one with a `notes.txt`.
+- **Steps:** "Settings" → "Library" → "Console Folders" → "Remove Empty Folders…".
+- **Expected:** The dialog lists the empty folders, then "These folders are kept:" with the
+  orphan-covers folder ("has artwork for games that are not here") and the one with the text file
+  ("has other files"). "Cancel" is the default. "Remove" sends the listed folders to the trash and
+  the toast says how many. With nothing to remove, the toast "No empty folders" shows instead.
+- **Check:** human only (logic: `tests/test_folder_ops.py` `EmptyFolderTests`).
+
+### RT-1577 — "Open folder" and "Import BIOS" work on a console with no folder
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** no `GBA/` folder in the ROMs folder.
+- **Steps:** As a QA person: right-click "Game Boy Advance" in the sidebar → "Open folder"; in
+  "Settings" → "BIOS" import a BIOS for a console with no folder.
+- **Expected:** The file manager opens the console's folder, created on the spot; the BIOS lands
+  in `<folder>/bios/`, created on the spot.
+- **Check:** suite files `tests/test_console_sidebar.py`
+  (`test_open_folder_opens_a_renamed_folder`), `tests/test_library_layout.py`
+  (`test_ensure_console_dir_makes_the_primary`).
+
+### RT-1578 — Share nearby lands a game in the receiver's own folder
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** two desktops; the sender keeps Super Nintendo in `snes/`, the receiver in
+  `SFC/`.
+- **Steps:** Send a game with its cover, label and battery save.
+- **Expected:** On the receiver it lands in `SFC/`, with its art in `SFC/covers/` and
+  `SFC/labels/`, and the save beside the game.
+- **Check:** human only (logic: `tests/test_console_folder_paths.py` `TheShareTests`).
+
+### RT-1579 — The sidebar tooltip names the console's real folders
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: hover a console whose games are in `SFC/` and `Super Nintendo/`.
+- **Expected:** The tooltip reads "Folder: SFC, Super Nintendo".
+- **Check:** suite file `tests/test_console_sidebar.py` (`test_the_tooltip_names_the_real_folders`).
+
+### RT-1580 — An AI agent's old game id still works after a rename
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: rename `SFC` to `snes`, then ask an agent to launch
+  `SFC/Chrono Trigger.sfc`.
+- **Expected:** The game is found; `list_games` names it `snes/Chrono Trigger.sfc` from then on.
+- **Check:** suite file `tests/test_agent_actions.py`
+  (`test_an_id_from_before_a_folder_rename_still_resolves`).
 
 ### RT-1600 — A console with no cover list does not close the Android app
 - **Area:** Android — Library

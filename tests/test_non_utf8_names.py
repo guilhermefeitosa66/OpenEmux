@@ -40,6 +40,9 @@ class _Config:
     def get_roms_path(self):
         return self._roms_path
 
+    def refresh_library_layout(self):
+        return None
+
 
 class ScanningSurvivesTests(unittest.TestCase):
     def _manager(self, base):
