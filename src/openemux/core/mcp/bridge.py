@@ -48,6 +48,10 @@ TOKEN_FILENAME = "token"
 #: pipe instance it holds would otherwise keep the name taken, and the app
 #: could not listen again until the agent disconnected.
 POLL_SECONDS = 0.2
+#: How long stop() waits for its wake-up connection. The handshake is only
+#: answered by a live accept loop; one that already ended would leave the
+#: connection waiting in the backlog for good (issue 1092).
+WAKE_SECONDS = 2
 
 
 def _tag(config_dir):
@@ -175,7 +179,14 @@ class BridgeServer:
             return
         self._listener = None
         self._stopping.set()
-        self._wake()
+        # accept() does not return on close() everywhere: a connection of our
+        # own wakes it, fails the token check and finds the flag set. Only a
+        # live loop answers that handshake, so it is skipped when the loop has
+        # ended and bounded otherwise: quitting the app never hangs on it.
+        if self._thread is not None and self._thread.is_alive():
+            waker = threading.Thread(target=self._wake, name="agents-bridge-wake", daemon=True)
+            waker.start()
+            waker.join(timeout=WAKE_SECONDS)
         listener.close()
         if self._thread is not None:
             self._thread.join(timeout=2)
