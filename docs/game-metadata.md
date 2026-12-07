@@ -97,6 +97,9 @@ overwritten, so a typo never costs you the rest.
   at once and asks before it replaces anything you typed.
 - **Share**: a game sent to another desktop carries its metadata, which fills
   the receiver's empty fields.
+- **Import from another app** (Settings ▸ Library): the rating, developer,
+  publisher, genre, players and release date an old ES-DE setup knows fill
+  empty fields only. See `docs/setup-import.md`.
 
 ## Editing many games at once
 
