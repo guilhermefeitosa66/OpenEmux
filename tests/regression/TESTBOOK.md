@@ -24915,3 +24915,70 @@ fixes it.
   under `Android/data/com.openemux.mobile/files/system/dolphin-emu/Sys/GC/<USA|EUR|JAP>/`.
   `GcIplTest` (openemux-android) covers the
   regions, the copies and the failures.
+
+### RT-1680 — An unsupported version of a game RetroAchievements knows says so, with the supported versions
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done (Web API key saved); a dump RetroAchievements does not recognize of
+  a game it has a set for, named like the game (e.g. a European or "Rev 1" dump when RA supports
+  only another one); the library refreshed once.
+- **Steps:**
+  1. Open the game's page.
+  2. On a version row with a "Patch" button, tap "Patch".
+- **Expected:** 1: an "Achievements" card says "RetroAchievements has achievements for “<RA
+  title>”, but not for this version of the game.", then "Supported versions:" with RA's file names,
+  one per row; there is no progress bar and no "See all". While the list loads it reads "Loading
+  supported versions…". 2: the browser opens on RA's patch; the app downloads nothing.
+- **Check:** human only; `AchievementsMatchTest`, `AchievementsCacheTest` (`unsupportedFor`),
+  `RaWebApiTest` (`gameHashes`, `safePatchUrl`) in openemux-android.
+
+### RT-1681 — A game RetroAchievements does not know keeps no Achievements card
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done; a homebrew or a game RA has no set for, and a game whose title
+  matches two RA games (if at hand).
+- **Steps:**
+  1. Open each game's page.
+- **Expected:** No Achievements card, as before this change. A tile never shows a trophy pill for
+  an unsupported version (RT-1680's game included).
+- **Check:** human only; `AchievementsMatchTest` (several matches give none) in openemux-android.
+
+### RT-1682 — A recognized game shows RetroAchievements' median times
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done; a recognized game RA has times for (any popular set), and one
+  with a recently published set that has none.
+- **Steps:**
+  1. Open the first game's page, then "See all (n)".
+  2. Open the second game's page.
+- **Expected:** 1: under "x of y unlocked", a line "Median time: Beat 5 h · Complete 18 h · Master
+  22 h" (hours from one hour up, minutes below), the parts RA lacks left out; the sheet shows the
+  same line under its bar. 2: no time line.
+- **Check:** human only; `RaWebApiTest` (`gameTimes`), `AchievementsLibraryUiTest` (`playTime`) in
+  openemux-android.
+
+### RT-1683 — Supported versions and times are cached for offline use
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1680 and RT-1682 done; another unsupported-version game whose page was never
+  opened.
+- **Steps:**
+  1. Turn on airplane mode, force-stop the app and open it again.
+  2. Open RT-1680's and RT-1682's games, then the never-opened one; tap "Retry".
+- **Expected:** 2: the versions and the times show from the cache. The never-opened game says "The
+  supported versions could not be loaded." with "Retry", which stays there offline. Back online,
+  "Retry" loads the list.
+- **Check:** human only; `AchievementsSyncTest` (`refreshVersions`, `refreshTimes`, a week's cache)
+  in openemux-android.
+
+### RT-1684 — Without the Web API key nothing new shows
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1680 and RT-1682 done.
+- **Steps:**
+  1. Settings › Accounts › RetroAchievements: remove the Web API key.
+  2. Open RT-1680's and RT-1682's games.
+- **Expected:** No Achievements card on either page, and no version list or time line. Saving the
+  key again brings both back from the cache, without signing in again.
+- **Check:** human only; `AchievementsSyncTest` (the library asks nothing without a key) in
+  openemux-android.
