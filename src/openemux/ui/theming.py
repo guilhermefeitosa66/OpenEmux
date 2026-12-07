@@ -24,6 +24,13 @@ holds a theme of its own base, so the scheme the desktop picks is always the
 one the slot's colors were made for. A forced scheme (a live preview, Big
 Picture) is never taken for the desktop's: the slot only follows while the
 scheme is ``DEFAULT`` and nothing is suspended.
+
+A ready-made theme's library picture is drawn from its SVG at the library's
+own size (``theme_images.render_size``): the window reports that size with an
+:class:`AreaSizeProbe`, and a size that lands on a new step re-renders the
+picture a moment after the resizing stops. Until the new one is ready, the
+one on screen stays (stretched); before any size is known, the shipped PNG is
+used.
 """
 
 import logging
@@ -39,7 +46,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 from gi.repository import Adw, Gdk, GLib, Gtk
 
-from openemux.core import theme_images
+from openemux.core import ready_themes, theme_images
 from openemux.core.custom_themes import IMAGE_AREAS, IMAGE_SURFACES, KEYS_BY_NAME
 from openemux.core.theme import (
     THEME_DARK, THEME_LIGHT, THEME_SYSTEM, normalize_slot, normalize_theme, resolve_slot,
@@ -80,6 +87,14 @@ _dark_handler = None
 #: Processed backgrounds being rendered, and who waits for each one.
 _rendering = set()
 _waiting = {}
+#: area -> its size in device pixels, as ``theme_images.render_size`` steps it.
+_area_sizes = {}
+#: The pending re-render after a resize, so a drag renders once at its end.
+_resize_source = None
+#: A resize came while Big Picture was up; done when it closes.
+_resize_skipped = False
+#: How long a size must hold before the picture is drawn again for it.
+RESIZE_DELAY_MS = 300
 
 
 @dataclass
@@ -89,7 +104,8 @@ class Paint:
     base: str = None
     values: dict = field(default_factory=dict)
     folder: Path = None
-    #: area -> {"uri", "fit", "path"} for the backgrounds ready to show.
+    #: area -> {"uri", "fit", "path"} for the backgrounds ready to show
+    #: ("family" too, for one drawn from an SVG at a size).
     backgrounds: dict = field(default_factory=dict)
 
     def effective(self, key):
@@ -157,6 +173,21 @@ def background_settings(base, values, area):
     )
 
 
+def drawing_for(folder, area, name):
+    """The SVG a ready-made theme's ``area`` picture is drawn from, or None.
+
+    Only the shipped themes have one, beside their PNG; a picture a person
+    imported (or a copy of a ready-made theme) is painted as it is.
+    """
+    if folder is None or name != f"images/{area}.png":
+        return None
+    folder = Path(folder)
+    if folder.parent != ready_themes.ASSETS_DIR:
+        return None
+    drawing = folder / f"{area}.svg"
+    return drawing if drawing.is_file() else None
+
+
 def prepare_backgrounds(base, values, folder, on_ready=None):
     """The processed backgrounds of a theme that are ready now, by area.
 
@@ -175,16 +206,21 @@ def prepare_backgrounds(base, values, folder, on_ready=None):
         dim, blur, surface, fit = background_settings(base, values, area)
         # The format stores the dim as a fraction; the renderer takes percent.
         dim = int(round(dim * 100))
+        drawing = drawing_for(folder, area, name)
+        size = _area_sizes.get(area) if drawing is not None else None
+        if size is not None:
+            background = _prepare_drawn(area, drawing, source, size, (dim, blur, surface),
+                                        on_ready)
+            if background is not None:
+                ready[area] = background
+            continue
         target = theme_images.processed_path(source, dim, blur, surface, _cache_dir)
         if target.is_file():
             ready[area] = {"path": target, "uri": target.as_uri(), "fit": fit}
             continue
 
-        if on_ready is not None:
-            _waiting.setdefault(target, []).append(on_ready)
-        if target in _rendering:
-            continue  # one render per picture: it calls every waiter back
-        _rendering.add(target)
+        if not _queue(target, on_ready):
+            continue
         # What is on screen must survive the pruning this render does.
         protect = [background["path"] for background in _paint.backgrounds.values()]
 
@@ -195,6 +231,116 @@ def prepare_backgrounds(base, values, folder, on_ready=None):
 
         _spawn(work)
     return ready
+
+
+def _queue(target, on_ready):
+    """Note who waits for ``target``; True when its render must be started."""
+    if on_ready is not None:
+        _waiting.setdefault(target, []).append(on_ready)
+    if target in _rendering:
+        return False  # one render per picture: it calls every waiter back
+    _rendering.add(target)
+    return True
+
+
+def _prepare_drawn(area, drawing, png, size, settings, on_ready):
+    """``area``'s picture drawn from ``drawing`` at ``size``, or what stands in.
+
+    Painted stretched: ``size`` has the area's shape to within a size step.
+    While it renders, the picture on screen stays if it is this same one at
+    another size; otherwise the PNG's processed copy, when it is cached.
+    """
+    dim, blur, surface = settings
+    family = (drawing, dim, blur, surface)
+    target = theme_images.processed_path(drawing, dim, blur, surface, _cache_dir, size)
+    if target.is_file():
+        return {"path": target, "uri": target.as_uri(), "fit": "stretch", "family": family}
+    if _queue(target, on_ready):
+        protect = [background["path"] for background in _paint.backgrounds.values()]
+
+        def work():
+            done = theme_images.render(drawing, dim, blur, surface, _cache_dir, protect,
+                                       size=size, fallback=png)
+            GLib.idle_add(_landed, target, done is not None)
+
+        _spawn(work)
+    shown = _paint.backgrounds.get(area)
+    if shown is not None and shown.get("family") == family:
+        return shown
+    standby = theme_images.processed_path(png, dim, blur, surface, _cache_dir)
+    if standby.is_file():
+        return {"path": standby, "uri": standby.as_uri(), "fit": "stretch"}
+    return None
+
+
+def set_area_size(area, width, height, scale=1):
+    """The window's ``area`` is ``width`` x ``height`` at ``scale`` now.
+
+    A size on a new step draws a ready-made theme's picture again for it,
+    :data:`RESIZE_DELAY_MS` after the last change.
+    """
+    global _resize_source
+    size = theme_images.render_size(width, height, scale)
+    if size is None or _area_sizes.get(area) == size:
+        return
+    _area_sizes[area] = size
+    if _resize_source is not None:
+        GLib.source_remove(_resize_source)
+    _resize_source = GLib.timeout_add(RESIZE_DELAY_MS, _resized)
+
+
+def _resized():
+    global _resize_source, _resize_skipped
+    _resize_source = None
+    _resize_skipped = _suspended
+    if _suspended or _paint.base is None:
+        return GLib.SOURCE_REMOVE
+    if not any(drawing_for(_paint.folder, area, _paint.values.get(f"{area}_image"))
+               for area in IMAGE_AREAS):
+        return GLib.SOURCE_REMOVE
+    paint = _paint
+    _paint.backgrounds = prepare_backgrounds(
+        paint.base, paint.values, paint.folder,
+        on_ready=_repaint_when_ready(_generation, paint.base, paint.values, paint.folder),
+    )
+    _refresh()
+    return GLib.SOURCE_REMOVE
+
+
+def _repaint_when_ready(generation, base, values, folder):
+    def landed():
+        # A background finished: paint again, unless something newer did.
+        if generation == _generation:
+            _paint.backgrounds = prepare_backgrounds(base, values, folder)
+            _refresh()
+
+    return landed
+
+
+class AreaSizeProbe(Gtk.Widget):
+    """An empty overlay child that tells theming the size of the area it covers.
+
+    Put in a ``Gtk.Overlay`` over the area, it is given the area's size on
+    every allocation and asks for none itself.
+    """
+
+    def __init__(self, area):
+        super().__init__(can_target=False, can_focus=False)
+        self.area = area
+
+    def do_measure(self, orientation, for_size):
+        return 0, 0, -1, -1
+
+    def do_size_allocate(self, width, height, baseline):
+        set_area_size(self.area, width, height, self.scale())
+
+    def scale(self):
+        """The fractional scale where GTK has one (4.12), else the integer one."""
+        native = self.get_native()
+        surface = native.get_surface() if native is not None else None
+        if surface is not None and hasattr(surface, "get_scale"):
+            return surface.get_scale()
+        return self.get_scale_factor()  # pragma: no cover - GTK older than 4.12
 
 
 def _landed(target, ok):
@@ -251,13 +397,7 @@ def paint(base, values, folder=None, scheme=None):
     _generation += 1
     generation = _generation
     values = dict(values)
-
-    def landed():
-        # A background finished: paint again, unless something newer did.
-        if generation == _generation:
-            _paint.backgrounds = prepare_backgrounds(base, values, folder)
-            _refresh()
-
+    landed = _repaint_when_ready(generation, base, values, folder)
     _paint = Paint(base, values, folder,
                    prepare_backgrounds(base, values, folder, on_ready=landed))
     Adw.StyleManager.get_default().set_color_scheme(
@@ -385,6 +525,8 @@ def set_suspended(suspended):
     # The scheme is Big Picture's to give back; only the colors return here.
     if _paint.base is not None:
         _load_css(_stylesheet())
+        if _resize_skipped:
+            _resized()
     # The desktop may have flipped while Big Picture held the scheme.
     _on_dark_changed()
 

@@ -1145,6 +1145,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         content_overlay.set_child(self.content_stack)
         # What a custom theme's "Library" color paints (issue 1011).
         self.content_stack.add_css_class("library-area")
+        # Reports the area's size, so a ready-made theme's picture is drawn
+        # at it (sharp and uncropped on any screen).
+        content_overlay.add_overlay(theming.AreaSizeProbe("library"))
         content_overlay.add_overlay(self.search_empty)
         toolbar.set_content(content_overlay)
         # Big Picture borrows the overlay -- the page stack and the search's

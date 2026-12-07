@@ -190,7 +190,11 @@ reference; the desktop ships copies at
 `src/openemux/ui/assets/themes/<id>/theme.yaml`, and the only difference is
 the picture's name (`images/library.png` here, `.webp` on Android). The
 picture is drawn for OpenEmux from `<id>/library.svg` (MIT,
-`tools/theme_backgrounds.py`), 1600 × 1000. A ready-made id is reserved: a
+`tools/theme_backgrounds.py`). That SVG adapts to any window shape (its
+pieces are anchored to the edges and corners), and the desktop draws it at
+the library's own pixel size, so it is sharp and uncropped from a laptop to
+a 5120 × 1440 ultrawide; the 1600 × 1000 PNG is what is painted before the
+window has a size, or if the SVG cannot be drawn. A ready-made id is reserved: a
 user theme never takes it. "Duplicate" makes an editable copy; exporting one
 writes an ordinary theme file.
 

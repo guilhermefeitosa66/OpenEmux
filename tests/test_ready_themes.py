@@ -1,5 +1,6 @@
 """The ready-made themes (issue 1012): ids, values, pictures, contrast."""
 
+import re
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -71,6 +72,71 @@ class ReadyThemeTests(unittest.TestCase):
                                           theme.effective("library_bg"), cache)
                 average = theme_images.average_color(out)
                 self.assertEqual(contrast_problems(theme, {"library": average}), [], theme.id)
+
+    #: The window shapes the pictures are drawn for, at a fraction of their
+    #: pixels (the shape decides the layout; the count only the sharpness):
+    #: 16:10, 16:9, 21:9, 32:9, and a narrow window in the adaptive layout.
+    SHAPES = ((640, 400), (768, 432), (1008, 432), (1280, 360), (260, 450))
+
+    def test_contrast_passes_with_the_drawing_at_every_window_shape(self):
+        with TemporaryDirectory() as cache:
+            for theme in ready_themes.all_themes():
+                dim = int(round(theme.effective("library_image_dim") * 100))
+                blur = theme.effective("library_image_blur")
+                for size in self.SHAPES:
+                    out = theme_images.render(
+                        theme.folder / "library.svg", dim, blur, theme.effective("library_bg"),
+                        cache, size=size, fallback=theme.image_path("library"),
+                    )
+                    self.assertEqual(theme_images.image_size(out), size)
+                    average = theme_images.average_color(out)
+                    self.assertEqual(contrast_problems(theme, {"library": average}), [],
+                                     (theme.id, size))
+
+    def test_each_drawing_adapts_to_the_window_shape(self):
+        for theme in ready_themes.all_themes():
+            text = (theme.folder / "library.svg").read_text(encoding="utf-8")
+            root = re.search(r"<svg\b[^>]*>", text).group(0)
+            # A size to write over, and no viewBox fixing one shape.
+            self.assertIn('width="1600" height="1000"', root, theme.id)
+            self.assertNotIn("viewBox", root, theme.id)
+            layers = re.findall(r"<svg\b[^>]*>", text)[1:]
+            self.assertTrue(layers, theme.id)
+            for layer in layers:
+                self.assertIn('overflow="visible"', layer, theme.id)
+                self.assertRegex(layer, r'preserveAspectRatio="x(Min|Mid|Max)Y(Min|Max) meet"')
+
+    def test_the_scene_reaches_both_sides_of_an_ultrawide_window(self):
+        width, height = 1280, 360
+        with TemporaryDirectory() as tmp:
+            for theme in ready_themes.all_themes():
+                drawing = theme.folder / "library.svg"
+                text = drawing.read_text(encoding="utf-8")
+                # The same picture with only its sky: what is not the scene.
+                sky_only = Path(tmp) / f"{theme.id}.svg"
+                sky_only.write_text(re.sub(r'<svg width="100%".*?</svg>', "", text, flags=re.S))
+                scene = theme_images.rasterise_svg(drawing, width, height)
+                sky = theme_images.rasterise_svg(sky_only, width, height)
+                stride, channels = scene.get_rowstride(), scene.get_n_channels()
+                scene_px, sky_px = scene.get_pixels(), sky.get_pixels()
+
+                def drawn(columns, stride=stride, channels=channels,
+                          scene_px=scene_px, sky_px=sky_px):
+                    for y in range(int(height * 0.7), height):
+                        for x in columns:
+                            at = y * stride + x * channels
+                            if scene_px[at:at + 3] != sky_px[at:at + 3]:
+                                return True
+                    return False
+
+                # Something of the scene in the bottom of both outer sixths,
+                # not only in the middle of the window.
+                self.assertTrue(drawn(range(0, width // 6, 4)), (theme.id, "left"))
+                self.assertTrue(drawn(range(width - width // 6, width, 4)), (theme.id, "right"))
+
+    def test_the_fallback_is_the_drawing_at_its_design_size(self):
+        for theme in ready_themes.all_themes():
+            self.assertEqual(theme_images.image_size(theme.image_path("library")), (1600, 1000))
 
     def test_a_fresh_copy_every_time(self):
         first = ready_themes.get("neon")

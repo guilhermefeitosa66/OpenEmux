@@ -4,7 +4,8 @@
 
 Every picture in this folder was drawn for OpenEmux, from shapes, by
 `tools/theme_backgrounds.py` (issue 1012): `<id>/library.svg` is the source and
-`<id>/images/library.png` the rendering the app uses. The scenes are the Android
+`<id>/images/library.png` its 1600 × 1000 rendering. The app draws the SVG
+itself at the window's size and keeps the PNG as the fallback. The scenes are the Android
 app's (`openemux-android`, `pkg/android/openemux/art/themes/`, also original),
 laid out again for a wide desktop window. Nothing here is copied, traced or
 derived from another project, wallpaper site or desktop (Caelestia included):

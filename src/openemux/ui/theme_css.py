@@ -110,6 +110,9 @@ _FIT_RULES = {
     "cover": ("cover", "no-repeat"),
     "contain": ("contain", "no-repeat"),
     "tile": ("auto", "repeat"),
+    # Not a choice in the editor: a ready-made picture drawn at the area's
+    # own size (theming), to within a size step of its shape.
+    "stretch": ("100% 100%", "no-repeat"),
 }
 
 #: Rounded like a card at the radius picked; buttons, entries and rows at

@@ -20513,6 +20513,54 @@ import replaced. Save states are not part of it. The runner has no Android devic
   it can be edited, renamed and deleted; "Dracula" itself is unchanged.
 - **Check:** suite file `tests/test_theme_picker_share.py` (`ReadyMadeTests`).
 
+### RT-1425 — A ready-made picture fills a wide window, sharp and with nothing cut off
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`), "System" theme in use.
+- **Steps:**
+  1. Widen the window to an ultrawide's shape: `make devbox-res RES=5120x1440`.
+  2. "Settings" ▸ "System" ▸ "Interface": click "Kitty"; close Settings and wait two seconds.
+     Capture the window (`make devbox-shot OUT=$SCRATCH/RT-1425-kitty.png WIN=1`).
+  3. Same for "Neon" and "Tokyo Night" (`RT-1425-neon.png`, `RT-1425-tokyo.png`).
+  4. `make devbox-res RES=1600x1000`, wait two seconds and capture "Tokyo Night" again
+     (`RT-1425-tokyo-1600.png`).
+- **Expected:** 2: Kitty's cat and ball of yarn sit whole in the library's lower right corner (ears,
+  paws and the floor shadow all inside), the paw prints in the lower left; the stars and the cat's
+  outline are crisp, not soft or blocky. 3: Neon's grid and mountains and Tokyo Night's skyline and
+  water run the whole width, out to both edges; Neon's sun stays in the middle. 4: the same scene
+  at 16:10, as before this change, nothing cut at the bottom.
+- **Check:** each capture shows what Expected describes; in the 5120-wide ones, zoom on a star or
+  the cat's whiskers: edges one pixel sharp. The app log
+  (`$DEVBOX_HOME/.devbox/app.log`) has no "Could not draw" or "Could not prepare background" line.
+- **Restore:** click "System" again; `make devbox-res RES=1600x1000`.
+
+### RT-1426 — Resizing the window keeps the picture and sharpens it when the resizing stops
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** "Dracula" in use, the window not maximised.
+- **Steps:**
+  1. Drag the window's right edge slowly across the screen, then let go.
+  2. Maximise the window, then restore it.
+- **Expected:** 1: while dragging, the background never flashes to a plain color: the picture
+  stretches with the window; within about a second of letting go it is drawn again for the new
+  size (the moon round, not oval; the pines and hills reaching both edges). 2: the same at each
+  size, the moon in the top right corner each time.
+- **Check:** human only (`tests/test_theme_layout_ui.py` `DrawnBackgroundTests` holds the logic).
+
+### RT-1427 — The ready-made pictures adapt to every window shape and stay readable
+- **Area:** Custom themes
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the suite.
+- **Expected:** every ready-made picture is drawn from its SVG at 16:10, 16:9, 21:9, 32:9 and a
+  narrow window, passes the editor's contrast check at each, and its scene reaches both sides of a
+  32:9 window; when the SVG cannot be drawn, its PNG is painted instead; a picture of the person's
+  own is painted as before (not drawn again per size).
+- **Check:** suite files `tests/test_ready_themes.py`, `tests/test_theme_images_store.py`
+  (`DrawnBackgroundTests`), `tests/test_theme_layout_ui.py` (`DrawnBackgroundTests`,
+  `AreaSizeProbeTests`), `tests/test_theme_css.py`.
+
 ### RT-1278 — Big Picture's console list follows the theme
 - **Area:** Custom themes, Big Picture
 - **Mode:** MANUAL

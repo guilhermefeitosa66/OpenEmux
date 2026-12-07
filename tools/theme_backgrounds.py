@@ -14,6 +14,30 @@ and pastel waves, Dracula's moon, bats and pines, Kitty's cat by a ball of
 yarn, Neon's striped sun and grid, Tokyo Night's skyline -- where a wide
 window shows them.
 
+One SVG fits every window shape
+-------------------------------
+The app rasterises the SVG at the library's own size (``theme_images``), from
+a 1280x800 window to a 5120x1440 ultrawide, by writing that size into the
+root element. So a scene is not one fixed 1600x1000 picture but layers, each
+anchored to an edge or a corner:
+
+* the root has a size and **no viewBox**; the sky is a ``100%`` rectangle
+  and stretches to anything;
+* every other piece is drawn in a :func:`layer`: a nested ``<svg>`` whose
+  viewBox is the 1600x1000 design box, scaled to *fit* the window
+  (``meet``) and pinned by its ``preserveAspectRatio`` to an edge or corner
+  (:data:`BOTTOM`, :data:`TOP_RIGHT`...), with ``overflow="visible"`` so what
+  is drawn outside the box still shows;
+* what runs the width of the window (ground, hills, a skyline, stars) is
+  drawn from :data:`SPAN_LEFT` to :data:`SPAN_RIGHT`, well past the box, in a
+  centered layer: a 32:9 window sees it all the way to its edges;
+* a subject (Kitty's cat, Dracula's moon) sits in the corner layer it
+  belongs to, inside the box, so it is never cut off and never drifts to the
+  middle of a wide window.
+
+At 16:10 the result is exactly the box; wider, the scene grows sideways;
+taller, the sky grows upward.
+
     PYTHONPATH=src python3 tools/theme_backgrounds.py
 
 Run it again after changing a drawing; the output is deterministic (seeded).
@@ -30,14 +54,34 @@ gi.require_version("Rsvg", "2.0")
 import cairo
 from gi.repository import Rsvg
 
+#: The design box every layer is drawn in, and the size of the PNG fallback.
 WIDTH, HEIGHT = 1600, 1000
+#: How far sideways what runs the window's width is drawn, in design units:
+#: a centered layer at 32:9 shows x -978..2578, so this covers up to ~5:1.
+SPAN_LEFT, SPAN_RIGHT = -1800, 3400
 OUT = Path(__file__).resolve().parents[1] / "src" / "openemux" / "ui" / "assets" / "themes"
 
+#: Anchors for :func:`layer` (SVG ``preserveAspectRatio`` alignments).
+BOTTOM, TOP = "xMidYMax", "xMidYMin"
+BOTTOM_LEFT, BOTTOM_RIGHT = "xMinYMax", "xMaxYMax"
+TOP_LEFT, TOP_RIGHT = "xMinYMin", "xMaxYMin"
 
-def svg(body, defs=""):
+
+def layer(anchor, body):
+    """``body``, drawn in the design box, pinned to ``anchor`` at any shape."""
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" '
-        f'viewBox="0 0 {WIDTH} {HEIGHT}">\n<defs>{defs}</defs>\n{body}\n</svg>\n'
+        f'<svg width="100%" height="100%" viewBox="0 0 {WIDTH} {HEIGHT}" '
+        f'preserveAspectRatio="{anchor} meet" overflow="visible">{body}</svg>\n'
+    )
+
+
+def svg(sky, layers, defs=""):
+    """The whole scene: a stretching ``sky`` fill, then the anchored layers."""
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}">\n'
+        f'<defs>{defs}</defs>\n<rect width="100%" height="100%" fill="{sky}"/>\n'
+        + "".join(layer(anchor, body) for anchor, body in layers)
+        + "</svg>\n"
     )
 
 
@@ -47,10 +91,28 @@ def gradient(name, stops, vertical=True):
     return f'<linearGradient id="{name}" {coords}>{inner}</linearGradient>'
 
 
+def wide(count):
+    """``count`` things across the box, scaled to as many across the span."""
+    return round(count * (SPAN_RIGHT - SPAN_LEFT) / WIDTH)
+
+
+def wave(y, amplitude, period, color, bottom=HEIGHT):
+    """A band of gentle hills across the whole span, filled down to ``bottom``."""
+    start = math.floor(SPAN_LEFT / period) * period
+    d = [f"M{start} {y} Q{start + period / 4:.0f} {y - amplitude} {start + period / 2:.0f} {y}"]
+    x = start + period / 2
+    while x < SPAN_RIGHT:
+        x += period / 2
+        d.append(f"T{x:.0f} {y}")
+    d.append(f"V{bottom} H{start}Z")
+    return f'<path d="{" ".join(d)}" fill="{color}"/>'
+
+
 def stars(rng, count, color, top, bottom, size=(1, 3), opacity=(0.4, 1.0)):
+    """``count`` stars per box width, scattered across the whole span."""
     out = []
-    for _ in range(count):
-        x = rng.uniform(0, WIDTH)
+    for _ in range(wide(count)):
+        x = rng.uniform(SPAN_LEFT, SPAN_RIGHT)
         y = rng.uniform(top, bottom)
         r = rng.uniform(*size)
         o = rng.uniform(*opacity)
@@ -62,26 +124,29 @@ def pastel():
     rng = random.Random(1)
     defs = gradient("sky", [(0, "#FDE2F3"), (0.55, "#E7E3FF"), (1, "#DDF3FF")])
     clouds = []
-    for cx, cy, s in ((260, 220, 1.0), (980, 150, 1.3), (1380, 300, 0.8), (620, 380, 0.7)):
+    for cx, cy, s in ((260, 220, 1.0), (980, 150, 1.3), (1380, 300, 0.8), (620, 380, 0.7),
+                      (-420, 300, 0.9), (-1100, 170, 1.2), (-1650, 340, 0.8),
+                      (1950, 190, 1.1), (2550, 340, 0.8), (3150, 210, 1.2)):
         clouds.append(
             f'<g fill="#FFFFFF" opacity="0.85" transform="translate({cx} {cy}) scale({s})">'
             '<ellipse cx="0" cy="0" rx="110" ry="42"/><ellipse cx="-60" cy="-18" rx="60" ry="46"/>'
             '<ellipse cx="45" cy="-30" rx="70" ry="56"/></g>'
         )
     hills = (
-        '<path d="M0 700 Q400 620 800 700 T1600 690 V1000 H0Z" fill="#DDD6FE"/>'
-        '<path d="M0 770 Q420 690 820 770 T1600 760 V1000 H0Z" fill="#BFDBFE"/>'
-        '<path d="M0 840 Q380 770 800 840 T1600 830 V1000 H0Z" fill="#BBF7D0"/>'
-        '<path d="M0 910 Q420 850 900 910 T1600 900 V1000 H0Z" fill="#FED7AA"/>'
+        wave(700, 80, 1600, "#DDD6FE") + wave(770, 80, 1640, "#BFDBFE")
+        + wave(840, 70, 1600, "#BBF7D0") + wave(910, 60, 1760, "#FED7AA")
     )
     flowers = []
-    for _ in range(26):
-        x, y = rng.uniform(40, WIDTH - 40), rng.uniform(870, 980)
+    for _ in range(wide(26)):
+        x, y = rng.uniform(SPAN_LEFT, SPAN_RIGHT), rng.uniform(870, 980)
         color = rng.choice(["#FFFFFF", "#FEF08A", "#BFDBFE", "#DDD6FE"])
         flowers.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{rng.uniform(4, 8):.1f}" fill="{color}"/>')
     sun = '<circle cx="1320" cy="160" r="70" fill="#FEF08A" opacity="0.9"/>'
-    return svg('<rect width="100%" height="100%" fill="url(#sky)"/>' + sun + "".join(clouds)
-               + hills + "".join(flowers), defs)
+    return svg("url(#sky)", [
+        (TOP_RIGHT, sun),
+        (TOP, "".join(clouds)),
+        (BOTTOM, hills + "".join(flowers)),
+    ], defs)
 
 
 def dracula():
@@ -91,18 +156,15 @@ def dracula():
         '<circle cx="1260" cy="210" r="110" fill="#F8F8F2" opacity="0.92"/>'
         '<circle cx="1305" cy="180" r="100" fill="#282A36"/>'
     )
-    hills = (
-        '<path d="M0 820 Q260 700 520 790 T1040 760 T1600 780 V1000 H0Z" fill="#44475A"/>'
-        '<path d="M0 900 Q400 820 820 890 T1600 870 V1000 H0Z" fill="#21222C"/>'
-    )
+    hills = wave(780, 90, 1040, "#44475A") + wave(880, 60, 1640, "#21222C")
     pines = []
-    for i in range(22):
+    first = math.floor((SPAN_LEFT - 30) / 74)
+    for i in range(first, math.ceil((SPAN_RIGHT - 30) / 74) + 1):
         x = 30 + i * 74 + rng.uniform(-14, 14)
         h = rng.uniform(70, 150)
         base_y = 820 + 30 * math.sin(i / 3.0)
         pines.append(f'<polygon points="{x - h / 5:.0f},{base_y:.0f} {x:.0f},{base_y - h:.0f} '
                      f'{x + h / 5:.0f},{base_y:.0f}" fill="#191A21"/>')
-    castle = "".join(pines)
     bats = []
     for _ in range(7):
         x, y, s = rng.uniform(700, 1150), rng.uniform(220, 520), rng.uniform(0.6, 1.2)
@@ -110,16 +172,19 @@ def dracula():
             f'<path transform="translate({x:.0f} {y:.0f}) scale({s:.2f})" fill="#BD93F9" opacity="0.7" '
             'd="M0 0 Q10 -14 22 -4 Q30 -16 36 -2 Q42 -16 50 -4 Q62 -14 72 0 Q54 -2 44 10 Q36 4 28 10 Q18 -2 0 0Z"/>'
         )
-    return svg('<rect width="100%" height="100%" fill="url(#night)"/>'
-               + stars(rng, 140, "#F8F8F2", 0, 600) + moon + "".join(bats) + hills + castle, defs)
+    return svg("url(#night)", [
+        (TOP, stars(rng, 140, "#F8F8F2", 0, 600)),
+        (TOP_RIGHT, moon + "".join(bats)),
+        (BOTTOM, hills + "".join(pines)),
+    ], defs)
 
 
 def kitty():
     rng = random.Random(3)
     defs = gradient("dusk", [(0, "#2A2438"), (0.7, "#352B45"), (1, "#3E3050")])
     sparkles = []
-    for _ in range(40):
-        x, y = rng.uniform(0, WIDTH), rng.uniform(0, 700)
+    for _ in range(wide(40)):
+        x, y = rng.uniform(SPAN_LEFT, SPAN_RIGHT), rng.uniform(0, 700)
         color = rng.choice(["#F5C2E7", "#B4BEFE", "#F9E2AF", "#A6E3A1"])
         r = rng.uniform(2, 5)
         sparkles.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{r:.1f}" fill="{color}" opacity="0.7"/>')
@@ -171,8 +236,12 @@ def kitty():
             '<ellipse cx="0" cy="0" rx="22" ry="18"/><circle cx="-20" cy="-24" r="8"/>'
             '<circle cx="-6" cy="-32" r="8"/><circle cx="10" cy="-32" r="8"/><circle cx="23" cy="-23" r="8"/></g>'
         )
-    return svg('<rect width="100%" height="100%" fill="url(#dusk)"/>' + "".join(sparkles)
-               + "".join(hearts) + "".join(paws) + cat, defs)
+    return svg("url(#dusk)", [
+        (TOP, "".join(sparkles)),
+        (TOP_LEFT, "".join(hearts)),
+        (BOTTOM_LEFT, "".join(paws)),
+        (BOTTOM_RIGHT, cat),
+    ], defs)
 
 
 def neon():
@@ -184,36 +253,49 @@ def neon():
     for i, y in enumerate(range(560, 760, 26)):
         sun.append(f'<rect x="560" y="{y}" width="480" height="{6 + i * 2}" fill="#1B0838"/>')
     horizon = 640
-    grid = ['<rect x="0" y="640" width="1600" height="360" fill="#0D0221"/>']
-    for i in range(-14, 15):
-        x = 800 + i * 120
-        grid.append(f'<line x1="800" y1="{horizon}" x2="{x * 3 - 1600}" y2="1000" stroke="#FF2A6D" '
+    span = SPAN_RIGHT - SPAN_LEFT
+    grid = [f'<rect x="{SPAN_LEFT}" y="{horizon}" width="{span}" height="{HEIGHT - horizon}" fill="#0D0221"/>']
+    # Lines from the vanishing point, three times as far apart at the bottom
+    # edge as at the box's: as many as reach the bottom inside the span.
+    reach = math.ceil(max(800 - SPAN_LEFT, SPAN_RIGHT - 800) / 360)
+    for i in range(-reach, reach + 1):
+        grid.append(f'<line x1="800" y1="{horizon}" x2="{800 + i * 360}" y2="{HEIGHT}" stroke="#FF2A6D" '
                     'stroke-width="2" opacity="0.7"/>')
     y, step = horizon + 6, 6
     while y < HEIGHT:
-        grid.append(f'<line x1="0" y1="{y:.0f}" x2="1600" y2="{y:.0f}" stroke="#05D9E8" stroke-width="2" opacity="0.6"/>')
+        grid.append(f'<line x1="{SPAN_LEFT}" y1="{y:.0f}" x2="{SPAN_RIGHT}" y2="{y:.0f}" stroke="#05D9E8" '
+                    'stroke-width="2" opacity="0.6"/>')
         step *= 1.35
         y += step
-    mountains = (
+    # The two ranges either side of the sun, repeated outward every box width.
+    ranges = (
         '<path d="M0 640 L180 520 L320 600 L470 480 L620 640Z" fill="#2A0B4A" stroke="#05D9E8" stroke-width="2" opacity="0.9"/>'
         '<path d="M980 640 L1130 470 L1280 590 L1420 500 L1600 640Z" fill="#2A0B4A" stroke="#05D9E8" stroke-width="2" opacity="0.9"/>'
     )
+    mountains = "".join(
+        f'<g transform="translate({offset} 0)">{ranges}</g>' if offset else ranges
+        for offset in range(math.floor(SPAN_LEFT / WIDTH) * WIDTH, SPAN_RIGHT, WIDTH)
+    )
     rng = random.Random(4)
-    return svg('<rect width="100%" height="100%" fill="url(#sky)"/>'
-               + stars(rng, 90, "#D1F7FF", 0, 420) + "".join(sun) + mountains + "".join(grid), defs)
+    return svg("url(#sky)", [
+        (TOP, stars(rng, 90, "#D1F7FF", 0, 420)),
+        (BOTTOM, "".join(sun) + mountains + "".join(grid)),
+    ], defs)
 
 
 def tokyo_night():
     rng = random.Random(5)
     defs = gradient("night", [(0, "#16161E"), (0.55, "#1A1B26"), (1, "#24283B")])
     moon = '<circle cx="250" cy="180" r="60" fill="#C0CAF5" opacity="0.85"/>'
+    sky = stars(rng, 110, "#C0CAF5", 0, 520)
     city = []
-    for layer, (color, base, low, high, wmin, wmax) in enumerate((
+    for layer_index, (color, base, low, high, wmin, wmax) in enumerate((
         ("#1F2335", 760, 180, 420, 60, 140),
         ("#16161E", 860, 120, 360, 50, 120),
     )):
-        x = -20
-        while x < WIDTH:
+        x = SPAN_LEFT - 20
+        windows = {}
+        while x < SPAN_RIGHT:
             w = rng.randint(wmin, wmax)
             h = rng.randint(low, high)
             top = base - h
@@ -222,13 +304,21 @@ def tokyo_night():
                 for wx in range(x + 10, x + w - 14, 20):
                     if rng.random() < 0.28:
                         lit = rng.choice(["#7AA2F7", "#BB9AF7", "#FF9E64", "#E0AF68", "#7DCFFF"])
-                        city.append(f'<rect x="{wx}" y="{wy}" width="8" height="12" fill="{lit}" '
-                                    f'opacity="{0.5 + 0.4 * layer:.2f}"/>')
+                        windows.setdefault(lit, []).append(f"M{wx} {wy}h8v12h-8z")
             x += w + rng.randint(4, 18)
-    water = ('<rect x="0" y="860" width="1600" height="140" fill="#1A1B26"/>'
-             '<rect x="0" y="860" width="1600" height="3" fill="#7AA2F7" opacity="0.4"/>')
-    return svg('<rect width="100%" height="100%" fill="url(#night)"/>'
-               + stars(rng, 110, "#C0CAF5", 0, 520) + moon + "".join(city) + water, defs)
+        # One path per color: thousands of little rects are slow to draw at
+        # an ultrawide's size, one path each is not.
+        for lit, squares in windows.items():
+            city.append(f'<path d="{"".join(squares)}" fill="{lit}" '
+                        f'opacity="{0.5 + 0.4 * layer_index:.2f}"/>')
+    span = SPAN_RIGHT - SPAN_LEFT
+    water = (f'<rect x="{SPAN_LEFT}" y="860" width="{span}" height="140" fill="#1A1B26"/>'
+             f'<rect x="{SPAN_LEFT}" y="860" width="{span}" height="3" fill="#7AA2F7" opacity="0.4"/>')
+    return svg("url(#night)", [
+        (TOP, sky),
+        (TOP_LEFT, moon),
+        (BOTTOM, "".join(city) + water),
+    ], defs)
 
 
 DRAWINGS = {
