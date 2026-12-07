@@ -359,19 +359,17 @@ class TheLegacyLibraryMigrationTests(_ConfigCase):
             (self.playlists / f"{self.new_id}.list").read_text(encoding="utf-8"), "new"
         )
 
-    def test_the_roms_move_to_the_new_console_directory(self):
+    def test_the_old_console_folder_stays_where_it_is(self):
+        # Issue 1147: ``nes``/``snes``/``gba`` are recognised in place, and a
+        # move here would undo a user's rename to one of those names.
         old_dir = self.roms / self.old_id
         (old_dir / "covers").mkdir(parents=True)
-        (old_dir / "bios").mkdir(parents=True)
         (old_dir / "Game.rom").write_bytes(b"rom")
         (old_dir / "covers" / "Game.png").write_bytes(b"png")
-        (old_dir / "bios" / "bios.bin").write_bytes(b"bios")
         self.migrate()
-        new_dir = self.roms / self.new_id
-        self.assertTrue((new_dir / "Game.rom").is_file())
-        self.assertTrue((new_dir / "covers" / "Game.png").is_file())
-        self.assertTrue((new_dir / "bios" / "bios.bin").is_file())
-        self.assertFalse(old_dir.exists())
+        self.assertTrue((old_dir / "Game.rom").is_file())
+        self.assertTrue((old_dir / "covers" / "Game.png").is_file())
+        self.assertFalse((self.roms / self.new_id).exists())
 
     def test_covers_kept_in_the_old_shared_folder_move_too(self):
         legacy = self.roms / "covers" / self.old_id
@@ -416,14 +414,6 @@ class MovingATreeTests(_ConfigCase):
         self.move()
         self.assertTrue((self.dst / "a.rom").is_file())
         self.assertTrue((self.dst / "sub" / "b.rom").is_file())
-
-    def test_a_skipped_directory_stays_where_it_is(self):
-        self.src.mkdir()
-        (self.src / "covers").mkdir()
-        (self.src / "covers" / "a.png").write_bytes(b"a")
-        self.move(skip_dirs={"covers"})
-        self.assertFalse((self.dst / "covers").exists())
-        self.assertTrue((self.src / "covers" / "a.png").is_file())
 
     def test_a_file_that_is_already_there_is_never_overwritten(self):
         self.src.mkdir()

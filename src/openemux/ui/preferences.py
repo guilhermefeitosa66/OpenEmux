@@ -61,6 +61,7 @@ from openemux.core.input_tuning import INPUT_TUNING
 from openemux.core.shaders import normalize_shader_id, resolve_default_shader_id
 from openemux.core.mcp.launch import client_setups, package_kind, server_command
 from openemux.core.share.identity import default_device_name
+from openemux.ui.console_folders import ConsoleFoldersGroup
 from openemux.ui.reorderable_rows import RowReorderer, install_autoscroll
 from openemux.ui import theming
 from openemux.ui.theme_picker import ThemePicker
@@ -351,6 +352,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._import_mode_row.connect("notify::selected", self._on_import_mode_changed)
         folder_group.add(self._import_mode_row)
         page.add(folder_group)
+        # Where each console's games are, under the ROMs folder (issue 1147).
+        self._console_folders = ConsoleFoldersGroup(self, self.win.folder_actions)
+        page.add(self._console_folders.group)
 
         # What a click on a game does (issue 1072): its details, where Play
         # is, or the game itself. Read at every click.

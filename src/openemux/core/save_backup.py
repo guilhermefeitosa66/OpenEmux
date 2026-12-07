@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import Thread
 
+from openemux.core import library_layout
 from openemux.core.scraper import SUPPORTED_COVER_EXTS
 from openemux.core.systems import SYSTEM_IDS, get_supported_extensions, resolve_system_id
 
@@ -72,11 +73,10 @@ def collect_battery_saves(roms_dir, consoles=None):
     roms_dir = Path(roms_dir)
     found = {}
     for console in _consoles_to_scan(consoles):
-        console_dir = roms_dir / console
-        if not console_dir.is_dir():
-            continue
+        # Every folder the console has (issue 1147).
         saves = sorted(
             path
+            for console_dir in library_layout.console_dirs(roms_dir, console)
             for path in console_dir.iterdir()
             if is_battery_save(path, console)
         )
@@ -258,7 +258,9 @@ def _target_for(member_name, states_dir, roms_dir):
     if prefix == STATES_PREFIX:
         base = states_dir / canonical
     elif prefix == SAVES_PREFIX:
-        base = roms_dir / canonical
+        # Backups name the console, not its folder: they restore into the
+        # primary folder, whatever it is called here (issue 1147).
+        base = library_layout.console_dir(roms_dir, canonical)
     else:
         return None
     target = (base / Path(*rest)).resolve()

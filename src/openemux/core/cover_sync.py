@@ -20,7 +20,9 @@ from openemux.core.scraper import (
     COVER_ART,
     LABEL_ART,
     SUPPORTED_COVER_EXTS,
+    art_dir as scraper_art_dir,
     find_local_art,
+    get_art_path_candidates,
     image_format,
     is_image,
     is_image_file,
@@ -856,8 +858,7 @@ def _drop_stale_art(roms_dir, console, rom_name, art_dir, keep):
         # Nothing to compare against: deleting here would risk taking the file
         # that was just downloaded with it.
         return
-    for ext in SUPPORTED_COVER_EXTS:
-        candidate = Path(roms_dir) / console / art_dir / f"{rom_name}.{ext}"
+    for candidate in get_art_path_candidates(Path(roms_dir), console, rom_name, art_dir):
         if candidate == Path(keep) or not candidate.exists():
             continue
         try:
@@ -905,7 +906,8 @@ def _process_rom(console, rom, roms_dir_path, art_dir, art_kind, sync_settings,
         return {"status": "skipped", "console": console, "rom_name": name,
                 "rom_path": rom_path}
 
-    target = roms_dir_path / console / art_dir / f"{name}.png"
+    # The console's primary folder (issue 1147); written into, it is made.
+    target = scraper_art_dir(roms_dir_path, console, art_dir) / f"{name}.png"
     candidates = _staged_cover_candidates(
         console, name, sync_settings, rom_path=rom.get("path"),
         provider_rotation=rotation, gates=gates, quota=quota,

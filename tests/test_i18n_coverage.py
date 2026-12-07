@@ -26,6 +26,12 @@ SOURCE_ROOTS = ("src/openemux", "tools", "scripts", "tests")
 #: -- the console list, the action list, the theme names -- so a key under one
 #: of these prefixes is reachable even though no literal spells it out.
 DYNAMIC_PREFIXES = (
+    # Console folders (issue 1147): why a name is refused, why an empty
+    # folder is kept, and the confirm button of a rename or a merge.
+    "folders.invalid.",
+    "folders.keep.",
+    "folders.confirm.rename",
+    "folders.confirm.merge",
     # The theme editor builds these from the key table (issue 1011).
     "theme_editor.density.",
     "theme_editor.fit.",
