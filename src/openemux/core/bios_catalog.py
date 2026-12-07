@@ -8,6 +8,12 @@ from openemux.core.systems import get_runtime_core_candidates, resolve_system_id
 # - {"any_of": ["file1", "file2"], "cores": [...]} (satisfied if any file exists)
 # - "in_system_dir": False on either, for a file the core does not look for at
 #   the top of RetroArch's system folder (see core_reads_bios_folder).
+#
+# An entry with no "cores" counts for every core of the console, and any entry,
+# optional ones included, makes the launcher point the core's system folder at
+# the console's BIOS folder (issue 1156). On a console with no required file,
+# name the cores of every optional one: an entry for all of them would move the
+# system folder of cores that keep data of their own there (Dolphin's Sys).
 CONSOLE_BIOS_REQUIREMENTS = {
     "A5200": {
         "required": [
@@ -58,6 +64,8 @@ CONSOLE_BIOS_REQUIREMENTS = {
             {"file": "bios_MD.bin", "cores": ["genesis_plus_gx_libretro.so"]},
         ],
     },
+    # melonDS writes its firmware settings back into firmware.bin and keeps a
+    # firmware.bin.bak beside it: the imported dump changes once it is used.
     "NDS": {
         "required": [],
         "optional": [

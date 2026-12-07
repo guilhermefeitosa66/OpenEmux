@@ -767,6 +767,14 @@ class RetroArchLauncher:
         if not core_filename or not core_reads_bios_folder(console, core_filename):
             return {}
         bios_dir = self.config_manager.get_console_bios_dir(console)
+        # It must exist before RetroArch reads its config, like the states
+        # folder: a system_directory that does not is dropped. Console folders
+        # are made on demand (issue 1147), and with only optional files nothing
+        # has made this one yet.
+        try:
+            bios_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            logger.warning("launch: cannot create the BIOS folder %s: %s", bios_dir, exc)
         return {"system_directory": f'"{cfg_path(bios_dir)}"'}
 
     @staticmethod
