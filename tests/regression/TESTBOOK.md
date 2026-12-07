@@ -23201,8 +23201,8 @@ are the "Pick another match…" and "Adjust…" dialogs. Suggested by mtesseract
 - **Area:** Packaging
 - **Mode:** MANUAL
 - **Preconditions:** an Apple Silicon Mac on the release's minimum macOS (14 for a release build),
-  ideally without Homebrew; `OpenEmux-<version>-macos-arm64.dmg` from the release or from `make
-  dmg`; `RetroArch.app` in Applications unless the `.dmg` bundles one.
+  ideally without Homebrew; `OpenEmux-<version>-macos-arm64.dmg` from the release (built by
+  `.github/workflows/macos.yml`, RetroArch inside) or from `make vendor-retroarch && make dmg`.
 - **Steps:**
   1. Open the `.dmg`; drag "OpenEmux" onto "Applications".
   2. Open OpenEmux from Applications; when macOS refuses it, open System Settings → Privacy &
@@ -23241,3 +23241,54 @@ are the "Pick another match…" and "Adjust…" dialogs. Suggested by mtesseract
   (`test_on_macos_the_primary_key_is_command`, `test_the_menu_shortcuts_use_the_platform_primary_key`).
 - **Restore:** start OpenEmux again.
 
+### RT-1463 — The Intel macOS .dmg installs and plays a game
+- **Area:** Packaging
+- **Mode:** MANUAL
+- **Preconditions:** an Intel Mac on macOS 15 or newer, ideally without Homebrew;
+  `OpenEmux-<version>-macos-x86_64.dmg` from the release.
+- **Steps:**
+  1. Open the `.dmg`; drag "OpenEmux" onto "Applications".
+  2. Open OpenEmux; when macOS refuses it, open System Settings → Privacy & Security and click
+     "Open Anyway".
+  3. Let the first boot finish; in a console with a ROM, start a game.
+  4. Run `file ~/Library/Application\ Support/RetroArch/cores/*_libretro.dylib | head -3` (or the
+     cores folder Preferences → System names).
+- **Expected:** 1–2: the library opens after "Open Anyway". 3: the game starts in RetroArch and
+  keeps playing. 4: the cores are `Mach-O 64-bit ... x86_64`, downloaded from the buildbot's
+  `apple/osx/x86_64` tree.
+- **Check:** `MANUAL` (no Intel Mac on the project; community report on the release); suite files
+  `tests/test_platform.py` (`MacOSTests`), `tests/test_ci_workflows.py`
+  (`test_both_architectures_are_built_on_their_own_runner`).
+- **Restore:** drag OpenEmux from Applications to the Bin; remove `~/.openemux`.
+
+### RT-1464 — The macOS app plays games with its own RetroArch
+- **Area:** Packaging
+- **Mode:** MANUAL
+- **Preconditions:** a Mac with OpenEmux installed from a release `.dmg` (either architecture); no
+  `RetroArch.app` in `/Applications` or `~/Applications` (move it to the Desktop for the test).
+- **Steps:**
+  1. Start a game from the library.
+  2. Open the newest `~/.openemux/runtime/retroarch_*.log`.
+  3. In Finder, open `/Applications/OpenEmux.app/Contents/Resources/vendors/` (right-click the app
+     ▸ "Show Package Contents").
+- **Expected:** 1: the game starts; no "RetroArch was not found" message. If macOS blocks
+  RetroArch the first time, "Open Anyway" in Privacy & Security lets it run. 2: the log was written
+  by `/Applications/OpenEmux.app/Contents/Resources/vendors/RetroArch-macOS/RetroArch.app`.
+  3: the folder holds `RetroArch-macOS/RetroArch.app` and `RetroArch-COPYING`.
+- **Check:** `MANUAL`; suite files `tests/test_vendor_manifest.py` (`MacosArtifactTests`),
+  `tests/test_ci_workflows.py` (`test_the_build_fetches_retroarch_and_requires_it`).
+- **Restore:** move `RetroArch.app` back to Applications, if it was there.
+
+### RT-1465 — Only a manual dispatch builds the macOS .dmg files
+- **Area:** Packaging
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Read `.github/workflows/macos.yml` and every other workflow in `.github/workflows/`.
+- **Expected:** `macos.yml` has `workflow_dispatch` (input `release_tag`) as its only trigger and
+  builds `macos-arm64` on `macos-14` and `macos-x86_64` on `macos-15-intel`; with `release_tag` one
+  job, the only one with `contents: write`, attaches both `.dmg` files and a `SHA256SUMS` that
+  lists each once. No other workflow (`packages.yml` included) names a macOS runner or builds a
+  `.dmg`.
+- **Check:** suite file `tests/test_ci_workflows.py` (`MacosWorkflowTests`).
+- **Restore:** none.

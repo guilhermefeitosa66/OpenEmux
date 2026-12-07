@@ -274,6 +274,13 @@ Proposed moving the keyboard's default restart key from `R` to `F10` (issue 1106
 the shoulder keys, and RetroArch restarts the game the moment it is pressed. New profiles start on
 `F10`, and existing ones move from `R` to `F10` unless the user had picked another key.
 
+Ported OpenEmux to macOS in PR 1101: the app runs from source on a Mac with Homebrew's GTK stack
+(`.dylib` cores from the buildbot's `apple/osx` tree, RetroArch as an app bundle, gamepads through
+SDL2, Finder for "Show in Files"), the menu shortcuts use Command, games run on `glcore` because
+Metal freezes in fullscreen, and PyInstaller builds an `OpenEmux.app` in a `.dmg`. That became
+the macOS beta (issue 1110): Apple Silicon and Intel disk images with RetroArch inside, built by
+hand at release time.
+
 ## How contributions are credited
 
 - **Reporting an issue counts.** If your report or suggestion leads to a change,
