@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from openemux.core import library_layout
+from openemux.core import library_layout, paths
 from openemux.core.portable_import import rewrite_rom_paths
 from openemux.core.rom_importer import import_roms
 from openemux.core.save_backup import _target_for, collect_battery_saves
@@ -146,7 +146,10 @@ class TheStoreRewriteTests(unittest.TestCase):
     def test_every_store_keyed_by_rom_path_follows(self):
         with TemporaryDirectory() as tmp:
             config = Path(tmp)
-            old, new = "/roms/SFC/A.sfc", "/roms/snes/A.sfc"
+            # Real absolute paths, in the stored form: "/roms/..." is not
+            # absolute on Windows, and remap_path leaves those alone.
+            old = paths.to_stored_path(config / "roms" / "SFC" / "A.sfc")
+            new = paths.to_stored_path(config / "roms" / "snes" / "A.sfc")
             for name in ("game_metadata.json", "cheats.json", "play_history.json"):
                 (config / name).write_text(json.dumps({old: {"x": 1}}), encoding="utf-8")
             (config / "achievements.json").write_text(json.dumps({"roms": {old: 1}}), encoding="utf-8")
