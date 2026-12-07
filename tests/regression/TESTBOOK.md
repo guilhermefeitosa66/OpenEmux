@@ -3746,7 +3746,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   database that makes it so. The `MimeType=` line, the `%U` field code and the dependency go
   together: the packages once declared the dependency while the entry had no `MimeType=` for it to
   index (issue #256), and it came back only with the ROM types OpenEmux opens from the file manager
-  (RT-1471). The AppImage bundles it either way: `XDG_DATA_DIRS` leads into the AppDir, so GTK looks
+  (RT-1532). The AppImage bundles it either way: `XDG_DATA_DIRS` leads into the AppDir, so GTK looks
   for the database there.
 - **Check:**
   ```bash
@@ -24128,7 +24128,7 @@ fixes it.
 
 ## Desktop — Open a ROM from the file manager
 
-### RT-1471 — "Open With" offers OpenEmux for single-console ROMs only
+### RT-1532 — "Open With" offers OpenEmux for single-console ROMs only
 - **Area:** Desktop — Open from the file manager
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none (reads the packaging inputs).
@@ -24154,11 +24154,11 @@ fixes it.
       assert ext not in REGISTERED, ext
   for mime in ("application/zip", "application/pdf", "text/markdown", "image/png"):
       assert mime not in entry["MimeType"], mime
-  print("RT-1471 OK")
+  print("RT-1532 OK")
   EOF
   ```
 
-### RT-1472 — Every package installs the ROM types shared-mime-info lacks
+### RT-1533 — Every package installs the ROM types shared-mime-info lacks
 - **Area:** Desktop — Open from the file manager
 - **Mode:** AUTO-SUITE
 - **Preconditions:** An installed `.deb`, `.rpm`, AUR package or Flatpak.
@@ -24171,7 +24171,7 @@ fixes it.
 - **Check:** suite file `tests/test_file_types.py` (`ThePackagedFilesTests`); suite file
   `tests/test_desktop_entry.py` (`TheEntryOpensRomsAndTheDependencyIsBackTests`).
 
-### RT-1473 — Opening a ROM already in the library offers to play it
+### RT-1534 — Opening a ROM already in the library offers to play it
 - **Area:** Desktop — Open from the file manager
 - **Mode:** AUTO-UI
 - **Preconditions:** A library with at least one SFC game; the app showing another console's page.
@@ -24185,7 +24185,7 @@ fixes it.
 - **Check:** suite file `tests/test_open_files.py` (`OpeningARomTheLibraryHasTests`); the shot shows
   the SFC page and the toast with "Play"; `ls ~/games/roms/SFC` lists no "(2)" copy.
 
-### RT-1474 — Opening a new ROM adds it with the import mode and offers "Play"
+### RT-1535 — Opening a new ROM adds it with the import mode and offers "Play"
 - **Area:** Desktop — Open from the file manager
 - **Mode:** MANUAL
 - **Preconditions:** A ROM outside the library folder (e.g. `~/Downloads/<game>.gba`), not in the
@@ -24201,17 +24201,17 @@ fixes it.
 - **Check:** suite file `tests/test_open_files.py` (`OpeningANewRomTests`).
 - **Restore:** Delete the game from the library; set the import mode back.
 
-### RT-1475 — Opening the same ROM twice does not add it twice
+### RT-1536 — Opening the same ROM twice does not add it twice
 - **Area:** Desktop — Open from the file manager
 - **Mode:** MANUAL
-- **Preconditions:** RT-1474 done once with the same file.
+- **Preconditions:** RT-1535 done once with the same file.
 - **Steps:** Double-click the same ROM in `~/Downloads` again.
 - **Expected:** The toast reads "“<game>” is in your library" with "Play"; the console's folder has
   no "<game> (2)" file and the library no second card.
 - **Check:** suite file `tests/test_open_files.py` (`test_a_copy_the_library_already_had_is_offered_as_in_the_library`).
 - **Restore:** Delete the game from the library.
 
-### RT-1476 — Opening several ROMs at once is an ordinary import
+### RT-1537 — Opening several ROMs at once is an ordinary import
 - **Area:** Desktop — Open from the file manager
 - **Mode:** MANUAL
 - **Preconditions:** Two ROMs of different consoles outside the library, plus a text file.
@@ -24221,7 +24221,7 @@ fixes it.
 - **Check:** suite file `tests/test_open_files.py` (`OpeningSeveralFilesTests`).
 - **Restore:** Delete both games from the library.
 
-### RT-1477 — An extension several consoles use asks which console
+### RT-1538 — An extension several consoles use asks which console
 - **Area:** Desktop — Open from the file manager
 - **Mode:** MANUAL
 - **Preconditions:** A `.cue`/`.bin` or `.chd` game outside the library.
@@ -24232,7 +24232,7 @@ fixes it.
 - **Check:** suite file `tests/test_open_files.py` (`test_it_is_imported_by_detection_with_the_users_mode`); suite file `tests/test_import_flow.py`.
 - **Restore:** Delete the game from the library.
 
-### RT-1478 — A file no console plays is refused and nothing is copied
+### RT-1539 — A file no console plays is refused and nothing is copied
 - **Area:** Desktop — Open from the file manager
 - **Mode:** AUTO-SUITE
 - **Preconditions:** A file such as `report.pdf`.
@@ -24242,18 +24242,18 @@ fixes it.
   game OpenEmux can open".
 - **Check:** suite file `tests/test_open_files.py` (`RefusingWhatCannotBeOpenedTests`).
 
-### RT-1479 — A ROM opened with the app closed waits for the window, and for first boot
+### RT-1540 — A ROM opened with the app closed waits for the window, and for first boot
 - **Area:** Desktop — Open from the file manager
 - **Mode:** MANUAL
 - **Preconditions:** OpenEmux not running. Once with a set-up library, once on a fresh profile
   (first boot).
 - **Steps:** Double-click a ROM in the file manager.
 - **Expected:** OpenEmux starts and, once the main window is up (after the first-boot setup on a
-  fresh profile), handles the file exactly as in RT-1473/RT-1474. `openemux --big-picture <rom>`
+  fresh profile), handles the file exactly as in RT-1534/RT-1535. `openemux --big-picture <rom>`
   opens Big Picture on the game's console with the same toast.
 - **Check:** suite file `tests/test_app_bootstrap.py` (`OpeningFilesTests`).
 
-### RT-1480 — Opening a ROM while a game runs leaves the game alone
+### RT-1541 — Opening a ROM while a game runs leaves the game alone
 - **Area:** Desktop — Open from the file manager
 - **Mode:** MANUAL
 - **Preconditions:** A game running from OpenEmux.
