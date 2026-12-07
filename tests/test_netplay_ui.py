@@ -131,7 +131,8 @@ class JoinDialogTests(unittest.TestCase):
 
     def test_the_code_field_types_the_codes_way(self):
         dialog = self._dialog("192.168.1.20")
-        dialog.code_row.set_text("k7p4")
+        with mock.patch.object(netplay_dialogs.GLib, "idle_add", lambda cb: cb()):
+            dialog.code_row.set_text("k7p4")
         self.assertEqual(dialog.code_row.get_text(), "K7P-4")
         self.assertEqual(dialog.code_row.get_position(), len("K7P-4"))
         dialog.code_row.set_text("K7P-4QX0OIL#z")

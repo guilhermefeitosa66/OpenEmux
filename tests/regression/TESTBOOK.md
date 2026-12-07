@@ -22432,8 +22432,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   1. Host a session, then read the newest `~/.openemux/runtime/runtime_*.cfg`.
 - **Expected:** `netplay_public_announce = "false"`, `netplay_max_connections = "1"`, no relay
   (`netplay_use_mitm_server = "false"`), an empty `netplay_password` (the check with the code lets
-  the player in; a RetroArch password makes the joiner's emulator ask for it, issue 1105),
-  RetroAchievements and rewind off.
+  the player in; a RetroArch password makes the joiner's emulator ask for it, issue 1105; the host
+  stops a session joined under a name the check did not let in), RetroAchievements and rewind off.
 - **Check:** `tests/test_netplay.py` (`LaunchTests`), `tests/test_netplay_launch.py`
   (`LaunchingASessionTests`).
 
@@ -22479,7 +22479,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   3. Type `K7P4QX` and one more letter.
   4. Clear it; paste `k7p 4qx`.
   5. Backspace from the end until the field is empty.
-- **Expected:** 1: `K7P-4QX`, the dash appearing with the fourth character. 2: nothing is added.
+- **Expected:** 1: `K7P-4QX`, the dash appearing with the fourth character and the cursor staying
+  at the end (typed key by key, not pasted). 2: nothing is added.
   3: the seventh letter is ignored. 4: `K7P-4QX`, and "Join" is enabled once there is an address.
   5: each backspace removes one character; the dash goes with the fourth.
 - **Check:** `tests/test_netplay.py` (`test_the_field_types_the_codes_way`), `tests/test_netplay_ui.py`

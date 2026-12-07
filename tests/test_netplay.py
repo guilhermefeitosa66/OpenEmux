@@ -313,6 +313,18 @@ class LogWatcherTests(unittest.TestCase):
         self._append(HOST_LOG)
         self.assertEqual(watcher.poll(), [JOINED, PEER_LEFT])
 
+    def test_a_player_renamed_for_sharing_the_hosts_name_is_still_the_player(self):
+        # RetroArch's select_nickname: "steamdeck" joining "steamdeck" is
+        # "steamdeck (2)"; a long name is cut so the whole fits 31 bytes.
+        watcher = NetplayLogWatcher(str(self.log), HOST, peer_nick="steamdeck")
+        self._append("[Netplay] steamdeck (2) has joined as player 2\n")
+        self.assertEqual(watcher.poll(), [JOINED])
+        long = "x" * netplay.NICK_MAX
+        self.assertTrue(netplay.same_player(long[:27] + " (2)", long))
+        self.assertFalse(netplay.same_player("x" * 5 + " (2)", long))
+        self.assertFalse(netplay.same_player("mallory (2)", "steamdeck"))
+        self.assertFalse(netplay.same_player("mallory", "steamdeck"))
+
     def test_the_client(self):
         watcher = NetplayLogWatcher(str(self.log), CLIENT)
         self._append("[Netplay] Incorrect password\n[Netplay] Failed to connect to host\n")

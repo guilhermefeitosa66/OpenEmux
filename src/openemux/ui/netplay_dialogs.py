@@ -240,7 +240,12 @@ class JoinDialog(Adw.Dialog):
         return self.address_row.get_text().strip(), netplay.normalize_code(self.code_row.get_text())
 
     def _mask(self):
-        """Re-type the code the code's way; the cursor goes to the end."""
+        """Re-type the code the code's way; the cursor goes to the end.
+
+        The cursor is moved once the key press is over: GTK places it after
+        the typed character when ``changed`` returns, which after an added
+        dash would leave it before the last character.
+        """
         if self._masking:
             return
         text = self.code_row.get_text()
@@ -250,9 +255,13 @@ class JoinDialog(Adw.Dialog):
         self._masking = True
         try:
             self.code_row.set_text(masked)
-            self.code_row.set_position(-1)
         finally:
             self._masking = False
+        GLib.idle_add(self._cursor_to_end)
+
+    def _cursor_to_end(self):
+        self.code_row.set_position(-1)
+        return GLib.SOURCE_REMOVE
 
     def _sync(self):
         address, code = self.values()

@@ -303,6 +303,22 @@ INTRUDER = "intruder"
 #: is the host taking player 1, so it only counts for the client.
 _SELF_JOINED = re.compile(r"\[Netplay\] You have joined as player \d+")
 _PEER_JOINED = re.compile(r"\[Netplay\] (?!You have)(.+) has joined as player \d+")
+#: RetroArch renames a player whose name is the host's: ``name (2)``, the
+#: name cut so the whole still fits the nickname field (``select_nickname``).
+_RENAMED = re.compile(r"^(.*) \((\d+)\)$")
+
+
+def same_player(reported, expected):
+    """Is ``reported`` (RetroArch's name for who joined) the player named ``expected``?"""
+    if reported == expected:
+        return True
+    renamed = _RENAMED.match(reported)
+    if not renamed:
+        return False
+    base = renamed.group(1)
+    return base == expected or (expected.startswith(base) and len(reported) == NICK_MAX)
+
+
 _HOST_HANGUP = re.compile(
     r"\[Netplay\] (?:.+ has disconnected|A netplay client has disconnected"
     r"|Player .+ has left the game)"
@@ -326,7 +342,12 @@ class NetplayLogWatcher:
 
     ``peer_nick`` (the host) is the name the check vouched for: a player
     joining under another name is someone else on the network who got to
-    the open port first, reported as ``INTRUDER``.
+    the open port first, reported as ``INTRUDER``. This is a tripwire, not
+    a lock: RetroArch has no password here (issue 1105), so someone on the
+    same network who guesses the joiner's name and connects in the seconds
+    between the check and the real joiner is not told apart; the real
+    joiner then finds the one slot taken. That is the same trust in one's
+    own network the check itself rests on (``netplay_check``).
     """
 
     def __init__(self, log_path, role, peer_nick=""):
@@ -370,7 +391,7 @@ class NetplayLogWatcher:
             return None
         joined = _PEER_JOINED.search(line)
         if joined:
-            if self.peer_nick and clean_nick(joined.group(1)) != self.peer_nick:
+            if self.peer_nick and not same_player(clean_nick(joined.group(1)), self.peer_nick):
                 return INTRUDER
             self.joined = True
             return JOINED
