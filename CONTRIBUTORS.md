@@ -298,9 +298,12 @@ the app switches between them live.
 
 ### laurorual ([@laurorual](https://github.com/laurorual))
 
-Suggested a cleaner layout for the game folders (issue 1147): instead of one empty folder per
-console created up front, a console's folder appears only when something goes in it. On Android
-the library no longer fills a fresh install with empty folders for all 33 consoles (issue 1152).
+Moved a muOS library from an R36S handheld into OpenEmux and reported what got in the way
+(issue 1147): folders named the way other frontends name them (`SNES`) were ignored, and the app
+filled the ROMs folder with empty folders for every console. Console folders are now recognised
+by their common names or by the files inside, created only when something goes in them, and can
+be renamed, merged and cleaned up from Settings. On Android the library no longer fills a fresh
+install with empty folders for all 33 consoles (issue 1152).
 
 ## How contributions are credited
 

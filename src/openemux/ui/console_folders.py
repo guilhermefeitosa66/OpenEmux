@@ -39,6 +39,16 @@ def _trash(path):
         return False
 
 
+def _once(callback, *args):
+    """Run ``callback`` from an idle source exactly once.
+
+    The dialogs' builders return the dialog, and an idle callback that
+    returns something true is run again, and again.
+    """
+    callback(*args)
+    return False
+
+
 class ConsoleFolderActions:
     """The window's side of the console-folder operations."""
 
@@ -164,7 +174,7 @@ class ConsoleFolderActions:
             except (folder_ops.FolderOpError, OSError) as exc:
                 GLib.idle_add(self._failed, exc)
                 return
-            GLib.idle_add(self.confirm, plan, parent)
+            GLib.idle_add(_once, self.confirm, plan, parent)
 
         Thread(target=_worker, daemon=True).start()
 
@@ -285,7 +295,7 @@ class ConsoleFolderActions:
 
         def _worker():
             report = folder_ops.plan_empty_folders(layout)
-            GLib.idle_add(self.confirm_remove, report, parent)
+            GLib.idle_add(_once, self.confirm_remove, report, parent)
 
         Thread(target=_worker, daemon=True).start()
 

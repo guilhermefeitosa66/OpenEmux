@@ -80,6 +80,21 @@ class GameIdTests(_AgentCase):
         with self.assertRaises(AgentError):
             self.actions.resolve("SFC/Nope.sfc")
 
+    def test_an_id_from_before_a_folder_rename_still_resolves(self):
+        # Issue 1147: the folder is called "snes" now; ids an agent kept
+        # name the console id.
+        library = {"snes/Chrono Trigger.sfc": {"name": "Chrono Trigger"}}
+        roms = Path(self.win.roms_path)
+        (roms / "snes").mkdir()
+        self.config.assign_console_folder("snes", "SFC")
+        found = self.actions._resolve_by_console_id("SFC/Chrono Trigger.sfc", library)
+        self.assertEqual(found["name"], "Chrono Trigger")
+        self.assertIsNone(self.actions._resolve_by_console_id("Chrono Trigger.sfc", library))
+        self.assertIsNone(self.actions._resolve_by_console_id("XYZ/Chrono Trigger.sfc", library))
+        self.assertIsNone(self.actions._resolve_by_console_id("SFC/Other.sfc", library))
+        with self.assertRaises(AgentError):
+            self.actions.resolve("GBA/Nope.gba")
+
 
 class StatusTests(_AgentCase):
     def test_idle(self):

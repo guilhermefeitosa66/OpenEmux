@@ -696,6 +696,24 @@ class TheMenuActionsTests(_SidebarCase):
             self.sidebar._act_open_folder(None, None)
         self.assertEqual(open_path.call_args[0][0].name, "SFC")
 
+    def test_open_folder_opens_a_renamed_folder(self):
+        # Issue 1147: the console's primary folder, whatever it is called.
+        (self.config.get_roms_path() / "snes").mkdir()
+        self.config.follow_console_folder_move("SFC", "SFC", "snes", True, False)
+        with mock.patch.object(self.win, "_open_path_in_file_manager") as open_path:
+            self.sidebar._act_open_folder(None, None)
+        self.assertEqual(open_path.call_args[0][0].name, "snes")
+
+    def test_the_tooltip_names_the_real_folders(self):
+        (self.config.get_roms_path() / "Super Nintendo").mkdir()
+        self.assertEqual(
+            self.sidebar.tooltip_for("SFC"),
+            self.said("sidebar.console.tooltip", id="SFC, Super Nintendo"),
+        )
+        self.assertEqual(
+            self.sidebar.tooltip_for("GBA"), self.said("sidebar.console.tooltip", id="GBA")
+        )
+
     def test_move_up_and_move_down_reach_the_window(self):
         with mock.patch.object(self.win, "move_console_in_order") as move:
             self.sidebar._act_move_up(None, None)
