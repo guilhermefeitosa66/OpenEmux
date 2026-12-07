@@ -97,6 +97,7 @@ from openemux.ui.library_metadata import LibraryMetadata
 from openemux.ui.library_pages import LibraryPages, is_mixed_scope
 from openemux.ui.retranslate import RetranslateRegistry
 from openemux.ui.scene_background import SceneBackground
+from openemux.ui.theme_crossfade import ThemeCrossfade
 from openemux.ui.console_icons import console_icon
 from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
 from openemux.ui.console_sidebar import ConsoleSidebar
@@ -300,7 +301,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._rom_context_services = RomContextMenuServices(self)
 
         self.toast_overlay = Adw.ToastOverlay()
-        self.set_content(self.toast_overlay)
+        # A theme change fades from the old look, laid over everything here.
+        fade_overlay = Gtk.Overlay(child=self.toast_overlay)
+        self.set_content(fade_overlay)
+        self.theme_fade = ThemeCrossfade(
+            fade_overlay, background_ready=lambda: self.scene_background.ready())
         #: Where toasts go while an AI agent's call runs (issue 1031); None
         #: the rest of the time. See add_toast.
         self._toast_sink = None
@@ -1268,7 +1273,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         ui = self.config_manager.get_ui_settings()
         theme = toggled_theme(theming.is_dark(), ui["theme_light"], ui["theme_dark"])
         self.config_manager.set_theme(theme)
-        theming.apply_settings(self.config_manager)
+        self.theme_fade.run(lambda: theming.apply_settings(self.config_manager))
         self._sync_theme_button()
 
     def _build_view_mode_button(self):

@@ -122,6 +122,7 @@ class _Window:
         self.capture_active = None
         self._core_repair_running = False
         self.achievements = _Achievements()
+        self.theme_fade = _ImmediateFade()
 
     def t(self, key, **kwargs):
         return key
@@ -154,6 +155,13 @@ class _Window:
             self.calls.append((name, args, kwargs))
 
         return _record
+
+
+class _ImmediateFade:
+    """The window's theme crossfade, applying the change at once."""
+
+    def run(self, change):
+        change()
 
 
 def _group_titles(root):
