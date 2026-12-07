@@ -1254,9 +1254,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         return False
 
     def _on_theme_toggle_clicked(self, _button):
-        theme = toggled_theme(theming.is_dark())
+        ui = self.config_manager.get_ui_settings()
+        theme = toggled_theme(theming.is_dark(), ui["theme_light"], ui["theme_dark"])
         self.config_manager.set_theme(theme)
-        theming.apply_theme(theme)
+        theming.apply_settings(self.config_manager)
         self._sync_theme_button()
 
     def _build_view_mode_button(self):

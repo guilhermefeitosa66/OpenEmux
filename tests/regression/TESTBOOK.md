@@ -4643,7 +4643,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** The whole interface repaints in the other theme and the button's icon flips to
   offer the way back: while dark, a sun (a ring with eight rays clearly separate from it, light on
   the dark header); while light, a crescent moon (dark on the light header). The "Theme" row reads
-  "Light" or "Dark", matching what is on screen.
+  "Light" or "Dark", matching what is on screen (with System's "Light theme" and "Dark theme" left
+  at their defaults; a theme picked there is what the toggle goes to instead, RT-1432).
 - **Check:** screenshots before and after the click, plus a 4x crop of the button in each theme;
   `grep "theme:" ~/.openemux/config.yaml` reports the same value the row shows. The button's icon
   name is `openemux-sun-symbolic` while dark and `openemux-moon-symbolic` while light
@@ -20131,7 +20132,8 @@ import replaced. Save states are not part of it. The runner has no Android devic
   2. Pick "Light", then "Dark", then "System"; `make devbox-shot OUT=$SCRATCH/RT-1238.png WIN=1`
      after each.
 - **Expected:** 1: the list reads "System", "Light", "Dark", then the ready-made "Pastel",
-  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), and nothing else; the "Themes"
+  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), and nothing else; while "System" is
+  picked, a "Light theme" and a "Dark theme" row follow it (RT-1430); the "Themes"
   cards (a card for every theme, see RT-1397), a "New Theme…" row and an "Import Theme…" row sit under it. 2: the app paints light, dark, then the desktop's appearance, as before; with any
   of the three picked there is no edit (pencil) button and no "More Theme Actions" (⋮) menu beside
   the row.
@@ -20228,11 +20230,81 @@ import replaced. Save states are not part of it. The runner has no Android devic
 ### RT-1245 — The header toggle leaves a custom theme for built-in Light or Dark
 - **Area:** Custom themes
 - **Mode:** AUTO-SUITE
-- **Preconditions:** a custom theme in use.
+- **Preconditions:** a custom theme in use; System's "Light theme" and "Dark theme" at their
+  defaults ("Light", "Dark").
 - **Steps:** Click the sun/moon button in the header bar.
 - **Expected:** the app switches to built-in "Light" from a dark-based theme ("Dark" from a light
-  one), the custom colors go away, and "Settings" ▸ "Theme" reads that built-in.
+  one), the custom colors go away, and "Settings" ▸ "Theme" reads that built-in. With a theme
+  picked in those slots, the toggle goes to that theme instead (RT-1432).
 - **Check:** suite file `tests/test_custom_theming.py` (`WindowThemeTests`).
+
+### RT-1430 — Under "System", a "Light theme" and a "Dark theme" row each list their own base
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`), "System" picked in "Theme".
+- **Steps:**
+  1. Open "Settings" ▸ "System"; in "Interface", look under the "Theme" row.
+  2. Open the "Light theme" list, then the "Dark theme" list;
+     `make devbox-shot OUT=$SCRATCH/RT-1430-<n>.png WIN=1` with each one open. Close each with Escape.
+  3. Pick "Dark" in the "Theme" row, then "System" again.
+- **Expected:** 1: "Light theme" and "Dark theme" rows sit right under "Theme", reading "Light"
+  and "Dark". 2: "Light theme" lists "Light", then the light ready-made themes ("Pastel"), then
+  the person's light-based themes; "Dark theme" lists "Dark", the dark ready-made themes
+  ("Dracula", "Kitty", "Neon", "Tokyo Night"…) and the person's dark-based themes. Neither lists
+  "System" or a theme of the other base. 3: both rows disappear while "Dark" is picked and come
+  back with "System".
+- **Check:** suite file `tests/test_theme_picker.py` (`SlotTests`); the screenshots for a human look.
+- **Restore:** "System" picked again in step 3; nothing else was changed.
+
+### RT-1431 — "System" shows the slot the desktop asks for, and follows it live
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** the app on the developer's own desktop (the desktop's light/dark switch is
+  needed), "System" picked; back up the config (`cp ~/.openemux/config.yaml $SCRATCH/config.bak`).
+- **Steps:**
+  1. In "Settings" ▸ "System", set "Light theme" to "Pastel" and "Dark theme" to "Dracula".
+  2. Switch the desktop to its light style, then to its dark style (GNOME: "Settings" ▸
+     "Appearance"; KDE: the color scheme), with the library visible.
+  3. Open Big Picture, flip the desktop style once more, then leave Big Picture.
+- **Expected:** 1: the app repaints at once in the slot matching the desktop's current style.
+  2: with the desktop light the app is Pastel (its colors and its background picture); with the
+  desktop dark it is Dracula, each switch happening without touching the app. 3: Big Picture
+  keeps its own look while open; on leaving it the desktop interface shows the slot matching the
+  desktop's style now.
+- **Check:** human only; the logic is in `tests/test_theming.py` (`SystemSlotTests`).
+- **Restore:** `cp $SCRATCH/config.bak ~/.openemux/config.yaml` with the app closed.
+
+### RT-1432 — The header toggle goes to System's other slot
+- **Area:** Custom themes
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Light theme" set to "Pastel" and "Dark theme" to "Dracula", any theme in use.
+- **Steps:** Click the sun/moon button in the header bar while the app is dark, then again.
+- **Expected:** the first click pins "Pastel" (the "Theme" row reads "Pastel"), the second pins
+  "Dracula". With both slots at their defaults the toggle pins plain "Light" and "Dark", as before
+  (RT-102).
+- **Check:** suite files `tests/test_window.py` (`TheThemeButtonTests`) and `tests/test_theme.py`
+  (`ToggledThemeSlotTests`).
+
+### RT-1433 — Deleting a theme a slot holds puts that slot back to its default
+- **Area:** Custom themes
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a dark-based theme of the person's picked as "Dark theme", "System" in use.
+- **Steps:** Pick that theme in "Theme", "More Theme Actions" ▸ "Delete", confirm; pick "System".
+- **Expected:** "Dark theme" reads "Dark" again and the app, under a dark desktop, is plain Dark.
+  A slot whose theme vanished some other way (the folder removed by hand, a config edited to a
+  theme of the wrong base) also paints its default and the row shows it, without rewriting the
+  config.
+- **Check:** suite files `tests/test_theme_picker.py` (`SlotTests`), `tests/test_theme.py`
+  (`ResolveSlotTests`) and `tests/test_theming.py` (`SystemSlotTests`).
+
+### RT-1434 — A config from before the slots behaves exactly as before
+- **Area:** Custom themes
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a `config.yaml` with `ui.theme: system` and no `theme_light`/`theme_dark`.
+- **Steps:** Start the app; switch the desktop between light and dark.
+- **Expected:** the app follows the desktop between plain Light and plain Dark, and "Light theme"
+  and "Dark theme" read "Light" and "Dark".
+- **Check:** suite file `tests/test_theme.py` (`ThemeSlotConfigTests`).
 
 ### RT-1246 — The theme editor in a narrow window
 - **Area:** Custom themes

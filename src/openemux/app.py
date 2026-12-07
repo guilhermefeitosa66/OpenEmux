@@ -191,11 +191,14 @@ class OpenEmuxApplication(Adw.Application):
             self._themes_tidied = True
             themes.purge_leftovers()
             moved = themes.move_reserved_ids()
-            current = self.config_manager.get_ui_settings()["theme"]
-            if current in moved:
-                self.config_manager.set_theme(moved[current])
+            ui = self.config_manager.get_ui_settings()
+            if ui["theme"] in moved:
+                self.config_manager.set_theme(moved[ui["theme"]])
+            for slot in ("light", "dark"):
+                if ui[f"theme_{slot}"] in moved:
+                    self.config_manager.set_theme_slot(slot, moved[ui[f"theme_{slot}"]])
         theming.set_cache_dir(self.config_manager.store_path("theme_backgrounds"))
-        theming.apply_theme(self.config_manager.get_ui_settings()["theme"], store=themes)
+        theming.apply_settings(self.config_manager)
 
     def do_shutdown(self):
         # Last line of defence against a game outliving the app. Closing the

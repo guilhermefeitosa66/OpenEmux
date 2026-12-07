@@ -238,7 +238,7 @@ class ReadyMadeTests(unittest.TestCase):
                           "tokyo-night", self.mine.id])
         self.picker.card_buttons["neon"].emit("clicked")
         self.assertEqual(self.config.get_ui_settings()["theme"], "neon")
-        self.apply.assert_called_with("neon", store=self.store)
+        self.apply.assert_called_with("neon", store=self.store, slots=("light", "dark"))
         self.assertTrue(self.picker.card_buttons["neon"].has_css_class("ready-theme-current"))
         self.assertFalse(self.picker.card_buttons["kitty"].has_css_class("ready-theme-current"))
         self.select("system")

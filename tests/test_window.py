@@ -515,6 +515,19 @@ class TheThemeButtonTests(WindowCase):
         apply_theme.assert_called_once()
         self.assertEqual(self.config.get_ui_settings()["theme"], "dark")
 
+    def test_clicking_it_goes_to_the_other_system_slot(self):
+        # The person's own dark theme, not plain Dark, when they picked one.
+        self.config.set_theme_slot("dark", "dracula")
+        self.config.set_theme_slot("light", "pastel")
+        with mock.patch.object(
+            window_module.theming, "is_dark", return_value=False
+        ), mock.patch.object(window_module.theming, "apply_theme") as apply_theme:
+            self.win._on_theme_toggle_clicked(None)
+        apply_theme.assert_called_once_with(
+            "dracula", store=self.config.themes, slots=("pastel", "dracula")
+        )
+        self.assertEqual(self.config.get_ui_settings()["theme"], "dracula")
+
     def test_a_retranslate_before_the_header_exists_is_harmless(self):
         del self.win.theme_btn
         self.win._sync_theme_button()

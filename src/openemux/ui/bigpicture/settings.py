@@ -1168,7 +1168,8 @@ class SystemSection(Section):
                          lead=t("settings.system.theme.subtitle"))
 
     def _set_theme(self, name):
-        applied = theming.apply_theme(self.config.set_theme(name), store=self.config.themes)
+        self.config.set_theme(name)
+        applied = theming.apply_settings(self.config)
         self.shell.adopt_color_scheme()
         # "System" that lands on the same appearance emits no notify::dark,
         # so the header icon is refreshed here rather than left to that.

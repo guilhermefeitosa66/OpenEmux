@@ -11,6 +11,12 @@ as ``system`` when it is applied.
 Only the vocabulary lives here, never libadwaita: config and its tests must
 stay importable without GTK. The mapping onto ``Adw.ColorScheme`` is in
 ``openemux.ui.theming``.
+
+System mode has two slots (``ui.theme_light`` and ``ui.theme_dark``): the
+theme shown while the desktop asks for light, and the one shown while it asks
+for dark. Each holds Light/Dark or the id of a ready-made or user theme of
+that base; the defaults are plain Light and Dark, which is exactly what
+System did before the slots existed.
 """
 
 import re
@@ -57,11 +63,45 @@ def normalize_theme(value):
     return DEFAULT_THEME
 
 
-def toggled_theme(currently_dark):
+#: The two slots of System mode, named after the base each one holds.
+SLOTS = (THEME_LIGHT, THEME_DARK)
+
+
+def normalize_slot(value, slot):
+    """A slot's stored value: the slot's own built-in when it is unusable.
+
+    ``system`` and the other slot's built-in can never fill a slot. Config
+    cannot see a ready-made or user theme's base, so those ids are kept here
+    and checked when the slot is painted (``resolve_slot``).
+    """
+    theme = normalize_theme(value)
+    if theme in THEMES and theme != slot:
+        return slot
+    return theme
+
+
+def resolve_slot(theme_id, slot, store):
+    """The theme a slot paints, or None for the slot's plain built-in.
+
+    A theme that is gone (a deleted user theme) or whose base is not the
+    slot's (a hand-edited config) falls back to the built-in: a dark theme
+    painted while the desktop asks for light is what the slot exists to avoid.
+    """
+    if theme_id in THEMES:
+        return None
+    theme = store.get(theme_id) if store is not None else None
+    if theme is None or theme.base != slot:
+        return None
+    return theme
+
+
+def toggled_theme(currently_dark, light=THEME_LIGHT, dark=THEME_DARK):
     """What the header toggle switches to, given what is on screen right now.
 
     Deliberately reads the rendered appearance rather than the stored value:
     from ``system`` there is no "other" theme to flip to, but there is always
-    a visible one to flip away from.
+    a visible one to flip away from. It goes to the other slot of System
+    mode, ``light`` or ``dark``: the person's own light and dark themes, and
+    plain Light and Dark until they pick some.
     """
-    return THEME_LIGHT if currently_dark else THEME_DARK
+    return light if currently_dark else dark

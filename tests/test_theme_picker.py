@@ -101,7 +101,7 @@ class ListTests(_PickerCase):
         picker = self.picker()
         self.select(picker, "night")
         self.assertEqual(self.config.get_ui_settings()["theme"], "night")
-        self.apply.assert_called_once_with("night", store=self.store)
+        self.apply.assert_called_once_with("night", store=self.store, slots=("light", "dark"))
         self.assertEqual(self.prefs.win.synced, 1)
 
     def test_an_impossible_index_changes_nothing(self):
@@ -206,7 +206,7 @@ class NewThemeTests(_PickerCase):
         on_saved(made)
         self.assertEqual(self.config.get_ui_settings()["theme"], "midnight")
         self.assertEqual(picker.selected_id(), "midnight")
-        self.apply.assert_called_with("midnight", store=self.store)
+        self.apply.assert_called_with("midnight", store=self.store, slots=("light", "dark"))
 
 
 @needs_display
@@ -226,7 +226,7 @@ class EditTests(_PickerCase):
         picker.edit()
         self.open_editor.call_args.kwargs["on_saved"](self.night)
         self.assertEqual(self.config.get_ui_settings()["theme"], "night")
-        self.apply.assert_called_with("night", store=self.store)
+        self.apply.assert_called_with("night", store=self.store, slots=("light", "dark"))
 
     def test_a_theme_that_vanished_is_reported_and_the_list_reloaded(self):
         picker = self.picker()
@@ -304,7 +304,7 @@ class DuplicateRenameDeleteTests(_PickerCase):
         self.assertIsNone(self.store.get("night"))
         self.assertEqual(self.config.get_ui_settings()["theme"], "system")
         self.assertEqual(picker.selected_id(), "system")
-        self.apply.assert_called_with("system", store=self.store)
+        self.apply.assert_called_with("system", store=self.store, slots=("light", "dark"))
 
     def test_deleting_another_theme_keeps_the_one_in_use(self):
         picker = self.picker()
@@ -323,6 +323,92 @@ class DuplicateRenameDeleteTests(_PickerCase):
                 self.assertLogs("openemux.ui.theme_picker", level="WARNING"):
             dialog.emit("response", "delete")
         self.assertEqual(self.prefs.toasts, ["theme.custom.failed"])
+
+
+@needs_display
+class SlotTests(_PickerCase):
+    """System mode's "Light theme" and "Dark theme" rows."""
+
+    def slot_select(self, picker, slot, theme_id):
+        picker.slot_rows[slot].set_selected(picker.slot_ids[slot].index(theme_id))
+
+    def test_each_slot_lists_only_themes_of_its_base(self):
+        picker = self.picker()
+        self.assertEqual(picker.slot_ids["light"], ["light", "pastel", "paper"])
+        dark = picker.slot_ids["dark"]
+        self.assertEqual((dark[0], dark[-1]), ("dark", "night"))
+        self.assertIn("dracula", dark)
+        self.assertNotIn("pastel", dark)
+        self.assertNotIn("paper", dark)
+        self.assertEqual(picker.slot_rows["dark"].get_model().get_string(len(dark) - 1), "Night")
+
+    def test_the_rows_show_only_while_system_is_picked(self):
+        picker = self.picker()
+        self.assertTrue(all(row.get_visible() for row in picker.slot_rows.values()))
+        self.select(picker, "night")
+        self.assertFalse(any(row.get_visible() for row in picker.slot_rows.values()))
+        self.select(picker, "system")
+        self.assertTrue(all(row.get_visible() for row in picker.slot_rows.values()))
+
+    def test_the_stored_slots_are_selected(self):
+        self.config.set_theme_slot("light", "paper")
+        self.config.set_theme_slot("dark", "dracula")
+        picker = self.picker()
+        self.assertEqual(picker.slot_ids["light"][picker.slot_rows["light"].get_selected()], "paper")
+        self.assertEqual(picker.slot_ids["dark"][picker.slot_rows["dark"].get_selected()], "dracula")
+
+    def test_a_missing_or_wrong_base_slot_theme_shows_the_default(self):
+        self.config.set_theme_slot("light", "night")  # dark: not a light slot's
+        self.config.set_theme_slot("dark", "gone")
+        picker = self.picker()
+        self.assertEqual(picker.slot_rows["light"].get_selected(), 0)
+        self.assertEqual(picker.slot_rows["dark"].get_selected(), 0)
+
+    def test_picking_a_slot_under_system_stores_and_applies_it(self):
+        picker = self.picker()
+        self.slot_select(picker, "dark", "night")
+        self.assertEqual(self.config.get_ui_settings()["theme_dark"], "night")
+        self.apply.assert_called_once_with("system", store=self.store, slots=("light", "night"))
+        self.assertEqual(self.prefs.win.synced, 1)
+
+    def test_picking_a_slot_under_a_pinned_theme_only_stores_it(self):
+        self.config.set_theme("paper")
+        picker = self.picker()
+        self.slot_select(picker, "light", "pastel")
+        self.assertEqual(self.config.get_ui_settings()["theme_light"], "pastel")
+        self.apply.assert_not_called()
+
+    def test_an_impossible_slot_index_changes_nothing(self):
+        picker = self.picker()
+        row = mock.Mock()
+        row.get_selected.return_value = 99
+        picker.on_slot_selected(row, None, "dark")
+        self.assertEqual(self.config.get_ui_settings()["theme_dark"], "dark")
+        self.apply.assert_not_called()
+
+    def test_deleting_a_slot_theme_under_system_repaints_the_default(self):
+        self.config.set_theme_slot("dark", "night")
+        picker = self.picker()
+        self.select(picker, "night")
+        dialog = picker.ask_delete()
+        self.config.set_theme("system")
+        dialog.emit("response", "delete")
+        self.assertEqual(self.config.get_ui_settings()["theme_dark"], "dark")
+        self.apply.assert_called_with("system", store=self.store, slots=("light", "dark"))
+        self.assertEqual(picker.selected_id(), "system")
+
+    def test_deleting_a_slot_theme_under_a_pinned_theme_only_resets_the_slot(self):
+        self.config.set_theme_slot("light", "paper")
+        picker = self.picker()
+        self.select(picker, "paper")
+        dialog = picker.ask_delete()
+        self.config.set_theme("night")
+        self.apply.reset_mock()
+        dialog.emit("response", "delete")
+        self.assertEqual(self.config.get_ui_settings()["theme_light"], "light")
+        self.assertEqual(self.config.get_ui_settings()["theme"], "night")
+        self.apply.assert_not_called()
+        self.assertNotIn("paper", picker.slot_ids["light"])
 
 
 if __name__ == "__main__":

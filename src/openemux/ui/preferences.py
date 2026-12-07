@@ -2609,12 +2609,15 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         interface_group = Adw.PreferencesGroup(title=self.t("prefs.group.interface"))
 
         # First rows of the group: it is the setting that changes the most on
-        # screen. "System" is the default and keeps following the desktop --
-        # the header's toggle only ever picks light or dark. The user's own
-        # themes follow the built-ins (issue 1011).
+        # screen. "System" is the default and keeps following the desktop,
+        # with a light and a dark theme of the person's choosing under it --
+        # the header's toggle pins one of those two. The user's own themes
+        # follow the built-ins (issue 1011).
         self.theme_picker = ThemePicker(self)
         self._theme_combo = self.theme_picker.combo
         interface_group.add(self.theme_picker.combo)
+        for row in self.theme_picker.slot_rows.values():
+            interface_group.add(row)
         interface_group.add(self.theme_picker.cards)
         interface_group.add(self.theme_picker.new_row)
         interface_group.add(self.theme_picker.import_row)
