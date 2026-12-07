@@ -20,6 +20,11 @@ from unittest.mock import patch
 from openemux.core import platform as pf
 from tests.platform_marks import linux_only
 
+from tests.platform_marks import pin_not_macos
+
+# Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.core.platform")
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -76,14 +81,15 @@ class CoresUrlTests(unittest.TestCase):
     def test_every_combination_is_recognised_as_a_default(self):
         from openemux.core.config import BUILDBOT_CORES_URL, KNOWN_CORES_BASE_URLS
 
-        self.assertEqual(len(KNOWN_CORES_BASE_URLS), 4)
-        for os_name in pf.BUILDBOT_OSES:
-            for arch in pf.BUILDBOT_ARCHES:
-                with self.subTest(os=os_name, arch=arch):
-                    self.assertIn(
-                        BUILDBOT_CORES_URL.format(os=os_name, arch=arch),
-                        KNOWN_CORES_BASE_URLS,
-                    )
+        # linux and windows on two arches, and apple/osx on its own spellings.
+        self.assertEqual(len(KNOWN_CORES_BASE_URLS), 6)
+        for os_name, arch in pf.BUILDBOT_TREES:
+            with self.subTest(os=os_name, arch=arch):
+                self.assertIn(
+                    BUILDBOT_CORES_URL.format(os=os_name, arch=arch),
+                    KNOWN_CORES_BASE_URLS,
+                )
+        self.assertIn((pf.BUILDBOT_OS, pf.BUILDBOT_ARCH), pf.BUILDBOT_TREES)
 
     def test_another_architectures_default_is_corrected(self):
         # The library copied from an x86_64 desktop onto a Pi. Cores from the

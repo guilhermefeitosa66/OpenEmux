@@ -81,7 +81,7 @@ Send games from one OpenEmux to another on the same Wi-Fi network: computer to p
 
 ## Download & Install
 
-Grab the latest build from the [Releases page](https://github.com/guilhermefeitosa66/OpenEmux/releases/latest). Four formats are available — pick whichever suits your distro.
+Grab the latest build from the [Releases page](https://github.com/guilhermefeitosa66/OpenEmux/releases/latest). Four Linux formats are available — pick whichever suits your distro, plus a [macOS beta](#macos-beta).
 
 On first launch, OpenEmux automatically sets up its configuration directory, downloads the required libretro cores from the RetroArch Buildbot, and gets everything ready for you.
 
@@ -153,6 +153,21 @@ flatpak install -y ./OpenEmux-*.flatpak
 Run it with `flatpak run io.github.guilhermefeitosa66.OpenEmux`, or from your application menu.
 
 > The repository is served over HTTPS from GitHub Pages and is unsigned, hence `--no-gpg-verify`. Cores are managed by RetroArch's own Online Updater in this format, since the sandbox does not download them itself.
+
+### macOS (beta)
+
+macOS is a **beta**: the maintainer has no Mac, so these builds are tested by the community. Pick the disk image for your Mac:
+
+| Mac | File | Needs |
+|---|---|---|
+| Apple Silicon (M1 and later) | `OpenEmux-<version>-macos-arm64.dmg` | macOS 14 Sonoma or newer |
+| Intel | `OpenEmux-<version>-macos-x86_64.dmg` | macOS 15 Sequoia or newer — not tested by anyone yet |
+
+Open the `.dmg` and drag **OpenEmux** to **Applications**. RetroArch comes inside the app, so there is nothing else to install.
+
+The app is **not signed with an Apple Developer ID**, so the first launch is blocked: open **System Settings → Privacy & Security**, scroll down to the message about OpenEmux and click **Open Anyway** (once). If games do not start, check the same place for a message about RetroArch.
+
+Something wrong on your Mac? Please [open an issue](https://github.com/guilhermefeitosa66/OpenEmux/issues/new) and say which Mac and macOS version you have: those reports are what gets the beta to a stable release.
 
 ### Verifying your download
 

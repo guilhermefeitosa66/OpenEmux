@@ -1379,10 +1379,10 @@ class TheContextMenuActionsTests(_CardCase):
         kinds = [call[0][2] for call in remove.call_args_list]
         self.assertEqual(kinds, [COVER_ART, LABEL_ART])
 
-    def test_the_search_button_on_an_empty_cover_opens_the_manager(self):
+    def test_the_search_button_on_an_empty_cover_opens_the_search(self):
         # Issue #127: the empty cover is exactly where someone notices art is
-        # missing, so the fix starts there.
-        with mock.patch.object(self.win, "open_artwork_manager") as manage:
+        # missing, so the fix starts there -- Pick another match… since 1097.
+        with mock.patch.object(self.win, "open_artwork_match") as manage:
             self.card._on_search_artwork_clicked(None)
         manage.assert_called_once_with(self.card.rom, COVER_ART)
 

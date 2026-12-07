@@ -427,7 +427,7 @@ class ReleaseScriptTests(unittest.TestCase):
 class WiringTests(unittest.TestCase):
     def test_the_dispatcher_runs_the_release_script_in_the_arch_image(self):
         dispatcher = _read("packaging/build.sh")
-        self.assertIn("appimage|deb|rpm|arch|flatpak|windows|aur|aur-release)", dispatcher)
+        self.assertIn("appimage|deb|rpm|arch|flatpak|windows|macos|aur|aur-release)", dispatcher)
         self.assertIn('[ "$TARGET" = "aur-release" ] && IMAGE_TARGET=arch', dispatcher)
         self.assertIn("SCRIPT=packaging/aur/release.sh", dispatcher)
         # By name, so its value never lands on docker's command line, and only

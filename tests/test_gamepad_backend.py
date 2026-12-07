@@ -10,6 +10,11 @@ from unittest.mock import patch
 
 from openemux.core import gamepad_backend as gb
 
+from tests.platform_marks import pin_not_macos
+
+# Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.core.gamepad_backend")
+
 
 class BackendChoiceTests(unittest.TestCase):
     def test_linux_reads_evdev(self):
@@ -18,6 +23,11 @@ class BackendChoiceTests(unittest.TestCase):
 
     def test_windows_reads_sdl2(self):
         with patch.object(gb, "IS_WINDOWS", True):
+            self.assertEqual(gb.backend_name({}), gb.SDL2)
+
+    def test_macos_reads_sdl2(self):
+        # evdev is a Linux kernel interface; a Mac has nothing to open.
+        with patch.object(gb, "IS_WINDOWS", False), patch.object(gb, "IS_MACOS", True):
             self.assertEqual(gb.backend_name({}), gb.SDL2)
 
     def test_the_environment_overrides_the_platform(self):

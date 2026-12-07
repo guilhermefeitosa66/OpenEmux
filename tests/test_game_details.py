@@ -8,7 +8,7 @@ from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import WindowCase
 
 if HAVE_DISPLAY:
-    from gi.repository import Adw
+    from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
     from openemux.core import artwork_sources, metadata_lookup, save_states
     from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
@@ -50,6 +50,28 @@ class _Core:
     def __init__(self, filename, display_name):
         self.filename = filename
         self.display_name = display_name
+
+
+def _descendants(widget):
+    child = widget.get_first_child()
+    while child is not None:
+        yield child
+        yield from _descendants(child)
+        child = child.get_next_sibling()
+
+
+def _webp(path):
+    """A small WebP at ``path``, or None when gdk-pixbuf cannot write one here."""
+    from gi.repository import GdkPixbuf, GLib
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 4, 6)
+    pixbuf.fill(0x336699FF)
+    try:
+        pixbuf.savev(str(path), "webp", [], [])
+    except GLib.Error:
+        return None
+    return path
 
 
 def _png(path):
@@ -145,7 +167,8 @@ class TheTabsTests(_DetailsCase):
 
     def test_the_tabs_are_the_navigations_root_page(self):
         dialog = self.dialog()
-        self.assertIs(dialog.get_child(), dialog.navigation)
+        self.assertIs(dialog.get_child(), dialog.toast_overlay)
+        self.assertIs(dialog.toast_overlay.get_child(), dialog.navigation)
         self.assertEqual(dialog.navigation.get_visible_page().get_tag(), "details")
         page = Adw.NavigationPage(title="x", child=Adw.Bin())
         dialog.navigation_push(page)
@@ -282,9 +305,8 @@ class ThePerGameSettingsTests(_DetailsCase):
     def test_the_rows_show_the_console_default_and_its_source(self):
         dialog = self.dialog()
         self.assertEqual(dialog.core_row.get_selected(), 0)
-        self.assertEqual(
-            dialog.core_row.get_subtitle(), self.said("details.scope.console", value="Snes9x")
-        )
+        # No subtitle (issue 1097): the selection already says it.
+        self.assertFalse(dialog.core_row.get_subtitle())
         self.assertFalse(dialog.core_row.reset_button.get_visible())
         self.assertEqual(dialog.core_row.get_model().get_string(0), self.said("details.console_default", value="Snes9x"))
         self.assertEqual(dialog.core_row.get_model().get_string(2), "bsnes")
@@ -292,13 +314,15 @@ class ThePerGameSettingsTests(_DetailsCase):
     def test_a_console_override_is_the_default_the_row_names(self):
         self.config.set_console_core_override("SFC", "bsnes_libretro.so")
         dialog = self.dialog()
-        self.assertEqual(dialog.core_row.get_subtitle(), self.said("details.scope.console", value="bsnes"))
+        self.assertEqual(
+            dialog.core_row.get_model().get_string(0), self.said("details.console_default", value="bsnes")
+        )
 
     def test_picking_a_core_sets_the_override_and_reset_clears_it(self):
         dialog = self.dialog()
         dialog.core_row.set_selected(2)
         self.assertEqual(self.config.get_rom_core_override(self.rom["path"]), "bsnes_libretro.so")
-        self.assertEqual(dialog.core_row.get_subtitle(), self.said("details.scope.game"))
+        self.assertFalse(dialog.core_row.get_subtitle())
         self.assertTrue(dialog.core_row.reset_button.get_visible())
         dialog.core_row.reset_button.emit("clicked")
         self.assertIsNone(self.config.get_rom_core_override(self.rom["path"]))
@@ -360,8 +384,8 @@ class ThePerGameSettingsTests(_DetailsCase):
         self.cores.clear()
         dialog = self.dialog()
         self.assertEqual(
-            dialog.core_row.get_subtitle(),
-            self.said("details.scope.console", value=self.said("context.core.none")),
+            dialog.core_row.get_model().get_string(0),
+            self.said("details.console_default", value=self.said("context.core.none")),
         )
 
     def test_the_cheats_row_opens_the_cheats_and_reads_them_again(self):
@@ -397,6 +421,12 @@ class TheSaveStatesTests(_DetailsCase):
         self._state(0)
         dialog = self.dialog()
         self.assertEqual([row.slot for row in dialog.state_rows], [0, 3])
+        shots = [p for p in _descendants(dialog.state_rows[1]) if isinstance(p, Gtk.Picture)]
+        self.assertEqual(len(shots), 1)
+        self.assertIsInstance(shots[0].get_paintable(), Gdk.Texture)
+        self.assertFalse(
+            [p for p in _descendants(dialog.state_rows[0]) if isinstance(p, Gtk.Picture)]
+        )
         with mock.patch.object(self.win, "launch_rom_at_state") as launch, \
                 mock.patch.object(dialog, "force_close") as close:
             dialog.state_rows[1].get_activatable_widget().emit("clicked")
@@ -1118,64 +1148,205 @@ class TheWayOutTests(_DetailsCase):
 
 @needs_display
 class TheArtworkTabTests(_DetailsCase):
-    def test_the_cover_group_says_where_the_cover_came_from(self):
+    def test_the_cover_section_is_a_preview_and_its_rows(self):
+        # Issue 1097: no "Cover" row, no source line, no "Manage…".
         dialog = self.dialog()
-        self.assertEqual(dialog.cover_row.get_subtitle(), self.said("details.artwork.none"))
-        self.assertFalse(dialog.cover_rows["remove"].get_visible())
-        self.assertFalse(dialog.cover_thumb.get_visible())
+        self.assertEqual(list(dialog.slot_rows["cover"]), ["choose", "sync", "pick", "adjust", "remove"])
+        self.assertEqual(dialog.previews["cover"].get_visible_child_name(), "empty")
+        self.assertFalse(dialog.slot_rows["cover"]["adjust"].get_visible())
+        self.assertFalse(dialog.slot_rows["cover"]["remove"].get_visible())
+        self.assertFalse(dialog.slot_rows["cover"]["sync"].get_subtitle())
         art = _png(self.covers_dir() / f"{self.rom['name']}.png")
         artwork_sources.record(
             self.win.roms_path, self.rom["console"], COVER_ART, self.rom["name"], art,
             artwork_sources.SOURCE_MANUAL,
         )
-        with mock.patch.object(self.win.pages, "grids", return_value=[mock.Mock()]) as grids:
+        grid = mock.Mock()
+        with mock.patch.object(self.win.pages, "grids", return_value=[grid]):
             dialog._on_artwork_changed()
-        grids.return_value[0].refresh_rom_artwork.assert_called_once_with(self.rom)
-        self.assertEqual(dialog.cover_row.get_subtitle(), self.said("details.artwork.source.manual"))
-        self.assertTrue(dialog.cover_rows["remove"].get_visible())
-        self.assertTrue(dialog.cover_thumb.get_visible())
+            self.pump_until(lambda: dialog.cover_has_art)
+        grid.refresh_rom_artwork.assert_called_once_with(self.rom)
+        self.assertEqual(dialog.previews["cover"].get_visible_child_name(), "picture")
+        self.assertIsNotNone(dialog.cover_picture.get_paintable())
+        self.assertEqual(
+            dialog.slot_rows["cover"]["sync"].get_subtitle(),
+            self.said("details.artwork.cover.replaces_manual"),
+        )
+        self.assertTrue(dialog.slot_rows["cover"]["adjust"].get_visible())
+        self.assertTrue(dialog.slot_rows["cover"]["remove"].get_visible())
         self.assertEqual(dialog.box_stack.get_visible_child_name(), "box")
         dialog._closed = True
         with mock.patch.object(dialog, "_sync_artwork") as sync:
             dialog._on_artwork_changed()
         sync.assert_not_called()
 
+    def test_a_webp_cover_shows_as_a_decoded_texture(self):
+        # Issue 1098: GTK 4.24's set_filename gave WebP an empty SVG.
+        if _webp(self.covers_dir() / f"{self.rom['name']}.webp") is None:
+            self.skipTest("gdk-pixbuf cannot write WebP here")
+        dialog = self.dialog()
+        self.pump_until(lambda: dialog.cover_has_art)
+        self.assertIsInstance(dialog.cover_picture.get_paintable(), Gdk.Texture)
+
+    def test_refresh_artwork_reads_the_art_again_unless_closed(self):
+        dialog = self.dialog()
+        with mock.patch.object(dialog, "_sync_artwork") as sync, \
+                mock.patch.object(dialog, "refresh_box") as box:
+            dialog.refresh_artwork()
+            sync.assert_called_once_with()
+            box.assert_called_once_with()
+            dialog._closed = True
+            dialog.refresh_artwork()
+        sync.assert_called_once_with()
+
+    def test_a_cover_from_the_folder_says_so_on_sync_and_a_synced_one_says_nothing(self):
+        _png(self.covers_dir() / f"{self.rom['name']}.png")
+        dialog = self.dialog()
+        self.assertEqual(
+            dialog.slot_rows["cover"]["sync"].get_subtitle(),
+            self.said("details.artwork.cover.replaces_local"),
+        )
+        artwork_sources.record(
+            self.win.roms_path, self.rom["console"], COVER_ART, self.rom["name"],
+            self.covers_dir() / f"{self.rom['name']}.png", artwork_sources.SOURCE_SYNCED,
+        )
+        dialog._sync_artwork()
+        self.assertFalse(dialog.slot_rows["cover"]["sync"].get_subtitle())
+
+    def test_a_cover_that_cannot_be_decoded_shows_the_empty_box(self):
+        dialog = self.dialog()
+        self.assertFalse(dialog._show_cover(dialog._cover_generation, None))
+        self.assertEqual(dialog.previews["cover"].get_visible_child_name(), "empty")
+        bad = mock.patch.object(art_module.Gdk.Texture, "new_for_pixbuf", side_effect=GLib.Error("bad"))
+        with bad:
+            dialog._show_cover(dialog._cover_generation, mock.Mock())
+        self.assertFalse(dialog.cover_has_art)
+        # A stale decode, or one landing after the dialog closed, paints nothing.
+        dialog.cover_picture.set_paintable(None)
+        self.assertFalse(dialog._show_cover(dialog._cover_generation - 1, None))
+        dialog._closed = True
+        self.assertFalse(dialog._show_cover(dialog._cover_generation, None))
+
     def test_the_cover_rows_go_through_the_window(self):
         dialog = self.dialog()
-        rows = dialog.cover_rows
+        rows = dialog.slot_rows["cover"]
         with mock.patch.object(self.win, "_choose_cover_for_rom") as choose, \
                 mock.patch.object(self.win, "confirm_sync_rom_artwork") as sync, \
-                mock.patch.object(self.win, "open_artwork_manager") as manage, \
+                mock.patch.object(self.win, "open_artwork_match") as pick, \
+                mock.patch.object(self.win, "open_artwork_adjust") as adjust, \
                 mock.patch.object(self.win, "_remove_cover_for_rom") as remove:
-            for name in ("choose", "sync", "manage", "remove"):
+            for name in ("choose", "sync", "pick", "adjust", "remove"):
                 rows[name].emit("activated")
         self.assertEqual(choose.call_args.args[2], COVER_ART)
         self.assertEqual(sync.call_args.args[:2], (self.rom, COVER_ART_TYPE_BOXART))
         self.assertIs(sync.call_args.kwargs["parent"], dialog)
-        manage.assert_called_once_with(self.rom, COVER_ART)
+        self.assertEqual(pick.call_args.args, (self.rom, COVER_ART))
+        self.assertIs(pick.call_args.kwargs["parent"], dialog)
+        self.assertEqual(adjust.call_args.args, (self.rom, COVER_ART))
+        self.assertEqual(adjust.call_args.kwargs["on_saved"], dialog._on_artwork_changed)
+        self.assertEqual(adjust.call_args.kwargs["notify"], dialog.toast)
+        self.assertEqual(pick.call_args.kwargs["notify"], dialog.toast)
         self.assertEqual(remove.call_args.args[2], COVER_ART)
+
+    def test_a_sync_that_found_nothing_says_the_art_stays(self):
+        dialog = self.dialog()
+        with mock.patch.object(self.win, "confirm_sync_rom_artwork") as sync:
+            dialog.slot_rows["cover"]["sync"].emit("activated")
+        on_finished = sync.call_args.kwargs["on_finished"]
+        # Said over Game details, not under it on the window (issue 510).
+        with mock.patch.object(dialog, "toast") as toast:
+            on_finished()
+        toast.assert_called_once_with(self.said("artwork.toast.reset_not_found", name=self.rom["name"]))
+        art = _png(self.covers_dir() / f"{self.rom['name']}.png")
+        artwork_sources.record(
+            self.win.roms_path, self.rom["console"], COVER_ART, self.rom["name"], art,
+            artwork_sources.SOURCE_SYNCED,
+        )
+        with mock.patch.object(dialog, "toast") as toast:
+            on_finished()
+        toast.assert_not_called()
+
+    def test_its_toasts_show_over_the_dialog(self):
+        dialog = self.dialog()
+        shown = []
+        with mock.patch.object(dialog.toast_overlay, "add_toast", side_effect=shown.append):
+            dialog.toast("hello", timeout=5)
+        self.assertEqual(shown[0].get_title(), "hello")
+        self.assertEqual(shown[0].get_timeout(), 5)
+        self.assertIs(dialog.get_child(), dialog.toast_overlay)
 
     def test_no_cartridge_group_where_no_cartridge_is_drawn(self):
         with mock.patch.object(art_module.cartridge_render, "has_frame", return_value=False):
             dialog = self.dialog()
         self.assertIsNone(dialog.label_group)
         self.assertIsNone(dialog.color_row)
+        self.assertNotIn("label", dialog.previews)
         dialog._schedule_preview()  # nothing to preview: no error
 
     def test_the_label_rows_go_through_the_window(self):
         with self.shells():
             dialog = self.dialog()
-        rows = dialog.label_rows
+        rows = dialog.slot_rows["label"]
         # The preview sits above the label's rows, not under them.
         self.assertFalse(dialog.cartridge_preview.is_ancestor(dialog.label_group))
+        # A cartridge is drawn with or without a label.
+        self.assertEqual(dialog.previews["label"].get_visible_child_name(), "picture")
         with mock.patch.object(self.win, "confirm_sync_rom_artwork") as sync, \
-                mock.patch.object(self.win, "open_artwork_manager") as manage:
+                mock.patch.object(self.win, "open_artwork_match") as pick:
             rows["sync"].emit("activated")
-            rows["manage"].emit("activated")
+            rows["pick"].emit("activated")
         self.assertEqual(sync.call_args.args[1], COVER_ART_TYPE_CARTRIDGE_LABEL)
-        manage.assert_called_once_with(self.rom, LABEL_ART)
-        self.assertEqual(dialog.label_row.get_subtitle(), self.said("details.artwork.none"))
+        self.assertEqual(pick.call_args.args, (self.rom, LABEL_ART))
         self.assertFalse(rows["remove"].get_visible())
+        self.assertFalse(dialog.color_row.get_subtitle())
+
+    # ----- dropping an image on a preview (issue 1097) --------------------------
+    def _files(self, *paths):
+        return Gdk.FileList.new_from_list([Gio.File.new_for_path(str(path)) for path in paths])
+
+    def test_dropping_an_image_on_the_cover_sets_the_cover(self):
+        dialog = self.dialog()
+        source = _png(self.tmp / "dropped.png")
+        self.assertEqual(dialog._on_drop_enter("cover"), Gdk.DragAction.COPY)
+        self.assertEqual(dialog.previews["cover"].get_visible_child_name(), "drop")
+        with mock.patch.object(self.win, "set_rom_art_from_file", return_value=True) as set_art:
+            self.assertTrue(dialog._on_drop("cover", self._files(source)))
+        rom, path, art_dir = set_art.call_args.args
+        # GIO gives the path in the platform's own spelling (backslashes on Windows).
+        self.assertEqual((rom, Path(path), art_dir), (self.rom, Path(source), COVER_ART))
+        self.assertEqual(set_art.call_args.kwargs["origin"], "drop")
+        self.assertEqual(set_art.call_args.kwargs["on_done"], dialog._on_artwork_changed)
+        self.assertEqual(set_art.call_args.kwargs["notify"], dialog.toast)
+        self.assertEqual(dialog.previews["cover"].get_visible_child_name(), "empty")
+
+    def test_a_dropped_image_lands_in_the_library(self):
+        with self.shells():
+            dialog = self.dialog()
+        source = _png(self.tmp / "dropped.png")
+        self.assertTrue(dialog._on_drop("label", self._files(source)))
+        self.assertTrue((self.covers_dir(LABEL_ART) / f"{self.rom['name']}.png").is_file())
+        self.assertTrue(dialog.slot_rows["label"]["remove"].get_visible())
+
+    def test_leaving_without_dropping_puts_the_preview_back(self):
+        with self.shells():
+            dialog = self.dialog()
+        dialog._on_drop_enter("label")
+        dialog._on_drop_leave("label")
+        self.assertEqual(dialog.previews["label"].get_visible_child_name(), "picture")
+
+    def test_a_drop_with_no_local_file_sets_nothing(self):
+        dialog = self.dialog()
+        with mock.patch.object(self.win, "set_rom_art_from_file") as set_art:
+            self.assertFalse(dialog._on_drop("cover", "not a file list"))
+            remote = Gdk.FileList.new_from_list([Gio.File.new_for_uri("https://example.invalid/a.png")])
+            self.assertFalse(dialog._on_drop("cover", remote))
+        set_art.assert_not_called()
+
+    def test_a_drop_anywhere_else_in_the_dialog_is_refused(self):
+        # Never the ROM import the main window starts on a drop.
+        dialog = self.dialog()
+        self.assertFalse(dialog._refuse_drop(dialog.drop_guard, self._files(self.tmp), 0, 0))
+        self.assertIsNotNone(dialog.previews["cover"].drop_target)
 
     def test_the_color_is_staged_previewed_and_kept_by_save(self):
         with self.shells(), mock.patch.object(
@@ -1189,7 +1360,8 @@ class TheArtworkTabTests(_DetailsCase):
             preview.assert_called_once_with()
             set_color.assert_not_called()
             self.assertTrue(dialog.is_dirty())
-            self.assertEqual(dialog.color_row.get_subtitle(), self.said("details.scope.game"))
+            self.assertFalse(dialog.color_row.get_subtitle())
+            self.assertTrue(dialog.color_row.reset_button.get_visible())
             dialog.save()
         set_color.assert_called_once_with(self.rom, "black")
 
@@ -1282,7 +1454,7 @@ class TheArtworkTabTests(_DetailsCase):
             dialog = self.dialog(render_runner=inline)
             self.pump()
             self.assertEqual(render.call_args.args[0], label)
-            self.assertIsNotNone(dialog.cartridge_preview.get_paintable())
+            self.assertIsInstance(dialog.cartridge_preview.get_paintable(), Gdk.Texture)
             dialog.color_row.set_selected(1)
             self.pump()
         self.assertEqual(frame.call_args_list[-1].kwargs["color"], dialog.color_row.options[0])

@@ -13,6 +13,7 @@ from openemux.core.netplay import (
     CONNECT_FAILED,
     DIFFERENT_GAME,
     HOST,
+    INTRUDER,
     JOINED,
     MISSING_GAME,
     PEER_LEFT,
@@ -66,9 +67,25 @@ class CodeTests(unittest.TestCase):
         self.assertEqual(netplay.normalize_code(None), "")
 
     def test_shown_in_two_groups(self):
-        self.assertEqual(netplay.format_code("k7mq2p"), "K7M Q2P")
+        self.assertEqual(netplay.format_code("k7mq2p"), "K7M-Q2P")
         self.assertEqual(netplay.format_code("a"), "A")
         self.assertEqual(netplay.format_code(""), "")
+
+    def test_the_field_types_the_codes_way(self):
+        mask = netplay.mask_code
+        self.assertEqual(mask("k7p"), "K7P")
+        self.assertEqual(mask("k7p4"), "K7P-4")
+        self.assertEqual(mask("K7P4QX"), "K7P-4QX")
+        # Pasted forms, a seventh character, and what the alphabet leaves out.
+        self.assertEqual(mask("k7p 4qx"), "K7P-4QX")
+        self.assertEqual(mask("k7p-4qx"), "K7P-4QX")
+        self.assertEqual(mask("K7P-4QXZ"), "K7P-4QX")
+        self.assertEqual(mask("0O1IL-# "), "")
+        # Deleting the dash, or the character after it.
+        self.assertEqual(mask("K7P4QX"), "K7P-4QX")
+        self.assertEqual(mask("K7P-"), "K7P")
+        self.assertEqual(mask(None), "")
+        self.assertEqual(netplay.normalize_code(mask("k7p4qx")), "K7P4QX")
 
 
 class NickTests(unittest.TestCase):
@@ -226,7 +243,8 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(overrides["netplay_max_connections"], '"1"')
         self.assertEqual(overrides["netplay_use_mitm_server"], '"false"')
         self.assertEqual(overrides["netplay_nat_traversal"], '"false"')
-        self.assertEqual(overrides["netplay_password"], '"K7MQ2P"')
+        # No RetroArch password: a stock client would ask the person for it.
+        self.assertEqual(overrides["netplay_password"], '""')
         self.assertEqual(overrides["netplay_allow_pausing"], '"false"')
         self.assertEqual(overrides["cheevos_enable"], '"false"')
         self.assertEqual(overrides["rewind_enable"], '"false"')
@@ -245,7 +263,6 @@ class LaunchTests(unittest.TestCase):
 
     def test_a_quote_or_line_break_cannot_reach_the_file(self):
         overrides = NetplayLaunch(HOST, 'A"B', 'pc"\nx = "1', "x").runtime_overrides()
-        self.assertEqual(overrides["netplay_password"], '"AB"')
         self.assertEqual(overrides["netplay_nickname"], '"pcx = 1"')
 
 
@@ -284,6 +301,29 @@ class LogWatcherTests(unittest.TestCase):
         self.assertEqual(watcher.poll(), [JOINED, PEER_LEFT])
         self._append("[Netplay] Something else\n")
         self.assertEqual(watcher.poll(), [])
+
+    def test_the_host_stops_a_player_the_check_did_not_let_in(self):
+        watcher = NetplayLogWatcher(str(self.log), HOST, peer_nick="Ana")
+        self._append("[INFO] [Netplay] Mallory has joined as player 2\n")
+        self.assertEqual(watcher.poll(), [INTRUDER])
+        self.assertFalse(watcher.joined)
+
+    def test_the_host_lets_the_checked_player_in(self):
+        watcher = NetplayLogWatcher(str(self.log), HOST, peer_nick=" Ana\x07")
+        self._append(HOST_LOG)
+        self.assertEqual(watcher.poll(), [JOINED, PEER_LEFT])
+
+    def test_a_player_renamed_for_sharing_the_hosts_name_is_still_the_player(self):
+        # RetroArch's select_nickname: "steamdeck" joining "steamdeck" is
+        # "steamdeck (2)"; a long name is cut so the whole fits 31 bytes.
+        watcher = NetplayLogWatcher(str(self.log), HOST, peer_nick="steamdeck")
+        self._append("[Netplay] steamdeck (2) has joined as player 2\n")
+        self.assertEqual(watcher.poll(), [JOINED])
+        long = "x" * netplay.NICK_MAX
+        self.assertTrue(netplay.same_player(long[:27] + " (2)", long))
+        self.assertFalse(netplay.same_player("x" * 5 + " (2)", long))
+        self.assertFalse(netplay.same_player("mallory (2)", "steamdeck"))
+        self.assertFalse(netplay.same_player("mallory", "steamdeck"))
 
     def test_the_client(self):
         watcher = NetplayLogWatcher(str(self.log), CLIENT)

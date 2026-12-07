@@ -17,6 +17,17 @@ PYTHON := $(VENV)/bin/python3
 RETROARCH_VENDOR := vendors/RetroArch-Linux-x86_64/usr/bin/retroarch
 endif
 
+# macOS: GTK4, libadwaita and PyGObject come from Homebrew, and the venv is
+# built from Homebrew's Python so it can see Homebrew's PyGObject
+# (scripts/dev_ready.sh adds --system-site-packages there). /usr/bin/python3
+# on a Mac is Apple's, too old and without the bindings.
+UNAME_S := $(shell uname -s 2>/dev/null)
+ifeq ($(UNAME_S),Darwin)
+BREW_PREFIX := $(shell brew --prefix 2>/dev/null || echo /opt/homebrew)
+VENV_PYTHON ?= $(BREW_PREFIX)/bin/python3
+RETROARCH_VENDOR := vendors/RetroArch-macOS/RetroArch.app/Contents/MacOS/RetroArch
+endif
+
 # scripts/vendor_retroarch.py is standard library only, on purpose: it runs on
 # the dev box, inside the MSYS2 shell, in the build container and on a CI runner
 # that has no venv at all. Sending it through $(PYTHON) made `make
@@ -43,9 +54,9 @@ VENV_PYTHON ?= $(if $(wildcard /usr/bin/python3),/usr/bin/python3,python3)
 # form resolves through $(PYTHON) and cannot go stale.
 PIP := $(PYTHON) -m pip
 
-.PHONY: all setup setup-dev venv dev-ready run test coverage smoke lint icons name-db clean install-sys-deps bootstrap check-retroarch lock-deps
-.PHONY: install-sys-deps-windows vendor-retroarch vendor-retroarch-win64 verify-vendors
-.PHONY: appimage appimage-clean deb rpm flatpak windows windows-clean checksums packages packages-clean aur-git aur-release aur-publish
+.PHONY: all setup setup-dev venv dev-ready run test test-affected coverage smoke lint icons name-db clean install-sys-deps bootstrap check-retroarch lock-deps
+.PHONY: install-sys-deps-windows install-sys-deps-macos vendor-retroarch vendor-retroarch-win64 verify-vendors
+.PHONY: appimage appimage-clean deb rpm flatpak windows windows-clean dmg dmg-clean checksums packages packages-clean aur-git aur-release aur-publish
 .PHONY: distrobox-install testenv-matrix testenv-list testenv-status testenv-rm-all
 .PHONY: ubuntu-x11 ubuntu-wayland debian-x11 debian-wayland fedora-x11 fedora-wayland
 .PHONY: devbox devbox-up devbox-app devbox-shot devbox-xdo devbox-res devbox-rec
@@ -62,6 +73,8 @@ all: setup
 # to git any more, so a fresh clone that skipped it has no emulator to launch.
 ifeq ($(OS),Windows_NT)
 bootstrap: install-sys-deps-windows vendor-retroarch
+else ifeq ($(UNAME_S),Darwin)
+bootstrap: install-sys-deps-macos dev-ready vendor-retroarch
 else
 bootstrap: install-sys-deps venv setup vendor-retroarch
 endif
@@ -75,6 +88,17 @@ install-sys-deps:
 		libgtk-4-dev libadwaita-1-dev gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-rsvg-2.0 \
 		xvfb
 	@echo "Install RetroArch/libretro cores from your distro OR run 'make vendor-retroarch'."
+
+# System dependencies for macOS, from Homebrew (no sudo). sdl2 is how the app
+# reads gamepads there (core/gamepad_backend); webp-pixbuf-loader decodes the
+# WebP cover art; adwaita-icon-theme supplies the symbolic icons.
+# BREW_INSTALL lets the macOS workflow pass --overwrite: a runner image ships
+# its own Python links, which a plain install refuses to replace.
+BREW_INSTALL ?= brew install
+install-sys-deps-macos:
+	$(BREW_INSTALL) python gtk4 libadwaita pygobject3 py3cairo librsvg \
+		adwaita-icon-theme gsettings-desktop-schemas webp-pixbuf-loader sdl2
+	@echo "RetroArch: 'make vendor-retroarch' (or RetroArch.app in /Applications)."
 
 # System dependencies for Windows, from inside an MSYS2 UCRT64 shell.
 # scripts/windows/setup-dev.ps1 installs MSYS2 itself and then runs this list;
@@ -111,6 +135,14 @@ venv:
 setup:
 	@echo "No pip step on Windows; verifying the pacman-provided stack instead."
 	@$(PYTHON) scripts/check_gtk_stack.py
+else ifeq ($(UNAME_S),Darwin)
+venv:
+	$(VENV_PYTHON) -m venv --system-site-packages $(VENV)
+	$(PIP) install --upgrade pip
+
+# Homebrew provides PyGObject and pycairo; see scripts/dev_ready.sh.
+setup:
+	grep -viE '^(PyGObject|pycairo)==' requirements.lock | $(PIP) install -r /dev/stdin
 else
 venv:
 	$(VENV_PYTHON) -m venv $(VENV)
@@ -199,11 +231,20 @@ dev-ready:
 	@scripts/dev_ready.sh "$(VENV)" "$(VENV_PYTHON)"
 endif
 
-# Run the unit test suite -- on a private Xvfb display, never on the
-# developer's screen: the widget tests open real windows (issue #528).
-# scripts/run_tests.py says what to install when xvfb-run is missing.
+# Run the unit test suite in parallel shards (issue 1094), each on a private
+# X server, never on the developer's screen: the widget tests open real
+# windows (issue #528). scripts/run_tests.py says what to install when Xvfb is
+# missing. JOBS=4 sets the number of shards; TESTS=tests.test_grid picks
+# modules.
+TEST_JOBS = $(if $(JOBS),-j $(JOBS))
 test:
-	PYTHONPATH=src $(PYTHON) scripts/run_tests.py $(PYTHON) -m unittest discover -s tests
+	$(PYTHON) scripts/run_tests.py $(TEST_JOBS) $(TESTS)
+
+# Only the test modules the branch's changes reach (changed test files, and
+# every test file that imports a changed module), against origin/develop.
+# A quick first pass, never a substitute for `make test` before a push.
+test-affected:
+	$(PYTHON) scripts/run_tests.py --affected $(TEST_JOBS)
 
 # Correctness-only lint: no formatting opinions, no style rules. See the
 # [tool.ruff] block in pyproject.toml for what is selected and why.
@@ -212,9 +253,10 @@ lint:
 
 # Run the unit test suite under coverage.py and print the report
 # (needs `make setup-dev`; configuration lives in pyproject.toml)
+# The shards measure in --parallel-mode; the runner combines the data and
+# `coverage report` enforces fail_under on the whole of it.
 coverage:
-	PYTHONPATH=src $(PYTHON) scripts/run_tests.py $(PYTHON) -m coverage run -m unittest discover -s tests
-	$(PYTHON) -m coverage report
+	$(PYTHON) scripts/run_tests.py --coverage $(TEST_JOBS)
 
 # Start the real app, wait for its window and quit -- the check the unit suite
 # cannot make, since it never constructs an Adw.Application (issue #242). Runs
@@ -245,6 +287,8 @@ check-retroarch:
 		echo "Using vendored RetroArch: $(RETROARCH_VENDOR)"; \
 	elif command -v retroarch >/dev/null 2>&1; then \
 		echo "Using system RetroArch: $$(command -v retroarch)"; \
+	elif [ -x /Applications/RetroArch.app/Contents/MacOS/RetroArch ]; then \
+		echo "Using installed RetroArch.app: /Applications/RetroArch.app"; \
 	else \
 		echo "RetroArch not found. Run 'make vendor-retroarch' or install retroarch."; \
 		exit 1; \
@@ -314,6 +358,18 @@ flatpak:
 windows: vendor-retroarch-win64
 	./packaging/build.sh windows
 
+# The app and disk image for this Mac (arm64 or x86_64). Not part of `packages`,
+# which runs in Docker on Linux: the release .dmg files are built and attached by
+# .github/workflows/macos.yml, dispatched by hand at release time with
+# `release_tag`; see packaging/macos/build.sh.
+dmg:
+	./packaging/build.sh macos
+
+# The build venv is kept with the rest of build/macos: rebuilding it is
+# a few minutes of pip for nothing.
+dmg-clean:
+	rm -rf build/macos/dist build/macos/work build/macos/src dist/OpenEmux-*-macos-*.dmg
+
 # One SHA256SUMS over every artifact in dist/, so a download can be verified
 # with `sha256sum -c SHA256SUMS`. SHA-256 rather than MD5: MD5 collisions are
 # practical, which makes it useless against a tampered file -- the one thing
@@ -341,7 +397,7 @@ windows-clean:
 	rm -rf build/win/extracted build/win/OpenEmux dist/OpenEmux-*-windows-x86_64.zip dist/OpenEmux-*-setup.exe
 
 # Remove every packaged artifact
-packages-clean: appimage-clean windows-clean
+packages-clean: appimage-clean windows-clean dmg-clean
 	rm -rf dist/*.deb dist/*.rpm dist/*.pkg.tar.* dist/*.flatpak dist/SHA256SUMS flatpak-repo build/aur
 	@# The flatpak build runs as root inside its container, so the tree it
 	@# leaves behind is root-owned and rm(1) on the host cannot touch it.
@@ -477,10 +533,14 @@ devbox-res:
 devbox-rec:
 	@$(DEVBOX) rec $(if $(CMD),$(CMD),status)
 
-# The unit suite inside the box, where a real display means the GTK-widget
-# tests run instead of skipping. make devbox-tests CMD=tests.test_grid
+# The unit suite inside the box, in parallel shards, each on an Xvnc of its
+# own, so the GTK-widget tests run instead of skipping (issue 1094).
+#   make devbox-tests CMD=tests.test_grid      one module
+#   make devbox-tests CMD=--coverage           the combined coverage report
+#   make devbox-tests CMD=--affected           only what the branch reaches
+#   make devbox-tests JOBS=4                   four shards
 devbox-tests:
-	@$(DEVBOX) tests $(CMD)
+	@$(DEVBOX) tests $(TEST_JOBS) $(CMD)
 
 devbox-seed:
 	@$(DEVBOX) seed $(if $(WIPE),--wipe,)
