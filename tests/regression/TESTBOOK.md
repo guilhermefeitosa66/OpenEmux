@@ -467,7 +467,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Restore:** none (the folder is OpenEmux's own).
 
 ### RT-1462 — In-game notifications and RetroArch's menu use sharp fonts, in proportion to the window
-- **Area:** Gameplay
+- **Area:** Launch
 - **Mode:** MANUAL
 - **Preconditions:** Linux, not Flatpak, RetroArch's fonts and icons downloaded (RT-1460), a real
   game in the library. RetroAchievements logged in for step 4 (optional).
