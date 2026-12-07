@@ -573,8 +573,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         )
         if provider_id == "screenscraper":
             # Its account is on the Accounts page; one click away from here.
-            # It goes before the switch: every provider row ends with the
-            # switch and the reorder menu, so the switches line up (issue 1139).
+            # It goes before the switch, so the switch and the reorder menu
+            # (when there is one) end every provider row and the switches
+            # line up (issue 1139).
             account = Gtk.Button(icon_name="system-users-symbolic")
             account.set_valign(Gtk.Align.CENTER)
             account.add_css_class("flat")

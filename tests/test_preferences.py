@@ -418,6 +418,7 @@ class TheArtworkProviderRowsTests(_PreferencesCase):
         self.assertGreater(len(rows), 1)
         ids = [p["id"] for p in self.config.get_artwork_providers()]
         self.assertIn("screenscraper", ids)
+        self.assertEqual(len(ids), len(rows))
         for provider_id, row in zip(ids, rows):
             expected = ["switch", "menu"]
             if provider_id == "screenscraper":
