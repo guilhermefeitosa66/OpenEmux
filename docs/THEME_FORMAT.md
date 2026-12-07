@@ -81,7 +81,7 @@ only one app has is ignored by the other: the desktop-only ones are
 into the `density` choice: compact ×0.85, default ×1, comfortable ×1.15).
 
 | Key | Section | Kind | Range / choices | Light default | Dark default | Platforms |
-|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|---|---|
 | `window_bg` | colors | color | `#rrggbb` | `#fafafa` | `#242424` | both |
 | `sidebar_bg` | colors | color | `#rrggbb` | `#ebebeb` | `#303030` | both |
 | `headerbar_bg` | colors | color | `#rrggbb` | `#ebebeb` | `#303030` | both |
@@ -184,8 +184,8 @@ the reason as one of `not-a-zip`, `too-many-entries`, `bad-entry`,
 ## Ready-made themes
 
 Both apps ship the same five read-only themes, with the same ids and values,
-and the desktop two more, Rosé Pine and Rosé Pine Dawn, that the Android app
-does not have yet.
+and the desktop more that the Android app does not have yet: Rosé Pine, Rosé
+Pine Dawn, Nord and Nord Light.
 Android's `theme.yaml` files (`openemux-android`,
 `pkg/android/openemux/src/main/assets/themes/<id>/theme.yaml`) are the
 reference; the desktop ships copies at
@@ -203,32 +203,32 @@ writes an ordinary theme file.
 
 The values (a blank cell is the base's default):
 
-| Key | `pastel` | `dracula` | `kitty` | `neon` | `tokyo-night` | `rose-pine` | `rose-pine-dawn` |
-|---|---|---|---|---|---|---|---|
-| name | Pastel | Dracula | Kitty | Neon | Tokyo Night | Rosé Pine | Rosé Pine Dawn |
-| base | light | dark | dark | dark | dark | dark | light |
-| `window_bg` | `#fff7fa` | `#282a36` | `#1f1a25` | `#0d0221` | `#1a1b26` | `#191724` | `#faf4ed` |
-| `sidebar_bg` | `#f6efff` | `#21222c` | `#1a1620` | `#120530` | `#16161e` | `#15131f` | `#f2e9e1` |
-| `headerbar_bg` | `#fbe4ef` | `#44475a` | `#2e2636` | `#1d0b3a` | `#24283b` | `#1f1d2e` | `#fffaf3` |
-| `library_bg` | `#fff7fa` | `#282a36` | `#1f1a25` | `#0d0221` | `#1a1b26` | `#191724` | `#faf4ed` |
-| `card_bg` | `#ffffff` | `#343746` | `#2b2432` | `#1a0a36` | `#24283b` | `#1f1d2e` | `#fffaf3` |
-| `popover_bg` | `#ffffff` | `#303241` | `#2b2432` | `#1a0a36` | `#1f2335` | `#26233a` | `#fffaf3` |
-| `details_bg` | `#fff7fa` | `#282a36` | `#1f1a25` | `#0d0221` | `#1a1b26` | `#191724` | `#faf4ed` |
-| `console_list_bg` | `#fbe4ef` | `#383a4a` | `#2e2636` | `#1d0b3a` | `#24283b` | `#1f1d2e` | `#f2e9e1` |
-| `text_primary` | `#3b2f40` | `#f8f8f2` | `#f6ecf4` | `#f4eeff` | `#c0caf5` | `#e0def4` | `#575279` |
-| `text_secondary` | `#66586b` | `#c3c5d8` | `#c9b8cc` | `#bfaee0` | `#a9b1d6` | `#908caa` | `#686480` |
-| `sidebar_text_primary` | `#8a3f9c` | `#f8f8f2` | `#f7b9d7` | `#ff4fb0` | `#7aa2f7` | `#e0def4` | `#575279` |
-| `sidebar_text_secondary` | `#66586b` | `#b4b7cc` | `#bba9bf` | `#ab98d0` | `#9aa5ce` | `#908caa` | `#686480` |
-| `accent` | `#a63a74` | `#bd93f9` | `#f7b9d7` | `#05d9e8` | `#7aa2f7` | `#c4a7e7` | `#286983` |
-| `selection_bg` | `#fbd3e6` | `#4b4f68` | `#4d3855` | `#3b1670` | `#2e3c64` | `#403d52` | `#dfdad9` |
-| `accent_button_bg` | `#b04a80` | `#bd93f9` | `#f7b9d7` | `#ff2a6d` | `#7aa2f7` | `#c4a7e7` | `#286983` |
-| `accent_button_fg` | `#ffffff` | `#21222c` | `#2a1e2e` | `#12001c` | `#16161e` | `#191724` | `#faf4ed` |
-| `border_color` | `#f2d3e2` | `#44475a` | `#3d3245` | `#7b2ff7` | `#292e42` | `#26233a` | `#dfdad9` |
-| `border_width` | `1` |  |  | `1` |  |  | `1` |
-| `corner_radius` | `22` | `14` | `26` | `10` | `12` | `12` | `12` |
-| `shadow_color` | `#e7a9c6` | `#000000` | `#000000` | `#ff2a6d` | `#000000` | `#000000` | `#9893a5` |
-| `shadow_strength` | `0.3` | `0.3` | `0.3` | `0.6` | `0.3` | `0.3` | `0.2` |
-| `icon_color` | `#8a6f8f` | `#bd93f9` | `#d8c4e6` | `#05d9e8` | `#7dcfff` | `#ebbcba` | `#b4637a` |
-| `library_image` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` |
-| `library_image_dim` | `0.3` | `0.7` | `0.7` | `0.5` | `0.7` | `0.7` | `0.3` |
-| `library_image_blur` | `0` | `0` | `0` | `0` | `0` | `0` | `0` |
+| Key | `pastel` | `dracula` | `kitty` | `neon` | `tokyo-night` | `rose-pine` | `rose-pine-dawn` | `nord` | `nord-light` |
+|---|---|---|---|---|---|---|---|---|---|
+| name | Pastel | Dracula | Kitty | Neon | Tokyo Night | Rosé Pine | Rosé Pine Dawn | Nord | Nord Light |
+| base | light | dark | dark | dark | dark | dark | light | dark | light |
+| `window_bg` | `#fff7fa` | `#282a36` | `#1f1a25` | `#0d0221` | `#1a1b26` | `#191724` | `#faf4ed` | `#2e3440` | `#eceff4` |
+| `sidebar_bg` | `#f6efff` | `#21222c` | `#1a1620` | `#120530` | `#16161e` | `#15131f` | `#f2e9e1` | `#2b303b` | `#e5e9f0` |
+| `headerbar_bg` | `#fbe4ef` | `#44475a` | `#2e2636` | `#1d0b3a` | `#24283b` | `#1f1d2e` | `#fffaf3` | `#3b4252` | `#e5e9f0` |
+| `library_bg` | `#fff7fa` | `#282a36` | `#1f1a25` | `#0d0221` | `#1a1b26` | `#191724` | `#faf4ed` | `#2e3440` | `#eceff4` |
+| `card_bg` | `#ffffff` | `#343746` | `#2b2432` | `#1a0a36` | `#24283b` | `#1f1d2e` | `#fffaf3` | `#3b4252` | `#eceff4` |
+| `popover_bg` | `#ffffff` | `#303241` | `#2b2432` | `#1a0a36` | `#1f2335` | `#26233a` | `#fffaf3` | `#3b4252` | `#eceff4` |
+| `details_bg` | `#fff7fa` | `#282a36` | `#1f1a25` | `#0d0221` | `#1a1b26` | `#191724` | `#faf4ed` | `#2e3440` | `#eceff4` |
+| `console_list_bg` | `#fbe4ef` | `#383a4a` | `#2e2636` | `#1d0b3a` | `#24283b` | `#1f1d2e` | `#f2e9e1` | `#3b4252` | `#e5e9f0` |
+| `text_primary` | `#3b2f40` | `#f8f8f2` | `#f6ecf4` | `#f4eeff` | `#c0caf5` | `#e0def4` | `#575279` | `#eceff4` | `#2e3440` |
+| `text_secondary` | `#66586b` | `#c3c5d8` | `#c9b8cc` | `#bfaee0` | `#a9b1d6` | `#908caa` | `#686480` | `#d8dee9` | `#4c566a` |
+| `sidebar_text_primary` | `#8a3f9c` | `#f8f8f2` | `#f7b9d7` | `#ff4fb0` | `#7aa2f7` | `#e0def4` | `#575279` | `#e5e9f0` | `#3b4252` |
+| `sidebar_text_secondary` | `#66586b` | `#b4b7cc` | `#bba9bf` | `#ab98d0` | `#9aa5ce` | `#908caa` | `#686480` | `#a3acbd` | `#4c566a` |
+| `accent` | `#a63a74` | `#bd93f9` | `#f7b9d7` | `#05d9e8` | `#7aa2f7` | `#c4a7e7` | `#286983` | `#88c0d0` | `#4c6a92` |
+| `selection_bg` | `#fbd3e6` | `#4b4f68` | `#4d3855` | `#3b1670` | `#2e3c64` | `#403d52` | `#dfdad9` | `#434c5e` | `#d8dee9` |
+| `accent_button_bg` | `#b04a80` | `#bd93f9` | `#f7b9d7` | `#ff2a6d` | `#7aa2f7` | `#c4a7e7` | `#286983` | `#88c0d0` | `#88c0d0` |
+| `accent_button_fg` | `#ffffff` | `#21222c` | `#2a1e2e` | `#12001c` | `#16161e` | `#191724` | `#faf4ed` | `#2e3440` | `#2e3440` |
+| `border_color` | `#f2d3e2` | `#44475a` | `#3d3245` | `#7b2ff7` | `#292e42` | `#26233a` | `#dfdad9` | `#434c5e` | `#d8dee9` |
+| `border_width` | `1` |  |  | `1` |  |  | `1` |  |  |
+| `corner_radius` | `22` | `14` | `26` | `10` | `12` | `12` | `12` | `10` | `10` |
+| `shadow_color` | `#e7a9c6` | `#000000` | `#000000` | `#ff2a6d` | `#000000` | `#000000` | `#9893a5` | `#000000` | `#4c566a` |
+| `shadow_strength` | `0.3` | `0.3` | `0.3` | `0.6` | `0.3` | `0.3` | `0.2` | `0.2` | `0.15` |
+| `icon_color` | `#8a6f8f` | `#bd93f9` | `#d8c4e6` | `#05d9e8` | `#7dcfff` | `#ebbcba` | `#b4637a` | `#81a1c1` | `#5e81ac` |
+| `library_image` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` |
+| `library_image_dim` | `0.3` | `0.7` | `0.7` | `0.5` | `0.7` | `0.7` | `0.3` | `0.7` | `0.3` |
+| `library_image_blur` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` |

@@ -23,9 +23,10 @@ from openemux.core.theme import (
 
 
 class ReadyThemeTests(unittest.TestCase):
-    def test_the_ids_android_shares_and_rose_pine(self):
+    def test_the_ids_in_their_order(self):
+        # The first five are shared with Android; the rest are the desktop's alone.
         self.assertEqual(READY_MADE, ("pastel", "dracula", "kitty", "neon", "tokyo-night",
-                                      "rose-pine", "rose-pine-dawn"))
+                                      "rose-pine", "rose-pine-dawn", "nord", "nord-light"))
         self.assertEqual([theme.id for theme in ready_themes.all_themes()], list(READY_MADE))
 
     def test_each_has_its_picture_and_a_valid_base(self):
@@ -61,7 +62,8 @@ class ReadyThemeTests(unittest.TestCase):
             "pastel": ("Pastel", "light"), "dracula": ("Dracula", "dark"),
             "kitty": ("Kitty", "dark"), "neon": ("Neon", "dark"),
             "tokyo-night": ("Tokyo Night", "dark"), "rose-pine": ("Rosé Pine", "dark"),
-            "rose-pine-dawn": ("Rosé Pine Dawn", "light"),
+            "rose-pine-dawn": ("Rosé Pine Dawn", "light"), "nord": ("Nord", "dark"),
+            "nord-light": ("Nord Light", "light"),
         })
 
     def test_dracula_sidebar_text_is_the_foreground_not_pink(self):
@@ -181,6 +183,7 @@ class ReservedIdTests(unittest.TestCase):
             self.assertEqual(store.new_id("Dracula"), "dracula-2")
             self.assertEqual(store.new_id("Tokyo Night"), "tokyo-night-2")
             self.assertEqual(store.new_id("Rose Pine"), "rose-pine-2")
+            self.assertEqual(store.new_id("Nord"), "nord-2")
             self.assertEqual(store.list(), [])
 
     def test_duplicating_one_gives_an_editable_copy_with_its_picture(self):

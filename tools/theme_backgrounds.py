@@ -14,7 +14,9 @@ and pastel waves, Dracula's moon, bats and pines, Kitty's cat by a ball of
 yarn, Neon's striped sun and grid, Tokyo Night's skyline -- where a wide
 window shows them. Rosé Pine was drawn for the desktop first: plants -- ferns,
 broad leaves, buds and a pine or two -- in the bottom corners under a dusk sky;
-Rosé Pine Dawn is the same scene in the morning's pale light.
+Rosé Pine Dawn is the same scene in the morning's pale light. Nord's flat,
+stepped ridges with frost-blue snow caps are the desktop's own too, and Nord
+Light's are the same mountains in daylight.
 
 One SVG fits every window shape
 -------------------------------
@@ -48,6 +50,7 @@ Run it again after changing a drawing; the output is deterministic (seeded).
 import math
 import random
 import sys
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import gi
@@ -571,6 +574,197 @@ def rose_pine_dawn():
         "far_pine": "#DFDAD9", "near_pine": "#CECACD", "vein": "#FAF4ED", "notch": "#F4E6DF",
     }, "rpd-")
     return svg(sky, layers, defs)
+@dataclass(frozen=True)
+class Range:
+    low: float
+    high: float
+
+    def pick(self, rng):
+        return rng.uniform(self.low, self.high)
+
+
+@dataclass(frozen=True)
+class MountainLayer:
+    """One ridge of a procedural mountain range; every knob is here."""
+
+    fill: str
+    valley: float               # y of the valleys between peaks
+    rise: Range                 # peak height above the valley, px
+    lean: Range = Range(0.6, 1.0)   # slope width / peak height, per side; lower is pointier
+    spread: float = 1.0         # widens every slope: fewer, broader peaks
+    ledge_chance: float = 0.35  # odds a peak has a flatter ledge partway up one side
+    valley_jitter: float = 15   # valleys go up or down by up to this much
+    snow: str = ""              # cap color; "" for no snow
+    snow_line: float = 0        # y the snow reaches down to (higher peaks, deeper caps)
+    snow_line_jitter: float = 25    # the snow line moves by up to this much per peak
+    snow_min: float = 20        # a peak reaching less far above the snow line gets no snow, px
+    snow_max: float = 0.4       # the deepest cap, as a share of the peak's height
+    snow_skip: float = 0.0      # odds a snowy peak gets no snow anyway
+    teeth: Range = Range(1, 3.4)    # tongues of snow down the cap's lower edge
+    tooth_depth: Range = Range(0.1, 0.35)   # how far a tongue runs below the cap, as a share of it
+    notch_depth: Range = Range(0.05, 0.2)   # how far a notch cuts back up into the cap
+    snow_opacity: float = 0.85
+
+
+#: Nord's range, back to front: each layer a step darker in Nord's grey scale.
+NORD_SEED = 6
+NORD_SLIDE = 200        # how far a ridge may slide sideways to keep its peaks apart
+NORD_CANDIDATES = 12    # ridges tried per layer; the best-spaced one is kept
+NORD_LAYERS = (
+    MountainLayer("#4C566A", valley=770, rise=Range(80, 250), spread=1.1,
+                  snow="#8FBCBB", snow_line=650),
+    MountainLayer("#434C5E", valley=830, rise=Range(60, 190), spread=1.2,
+                  snow="#88C0D0", snow_line=745, snow_skip=0.1),
+    MountainLayer("#3B4252", valley=900, rise=Range(50, 140), spread=1.4,
+                  snow="#8FBCBB", snow_line=830, snow_skip=0.25, snow_max=0.3,
+                  teeth=Range(1, 2.4)),
+    MountainLayer("#2E3440", valley=960, rise=Range(30, 70), spread=2.4, ledge_chance=0.2),
+)
+#: Nord Light's range: the same mountains in daylight, far ridges hazier
+#: (closer to the pale sky), white snow.
+NORD_LIGHT_LAYERS = tuple(
+    replace(layer, fill=fill, snow=snow)
+    for layer, fill, snow in zip(NORD_LAYERS, ("#C7D0DD", "#AEB9CA", "#95A2B7", "#7B88A1"),
+                                 ("#F8F9FB", "#F3F5F8", "#ECEFF4", ""))
+)
+
+
+def _ridge(rng, layer):
+    """A ridge's outline across the whole span, and a slide's worth past it."""
+    valley = layer.valley
+    x = SPAN_LEFT - NORD_SLIDE
+    pts = [(x, valley + rng.uniform(-1, 1) * layer.valley_jitter)]
+    while x < SPAN_RIGHT + NORD_SLIDE:
+        rise = layer.rise.pick(rng)
+        left = rise * layer.lean.pick(rng) * layer.spread
+        right = rise * layer.lean.pick(rng) * layer.spread
+        base = pts[-1][1]
+        if rng.random() < layer.ledge_chance:  # still climbing, only flatter for a while
+            climb = base - valley + rise
+            pts.append((x + left * 0.4, base - climb * 0.5))
+            pts.append((x + left * 0.65, base - climb * 0.6))
+        pts.append((x + left, valley - rise))
+        x += left + right
+        pts.append((x, valley + rng.uniform(-1, 1) * layer.valley_jitter))
+    return pts
+
+
+def _peaks(pts):
+    """(index, x) of every peak inside the span."""
+    return [(i, pts[i][0]) for i in range(1, len(pts) - 1)
+            if pts[i][1] < pts[i - 1][1] and pts[i][1] < pts[i + 1][1]
+            and SPAN_LEFT <= pts[i][0] <= SPAN_RIGHT]
+
+
+def _placed(rng, layer, behind):
+    """The best-spaced of a few candidate ridges, each slid to every offset.
+
+    "Best" is the one whose peaks keep farthest from the peaks behind it (the
+    nearest layer counting fully, further ones for less), so no mountain
+    stacks right on top of another.
+    """
+    def gap(pts):
+        return min((abs(a - b) * weight for xs, weight in behind
+                    for _, a in _peaks(pts) for b in xs), default=WIDTH)
+
+    candidates = (_ridge(rng, layer) for _ in range(NORD_CANDIDATES))
+    moved = ([(x + shift, y) for x, y in pts]
+             for pts in candidates for shift in range(-NORD_SLIDE, NORD_SLIDE + 1, 5))
+    return max(moved, key=gap)
+
+
+def _snow_cap(rng, layer, left, peak, right):
+    """A cap from ``peak`` down to the snow line, its lower edge in tongues."""
+    (px, py) = peak
+    rise = layer.valley - py
+    if rng.random() < layer.snow_skip:
+        return ""
+    line = layer.snow_line + rng.uniform(-1, 1) * layer.snow_line_jitter
+    if line - py < layer.snow_min:  # the peak barely reaches the snow line: bare rock
+        return ""
+    depth = min(line - py, rise * layer.snow_max)
+
+    def down(toward, d):  # the point ``d`` below the peak on the slope to ``toward``
+        tx, ty = toward
+        t = min(1.0, d / (ty - py))
+        return px + t * (tx - px), py + t * (ty - py)
+
+    def surface(x):  # the mountain's outline at ``x``, near the peak
+        tx, ty = left if x < px else right
+        return py + (ty - py) * (x - px) / (tx - px) if tx != px else py
+
+    # Each side ends at its own depth, so caps are never quite symmetric.
+    lx, ly = down(left, depth * rng.uniform(0.75, 1.15))
+    rx, ry = down(right, depth * rng.uniform(0.75, 1.15))
+    edge = [(lx, ly)]
+    teeth = round(layer.teeth.pick(rng))
+    # Along the edge: a tongue running down, a notch back up, ... a tongue.
+    for j in range(1, 2 * teeth):
+        t = j / (2 * teeth)
+        x, y = lx + (rx - lx) * t, ly + (ry - ly) * t
+        if j % 2:  # a tongue
+            y += depth * layer.tooth_depth.pick(rng)
+        else:  # a notch, never so high that the cap turns into a chevron
+            y -= depth * layer.notch_depth.pick(rng)
+        edge.append((x, max(y, surface(x) + 4, py + depth * 0.55)))
+    edge.append((rx, ry))
+    outline = [(px, py), *edge[::-1]]
+    return ('<path d="M' + " L".join(f"{x:.0f} {y:.0f}" for x, y in outline)
+            + f'Z" fill="{layer.snow}" opacity="{layer.snow_opacity}"/>')
+
+
+def _aurora(color, opacity):
+    """One wide, faint band across the span's sky.
+
+    Its edges are sums of waves whose lengths share no common period, so
+    nothing repeats across an ultrawide.
+    """
+    def edge(x, base, phase):
+        return (base + 45 * math.sin(x / 470 + phase) + 25 * math.sin(x / 183 + 2.1 * phase)
+                + 35 * math.sin(x / 1290 + 0.7 * phase))
+
+    xs = range(SPAN_LEFT, SPAN_RIGHT + 1, 40)
+    top = [(x, edge(x, 280, 0.4)) for x in xs]
+    # The band's thickness wanders too, but never closes up.
+    bottom = [(x, y + 70 + 30 * math.sin(x / 610 + 1.2) + 15 * math.sin(x / 233))
+              for x, y in reversed(top)]
+    return ('<path d="M' + " L".join(f"{x} {y:.0f}" for x, y in top + bottom)
+            + f'Z" fill="{color}" opacity="{opacity}"/>')
+
+
+def _mountains(layers, seed):
+    """The procedural range: ridges back to front, spanning the window."""
+    rng = random.Random(seed)
+    shapes, behind = [], []
+    for layer in layers:
+        pts = _placed(rng, layer, behind)
+        behind = [([x for _, x in _peaks(pts)], 1.0)] + [(xs, w * 1.6) for xs, w in behind]
+        shapes.append('<path d="M' + " L".join(f"{x:.0f} {y:.0f}" for x, y in pts)
+                      + f' V{HEIGHT} H{pts[0][0]:.0f}Z" fill="{layer.fill}"/>')
+        if layer.snow:
+            for i, _ in _peaks(pts):
+                shapes.append(_snow_cap(rng, layer, pts[i - 1], pts[i], pts[i + 1]))
+    return "".join(shapes)
+
+
+def nord():
+    # Very abstract: flat, matte ridges in Nord's own grey scale, each a step
+    # lighter toward the back, snow caps in the frost blues, and one faint
+    # aurora band. The range spans the window along the bottom, low enough
+    # that the covers above stay clear; the aurora spans the sky.
+    # Tweak the range through NORD_LAYERS and the NORD_* values above.
+    defs = gradient("polar", [(0, "#22262e"), (1, "#2a2f39")])
+    return svg("url(#polar)", [
+        (TOP, _aurora("#8FBCBB", 0.10)),
+        (BOTTOM, _mountains(NORD_LAYERS, NORD_SEED)),
+    ], defs)
+
+
+
+def nord_light():
+    # Nord's mountains in daylight: a pale Snow Storm sky, no aurora.
+    defs = gradient("day", [(0, "#D8DEE9"), (0.6, "#E5E9F0"), (1, "#ECEFF4")])
+    return svg("url(#day)", [(BOTTOM, _mountains(NORD_LIGHT_LAYERS, NORD_SEED))], defs)
 
 
 DRAWINGS = {
@@ -581,6 +775,8 @@ DRAWINGS = {
     "tokyo-night": tokyo_night,
     "rose-pine": rose_pine,
     "rose-pine-dawn": rose_pine_dawn,
+    "nord": nord,
+    "nord-light": nord_light,
 }
 
 

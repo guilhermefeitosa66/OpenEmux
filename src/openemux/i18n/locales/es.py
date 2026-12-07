@@ -421,6 +421,8 @@ TRANSLATIONS = {
     "theme.ready.tokyo-night": "Tokyo Night",
     "theme.ready.rose-pine": "Rosé Pine",
     "theme.ready.rose-pine-dawn": "Rosé Pine Dawn",
+    "theme.ready.nord": "Nord",
+    "theme.ready.nord-light": "Nord Light",
     "header.theme.to_light": "Cambiar al tema claro",
     "header.theme.to_dark": "Cambiar al tema oscuro",
     "settings.system.gamepad_nav.title": "Controlar la interfaz con un mando",

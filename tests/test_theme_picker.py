@@ -73,10 +73,10 @@ class ListTests(_PickerCase):
     def test_built_ins_first_then_the_users_themes_by_name(self):
         picker = self.picker()
         ready = ["pastel", "dracula", "kitty", "neon", "tokyo-night", "rose-pine",
-                 "rose-pine-dawn"]
+                 "rose-pine-dawn", "nord", "nord-light"]
         self.assertEqual(picker.ids, ["system", "light", "dark", *ready, "night", "paper"])
         model = picker.combo.get_model()
-        self.assertEqual(model.get_string(10), "Night")
+        self.assertEqual(model.get_string(12), "Night")
         self.assertEqual(picker.selected_id(), "system")
 
     def test_the_stored_theme_is_selected(self):
@@ -144,6 +144,7 @@ class HelperTests(_PickerCase):
              ("kitty", "theme.ready.kitty"), ("neon", "theme.ready.neon"),
              ("tokyo-night", "theme.ready.tokyo-night"), ("rose-pine", "theme.ready.rose-pine"),
              ("rose-pine-dawn", "theme.ready.rose-pine-dawn"),
+             ("nord", "theme.ready.nord"), ("nord-light", "theme.ready.nord-light"),
              ("night", "Night"), ("paper", "Paper")],
         )
         self.assertEqual(theme_label(t, self.store, "dark"), "theme.dark")

@@ -20132,7 +20132,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
   2. Pick "Light", then "Dark", then "System"; `make devbox-shot OUT=$SCRATCH/RT-1238.png WIN=1`
      after each.
 - **Expected:** 1: the list reads "System", "Light", "Dark", then the ready-made "Pastel",
-  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), "Rosé Pine", "Rosé Pine Dawn", and nothing else; while "System" is
+  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), "Rosé Pine", "Rosé Pine Dawn", "Nord", "Nord Light", and nothing else; while "System" is
   picked, a "Light theme" and a "Dark theme" row follow it (RT-1430); the "Themes"
   cards (a card for every theme, see RT-1397), a "New Theme…" row and an "Import Theme…" row sit under it. 2: the app paints light, dark, then the desktop's appearance, as before; with any
   of the three picked there is no edit (pencil) button and no "More Theme Actions" (⋮) menu beside
@@ -20477,7 +20477,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Steps:**
   1. "Settings" ▸ "System" ▸ "Interface": look at the "Themes" cards.
   2. Click each card in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night", "Rosé Pine",
-     "Rosé Pine Dawn".
+     "Rosé Pine Dawn", "Nord", "Nord Light".
   3. With "Kitty" picked, quit and start the app again; open Big Picture.
 - **Expected:** 1: after the "System", "Light" and "Dark" cards (RT-1397), seven cards, each a
   small drawing of the app in that theme with its picture.
@@ -20489,13 +20489,13 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Check:** human only (`tests/test_ready_themes.py` holds the contrast and Dracula's sidebar text; `tests/test_theme_picker_share.py`
   `ReadyMadeTests` the cards).
 
-### RT-1469 — Rosé Pine: plants under a dusk sky, and a sidebar as calm as the library
+### RT-1482 — Rosé Pine: plants under a dusk sky, and a sidebar as calm as the library
 - **Area:** Custom themes
 - **Mode:** AUTO-UI
 - **Preconditions:** the devbox app running (`make devbox-app`), on the synthetic library.
 - **Steps:**
   1. "Settings" ▸ "System" ▸ "Interface": click the "Rosé Pine" card; close Settings.
-  2. With the sidebar visible, `make devbox-shot OUT=$SCRATCH/RT-1469.png WIN=1`.
+  2. With the sidebar visible, `make devbox-shot OUT=$SCRATCH/RT-1482.png WIN=1`.
   3. Open a console's game menu (right-click a cover) and the main menu.
 - **Expected:** 1: the window turns a deep violet-black; behind the library, a dusk sky warming to
   a soft rose glow at the horizon, with ferns, broad leaves, buds and pines in the two bottom
@@ -20507,13 +20507,13 @@ import replaced. Save states are not part of it. The runner has no Android devic
   `test_sidebar_text_is_never_brighter_than_the_body_text`); the screenshot for a human look.
 - **Restore:** pick the theme that was in use before step 1.
 
-### RT-1470 — Rosé Pine Dawn: the same plants in a pale morning light
+### RT-1483 — Rosé Pine Dawn: the same plants in a pale morning light
 - **Area:** Custom themes
 - **Mode:** AUTO-UI
 - **Preconditions:** the devbox app running (`make devbox-app`), on the synthetic library.
 - **Steps:**
   1. "Settings" ▸ "System" ▸ "Interface": click the "Rosé Pine Dawn" card; close Settings.
-  2. With the sidebar visible, `make devbox-shot OUT=$SCRATCH/RT-1470.png WIN=1`.
+  2. With the sidebar visible, `make devbox-shot OUT=$SCRATCH/RT-1483.png WIN=1`.
   3. `make devbox-res RES=520x900`, then back to `RES=1600x1000`.
 - **Expected:** 1: the window turns a warm off-white; behind the library, a pale sky warming to a
   soft rose and gold at the horizon, with ferns, broad leaves, buds and faint pines in the two
@@ -20535,11 +20535,50 @@ import replaced. Save states are not part of it. The runner has no Android devic
   2. Click "Light", then "Dark", then "System", then your own theme's card.
   3. Delete your theme (its ⋮ menu ▸ "Delete").
 - **Expected:** 1: under "Themes", cards for "System" (split corner to corner, light over dark),
-  "Light", "Dark" and the five ready-made themes; then a separator, "Your Themes" and a card for
+  "Light", "Dark" and the seven ready-made themes; then a separator, "Your Themes" and a card for
   your theme, drawn in its colors with its picture. 2: each click applies that theme at once and
   outlines its card. 3: the "Your Themes" part, separator included, is gone.
 - **Check:** suite file `tests/test_theme_picker_share.py` (`ReadyMadeTests`) for the cards and
   `tests/test_theme_layout_ui.py` for the drawing; a human look for the rest.
+
+### RT-1480 — Nord: slate greys and frost blues, the sidebar in the normal text color
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Nord" card; close Settings.
+  2. Open a console with games in the sidebar; `make devbox-shot OUT=$SCRATCH/RT-1480-nord.png WIN=1`.
+  3. Pick "Tokyo Night" the same way; `make devbox-shot OUT=$SCRATCH/RT-1480-tokyo.png WIN=1`.
+- **Expected:** 2: the window is slate grey (`#2e3440`), lighter than Tokyo Night's near-black
+  navy; low behind the games, flat grey mountain ridges, lighter toward the back, with frost-blue
+  snow caps and a faint aurora band. The
+  sidebar's console names are off-white like the body text, not blue or any other bright color;
+  the selected row is a lighter slate; the icons and the accent buttons are the muted frost
+  blues; no red, orange,
+  yellow, green or purple covers any large area. 3: the two screenshots read as clearly different
+  themes.
+- **Check:** suite file `tests/test_ready_themes.py` (the values, the picture and the contrast);
+  the two screenshots side by side for a human look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1481 — Nord Light: the same mountains in daylight, dark text on Snow Storm
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Nord Light" card; close Settings.
+  2. Open a console with games; `make devbox-shot OUT=$SCRATCH/RT-1481-1600.png WIN=1`.
+  3. `make devbox-res RES=5120x1440`; capture again (`RT-1481-ultra.png`); back to `1600x1000`.
+- **Expected:** 2: a light theme: pale grey-white surfaces (`#eceff4`, `#e5e9f0`), dark slate text
+  in the body and the sidebar, the selected row a light grey, the icons and accent buttons Nord's
+  deepest frost blue. Low behind the games, Nord's mountain range in daylight: hazy blue-grey
+  ridges, darker toward the front, with white snow on the higher peaks, under a pale sky with no
+  aurora. 3: the range runs to both edges of the ultrawide window, with no repeating stretch.
+- **Check:** suite file `tests/test_ready_themes.py` (values, base, contrast with the picture at its
+  dim and at every window shape, the scene reaching both sides); the screenshots for a human look.
+- **Restore:** pick the theme that was in use before step 1.
 
 ### RT-1277 — Ready-made themes are read-only; Duplicate makes an editable copy
 - **Area:** Custom themes
@@ -22419,7 +22458,7 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
 - **Steps:**
   1. Pick "Light", then "Dark".
   2. Pick each ready theme in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night",
-     "Rosé Pine", "Rosé Pine Dawn".
+     "Rosé Pine", "Rosé Pine Dawn", "Nord", "Nord Light".
   3. Pick the custom theme without the key.
 - **Expected:** 1: a subtle stripe on both, the text equally readable on striped and plain rows. 2:
   on each, the stripe is visible and subtle, the background picture still shows through the striped
