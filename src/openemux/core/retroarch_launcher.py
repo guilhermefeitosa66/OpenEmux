@@ -496,6 +496,10 @@ class RetroArchLauncher:
         # the app can list and manage them.
         states_dir = self.config_manager.get_console_states_dir(console)
         states_dir.mkdir(parents=True, exist_ok=True)
+        # Screenshots likewise (issue 1133). It must exist before RetroArch
+        # reads its config: a screenshot_directory that does not is dropped.
+        shots_dir = self.config_manager.get_console_screenshots_dir(console)
+        shots_dir.mkdir(parents=True, exist_ok=True)
 
         # RetroArch's own default for every input key comes first, so nothing
         # input-related is left for the user's retroarch.cfg to fill in, and
@@ -521,6 +525,7 @@ class RetroArchLauncher:
         overrides.update(
             self._savestate_overrides(states_dir, state_slot, auto_resume=auto_resume, resume=resume)
         )
+        overrides.update(self._screenshot_overrides(shots_dir))
         overrides.update(self._window_overrides())
         overrides.update(self._launch_mode_overrides())
         # The game's controls are drawn by RetroArch itself (issue #469).
@@ -1035,6 +1040,23 @@ class RetroArchLauncher:
             overrides["savestate_auto_save"] = '"true"'
             overrides["savestate_auto_load"] = '"true"' if resume else '"false"'
         return overrides
+
+    @staticmethod
+    def _screenshot_overrides(shots_dir):
+        """Screenshots in OpenEmux's own tree, named after the game (issue 1133).
+
+        RetroArch names each one ``<content stem>-YYMMDD-HHMMSS.png``, which
+        is how the app matches it back to its game. The other three are stated
+        because the user's own retroarch.cfg may change them: sorting adds the
+        ROM's parent folder (not the game), "in content dir" puts the file
+        next to the ROM, and a fixed name overwrites the last one.
+        """
+        return {
+            "screenshot_directory": f'"{cfg_path(shots_dir)}"',
+            "sort_screenshots_by_content_enable": '"false"',
+            "screenshots_in_content_dir": '"false"',
+            "auto_screenshot_filename": '"true"',
+        }
 
     @staticmethod
     def _window_overrides():

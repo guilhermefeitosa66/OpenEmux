@@ -16,7 +16,7 @@ from pathlib import Path
 
 from gi.repository import Gio, GLib
 
-from openemux.core import artwork_sources, cartridge_render, save_states
+from openemux.core import artwork_sources, cartridge_render, save_states, screenshots
 from openemux.core.archives import (
     archive_entries,
     is_archive,
@@ -128,7 +128,7 @@ def _rename_sibling_saves(old_path, new_path, console):
     return moved
 
 
-def rename_rom(roms_dir, rom, new_name, cache_dir=None, states_dir=None):
+def rename_rom(roms_dir, rom, new_name, cache_dir=None, states_dir=None, screenshots_dir=None):
     """Rename a ROM and everything keyed on its name.
 
     The file keeps its extension; artwork, the cartridge composite, the
@@ -171,6 +171,9 @@ def rename_rom(roms_dir, rom, new_name, cache_dir=None, states_dir=None):
             # States are keyed on the content file stem (#73), so they move
             # with the file, not with the display name.
             save_states.rename_states(states_dir, old_path.stem, new_path.stem)
+        if screenshots_dir is not None:
+            # Screenshots carry the same stem in their names (issue 1133).
+            screenshots.rename_screenshots(screenshots_dir, old_path.stem, new_path.stem)
 
     if display_name != old_name:
         rename_local_art(roms_dir, console, old_name, display_name)

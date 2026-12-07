@@ -1072,10 +1072,12 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Library
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none.
-- **Steps:** As a QA person: rename a ROM (`F2`) that has save states, a battery save and a cover;
-  reopen "Load state" and the cover.
-- **Expected:** States, battery saves and artwork follow the new name (issue #134).
-- **Check:** suite files `tests/test_save_states.py`, `tests/test_rom_importer.py`.
+- **Steps:** As a QA person: rename a ROM (`F2`) that has save states, a battery save, a screenshot
+  and a cover; reopen "Load state", the cover and the game's "Screenshots" in "Game details".
+- **Expected:** States, battery saves, screenshots and artwork follow the new name (issues #134,
+  1133).
+- **Check:** suite files `tests/test_save_states.py`, `tests/test_rom_importer.py`,
+  `tests/test_rom_actions.py` (`test_screenshots_follow_the_rename`), `tests/test_screenshots.py`.
 
 ### RT-014 — Loading a playlist never reads the ROM files
 - **Area:** Library
@@ -23867,3 +23869,184 @@ fixes it.
   Covers" and the providers, and no account. 2: the first row says "ScreenScraper is turned off";
   A opens "Artwork".
 - **Check:** suite file `tests/test_bigpicture_settings.py` (`TheAccountsEntriesTests`).
+
+## Save states and screenshots (issue 1133)
+
+### RT-1510 — In-game screenshots go to OpenEmux's own folder, named after the game
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch any game and press the screenshot key (F8 by default).
+- **Expected:** The launch tells RetroArch to save screenshots in
+  `~/.openemux/screenshots/<CONSOLE>/`, named `<ROM name>-YYMMDD-HHMMSS.png`, whatever the user's own
+  `retroarch.cfg` says about sorting, the content folder or fixed names.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python - <<'EOF'
+  from pathlib import Path
+  from openemux.core.retroarch_launcher import RetroArchLauncher
+  o = RetroArchLauncher._screenshot_overrides(Path("/x/screenshots/SFC"))
+  assert "/x/screenshots/SFC" in o["screenshot_directory"], o
+  assert o["sort_screenshots_by_content_enable"] == '"false"', o
+  assert o["screenshots_in_content_dir"] == '"false"', o
+  assert o["auto_screenshot_filename"] == '"true"', o
+  print("RT-1510 OK")
+  EOF
+  ```
+  Suite files `tests/test_runtime_override_pieces.py`, `tests/test_retroarch_launcher.py`
+  (`test_override_owns_the_screenshot_directory`).
+
+### RT-1511 — A real screenshot lands in the folder and the user's retroarch.cfg is untouched
+- **Area:** Save states and screenshots
+- **Mode:** MANUAL
+- **Preconditions:** a game that runs; note the modification time of the `retroarch.cfg` RetroArch
+  reads (`~/.config/retroarch/retroarch.cfg`, or the RetroArch Flatpak's under `~/.var/app`).
+- **Steps:**
+  1. Play the game; press F8 twice, a few seconds apart; quit.
+  2. Open the "Screenshots" row in the sidebar.
+- **Expected:** 1: two new PNGs in `~/.openemux/screenshots/<CONSOLE>/`, named after the ROM; none
+  in RetroArch's own `screenshots` folder; `retroarch.cfg` has the same modification time. 2: the
+  page shows both under the game's title, the newest first.
+- **Check:** human only.
+
+### RT-1512 — The "Save States" and "Screenshots" rows show only when there is something
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a library with no save state and no screenshot.
+- **Steps:**
+  1. Look at the sidebar.
+  2. Make a save state in a game; quit it. Then take a screenshot in a game; quit it.
+  3. Delete the last screenshot from its page, then click a console.
+- **Expected:** 1: neither row. 2: "Save States", then "Screenshots", appear after "Favorites" (or
+  after "Recently played" / "All" when there is no "Favorites"), before the collections. 3: the
+  "Screenshots" row stays while its page is open (it says "No screenshots yet") and goes once
+  another row is clicked.
+- **Check:** suite files `tests/test_captures_page.py` (`TheSidebarRowsTests`, `TheWindowTests`),
+  `tests/test_library_landing.py` (`CaptureRowsTests`).
+
+### RT-1513 — The Save States page groups every state by game, the newest game first
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app (`make devbox-app`), seeded with save states and screenshots:
+  ```bash
+  eval "$(./devbox/devbox.sh where)"
+  S="$DEVBOX_HOME/.openemux/states/SFC"; P="$DEVBOX_HOME/.openemux/screenshots/SFC"
+  mkdir -p "$S" "$P"
+  for f in "Chrono Trigger (USA).state1" "Chrono Trigger (USA).state2" "Earthbound (USA).state1" "Gone Game.state1"; do echo x > "$S/$f"; done
+  convert -size 320x240 xc:steelblue "$P/Chrono Trigger (USA)-261201-100000.png"
+  convert -size 320x240 xc:darkred "$P/Chrono Trigger (USA)-261202-100000.png"
+  ```
+  then `make devbox-app ACTION=restart`.
+- **Steps:**
+  1. Click "Save States" in the sidebar; `make devbox-shot OUT=$SCRATCH/RT-1513.png WIN=1`.
+  2. Press `ctrl+f`, type `earth`; capture again (`RT-1513-search.png`).
+- **Expected:** 1: the header says "Save States" and "4 save states"; groups "Chrono Trigger (USA)"
+  (two tiles, "Slot 2" and "Slot 1"), "Earthbound (USA)" and "Gone Game" with "Super Nintendo ·
+  Not in your library" under its title; the layout (view mode) button is not in the header.
+  2: only the "Earthbound (USA)" group.
+- **Check:** the two screenshots; suite file `tests/test_captures_page.py` (`TheStatesPageTests`).
+- **Restore:** `rm -rf "$DEVBOX_HOME/.openemux/states/SFC" "$DEVBOX_HOME/.openemux/screenshots"` (the devbox's
+  own throwaway home), then restart the app.
+
+### RT-1514 — The Screenshots page, newest first, and its empty state naming the key
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-UI
+- **Preconditions:** as RT-1513 (seeded).
+- **Steps:** Click "Screenshots"; capture (`make devbox-shot OUT=$SCRATCH/RT-1514.png WIN=1`).
+- **Expected:** One group "Chrono Trigger (USA)" with the blue and the red picture, the red one
+  (newer) first, each with its date; header "2 screenshots". With no screenshot at all, the page
+  says "No screenshots yet" and "Take a screenshot in game with F8."
+- **Check:** the screenshot; suite file `tests/test_captures_page.py` (`TheScreenshotsPageTests`).
+- **Restore:** `rm -rf "$DEVBOX_HOME/.openemux/states/SFC" "$DEVBOX_HOME/.openemux/screenshots"` (the devbox's
+  own throwaway home), then restart the app.
+
+### RT-1515 — A save state's menu: Play from here, Game details, Show in file manager, Delete
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a save state of a game in the library, and one of a game that is not.
+- **Steps:**
+  1. On "Save States", click a tile of a library game; then right-click it; then focus it and press
+     the Menu key.
+  2. Pick "Play from here".
+  3. Open the menu of the "Not in your library" game's tile.
+- **Expected:** 1: the same menu each time, nothing starts. 2: the game starts in that slot (with
+  the usual BIOS question when a BIOS is missing, refused while a game runs). 3: only "Show in file
+  manager" and "Delete…".
+- **Check:** suite file `tests/test_captures_page.py` (`TheStatesPageTests`, `TheMenuGesturesTests`).
+
+### RT-1516 — A screenshot's menu: Open, Copy image, Game details, Show in file manager, Delete
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a screenshot.
+- **Steps:**
+  1. On "Screenshots", click a tile; pick "Open".
+  2. Open the menu again; pick "Copy image"; paste into an image editor.
+- **Expected:** 1: the picture opens in the default image viewer. 2: a toast "Image copied"; the
+  editor pastes the screenshot.
+- **Check:** suite file `tests/test_captures_page.py` (`TheScreenshotsPageTests`,
+  `TheFileManagerTests`).
+
+### RT-1517 — Deleting a state or a screenshot asks first and sends it to the trash
+- **Area:** Save states and screenshots
+- **Mode:** MANUAL
+- **Preconditions:** a throwaway save state (with its thumbnail) and a throwaway screenshot.
+- **Steps:**
+  1. On "Save States", pick "Delete…" on the state; press "Cancel". Again, press "Delete".
+  2. The same for the screenshot on "Screenshots".
+  3. Open the desktop's trash.
+- **Expected:** 1: "Delete this save state?" with "It goes to the trash, where you can restore it.";
+  "Cancel" keeps it; "Delete" removes the tile, and the game's card loses its resume badge if that
+  was its automatic state. 2: the same with "Delete this screenshot?". 3: the state, its thumbnail
+  and the screenshot are in the trash and restore from there.
+- **Check:** human only (logic: `tests/test_captures_page.py` `TheDeleteTests`,
+  `tests/test_save_states.py` `ConsoleListingTests`, `tests/test_file_trash.py`).
+
+### RT-1518 — Game details: a state's menu and the save states' folder button
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a game with two save states.
+- **Steps:**
+  1. Open the game's "Game details"; on a save state row, click the "⋯" button.
+  2. Click the folder button in the "Save states" header.
+- **Expected:** 1: "Show in file manager" and "Delete…" (no Play: "Load" is on the row). 2: the file
+  manager opens the console's states folder with both of the game's state files selected. With no
+  save state, the header has no folder button.
+- **Check:** suite file `tests/test_game_details.py` (`TheCaptureActionsTests`).
+
+### RT-1519 — Game details: the Screenshots group, its folder button and "See All"
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-UI
+- **Preconditions:** as RT-1513 (seeded), plus two more screenshots of Chrono Trigger:
+  `convert -size 320x240 xc:green "$P/Chrono Trigger (USA)-261203-100000.png"` and
+  `convert -size 320x240 xc:gold "$P/Chrono Trigger (USA)-261204-100000.png"`.
+- **Steps:**
+  1. Open "Game details" of Chrono Trigger (USA); capture (`RT-1519.png`).
+  2. Click "See All (4)"; capture (`RT-1519-all.png`); press Escape.
+  3. Open "Game details" of a game with no screenshot.
+- **Expected:** 1: under "Save states", a "Screenshots" group with the three newest pictures (gold,
+  green, red) and "See All (4)"; a folder button in its header. 2: a page "Screenshots" with all
+  four and a back button. 3: "No screenshots yet. Take one in game with F8." and no folder button.
+- **Check:** the screenshots; suite file `tests/test_game_details.py` (`TheCaptureActionsTests`,
+  `TheSectionOrderTests`).
+- **Restore:** `rm -rf "$DEVBOX_HOME/.openemux/states/SFC" "$DEVBOX_HOME/.openemux/screenshots"` (the devbox's
+  own throwaway home), then restart the app.
+
+### RT-1520 — "Show in file manager" selects every file it names
+- **Area:** Save states and screenshots
+- **Mode:** MANUAL
+- **Preconditions:** a desktop with Nautilus, Dolphin, Nemo or Thunar; a game with several states.
+- **Steps:** In "Game details", click the folder button of "Save states"; then right-click the
+  "Screenshots" row in the sidebar and pick "Open folder".
+- **Expected:** The file manager opens `~/.openemux/states/<CONSOLE>/` with all the game's state
+  files selected (Windows Explorer and Finder select the newest one); "Open folder" opens
+  `~/.openemux/screenshots/`.
+- **Check:** human only (logic: `tests/test_captures_page.py` `TheFileManagerTests`,
+  `TheSidebarRowsTests`).
+
+### RT-1521 — Big Picture's shelf lists games only
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a save state and a screenshot exist, so both rows are in the sidebar.
+- **Steps:** Switch to Big Picture; look at the shelf and the library chips.
+- **Expected:** No "Save States" or "Screenshots" entry: those pages are the desktop's.
+- **Check:** suite file `tests/test_captures_page.py` (`test_big_picture_lists_games_only`).

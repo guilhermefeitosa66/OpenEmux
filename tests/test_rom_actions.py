@@ -169,6 +169,22 @@ class RenameRomTests(unittest.TestCase):
             self.assertTrue((states_dir / "Kirby 2.state").exists())
             self.assertFalse((states_dir / "Kirby.state").exists())
 
+    def test_screenshots_follow_the_rename(self):
+        # They carry the same stem in their names (issue 1133).
+        with TemporaryDirectory() as tmp:
+            roms_dir = Path(tmp) / "roms"
+            shots_dir = Path(tmp) / "screenshots" / "GB"
+            shots_dir.mkdir(parents=True)
+            rom = _rom(roms_dir, name="Kirby", suffix=".gb")
+            (shots_dir / "Kirby-261201-100000.png").write_bytes(b"png")
+            (shots_dir / "Kirby 2-261201-100000.png").write_bytes(b"other")
+
+            rename_rom(roms_dir, rom, "Kirby DX", screenshots_dir=shots_dir)
+
+            self.assertTrue((shots_dir / "Kirby DX-261201-100000.png").exists())
+            self.assertTrue((shots_dir / "Kirby 2-261201-100000.png").exists())
+            self.assertFalse((shots_dir / "Kirby-261201-100000.png").exists())
+
     def test_state_rename_refuses_to_overwrite(self):
         with TemporaryDirectory() as tmp:
             roms_dir = Path(tmp) / "roms"

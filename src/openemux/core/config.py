@@ -1578,6 +1578,13 @@ class ConfigManager:
     def get_console_states_dir(self, console):
         return DEFAULT_STATES_DIR / resolve_system_id(console)
 
+    def get_screenshots_dir(self):
+        """Where in-game screenshots land (issue 1133), beside the config."""
+        return self.store_path("screenshots")
+
+    def get_console_screenshots_dir(self, console):
+        return self.get_screenshots_dir() / resolve_system_id(console)
+
     def get_network_cmd_port(self):
         """The pinned UDP command port (Windows), or 0 for a free one per launch."""
         try:

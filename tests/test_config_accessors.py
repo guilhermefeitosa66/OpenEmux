@@ -157,6 +157,16 @@ class WhereTheArtworkLivesTests(_ConfigCase):
         )
 
 
+class WhereTheScreenshotsLiveTests(_ConfigCase):
+    """Issue 1133: beside the config, one folder per console."""
+
+    def test_the_screenshots_follow_the_config_directory(self):
+        self.assertEqual(self.config.get_screenshots_dir(), self.tmp / "screenshots")
+
+    def test_a_console_alias_is_resolved(self):
+        self.assertEqual(self.config.get_console_screenshots_dir("SNES"), self.tmp / "screenshots" / "SFC")
+
+
 class TheUpdateSettingsTests(_ConfigCase):
     def test_opting_in_to_every_core_owes_the_sweep_again(self):
         # Issue 908: the sweep fetches the pickable cores only; the switch

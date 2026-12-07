@@ -38,6 +38,9 @@ class _DummyConfig:
     def get_console_states_dir(self, console):
         return self.base_dir / "states" / str(console)
 
+    def get_console_screenshots_dir(self, console):
+        return self.base_dir / "screenshots" / str(console)
+
 
 class _FakeProcess:
     """A process that is alive until told otherwise.

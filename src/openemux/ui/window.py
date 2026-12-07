@@ -99,7 +99,9 @@ from openemux.ui.retranslate import RetranslateRegistry
 from openemux.ui.scene_background import SceneBackground
 from openemux.ui.console_icons import console_icon
 from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
+from openemux.ui.captures import SUBTITLE_KEYS as CAPTURE_SUBTITLE_KEYS, CaptureActions, CapturesPage
 from openemux.ui.console_sidebar import ConsoleSidebar
+from openemux.core.captures import KIND_SCREENSHOTS, KIND_STATES, any_present as captures_present
 from openemux.ui.file_dialogs import image_filters
 # Re-exported: `from openemux.ui.window import FAVORITES_ID` is what the tests
 # and the test book already say, and the vocabulary is shared, not the
@@ -110,8 +112,11 @@ from openemux.ui.scopes import (  # noqa: F401
     FAVORITES_ID,
     LIBRARY_EMPTY_ID,
     RECENT_ID,
+    SAVE_STATES_ID,
+    SCREENSHOTS_ID,
     collection_scope,
     collection_slug,
+    is_capture_scope,
     is_collection_scope,
     landing_view,
     sidebar_row_ids,
@@ -198,6 +203,15 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Every content-stack page, its grid and its load state: one owner
         # for the four dictionaries that used to move separately (issue #237).
         self.pages = LibraryPages(self)
+        # Every save state and every screenshot (issue 1133): two pages of
+        # their own, outside the ROM pages above, and the menus they share
+        # with Game details.
+        self.capture_actions = CaptureActions(self)
+        self.capture_pages = {
+            SAVE_STATES_ID: CapturesPage(self, KIND_STATES),
+            SCREENSHOTS_ID: CapturesPage(self, KIND_SCREENSHOTS),
+        }
+        self.connect("notify::is-active", self._on_active_changed)
         self.play_history = PlayHistory(self.config_manager.get_play_history_file())
         # What the user knows about each game, the Table's columns and the
         # ScreenScraper lookup (issues 1023 and 1024).
@@ -937,6 +951,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return  # called before the header exists
         narrow = getattr(self, "_header_narrow", False)
         button.set_visible(self._console_scope_id() is not None and not narrow)
+        # The layout menu is about game cards: the capture pages have none
+        # (issue 1133).
+        view_mode = getattr(self, "view_mode_button", None)
+        if view_mode is not None:
+            view_mode.set_visible(not is_capture_scope(self.current_console))
 
     def _set_header_narrow(self, narrow):
         """The narrow breakpoint drops the controller button (issue 1044)."""
@@ -2595,7 +2614,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             title = self.t("sidebar.favorites")
         elif console_id == RECENT_ID:
             title = self.t("sidebar.recent")
-        elif is_collection_scope(console_id):
+        elif is_collection_scope(console_id) or is_capture_scope(console_id):
             title = self.sidebar.label_for(console_id)
         elif console_id:
             # The name alone (issue 912): the id is the folder, and the
@@ -2617,6 +2636,14 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 subtitle = self.t("header.subtitle.one_game")
             else:
                 subtitle = self.t("header.subtitle.games", count=count)
+        elif is_capture_scope(console_id):
+            page = self.capture_pages[console_id]
+            count = page.count()
+            one_key, many_key = CAPTURE_SUBTITLE_KEYS[page.kind]
+            if count == 1:
+                subtitle = self.t(one_key)
+            elif count:
+                subtitle = self.t(many_key, count=count)
         self.window_title.set_title(title)
         self.window_title.set_subtitle(subtitle)
         if hasattr(self, "content_page"):
@@ -2939,6 +2966,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.sidebar.sync_footer()
             self.sidebar.sync_recent_row()
             self.sidebar.sync_favorites_row()
+            self.sidebar.sync_capture_rows()
             target = preferred_view or previous_visible or self.current_console
             if self.pages.has(target):
                 self.current_console = target
@@ -2967,6 +2995,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # row comes with the first launch (issue 910).
         self.pages.add(RECENT_ID, self.t("sidebar.recent"))
         self.pages.add(FAVORITES_ID, self.t("sidebar.favorites"))
+        # The capture pages live outside LibraryPages (they hold files, not
+        # games), so they are put back in the stack here (issue 1133).
+        for scope, page in self.capture_pages.items():
+            self.content_stack.add_named(page.widget, scope)
 
         for collection in self.collection_manager.list_collections():
             self.pages.ensure_collection_page(collection["slug"])
@@ -3017,6 +3049,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             [c["slug"] for c in self.collection_manager.list_collections()],
             has_favorites=self.playlist_manager.has_favorites(),
             has_recent=self.play_history.has_history(),
+            has_states=self.has_captures(SAVE_STATES_ID),
+            has_screenshots=self.has_captures(SCREENSHOTS_ID),
         )
         if desired != LIBRARY_EMPTY_ID:
             if not self.sidebar.select(desired):
@@ -3115,9 +3149,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.pages.ensure_recent_loaded()
         elif is_collection_scope(self.current_console):
             self.pages.ensure_collection_loaded(collection_slug(self.current_console))
+        elif is_capture_scope(self.current_console):
+            self.capture_pages[self.current_console].set_filter("")
+            self.capture_pages[self.current_console].refresh()
         else:
             self.pages.ensure_loaded(self.current_console)
         self.content_stack.set_visible_child_name(self.current_console)
+        self._sync_console_header_controls()
         if not self._carrying_search_query:
             self.search_entry.set_text("")
         self._update_window_title(self.current_console)
@@ -3135,8 +3173,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _sync_favorites_row_idle(self):
         self.sidebar.sync_favorites_row()
         # The same rule keeps an emptied "Recently played" row until the
-        # user leaves it (issue 910).
+        # user leaves it (issue 910), and the capture rows (issue 1133).
         self.sidebar.sync_recent_row()
+        self.sidebar.sync_capture_rows()
         self._notify_big_picture_library()
         return GLib.SOURCE_REMOVE
 
@@ -3266,11 +3305,18 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         Uses the freedesktop FileManager1 interface, which Nautilus, Nemo,
         Dolphin and Thunar all implement. If no such service is on the bus we
         fall back to opening the containing folder -- worse, but not nothing.
+
+        ``path`` may be a list (issue 1133): a game's save states, all
+        selected where the file manager can; Explorer and Finder select the
+        first one, which the callers make the newest.
         """
-        path = Path(path)
-        if not path.exists():
-            self._toast(self.t("context.reveal.missing", name=path.name), timeout=4)
+        paths = [Path(p) for p in path] if isinstance(path, (list, tuple)) else [Path(path)]
+        existing = [p for p in paths if p.exists()]
+        if not existing:
+            name = paths[0].name if paths else ""
+            self._toast(self.t("context.reveal.missing", name=name), timeout=4)
             return
+        path = existing[0]
 
         if IS_WINDOWS:
             # Explorer's own equivalent of ShowItems. There is no session bus
@@ -3307,7 +3353,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 "/org/freedesktop/FileManager1",
                 "org.freedesktop.FileManager1",
                 "ShowItems",
-                GLib.Variant("(ass)", ([path.as_uri()], "")),
+                GLib.Variant("(ass)", ([p.as_uri() for p in existing], "")),
                 None,
                 Gio.DBusCallFlags.NONE,
                 5000,
@@ -3361,6 +3407,26 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return
         except Exception as exc:
             self._toast_open_failed(path, exc)
+
+    def open_file(self, path):
+        """Open a file in its default application (a screenshot, issue 1133)."""
+        path = Path(path)
+        try:
+            if IS_WINDOWS:
+                os.startfile(path)  # noqa: S606 - a file the app wrote
+            elif IS_MACOS:
+                subprocess.Popen(["open", str(path)], env=host_env(os.environ))
+            else:
+                try:
+                    Gio.AppInfo.launch_default_for_uri(path.as_uri(), None)
+                except GLib.Error:
+                    # The same fallback, and the same host_env, as "Open
+                    # folder" (issue #249).
+                    subprocess.Popen(["xdg-open", str(path)], env=host_env(os.environ))
+            return True
+        except OSError as exc:
+            self._toast_open_failed(path, exc)
+            return False
 
     def _toast_open_failed(self, path, exc):
         toast = Adw.Toast(title=self.t("bios.open_path_failed", path=str(path), error=str(exc)))
@@ -3657,10 +3723,47 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.pages.ensure_recent_loaded()
         for grid in self.pages.grids():
             grid.refresh_rom_play_state(rom)
+        # The session may have left save states and screenshots (issue 1133).
+        self._refresh_captures()
         # What the session unlocked (issue 1026).
         self.achievements.on_game_ended(rom)
         # Big Picture's chips count states and plays, and Recent lists them.
         self._notify_big_picture_library()
+
+    # ----- save states and screenshots (issue 1133) -------------------------------
+    def roms_for_console(self, console):
+        """The library's ROM dicts for ``console`` (the capture pages' lookup)."""
+        roms = self._initial_roms.get(console)
+        if roms is None and self.playlist_manager.playlist_exists(console):
+            roms = self.playlist_manager.load_playlist(console)
+        return roms or []
+
+    def has_captures(self, scope):
+        """Whether anything for the ``scope`` capture page is on disk."""
+        page = self.capture_pages[scope]
+        return captures_present(page.kind, page.root(), include_auto=self.config_manager.get_auto_resume())
+
+    def _refresh_captures(self):
+        """Bring the capture rows and the capture page on screen up to date."""
+        self.sidebar.sync_capture_rows()
+        if is_capture_scope(self.current_console):
+            self.capture_pages[self.current_console].refresh()
+            self._update_window_title(self.current_console)
+
+    def on_captures_changed(self, rom=None):
+        """A save state or screenshot was deleted: every view of it follows."""
+        self._refresh_captures()
+        if rom is not None:
+            for grid in self.pages.grids():
+                grid.refresh_rom_play_state(rom)
+        details = getattr(self, "game_details", None)
+        if details is not None and hasattr(details, "refresh_captures"):
+            details.refresh_captures()
+
+    def _on_active_changed(self, *_args):
+        """Back in the window: a capture page shows what was saved meanwhile."""
+        if self.is_active():
+            self._refresh_captures()
 
     def launch_rom_at_state(self, rom, slot):
         """Launch ``rom`` and load the state parked on ``slot`` (issue #180)."""
@@ -3872,6 +3975,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 rom,
                 new_name,
                 states_dir=self.config_manager.get_console_states_dir(rom["console"]),
+                screenshots_dir=self.config_manager.get_console_screenshots_dir(rom["console"]),
             )
         except (RomActionError, OSError) as exc:
             # OSError: a read-only folder, a name the file system refuses.
@@ -4584,7 +4688,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """Say in the placeholder what the box searches, and offer the whole library."""
         if scope in SYSTEM_IDS:
             placeholder = self.t("search.placeholder.console", console=get_system_display_name(scope))
-        elif scope in (FAVORITES_ID, RECENT_ID) or is_collection_scope(scope):
+        elif scope in (FAVORITES_ID, RECENT_ID) or is_collection_scope(scope) or is_capture_scope(scope):
             placeholder = self.t("search.placeholder.scope", scope=self.sidebar.label_for(scope))
         else:
             placeholder = self.t("search.placeholder.library")
@@ -4644,6 +4748,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         state settles, which happens after the filter first ran.
         """
         visible = self.content_stack.get_visible_child_name()
+        if is_capture_scope(visible):
+            self.capture_pages[visible].set_filter(self.search_entry.get_text())
+            self._update_window_title(visible)
+            return
         grid = self.pages.grid_for(visible) if visible else None
         if grid is None:
             return
