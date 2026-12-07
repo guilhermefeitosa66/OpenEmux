@@ -1460,6 +1460,24 @@ class ConfigManager:
         share["device_name"] = (name or "").strip()
         self.save_config()
 
+    #: Longer than any host name or IPv6 address with a zone.
+    NETPLAY_ADDRESS_MAX = 255
+
+    def get_netplay_last_address(self):
+        """The address of the last host the joiner reached (issue 1105); "" when none."""
+        netplay = self.config.get("netplay")
+        address = netplay.get("last_address", "") if isinstance(netplay, dict) else ""
+        if not isinstance(address, str):
+            return ""
+        return address.strip()[: self.NETPLAY_ADDRESS_MAX]
+
+    def set_netplay_last_address(self, address):
+        netplay = self.config.get("netplay")
+        if not isinstance(netplay, dict):
+            netplay = self.config["netplay"] = {}
+        netplay["last_address"] = str(address or "").strip()[: self.NETPLAY_ADDRESS_MAX]
+        self.save_config()
+
     def get_runtime_mode(self):
         return self.config.get("runtime", {}).get("mode", "retroarch_wrapper")
 

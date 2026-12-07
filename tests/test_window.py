@@ -2546,12 +2546,12 @@ class TheDialogsAndMenusTests(WindowCase):
         self.assertEqual(model.get_n_items(), 1)
         return model.get_item_link(0, "section")
 
-    def test_the_primary_menu_offers_the_seven_entries(self):
+    def test_the_primary_menu_offers_the_six_entries(self):
         # Big Picture leads them (issue 914): the couch layout, one entry
         # from the menu for a mouse user who does not know F11. "Join a
-        # game" follows it (issue 1075).
+        # game" left for the game's own menu (issue 1105).
         section = self.app_section()
-        self.assertEqual(section.get_n_items(), 7)
+        self.assertEqual(section.get_n_items(), 6)
         self.assertEqual(
             section.get_item_attribute_value(0, "action", None).get_string(), "win.big-picture"
         )

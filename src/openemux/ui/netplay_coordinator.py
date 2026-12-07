@@ -5,8 +5,10 @@ core outside the allowlist, hashes the file, opens the check channel and
 shows the address and the code. A joiner who passes the check gets the
 host's game started, and is told to connect once RetroArch listens.
 
-The joiner: "Join a game" takes the address and the code, runs the check
-against its own library and cores, and starts its game, connecting.
+The joiner: "Join someone's game" on the same game takes the address (the
+last one reached comes filled in) and the code, runs the check against its
+own library and cores, and starts its game, connecting. RetroArch itself is
+given no password: the check is what lets a player in (issue 1105).
 
 During the session the launch log says when the other player joined or left:
 leaving stops this side's game too, with a plain message instead of the
@@ -82,7 +84,8 @@ class NetplayCoordinator:
         self.join_dialog = None
         self._attempt = None
         self._judged = {}
-        self.last_address = ""
+        #: The game "Join someone's game" was picked on.
+        self._join_rom = None
         #: The running session: ``role``, ``peer``, ``joined``, ``end``.
         self.session = None
 
@@ -231,6 +234,7 @@ class NetplayCoordinator:
         self.session = {"role": netplay.HOST, "peer": nick, "joined": False, "end": None}
         launch = netplay.NetplayLaunch(
             role=netplay.HOST, code=hosting["code"], nick=self._nick(), core_filename=hosting["filename"],
+            peer_nick=nick or "",
         )
 
         def _done(ok, error):
@@ -276,21 +280,31 @@ class NetplayCoordinator:
         return GLib.SOURCE_REMOVE
 
     # -- joining ---------------------------------------------------------------
-    def join(self):
-        """"Join a game": ask for the host's address and code."""
-        if self.busy():
+    def join(self, rom):
+        """"Join someone's game" on ``rom``: ask for the host's address and code."""
+        if not self.can_play_together(rom) or self.busy():
             return False
+        self._join_rom = rom
         self.join_dialog = netplay_dialogs.JoinDialog(
-            self.t, self._join, on_cancel=self._join_closed, address=self.last_address
+            self.t, self._join, on_cancel=self._join_closed,
+            address=self.win.config_manager.get_netplay_last_address(),
+            game=self._title(rom), console=get_system_display_name(resolve_system_id(rom["console"])),
         )
         self.join_dialog.present(self.win)
         return True
+
+    @staticmethod
+    def _title(rom):
+        return rom.get("name") or Path(rom.get("path") or "").stem
+
+    def _remember_address(self, address):
+        """The host answered: the next join starts from this address."""
+        self.win.config_manager.set_netplay_last_address(address)
 
     def _join(self, address, code):
         dialog = self.join_dialog
         if dialog is None:
             return
-        self.last_address = address
         dialog.show_checking()
         attempt = object()
         self._attempt = attempt
@@ -301,12 +315,15 @@ class NetplayCoordinator:
             try:
                 offer, port = self._check(address, code, self._judge, nick=nick)
             except netplay_check.CheckError as exc:
+                if exc.code not in (netplay_check.UNREACHABLE, netplay_check.PROTOCOL_ERROR):
+                    self._idle(self._remember_address, address)
                 self._idle(self._join_failed, attempt, exc.code, address)
                 return
             except Exception:
                 logger.exception("netplay: the check failed")
                 self._idle(self._join_failed, attempt, netplay_check.PROTOCOL_ERROR, address)
                 return
+            self._idle(self._remember_address, address)
             self._idle(self._launch_client, attempt, address, code, offer, port)
 
         self._worker(_work)
@@ -315,7 +332,7 @@ class NetplayCoordinator:
         """From the check thread: the joiner's verdict on the host's game."""
         console = resolve_system_id(offer["game"]["console"])
         roms = self.win.playlist_manager.load_playlist(console) if netplay.console_allowed(console) else []
-        status, rom = netplay_check.judge_offer(offer, roms, self.win.core_catalog)
+        status, rom = netplay_check.judge_offer(offer, roms, self.win.core_catalog, picked=self._join_rom)
         self._judged = {"offer": offer, "rom": rom}
         return status
 
@@ -326,6 +343,12 @@ class NetplayCoordinator:
         core = offer.get("core") or {}
         if code in (netplay.MISSING_GAME, netplay.DIFFERENT_GAME):
             return self.t(f"netplay.error.{code}", game=game.get("title") or "?")
+        if code == netplay_check.OTHER_GAME:
+            return self.t(
+                "netplay.error.other_game", game=game.get("title") or "?",
+                console=get_system_display_name(game.get("console") or ""),
+                picked=self._title(self._join_rom or {}) or "?",
+            )
         if code in (netplay_check.CORE_MISSING, netplay_check.CORE_VERSION):
             return self.t(
                 f"netplay.error.{code}",
@@ -380,6 +403,7 @@ class NetplayCoordinator:
     def _join_closed(self):
         self.join_dialog = None
         self._attempt = None
+        self._join_rom = None
 
     # -- the session -----------------------------------------------------------
     def poll_session(self):
@@ -397,8 +421,10 @@ class NetplayCoordinator:
                     self._stop_server()
                     dialog.finish()
             elif session["end"] is None and event in (
-                netplay.PEER_LEFT, netplay.WRONG_PASSWORD, netplay.CONNECT_FAILED
+                netplay.PEER_LEFT, netplay.WRONG_PASSWORD, netplay.CONNECT_FAILED, netplay.INTRUDER
             ):
+                if event == netplay.INTRUDER:
+                    logger.warning("netplay: someone other than %r joined; stopping", session["peer"])
                 session["end"] = LEFT if event == netplay.PEER_LEFT else FAILED
                 logger.info("netplay: the session ended: %s", event)
                 self._stop_game()
