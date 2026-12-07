@@ -59,6 +59,10 @@ STORE_FILENAMES = {
     "cartridge_colors": "cartridge_colors.config",
     "core_options": "core_options.config",
     "achievements": "cheevos.config",
+    # The Steam shortcuts OpenEmux made (issue 1164), and the SteamGridDB
+    # API key, owner-only, kept apart from everything else.
+    "steam": "steam.json",
+    "steamgriddb": "steamgriddb.config",
     # What the library shows of RetroAchievements (issue 1026): hashes, the
     # consoles' game lists and the user's progress. Rebuilt from the network.
     "achievements_cache": "achievements.json",

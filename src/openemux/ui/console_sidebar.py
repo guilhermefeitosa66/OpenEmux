@@ -19,6 +19,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Pango, Adw, Gdk, Gio, GObject, Gtk
 
+from openemux.ui import steam_flow
 from openemux.core.library_view import VIEW_MODES, normalize_view_mode
 from openemux.core.shaders import normalize_shader_id
 from openemux.core.share.selection import roms_for_console
@@ -594,8 +595,12 @@ class ConsoleSidebar:
             (t("header.import"), "sidebar.import", "document-open-symbolic"),
             (t("header.sync_covers"), "sidebar.sync-covers", "image-x-generic-symbolic"),
         ]
-        if roms_for_console(self.win.playlist_manager, console_id):
+        console_roms = roms_for_console(self.win.playlist_manager, console_id)
+        if console_roms:
             entries.append((t("share.menu.console"), "sidebar.share", SHARE_ICON))
+            steam_entry = self._steam_entry(console_roms)
+            if steam_entry is not None:
+                entries.append(steam_entry)
         entries += [SEPARATOR, self._layout_submenu(console_id)]
         # Appended one at a time: SEPARATOR *is* None, so a submenu that has
         # nothing to offer would otherwise draw itself as a divider.
@@ -658,15 +663,35 @@ class ConsoleSidebar:
             row, x, y,
         )
 
+    def _steam_entry(self, roms):
+        """"Add to Steam" for a whole console or collection (issue 1164)."""
+        flow = steam_flow.flow_for(self.win)
+        if not roms or flow is None or not flow.available():
+            return None
+        label = (
+            self.win.t("steam.menu.add") if len(roms) == 1
+            else self.win.t("steam.menu.add_many", count=len(roms))
+        )
+        return (
+            label,
+            (lambda r=list(roms): flow.add_roms(r)),
+            "applications-games-symbolic",
+        )
+
     def _show_collection_menu(self, row, scope, x, y):
         t = self.win.t
         slug = collection_slug(scope)
-        popover = build_context_popover([
+        entries = [
             (
                 t("collections.rename"),
                 (lambda s=slug: self.win._prompt_rename_collection(s)),
                 "document-edit-symbolic",
             ),
+        ]
+        steam_entry = self._steam_entry(self.win.collection_manager.load_entries(slug))
+        if steam_entry is not None:
+            entries.append(steam_entry)
+        popover = build_context_popover(entries + [
             SEPARATOR,
             self._layout_submenu(scope),
             SEPARATOR,

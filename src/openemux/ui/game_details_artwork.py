@@ -23,6 +23,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, GLib, Gtk
 
+from openemux.ui import steam_flow
 from openemux.core import artwork_sources, cartridge_colors, cartridge_render, cover_cache
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art
@@ -104,8 +105,23 @@ class GameDetailsArtwork:
         if cartridge_render.has_frame(self.rom["console"]):
             for group in self._build_cartridge_group():
                 page.add(group)
+        steam = self._build_steam_group()
+        if steam is not None:
+            page.add(steam)
         self._sync_artwork()
         return page
+
+    def _build_steam_group(self):
+        """"Steam artwork…": the images Steam shows for the game (issue 1164)."""
+        flow = steam_flow.flow_for(self.win)
+        if flow is None or not flow.available():
+            return None
+        group = Adw.PreferencesGroup(title=self.t("steam.menu"))
+        self.steam_art_row = self._action_row(
+            group, "steam.menu.artwork", "applications-games-symbolic",
+            lambda: flow.open_artwork(self.rom),
+        )
+        return group
 
     # ----- one slot: the preview and its rows -------------------------------
     def _slot_group(self, slot, title_key, picture, size):

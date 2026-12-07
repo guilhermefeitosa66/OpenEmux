@@ -57,6 +57,15 @@ class IsolatedHome:
             patcher.start()
             self._patchers.append(patcher)
 
+        # Steam is looked for in a home of its own here (issue 1164): a
+        # window test must never find, let alone write, the developer's Steam.
+        self.steam_home = self.root / "steam-home"
+        patcher = mock.patch(
+            "openemux.core.steam_shortcuts.default_home", return_value=self.steam_home
+        )
+        patcher.start()
+        self._patchers.append(patcher)
+
         self.roms.mkdir(parents=True, exist_ok=True)
         self.config = ConfigManager(self.root / "config.yaml")
         # The default config document was built at import time and carries the

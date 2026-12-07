@@ -85,6 +85,49 @@ class GameSession:
         self._stop_requested = False
         #: Set by Stop while a core is still downloading for the launch.
         self._cancel_event = None
+        #: ``--play`` (issue 1164): the app quits when this game ends, so the
+        #: Steam shortcut that started it sees the game end.
+        self._quit_when_over = False
+
+    # ----- `openemux --play` ------------------------------------------------
+    def play_and_quit(self, path):
+        """Start the library game at ``path``, and quit the app when it ends.
+
+        The launch a click makes -- core, input, shader, resume, BIOS check,
+        play history, achievements -- with the library window kept out of
+        sight. It shows only when there is something to say: the file is not
+        in the library, a BIOS is missing, the launch failed. Then the app
+        stays open, and quitting is the user's call.
+        """
+        entries = self.win.playlist_manager.entries_for_paths([str(path)])
+        if not entries:
+            logger.info("--play: not in the library: %s", path)
+            self._show_library()
+            self.win._toast(self.win.t("play.not_in_library", name=Path(path).name), timeout=8)
+            return False
+        rom = entries[0]
+        self._quit_when_over = True
+        self.win.config_manager.flush()
+        missing = self.win.missing_bios_for_console(rom["console"])
+        if missing:
+            self._show_library()
+            self._ask_about_bios(rom, missing, True)
+            return True
+        self._start(rom, {"resume": True, "check_bios": True}, on_failed=self._play_failed)
+        return True
+
+    def _show_library(self):
+        """The window ``--play`` kept hidden, now that it has something to say."""
+        self._quit_when_over = False
+        self.win.present()
+
+    def _play_failed(self, message):
+        """A ``--play`` launch that did not start: Stop quits, an error is shown."""
+        if message is None:
+            self.win.get_application().quit()
+            return
+        self._show_library()
+        self._toast_now(message, 8)
 
     # ----- launching ------------------------------------------------------
     def _error_text(self, message):
@@ -530,6 +573,13 @@ class GameSession:
                     self._toast_now(self.win.t("toast.played", name=name, time=played), 4)
             if rom.get("path"):
                 self.win.on_game_ended(rom)
+            if self._quit_when_over:
+                self._quit_when_over = False
+                if reason:
+                    # It never ran: the user is told on the library instead.
+                    self.win.present()
+                else:
+                    self.win.get_application().quit()
         return True
 
     def _core_name(self, rom):

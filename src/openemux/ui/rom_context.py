@@ -12,6 +12,7 @@ showing and returns rows. Presenting them is still the card's business, since
 the popover is parented to it.
 """
 
+from openemux.ui import steam_flow
 from openemux.core import cartridge_colors, cartridge_render
 from openemux.core.library_view import renders_cartridge
 from openemux.core.scraper import COVER_ART, LABEL_ART
@@ -130,7 +131,31 @@ class RomContextMenuServices:
         if remove is not None:
             entries.append(remove)
         entries.append(self._share_entry(rom))
+        steam = self._steam_submenu(rom)
+        if steam is not None:
+            entries.append(steam)
         return entries
+
+    def _steam_submenu(self, rom):
+        """Add to Steam / Remove from Steam, and "Steam artwork…" (issue 1164).
+
+        Only where there is a Steam to add to. On a multi-selection it acts on
+        every selected game: "Remove" when all of them are in Steam already.
+        """
+        flow = steam_flow.flow_for(self.win)
+        if flow is None or not rom.get("path") or not flow.available():
+            return None
+        t = self.win.t
+        targets = self.win._target_roms_for(rom)
+        added = all(flow.is_added(r) for r in targets)
+        if len(targets) > 1:
+            label = t("steam.menu.remove_many" if added else "steam.menu.add_many", count=len(targets))
+        else:
+            label = t("steam.menu.remove" if added else "steam.menu.add")
+        entries = [(label, (lambda r=targets: flow.toggle_roms(r)), None)]
+        if len(targets) == 1:
+            entries.append((t("steam.menu.artwork"), (lambda r=rom: flow.open_artwork(r)), None))
+        return Submenu(t("steam.menu"), entries, "applications-games-symbolic")
 
     def selection_count(self, rom):
         """How many games the menu acts on: the selection ``rom`` is part of, or 1."""

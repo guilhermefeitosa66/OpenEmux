@@ -5585,6 +5585,259 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite file `tests/test_robustness_gaps.py` (`BitmapWordSizeTests`).
 
 
+## Add to Steam
+
+Linux only. Every scenario that writes to Steam is `MANUAL` and runs on a throwaway Steam account,
+or on a copy of `~/.local/share/Steam/userdata/<id>/config` set aside first and put back after.
+The logic behind them is unit-tested against temporary `shortcuts.vdf` and grid folders, never the
+real ones (issue 1164).
+
+### RT-1620 — "Add to Steam" on one game puts a working shortcut in Steam
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** Linux, Steam installed and signed in, closed. A game in the library with a
+  cover. No SteamGridDB key.
+- **Steps:**
+  1. Right-click the game, open "Steam", choose "Add to Steam".
+  2. Start Steam and open its library. Start the game from there.
+  3. Quit the game.
+- **Expected:** 1: a toast says "Added to Steam: 1". 2: the game is in Steam's library under its
+  OpenEmux title, with the OpenEmux cover as its portrait, in a collection named "OpenEmux". It
+  starts in RetroArch with no OpenEmux window on screen. 3: OpenEmux quits with the game, and the
+  play time shows in OpenEmux's library at the next start.
+- **Check:** human only. The writing is covered by `tests/test_steam_shortcuts.py`
+  (`WritingTests`) and `tests/test_steam_flow.py`
+  (`test_a_game_goes_to_steam_with_its_cover`); the start by `tests/test_app_play.py` and
+  `tests/test_game_session_play.py`.
+- **Restore:** "Remove from Steam" in the same menu (RT-1621).
+
+### RT-1621 — "Remove from Steam" takes the shortcut and its images away
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** RT-1620 done, Steam closed.
+- **Steps:**
+  1. Right-click the same game. Under "Steam", the entry now reads "Remove from Steam". Choose it.
+  2. Start Steam.
+- **Expected:** 1: a toast says "Removed from Steam: 1". 2: the game is gone from Steam's library,
+  and the grid folder (`userdata/<id>/config/grid/`) has no file left named after its id.
+- **Check:** human only; `tests/test_steam_shortcuts.py`
+  (`test_removing_takes_the_shortcut_and_its_art`), `tests/test_steam_ui.py`
+  (`test_one_game_adds_then_removes_and_opens_the_picker`).
+
+### RT-1622 — A console, a collection or a selection goes to Steam in one step
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a Steam folder with one account.
+- **Steps:**
+  1. Right-click a console in the sidebar: "Add N Games to Steam" adds all its games ("Add to
+     Steam" when it has only one).
+  2. Right-click a collection: the same entry adds its games. An empty collection has no entry.
+  3. Select two games and right-click one: "Add 2 Games to Steam"; once both are in Steam,
+     "Remove 2 Games from Steam".
+- **Expected:** as in the steps; one toast per write, counting the games.
+- **Check:** `tests/test_steam_ui.py` (`SidebarMenuTests`, `test_a_selection_acts_on_every_game`).
+
+### RT-1623 — Without Steam, no Steam entries
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** no Steam folder (native or Flatpak) in the home.
+- **Steps:**
+  1. Right-click a game, then a console. Open a game in Big Picture and in "Game details".
+  2. Open "Settings" → "Accounts".
+- **Expected:** 1: no "Steam" submenu, no "Add … to Steam" entry, no Steam row. 2: the Steam group
+  says "Steam was not found on this computer." On Windows and macOS neither group is shown at all.
+- **Check:** `tests/test_steam_ui.py` (`test_no_steam_no_submenu`,
+  `test_without_steam_the_group_says_so`), `tests/test_steam_flow.py`
+  (`test_only_where_it_is_supported`).
+
+### RT-1624 — "Add OpenEmux to Steam" opens Big Picture from Steam
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** Steam installed and closed.
+- **Steps:**
+  1. "Settings" → "Accounts" → "Add OpenEmux to Steam" → "Add".
+  2. Start Steam, start OpenEmux from its library.
+  3. Back in "Settings", the row reads "OpenEmux is in Steam"; press "Remove".
+- **Expected:** 1: "OpenEmux added to Steam". 2: OpenEmux opens straight into Big Picture.
+  3: "OpenEmux removed from Steam", and the entry leaves Steam's library.
+- **Check:** human only; `tests/test_steam_flow.py` (`test_openemux_itself_opens_big_picture`),
+  `tests/test_steam_ui.py` (`test_openemux_itself_and_the_update_are_buttons`).
+
+### RT-1625 — With Steam running, OpenEmux asks before closing it and never kills it
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** Steam running. A game not yet in Steam.
+- **Steps:**
+  1. Choose "Add to Steam" on the game.
+  2. Press "Cancel" in the "Steam Is Open" dialog.
+  3. Choose "Add to Steam" again and press "Close Steam".
+- **Expected:** 2: nothing is written, Steam keeps running. 3: Steam shuts down cleanly, the
+  shortcut is written, and Steam starts again on its own with the game in its library. A Steam
+  that does not close within 20 s is left running, and a toast says "Steam did not close".
+- **Check:** human only; `tests/test_steam_flow.py` (`SteamRunningTests`),
+  `tests/test_steam_shortcuts.py` (`test_shutdown_gives_up_and_never_kills`).
+- **Restore:** RT-1621.
+
+### RT-1626 — A shortcut the user made by hand is left as it was
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a `shortcuts.vdf` with a shortcut OpenEmux did not make.
+- **Steps:**
+  1. Add a game to Steam, update, then remove it.
+- **Expected:** the other shortcut stays byte for byte; each write keeps the previous file as
+  `shortcuts.vdf.backup`. The user's own switches on an OpenEmux shortcut (hidden, overlay off,
+  extra tags) survive an update.
+- **Check:** `tests/test_steam_shortcuts.py` (`test_the_users_own_shortcut_is_left_byte_for_byte`,
+  `test_every_write_keeps_a_backup_of_the_file_before`, `test_an_update_keeps_the_users_switches`),
+  `tests/test_steam_vdf.py`.
+
+### RT-1627 — Renamed, moved and deleted games follow on "Update Steam shortcuts"
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** two games in Steam.
+- **Steps:**
+  1. Rename one game's file in OpenEmux; delete the other.
+  2. "Settings" → "Accounts" → "Update Steam shortcuts" → "Update".
+- **Expected:** the renamed game's shortcut points at the new file and keeps its images under its
+  new id; the deleted game's shortcut and images are gone. A game the user removed from Steam
+  itself is not put back. The same update points every shortcut at a moved AppImage.
+- **Check:** `tests/test_steam_flow.py` (`KeepingInStepTests`), `tests/test_steam_shortcuts.py`
+  (`test_a_renamed_game_moves_its_shortcut_and_art_to_the_new_id`,
+  `test_a_shortcut_removed_in_steam_is_not_put_back_by_an_update`,
+  `test_the_host_command_per_package`).
+
+### RT-1628 — A Flatpak Steam gets a shortcut through flatpak-spawn, and the user is told the one step
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** Steam installed only as the Flatpak `com.valvesoftware.Steam`, closed.
+- **Steps:**
+  1. Add a game to Steam.
+  2. Run the command the "One Step for Flatpak Steam" dialog shows, in a terminal.
+  3. Start the game from Steam.
+- **Expected:** 1: the dialog shows a `flatpak override --user --talk-name=org.freedesktop.Flatpak
+  com.valvesoftware.Steam` command in a monospace box, one argument per line with no flag split
+  across lines; "Copy Command" puts it on the clipboard as one line. 3: the game starts.
+- **Check:** human only; `tests/test_steam_flow.py` (`FlatpakSteamTests`),
+  `tests/test_steam_shortcuts.py` (`test_a_flatpak_steam_reaches_the_host_through_flatpak_spawn`).
+- **Restore:** RT-1621; `flatpak override --user --reset com.valvesoftware.Steam` if the override
+  was not there before.
+
+### RT-1629 — With two Steam accounts, the shortcut goes to the one chosen in Settings
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a Steam folder with two accounts.
+- **Steps:**
+  1. "Settings" → "Accounts" → "Steam account": pick the second account.
+  2. Add a game to Steam.
+- **Expected:** the dropdown names both accounts (last signed-in first); the shortcut lands in the
+  chosen account's `shortcuts.vdf`, and the choice is remembered.
+- **Check:** `tests/test_steam_ui.py` (`test_with_two_accounts_a_dropdown_picks_one`),
+  `tests/test_steam_flow.py` (`test_the_chosen_account_wins`), `tests/test_steam_shortcuts.py`
+  (`AccountTests`).
+
+### RT-1630 — `openemux --play` with OpenEmux already open says so and starts nothing
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** OpenEmux open.
+- **Steps:**
+  1. In a terminal, run `openemux --play <path to a game in the library>`.
+- **Expected:** the command prints "OpenEmux is already open. Close it to play from Steam." and
+  exits 1; the open window comes forward with the same message as a toast. A file that is not in
+  the library opens the library with "… is not in the library".
+- **Check:** `tests/test_app_play.py`, `tests/test_game_session_play.py`
+  (`test_a_file_not_in_the_library_is_said_on_the_library`).
+
+### RT-1631 — A SteamGridDB key is checked before it is saved
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. "Settings" → "Accounts" → "SteamGridDB" → "API key": paste a key and press Enter.
+  2. Paste a wrong key; then try with the network down.
+  3. Clear the field and press Enter.
+- **Expected:** 1: "SteamGridDB key saved". 2: "SteamGridDB refused that key…" and "SteamGridDB
+  could not be reached…"; the saved key is unchanged. 3: the key is removed. The key lives in
+  `~/.openemux/steamgriddb.config`, readable by the owner only.
+- **Check:** `tests/test_steam_ui.py` (`test_a_good_key_is_saved_a_wrong_one_refused`),
+  `tests/test_steamgriddb.py` (`test_the_key_is_kept_owner_only`).
+
+### RT-1632 — With a key, a game goes to Steam with its banner, logo and icon
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** a SteamGridDB key of the tester's own; a game with a release year; Steam
+  closed.
+- **Steps:**
+  1. Add the game to Steam. Start Steam and open the game's page.
+- **Expected:** the game has a wide capsule, a banner behind its page, a logo over it and an icon,
+  all from SteamGridDB; the portrait is the OpenEmux cover when the game has one. The images are
+  kept in `<console folder>/steam/`, so a second add does not download them again.
+- **Check:** human only; `tests/test_steam_flow.py` (`test_a_matched_game_gets_every_slot`,
+  `test_with_a_cover_the_portrait_is_the_cover`), `tests/test_steamgriddb.py`
+  (`FetchArtTests`).
+- **Restore:** RT-1621.
+
+### RT-1633 — Without a key, Steam gets the cover only and SteamGridDB is never asked
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** no SteamGridDB key.
+- **Steps:**
+  1. Add a game to Steam.
+- **Expected:** the shortcut is written with the cover as portrait and nothing else; no request
+  leaves for SteamGridDB.
+- **Check:** `tests/test_steam_flow.py` (`test_a_game_goes_to_steam_with_its_cover`),
+  `tests/test_steamgriddb.py` (`test_no_key_never_reaches_the_network`).
+
+### RT-1634 — A shared name is matched by its year, and not guessed without one
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; SteamGridDB has two games of the same name, different years.
+- **Steps:**
+  1. Add the game with a release date to Steam; then one without.
+- **Expected:** with a year, the images are the matching year's. Without one, no images are
+  fetched, and the toast says to choose them with "Steam Artwork…"; an update does not search
+  again.
+- **Check:** `tests/test_steamgriddb.py` (`test_a_year_tells_a_shared_name_apart`),
+  `tests/test_steam_flow.py` (`test_no_match_is_said_and_not_searched_again_on_an_update`).
+
+### RT-1635 — "Steam Artwork…" picks each image by hand
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key.
+- **Steps:**
+  1. Right-click a game → "Steam" → "Steam Artwork…" (also in Big Picture and "Game details" →
+     "Artwork").
+  2. Pick the right game in the results, then one image per row ("Portrait", "Wide", "Banner",
+     "Logo", "Icon"), or "Use OpenEmux cover" for the portrait. Press "Save".
+- **Expected:** with a year, the matching game is chosen already. The choice is remembered and
+  used by later adds and updates; a game already in Steam gets the new images at once. Without a
+  year and with several games of that name, the line under the search says "Pick the game to see
+  its images." Escape closes the picker, from the search field too. Without a key the dialog says
+  "No SteamGridDB Key", shows no "Save", and "Open Settings" goes to "Accounts".
+- **Check:** `tests/test_steam_artwork_dialog.py`, `tests/test_steam_flow.py`
+  (`test_the_picker_opens_and_a_save_writes_a_game_in_steam`,
+  `test_a_portrait_picked_in_the_picker_beats_the_cover`).
+
+### RT-1636 — Offline, the shortcut is still added
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; SteamGridDB unreachable.
+- **Steps:**
+  1. Add a game to Steam.
+- **Expected:** the shortcut is written with the cover; the toast says "Steam artwork skipped:
+  SteamGridDB could not be reached". A refused key gives "… SteamGridDB refused the key".
+- **Check:** `tests/test_steam_flow.py` (`test_offline_the_shortcut_is_still_added`,
+  `test_a_refused_key_is_said`).
+
+### RT-1637 — An update with nothing changed asks SteamGridDB nothing
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; games in Steam with their images kept.
+- **Steps:**
+  1. Press "Update Steam shortcuts" twice.
+- **Expected:** the second update makes no request to SteamGridDB and rewrites no image.
+- **Check:** `tests/test_steam_flow.py` (`test_a_second_update_with_nothing_changed_asks_nothing`),
+  `tests/test_steamgriddb.py` (`test_with_everything_kept_nothing_is_asked`).
+
 ## Windows platform
 
 Scenarios for the Windows port (issue #118). The `AUTO-SUITE`/`AUTO-PROBE` ones run on any

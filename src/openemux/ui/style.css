@@ -687,3 +687,14 @@ button.rating-star-on {
 label.rating-stars {
     font-size: 1.2em;
 }
+
+/* "Steam Artwork…": the image picked in each row is outlined in the accent
+   colour, the others sit flat (issue 1164). */
+.steam-art-choice {
+  padding: 4px;
+  border-radius: 10px;
+}
+.steam-art-choice:checked {
+  background-color: alpha(@accent_bg_color, 0.25);
+  box-shadow: inset 0 0 0 3px @accent_bg_color;
+}
