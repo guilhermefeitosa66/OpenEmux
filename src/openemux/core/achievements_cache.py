@@ -60,8 +60,10 @@ def _dict(value):
 
 
 def _stamp(value):
-    if isinstance(value, (list, tuple)) and len(value) == 2:
-        return [value[0], value[1]]
+    """A file's ``[mtime, size]``; a ROM patch's carries its base ROM's
+    after its own (issue 1169)."""
+    if isinstance(value, (list, tuple)) and len(value) in (2, 4):
+        return list(value)
     return None
 
 

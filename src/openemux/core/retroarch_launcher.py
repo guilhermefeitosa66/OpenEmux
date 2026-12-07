@@ -7,6 +7,7 @@ from pathlib import Path
 import logging
 
 from openemux.core import bezels, cheats, core_options, hw_driver, overlay_bar, retroachievements
+from openemux.core import rom_patches
 from openemux.core.appimage_env import host_env
 from openemux.core.audio_driver import resolve_audio_driver
 from openemux.core.bios_catalog import core_reads_bios_folder
@@ -41,7 +42,12 @@ from openemux.core.platform import (
 from openemux.core.retroarch_buildbot_updater import has_menu_assets, menu_assets_dir
 from openemux.core.retroarch_command import uses_stdin_channel
 from openemux.core.shaders import ShaderCatalog, normalize_shader_id
-from openemux.core.systems import SYSTEM_IDS, get_runtime_core_candidates, resolve_system_id
+from openemux.core.systems import (
+    SYSTEM_IDS,
+    get_runtime_core_candidates,
+    get_supported_extensions,
+    resolve_system_id,
+)
 from openemux.core.video_driver import (
     AUTO as VIDEO_DRIVER_AUTO,
     effective_video_driver,
@@ -503,7 +509,7 @@ class RetroArchLauncher:
             overlay_cfg = Path(overlay_dir) / name
         return overlay_bar.write_netplay_overlay(overlay_cfg, client=netplay.is_client)
 
-    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None):
+    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None, patch_save_dir=None):
         """Assemble this launch's ``--appendconfig`` file and return its path.
 
         Seven concerns, one file. They used to be one 170-line function whose
@@ -550,6 +556,8 @@ class RetroArchLauncher:
             self._savestate_overrides(states_dir, state_slot, auto_resume=auto_resume, resume=resume)
         )
         overrides.update(self._screenshot_overrides(shots_dir))
+        if patch_save_dir is not None:
+            overrides.update(self._patch_save_overrides(patch_save_dir))
         overrides.update(self._window_overrides())
         overrides.update(self._launch_mode_overrides())
         overrides.update(self._rewind_overrides(console))
@@ -1084,6 +1092,22 @@ class RetroArchLauncher:
         return overrides
 
     @staticmethod
+    def _patch_save_overrides(save_dir):
+        """A ROM patch's battery save beside the patch file (issue 1169).
+
+        RetroArch writes it beside the content file when no save folder is
+        set, and a patched game's content file is a link in the runtime
+        folder. So this one launch names the folder, unsorted, and the save
+        lands where a ROM's would: ``Hack.bps.srm`` beside ``Hack.bps``.
+        """
+        return {
+            "savefile_directory": f'"{cfg_path(save_dir)}"',
+            "sort_savefiles_enable": '"false"',
+            "sort_savefiles_by_content_enable": '"false"',
+            "savefiles_in_content_dir": '"false"',
+        }
+
+    @staticmethod
     def _screenshot_overrides(shots_dir):
         """Screenshots in OpenEmux's own tree, named after the game (issue 1133).
 
@@ -1203,9 +1227,12 @@ class RetroArchLauncher:
     def launch_process(
         self, rom_path, console, state_slot=None, network_cmd_port=None,
         force_extract=False, resume=True,
-        check_bios=True, netplay=None,
+        check_bios=True, netplay=None, patch=None,
     ):
         """Start the game, or say why it could not start.
+
+        ``patch`` is a ROM patch's ``rom["patch"]`` (issue 1169): ``rom_path``
+        is then the patch file, and its base ROM is what RetroArch plays.
 
         ``check_bios=False`` is "Launch anyway" (issue 904): the UI already
         told the user which system files are missing and they chose to let
@@ -1222,7 +1249,7 @@ class RetroArchLauncher:
         try:
             return self._launch_process(
                 rom_path, console, state_slot, network_cmd_port, force_extract, resume,
-                check_bios=check_bios, netplay=netplay,
+                check_bios=check_bios, netplay=netplay, patch=patch,
             )
         except Exception as exc:
             logger.exception("retroarch launch failed before starting the process")
@@ -1231,7 +1258,7 @@ class RetroArchLauncher:
     def _launch_process(
         self, rom_path, console, state_slot=None, network_cmd_port=None,
         force_extract=False, resume=True,
-        check_bios=True, netplay=None,
+        check_bios=True, netplay=None, patch=None,
     ):
         """``netplay`` is one side of a two-player session (issue 1075): the
         session's core, settings and bar, and RetroArch's host/connect flags."""
@@ -1281,6 +1308,23 @@ class RetroArchLauncher:
                 f"Missing required BIOS for {system_id} ({core_filename}): {missing_str}. "
                 f"Place BIOS files in: {bios_dir}"
             )
+
+        content_path, patch_args, patch_save_dir = rom_path, [], None
+        if patch is not None:
+            try:
+                plan = rom_patches.plan_launch(
+                    rom_path, patch.get("base"), core_path,
+                    self.config_manager.get_runtime_dir(),
+                    get_supported_extensions(system_id),
+                )
+            except rom_patches.PatchError as exc:
+                logger.info("patched launch refused: rom=%s reason=%s detail=%s", rom_path, exc.key, exc)
+                return None, exc.key
+            content_path, patch_args, patch_save_dir = str(plan.content), plan.args, plan.save_dir
+        elif rom_patches.BLOCK_SAME_NAME_PATCH:
+            # The ROM itself, never a same-name patch beside it: that one has
+            # an entry of its own (issue 1169).
+            patch_args = ["--no-patch"]
 
         shader_id = "disabled"
         if hasattr(self.config_manager, "get_shader_for_rom"):
@@ -1344,8 +1388,10 @@ class RetroArchLauncher:
             rom_path=rom_path,
             netplay=netplay,
             launch_prefix=launch_prefix,
+            patch_save_dir=patch_save_dir,
         )
         cmd.extend(["--appendconfig", runtime_override])
+        cmd.extend(patch_args)
         if shader_path:
             cmd.extend(["--set-shader", shader_path])
         elif self.last_shader_notice:
@@ -1365,7 +1411,7 @@ class RetroArchLauncher:
         cmd.extend(extra_flags)
         if netplay is not None:
             cmd.extend(netplay.cli_args())
-        cmd.append(rom_path)
+        cmd.append(content_path)
 
         log_handle = None
         try:

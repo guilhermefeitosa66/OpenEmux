@@ -18,7 +18,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, GObject, Gio, Gtk, Pango
 
-from openemux.core import cartridge_render, cover_cache
+from openemux.core import cartridge_render, cover_cache, rom_patches
 from openemux.core.library_view import (
     TABLE_ART_NONE,
     TABLE_BADGES_WIDTH,
@@ -419,6 +419,7 @@ class RomItem(Gtk.Box):
 
         # Cover art overlay (image + play button on hover)
         self.cover_overlay = Gtk.Overlay()
+        self.cover_overlay.add_css_class("rom-art")
         self.cover_overlay.set_size_request(self.cover_width, self.cover_height)
         if compact:
             # Pin the thumbnail column: GTK propagates a child's hexpand up, so
@@ -777,6 +778,7 @@ class RomItem(Gtk.Box):
 
         self._sync_favorite_button(self.is_favorite(rom))
         self.artwork_badge.set_visible(entry.has_artwork is False)
+        self._sync_patch_state(rom)
         self._sync_accessible_description()
         self.set_selected(entry.selected)
         # Any hover/focus affordance belongs to the card that just left.
@@ -792,6 +794,14 @@ class RomItem(Gtk.Box):
         # what keeps memory bounded by the screenful rather than the library.
         self._show_placeholder()
         self._start_cover_fetch()
+
+    def _sync_patch_state(self, rom):
+        """A ROM patch whose base ROM is not in the library is dimmed, and
+        says why (issue 1169)."""
+        if rom_patches.patch_status(rom) == rom_patches.STATUS_BASE_MISSING:
+            self.add_css_class("patch-base-missing")
+        else:
+            self.remove_css_class("patch-base-missing")
 
     def unbind(self):
         """Release the game this card was showing, texture included."""
@@ -1517,7 +1527,11 @@ class RomItem(Gtk.Box):
         if entry is None:
             return
         full_name = entry.display_name
-        self.set_tooltip_text(full_name)
+        if rom_patches.patch_status(entry.rom) == rom_patches.STATUS_BASE_MISSING:
+            # Why the card is dimmed (issue 1169).
+            self.set_tooltip_text(f"{full_name}\n{self.t('patch.status.missing')}")
+        else:
+            self.set_tooltip_text(full_name)
         self.name_label.set_label(
             full_name if self.compact else self._truncate_name(full_name, self._preview_limit)
         )

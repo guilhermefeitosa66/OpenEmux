@@ -29,7 +29,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk
 
-from openemux.core import hasher, metadata_lookup, rom_naming
+from openemux.core import hasher, metadata_lookup, rom_naming, rom_patches
 from openemux.core.rom_actions import can_rename
 from openemux.core.game_metadata import (
     FIELD_GROUPS,
@@ -177,8 +177,24 @@ class GameDetailsForm:
         self.lookup_question = None
 
     # ----- building ---------------------------------------------------------
+    def _with_patch_defaults(self, current):
+        """A ROM patch's fields before the user saved any (issue 1169): it is
+        a ROM hack, and its base game is its base ROM's title."""
+        info = self.rom.get("patch") if isinstance(self.rom.get("patch"), dict) else None
+        if info is None:
+            return current
+        current = dict(current)
+        if not is_rom_hack(current):
+            current["rom_hack"] = "1"
+        base = info.get("base") or ""
+        if not current.get("base_game") and base:
+            current["base_game"] = self.store.title(base) or rom_naming.base_title(
+                info.get("base_name") or Path(base).stem
+            )
+        return current
+
     def _build_info_page(self):
-        current = self.store.get(self.path)
+        current = self._with_patch_defaults(self.store.get(self.path))
         page = Adw.PreferencesPage()
         page.add(self._build_title(current))
         for group_id, title_key in GROUPS:
@@ -200,8 +216,72 @@ class GameDetailsForm:
     def _build_file_page(self):
         page = Adw.PreferencesPage()
         page.add(self._build_file())
+        if rom_patches.patch_status(self.rom) is not None:
+            page.add(self._build_patch())
         page.add(self._build_file_actions())
         return page
+
+    # ----- a ROM patch's base ROM (issue 1169) ---------------------------------
+    def _build_patch(self):
+        """Which ROM the patch plays: found automatically, or picked here."""
+        group = Adw.PreferencesGroup(
+            title=self.t("patch.group.title"), description=self.t("patch.group.description")
+        )
+        self._patch_roms = [
+            rom for rom in self.win.playlist_manager.load_playlist(self.rom["console"])
+            if not rom.get("patch")
+        ]
+        names = [self.t("patch.base.automatic")] + [rom["name"] for rom in self._patch_roms]
+        self.base_row = Adw.ComboRow(title=self.t("patch.base.title"), model=Gtk.StringList.new(names))
+        self.base_row.set_expression(Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
+        self.base_row.set_enable_search(True)
+        # Anywhere in the name ("kart" finds "Super Mario Kart"); libadwaita
+        # before 1.6 matches only the start.
+        if hasattr(self.base_row, "set_search_match_mode"):
+            self.base_row.set_search_match_mode(Gtk.StringFilterMatchMode.SUBSTRING)
+        pick = self.win.patch_bases.get(self.path) or {}
+        paths = [rom["path"] for rom in self._patch_roms]
+        if pick.get("base") in paths:
+            self.base_row.set_selected(paths.index(pick["base"]) + 1)
+        self.base_row.connect("notify::selected", lambda *_a: self._on_base_selected())
+        group.add(self.base_row)
+        self.patch_status_row = self._fact_row(group, "patch.status.title", "")
+        self._sync_patch_status()
+        return group
+
+    def _on_base_selected(self):
+        console = self.rom["console"]
+        extensions = get_supported_extensions(console)
+        index = self.base_row.get_selected()
+        base = self._patch_roms[index - 1]["path"] if index > 0 else None
+        self.win.patch_bases.set(self.path, base, extensions)
+        found = rom_patches.find_base(
+            self.path, self._patch_roms, self.win.patch_bases.get(self.path), extensions
+        )
+        self.rom["patch"] = {
+            **self.rom["patch"],
+            "base": found["path"] if found else "",
+            "base_name": found["name"] if found else "",
+        }
+        self._sync_patch_status()
+        # The library and its index learn the new base from a scan.
+        self.win._rescan_single_console(console)
+
+    def _sync_patch_status(self):
+        info = self.rom["patch"]
+        base = info.get("base")
+        extensions = get_supported_extensions(self.rom["console"])
+        if base and rom_patches.fits_base(self.path, base, extensions):
+            text = self.t("patch.status.ready", name=info.get("base_name") or Path(base).stem)
+        else:
+            # Missing, or picked by hand and not the ROM a .bps/.ups names.
+            requirement = rom_patches.source_requirement(self.path)
+            if requirement is None:
+                text = self.t("patch.status.missing")
+            else:
+                key = "patch.status.wrong_base" if base else "patch.status.missing_crc"
+                text = self.t(key, crc=requirement.crc32, size=_size_text(requirement.size))
+        self.patch_status_row.set_subtitle(text)
 
     def _file_name(self):
         return display_text(self.rom.get("name", ""))

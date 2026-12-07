@@ -92,13 +92,16 @@ def fetch_fields(rom, sync_settings, quota=None, opener=None, hack=False):
     the lookup record to keep (``status``, ``by``, ``at``). For a ROM hack
     (``hack``, ScreenScraper's own flag or a hack tag in the file name) the
     version found is the hack's and comes back as ``hack_version`` (issue
-    1086).
+    1086). A ROM patch (issue 1169) is a hack, looked up by name: its own
+    file's checksum identifies nothing.
     """
+    patch = bool(rom.get("patch"))
+    hack = hack or patch
     fields, by, status = screenscraper.lookup_game_metadata(
         screenscraper_credentials(sync_settings or {}),
         rom["console"],
         rom.get("name") or "",
-        rom_path=rom.get("path"),
+        rom_path=None if patch else rom.get("path"),
         region_priority=(sync_settings or {}).get("region_priority"),
         opener=opener,
         quota=quota,
@@ -110,7 +113,7 @@ def fetch_fields(rom, sync_settings, quota=None, opener=None, hack=False):
     else:
         record = {"status": LOOKUP_ERROR, "at": _now()}
     fields = {key: value for key, value in fields.items() if key != "title"}
-    if by and rom_naming.has_hack_tag(rom.get("name") or ""):
+    if by and (patch or rom_naming.has_hack_tag(rom.get("name") or "")):
         fields["rom_hack"] = "1"
     return route_hack_version(fields, hack), record
 
