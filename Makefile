@@ -92,10 +92,13 @@ install-sys-deps:
 # System dependencies for macOS, from Homebrew (no sudo). sdl2 is how the app
 # reads gamepads there (core/gamepad_backend); webp-pixbuf-loader decodes the
 # WebP cover art; adwaita-icon-theme supplies the symbolic icons.
+# BREW_INSTALL lets the macOS workflow pass --overwrite: a runner image ships
+# its own Python links, which a plain install refuses to replace.
+BREW_INSTALL ?= brew install
 install-sys-deps-macos:
-	brew install python gtk4 libadwaita pygobject3 py3cairo librsvg \
+	$(BREW_INSTALL) python gtk4 libadwaita pygobject3 py3cairo librsvg \
 		adwaita-icon-theme gsettings-desktop-schemas webp-pixbuf-loader sdl2
-	@echo "Install RetroArch.app (libretro's RetroArch_Metal.dmg) into /Applications."
+	@echo "RetroArch: 'make vendor-retroarch' (or RetroArch.app in /Applications)."
 
 # System dependencies for Windows, from inside an MSYS2 UCRT64 shell.
 # scripts/windows/setup-dev.ps1 installs MSYS2 itself and then runs this list;
@@ -355,16 +358,17 @@ flatpak:
 windows: vendor-retroarch-win64
 	./packaging/build.sh windows
 
-# The Apple Silicon app and disk image, on a Mac. Not part of `packages`, which
-# runs in Docker on Linux: the release .dmg is built and attached by the Packages
-# workflow on a macOS runner (`release_tag`); see packaging/macos/build.sh.
+# The app and disk image for this Mac (arm64 or x86_64). Not part of `packages`,
+# which runs in Docker on Linux: the release .dmg files are built and attached by
+# .github/workflows/macos.yml, dispatched by hand at release time with
+# `release_tag`; see packaging/macos/build.sh.
 dmg:
 	./packaging/build.sh macos
 
 # The build venv is kept with the rest of build/macos: rebuilding it is
 # a few minutes of pip for nothing.
 dmg-clean:
-	rm -rf build/macos/dist build/macos/work build/macos/src dist/OpenEmux-*-macos-arm64.dmg
+	rm -rf build/macos/dist build/macos/work build/macos/src dist/OpenEmux-*-macos-*.dmg
 
 # One SHA256SUMS over every artifact in dist/, so a download can be verified
 # with `sha256sum -c SHA256SUMS`. SHA-256 rather than MD5: MD5 collisions are

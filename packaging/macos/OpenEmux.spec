@@ -78,7 +78,7 @@ exe = EXE(
     name="OpenEmux",
     console=False,
     argv_emulation=False,
-    target_arch="arm64",
+    target_arch=os.environ.get("OPENEMUX_TARGET_ARCH", "arm64"),
     codesign_identity=None,
     entitlements_file=None,
 )

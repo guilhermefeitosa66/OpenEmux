@@ -43,23 +43,27 @@ class PackagesWorkflowTests(unittest.TestCase):
         # (issue #986). Named here so an eighth directory still fails.
         self.assertIn("aur", formats)
         formats.discard("aur")
+        # The macOS .dmg is built by macos.yml, dispatched by hand at release
+        # time, and never here (issue 1110): see MacosWorkflowTests.
+        self.assertIn("macos", formats)
+        formats.discard("macos")
         self.assertEqual(
-            formats, {"appimage", "deb", "rpm", "arch", "flatpak", "windows", "macos"}
+            formats, {"appimage", "deb", "rpm", "arch", "flatpak", "windows"}
         )
         for fmt in sorted(formats):
             with self.subTest(format=fmt):
                 self.assertIn(f'"{fmt}"', self.text)
 
-    def _plan(self, event, choice="", release_tag=""):
+    def _plan(self, event, choice=""):
         """Run the plan step's own script, the way the workflow runs it."""
         import json
         import subprocess
         import textwrap
 
-        marker = 'python3 - "$EVENT" "$CHOICE" "$RELEASE_TAG" <<\'PY\' >> "$GITHUB_OUTPUT"\n'
+        marker = 'python3 - "$EVENT" "$CHOICE" <<\'PY\' >> "$GITHUB_OUTPUT"\n'
         body = self.text.split(marker)[1].split("\n          PY\n")[0]
         result = subprocess.run(
-            ["python3", "-c", textwrap.dedent(body), event, choice, release_tag],
+            ["python3", "-c", textwrap.dedent(body), event, choice],
             capture_output=True, text=True, check=True,
         )
         line = next(l for l in result.stdout.splitlines() if l.startswith("jobs="))
@@ -85,34 +89,8 @@ class PackagesWorkflowTests(unittest.TestCase):
             # nothing cross-builds a Windows bundle from ARM.
             ("arch", "x86_64"),
             ("windows", "x86_64"),
-            # Apple Silicon only.
-            ("macos", "aarch64"),
         ]))
         self.assertIn("schedule", self.text)
-
-    def test_the_macos_app_is_built_on_the_oldest_apple_silicon_runner(self):
-        # The Homebrew bottles it is made of set the oldest macOS it runs on.
-        self.assertEqual(self._plan("workflow_dispatch", "macos"), [("macos", "aarch64")])
-        self.assertIn('"runs-on": "macos-14"', self.text)
-        self.assertNotIn(("macos", "aarch64"), self._plan("pull_request"))
-
-    def test_attaching_to_a_release_builds_the_macos_app_alone(self):
-        self.assertEqual(
-            self._plan("workflow_dispatch", "all", release_tag="v9.9.9"), [("macos", "aarch64")]
-        )
-
-    def test_only_the_attach_job_can_write_to_the_release(self):
-        self.assertEqual(self.data["permissions"], {"contents": "read"})
-        self.assertNotIn("permissions", self.data["jobs"]["build"])
-        attach = self.data["jobs"]["attach-macos"]
-        self.assertEqual(attach["permissions"], {"contents": "write"})
-        self.assertEqual(attach["needs"], "build")
-        run = "\n".join(str(step.get("run", "")) for step in attach["steps"])
-        # The .dmg goes up with a SHA256SUMS that lists it once, re-run or not.
-        self.assertIn("gh release upload", run)
-        self.assertIn("SHA256SUMS", run)
-        self.assertIn("--clobber", run)
-        self.assertIn("grep -v", run)
 
     def test_there_is_no_windows_bundle_for_arm(self):
         # Out of scope in the issue, and nothing cross-builds one from ARM.
@@ -219,6 +197,149 @@ class PackagesWorkflowTests(unittest.TestCase):
         self.assertTrue(
             any("./packaging/build.sh" in str(step.get("run", "")) for step in steps)
         )
+
+
+class MacosWorkflowTests(unittest.TestCase):
+    """The macOS beta's own workflow (issue 1110).
+
+    macOS runners are the costly ones and nobody on the project can look at
+    what they produce, so the .dmg files are built once per release, when the
+    maintainer dispatches this workflow, and at no other time.
+    """
+
+    def setUp(self):
+        self.data, self.text = _workflow("macos.yml")
+        # PyYAML reads `on:` as True (YAML 1.1).
+        self.triggers = self.data.get("on", self.data.get(True))
+
+    def test_only_a_manual_dispatch_starts_it(self):
+        self.assertEqual(set(self.triggers), {"workflow_dispatch"})
+        inputs = self.triggers["workflow_dispatch"]["inputs"]
+        self.assertEqual(set(inputs), {"release_tag"})
+        self.assertEqual(inputs["release_tag"]["default"], "")
+
+    def test_no_other_workflow_starts_a_macos_runner(self):
+        for path in sorted(WORKFLOW_DIR.glob("*.yml")):
+            if path.name == "macos.yml":
+                continue
+            with self.subTest(workflow=path.name):
+                text = path.read_text(encoding="utf-8")
+                self.assertNotRegex(text, r"macos-\d", "a macOS runner outside macos.yml")
+                self.assertNotIn("make dmg", text)
+                self.assertNotIn("build.sh macos", text)
+
+    def test_packages_yml_has_no_macos_target(self):
+        _, text = _workflow("packages.yml")
+        self.assertNotIn("macos", text.lower())
+        self.assertNotIn("release_tag", text)
+
+    def test_both_architectures_are_built_on_their_own_runner(self):
+        build = self.data["jobs"]["build"]
+        self.assertFalse(build["strategy"]["fail-fast"])
+        legs = {leg["arch"]: leg["runner"] for leg in build["strategy"]["matrix"]["include"]}
+        # macos-14 is the oldest Apple Silicon image; macos-15-intel the only
+        # Intel one left. Each sets the oldest macOS its .dmg runs on.
+        self.assertEqual(legs, {"arm64": "macos-14", "x86_64": "macos-15-intel"})
+        self.assertEqual(build["runs-on"], "${{ matrix.runner }}")
+
+    def test_the_build_checks_out_the_release_tag(self):
+        steps = self.data["jobs"]["build"]["steps"]
+        checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout"))
+        self.assertEqual(checkout["with"]["ref"], "${{ inputs.release_tag }}")
+
+    def test_the_build_fetches_retroarch_and_requires_it(self):
+        steps = self.data["jobs"]["build"]["steps"]
+        runs = [str(s.get("run", "")) for s in steps]
+        fetch = next(i for i, r in enumerate(runs) if "make vendor-retroarch" in r)
+        build = next(i for i, r in enumerate(runs) if "make dmg" in r)
+        self.assertLess(fetch, build)
+        self.assertEqual(steps[build]["env"]["OPENEMUX_REQUIRE_RETROARCH"], "1")
+
+    def test_each_architecture_uploads_its_dmg(self):
+        steps = self.data["jobs"]["build"]["steps"]
+        upload = next(s for s in steps if str(s.get("uses", "")).startswith("actions/upload-artifact"))
+        self.assertEqual(upload["with"]["name"], "openemux-macos-${{ matrix.arch }}")
+        self.assertEqual(upload["with"]["path"], "dist/*.dmg")
+        self.assertIn("'error'", str(upload["with"]["if-no-files-found"]))
+
+    def test_only_the_attach_job_can_write_to_the_release(self):
+        self.assertEqual(self.data["permissions"], {"contents": "read"})
+        self.assertNotIn("permissions", self.data["jobs"]["build"])
+        attach = self.data["jobs"]["attach"]
+        self.assertEqual(attach["permissions"], {"contents": "write"})
+        self.assertEqual(attach["needs"], "build")
+        self.assertEqual(attach["if"], "inputs.release_tag != ''")
+        self.assertNotIn("uses", "".join(str(s) for s in attach["steps"]),
+                         "the job holding contents: write runs no third-party action")
+
+    def test_attach_uploads_both_dmgs_with_a_sha256sums_that_lists_them_once(self):
+        run = "\n".join(str(step.get("run", "")) for step in self.data["jobs"]["attach"]["steps"])
+        for arch in ("arm64", "x86_64"):
+            with self.subTest(arch=arch):
+                self.assertIn(f"--name openemux-macos-{arch}", run)
+                self.assertIn(f'"dist/OpenEmux-${{TAG#v}}-macos-{arch}.dmg"', run)
+        self.assertIn("for arch in arm64 x86_64", run)
+        self.assertIn("gh release download \"$TAG\" --pattern SHA256SUMS", run)
+        self.assertIn("grep -v", run)
+        self.assertIn("SHA256SUMS --clobber", run)
+
+    def test_the_sha256sums_update_replaces_and_appends(self):
+        # Run the step's own shell with gh and the dist/ files faked: a re-run
+        # must list each .dmg once, and the Linux lines must survive.
+        import shutil
+        import subprocess
+        import tempfile
+
+        if not shutil.which("bash") or not shutil.which("sha256sum"):
+            self.skipTest("needs bash and sha256sum")
+        step = next(
+            s for s in self.data["jobs"]["attach"]["steps"] if "SHA256SUMS" in str(s.get("run", ""))
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            bindir = tmp / "bin"
+            bindir.mkdir()
+            (tmp / "dist").mkdir()
+            for arch in ("arm64", "x86_64"):
+                (tmp / "dist" / f"OpenEmux-9.9.9-macos-{arch}.dmg").write_bytes(arch.encode())
+            old = (
+                "aaaa  OpenEmux-9.9.9-x86_64.AppImage\n"
+                "bbbb  OpenEmux-9.9.9-macos-arm64.dmg\n"
+            )
+            # gh: `release download` writes the old SHA256SUMS, `release upload`
+            # records its arguments.
+            (bindir / "gh").write_text(
+                "#!/bin/sh\n"
+                'if [ "$2" = download ]; then printf "%s" "$OLD" > sums/SHA256SUMS; fi\n'
+                'if [ "$2" = upload ]; then echo "$@" > uploaded; fi\n'
+            )
+            (bindir / "gh").chmod(0o755)
+            env = {
+                "PATH": f"{bindir}:/usr/bin:/bin",
+                "TAG": "v9.9.9",
+                "OLD": old,
+            }
+            subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp, env=env, check=True,
+                           capture_output=True)
+            sums = (tmp / "SHA256SUMS").read_text().splitlines()
+            names = [line.split("  ", 1)[1] for line in sums]
+            self.assertEqual(
+                names,
+                [
+                    "OpenEmux-9.9.9-macos-arm64.dmg",
+                    "OpenEmux-9.9.9-macos-x86_64.dmg",
+                    "OpenEmux-9.9.9-x86_64.AppImage",
+                ],
+            )
+            self.assertNotIn("bbbb  OpenEmux-9.9.9-macos-arm64.dmg", sums)
+            uploaded = (tmp / "uploaded").read_text()
+            self.assertIn("--clobber", uploaded)
+            self.assertIn("macos-x86_64.dmg", uploaded)
+
+    def test_every_job_has_a_time_limit(self):
+        for job_id, job in self.data["jobs"].items():
+            with self.subTest(job=job_id):
+                self.assertIsInstance(job.get("timeout-minutes"), int)
 
 
 class TestsWorkflowTests(unittest.TestCase):

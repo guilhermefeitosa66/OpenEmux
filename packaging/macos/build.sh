@@ -1,5 +1,6 @@
 #!/bin/sh
-# Build OpenEmux.app and dist/OpenEmux-<version>-macos-arm64.dmg (Apple Silicon).
+# Build OpenEmux.app and dist/OpenEmux-<version>-macos-<arch>.dmg for the Mac it
+# runs on: arm64 (Apple Silicon) or x86_64 (Intel).
 #
 #   packaging/macos/build.sh            # or: make dmg
 #
@@ -10,7 +11,11 @@
 #
 # The bundle needs the same macOS as the Homebrew bottles it is made of, so the
 # release .dmg is built on the oldest runner it should support (see
-# .github/workflows/packages.yml). A local build is for testing on this Mac.
+# .github/workflows/macos.yml). A local build is for testing on this Mac.
+#
+# RetroArch goes inside the app when it is vendored (`make vendor-retroarch`).
+# OPENEMUX_REQUIRE_RETROARCH=1 (the release workflow) makes its absence an
+# error; a local build without it falls back to /Applications/RetroArch.app.
 #
 # Unsigned beyond an ad-hoc signature, which Apple Silicon requires to run at
 # all: without a Developer ID and notarization, Gatekeeper asks the user to
@@ -20,10 +25,16 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
-if [ "$(uname -s)" != "Darwin" ] || [ "$(uname -m)" != "arm64" ]; then
-    echo "packaging/macos/build.sh: builds the Apple Silicon app, on an Apple Silicon Mac" >&2
+if [ "$(uname -s)" != "Darwin" ]; then
+    echo "packaging/macos/build.sh: builds the macOS app, on a Mac" >&2
     exit 1
 fi
+# Spelled the way the .dmg names it, which is also PyInstaller's target_arch.
+ARCH="$(uname -m)"
+case "$ARCH" in
+    arm64|x86_64) ;;
+    *) echo "packaging/macos/build.sh: unsupported architecture $ARCH" >&2; exit 1 ;;
+esac
 
 BREW_PREFIX="$(brew --prefix)"
 PYTHON="${PYTHON:-$BREW_PREFIX/bin/python3}"
@@ -36,8 +47,8 @@ VERSION="$(PYTHONPATH=src "$PYTHON" -c 'import openemux; print(openemux.__versio
 # Homebrew pours bottles built for this macOS, and the bundle is made of them,
 # so this macOS is the oldest the app runs on: 14 on the release runner.
 MIN_MACOS="$(sw_vers -productVersion | cut -d. -f1).0"
-DMG="$ROOT/dist/OpenEmux-$VERSION-macos-arm64.dmg"
-echo "==> OpenEmux $VERSION for macOS $MIN_MACOS+ (arm64)"
+DMG="$ROOT/dist/OpenEmux-$VERSION-macos-$ARCH.dmg"
+echo "==> OpenEmux $VERSION for macOS $MIN_MACOS+ ($ARCH)"
 
 # The build tools, pinned, in a venv that sees Homebrew's PyGObject. PyGObject
 # and pycairo come from Homebrew, as in development (scripts/dev_ready.sh).
@@ -72,6 +83,7 @@ iconutil -c icns "$ICONSET" -o "$BUILD/OpenEmux.icns"
 
 echo "==> PyInstaller"
 OPENEMUX_SRC="$STAGE_SRC" OPENEMUX_ICNS="$BUILD/OpenEmux.icns" OPENEMUX_MIN_MACOS="$MIN_MACOS" \
+    OPENEMUX_TARGET_ARCH="$ARCH" HOMEBREW_PREFIX="$BREW_PREFIX" \
     "$VENV/bin/python3" -m PyInstaller --noconfirm --clean \
     --distpath "$BUILD/dist" --workpath "$BUILD/work" packaging/macos/OpenEmux.spec
 
@@ -87,6 +99,9 @@ if [ -d "$VENDORED" ]; then
     mkdir -p "$RESOURCES/vendors/RetroArch-macOS"
     ditto "$VENDORED" "$RESOURCES/$VENDORED"
     cp vendors/RetroArch-COPYING "$RESOURCES/vendors/"
+elif [ "${OPENEMUX_REQUIRE_RETROARCH:-0}" = "1" ]; then
+    echo "packaging/macos/build.sh: no $VENDORED; run 'make vendor-retroarch' first" >&2
+    exit 1
 else
     echo "==> no vendored RetroArch: the app will use /Applications/RetroArch.app"
 fi
