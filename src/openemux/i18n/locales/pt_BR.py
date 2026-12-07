@@ -1031,6 +1031,13 @@ TRANSLATIONS = {
     "import.done": "{imported} ROMs importadas, {skipped} ignoradas",
     "import.failed": "Nada importado: {unknown} arquivos não reconhecidos",
     "import.nothing_new": "Nenhuma ROM nova para importar",
+    # A ROM opened from the file manager (ui/open_files.py).
+    "open.added": '“{name}” foi adicionado à sua biblioteca',
+    "open.in_library": '“{name}” está na sua biblioteca',
+    "open.play": 'Jogar',
+    "open.unsupported": 'O OpenEmux não consegue abrir {name}: nenhum console usa esse tipo de arquivo',
+    "open.unsupported_many": 'Nenhum destes {count} arquivos é um jogo que o OpenEmux consegue abrir',
+    "open.not_local": 'O OpenEmux só consegue abrir arquivos deste computador',
     "import.drop_hint": "Solte os arquivos aqui para importar",
     "toast.sync_no_consoles": "Nenhum console indexado para sincronizar capas",
     "import.extracted": "{count} arquivo(s) descompactado(s): o core deste console não lê ROMs de dentro do .zip",

@@ -53,8 +53,11 @@ from openemux.core import cover_cache, win32_shell
 
 class OpenEmuxApplication(Adw.Application):
     def __init__(self):
+        # HANDLES_OPEN: a ROM double-clicked in the file manager, or named on
+        # the command line, arrives in do_open -- in this process, or in the
+        # one already running, which GApplication forwards it to.
         super().__init__(application_id=APP_ID,
-                         flags=gi.repository.Gio.ApplicationFlags.FLAGS_NONE)
+                         flags=gi.repository.Gio.ApplicationFlags.HANDLES_OPEN)
         # `openemux --big-picture`: open straight into the couch layout, for
         # a launcher entry or a Steam shortcut. The window reads the flag.
         self.add_main_option(
@@ -70,6 +73,11 @@ class OpenEmuxApplication(Adw.Application):
         self._bootstrap_css = None
         self._housekeeping_done = False
         self.main_window = None
+        # Files opened before the main window exists (a cold start, the
+        # first-boot setup, the portable-import offer): handed over once it
+        # does, by _deliver_opened_files.
+        self._opened_paths = []
+        self._opened_unreadable = 0
         # Window handles the Windows shell was told are OpenEmux, by window
         # (issue #509). Only the packaged Windows bundle has a launcher to
         # point a pinned button at; everywhere else this stays empty.
@@ -265,9 +273,40 @@ class OpenEmuxApplication(Adw.Application):
         if hwnd is not None:
             win32_shell.clear_window_identity(hwnd)
 
+    def do_open(self, files, _n_files, _hint):
+        """Files from the file manager or the command line (``%U``).
+
+        Collected, then activation runs as for a plain start -- the first-boot
+        setup and the portable-import offer included -- and the main window
+        takes them once it is up.
+        """
+        for gfile in files:
+            path = gfile.get_path()
+            if path:
+                self._opened_paths.append(path)
+            else:
+                self._opened_unreadable += 1
+        self.activate()
+
+    def _deliver_opened_files(self):
+        if not self._opened_paths and not self._opened_unreadable:
+            return
+        paths, self._opened_paths = self._opened_paths, []
+        unreadable, self._opened_unreadable = self._opened_unreadable, 0
+        self.main_window.open_files.open(paths, unreadable)
+
+    def _game_running(self):
+        runtime = getattr(self.main_window, "runtime_manager", None)
+        return bool(runtime is not None and runtime.is_running())
+
     def _present_main_window(self):
         if self.main_window:
-            self.main_window.present()
+            # A ROM opened while a game runs is added behind the game: the
+            # library does not jump in front of it (issue 1131).
+            opened = bool(self._opened_paths or self._opened_unreadable)
+            if not (opened and self._game_running()):
+                self.main_window.present()
+            self._deliver_opened_files()
             return
         self.config_manager.ensure_rom_directories()
         self.main_window = OpenEmuxWindow(application=self)
@@ -275,6 +314,7 @@ class OpenEmuxApplication(Adw.Application):
         self._settle_renderer_probe(self.main_window)
         self.main_window.maybe_show_welcome()
         self.main_window.maybe_report_recovered_state()
+        self._deliver_opened_files()
 
     #: How long after a window is presented the renderer counts as working.
     #: A renderer that crashes does so at realization or on the first frame,

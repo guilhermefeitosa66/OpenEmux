@@ -372,6 +372,57 @@ class WhenTheImportFinishesTests(_ImportCase):
 
 
 @needs_display
+class TheFinishHookTests(_ImportCase):
+    """``begin(on_done=...)``: the file-manager open's way to follow up."""
+
+    def setUp(self):
+        super().setUp()
+        for name in ("_rescan_all_consoles", "_start_post_import_artwork_sync"):
+            patcher = mock.patch.object(self.win, name)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def finish(self, summary):
+        return self.flow._on_done_ui(self.win.tasks.begin("import", "importing"), summary)
+
+    def test_a_hook_that_told_the_user_replaces_the_result_toast(self):
+        hook = mock.Mock(return_value=True)
+        self.flow.begin(["/tmp/a.sfc"], on_done=hook)
+        summary = _summary(imported=["/roms/SFC/a.sfc"])
+        self.finish(summary)
+        hook.assert_called_once_with(summary)
+        self.assertEqual(self.toasts, [])
+
+    def test_a_hook_that_did_not_leaves_the_result_toast(self):
+        self.flow.begin(["/tmp/a.sfc"], on_done=mock.Mock(return_value=False))
+        self.finish(_summary(imported=["/roms/SFC/a.sfc"]))
+        self.assertEqual(self.toasts, [self.said("import.done", imported=1, skipped=0)])
+
+    def test_the_hook_runs_once(self):
+        hook = mock.Mock(return_value=True)
+        self.flow.begin(["/tmp/a.sfc"], on_done=hook)
+        self.finish(_summary(imported=["/roms/SFC/a.sfc"]))
+        self.finish(_summary(imported=["/roms/SFC/b.sfc"]))
+        hook.assert_called_once()
+
+    def test_the_next_import_drops_a_hook_whose_question_was_cancelled(self):
+        # The "which console?" question was cancelled: nothing ran.
+        with self.caught_dialog():
+            self.win.sidebar.select(ALL_CONSOLES_ID)
+            self.flow.begin(["/tmp/a.sfc"], on_done=mock.Mock())
+        self.assertFalse(self.flow.running)
+        self.win.sidebar.select("SFC")
+        self.flow.begin(["/tmp/b.sfc"])
+        self.assertIsNone(self.flow._finish_hook)
+
+    def test_a_refused_import_keeps_the_running_ones_hook(self):
+        hook = mock.Mock()
+        self.flow.begin(["/tmp/a.sfc"], on_done=hook)
+        self.flow.begin(["/tmp/b.sfc"], on_done=mock.Mock())
+        self.assertIs(self.flow._finish_hook, hook)
+
+
+@needs_display
 class TheProgressBannerTests(_ImportCase):
     def test_the_run_reports_progress_through_the_banner(self):
         self.flow.begin(["/tmp/a.sfc"])

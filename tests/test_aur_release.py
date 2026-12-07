@@ -176,11 +176,14 @@ class ReleaseRecipeTests(unittest.TestCase):
         self.assertIn('"$pkgdir/opt/$pkgname/OpenEmux.AppImage"', pkgbuild)
         self.assertIn('ln -s "/opt/$pkgname/OpenEmux.AppImage" "$pkgdir/usr/bin/$_pkgname"',
                       pkgbuild)
-        self.assertIn("s|^Exec=.*|Exec=/usr/bin/openemux|", pkgbuild)
+        # Only the program is rewritten: the %U after it carries the ROM a
+        # file manager hands over.
+        self.assertIn("s|^Exec=[^ ]*|Exec=/usr/bin/openemux|", pkgbuild)
         self.assertIn("sed -i '/^Exec=/a TryExec=/usr/bin/openemux'", pkgbuild)
         for path in ("usr/share/applications/$_appid.desktop",
                      "usr/share/icons/hicolor/512x512/apps/$_appid.png",
                      "usr/share/metainfo/$_appid.metainfo.xml",
+                     "usr/share/mime/packages/$_appid.xml",
                      "usr/lib/openemux/LICENSE", "usr/lib/openemux/copyright"):
             self.assertIn(path, pkgbuild)
         self.assertIn('--appimage-extract "$path"', pkgbuild)

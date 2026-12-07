@@ -703,5 +703,61 @@ class ThePortableImportOfferTests(_ApplicationCase):
         self.swap(side_effect=RuntimeError("boom")).assert_called_once()
 
 
+
+
+@needs_display
+class OpeningFilesTests(_ApplicationCase):
+    """``do_open``: a ROM from the file manager or the command line."""
+
+    def test_files_are_kept_and_activation_runs_as_for_a_start(self):
+        from gi.repository import Gio
+
+        files = [Gio.File.new_for_path("/tmp/a.sfc"),
+                 Gio.File.new_for_uri("https://example.invalid/b.sfc")]
+        with mock.patch.object(self.app, "activate") as activate:
+            self.app.do_open(files, len(files), "")
+        activate.assert_called_once()
+        self.assertEqual(self.app._opened_paths, [Gio.File.new_for_path("/tmp/a.sfc").get_path()])
+        self.assertEqual(self.app._opened_unreadable, 1)
+
+    def test_the_first_window_takes_the_files_once_it_is_up(self):
+        self.app._opened_paths = ["/tmp/a.sfc"]
+        self.app._opened_unreadable = 1
+        window = mock.Mock()
+        with mock.patch.object(app_module, "OpenEmuxWindow", return_value=window):
+            self.app._present_main_window()
+        window.open_files.open.assert_called_once_with(["/tmp/a.sfc"], 1)
+        self.assertEqual((self.app._opened_paths, self.app._opened_unreadable), ([], 0))
+
+    def test_a_window_already_up_takes_them_too(self):
+        window = mock.Mock()
+        self.app.main_window = window
+        self.app._opened_paths = ["/tmp/a.sfc"]
+        self.app._present_main_window()
+        window.open_files.open.assert_called_once_with(["/tmp/a.sfc"], 0)
+
+    def test_a_file_opened_while_a_game_runs_does_not_raise_the_library(self):
+        window = mock.Mock()
+        window.runtime_manager.is_running.return_value = True
+        self.app.main_window = window
+        self.app._opened_paths = ["/tmp/a.sfc"]
+        self.app._present_main_window()
+        window.present.assert_not_called()
+        window.open_files.open.assert_called_once_with(["/tmp/a.sfc"], 0)
+
+    def test_a_plain_activation_while_a_game_runs_still_raises_it(self):
+        window = mock.Mock()
+        window.runtime_manager.is_running.return_value = True
+        self.app.main_window = window
+        self.app._present_main_window()
+        window.present.assert_called_once()
+
+    def test_a_plain_start_hands_over_nothing(self):
+        window = mock.Mock()
+        self.app.main_window = window
+        self.app._present_main_window()
+        window.open_files.open.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

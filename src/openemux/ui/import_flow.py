@@ -41,6 +41,10 @@ class ImportFlow:
         #: One import at a time. A second one is refused with a toast rather
         #: than queued: two runs writing into the same library would race.
         self.running = False
+        #: ``on_done`` of the latest :meth:`begin`. Every way in goes through
+        #: ``begin``, so an import whose question was cancelled cannot leave
+        #: its hook to the next one.
+        self._finish_hook = None
 
     # ----- ways in --------------------------------------------------------
     def install_drop_target(self, widget, detect=False):
@@ -79,15 +83,19 @@ class ImportFlow:
 
         dialog.open_multiple(self.win, None, self._on_files_chosen)
 
-    def begin(self, paths, detect=False):
+    def begin(self, paths, detect=False, on_done=None):
         """Resolve ambiguous extensions, then run the import in the background.
 
         ``detect`` sends every file to the console its extension names, the
         way a drop on a console's page does, wherever the user happens to be.
+        ``on_done(summary)`` runs on the main loop once the import has ended
+        and its rescan has started; returning True says it told the user
+        itself, and the usual result toast is left out.
         """
         if self.running:
             self.win._toast(self.win.t("import.running"))
             return
+        self._finish_hook = on_done
 
         # In "All" or "Favorites" there is no console context to import into, so
         # ask outright instead of silently guessing from the file extension.
@@ -236,6 +244,7 @@ class ImportFlow:
     def _on_done_ui(self, task_id, summary):
         self.running = False
         self.win.tasks.finish(task_id)
+        hook, self._finish_hook = self._finish_hook, None
 
         imported = len(summary["imported"])
         skipped = len(summary["skipped"])
@@ -248,17 +257,20 @@ class ImportFlow:
         )
 
         if imported:
-            message = self.win.t("import.done", imported=imported, skipped=skipped)
-            if extracted:
-                # Say so explicitly: the user chose a .zip and got loose files.
-                message = f"{message} — {self.win.t('import.extracted', count=extracted)}"
-            self.win._toast(message, timeout=6 if extracted else 5)
             # New files on disk: rebuild the playlists so they show up.
             self.win._rescan_all_consoles(show_toast=False)
             # An import is exactly when the library gained ROMs with no artwork,
             # so fetch it now instead of leaving a shelf of blank cartridges
             # until the user remembers to sync by hand.
             self.win._start_post_import_artwork_sync(summary["imported"])
+        if hook is not None and hook(summary):
+            return False
+        if imported:
+            message = self.win.t("import.done", imported=imported, skipped=skipped)
+            if extracted:
+                # Say so explicitly: the user chose a .zip and got loose files.
+                message = f"{message} — {self.win.t('import.extracted', count=extracted)}"
+            self.win._toast(message, timeout=6 if extracted else 5)
         elif unknown or errors:
             self.win._toast(self.win.t("import.failed", unknown=unknown + errors), timeout=5)
         else:

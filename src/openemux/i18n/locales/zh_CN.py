@@ -1027,6 +1027,13 @@ TRANSLATIONS = {
     "import.done": "已导入 {imported} 个 ROM，跳过 {skipped} 个",
     "import.failed": "未导入任何文件：{unknown} 个无法识别的文件",
     "import.nothing_new": "没有新的 ROM 可导入",
+    # A ROM opened from the file manager (ui/open_files.py).
+    "open.added": '已将“{name}”添加到你的游戏库',
+    "open.in_library": '“{name}”已在你的游戏库中',
+    "open.play": '开始游戏',
+    "open.unsupported": 'OpenEmux 无法打开 {name}：没有主机能运行这类文件',
+    "open.unsupported_many": '这 {count} 个文件中没有 OpenEmux 能打开的游戏',
+    "open.not_local": 'OpenEmux 只能打开这台电脑上的文件',
     "import.drop_hint": "将文件拖放到此处以导入",
     "toast.sync_no_consoles": "没有已索引的主机可同步封面",
     "import.extracted": "已解压 {count} 个压缩包：此主机的核心无法直接读取 .zip 中的 ROM",
