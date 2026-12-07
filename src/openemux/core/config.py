@@ -591,6 +591,21 @@ def _read_config_text(path):
             time.sleep(_READ_RETRY_DELAY)
 
 
+def normalize_background_strength(value):
+    """A background-picture strength as a whole percent, 0-100; 100 when unreadable.
+
+    100 is the picture as the theme sets it; less fades it further toward the
+    area's color (``theming``), never past what the theme allows.
+    """
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return 100
+    if value != value:  # NaN
+        return 100
+    return int(round(min(100.0, max(0.0, value))))
+
+
 class ConfigManager:
     def __init__(self, config_file=DEFAULT_CONFIG_FILE):
         self.config_file = Path(config_file)
@@ -1024,7 +1039,24 @@ class ConfigManager:
             "start_games_fullscreen": bool(ui.get("start_games_fullscreen", False)),
             "click_opens_details": bool(ui.get("click_opens_details", True)),
             "rename_on_save": bool(ui.get("rename_on_save", True)),
+            "background_picture": bool(ui.get("background_picture", True)),
+            "background_strength": normalize_background_strength(
+                ui.get("background_strength", 100)
+            ),
         }
+
+    def set_background_picture(self, enabled):
+        """Whether a theme's background picture is shown at all."""
+        ui = self.config.setdefault("ui", {})
+        ui["background_picture"] = bool(enabled)
+        self.save_config_soon()
+
+    def set_background_strength(self, strength):
+        """How much of a theme's picture shows, 0-100 (100: as the theme has it)."""
+        ui = self.config.setdefault("ui", {})
+        ui["background_strength"] = normalize_background_strength(strength)
+        self.save_config_soon()
+        return ui["background_strength"]
 
     def set_theme(self, theme):
         ui = self.config.setdefault("ui", {})

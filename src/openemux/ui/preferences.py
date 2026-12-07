@@ -62,6 +62,7 @@ from openemux.core.shaders import normalize_shader_id, resolve_default_shader_id
 from openemux.core.mcp.launch import client_setups, package_kind, server_command
 from openemux.core.share.identity import default_device_name
 from openemux.ui.reorderable_rows import RowReorderer, install_autoscroll
+from openemux.ui import theming
 from openemux.ui.theme_picker import ThemePicker
 from openemux.ui.console_icons import console_icon
 from openemux.ui.controller_drawing import ControllerDrawing
@@ -112,6 +113,9 @@ PLACES = {
 #: built in the background: past the open animation, so they never cost it a
 #: frame, and soon enough that the search finds their rows.
 BACKGROUND_BUILD_DELAY_MS = 300
+#: How long the "Picture strength" slider must rest before the picture is
+#: drawn again at it.
+BACKGROUND_STRENGTH_DELAY_MS = 250
 
 #: What to say when a picked bezel image is refused, per
 #: ``bezels.validate_png`` error key (issue #507).
@@ -2622,6 +2626,46 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         interface_group.add(self.theme_picker.new_row)
         interface_group.add(self.theme_picker.import_row)
 
+        # Over every theme, ready-made and the person's own: no picture, or a
+        # fainter one than the theme sets (never a stronger one, so the
+        # theme's text stays as readable as its contrast check says).
+        ui = self.config.get_ui_settings()
+        self._background_picture_row = Adw.SwitchRow(
+            title=self.t("settings.system.background_picture.title"),
+            subtitle=self.t("settings.system.background_picture.subtitle"),
+        )
+        self._background_picture_row.set_active(ui["background_picture"])
+        self._background_picture_row.connect("notify::active", self._on_background_picture_changed)
+        interface_group.add(self._background_picture_row)
+        self._background_strength_scale = Gtk.Scale.new_with_range(
+            Gtk.Orientation.HORIZONTAL, 0, 100, 5
+        )
+        self._background_strength_scale.set_value(ui["background_strength"])
+        self._background_strength_scale.set_draw_value(True)
+        self._background_strength_scale.set_value_pos(Gtk.PositionType.LEFT)
+        self._background_strength_scale.set_format_value_func(self._format_strength)
+        self._background_strength_scale.set_hexpand(True)
+        self._background_strength_scale.set_size_request(220, -1)
+        self._background_strength_scale.set_valign(Gtk.Align.CENTER)
+        # A wheel turned over the slider while scrolling down the page would
+        # walk it to 0% and take the picture away unnoticed: the wheel
+        # scrolls the page here, and the slider moves by dragging or keys.
+        wheel = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
+        wheel.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        wheel.connect("scroll", self._scroll_page_not_strength)
+        self._background_strength_scale.add_controller(wheel)
+        self._background_strength_source = 0
+        self._background_strength_scale.connect(
+            "value-changed", self._on_background_strength_changed
+        )
+        self._background_strength_row = Adw.ActionRow(
+            title=self.t("settings.system.background_strength.title"),
+            subtitle=self.t("settings.system.background_strength.subtitle"),
+        )
+        self._background_strength_row.add_suffix(self._background_strength_scale)
+        self._background_strength_row.set_sensitive(ui["background_picture"])
+        interface_group.add(self._background_strength_row)
+
         self._tips_row = Adw.SwitchRow(
             title=self.t("settings.system.tips.title"),
             subtitle=self.t("settings.system.tips.subtitle"),
@@ -3108,6 +3152,42 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         # The resume badges follow the setting, so the page on screen
         # re-reads its cards (issue 910).
         self.win._reload_current_page()
+
+    def _on_background_picture_changed(self, row, *_a):
+        shown = row.get_active()
+        self.config.set_background_picture(shown)
+        self._background_strength_row.set_sensitive(shown)
+        theming.set_background_picture(shown, self.config.get_ui_settings()["background_strength"])
+
+    def _scroll_page_not_strength(self, controller, _dx, dy):
+        scrolled = self._background_strength_scale.get_ancestor(Gtk.ScrolledWindow)
+        if scrolled is not None:
+            adjustment = scrolled.get_vadjustment()
+            # A wheel's notch is one step; a touchpad already gives pixels
+            # (GTK 4.8 says which; before it, every scroll counts in notches).
+            get_unit = getattr(controller, "get_unit", None)
+            if get_unit is None or get_unit() == Gdk.ScrollUnit.WHEEL:
+                dy *= max(adjustment.get_step_increment(), 48)
+            adjustment.set_value(adjustment.get_value() + dy)
+        return True
+
+    def _format_strength(self, _scale, value, *_args):
+        return f"{int(round(value))}%"
+
+    def _on_background_strength_changed(self, _scale):
+        # A drag moves the slider many times a second; the picture is drawn
+        # again once it rests.
+        if self._background_strength_source:
+            GLib.source_remove(self._background_strength_source)
+        self._background_strength_source = GLib.timeout_add(
+            BACKGROUND_STRENGTH_DELAY_MS, self._apply_background_strength
+        )
+
+    def _apply_background_strength(self):
+        self._background_strength_source = 0
+        strength = self.config.set_background_strength(self._background_strength_scale.get_value())
+        theming.set_background_picture(self.config.get_ui_settings()["background_picture"], strength)
+        return GLib.SOURCE_REMOVE
 
     def _on_gamepad_nav_changed(self, row, *_a):
         self.win._apply_gamepad_navigation(row.get_active())

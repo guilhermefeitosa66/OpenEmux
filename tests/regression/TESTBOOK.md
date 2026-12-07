@@ -20561,6 +20561,51 @@ import replaced. Save states are not part of it. The runner has no Android devic
   (`DrawnBackgroundTests`), `tests/test_theme_layout_ui.py` (`DrawnBackgroundTests`,
   `AreaSizeProbeTests`), `tests/test_theme_css.py`.
 
+### RT-1428 — "Background picture" off shows only the theme's colors, for every theme
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`); "Kitty" in use.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": below the theme cards, turn "Background picture" off.
+     Capture the window (`make devbox-shot OUT=$SCRATCH/RT-1428-off.png WIN=1`).
+  2. Click "Dracula", then a theme of your own with a picture (if there is one).
+  3. Close Settings and open Big Picture; capture it (`RT-1428-bp.png`); leave Big Picture.
+  4. Turn "Background picture" back on.
+- **Expected:** 1: the picture goes at once; the library shows Kitty's plain background color and
+  "Picture strength" below it is greyed out. 2: no picture under any theme. 3: Big Picture has
+  no picture behind it either. 4: the picture is back, at the strength it had.
+- **Check:** `RT-1428-off.png` shows no cat and no sparkles, `RT-1428-bp.png` no picture; after
+  step 4 the cat is back. `grep background_picture ~/.openemux/config.yaml` inside the devbox
+  reads `false` after step 1 and `true` after step 4.
+- **Restore:** "Background picture" on (step 4) and the theme you started with.
+
+### RT-1429 — "Picture strength" fades the picture, never past the theme's own
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** "Tokyo Night" in use, "Background picture" on.
+- **Steps:**
+  1. Drag "Picture strength" from 100% down to 50%, slowly, then let go.
+  2. Drag it to 0%, then back to 100%.
+  3. Quit and start the app again.
+- **Expected:** 1: while dragging the picture stays as it was (no flicker, no plain-color flash);
+  a moment after letting go the skyline is fainter, closer to the background color. The value
+  beside the slider reads "50%". 2: at 0% no picture is left; at 100% the picture looks exactly as
+  the theme draws it, and never stronger than that. 3: the strength is kept.
+- **Check:** human only (`tests/test_theme_layout_ui.py` `BackgroundPictureSettingTests` and
+  `tests/test_preferences.py` hold the logic and the debounce).
+
+### RT-1430 — An existing config keeps today's backgrounds
+- **Area:** Custom themes
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the suite.
+- **Expected:** a config with no "Background picture" settings shows the picture, at the
+  theme's own strength; a stored strength out of range or unreadable is clamped or read as 100%;
+  the theme editor's contrast check judges the theme as it is, whatever the setting.
+- **Check:** suite files `tests/test_config_accessors.py` (`BackgroundPictureSettingTests`),
+  `tests/test_theme_layout_ui.py` (`BackgroundPictureSettingTests`), `tests/test_preferences.py`.
+
 ### RT-1278 — Big Picture's console list follows the theme
 - **Area:** Custom themes, Big Picture
 - **Mode:** MANUAL

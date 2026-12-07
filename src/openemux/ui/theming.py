@@ -31,6 +31,13 @@ own size (``theme_images.render_size``): the window reports that size with an
 picture a moment after the resizing stops. Until the new one is ready, the
 one on screen stays (stretched); before any size is known, the shipped PNG is
 used.
+
+The person's "Background picture" setting applies over every theme
+(``set_background_picture``): off paints no picture at all, and a strength
+under 100% fades the picture further toward the area's color than the
+theme's own dim -- never less, so the theme's contrast check still holds.
+The strength is folded into the dim the render is keyed by, and the theme
+editor, which checks the theme as it is, is not affected.
 """
 
 import logging
@@ -91,6 +98,9 @@ _waiting = {}
 _area_sizes = {}
 #: The pending re-render after a resize, so a drag renders once at its end.
 _resize_source = None
+#: The "Background picture" setting: shown at all, and how strongly (0-100).
+_picture_shown = True
+_picture_strength = 100
 #: A resize came while Big Picture was up; done when it closes.
 _resize_skipped = False
 #: How long a size must hold before the picture is drawn again for it.
@@ -104,8 +114,8 @@ class Paint:
     base: str = None
     values: dict = field(default_factory=dict)
     folder: Path = None
-    #: area -> {"uri", "fit", "path"} for the backgrounds ready to show
-    #: ("family" too, for one drawn from an SVG at a size).
+    #: area -> {"uri", "fit", "path", "source"} for the backgrounds ready to
+    #: show; "source" is the picture (or drawing) it was made from.
     backgrounds: dict = field(default_factory=dict)
 
     def effective(self, key):
@@ -188,15 +198,51 @@ def drawing_for(folder, area, name):
     return drawing if drawing.is_file() else None
 
 
-def prepare_backgrounds(base, values, folder, on_ready=None):
+def faded_dim(dim, strength):
+    """``dim`` (percent) with the picture shown at ``strength`` percent of it.
+
+    At 100 the theme's own dim; at 0 the picture is all surface color.
+    """
+    return int(round(100 - (100 - dim) * strength / 100))
+
+
+def set_background_picture(shown, strength=100):
+    """The person's "Background picture" setting, applied to what is on screen.
+
+    Big Picture included: it paints from ``current_paint()`` and hears the
+    change through the listeners.
+    """
+    global _picture_shown, _picture_strength
+    strength = max(0, min(100, int(strength)))
+    if (shown, strength) == (_picture_shown, _picture_strength):
+        return
+    _picture_shown, _picture_strength = bool(shown), strength
+    if _paint.base is None:
+        return
+    _repaint_backgrounds()
+
+
+def picture_shown():
+    """Whether the setting lets any picture show (off or 0% shows none)."""
+    return _picture_shown and _picture_strength > 0
+
+
+def prepare_backgrounds(base, values, folder, on_ready=None, on_screen=False):
     """The processed backgrounds of a theme that are ready now, by area.
 
     Each one not yet in the cache is rendered on a worker thread, and
     ``on_ready()`` runs on the main loop when it lands. Returns
-    ``{area: {"path", "uri", "fit"}}``.
+    ``{area: {"path", "uri", "fit", "source"}}``.
+
+    ``on_screen`` is for what the window paints: the person's "Background
+    picture" setting applies, and while a picture renders the one on screen
+    from the same source stays. Without it (the theme editor) the theme is
+    taken as it is.
     """
     ready = {}
     if folder is None or _cache_dir is None:
+        return ready
+    if on_screen and not picture_shown():
         return ready
     for area in IMAGE_AREAS:
         name = values.get(f"{area}_image")
@@ -206,6 +252,8 @@ def prepare_backgrounds(base, values, folder, on_ready=None):
         dim, blur, surface, fit = background_settings(base, values, area)
         # The format stores the dim as a fraction; the renderer takes percent.
         dim = int(round(dim * 100))
+        if on_screen:
+            dim = faded_dim(dim, _picture_strength)
         drawing = drawing_for(folder, area, name)
         size = _area_sizes.get(area) if drawing is not None else None
         if size is not None:
@@ -216,9 +264,12 @@ def prepare_backgrounds(base, values, folder, on_ready=None):
             continue
         target = theme_images.processed_path(source, dim, blur, surface, _cache_dir)
         if target.is_file():
-            ready[area] = {"path": target, "uri": target.as_uri(), "fit": fit}
+            ready[area] = {"path": target, "uri": target.as_uri(), "fit": fit, "source": source}
             continue
 
+        shown = _paint.backgrounds.get(area)
+        if on_screen and shown is not None and shown.get("source") == source:
+            ready[area] = shown  # the same picture at the old strength, until then
         if not _queue(target, on_ready):
             continue
         # What is on screen must survive the pruning this render does.
@@ -251,10 +302,9 @@ def _prepare_drawn(area, drawing, png, size, settings, on_ready):
     another size; otherwise the PNG's processed copy, when it is cached.
     """
     dim, blur, surface = settings
-    family = (drawing, dim, blur, surface)
     target = theme_images.processed_path(drawing, dim, blur, surface, _cache_dir, size)
     if target.is_file():
-        return {"path": target, "uri": target.as_uri(), "fit": "stretch", "family": family}
+        return {"path": target, "uri": target.as_uri(), "fit": "stretch", "source": drawing}
     if _queue(target, on_ready):
         protect = [background["path"] for background in _paint.backgrounds.values()]
 
@@ -265,11 +315,11 @@ def _prepare_drawn(area, drawing, png, size, settings, on_ready):
 
         _spawn(work)
     shown = _paint.backgrounds.get(area)
-    if shown is not None and shown.get("family") == family:
+    if shown is not None and shown.get("source") in (drawing, png):
         return shown
     standby = theme_images.processed_path(png, dim, blur, surface, _cache_dir)
     if standby.is_file():
-        return {"path": standby, "uri": standby.as_uri(), "fit": "stretch"}
+        return {"path": standby, "uri": standby.as_uri(), "fit": "stretch", "source": png}
     return None
 
 
@@ -295,23 +345,28 @@ def _resized():
     _resize_skipped = _suspended
     if _suspended or _paint.base is None:
         return GLib.SOURCE_REMOVE
-    if not any(drawing_for(_paint.folder, area, _paint.values.get(f"{area}_image"))
-               for area in IMAGE_AREAS):
-        return GLib.SOURCE_REMOVE
+    if any(drawing_for(_paint.folder, area, _paint.values.get(f"{area}_image"))
+           for area in IMAGE_AREAS):
+        _repaint_backgrounds()
+    return GLib.SOURCE_REMOVE
+
+
+def _repaint_backgrounds():
+    """Prepare the backgrounds of what is on screen again, and paint them."""
     paint = _paint
     _paint.backgrounds = prepare_backgrounds(
         paint.base, paint.values, paint.folder,
         on_ready=_repaint_when_ready(_generation, paint.base, paint.values, paint.folder),
+        on_screen=True,
     )
     _refresh()
-    return GLib.SOURCE_REMOVE
 
 
 def _repaint_when_ready(generation, base, values, folder):
     def landed():
         # A background finished: paint again, unless something newer did.
         if generation == _generation:
-            _paint.backgrounds = prepare_backgrounds(base, values, folder)
+            _paint.backgrounds = prepare_backgrounds(base, values, folder, on_screen=True)
             _refresh()
 
     return landed
@@ -399,7 +454,7 @@ def paint(base, values, folder=None, scheme=None):
     values = dict(values)
     landed = _repaint_when_ready(generation, base, values, folder)
     _paint = Paint(base, values, folder,
-                   prepare_backgrounds(base, values, folder, on_ready=landed))
+                   prepare_backgrounds(base, values, folder, on_ready=landed, on_screen=True))
     Adw.StyleManager.get_default().set_color_scheme(
         _COLOR_SCHEMES[base] if scheme is None else scheme
     )

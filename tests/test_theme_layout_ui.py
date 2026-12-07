@@ -43,6 +43,8 @@ def _reset():
     theming._area_sizes.clear()
     theming._resize_source = None
     theming._resize_skipped = False
+    theming._picture_shown = True
+    theming._picture_strength = 100
     Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.DEFAULT)
 
 
@@ -209,6 +211,97 @@ class DrawnBackgroundTests(_Case):
         with mock.patch.object(theming, "_resized") as resized:
             theming.set_suspended(False)
         resized.assert_not_called()
+
+
+@needs_display
+class BackgroundPictureSettingTests(_Case):
+    """The person's "Background picture" switch and strength, over every theme."""
+
+    VALUES = {"library_image": "images/library.png", "library_image_dim": 0.4}
+
+    def paint(self):
+        theming.paint("dark", self.VALUES, self.images)
+        self.run_idle()
+
+    def test_faded_dim(self):
+        self.assertEqual(theming.faded_dim(40, 100), 40)
+        self.assertEqual(theming.faded_dim(40, 50), 70)
+        self.assertEqual(theming.faded_dim(40, 0), 100)
+        self.assertEqual(theming.faded_dim(0, 25), 75)
+
+    def test_off_or_nothing_left_paints_no_picture(self):
+        self.paint()
+        self.assertIn("background-image", self.css())
+        theming.set_background_picture(False, 100)
+        self.assertNotIn("background-image", self.css())
+        self.assertEqual(theming.current_paint().backgrounds, {})
+        theming.set_background_picture(True, 0)
+        self.assertNotIn("background-image", self.css())
+        self.assertFalse(theming.picture_shown())
+        theming.set_background_picture(True, 100)
+        self.assertIn("background-image", self.css())
+
+    def test_a_weaker_strength_renders_a_fainter_copy_keyed_by_it(self):
+        self.paint()
+        full = theming.current_paint().backgrounds["library"]["path"]
+        theming.set_background_picture(True, 50)
+        # Until the fainter copy lands, the picture on screen stays.
+        self.assertEqual(theming.current_paint().backgrounds["library"]["path"], full)
+        self.run_idle()
+        half = theming.current_paint().backgrounds["library"]["path"]
+        self.assertNotEqual(half, full)
+        source = self.images / "images" / "library.png"
+        self.assertEqual(half, theming.theme_images.processed_path(
+            source, 70, 0, theming.background_settings("dark", self.VALUES, "library")[2],
+            self.cache))
+        self.assertNotEqual(theming.theme_images.average_color(half),
+                            theming.theme_images.average_color(full))
+
+    def test_the_same_setting_again_or_a_built_in_theme_repaints_nothing(self):
+        with mock.patch.object(theming, "_repaint_backgrounds") as repaint:
+            theming.set_background_picture(True, 100)
+            theming.set_background_picture(False, 30)  # a built-in on screen
+        repaint.assert_not_called()
+        self.assertEqual((theming._picture_shown, theming._picture_strength), (False, 30))
+        theming.set_background_picture(True, 250)
+        self.assertEqual(theming._picture_strength, 100)
+
+    def test_the_theme_editor_still_sees_the_theme_as_it_is(self):
+        theming.set_background_picture(True, 50)
+        theming.prepare_backgrounds("dark", self.VALUES, self.images)
+        self.run_idle()
+        ready = theming.prepare_backgrounds("dark", self.VALUES, self.images)
+        source = self.images / "images" / "library.png"
+        surface = theming.background_settings("dark", self.VALUES, "library")[2]
+        self.assertEqual(ready["library"]["path"],
+                         theming.theme_images.processed_path(source, 40, 0, surface, self.cache))
+        theming.set_background_picture(False, 50)
+        self.assertIn("library", theming.prepare_backgrounds("dark", self.VALUES, self.images))
+
+    def test_big_picture_hears_the_change_while_it_is_up(self):
+        self.paint()
+        heard = []
+        theming.add_listener(lambda: heard.append(dict(theming.current_paint().backgrounds)))
+        self.addCleanup(theming._listeners.clear)
+        theming.set_suspended(True)
+        theming.set_background_picture(False)
+        self.assertEqual(heard[-1], {})
+        self.assertEqual(self.css(), "")  # the desktop's provider stays empty meanwhile
+
+    def test_a_drawn_picture_fades_too_and_keeps_its_picture_meanwhile(self):
+        kitty = ready_themes.get("kitty")
+        theming._area_sizes["library"] = (256, 128)
+        theming.paint(kitty.base, kitty.values, kitty.folder)
+        self.run_idle()
+        drawn = theming.current_paint().backgrounds["library"]
+        self.assertEqual(drawn["fit"], "stretch")
+        spawned = []
+        with mock.patch.object(theming, "_spawn", spawned.append):
+            theming.set_background_picture(True, 40)
+        self.assertIs(theming.current_paint().backgrounds["library"], drawn)
+        spawned[0]()
+        self.run_idle()
+        self.assertNotEqual(theming.current_paint().backgrounds["library"]["path"], drawn["path"])
 
 
 def theme_size(path):
