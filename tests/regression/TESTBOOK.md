@@ -15715,10 +15715,341 @@ engine's mute state, whatever muted the game.
   starts with sound and the tile shows "Mute".
 - **Check:** human only.
 
+## Android — Desktop parity (issue 1146)
+
+The Android app catching up with the desktop's work of issues 983 to 1142 (openemux-android,
+`pkg/android/openemux`): the ready-made themes, System mode's light and dark themes and the
+background picture; Game details in tabs (display title, rating, 3D box, Info, Artwork, File,
+Personal, ROM hack, rename from metadata, ScreenScraper Look Up); any cartridge colour, saved
+colours and palettes, per game, per console and for a selection; the Accounts page; the Save States
+and Screenshots pages; a ROM opened from a file manager landing on its details; Game Boy colours;
+Sega Dreamcast and Arcade. The runner has no Android device, so these are `MANUAL`; the logic is in
+openemux-android's `GameInfoTest`, `RomNamingTest`, `MetadataLookupTest`, `CartColorsTest`,
+`GameDetailTabsTest`, `CapturesTest`, `OpenedGameTest`, `ArcadeNamesTest`, `ConsoleOptionsTest`,
+`RomIntakeTest`, `SetupTest` and `StringsMetadataTest`. `$PKG` is `com.openemux.mobile`.
+
+### RT-1542 — The fifteen ready-made themes are offered, with their pictures
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** The Android app, locale English.
+- **Steps:**
+  1. Open "Settings" › "Theme" and look at the ready-made themes.
+  2. Pick "Everforest", then "Rosé Pine", then "Tokyo Night", returning to the library after each.
+- **Expected:** 1: Dracula, Everforest, Everforest Light, Gruvbox, Gruvbox Light, Kitty, Neon, Nord,
+  Nord Light, Pastel, Rosé Pine, Rosé Pine Dawn, Solarized, Solarized Light and Tokyo Night are
+  listed (fifteen). 2: each one recolours the app with a short fade, and its picture shows sharp and
+  uncropped behind the library.
+- **Check:** human only.
+
+### RT-1543 — System mode follows the phone with a chosen light and dark theme
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** RT-1542's app.
+- **Steps:**
+  1. In "Theme", choose "System"; set "Light theme" to "Nord Light" and "Dark theme" to
+     "Gruvbox".
+  2. Switch the phone between light and dark mode (quick settings), back to the app each time.
+- **Expected:** 1: both slots show the chosen theme, each with its description ("Shown when the
+  phone is in light mode" / "...dark mode"). 2: the app wears Nord Light in light mode and Gruvbox
+  in dark mode, with no restart.
+- **Check:** human only.
+
+### RT-1544 — The background picture can be turned off and dimmed
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A theme with a picture (Everforest).
+- **Steps:**
+  1. In "Theme" › "Background", turn "Background picture" off, then on; move "Strength" to its
+     lowest and highest.
+- **Expected:** Off, the library shows the theme's plain colour; on, the picture comes back; the
+  strength changes how strongly it shows. The choice survives an app restart.
+- **Check:** human only.
+- **Restore:** Turn the picture back on.
+
+### RT-1545 — Game details has five tabs
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A library with a cartridge game (Game Boy Advance) and a disc game (PlayStation)
+  with a cover.
+- **Steps:**
+  1. Open the cartridge game; tap each tab: "Summary", "Info", "Artwork", "File", "Personal".
+  2. Open the disc game's "Summary".
+  3. Repeat 1 in landscape, and on a tablet or a wide window where the library shows the game beside
+     the list.
+- **Expected:** 1: a bar with the console's name, the favourite and the share button stays on top
+  in every tab; Summary keeps Play/Continue, the save states, the achievements and the settings
+  rows (core, shader, artwork, controller skin, cheats); the other tabs show their own pages. 2: the
+  cover is drawn as a box turned a little, with a dark spine on its left. 3: the tabs are there in
+  every layout and nothing overlaps.
+- **Check:** human only.
+
+### RT-1546 — The display title changes what the library shows, never the file
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A game `Contra (USA).nes`; in "File", "Rename the file when saving" off.
+- **Steps:**
+  1. In "Info", type "Contra" in "Title" and tap "Save".
+  2. Go back to the library; search "contra"; open "File".
+  3. Clear "Title" and save.
+- **Expected:** 1: under an empty title the field said `Empty: the library shows "Contra (USA)".`;
+  after saving, the top bar says "Contra". 2: the library and the search show "Contra"; "File name"
+  is still `Contra (USA).nes`. 3: the library shows "Contra (USA)" again.
+- **Check:** human only; `GameInfoTest.theFieldsAreTheDesktopsInItsOrder`.
+
+### RT-1547 — Stars rate a game at once, and the same star clears it
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** An unrated game.
+- **Steps:**
+  1. On "Summary", tap the fourth star.
+  2. Open "Personal"; tap "Clear"; then tap the second star there and tap it again.
+  3. Switch the library to "Table" and add the "Rating" field.
+- **Expected:** 1: four stars fill at once, with no Save. 2: the Personal tab showed the same four
+  stars; "Clear" empties them; the second star sets two and tapping it again clears the rating.
+  3: the Table row shows the rating as stars ("★★☆☆☆"), or a dash when unrated.
+- **Check:** human only; `GameDetailTabsTest.tappingTheSameStarClears`.
+
+### RT-1548 — The ROM hack switch shows the hack's fields
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A game with no hack field filled.
+- **Steps:**
+  1. Open "Info"; look at "ROM hack".
+  2. Turn it on; fill "Hack author"; "Save"; leave and open "Info" again.
+- **Expected:** 1: a switch, off, saying "Author, hack version, base game", and no hack fields.
+  2: "Hack author", "Hack version", "Base game" and "Base ROM version" appear in that order; after
+  reopening the switch is on and the value is there.
+- **Check:** human only; `GameInfoTest.aHackIsTheFlagOrAHackField`.
+
+### RT-1549 — Look Up fills only the empty fields, never the title
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** ScreenScraper on in "Settings" › "Artwork providers"; a well-known No-Intro ROM
+  (a Game Boy Advance game); its "Developer" typed by hand as "Mine".
+- **Steps:**
+  1. In "Info", tap "Look Up".
+  2. Tap "Revert".
+  3. Turn ScreenScraper off in "Artwork providers" and tap "Look Up" again.
+- **Expected:** 1: the button reads "Looking up…", then the empty fields (genre, publisher, release
+  date, region...) fill and the note says "Filled the empty fields from ScreenScraper. Save to keep
+  them."; "Developer" is still "Mine" and "Title" is untouched. 2: the form goes back to what was
+  saved. 3: nothing is asked of the network and the note says to turn on ScreenScraper.
+- **Check:** human only; `MetadataLookupTest`.
+- **Restore:** Turn ScreenScraper back on.
+
+### RT-1550 — Rename from metadata, and the rename when saving
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A game `Contra (USA).nes` with "Region" set to "Japan" in "Info".
+- **Steps:**
+  1. Open "File"; look at "Rename from metadata"; tap it.
+  2. Confirm the rename.
+  3. Turn "Rename the file when saving" on; in "Info" set "Title" to "Contra" and "Version" to
+     "Rev 1"; "Save".
+- **Expected:** 1: its subtitle reads `Contra (Japan)` and the rename sheet opens on that name.
+  2: "File name" reads `Contra (Japan).nes`; saves and states followed. 3: the file becomes
+  `Contra (Japan) (Rev 1).nes`. On an Arcade game the File tab offers no rename and says why.
+- **Check:** human only; `RomNamingTest`, `GameDetailTabsTest.theNameFromMetadata`.
+- **Restore:** Rename the file back.
+
+### RT-1551 — The File tab says what the file is
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** Any game.
+- **Steps:**
+  1. Open "File".
+- **Expected:** "File name", "Folder", "Size", "CRC32" and "MD5" ("Reading…" for a moment on a
+  big disc image), then the export/import card and "Remove from library" at the end.
+- **Check:** human only; compare with `crc32` / `md5sum` of the file on a computer.
+
+### RT-1552 — The Artwork tab opens each change on the right art
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A cartridge game with a cover and a label.
+- **Steps:**
+  1. Open "Artwork". Tap "Choose image…" under "Cover", go back; tap "Adjust…" under "Cartridge",
+     go back; tap "Pick another match…" under "Cartridge".
+- **Expected:** The tab shows the cover and the cartridge side by side on a wide screen, one above
+  the other on a phone, each with its rows. Each row opens the artwork manager on that tab and on
+  that art (the cover's import, the label's editor, the label's search).
+- **Check:** human only.
+
+### RT-1553 — Any cartridge colour by hex, saved for next time
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A Super Nintendo game.
+- **Steps:**
+  1. In "Artwork", tap the "Cartridge color" row; under "Any color" type `1E90FF` and tap "Apply".
+  2. Close the sheet; reopen it and pick the "Saved" palette.
+  3. Pick "Nord", then "Shells" and "Red"; then "Use default".
+- **Expected:** 1: the preview and the game's cartridge turn that blue, shaded like the named
+  shells; the row says `#1E90FF`. 2: the blue is in "Saved" (at most eight colours, newest first).
+  3: Nord's colours apply the same way; "Red" uses the red shell; "Use default" puts the console's
+  colour back and the row says "(default)".
+- **Check:** human only; `CartColorsTest`.
+
+### RT-1554 — One colour for a selection of games, and for a console
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** Three cartridge games and one disc game.
+- **Steps:**
+  1. Long-press to select the four; tap the palette button in the selection bar; pick "Pastel"'s
+     first colour.
+  2. In the console's settings, open "Cartridge color" and type a hex.
+- **Expected:** 1: the sheet's title says "Cartridge color for 3 games"; the three cartridges take
+  the colour, the disc game is untouched. 2: every game of that console without a colour of its
+  own takes it.
+- **Check:** human only.
+- **Restore:** "Use default" on both.
+
+### RT-1555 — Share nearby carries a hex cartridge colour
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** RT-1553's game with `#1e90ff`; the desktop app on the same network.
+- **Steps:**
+  1. Share the game to the desktop; then share a desktop game with a custom colour to the phone.
+- **Expected:** Both arrive with their hex colour.
+- **Check:** human only.
+
+### RT-1556 — Settings has an Accounts page for RetroAchievements and ScreenScraper
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** None.
+- **Steps:**
+  1. Open "Settings"; look for the account rows; open "Accounts".
+  2. Open "Settings" › "Artwork providers".
+- **Expected:** 1: an "Accounts" section replaces "Achievements"; the page has RetroAchievements
+  (sign in, achievements, hardcore) and then ScreenScraper's account. 2: the providers page keeps
+  the provider switches and has a row that opens "Accounts" for the ScreenScraper account.
+- **Check:** human only.
+
+### RT-1557 — The Save States page lists every game's states
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** States saved in two games.
+- **Steps:**
+  1. Open "Settings" › "Save States".
+  2. Tap a state; choose "Play from this state"; quit the game.
+  3. Tap a state; "Game details"; back; tap it again and "Delete…", confirm.
+- **Expected:** 1: states grouped by game, newest first, with their thumbnails; a switch to
+  "Screenshots" at the top. 2: the game starts from that state. 3: details opens on the game; the
+  state is gone from the page and from the game's details.
+- **Check:** human only; `CapturesTest`.
+
+### RT-1558 — The Screenshots page shares and deletes
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** Two screenshots taken from a game's pause menu.
+- **Steps:**
+  1. Open "Settings" › "Screenshots"; tap a picture; "Share".
+  2. Tap the other; "Delete screenshot"; confirm.
+- **Expected:** 1: grouped by game; the share sheet offers the PNG. 2: "Delete this screenshot?"
+  asks first; the picture is gone.
+- **Check:** human only.
+
+### RT-1559 — A ROM opened from a file manager lands on its details
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A `.gba` file in Downloads that the library does not have.
+- **Steps:**
+  1. In the phone's file manager, open the file with OpenEmux.
+- **Expected:** The import runs and, when it ends, the game's details open, with "Play" one tap
+  away. Opening several files at once lands on the library, as before.
+- **Check:** human only; `OpenedGameTest`.
+
+### RT-1560 — Game Boy games in colour
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** An original Game Boy game; the Gambatte core.
+- **Steps:**
+  1. In "Settings" › Game Boy, set "Colors" to "Game Boy Color"; play the game.
+  2. Set it to "Off" and play again.
+- **Expected:** 1: the game shows in colour. 2: back to the green-grey. The row says "With Gambatte
+  only".
+- **Check:** human only; `ConsoleOptionsTest`.
+
+### RT-1561 — Sega Dreamcast games import and play
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A Dreamcast `.chd` or `.gdi` (with its tracks) you own; `dc_boot.bin` if you
+  have it.
+- **Steps:**
+  1. Import the game and the BIOS; play it.
+  2. In "Settings" › Sega Dreamcast, turn "Threaded rendering" off and play again.
+- **Expected:** 1: the game lands under "Sega Dreamcast" with its tracks, the BIOS is recognised
+  and Flycast runs it with the Dreamcast skin. 2: it still runs; save states are reliable.
+- **Check:** human only; `RomIntakeTest`, `BiosImportTest`.
+
+### RT-1562 — Arcade: FinalBurn Neo is downloaded only on request
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install (first boot done); an arcade set you own, such as a `.zip`
+  FinalBurn Neo knows.
+- **Steps:**
+  1. Import the set; try to play it.
+  2. Open "Settings" › Arcade; read the card; tap "Download FinalBurn Neo"; play the game again.
+- **Expected:** 1: the game lands under "Arcade" with its real name (not the zip's short name),
+  and Play says the core is not downloaded yet. 2: the card says FinalBurn Neo is not part of
+  OpenEmux and its licence allows non-commercial use only; the download shows its progress; the
+  game then plays. First boot never downloaded it.
+- **Check:** human only; `SetupTest`, `ArcadeNamesTest`.
+
+### RT-1563 — Arcade sets keep their file names and BIOS sets stay hidden
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** RT-1562's game and `neogeo.zip`.
+- **Steps:**
+  1. Import `neogeo.zip`; look at the Arcade shelf.
+  2. Try to rename the arcade game; receive one from another phone that already has it.
+- **Expected:** 1: `neogeo.zip` is in the Arcade folder but not listed. 2: rename is refused with
+  "An arcade game keeps its file name..."; Share nearby offers no "Keep both" for it.
+- **Check:** human only; `RomRenameTest`.
+
+
 ## Retired
 
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
 the date.
+
+### RT-1291 — The Metadata sheet saves a game's fields
+- **Retired:** 2026-12-07 (issue 1146, Game details in tabs).
+- **Reason:** The Metadata sheet is gone: the fields are on the "Info" and "Personal" tabs of Game details; see RT-1545 to RT-1548.
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** The Android app with a few games; locale English.
+- **Steps:**
+  1. Open a game's details; look at the "Metadata" row.
+  2. Tap it; fill "Developer", "Region", "Version" and "Notes"; tap "Save".
+  3. Tap "Metadata" again.
+- **Expected:** 1: the row says "Empty". 2: the sheet closes and the row says "4 fields". 3: the
+  four values are there; the sheet shows the sections Game, Release, ROM hack and Notes.
+- **Check:** human only; `GameInfoTest.theFieldsAreSavedInMetaJsonAndReadBack`.
+
+### RT-1292 — The ROM hack section folds while it is empty
+- **Retired:** 2026-12-07 (issue 1146, Game details in tabs).
+- **Reason:** The folded ROM hack row became a switch on the "Info" tab; see RT-1548.
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** A game with no ROM hack field filled.
+- **Steps:**
+  1. Open its "Metadata"; look at "ROM hack".
+  2. Tap "ROM hack"; fill "Base game"; "Save"; open "Metadata" again.
+- **Expected:** 1: "ROM hack" is one folded row. 2: it opens with "Base game", "Hack author",
+  "Hack version" and "Base ROM version"; reopened, the section is already open with the value.
+- **Check:** human only.
+
+### RT-1293 — The title in the sheet renames the game
+- **Retired:** 2026-12-07 (issue 1146, Game details in tabs).
+- **Reason:** The title is a display title now and never renames the file; renaming is on the "File" tab; see RT-1546 and RT-1550.
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** RT-1291's game, and a second game of the same console.
+- **Steps:**
+  1. In its "Metadata", change "Title" and "Save".
+  2. Open "Metadata" again; type the second game's name in "Title".
+- **Expected:** 1: the game is renamed in the library and its details, its metadata still there.
+  2: the rename's "already exists" error shows under the title and "Save" is disabled.
+- **Check:** human only; `GameInfoTest.theFieldsFollowARenameAndGoWithARemoval`.
 
 ### RT-365 — The artwork manager opens on the current cover and says where it came from
 - **Retired:** 2026-12-06 (issue 1097, the artwork manager folded into the Artwork tab).
@@ -21551,45 +21882,11 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 
 Per-game metadata in the Android app (openemux-android, `pkg/android/openemux`, issue 1028), the
 counterpart of the desktop's (issue 1023): the same keys and limits (`data/GameInfo.kt`), kept as
-an `info` object in each game's entry of `files/meta.json`; a Metadata sheet from the game's details
-(`ui/MetadataSheet.kt`); the List view renamed Table, with up to two picked fields
+an `info` object in each game's entry of `files/meta.json`; edited on Game details' "Info" and
+"Personal" tabs since issue 1146 (`ui/GameDetailTabs.kt`); the List view renamed Table, with up to two picked fields
 (`ui/LibraryTable.kt`); search over the fields; `metadata.info` in Share nearby. The runner has no
 Android device, so these are `MANUAL` (the logic is in openemux-android's `GameInfoTest`,
 `LibraryTableTest`, `StringsMetadataTest`, `ManifestBuilderTest`, `IncomingTransferTest`).
-
-### RT-1291 — The Metadata sheet saves a game's fields
-- **Area:** Android — Game metadata
-- **Mode:** MANUAL
-- **Preconditions:** The Android app with a few games; locale English.
-- **Steps:**
-  1. Open a game's details; look at the "Metadata" row.
-  2. Tap it; fill "Developer", "Region", "Version" and "Notes"; tap "Save".
-  3. Tap "Metadata" again.
-- **Expected:** 1: the row says "Empty". 2: the sheet closes and the row says "4 fields". 3: the
-  four values are there; the sheet shows the sections Game, Release, ROM hack and Notes.
-- **Check:** human only; `GameInfoTest.theFieldsAreSavedInMetaJsonAndReadBack`.
-
-### RT-1292 — The ROM hack section folds while it is empty
-- **Area:** Android — Game metadata
-- **Mode:** MANUAL
-- **Preconditions:** A game with no ROM hack field filled.
-- **Steps:**
-  1. Open its "Metadata"; look at "ROM hack".
-  2. Tap "ROM hack"; fill "Base game"; "Save"; open "Metadata" again.
-- **Expected:** 1: "ROM hack" is one folded row. 2: it opens with "Base game", "Hack author",
-  "Hack version" and "Base ROM version"; reopened, the section is already open with the value.
-- **Check:** human only.
-
-### RT-1293 — The title in the sheet renames the game
-- **Area:** Android — Game metadata
-- **Mode:** MANUAL
-- **Preconditions:** RT-1291's game, and a second game of the same console.
-- **Steps:**
-  1. In its "Metadata", change "Title" and "Save".
-  2. Open "Metadata" again; type the second game's name in "Title".
-- **Expected:** 1: the game is renamed in the library and its details, its metadata still there.
-  2: the rename's "already exists" error shows under the title and "Save" is disabled.
-- **Check:** human only; `GameInfoTest.theFieldsFollowARenameAndGoWithARemoval`.
 
 ### RT-1294 — Table shows up to two picked fields
 - **Area:** Android — Game metadata
