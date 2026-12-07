@@ -258,14 +258,14 @@ def _game_files(rom, unit, console, roms_dir, states_dir, catalog, resolve_core)
 def bios_files(roms_dir, console):
     """``[(name, path)]``: the catalog BIOS of ``console`` this device has.
 
-    Read from the console's primary folder's ``bios/`` -- the folder
-    ``ConfigManager.get_console_bios_dir`` names -- and matched against the
+    Read from the first of the console's folders that has a ``bios/`` --
+    the folder ``ConfigManager.get_console_bios_dir`` names -- and matched against the
     console's catalog without regard to case; ``name`` is the catalog's
     spelling, which is what a core opens. A file with the exact spelling wins
     over a case variant. Nothing else in the folder is ever offered.
     """
     expected = canonical_bios_names(console)
-    directory = library_layout.console_dir(roms_dir, console) / "bios"
+    directory = library_layout.bios_dir(roms_dir, console)
     found = {}
     try:
         entries = sorted(directory.iterdir())

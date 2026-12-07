@@ -367,7 +367,15 @@ def layout_for(roms_dir, refresh=False):
         cached = _CACHE.get(key)
         if not refresh and cached is not None and cached[0] == stamp and cached[1] is config:
             return cached[2]
-    layout = LibraryLayout(key, *config)
+    # Inference opens up to thousands of files per unknown folder: only the
+    # library scan (``refresh``) pays for it, on its own thread. Other
+    # rebuilds -- from a card, a tooltip, the main thread -- keep what the
+    # last scan saw of the folders still unassigned.
+    layout = LibraryLayout(key, *config, infer=refresh)
+    if not refresh and cached is not None:
+        known = {entry.name: entry.candidates for entry in cached[2].unassigned}
+        for entry in layout.unassigned:
+            entry.candidates = entry.candidates or known.get(entry.name, [])
     with _LOCK:
         if _CONFIG.get(key, _NO_CONFIG) is config:
             _CACHE[key] = (stamp, config, layout)
@@ -377,6 +385,15 @@ def layout_for(roms_dir, refresh=False):
 def console_dirs(roms_dir, console):
     """Every existing folder of ``console`` under ``roms_dir``, primary first."""
     return layout_for(roms_dir).folders(console)
+
+
+def bios_dir(roms_dir, console):
+    """The ``bios/`` of ``console``: the first of its folders that has one,
+    else the primary's (not created)."""
+    for folder in console_dirs(roms_dir, console):
+        if (folder / "bios").is_dir():
+            return folder / "bios"
+    return console_dir(roms_dir, console) / "bios"
 
 
 def console_dir(roms_dir, console):

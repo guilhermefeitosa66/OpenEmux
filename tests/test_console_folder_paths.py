@@ -97,6 +97,25 @@ class TheBackupTests(_Root):
         self.assertEqual(target.parent.resolve(), (self.root / "SFC").resolve())
 
 
+    def test_saves_from_two_folders_keep_their_folder_in_the_backup(self):
+        import zipfile
+
+        from openemux.core.save_backup import export_saves
+
+        _touch(self.root / "SFC" / "Mario.sfc")
+        _touch(self.root / "SFC" / "Mario.srm", b"a")
+        _touch(self.root / "snes" / "Mario.srm", b"b")
+        target = self.base / "backup.zip"
+        export_saves(target, self.base / "states", self.root, ["SFC"])
+        names = sorted(n for n in zipfile.ZipFile(target).namelist() if n.startswith("saves/"))
+        self.assertEqual(names, ["saves/SFC/Mario.srm", "saves/SFC/snes/Mario.srm"])
+        states = self.base / "states"
+        self.assertEqual(_target_for("saves/SFC/snes/Mario.srm", states, self.root).parent.resolve(),
+                         (self.root / "snes").resolve())
+        self.assertEqual(_target_for("saves/SFC/gone/Mario.srm", states, self.root).parent.resolve(),
+                         (self.root / "SFC").resolve())
+
+
 class TheImporterTests(_Root):
     def test_a_first_game_makes_the_primary_folder(self):
         (self.root / "snes").mkdir()
@@ -115,6 +134,12 @@ class TheShareTests(_Root):
     def test_the_sender_reads_bios_from_the_primary(self):
         _touch(self.root / "psx" / "bios" / "SCPH5501.BIN")
         self.assertEqual([name for name, _path in bios_files(self.root, "PS")], ["scph5501.bin"])
+
+    def test_bios_in_a_second_folder_is_sent_and_received_there(self):
+        (self.root / "PS").mkdir()
+        _touch(self.root / "psx" / "bios" / "SCPH5501.BIN")
+        self.assertEqual([name for name, _path in bios_files(self.root, "PS")], ["scph5501.bin"])
+        self.assertEqual(library_layout.bios_dir(self.root, "PS"), self.root / "psx" / "bios")
 
 
 class TheStoreRewriteTests(unittest.TestCase):

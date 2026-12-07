@@ -196,6 +196,50 @@ class MoveTests(_Base):
         self.assertTrue((self.root / "SFC" / "sub" / "New.sfc").is_file())
         self.assertFalse((self.root / "snes" / "sub").exists())
 
+    def test_a_merge_does_not_repath_the_duplicates(self):
+        # The target's copy keeps its own history (review of PR 1161).
+        _touch(self.root / "SFC" / "Same.sfc", b"same")
+        _touch(self.root / "SFC" / "Moved.sfc", b"moved")
+        _touch(self.root / "snes" / "Same.sfc", b"same")
+        result = apply_folder_move(plan_folder_move(self.root, "SFC", "SFC", "snes"), self.journals)
+        self.assertEqual([Path(old).name for old, _new in result.pairs], ["Moved.sfc"])
+
+    def test_a_rename_onto_a_folder_that_appeared_meanwhile_is_refused(self):
+        _touch(self.root / "a" / "x.sfc")
+        plan = plan_folder_move(self.root, "SFC", "a", "b")
+        (self.root / "b").mkdir()
+        with self.assertRaises(FolderOpError):
+            apply_folder_move(plan, self.journals)
+        self.assertEqual(folder_ops.list_journals(self.journals), [])
+        journal = {"src": str(self.root / "a"), "dst": str(self.root / "b"), "merge": False,
+                   "case_only": False, "moves": [], "duplicates": []}
+        with self.assertRaises(FolderOpError):
+            folder_ops._run(journal)
+        self.assertTrue((self.root / "a" / "x.sfc").is_file())
+
+    def test_case_only_undo_renames_back_even_when_both_names_resolve(self):
+        # On a case-insensitive disk "snes" and "SNES" are one entry.
+        _touch(self.root / "SFC" / "Game.sfc")
+        result = apply_folder_move(plan_folder_move(self.root, "SFC", "SFC", "sfc"), self.journals)
+        real = os.path.lexists
+        with mock.patch.object(folder_ops.os.path, "lexists", lambda p: True if Path(p).name == "SFC" else real(p)):
+            undo_folder_move(self.journals, result.journal)
+        self.assertEqual(sorted(os.listdir(self.root)), ["SFC"])
+
+    def test_two_folders_differing_in_case_merge(self):
+        _touch(self.root / "snes" / "a.sfc")
+        _touch(self.root / "SNES" / "b.sfc")
+        if sorted(os.listdir(self.root)) != ["SNES", "snes"]:
+            self.skipTest("case-insensitive disk")
+        layout = LibraryLayout(self.root, folders={"SFC": ["snes", "SNES"]})
+        self.assertEqual(validate_folder_name(layout, "SFC", "snes", "SNES"), (None, True))
+        plan = plan_folder_move(self.root, "SFC", "snes", "SNES")
+        self.assertTrue(plan.merge)
+        self.assertFalse(plan.case_only)
+        apply_folder_move(plan, self.journals)
+        self.assertEqual(sorted(os.listdir(self.root / "SNES")), ["a.sfc", "b.sfc"])
+        self.assertEqual(folder_ops._listing(self.root / "missing"), set())
+
     def test_a_file_that_appeared_at_the_target_is_left(self):
         _touch(self.root / "a" / "x.sfc", b"1")
         (self.root / "b").mkdir()
@@ -323,6 +367,13 @@ class JournalTests(_Base):
         self.assertEqual(prune_journals(self.journals, now=now), 1)
         self.assertEqual(sorted(j["id"] for j in folder_ops.list_journals(self.journals)), ["new", "run"])
         self.assertEqual(prune_journals(self.root / "missing"), 0)
+
+    def test_a_damaged_date_does_not_stop_the_pruning(self):
+        self.journals.mkdir()
+        for op_id, created in (("empty", ""), ("null", None)):
+            data = {"id": op_id, "state": "done", "created": created}
+            (self.journals / f"{op_id}.json").write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(prune_journals(self.journals), 2)
 
 
 class _Config:

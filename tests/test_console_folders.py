@@ -175,6 +175,8 @@ class RecoveryTests(_Case):
             with self.assertRaises(RuntimeError):
                 folder_ops.apply_folder_move(plan, self.actions.journal_dir)
         self.assertEqual(self.actions.recover(), 1)
+        self.assertTrue(self.actions.busy)
+        self.wait(lambda: not self.actions.busy)
         self.assertTrue((self.roms / "snes").is_dir())
         self.assertEqual(self.toasts, [self.said("folders.recovered")])
         self.assertEqual(self.actions.recover(), 0)
@@ -184,7 +186,22 @@ class RecoveryTests(_Case):
         journal_dir.mkdir(parents=True)
         (journal_dir / "x.json").write_text(json.dumps({"id": "x", "state": "running"}), encoding="utf-8")
         with mock.patch.object(folder_ops, "finish_folder_move", side_effect=OSError("no")):
-            self.assertEqual(self.actions.recover(), 0)
+            self.assertEqual(self.actions.recover(), 1)
+            self.wait(lambda: not self.actions.busy)
+        self.assertEqual(self.toasts, [])
+
+    def test_a_big_folder_is_followed_in_batches(self):
+        for number in range(console_folders.REPATH_BATCH + 3):
+            self.home.add_rom("SFC", f"Extra {number}.sfc")
+        plan = folder_ops.plan_folder_move(self.roms, "SFC", "SFC", "snes")
+        result = folder_ops.apply_folder_move(plan, self.actions.journal_dir)
+        done = []
+        with mock.patch.object(self.win, "repath_rom_everywhere") as repath:
+            self.actions._follow(result, False, lambda: done.append(True))
+            self.assertEqual(repath.call_count, console_folders.REPATH_BATCH)
+            self.assertEqual(done, [])
+            self.wait(lambda: done)
+        self.assertEqual(repath.call_count, console_folders.REPATH_BATCH + 5)
 
     def test_the_startup_scan_recovers_first_and_survives_a_failure(self):
         from tests.window_harness import REAL_STARTUP_SCAN

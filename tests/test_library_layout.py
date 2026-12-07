@@ -342,6 +342,42 @@ class TheConfigManagerTests(unittest.TestCase):
         self.config.follow_console_folder_move("SFC", "extra", "more", False, False)
         self.assertEqual(self.library()["folders"], {"SFC": ["SFC", "more"]})
 
+    def test_merging_into_the_primary_keeps_it_primary(self):
+        # Review of PR 1161: "Merge snes into SFC" used to hand the primary
+        # slot to a third folder.
+        for name in ("SFC", "snes", "Super Nintendo"):
+            (self.root / name).mkdir()
+        self.config.follow_console_folder_move("SFC", "snes", "SFC", False, False)
+        self.assertEqual(self.library()["folders"], {"SFC": ["SFC"]})
+        self.library()["folders"] = {"SFC": ["SFC", "snes", "other"]}
+        self.config.save_config()
+        self.config.follow_console_folder_move("SFC", "snes", "SFC", False, False)
+        self.assertEqual(self.library()["folders"], {"SFC": ["SFC", "other"]})
+
+    def test_bios_in_a_second_folder_is_found(self):
+        (self.root / "PS" / "bios").mkdir(parents=True)
+        self.assertEqual(self.config.get_console_bios_dir("PS"), self.root / "PS" / "bios")
+        (self.root / "PS" / "bios").rmdir()
+        (self.root / "psx" / "bios").mkdir(parents=True)
+        library_layout.forget()
+        self.assertEqual(self.config.get_console_bios_dir("PS"), self.root / "psx" / "bios")
+
+    def test_a_cached_layout_does_not_infer_but_keeps_what_was_seen(self):
+        _touch(self.root / "Mixed" / "a.gba")
+        _touch(self.root / "Mixed" / "b.sfc")
+        with mock.patch.object(library_layout, "infer_folder_console", wraps=library_layout.infer_folder_console) as infer:
+            first = library_layout.layout_for(self.root)
+            self.assertEqual(infer.call_count, 0)
+            self.assertEqual(first.unassigned[0].candidates, [])
+            seen = library_layout.layout_for(self.root, refresh=True)
+            self.assertEqual(infer.call_count, 1)
+            (self.root / "Other").mkdir()
+            again = library_layout.layout_for(self.root)
+            self.assertEqual(infer.call_count, 1)
+        mixed = next(entry for entry in again.unassigned if entry.name == "Mixed")
+        self.assertEqual(mixed.candidates, seen.unassigned[0].candidates)
+        self.assertTrue(mixed.candidates)
+
     def test_a_merge_that_left_files_keeps_the_old_folder(self):
         library = self.library()
         library["folders"] = {"SFC": ["old"]}

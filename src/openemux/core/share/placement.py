@@ -496,7 +496,7 @@ class _Planner:
         canonical = canonical_bios_names(console).get(item["name"].lower())
         if canonical is None:
             return self.skip(plan, item, SkipReason.INVALID_ITEM)
-        base = self.console_dir(console) / "bios"
+        base = library_layout.bios_dir(self.roms_dir, console)
         target = base / canonical
         if target in self.taken or ("sha256" in item and _same_content(target, item)):
             # The same BIOS is already there (or already coming): nothing to

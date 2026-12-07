@@ -94,12 +94,15 @@ def validate_folder_name(layout, console, src_name, new_name):
         return INVALID_RESERVED, False
     if name == src_name:
         return INVALID_SAME, False
-    if name.casefold() == src_name.casefold():
+    others = [other for other in layout.all_names() if other != src_name]
+    if name.casefold() == src_name.casefold() and name not in others:
         return None, False  # a case-only rename
     named = library_layout.console_for_folder_name(name)
     if named is not None and named != console:
         return INVALID_OTHER_CONSOLE, False
-    existing = next((other for other in layout.all_names() if other.casefold() == name.casefold()), None)
+    existing = name if name in others else next(
+        (other for other in others if other.casefold() == name.casefold()), None
+    )
     if existing is None:
         return None, False
     if layout.console_of_name(existing) == console:
@@ -181,7 +184,12 @@ def plan_folder_move(roms_dir, console, src_name, dst_name):
     if not src.is_dir():
         raise FolderOpError(f"{src} is not a folder")
     dst = roms_dir / dst_name.strip()
-    case_only = dst.name != src.name and dst.name.casefold() == src.name.casefold()
+    # On a case-sensitive disk "snes" and "SNES" can both exist: that is a merge.
+    case_only = (
+        dst.name != src.name
+        and dst.name.casefold() == src.name.casefold()
+        and not (os.path.lexists(dst) and dst.name in _listing(dst.parent))
+    )
     merge = not case_only and os.path.lexists(dst)
     entries = library_layout.layout_for(roms_dir).entries_for(console)
     was_primary = bool(entries) and entries[0].name == src.name
@@ -252,7 +260,11 @@ def prune_journals(journal_dir, now=None, max_age=JOURNAL_MAX_AGE_SECONDS):
     for journal in list_journals(journal_dir):
         if journal.get("state") == STATE_RUNNING:
             continue
-        if now - float(journal.get("created", now)) <= max_age:
+        try:
+            created = float(journal.get("created", now))
+        except (TypeError, ValueError):
+            created = 0.0  # damaged: old enough to go
+        if now - created <= max_age:
             continue
         try:
             _journal_path(journal_dir, journal["id"]).unlink()
@@ -319,6 +331,13 @@ def _prune_parents(path, stop):
         parent = parent.parent
 
 
+def _listing(folder):
+    try:
+        return set(os.listdir(folder))
+    except OSError:
+        return set()
+
+
 def _rename_whole(src, dst, case_only):
     if case_only:
         temporary = src.with_name(src.name + _TEMP_SUFFIX)
@@ -340,6 +359,10 @@ def _run(journal):
             os.rename(temporary, dst)  # the crash fell between the two hops
         elif src.is_dir() and (journal["case_only"] or not os.path.lexists(dst)):
             _rename_whole(src, dst, journal["case_only"])
+        elif src.is_dir():
+            # A folder of that name appeared after the plan: never rename
+            # onto it, and never report a move that did not happen.
+            raise FolderOpError(f"{dst.name} exists already")
         return
     for relative in moves:
         source = src / relative
@@ -354,7 +377,9 @@ def _run(journal):
 
 def _pairs(journal, reverse=False):
     src, dst = Path(journal["src"]), Path(journal["dst"])
-    pairs = [(str(src / relative), str(dst / relative)) for relative in (*journal["moves"], *journal["duplicates"])]
+    # Not the duplicates: the copy in the target keeps its own history,
+    # favorites and settings, before and after an undo.
+    pairs = [(str(src / relative), str(dst / relative)) for relative in journal["moves"]]
     if reverse:
         pairs = [(new, old) for old, new in pairs]
     return pairs
@@ -362,6 +387,8 @@ def _pairs(journal, reverse=False):
 
 def apply_folder_move(plan, journal_dir):
     """Rename or merge as ``plan`` says, journalled. Returns a :class:`MoveResult`."""
+    if not plan.merge and not plan.case_only and os.path.lexists(plan.dst):
+        raise FolderOpError(f"{plan.dst.name} exists already")
     journal = {
         "id": time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6],
         "created": time.time(),
@@ -421,7 +448,7 @@ def undo_folder_move(journal_dir, journal):
     if journal.get("state") != STATE_DONE:
         raise FolderOpError(f"operation {journal.get('id')} is not done, nothing to undo")
     src, dst = Path(journal["src"]), Path(journal["dst"])
-    if not journal["merge"] and not os.path.lexists(src) and dst.is_dir():
+    if not journal["merge"] and (journal["case_only"] or not os.path.lexists(src)) and dst.is_dir():
         _rename_whole(dst, src, journal["case_only"])
     else:
         for relative in journal["moves"]:

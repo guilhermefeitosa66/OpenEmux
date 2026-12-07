@@ -9,6 +9,7 @@ keyed by ROM path follow, and offers Undo.
 """
 
 import logging
+from itertools import islice
 from pathlib import Path
 from threading import Thread
 
@@ -37,6 +38,10 @@ def _trash(path):
     except GLib.Error as exc:
         logger.info("trash unavailable, removing in place: path=%s error=%s", path, exc.message)
         return False
+
+
+#: Games repathed per idle turn after a folder move.
+REPATH_BATCH = 25
 
 
 def _once(callback, *args):
@@ -101,20 +106,45 @@ class ConsoleFolderActions:
     # -- start-up -------------------------------------------------------------
 
     def recover(self):
-        """Finish what a crash interrupted, and drop journals past 30 days."""
+        """Finish what a crash interrupted, and drop journals past 30 days.
+
+        The files move on a thread of their own (a big merge takes a while);
+        returns how many operations are being finished.
+        """
         folder_ops.prune_journals(self.journal_dir)
-        finished = 0
-        for journal in folder_ops.pending_journals(self.journal_dir):
-            try:
-                result = folder_ops.finish_folder_move(self.journal_dir, journal)
-            except OSError:
-                logger.exception("folder op could not be finished: id=%s", journal.get("id"))
-                continue
-            self._follow(result, undone=False)
-            finished += 1
-        if finished:
+        pending = folder_ops.pending_journals(self.journal_dir)
+        if not pending:
+            return 0
+        self.busy = True
+
+        def _worker():
+            results = []
+            for journal in pending:
+                try:
+                    results.append(folder_ops.finish_folder_move(self.journal_dir, journal))
+                except (folder_ops.FolderOpError, OSError):
+                    logger.exception("folder op could not be finished: id=%s", journal.get("id"))
+            GLib.idle_add(self._recovered, results)
+
+        Thread(target=_worker, daemon=True).start()
+        return len(pending)
+
+    def _recovered(self, results):
+        if not results:
+            self.busy = False
+            self._changed()
+            return False
+
+        def _next():
+            if results:
+                self._follow(results.pop(0), False, _next)
+                return
+            self.busy = False
             self.win._toast(self.t("folders.recovered"), timeout=6)
-        return finished
+            self._changed()
+
+        _next()
+        return False
 
     # -- rename / merge -------------------------------------------------------
 
@@ -210,7 +240,7 @@ class ConsoleFolderActions:
         def _worker():
             try:
                 result = folder_ops.apply_folder_move(plan, self.journal_dir)
-            except OSError as exc:
+            except (folder_ops.FolderOpError, OSError) as exc:
                 logger.exception("folder op failed")
                 GLib.idle_add(self._done, task, None, exc)
                 return
@@ -236,13 +266,18 @@ class ConsoleFolderActions:
         Thread(target=_worker, daemon=True).start()
 
     def _done(self, task, result, error, undone=False):
-        self.busy = False
-        self.win.tasks.finish(task)
         if error is not None:
+            self.busy = False
+            self.win.tasks.finish(task)
             self._failed(error)
             self._changed()
             return False
-        self._follow(result, undone)
+        self._follow(result, undone, lambda: self._finished(task, result, undone))
+        return False
+
+    def _finished(self, task, result, undone):
+        self.busy = False
+        self.win.tasks.finish(task)
         journal = result.journal
         if undone:
             self.win._toast(self.t("folders.undone"))
@@ -258,21 +293,35 @@ class ConsoleFolderActions:
             toast.connect("button-clicked", lambda _toast: self.undo(journal))
             self.win.add_toast(toast)
         self._changed()
-        return False
 
-    def _follow(self, result, undone):
-        """The stores, the folder settings and the library, after a move."""
+    def _follow(self, result, undone, then):
+        """The stores, the folder settings and the library, after a move.
+
+        Every store saves on each repath, so a folder of thousands of games
+        is followed a batch per idle turn: the window keeps drawing. ``then``
+        runs when it is all done.
+        """
         journal = result.journal
         console = journal["console"]
         suffixes = {ext.lower() for ext in get_supported_extensions(console)} | set(ARCHIVE_EXTENSIONS)
-        for old, new in result.pairs:
-            if Path(old).suffix.lower() in suffixes:
+        pairs = iter([pair for pair in result.pairs if Path(pair[0]).suffix.lower() in suffixes])
+
+        def _step():
+            batch = list(islice(pairs, REPATH_BATCH))
+            for old, new in batch:
                 self.win.repath_rom_everywhere(console, old, new)
-        if undone:
-            folder_ops.follow_undo(self.config, journal)
-        else:
-            folder_ops.follow_done(self.config, journal)
-        self.win._rescan_all_consoles(show_toast=False)
+            if len(batch) == REPATH_BATCH:
+                return True
+            if undone:
+                folder_ops.follow_undo(self.config, journal)
+            else:
+                folder_ops.follow_done(self.config, journal)
+            self.win._rescan_all_consoles(show_toast=False)
+            then()
+            return False
+
+        if _step():
+            GLib.idle_add(_step)
 
     def _failed(self, error):
         self.win._toast(self.t("folders.failed", error=str(error)), timeout=8)

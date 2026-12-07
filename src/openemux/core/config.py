@@ -1055,19 +1055,17 @@ class ConfigManager:
         system_id = resolve_system_id(console)
         folders, detected, ignored = self._library_folder_settings()
         before = folders.get(system_id, [])
+        current = [entry.name for entry in self.library_layout().entries_for(system_id)]
         names = [entry for entry in before if entry not in (old, new)]
-        if was_primary:
+        if was_primary or (current and current[0] == new):
+            # ``old`` was the primary, or was merged into it: the primary
+            # stays the primary.
             names.insert(0, new)
         else:
             if not names:
                 # The primary is a folder named by id or alias, not written
                 # down: written now, so it stays ahead of ``new``.
-                current = [
-                    entry.name
-                    for entry in self.library_layout().entries_for(system_id)
-                    if entry.name not in (old, new)
-                ]
-                names.extend(current[:1])
+                names.extend([name for name in current if name not in (old, new)][:1])
             names.append(new)
         if old_remains and old in before:
             names.append(old)
@@ -1079,7 +1077,8 @@ class ConfigManager:
         self._store_library_folder_settings(folders, detected, ignored)
 
     def get_console_bios_dir(self, system_id):
-        return self.get_console_dir(system_id) / "bios"
+        """The console's ``bios/``: the first of its folders that has one."""
+        return library_layout.bios_dir(self.get_roms_path(), resolve_system_id(system_id))
 
     def get_covers_dir(self):
         covers_cfg = self.config.get("covers", {}).get("dir")
