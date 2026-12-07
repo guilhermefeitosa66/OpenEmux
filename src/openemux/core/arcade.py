@@ -96,3 +96,15 @@ def known_sets():
 def is_known_set(path):
     """Whether the file's name is a set the shipped list knows."""
     return set_name(path) in known_sets()
+
+
+def set_title(rom):
+    """An arcade game's title from the shipped list, else "".
+
+    "Street Fighter II: The World Warrior (World 910522)" for ``sf2.zip``.
+    ``rom["name"]`` stays the set name: covers and other side files are keyed
+    by it, and 799 of the titles hold a ``/``, which no file name can.
+    """
+    if not isinstance(rom, dict) or not is_arcade(rom.get("console")):
+        return ""
+    return known_sets().get(set_name(rom.get("path") or rom.get("name") or ""), "")

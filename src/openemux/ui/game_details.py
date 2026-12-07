@@ -317,7 +317,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         try:
             for field, row in self.rows.items():
                 row.set_text(current.get(field, ""))
-            self.rows["title"].set_text(current.get("title") or self._file_name())
+            self.rows["title"].set_text(current.get("title") or self._default_title())
             self.set_hack(is_rom_hack(current))
             self.rating_row.set_rating(current.get("rating", ""))
             self.notes_view.get_buffer().set_text(current.get("notes", ""))

@@ -37,6 +37,7 @@ import urllib.parse
 from pathlib import Path
 
 from openemux.core import archives
+from openemux.core.arcade import is_arcade
 from openemux.core.hasher import rom_digests, rom_identity
 from openemux.core.systems import get_supported_extensions, resolve_system_id
 
@@ -120,6 +121,9 @@ SYSTEM_ID_MAP = {
     "SG1000": 109,
     "PCECD": 114,
     "INTV": 115,
+    # ScreenScraper's arcade system ("Mame"), where FinalBurn Neo sets are
+    # found by their file name (issue 1142).
+    "ARCADE": 75,
 }
 
 # ScreenScraper media `type` names, in preference order per OpenEmux art kind.
@@ -560,7 +564,11 @@ def fetch_game(
         return None, STATUS_NOT_FOUND
 
     query = {"rom_name": rom_name}
-    if rom_path and not by_checksum and not archives.is_archive(Path(rom_path)):
+    if rom_path and is_arcade(resolve_system_id(console)):
+        # An arcade set is known by its file name (issue 1142): the zip's
+        # checksum matches nothing, and opening it would read megabytes for it.
+        query = {"rom_name": Path(rom_path).name}
+    elif rom_path and not by_checksum and not archives.is_archive(Path(rom_path)):
         # By name only: a plain file's name is all it needs, and reading a
         # disc image again just to throw the checksums away is minutes of I/O.
         query = {"rom_name": Path(rom_path).name}

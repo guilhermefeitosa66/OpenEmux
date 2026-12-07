@@ -24841,7 +24841,7 @@ in "Settings" › "Cores".
 - **Steps:**
   1. Import both files ("Add Games" or drag and drop).
 - **Expected:** Both land in `roms/ARCADE/` as `sf2.zip` and `neogeo.zip`, unextracted and
-  unrenamed, without asking which console. `sf2` shows in the Arcade library; `neogeo` does not (it is
+  unrenamed, without asking which console. `sf2` shows in the Arcade library (under its title, RT-1589); `neogeo` does not (it is
   a BIOS set, listed in the BIOS page instead). Importing a different `sf2.zip` again leaves the
   first one in place and the toast says one arcade set was left out because a file with the same name
   is already there — never `sf2 (2).zip`.
@@ -24879,3 +24879,46 @@ in "Settings" › "Cores".
 - **Expected:** The incoming set is skipped as already there; no `sf2 (2).zip` is written.
   "Replace" still replaces it.
 - **Check:** `tests/test_share_placement.py` (`ArcadeTests`).
+
+### RT-1589 — An arcade game shows under its title, and a typed title still wins
+- **Area:** Arcade
+- **Mode:** AUTO-UI
+- **Preconditions:** `roms/ARCADE/sf2.zip` and `roms/ARCADE/mygame.zip` (a name no list knows) in the library.
+- **Steps:**
+  1. Open the Arcade library.
+  2. Search "street fighter", then search "sf2".
+  3. Open "Game details" for Street Fighter II, set the Title to "SF2" and save.
+- **Expected:** The card reads "Street Fighter II: The World Warrior (World 910522)" and the game sorts
+  by that title; `mygame` shows as "mygame". Both searches find it. In "Game details" the Title row
+  starts with the set's title and the File row says `sf2`; saving without editing it stores no
+  title. After step 3 the card reads "SF2" and the file is still `sf2.zip`.
+- **Check:** `tests/test_grid_model.py` (`test_an_arcade_set_shows_its_title_and_is_found_by_its_name`),
+  `tests/test_library_view.py` (`test_an_arcade_set_sorts_by_its_title`), `tests/test_game_details.py`
+  (`test_an_arcade_set_shows_its_title_and_keeping_it_stores_none`), `tests/test_game_metadata.py`.
+
+### RT-1590 — "Sync covers" finds arcade covers by title, or the title screen
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `roms/ARCADE/sf2.zip` with no cover; network on.
+- **Steps:**
+  1. Run "Sync covers" for Arcade.
+- **Expected:** The cover is fetched from libretro's "FBNeo - Arcade Games" by the set's title: its
+  box art when there is one, else its title screen. It is saved as `roms/ARCADE/covers/sf2.png`
+  (the set's name, never the title, which can hold a `/`). Only the exact title is asked for: no
+  region variants, no ROM hashing. "Pick another match…" starts with the set's title in its search
+  field.
+- **Check:** `tests/test_cover_sync.py` (`ArcadeCoverTests`), `tests/test_artwork_dialogs.py`
+  (`test_an_arcade_set_is_searched_for_by_its_title`).
+
+### RT-1591 — ScreenScraper asks for an arcade set by its file name
+- **Area:** Arcade
+- **Mode:** MANUAL
+- **Preconditions:** A ScreenScraper account signed in under "Settings" ▸ "Library"; `roms/ARCADE/sf2.zip`.
+- **Steps:**
+  1. Run "Sync covers" with ScreenScraper as a source, or "Look up game info" on the game.
+  2. Read the app log.
+- **Expected:** The `screenscraper lookup` line has `systemeid=75` and `romnom=sf2.zip`, with no
+  `crc=` or `md5=`. The game's cover or info is found.
+- **Check:** `grep "screenscraper lookup: console=ARCADE" "$DEVBOX_HOME/.devbox/app.log"` shows `systemeid=75`
+  and `romnom=sf2.zip`; `tests/test_screenscraper_metadata.py`
+  (`test_an_arcade_set_is_asked_for_by_its_file_name`).
