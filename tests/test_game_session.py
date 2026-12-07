@@ -339,6 +339,19 @@ class TheStartingStateTests(_SessionCase):
         self.session.poll()
         self.assertEqual(len(self.win.tasks), 0)
 
+    def test_a_real_session_makes_the_game_playing(self):
+        # Issue 1171: the first session of a minute or more, not a launch that died.
+        rom = self.rom()
+        self.session.launch(rom)
+        self.runtime.poll_result = {"rom": rom, "exit_code": 0, "ran_for": 70.0}
+        self.session.poll()
+        self.assertEqual(self.win.game_metadata.value(rom["path"], "status"), "playing")
+        other = self.rom(index=1)
+        self.session.launch(other)
+        self.runtime.poll_result = {"rom": other, "exit_code": 0, "ran_for": 20.0}
+        self.session.poll()
+        self.assertEqual(self.win.game_metadata.value(other["path"], "status"), "")
+
     def test_the_real_card_shows_the_state(self):
         grid = self.show_with_cards("SFC")
         entry = grid.entries()[0]

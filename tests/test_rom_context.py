@@ -117,6 +117,16 @@ class _Config:
         return self.states_dir
 
 
+class _Statuses:
+    """The metadata store, as far as the status submenu reads it (issue 1171)."""
+
+    def __init__(self, statuses):
+        self.statuses = statuses
+
+    def value(self, path, field):
+        return self.statuses.get(path, "") if field == "status" else ""
+
+
 class _Window:
     """Exactly the surface RomContextMenuServices reads off the window."""
 
@@ -130,6 +140,7 @@ class _Window:
         self.selected = kwargs.get("selected", [])
         self.auto_state = kwargs.get("auto_state", False)
         self.play_together_ok = kwargs.get("play_together", False)
+        self.game_metadata = _Statuses(kwargs.get("statuses", {}))
         self.calls = []
 
     def t(self, key, **params):
@@ -189,7 +200,7 @@ class WhichSubmenusAppearTests(unittest.TestCase):
         entries = services.build_submenus(ROM)
         self.assertEqual(
             [entry.label for entry in entries if isinstance(entry, Submenu)],
-            ["context.load_state", "context.shader", "context.add_to_collection"],
+            ["context.load_state", "context.status", "context.shader", "context.add_to_collection"],
         )
 
     def test_a_cover_view_is_not_a_cartridge_view(self):
@@ -256,6 +267,8 @@ class WhichSubmenusAppearTests(unittest.TestCase):
                 ]
                 self.assertNotIn("context.core", titles)
                 self.assertNotIn("context.shader", titles)
+                if "path" not in broken:
+                    self.assertNotIn("context.status", titles)
                 # This one used to index rom["console"] directly and raise
                 # KeyError out of the right-click.
                 self.assertNotIn("context.load_state", titles)
@@ -727,3 +740,42 @@ class TheRowsACardOffersTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatusSubmenuTests(unittest.TestCase):
+    """The play status in the menu (issue 1171)."""
+
+    def test_no_status_is_checked_on_a_game_without_one(self):
+        services = RomContextMenuServices(_Window())
+        menu = _by_title(services.build_submenus(ROM), "context.status")
+        self.assertEqual(
+            _labels(menu),
+            ["play_status.none", "play_status.want_to_play", "play_status.playing",
+             "play_status.beaten", "play_status.completed", "play_status.mastered",
+             "play_status.dropped"],
+        )
+        self.assertEqual(_checked(menu), ["play_status.none"])
+
+    def test_the_game_s_status_is_checked_and_a_pick_sets_it(self):
+        window = _Window(statuses={ROM["path"]: "beaten"})
+        menu = _by_title(RomContextMenuServices(window).build_submenus(ROM), "context.status")
+        self.assertEqual(_checked(menu), ["play_status.beaten"])
+        dropped = [e for e in menu.entries if e is not SEPARATOR and e[0] == "play_status.dropped"][0]
+        dropped[1]()
+        self.assertEqual(window.calls[-1], ("set_play_status", ([ROM], "dropped"), {}))
+
+    def test_a_selection_is_set_together_and_mixed_checks_nothing(self):
+        other = {"console": "SFC", "path": "/roms/SFC/Other.sfc", "name": "Other"}
+        window = _Window(selected=[ROM, other], statuses={ROM["path"]: "playing"})
+        menu = _by_title(RomContextMenuServices(window).build_submenus(ROM), "context.status.many(count)")
+        self.assertEqual(_checked(menu), [])
+        menu.entries[0][1]()
+        self.assertEqual(window.calls[-1], ("set_play_status", ([ROM, other], ""), {}))
+
+    def test_a_selection_that_agrees_is_checked(self):
+        other = {"console": "SFC", "path": "/roms/SFC/Other.sfc", "name": "Other"}
+        window = _Window(
+            selected=[ROM, other], statuses={ROM["path"]: "playing", other["path"]: "playing"}
+        )
+        menu = _by_title(RomContextMenuServices(window).build_submenus(ROM), "context.status.many(count)")
+        self.assertEqual(_checked(menu), ["play_status.playing"])
