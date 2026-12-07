@@ -23251,7 +23251,7 @@ are the "Pick another match…" and "Adjust…" dialogs. Suggested by mtesseract
   2. Open OpenEmux; when macOS refuses it, open System Settings → Privacy & Security and click
      "Open Anyway".
   3. Let the first boot finish; in a console with a ROM, start a game.
-  4. Run `file ~/Library/Application\ Support/RetroArch/cores/*_libretro.dylib | head -3` (or the
+  4. Run `file ~/.config/retroarch/cores/*_libretro.dylib | head -3` (or the
      cores folder Preferences → System names).
 - **Expected:** 1–2: the library opens after "Open Anyway". 3: the game starts in RetroArch and
   keeps playing. 4: the cores are `Mach-O 64-bit ... x86_64`, downloaded from the buildbot's

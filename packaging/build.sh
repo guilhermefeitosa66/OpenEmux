@@ -4,7 +4,7 @@
 # defined by packaging/docker/<target>.Dockerfile, so the host only needs
 # Docker, and artifacts land in dist/.
 #
-# `macos` builds natively, not in a container: the Apple Silicon .app and .dmg
+# `macos` builds natively, not in a container: the macOS .app and .dmg
 # are made of Homebrew's GTK stack and only a Mac can sign or image them
 # (packaging/macos/build.sh).
 #
