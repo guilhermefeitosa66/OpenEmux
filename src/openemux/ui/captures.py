@@ -11,7 +11,9 @@ delete (to the trash, after asking).
 """
 
 import logging
+from collections import OrderedDict
 from datetime import datetime
+from pathlib import Path
 
 import gi
 
@@ -49,6 +51,11 @@ SUBTITLE_KEYS = {
 }
 #: Each page's icon, the sidebar's too.
 KIND_ICON = {KIND_STATES: "media-floppy-symbolic", KIND_SCREENSHOTS: "camera-photo-symbolic"}
+#: Decoded thumbnails, by (path, mtime): a redraw (a search, the page shown
+#: again) reuses them instead of decoding every file on the main thread.
+_TEXTURES = OrderedDict()
+#: How many decoded thumbnails are kept (a tile is about 90 KB).
+TEXTURE_CACHE_SIZE = 512
 
 
 def thumbnail_texture(path):
@@ -60,11 +67,24 @@ def thumbnail_texture(path):
     if not path:
         return None
     try:
+        key = (str(path), Path(path).stat().st_mtime)
+    except OSError:
+        key = None
+    cached = _TEXTURES.get(key) if key else None
+    if cached is not None:
+        _TEXTURES.move_to_end(key)
+        return cached
+    try:
         pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), TILE_WIDTH, TILE_HEIGHT, True)
     except GLib.Error as exc:
         logger.debug("captures: no thumbnail for %s: %s", path, exc)
         return None
-    return Gdk.Texture.new_for_pixbuf(pixbuf)
+    texture = Gdk.Texture.new_for_pixbuf(pixbuf)
+    if key:
+        _TEXTURES[key] = texture
+        while len(_TEXTURES) > TEXTURE_CACHE_SIZE:
+            _TEXTURES.popitem(last=False)
+    return texture
 
 
 def stamp(mtime):
@@ -96,6 +116,20 @@ def state_title(t, state):
     if state.slot == save_states.AUTO_SLOT:
         return t("details.states.auto")
     return t("details.states.slot", slot=state.slot)
+
+
+def _signature(groups):
+    """What a page draws from ``groups``: equal signatures draw the same page."""
+    return tuple(
+        (
+            group.console,
+            group.stem,
+            group.title,
+            group.rom is None,
+            tuple((str(item.path), item.mtime, str(getattr(item, "thumbnail", None))) for item in group.items),
+        )
+        for group in groups
+    )
 
 
 def show_menu(widget, entries, x=None, y=None):
@@ -130,7 +164,14 @@ def attach_menu(widget, entries_for):
     right.connect("released", _released)
     widget.add_controller(right)
     long_press = Gtk.GestureLongPress()
-    long_press.connect("pressed", lambda _g, x, y: show_menu(widget, entries_for(), x, y))
+
+    def _long_pressed(gesture, x, y):
+        # Claimed, so the button under the finger does not also emit
+        # "clicked" on release and open the menu a second time.
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        show_menu(widget, entries_for(), x, y)
+
+    long_press.connect("pressed", _long_pressed)
     widget.add_controller(long_press)
     keys = Gtk.EventControllerKey()
 
@@ -287,6 +328,8 @@ class CapturesPage:
         self.shown = []
         self.query = ""
         self.tiles = []
+        #: What is drawn now: None until the first draw.
+        self._drawn = None
         self.stack = Gtk.Stack()
         self.empty = Adw.StatusPage(icon_name=KIND_ICON[kind])
         self.no_match = Adw.StatusPage(icon_name="system-search-symbolic")
@@ -310,18 +353,40 @@ class CapturesPage:
             return self.win.config_manager.get_states_dir()
         return self.win.config_manager.get_screenshots_dir()
 
-    def refresh(self):
-        """Read the captures again and redraw."""
-        self.groups = captures.collect(
+    def refresh(self, force=False):
+        """Read the captures again; redraw only when something changed.
+
+        Coming back to the window refreshes the page on screen: when nothing
+        on disk changed, its scroll position and focused tile are kept.
+        ``force`` redraws anyway (the page being opened).
+        """
+        groups = captures.collect(
             self.kind,
             self.root(),
             self.win.roms_for_console,
             include_auto=self.win.config_manager.get_auto_resume(),
         )
+        drawn = self._drawn_key(groups)
+        if not force and drawn == self._drawn:
+            return False
+        self.groups = groups
         self._render()
+        return True
+
+    def _drawn_key(self, groups):
+        # The language too: a page drawn in another one is redrawn.
+        return (_signature(groups), self.query, getattr(self.win, "locale", None))
+
+    def show(self):
+        """The page is being opened: no filter, and what is on disk now."""
+        self.query = ""
+        self.refresh(force=True)
 
     def set_filter(self, query):
-        self.query = query or ""
+        query = query or ""
+        if self._drawn is not None and query == self.query:
+            return
+        self.query = query
         self._render()
 
     def count(self):
@@ -329,6 +394,7 @@ class CapturesPage:
         return sum(len(group.items) for group in self.shown)
 
     def _render(self):
+        self._drawn = self._drawn_key(self.groups)
         while child := self.box.get_first_child():
             self.box.remove(child)
         self.tiles = []

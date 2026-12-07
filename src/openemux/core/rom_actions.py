@@ -14,9 +14,8 @@ UI already owns, and it is called right after these.
 import logging
 from pathlib import Path
 
-from gi.repository import Gio, GLib
-
 from openemux.core import artwork_sources, cartridge_render, save_states, screenshots
+from openemux.core.file_trash import move_to_trash
 from openemux.core.archives import (
     archive_entries,
     is_archive,
@@ -54,13 +53,9 @@ def sanitize_rom_name(name):
     return cleaned
 
 
-def _gio_trash(path):
-    """Move a path to the desktop trash. False when the volume has none."""
-    try:
-        return bool(Gio.File.new_for_path(str(path)).trash(None))
-    except GLib.Error as exc:
-        logger.warning("rom_actions trash failed: path=%s error=%s", path, exc)
-        return False
+# One trash helper for ROMs, save states and screenshots (issue 1133), so a
+# fix to one (a volume with no trash, say) reaches all of them.
+_gio_trash = move_to_trash
 
 
 def delete_rom(roms_dir, rom, trash=_gio_trash, cache_dir=None):

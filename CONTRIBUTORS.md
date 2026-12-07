@@ -274,6 +274,11 @@ Proposed moving the keyboard's default restart key from `R` to `F10` (issue 1106
 the shoulder keys, and RetroArch restarts the game the moment it is pressed. New profiles start on
 `F10`, and existing ones move from `R` to `F10` unless the user had picked another key.
 
+Proposed OpenEmu's "Save States" and "Screenshots" pages (issue 1133): every save state and every
+screenshot in one place, grouped by game, with "Play from here", "Show in file manager" and a
+delete that goes to the trash. Screenshots taken in game now land in OpenEmux's own folder, next to
+the save states, and Game details shows a game's screenshots and can delete or reveal its states.
+
 Ported OpenEmux to macOS in PR 1101: the app runs from source on a Mac with Homebrew's GTK stack
 (`.dylib` cores from the buildbot's `apple/osx` tree, RetroArch as an app bundle, gamepads through
 SDL2, Finder for "Show in Files"), the menu shortcuts use Command, games run on `glcore` because

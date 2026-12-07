@@ -2967,6 +2967,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.sidebar.sync_recent_row()
             self.sidebar.sync_favorites_row()
             self.sidebar.sync_capture_rows()
+            # A capture page on screen matches its files to the library: an
+            # import or a rename can turn "Not in your library" into a game.
+            if is_capture_scope(previous_visible):
+                self.capture_pages[previous_visible].refresh()
             target = preferred_view or previous_visible or self.current_console
             if self.pages.has(target):
                 self.current_console = target
@@ -3150,8 +3154,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         elif is_collection_scope(self.current_console):
             self.pages.ensure_collection_loaded(collection_slug(self.current_console))
         elif is_capture_scope(self.current_console):
-            self.capture_pages[self.current_console].set_filter("")
-            self.capture_pages[self.current_console].refresh()
+            self.capture_pages[self.current_console].show()
         else:
             self.pages.ensure_loaded(self.current_console)
         self.content_stack.set_visible_child_name(self.current_console)

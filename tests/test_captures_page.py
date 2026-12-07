@@ -181,6 +181,40 @@ class TheScreenshotsPageTests(_CapturesCase):
         broken.write_bytes(b"not a png")
         self.assertIsNone(captures_module.thumbnail_texture(broken))
 
+    def test_a_thumbnail_is_decoded_once_and_the_cache_has_a_ceiling(self):
+        first = _png(self.tmp / "one.png")
+        second = _png(self.tmp / "two.png")
+        texture = captures_module.thumbnail_texture(first)
+        self.assertIs(captures_module.thumbnail_texture(first), texture)
+        with mock.patch.object(captures_module, "TEXTURE_CACHE_SIZE", 1):
+            captures_module.thumbnail_texture(second)
+            self.assertNotIn((str(first), first.stat().st_mtime), captures_module._TEXTURES)
+        self.assertIsNone(captures_module.thumbnail_texture(self.tmp / "gone.png"))
+
+    def test_a_refresh_with_nothing_new_keeps_the_page_as_it_is(self):
+        self.screenshot()
+        page = self.page(SCREENSHOTS_ID)
+        self.assertTrue(page.refresh())
+        tile = page.tiles[0]
+        self.assertFalse(page.refresh())
+        page.set_filter("")
+        self.assertIs(page.tiles[0], tile)
+        self.assertTrue(page.refresh(force=True))
+        self.assertIsNot(page.tiles[0], tile)
+        self.screenshot(stamp="261202-100000", mtime=200)
+        self.assertTrue(page.refresh())
+        self.assertEqual(page.count(), 2)
+
+    def test_opening_the_page_clears_its_search(self):
+        self.screenshot()
+        page = self.page(SCREENSHOTS_ID)
+        page.refresh()
+        page.set_filter("nothing like it")
+        self.assertEqual(page.stack.get_visible_child_name(), "no-match")
+        page.show()
+        self.assertEqual(page.query, "")
+        self.assertEqual(page.stack.get_visible_child_name(), "list")
+
     def test_an_image_that_will_not_read_is_not_copied(self):
         self.assertFalse(self.win.capture_actions.copy_image(self.tmp / "missing.png"))
         self.assertIn(self.said("captures.copy_failed"), self.toasts)

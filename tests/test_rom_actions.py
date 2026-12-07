@@ -262,7 +262,7 @@ class WhenTheTrashRefusesTests(unittest.TestCase):
     def test_a_path_the_trash_will_not_take_is_reported_not_raised(self):
         # A volume with no trash directory, or a file already gone: the
         # caller turns this into "could not be moved to the trash".
-        with self.assertLogs("openemux.core.rom_actions", level="WARNING"):
+        with self.assertLogs("openemux.core.file_trash", level="WARNING"):
             self.assertFalse(_gio_trash("/nowhere/at/all/Game.sfc"))
 
     def test_a_delete_of_a_file_that_is_not_there_says_so(self):
