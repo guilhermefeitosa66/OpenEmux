@@ -6187,7 +6187,10 @@ real RetroAchievements account say so; without one they are handed to the mainta
   2. Unlock an achievement.
 - **Expected:** RetroArch's RetroAchievements login / game summary notification appears at the
   top centre at launch; the unlock toast appears, and the unlock is listed on the user's profile at
-  retroachievements.org.
+  retroachievements.org. The toast is fully readable (issue 1107): the badge, "Achievement
+  Unlocked", the achievement's title with its points and its description, in a smooth
+  (non-pixelated) font; nothing runs off either side of the screen; a long title or description
+  wraps onto a second line and, past two lines, ends with "...". Same in portrait and landscape.
 - **Check:** human only. `adb shell run-as $PKG cat files/launch/current/retroarch.cfg | grep cheevos_`
   shows `cheevos_enable = "true"`, the username, a token and `cheevos_password = ""`.
 
@@ -6244,6 +6247,36 @@ real RetroAchievements account say so; without one they are handed to the mainta
 - **Expected:** The login / game summary notification sits at the top centre, over the picture and
   under no skin button, in both orientations.
 - **Check:** human only (a screenshot per orientation).
+
+### RT-1460 — RetroArch's own menu has sharp text and its icons
+- **Area:** Android — RetroAchievements
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install of the app (or an update over an older build, without clearing
+  data); any game with a working core (e.g. an SFC title).
+- **Steps:**
+  1. Launch the game; open the pause sheet and its RetroArch menu entry.
+  2. Scroll the menu; rotate to landscape and back.
+- **Expected:** The menu's text is smooth, in the app's font (Inter), not a blocky bitmap or a
+  monospace font; every entry has its icon. No setup step or download was needed for it.
+- **Check:**
+  ```bash
+  adb shell run-as $PKG cat files/launch/current/retroarch.cfg | grep assets_directory
+  # assets_directory = "/data/user/0/com.openemux.mobile/files/retroarch-assets"
+  adb shell run-as $PKG ls files/retroarch-assets/ozone files/retroarch-assets/glui/font.ttf
+  # bold.ttf  regular.ttf  and  .../glui/font.ttf
+  adb shell run-as $PKG ls files/retroarch-assets/xmb/monochrome/png | wc -l    # 10
+  ```
+
+### RT-1461 — The licenses list the RetroArch assets
+- **Area:** Android — RetroAchievements
+- **Mode:** MANUAL
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Settings" ▸ "About and licenses" ▸ "Licenses".
+- **Expected:** "RetroArch assets (menu and notification icons)" is listed with "CC BY 4.0 ·
+  © The RetroArch Team", and opens github.com/libretro/retroarch-assets.
+- **Check:** `grep -n 'RetroArch assets' pkg/android/openemux/src/main/java/com/openemux/mobile/ui/AboutScreens.kt`
+  in the mobile repository prints the entry.
 
 ### RT-357 — The RetroAchievements strings are translated in every app language
 - **Area:** Android — RetroAchievements
