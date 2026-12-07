@@ -311,6 +311,49 @@ class PlayTests(_AgentCase):
         self.assertIn("could not delete", self.refused("delete_save_state", game=self.CT, state_slot=1, confirm=True))
 
 
+class SaveHistoryToolTests(_AgentCase):
+    """Issue 1168: an agent lists a game's save versions and restores one."""
+
+    def setUp(self):
+        super().setUp()
+        from openemux.core.save_history import game_save_set
+
+        self.game = self.rom(self.CT)
+        self.save = Path(self.game["path"]).with_suffix(".srm")
+        self.set = game_save_set(self.game["path"], "SFC")
+
+    def test_listing_and_restoring_a_version(self):
+        self.assertEqual(self.ok("list_save_history", game=self.CT), {"enabled": True, "versions": []})
+        self.save.write_bytes(b"good")
+        good = self.win.save_history.snapshot(self.set, "after_session", session_seconds=30)
+        listed = self.ok("list_save_history", game=self.CT)["versions"]
+        self.assertEqual(listed, [{
+            "version": good.id, "saved": good.created, "reason": "after_session", "label": "",
+            "session_seconds": 30.0, "size": 4, "shared": False,
+        }])
+        self.save.write_bytes(b"ruined")
+        self.assertIn("confirm", self.refused("restore_save_version", game=self.CT, version=good.id))
+        result = self.ok("restore_save_version", game=self.CT, version=good.id, confirm=True)
+        self.assertEqual(self.save.read_bytes(), b"good")
+        self.assertEqual(result["restored"], good.id)
+        self.assertIsNotNone(result["backup"])
+
+    def test_a_restore_over_the_same_save_has_no_backup(self):
+        self.save.write_bytes(b"same")
+        copy = self.win.save_history.snapshot(self.set, "after_session")
+        result = self.ok("restore_save_version", game=self.CT, version=copy.id, confirm=True)
+        self.assertIsNone(result["backup"])
+
+    def test_refusals(self):
+        self.assertIn("no saved version", self.refused("restore_save_version", game=self.CT, version="x", confirm=True))
+        self.save.write_bytes(b"good")
+        copy = self.win.save_history.snapshot(self.set, "after_session")
+        with mock.patch.object(self.win.save_history, "restore", side_effect=OSError("disk full")):
+            self.assertIn("disk full", self.refused("restore_save_version", game=self.CT, version=copy.id, confirm=True))
+        self.patch(self.win.runtime_manager, "is_running", return_value=True)
+        self.assertIn("stop_game", self.refused("restore_save_version", game=self.CT, version=copy.id, confirm=True))
+
+
 class ViewTests(_AgentCase):
     def test_showing_a_page_with_a_search(self):
         self.assertEqual(self.ok("show_scope", scope="FC", search="met"), {"showing": "FC"})

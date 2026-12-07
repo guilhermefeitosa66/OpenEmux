@@ -287,10 +287,12 @@ class TheSectionOrderTests(_DetailsCase):
         dialog = self.dialog()
         children = _children(dialog.body)
         self.assertIs(children[1], dialog.states_group)
-        # The screenshots right under the states (issue 1133).
-        self.assertIs(children[2], dialog.screenshots_group)
+        # The in-game save's history under the states (issue 1168), then
+        # the screenshots (issue 1133).
+        self.assertIs(children[2], dialog.save_history_group)
+        self.assertIs(children[3], dialog.screenshots_group)
         self.assertIsNone(dialog.achievements_group)
-        self.assertIs(children[3], dialog.settings_group)
+        self.assertIs(children[4], dialog.settings_group)
         self.assertIs(children[-1], dialog.collections_group)
 
     def test_the_achievements_come_after_the_save_states(self):
@@ -299,8 +301,9 @@ class TheSectionOrderTests(_DetailsCase):
             dialog = self.dialog()
         children = _children(dialog.body)
         self.assertEqual(
-            children[1:5],
-            [dialog.states_group, dialog.screenshots_group, dialog.achievements_group, dialog.settings_group],
+            children[1:6],
+            [dialog.states_group, dialog.save_history_group, dialog.screenshots_group,
+             dialog.achievements_group, dialog.settings_group],
         )
 
 

@@ -5485,6 +5485,124 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Restore:** `cp $SCRATCH/play_history.bak ~/.openemux/play_history.json && rm -f
   ~/.openemux/play_history.json.broken-*` with the app closed.
 
+### RT-1920 — A session that changed the save leaves a copy in "Save history"
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** A cartridge game that writes an in-game save (`.srm` beside the ROM), and
+  "Preferences" → "System" → "Keep a history of in-game saves" on (the default).
+- **Steps:**
+  1. Play the game, save in the game, and quit RetroArch.
+  2. Open the game's details. Look at the "In-game save" group on "Summary".
+  3. Click "Save history".
+  4. Play again without saving, quit, and reopen "Save history".
+- **Expected:** Step 2 shows "Last copy:" with the time of the session's end. Step 3 lists a copy
+  "After playing <time>" with its size, and an older "Before playing" copy when the save existed
+  before the launch. Step 4 adds no copy (issue 1168).
+- **Check:** suite files `tests/test_save_history.py`, `tests/test_game_session.py`
+  (`SaveHistoryTests`); the human confirms the rows and the session length.
+
+### RT-1921 — Restore asks first, keeps the current save, and can be undone
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with at least two copies in "Save history", nothing running.
+- **Steps:**
+  1. In the game's details, open "Save history" and click "Restore" on the older copy.
+  2. Read the question, click "Cancel". Then click "Restore" again and confirm.
+  3. Click "Undo" on the toast.
+- **Expected:** Cancel changes nothing. Confirming puts the older save back, adds a "Before a
+  restore" copy of the save it replaced, and shows "Save from <date> restored" with "Undo". Undo
+  puts the replaced save back.
+- **Check:** suite file `tests/test_save_history_ui.py` (`RestoringTests`).
+
+### RT-1922 — Nothing is restored while a game is running
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** A game with a copy in "Save history".
+- **Steps:**
+  1. Start any game, then open this game's details and "Save history".
+  2. In Big Picture, open the game's page and press A on "Save history".
+- **Expected:** The page says "Close the game to restore a save" and every "Restore" button is
+  greyed out. Big Picture shows the same sentence as a toast and opens no list. An AI agent's
+  `restore_save_version` is refused with "stop_game first".
+- **Check:** suite files `tests/test_save_history_ui.py`, `tests/test_bigpicture_details.py`
+  (`TheSaveHistoryRow`), `tests/test_agent_actions.py` (`SaveHistoryToolTests`); the human
+  confirms with a real game running.
+
+### RT-1923 — Big Picture lists the copies and restores one with a gamepad
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** Big Picture open, a gamepad, a game with copies in its save history.
+- **Steps:**
+  1. Open the game's page. Move to the "Save history" row: its value is the newest copy's date.
+  2. Press A. Pick a copy with A.
+  3. On the question, press A on "Restore".
+- **Expected:** Step 2 lists every copy (date, reason and size; a shared memory card says so).
+  The question names the copy's date, with "Cancel" focused. Step 3 restores it and toasts "Save
+  from <date> restored".
+- **Check:** suite file `tests/test_bigpicture_details.py` (`TheSaveHistoryRow`); the human
+  confirms with the pad.
+
+### RT-1924 — The history keeps the last 10 copies of a game
+- **Area:** Data safety
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Change one game's save twelve times, keeping a copy after each.
+- **Expected:** Ten copies remain, the newest ten.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "import pathlib, tempfile; from openemux.core import save_history as h; d = pathlib.Path(tempfile.mkdtemp(dir='$SCRATCH')); rom = d / 'G.sfc'; rom.write_bytes(b'r'); s = h.game_save_set(rom, 'SFC'); hist = h.SaveHistory(d / 'h'); [((d / 'G.srm').write_bytes(bytes([i])), hist.snapshot(s, 'after_session')) for i in range(12)]; assert len(hist.copies(s)) == h.DEFAULT_KEEP == 10; print('RT-1924 OK')"`
+
+### RT-1925 — A renamed game keeps its save history
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with copies in its save history.
+- **Steps:**
+  1. Rename the game from its details.
+  2. Open "Save history" again.
+- **Expected:** The same copies are listed, and a restore writes the save under the new name.
+- **Check:** suite files `tests/test_save_history.py` (`MoveTests`), `tests/test_save_history_ui.py`
+  (`TheWindowTests`).
+
+### RT-1926 — "Import saves" keeps each save it replaces in the history first
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A save backup file, and a game whose current save differs from the backup's.
+- **Steps:**
+  1. "Settings" → "System" → "Import saves", and pick the file.
+  2. Open the game's "Save history".
+- **Expected:** A "Before an import" copy holds the save the import replaced.
+- **Check:** suite files `tests/test_save_backup.py`, `tests/test_save_history.py`
+  (`BeforeOverwriteHookTests`), `tests/test_preferences.py`.
+
+### RT-1927 — Turning save history off stops new copies and keeps the old ones
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with copies in its save history.
+- **Steps:**
+  1. "Settings" → "System": turn off "Keep a history of in-game saves".
+  2. Play the game and change its save.
+  3. Open "Save history".
+- **Expected:** No new copy. The old copies are still listed and can be restored. A game with no
+  copy says "Save history is off in Settings → System".
+- **Check:** suite files `tests/test_game_session.py` (`SaveHistoryTests`),
+  `tests/test_save_history_ui.py` (`TheSummaryRowTests`), `tests/test_config_save_history.py`.
+- **Restore:** Turn the switch back on.
+
+### RT-1928 — A GameCube memory card has a history of its own, with a warning on restore
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** Two GameCube games that save to the memory card (Dolphin keeps it under
+  `User/GC` in the GameCube folder).
+- **Steps:**
+  1. Play one game, save in it, quit.
+  2. Open the other game's "Save history".
+  3. Click "Restore" on a "Memory card shared by every GameCube game" copy.
+- **Expected:** Step 2 lists the memory card copies under "Memory card shared by every GameCube
+  game", separately from that game's own saves. Step 3's question says the card is replaced for
+  every GameCube game.
+- **Check:** suite file `tests/test_save_history.py`; the human confirms the folder Dolphin
+  really writes.
+
+
 ## Disk housekeeping
 
 ### RT-170 — Per-launch runtime files are pruned at startup

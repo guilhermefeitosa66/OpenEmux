@@ -3118,6 +3118,30 @@ class SaveBackupTests(_PreferencesCase):
             self.prefs._on_import_source_chosen(dialog, None)
         self.assertEqual(restore.call_args[0][0], str(self.tmp / "backup.zip"))
 
+    def test_an_import_keeps_what_it_replaces_in_the_save_history(self):
+        # Issue 1168: on by default, so the import gets a hook...
+        source = mock.Mock()
+        source.get_path.return_value = str(self.tmp / "backup.zip")
+        dialog = mock.Mock()
+        dialog.open_finish.return_value = source
+        self.win.save_history = mock.Mock()
+        with mock.patch.object(save_backup, "import_saves_async") as restore:
+            self.prefs._on_import_source_chosen(dialog, None)
+        self.assertTrue(callable(restore.call_args.kwargs["before_overwrite"]))
+        # ...and none with the history off.
+        self.config.set_save_history_enabled(False)
+        with mock.patch.object(save_backup, "import_saves_async") as restore:
+            self.prefs._on_import_source_chosen(dialog, None)
+        self.assertIsNone(restore.call_args.kwargs["before_overwrite"])
+
+    def test_the_save_history_switch_is_stored(self):
+        # Issue 1168: on by default; off keeps the copies already made.
+        self.assertTrue(self.prefs._save_history_row.get_active())
+        self.prefs._save_history_row.set_active(False)
+        self.assertFalse(self.config.get_save_history_enabled())
+        prefs = _built_preferences(self.win)
+        self.assertFalse(prefs._save_history_row.get_active())
+
     def test_a_dismissed_import_picker_starts_nothing(self):
         dialog = mock.Mock()
         dialog.open_finish.side_effect = GLib.Error("dismissed")

@@ -381,6 +381,26 @@ TOOLS = (
         area="play",
         destructive=True,
     ),
+    Tool(
+        "list_save_history",
+        "List save history",
+        "A game's in-game save versions, newest first (issue 1168): version id, when, "
+        "why it was kept, the session's length, size, and whether it is a memory card "
+        "every game of the console shares. Restore one with restore_save_version.",
+        {"game": GAME},
+        ("game",),
+    ),
+    Tool(
+        "restore_save_version",
+        "Restore a save version",
+        "Put a version from the game's save history back. The current save is kept "
+        "in the history first, so the restore can be undone the same way. Refused "
+        "while a game is running.",
+        {"game": GAME, "version": {"type": "string", "description": "From list_save_history."}},
+        ("game", "version"),
+        area="play",
+        destructive=True,
+    ),
     # ----- view -------------------------------------------------------------
     Tool(
         "show_scope",
