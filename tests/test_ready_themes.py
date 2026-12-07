@@ -1,5 +1,6 @@
 """The ready-made themes (issue 1012): ids, values, pictures, contrast."""
 
+import re
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -22,8 +23,13 @@ from openemux.core.theme import (
 
 
 class ReadyThemeTests(unittest.TestCase):
-    def test_the_five_ids_shared_with_android(self):
-        self.assertEqual(READY_MADE, ("pastel", "dracula", "kitty", "neon", "tokyo-night"))
+    def test_the_ids_in_their_order(self):
+        # The first five are shared with Android; the rest are the desktop's alone.
+        self.assertEqual(READY_MADE, ("pastel", "dracula", "kitty", "neon", "tokyo-night",
+                                      "rose-pine", "rose-pine-dawn", "nord", "nord-light",
+                                      "gruvbox", "gruvbox-light",
+                                      "solarized", "solarized-light",
+                                      "everforest", "everforest-light"))
         self.assertEqual([theme.id for theme in ready_themes.all_themes()], list(READY_MADE))
 
     def test_each_has_its_picture_and_a_valid_base(self):
@@ -58,8 +64,38 @@ class ReadyThemeTests(unittest.TestCase):
         self.assertEqual(names, {
             "pastel": ("Pastel", "light"), "dracula": ("Dracula", "dark"),
             "kitty": ("Kitty", "dark"), "neon": ("Neon", "dark"),
-            "tokyo-night": ("Tokyo Night", "dark"),
+            "tokyo-night": ("Tokyo Night", "dark"), "rose-pine": ("Rosé Pine", "dark"),
+            "rose-pine-dawn": ("Rosé Pine Dawn", "light"), "nord": ("Nord", "dark"),
+            "nord-light": ("Nord Light", "light"), "gruvbox": ("Gruvbox", "dark"),
+            "gruvbox-light": ("Gruvbox Light", "light"),
+            "solarized": ("Solarized", "dark"), "solarized-light": ("Solarized Light", "light"),
+            "everforest": ("Everforest", "dark"), "everforest-light": ("Everforest Light", "light"),
         })
+
+    def test_dracula_sidebar_text_is_the_foreground_not_pink(self):
+        # Pink (#ff79c6) on every console name pulled the eye to the sidebar;
+        # Dracula keeps its accents for small spots, the text is its foreground.
+        values = ready_themes.get("dracula").values
+        self.assertEqual(values["sidebar_text_primary"], values["text_primary"])
+        self.assertEqual(values["sidebar_text_primary"], "#f8f8f2")
+    def test_gruvbox_sidebar_text_is_the_body_foreground_not_an_accent(self):
+        # Bright colors go on the accent, icons, accent buttons and selection only.
+        for theme_id, foreground in (("gruvbox", "#ebdbb2"), ("gruvbox-light", "#3c3836")):
+            values = ready_themes.get(theme_id).values
+            self.assertEqual(values["sidebar_text_primary"], values["text_primary"], theme_id)
+            self.assertEqual(values["text_primary"], foreground, theme_id)
+            self.assertNotIn(values["sidebar_text_primary"],
+                             (values["accent"], values["icon_color"], values["accent_button_bg"]))
+
+    def test_sidebar_text_is_never_brighter_than_the_body_text(self):
+        # The sidebar must not pull the eye away from the library: its text
+        # takes the palette's foreground, and only the accent, the icons and
+        # the selection carry the bright colors.
+        for theme_id in ("rose-pine", "rose-pine-dawn"):
+            theme = ready_themes.get(theme_id)
+            self.assertEqual(theme.values["sidebar_text_primary"], theme.values["text_primary"])
+            self.assertEqual(theme.values["sidebar_text_secondary"],
+                             theme.values["text_secondary"])
 
     def test_contrast_passes_with_the_picture_at_its_default_dim(self):
         with TemporaryDirectory() as cache:
@@ -71,6 +107,71 @@ class ReadyThemeTests(unittest.TestCase):
                                           theme.effective("library_bg"), cache)
                 average = theme_images.average_color(out)
                 self.assertEqual(contrast_problems(theme, {"library": average}), [], theme.id)
+
+    #: The window shapes the pictures are drawn for, at a fraction of their
+    #: pixels (the shape decides the layout; the count only the sharpness):
+    #: 16:10, 16:9, 21:9, 32:9, and a narrow window in the adaptive layout.
+    SHAPES = ((640, 400), (768, 432), (1008, 432), (1280, 360), (260, 450))
+
+    def test_contrast_passes_with_the_drawing_at_every_window_shape(self):
+        with TemporaryDirectory() as cache:
+            for theme in ready_themes.all_themes():
+                dim = int(round(theme.effective("library_image_dim") * 100))
+                blur = theme.effective("library_image_blur")
+                for size in self.SHAPES:
+                    out = theme_images.render(
+                        theme.folder / "library.svg", dim, blur, theme.effective("library_bg"),
+                        cache, size=size, fallback=theme.image_path("library"),
+                    )
+                    self.assertEqual(theme_images.image_size(out), size)
+                    average = theme_images.average_color(out)
+                    self.assertEqual(contrast_problems(theme, {"library": average}), [],
+                                     (theme.id, size))
+
+    def test_each_drawing_adapts_to_the_window_shape(self):
+        for theme in ready_themes.all_themes():
+            text = (theme.folder / "library.svg").read_text(encoding="utf-8")
+            root = re.search(r"<svg\b[^>]*>", text).group(0)
+            # A size to write over, and no viewBox fixing one shape.
+            self.assertIn('width="1600" height="1000"', root, theme.id)
+            self.assertNotIn("viewBox", root, theme.id)
+            layers = re.findall(r"<svg\b[^>]*>", text)[1:]
+            self.assertTrue(layers, theme.id)
+            for layer in layers:
+                self.assertIn('overflow="visible"', layer, theme.id)
+                self.assertRegex(layer, r'preserveAspectRatio="x(Min|Mid|Max)Y(Min|Max) meet"')
+
+    def test_the_scene_reaches_both_sides_of_an_ultrawide_window(self):
+        width, height = 1280, 360
+        with TemporaryDirectory() as tmp:
+            for theme in ready_themes.all_themes():
+                drawing = theme.folder / "library.svg"
+                text = drawing.read_text(encoding="utf-8")
+                # The same picture with only its sky: what is not the scene.
+                sky_only = Path(tmp) / f"{theme.id}.svg"
+                sky_only.write_text(re.sub(r'<svg width="100%".*?</svg>', "", text, flags=re.S))
+                scene = theme_images.rasterise_svg(drawing, width, height)
+                sky = theme_images.rasterise_svg(sky_only, width, height)
+                stride, channels = scene.get_rowstride(), scene.get_n_channels()
+                scene_px, sky_px = scene.get_pixels(), sky.get_pixels()
+
+                def drawn(columns, stride=stride, channels=channels,
+                          scene_px=scene_px, sky_px=sky_px):
+                    for y in range(int(height * 0.7), height):
+                        for x in columns:
+                            at = y * stride + x * channels
+                            if scene_px[at:at + 3] != sky_px[at:at + 3]:
+                                return True
+                    return False
+
+                # Something of the scene in the bottom of both outer sixths,
+                # not only in the middle of the window.
+                self.assertTrue(drawn(range(0, width // 6, 4)), (theme.id, "left"))
+                self.assertTrue(drawn(range(width - width // 6, width, 4)), (theme.id, "right"))
+
+    def test_the_fallback_is_the_drawing_at_its_design_size(self):
+        for theme in ready_themes.all_themes():
+            self.assertEqual(theme_images.image_size(theme.image_path("library")), (1600, 1000))
 
     def test_a_fresh_copy_every_time(self):
         first = ready_themes.get("neon")
@@ -96,6 +197,12 @@ class ReservedIdTests(unittest.TestCase):
             self.assertEqual(store.get("dracula").name, "Dracula")
             self.assertEqual(store.new_id("Dracula"), "dracula-2")
             self.assertEqual(store.new_id("Tokyo Night"), "tokyo-night-2")
+            self.assertEqual(store.new_id("Rose Pine"), "rose-pine-2")
+            self.assertEqual(store.new_id("Nord"), "nord-2")
+            self.assertEqual(store.new_id("Gruvbox"), "gruvbox-2")
+            self.assertEqual(store.new_id("Gruvbox Light"), "gruvbox-light-2")
+            self.assertEqual(store.new_id("Solarized"), "solarized-2")
+            self.assertEqual(store.new_id("Everforest"), "everforest-2")
             self.assertEqual(store.list(), [])
 
     def test_duplicating_one_gives_an_editable_copy_with_its_picture(self):

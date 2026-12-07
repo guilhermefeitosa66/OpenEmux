@@ -142,7 +142,7 @@ class WindowThemeTests(WindowCase):
         self.addCleanup(_reset_theming)
 
     def test_the_themed_surfaces_carry_their_classes(self):
-        self.assertTrue(self.win.content_stack.has_css_class("library-area"))
+        self.assertTrue(self.win.content_overlay.has_css_class("library-area"))
         from openemux.ui.game_details import GameDetailsDialog
         dialog = GameDetailsDialog(self.win, self.rom("SFC"))
         self.addCleanup(dialog.force_close)

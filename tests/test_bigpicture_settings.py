@@ -942,7 +942,11 @@ class TheSystemSection(SettingsCase):
         self.pump()
         # The ready-made themes follow the built-ins (issue 1012).
         self.assertEqual(self.chooser_ids(), ["system", "light", "dark", "pastel", "dracula",
-                                              "kitty", "neon", "tokyo-night"])
+                                              "kitty", "neon", "tokyo-night", "rose-pine",
+                                              "rose-pine-dawn", "nord", "nord-light",
+                                              "gruvbox", "gruvbox-light",
+                                              "solarized", "solarized-light",
+                                              "everforest", "everforest-light"])
         with mock.patch.object(
             settings_module.theming, "apply_theme", return_value="dark"
         ) as apply_theme, mock.patch.object(

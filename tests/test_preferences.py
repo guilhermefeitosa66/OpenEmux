@@ -2449,6 +2449,64 @@ class TheSystemPageTests(_PreferencesCase):
         self.prefs._on_theme_changed(row)
         self.assertEqual(self.config.get_ui_settings()["theme"], before)
 
+    def test_the_background_picture_switch_is_stored_and_applied(self):
+        self.assertTrue(self.prefs._background_picture_row.get_active())
+        self.assertTrue(self.prefs._background_strength_row.get_sensitive())
+        with mock.patch("openemux.ui.theming.set_background_picture") as applied:
+            self.prefs._background_picture_row.set_active(False)
+        applied.assert_called_once_with(False, 100)
+        self.assertFalse(self.config.get_ui_settings()["background_picture"])
+        self.assertFalse(self.prefs._background_strength_row.get_sensitive())
+        prefs = _built_preferences(self.win)
+        self.assertFalse(prefs._background_picture_row.get_active())
+        self.assertFalse(prefs._background_strength_row.get_sensitive())
+
+    def test_the_wheel_over_the_strength_slider_scrolls_the_page_instead(self):
+        scale = self.prefs._background_strength_scale
+        self.prefs.present()
+        scrolled = scale.get_ancestor(Gtk.ScrolledWindow)
+        self.assertIsNotNone(scrolled)
+        adjustment = scrolled.get_vadjustment()
+        adjustment.set_upper(10000)
+        adjustment.set_page_size(100)
+        adjustment.set_value(0)
+        wheel = mock.Mock()
+        wheel.get_unit.return_value = Gdk.ScrollUnit.WHEEL
+        self.assertTrue(self.prefs._scroll_page_not_strength(wheel, 0, 2))
+        moved = adjustment.get_value()
+        self.assertGreaterEqual(moved, 96)
+        touchpad = mock.Mock()
+        touchpad.get_unit.return_value = Gdk.ScrollUnit.SURFACE
+        self.prefs._scroll_page_not_strength(touchpad, 0, 10)
+        self.assertEqual(adjustment.get_value(), moved + 10)
+        self.assertEqual(scale.get_value(), 100)  # the slider never moved
+        old_gtk = mock.Mock(spec=[])  # no get_unit before GTK 4.8: a notch
+        self.prefs._scroll_page_not_strength(old_gtk, 0, 1)
+        self.assertGreaterEqual(adjustment.get_value(), moved + 10 + 48)
+        with mock.patch.object(scale, "get_ancestor", return_value=None):
+            self.assertTrue(self.prefs._scroll_page_not_strength(wheel, 0, 1))
+
+    def test_the_strength_slider_applies_once_it_rests(self):
+        scale = self.prefs._background_strength_scale
+        self.assertEqual(scale.get_value(), 100)
+        timeouts = []
+        removed = []
+        with mock.patch("openemux.ui.preferences.GLib.timeout_add",
+                        lambda delay, fn: timeouts.append((delay, fn)) or len(timeouts)), \
+             mock.patch("openemux.ui.preferences.GLib.source_remove", removed.append), \
+             mock.patch("openemux.ui.theming.set_background_picture") as applied:
+            scale.set_value(70)
+            scale.set_value(40)
+            self.assertEqual(removed, [1])
+            applied.assert_not_called()
+            delay, fn = timeouts[-1]
+            self.assertEqual(delay, prefs_module.BACKGROUND_STRENGTH_DELAY_MS)
+            self.assertFalse(fn())
+        applied.assert_called_once_with(True, 40)
+        self.assertEqual(self.config.get_ui_settings()["background_strength"], 40)
+        self.assertEqual(self.prefs._format_strength(scale, 39.6), "40%")
+        self.assertEqual(_built_preferences(self.win)._background_strength_scale.get_value(), 40)
+
     def test_turning_the_tips_off_is_stored_and_applied(self):
         self.prefs._tips_row.set_active(False)
         self.assertFalse(self.config.get_ui_settings()["show_tips"])

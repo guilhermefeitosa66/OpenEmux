@@ -198,6 +198,8 @@ class OpenEmuxApplication(Adw.Application):
                 if ui[f"theme_{slot}"] in moved:
                     self.config_manager.set_theme_slot(slot, moved[ui[f"theme_{slot}"]])
         theming.set_cache_dir(self.config_manager.store_path("theme_backgrounds"))
+        ui = self.config_manager.get_ui_settings()
+        theming.set_background_picture(ui["background_picture"], ui["background_strength"])
         theming.apply_settings(self.config_manager)
 
     def do_shutdown(self):

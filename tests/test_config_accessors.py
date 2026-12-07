@@ -22,6 +22,7 @@ from openemux.core.config import (
     MIGRATION_VERSION,
     ConfigManager,
     normalize_artwork_providers,
+    normalize_background_strength,
 )
 from openemux.core.systems import LEGACY_ID_MAP, SYSTEM_IDS
 from tests.platform_marks import posix_only
@@ -599,6 +600,30 @@ class TheBezelSettingsTests(_ConfigCase):
         with mock.patch.object(config_module.bezels, "import_custom", side_effect=OSError("full")):
             self.assertEqual(self.config.set_custom_bezel("PS", self.png()), "unreadable")
         self.assertEqual(self.config.get_bezel_for_console("PS"), "none")
+
+
+class BackgroundPictureSettingTests(_ConfigCase):
+    def test_an_old_config_shows_the_picture_at_full_strength(self):
+        ui = self.config.get_ui_settings()
+        self.assertTrue(ui["background_picture"])
+        self.assertEqual(ui["background_strength"], 100)
+
+    def test_both_are_stored(self):
+        self.config.set_background_picture(False)
+        self.assertEqual(self.config.set_background_strength(42.4), 42)
+        self.config.save_config()
+        again = ConfigManager(self.tmp / "config.yaml").get_ui_settings()
+        self.assertFalse(again["background_picture"])
+        self.assertEqual(again["background_strength"], 42)
+
+    def test_a_strength_is_a_whole_percent_in_range(self):
+        self.assertEqual(normalize_background_strength(150), 100)
+        self.assertEqual(normalize_background_strength(-3), 0)
+        self.assertEqual(normalize_background_strength("55"), 55)
+        for bad in (None, "much", float("nan"), [1]):
+            self.assertEqual(normalize_background_strength(bad), 100, bad)
+        self.config.config["ui"]["background_strength"] = "junk"
+        self.assertEqual(self.config.get_ui_settings()["background_strength"], 100)
 
 
 if __name__ == "__main__":

@@ -29,10 +29,15 @@ THEME_DARK = "dark"
 THEMES = (THEME_SYSTEM, THEME_LIGHT, THEME_DARK)
 
 #: The ready-made themes the app ships (issue 1012): read-only, like the
-#: three above, with the same ids on Android. Their colors and pictures are in
+#: three above, with the same ids on Android (Nord and Nord Light are the
+#: desktop's alone for now). Their colors and pictures are in
 #: ``openemux.core.ready_themes``; the ids are reserved here so a user theme
 #: can never take one.
-READY_MADE = ("pastel", "dracula", "kitty", "neon", "tokyo-night")
+READY_MADE = ("pastel", "dracula", "kitty", "neon", "tokyo-night", "rose-pine",
+              "rose-pine-dawn", "nord", "nord-light",
+              "gruvbox", "gruvbox-light",
+              "solarized", "solarized-light",
+              "everforest", "everforest-light")
 
 DEFAULT_THEME = THEME_SYSTEM
 

@@ -435,5 +435,98 @@ class ProcessTests(unittest.TestCase):
         self.assertIsNone(theme_images.average_color(self.tmp / "missing.png"))
 
 
+ADAPTIVE_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000">'
+    '<rect width="100%" height="100%" fill="#ffffff"/>'
+    '<svg width="100%" height="100%" viewBox="0 0 1600 1000" '
+    'preserveAspectRatio="xMaxYMax meet" overflow="visible">'
+    '<rect x="1500" y="900" width="100" height="100" fill="#ff0000"/></svg></svg>'
+)
+
+
+class DrawnBackgroundTests(unittest.TestCase):
+    """A ready-made picture drawn from its SVG at the window's size."""
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.cache = self.tmp / "cache"
+        self.drawing = self.tmp / "library.svg"
+        self.drawing.write_text(ADAPTIVE_SVG)
+        self.png = write_png(self.tmp / "library.png", 60, 30, 0x00FF00FF)
+
+    def pixel(self, pixbuf, x, y):
+        offset = y * pixbuf.get_rowstride() + x * pixbuf.get_n_channels()
+        return tuple(pixbuf.get_pixels()[offset:offset + 3])
+
+    def test_render_size_steps_up_and_scales(self):
+        step = theme_images.SIZE_STEP
+        self.assertEqual(theme_images.render_size(1, 1), (step, step))
+        self.assertEqual(theme_images.render_size(step, step + 1), (step, 2 * step))
+        self.assertEqual(theme_images.render_size(100, 50, 2), (256, 128))
+        self.assertEqual(theme_images.render_size(4800, 1350), (4864, 1408))
+        self.assertIsNone(theme_images.render_size(0, 500))
+        self.assertIsNone(theme_images.render_size(500, 0.4))
+
+    def test_render_size_is_capped_and_keeps_its_shape(self):
+        width, height = theme_images.render_size(5120, 2880, 2)
+        self.assertLessEqual(width * height, theme_images.MAX_RENDER_PIXELS)
+        self.assertAlmostEqual(width / height, 10240 / 5760, places=2)
+
+    def test_sized_svg_writes_the_size_into_an_adaptive_root(self):
+        out = theme_images.sized_svg(b'<?xml version="1.0"?>\n' + ADAPTIVE_SVG.encode(), 300, 70)
+        root = out[out.index(b"<svg"):out.index(b">", out.index(b"<svg")) + 1]
+        self.assertEqual(root.count(b"width="), 1)
+        self.assertIn(b'width="300" height="70"', root)
+        self.assertNotIn(b"preserveAspectRatio", root)
+        # Only the root: the layers keep their own sizes.
+        self.assertIn(b'<svg width="100%" height="100%"', out)
+
+    def test_sized_svg_covers_with_a_drawing_for_one_shape(self):
+        out = theme_images.sized_svg(
+            b"<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10' "
+            b"viewBox='0 0 10 10' preserveAspectRatio='none'/>", 40, 20)
+        self.assertIn(b'width="40" height="20" preserveAspectRatio="xMidYMid slice"', out)
+        self.assertNotIn(b"'none'", out)
+
+    def test_sized_svg_without_a_root(self):
+        with self.assertRaises(ValueError):
+            theme_images.sized_svg(b"<html/>", 10, 10)
+
+    def test_rasterise_lays_the_scene_out_for_the_size(self):
+        for width, height in ((160, 100), (640, 100), (100, 300)):
+            pixbuf = theme_images.rasterise_svg(self.drawing, width, height)
+            self.assertEqual((pixbuf.get_width(), pixbuf.get_height()), (width, height))
+            # The red corner piece stays in the corner at every shape...
+            self.assertEqual(self.pixel(pixbuf, width - 1, height - 1), (255, 0, 0))
+            # ...and the sky fills the rest.
+            self.assertEqual(self.pixel(pixbuf, 0, 0), (255, 255, 255))
+
+    def test_render_at_a_size_is_cached_by_size(self):
+        small = theme_images.render(self.drawing, 0, 0, "#000000", self.cache, size=(256, 128))
+        large = theme_images.render(self.drawing, 0, 0, "#000000", self.cache, size=(512, 128))
+        self.assertNotEqual(small, large)
+        self.assertEqual(theme_images.image_size(small), (256, 128))
+        self.assertEqual(theme_images.image_size(large), (512, 128))
+        self.assertEqual(
+            small, theme_images.processed_path(self.drawing, 0, 0, "#000000", self.cache, (256, 128)))
+        self.assertNotEqual(small, theme_images.processed_path(self.drawing, 0, 0, "#000000", self.cache))
+
+    def test_a_drawing_that_fails_falls_back_to_the_png(self):
+        self.drawing.write_text("<svg broken")
+        with self.assertLogs("openemux.core.theme_images", level="WARNING"):
+            out = theme_images.render(self.drawing, 0, 0, "#000000", self.cache,
+                                      size=(256, 128), fallback=self.png)
+        self.assertEqual(theme_images.image_size(out), (60, 30))
+        self.assertEqual(theme_images.average_color(out), "#00ff00")
+
+    def test_with_no_fallback_a_failed_drawing_is_no_background(self):
+        self.drawing.write_text("<html/>")
+        with self.assertLogs("openemux.core.theme_images", level="WARNING"):
+            self.assertIsNone(theme_images.render(self.drawing, 0, 0, "#000000", self.cache,
+                                                  size=(256, 128)))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -96,6 +96,7 @@ from openemux.ui.library_achievements import LibraryAchievements
 from openemux.ui.library_metadata import LibraryMetadata
 from openemux.ui.library_pages import LibraryPages, is_mixed_scope
 from openemux.ui.retranslate import RetranslateRegistry
+from openemux.ui.scene_background import SceneBackground
 from openemux.ui.console_icons import console_icon
 from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
 from openemux.ui.console_sidebar import ConsoleSidebar
@@ -1142,9 +1143,19 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # are re-said on a language change too.
         self._translatable(lambda: self._sync_search_scope(self.current_console))
         content_overlay = Gtk.Overlay()
-        content_overlay.set_child(self.content_stack)
-        # What a custom theme's "Library" color paints (issue 1011).
-        self.content_stack.add_css_class("library-area")
+        # What a custom theme's "Library" color and picture paint (issue
+        # 1011), on the overlay so the live scene below can draw over it.
+        content_overlay.add_css_class("library-area")
+        # A ready-made theme's picture, laid out live for the library's shape
+        # under the pages, which take the overlay's size.
+        self.scene_background = SceneBackground()
+        # The overlay takes its expansion from this child, not from the
+        # pages: without it, Big Picture's box would give the pages no height.
+        self.scene_background.set_hexpand(True)
+        self.scene_background.set_vexpand(True)
+        content_overlay.set_child(self.scene_background)
+        content_overlay.add_overlay(self.content_stack)
+        content_overlay.set_measure_overlay(self.content_stack, True)
         content_overlay.add_overlay(self.search_empty)
         toolbar.set_content(content_overlay)
         # Big Picture borrows the overlay -- the page stack and the search's
