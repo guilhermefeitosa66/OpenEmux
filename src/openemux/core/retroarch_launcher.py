@@ -124,6 +124,12 @@ DEFAULT_NOTIFICATION_OVERRIDES = {
     "notification_show_fast_forward": '"true"',
 }
 
+#: Consoles whose save states are too large, or whose cores too heavy, for
+#: rewind to stay smooth: RetroArch snapshots the whole state every frame to
+#: rewind, which on these costs frames and memory. Rewind is left as the
+#: user's retroarch.cfg has it there (off unless they turned it on).
+REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "SATURN", "GC", "PSP", "NDS"})
+
 
 def x11_display_available(env=None):
     """Is there an X display RetroArch can be put on (XWayland included)?
@@ -439,6 +445,23 @@ class RetroArchLauncher:
         """
         return {"video_fullscreen": '"true"' if self._start_fullscreen() else '"false"'}
 
+    def _rewind_overrides(self, console):
+        """Turn rewind on, so the rewind hotkey (W by default) does something.
+
+        RetroArch ships with ``rewind_enable`` off, and the hotkey is a dead key
+        until it is on. Not on the heavy consoles (see
+        ``REWIND_HEAVY_SYSTEMS``), and not under RetroAchievements hardcore,
+        which forbids rewinding. Netplay turns it off again for a session: its
+        overrides are written last.
+        """
+        if resolve_system_id(console) in REWIND_HEAVY_SYSTEMS:
+            return {}
+        if retroachievements.hardcore_in_effect(
+            getattr(self.config_manager, "achievements", None)
+        ):
+            return {}
+        return {"rewind_enable": '"true"'}
+
     def _bezel_overlay(self, console, overlay_dir, shader_dir):
         """The bar with the console's bezel under it, or ``None`` (issue #507).
 
@@ -528,6 +551,7 @@ class RetroArchLauncher:
         overrides.update(self._screenshot_overrides(shots_dir))
         overrides.update(self._window_overrides())
         overrides.update(self._launch_mode_overrides())
+        overrides.update(self._rewind_overrides(console))
         # The game's controls are drawn by RetroArch itself (issue #469).
         # With a bezel, the bar's pages with it drawn under them (issue #507).
         overrides.update(overlay_bar.runtime_overrides(
@@ -556,6 +580,10 @@ class RetroArchLauncher:
         )
         if options_path:
             overrides["core_options_path"] = f'"{cfg_path(options_path)}"'
+            # RetroArch reads core_options_path only with its global options
+            # file on; otherwise it reads its own per-core .opt and ignores
+            # ours (issue #1134). Ours already carries that .opt's values.
+            overrides["global_core_options"] = '"true"'
         if netplay is not None:
             # Last, so nothing above can undo a session's privacy settings
             # or give back an action that breaks it (issue 1075).
@@ -1134,6 +1162,11 @@ class RetroArchLauncher:
         Name>.opt``, and the display name is its own lookup -- but every
         option a core owns is prefixed with the core's own name, so the file
         can be recognised by its contents instead.
+
+        Only that per-core file counts. The same folder also holds per-game
+        and per-folder overrides (``Gambatte/Alleyway.opt``), and since
+        ``global_core_options`` makes RetroArch read the file we write, one
+        game's override taken as the base would reach every game.
         """
         prefix = core_options.option_prefix(core_filename)
         if not prefix:
@@ -1146,6 +1179,8 @@ class RetroArchLauncher:
         except OSError:
             return {}
         for candidate in candidates:
+            if candidate.stem != candidate.parent.name:
+                continue
             values = core_options.read_options_file(candidate)
             if any(key.startswith(prefix) for key in values):
                 return values

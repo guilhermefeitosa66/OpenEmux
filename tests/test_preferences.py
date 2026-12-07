@@ -122,6 +122,7 @@ class _Window:
         self.capture_active = None
         self._core_repair_running = False
         self.achievements = _Achievements()
+        self.theme_fade = _ImmediateFade()
 
     def t(self, key, **kwargs):
         return key
@@ -154,6 +155,13 @@ class _Window:
             self.calls.append((name, args, kwargs))
 
         return _record
+
+
+class _ImmediateFade:
+    """The window's theme crossfade, applying the change at once."""
+
+    def run(self, change):
+        change()
 
 
 def _group_titles(root):
@@ -2358,12 +2366,12 @@ class TheCoreOptionRowsTests(_PreferencesCase):
         patcher = mock.patch.object(
             prefs_module.core_options,
             "options_for_core",
-            lambda filename: [self.option] if filename else [],
+            lambda filename, console: [self.option] if filename else [],
         )
         patcher.start()
         self.addCleanup(patcher.stop)
         label_patch = mock.patch.object(
-            prefs_module.core_options, "value_label", lambda value: f"label:{value}"
+            prefs_module.core_options, "value_label", lambda value, *_: f"label:{value}"
         )
         label_patch.start()
         self.addCleanup(label_patch.stop)
@@ -2399,6 +2407,52 @@ class TheCoreOptionRowsTests(_PreferencesCase):
         )
         self.prefs._refresh_core_options()
         self.assertEqual(self.prefs._core_options_rows[0].get_selected(), 0)
+
+
+@needs_display
+class TheGameBoyColorsRowTests(_PreferencesCase):
+    """Issue #1134: "Colors" under Game Boy with Gambatte, and nowhere else."""
+
+    def _rows_for(self, console_id):
+        return [row for row in self.prefs._core_options_rows if row._core_option[0] == console_id]
+
+    def _labels(self, row):
+        model = row.get_model()
+        return [model.get_string(i) for i in range(model.get_n_items())]
+
+    def test_game_boy_with_gambatte_gets_a_translated_colors_row(self):
+        self.config.set_console_core_override("GB", "gambatte_libretro.so")
+        self.prefs._refresh_core_options()
+        [row] = self._rows_for("GB")
+        self.assertEqual(row.get_title(), self.prefs.t("core_options.gb_colors"))
+        self.assertEqual(self._labels(row), [
+            self.prefs.t("core_options.gb_colors.off"),
+            self.prefs.t("core_options.gb_colors.auto"),
+            self.prefs.t("core_options.gb_colors.gbc"),
+            self.prefs.t("core_options.gb_colors.sgb"),
+        ])
+        self.assertEqual(row.get_selected(), 0)
+        self.assertTrue(self.prefs._core_options_group.get_visible())
+
+    def test_picking_a_color_stores_it_for_game_boy(self):
+        self.config.set_console_core_override("GB", "gambatte_libretro.so")
+        self.prefs._refresh_core_options()
+        [row] = self._rows_for("GB")
+        row.set_selected(2)
+        self.assertEqual(
+            self.config.core_options.get_for_console("GB", "gambatte_libretro.so"),
+            {"gambatte_gb_colorization": "GBC"},
+        )
+
+    def test_game_boy_color_with_gambatte_has_no_colors_row(self):
+        self.config.set_console_core_override("GBC", "gambatte_libretro.so")
+        self.prefs._refresh_core_options()
+        self.assertEqual(self._rows_for("GBC"), [])
+
+    def test_game_boy_with_mgba_has_no_colors_row(self):
+        self.config.set_console_core_override("GB", "mgba_libretro.so")
+        self.prefs._refresh_core_options()
+        self.assertEqual(self._rows_for("GB"), [])
 
 
 @needs_display

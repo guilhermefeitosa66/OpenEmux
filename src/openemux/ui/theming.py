@@ -295,6 +295,11 @@ def prepare_backgrounds(base, values, folder, on_ready=None, on_screen=False):
     return ready
 
 
+def rendering():
+    """Whether a background is still being rendered (a crossfade waits for it)."""
+    return bool(_rendering)
+
+
 def _queue(target, on_ready):
     """Note who waits for ``target``; True when its render must be started."""
     if on_ready is not None:

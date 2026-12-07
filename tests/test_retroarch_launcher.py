@@ -1475,6 +1475,18 @@ class CoreOptionsOverrideTests(unittest.TestCase):
             options_path = named[0].split("=", 1)[1].strip().strip('"')
             written = Path(options_path).read_text(encoding="utf-8")
         self.assertIn('beetle_psx_hw_internal_resolution = "4x"', written)
+        # Without it RetroArch reads its per-core .opt instead (issue #1134).
+        self.assertIn('global_core_options = "true"', lines)
+
+    def test_nothing_chosen_leaves_the_global_options_setting_alone(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            launcher = self._launcher(base)
+            override = launcher._write_runtime_override(
+                "PS", core_filename=f"mednafen_psx_hw_libretro{CORE_SUFFIX}"
+            )
+            lines = Path(override).read_text(encoding="utf-8").splitlines()
+        self.assertFalse(any(line.startswith("global_core_options") for line in lines))
 
     def test_a_console_with_a_different_core_gets_nothing(self):
         with TemporaryDirectory() as tmp_dir:
@@ -1742,6 +1754,30 @@ class TheInheritedCoreOptionsTests(_ResolutionCase):
             self.assertEqual(
                 self.launcher._inherited_core_options("mednafen_psx_hw_libretro.so"), {}
             )
+
+    def test_a_per_game_override_is_never_taken_as_the_base(self):
+        # Gambatte/Alleyway.opt sorts before Gambatte/Gambatte.opt; with
+        # global_core_options on, taking it would give every game its values.
+        config_root = self.base / ".config" / "retroarch" / "config" / "Gambatte"
+        config_root.mkdir(parents=True)
+        (config_root / "Alleyway.opt").write_text(
+            'gambatte_gb_colorization = "SGB"\n', encoding="utf-8"
+        )
+        (config_root / "Gambatte.opt").write_text(
+            'gambatte_gb_colorization = "auto"\n', encoding="utf-8"
+        )
+        with patch.object(Path, "home", classmethod(lambda _cls: self.base)):
+            values = self.launcher._inherited_core_options("gambatte_libretro.so")
+        self.assertEqual(values.get("gambatte_gb_colorization"), "auto")
+
+    def test_only_overrides_and_no_per_core_file_inherits_nothing(self):
+        config_root = self.base / ".config" / "retroarch" / "config" / "Gambatte"
+        config_root.mkdir(parents=True)
+        (config_root / "Alleyway.opt").write_text(
+            'gambatte_gb_colorization = "SGB"\n', encoding="utf-8"
+        )
+        with patch.object(Path, "home", classmethod(lambda _cls: self.base)):
+            self.assertEqual(self.launcher._inherited_core_options("gambatte_libretro.so"), {})
 
     def test_a_config_directory_that_cannot_be_listed_inherits_nothing(self):
         config_root = self.base / ".config" / "retroarch" / "config"
@@ -2228,6 +2264,50 @@ class TheUsersRetroArchConfigTests(unittest.TestCase):
                 RetroArchLauncher._user_retroarch_cfg(None),
                 Path("/home/u/.config/retroarch/retroarch.cfg"),
             )
+
+
+class RewindAtLaunchTests(_ResolutionCase):
+    """The rewind hotkey works: RetroArch's rewind is switched on at launch."""
+
+    def _overrides(self, console="GBA", **kwargs):
+        self.launcher._write_runtime_override(console, **kwargs)
+        return self.launcher.last_runtime_overrides
+
+    def _hardcore(self, hardcore):
+        from openemux.core.retroachievements import AchievementsStore
+
+        store = AchievementsStore(self.base / "cheevos.config")
+        store.set_account("player", "token")
+        store.set_enabled(True)
+        store.set_hardcore(hardcore)
+        self.config.achievements = store
+
+    def test_a_light_console_launches_with_rewind_on(self):
+        self.assertEqual(self._overrides("GBA")["rewind_enable"], '"true"')
+
+    def test_an_alias_is_resolved_before_the_check(self):
+        self.assertEqual(self._overrides("SNES")["rewind_enable"], '"true"')
+
+    def test_the_heavy_consoles_leave_it_to_retroarch(self):
+        for console in ("N64", "PS", "SATURN", "GC", "PSP", "NDS"):
+            with self.subTest(console=console):
+                self.assertNotIn("rewind_enable", self._overrides(console))
+
+    def test_hardcore_leaves_it_off(self):
+        self._hardcore(True)
+        self.assertNotIn("rewind_enable", self._overrides("GBA"))
+
+    def test_achievements_without_hardcore_keep_it_on(self):
+        self._hardcore(False)
+        self.assertEqual(self._overrides("GBA")["rewind_enable"], '"true"')
+
+    def test_netplay_still_turns_it_off(self):
+        from openemux.core.netplay import HOST, NetplayLaunch
+
+        session = NetplayLaunch(
+            role=HOST, code="1234", nick="p1", core_filename=f"mgba_libretro{CORE_SUFFIX}"
+        )
+        self.assertEqual(self._overrides("GBA", netplay=session)["rewind_enable"], '"false"')
 
 
 class CheatsAtLaunchTests(_ResolutionCase):

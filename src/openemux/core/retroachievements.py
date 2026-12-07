@@ -62,6 +62,8 @@ def login(username, password, opener=None):
     import urllib.parse
     import urllib.request
 
+    from openemux import __version__
+
     username = (username or "").strip()
     if not username or not password:
         raise LoginError("A username and a password are needed")
@@ -70,7 +72,9 @@ def login(username, password, opener=None):
     request = urllib.request.Request(
         LOGIN_URL,
         data=query.encode("utf-8"),
-        headers={"User-Agent": "OpenEmux"},
+        # Versioned, like the Web API requests, so the service can tell
+        # which release a login came from.
+        headers={"User-Agent": f"OpenEmux/{__version__}"},
         method="POST",
     )
     open_url = opener or urllib.request.urlopen

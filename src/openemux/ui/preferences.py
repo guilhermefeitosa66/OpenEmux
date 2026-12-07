@@ -2506,12 +2506,12 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         any_rows = False
         for console_id in SYSTEM_IDS:
             core_filename = self._resolved_core_for(console_id)
-            options = core_options.options_for_core(core_filename)
+            options = core_options.options_for_core(core_filename, console_id)
             if not options:
                 continue
             chosen = store.get_for_console(console_id, core_filename)
             for option in options:
-                labels = [core_options.value_label(v) for v in option.values]
+                labels = [core_options.value_label(v, option, self.t) for v in option.values]
                 row = Adw.ComboRow(
                     title=self.t(option.label_key),
                     subtitle=f"{console_id} — {get_system_display_name(console_id)}",

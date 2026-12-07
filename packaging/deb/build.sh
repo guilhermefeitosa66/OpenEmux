@@ -41,13 +41,12 @@ DESTDIR="$STAGE" ROOT_DIR="$PWD" sh packaging/common/stage_tree.sh
 # stock ubuntu:24.04 left gdk-pixbuf with no webp loader at all, so every
 # synced cover decoded to nothing and the card rendered blank (issue #251).
 #
-# shared-mime-info is deliberately absent. It was declared so that the
-# `update-desktop-database` in the scriptlets below had something to index --
-# but the desktop entry carries no MimeType, so it indexed nothing (issue
-# #256). GTK needs the shared MIME database at runtime and `libgtk-4-1`
-# already depends on it, so nothing changes for the user. Declare it again the
-# day OpenEmux can open a ROM handed to it by a file manager, together with a
-# MimeType= line and a %%U on Exec.
+# shared-mime-info: the desktop entry lists the ROM types OpenEmux opens from
+# the file manager (MimeType=, with %U on Exec), and the package ships the
+# types shared-mime-info lacks in usr/share/mime/packages. The scriptlets
+# below rebuild both databases, so the package depends on what they run. It
+# was dropped while the entry had no MimeType and so indexed nothing (issue
+# #256), and is back now that it does.
 # libretro publishes no ARM RetroArch, so the arm64 package bundles none -- and
 # a frontend with no emulator behind it is not a working install. There it is a
 # hard dependency on the distribution's own `retroarch` (present in Ubuntu
@@ -57,7 +56,7 @@ DEPENDS="python3 (>= 3.10), python3-gi, python3-gi-cairo, gir1.2-gtk-4.0 (>= 4.6
 DEPENDS="$DEPENDS gir1.2-adw-1 (>= 1.5), python3-yaml, python3-xlib,"
 DEPENDS="$DEPENDS python3-cryptography, python3-zeroconf,"
 DEPENDS="$DEPENDS librsvg2-common, gir1.2-rsvg-2.0, webp-pixbuf-loader,"
-DEPENDS="$DEPENDS adwaita-icon-theme"
+DEPENDS="$DEPENDS adwaita-icon-theme, shared-mime-info"
 case "$DEB_ARCH" in
   arm64)
     DEPENDS="$DEPENDS, retroarch"
@@ -98,6 +97,9 @@ fi
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database -q /usr/share/applications || true
 fi
+if command -v update-mime-database >/dev/null 2>&1; then
+  update-mime-database /usr/share/mime || true
+fi
 EOF
 cp "$STAGE/DEBIAN/postinst" "$STAGE/DEBIAN/postrm"
 chmod 0755 "$STAGE/DEBIAN/postinst" "$STAGE/DEBIAN/postrm"
@@ -115,7 +117,7 @@ appstreamcli validate --no-net \
 # The packaged entry must point at /usr/bin explicitly: a PATH-relative Exec
 # resolves through ~/.local/bin, where AppImage managers drop shadowing
 # symlinks, and the menu icon then opens a different (often stale) install.
-grep -q '^Exec=/usr/bin/openemux$' \
+grep -q '^Exec=/usr/bin/openemux %U$' \
   "$STAGE/usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop"
 
 # The release history, rendered from the spec's %changelog so a release

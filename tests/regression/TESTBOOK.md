@@ -2955,7 +2955,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `appimage=None`) and About shows the packaged version — not whatever a `~/.local/bin/openemux`
   symlink points at. The packaged desktop entry must not resolve `Exec` through `PATH`.
 - **Check:** `grep '^Exec=' /usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop`
-  prints exactly `Exec=/usr/bin/openemux`; the build scripts assert the same at package time.
+  prints exactly `Exec=/usr/bin/openemux %U` (the `%U` hands opened ROMs to the app); the build
+  scripts assert the same at package time.
 
 ### RT-205 — The AppImage runtime asks the host for no library
 - **Area:** Packaging
@@ -3740,14 +3741,13 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Packaging
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none (reads the packaging inputs).
-- **Steps:** As a QA person: right-click a ROM in the file manager and look at "Open With".
-- **Expected:** OpenEmux is not offered, and neither native package pulls `shared-mime-info` to
-  make that so. The entry has no `MimeType=` and no `%f`/`%U` field code — the app cannot open a
-  ROM handed to it — yet both packages declared `shared-mime-info` as a hard dependency and both
-  ran `update-desktop-database`, whose whole purpose is rebuilding the MIME association cache
-  (issue #256). GTK needs the shared MIME database at runtime and already depends on it on both
-  distributions, so dropping the explicit declaration changes nothing for the user. The AppImage
-  still bundles it: `XDG_DATA_DIRS` leads into the AppDir, so GTK looks for the database there.
+- **Steps:** As a QA person: right-click a `.sfc` ROM in the file manager and look at "Open With".
+- **Expected:** OpenEmux is offered, and both native packages declare `shared-mime-info`, the
+  database that makes it so. The `MimeType=` line, the `%U` field code and the dependency go
+  together: the packages once declared the dependency while the entry had no `MimeType=` for it to
+  index (issue #256), and it came back only with the ROM types OpenEmux opens from the file manager
+  (RT-1471). The AppImage bundles it either way: `XDG_DATA_DIRS` leads into the AppDir, so GTK looks
+  for the database there.
 - **Check:**
   ```bash
   PYTHONPATH=src .venv/bin/python - <<'EOF'
@@ -4413,6 +4413,24 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Restore:** `flatpak override --user --reset io.github.guilhermefeitosa66.OpenEmux` after a real
   run.
 
+### RT-1504 — The rewind hotkey rewinds the game
+- **Area:** Input
+- **Mode:** MANUAL
+- **Preconditions:** a Game Boy Advance, SNES or Mega Drive game in the library; RetroAchievements
+  hardcore off; the keyboard profile's "Rewind" still on its default `W`.
+- **Steps:**
+  1. Start the game and play for about ten seconds.
+  2. Hold `W`, then let go.
+  3. Turn on RetroAchievements hardcore in "Preferences", start the same game again and hold `W`.
+  4. Start a Nintendo 64, PlayStation, Saturn, GameCube, PSP or DS game and hold `W`.
+- **Expected:** In step 2 the game runs backwards while `W` is held and carries on from there when
+  it is let go. In step 3 nothing rewinds (hardcore forbids it). In step 4 nothing rewinds either,
+  unless rewind was turned on in RetroArch's own settings: OpenEmux leaves it off on those consoles,
+  where saving a state every frame costs frames. `F10` still restarts the game.
+- **Check:** human only; the launch config is covered by `tests/test_retroarch_launcher.py`
+  (`RewindAtLaunchTests`).
+- **Restore:** turn RetroAchievements hardcore back off if it was off before.
+
 ### RT-1450 — The keyboard restarts the game on F10, not R
 - **Area:** Input
 - **Mode:** AUTO-SUITE
@@ -4503,6 +4521,41 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite files `tests/test_core_options.py`, `tests/test_retroarch_launcher.py`; the
   human confirms the picture.
 - **Restore:** Put the option back to its first value, which removes it from the store.
+
+### RT-1530 — "Colors" appears under Game Boy with Gambatte, and nowhere else
+- **Area:** Shaders
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running (`make devbox-app`), "Game Boy" and "Game Boy Color"
+  both on their default core, Gambatte.
+- **Steps:**
+  1. Open "Settings" → "Cores" and look at the "Advanced" group.
+  2. Open the "Colors" row under "GB — Game Boy" and look at its choices.
+  3. In "Cores per Console", pick mGBA for "Game Boy" and look at "Advanced" again.
+- **Expected:** Step 1: "Advanced" has a "Colors" row for "GB — Game Boy" with "Off" selected, and
+  no "Colors" row for "GBC — Game Boy Color". Step 2: the choices are "Off", "Automatic",
+  "Game Boy Color" and "Super Game Boy", in the app's language. Step 3: the "Colors" row is gone
+  (issue #1134).
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_core_options.py`
+  (`GameBoyColorsTests`), `tests/test_preferences.py` (`TheGameBoyColorsRowTests`).
+- **Restore:** Put "Game Boy" back on its default core.
+
+### RT-1531 — A Game Boy game launches in color
+- **Area:** Shaders
+- **Mode:** MANUAL
+- **Preconditions:** Gambatte resolving for "Game Boy", with an original Game Boy game that has a
+  Game Boy Color palette (for example *Pokémon Red* or *The Legend of Zelda: Link's Awakening*).
+- **Steps:**
+  1. Open "Settings" → "Cores" → "Advanced" and set "Colors" under "GB — Game Boy" to
+     "Game Boy Color".
+  2. Launch the game, look at it, quit.
+  3. Read the newest `coreopts_gb_*.cfg` in `~/.openemux/runtime/`.
+  4. Set "Colors" back to "Off" and launch the game again.
+- **Expected:** Step 2: the game shows in color instead of green-gray. Step 3: the file has
+  `gambatte_gb_colorization = "GBC"`. Step 4: green-gray again, and no new `coreopts_gb_*.cfg`
+  is written for that launch (issue #1134).
+- **Check:** suite files `tests/test_core_options.py`, `tests/test_retroarch_launcher.py`; the
+  human confirms the picture.
+- **Restore:** "Colors" back to "Off" (step 4 does it).
 
 ### RT-227 — A shader pack can only write inside the shader folder
 - **Area:** Shaders
@@ -20826,6 +20879,24 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Check:** suite files `tests/test_config_accessors.py` (`BackgroundPictureSettingTests`),
   `tests/test_theme_layout_ui.py` (`BackgroundPictureSettingTests`), `tests/test_preferences.py`.
 
+
+### RT-1477 — Switching themes fades from the old look to the new one
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** "Dracula" in use, the desktop's animations on.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click "Kitty", watching the library behind the dialog.
+  2. Close Settings; click the header's light/dark button twice.
+  3. Turn the desktop's animations off (GNOME: Settings ▸ Accessibility ▸ "Reduce Animation";
+     elsewhere `gsettings set org.gnome.desktop.interface enable-animations false`); repeat step 2.
+  4. Open Settings again and click three theme cards quickly one after another.
+- **Expected:** 1: the library keeps Dracula for a moment, then fades into Kitty in about a quarter
+  of a second, the cat already there as it fades in (no plain color first, no picture popping in
+  after); the Settings dialog itself changes at once. 2: each click fades the same way. 3: the theme
+  changes at once, with no fade. 4: no stutter and no leftover image: each click fades on from what
+  was on screen, and the last theme picked stays.
+- **Check:** human only (`tests/test_theme_crossfade.py` holds the logic).
+- **Restore:** animations back on; pick the theme that was in use.
 ### RT-1278 — Big Picture's console list follows the theme
 - **Area:** Custom themes, Big Picture
 - **Mode:** MANUAL
@@ -24050,3 +24121,142 @@ fixes it.
 - **Steps:** Switch to Big Picture; look at the shelf and the library chips.
 - **Expected:** No "Save States" or "Screenshots" entry: those pages are the desktop's.
 - **Check:** suite file `tests/test_captures_page.py` (`test_big_picture_lists_games_only`).
+
+## Desktop — Open a ROM from the file manager
+
+### RT-1471 — "Open With" offers OpenEmux for single-console ROMs only
+- **Area:** Desktop — Open from the file manager
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none (reads the packaging inputs).
+- **Steps:** As a QA person, with an installed package: right-click a `.gba`, a `.sfc` and a `.nes`
+  ROM in the file manager and look at "Open With"; then do the same for a `.zip`, a `.iso`, a `.bin`,
+  a PDF, a picture and a Markdown file.
+- **Expected:** OpenEmux is offered for the three ROMs and for none of the others. Only extensions
+  one console uses are registered (`src/openemux/core/file_types.py`); the extensions several
+  consoles share, archives and `.md` are never claimed, so OpenEmux does not take over every disc
+  image and zip on the system. The desktop entry's `MimeType=` lists exactly those types, and
+  `Exec=` passes the files on with `%U`.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python - <<'EOF'
+  from pathlib import Path
+  from openemux.core.file_types import REGISTERED, desktop_mime_line
+  entry = dict(l.split("=", 1) for l in Path("packaging/common/openemux.desktop").read_text().splitlines() if "=" in l)
+  assert entry["MimeType"] == desktop_mime_line(), entry["MimeType"]
+  assert entry["Exec"] == "openemux %U", entry["Exec"]
+  for ext in (".gba", ".sfc", ".nes"):
+      assert ext in REGISTERED, ext
+  for ext in (".zip", ".7z", ".iso", ".bin", ".cue", ".chd", ".md", ".rom"):
+      assert ext not in REGISTERED, ext
+  for mime in ("application/zip", "application/pdf", "text/markdown", "image/png"):
+      assert mime not in entry["MimeType"], mime
+  print("RT-1471 OK")
+  EOF
+  ```
+
+### RT-1472 — Every package installs the ROM types shared-mime-info lacks
+- **Area:** Desktop — Open from the file manager
+- **Mode:** AUTO-SUITE
+- **Preconditions:** An installed `.deb`, `.rpm`, AUR package or Flatpak.
+- **Steps:** Run `xdg-mime query filetype game.a52` on an Atari 5200 ROM, then right-click it and
+  look at "Open With".
+- **Expected:** `application/x-atari-5200-rom`, and OpenEmux is offered. The app ships its own MIME
+  definitions (`share/mime/packages/io.github.guilhermefeitosa66.OpenEmux.xml`) for `.a52`, `.gcm`,
+  `.sgx` and `.vboy`, which shared-mime-info has no glob for; the `.deb` and `.rpm` rebuild the MIME
+  database when installed and removed. The metainfo lists the same types under `<provides>`.
+- **Check:** suite file `tests/test_file_types.py` (`ThePackagedFilesTests`); suite file
+  `tests/test_desktop_entry.py` (`TheEntryOpensRomsAndTheDependencyIsBackTests`).
+
+### RT-1473 — Opening a ROM already in the library offers to play it
+- **Area:** Desktop — Open from the file manager
+- **Mode:** AUTO-UI
+- **Preconditions:** A library with at least one SFC game; the app showing another console's page.
+- **Steps:**
+  1. In a terminal in the devbox, run `openemux "$HOME/games/roms/SFC/<game>.sfc"` while the app
+     is running (or double-click that file in the file manager).
+  2. Look at the library and at the toast.
+- **Expected:** No second window opens and nothing is copied. The library shows the "SFC" page
+  with that game's card focused, and the toast reads "“<game>” is in your library" with a "Play"
+  button. Nothing launches until "Play" is pressed.
+- **Check:** suite file `tests/test_open_files.py` (`OpeningARomTheLibraryHasTests`); the shot shows
+  the SFC page and the toast with "Play"; `ls ~/games/roms/SFC` lists no "(2)" copy.
+
+### RT-1474 — Opening a new ROM adds it with the import mode and offers "Play"
+- **Area:** Desktop — Open from the file manager
+- **Mode:** MANUAL
+- **Preconditions:** A ROM outside the library folder (e.g. `~/Downloads/<game>.gba`), not in the
+  library yet. Run it once with "Settings" → "Library" → "How ROMs are imported" on "Copy the
+  file" and once on "Link to the original".
+- **Steps:**
+  1. Double-click the ROM in the file manager (or run `openemux ~/Downloads/<game>.gba`).
+  2. Look at the library and at the toast; then press "Play".
+- **Expected:** 1–2: the game is added the way the import mode says (a copy, or a link to the
+  original), the library opens on "GBA" with its card focused, and the toast reads "Added “<game>”
+  to your library" with a "Play" button. No game starts by itself. "Play" launches it, with the
+  BIOS dialog first when the console's BIOS is missing.
+- **Check:** suite file `tests/test_open_files.py` (`OpeningANewRomTests`).
+- **Restore:** Delete the game from the library; set the import mode back.
+
+### RT-1475 — Opening the same ROM twice does not add it twice
+- **Area:** Desktop — Open from the file manager
+- **Mode:** MANUAL
+- **Preconditions:** RT-1474 done once with the same file.
+- **Steps:** Double-click the same ROM in `~/Downloads` again.
+- **Expected:** The toast reads "“<game>” is in your library" with "Play"; the console's folder has
+  no "<game> (2)" file and the library no second card.
+- **Check:** suite file `tests/test_open_files.py` (`test_a_copy_the_library_already_had_is_offered_as_in_the_library`).
+- **Restore:** Delete the game from the library.
+
+### RT-1476 — Opening several ROMs at once is an ordinary import
+- **Area:** Desktop — Open from the file manager
+- **Mode:** MANUAL
+- **Preconditions:** Two ROMs of different consoles outside the library, plus a text file.
+- **Steps:** Select the three files in the file manager and choose "Open With" → "OpenEmux".
+- **Expected:** The two ROMs are imported into their consoles with the usual "imported" toast, no
+  "Play" button and nothing launched; the text file is left out.
+- **Check:** suite file `tests/test_open_files.py` (`OpeningSeveralFilesTests`).
+- **Restore:** Delete both games from the library.
+
+### RT-1477 — An extension several consoles use asks which console
+- **Area:** Desktop — Open from the file manager
+- **Mode:** MANUAL
+- **Preconditions:** A `.cue`/`.bin` or `.chd` game outside the library.
+- **Steps:** Run `openemux ~/Downloads/<game>.chd`.
+- **Expected:** The import's own dialog asks which console the extension belongs to; after a choice
+  the game is added there and offered with "Play". "Cancel" imports nothing. (`.chd` is not
+  registered for "Open With", so the terminal, or "Open With" → "Other Application", is the way in.)
+- **Check:** suite file `tests/test_open_files.py` (`test_it_is_imported_by_detection_with_the_users_mode`); suite file `tests/test_import_flow.py`.
+- **Restore:** Delete the game from the library.
+
+### RT-1478 — A file no console plays is refused and nothing is copied
+- **Area:** Desktop — Open from the file manager
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A file such as `report.pdf`.
+- **Steps:** Run `openemux ~/report.pdf`.
+- **Expected:** A toast reads "OpenEmux can't open report.pdf: no console plays this kind of file";
+  no import starts and no ROM folder changes. Several such files say "None of these <n> files is a
+  game OpenEmux can open".
+- **Check:** suite file `tests/test_open_files.py` (`RefusingWhatCannotBeOpenedTests`).
+
+### RT-1479 — A ROM opened with the app closed waits for the window, and for first boot
+- **Area:** Desktop — Open from the file manager
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux not running. Once with a set-up library, once on a fresh profile
+  (first boot).
+- **Steps:** Double-click a ROM in the file manager.
+- **Expected:** OpenEmux starts and, once the main window is up (after the first-boot setup on a
+  fresh profile), handles the file exactly as in RT-1473/RT-1474. `openemux --big-picture <rom>`
+  opens Big Picture on the game's console with the same toast.
+- **Check:** suite file `tests/test_app_bootstrap.py` (`OpeningFilesTests`).
+
+### RT-1480 — Opening a ROM while a game runs leaves the game alone
+- **Area:** Desktop — Open from the file manager
+- **Mode:** MANUAL
+- **Preconditions:** A game running from OpenEmux.
+- **Steps:** Double-click another ROM in the file manager; then press "Play" on the toast.
+- **Expected:** The running game keeps running and stays in front: the library window is not
+  raised over it, and the ROM is added in the library behind it. "Play" says "A game is already
+  running. Close it before launching another one." and starts nothing.
+- **Check:** suite file `tests/test_app_bootstrap.py`
+  (`test_a_file_opened_while_a_game_runs_does_not_raise_the_library`); the `RuntimeManager.launch`
+  refusal is covered by `tests/test_runtime_manager.py`.

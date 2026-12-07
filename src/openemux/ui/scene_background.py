@@ -110,6 +110,10 @@ class SceneBackground(Gtk.Widget):
             GLib.source_remove(self._redraw_source)
             self._redraw_source = None
 
+    def ready(self):
+        """Whether what is wanted is drawn (nothing wanted counts as drawn)."""
+        return self.wanted is None or (self.sky is not None and not self._busy)
+
     # -- sizes ----------------------------------------------------------------
     def device_scale(self):
         """The fractional scale where GTK has one (4.12), else the integer one."""

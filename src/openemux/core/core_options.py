@@ -23,21 +23,37 @@ from pathlib import Path
 
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.state_recovery import quarantine_state_file
+from openemux.core.systems import resolve_system_id
 
 logger = logging.getLogger(__name__)
 
 
 class CoreOption:
-    """An option the user can pick, with the values its core actually accepts."""
+    """An option the user can pick, with the values its core actually accepts.
 
-    def __init__(self, key, label_key, values, default):
+    ``consoles`` limits the option to some of the consoles its core serves,
+    for a core that runs more than one: Gambatte runs Game Boy and Game Boy
+    Color, and colorizing only means something for the first. ``None`` is
+    every console the core serves.
+
+    ``value_label_keys`` maps a value to the i18n key of what the picker shows
+    for it, for values that need translating ("disabled" -> "Off"). A value
+    with no key falls back to ``VALUE_LABELS``, then to itself.
+    """
+
+    def __init__(self, key, label_key, values, default, consoles=None, value_label_keys=None):
         self.key = key
         self.label_key = label_key
         self.values = list(values)
         self.default = default
+        self.consoles = None if consoles is None else frozenset(consoles)
+        self.value_label_keys = dict(value_label_keys or {})
 
     def is_valid(self, value):
         return value in self.values
+
+    def applies_to(self, console):
+        return self.consoles is None or resolve_system_id(console) in self.consoles
 
 
 #: Keyed on the core's filename stem, the way ``cores.config`` keys its
@@ -89,6 +105,27 @@ CORE_OPTIONS = {
             "Auto",
         ),
     ],
+    "gambatte": [
+        # Original Game Boy games only: under GBC the core already shows the
+        # game's own colors, so the option would do nothing there. Key, values
+        # and default read from the option table in the buildbot's
+        # gambatte_libretro.so, which also lists "internal" and "custom";
+        # both need a second setting (a palette list, a palette file) this
+        # catalog does not have.
+        CoreOption(
+            "gambatte_gb_colorization",
+            "core_options.gb_colors",
+            ["disabled", "auto", "GBC", "SGB"],
+            "disabled",
+            consoles=("GB",),
+            value_label_keys={
+                "disabled": "core_options.gb_colors.off",
+                "auto": "core_options.gb_colors.auto",
+                "GBC": "core_options.gb_colors.gbc",
+                "SGB": "core_options.gb_colors.sgb",
+            },
+        ),
+    ],
 }
 
 
@@ -102,8 +139,15 @@ VALUE_LABELS = {
 }
 
 
-def value_label(value):
-    """What the picker shows for a stored value."""
+def value_label(value, option=None, translate=None):
+    """What the picker shows for a stored value.
+
+    ``translate`` turns an i18n key into the user's language (the UI's
+    ``self.t``); it is needed only for an option with ``value_label_keys``.
+    """
+    key = option.value_label_keys.get(value) if option is not None else None
+    if key and translate is not None:
+        return translate(key)
     return VALUE_LABELS.get(value, value)
 
 
@@ -118,9 +162,13 @@ def core_stem(core_filename):
     return name
 
 
-def options_for_core(core_filename):
-    """The options this core exposes, or ``[]`` when it has none here."""
+def _all_options(core_filename):
     return list(CORE_OPTIONS.get(core_stem(core_filename), []))
+
+
+def options_for_core(core_filename, console):
+    """The options this core exposes for this console, or ``[]`` when none."""
+    return [option for option in _all_options(core_filename) if option.applies_to(console)]
 
 
 def option_prefix(core_filename):
@@ -129,23 +177,25 @@ def option_prefix(core_filename):
     Not the same thing as the file name: Beetle PSX HW ships as
     ``mednafen_psx_hw_libretro.so`` and names its options ``beetle_psx_hw_*``.
     The launcher recognises the core's existing options file by this prefix,
-    so it has to come from the options themselves.
+    so it has to come from the options themselves. A core with one option
+    here gets that whole key, which still finds its file: RetroArch writes
+    every option the core declares into it.
     """
-    options = options_for_core(core_filename)
+    options = _all_options(core_filename)
     if not options:
         return ""
     return os.path.commonprefix([option.key for option in options])
 
 
-def option_for_key(core_filename, key):
-    for option in options_for_core(core_filename):
+def option_for_key(core_filename, key, console):
+    for option in options_for_core(core_filename, console):
         if option.key == key:
             return option
     return None
 
 
-def sanitize(core_filename, chosen):
-    """Drop anything this core would not understand.
+def sanitize(core_filename, chosen, console):
+    """Drop anything this core would not understand, or not for this console.
 
     A value the core does not know is silently ignored by RetroArch, which
     looks exactly like the setting doing nothing -- so it never gets written.
@@ -154,9 +204,9 @@ def sanitize(core_filename, chosen):
     """
     clean = {}
     for key, value in (chosen or {}).items():
-        option = option_for_key(core_filename, key)
+        option = option_for_key(core_filename, key, console)
         if option is None:
-            logger.info("core_options: %s has no option %s", core_filename, key)
+            logger.info("core_options: %s has no option %s for %s", core_filename, key, console)
             continue
         if not option.is_valid(value):
             logger.warning("core_options: %r is not a value %s accepts", value, key)
@@ -230,11 +280,11 @@ class CoreOptionsStore:
 
     def get_for_console(self, console, core_filename):
         chosen = self.load().get(str(console), {})
-        return sanitize(core_filename, chosen)
+        return sanitize(core_filename, chosen, console)
 
     def set_for_console(self, console, core_filename, key, value):
         """Set (or with ``value=None`` clear) one option for a console."""
-        option = option_for_key(core_filename, key)
+        option = option_for_key(core_filename, key, console)
         if option is None:
             return self.get_for_console(console, core_filename)
         data = self.load()

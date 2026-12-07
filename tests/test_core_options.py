@@ -28,12 +28,12 @@ class CatalogTests(unittest.TestCase):
         # never offered nor written.
         self.assertEqual(core_options.core_stem("mednafen_psx_hw_libretro.dylib"), "mednafen_psx_hw")
         self.assertEqual(
-            core_options.options_for_core("mednafen_psx_hw_libretro.dylib"),
-            core_options.options_for_core("mednafen_psx_hw_libretro.so"),
+            core_options.options_for_core("mednafen_psx_hw_libretro.dylib", "PS"),
+            core_options.options_for_core("mednafen_psx_hw_libretro.so", "PS"),
         )
 
     def test_a_core_with_no_entry_has_no_options(self):
-        self.assertEqual(core_options.options_for_core("snes9x_libretro.so"), [])
+        self.assertEqual(core_options.options_for_core("snes9x_libretro.so", "SFC"), [])
 
     def test_every_option_default_is_one_of_its_own_values(self):
         # A default outside the list would mean the UI opens on a value the
@@ -61,21 +61,21 @@ class CatalogTests(unittest.TestCase):
 class SanitizeTests(unittest.TestCase):
     def test_a_known_value_survives(self):
         self.assertEqual(
-            core_options.sanitize(PPSSPP, {"ppsspp_internal_resolution": "960x544"}),
+            core_options.sanitize(PPSSPP, {"ppsspp_internal_resolution": "960x544"}, "PSP"),
             {"ppsspp_internal_resolution": "960x544"},
         )
 
     def test_an_option_the_core_does_not_have_is_dropped(self):
-        self.assertEqual(core_options.sanitize(PPSSPP, {"beetle_psx_hw_filter": "xBR"}), {})
+        self.assertEqual(core_options.sanitize(PPSSPP, {"beetle_psx_hw_filter": "xBR"}, "PSP"), {})
 
     def test_a_value_the_core_does_not_accept_is_dropped(self):
         self.assertEqual(
-            core_options.sanitize(PPSSPP, {"ppsspp_texture_filtering": "Trilinear"}), {}
+            core_options.sanitize(PPSSPP, {"ppsspp_texture_filtering": "Trilinear"}, "PSP"), {}
         )
 
     def test_the_default_is_not_written(self):
         self.assertEqual(
-            core_options.sanitize(BEETLE, {"beetle_psx_hw_renderer": "hardware"}), {}
+            core_options.sanitize(BEETLE, {"beetle_psx_hw_renderer": "hardware"}, "PS"), {}
         )
 
 
@@ -224,6 +224,89 @@ class WhatTheStoreRefusesTests(unittest.TestCase):
                 store.set_for_console("PS", BEETLE, "not_an_option", "x"), {}
             )
             self.assertFalse(store.config_file.exists())
+
+
+GAMBATTE = "gambatte_libretro.so"
+COLORS = "gambatte_gb_colorization"
+
+
+class GameBoyColorsTests(unittest.TestCase):
+    """Issue #1134: Gambatte's colorization, for original Game Boy games only."""
+
+    def test_game_boy_offers_the_four_verified_values(self):
+        [option] = core_options.options_for_core(GAMBATTE, "GB")
+        self.assertEqual(option.key, COLORS)
+        self.assertEqual(option.values, ["disabled", "auto", "GBC", "SGB"])
+        self.assertEqual(option.default, "disabled")
+
+    def test_game_boy_color_on_the_same_core_has_no_colors_option(self):
+        # GB and GBC both run on Gambatte; colorizing a GBC game does nothing.
+        self.assertEqual(core_options.options_for_core(GAMBATTE, "GBC"), [])
+
+    def test_the_console_is_resolved_before_it_is_compared(self):
+        self.assertEqual(
+            core_options.options_for_core(GAMBATTE, "gb"),
+            core_options.options_for_core(GAMBATTE, "GB"),
+        )
+
+    def test_another_game_boy_core_has_no_colors_option(self):
+        self.assertEqual(core_options.options_for_core("mgba_libretro.so", "GB"), [])
+
+    def test_an_option_for_every_console_applies_to_any_of_them(self):
+        [option, *_] = core_options.options_for_core(BEETLE, "PS")
+        self.assertIsNone(option.consoles)
+        self.assertTrue(option.applies_to("PS"))
+
+    def test_the_values_that_need_a_second_setting_are_refused(self):
+        # The core accepts "internal" and "custom" too, but each needs a
+        # palette list or file this catalog does not offer.
+        for value in ("internal", "custom"):
+            self.assertEqual(core_options.sanitize(GAMBATTE, {COLORS: value}, "GB"), {})
+
+    def test_a_chosen_value_is_written_for_game_boy(self):
+        self.assertEqual(core_options.sanitize(GAMBATTE, {COLORS: "GBC"}, "GB"), {COLORS: "GBC"})
+
+    def test_the_same_choice_is_dropped_for_game_boy_color(self):
+        self.assertEqual(core_options.sanitize(GAMBATTE, {COLORS: "GBC"}, "GBC"), {})
+
+    def test_the_store_refuses_the_option_for_game_boy_color(self):
+        with TemporaryDirectory() as tmp_dir:
+            store = CoreOptionsStore(Path(tmp_dir) / "core_options.config")
+            self.assertEqual(store.set_for_console("GBC", GAMBATTE, COLORS, "SGB"), {})
+            self.assertEqual(store.set_for_console("GB", GAMBATTE, COLORS, "SGB"), {COLORS: "SGB"})
+            self.assertEqual(store.get_for_console("GBC", GAMBATTE), {})
+
+    def test_the_option_prefix_still_finds_gambattes_options_file(self):
+        # One option: the prefix is the whole key, which RetroArch writes to
+        # Gambatte.opt along with every other option the core declares.
+        self.assertTrue(COLORS.startswith(core_options.option_prefix(GAMBATTE)))
+
+    def test_the_value_labels_are_translated(self):
+        [option] = core_options.options_for_core(GAMBATTE, "GB")
+        said = [core_options.value_label(v, option, lambda key: f"t:{key}") for v in option.values]
+        self.assertEqual(said, [
+            "t:core_options.gb_colors.off",
+            "t:core_options.gb_colors.auto",
+            "t:core_options.gb_colors.gbc",
+            "t:core_options.gb_colors.sgb",
+        ])
+
+    def test_without_a_translator_the_value_is_shown_as_it_is(self):
+        [option] = core_options.options_for_core(GAMBATTE, "GB")
+        self.assertEqual(core_options.value_label("GBC", option), "GBC")
+
+    def test_every_value_label_key_exists_in_every_locale(self):
+        from openemux.i18n.locales import de, en, es, fr, ja, pt_BR, ta, zh_CN
+
+        keys = {
+            key
+            for options in core_options.CORE_OPTIONS.values()
+            for option in options
+            for key in [option.label_key, *option.value_label_keys.values()]
+        }
+        for module in (de, en, es, fr, ja, pt_BR, ta, zh_CN):
+            for key in keys:
+                self.assertIn(key, module.TRANSLATIONS, f"{module.__name__}: {key}")
 
 
 if __name__ == "__main__":

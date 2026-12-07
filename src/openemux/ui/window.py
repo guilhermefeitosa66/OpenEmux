@@ -91,12 +91,14 @@ from openemux.ui.cartridge_color_dialog import open_cartridge_color_dialog
 from openemux.ui.grid import RomGrid
 from openemux.ui.game_session import GameSession
 from openemux.ui.import_flow import ImportFlow
+from openemux.ui.open_files import OpenFilesFlow
 from openemux.ui.log_panel import BugReportDialog, LogPanel
 from openemux.ui.library_achievements import LibraryAchievements
 from openemux.ui.library_metadata import LibraryMetadata
 from openemux.ui.library_pages import LibraryPages, is_mixed_scope
 from openemux.ui.retranslate import RetranslateRegistry
 from openemux.ui.scene_background import SceneBackground
+from openemux.ui.theme_crossfade import ThemeCrossfade
 from openemux.ui.console_icons import console_icon
 from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
 from openemux.ui.captures import SUBTITLE_KEYS as CAPTURE_SUBTITLE_KEYS, CaptureActions, CapturesPage
@@ -236,7 +238,12 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._scan_running = False
         # A rescan asked for while one was running, to run when it ends (#225).
         self._rescan_pending = None
+        # Steps waiting for the library to show what is on disk: run once the
+        # scans running or queued now have refreshed it (run_after_rescan).
+        self._after_rescan = []
         self.imports = ImportFlow(self)
+        # A ROM double-clicked in the file manager (OpenEmuxApplication.do_open).
+        self.open_files = OpenFilesFlow(self)
         # Callbacks that re-apply translated text, registered where each
         # widget is built -- see _translatable.
         self._retranslate = RetranslateRegistry()
@@ -314,7 +321,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._rom_context_services = RomContextMenuServices(self)
 
         self.toast_overlay = Adw.ToastOverlay()
-        self.set_content(self.toast_overlay)
+        # A theme change fades from the old look, laid over everything here.
+        fade_overlay = Gtk.Overlay(child=self.toast_overlay)
+        self.set_content(fade_overlay)
+        self.theme_fade = ThemeCrossfade(
+            fade_overlay, background_ready=lambda: self.scene_background.ready())
         #: Where toasts go while an AI agent's call runs (issue 1031); None
         #: the rest of the time. See add_toast.
         self._toast_sink = None
@@ -1287,7 +1298,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         ui = self.config_manager.get_ui_settings()
         theme = toggled_theme(theming.is_dark(), ui["theme_light"], ui["theme_dark"])
         self.config_manager.set_theme(theme)
-        theming.apply_settings(self.config_manager)
+        self.theme_fade.run(lambda: theming.apply_settings(self.config_manager))
         self._sync_theme_button()
 
     def _build_view_mode_button(self):
@@ -4153,6 +4164,32 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         Thread(target=_worker, daemon=True).start()
         return {"started": True}
 
+    def run_after_rescan(self, callback):
+        """Run ``callback`` once the library shows what is on disk.
+
+        At once when no scan is running or queued. Otherwise after the
+        refresh that ends the scan: a step that navigates or focuses a card
+        has to wait for it, because the refresh rebuilds the grids and
+        returns to the page that was showing when the scan began.
+        """
+        if self._scan_running or self._rescan_pending is not None:
+            self._after_rescan.append(callback)
+            return
+        callback()
+
+    def _drain_after_rescan(self):
+        if self._rescan_pending is not None:
+            # Another scan starts next and refreshes again: wait for that one.
+            return
+        waiting, self._after_rescan = self._after_rescan, []
+        for callback in waiting:
+            # One failing step must not drop the rest, nor stop the scan's
+            # done handler (its toasts and banners) that runs this.
+            try:
+                callback()
+            except Exception:
+                logger.exception("after-rescan step failed")
+
     def _queue_rescan(self, console, show_toast):
         """Remember a rescan that could not start, to run when this one ends.
 
@@ -4203,6 +4240,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.tasks.finish(task_id)
         self.refresh_library(preferred_view=origin_view or summary.get("console"))
         self._on_search_changed(self.search_entry)
+        self._drain_after_rescan()
         if summary.get("error"):
             self._toast(self.t("toast.scan_failed", error=summary["error"]), timeout=6)
             return False
@@ -4219,6 +4257,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.tasks.finish(task_id)
         self.refresh_library(preferred_view=origin_view)
         self._on_search_changed(self.search_entry)
+        self._drain_after_rescan()
         if self._offer_covers_after_scan:
             # The folder was just chosen: the covers are the next thing a new
             # library wants, and nothing used to suggest them (issue 909).
