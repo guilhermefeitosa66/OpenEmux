@@ -25099,3 +25099,75 @@ fixes it.
   key again brings both back from the cache, without signing in again.
 - **Check:** human only; `AchievementsSyncTest` (the library asks nothing without a key) in
   openemux-android.
+
+### RT-1770 — A game's play status is set, changed and cleared on Android's Personal tab
+- **Area:** Android — Game details
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with at least one game in the library.
+- **Steps:**
+  1. Open a game → "Personal". Under "Status", tap "Playing".
+  2. Tap "Beaten".
+  3. Tap "No status".
+- **Expected:** 1: "Playing" is checked, and back in the library the game's tile shows a play mark in
+  its top-right corner. 2: "Beaten" is checked and the mark is a check. 3: nothing is checked, the
+  "No status" row is gone, and the tile has no mark.
+- **Check:** `PlayStatusTest`, `LibraryStatusTest` (openemux-android).
+
+### RT-1771 — A play status is set for several games from the Android library
+- **Area:** Android — Library
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with at least three games; a gamepad for step 3.
+- **Steps:**
+  1. Long-press a game, tap two more, then the trophy button "Set status" in the selection bar.
+  2. Pick "Want to play".
+  3. With the gamepad, focus another game, press Y, choose "Status", then "Dropped".
+- **Expected:** 1: a "Status" sheet for "3 games". 2: the sheet closes, the selection stays, and the
+  three games are Want to play (no mark on the tile; their Personal tab shows it checked). 3: the
+  options sheet's "Status" row said "No status"; afterwards the game's tile shows a muted ✕ mark and
+  its "Status" row says "Dropped".
+- **Check:** `LibraryStatusTest` (openemux-android).
+
+### RT-1772 — The Android library sorts by play status and filters by "Playing"
+- **Area:** Android — Library
+- **Mode:** MANUAL
+- **Preconditions:** Games with the statuses Playing, Want to play, Beaten, Completed, Mastered and
+  Dropped, and one with none.
+- **Steps:**
+  1. Sort → "Play status".
+  2. Tap the "Playing" chip.
+  3. Switch to the Table view.
+- **Expected:** 1: Playing first, then Want to play, no status, Beaten, Completed, Mastered,
+  Dropped, A–Z within each; the heading reads "By play status". 2: only the Playing game, and the
+  chip's count matches. 3: each row shows its status mark before the favorite star, and TalkBack
+  reads the status after the row's other details.
+- **Check:** `LibraryFiltersTest` (openemux-android).
+
+### RT-1773 — RetroAchievements awards fill in the Android play status, never over the player's own
+- **Area:** Android — Achievements
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements with a Web API key; a game in the library whose
+  set the account has beaten (or completed / mastered) on RetroAchievements, with no status.
+- **Steps:**
+  1. Tap "Refresh achievements" (or play and close any game), then open the game → "Personal".
+  2. Set its status by hand to "Playing". Refresh achievements again.
+  3. Tap "Use it" next to "RetroAchievements says …".
+  4. Remove the Web API key in Settings and go back to the game.
+- **Expected:** 1: the status is Beaten (beaten award), Completed (every achievement, casual) or
+  Mastered (hardcore), set by itself. 2: it stays "Playing"; under the statuses: "RetroAchievements
+  says Beaten." with "Use it". 3: the award's status is checked and the line is gone. 4: statuses
+  still show and can be changed; no offer line.
+- **Check:** `PlayStatusTest`, `LibraryStatusTest`, `AchievementsSyncTest`, `AchievementsCacheTest`,
+  `RaWebApiTest` (openemux-android).
+
+### RT-1774 — An Android play status survives a backup and travels with Share nearby
+- **Area:** Android — Data
+- **Mode:** MANUAL
+- **Preconditions:** A game with the status Completed; a second phone (or the desktop) for step 3.
+- **Steps:**
+  1. Settings → "Back up and restore": back up with the settings included; clear the game's status;
+     restore that backup.
+  2. Open the game → "Personal".
+  3. Share the game nearby to a device that has it with no status, then to one where it is "Dropped".
+- **Expected:** 2: "Completed" is checked again. 3: the first device shows Completed; the second keeps
+  Dropped (a received status only fills an empty one).
+- **Check:** `GameInfoTest` (openemux-android): `fillEmpty` keeps the receiver's status.
