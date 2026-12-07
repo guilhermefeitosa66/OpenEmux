@@ -145,6 +145,22 @@ class JoinDialogTests(unittest.TestCase):
         dialog.code_row.set_text("")
         self.assertEqual(dialog.code_row.get_text(), "")
 
+    def test_typing_key_by_key_keeps_the_cursor_at_the_end(self):
+        # Key presses go through GtkText's enter_text, which puts the cursor
+        # back after the typed character once "changed" returns: with the
+        # dash added, that would be before the last one ("K7P-QX4").
+        from gi.repository import GLib as RealGLib
+
+        dialog = self._dialog("192.168.1.20")
+        text = dialog.code_row.get_delegate()
+        context = RealGLib.MainContext.default()
+        for key in "k7p4qx":
+            text.emit("insert-at-cursor", key)
+            while context.pending():
+                context.iteration(False)
+        self.assertEqual(dialog.code_row.get_text(), "K7P-4QX")
+        self.assertEqual(dialog.values()[1], "K7P4QX")
+
     def test_the_mask_does_not_run_inside_itself(self):
         dialog = self._dialog()
         dialog._masking = True
