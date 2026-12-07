@@ -22880,3 +22880,47 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `AffectedTests`, `WiringTests`), `tests/test_run_shard.py` (`FastIoTests`, `MainTests`),
   `tests/test_atomic_write.py` (`TheWriteReachesTheDiskTests`), `tests/test_ci_workflows.py`
   (`test_the_linux_suite_runs_sharded_under_coverage`).
+
+## Image files decoded by the app (issue 1098)
+
+### RT-1440 — WebP, GIF and extensionless covers show in Game details → Artwork
+- **Area:** Library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a game whose cover is a `.webp` file (put one at
+  `covers/<CONSOLE>/<title>.webp`, or pick a result in the artwork manager's search); a second game
+  with a PNG cover. Best on GTK 4.24 or newer, where GTK's own file loader shows such files as an
+  empty picture.
+- **Steps:**
+  1. Open "Game details…" for the WebP game and pick the "Artwork" tab.
+  2. Do the same for the PNG game, and for a game with no cover.
+  3. On a cartridge console, look at the cartridge preview on the same tab; on the "Summary" tab,
+     at the save-state thumbnails; open the welcome screen, an achievements section with badges
+     and the theme editor's "Library image" row with a WebP picked.
+- **Expected:** 1: the "Cover" row shows the cover's thumbnail beside it, never an empty space.
+  2: the PNG cover shows as before; with no cover there is no thumbnail frame at all. 3: every
+  picture shows its image. The app decodes each image file itself (`Gdk.Texture`, with gdk-pixbuf
+  as the fallback) instead of handing GTK the file name, so the format GTK guesses from the name
+  no longer matters.
+- **Check:** suite files `tests/test_image_files.py`, `tests/test_game_details.py`
+  (`test_a_webp_cover_shows_as_a_decoded_thumbnail`,
+  `test_the_cover_group_says_where_the_cover_came_from`, `test_the_preview_renders_the_staged_color`,
+  `test_each_state_gets_a_row_and_load_launches_into_it`), `tests/test_theme_editor_rows.py`
+  (`test_a_picked_image_is_staged_shown_and_saved`), `tests/test_welcome_assistant.py`
+  (`test_an_image_that_is_there_is_drawn`), `tests/test_achievements_ui.py`
+  (`test_the_section_is_compact`).
+
+### RT-1441 — Saving in the artwork manager updates an open Game details
+- **Area:** Library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a game with a cover; an internet connection for the search.
+- **Steps:**
+  1. Open "Game details…" for the game, "Artwork" tab, and open the artwork manager from the
+     "Cover" group.
+  2. Pick a different cover in the search and save it ("Done").
+  3. Look at Game details, without closing it, then at its "Summary" tab.
+- **Expected:** the "Cover" row's thumbnail is the new cover and its subtitle reads "Chosen by
+  you"; the 3D box on "Summary" is drawn from the new cover too. Before, the dialog kept the old
+  art until it was reopened. A Game details open on another game is left as it was.
+- **Check:** suite files `tests/test_window.py`
+  (`test_one_rom_artwork_refresh_reaches_its_open_game_details`), `tests/test_game_details.py`
+  (`test_refresh_artwork_reads_the_art_again_unless_closed`).

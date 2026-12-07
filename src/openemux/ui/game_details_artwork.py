@@ -23,6 +23,7 @@ from gi.repository import Adw, GLib, Gtk
 from openemux.core import artwork_sources, cartridge_colors, cartridge_render
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art
+from openemux.ui.image_files import set_picture_file
 from openemux.ui.swatch_combo import use_swatches
 
 logger = logging.getLogger(__name__)
@@ -269,10 +270,7 @@ class GameDetailsArtwork:
     def _show_preview(self, generation, path):
         if self._closed or generation != self._preview_generation:
             return False
-        if path is not None:
-            self.cartridge_preview.set_filename(str(path))
-        else:
-            self.cartridge_preview.set_paintable(None)
+        set_picture_file(self.cartridge_preview, path)
         return False
 
     # ----- what is on disk ----------------------------------------------------
@@ -286,10 +284,7 @@ class GameDetailsArtwork:
         """Read the art again: the source lines, the thumbnail, the remove rows."""
         text, path = self._source_text(COVER_ART)
         self.cover_row.set_subtitle(text)
-        if path is not None:
-            self.cover_thumb.set_filename(str(path))
-        else:
-            self.cover_thumb.set_paintable(None)
+        set_picture_file(self.cover_thumb, path)
         # No cover, no empty frame beside the row.
         self.cover_thumb.set_visible(path is not None)
         self.cover_rows["remove"].set_visible(path is not None)
@@ -299,10 +294,16 @@ class GameDetailsArtwork:
             self.label_rows["remove"].set_visible(path is not None)
             self._schedule_preview()
 
-    def _on_artwork_changed(self, *_args):
+    def refresh_artwork(self):
+        """The art changed on disk: read it again, the Summary's box too."""
         if self._closed:
             return
         self._sync_artwork()
         self.refresh_box()
+
+    def _on_artwork_changed(self, *_args):
+        if self._closed:
+            return
+        self.refresh_artwork()
         for grid in self.win.pages.grids():
             grid.refresh_rom_artwork(self.rom)
