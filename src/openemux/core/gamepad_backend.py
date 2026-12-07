@@ -16,7 +16,7 @@ ignored with a warning rather than leaving the app with no gamepad at all.
 import logging
 import os
 
-from openemux.core.platform import IS_WINDOWS
+from openemux.core.platform import IS_MACOS, IS_WINDOWS
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +37,8 @@ def backend_name(environ=None):
             "%s=%r is not a known backend; using the platform default",
             BACKEND_ENV, override,
         )
-    return SDL2 if IS_WINDOWS else EVDEV
+    # evdev is a Linux kernel interface; macOS reads pads through SDL2 too.
+    return SDL2 if IS_WINDOWS or IS_MACOS else EVDEV
 
 
 def _sdl():

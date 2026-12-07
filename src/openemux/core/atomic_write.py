@@ -17,9 +17,19 @@ interrupted write leaves the previous file untouched.
 import logging
 import os
 import tempfile
+import time
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
+
+#: Windows refuses ``os.replace`` over a file another handle has open -- a
+#: reader of the same config, an antivirus or an indexer scanning it -- with
+#: ``PermissionError``. The handle goes away within moments, so the rename is
+#: tried again for a short while rather than losing the save (issue 1092).
+#: Elsewhere a denied rename is a real permission problem and fails at once.
+_RETRY_DENIED_REPLACE = os.name == "nt"
+_REPLACE_ATTEMPTS = 10
+_REPLACE_RETRY_DELAY = 0.05
 
 #: What a file gets when it does not exist yet. Matches what ``open(path,
 #: "w")`` produced before -- ``tempfile.mkstemp`` opens owner-only, and a
@@ -96,7 +106,7 @@ def _stage(path, write_body, open_mode, encoding, mode, errors=None, durable=Tru
             # power loss leaves an intact name over an empty file.
             handle.flush()
             if durable:
-                os.fsync(handle.fileno())
+                _fsync(handle.fileno())
         os.chmod(tmp_path, mode)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
@@ -135,7 +145,7 @@ class StagedFile:
         """
         try:
             if replace:
-                os.replace(self.tmp_path, self.path)
+                _replace(self.tmp_path, self.path)
             else:
                 self._commit_new()
         except BaseException:
@@ -163,6 +173,19 @@ class StagedFile:
         if not self.done:
             self.tmp_path.unlink(missing_ok=True)
             self.done = True
+
+
+def _replace(source, target):
+    """``os.replace``, waiting out a handle Windows says is still open."""
+    attempts = _REPLACE_ATTEMPTS if _RETRY_DENIED_REPLACE else 1
+    for attempt in range(attempts):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(_REPLACE_RETRY_DELAY)
 
 
 def stage_stream(path, source, chunk_size=1024 * 1024, mode=None, on_chunk=None):
@@ -211,6 +234,17 @@ def atomic_write_lines(path, lines, encoding="utf-8", errors=None):
     return atomic_write_text(path, body, encoding=encoding, errors=errors)
 
 
+def _fsync(fd):
+    """``os.fsync``, behind a name of its own.
+
+    The test run replaces it with a no-op (``tests/fast_io.py``, issue 1094):
+    a window test writes one playlist per console, and their fsyncs were most
+    of its time. Durability is still tested where it is the subject -- those
+    tests put this back.
+    """
+    os.fsync(fd)
+
+
 def _existing_mode(path):
     try:
         return os.stat(path).st_mode & 0o777
@@ -231,7 +265,7 @@ def _fsync_directory(directory):
     except OSError:
         return
     try:
-        os.fsync(dir_fd)
+        _fsync(dir_fd)
     except OSError as exc:  # pragma: no cover - filesystem dependent
         logger.debug("atomic write: directory not synced: %s (%s)", directory, exc)
     finally:

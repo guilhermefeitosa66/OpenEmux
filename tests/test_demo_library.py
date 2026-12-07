@@ -639,7 +639,8 @@ class MainTest(unittest.TestCase):
         with mock.patch("openemux.core.config.ConfigManager", return_value=config):
             output = self._run(str(roms), "--configure")
         self.assertIn("roms_path set in", output)
-        self.assertEqual(config.get_roms_path(), roms)
+        # resolve(): on macOS the temp dir sits behind the /var -> /private/var link.
+        self.assertEqual(Path(config.get_roms_path()).resolve(), roms.resolve())
 
     def test_wall_and_configure_are_exclusive(self):
         with TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()):

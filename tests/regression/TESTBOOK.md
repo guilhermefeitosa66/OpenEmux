@@ -30,12 +30,14 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `AUTO-UI`/`AUTO-PROBE` scenarios are **self-restoring** (toggle and toggle back, edit a copy,
   backup-then-restore) and the scenario must spell out the restore step.
 - **Where `AUTO-UI` runs: the devbox, not the developer's screen.** `make devbox-up` creates the
-  container (`devbox/`), `make devbox-app` starts the app on its own X server from this checkout,
+  runner's own container (`devbox/`; one per agent, issue 1089), `make devbox-app` starts the app
+  on its own X server from this checkout,
   `make devbox-xdo CMD='...'` drives it, `make devbox-shot OUT=... WIN=1` captures it and
   `make devbox-res RES=520x900` resizes it. The container has a `$HOME` of its own, so no scenario
   can reach the real config or library, and the app's log is readable from the host at
-  `~/.local/share/openemux-devbox/home/.devbox/app.log`. Run `make devbox-verify` before a batch:
-  it says whether the box can run the app at all. Driving the app on the host display (`make run`)
+  `$DEVBOX_HOME/.devbox/app.log` (`eval "$(./devbox/devbox.sh where)"` sets `DEVBOX_HOME`). Run
+  `make devbox-verify` before a batch: it says whether the box can run the app at all, and
+  `make devbox-down` after it, to remove the box. Driving the app on the host display (`make run`)
   is for when the *developer* is the one watching — it takes the mouse and the keyboard for as
   long as the run lasts (issue #345).
 - **`AUTO-UI` on Wayland too.** The same devbox has a headless Wayland session (mutter, issue 994):
@@ -247,8 +249,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person: right-click a game with no core installed for its console, outside
   cartridge view and outside a collection; then again with a core installed, in cartridge view, and
   from inside a collection.
-- **Expected:** "Core" is absent when nothing is installed, "Cartridge color" never (since issue
-  1082 it lives in the details' "Artwork" tab), "Remove from collection" only while viewing
+- **Expected:** "Core" is absent when nothing is installed, "Cartridge color" only in cartridge
+  view and for a console with two or more shells (issue 1082 took it out, issue 1087 brought it
+  back; it is also in the details' "Artwork" tab), "Remove from collection" only while viewing
   one — and in every submenu the check mark sits on the option actually in force. `ui/rom_context.py`
   had no test file and sat at 10%, and its load-state submenu indexed `rom["console"]` directly
   where every sibling guarded it, so a ROM entry missing that key raised `KeyError` out of the
@@ -412,7 +415,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   is recorded as owed (`setup.bootstrap.deferred_assets: pending`) and the banner's "Downloading
   cores" sweep fetches it: the curated cores first, then the core info, then the other cores a
   picker lists, then the shader pack the video driver reads (`shaders_glsl` for Linux's `gl`,
-  `shaders_slang` for Windows' `d3d11`) and the other one. A game launched before its core arrived
+  `shaders_slang` for Windows' `d3d11`) and the other one, then RetroArch's fonts and icons on Linux
+  (RT-1460). A game launched before its core arrived
   fetches that console's core on the spot ("Preparing Super Nintendo… (1/2)" on the banner, Stop
   cancels it) and then starts. Inside Flatpak, or with the updater off, nothing is owed. Cores that
   later go missing from disk are restored at start-up without re-running the first boot (RT-370).
@@ -422,6 +426,70 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `tests/test_systems.py` (`TheCuratedCoreSetTests`), `tests/test_retroarch_buildbot_updater.py`
   (`ASweepOverPartOfTheListingTests`, `WhichShaderPackTheDriverReadsTests`,
   `OneShaderPackOfTwoTests`).
+
+### RT-1460 — A new install downloads RetroArch's fonts and icons with the cores
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** Linux, not Flatpak. A **throwaway** `HOME` that has just finished a first boot
+  with network (`devbox-app start --first-boot`).
+- **Steps:**
+  1. Wait for the "Downloading the remaining cores" banner to go away.
+  2. List `~/.openemux/runtime/retroarch_assets` and `~/.openemux/runtime/buildbot_cache`.
+- **Expected:** The background sweep fetched RetroArch's `assets.zip` after the shader packs
+  (issue 1108) and kept only the part the notifications and menus read: `ozone/`,
+  `xmb/monochrome/`, `glui/`, the fonts at the top of `pkg/` and `COPYING` (about 20 MiB; no other
+  XMB theme, no `sounds/`). `ozone/regular.ttf`, `ozone/bold.ttf` and
+  `xmb/monochrome/png/menu_check.png` exist; `buildbot_cache` holds no `assets.zip` and there is no
+  `retroarch_assets.part` folder. If the download fails, the sweep stays owed and the retry banner
+  appears, as for the cores; Cancel on the banner stops the download within a moment. On Windows
+  nothing is downloaded (the bundled RetroArch ships its own `assets/`), nor inside Flatpak (the
+  RetroArch Flatpak ships its own), nor where no RetroArch is vendored (the ARM packages use the
+  distribution's, which has its own).
+- **Check:** `ls "$DEVBOX_HOME/.openemux/runtime/retroarch_assets"` prints `COPYING glui ozone pkg xmb`
+  and `ls "$DEVBOX_HOME/.openemux/runtime/retroarch_assets/xmb"` prints `monochrome`; suite files
+  `tests/test_retroarch_buildbot_updater.py` (`TheMenuAssetsTests`), `tests/test_first_boot.py`
+  (`RetroArchsMenuAssetsTests`).
+
+### RT-1461 — An install from before gets RetroArch's fonts and icons at the next start
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** Linux, not Flatpak, network. An install whose first boot is done
+  (`setup.bootstrap.deferred_assets: done`) and with no `~/.openemux/runtime/retroarch_assets`
+  (delete it to simulate an install from before issue 1108).
+- **Steps:**
+  1. Start OpenEmux and read the pill/banner at the top.
+  2. Wait for it to go away, then restart OpenEmux.
+- **Expected:** Step 1 shows "Downloading RetroArch's fonts and icons" with a "Cancel" button; the
+  library is usable meanwhile, and no core is downloaded again. Afterwards the folder exists as in
+  RT-1460. Step 2 starts no download at all. Offline, the start-up fetch fails quietly: no banner,
+  the library opens as usual, and it is tried again at the next start. With the updater off
+  nothing is fetched.
+- **Check:** screenshot of step 1; `ls "$DEVBOX_HOME/.openemux/runtime/retroarch_assets/ozone/regular.ttf"`
+  succeeds after step 2; suite files `tests/test_window.py` (`TheDeferredAssetDownloadTests`),
+  `tests/test_first_boot.py` (`RetroArchsMenuAssetsTests`).
+- **Restore:** none (the folder is OpenEmux's own).
+
+### RT-1462 — In-game notifications and RetroArch's menu use sharp fonts, in proportion to the window
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** Linux, not Flatpak, RetroArch's fonts and icons downloaded (RT-1460), a real
+  game in the library. RetroAchievements logged in for step 4 (optional).
+- **Steps:**
+  1. Launch the game windowed.
+  2. Save a state from the in-game bar and look at the notification.
+  3. Open RetroArch's menu from the in-game bar (or F1) and look at the text and icons; close it.
+  4. With RetroAchievements on, look at the "logged in" popup at the start, or unlock an
+     achievement.
+  5. Repeat steps 2–4 in fullscreen.
+- **Expected:** The notifications, the achievement popup and RetroArch's menu are drawn with smooth
+  (anti-aliased) fonts and icons, never the blocky bitmap font (issue 1108), and their size follows
+  the window: smaller in a small window, larger in fullscreen, never covering most of the game. The
+  latest `~/.openemux/runtime/runtime_*.cfg` has `assets_directory` pointing at
+  `~/.openemux/runtime/retroarch_assets`; the user's own `~/.config/retroarch/retroarch.cfg` is
+  not changed. With a RetroArch of the user's own (`runtime.retroarch.binary`, a distribution
+  package, the RetroArch Flatpak) no `assets_directory` is written: it keeps its own assets.
+- **Check:** human only (the look); `grep assets_directory "$(ls -t ~/.openemux/runtime/runtime_*.cfg | head -1)"`
+  prints the folder; suite file `tests/test_retroarch_launcher.py` (`RetroArchsAssetsTests`).
 
 ### RT-317 — The remaining cores arrive in the background, and the pickers see them
 - **Area:** Startup
@@ -1004,10 +1072,12 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Library
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none.
-- **Steps:** As a QA person: rename a ROM (`F2`) that has save states, a battery save and a cover;
-  reopen "Load state" and the cover.
-- **Expected:** States, battery saves and artwork follow the new name (issue #134).
-- **Check:** suite files `tests/test_save_states.py`, `tests/test_rom_importer.py`.
+- **Steps:** As a QA person: rename a ROM (`F2`) that has save states, a battery save, a screenshot
+  and a cover; reopen "Load state", the cover and the game's "Screenshots" in "Game details".
+- **Expected:** States, battery saves, screenshots and artwork follow the new name (issues #134,
+  1133).
+- **Check:** suite files `tests/test_save_states.py`, `tests/test_rom_importer.py`,
+  `tests/test_rom_actions.py` (`test_screenshots_follow_the_rename`), `tests/test_screenshots.py`.
 
 ### RT-014 — Loading a playlist never reads the ROM files
 - **Area:** Library
@@ -1841,7 +1911,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   3. Click "Settings" on the second toast.
 - **Expected:** The usual "Cover sync done" toast, then "ScreenScraper refused the request.
   Some artwork was not fetched. Check your ScreenScraper account." with a "Settings" button
-  that opens Settings on the "Library" page, where the ScreenScraper account is. A daily-quota
+  that opens Settings on the "Accounts" page, at "ScreenScraper Account", with the focus in
+  "ScreenScraper username". A daily-quota
   answer (`430`) says "ScreenScraper daily quota reached…" and a connection error says
   "ScreenScraper could not be reached…". A sync where ScreenScraper only answered or said "not
   found" shows no second toast, and neither does a cancelled sync.
@@ -2191,7 +2262,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Covers
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none.
-- **Steps:** As a QA person: on a fresh install, open "Preferences" and find "Artwork Providers".
+- **Steps:** As a QA person: on a fresh install, open "Settings" → "Library" and find "Artwork".
 - **Expected:** The list reads "libretro thumbnails", "ScreenScraper", "OpenEmux mirror", all
   three switched on. ScreenScraper used to come up off: a new config has no provider list, so it
   took the migration meant for pre-1.9 configs, whose old `cover_source` default meant
@@ -2270,88 +2341,6 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   EOF
   ```
 - **Restore:** none — the probe works entirely inside `$SCRATCH`.
-
-### RT-365 — The artwork manager opens on the current cover and says where it came from
-- **Area:** Covers & artwork
-- **Mode:** AUTO-UI
-- **Preconditions:** The devbox app running on its synthetic library (`make devbox-app`). A PNG
-  copied by hand to `~/games/roms/MD/covers/Sonic the Hedgehog (USA, Europe).png` inside the
-  devbox home (`~/.local/share/openemux-devbox/home/` from the host), then
-  `make devbox-app ACTION=restart`.
-- **Steps:**
-  1. Open "Mega Drive", right-click "Sonic the Hedgehog" ▸ "Game details…" ▸ "Artwork" and
-     choose "Manage cover…".
-  2. Capture the window (`make devbox-shot OUT=$SCRATCH/RT-365.png WIN=1`).
-- **Expected:** The window opens on the "Current" tab (not on "Cover"). The "Cover" section shows
-  the PNG whole, titled "Local file" with a "Local" pill; the details read
-  `PNG · <width> × <height> · Found in the library folder`; the buttons are "Pick Another Match…",
-  "Replace From File…" and "Adjust…", and below a separator "Reset to Synced Cover". "Save" in the
-  footer is greyed out.
-- **Check:** The screenshot shows all of the above; the app log has no `Traceback`.
-- **Restore:** Delete the copied PNG (it lives in the throwaway devbox home).
-
-### RT-366 — Adjusting the current cover saves it as chosen by you
-- **Area:** Covers & artwork
-- **Mode:** AUTO-UI
-- **Preconditions:** RT-365's state (a hand-copied cover, the manager open on "Current").
-- **Steps:**
-  1. Press "Adjust…". The "Import" tab opens with the cover loaded and "Save as" on "Cover".
-  2. Press "Rotate right", then "Done".
-  3. On the same game's details ▸ "Artwork", "Manage cover…" again, and capture the window.
-- **Expected:** The card in the grid shows the rotated cover. The reopened "Current" tab says
-  "Chosen by you" with a "Manual" pill and `Saved <today's date>`.
-- **Check:** The screenshot shows it, and
-  `~/games/roms/MD/covers/.openemux-sources.json` (devbox home) holds an entry for
-  `Sonic the Hedgehog (USA, Europe)` with `"source": "manual"` and `"origin": "adjusted"`.
-- **Restore:** Delete the cover and `.openemux-sources.json` from the devbox home.
-
-### RT-367 — Reset to the synced cover replaces a chosen cover
-- **Area:** Covers & artwork
-- **Mode:** MANUAL
-- **Preconditions:** Network access; a well-known game whose cover the sync finds, with a cover
-  chosen by hand ("Choose cover image" in its details' "Artwork" tab).
-- **Steps:**
-  1. "Manage cover…" → "Reset to Synced Cover" → "Cancel".
-  2. "Reset to Synced Cover" again → "Reset".
-  3. Repeat with the network off on another game with a chosen cover.
-- **Expected:** "Cancel" changes nothing. "Reset" turns the button into "Syncing…" until the sync
-  ends, then the section shows the synced cover, "Synced" with an "Automatic" pill, and the reset
-  row is gone. Offline, the toast "No synced artwork was found for <name>. The current one stays."
-  appears inside the artwork manager, not on the library window under it, and the chosen cover is
-  still there. The toast used to go to the main window, where the manager hid it (issue #510, QA
-  round 1).
-- **Check:** human only; suite file `tests/test_artwork_manager.py`
-  (`test_a_sync_that_found_nothing_says_the_cover_stays`, `test_a_toast_shows_on_the_manager_not_under_it`).
-
-### RT-368 — A game without art offers sync, search and import
-- **Area:** Covers & artwork
-- **Mode:** AUTO-UI
-- **Preconditions:** The devbox app running on its synthetic library (no covers).
-- **Steps:**
-  1. Open "Game Boy", right-click any game ▸ "Game details…" ▸ "Artwork" and choose "Manage
-     label…".
-  2. Capture the window.
-  3. Press "Search Labels…".
-- **Expected:** "Current" shows two sections, "Cover" and "Label", each with "No cover yet" /
-  "No label yet", a "Missing" pill, and the buttons "Sync Now", "Search Covers…" (or
-  "Search Labels…") and "Import From File…"; keyboard focus is on the Label section's "Sync Now".
-  "Search Labels…" switches to the "Label" tab with a by-name search running. On a console with
-  no cartridge frame ("Sony PlayStation") only the "Cover" section exists.
-- **Check:** The screenshots show it; the app log has no `Traceback`.
-
-### RT-369 — The artwork manager works in a narrow window
-- **Area:** Covers & artwork
-- **Mode:** AUTO-UI
-- **Preconditions:** The devbox app running.
-- **Steps:**
-  1. `make devbox-res RES=520x900`.
-  2. Open "Manage cover…" (a game's details ▸ "Artwork") and maximise the manager window.
-  3. Capture it.
-- **Expected:** The tabs sit at the bottom of the window above "Cancel"/"Done", the header shows
-  the window title, the section stacks the preview above its text, and the buttons take the full
-  width. Nothing is cut off and there is no horizontal scroll.
-- **Check:** The screenshot shows it.
-- **Restore:** `make devbox-res RES=1600x1000` (or the resolution the devbox had before).
 
 ## Launch & runtime
 
@@ -2924,7 +2913,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** MANUAL
 - **Preconditions:** A RetroAchievements account, and a game that has achievements.
 - **Steps:**
-  1. Open "Settings" → "System" → "RetroAchievements", sign in, and confirm the group now says
+  1. Open "Settings" → "Accounts" → "RetroAchievements", sign in, and confirm the group now says
      "Signed in as …".
   2. Launch the game and play until an achievement would unlock.
   3. Read the newest `runtime_*.cfg` in `~/.openemux/runtime/` and `~/.openemux/cheevos.config`.
@@ -2966,7 +2955,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `appimage=None`) and About shows the packaged version — not whatever a `~/.local/bin/openemux`
   symlink points at. The packaged desktop entry must not resolve `Exec` through `PATH`.
 - **Check:** `grep '^Exec=' /usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop`
-  prints exactly `Exec=/usr/bin/openemux`; the build scripts assert the same at package time.
+  prints exactly `Exec=/usr/bin/openemux %U` (the `%U` hands opened ROMs to the app); the build
+  scripts assert the same at package time.
 
 ### RT-205 — The AppImage runtime asks the host for no library
 - **Area:** Packaging
@@ -3751,14 +3741,13 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Packaging
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none (reads the packaging inputs).
-- **Steps:** As a QA person: right-click a ROM in the file manager and look at "Open With".
-- **Expected:** OpenEmux is not offered, and neither native package pulls `shared-mime-info` to
-  make that so. The entry has no `MimeType=` and no `%f`/`%U` field code — the app cannot open a
-  ROM handed to it — yet both packages declared `shared-mime-info` as a hard dependency and both
-  ran `update-desktop-database`, whose whole purpose is rebuilding the MIME association cache
-  (issue #256). GTK needs the shared MIME database at runtime and already depends on it on both
-  distributions, so dropping the explicit declaration changes nothing for the user. The AppImage
-  still bundles it: `XDG_DATA_DIRS` leads into the AppDir, so GTK looks for the database there.
+- **Steps:** As a QA person: right-click a `.sfc` ROM in the file manager and look at "Open With".
+- **Expected:** OpenEmux is offered, and both native packages declare `shared-mime-info`, the
+  database that makes it so. The `MimeType=` line, the `%U` field code and the dependency go
+  together: the packages once declared the dependency while the entry had no `MimeType=` for it to
+  index (issue #256), and it came back only with the ROM types OpenEmux opens from the file manager
+  (RT-1532). The AppImage bundles it either way: `XDG_DATA_DIRS` leads into the AppDir, so GTK looks
+  for the database there.
 - **Check:**
   ```bash
   PYTHONPATH=src .venv/bin/python - <<'EOF'
@@ -4424,6 +4413,62 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Restore:** `flatpak override --user --reset io.github.guilhermefeitosa66.OpenEmux` after a real
   run.
 
+### RT-1504 — The rewind hotkey rewinds the game
+- **Area:** Input
+- **Mode:** MANUAL
+- **Preconditions:** a Game Boy Advance, SNES or Mega Drive game in the library; RetroAchievements
+  hardcore off; the keyboard profile's "Rewind" still on its default `W`.
+- **Steps:**
+  1. Start the game and play for about ten seconds.
+  2. Hold `W`, then let go.
+  3. Turn on RetroAchievements hardcore in "Preferences", start the same game again and hold `W`.
+  4. Start a Nintendo 64, PlayStation, Saturn, GameCube, PSP or DS game and hold `W`.
+- **Expected:** In step 2 the game runs backwards while `W` is held and carries on from there when
+  it is let go. In step 3 nothing rewinds (hardcore forbids it). In step 4 nothing rewinds either,
+  unless rewind was turned on in RetroArch's own settings: OpenEmux leaves it off on those consoles,
+  where saving a state every frame costs frames. `F10` still restarts the game.
+- **Check:** human only; the launch config is covered by `tests/test_retroarch_launcher.py`
+  (`RewindAtLaunchTests`).
+- **Restore:** turn RetroAchievements hardcore back off if it was off before.
+
+### RT-1450 — The keyboard restarts the game on F10, not R
+- **Area:** Input
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Preferences" → "Input", pick any console and "Keyboard", and press "Reset defaults".
+  2. Look at "Restart game".
+- **Expected:** "Restart game" is `F10`, and no other keyboard action uses `F10`. Launched, the game
+  gets `input_reset = "f10"` (issue 1106: `R` sat among the shoulder keys `E`, `D` and `Q`, and
+  RetroArch restarts at once, with no confirmation).
+- **Check:** suite file `tests/test_input_actions.py` (`ResetGameHotkeyTests.test_the_keyboard_default_is_f10`,
+  `KeyboardDefaultsTests`).
+
+### RT-1451 — An existing profile moves from R to F10, and a chosen key stays
+- **Area:** Input
+- **Mode:** AUTO-SUITE
+- **Preconditions:** keyboard input profiles saved by a version before profile version 6.
+- **Steps:**
+  1. Have three consoles whose keyboard "Restart game" is `R` on one, `Backspace` on another and
+     released (no key) on the third; on a fourth, `R` for "Restart game" and `F10` for "Mute".
+  2. Start the new version and open "Preferences" → "Input" for each.
+  3. On the first console, set "Restart game" back to `R` and restart the app.
+- **Expected:** Step 2: the first console shows `F10`; `Backspace` and the released binding stay as
+  they were; the fourth keeps `R` (taking `F10` would make one key do two things). Step 3: `R`
+  stays: the change happens once. Pads are never touched.
+- **Check:** suite file `tests/test_input_profiles.py` (`V6KeyboardDefaultsMigrationTests`).
+
+### RT-1452 — In game, F10 restarts and R does nothing
+- **Area:** Input
+- **Mode:** MANUAL
+- **Preconditions:** a working core and ROM; the console's keyboard profile on its defaults.
+- **Steps:**
+  1. Launch the game with the keyboard and play until something changed on screen.
+  2. Press `R`.
+  3. Press `F10`.
+- **Expected:** Step 2 does nothing. Step 3 restarts the game at once.
+- **Check:** human only.
+
 ## Shaders
 
 ### RT-080 — Shader selection round-trips through the store
@@ -4476,6 +4521,41 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite files `tests/test_core_options.py`, `tests/test_retroarch_launcher.py`; the
   human confirms the picture.
 - **Restore:** Put the option back to its first value, which removes it from the store.
+
+### RT-1530 — "Colors" appears under Game Boy with Gambatte, and nowhere else
+- **Area:** Shaders
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running (`make devbox-app`), "Game Boy" and "Game Boy Color"
+  both on their default core, Gambatte.
+- **Steps:**
+  1. Open "Settings" → "Cores" and look at the "Advanced" group.
+  2. Open the "Colors" row under "GB — Game Boy" and look at its choices.
+  3. In "Cores per Console", pick mGBA for "Game Boy" and look at "Advanced" again.
+- **Expected:** Step 1: "Advanced" has a "Colors" row for "GB — Game Boy" with "Off" selected, and
+  no "Colors" row for "GBC — Game Boy Color". Step 2: the choices are "Off", "Automatic",
+  "Game Boy Color" and "Super Game Boy", in the app's language. Step 3: the "Colors" row is gone
+  (issue #1134).
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_core_options.py`
+  (`GameBoyColorsTests`), `tests/test_preferences.py` (`TheGameBoyColorsRowTests`).
+- **Restore:** Put "Game Boy" back on its default core.
+
+### RT-1531 — A Game Boy game launches in color
+- **Area:** Shaders
+- **Mode:** MANUAL
+- **Preconditions:** Gambatte resolving for "Game Boy", with an original Game Boy game that has a
+  Game Boy Color palette (for example *Pokémon Red* or *The Legend of Zelda: Link's Awakening*).
+- **Steps:**
+  1. Open "Settings" → "Cores" → "Advanced" and set "Colors" under "GB — Game Boy" to
+     "Game Boy Color".
+  2. Launch the game, look at it, quit.
+  3. Read the newest `coreopts_gb_*.cfg` in `~/.openemux/runtime/`.
+  4. Set "Colors" back to "Off" and launch the game again.
+- **Expected:** Step 2: the game shows in color instead of green-gray. Step 3: the file has
+  `gambatte_gb_colorization = "GBC"`. Step 4: green-gray again, and no new `coreopts_gb_*.cfg`
+  is written for that launch (issue #1134).
+- **Check:** suite files `tests/test_core_options.py`, `tests/test_retroarch_launcher.py`; the
+  human confirms the picture.
+- **Restore:** "Colors" back to "Off" (step 4 does it).
 
 ### RT-227 — A shader pack can only write inside the shader folder
 - **Area:** Shaders
@@ -4618,7 +4698,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** The whole interface repaints in the other theme and the button's icon flips to
   offer the way back: while dark, a sun (a ring with eight rays clearly separate from it, light on
   the dark header); while light, a crescent moon (dark on the light header). The "Theme" row reads
-  "Light" or "Dark", matching what is on screen.
+  "Light" or "Dark", matching what is on screen (with System's "Light theme" and "Dark theme" left
+  at their defaults; a theme picked there is what the toggle goes to instead, RT-1432).
 - **Check:** screenshots before and after the click, plus a 4x crop of the button in each theme;
   `grep "theme:" ~/.openemux/config.yaml` reports the same value the row shows. The button's icon
   name is `openemux-sun-symbolic` while dark and `openemux-moon-symbolic` while light
@@ -4659,10 +4740,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none (reads the UI sources).
 - **Steps:** As a QA person: open the four pickers the app offers — "Settings" → "ROMs" →
-  the folder button, a game's details → "Artwork" → "Choose cover image" and → "Choose cartridge
-  label image", the artwork
-  manager's "Add image", and the header's "Import ROMs…" — and confirm they all look like the
-  same chooser.
+  the folder button, a game's details → "Artwork" → "Choose image…" and → "Choose label
+  image…", and the header's "Import ROMs…" — and confirm they all look like the same chooser.
 - **Expected:** One chooser, the desktop's own. They used to be two: "Import ROMs…" used
   `Gtk.FileDialog`, which goes through the XDG portal, while the other three used the in-process
   `Gtk.FileChooserDialog`, deprecated since GTK 4.10 and invisible to the portal — so under
@@ -4733,7 +4812,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. Close it and open it again a few times; also open it from the controller button (Input page)
      and from a missing-BIOS banner (BIOS page).
 - **Expected:** The dialog appears at once, with every page listed in its sidebar (Library, BIOS,
-  Input, Video, Cores, System, AI Agents), opened on the page asked for. Only that page is built up
+  Input, Video, Cores, System, Accounts, AI Agents), opened on the page asked for. Only that page is built up
   front; the others are built when shown or in the background right after (issue 1047). Measured
   in the devbox: about 75 ms from the click to the first frame, down from about 420 ms.
 - **Check:** human only (perceived delay). The lazy build itself is covered by
@@ -4807,7 +4886,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** i18n
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none.
-- **Steps:** As a QA person: run the app in a non-English locale, open "Choose cover image", and
+- **Steps:** As a QA person: run the app in a non-English locale, open a game's details →
+  "Artwork" → "Choose image…", and
   try to launch a second game while one is running.
 - **Expected:** Both read in the chosen language. Each used to be English whatever the locale: the
   file picker's filter said `Images` beside an Open/Cancel pair the portal had translated, and the
@@ -5298,8 +5378,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none.
 - **Steps:**
-  1. As a QA person: open "Manage artwork" for a ROM, then kill the app instead of closing the
-     window. Relaunch and check `~/.cache/openemux/artwork-manager`.
+  1. As a QA person: open a game's details ▸ "Artwork" ▸ "Pick another match…", then kill the
+     app instead of closing the dialog. Relaunch and check `~/.cache/openemux/artwork-manager`.
 - **Expected:** The orphaned session directory is gone. A directory young enough to belong to a
   live session is left alone.
 - **Check:**
@@ -6229,7 +6309,10 @@ real RetroAchievements account say so; without one they are handed to the mainta
   2. Unlock an achievement.
 - **Expected:** RetroArch's RetroAchievements login / game summary notification appears at the
   top centre at launch; the unlock toast appears, and the unlock is listed on the user's profile at
-  retroachievements.org.
+  retroachievements.org. The toast is fully readable (issue 1107): the badge, "Achievement
+  Unlocked", the achievement's title with its points and its description, in a smooth
+  (non-pixelated) font; nothing runs off either side of the screen; a long title or description
+  wraps onto a second line and, past two lines, ends with "...". Same in portrait and landscape.
 - **Check:** human only. `adb shell run-as $PKG cat files/launch/current/retroarch.cfg | grep cheevos_`
   shows `cheevos_enable = "true"`, the username, a token and `cheevos_password = ""`.
 
@@ -6286,6 +6369,36 @@ real RetroAchievements account say so; without one they are handed to the mainta
 - **Expected:** The login / game summary notification sits at the top centre, over the picture and
   under no skin button, in both orientations.
 - **Check:** human only (a screenshot per orientation).
+
+### RT-1460 — RetroArch's own menu has sharp text and its icons
+- **Area:** Android — RetroAchievements
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install of the app (or an update over an older build, without clearing
+  data); any game with a working core (e.g. an SFC title).
+- **Steps:**
+  1. Launch the game; open the pause sheet and its RetroArch menu entry.
+  2. Scroll the menu; rotate to landscape and back.
+- **Expected:** The menu's text is smooth, in the app's font (Inter), not a blocky bitmap or a
+  monospace font; every entry has its icon. No setup step or download was needed for it.
+- **Check:**
+  ```bash
+  adb shell run-as $PKG cat files/launch/current/retroarch.cfg | grep assets_directory
+  # assets_directory = "/data/user/0/com.openemux.mobile/files/retroarch-assets"
+  adb shell run-as $PKG ls files/retroarch-assets/ozone files/retroarch-assets/glui/font.ttf
+  # bold.ttf  regular.ttf  and  .../glui/font.ttf
+  adb shell run-as $PKG ls files/retroarch-assets/xmb/monochrome/png | wc -l    # 10
+  ```
+
+### RT-1461 — The licenses list the RetroArch assets
+- **Area:** Android — RetroAchievements
+- **Mode:** MANUAL
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Settings" ▸ "About and licenses" ▸ "Licenses".
+- **Expected:** "RetroArch assets (menu and notification icons)" is listed with "CC BY 4.0 ·
+  © The RetroArch Team", and opens github.com/libretro/retroarch-assets.
+- **Check:** `grep -n 'RetroArch assets' pkg/android/openemux/src/main/java/com/openemux/mobile/ui/AboutScreens.kt`
+  in the mobile repository prints the entry.
 
 ### RT-357 — The RetroAchievements strings are translated in every app language
 - **Area:** Android — RetroAchievements
@@ -10194,7 +10307,7 @@ stands in for the other device; multicast may not cross the container.
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app running.
 - **Steps:**
-  1. Open "Settings", page "System", group "Share Nearby", type `QA Box` in "Device Name" and press
+  1. Open "Settings", page "Library", group "Share Nearby", type `QA Box` in "Device Name" and press
      Enter.
   2. Close Settings and open "Receive Games…".
 - **Expected:** The receive dialog reads "Visible as “QA Box”".
@@ -15602,10 +15715,433 @@ engine's mute state, whatever muted the game.
   starts with sound and the tile shows "Mute".
 - **Check:** human only.
 
+## Android — Desktop parity (issue 1146)
+
+The Android app catching up with the desktop's work of issues 983 to 1142 (openemux-android,
+`pkg/android/openemux`): the ready-made themes, System mode's light and dark themes and the
+background picture; Game details in tabs (display title, rating, 3D box, Info, Artwork, File,
+Personal, ROM hack, rename from metadata, ScreenScraper Look Up); any cartridge colour, saved
+colours and palettes, per game, per console and for a selection; the Accounts page; the Save States
+and Screenshots pages; a ROM opened from a file manager landing on its details; Game Boy colours;
+Sega Dreamcast and Arcade. The runner has no Android device, so these are `MANUAL`; the logic is in
+openemux-android's `GameInfoTest`, `RomNamingTest`, `MetadataLookupTest`, `CartColorsTest`,
+`GameDetailTabsTest`, `CapturesTest`, `OpenedGameTest`, `ArcadeNamesTest`, `ConsoleOptionsTest`,
+`RomIntakeTest`, `SetupTest` and `StringsMetadataTest`. `$PKG` is `com.openemux.mobile`.
+
+### RT-1542 — The fifteen ready-made themes are offered, with their pictures
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** The Android app, locale English.
+- **Steps:**
+  1. Open "Settings" › "Theme" and look at the ready-made themes.
+  2. Pick "Everforest", then "Rosé Pine", then "Tokyo Night", returning to the library after each.
+- **Expected:** 1: Dracula, Everforest, Everforest Light, Gruvbox, Gruvbox Light, Kitty, Neon, Nord,
+  Nord Light, Pastel, Rosé Pine, Rosé Pine Dawn, Solarized, Solarized Light and Tokyo Night are
+  listed (fifteen). 2: each one recolours the app with a short fade, and its picture shows sharp and
+  uncropped behind the library.
+- **Check:** human only.
+
+### RT-1543 — System mode follows the phone with a chosen light and dark theme
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** RT-1542's app.
+- **Steps:**
+  1. In "Theme", choose "System"; set "Light theme" to "Nord Light" and "Dark theme" to
+     "Gruvbox".
+  2. Switch the phone between light and dark mode (quick settings), back to the app each time.
+- **Expected:** 1: both slots show the chosen theme, each with its description ("Shown when the
+  phone is in light mode" / "...dark mode"). 2: the app wears Nord Light in light mode and Gruvbox
+  in dark mode, with no restart.
+- **Check:** human only.
+
+### RT-1544 — The background picture can be turned off and dimmed
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A theme with a picture (Everforest).
+- **Steps:**
+  1. In "Theme" › "Background", turn "Background picture" off, then on; move "Strength" to its
+     lowest and highest.
+- **Expected:** Off, the library shows the theme's plain colour; on, the picture comes back; the
+  strength changes how strongly it shows. The choice survives an app restart.
+- **Check:** human only.
+- **Restore:** Turn the picture back on.
+
+### RT-1545 — Game details has five tabs
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A library with a cartridge game (Game Boy Advance) and a disc game (PlayStation)
+  with a cover.
+- **Steps:**
+  1. Open the cartridge game; tap each tab: "Summary", "Info", "Artwork", "File", "Personal".
+  2. Open the disc game's "Summary".
+  3. Repeat 1 in landscape, and on a tablet or a wide window where the library shows the game beside
+     the list.
+- **Expected:** 1: a bar with the console's name, the favourite and the share button stays on top
+  in every tab; Summary keeps Play/Continue, the save states, the achievements and the settings
+  rows (core, shader, artwork, controller skin, cheats); the other tabs show their own pages. 2: the
+  cover is drawn as a box turned a little, with a dark spine on its left. 3: the tabs are there in
+  every layout and nothing overlaps.
+- **Check:** human only.
+
+### RT-1546 — The display title changes what the library shows, never the file
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A game `Contra (USA).nes`; in "File", "Rename the file when saving" off.
+- **Steps:**
+  1. In "Info", type "Contra" in "Title" and tap "Save".
+  2. Go back to the library; search "contra"; open "File".
+  3. Clear "Title" and save.
+- **Expected:** 1: under an empty title the field said `Empty: the library shows "Contra (USA)".`;
+  after saving, the top bar says "Contra". 2: the library and the search show "Contra"; "File name"
+  is still `Contra (USA).nes`. 3: the library shows "Contra (USA)" again.
+- **Check:** human only; `GameInfoTest.theFieldsAreTheDesktopsInItsOrder`.
+
+### RT-1547 — Stars rate a game at once, and the same star clears it
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** An unrated game.
+- **Steps:**
+  1. On "Summary", tap the fourth star.
+  2. Open "Personal"; tap "Clear"; then tap the second star there and tap it again.
+  3. Switch the library to "Table" and add the "Rating" field.
+- **Expected:** 1: four stars fill at once, with no Save. 2: the Personal tab showed the same four
+  stars; "Clear" empties them; the second star sets two and tapping it again clears the rating.
+  3: the Table row shows the rating as stars ("★★☆☆☆"), or a dash when unrated.
+- **Check:** human only; `GameDetailTabsTest.tappingTheSameStarClears`.
+
+### RT-1548 — The ROM hack switch shows the hack's fields
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A game with no hack field filled.
+- **Steps:**
+  1. Open "Info"; look at "ROM hack".
+  2. Turn it on; fill "Hack author"; "Save"; leave and open "Info" again.
+- **Expected:** 1: a switch, off, saying "Author, hack version, base game", and no hack fields.
+  2: "Hack author", "Hack version", "Base game" and "Base ROM version" appear in that order; after
+  reopening the switch is on and the value is there.
+- **Check:** human only; `GameInfoTest.aHackIsTheFlagOrAHackField`.
+
+### RT-1549 — Look Up fills only the empty fields, never the title
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** ScreenScraper on in "Settings" › "Artwork providers"; a well-known No-Intro ROM
+  (a Game Boy Advance game); its "Developer" typed by hand as "Mine".
+- **Steps:**
+  1. In "Info", tap "Look Up".
+  2. Tap "Revert".
+  3. Turn ScreenScraper off in "Artwork providers" and tap "Look Up" again.
+- **Expected:** 1: the button reads "Looking up…", then the empty fields (genre, publisher, release
+  date, region...) fill and the note says "Filled the empty fields from ScreenScraper. Save to keep
+  them."; "Developer" is still "Mine" and "Title" is untouched. 2: the form goes back to what was
+  saved. 3: nothing is asked of the network and the note says to turn on ScreenScraper.
+- **Check:** human only; `MetadataLookupTest`.
+- **Restore:** Turn ScreenScraper back on.
+
+### RT-1550 — Rename from metadata, and the rename when saving
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A game `Contra (USA).nes` with "Region" set to "Japan" in "Info".
+- **Steps:**
+  1. Open "File"; look at "Rename from metadata"; tap it.
+  2. Confirm the rename.
+  3. Turn "Rename the file when saving" on; in "Info" set "Title" to "Contra" and "Version" to
+     "Rev 1"; "Save".
+- **Expected:** 1: its subtitle reads `Contra (Japan)` and the rename sheet opens on that name.
+  2: "File name" reads `Contra (Japan).nes`; saves and states followed. 3: the file becomes
+  `Contra (Japan) (Rev 1).nes`. On an Arcade game the File tab offers no rename and says why.
+- **Check:** human only; `RomNamingTest`, `GameDetailTabsTest.theNameFromMetadata`.
+- **Restore:** Rename the file back.
+
+### RT-1551 — The File tab says what the file is
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** Any game.
+- **Steps:**
+  1. Open "File".
+- **Expected:** "File name", "Folder", "Size", "CRC32" and "MD5" ("Reading…" for a moment on a
+  big disc image), then the export/import card and "Remove from library" at the end.
+- **Check:** human only; compare with `crc32` / `md5sum` of the file on a computer.
+
+### RT-1552 — The Artwork tab opens each change on the right art
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A cartridge game with a cover and a label.
+- **Steps:**
+  1. Open "Artwork". Tap "Choose image…" under "Cover", go back; tap "Adjust…" under "Cartridge",
+     go back; tap "Pick another match…" under "Cartridge".
+- **Expected:** The tab shows the cover and the cartridge side by side on a wide screen, one above
+  the other on a phone, each with its rows. Each row opens the artwork manager on that tab and on
+  that art (the cover's import, the label's editor, the label's search).
+- **Check:** human only.
+
+### RT-1553 — Any cartridge colour by hex, saved for next time
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A Super Nintendo game.
+- **Steps:**
+  1. In "Artwork", tap the "Cartridge color" row; under "Any color" type `1E90FF` and tap "Apply".
+  2. Close the sheet; reopen it and pick the "Saved" palette.
+  3. Pick "Nord", then "Shells" and "Red"; then "Use default".
+- **Expected:** 1: the preview and the game's cartridge turn that blue, shaded like the named
+  shells; the row says `#1E90FF`. 2: the blue is in "Saved" (at most eight colours, newest first).
+  3: Nord's colours apply the same way; "Red" uses the red shell; "Use default" puts the console's
+  colour back and the row says "(default)".
+- **Check:** human only; `CartColorsTest`.
+
+### RT-1554 — One colour for a selection of games, and for a console
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** Three cartridge games and one disc game.
+- **Steps:**
+  1. Long-press to select the four; tap the palette button in the selection bar; pick "Pastel"'s
+     first colour.
+  2. In the console's settings, open "Cartridge color" and type a hex.
+- **Expected:** 1: the sheet's title says "Cartridge color for 3 games"; the three cartridges take
+  the colour, the disc game is untouched. 2: every game of that console without a colour of its
+  own takes it.
+- **Check:** human only.
+- **Restore:** "Use default" on both.
+
+### RT-1555 — Share nearby carries a hex cartridge colour
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** RT-1553's game with `#1e90ff`; the desktop app on the same network.
+- **Steps:**
+  1. Share the game to the desktop; then share a desktop game with a custom colour to the phone.
+- **Expected:** Both arrive with their hex colour.
+- **Check:** human only.
+
+### RT-1556 — Settings has an Accounts page for RetroAchievements and ScreenScraper
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** None.
+- **Steps:**
+  1. Open "Settings"; look for the account rows; open "Accounts".
+  2. Open "Settings" › "Artwork providers".
+- **Expected:** 1: an "Accounts" section replaces "Achievements"; the page has RetroAchievements
+  (sign in, achievements, hardcore) and then ScreenScraper's account. 2: the providers page keeps
+  the provider switches and has a row that opens "Accounts" for the ScreenScraper account.
+- **Check:** human only.
+
+### RT-1557 — The Save States page lists every game's states
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** States saved in two games.
+- **Steps:**
+  1. Open "Settings" › "Save States".
+  2. Tap a state; choose "Play from this state"; quit the game.
+  3. Tap a state; "Game details"; back; tap it again and "Delete…", confirm.
+- **Expected:** 1: states grouped by game, newest first, with their thumbnails; a switch to
+  "Screenshots" at the top. 2: the game starts from that state. 3: details opens on the game; the
+  state is gone from the page and from the game's details.
+- **Check:** human only; `CapturesTest`.
+
+### RT-1558 — The Screenshots page shares and deletes
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** Two screenshots taken from a game's pause menu.
+- **Steps:**
+  1. Open "Settings" › "Screenshots"; tap a picture; "Share".
+  2. Tap the other; "Delete screenshot"; confirm.
+- **Expected:** 1: grouped by game; the share sheet offers the PNG. 2: "Delete this screenshot?"
+  asks first; the picture is gone.
+- **Check:** human only.
+
+### RT-1559 — A ROM opened from a file manager lands on its details
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A `.gba` file in Downloads that the library does not have.
+- **Steps:**
+  1. In the phone's file manager, open the file with OpenEmux.
+- **Expected:** The import runs and, when it ends, the game's details open, with "Play" one tap
+  away. Opening several files at once lands on the library, as before.
+- **Check:** human only; `OpenedGameTest`.
+
+### RT-1560 — Game Boy games in colour
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** An original Game Boy game; the Gambatte core.
+- **Steps:**
+  1. In "Settings" › Game Boy, set "Colors" to "Game Boy Color"; play the game.
+  2. Set it to "Off" and play again.
+- **Expected:** 1: the game shows in colour. 2: back to the green-grey. The row says "With Gambatte
+  only".
+- **Check:** human only; `ConsoleOptionsTest`.
+
+### RT-1561 — Sega Dreamcast games import and play
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A Dreamcast `.chd` or `.gdi` (with its tracks) you own; `dc_boot.bin` if you
+  have it.
+- **Steps:**
+  1. Import the game and the BIOS; play it.
+  2. In "Settings" › Sega Dreamcast, turn "Threaded rendering" off and play again.
+- **Expected:** 1: the game lands under "Sega Dreamcast" with its tracks, the BIOS is recognised
+  and Flycast runs it with the Dreamcast skin. 2: it still runs; save states are reliable.
+- **Check:** human only; `RomIntakeTest`, `BiosImportTest`.
+
+### RT-1562 — Arcade: FinalBurn Neo is downloaded only on request
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install (first boot done); an arcade set you own, such as a `.zip`
+  FinalBurn Neo knows.
+- **Steps:**
+  1. Import the set; try to play it.
+  2. Open "Settings" › Arcade; read the card; tap "Download FinalBurn Neo"; play the game again.
+- **Expected:** 1: the game lands under "Arcade" with its real name (not the zip's short name),
+  and Play says the core is not downloaded yet. 2: the card says FinalBurn Neo is not part of
+  OpenEmux and its licence allows non-commercial use only; the download shows its progress; the
+  game then plays. First boot never downloaded it.
+- **Check:** human only; `SetupTest`, `ArcadeNamesTest`.
+
+### RT-1563 — Arcade sets keep their file names and BIOS sets stay hidden
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** RT-1562's game and `neogeo.zip`.
+- **Steps:**
+  1. Import `neogeo.zip`; look at the Arcade shelf.
+  2. Try to rename the arcade game; receive one from another phone that already has it.
+- **Expected:** 1: `neogeo.zip` is in the Arcade folder but not listed. 2: rename is refused with
+  "An arcade game keeps its file name..."; Share nearby offers no "Keep both" for it.
+- **Check:** human only; `RomRenameTest`.
+
+
 ## Retired
 
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
 the date.
+
+### RT-1291 — The Metadata sheet saves a game's fields
+- **Retired:** 2026-12-07 (issue 1146, Game details in tabs).
+- **Reason:** The Metadata sheet is gone: the fields are on the "Info" and "Personal" tabs of Game details; see RT-1545 to RT-1548.
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** The Android app with a few games; locale English.
+- **Steps:**
+  1. Open a game's details; look at the "Metadata" row.
+  2. Tap it; fill "Developer", "Region", "Version" and "Notes"; tap "Save".
+  3. Tap "Metadata" again.
+- **Expected:** 1: the row says "Empty". 2: the sheet closes and the row says "4 fields". 3: the
+  four values are there; the sheet shows the sections Game, Release, ROM hack and Notes.
+- **Check:** human only; `GameInfoTest.theFieldsAreSavedInMetaJsonAndReadBack`.
+
+### RT-1292 — The ROM hack section folds while it is empty
+- **Retired:** 2026-12-07 (issue 1146, Game details in tabs).
+- **Reason:** The folded ROM hack row became a switch on the "Info" tab; see RT-1548.
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** A game with no ROM hack field filled.
+- **Steps:**
+  1. Open its "Metadata"; look at "ROM hack".
+  2. Tap "ROM hack"; fill "Base game"; "Save"; open "Metadata" again.
+- **Expected:** 1: "ROM hack" is one folded row. 2: it opens with "Base game", "Hack author",
+  "Hack version" and "Base ROM version"; reopened, the section is already open with the value.
+- **Check:** human only.
+
+### RT-1293 — The title in the sheet renames the game
+- **Retired:** 2026-12-07 (issue 1146, Game details in tabs).
+- **Reason:** The title is a display title now and never renames the file; renaming is on the "File" tab; see RT-1546 and RT-1550.
+- **Area:** Android — Game metadata
+- **Mode:** MANUAL
+- **Preconditions:** RT-1291's game, and a second game of the same console.
+- **Steps:**
+  1. In its "Metadata", change "Title" and "Save".
+  2. Open "Metadata" again; type the second game's name in "Title".
+- **Expected:** 1: the game is renamed in the library and its details, its metadata still there.
+  2: the rename's "already exists" error shows under the title and "Save" is disabled.
+- **Check:** human only; `GameInfoTest.theFieldsFollowARenameAndGoWithARemoval`.
+
+### RT-365 — The artwork manager opens on the current cover and says where it came from
+- **Retired:** 2026-12-06 (issue 1097, the artwork manager folded into the Artwork tab).
+- **Reason:** The artwork manager window and its "Manage cover…" / "Manage label…" rows are gone: the Artwork tab of Game details shows the art and its rows, "Pick another match…" is the search and "Adjust…" the editor, each a dialog; see RT-1453 to RT-1459.
+- **Area:** Covers & artwork
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running on its synthetic library (`make devbox-app`). A PNG
+  copied by hand to `~/games/roms/MD/covers/Sonic the Hedgehog (USA, Europe).png` inside the
+  devbox home (`~/.local/share/openemux-devbox/home/` from the host), then
+  `make devbox-app ACTION=restart`.
+- **Steps:**
+  1. Open "Mega Drive", right-click "Sonic the Hedgehog" ▸ "Game details…" ▸ "Artwork" and
+     choose "Manage cover…".
+  2. Capture the window (`make devbox-shot OUT=$SCRATCH/RT-365.png WIN=1`).
+- **Expected:** The window opens on the "Current" tab (not on "Cover"). The "Cover" section shows
+  the PNG whole, titled "Local file" with a "Local" pill; the details read
+  `PNG · <width> × <height> · Found in the library folder`; the buttons are "Pick Another Match…",
+  "Replace From File…" and "Adjust…", and below a separator "Reset to Synced Cover". "Save" in the
+  footer is greyed out.
+- **Check:** The screenshot shows all of the above; the app log has no `Traceback`.
+- **Restore:** Delete the copied PNG (it lives in the throwaway devbox home).
+
+### RT-366 — Adjusting the current cover saves it as chosen by you
+- **Retired:** 2026-12-06 (issue 1097, the artwork manager folded into the Artwork tab).
+- **Reason:** The artwork manager window and its "Manage cover…" / "Manage label…" rows are gone: the Artwork tab of Game details shows the art and its rows, "Pick another match…" is the search and "Adjust…" the editor, each a dialog; see RT-1453 to RT-1459.
+- **Area:** Covers & artwork
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-365's state (a hand-copied cover, the manager open on "Current").
+- **Steps:**
+  1. Press "Adjust…". The "Import" tab opens with the cover loaded and "Save as" on "Cover".
+  2. Press "Rotate right", then "Done".
+  3. On the same game's details ▸ "Artwork", "Manage cover…" again, and capture the window.
+- **Expected:** The card in the grid shows the rotated cover. The reopened "Current" tab says
+  "Chosen by you" with a "Manual" pill and `Saved <today's date>`.
+- **Check:** The screenshot shows it, and
+  `~/games/roms/MD/covers/.openemux-sources.json` (devbox home) holds an entry for
+  `Sonic the Hedgehog (USA, Europe)` with `"source": "manual"` and `"origin": "adjusted"`.
+- **Restore:** Delete the cover and `.openemux-sources.json` from the devbox home.
+
+### RT-367 — Reset to the synced cover replaces a chosen cover
+- **Retired:** 2026-12-06 (issue 1097, the artwork manager folded into the Artwork tab).
+- **Reason:** The artwork manager window and its "Manage cover…" / "Manage label…" rows are gone: the Artwork tab of Game details shows the art and its rows, "Pick another match…" is the search and "Adjust…" the editor, each a dialog; see RT-1453 to RT-1459.
+- **Area:** Covers & artwork
+- **Mode:** MANUAL
+- **Preconditions:** Network access; a well-known game whose cover the sync finds, with a cover
+  chosen by hand ("Choose cover image" in its details' "Artwork" tab).
+- **Steps:**
+  1. "Manage cover…" → "Reset to Synced Cover" → "Cancel".
+  2. "Reset to Synced Cover" again → "Reset".
+  3. Repeat with the network off on another game with a chosen cover.
+- **Expected:** "Cancel" changes nothing. "Reset" turns the button into "Syncing…" until the sync
+  ends, then the section shows the synced cover, "Synced" with an "Automatic" pill, and the reset
+  row is gone. Offline, the toast "No synced artwork was found for <name>. The current one stays."
+  appears inside the artwork manager, not on the library window under it, and the chosen cover is
+  still there. The toast used to go to the main window, where the manager hid it (issue #510, QA
+  round 1).
+- **Check:** human only; suite file `tests/test_artwork_manager.py`
+  (`test_a_sync_that_found_nothing_says_the_cover_stays`, `test_a_toast_shows_on_the_manager_not_under_it`).
+
+### RT-368 — A game without art offers sync, search and import
+- **Retired:** 2026-12-06 (issue 1097, the artwork manager folded into the Artwork tab).
+- **Reason:** The artwork manager window and its "Manage cover…" / "Manage label…" rows are gone: the Artwork tab of Game details shows the art and its rows, "Pick another match…" is the search and "Adjust…" the editor, each a dialog; see RT-1453 to RT-1459.
+- **Area:** Covers & artwork
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running on its synthetic library (no covers).
+- **Steps:**
+  1. Open "Game Boy", right-click any game ▸ "Game details…" ▸ "Artwork" and choose "Manage
+     label…".
+  2. Capture the window.
+  3. Press "Search Labels…".
+- **Expected:** "Current" shows two sections, "Cover" and "Label", each with "No cover yet" /
+  "No label yet", a "Missing" pill, and the buttons "Sync Now", "Search Covers…" (or
+  "Search Labels…") and "Import From File…"; keyboard focus is on the Label section's "Sync Now".
+  "Search Labels…" switches to the "Label" tab with a by-name search running. On a console with
+  no cartridge frame ("Sony PlayStation") only the "Cover" section exists.
+- **Check:** The screenshots show it; the app log has no `Traceback`.
+
+### RT-369 — The artwork manager works in a narrow window
+- **Retired:** 2026-12-06 (issue 1097, the artwork manager folded into the Artwork tab).
+- **Reason:** The artwork manager window and its "Manage cover…" / "Manage label…" rows are gone: the Artwork tab of Game details shows the art and its rows, "Pick another match…" is the search and "Adjust…" the editor, each a dialog; see RT-1453 to RT-1459.
+- **Area:** Covers & artwork
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running.
+- **Steps:**
+  1. `make devbox-res RES=520x900`.
+  2. Open "Manage cover…" (a game's details ▸ "Artwork") and maximise the manager window.
+  3. Capture it.
+- **Expected:** The tabs sit at the bottom of the window above "Cancel"/"Done", the header shows
+  the window title, the section stacks the preview above its text, and the buttons take the full
+  width. Nothing is cut off and there is no horizontal scroll.
+- **Check:** The screenshot shows it.
+- **Restore:** `make devbox-res RES=1600x1000` (or the resolution the devbox had before).
 
 ### RT-1045 — Big Picture: the couch layout replaces the zoomed desktop
 - **Retired:** 2026-11-14 (issue 957, Big Picture follows the Android gamepad layout).
@@ -15907,7 +16443,7 @@ the date.
   (n/m)"), a bar when the task has a total and a spinner when not, and a red "Stop" while it can be
   stopped; the corner chip shows the same title. 3: "Every console" with the game count and one row
   per console with games; on the right the panel and "Providers, in order" listing the enabled
-  providers as the config orders them, with the note about Settings › Library. 4: the sync starts
+  providers as the config orders them, with the note about Settings → Artwork. 4: the sync starts
   for that console (toast "Cover sync started…"); "Stop" marks it stopping and disappears; when it
   ends the panel is idle again.
 - **Check:** suite file `tests/test_bigpicture_tasks.py` (`TheImportPage`, `TheProgressPanel`,
@@ -18205,7 +18741,7 @@ has no Android device, so these are `MANUAL`.
   1. Right-click the card and pick "Game details…"; close it and press Alt+Return on the focused
      card; close it and click the card once.
   2. Read the "Summary" tab: the hero and the settings rows.
-  3. Pick another core in the Core row; read its subtitle; click the reset arrow.
+  3. Pick another core in the Core row; click the reset arrow.
   4. Click "Load" on the slot 3 row.
   5. With the gamepad on a card, press Ⓧ; move with the D-pad, Ⓐ on Play, Ⓑ to close.
 - **Expected:** 1: the same dialog all three ways (issues 913, 1040 and 1082), opening on its
@@ -18213,10 +18749,10 @@ has no Android device, so these are `MANUAL`.
   played (or "Never played"), "Play" and the favorite toggle, which shows an outline star with
   "Add to favorites" and a filled star with "Remove from favorites" (issue 1072). Right under
   them, "Save states"; then Achievements (when on), the settings rows and the Playlists switches.
-  2: Core and Shader rows (and Cheats) show the value in effect; the subtitle reads "Console
-  default: X" while the game has no override of its own. The cartridge color is no longer here:
-  it is on the "Artwork" tab (RT-1404). 3: the subtitle changes to "Set for this game" and a reset
-  arrow appears; the arrow puts the row back on "Console default" and clears the override in one
+  2: Core and Shader rows (and Cheats) show the value in effect; while the game has no override
+  of its own the row reads "Console default (X)", with no subtitle under the title (issue 1097).
+  The cartridge color is no longer here: it is on the "Artwork" tab (RT-1404). 3: the row shows
+  the core picked, still with no subtitle, and a reset arrow appears; the arrow puts the row back on "Console default" and clears the override in one
   step. 4: the game launches into slot 3 and the dialog closes. 5: the hint bar reads "Ⓧ
   Details"; the dialog is walked with the D-pad; Ⓐ on Play launches, Ⓑ closes. The artwork rows
   are on the "Artwork" tab and Show in file manager, Rename and Delete on the "File" tab (RT-1399).
@@ -19686,9 +20222,8 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
      `make devbox-shot`. Pick "Custom #D23C2A" and press "Save".
   9. Click the color button on a third game: click the first swatch under "Saved"; then right-click
      it ▸ "Remove". `make devbox-shot` before and after. Cancel.
-- **Expected:** 1: the console default and the named colors, with the color button ("Pick a
-  custom color") beside the row; the right-click menu itself has no "Cartridge color" any more
-  (issue 1082). 2: a "Custom Color"
+- **Expected:** 1: the console default and the named colors, each with its color swatch (issue
+  1087), with the color button ("Pick a custom color") beside the row. 2: a "Custom Color"
   dialog with "Cancel" and "Apply", the game's cartridge on the left (its own label) in the shell it
   has now, and on the right the plane, "Hue", "Hex" and twelve swatches. 3: the preview, the plane's
   knob, the slider and the hex field follow each change at once; only the shell changes color,
@@ -19704,7 +20239,7 @@ records the design; `src/openemux/ui/bigpicture/` carries it. In the devbox, sen
 - **Check:** the screenshots show the above; `tests/test_cartridge_color_dialog.py`,
   `tests/test_cartridge_palettes.py` (`SavedColorsTests`), `tests/test_game_details.py`
   (`test_a_custom_color_is_listed_and_the_picker_keeps_its_own`), `tests/test_rom_context.py`
-  (`CartridgeColorLeftTheMenuTests`).
+  (`CustomCartridgeColorEntriesTests`).
 - **Restore:** the second game back on the console default in its "Artwork" tab, then "Save".
 
 ### RT-1227 — A custom cartridge color on every console, in details, Big Picture and Share
@@ -19983,7 +20518,8 @@ import replaced. Save states are not part of it. The runner has no Android devic
   2. Pick "Light", then "Dark", then "System"; `make devbox-shot OUT=$SCRATCH/RT-1238.png WIN=1`
      after each.
 - **Expected:** 1: the list reads "System", "Light", "Dark", then the ready-made "Pastel",
-  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), and nothing else; the "Themes"
+  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), "Rosé Pine", "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox", "Gruvbox Light", "Solarized", "Solarized Light", "Everforest", "Everforest Light", and nothing else; while "System" is
+  picked, a "Light theme" and a "Dark theme" row follow it (RT-1430); the "Themes"
   cards (a card for every theme, see RT-1397), a "New Theme…" row and an "Import Theme…" row sit under it. 2: the app paints light, dark, then the desktop's appearance, as before; with any
   of the three picked there is no edit (pencil) button and no "More Theme Actions" (⋮) menu beside
   the row.
@@ -20080,11 +20616,81 @@ import replaced. Save states are not part of it. The runner has no Android devic
 ### RT-1245 — The header toggle leaves a custom theme for built-in Light or Dark
 - **Area:** Custom themes
 - **Mode:** AUTO-SUITE
-- **Preconditions:** a custom theme in use.
+- **Preconditions:** a custom theme in use; System's "Light theme" and "Dark theme" at their
+  defaults ("Light", "Dark").
 - **Steps:** Click the sun/moon button in the header bar.
 - **Expected:** the app switches to built-in "Light" from a dark-based theme ("Dark" from a light
-  one), the custom colors go away, and "Settings" ▸ "Theme" reads that built-in.
+  one), the custom colors go away, and "Settings" ▸ "Theme" reads that built-in. With a theme
+  picked in those slots, the toggle goes to that theme instead (RT-1432).
 - **Check:** suite file `tests/test_custom_theming.py` (`WindowThemeTests`).
+
+### RT-1430 — Under "System", a "Light theme" and a "Dark theme" row each list their own base
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`), "System" picked in "Theme".
+- **Steps:**
+  1. Open "Settings" ▸ "System"; in "Interface", look under the "Theme" row.
+  2. Open the "Light theme" list, then the "Dark theme" list;
+     `make devbox-shot OUT=$SCRATCH/RT-1430-<n>.png WIN=1` with each one open. Close each with Escape.
+  3. Pick "Dark" in the "Theme" row, then "System" again.
+- **Expected:** 1: "Light theme" and "Dark theme" rows sit right under "Theme", reading "Light"
+  and "Dark". 2: "Light theme" lists "Light", then the light ready-made themes ("Pastel", "Everforest Light"), then
+  the person's light-based themes; "Dark theme" lists "Dark", the dark ready-made themes
+  ("Dracula", "Kitty", "Neon", "Tokyo Night"…) and the person's dark-based themes. Neither lists
+  "System" or a theme of the other base. 3: both rows disappear while "Dark" is picked and come
+  back with "System".
+- **Check:** suite file `tests/test_theme_picker.py` (`SlotTests`); the screenshots for a human look.
+- **Restore:** "System" picked again in step 3; nothing else was changed.
+
+### RT-1431 — "System" shows the slot the desktop asks for, and follows it live
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** the app on the developer's own desktop (the desktop's light/dark switch is
+  needed), "System" picked; back up the config (`cp ~/.openemux/config.yaml $SCRATCH/config.bak`).
+- **Steps:**
+  1. In "Settings" ▸ "System", set "Light theme" to "Pastel" and "Dark theme" to "Dracula".
+  2. Switch the desktop to its light style, then to its dark style (GNOME: "Settings" ▸
+     "Appearance"; KDE: the color scheme), with the library visible.
+  3. Open Big Picture, flip the desktop style once more, then leave Big Picture.
+- **Expected:** 1: the app repaints at once in the slot matching the desktop's current style.
+  2: with the desktop light the app is Pastel (its colors and its background picture); with the
+  desktop dark it is Dracula, each switch happening without touching the app. 3: Big Picture
+  keeps its own look while open; on leaving it the desktop interface shows the slot matching the
+  desktop's style now.
+- **Check:** human only; the logic is in `tests/test_theming.py` (`SystemSlotTests`).
+- **Restore:** `cp $SCRATCH/config.bak ~/.openemux/config.yaml` with the app closed.
+
+### RT-1432 — The header toggle goes to System's other slot
+- **Area:** Custom themes
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Light theme" set to "Pastel" and "Dark theme" to "Dracula", any theme in use.
+- **Steps:** Click the sun/moon button in the header bar while the app is dark, then again.
+- **Expected:** the first click pins "Pastel" (the "Theme" row reads "Pastel"), the second pins
+  "Dracula". With both slots at their defaults the toggle pins plain "Light" and "Dark", as before
+  (RT-102).
+- **Check:** suite files `tests/test_window.py` (`TheThemeButtonTests`) and `tests/test_theme.py`
+  (`ToggledThemeSlotTests`).
+
+### RT-1433 — Deleting a theme a slot holds puts that slot back to its default
+- **Area:** Custom themes
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a dark-based theme of the person's picked as "Dark theme", "System" in use.
+- **Steps:** Pick that theme in "Theme", "More Theme Actions" ▸ "Delete", confirm; pick "System".
+- **Expected:** "Dark theme" reads "Dark" again and the app, under a dark desktop, is plain Dark.
+  A slot whose theme vanished some other way (the folder removed by hand, a config edited to a
+  theme of the wrong base) also paints its default and the row shows it, without rewriting the
+  config.
+- **Check:** suite files `tests/test_theme_picker.py` (`SlotTests`), `tests/test_theme.py`
+  (`ResolveSlotTests`) and `tests/test_theming.py` (`SystemSlotTests`).
+
+### RT-1434 — A config from before the slots behaves exactly as before
+- **Area:** Custom themes
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a `config.yaml` with `ui.theme: system` and no `theme_light`/`theme_dark`.
+- **Steps:** Start the app; switch the desktop between light and dark.
+- **Expected:** the app follows the desktop between plain Light and plain Dark, and "Light theme"
+  and "Dark theme" read "Light" and "Dark".
+- **Check:** suite file `tests/test_theme.py` (`ThemeSlotConfigTests`).
 
 ### RT-1246 — The theme editor in a narrow window
 - **Area:** Custom themes
@@ -20256,15 +20862,57 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Preconditions:** none.
 - **Steps:**
   1. "Settings" ▸ "System" ▸ "Interface": look at the "Themes" cards.
-  2. Click each card in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night".
+  2. Click each card in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night", "Rosé Pine",
+     "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox", "Gruvbox Light", "Solarized",
+     "Solarized Light", "Everforest",
+     "Everforest Light".
   3. With "Kitty" picked, quit and start the app again; open Big Picture.
-- **Expected:** 1: after the "System", "Light" and "Dark" cards (RT-1397), five cards, each a
+- **Expected:** 1: after the "System", "Light" and "Dark" cards (RT-1397), seven cards, each a
   small drawing of the app in that theme with its picture.
   2: each click applies the theme at once (colors and its background picture; Kitty's cat sits by
   a ball of yarn in the library's lower right), the card in use is outlined and "Theme" names it; no contrast
-  warning would apply to any of them. 3: Kitty is still in use; Big Picture follows it.
-- **Check:** human only (`tests/test_ready_themes.py` holds the contrast; `tests/test_theme_picker_share.py`
+  warning would apply to any of them. With "Dracula", the console names in the sidebar are off-white
+  like the rest of the text, not pink; purple stays on the accent and icons. 3: Kitty is still in use;
+  Big Picture follows it.
+- **Check:** human only (`tests/test_ready_themes.py` holds the contrast and Dracula's sidebar text; `tests/test_theme_picker_share.py`
   `ReadyMadeTests` the cards).
+
+### RT-1482 — Rosé Pine: plants under a dusk sky, and a sidebar as calm as the library
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`), on the synthetic library.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Rosé Pine" card; close Settings.
+  2. With the sidebar visible, `make devbox-shot OUT=$SCRATCH/RT-1482.png WIN=1`.
+  3. Open a console's game menu (right-click a cover) and the main menu.
+- **Expected:** 1: the window turns a deep violet-black; behind the library, a dusk sky warming to
+  a soft rose glow at the horizon, with ferns, broad leaves, buds and pines in the two bottom
+  corners and the middle left clear for the covers. 2: the sidebar is a shade darker than the library; its
+  console names are the same off-white as the library's text and its counts and headings a muted
+  lavender, never a bright color; only the selected console's row, the icons (rose) and the accent
+  (iris) stand out. 3: the menus sit on a slightly lighter violet with readable text.
+- **Check:** suite file `tests/test_ready_themes.py` (contrast, picture,
+  `test_sidebar_text_is_never_brighter_than_the_body_text`); the screenshot for a human look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1483 — Rosé Pine Dawn: the same plants in a pale morning light
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`), on the synthetic library.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Rosé Pine Dawn" card; close Settings.
+  2. With the sidebar visible, `make devbox-shot OUT=$SCRATCH/RT-1483.png WIN=1`.
+  3. `make devbox-res RES=520x900`, then back to `RES=1600x1000`.
+- **Expected:** 1: the window turns a warm off-white; behind the library, a pale sky warming to a
+  soft rose and gold at the horizon, with ferns, broad leaves, buds and faint pines in the two
+  bottom corners and the middle clear. 2: the sidebar is a shade darker than the library; its
+  console names are the same dark violet-grey as the library's text, its counts a lighter grey;
+  the accent and the buttons are a deep teal, the icons a muted rose. Every text reads clearly.
+  3: the light look stays (it is a light theme), and the plants keep to the corners at both sizes.
+- **Check:** suite file `tests/test_ready_themes.py` (contrast at every window shape, the scene
+  reaching both sides, `test_sidebar_text_is_never_brighter_than_the_body_text`); the screenshot
+  for a human look.
+- **Restore:** pick the theme that was in use before step 1.
 
 ### RT-1397 — Every theme has a card; the person's own sit under a separator
 - **Area:** Custom themes
@@ -20275,11 +20923,183 @@ import replaced. Save states are not part of it. The runner has no Android devic
   2. Click "Light", then "Dark", then "System", then your own theme's card.
   3. Delete your theme (its ⋮ menu ▸ "Delete").
 - **Expected:** 1: under "Themes", cards for "System" (split corner to corner, light over dark),
-  "Light", "Dark" and the five ready-made themes; then a separator, "Your Themes" and a card for
+  "Light", "Dark" and the seven ready-made themes; then a separator, "Your Themes" and a card for
   your theme, drawn in its colors with its picture. 2: each click applies that theme at once and
   outlines its card. 3: the "Your Themes" part, separator included, is gone.
 - **Check:** suite file `tests/test_theme_picker_share.py` (`ReadyMadeTests`) for the cards and
   `tests/test_theme_layout_ui.py` for the drawing; a human look for the rest.
+
+### RT-1480 — Nord: slate greys and frost blues, the sidebar in the normal text color
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Nord" card; close Settings.
+  2. Open a console with games in the sidebar; `make devbox-shot OUT=$SCRATCH/RT-1480-nord.png WIN=1`.
+  3. Pick "Tokyo Night" the same way; `make devbox-shot OUT=$SCRATCH/RT-1480-tokyo.png WIN=1`.
+- **Expected:** 2: the window is slate grey (`#2e3440`), lighter than Tokyo Night's near-black
+  navy; low behind the games, flat grey mountain ridges, lighter toward the back, with frost-blue
+  snow caps and a faint aurora band. The
+  sidebar's console names are off-white like the body text, not blue or any other bright color;
+  the selected row is a lighter slate; the icons and the accent buttons are the muted frost
+  blues; no red, orange,
+  yellow, green or purple covers any large area. 3: the two screenshots read as clearly different
+  themes.
+- **Check:** suite file `tests/test_ready_themes.py` (the values, the picture and the contrast);
+  the two screenshots side by side for a human look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1481 — Nord Light: the same mountains in daylight, dark text on Snow Storm
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Nord Light" card; close Settings.
+  2. Open a console with games; `make devbox-shot OUT=$SCRATCH/RT-1481-1600.png WIN=1`.
+  3. `make devbox-res RES=5120x1440`; capture again (`RT-1481-ultra.png`); back to `1600x1000`.
+- **Expected:** 2: a light theme: pale grey-white surfaces (`#eceff4`, `#e5e9f0`), dark slate text
+  in the body and the sidebar, the selected row a light grey, the icons and accent buttons Nord's
+  deepest frost blue. Low behind the games, Nord's mountain range in daylight: hazy blue-grey
+  ridges, darker toward the front, with white snow on the higher peaks, under a pale sky with no
+  aurora. 3: the range runs to both edges of the ultrawide window, with no repeating stretch.
+- **Check:** suite file `tests/test_ready_themes.py` (values, base, contrast with the picture at its
+  dim and at every window shape, the scene reaching both sides); the screenshots for a human look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1490 — Gruvbox: warm greys, pixel invaders, the sidebar in the normal text color
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Gruvbox" card; close Settings.
+  2. Open a console with games in the sidebar; `make devbox-shot OUT=$SCRATCH/RT-1490-gruvbox.png WIN=1`.
+  3. Open a game's context menu and Settings ▸ "System" once more; `make devbox-shot OUT=$SCRATCH/RT-1490-popover.png WIN=1`
+     with each open.
+  4. `make devbox-res RES=5120x1440`, wait two seconds; `make devbox-shot OUT=$SCRATCH/RT-1490-wide.png WIN=1`.
+- **Expected:** 2: the window is a warm dark grey (`#282828`), the sidebar a shade darker; in the
+  corners behind the games, chunky pixel invaders (orange, yellow, green), and along the bottom a
+  pixel cannon, bunkers and stepped hills; the middle of the library stays clear. The sidebar's console names are cream (`#ebdbb2`) like the body text, not orange, yellow
+  or any other bright color; the counts and secondary lines are a muted tan; the selected row is a
+  lighter grey. The accent (links, switches, focus) and the suggested buttons are orange with dark
+  labels; the icons are yellow. 3: the menu and Settings are readable on their warm grey
+  backgrounds; no text sits in orange or yellow on a grey surface except the accent itself. 4: the
+  invaders stay whole in the top corners and the cannon in the lower left; the hills and ground
+  run out to both edges; zoomed in, every pixel square has sharp edges.
+- **Check:** suite file `tests/test_ready_themes.py` (the values, the picture, the contrast at every
+  window shape and
+  `test_gruvbox_sidebar_text_is_the_body_foreground_not_an_accent`); the screenshots for a human
+  look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1491 — Gruvbox Light: cream, faded accents, the same invaders, readable everywhere
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Gruvbox Light" card; close Settings.
+  2. Open a console with games in the sidebar; `make devbox-shot OUT=$SCRATCH/RT-1491-light.png WIN=1`.
+  3. Open a game's context menu; `make devbox-shot OUT=$SCRATCH/RT-1491-popover.png WIN=1`.
+  4. `make devbox-res RES=5120x1440`, wait two seconds; `make devbox-shot OUT=$SCRATCH/RT-1491-wide.png WIN=1`.
+- **Expected:** 2: the app is light (a light theme, so Adwaita's light widgets): a cream window
+  (`#fbf1c7`), dark brown-grey text (`#3c3836`) in the library and in the sidebar alike, the
+  selected sidebar row a darker cream; cards have a thin tan border. Behind the games, faintly, the
+  Gruvbox scene on cream: rust, ochre and green invaders in the top corners, a teal cannon,
+  tan bunkers and hills along the bottom. The accent and the suggested buttons are rust
+  (`#af3a03`) with cream labels; the icons are a dark teal. 3: the menu reads dark on cream. 4: as
+  RT-1490's step 4, on cream.
+- **Check:** suite file `tests/test_ready_themes.py` (the values, the picture, the contrast at every
+  window shape and `test_gruvbox_sidebar_text_is_the_body_foreground_not_an_accent`); the
+  screenshots for a human look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1500 — Solarized: deep teal, a dusk sun in the corner, the sidebar in the normal text color
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Solarized" card; close Settings.
+  2. Open a console with games; `make devbox-shot OUT=$SCRATCH/RT-1500-1600.png WIN=1`.
+  3. `make devbox-res RES=5120x1440`; capture again (`RT-1500-ultra.png`); back to `1600x1000`.
+- **Expected:** 2: the window is Solarized's deep teal (`#002b36`), the header bar a shade lighter;
+  the body text and the sidebar's console names are the same soft grey-blue (`#93a1a1`), not cyan,
+  blue or any other accent color; the icons are blue, the accent buttons cyan, and no other bright
+  color covers a large area. Behind the games, a big flat orange-yellow sun sits low in the lower
+  right, half set behind calm teal horizon bands, its reflection striped in the water below it.
+  3: the bands run to both edges of the ultrawide window; the sun is still whole in the lower right
+  corner, not drifting toward the middle and not cut off.
+- **Check:** suite file `tests/test_ready_themes.py` (values, base, contrast with the picture at its
+  dim and at every window shape, the scene reaching both sides); the screenshots for a human look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1501 — Solarized Light: cream surfaces, a day sun in the corner, dark teal text
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Solarized Light" card; close Settings.
+  2. Open a console with games; `make devbox-shot OUT=$SCRATCH/RT-1501-1600.png WIN=1`.
+  3. `make devbox-res RES=5120x1440`; capture again (`RT-1501-ultra.png`); back to `1600x1000`.
+  4. Pick "System"; open its "Light theme" list.
+- **Expected:** 2: a light theme: cream surfaces (`#fdf6e3`), the header bar and the sidebar a
+  shade darker (`#eee8d5`); the body text and the sidebar's console names are the same dark teal
+  (`#073642`), not an accent color; the icons are blue and the accent buttons cyan. Behind the
+  games, a big flat pale-yellow sun sits low in the lower right, half set behind pale cream bands,
+  its reflection striped below it; nothing in the picture is dark. 3: the bands run to both edges
+  of the ultrawide window; the sun is still whole in the lower right corner. 4: "Solarized Light"
+  is offered there, and not in the "Dark theme" list.
+- **Check:** suite file `tests/test_ready_themes.py` (values, base, contrast with the picture at its
+  dim and at every window shape, the scene reaching both sides), `tests/test_theme_picker.py`
+  (`SlotTests`); the screenshots for a human look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1502 — Everforest: soft greens at dusk, the sidebar in the normal text color
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Everforest" card; close Settings.
+  2. Open a console with games in the sidebar; `make devbox-shot OUT=$SCRATCH/RT-1502-1600.png WIN=1`.
+  3. `make devbox-res RES=5120x1440`; capture again (`RT-1502-ultra.png`); back to `1600x1000`.
+- **Expected:** 2: a dark theme in muted grey-green (`#2d353b`), the body text a warm beige
+  (`#d3c6aa`). The sidebar's console names are that same beige, not green or any other accent;
+  the selected row is a darker green-grey, the accent buttons Everforest's soft green, the icons
+  its aqua; no red, orange, yellow or purple covers any large area. Low behind the games, a
+  forest edge at dusk: rolling lines of round broadleaf and pointed conifer trees, darker toward
+  the front, under a sky that warms near the horizon, with a few faint stars and small glowing
+  fireflies over the trees. 3: the treelines run to both edges of the ultrawide window with no
+  repeating stretch; nothing is cut off or stretched.
+- **Check:** suite file `tests/test_ready_themes.py` (values, base, contrast with the picture at its
+  dim and at every window shape, the scene reaching both sides); the screenshots for a human look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1503 — Everforest Light: the same forest on a hazy morning, dark text on cream
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Everforest Light" card; close Settings.
+  2. Open a console with games; `make devbox-shot OUT=$SCRATCH/RT-1503-1600.png WIN=1`.
+  3. `make devbox-res RES=5120x1440`; capture again (`RT-1503-ultra.png`); back to `1600x1000`.
+  4. Pick "System" in "Theme" and open the "Light theme" list.
+- **Expected:** 2: a light theme: warm cream surfaces (`#fdf6e3`, `#f4f0d9`), slate grey-blue text
+  (`#5c6a72`) in the body and the sidebar, the selected row a pale yellow-green, the accent a deep
+  olive green, the icons a deep aqua. Low behind the games, Everforest's forest edge in the
+  morning: pale green treelines, darker toward the front, with soft mist lying between them, under
+  a hazy sky with a soft sun high on the right. 3: the treelines run to both edges of the
+  ultrawide window with no repeating stretch; the sun stays in the upper right. 4: "Everforest
+  Light" is listed with the light themes, and "Everforest" is not.
+- **Check:** suite file `tests/test_ready_themes.py` (values, base, contrast with the picture at its
+  dim and at every window shape, the scene reaching both sides) and `tests/test_theme_picker.py`
+  (`SlotTests`); the screenshots for a human look.
+- **Restore:** pick the theme that was in use before step 1.
 
 ### RT-1277 — Ready-made themes are read-only; Duplicate makes an editable copy
 - **Area:** Custom themes
@@ -20293,6 +21113,121 @@ import replaced. Save states are not part of it. The runner has no Android devic
   it can be edited, renamed and deleted; "Dracula" itself is unchanged.
 - **Check:** suite file `tests/test_theme_picker_share.py` (`ReadyMadeTests`).
 
+### RT-1471 — A ready-made picture fills a wide window, sharp and with nothing cut off
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`), "System" theme in use.
+- **Steps:**
+  1. Widen the window to an ultrawide's shape: `make devbox-res RES=5120x1440`.
+  2. "Settings" ▸ "System" ▸ "Interface": click "Kitty"; close Settings and wait two seconds.
+     Capture the window (`make devbox-shot OUT=$SCRATCH/RT-1471-kitty.png WIN=1`).
+  3. Same for "Neon" and "Tokyo Night" (`RT-1471-neon.png`, `RT-1471-tokyo.png`).
+  4. `make devbox-res RES=1600x1000`, wait two seconds and capture "Tokyo Night" again
+     (`RT-1471-tokyo-1600.png`).
+- **Expected:** 2: Kitty's cat and ball of yarn sit whole in the library's lower right corner (ears,
+  paws and the floor shadow all inside), the paw prints in the lower left; the stars and the cat's
+  outline are crisp, not soft or blocky. 3: Neon's grid and mountains and Tokyo Night's skyline and
+  water run the whole width, out to both edges; Neon's sun stays in the middle. 4: the same scene
+  at 16:10, as before this change, nothing cut at the bottom.
+- **Check:** each capture shows what Expected describes; in the 5120-wide ones, zoom on a star or
+  the cat's whiskers: edges one pixel sharp. The app log
+  (`$DEVBOX_HOME/.devbox/app.log`) has no "Could not draw" or "Could not prepare background" line.
+- **Restore:** click "System" again; `make devbox-res RES=1600x1000`.
+
+### RT-1472 — The picture follows a resize live, with no stretching and no wait
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** "Dracula" in use, the window not maximised.
+- **Steps:**
+  1. Drag the window's right edge slowly across the screen and back, without letting go.
+  2. Drag the bottom edge up and down the same way, then let go.
+  3. Maximise the window, then restore it.
+- **Expected:** 1: while dragging, the scene is laid out for the window at every moment: the moon
+  stays round and in the top right corner, the pines and hills reach both edges; nothing flashes to
+  a plain color or stretches. 2: the scene grows and shrinks with the height (the moon slightly
+  soft for a moment while it does, sharp again a fraction of a second after the drag stops). 3: the
+  same at each size, the moon in the top right corner each time.
+- **Check:** human only (`tests/test_scene_background.py` holds the logic; the devbox can check a
+  single shape with RT-1471).
+
+### RT-1473 — The ready-made pictures adapt to every window shape and stay readable
+- **Area:** Custom themes
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the suite.
+- **Expected:** every ready-made picture is drawn from its SVG at 16:10, 16:9, 21:9, 32:9 and a
+  narrow window, passes the editor's contrast check at each, and its scene reaches both sides of a
+  32:9 window; the scene splits into a sky and anchored layers that the window places for its size,
+  and a layer is drawn again only when the scale changes or an undrawn part shows; when the scene
+  cannot be drawn, the processed PNG shows instead; a picture of the person's own is painted as
+  before.
+- **Check:** suite files `tests/test_ready_themes.py`, `tests/test_theme_scene.py`,
+  `tests/test_scene_background.py`, `tests/test_theme_layout_ui.py` (`LibrarySceneTests`).
+
+### RT-1474 — "Background picture" off shows only the theme's colors, for every theme
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`); "Kitty" in use.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": below the theme cards, turn "Background picture" off.
+     Capture the window (`make devbox-shot OUT=$SCRATCH/RT-1474-off.png WIN=1`).
+  2. Click "Dracula", then a theme of your own with a picture (if there is one).
+  3. Close Settings and open Big Picture; capture it (`RT-1474-bp.png`); leave Big Picture.
+  4. Turn "Background picture" back on.
+- **Expected:** 1: the picture goes at once; the library shows Kitty's plain background color and
+  "Picture strength" below it is greyed out. 2: no picture under any theme. 3: Big Picture has
+  no picture behind it either. 4: the picture is back, at the strength it had.
+- **Check:** `RT-1474-off.png` shows no cat and no sparkles, `RT-1474-bp.png` no picture; after
+  step 4 the cat is back. `grep background_picture ~/.openemux/config.yaml` inside the devbox
+  reads `false` after step 1 and `true` after step 4.
+- **Restore:** "Background picture" on (step 4) and the theme you started with.
+
+### RT-1475 — "Picture strength" fades the picture, never past the theme's own
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** "Tokyo Night" in use, "Background picture" on.
+- **Steps:**
+  1. Drag "Picture strength" from 100% down to 50%, slowly, then let go.
+  2. Drag it to 0%, then back to 100%.
+  3. Quit and start the app again.
+- **Expected:** 1: while dragging the picture stays as it was (no flicker, no plain-color flash);
+  a moment after letting go the skyline is fainter, closer to the background color. The value
+  beside the slider reads "50%". 2: at 0% no picture is left; at 100% the picture looks exactly as
+  the theme draws it, and never stronger than that. 3: the strength is kept.
+- **Check:** human only (`tests/test_theme_layout_ui.py` `BackgroundPictureSettingTests` and
+  `tests/test_preferences.py` hold the logic and the debounce).
+
+### RT-1476 — An existing config keeps today's backgrounds
+- **Area:** Custom themes
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the suite.
+- **Expected:** a config with no "Background picture" settings shows the picture, at the
+  theme's own strength; a stored strength out of range or unreadable is clamped or read as 100%;
+  the theme editor's contrast check judges the theme as it is, whatever the setting.
+- **Check:** suite files `tests/test_config_accessors.py` (`BackgroundPictureSettingTests`),
+  `tests/test_theme_layout_ui.py` (`BackgroundPictureSettingTests`), `tests/test_preferences.py`.
+
+
+### RT-1477 — Switching themes fades from the old look to the new one
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** "Dracula" in use, the desktop's animations on.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click "Kitty", watching the library behind the dialog.
+  2. Close Settings; click the header's light/dark button twice.
+  3. Turn the desktop's animations off (GNOME: Settings ▸ Accessibility ▸ "Reduce Animation";
+     elsewhere `gsettings set org.gnome.desktop.interface enable-animations false`); repeat step 2.
+  4. Open Settings again and click three theme cards quickly one after another.
+- **Expected:** 1: the library keeps Dracula for a moment, then fades into Kitty in about a quarter
+  of a second, the cat already there as it fades in (no plain color first, no picture popping in
+  after); the Settings dialog itself changes at once. 2: each click fades the same way. 3: the theme
+  changes at once, with no fade. 4: no stutter and no leftover image: each click fades on from what
+  was on screen, and the last theme picked stays.
+- **Check:** human only (`tests/test_theme_crossfade.py` holds the logic).
+- **Restore:** animations back on; pick the theme that was in use.
 ### RT-1278 — Big Picture's console list follows the theme
 - **Area:** Custom themes, Big Picture
 - **Mode:** MANUAL
@@ -20316,7 +21251,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Preconditions:** a custom theme on the **Light** base with "Library" `#000000`, "Primary text"
   `#ffffff` and "Cards" `#1a1a1a`, in use; the devbox's library.
 - **Steps:**
-  1. Right-click a game ▸ "Game details…" ▸ "Notes" tab and look at the text box.
+  1. Right-click a game ▸ "Game details…" ▸ "Personal" tab and look at the notes box.
   2. Close it; click the game, then "Cheats" ▸ "Add cheat" and look at the codes box.
   3. Open the log panel ("Log", bottom right).
 - **Expected:** 1–3: each box is black with white text, readable; before issue 1060 they stayed
@@ -20614,10 +21549,11 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   1. Right-click a game ▸ "Game details…" ▸ "Game Info" tab.
   2. Fill "Developer" with "Nintendo", "Region" with "USA", "Version" with "Rev 1"; click "Save".
   3. Close the details and open them again on "Game Info".
-- **Expected:** 1: a "Look up on ScreenScraper" row with "Look Up Again", the "Title" group
-  ("Title" entry, "File name" with "Use file name", "Rating"), then the groups "Game" and
-  "Release"; the ROM hack fields, the notes and the file facts (path, size, CRC32, MD5, last
-  played) sit on the "ROM Hack", "Notes" and "File" tabs (issue 1082). 2: a bar with "Save" and
+- **Expected:** 1: the "Title" group (Title, Subtitle) with a "Look Up" button in its header
+  ("Look Up Again" once the game was looked up), then "Game" (Genre, Series, Players, Developer,
+  Publisher), "Release" (Version, Region, Languages, Release date, Product code) and the "ROM hack"
+  row with its switch; the rating and the notes sit on the "Personal" tab and the file facts on
+  "File" (issues 1082, 1086). 2: a bar with "Save" and
   "Revert" appears with the first edit; "Save" keeps the values, the bar goes and the dialog stays
   open. 3: the three values are there; `~/.openemux/game_metadata.json` holds them under the
   ROM's path.
@@ -20804,13 +21740,14 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 ### RT-1286 — No ScreenScraper, no request
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
-- **Preconditions:** ScreenScraper turned off in Preferences ▸ Artwork.
+- **Preconditions:** ScreenScraper turned off in Settings → Library → Artwork.
 - **Steps:**
   1. View mode menu ▸ "Look Up Game Info"; open a game's "Game details…" ▸ "Game Info".
   2. Add a new ROM and rescan.
-- **Expected:** 1: a toast and the "Game Info" tab say "ScreenScraper is off in Preferences > Artwork.";
-  "Look Up Again" is disabled. On a build from source with no account the text is "ScreenScraper
-  needs an account: add yours in Preferences > Artwork." 2: nothing is looked up.
+- **Expected:** 1: a toast and the "Game Info" tab's "Title" group say "ScreenScraper is off in
+  Settings → Library → Artwork."; the toast has a "Settings" button, and the "Look Up" button stays
+  clickable (RT-1468 says where both lead). On a build from source with no account the text is
+  "ScreenScraper needs an account: add yours in Settings → Accounts." 2: nothing is looked up.
 - **Check:** `tests/test_metadata_ui.py` (`test_unavailable_lookups_say_why`, `test_lookup_status_lines`).
 
 ### RT-1287 — Games added after the update are looked up on their own
@@ -20855,17 +21792,17 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Check:** human only; `tests/test_share_manifest.py`, `tests/test_share_receive.py`,
   `tests/test_share_library_hooks.py`.
 
-### RT-1299 — Edit Metadata opens the bulk editor for a selection
+### RT-1299 — Edit opens the bulk editor for a selection
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
 - **Preconditions:** Three games of one console: all with "Developer" "Konami", with the
   "Region"s "USA", "Japan" and "Europe". The library in Table view.
 - **Steps:**
-  1. Select the three games (Ctrl+click); click "Edit Metadata" in the selection bar.
-  2. Close it; right-click one of the three ▸ "Edit metadata of 3 games…".
+  1. Select the three games (Ctrl+click); click "Edit" in the selection bar (issue 1087; it was "Edit Metadata").
+  2. Close it; right-click one of the three ▸ "Edit 3 games…".
   3. Clear the selection; right-click one game and read the first row.
-- **Expected:** 1 and 2: a dialog "Edit Metadata" with "3 games" under it, "Cancel" and "Apply"
-  (insensitive), a "Fill In" group ("Look up on ScreenScraper", "From file name"), the groups
+- **Expected:** 1 and 2: a dialog "Edit Games" with "3 games" under it, "Cancel" and "Apply"
+  (insensitive), a "Game Settings" group first (RT-1413), a "Fill In" group ("Look up on ScreenScraper", "From file name"), the groups
   "Game", "Release" and "ROM hack" (no "Notes"), a "Rating" choice ("No rating" or one to five
   stars), and a "Games" list with the three games, each saying "No changes". "Developer" shows
   "Konami"; "Region" is empty with "Multiple values" and a "Clear for all games" button. 3: the
@@ -20877,7 +21814,7 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 ### RT-1300 — Set and clear a field for every selected game, with a preview
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
-- **Preconditions:** RT-1299's three games, selected, with "Edit Metadata" open.
+- **Preconditions:** RT-1299's three games, selected, with "Edit" open.
 - **Steps:**
   1. Type "Konami" in "Publisher"; pick four stars in "Rating".
   2. Click "Clear for all games" on "Region".
@@ -20887,9 +21824,9 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   line; "Apply" turns on.
   2: "Region" says "Cleared for all games" and each game adds "Region: USA → (empty)" (its own
   value). 3: back to "Multiple values" and no region line, then cleared again. 4: the prompt reads
-  "Change the metadata of 3 games?" with the count of fields that change; then the dialog closes, the Table shows
+  "Change 3 games?" with the count of changes; then the dialog closes, the Table shows
   the publisher, no region and (with the "Rating" column on) four stars for the three, and the
-  toast "Metadata changed for 3 games" has an "Undo" button. "Developer" and the notes of each game
+  toast "3 games changed" has an "Undo" button. "Developer" and the notes of each game
   are untouched.
 - **Check:** `tests/test_bulk_metadata_ui.py` (`FormTests`, `test_the_rating_is_a_choice_of_stars`,
   `ApplyTests`), `tests/test_bulk_metadata.py`.
@@ -20901,7 +21838,7 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Preconditions:** RT-1300 just applied, its toast still showing.
 - **Steps:**
   1. Click "Undo" in the toast.
-- **Expected:** The toast "Metadata change undone"; the three games have their regions back, no
+- **Expected:** The toast "Change undone"; the three games have their regions back, no
   publisher and no rating, in the Table and in each game's details ("Game Info").
 - **Check:** `tests/test_bulk_metadata_ui.py` (`ApplyTests.test_confirm_apply_and_undo`).
 - **Restore:** None.
@@ -20910,7 +21847,7 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
 - **Preconditions:** Games named like "Contra (USA)" and "Contra (Japan)" plus one without
-  parentheses, selected, with "Edit Metadata" open.
+  parentheses, selected, with "Edit" open.
 - **Steps:**
   1. Type `%title% (%foo%)` in "From file name" and press Enter.
   2. Type `plain` and press Enter.
@@ -20926,16 +21863,17 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 ### RT-1303 — Look up all selected games: only empty fields are filled
 - **Area:** Game metadata
 - **Mode:** MANUAL
-- **Preconditions:** ScreenScraper on in Preferences ▸ Artwork with a working account; two
+- **Preconditions:** ScreenScraper on in Settings → Library → Artwork with a working account; two
   well-known games selected, one with "Developer" set to "Mine".
 - **Steps:**
-  1. "Edit Metadata" ▸ "Look Up".
+  1. "Edit" ▸ "Look Up".
   2. When it ends, read the list; click "Apply" and confirm.
-  3. Turn ScreenScraper off in Preferences; open "Edit Metadata" again.
+  3. Turn ScreenScraper off in Settings → Library → Artwork; open "Edit" again.
 - **Expected:** 1: the button turns into "Stop", the row counts "Looking up… 1 of 2" and the task
   banner shows the lookup. 2: "Found 2 of 2 games."; the list offers only the empty fields of each
-  game, "Developer" of the first stays "Mine"; after Apply they are in the Table. 3: "Look Up" is
-  insensitive and the row says "ScreenScraper is off in Preferences > Artwork."
+  game, "Developer" of the first stays "Mine"; after Apply they are in the Table. 3: the row says
+  "ScreenScraper is off in Settings → Library → Artwork."; "Look Up" stays clickable and opens
+  Settings at "Library" → "Artwork" instead of looking anything up.
 - **Check:** human only; `tests/test_bulk_metadata_ui.py` (`LookupTests`) and
   `tests/test_metadata_lookup.py` (`FetchManyTests`) cover it without the network.
 - **Restore:** Undo from the toast; turn ScreenScraper back on.
@@ -20944,45 +21882,11 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 
 Per-game metadata in the Android app (openemux-android, `pkg/android/openemux`, issue 1028), the
 counterpart of the desktop's (issue 1023): the same keys and limits (`data/GameInfo.kt`), kept as
-an `info` object in each game's entry of `files/meta.json`; a Metadata sheet from the game's details
-(`ui/MetadataSheet.kt`); the List view renamed Table, with up to two picked fields
+an `info` object in each game's entry of `files/meta.json`; edited on Game details' "Info" and
+"Personal" tabs since issue 1146 (`ui/GameDetailTabs.kt`); the List view renamed Table, with up to two picked fields
 (`ui/LibraryTable.kt`); search over the fields; `metadata.info` in Share nearby. The runner has no
 Android device, so these are `MANUAL` (the logic is in openemux-android's `GameInfoTest`,
 `LibraryTableTest`, `StringsMetadataTest`, `ManifestBuilderTest`, `IncomingTransferTest`).
-
-### RT-1291 — The Metadata sheet saves a game's fields
-- **Area:** Android — Game metadata
-- **Mode:** MANUAL
-- **Preconditions:** The Android app with a few games; locale English.
-- **Steps:**
-  1. Open a game's details; look at the "Metadata" row.
-  2. Tap it; fill "Developer", "Region", "Version" and "Notes"; tap "Save".
-  3. Tap "Metadata" again.
-- **Expected:** 1: the row says "Empty". 2: the sheet closes and the row says "4 fields". 3: the
-  four values are there; the sheet shows the sections Game, Release, ROM hack and Notes.
-- **Check:** human only; `GameInfoTest.theFieldsAreSavedInMetaJsonAndReadBack`.
-
-### RT-1292 — The ROM hack section folds while it is empty
-- **Area:** Android — Game metadata
-- **Mode:** MANUAL
-- **Preconditions:** A game with no ROM hack field filled.
-- **Steps:**
-  1. Open its "Metadata"; look at "ROM hack".
-  2. Tap "ROM hack"; fill "Base game"; "Save"; open "Metadata" again.
-- **Expected:** 1: "ROM hack" is one folded row. 2: it opens with "Base game", "Hack author",
-  "Hack version" and "Base ROM version"; reopened, the section is already open with the value.
-- **Check:** human only.
-
-### RT-1293 — The title in the sheet renames the game
-- **Area:** Android — Game metadata
-- **Mode:** MANUAL
-- **Preconditions:** RT-1291's game, and a second game of the same console.
-- **Steps:**
-  1. In its "Metadata", change "Title" and "Save".
-  2. Open "Metadata" again; type the second game's name in "Title".
-- **Expected:** 1: the game is renamed in the library and its details, its metadata still there.
-  2: the rename's "already exists" error shows under the title and "Save" is disabled.
-- **Check:** human only; `GameInfoTest.theFieldsFollowARenameAndGoWithARemoval`.
 
 ### RT-1294 — Table shows up to two picked fields
 - **Area:** Android — Game metadata
@@ -21238,7 +22142,7 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Mode:** MANUAL
 - **Preconditions:** A RetroAchievements account with achievements unlocked in a game of the library.
 - **Steps:**
-  1. Preferences ▸ System ▸ RetroAchievements: sign in.
+  1. Settings ▸ Accounts ▸ RetroAchievements: sign in.
   2. Paste the key from "Keys" in the RetroAchievements settings ("Open settings" opens them) into
      "Web API key" and press Enter.
 - **Expected:** 1: the rows show "Web API key" and the hint. 2: a toast says "Web API key saved"; the
@@ -21336,10 +22240,10 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Steps:**
   1. Enter Big Picture; open a console with achievements; open a game.
   2. Turn on the "With achievements" chip.
-  3. Settings ▸ RetroAchievements.
+  3. Settings ▸ "Accounts" ▸ RetroAchievements.
 - **Expected:** 1: the covers carry the trophy pill; the game's line under its title ends with
   "N/M achievements". 2: only games with achievements remain. 3: "Progress in the library" says
-  "On" (or, without a key, "Add a Web API key in Preferences on the desktop").
+  "On" (or, without a key, "Add a Web API key in Settings → Accounts on the desktop").
 - **Check:** `tests/test_bigpicture_games.py` (`test_the_achievements_chip`), `tests/test_bigpicture_details.py` (`test_the_achievements_line`), `tests/test_bigpicture_settings.py` (`test_the_library_progress_row`).
 
 ### RT-1322 — Signing out takes the progress away
@@ -21675,11 +22579,13 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
 - **Mode:** MANUAL
 - **Preconditions:** Signed in to RetroAchievements, achievements on; a game with an enabled cheat.
 - **Steps:**
-  1. Preferences › Achievements: turn hardcore on. Open the game's Cheats.
+  1. Settings › Accounts › RetroAchievements: turn "Hardcore mode" on. Open the game's Cheats.
   2. Play the game.
   3. Turn hardcore off and play again.
 - **Expected:** Step 1 shows the banner "Hardcore mode is on, so cheats are not applied. Turn it off
-  in Preferences to use them." In step 2 the cheat has no effect and the game stays in hardcore;
+  in Settings → Accounts → RetroAchievements to use them." with a "Settings" button, which opens
+  Settings on "Accounts" with the focus on "Hardcore mode"; closing Settings with hardcore turned
+  off takes the banner away. In step 2 the cheat has no effect and the game stays in hardcore;
   in step 3 the cheat works.
 - **Check:** human only; `tests/test_cheats.py` (`test_hardcore_leaves_them_out`),
   `tests/test_retroarch_launcher.py` (`test_hardcore_keeps_them_out`),
@@ -21729,8 +22635,9 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
   4. Click "Shaders" again; click "Restore defaults"; go back.
   5. In "Shaders", turn "Show all shaders" on; close "Settings" and open it again.
   6. Type "shader" in the search of "Settings", then "bezel".
-- **Expected:** 1: the page holds "Appearance" (View mode, Sort order), "Game Window", "In-Game Bar"
-  and "Per Console", with a "Bezels" row reading "Off for every console" and a "Shaders" row reading
+- **Expected:** 1: the page holds "Game Window", "In-Game Bar" and "Per Console" (View mode and
+  Sort order are on "Library" → "Games" now, RT-1467), with a "Bezels" row reading "Off for every
+  console" and a "Shaders" row reading
   "Default for every console", each with an arrow; no per-console list on the page (issue 1046).
   2: a "Bezels" subpage with a back arrow holds the description, one row per 4:3 console and the
   footer; back on Video the row reads "On for 1 console". 3: the "Shaders" subpage has "Show all
@@ -21939,14 +22846,14 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
 ### RT-1367 — Artwork providers are reordered by drag, keys or the row menu
 - **Area:** Covers
 - **Mode:** AUTO-UI
-- **Preconditions:** App running; Settings → Library → "Artwork Providers" with its three
-  providers; network for step 4.
+- **Preconditions:** App running; Settings → Library → "Artwork" with its three providers under
+  "Sync Covers"; network for step 4.
 - **Steps:**
   1. Look at the provider rows.
   2. Drag "OpenEmux mirror" by its grip onto the upper half of the first row; release. Click its
      switch, then its "⋮".
   3. Restart the app and open the same group.
-  4. Open a game's artwork manager, "Search by name".
+  4. Open a game's details ▸ "Artwork" ▸ "Pick another match…" (it searches by name).
   5. Focus "OpenEmux mirror" and press `Alt+Down` until it stops; use "Move to Top" on
      "libretro thumbnails".
 - **Expected:** 1: grip at the start; switch and "⋮" at the end; no up/down arrows (issue 1048).
@@ -22055,7 +22962,11 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
   `theme.yaml` has no `row_alt_bg` (any theme made before issue 1059, or one with that line deleted).
 - **Steps:**
   1. Pick "Light", then "Dark".
-  2. Pick each ready theme in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night".
+  2. Pick each ready theme in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night",
+     "Rosé Pine", "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox",
+     "Gruvbox Light", "Solarized",
+     "Solarized Light", "Everforest",
+     "Everforest Light".
   3. Pick the custom theme without the key.
 - **Expected:** 1: a subtle stripe on both, the text equally readable on striped and plain rows. 2:
   on each, the stripe is visible and subtle, the background picture still shows through the striped
@@ -22113,9 +23024,10 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   phone has one), and a Game Boy Advance game.
 - **Steps:**
   1. Open the NES game's page; open the GBA game's page.
-  2. Open the page of the NES game whose core does not play together; press "Play together".
+  2. Open the page of the NES game whose core does not play together; press "Play together", then
+     "Host a game".
   3. Press "Use FCEUmm for this game" (or the core the sheet names).
-  4. Turn Wi-Fi off and press "Play together".
+  4. Turn Wi-Fi off and press "Play together", then "Host a game".
 - **Expected:** 1: the NES page has a full-width "Play together" button with a two-people icon under
   "Play"; the GBA page has none. 2: a sheet "Play together" says which cores play together on
   that console and which one the game uses now, with "Use … for this game" and "Not now". 3: the
@@ -22129,29 +23041,31 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** MANUAL
 - **Preconditions:** Phones A and B on the same Wi-Fi; the same NES game on both.
 - **Steps:**
-  1. On A, press "Play together" on the game's page.
-  2. On B, press the two-people button at the top of the Shelf ("Join a game"), type A's address
-     and code (in lower case, without the dash), press "Join".
+  1. On A, press "Play together" on the game's page, then "Host a game".
+  2. On B, open the same game's page, press "Play together", then "Join someone's game"; type A's
+     address and code (in lower case, without the dash), press "Join".
   3. Play a few seconds with a controller or the touch controls on each phone.
 - **Expected:** 1: A's game starts behind a bottom panel "Waiting for a player" with "Address"
   (A's Wi-Fi address) and "Code" (six letters and digits, as "K7P-4QX"), the game's name and core,
   and "Cancel". 2: B shows the host's game with "Same game, same emulator", then starts the game;
-  A's panel closes with a toast "Player 2 joined". 3: A moves player 1 and B moves player 2, on
-  both screens.
-- **Check:** human only; `SessionTest`, `ChannelTest`.
+  A's panel closes with a toast "Player 2 joined", and B never shows the emulator's "Enter netplay
+  server password" dialog (issue 1103). The code field shows what is typed in capitals with the
+  dash (issue 1104). 3: A moves player 1 and B moves player 2, on both screens.
+- **Check:** human only; `SessionTest`, `ChannelTest`, `NetplayEndTest`.
 
 ### RT-1384 — Joining tells why it cannot (Android)
 - **Area:** Play together (Android)
 - **Mode:** MANUAL
 - **Preconditions:** RT-1383's phones; on B, a different dump of the game (or none).
 - **Steps:**
-  1. On B, "Join a game" with the address "abc def"; then with the code "K7P4Q".
+  1. On B, from the game's "Play together" › "Join someone's game", with the address "abc def";
+     then with the code "K7P4Q".
   2. With a wrong code while A waits.
   3. With A's address while A is on the Shelf (not hosting); with an address of no phone at all.
   4. While A waits, with a library that lacks A's exact file.
   5. While A and another phone already play, join from a third.
 - **Expected:** 1: under the fields, "Type the address the other phone shows, like 192.168.1.20."
-  and "The code is 6 letters and digits, like K7P-4QX." 2: "Wrong code" (after about a second).
+  and "The code has 6 letters and numbers, like K7P-4QX." 2: "Wrong code" (after about a second).
   3: "No game is open" for A, "Couldn't reach the other phone" for the other. 4: "You don't have
   this game", naming the game and console. 5: "Someone is already playing". In none of them does a
   game start, and A keeps waiting.
@@ -22192,10 +23106,14 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   2. On B, press Home (the app goes to the background).
   3. Turn A's Wi-Fi off.
   4. On A, press "Cancel" on the waiting panel before anyone joins.
+  5. With a debug build whose host engine password differs from the code A shows, join from B with
+     A's code.
 - **Expected:** 1: B's game closes; B's Shelf shows "The other player left" / "The game together has
   ended."; A gets no message. 2: A shows "The other phone left the app"; back in OpenEmux, B shows
   "OpenEmux went to the background" / "Leaving the app ends the game together on both phones."
   3: within about ten seconds B shows "Connection lost". 4: A's game closes with no message.
+  5: B's game closes and B's Shelf shows "Wrong code"; no emulator password dialog is left on
+  screen (issue 1103).
 - **Check:** human only; `SessionTest`, `NetplayEndTest`, `JoinMessagesTest`.
 
 ### RT-1388 — A different emulator version is refused before the game starts (Android)
@@ -22214,7 +23132,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** MANUAL
 - **Preconditions:** The phone in Português (Brasil), then in 日本語.
 - **Steps:**
-  1. Open a NES game's page, "Play together", the waiting panel, "Join a game" and a refused join.
+  1. Open a NES game's page, "Play together" (the Host / Join sheet), the waiting panel, "Join
+     someone's game" and a refused join, the other-game one included (RT-1425).
 - **Expected:** Every text of these screens is in the phone's language, none in English (the
   engine's own short notices during the game may stay in English).
 - **Check:** human only.
@@ -22230,7 +23149,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   3. Repeat 1 in landscape and on the tablet or the half-open foldable.
 - **Expected:** 1: "Play" (the accent button) is shown whole, with "Play together" right under it,
   a small gap between them; neither covers the other. 2: "Play" starts the game alone; "Play
-  together" starts hosting (the waiting panel, or the Wi-Fi toast). 3: the same stack on every
+  together" opens the sheet with "Host a game" and "Join someone's game" (issue 1104). 3: the same stack on every
   layout.
 - **Check:** human only; `PlayButtonsInstrumentedTest` in the Android repository (on a device:
   `./gradlew connectedDebugAndroidTest`).
@@ -22251,6 +23170,68 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Check:** human only; `PauseHeaderInstrumentedTest` in the Android repository (on a device:
   `./gradlew connectedDebugAndroidTest`).
 
+### RT-1422 — "Play together" asks Host or Join, and the library has no join button (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones; on A, a NES game set to FCEUmm.
+- **Steps:**
+  1. Look at the top of the Shelf, on a phone and on a tablet (or in landscape).
+  2. On A, open the game's page and press "Play together".
+  3. Press "Cancel"; press "Play together" again, then "Host a game".
+  4. On B, the same game's page: "Play together", then "Join someone's game".
+- **Expected:** 1: no two-people "Join a game" button anywhere in the library header. 2: a sheet
+  "Play together" ("Two phones on the same Wi-Fi, each with this same game.") with "Host a game"
+  (player 1), "Join someone's game" (player 2) and "Cancel". 3: the sheet closes, then A hosts as
+  in RT-1383 (the waiting panel; its text says to open this same game on the other phone, choose
+  "Play together", then "Join someone's game"). 4: the screen "Join someone's game", its back link
+  reading the game's title; back returns to the game's page.
+- **Check:** human only; `JoinMessagesTest` in the Android repository.
+
+### RT-1423 — The last host's address comes filled in (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones; B has never joined (or has cleared the app's data).
+- **Steps:**
+  1. On B, open the join screen from a game: note the Address field.
+  2. Join A's game (RT-1383), then quit on both phones; A hosts another game that B also has.
+  3. On B, open that other game's page, "Play together", "Join someone's game".
+  4. Press the "×" at the end of the Address field.
+- **Expected:** 1: the Address field is empty and has the cursor. 3: the Address field already
+  holds A's address and the cursor is in "Code": typing only the code and "Join" starts the game
+  together. 4: the address is cleared; the "×" is gone while the field is empty. The address is
+  kept even when a join is refused after A answered (another game, another version).
+- **Check:** human only; `NetplayAddressMemoryTest` in the Android repository.
+
+### RT-1424 — The code field types the code's way (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** The join screen open from a game (RT-1422 step 4).
+- **Steps:**
+  1. In "Code", type `k7p4qx` with the phone's keyboard.
+  2. Delete everything; type `0`, `O`, `1`, `I`, `L`, `-`, `#` and a space.
+  3. Type `K7P4QX` then one more letter.
+  4. Delete everything; paste `k7p-4qx` copied from a note.
+  5. Backspace from the end until the field is empty.
+- **Expected:** 1: the keyboard opens in capitals; the field shows `K7P-4QX`, the dash appearing
+  as the fourth character is typed. 2: nothing is added. 3: the seventh letter is ignored.
+  4: `K7P-4QX`. 5: each backspace removes one character; the dash goes with the fourth.
+- **Check:** `NetplayTest` (`the code field keeps capitals of the code's own characters, six at
+  most`) and `CodeDashTransformationTest` in the Android repository.
+
+### RT-1425 — Joining from another game names the host's game (Android)
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1383's phones; A hosts a NES game; B has that game and another NES game.
+- **Steps:**
+  1. On B, open the other game's page, "Play together", "Join someone's game"; type A's address
+     and code, press "Join".
+  2. Back, open the game A hosts, and join the same way.
+- **Expected:** 1: a red card "The other phone is playing another game" / "The other phone is
+  playing <A's game> (<console>), not <B's game>. Open <A's game> in your library and join from
+  there."; no game starts and A keeps waiting. 2: the game starts together.
+- **Check:** `PreflightCheckTest` (`joining from another game names the host's`) and
+  `JoinMessagesTest` in the Android repository.
+
 ## Playing together on the same network (issue 1075)
 
 ### RT-1390 — "Play together" shows the address and a one-time code
@@ -22259,15 +23240,17 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Preconditions:** A Super Nintendo game set to Snes9x (or Automatic, with Snes9x installed).
   The computer is on a network.
 - **Steps:**
-  1. Right-click the game and pick "Play together".
+  1. Right-click the game and pick "Play together", then "Host a game".
   2. Press the copy button next to the code and paste it somewhere.
   3. Press "Cancel".
   4. Right-click a Game Boy Advance game.
 - **Expected:** 1: the "Play together" row (two-people icon) is right after "Start fresh" (or the
-  load-state rows); a dialog "Play together" with "<game> · Super Nintendo", the instruction to
-  open "Join a game" on the other computer, an "Address" row with this computer's LAN address, a
-  "Code" row with six characters in two groups ("K7M Q2P"), "Waiting for the other player…" with a
-  spinner, and a note naming ports 55435 and 55436. 2: the six characters without the space.
+  load-state rows) and opens a submenu "Host a game" / "Join someone's game"; a dialog "Play
+  together" with "<game> · Super Nintendo", the instruction to right-click this same game on the
+  other computer, choose "Play together", then "Join someone's game", an "Address" row with this
+  computer's LAN address, a "Code" row with six characters in two groups joined by a dash
+  ("K7M-Q2P"), "Waiting for the other player…" with a spinner, and a note naming ports 55435 and
+  55436. 2: the six characters without the dash.
   3: the dialog closes; nothing listens on 55436 any more (`ss -ltn | grep 55436` is empty).
   4: no "Play together" row.
 - **Check:** human only; the pieces are in `tests/test_netplay_ui.py` (`HostDialogTests`,
@@ -22280,14 +23263,15 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   file of a two-player game, for each of: Super Nintendo (Snes9x), NES (Nestopia, FCEUmm, Mesen),
   Mega Drive (Genesis Plus GX, PicoDrive), Master System (Genesis Plus GX, Gearsystem).
 - **Steps:**
-  1. On A, "Play together" on the game.
-  2. On B, main menu > "Join a game", type A's address and code (lower case and with a space is
-     fine), press "Join".
+  1. On A, "Play together" > "Host a game" on the game.
+  2. On B, right-click the same game, "Play together" > "Join someone's game", type A's address and
+     code (lower case is fine), press "Join".
   3. Play a little on both.
   4. Repeat for each console and core, and from the AppImage, a DEB/RPM install and the Flatpak.
 - **Expected:** 2: B shows "Checking the game…", then "Starting the game…"; A shows "Starting the
-  game for you and <B's name>…"; both games open and A's dialog closes once B is in. 3: A is
-  player 1, B is player 2, and each controls their own character.
+  game for you and <B's name>…"; both games open and A's dialog closes once B is in. No "Enter
+  netplay server password" dialog from the emulator appears on B (or A) at any point (issue 1105).
+  3: A is player 1, B is player 2, and each controls their own character.
 - **Check:** human only.
 
 ### RT-1392 — A wrong code, an unreachable address
@@ -22295,11 +23279,11 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** MANUAL
 - **Preconditions:** RT-1391's two computers; A waiting in "Play together".
 - **Steps:**
-  1. On B, "Join a game" with A's address and a wrong code.
+  1. On B, "Join someone's game" (from the same game) with A's address and a wrong code.
   2. On B, an address where nobody hosts (another computer, or A after pressing "Cancel").
   3. On B, the right address and code.
 - **Expected:** 1: "That code doesn't match…" inside the dialog, the form keeps what was typed, no
-  game starts on either side. 2: "Couldn't reach <address>…" within a few seconds. 3: the session
+  game starts on either side and no emulator password prompt appears. 2: "Couldn't reach <address>…" within a few seconds. 3: the session
   starts as in RT-1391.
 - **Check:** human only; `tests/test_netplay_check.py` (`ExchangeTests`), `tests/test_netplay_ui.py`
   (`JoiningTests`).
@@ -22355,33 +23339,100 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Steps:**
   1. Host a session, then read the newest `~/.openemux/runtime/runtime_*.cfg`.
 - **Expected:** `netplay_public_announce = "false"`, `netplay_max_connections = "1"`, no relay
-  (`netplay_use_mitm_server = "false"`), the code as `netplay_password`, RetroAchievements and
-  rewind off.
+  (`netplay_use_mitm_server = "false"`), an empty `netplay_password` (the check with the code lets
+  the player in; a RetroArch password makes the joiner's emulator ask for it, issue 1105; the host
+  stops a session joined under a name the check did not let in), RetroAchievements and rewind off.
 - **Check:** `tests/test_netplay.py` (`LaunchTests`), `tests/test_netplay_launch.py`
   (`LaunchingASessionTests`).
 
+### RT-1442 — "Play together" asks Host or Join; the main menu has no "Join a game"
+- **Area:** Playing together
+- **Mode:** AUTO-UI
+- **Preconditions:** A Super Nintendo game set to Snes9x.
+- **Steps:**
+  1. Open the main menu (the ☰ button).
+  2. Right-click the game and hover "Play together".
+  3. Pick "Join someone's game".
+- **Expected:** 1: no "Join a game" row. 2: a submenu with "Host a game" and "Join someone's
+  game". 3: a dialog "Join someone's game" with "<game> · Super Nintendo" under the title, an
+  "Address" and a "Code" field, "Cancel" and a greyed "Join".
+- **Check:** `tests/test_netplay_ui.py` (`TheWindowsWiringTests`, `JoinDialogTests`),
+  `tests/test_rom_context.py` (`test_play_together_follows_start_fresh_where_it_is_offered`).
+
+### RT-1443 — The last host's address comes filled in, after a restart too
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** RT-1391's two computers; B has never joined (no `netplay:` in B's
+  `~/.openemux/config.yaml`).
+- **Steps:**
+  1. On B, "Join someone's game" from a game: note the fields.
+  2. Join A's game (RT-1391), then quit the game on both and close OpenEmux on B.
+  3. Open OpenEmux on B again, and "Join someone's game" from a game.
+  4. Type an address where nobody hosts and a code, "Join"; close the dialog and open it again.
+- **Expected:** 1: Address empty, the cursor in it. 3: Address holds A's address and the cursor is
+  in "Code": typing only the code and "Join" starts the game together;
+  `grep -A1 '^netplay:' ~/.openemux/config.yaml` shows `last_address: <A's address>`. 4: still A's
+  address (an address that never answered is not kept). A refused join after A answered (wrong
+  code, another game) keeps it.
+- **Check:** `tests/test_config_netplay.py`; `tests/test_netplay_ui.py`
+  (`test_an_address_that_answered_is_remembered_and_one_that_did_not_is_not`).
+
+### RT-1444 — The code field types the code's way
+- **Area:** Playing together
+- **Mode:** AUTO-UI
+- **Preconditions:** The "Join someone's game" dialog open (RT-1442).
+- **Steps:**
+  1. In "Code", type `k7p4qx`.
+  2. Clear it; type `0`, `O`, `1`, `I`, `L`, `-`, `#` and a space.
+  3. Type `K7P4QX` and one more letter.
+  4. Clear it; paste `k7p 4qx`.
+  5. Backspace from the end until the field is empty.
+- **Expected:** 1: `K7P-4QX`, the dash appearing with the fourth character and the cursor staying
+  at the end (typed key by key, not pasted). 2: nothing is added.
+  3: the seventh letter is ignored. 4: `K7P-4QX`, and "Join" is enabled once there is an address.
+  5: each backspace removes one character; the dash goes with the fourth.
+- **Check:** `tests/test_netplay.py` (`test_the_field_types_the_codes_way`), `tests/test_netplay_ui.py`
+  (`test_the_code_field_types_the_codes_way`).
+
+### RT-1445 — Joining from another game names the host's game
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** RT-1391's two computers; A hosts a NES game; B has that game and another NES
+  game.
+- **Steps:**
+  1. On B, right-click the other game, "Play together" > "Join someone's game"; A's address and
+     code, "Join".
+  2. Close it; join from the game A hosts.
+- **Expected:** 1: B: "The other computer is playing <A's game> (NES), not <B's game>. Right-click
+  <A's game> in your library and join from there."; A's dialog shows "<B's name> opened another
+  game. They need to join from this one." and keeps waiting; no game starts. 2: the game starts
+  together.
+- **Check:** `tests/test_netplay_check.py` (`test_started_from_another_game`), `tests/test_netplay_ui.py`
+  (`test_joining_from_another_game_names_the_hosts`).
+
 ## Game details (issue 1082)
 
-### RT-1399 — Game details is one window with six tabs, opening on the Summary
+### RT-1399 — Game details is one window with five tabs, opening on the Summary
 - **Area:** Game details
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app on its synthetic library, locale English, a Game Boy game with
   a save state.
 - **Steps:**
   1. Right-click the Game Boy game ▸ "Game details…". `make devbox-shot OUT=$SCRATCH/rt1399-1.png WIN=1`.
-  2. Click each tab in turn: "Game Info", "ROM Hack", "Artwork", "File", "Notes", taking a
+  2. Click each tab in turn: "Game Info", "Artwork", "File", "Personal", taking a
      `make devbox-shot` of each.
   3. Close the dialog with its close button.
-- **Expected:** 1: one dialog with a view switcher reading "Summary", "Game Info", "ROM Hack",
-  "Artwork", "File", "Notes", open on "Summary": the box drawn from the cover, the title, a line
-  "console · year · region · version" (unknown parts left out), "developer · publisher" when known,
-  the star rating when there is one, the played line (or "Never played"), "Play" and the favorite
-  button; then "Save states", Achievements (when on), "Settings for this game" (Core, Shader,
-  Cheats) and "Playlists". 2: "Game Info" has the "Look up on ScreenScraper" row, the "Title"
-  group (Title, File name with "Use file name", Rating) and the metadata fields; "ROM Hack" the
-  base game, hack author, hack version and base ROM version; "Artwork" the "Cover" group and, on a
-  cartridge console, the "Cartridge" group; "File" the path, size, CRC32, MD5, last played, "Show in
-  file manager", "Rename…" and "Delete ROM…"; "Notes" a text box. No tab pushes a page with a back arrow
+- **Expected:** 1: one dialog with a view switcher reading "Summary", "Game Info", "Artwork",
+  "File", "Personal" (issue 1086: no "ROM Hack" or "Notes" tab), open on "Summary": the box drawn
+  from the cover, the title, a line "console · year · region · version" (unknown parts left out),
+  "developer · publisher" when known, five clickable stars (empty when unrated), the played line
+  (or "Never played"), "Play" and the favorite button; then "Save states", Achievements (when on),
+  "Settings for this game" (Core, Shader, Cheats) and "Playlists". 2: "Game Info" has the "Title"
+  group (Title, Subtitle, "Look Up" in its header), "Game", "Release" and the "ROM hack" row with
+  a switch; "Artwork" the "Cover" group and, on a cartridge console, the "Cartridge" group; "File"
+  the path, size, CRC32, MD5, last played, "Show in file manager", "Rename…", "Rename from
+  Metadata…", the "Rename the file when saving" switch and "Delete ROM…"; "Personal" the "Rating"
+  row and the notes box. No tab pushes a page with a back arrow
   (the "Metadata" page of issue 1072 is gone). 3: the dialog closes at once, nothing asked.
 - **Check:** the screenshots show the above; suite file `tests/test_game_details.py`
   (`TheTabsTests`, `TheSummaryTests`, `TheGameInfoTests`, `TheFileTabTests`, `TheArtworkTabTests`).
@@ -22399,7 +23450,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   "Sync label…", no "Cover image" / "Label image" submenu and no "Cartridge color" submenu
   (they live in the details' "Game Info" and "Artwork" tabs). Favorite, Load state, Core, Shader,
   the collection rows, Share, "Show in file manager", "Rename…" and "Delete ROM…" are still there. 2: the
-  first row reads "Edit metadata of 3 games…" and opens the bulk editor (RT-1299). 3: the first
+  first row reads "Edit 3 games…" and opens the bulk editor (RT-1299). 3: the first
   row is "Game details…" again, for that one game.
 - **Check:** the screenshots show the above; suite file `tests/test_rom_context.py`
   (`TheRowsACardOffersTests`: `test_with_the_details_the_artwork_rows_leave_the_menu`,
@@ -22412,14 +23463,15 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** MANUAL
 - **Preconditions:** A throwaway game, e.g. `<roms>/GB/Test Game (USA).gb`, with no title stored.
 - **Steps:**
-  1. Open its "Game details…" ▸ "Game Info"; read "Title" and "File name".
+  1. In "Game details…" ▸ "File", turn off "Rename the file when saving"; then open "Game Info"
+     and read "Title".
   2. Type `Zelda Test` in "Title"; press "Save".
   3. Look at the card in the cover grid and in the Table (sorted by title); press Ctrl+F and type
      "zelda"; open the game in Big Picture (F11) and read its page; leave Big Picture.
   4. `ls <roms>/GB/`.
-  5. Back in "Game Info", click "Use file name"; press "Save".
-- **Expected:** 1: "Title" is prefilled with the file's name ("Test Game (USA)") and "File name"
-  shows the same. 2: the Save bar goes; `~/.openemux/game_metadata.json` holds `"title": "Zelda
+  5. Back in "Game Info", clear "Title"; press "Save".
+- **Expected:** 1: "Title" is prefilled with the file's name ("Test Game (USA)"); there is no
+  "File name" row in "Game Info" (it is on "File"). 2: the Save bar goes; `~/.openemux/game_metadata.json` holds `"title": "Zelda
   Test"` under the ROM's path. 3: the card, the Table row, the search result, the sort position
   and the Big Picture page all say "Zelda Test". 4: the file is still `Test Game (USA).gb`.
   5: the game is "Test Game (USA)" everywhere again and the `title` key is gone.
@@ -22428,8 +23480,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `tests/test_library_view.py` (`test_a_display_title_moves_a_game_in_every_order`),
   `tests/test_bigpicture_details.py` (`test_a_display_title_names_the_game_and_its_crumbs`),
   `tests/test_game_details.py` (`test_a_display_title_names_the_game`,
-  `test_use_file_name_takes_the_title_away`).
-- **Restore:** step 5.
+  `test_the_title_group_holds_the_title_and_subtitle`).
+- **Restore:** step 5; turn "Rename the file when saving" back on.
 
 ### RT-1402 — A rating shows as stars in the Summary and in a sortable Table column
 - **Area:** Game details
@@ -22437,7 +23489,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Preconditions:** Three games of one console: one rated 5, one rated 2, one unrated; the
   Table view.
 - **Steps:**
-  1. Open the 2-star game's details ▸ "Game Info"; click the fourth star in "Rating"; "Save";
+  1. Open the 2-star game's details ▸ "Personal"; click the fourth star in "Rating"; "Save";
      open "Summary".
   2. Click the "Rating" row's clear button; "Save".
   3. In the Table, tick "Columns" ▸ "Rating"; click the "Rating" header.
@@ -22446,7 +23498,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   the key is gone and the Summary shows no stars. 3: a "Rating" column with stars (read aloud as
   "N of 5 stars"); the sort puts the best rated first and the unrated games last, whichever
   direction.
-- **Check:** `tests/test_game_details.py` (`test_the_rating_row`), `tests/test_game_metadata.py`
+- **Check:** `tests/test_game_details.py` (`test_the_rating_row`, `test_the_summarys_stars_rate_at_once`), `tests/test_game_metadata.py`
   (`test_a_rating_is_one_to_five_or_nothing`, `test_rating_stars`), `tests/test_metadata_ui.py`
   (`test_the_rating_column_draws_stars_and_speaks_words`), `tests/test_library_view.py`
   (`test_ratings_sort_best_first_and_unrated_last`).
@@ -22480,10 +23532,10 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   1. Open the game's details ▸ "Artwork". `make devbox-shot`.
   2. Pick "Red" in "Cartridge color". `make devbox-shot` (the card in the grid behind included).
   3. Click "Revert"; pick "Red" again; click "Save". `make devbox-shot`.
-- **Expected:** 1: a "Cartridge" group with the cartridge preview, the "Cartridge color" row (the
-  console default, the named colors and the color button "Pick a custom color"), and the label
-  rows "Choose cartridge label image", "Sync label…", "Manage label…", "Remove cartridge label
-  image". 2: the preview turns red at once and the Save bar appears; the card in the grid is still
+- **Expected:** 1: a "Cartridge" group with the cartridge preview, the label rows "Choose label
+  image…", "Sync label", "Pick another label…" and, once it has a label, "Adjust label…" and
+  "Remove label", then the "Cartridge color" row (the console default, the named colors and the
+  color button "Pick a custom color"), with no subtitle (issue 1097). 2: the preview turns red at once and the Save bar appears; the card in the grid is still
   the default shell. 3: "Revert" brings the preview and the row back to the default; after "Save"
   the card in the grid is red and `cartridge_colors.config` has a `rom_overrides` entry for it. A
   console with one shell has no color row; a disc console has no "Cartridge" group.
@@ -22498,23 +23550,27 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Area:** Game details
 - **Mode:** MANUAL
 - **Preconditions:** Network and ScreenScraper or the libretro thumbnails reachable; game A with a
-  cover chosen by hand ("Choose cover image"), game B with a synced cover, game C with none; on a
+  cover chosen by hand ("Choose image…"), game B with a synced cover, game C with none; on a
   cartridge console, game D with a label chosen by hand.
 - **Steps:**
-  1. A's details ▸ "Artwork": read the source line under "Cover"; click "Sync cover…"; click
-     "Cancel"; click it again and "Replace".
-  2. B's details ▸ "Artwork" ▸ "Sync cover…"; then C's.
-  3. D's details ▸ "Artwork" ▸ "Sync label…".
-- **Expected:** 1: the source line reads "Chosen by you"; "Replace the cover you chose?" is asked
-  first, "Cancel" keeps the cover, "Replace" syncs and the line turns to "Synced". A cover found
-  next to the game ("From your folder") asks the same. 2: both sync at once with no question.
+  1. A's details ▸ "Artwork": read the "Sync" row; click it; click "Cancel"; click it again and
+     "Replace".
+  2. B's details ▸ "Artwork" ▸ "Sync"; then C's.
+  3. D's details ▸ "Artwork" ▸ "Sync label".
+- **Expected:** 1: the "Sync" row reads "Replaces the cover you chose" under its title (the only
+  place the art's origin is shown since issue 1097); "Replace the cover you chose?" is asked
+  first, "Cancel" keeps the cover, "Replace" syncs and the line under "Sync" goes away. A cover
+  found next to the game asks the same, its row reading "Replaces the cover from your folder".
+  A sync that finds nothing says "No synced artwork was found for <name>. The current one stays." 2: both sync at once with no question.
   3: "Replace the label you chose?" first. Before issue 1082 one misclick on the menu's "Sync
   label" replaced a chosen label without asking.
 - **Check:** human only (network); `tests/test_game_details.py` (`TheSyncQuestionTests`,
-  `test_the_cover_group_says_where_the_cover_came_from`), `tests/test_artwork_sources.py`
+  `test_the_cover_section_is_a_preview_and_its_rows`,
+  `test_a_cover_from_the_folder_says_so_on_sync_and_a_synced_one_says_nothing`,
+  `test_a_sync_that_found_nothing_says_the_art_stays`), `tests/test_artwork_sources.py`
   (`UserChoiceTests`).
-- **Restore:** choose game A's and D's original images again ("Choose cover image" / "Choose
-  cartridge label image") from a copy made before step 1.
+- **Restore:** choose game A's and D's original images again ("Choose image…" / "Choose label
+  image…") from a copy made before step 1.
 
 ### RT-1406 — Look Up fills empty fields at once and asks only over what was typed
 - **Area:** Game details
@@ -22522,7 +23578,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Preconditions:** ScreenScraper on with an account; a known game with "Developer" typed as
   "Mine" in "Game Info" and the other fields empty.
 - **Steps:**
-  1. Clear "Developer"; click "Look Up Again".
+  1. Clear "Developer"; click "Look Up" (in the "Title" group's header).
   2. Type "Mine" in "Developer" and a title of your own in "Title"; click "Look Up Again"; click
      "Keep mine"; click it again and "Replace".
 - **Expected:** 1: no question; every empty field ScreenScraper knows is filled in the form and
@@ -22541,11 +23597,13 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   1. `make devbox-res RES=520x900`; open a game's details. `make devbox-shot OUT=$SCRATCH/rt1407-1.png`.
   2. Type a letter in "Game Info" ▸ "Genre". `make devbox-shot`. Press "Revert".
   3. `make devbox-res RES=1600x1000` (or the size the devbox had). `make devbox-shot`.
-- **Expected:** 1: under 720 px wide the six tabs sit in a switcher bar at the bottom and the game's
-  title moves to the header; nothing is cut off and there is no horizontal scroll. 2: the Save bar
+- **Expected:** 1: below the width the five tabs need (measured in the language in use, issue
+  1086) they sit in a switcher bar at the bottom, evenly spaced, and the game's title moves to the
+  header; no tab label is ever cut off and there is no horizontal scroll. 2: the Save bar
   shows above the tab bar, both usable. 3: the tabs go back to the header.
 - **Check:** the screenshots show the above; `tests/test_game_details.py`
-  (`test_a_display_title_names_the_game`, which reads the narrow header title).
+  (`test_a_display_title_names_the_game`, which reads the narrow header title;
+  `test_the_tabs_move_down_below_the_width_they_need`).
 - **Restore:** step 3.
 
 ### RT-1408 — A game with no cover shows a placeholder box; cairo draws the cover flat
@@ -22576,9 +23634,930 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   3. Turn Big Picture on and ask again for step 1.
 - **Expected:** 1: `show_game_details` is called with `game` and `tab: "artwork"`; the details
   open on the "Artwork" tab and the answer is `{"showing": <game>, "tab": "artwork"}`. The tabs are
-  `summary`, `info`, `hack`, `artwork`, `file` and `notes`. 2: `set_metadata` with `title` and
+  `summary`, `info`, `artwork`, `file` and `personal` (the older `hack` and `notes` still open
+  "Game Info" and "Personal"). 2: `set_metadata` with `title` and
   `rating`; an open details dialog shows both at once. 3: refused, the answer naming Big Picture.
 - **Check:** `tests/test_agent_actions.py` (`test_showing_a_games_details_on_a_tab`,
   `test_a_display_title_and_a_rating`); `docs/MCP.md` lists `show_game_details` as "Show a game's
   details".
 - **Restore:** `set_metadata` with an empty `title` and `rating`.
+
+## Cartridge colors in the menu and bulk game settings (issue 1087)
+
+### RT-1410 — Every color in Game details' "Cartridge color" list carries its swatch
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox with the synthetic library, locale English, a console with colored
+  shells (Super Nintendo).
+- **Steps:**
+  1. Open a Super Nintendo game's "Game details…" ▸ "Artwork" tab. `make devbox-shot WIN=1`.
+  2. Open the "Cartridge color" list. `make devbox-shot WIN=1`.
+- **Expected:** 1: the closed row shows the swatch of the color in effect beside its name
+  ("Console default (…)" with a blank space where the console has no named color). 2: every color
+  of the list has a small rounded square in its own color beside the name, the light ones (White,
+  Clear) with a thin outline; a saved custom color shows its own hex color.
+- **Check:** the screenshots show the above; `tests/test_game_details.py`
+  (`test_every_color_carries_its_swatch`), `tests/test_swatch_combo.py`.
+- **Restore:** close the list and the dialog without saving.
+
+### RT-1411 — Right-click ▸ "Cartridge color" changes one game's shell
+- **Area:** View modes & layout
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox with the synthetic library, locale English, the library in the
+  Cartridge view, no selection.
+- **Steps:**
+  1. Right-click a Super Nintendo card ▸ "Cartridge color". `make devbox-shot`.
+  2. Pick "Red". `make devbox-shot`.
+  3. Right-click it again ▸ "Cartridge color" ▸ "Default".
+  4. Switch to the Cover view and right-click the same card.
+- **Expected:** 1: a submenu with "Default" (checked) first, then the named colors each with its
+  swatch, then the saved custom colors and "Custom color…" when this console can have any color.
+  2: the card's shell turns red; nothing else on the shelf is redrawn. 3: the authored shell is back.
+  4: no "Cartridge color" in the menu (no shell is drawn there).
+- **Check:** the screenshots show the above; `tests/test_rom_context.py`
+  (`CartridgeColorSubmenuTests`, `CustomCartridgeColorEntriesTests`).
+- **Restore:** step 3.
+
+### RT-1412 — On a multi-selection, the menu colors every selected cartridge
+- **Area:** View modes & layout
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-1411's preconditions.
+- **Steps:**
+  1. Ctrl+click three Super Nintendo cards; right-click one of them. `make devbox-shot`.
+  2. "Cartridge color of 3 games" ▸ "Blue". `make devbox-shot`.
+  3. Right-click one of them again ▸ the color submenu.
+  4. Right-click one of them ▸ the color submenu ▸ "Custom color…"; type `#2E7DD1`, "Apply".
+  5. Right-click one of them ▸ the color submenu ▸ "Default".
+- **Expected:** 1: the submenu reads "Cartridge color of 3 games". 2: the three shells turn blue
+  at once. 3: "Blue" is checked; with the selection wearing different colors no row is checked.
+  4: the dialog previews the clicked game; "Apply" paints all three. 5: the three are back on the
+  authored shell. A game whose console has no shell in the color picked (a Favorites page mixing
+  consoles) keeps its own.
+- **Check:** the screenshots show the above; `tests/test_rom_context.py`
+  (`CartridgeColorOnASelectionTests`), `tests/test_bulk_metadata_ui.py`
+  (`BulkColorFromTheWindowTests`), `tests/test_cartridge_color_dialog.py`
+  (`test_a_selection_gets_the_color_and_every_console_its_shell`).
+- **Restore:** step 5; remove `#2E7DD1` from "Saved" in the Custom Color dialog if it was not there.
+
+### RT-1413 — "Edit" sets the shell color, shader, core and favorite of every selected game
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** two Super Nintendo games, one with the shell "Black", neither a favorite; a
+  core installed for the console.
+- **Steps:**
+  1. Select both; click "Edit" in the selection bar; read "Game Settings".
+  2. Pick "Red" in "Cartridge color", a shader in "Shader", a core in "Core" and "Favorite" in
+     "Favorite"; read the "Games" list.
+  3. Click the "Keep each game's value" arrow on "Cartridge color"; pick "Red" again.
+  4. "Apply" and confirm; then "Undo" in the toast.
+- **Expected:** 1: "Game Settings" with "Cartridge color" (each color with its swatch) showing
+  "Multiple values" (the games disagree), "Shader" and "Core" on "Console default" and "Favorite"
+  on "Not a favorite". "Core" is offered only while every selected game is on one console. 2: each
+  game lists its changes, e.g. "Cartridge color: Black → Red", "Favorite: Not a favorite →
+  Favorite"; "Apply" turns on. 3: the color row goes back to "Multiple values" and the color lines
+  leave the list. 4: the prompt counts metadata and settings together; after it both shells are
+  red, the shader and core are set for both, both are in Favorites (the sidebar row appears) and
+  the toast "2 games changed" offers "Undo", which puts all of it back.
+- **Check:** `tests/test_bulk_metadata_ui.py` (`GameSettingsTests`), `tests/test_bulk_settings.py`,
+  `tests/test_playlist_manager.py` (`test_many_at_once_in_one_write`).
+- **Restore:** "Undo" in step 4.
+
+### RT-1414 — A game that cannot take a setting is left alone and says so
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a Super Nintendo game and a PlayStation game selected (Favorites page).
+- **Steps:**
+  1. "Edit" ▸ "Cartridge color" ▸ "Red"; read the "Games" list.
+- **Expected:** the Super Nintendo game lists "Cartridge color: … → Red"; the PlayStation game says
+  "Cartridge color: not available for this game" and is not counted in the prompt. With only games
+  of consoles without shells selected, the "Cartridge color" row is absent.
+- **Check:** `tests/test_bulk_metadata_ui.py` (`test_a_game_that_cannot_take_it_says_so`,
+  `test_no_color_row_where_no_console_has_shells`), `tests/test_cartridge_render.py`
+  (`test_which_colors_a_console_can_wear`).
+- **Restore:** "Cancel".
+
+### RT-1415 — CI jobs are bounded in time and report their slowest tests
+- **Area:** Developer tooling & docs
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: open `.github/workflows/tests.yml`; then open the log of a "Tests" run
+  on a pull request ("Unit tests (Python 3.12)" and "Unit tests (Windows / MSYS2)").
+- **Expected:** every job has `timeout-minutes`. The apt install of the "Unit tests (Python …)" and
+  "Headless start-up" jobs has a step limit, three attempts of at most 5 min each, and repairs a
+  half-done install (`dpkg --configure -a`) before trying again; a slow mirror no longer holds a
+  job for half an hour (issue 1093). Every shard of the run (issue 1094) ends with its own
+  "Slowest test durations" table of 25 tests, so a log has one per shard, on Linux and on Windows.
+  Each shard decides from its interpreter (`unittest` has the flag from 3.12;
+  `tests/run_shard.py` leaves it out on older ones). Today every Linux leg's
+  venv comes from the image's `/usr/bin/python3` (3.14), so all four print it. The
+  Windows log has no `gi/events.py … DeprecationWarning` lines, while other warnings still show.
+  The required checks keep their names.
+- **Check:** suite file `tests/test_ci_workflows.py` (`TestsWorkflowTests`:
+  `test_every_job_has_a_time_limit`, `test_apt_is_bounded_and_retried`,
+  `test_the_windows_log_drops_only_the_gi_events_warning`,
+  `test_the_legs_that_can_print_their_slowest_tests_do`, `test_the_required_checks_keep_their_names`),
+  `tests/test_run_shard.py` (`test_the_slowest_tests_where_unittest_can_say`).
+
+### RT-1416 — The ROM hack switch shows the hack fields and takes the file name's version
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app; a Game Boy Advance ROM named `monomyth_v1_2.gba` in the
+  library (QA: `.claude/pipeline/qa-roms/issue-1086/`), with no metadata.
+- **Steps:**
+  1. Open its "Game details…" ▸ "Game Info"; scroll to the bottom. `make devbox-shot`.
+  2. Turn on the "ROM hack" switch. `make devbox-shot`.
+  3. Press "Save"; close the details and open them again on "Game Info".
+  4. Turn the switch off; "Save"; open them again.
+- **Expected:** 1: the last row is "ROM hack" with its switch off and the row collapsed. 2: the
+  row opens on "Hack author", "Hack version", "Base game", "Base ROM version", in that order;
+  "Hack version" reads `1.2`; "Release" ▸ "Version" stays empty; the Save bar is shown. 3: the
+  switch is on, "Hack version" `1.2`; `game_metadata.json` holds `"rom_hack": "1"` and
+  `"hack_version": "1.2"`. 4: the switch is off and the four hack fields are gone from the file.
+- **Check:** the screenshots show the above; `tests/test_game_details.py` (`TheRomHackTests`).
+- **Restore:** step 4.
+
+### RT-1417 — A lookup puts a hack's version in Hack version
+- **Area:** Game details
+- **Mode:** AUTO-SUITE
+- **Preconditions:** ScreenScraper on with an account; a ROM hack ScreenScraper knows.
+- **Steps:**
+  1. Open its details ▸ "Game Info"; turn on "ROM hack"; click "Look Up".
+- **Expected:** the version ScreenScraper reports lands in "Hack version", never in "Release" ▸
+  "Version". A ROM ScreenScraper flags as a hack, or a file name tagged `(Hack)` / `[h]`, turns
+  the switch on by itself.
+- **Check:** `tests/test_game_details.py` (`test_a_lookup_of_a_hack_fills_hack_version`,
+  `test_a_lookup_that_finds_a_hack_turns_the_switch_on`), `tests/test_metadata_lookup.py`
+  (`test_a_hack_version_goes_to_hack_version`, `test_fetch_fields_routes_a_hack_version`),
+  `tests/test_screenscraper_metadata.py` (`test_a_rom_flagged_as_a_hack`).
+
+### RT-1418 — Rename from Metadata shows the name and renames with everything that follows
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-1416's ROM with "ROM hack" on and "Hack version" `1.2`; a cover set for it.
+- **Steps:**
+  1. On "File", turn off "Rename the file when saving"; in "Game Info" type `Pokemon - Monomyth`
+     in "Title"; "Save".
+  2. Open "File"; read "Rename from Metadata…"; click it. `make devbox-shot`.
+  3. Click "Rename". `ls` the console's ROM folder and its covers folder.
+- **Expected:** 2: the row's subtitle reads `Pokemon - Monomyth (v1.2)`; the rename dialog
+  ("Rename from Metadata") opens with that name selected, editable. 3: the file is
+  `Pokemon - Monomyth (v1.2).gba`; its cover, save states and battery saves follow it and the card
+  keeps its cover. A game with no metadata shows "Not enough metadata to build a name" and the row
+  is disabled.
+- **Check:** the screenshots show the above; `tests/test_game_details.py`
+  (`TheFileNameFromMetadataTests`), `tests/test_rom_naming.py`.
+- **Restore:** "Rename…" back to `monomyth_v1_2`; turn the switch back on.
+
+### RT-1419 — Saving renames the file when the name's fields change
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-1418's game, renamed to `Pokemon - Monomyth (v1.2).gba`; "Rename the file
+  when saving" on (the default).
+- **Steps:**
+  1. "Game Info" ▸ "Region": `USA`; "Save". `ls` the ROM folder; read the "File" tab.
+  2. "Genre": `RPG`; "Save"; `ls`.
+  3. Turn the switch off; "Region": `Europe`; "Save"; `ls`.
+- **Expected:** 1: the file becomes `Pokemon - Monomyth (USA) (v1.2).gba` without the window
+  closing; "File name" and "Path" show the new name. 2: unchanged (the genre is not part of the
+  name). 3: unchanged; the setting holds for every game. A game without a title of its own is
+  never renamed on Save.
+- **Check:** the `ls` output; `tests/test_game_details.py`
+  (`test_save_renames_the_file_after_the_metadata`, `test_save_leaves_the_file_alone_when_it_should`,
+  `test_a_failed_rename_keeps_the_metadata`).
+- **Restore:** turn the switch back on; "Rename…" back to `monomyth_v1_2`; clear the metadata.
+
+### RT-1420 — The stars in Summary rate the game at once
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app; an unrated game.
+- **Steps:**
+  1. Open its details; click the fourth star under the title. `make devbox-shot`.
+  2. Open "Personal".
+  3. Back in "Summary", click the fourth star again.
+- **Expected:** 1: four filled stars, no Save bar. 2: "Rating" shows four stars ("4 of 5 stars").
+  3: the rating is gone in both places, still with no Save bar.
+- **Check:** the screenshot; `tests/test_game_details.py` (`test_the_summarys_stars_rate_at_once`).
+- **Restore:** none (step 3).
+
+## The sharded test runner (issue 1094)
+
+### RT-1421 — The suite runs in parallel shards, each off the developer's screen
+- **Area:** Developer tooling & docs
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a checkout or worktree; for steps 1 to 4, its devbox (`make devbox-up`).
+- **Steps:** As a developer: run `make devbox-tests`; then `make devbox-tests CMD=tests.test_grid`;
+  then `make devbox-tests CMD=--coverage`; then touch a core module (say
+  `src/openemux/core/scanner.py`) and run `make devbox-tests CMD=--affected`; finally, on the host
+  with Xvfb installed, `make test`.
+- **Expected:** the whole suite ends in about two minutes with a summary of one line per shard
+  (tests, failures, time, peak memory, none over 4 GB) and a total "Ran N tests ... -- OK" that is
+  not lower than `develop`'s. The single module runs alone. `--coverage` prints one combined
+  report at 100%. `--affected` names the test modules it picked (the ones that import the
+  changed module) and runs only those. On the host no window appears on the desktop; without
+  Xvfb the run says what to install and the widget tests skip. A module that took more than 15 s
+  is spread across shards by test class. The test-run durability switch never reaches the app:
+  only `tests/run_shard.py` installs it.
+- **Check:** suite files `tests/test_run_tests_launcher.py` (`RunnerTests`, `SpreadTests`,
+  `AffectedTests`, `WiringTests`), `tests/test_run_shard.py` (`FastIoTests`, `MainTests`),
+  `tests/test_atomic_write.py` (`TheWriteReachesTheDiskTests`), `tests/test_ci_workflows.py`
+  (`test_the_linux_suite_runs_sharded_under_coverage`).
+
+## Image files decoded by the app (issue 1098)
+
+### RT-1440 — WebP, GIF and extensionless covers show in Game details → Artwork
+- **Area:** Library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a game whose cover is a `.webp` file (put one at
+  `covers/<CONSOLE>/<title>.webp`, or pick a result in "Pick another match…"); a second game
+  with a PNG cover. Best on GTK 4.24 or newer, where GTK's own file loader shows such files as an
+  empty picture.
+- **Steps:**
+  1. Open "Game details…" for the WebP game and pick the "Artwork" tab.
+  2. Do the same for the PNG game, and for a game with no cover.
+  3. On a cartridge console, look at the cartridge preview on the same tab; on the "Summary" tab,
+     at the save-state thumbnails; open the welcome screen, an achievements section with badges
+     and the theme editor's "Library image" row with a WebP picked.
+- **Expected:** 1: the cover preview shows the cover, never an empty space. 2: the PNG cover
+  shows as before; with no cover the preview is the library's empty box (issue 1097). 3: every
+  picture shows its image. The app decodes each image file itself (`Gdk.Texture`, with gdk-pixbuf
+  as the fallback) instead of handing GTK the file name, so the format GTK guesses from the name
+  no longer matters.
+- **Check:** suite files `tests/test_image_files.py`, `tests/test_game_details.py`
+  (`test_a_webp_cover_shows_as_a_decoded_texture`,
+  `test_the_cover_section_is_a_preview_and_its_rows`, `test_the_preview_renders_the_staged_color`,
+  `test_each_state_gets_a_row_and_load_launches_into_it`), `tests/test_theme_editor_rows.py`
+  (`test_a_picked_image_is_staged_shown_and_saved`), `tests/test_welcome_assistant.py`
+  (`test_an_image_that_is_there_is_drawn`), `tests/test_achievements_ui.py`
+  (`test_the_section_is_compact`).
+
+### RT-1441 — Saving a new cover updates an open Game details
+- **Area:** Library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a game with a cover; an internet connection for the search.
+- **Steps:**
+  1. Open "Game details…" for the game, "Artwork" tab, "Pick another match…" (since issue 1097
+     the artwork manager's search).
+  2. Pick a different cover and click "Use This Cover".
+  3. Look at Game details, without closing it, then at its "Summary" tab.
+- **Expected:** the cover preview is the new cover and the "Sync" row reads "Replaces the cover
+  you chose"; the 3D box on "Summary" is drawn from the new cover too. Before, the dialog kept the old
+  art until it was reopened. A Game details open on another game is left as it was.
+- **Check:** suite files `tests/test_window.py`
+  (`test_one_rom_artwork_refresh_reaches_its_open_game_details`), `tests/test_game_details.py`
+  (`test_refresh_artwork_reads_the_art_again_unless_closed`).
+
+## The Artwork tab, one layout and drop to set (issue 1097)
+
+The artwork manager window is folded into Game details' "Artwork" tab: the cover and the cartridge
+share one layout, an image dropped on a preview sets that slot, and the manager's search and editor
+are the "Pick another match…" and "Adjust…" dialogs. Suggested by mtesseracttech.
+
+### RT-1453 — Cover and Cartridge share one layout, with no repeated text
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library; a Game Boy game (a cartridge is
+  drawn), with a cover copied by hand to `~/games/roms/GB/covers/<game>.png` in the devbox home and
+  `make devbox-app ACTION=restart`.
+- **Steps:**
+  1. Open the game's details ▸ "Artwork". `make devbox-shot OUT=$SCRATCH/RT-1453-light.png WIN=1`.
+  2. Switch the app to the dark style; capture again.
+  3. Open a PlayStation game's details ▸ "Artwork"; capture.
+- **Expected:** 1: a "Cover" title, the cover large (the library card at 100%) with the library's
+  drop shadow, then the rows "Choose image…", "Sync" (reading "Replaces the cover from your
+  folder" under it), "Pick another match…", "Adjust…", "Remove". A "Cartridge" title, the
+  cartridge at the same width with its shadow, then "Choose label image…", "Sync label", "Pick
+  another label…" and "Cartridge color". There is no "Cover" or "Label" row, no "Chosen by you",
+  "Synced" or "From your folder" line, no "Manage…" row and no subtitle under "Cartridge color".
+  2: the same, readable in dark. 3: only the "Cover" section. A game with no cover shows the
+  library's empty box with "Drop an image here", and no "Adjust…" or "Remove".
+- **Check:** the screenshots show the above; the app log has no `Traceback`; suite
+  `tests/test_game_details.py` (`test_the_cover_section_is_a_preview_and_its_rows`,
+  `test_the_label_rows_go_through_the_window`, `test_no_cartridge_group_where_no_cartridge_is_drawn`).
+- **Restore:** delete the copied cover (it lives in the throwaway devbox home).
+
+### RT-1454 — An image dropped on a preview sets that slot, and nowhere else in the dialog
+- **Area:** Game details
+- **Mode:** MANUAL
+- **Preconditions:** The app on the desktop (drag and drop needs a file manager); a Super Nintendo
+  game; a PNG and a JPG in a folder, and a `.txt` file.
+- **Steps:**
+  1. Open the game's details ▸ "Artwork". Drag the PNG from the file manager over the cover; hold
+     it there; drop it.
+  2. Drag the JPG onto the cartridge preview and drop it.
+  3. Drop the PNG on the "Sync" row, on the tab bar and on the "Summary" tab.
+  4. Drop the `.txt` on the cover.
+- **Expected:** 1: while held, the cover shows a dashed accent outline with "Drop to set the
+  cover"; dropped, the cover changes in the tab and in the library at once, "Cover updated" is
+  shown, and the "Sync" row now reads "Replaces the cover you chose". 2: "Drop to set the label",
+  then the cartridge shows the JPG as its label. 3: nothing happens and no ROM import starts. 4: a
+  toast says the file is not a supported image and nothing changes. The file dropped is copied,
+  never moved.
+- **Check:** human only; suite `tests/test_game_details.py`
+  (`test_dropping_an_image_on_the_cover_sets_the_cover`, `test_a_dropped_image_lands_in_the_library`,
+  `test_a_drop_anywhere_else_in_the_dialog_is_refused`), `tests/test_window.py`
+  (`test_a_dropped_image_is_saved_as_chosen_by_the_user`,
+  `test_a_dropped_file_that_is_not_an_image_is_refused`).
+- **Restore:** "Remove" and "Remove label" on the game (or "Sync" to get the synced art back).
+
+### RT-1455 — "Pick another match…" searches for that slot and saves the pick
+- **Area:** Game details
+- **Mode:** MANUAL
+- **Preconditions:** Network; a well-known Super Nintendo game.
+- **Steps:**
+  1. Its details ▸ "Artwork" ▸ "Pick another match…".
+  2. Wait for the results; pick a different cover; click "Use This Cover".
+  3. "Pick another label…"; "Search by Hash"; then "Cancel" on a running search; close with
+     "Cancel".
+- **Expected:** 1: a dialog over Game details titled "Pick Another Cover" with the game's name
+  under it, already searching by name; "Use This Cover" is greyed out until a result is picked.
+  2: the dialog closes, "Cover updated" is shown, and the cover changes in the tab and in the
+  library; the "Sync" row reads "Replaces the cover you chose". 3: "Pick Another Label" has no
+  "Suggestions" button; "Cancel" (red) stops the search and says so; the dialog's "Cancel" closes
+  it with nothing changed.
+- **Check:** human only (network); suite `tests/test_artwork_dialogs.py` (`MatchDialogTests`,
+  `MatchSavingTests`, `TheSearchTabTests`).
+- **Restore:** "Sync" on the game.
+
+### RT-1456 — "Adjust…" edits the slot's current image and leaves the source alone
+- **Area:** Game details
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a game with a cover set from a file kept outside the library.
+- **Steps:**
+  1. Its details ▸ "Artwork" ▸ "Adjust…".
+  2. "Rotate right", then "Crop", move the box, "Apply crop"; "Save".
+  3. "Adjust…" again; "Reset"; "Cancel".
+- **Expected:** 1: "Adjust Cover" opens with the cover loaded, the crop and flip/rotate buttons and
+  "Reset"; there is no "Save as" choice. 2: the dialog closes; the cover in the tab and in the
+  library is rotated and cropped, kept as chosen by you; the file it came from is unchanged on
+  disk. 3: "Reset" brings back the image as it opened; "Cancel" changes nothing. On the cartridge
+  the same dialog is "Adjust Label".
+- **Check:** suite `tests/test_artwork_dialogs.py` (`AdjustDialogTests`, `TheEditorTests`),
+  `tests/test_window.py` (`test_adjust_opens_the_editor_on_the_slot_s_current_image`,
+  `test_adjust_with_no_art_or_unreadable_art_opens_nothing`).
+- **Restore:** none (suite only).
+
+### RT-1457 — "Search artwork…" on an empty card opens "Pick another match…"
+- **Area:** Covers & artwork
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a game with no cover, the library in the cover view.
+- **Steps:**
+  1. Click "Search artwork…" on its card.
+- **Expected:** the "Pick Another Cover" dialog opens over the library, searching by name; picking
+  a result and "Use This Cover" sets the card's cover. No separate artwork window opens.
+- **Check:** suite `tests/test_rom_card_widget.py`
+  (`test_the_search_button_on_an_empty_cover_opens_the_search`), `tests/test_window.py`
+  (`test_pick_another_match_opens_over_the_window_on_its_slot`).
+- **Restore:** none (suite only).
+
+### RT-1458 — Core, Shader and Cartridge color have no scope subtitle
+- **Area:** Game details
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a Super Nintendo game with two cores installed.
+- **Steps:**
+  1. Its details ▸ "Summary": read the Core and Shader rows; pick another core.
+  2. "Artwork": pick "Black" in "Cartridge color".
+- **Expected:** 1: no line under "Core" or "Shader" either way: the row itself reads "Console
+  default (…)" or the core picked, and the reset arrow appears beside a per-game choice. 2: the
+  same for "Cartridge color" (no "Set for this game").
+- **Check:** suite `tests/test_game_details.py` (`test_the_rows_show_the_console_default_and_its_source`,
+  `test_picking_a_core_sets_the_override_and_reset_clears_it`,
+  `test_the_color_is_staged_previewed_and_kept_by_save`).
+- **Restore:** none (suite only).
+
+### RT-1459 — The Artwork tab and its dialogs fit a narrow window
+- **Area:** Game details
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running; a Game Boy game.
+- **Steps:**
+  1. `make devbox-res RES=520x900`.
+  2. Open the game's details ▸ "Artwork"; capture it; scroll to the cartridge; capture.
+  3. Open "Pick another match…"; capture; "Cancel". Open "Adjust…" (after choosing a cover);
+     capture.
+- **Expected:** the tabs move to the bottom; both previews stay centered above their rows and
+  nothing is cut off or scrolls sideways; both dialogs fit the window with their header buttons
+  visible.
+- **Check:** the screenshots show the above.
+- **Restore:** `make devbox-res RES=1600x1000` (or the resolution the devbox had before).
+
+### RT-1460 — OpenEmux runs from source on macOS with native cores
+- **Area:** Developer tooling & docs
+- **Mode:** MANUAL
+- **Preconditions:** a Mac with Homebrew; a fresh checkout; no `~/.openemux` (or run with a
+  throwaway `HOME`).
+- **Steps:**
+  1. Run `make bootstrap`, then `make run`.
+  2. Let the first-boot screen finish; in a console with a ROM, right-click a game and choose
+     "Show in Files".
+  3. Run `file ~/.config/retroarch/cores/*_libretro.dylib | head -3`.
+- **Expected:** 1: the library window opens. 2: Finder opens with the ROM selected. 3: the cores
+  are `Mach-O 64-bit dynamically linked shared library` for this Mac's architecture; no
+  `*_libretro.so` (ELF) was downloaded.
+- **Check:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_platform
+  tests.test_architecture tests.test_gtk_display` passes on the Mac; suite files
+  `tests/test_platform.py` (`MacOSTests`), `tests/test_window.py`
+  (`test_on_macos_finder_reveals_the_file`).
+- **Restore:** remove the throwaway `HOME`.
+
+### RT-1461 — The macOS .dmg installs and opens on a Mac without Homebrew
+- **Area:** Packaging
+- **Mode:** MANUAL
+- **Preconditions:** an Apple Silicon Mac on the release's minimum macOS (14 for a release build),
+  ideally without Homebrew; `OpenEmux-<version>-macos-arm64.dmg` from the release (built by
+  `.github/workflows/macos.yml`, RetroArch inside) or from `make vendor-retroarch && make dmg`.
+- **Steps:**
+  1. Open the `.dmg`; drag "OpenEmux" onto "Applications".
+  2. Open OpenEmux from Applications; when macOS refuses it, open System Settings → Privacy &
+     Security and click "Open Anyway".
+  3. Let the first boot finish; play a game; connect a gamepad and remap one button in
+     Preferences → Input.
+  4. In Preferences → AI Agents, read the setup command.
+  5. Turn on "Start games in fullscreen"; start a game with an intro that moves on its own, click
+     its window, and touch nothing for ten seconds.
+- **Expected:** 1: the window shows "OpenEmux" and an "Applications" shortcut. 2: after "Open
+  Anyway" the library opens, with the OpenEmux icon in the Dock. 3: cover art shows (WebP), the
+  game starts in RetroArch, and the pad's press is captured. 4: the command names
+  `/Applications/OpenEmux.app/Contents/MacOS/OpenEmux --mcp`. 5: the game keeps playing, and the
+  RetroArch log (`~/.openemux/runtime/retroarch_*.log`) shows `[GLCore]`, not Metal, which
+  freezes in fullscreen until a key or the mouse moves.
+- **Check:** `MANUAL`; the pieces under it: suite files `tests/test_mcp_launch.py`
+  (`test_the_macos_app_is_recognised_by_its_hook`), `tests/test_video_driver.py`
+  (`test_auto_names_glcore`), `tests/test_gamepad_sdl.py`
+  (`test_a_frozen_app_tries_its_own_copy_first`), `tests/test_ci_workflows.py`
+  (`test_only_the_attach_job_can_write_to_the_release`).
+- **Restore:** drag OpenEmux from Applications to the Bin; remove `~/.openemux`.
+
+### RT-1462 — On macOS the menu shortcuts use Command
+- **Area:** Input
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux running on a Mac (from source or the `.dmg`).
+- **Steps:**
+  1. Press Command+F; press Escape.
+  2. Open the main menu ▸ "Keyboard Shortcuts".
+  3. Press Control+Q; then press Command+Q.
+- **Expected:** 1: the search bar opens and closes. 2: "Search", "Preferences", "Quit", "Import",
+  zoom, "Favorite" and "Select all" show ⌘, not ⌃; "Select or clear the focused game" still shows
+  Ctrl+Space. 3: Control+Q does nothing; Command+Q quits. On Linux and Windows the same shortcuts
+  stay on Ctrl.
+- **Check:** `MANUAL` on a Mac; suite file `tests/test_window.py`
+  (`test_on_macos_the_primary_key_is_command`, `test_the_menu_shortcuts_use_the_platform_primary_key`).
+- **Restore:** start OpenEmux again.
+
+### RT-1463 — The Intel macOS .dmg installs and plays a game
+- **Area:** Packaging
+- **Mode:** MANUAL
+- **Preconditions:** an Intel Mac on macOS 15 or newer, ideally without Homebrew;
+  `OpenEmux-<version>-macos-x86_64.dmg` from the release.
+- **Steps:**
+  1. Open the `.dmg`; drag "OpenEmux" onto "Applications".
+  2. Open OpenEmux; when macOS refuses it, open System Settings → Privacy & Security and click
+     "Open Anyway".
+  3. Let the first boot finish; in a console with a ROM, start a game.
+  4. Run `file ~/.config/retroarch/cores/*_libretro.dylib | head -3` (or the
+     cores folder Preferences → System names).
+- **Expected:** 1–2: the library opens after "Open Anyway". 3: the game starts in RetroArch and
+  keeps playing. 4: the cores are `Mach-O 64-bit ... x86_64`, downloaded from the buildbot's
+  `apple/osx/x86_64` tree.
+- **Check:** `MANUAL` (no Intel Mac on the project; community report on the release); suite files
+  `tests/test_platform.py` (`MacOSTests`), `tests/test_ci_workflows.py`
+  (`test_both_architectures_are_built_on_their_own_runner`).
+- **Restore:** drag OpenEmux from Applications to the Bin; remove `~/.openemux`.
+
+### RT-1464 — The macOS app plays games with its own RetroArch
+- **Area:** Packaging
+- **Mode:** MANUAL
+- **Preconditions:** a Mac with OpenEmux installed from a release `.dmg` (either architecture); no
+  `RetroArch.app` in `/Applications` or `~/Applications` (move it to the Desktop for the test).
+- **Steps:**
+  1. Start a game from the library.
+  2. Open the newest `~/.openemux/runtime/retroarch_*.log`.
+  3. In Finder, open `/Applications/OpenEmux.app/Contents/Resources/vendors/` (right-click the app
+     ▸ "Show Package Contents").
+- **Expected:** 1: the game starts; no "RetroArch was not found" message. If macOS blocks
+  RetroArch the first time, "Open Anyway" in Privacy & Security lets it run. 2: the log was written
+  by `/Applications/OpenEmux.app/Contents/Resources/vendors/RetroArch-macOS/RetroArch.app`.
+  3: the folder holds `RetroArch-macOS/RetroArch.app` and `RetroArch-COPYING`.
+- **Check:** `MANUAL`; suite files `tests/test_vendor_manifest.py` (`MacosArtifactTests`),
+  `tests/test_ci_workflows.py` (`test_the_build_fetches_retroarch_and_requires_it`).
+- **Restore:** move `RetroArch.app` back to Applications, if it was there.
+
+### RT-1465 — Only a manual dispatch builds the macOS .dmg files
+- **Area:** Packaging
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Read `.github/workflows/macos.yml` and every other workflow in `.github/workflows/`.
+- **Expected:** `macos.yml` has `workflow_dispatch` (input `release_tag`) as its only trigger and
+  builds `macos-arm64` on `macos-14` and `macos-x86_64` on `macos-15-intel`; with `release_tag` one
+  job, the only one with `contents: write`, attaches both `.dmg` files and a `SHA256SUMS` that
+  lists each once. No other workflow (`packages.yml` included) names a macOS runner or builds a
+  `.dmg`.
+- **Check:** suite file `tests/test_ci_workflows.py` (`MacosWorkflowTests`).
+- **Restore:** none.
+
+  `test_the_legs_that_can_print_their_slowest_tests_do`, `test_the_required_checks_keep_their_names`).
+
+## Settings layout and accounts
+
+Every setting sits on the page a user would look for it on, and every message that names a place in
+Settings names one that exists (`ui/preferences.py`, `PLACES`). The sign-ins share an "Accounts"
+page; a button whose service is not set up stays clickable and opens Settings at the place that
+fixes it.
+
+### RT-1466 — Settings has an "Accounts" page with every sign-in
+- **Area:** Settings
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Settings" and look at the pages in its sidebar; open "Accounts".
+  2. Open "Library" and "System".
+- **Expected:** 1: the pages read Library, BIOS, Input, Video, Cores, System, Accounts, AI Agents.
+  "Accounts" holds "ScreenScraper Account" (username, password, "Advanced" and the credentials
+  note) and "RetroAchievements" (sign-in, or once signed in "Track achievements", "Hardcore mode"
+  and "Web API key"). 2: neither page has a ScreenScraper or RetroAchievements group any more;
+  "System" ends with "Troubleshooting".
+- **Check:** suite file `tests/test_preferences.py` (`TheAccountsPageTests`).
+
+### RT-1467 — The Library page holds the library's look, its artwork and sharing
+- **Area:** Settings
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Settings" → "Library" and read its groups from the top.
+- **Expected:** "ROMs Folder", "Games" ("Clicking a game opens its details", "View mode", "Sort games
+  by"), "Console Order", "Artwork" ("Sync Covers" first, then the providers), "Maintenance" ("Scan
+  ROMs" only) and "Share Nearby". The "Video" page no longer has an "Appearance" group.
+- **Check:** suite file `tests/test_preferences.py` (`TheLibraryPageLayoutTests`).
+
+### RT-1468 — A lookup that cannot run opens Settings where it is fixed
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** ScreenScraper turned off in Settings → Library → Artwork.
+- **Steps:**
+  1. Open a game's "Game details…" ▸ "Game Info"; read the lookup row, click "Look Up Again".
+  2. Close Settings; turn ScreenScraper on in Settings → Library → Artwork with no account on a
+     build from source without developer credentials; repeat step 1.
+  3. Select two games, "Edit" ▸ "Look Up"; and View mode menu ▸ "Look Up Game Info", then the
+     toast's "Settings" button.
+- **Expected:** 1: the row says "ScreenScraper is off in Settings → Library → Artwork."; the button is
+  clickable and opens Settings on "Library" with the focus on "Sync Covers" in "Artwork"; nothing
+  is looked up. Closing Settings with ScreenScraper turned on updates the row. 2: the row says
+  "ScreenScraper needs an account: add yours in Settings → Accounts."; the click opens "Accounts"
+  with the focus in "ScreenScraper username". 3: the bulk editor's "Look Up" and the toast's
+  "Settings" lead to the same places. In Big Picture the same calls open the "Artwork" or
+  "ScreenScraper" entry of its Settings.
+- **Check:** suite files `tests/test_game_details.py` (`test_an_unavailable_lookup_opens_settings`),
+  `tests/test_bulk_metadata_ui.py` (`test_an_unavailable_lookup_opens_settings`),
+  `tests/test_metadata_ui.py` (`test_unavailable_lookups_say_why`), `tests/test_window.py`
+  (`PreferencePlacesTests`).
+
+### RT-1469 — The ScreenScraper account and its provider switch lead to each other
+- **Area:** Settings
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Settings → Library → "Artwork": look at the provider rows, then click the people icon on the
+     "ScreenScraper" row.
+  2. Back on "Library", turn ScreenScraper off; open "Accounts".
+  3. Click "ScreenScraper is turned off".
+- **Expected:** 1: the people icon sits to the left of the ScreenScraper switch; the switches of
+  every provider line up in one column, and so do their ⋮ menus, also after moving ScreenScraper to
+  another place and in a narrow window (issue 1139). The click shows "Accounts" with the focus in
+  "ScreenScraper username". 2: the
+  account rows are still there (one typed while off is kept), and a first row "ScreenScraper is
+  turned off" says to turn it on in Settings → Library → Artwork; with ScreenScraper on, that row is
+  hidden. 3: Settings shows "Library" with the focus on "Sync Covers".
+- **Check:** suite file `tests/test_preferences.py` (`PlacesTests`, `TheArtworkProviderRowsTests`).
+- **Restore:** Turn ScreenScraper back on.
+
+### RT-1470 — Big Picture lists its accounts under one heading
+- **Area:** Desktop — Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on.
+- **Steps:**
+  1. Open "Settings"; read the left column; open "ScreenScraper", then "Artwork".
+  2. With ScreenScraper off in "Artwork", open "ScreenScraper" and press A on its first row.
+- **Expected:** 1: an "Accounts" heading lists "RetroAchievements" and "ScreenScraper"; the
+  "ScreenScraper" entry holds the account rows; "Artwork" ("Search order and sources") holds "Sync
+  Covers" and the providers, and no account. 2: the first row says "ScreenScraper is turned off";
+  A opens "Artwork".
+- **Check:** suite file `tests/test_bigpicture_settings.py` (`TheAccountsEntriesTests`).
+
+## Save states and screenshots (issue 1133)
+
+### RT-1510 — In-game screenshots go to OpenEmux's own folder, named after the game
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch any game and press the screenshot key (F8 by default).
+- **Expected:** The launch tells RetroArch to save screenshots in
+  `~/.openemux/screenshots/<CONSOLE>/`, named `<ROM name>-YYMMDD-HHMMSS.png`, whatever the user's own
+  `retroarch.cfg` says about sorting, the content folder or fixed names.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python - <<'EOF'
+  from pathlib import Path
+  from openemux.core.retroarch_launcher import RetroArchLauncher
+  o = RetroArchLauncher._screenshot_overrides(Path("/x/screenshots/SFC"))
+  assert "/x/screenshots/SFC" in o["screenshot_directory"], o
+  assert o["sort_screenshots_by_content_enable"] == '"false"', o
+  assert o["screenshots_in_content_dir"] == '"false"', o
+  assert o["auto_screenshot_filename"] == '"true"', o
+  print("RT-1510 OK")
+  EOF
+  ```
+  Suite files `tests/test_runtime_override_pieces.py`, `tests/test_retroarch_launcher.py`
+  (`test_override_owns_the_screenshot_directory`).
+
+### RT-1511 — A real screenshot lands in the folder and the user's retroarch.cfg is untouched
+- **Area:** Save states and screenshots
+- **Mode:** MANUAL
+- **Preconditions:** a game that runs; note the modification time of the `retroarch.cfg` RetroArch
+  reads (`~/.config/retroarch/retroarch.cfg`, or the RetroArch Flatpak's under `~/.var/app`).
+- **Steps:**
+  1. Play the game; press F8 twice, a few seconds apart; quit.
+  2. Open the "Screenshots" row in the sidebar.
+- **Expected:** 1: two new PNGs in `~/.openemux/screenshots/<CONSOLE>/`, named after the ROM; none
+  in RetroArch's own `screenshots` folder; `retroarch.cfg` has the same modification time. 2: the
+  page shows both under the game's title, the newest first.
+- **Check:** human only.
+
+### RT-1512 — The "Save States" and "Screenshots" rows show only when there is something
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a library with no save state and no screenshot.
+- **Steps:**
+  1. Look at the sidebar.
+  2. Make a save state in a game; quit it. Then take a screenshot in a game; quit it.
+  3. Delete the last screenshot from its page, then click a console.
+- **Expected:** 1: neither row. 2: "Save States", then "Screenshots", appear after "Favorites" (or
+  after "Recently played" / "All" when there is no "Favorites"), before the collections. 3: the
+  "Screenshots" row stays while its page is open (it says "No screenshots yet") and goes once
+  another row is clicked.
+- **Check:** suite files `tests/test_captures_page.py` (`TheSidebarRowsTests`, `TheWindowTests`),
+  `tests/test_library_landing.py` (`CaptureRowsTests`).
+
+### RT-1513 — The Save States page groups every state by game, the newest game first
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app (`make devbox-app`), seeded with save states and screenshots:
+  ```bash
+  eval "$(./devbox/devbox.sh where)"
+  S="$DEVBOX_HOME/.openemux/states/SFC"; P="$DEVBOX_HOME/.openemux/screenshots/SFC"
+  mkdir -p "$S" "$P"
+  for f in "Chrono Trigger (USA).state1" "Chrono Trigger (USA).state2" "Earthbound (USA).state1" "Gone Game.state1"; do echo x > "$S/$f"; done
+  convert -size 320x240 xc:steelblue "$P/Chrono Trigger (USA)-261201-100000.png"
+  convert -size 320x240 xc:darkred "$P/Chrono Trigger (USA)-261202-100000.png"
+  ```
+  then `make devbox-app ACTION=restart`.
+- **Steps:**
+  1. Click "Save States" in the sidebar; `make devbox-shot OUT=$SCRATCH/RT-1513.png WIN=1`.
+  2. Press `ctrl+f`, type `earth`; capture again (`RT-1513-search.png`).
+- **Expected:** 1: the header says "Save States" and "4 save states"; groups "Chrono Trigger (USA)"
+  (two tiles, "Slot 2" and "Slot 1"), "Earthbound (USA)" and "Gone Game" with "Super Nintendo ·
+  Not in your library" under its title; the layout (view mode) button is not in the header.
+  2: only the "Earthbound (USA)" group.
+- **Check:** the two screenshots; suite file `tests/test_captures_page.py` (`TheStatesPageTests`).
+- **Restore:** `rm -rf "$DEVBOX_HOME/.openemux/states/SFC" "$DEVBOX_HOME/.openemux/screenshots"` (the devbox's
+  own throwaway home), then restart the app.
+
+### RT-1514 — The Screenshots page, newest first, and its empty state naming the key
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-UI
+- **Preconditions:** as RT-1513 (seeded).
+- **Steps:** Click "Screenshots"; capture (`make devbox-shot OUT=$SCRATCH/RT-1514.png WIN=1`).
+- **Expected:** One group "Chrono Trigger (USA)" with the blue and the red picture, the red one
+  (newer) first, each with its date; header "2 screenshots". With no screenshot at all, the page
+  says "No screenshots yet" and "Take a screenshot in game with F8."
+- **Check:** the screenshot; suite file `tests/test_captures_page.py` (`TheScreenshotsPageTests`).
+- **Restore:** `rm -rf "$DEVBOX_HOME/.openemux/states/SFC" "$DEVBOX_HOME/.openemux/screenshots"` (the devbox's
+  own throwaway home), then restart the app.
+
+### RT-1515 — A save state's menu: Play from here, Game details, Show in file manager, Delete
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a save state of a game in the library, and one of a game that is not.
+- **Steps:**
+  1. On "Save States", click a tile of a library game; then right-click it; then focus it and press
+     the Menu key.
+  2. Pick "Play from here".
+  3. Open the menu of the "Not in your library" game's tile.
+- **Expected:** 1: the same menu each time, nothing starts. 2: the game starts in that slot (with
+  the usual BIOS question when a BIOS is missing, refused while a game runs). 3: only "Show in file
+  manager" and "Delete…".
+- **Check:** suite file `tests/test_captures_page.py` (`TheStatesPageTests`, `TheMenuGesturesTests`).
+
+### RT-1516 — A screenshot's menu: Open, Copy image, Game details, Show in file manager, Delete
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a screenshot.
+- **Steps:**
+  1. On "Screenshots", click a tile; pick "Open".
+  2. Open the menu again; pick "Copy image"; paste into an image editor.
+- **Expected:** 1: the picture opens in the default image viewer. 2: a toast "Image copied"; the
+  editor pastes the screenshot.
+- **Check:** suite file `tests/test_captures_page.py` (`TheScreenshotsPageTests`,
+  `TheFileManagerTests`).
+
+### RT-1517 — Deleting a state or a screenshot asks first and sends it to the trash
+- **Area:** Save states and screenshots
+- **Mode:** MANUAL
+- **Preconditions:** a throwaway save state (with its thumbnail) and a throwaway screenshot.
+- **Steps:**
+  1. On "Save States", pick "Delete…" on the state; press "Cancel". Again, press "Delete".
+  2. The same for the screenshot on "Screenshots".
+  3. Open the desktop's trash.
+- **Expected:** 1: "Delete this save state?" with "It goes to the trash, where you can restore it.";
+  "Cancel" keeps it; "Delete" removes the tile, and the game's card loses its resume badge if that
+  was its automatic state. 2: the same with "Delete this screenshot?". 3: the state, its thumbnail
+  and the screenshot are in the trash and restore from there.
+- **Check:** human only (logic: `tests/test_captures_page.py` `TheDeleteTests`,
+  `tests/test_save_states.py` `ConsoleListingTests`, `tests/test_file_trash.py`).
+
+### RT-1518 — Game details: a state's menu and the save states' folder button
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a game with two save states.
+- **Steps:**
+  1. Open the game's "Game details"; on a save state row, click the "⋯" button.
+  2. Click the folder button in the "Save states" header.
+- **Expected:** 1: "Show in file manager" and "Delete…" (no Play: "Load" is on the row). 2: the file
+  manager opens the console's states folder with both of the game's state files selected. With no
+  save state, the header has no folder button.
+- **Check:** suite file `tests/test_game_details.py` (`TheCaptureActionsTests`).
+
+### RT-1519 — Game details: the Screenshots group, its folder button and "See All"
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-UI
+- **Preconditions:** as RT-1513 (seeded), plus two more screenshots of Chrono Trigger:
+  `convert -size 320x240 xc:green "$P/Chrono Trigger (USA)-261203-100000.png"` and
+  `convert -size 320x240 xc:gold "$P/Chrono Trigger (USA)-261204-100000.png"`.
+- **Steps:**
+  1. Open "Game details" of Chrono Trigger (USA); capture (`RT-1519.png`).
+  2. Click "See All (4)"; capture (`RT-1519-all.png`); press Escape.
+  3. Open "Game details" of a game with no screenshot.
+- **Expected:** 1: under "Save states", a "Screenshots" group with the three newest pictures (gold,
+  green, red) and "See All (4)"; a folder button in its header. 2: a page "Screenshots" with all
+  four and a back button. 3: "No screenshots yet. Take one in game with F8." and no folder button.
+- **Check:** the screenshots; suite file `tests/test_game_details.py` (`TheCaptureActionsTests`,
+  `TheSectionOrderTests`).
+- **Restore:** `rm -rf "$DEVBOX_HOME/.openemux/states/SFC" "$DEVBOX_HOME/.openemux/screenshots"` (the devbox's
+  own throwaway home), then restart the app.
+
+### RT-1520 — "Show in file manager" selects every file it names
+- **Area:** Save states and screenshots
+- **Mode:** MANUAL
+- **Preconditions:** a desktop with Nautilus, Dolphin, Nemo or Thunar; a game with several states.
+- **Steps:** In "Game details", click the folder button of "Save states"; then right-click the
+  "Screenshots" row in the sidebar and pick "Open folder".
+- **Expected:** The file manager opens `~/.openemux/states/<CONSOLE>/` with all the game's state
+  files selected (Windows Explorer and Finder select the newest one); "Open folder" opens
+  `~/.openemux/screenshots/`.
+- **Check:** human only (logic: `tests/test_captures_page.py` `TheFileManagerTests`,
+  `TheSidebarRowsTests`).
+
+### RT-1521 — Big Picture's shelf lists games only
+- **Area:** Save states and screenshots
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a save state and a screenshot exist, so both rows are in the sidebar.
+- **Steps:** Switch to Big Picture; look at the shelf and the library chips.
+- **Expected:** No "Save States" or "Screenshots" entry: those pages are the desktop's.
+- **Check:** suite file `tests/test_captures_page.py` (`test_big_picture_lists_games_only`).
+
+## Desktop — Open a ROM from the file manager
+
+### RT-1532 — "Open With" offers OpenEmux for single-console ROMs only
+- **Area:** Desktop — Open from the file manager
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none (reads the packaging inputs).
+- **Steps:** As a QA person, with an installed package: right-click a `.gba`, a `.sfc` and a `.nes`
+  ROM in the file manager and look at "Open With"; then do the same for a `.zip`, a `.iso`, a `.bin`,
+  a PDF, a picture and a Markdown file.
+- **Expected:** OpenEmux is offered for the three ROMs and for none of the others. Only extensions
+  one console uses are registered (`src/openemux/core/file_types.py`); the extensions several
+  consoles share, archives and `.md` are never claimed, so OpenEmux does not take over every disc
+  image and zip on the system. The desktop entry's `MimeType=` lists exactly those types, and
+  `Exec=` passes the files on with `%U`.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python - <<'EOF'
+  from pathlib import Path
+  from openemux.core.file_types import REGISTERED, desktop_mime_line
+  entry = dict(l.split("=", 1) for l in Path("packaging/common/openemux.desktop").read_text().splitlines() if "=" in l)
+  assert entry["MimeType"] == desktop_mime_line(), entry["MimeType"]
+  assert entry["Exec"] == "openemux %U", entry["Exec"]
+  for ext in (".gba", ".sfc", ".nes"):
+      assert ext in REGISTERED, ext
+  for ext in (".zip", ".7z", ".iso", ".bin", ".cue", ".chd", ".md", ".rom"):
+      assert ext not in REGISTERED, ext
+  for mime in ("application/zip", "application/pdf", "text/markdown", "image/png"):
+      assert mime not in entry["MimeType"], mime
+  print("RT-1532 OK")
+  EOF
+  ```
+
+### RT-1533 — Every package installs the ROM types shared-mime-info lacks
+- **Area:** Desktop — Open from the file manager
+- **Mode:** AUTO-SUITE
+- **Preconditions:** An installed `.deb`, `.rpm`, AUR package or Flatpak.
+- **Steps:** Run `xdg-mime query filetype game.a52` on an Atari 5200 ROM, then right-click it and
+  look at "Open With".
+- **Expected:** `application/x-atari-5200-rom`, and OpenEmux is offered. The app ships its own MIME
+  definitions (`share/mime/packages/io.github.guilhermefeitosa66.OpenEmux.xml`) for `.a52`, `.gcm`,
+  `.sgx` and `.vboy`, which shared-mime-info has no glob for; the `.deb` and `.rpm` rebuild the MIME
+  database when installed and removed. The metainfo lists the same types under `<provides>`.
+- **Check:** suite file `tests/test_file_types.py` (`ThePackagedFilesTests`); suite file
+  `tests/test_desktop_entry.py` (`TheEntryOpensRomsAndTheDependencyIsBackTests`).
+
+### RT-1534 — Opening a ROM already in the library offers to play it
+- **Area:** Desktop — Open from the file manager
+- **Mode:** AUTO-UI
+- **Preconditions:** A library with at least one SFC game; the app showing another console's page.
+- **Steps:**
+  1. In a terminal in the devbox, run `openemux "$HOME/games/roms/SFC/<game>.sfc"` while the app
+     is running (or double-click that file in the file manager).
+  2. Look at the library and at the toast.
+- **Expected:** No second window opens and nothing is copied. The library shows the "SFC" page
+  with that game's card focused, and the toast reads "“<game>” is in your library" with a "Play"
+  button. Nothing launches until "Play" is pressed.
+- **Check:** suite file `tests/test_open_files.py` (`OpeningARomTheLibraryHasTests`); the shot shows
+  the SFC page and the toast with "Play"; `ls ~/games/roms/SFC` lists no "(2)" copy.
+
+### RT-1535 — Opening a new ROM adds it with the import mode and offers "Play"
+- **Area:** Desktop — Open from the file manager
+- **Mode:** MANUAL
+- **Preconditions:** A ROM outside the library folder (e.g. `~/Downloads/<game>.gba`), not in the
+  library yet. Run it once with "Settings" → "Library" → "How ROMs are imported" on "Copy the
+  file" and once on "Link to the original".
+- **Steps:**
+  1. Double-click the ROM in the file manager (or run `openemux ~/Downloads/<game>.gba`).
+  2. Look at the library and at the toast; then press "Play".
+- **Expected:** 1–2: the game is added the way the import mode says (a copy, or a link to the
+  original), the library opens on "GBA" with its card focused, and the toast reads "Added “<game>”
+  to your library" with a "Play" button. No game starts by itself. "Play" launches it, with the
+  BIOS dialog first when the console's BIOS is missing.
+- **Check:** suite file `tests/test_open_files.py` (`OpeningANewRomTests`).
+- **Restore:** Delete the game from the library; set the import mode back.
+
+### RT-1536 — Opening the same ROM twice does not add it twice
+- **Area:** Desktop — Open from the file manager
+- **Mode:** MANUAL
+- **Preconditions:** RT-1535 done once with the same file.
+- **Steps:** Double-click the same ROM in `~/Downloads` again.
+- **Expected:** The toast reads "“<game>” is in your library" with "Play"; the console's folder has
+  no "<game> (2)" file and the library no second card.
+- **Check:** suite file `tests/test_open_files.py` (`test_a_copy_the_library_already_had_is_offered_as_in_the_library`).
+- **Restore:** Delete the game from the library.
+
+### RT-1537 — Opening several ROMs at once is an ordinary import
+- **Area:** Desktop — Open from the file manager
+- **Mode:** MANUAL
+- **Preconditions:** Two ROMs of different consoles outside the library, plus a text file.
+- **Steps:** Select the three files in the file manager and choose "Open With" → "OpenEmux".
+- **Expected:** The two ROMs are imported into their consoles with the usual "imported" toast, no
+  "Play" button and nothing launched; the text file is left out.
+- **Check:** suite file `tests/test_open_files.py` (`OpeningSeveralFilesTests`).
+- **Restore:** Delete both games from the library.
+
+### RT-1538 — An extension several consoles use asks which console
+- **Area:** Desktop — Open from the file manager
+- **Mode:** MANUAL
+- **Preconditions:** A `.cue`/`.bin` or `.chd` game outside the library.
+- **Steps:** Run `openemux ~/Downloads/<game>.chd`.
+- **Expected:** The import's own dialog asks which console the extension belongs to; after a choice
+  the game is added there and offered with "Play". "Cancel" imports nothing. (`.chd` is not
+  registered for "Open With", so the terminal, or "Open With" → "Other Application", is the way in.)
+- **Check:** suite file `tests/test_open_files.py` (`test_it_is_imported_by_detection_with_the_users_mode`); suite file `tests/test_import_flow.py`.
+- **Restore:** Delete the game from the library.
+
+### RT-1539 — A file no console plays is refused and nothing is copied
+- **Area:** Desktop — Open from the file manager
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A file such as `report.pdf`.
+- **Steps:** Run `openemux ~/report.pdf`.
+- **Expected:** A toast reads "OpenEmux can't open report.pdf: no console plays this kind of file";
+  no import starts and no ROM folder changes. Several such files say "None of these <n> files is a
+  game OpenEmux can open".
+- **Check:** suite file `tests/test_open_files.py` (`RefusingWhatCannotBeOpenedTests`).
+
+### RT-1540 — A ROM opened with the app closed waits for the window, and for first boot
+- **Area:** Desktop — Open from the file manager
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux not running. Once with a set-up library, once on a fresh profile
+  (first boot).
+- **Steps:** Double-click a ROM in the file manager.
+- **Expected:** OpenEmux starts and, once the main window is up (after the first-boot setup on a
+  fresh profile), handles the file exactly as in RT-1534/RT-1535. `openemux --big-picture <rom>`
+  opens Big Picture on the game's console with the same toast.
+- **Check:** suite file `tests/test_app_bootstrap.py` (`OpeningFilesTests`).
+
+### RT-1541 — Opening a ROM while a game runs leaves the game alone
+- **Area:** Desktop — Open from the file manager
+- **Mode:** MANUAL
+- **Preconditions:** A game running from OpenEmux.
+- **Steps:** Double-click another ROM in the file manager; then press "Play" on the toast.
+- **Expected:** The running game keeps running and stays in front: the library window is not
+  raised over it, and the ROM is added in the library behind it. "Play" says "A game is already
+  running. Close it before launching another one." and starts nothing.
+- **Check:** suite file `tests/test_app_bootstrap.py`
+  (`test_a_file_opened_while_a_game_runs_does_not_raise_the_library`); the `RuntimeManager.launch`
+  refusal is covered by `tests/test_runtime_manager.py`.

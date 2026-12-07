@@ -1,24 +1,43 @@
 """The game details dialog (issues 913 and 1082), built against the real window."""
 
+import os
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import WindowCase
 
 if HAVE_DISPLAY:
-    from gi.repository import Adw
+    from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
     from openemux.core import artwork_sources, metadata_lookup, save_states
     from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
     from openemux.core.scraper import COVER_ART, LABEL_ART
+    from openemux.ui import captures as captures_module
+    from openemux.ui import game_details as game_details_module
     from openemux.ui import game_details_artwork as art_module
     from openemux.ui import game_details_form as form_module
     from openemux.ui.game_details import GameDetailsDialog, release_year
+    from openemux.ui import window as window_module
     from openemux.ui.game_details_form import _size_text
 
 ON = {"providers": [{"id": "screenscraper", "enabled": True}],
       "screenscraper_devid": "dev", "screenscraper_devpassword": "pw"}
+
+
+def _children_of_type(widget, kind):
+    """Every descendant of ``widget`` that is a ``kind``, in order, not
+    looking inside one once found."""
+    found = []
+    child = widget.get_first_child()
+    while child is not None:
+        if isinstance(child, kind):
+            found.append(child)
+        else:
+            found.extend(_children_of_type(child, kind))
+        child = child.get_next_sibling()
+    return found
 
 
 def inline(target, *args):
@@ -33,6 +52,28 @@ class _Core:
     def __init__(self, filename, display_name):
         self.filename = filename
         self.display_name = display_name
+
+
+def _descendants(widget):
+    child = widget.get_first_child()
+    while child is not None:
+        yield child
+        yield from _descendants(child)
+        child = child.get_next_sibling()
+
+
+def _webp(path):
+    """A small WebP at ``path``, or None when gdk-pixbuf cannot write one here."""
+    from gi.repository import GdkPixbuf, GLib
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 4, 6)
+    pixbuf.fill(0x336699FF)
+    try:
+        pixbuf.savev(str(path), "webp", [], [])
+    except GLib.Error:
+        return None
+    return path
 
 
 def _png(path):
@@ -59,6 +100,9 @@ class _DetailsCase(WindowCase):
             patcher = mock.patch.object(catalog, name, side_effect=value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        # Saving renames the file after the metadata by default (issue 1086);
+        # the tests of that turn it back on.
+        self.win.config_manager.set_rename_on_save(False)
 
     def dialog(self, tab="summary", lookup_runner=idle, render_runner=idle, rom=None):
         dialog = GameDetailsDialog(
@@ -83,11 +127,11 @@ class _DetailsCase(WindowCase):
 
 @needs_display
 class TheTabsTests(_DetailsCase):
-    def test_six_tabs_in_order_and_summary_first(self):
+    def test_five_tabs_in_order_and_summary_first(self):
         dialog = self.dialog()
         pages = dialog.stack.get_pages()
         names = [pages.get_item(i).get_name() for i in range(pages.get_n_items())]
-        self.assertEqual(names, ["summary", "info", "hack", "artwork", "file", "notes"])
+        self.assertEqual(names, ["summary", "info", "artwork", "file", "personal"])
         self.assertEqual(
             [pages.get_item(i).get_title() for i in range(pages.get_n_items())],
             [self.said(f"details.tab.{name}") for name in names],
@@ -100,12 +144,33 @@ class TheTabsTests(_DetailsCase):
         self.assertEqual(self.dialog(tab="artwork").visible_tab(), "artwork")
         dialog = self.dialog(tab="nonsense")
         self.assertEqual(dialog.visible_tab(), "summary")
-        self.assertEqual(dialog.show_tab("notes"), "notes")
-        self.assertEqual(dialog.visible_tab(), "notes")
+        self.assertEqual(dialog.show_tab("personal"), "personal")
+        self.assertEqual(dialog.visible_tab(), "personal")
+        # The names from before issue 1086 still lead somewhere.
+        self.assertEqual(dialog.show_tab("notes"), "personal")
+        self.assertEqual(dialog.show_tab("hack"), "info")
+
+    def test_the_tabs_move_down_below_the_width_they_need(self):
+        dialog = self.dialog()
+        width = dialog.tabs_width()
+        self.assertGreater(width, 2 * game_details_module.HEADER_SIDE_ROOM)
+        with mock.patch.object(dialog.switcher, "get_root", return_value=self.win):
+            self.assertEqual(dialog.fit_tabs(), f"max-width: {width}px")
+            self.assertEqual(dialog.narrow.get_condition().to_string(), f"max-width: {width}px")
+            with mock.patch.object(dialog.switcher, "measure", return_value=(0, 0, -1, -1)):
+                self.assertEqual(dialog.tabs_width(), 0)
+                self.assertIsNone(dialog.fit_tabs())
+        with mock.patch.object(dialog, "fit_tabs") as fit:
+            dialog._on_map(dialog)
+        fit.assert_called_once_with()
+        # Out of the header (opened narrow): not measured until it is back.
+        with mock.patch.object(dialog.switcher, "get_root", return_value=None):
+            self.assertIsNone(dialog.fit_tabs())
 
     def test_the_tabs_are_the_navigations_root_page(self):
         dialog = self.dialog()
-        self.assertIs(dialog.get_child(), dialog.navigation)
+        self.assertIs(dialog.get_child(), dialog.toast_overlay)
+        self.assertIs(dialog.toast_overlay.get_child(), dialog.navigation)
         self.assertEqual(dialog.navigation.get_visible_page().get_tag(), "details")
         page = Adw.NavigationPage(title="x", child=Adw.Bin())
         dialog.navigation_push(page)
@@ -124,15 +189,38 @@ class TheSummaryTests(_DetailsCase):
         console = dialog.release_label.get_label().split(" · ")[0]
         self.assertEqual(dialog.release_label.get_label(), f"{console} · 1994 · Japan · Rev 1")
         self.assertEqual(dialog.credits_label.get_label(), "Square · Nintendo")
-        self.assertEqual(dialog.rating_label.get_label(), "★★★★☆")
-        self.assertTrue(dialog.rating_label.get_visible())
+        self.assertEqual(dialog.summary_stars.rating, "4")
         self.assertEqual(dialog.played_label.get_label(), self.said("details.never_played"))
 
     def test_what_is_unknown_is_left_out(self):
         dialog = self.dialog()
         self.assertNotIn(" · ", dialog.release_label.get_label())
         self.assertFalse(dialog.credits_label.get_visible())
-        self.assertFalse(dialog.rating_label.get_visible())
+        self.assertEqual(dialog.summary_stars.rating, "")
+
+    def test_the_summarys_stars_rate_at_once(self):
+        # Issue 1086: like Favorite, no Save needed; Personal follows.
+        dialog = self.dialog()
+        with mock.patch.object(self.win.metadata, "refresh_rom") as refresh:
+            dialog.summary_stars.star_buttons[3].emit("clicked")
+        refresh.assert_called_once_with(self.rom)
+        self.assertEqual(self.store.value(self.rom["path"], "rating"), "4")
+        self.assertEqual(dialog.rating_row.rating, "4")
+        self.assertFalse(dialog.is_dirty())
+        icons = [button.get_icon_name() for button in dialog.summary_stars.star_buttons]
+        self.assertEqual(icons, ["starred-symbolic"] * 4 + ["non-starred-symbolic"])
+        # The star of the rating in place takes it away.
+        dialog.summary_stars.star_buttons[3].emit("clicked")
+        self.assertEqual(self.store.value(self.rom["path"], "rating"), "")
+        self.assertEqual(dialog.rating_row.rating, "")
+
+    def test_rating_from_the_summary_keeps_a_pending_edit(self):
+        dialog = self.dialog()
+        dialog.rows["region"].set_text("Japan")
+        dialog.rate("2")
+        self.assertTrue(dialog.is_dirty())
+        dialog.save()
+        self.assertEqual(self.store.get(self.rom["path"]), {"region": "Japan", "rating": "2"})
 
     def test_release_year(self):
         self.assertEqual(release_year("2004-09-07"), "2004")
@@ -199,8 +287,10 @@ class TheSectionOrderTests(_DetailsCase):
         dialog = self.dialog()
         children = _children(dialog.body)
         self.assertIs(children[1], dialog.states_group)
+        # The screenshots right under the states (issue 1133).
+        self.assertIs(children[2], dialog.screenshots_group)
         self.assertIsNone(dialog.achievements_group)
-        self.assertIs(children[2], dialog.settings_group)
+        self.assertIs(children[3], dialog.settings_group)
         self.assertIs(children[-1], dialog.collections_group)
 
     def test_the_achievements_come_after_the_save_states(self):
@@ -209,8 +299,8 @@ class TheSectionOrderTests(_DetailsCase):
             dialog = self.dialog()
         children = _children(dialog.body)
         self.assertEqual(
-            children[1:4],
-            [dialog.states_group, dialog.achievements_group, dialog.settings_group],
+            children[1:5],
+            [dialog.states_group, dialog.screenshots_group, dialog.achievements_group, dialog.settings_group],
         )
 
 
@@ -219,9 +309,8 @@ class ThePerGameSettingsTests(_DetailsCase):
     def test_the_rows_show_the_console_default_and_its_source(self):
         dialog = self.dialog()
         self.assertEqual(dialog.core_row.get_selected(), 0)
-        self.assertEqual(
-            dialog.core_row.get_subtitle(), self.said("details.scope.console", value="Snes9x")
-        )
+        # No subtitle (issue 1097): the selection already says it.
+        self.assertFalse(dialog.core_row.get_subtitle())
         self.assertFalse(dialog.core_row.reset_button.get_visible())
         self.assertEqual(dialog.core_row.get_model().get_string(0), self.said("details.console_default", value="Snes9x"))
         self.assertEqual(dialog.core_row.get_model().get_string(2), "bsnes")
@@ -229,13 +318,15 @@ class ThePerGameSettingsTests(_DetailsCase):
     def test_a_console_override_is_the_default_the_row_names(self):
         self.config.set_console_core_override("SFC", "bsnes_libretro.so")
         dialog = self.dialog()
-        self.assertEqual(dialog.core_row.get_subtitle(), self.said("details.scope.console", value="bsnes"))
+        self.assertEqual(
+            dialog.core_row.get_model().get_string(0), self.said("details.console_default", value="bsnes")
+        )
 
     def test_picking_a_core_sets_the_override_and_reset_clears_it(self):
         dialog = self.dialog()
         dialog.core_row.set_selected(2)
         self.assertEqual(self.config.get_rom_core_override(self.rom["path"]), "bsnes_libretro.so")
-        self.assertEqual(dialog.core_row.get_subtitle(), self.said("details.scope.game"))
+        self.assertFalse(dialog.core_row.get_subtitle())
         self.assertTrue(dialog.core_row.reset_button.get_visible())
         dialog.core_row.reset_button.emit("clicked")
         self.assertIsNone(self.config.get_rom_core_override(self.rom["path"]))
@@ -297,8 +388,8 @@ class ThePerGameSettingsTests(_DetailsCase):
         self.cores.clear()
         dialog = self.dialog()
         self.assertEqual(
-            dialog.core_row.get_subtitle(),
-            self.said("details.scope.console", value=self.said("context.core.none")),
+            dialog.core_row.get_model().get_string(0),
+            self.said("details.console_default", value=self.said("context.core.none")),
         )
 
     def test_the_cheats_row_opens_the_cheats_and_reads_them_again(self):
@@ -334,6 +425,12 @@ class TheSaveStatesTests(_DetailsCase):
         self._state(0)
         dialog = self.dialog()
         self.assertEqual([row.slot for row in dialog.state_rows], [0, 3])
+        shots = [p for p in _descendants(dialog.state_rows[1]) if isinstance(p, Gtk.Picture)]
+        self.assertEqual(len(shots), 1)
+        self.assertIsInstance(shots[0].get_paintable(), Gdk.Texture)
+        self.assertFalse(
+            [p for p in _descendants(dialog.state_rows[0]) if isinstance(p, Gtk.Picture)]
+        )
         with mock.patch.object(self.win, "launch_rom_at_state") as launch, \
                 mock.patch.object(dialog, "force_close") as close:
             dialog.state_rows[1].get_activatable_widget().emit("clicked")
@@ -345,6 +442,89 @@ class TheSaveStatesTests(_DetailsCase):
             dialog = self.dialog()
         self.assertIsNotNone(dialog.states_group.get_first_child())
         self.assertEqual(dialog.state_rows, [])
+
+
+@needs_display
+class TheCaptureActionsTests(_DetailsCase):
+    """Issue 1133: a state's menu, the folder buttons and the screenshots."""
+
+    def _state(self, slot=1, mtime=100):
+        states_dir = self.config.get_console_states_dir(self.rom["console"])
+        states_dir.mkdir(parents=True, exist_ok=True)
+        path = states_dir / f"{save_states.rom_state_stem(self.rom['path'])}.state{slot}"
+        path.write_bytes(b"state")
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def _shot(self, stamp="261201-100000", mtime=100):
+        shots_dir = self.config.get_console_screenshots_dir(self.rom["console"])
+        path = _png(shots_dir / f"{save_states.rom_state_stem(self.rom['path'])}-{stamp}.png")
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def _menu(self, button):
+        with mock.patch.object(captures_module, "show_menu") as shown, \
+                mock.patch.object(game_details_module, "show_menu", shown):
+            button.emit("clicked")
+        return shown.call_args[0][1]
+
+    def test_no_files_no_folder_buttons(self):
+        dialog = self.dialog()
+        self.assertFalse(dialog.states_reveal.get_visible())
+        self.assertFalse(dialog.screenshots_reveal.get_visible())
+        self.assertEqual(dialog.screenshot_tiles, [])
+        self.assertIsNone(dialog.see_all_screenshots)
+
+    def test_the_states_button_selects_every_state_newest_first(self):
+        old, new = self._state(1, 100), self._state(2, 200)
+        dialog = self.dialog()
+        self.assertTrue(dialog.states_reveal.get_visible())
+        with mock.patch.object(self.win, "_reveal_in_file_manager") as reveal:
+            dialog.states_reveal.emit("clicked")
+        reveal.assert_called_once_with([new, old])
+
+    def test_a_state_rows_menu_offers_the_folder_and_delete(self):
+        self._state(1)
+        dialog = self.dialog()
+        entries = self._menu(dialog.state_rows[0].more)
+        labels = [entry[0] for entry in entries if entry is not None]
+        self.assertEqual(labels, [self.win.t("captures.reveal"), self.win.t("captures.delete")])
+
+    def test_screenshots_show_the_newest_and_see_all_lists_them_all(self):
+        for index in range(4):
+            self._shot(stamp=f"26120{index}-100000", mtime=100 + index)
+        dialog = self.dialog()
+        self.assertEqual(len(dialog.screenshot_tiles), 3)
+        self.assertEqual(dialog.see_all_screenshots.get_title(), self.win.t("details.screenshots.see_all", count=4))
+        with mock.patch.object(dialog, "navigation_push") as push:
+            dialog.see_all_screenshots.emit("activated")
+        page = push.call_args[0][0]
+        self.assertEqual(page.get_tag(), "screenshots")
+        self.assertEqual(len(dialog.all_screenshot_tiles), 4)
+        entries = self._menu(dialog.screenshot_tiles[0])
+        self.assertNotIn(self.win.t("captures.details"), [e[0] for e in entries if e is not None])
+
+    def test_no_screenshot_says_how_to_take_one(self):
+        dialog = self.dialog()
+        row = dialog.screenshots_group.get_first_child()
+        self.assertIsNotNone(row)
+        texts = [w.get_title() for w in _descendants(dialog.screenshots_group) if isinstance(w, Adw.ActionRow)]
+        self.assertIn(self.win.t("details.screenshots.empty", hotkey="F8"), texts)
+
+    def test_a_delete_rebuilds_both_groups_and_leaves_the_full_list(self):
+        path = self._shot()
+        dialog = self.dialog()
+        dialog.see_all_screenshots.emit("activated")
+        self.assertEqual(dialog.navigation.get_visible_page().get_tag(), "screenshots")
+        old_states, old_shots = dialog.states_group, dialog.screenshots_group
+        path.unlink()
+        dialog.refresh_captures()
+        self.assertIsNot(dialog.states_group, old_states)
+        self.assertIsNot(dialog.screenshots_group, old_shots)
+        self.assertEqual(dialog.screenshot_tiles, [])
+        self.assertEqual(dialog.navigation.get_visible_page().get_tag(), "details")
+        dialog.refresh_captures()
+        self.assertEqual(dialog.navigation.get_visible_page().get_tag(), "details")
 
 
 @needs_display
@@ -422,7 +602,7 @@ class TheGameInfoTests(_DetailsCase):
         self.assertFalse(dialog.is_dirty())
         self.assertFalse(dialog.save_bar.get_revealed())
         self.assertEqual(dialog.name_label.get_label(), "Chrono")
-        self.assertEqual(dialog.rating_label.get_label(), "★★★★★")
+        self.assertEqual(dialog.summary_stars.rating, "5")
 
     def test_save_writes_only_what_was_edited_over_what_is_stored_now(self):
         # Code review: a lookup or an agent may change the game meanwhile.
@@ -462,15 +642,36 @@ class TheGameInfoTests(_DetailsCase):
         self.assertEqual(dialog._form_value("notes"), "")
         self.assertFalse(dialog.is_dirty())
 
-    def test_use_file_name_takes_the_title_away(self):
+    def test_the_title_group_holds_the_title_and_subtitle(self):
+        # Issue 1086: no File name row, no "Use file name"; clearing the
+        # title falls back to the file name.
         self.store.set_fields(self.rom["path"], {"title": "Chrono"})
         dialog = self.dialog()
-        self.assertEqual(dialog.file_name_row.get_subtitle(), self.rom["name"])
-        dialog.use_file_name_button.emit("clicked")
-        self.assertEqual(dialog.rows["title"].get_text(), self.rom["name"])
+        self.assertFalse(hasattr(dialog, "file_name_row"))
+        self.assertTrue(dialog.rows["subtitle"].is_ancestor(dialog.title_group))
+        self.assertTrue(dialog.rows["title"].is_ancestor(dialog.title_group))
+        dialog.rows["title"].set_text("")
         self.assertEqual(dialog.metadata_values()["title"], "")
         dialog.save()
         self.assertEqual(self.store.title(self.rom["path"]), "")
+
+    def test_the_groups_of_game_info(self):
+        dialog = self.dialog()
+        info = dialog.pages["info"]
+
+        def fields_of(group):
+            return [f for f, row in dialog.rows.items() if row.is_ancestor(group)]
+
+        groups = [child for child in _children_of_type(info, Adw.PreferencesGroup)]
+        self.assertEqual(fields_of(groups[0]), ["title", "subtitle"])
+        self.assertEqual(fields_of(groups[1]), ["genre", "series", "players", "developer", "publisher"])
+        self.assertEqual(
+            fields_of(groups[2]), ["version", "region", "languages", "release_date", "product_code"]
+        )
+        self.assertEqual(
+            fields_of(groups[3]), ["hack_author", "hack_version", "base_game", "base_rom_version"]
+        )
+        self.assertTrue(dialog.hack_row.is_ancestor(groups[3]))
 
     def test_the_rating_row(self):
         dialog = self.dialog()
@@ -497,13 +698,109 @@ class TheGameInfoTests(_DetailsCase):
         standalone.set_rating("2")
         self.assertEqual(standalone.rating, "2")
 
-    def test_the_rom_hack_and_notes_tabs_hold_their_fields(self):
+    def test_the_personal_tab_holds_the_rating_and_the_notes(self):
         dialog = self.dialog()
-        hack = dialog.pages["hack"]
-        notes = dialog.pages["notes"]
-        self.assertTrue(dialog.rows["base_game"].is_ancestor(hack))
-        self.assertTrue(dialog.notes_view.is_ancestor(notes))
-        self.assertFalse(dialog.rows["base_game"].is_ancestor(dialog.pages["info"]))
+        personal = dialog.pages["personal"]
+        self.assertTrue(dialog.rating_row.is_ancestor(personal))
+        self.assertTrue(dialog.notes_view.is_ancestor(personal))
+        self.assertTrue(dialog.rows["base_game"].is_ancestor(dialog.pages["info"]))
+
+
+@needs_display
+class TheRomHackTests(_DetailsCase):
+    """The ROM hack row with its switch (issue 1086)."""
+
+    def hack_rom(self, name="monomyth_v1_2"):
+        path = Path(self.rom["path"]).with_name(f"{name}.gba")
+        path.write_bytes(b"hack")
+        return dict(self.rom, path=str(path), name=name)
+
+    def test_off_and_collapsed_for_most_games(self):
+        dialog = self.dialog()
+        self.assertFalse(dialog.is_hack())
+        self.assertFalse(dialog.hack_row.get_expanded())
+        self.assertTrue(dialog.hack_row.get_show_enable_switch())
+        self.assertEqual(dialog.metadata_values()["rom_hack"], "")
+
+    def test_on_for_a_flagged_game_or_one_with_hack_fields(self):
+        self.store.set_fields(self.rom["path"], {"rom_hack": "1"})
+        self.assertTrue(self.dialog().is_hack())
+        self.store.set_fields(self.rom["path"], {"base_game": "FireRed"})
+        dialog = self.dialog()
+        self.assertTrue(dialog.is_hack())
+        self.assertTrue(dialog.hack_row.get_expanded())
+
+    def test_turning_it_on_takes_the_file_names_version(self):
+        rom = self.hack_rom()
+        dialog = self.dialog(rom=rom)
+        dialog.hack_row.set_enable_expansion(True)
+        self.assertTrue(dialog.hack_row.get_expanded())
+        self.assertEqual(dialog.rows["hack_version"].get_text(), "1.2")
+        self.assertEqual(dialog.rows["version"].get_text(), "")
+        self.assertTrue(dialog.is_dirty())
+        dialog.save()
+        self.assertEqual(self.store.get(rom["path"]), {"rom_hack": "1", "hack_version": "1.2"})
+        again = self.dialog(rom=rom)
+        self.assertTrue(again.is_hack())
+        self.assertEqual(again.rows["hack_version"].get_text(), "1.2")
+
+    def test_a_release_version_that_is_the_hacks_moves(self):
+        rom = self.hack_rom("Pokemon - Monomyth v1.2")
+        self.store.set_fields(rom["path"], {"version": "v1.2"})
+        dialog = self.dialog(rom=rom)
+        dialog.set_hack(True)
+        dialog._on_hack_toggled()
+        self.assertEqual(dialog.rows["hack_version"].get_text(), "1.2")
+        self.assertEqual(dialog.rows["version"].get_text(), "")
+
+    def test_a_revision_in_the_name_is_not_the_hacks(self):
+        rom = self.hack_rom("SMW (USA) (Rev 1) [h1]")
+        self.store.set_fields(rom["path"], {"version": "Rev 1"})
+        dialog = self.dialog(rom=rom)
+        dialog.hack_row.set_enable_expansion(True)
+        self.assertEqual(dialog.rows["hack_version"].get_text(), "")
+        self.assertEqual(dialog.rows["version"].get_text(), "Rev 1")
+
+    def test_what_was_typed_is_kept(self):
+        rom = self.hack_rom()
+        self.store.set_fields(rom["path"], {"version": "Rev 1"})
+        dialog = self.dialog(rom=rom)
+        dialog.rows["hack_version"].set_text("2.0")
+        dialog.hack_row.set_enable_expansion(True)
+        self.assertEqual(dialog.rows["hack_version"].get_text(), "2.0")
+        self.assertEqual(dialog.rows["version"].get_text(), "Rev 1")
+
+    def test_a_name_without_a_version(self):
+        dialog = self.dialog()
+        dialog.hack_row.set_enable_expansion(True)
+        self.assertEqual(dialog.rows["hack_version"].get_text(), "")
+
+    def test_off_on_save_clears_the_hack_fields(self):
+        self.store.set_fields(self.rom["path"], {"rom_hack": "1", "base_game": "FireRed", "region": "USA"})
+        dialog = self.dialog()
+        dialog.hack_row.set_enable_expansion(False)
+        self.assertTrue(dialog.is_dirty())
+        # Back on while the window is open: the values are still there.
+        dialog.hack_row.set_enable_expansion(True)
+        self.assertEqual(dialog.rows["base_game"].get_text(), "FireRed")
+        self.assertFalse(dialog.is_dirty())
+        dialog.hack_row.set_enable_expansion(False)
+        dialog.save()
+        self.assertEqual(self.store.get(self.rom["path"]), {"region": "USA"})
+
+    def test_revert_and_an_outside_edit_set_the_switch(self):
+        dialog = self.dialog()
+        dialog.hack_row.set_enable_expansion(True)
+        dialog.revert()
+        self.assertFalse(dialog.is_hack())
+        self.store.set_fields(self.rom["path"], {"rom_hack": "1"})
+        dialog.reload()
+        self.assertTrue(dialog.is_hack())
+        dialog.rows["region"].set_text("USA")
+        self.store.set_fields(self.rom["path"], {})
+        dialog.reload()
+        self.assertFalse(dialog.is_hack())
+        self.assertEqual(dialog.rows["region"].get_text(), "USA")
 
 
 @needs_display
@@ -512,23 +809,60 @@ class TheLookupTests(_DetailsCase):
         return mock.patch.object(self.win.config_manager, "get_cover_sync_settings", return_value=values)
 
     def test_lookup_status_lines(self):
+        # Issue 1086: a compact button in the Title group's header, "Look Up"
+        # until the game was looked up; the outcome is the group's line.
         cases = [
-            (None, "metadata.lookup.hint"),
-            ({"status": "found", "by": "checksum"}, "metadata.lookup.by_checksum"),
-            ({"status": "found", "by": "name"}, "metadata.lookup.by_name"),
-            ({"status": "not_found"}, "metadata.lookup.not_found"),
-            ({"status": "error"}, "metadata.lookup.error"),
+            (None, None, "metadata.lookup.run"),
+            ({"status": "found", "by": "checksum"}, "metadata.lookup.by_checksum", "metadata.lookup.again"),
+            ({"status": "found", "by": "name"}, "metadata.lookup.by_name", "metadata.lookup.again"),
+            ({"status": "not_found"}, "metadata.lookup.not_found", "metadata.lookup.again"),
+            ({"status": "error"}, "metadata.lookup.error", "metadata.lookup.again"),
         ]
         with self.settings(ON):
-            for record, key in cases:
+            for record, key, label in cases:
                 with mock.patch.object(self.store, "lookup", return_value=record):
                     dialog = self.dialog()
-                self.assertEqual(dialog.lookup_row.get_subtitle(), self.said(key), record)
+                description = dialog.title_group.get_description()
+                self.assertEqual(description or "", self.said(key) if key else "", record)
+                self.assertEqual(dialog.lookup_button.get_label(), self.said(label), record)
+                self.assertEqual(dialog.lookup_button.get_tooltip_text(), self.said("metadata.lookup.hint"))
                 self.assertTrue(dialog.lookup_button.get_sensitive())
+                self.assertTrue(dialog.lookup_button.is_ancestor(dialog.title_group))
         with self.settings({"providers": []}):
             dialog = self.dialog()
-        self.assertEqual(dialog.lookup_row.get_subtitle(), self.said("metadata.lookup.off"))
-        self.assertFalse(dialog.lookup_button.get_sensitive())
+        self.assertEqual((dialog.title_group.get_description() or ""), self.said("metadata.lookup.off"))
+        # Still clickable: the click goes to where it is fixed.
+        self.assertTrue(dialog.lookup_button.get_sensitive())
+
+    def test_an_unavailable_lookup_opens_settings(self):
+        prefs = Adw.Dialog()
+        with self.settings({"providers": []}):
+            dialog = self.dialog()
+            with mock.patch.object(self.win, "_open_preferences", return_value=prefs) as open_prefs, \
+                    mock.patch.object(dialog, "start_lookup") as start:
+                dialog.lookup_button.emit("clicked")
+        open_prefs.assert_called_once_with(place="artwork")
+        start.assert_not_called()
+        # Back from Settings, the row follows what changed there.
+        with self.settings(ON):
+            prefs.emit("closed")
+        self.assertEqual((dialog.title_group.get_description() or ""), "")
+        # Closed in the meantime: nothing to update.
+        dialog._closed = True
+        with self.settings({"providers": []}):
+            prefs.emit("closed")
+        self.assertEqual((dialog.title_group.get_description() or ""), "")
+
+    def test_with_no_account_the_click_opens_the_account_and_big_picture_returns_nothing(self):
+        with self.settings({"providers": ON["providers"]}), mock.patch(
+            "openemux.core.cover_sync.embedded_credentials.get_embedded_dev_credentials",
+            return_value=("", ""),
+        ):
+            dialog = self.dialog()
+            self.assertEqual((dialog.title_group.get_description() or ""), self.said("metadata.lookup.no_account"))
+            with mock.patch.object(self.win, "_open_preferences", return_value=None) as open_prefs:
+                dialog.lookup_button.emit("clicked")
+        open_prefs.assert_called_once_with(place="screenscraper")
 
     def answer(self, fields):
         return mock.patch.object(
@@ -551,6 +885,28 @@ class TheLookupTests(_DetailsCase):
         # Nothing is kept until Save; the lookup's own record is.
         self.assertEqual(self.store.get(self.rom["path"]), {})
         self.assertEqual(self.store.lookup(self.rom["path"])["status"], "found")
+
+    def test_a_lookup_of_a_hack_fills_hack_version(self):
+        # Issue 1086: with the switch on, the version found is the hack's.
+        with self.settings(ON):
+            dialog = self.dialog(lookup_runner=inline)
+            dialog.hack_row.set_enable_expansion(True)
+            with self.answer({"version": "v1.2", "region": "USA"}):
+                dialog.start_lookup()
+                self.pump()
+        self.assertEqual(dialog.rows["hack_version"].get_text(), "v1.2")
+        self.assertEqual(dialog.rows["version"].get_text(), "")
+
+    def test_a_lookup_that_finds_a_hack_turns_the_switch_on(self):
+        with self.settings(ON):
+            dialog = self.dialog(lookup_runner=inline)
+            with self.answer({"version": "v1.2", "rom_hack": "1"}):
+                dialog.start_lookup()
+                self.pump()
+        self.assertTrue(dialog.is_hack())
+        self.assertEqual(dialog.rows["hack_version"].get_text(), "v1.2")
+        self.assertEqual(dialog.rows["version"].get_text(), "")
+        self.assertTrue(dialog.is_dirty())
 
     def test_a_lookup_asks_before_replacing_what_was_typed(self):
         with self.settings(ON):
@@ -647,6 +1003,156 @@ class TheFileTabTests(_DetailsCase):
         delete.assert_called_once_with([self.rom])
         self.assertEqual(close.call_count, 2)
         self.assertTrue(dialog.delete_row.has_css_class("error"))
+
+
+@needs_display
+class TheFileNameFromMetadataTests(_DetailsCase):
+    """Rename from Metadata and Rename the file when saving (issue 1086)."""
+
+    def test_rename_from_metadata_previews_the_name(self):
+        dialog = self.dialog(tab="file")
+        stem = Path(self.rom["path"]).stem
+        # No metadata yet: nothing to build a name from.
+        self.assertEqual(dialog.name_from_form(), "")
+        self.assertEqual(dialog.rename_metadata_row.get_subtitle(), self.said("details.rename_metadata.none"))
+        self.assertFalse(dialog.rename_metadata_row.get_sensitive())
+        dialog.rows["region"].set_text("Japan")
+        self.assertEqual(dialog.rename_metadata_row.get_subtitle(), f"{stem} (Japan)")
+        self.assertTrue(dialog.rename_metadata_row.get_sensitive())
+        # The name the file has already: nothing to rename to.
+        with mock.patch.object(form_module.rom_naming, "name_from_metadata", return_value=stem):
+            dialog._sync_rename_preview()
+        self.assertFalse(dialog.rename_metadata_row.get_sensitive())
+
+    def test_rename_from_metadata_opens_the_rename_dialog_prefilled(self):
+        self.store.set_fields(self.rom["path"], {"title": "Chrono", "region": "Japan"})
+        dialog = self.dialog(tab="file")
+        with mock.patch.object(self.win, "_rename_rom_from_ui") as rename, \
+                mock.patch.object(dialog, "force_close") as close:
+            self.assertIsNone(dialog.rename_metadata_row.emit("activated"))
+        close.assert_called_once_with()
+        rename.assert_called_once_with(
+            self.rom, name="Chrono (Japan)", heading_key="details.rename_metadata.heading"
+        )
+
+    def test_rename_from_metadata_after_a_save_that_renamed(self):
+        # Saving on the way out renamed the file already: no second dialog.
+        self.store.set_fields(self.rom["path"], {"title": Path(self.rom["path"]).stem, "region": "Japan"})
+        dialog = self.dialog(tab="file")
+        with mock.patch.object(form_module.rom_naming, "name_from_metadata",
+                               return_value=Path(self.rom["path"]).stem), \
+                mock.patch.object(self.win, "_rename_rom_from_ui") as rename, \
+                mock.patch.object(dialog, "force_close"):
+            dialog.rename_from_metadata()
+        rename.assert_not_called()
+
+    def test_rename_from_metadata_asks_about_unsaved_edits_first(self):
+        dialog = self.dialog(tab="file")
+        dialog.rows["title"].set_text("Chrono")
+        with mock.patch.object(self.win, "_rename_rom_from_ui") as rename:
+            question = dialog.rename_from_metadata()
+            self.addCleanup(question.force_close)
+            question.emit("response", "save")
+        rename.assert_called_once_with(
+            self.rom, name="Chrono", heading_key="details.rename_metadata.heading"
+        )
+
+    def test_the_window_rename_dialog_takes_a_name(self):
+        dialogs = []
+        with mock.patch.object(window_module.Adw.AlertDialog, "present", lambda d, _p: dialogs.append(d)):
+            self.win._rename_rom_from_ui(self.rom, name="Chrono (Japan)", heading_key="details.rename_metadata.heading")
+        dialog = dialogs[0]
+        self.assertEqual(dialog.get_heading(), self.said("details.rename_metadata.heading"))
+        self.assertEqual(dialog.get_extra_child().get_text(), "Chrono (Japan)")
+
+    def test_the_setting_row(self):
+        dialog = self.dialog(tab="file")
+        row = dialog.rename_on_save_row
+        self.assertFalse(row.get_active())
+        row.set_active(True)
+        self.assertTrue(self.win.config_manager.get_rename_on_save())
+        self.assertTrue(self.dialog(tab="file").rename_on_save_row.get_active())
+
+    def test_save_renames_the_file_after_the_metadata(self):
+        self.win.config_manager.set_rename_on_save(True)
+        dialog = self.dialog(tab="file")
+        old = Path(self.rom["path"])
+        dialog.rows["title"].set_text("Chrono")
+        dialog.rows["region"].set_text("Japan")
+        dialog.save()
+        new = old.with_name(f"Chrono (Japan){old.suffix}")
+        self.assertTrue(new.exists())
+        self.assertFalse(old.exists())
+        # The window follows the file, and a second save writes there.
+        self.assertEqual(dialog.path, str(new))
+        self.assertEqual(dialog.rom["name"], "Chrono (Japan)")
+        self.assertEqual(dialog.path_row.get_subtitle(), str(new))
+        self.assertEqual(dialog.file_row.get_subtitle(), "Chrono (Japan)")
+        self.assertEqual(self.store.get(str(new)), {"title": "Chrono", "region": "Japan"})
+        self.assertFalse(dialog.is_dirty())
+        dialog.rows["developer"].set_text("Square")
+        dialog.save()
+        self.assertEqual(self.store.value(str(new), "developer"), "Square")
+        self.assertTrue(new.exists())
+
+    def test_save_leaves_the_file_alone_when_it_should(self):
+        self.win.config_manager.set_rename_on_save(True)
+        dialog = self.dialog()
+        old = Path(self.rom["path"])
+        with mock.patch.object(self.win, "_apply_rename") as rename:
+            # No title of its own: the file name is the title.
+            dialog.rows["region"].set_text("Japan")
+            dialog.save()
+            # Only fields the name is not built from.
+            self.store.set_fields(self.rom["path"], {"title": old.stem, "region": "Japan"})
+            dialog.reload()
+            dialog.rows["developer"].set_text("Square")
+            dialog.save()
+            # A name that is the file's own already.
+            self.store.set_fields(self.rom["path"], {"title": old.stem})
+            dialog.reload()
+            dialog.rows["region"].set_text("")
+            self.assertIsNone(dialog._rename_after_save())
+        rename.assert_not_called()
+        self.win.config_manager.set_rename_on_save(False)
+        dialog.rows["subtitle"].set_text("Two")
+        with mock.patch.object(self.win, "_apply_rename") as rename:
+            dialog.save()
+        rename.assert_not_called()
+
+    def test_no_rename_while_the_game_runs(self):
+        self.win.config_manager.set_rename_on_save(True)
+        dialog = self.dialog()
+        dialog.rows["title"].set_text("Chrono")
+        runtime = self.win.runtime_manager
+        with mock.patch.object(runtime, "is_running", return_value=True), \
+                mock.patch.object(runtime, "active_rom", {"path": self.rom["path"]}), \
+                mock.patch.object(self.win, "_apply_rename") as rename:
+            dialog.save()
+        rename.assert_not_called()
+        dialog.rows["region"].set_text("Japan")
+        with mock.patch.object(runtime, "is_running", return_value=True), \
+                mock.patch.object(runtime, "active_rom", {"path": "/other.sfc"}), \
+                mock.patch.object(self.win, "_apply_rename", return_value=None) as rename:
+            dialog.save()
+        rename.assert_called_once()
+
+    def test_a_rename_the_file_system_refuses_says_so(self):
+        with mock.patch.object(window_module, "rename_rom", side_effect=PermissionError("read-only")), \
+                mock.patch.object(self.win, "_toast") as toast:
+            self.assertIsNone(self.win._apply_rename(self.rom, "Chrono"))
+        toast.assert_called_once()
+
+    def test_a_failed_rename_keeps_the_metadata(self):
+        self.win.config_manager.set_rename_on_save(True)
+        dialog = self.dialog()
+        dialog.rows["title"].set_text("Chrono")
+        with mock.patch.object(self.win, "_apply_rename", return_value=None) as rename:
+            dialog.save()
+        rename.assert_called_once_with(self.rom, "Chrono")
+        self.assertEqual(dialog.path, self.rom["path"])
+        self.assertEqual(self.store.title(self.rom["path"]), "Chrono")
+        self.assertFalse(dialog.is_dirty())
 
 
 @needs_display
@@ -760,64 +1266,205 @@ class TheWayOutTests(_DetailsCase):
 
 @needs_display
 class TheArtworkTabTests(_DetailsCase):
-    def test_the_cover_group_says_where_the_cover_came_from(self):
+    def test_the_cover_section_is_a_preview_and_its_rows(self):
+        # Issue 1097: no "Cover" row, no source line, no "Manage…".
         dialog = self.dialog()
-        self.assertEqual(dialog.cover_row.get_subtitle(), self.said("details.artwork.none"))
-        self.assertFalse(dialog.cover_rows["remove"].get_visible())
-        self.assertFalse(dialog.cover_thumb.get_visible())
+        self.assertEqual(list(dialog.slot_rows["cover"]), ["choose", "sync", "pick", "adjust", "remove"])
+        self.assertEqual(dialog.previews["cover"].get_visible_child_name(), "empty")
+        self.assertFalse(dialog.slot_rows["cover"]["adjust"].get_visible())
+        self.assertFalse(dialog.slot_rows["cover"]["remove"].get_visible())
+        self.assertFalse(dialog.slot_rows["cover"]["sync"].get_subtitle())
         art = _png(self.covers_dir() / f"{self.rom['name']}.png")
         artwork_sources.record(
             self.win.roms_path, self.rom["console"], COVER_ART, self.rom["name"], art,
             artwork_sources.SOURCE_MANUAL,
         )
-        with mock.patch.object(self.win.pages, "grids", return_value=[mock.Mock()]) as grids:
+        grid = mock.Mock()
+        with mock.patch.object(self.win.pages, "grids", return_value=[grid]):
             dialog._on_artwork_changed()
-        grids.return_value[0].refresh_rom_artwork.assert_called_once_with(self.rom)
-        self.assertEqual(dialog.cover_row.get_subtitle(), self.said("details.artwork.source.manual"))
-        self.assertTrue(dialog.cover_rows["remove"].get_visible())
-        self.assertTrue(dialog.cover_thumb.get_visible())
+            self.pump_until(lambda: dialog.cover_has_art)
+        grid.refresh_rom_artwork.assert_called_once_with(self.rom)
+        self.assertEqual(dialog.previews["cover"].get_visible_child_name(), "picture")
+        self.assertIsNotNone(dialog.cover_picture.get_paintable())
+        self.assertEqual(
+            dialog.slot_rows["cover"]["sync"].get_subtitle(),
+            self.said("details.artwork.cover.replaces_manual"),
+        )
+        self.assertTrue(dialog.slot_rows["cover"]["adjust"].get_visible())
+        self.assertTrue(dialog.slot_rows["cover"]["remove"].get_visible())
         self.assertEqual(dialog.box_stack.get_visible_child_name(), "box")
         dialog._closed = True
         with mock.patch.object(dialog, "_sync_artwork") as sync:
             dialog._on_artwork_changed()
         sync.assert_not_called()
 
+    def test_a_webp_cover_shows_as_a_decoded_texture(self):
+        # Issue 1098: GTK 4.24's set_filename gave WebP an empty SVG.
+        if _webp(self.covers_dir() / f"{self.rom['name']}.webp") is None:
+            self.skipTest("gdk-pixbuf cannot write WebP here")
+        dialog = self.dialog()
+        self.pump_until(lambda: dialog.cover_has_art)
+        self.assertIsInstance(dialog.cover_picture.get_paintable(), Gdk.Texture)
+
+    def test_refresh_artwork_reads_the_art_again_unless_closed(self):
+        dialog = self.dialog()
+        with mock.patch.object(dialog, "_sync_artwork") as sync, \
+                mock.patch.object(dialog, "refresh_box") as box:
+            dialog.refresh_artwork()
+            sync.assert_called_once_with()
+            box.assert_called_once_with()
+            dialog._closed = True
+            dialog.refresh_artwork()
+        sync.assert_called_once_with()
+
+    def test_a_cover_from_the_folder_says_so_on_sync_and_a_synced_one_says_nothing(self):
+        _png(self.covers_dir() / f"{self.rom['name']}.png")
+        dialog = self.dialog()
+        self.assertEqual(
+            dialog.slot_rows["cover"]["sync"].get_subtitle(),
+            self.said("details.artwork.cover.replaces_local"),
+        )
+        artwork_sources.record(
+            self.win.roms_path, self.rom["console"], COVER_ART, self.rom["name"],
+            self.covers_dir() / f"{self.rom['name']}.png", artwork_sources.SOURCE_SYNCED,
+        )
+        dialog._sync_artwork()
+        self.assertFalse(dialog.slot_rows["cover"]["sync"].get_subtitle())
+
+    def test_a_cover_that_cannot_be_decoded_shows_the_empty_box(self):
+        dialog = self.dialog()
+        self.assertFalse(dialog._show_cover(dialog._cover_generation, None))
+        self.assertEqual(dialog.previews["cover"].get_visible_child_name(), "empty")
+        bad = mock.patch.object(art_module.Gdk.Texture, "new_for_pixbuf", side_effect=GLib.Error("bad"))
+        with bad:
+            dialog._show_cover(dialog._cover_generation, mock.Mock())
+        self.assertFalse(dialog.cover_has_art)
+        # A stale decode, or one landing after the dialog closed, paints nothing.
+        dialog.cover_picture.set_paintable(None)
+        self.assertFalse(dialog._show_cover(dialog._cover_generation - 1, None))
+        dialog._closed = True
+        self.assertFalse(dialog._show_cover(dialog._cover_generation, None))
+
     def test_the_cover_rows_go_through_the_window(self):
         dialog = self.dialog()
-        rows = dialog.cover_rows
+        rows = dialog.slot_rows["cover"]
         with mock.patch.object(self.win, "_choose_cover_for_rom") as choose, \
                 mock.patch.object(self.win, "confirm_sync_rom_artwork") as sync, \
-                mock.patch.object(self.win, "open_artwork_manager") as manage, \
+                mock.patch.object(self.win, "open_artwork_match") as pick, \
+                mock.patch.object(self.win, "open_artwork_adjust") as adjust, \
                 mock.patch.object(self.win, "_remove_cover_for_rom") as remove:
-            for name in ("choose", "sync", "manage", "remove"):
+            for name in ("choose", "sync", "pick", "adjust", "remove"):
                 rows[name].emit("activated")
         self.assertEqual(choose.call_args.args[2], COVER_ART)
         self.assertEqual(sync.call_args.args[:2], (self.rom, COVER_ART_TYPE_BOXART))
         self.assertIs(sync.call_args.kwargs["parent"], dialog)
-        manage.assert_called_once_with(self.rom, COVER_ART)
+        self.assertEqual(pick.call_args.args, (self.rom, COVER_ART))
+        self.assertIs(pick.call_args.kwargs["parent"], dialog)
+        self.assertEqual(adjust.call_args.args, (self.rom, COVER_ART))
+        self.assertEqual(adjust.call_args.kwargs["on_saved"], dialog._on_artwork_changed)
+        self.assertEqual(adjust.call_args.kwargs["notify"], dialog.toast)
+        self.assertEqual(pick.call_args.kwargs["notify"], dialog.toast)
         self.assertEqual(remove.call_args.args[2], COVER_ART)
+
+    def test_a_sync_that_found_nothing_says_the_art_stays(self):
+        dialog = self.dialog()
+        with mock.patch.object(self.win, "confirm_sync_rom_artwork") as sync:
+            dialog.slot_rows["cover"]["sync"].emit("activated")
+        on_finished = sync.call_args.kwargs["on_finished"]
+        # Said over Game details, not under it on the window (issue 510).
+        with mock.patch.object(dialog, "toast") as toast:
+            on_finished()
+        toast.assert_called_once_with(self.said("artwork.toast.reset_not_found", name=self.rom["name"]))
+        art = _png(self.covers_dir() / f"{self.rom['name']}.png")
+        artwork_sources.record(
+            self.win.roms_path, self.rom["console"], COVER_ART, self.rom["name"], art,
+            artwork_sources.SOURCE_SYNCED,
+        )
+        with mock.patch.object(dialog, "toast") as toast:
+            on_finished()
+        toast.assert_not_called()
+
+    def test_its_toasts_show_over_the_dialog(self):
+        dialog = self.dialog()
+        shown = []
+        with mock.patch.object(dialog.toast_overlay, "add_toast", side_effect=shown.append):
+            dialog.toast("hello", timeout=5)
+        self.assertEqual(shown[0].get_title(), "hello")
+        self.assertEqual(shown[0].get_timeout(), 5)
+        self.assertIs(dialog.get_child(), dialog.toast_overlay)
 
     def test_no_cartridge_group_where_no_cartridge_is_drawn(self):
         with mock.patch.object(art_module.cartridge_render, "has_frame", return_value=False):
             dialog = self.dialog()
         self.assertIsNone(dialog.label_group)
         self.assertIsNone(dialog.color_row)
+        self.assertNotIn("label", dialog.previews)
         dialog._schedule_preview()  # nothing to preview: no error
 
     def test_the_label_rows_go_through_the_window(self):
         with self.shells():
             dialog = self.dialog()
-        rows = dialog.label_rows
+        rows = dialog.slot_rows["label"]
         # The preview sits above the label's rows, not under them.
         self.assertFalse(dialog.cartridge_preview.is_ancestor(dialog.label_group))
+        # A cartridge is drawn with or without a label.
+        self.assertEqual(dialog.previews["label"].get_visible_child_name(), "picture")
         with mock.patch.object(self.win, "confirm_sync_rom_artwork") as sync, \
-                mock.patch.object(self.win, "open_artwork_manager") as manage:
+                mock.patch.object(self.win, "open_artwork_match") as pick:
             rows["sync"].emit("activated")
-            rows["manage"].emit("activated")
+            rows["pick"].emit("activated")
         self.assertEqual(sync.call_args.args[1], COVER_ART_TYPE_CARTRIDGE_LABEL)
-        manage.assert_called_once_with(self.rom, LABEL_ART)
-        self.assertEqual(dialog.label_row.get_subtitle(), self.said("details.artwork.none"))
+        self.assertEqual(pick.call_args.args, (self.rom, LABEL_ART))
         self.assertFalse(rows["remove"].get_visible())
+        self.assertFalse(dialog.color_row.get_subtitle())
+
+    # ----- dropping an image on a preview (issue 1097) --------------------------
+    def _files(self, *paths):
+        return Gdk.FileList.new_from_list([Gio.File.new_for_path(str(path)) for path in paths])
+
+    def test_dropping_an_image_on_the_cover_sets_the_cover(self):
+        dialog = self.dialog()
+        source = _png(self.tmp / "dropped.png")
+        self.assertEqual(dialog._on_drop_enter("cover"), Gdk.DragAction.COPY)
+        self.assertEqual(dialog.previews["cover"].get_visible_child_name(), "drop")
+        with mock.patch.object(self.win, "set_rom_art_from_file", return_value=True) as set_art:
+            self.assertTrue(dialog._on_drop("cover", self._files(source)))
+        rom, path, art_dir = set_art.call_args.args
+        # GIO gives the path in the platform's own spelling (backslashes on Windows).
+        self.assertEqual((rom, Path(path), art_dir), (self.rom, Path(source), COVER_ART))
+        self.assertEqual(set_art.call_args.kwargs["origin"], "drop")
+        self.assertEqual(set_art.call_args.kwargs["on_done"], dialog._on_artwork_changed)
+        self.assertEqual(set_art.call_args.kwargs["notify"], dialog.toast)
+        self.assertEqual(dialog.previews["cover"].get_visible_child_name(), "empty")
+
+    def test_a_dropped_image_lands_in_the_library(self):
+        with self.shells():
+            dialog = self.dialog()
+        source = _png(self.tmp / "dropped.png")
+        self.assertTrue(dialog._on_drop("label", self._files(source)))
+        self.assertTrue((self.covers_dir(LABEL_ART) / f"{self.rom['name']}.png").is_file())
+        self.assertTrue(dialog.slot_rows["label"]["remove"].get_visible())
+
+    def test_leaving_without_dropping_puts_the_preview_back(self):
+        with self.shells():
+            dialog = self.dialog()
+        dialog._on_drop_enter("label")
+        dialog._on_drop_leave("label")
+        self.assertEqual(dialog.previews["label"].get_visible_child_name(), "picture")
+
+    def test_a_drop_with_no_local_file_sets_nothing(self):
+        dialog = self.dialog()
+        with mock.patch.object(self.win, "set_rom_art_from_file") as set_art:
+            self.assertFalse(dialog._on_drop("cover", "not a file list"))
+            remote = Gdk.FileList.new_from_list([Gio.File.new_for_uri("https://example.invalid/a.png")])
+            self.assertFalse(dialog._on_drop("cover", remote))
+        set_art.assert_not_called()
+
+    def test_a_drop_anywhere_else_in_the_dialog_is_refused(self):
+        # Never the ROM import the main window starts on a drop.
+        dialog = self.dialog()
+        self.assertFalse(dialog._refuse_drop(dialog.drop_guard, self._files(self.tmp), 0, 0))
+        self.assertIsNotNone(dialog.previews["cover"].drop_target)
 
     def test_the_color_is_staged_previewed_and_kept_by_save(self):
         with self.shells(), mock.patch.object(
@@ -831,9 +1478,24 @@ class TheArtworkTabTests(_DetailsCase):
             preview.assert_called_once_with()
             set_color.assert_not_called()
             self.assertTrue(dialog.is_dirty())
-            self.assertEqual(dialog.color_row.get_subtitle(), self.said("details.scope.game"))
+            self.assertFalse(dialog.color_row.get_subtitle())
+            self.assertTrue(dialog.color_row.reset_button.get_visible())
             dialog.save()
         set_color.assert_called_once_with(self.rom, "black")
+
+    def test_every_color_carries_its_swatch(self):
+        # Issue 1087: the names alone did not say which color.
+        self.config.set_cartridge_color_for_console("SFC", "red")
+        with self.shells(), mock.patch.object(
+            art_module.cartridge_colors, "order_color_ids", side_effect=lambda ids: list(ids)
+        ):
+            dialog = self.dialog()
+        label = self.said("details.console_default", value=self.said("cartridge_color.red"))
+        self.assertEqual(
+            dialog.color_row.swatches,
+            {self.said("cartridge_color.black"): "#26262A", label: "#B23A34"},
+        )
+        self.assertIsNotNone(dialog.color_row.get_factory())
 
     def test_revert_puts_the_stored_color_back(self):
         with self.shells(), mock.patch.object(
@@ -910,7 +1572,7 @@ class TheArtworkTabTests(_DetailsCase):
             dialog = self.dialog(render_runner=inline)
             self.pump()
             self.assertEqual(render.call_args.args[0], label)
-            self.assertIsNotNone(dialog.cartridge_preview.get_paintable())
+            self.assertIsInstance(dialog.cartridge_preview.get_paintable(), Gdk.Texture)
             dialog.color_row.set_selected(1)
             self.pump()
         self.assertEqual(frame.call_args_list[-1].kwargs["color"], dialog.color_row.options[0])
@@ -947,7 +1609,7 @@ class TheWindowsWaysInTests(_DetailsCase):
         reload.assert_called_once_with()
         # Asked again for the same game: the same window, on the new tab.
         self.assertIs(self.win.open_game_details(self.rom, tab="notes"), dialog)
-        self.assertEqual(dialog.visible_tab(), "notes")
+        self.assertEqual(dialog.visible_tab(), "personal")
         dialog.force_close()
         self.pump()
         self.assertIsNone(self.win.game_details)

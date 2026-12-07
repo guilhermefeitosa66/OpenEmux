@@ -137,7 +137,7 @@ appstreamcli validate --no-net \
   /usr/share/metainfo/io.github.guilhermefeitosa66.OpenEmux.metainfo.xml
 # PATH-relative Exec would let a ~/.local/bin shadow (AppImage-manager symlink)
 # hijack the menu icon; the packaged entry must be explicit (issue #256).
-grep -q '^Exec=/usr/bin/openemux$' \
+grep -q '^Exec=/usr/bin/openemux %U$' \
   /usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop
 grep -q '^TryExec=/usr/bin/openemux$' \
   /usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop

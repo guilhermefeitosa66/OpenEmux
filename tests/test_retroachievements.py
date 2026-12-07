@@ -53,6 +53,15 @@ class LoginTests(unittest.TestCase):
         self.assertNotIn("hunter2", request.full_url)
         self.assertIn(b"hunter2", request.data)
 
+    def test_the_login_names_the_app_and_its_version(self):
+        from openemux import __version__
+
+        seen = []
+        retroachievements.login(
+            "player", "hunter2", opener=_opener({"Success": True, "Token": "t"}, seen)
+        )
+        self.assertEqual(seen[0].get_header("User-agent"), f"OpenEmux/{__version__}")
+
     def test_a_refusal_carries_the_services_own_message(self):
         with self.assertRaises(LoginError) as caught:
             retroachievements.login(

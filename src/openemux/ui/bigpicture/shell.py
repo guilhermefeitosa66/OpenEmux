@@ -38,7 +38,7 @@ from openemux.ui.bigpicture.rail import (
     NavRail,
 )
 from openemux.ui.bigpicture.widgets import HintBar, once, reveal_whole
-from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, collection_slug, is_collection_scope
+from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, collection_slug, is_capture_scope, is_collection_scope
 
 logger = logging.getLogger(__name__)
 
@@ -385,12 +385,14 @@ class BigPictureShell(Gtk.Box):
 
     # -- the library ----------------------------------------------------------------
     def library_scopes(self):
-        """The scopes the sidebar lists, in its order."""
+        """The game scopes the sidebar lists, in its order."""
         ids = []
         row = self.win.console_list.get_first_child()
         while row is not None:
             scope_id = getattr(row, "id", None)
-            if scope_id is not None:
+            # The capture pages are the desktop's (issue 1133): Big Picture's
+            # shelf is games only.
+            if scope_id is not None and not is_capture_scope(scope_id):
                 ids.append(scope_id)
             row = row.get_next_sibling()
         return ids
@@ -706,7 +708,9 @@ class BigPictureShell(Gtk.Box):
                 (glyphs["back"], t("big_picture.hints.close_search")),
             ]
         if context == CTX_RAIL:
-            leave = self.rail.desktop.has_focus()
+            # The window's focus, not has_focus(): that one also needs the
+            # window to be the active one, and the bar is redrawn when it is not.
+            leave = self.win.get_focus() is self.rail.desktop
             return [
                 (glyphs["confirm"], t(DESKTOP[1] if leave else "big_picture.hints.open")),
                 (glyphs["consoles"], t("big_picture.hints.tabs")),

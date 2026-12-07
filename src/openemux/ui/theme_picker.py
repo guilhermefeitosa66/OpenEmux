@@ -9,6 +9,10 @@ Issue 1012: a theme travels as one ``.openemux-theme`` file
 (``core.theme_archive``). "Export…" sits in the theme's menu; "Import
 Theme…" under "New Theme…" adds the file's theme and selects it. A file the
 app cannot use is refused whole, with a toast, and nothing is written.
+
+While "System" is picked, a "Light theme" and a "Dark theme" row sit under
+it: the theme shown while the desktop asks for light, and for dark. Each
+lists the built-in, ready-made and user themes of its own base only.
 """
 
 import logging
@@ -19,7 +23,7 @@ from gi.repository import Adw, GdkPixbuf, Gio, GLib, Gtk, Pango
 
 from openemux.core import ready_themes, theme_archive
 from openemux.core.custom_themes import MAX_NAME_LENGTH, Theme
-from openemux.core.theme import READY_MADE, THEME_DARK, THEME_LIGHT, THEME_SYSTEM, THEMES
+from openemux.core.theme import READY_MADE, SLOTS, THEME_DARK, THEME_LIGHT, THEME_SYSTEM, THEMES
 from openemux.ui import theming
 from openemux.ui.theme_editor import open_theme_editor
 from openemux.ui.theme_preview import ThemeCard
@@ -36,6 +40,20 @@ def theme_choices(t, store):
         [(name, t(f"theme.{name}")) for name in THEMES]
         + [(theme_id, t(f"theme.ready.{theme_id}")) for theme_id in READY_MADE]
         + [(theme.id, theme.name) for theme in store.list()]
+    )
+
+
+def slot_choices(t, store, slot):
+    """What System's ``light`` or ``dark`` slot can hold, as (id, label).
+
+    Only themes of the slot's own base: the desktop sets the color scheme,
+    and the slot's colors have to be the ones made for it.
+    """
+    return (
+        [(slot, t(f"theme.{slot}"))]
+        + [(theme.id, t(f"theme.ready.{theme.id}"))
+           for theme in ready_themes.all_themes() if theme.base == slot]
+        + [(theme.id, theme.name) for theme in store.list() if theme.base == slot]
     )
 
 
@@ -121,6 +139,16 @@ class ThemePicker:
         )
         self.combo.add_suffix(self.menu_button)
 
+        # System's two slots, shown only while "System" is picked.
+        self.slot_rows, self.slot_ids = {}, {slot: [] for slot in SLOTS}
+        for slot, title, subtitle in (
+            (THEME_LIGHT, "settings.system.theme.light.title",
+             "settings.system.theme.light.subtitle"),
+            (THEME_DARK, "settings.system.theme.dark.title",
+             "settings.system.theme.dark.subtitle"),
+        ):
+            self.slot_rows[slot] = Adw.ComboRow(title=t(title), subtitle=t(subtitle))
+
         self.new_row = Adw.ActionRow(title=t("theme.custom.new"))
         self.new_row.add_prefix(Gtk.Image(icon_name="list-add-symbolic"))
         self.new_row.set_activatable(True)
@@ -135,6 +163,8 @@ class ThemePicker:
 
         self.reload()
         self.combo.connect("notify::selected", self.on_selected)
+        for slot, row in self.slot_rows.items():
+            row.connect("notify::selected", self.on_slot_selected, slot)
 
     # -- the theme cards (issue 1012) ------------------------------------------
 
@@ -253,12 +283,22 @@ class ThemePicker:
         choices = theme_choices(self.t, self.store)
         self.ids = [theme_id for theme_id, _label in choices]
         labels = [label for _theme_id, label in choices]
-        current = self.config.get_ui_settings()["theme"]
+        ui = self.config.get_ui_settings()
+        current = ui["theme"]
         index = self.ids.index(current) if current in self.ids else self.ids.index(THEME_SYSTEM)
         self._syncing = True
         try:
             self.combo.set_model(Gtk.StringList.new(labels))
             self.combo.set_selected(index)
+            for slot, row in self.slot_rows.items():
+                slot_list = slot_choices(self.t, self.store, slot)
+                self.slot_ids[slot] = [theme_id for theme_id, _label in slot_list]
+                row.set_model(Gtk.StringList.new([label for _id, label in slot_list]))
+                stored = ui[f"theme_{slot}"]
+                # A theme that is gone, or of the other base, shows as the default.
+                row.set_selected(
+                    self.slot_ids[slot].index(stored) if stored in self.slot_ids[slot] else 0
+                )
         finally:
             self._syncing = False
         self._fill_mine()
@@ -278,6 +318,8 @@ class ThemePicker:
         self.menu_button.set_visible(custom or ready)
         for name in ("rename", "delete"):
             self.actions.lookup_action(name).set_enabled(custom)
+        for row in self.slot_rows.values():
+            row.set_visible(selected == THEME_SYSTEM)
         self.sync_cards()
 
     def on_selected(self, row, *_args):
@@ -288,9 +330,20 @@ class ThemePicker:
             return
         self._use(self.ids[index])
 
+    def on_slot_selected(self, row, _pspec, slot):
+        if self._syncing:
+            return
+        index = row.get_selected()
+        if not (0 <= index < len(self.slot_ids[slot])):
+            return
+        self.config.set_theme_slot(slot, self.slot_ids[slot][index])
+        if self.config.get_ui_settings()["theme"] == THEME_SYSTEM:
+            self.win.theme_fade.run(lambda: theming.apply_settings(self.config))
+            self.win._sync_theme_button()
+
     def _use(self, theme_id):
-        theme = self.config.set_theme(theme_id)
-        theming.apply_theme(theme, store=self.store)
+        self.config.set_theme(theme_id)
+        self.win.theme_fade.run(lambda: theming.apply_settings(self.config))
         self._sync_actions()
         # "System" that lands on the same appearance emits no notify::dark,
         # so the header icon is refreshed here rather than left to that.
@@ -299,7 +352,7 @@ class ThemePicker:
     def _select_and_apply(self, theme_id):
         self.config.set_theme(theme_id)
         self.reload()
-        theming.apply_theme(self.config.get_ui_settings()["theme"], store=self.store)
+        self.win.theme_fade.run(lambda: theming.apply_settings(self.config))
         self.win._sync_theme_button()
 
     def _failed(self, exc):
@@ -545,7 +598,14 @@ class ThemePicker:
         except OSError as exc:
             self._failed(exc)
             return
-        if self.config.get_ui_settings()["theme"] == dialog.theme_id:
+        ui = self.config.get_ui_settings()
+        # A slot that held it goes back to its own default.
+        emptied = [slot for slot in SLOTS if ui[f"theme_{slot}"] == dialog.theme_id]
+        for slot in emptied:
+            self.config.set_theme_slot(slot, slot)
+        if ui["theme"] == dialog.theme_id:
+            self._select_and_apply(THEME_SYSTEM)
+        elif emptied and ui["theme"] == THEME_SYSTEM:
             self._select_and_apply(THEME_SYSTEM)
         else:
             self.reload()

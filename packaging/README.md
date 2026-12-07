@@ -228,14 +228,21 @@ rewrite `Exec` to the bundle path and leave `TryExec` alone — so an entry nami
 `.rpm`, which are the builds that install that binary; the AppImage build fails
 if the bundled entry has one at all.
 
-**No `MimeType`, so no `shared-mime-info`.** The entry has no `MimeType=` and no
-`%f`/`%U` — the app cannot open a ROM handed to it by a file manager — so the
-hard dependency both native packages declared indexed nothing. GTK needs the
-shared MIME database at runtime and already depends on it on both
-distributions, so dropping the explicit declaration changes nothing for a user.
-The AppImage still bundles it: `XDG_DATA_DIRS` leads into the AppDir, so GTK
-looks for the database there. Declare it again on the day OpenEmux can open a
-ROM from the file manager, together with the `MimeType=` line and `%U`.
+**`MimeType`, `%U` and `shared-mime-info` go together.** The entry lists the
+ROM types OpenEmux opens from the file manager (`MimeType=`) and passes the
+files on with `%U` (issue #1131). Only extensions that belong to one console
+are listed -- never `.bin`, `.iso`, `.cue`, `.chd`, `.md` or archives, which
+would claim every disc image and zip on the system; the decision is
+`src/openemux/core/file_types.py`, and `tests/test_file_types.py` checks the
+entry, the app's own MIME definitions (`common/$APP_ID.xml`, the four
+extensions shared-mime-info has no glob for) and the metainfo's `<provides>`
+against it. Every format installs that file under `share/mime/packages/`; the
+`.deb` and `.rpm` depend on `shared-mime-info` and rebuild the MIME database in
+their scriptlets. The dependency was dropped once, while the entry had no
+`MimeType=` for it to index (issue #256); `tests/test_desktop_entry.py` keeps
+the three together. `stage_tree.sh` and the AUR AppImage package rewrite only
+the program in `Exec=`, so the `%U` survives. The AppImage bundles the database
+too: `XDG_DATA_DIRS` leads into the AppDir, so GTK looks for it there.
 
 **What ships is licensed.** About a third of every package is third-party: the
 console icons are OpenEmu's (BSD-3-clause), the symbolic icons are Adwaita's

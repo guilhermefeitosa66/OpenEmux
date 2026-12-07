@@ -158,7 +158,10 @@ class DecodePool:
 
     def submit(self, fn, *args, priority=PRIORITY_NORMAL, **kwargs):
         job = Job(fn, args, kwargs, pool=self)
-        self.requeue(job, priority)
+        if not self.requeue(job, priority):
+            # A pool that was shut down takes no work: the job is settled as
+            # cancelled, so nobody waits on it forever (issue 1092).
+            job.cancel()
         return job
 
     def requeue(self, job, priority):
@@ -208,11 +211,17 @@ class DecodePool:
 
     def shutdown(self, wait=True):
         """Stop taking work; with ``wait``, finish what is queued first."""
+        dropped = []
         with self._condition:
             if not wait:
+                dropped = [job for _priority, _seq, job in self._heap]
                 self._heap.clear()
             self._shutdown = True
             self._condition.notify_all()
+        # What never ran is cancelled rather than left pending: done() and
+        # result() settle instead of waiting for good (issue 1092).
+        for job in dropped:
+            job.cancel()
         if wait:
             for thread in list(self._threads):
                 thread.join()
@@ -225,6 +234,20 @@ def pool():
         if _pool is None:
             _pool = DecodePool(MAX_WORKERS)
         return _pool
+
+
+def shutdown_pool(wait=False):
+    """Stop the process-wide pool and forget it; ``pool()`` builds a new one.
+
+    Its workers wait for work for as long as the process lives, so whoever
+    owns the process (the application, when it quits) lets them go here
+    rather than leaving idle threads behind (issue 1092).
+    """
+    global _pool
+    with _pool_lock:
+        stopping, _pool = _pool, None
+    if stopping is not None:
+        stopping.shutdown(wait=wait)
 
 
 def submit(fn, *args, priority=PRIORITY_NORMAL, **kwargs):

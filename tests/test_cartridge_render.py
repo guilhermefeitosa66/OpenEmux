@@ -551,6 +551,32 @@ class TheBakedShadowTests(unittest.TestCase):
                 list(pool.map(lambda _i: frame.render(None, width=120), range(8)))
         self.assertEqual(len(calls), 1)
 
+    def test_a_size_replaced_mid_render_does_not_deadlock(self):
+        # Another worker caching a different size between render()'s own
+        # _rasterized() and _shadow() sends _shadow() back to rasterize under
+        # the lock render() already holds: a plain Lock hung every decode
+        # worker there, and the pool's shutdown with them.
+        import threading
+
+        frame = load_frame(FRAME)
+        frame._label_cache = {}
+        frame._shadow_cache = {}
+
+        def another_size_was_cached(*_args):
+            frame._label_cache = {}
+            return None
+
+        done = []
+        with unittest.mock.patch.object(CartridgeFrame, "_scaled_cover",
+                                        side_effect=another_size_was_cached):
+            worker = threading.Thread(
+                target=lambda: done.append(frame.render("cover.png", width=110)), daemon=True
+            )
+            worker.start()
+            worker.join(timeout=10)
+        self.assertFalse(worker.is_alive(), "render() deadlocked on its own lock")
+        self.assertEqual(len(done), 1)
+
     def test_the_cover_is_decoded_at_the_sticker_size_not_in_full(self):
         with TemporaryDirectory() as tmp:
             cover = _write_cover(Path(tmp) / "c.png", size=(400, 400))
@@ -687,6 +713,18 @@ class FrameAssetLookupTests(unittest.TestCase):
         # Disc-based consoles have no cartridge to frame.
         for console in ("PS", "MCD", "PCECD"):
             self.assertNotIn(console, consoles)
+
+    def test_which_colors_a_console_can_wear(self):
+        # A bulk color skips the games that cannot take it (issue 1087).
+        from unittest import mock
+
+        self.assertTrue(cartridge_render.can_wear("PS", None))
+        self.assertTrue(cartridge_render.can_wear("SFC", "black"))
+        self.assertFalse(cartridge_render.can_wear("PS", "black"))
+        with mock.patch.object(cartridge_render, "supports_custom_color", return_value=True):
+            self.assertTrue(cartridge_render.can_wear("SFC", "#123456"))
+        with mock.patch.object(cartridge_render, "supports_custom_color", return_value=False):
+            self.assertFalse(cartridge_render.can_wear("SFC", "#123456"))
 
     def test_has_frame_matches_the_asset_on_disk(self):
         self.assertTrue(cartridge_render.has_frame("SFC"))

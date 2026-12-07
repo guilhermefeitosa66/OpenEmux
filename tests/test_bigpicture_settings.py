@@ -170,7 +170,7 @@ class ThePage(SettingsCase):
         self.assertEqual(page.stack.get_visible_child_name(), "empty")
         self.assertIs(self.focus_widget(), page.bios_card)
         names = list(page.entries)
-        self.assertEqual(names[:5], ["bios", "theme", "language", "achievements", "artwork"])
+        self.assertEqual(names[:6], ["bios", "theme", "language", "achievements", "screenscraper", "artwork"])
         consoles = [name for name in names if name.startswith(settings_module.CONSOLE_PREFIX)]
         self.assertEqual(consoles, [f"console:{c}" for c in self.win.visible_consoles])
         self.assertEqual(names[-5:], ["roms", "controllers", "updates", "system", "about"])
@@ -499,35 +499,21 @@ class TheLibrarySection(SettingsCase):
         self.assertFalse(row._on_key_pressed(None, Gdk.KEY_a, 0, 0))
         self.assertEqual([entry["id"] for entry in self.config.get_artwork_providers()], now)
 
-        # The switch enables or disables; ScreenScraper's account rows follow it.
-        self.assertTrue(library.rows["ss_user"].get_visible())
-        self.assertFalse(library.rows["ss_devid"].get_visible())
+        # The switch enables or disables; the account is in a section of its own.
+        self.assertNotIn("ss_user", library.rows)
         library.rows["provider:screenscraper"].emit("clicked")
         self.assertFalse(
             next(e for e in self.config.get_artwork_providers() if e["id"] == "screenscraper")["enabled"]
         )
-        self.assertFalse(library.rows["ss_user"].get_visible())
-        self.assertFalse(library.rows["ss_advanced"].get_visible())
-        self.assertFalse(library.rows["ss_hint"].get_visible())
+        self.assertIn("screenscraper", page._stale)
         library.rows["provider:screenscraper"].emit("clicked")
-        self.assertTrue(library.rows["ss_user"].get_visible())
-        # Advanced opens the developer credential rows.
-        library.rows["ss_advanced"].emit("clicked")
-        self.assertTrue(library.rows["ss_devid"].get_visible())
-        self.assertTrue(library.rows["ss_devpassword"].get_visible())
-        library.rows["ss_advanced"].emit("clicked")
-        self.assertFalse(library.rows["ss_devid"].get_visible())
-        # Official builds carry the credential and say so instead of asking.
-        self.assertTrue(library.rows["ss_hint"].get_visible())
-        self.assertFalse(library.rows["ss_hint_embedded"].get_visible())
-        with mock.patch.object(settings_module, "has_embedded_dev_credentials", return_value=True):
-            library.build()
-        self.assertFalse(library.rows["ss_hint"].get_visible())
-        self.assertTrue(library.rows["ss_hint_embedded"].get_visible())
+        self.assertTrue(
+            next(e for e in self.config.get_artwork_providers() if e["id"] == "screenscraper")["enabled"]
+        )
 
     def test_the_screenscraper_account_is_typed_on_the_keyboard(self):
-        page = self.open_settings("artwork")
-        rows = page.sections["artwork"].rows
+        page = self.open_settings("screenscraper")
+        rows = page.sections["screenscraper"].rows
         self.assertEqual(rows["ss_user"].value_label.get_label(), self.said("big_picture.settings.empty"))
         rows["ss_user"].emit("clicked")
         self.pump()
@@ -549,6 +535,59 @@ class TheLibrarySection(SettingsCase):
         self.assertEqual(self.config.get_cover_sync_settings()["screenscraper_devid"], "")
         self.assertEqual(rows["ss_devid"].value_label.get_label(), self.said("big_picture.settings.empty"))
 
+
+
+@needs_display
+class TheAccountsEntriesTests(SettingsCase):
+    def test_one_heading_lists_both_accounts(self):
+        page = self.open_settings()
+        self.assertIn(("big_picture.settings.group.accounts",
+                       (("achievements", "big_picture.settings.achievements"),
+                        ("screenscraper", "big_picture.settings.screenscraper"))), settings_module.GROUPS)
+        self.config.set_cover_sync_setting("screenscraper_user", "player1")
+        page.sync_entries()
+        self.assertEqual(page.entries["screenscraper"].value_label.get_label(), "player1")
+        self.assertEqual(page.entries["artwork"].subtitle_label.get_label(),
+                         self.said("big_picture.settings.artwork.subtitle"))
+
+    def test_the_desktop_names_land_on_the_accounts(self):
+        page = self.open_settings("accounts")
+        self.assertEqual(page.current, "achievements")
+        self.assertTrue(page.show_section("hardcore"))
+        self.assertEqual(page.current, "achievements")
+
+    def test_the_account_rows_stay_and_a_row_leads_to_the_switch_while_off(self):
+        page = self.open_settings("screenscraper")
+        rows = page.sections["screenscraper"].rows
+        self.assertTrue(rows["ss_user"].get_visible())
+        self.assertFalse(rows["ss_off"].get_visible())
+        self.assertFalse(rows["ss_devid"].get_visible())
+        # Advanced opens the developer credential rows.
+        rows["ss_advanced"].emit("clicked")
+        self.assertTrue(rows["ss_devid"].get_visible())
+        self.assertTrue(rows["ss_devpassword"].get_visible())
+        rows["ss_advanced"].emit("clicked")
+        self.assertFalse(rows["ss_devid"].get_visible())
+        # Official builds carry the credential and say so instead of asking.
+        self.assertTrue(rows["ss_hint"].get_visible())
+        self.assertFalse(rows["ss_hint_embedded"].get_visible())
+        with mock.patch.object(settings_module, "has_embedded_dev_credentials", return_value=True):
+            page.sections["screenscraper"].build()
+        rows = page.sections["screenscraper"].rows
+        self.assertFalse(rows["ss_hint"].get_visible())
+        self.assertTrue(rows["ss_hint_embedded"].get_visible())
+        # Off in Artwork: shown again, the section says so, and leads there.
+        page.show_section("artwork")
+        self.pump()
+        page.sections["artwork"].rows["provider:screenscraper"].emit("clicked")
+        page.show_section("screenscraper")
+        self.pump()
+        rows = page.sections["screenscraper"].rows
+        self.assertTrue(rows["ss_off"].get_visible())
+        self.assertTrue(rows["ss_user"].get_visible())
+        rows["ss_off"].emit("clicked")
+        self.pump()
+        self.assertEqual(page.current, "artwork")
 
 @needs_display
 class TheBiosSection(SettingsCase):
@@ -903,14 +942,19 @@ class TheSystemSection(SettingsCase):
         self.pump()
         # The ready-made themes follow the built-ins (issue 1012).
         self.assertEqual(self.chooser_ids(), ["system", "light", "dark", "pastel", "dracula",
-                                              "kitty", "neon", "tokyo-night"])
+                                              "kitty", "neon", "tokyo-night", "rose-pine",
+                                              "rose-pine-dawn", "nord", "nord-light",
+                                              "gruvbox", "gruvbox-light",
+                                              "solarized", "solarized-light",
+                                              "everforest", "everforest-light"])
         with mock.patch.object(
             settings_module.theming, "apply_theme", return_value="dark"
         ) as apply_theme, mock.patch.object(
             self.win, "_sync_theme_button"
         ) as sync_button, mock.patch.object(self.shell, "adopt_color_scheme") as adopt:
             self.pick("dark")
-        apply_theme.assert_called_once_with("dark", store=self.config.themes)
+        apply_theme.assert_called_once_with("dark", store=self.config.themes,
+                                            slots=("light", "dark"))
         sync_button.assert_called_once()
         adopt.assert_called_once()
         self.assertEqual(self.config.get_ui_settings()["theme"], "dark")

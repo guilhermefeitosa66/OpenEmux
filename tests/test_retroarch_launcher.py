@@ -16,6 +16,11 @@ from openemux.core.retroarch_launcher import (
     x11_only_env,
 )
 
+from tests.platform_marks import pin_not_macos
+
+# Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.core.video_driver", "openemux.core.retroarch_launcher", "openemux.core.platform")
+
 
 def _close_log(proc):
     """Close the launch log the mocked process is holding open.
@@ -102,6 +107,9 @@ class _DummyConfig:
 
     def get_console_states_dir(self, console):
         return self.base_dir / "states" / console
+
+    def get_console_screenshots_dir(self, console):
+        return self.base_dir / "screenshots" / console
 
 
 
@@ -541,6 +549,20 @@ class RetroArchLauncherTests(unittest.TestCase):
         self.assertIn('savestate_thumbnail_enable = "true"', lines)
         self.assertIn('state_slot = "0"', lines)
 
+    def test_override_owns_the_screenshot_directory(self):
+        # Issue 1133: screenshots land in OpenEmux's per-console tree, which
+        # exists before RetroArch reads its config (it drops a missing one).
+        lines = self._override_lines(None)
+        shot_lines = [line for line in lines if line.startswith('screenshot_directory = "')]
+        self.assertEqual(len(shot_lines), 1)
+        self.assertIn("/screenshots/GBA", shot_lines[0])
+        self.assertIn('auto_screenshot_filename = "true"', lines)
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            cfg = _DummyConfig(base, base / "retroarch", base / f"mgba_libretro{CORE_SUFFIX}")
+            RetroArchLauncher(base, cfg)._write_runtime_override("GBA")
+            self.assertTrue((base / "screenshots" / "GBA").is_dir())
+
     def test_the_users_cfg_is_parsed_again_only_when_it_changed(self):
         # Issue 904: the override note used to parse the whole retroarch.cfg
         # on every launch.
@@ -964,9 +986,12 @@ class RetroArchLauncherTests(unittest.TestCase):
             },
         }
         def _stable(lines):
-            # savestate_directory embeds each run's temp dir; not what this
-            # test compares.
-            return [l for l in lines if not l.startswith("savestate_directory")]
+            # savestate_directory and screenshot_directory embed each run's
+            # temp dir; not what this test compares.
+            return [
+                l for l in lines
+                if not l.startswith(("savestate_directory", "screenshot_directory"))
+            ]
 
         self.assertEqual(
             _stable(self._override_lines(legacy_only)),
@@ -1237,6 +1262,13 @@ class X11DisplayTests(unittest.TestCase):
     def test_a_wayland_session_without_xwayland_has_none(self):
         with patch.object(retroarch_launcher, "IS_WINDOWS", False):
             self.assertFalse(x11_display_available({"WAYLAND_DISPLAY": "w-0"}))
+
+    def test_a_mac_never_puts_retroarch_on_x11(self):
+        # DISPLAY there means XQuartz; RetroArch.app is a Cocoa app.
+        with patch("openemux.core.retroarch_launcher.IS_MACOS", True), patch(
+            "openemux.core.retroarch_launcher.IS_WINDOWS", False
+        ):
+            self.assertFalse(x11_display_available({"DISPLAY": ":0"}))
             self.assertFalse(x11_display_available({"DISPLAY": "  "}))
 
     def test_windows_never_has_one(self):
@@ -1443,6 +1475,18 @@ class CoreOptionsOverrideTests(unittest.TestCase):
             options_path = named[0].split("=", 1)[1].strip().strip('"')
             written = Path(options_path).read_text(encoding="utf-8")
         self.assertIn('beetle_psx_hw_internal_resolution = "4x"', written)
+        # Without it RetroArch reads its per-core .opt instead (issue #1134).
+        self.assertIn('global_core_options = "true"', lines)
+
+    def test_nothing_chosen_leaves_the_global_options_setting_alone(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            launcher = self._launcher(base)
+            override = launcher._write_runtime_override(
+                "PS", core_filename=f"mednafen_psx_hw_libretro{CORE_SUFFIX}"
+            )
+            lines = Path(override).read_text(encoding="utf-8").splitlines()
+        self.assertFalse(any(line.startswith("global_core_options") for line in lines))
 
     def test_a_console_with_a_different_core_gets_nothing(self):
         with TemporaryDirectory() as tmp_dir:
@@ -1473,6 +1517,22 @@ class _ResolutionCase(unittest.TestCase):
 
 
 class FindingRetroArchTests(_ResolutionCase):
+    def test_macos_falls_back_to_an_installed_app(self):
+        # A RetroArch.app is never on PATH; it is found where users put it.
+        self.config.binary_path = "retroarch"
+        app = "/Applications/RetroArch.app/Contents/MacOS/RetroArch"
+        with patch("openemux.core.retroarch_launcher.shutil.which", return_value=None), patch(
+            "openemux.core.retroarch_launcher.installed_retroarch_apps", return_value=[Path(app)]
+        ):
+            self.assertEqual(self.launcher._resolve_retroarch_binary(), app)
+
+    def test_nothing_installed_anywhere_resolves_to_none(self):
+        self.config.binary_path = "retroarch"
+        with patch("openemux.core.retroarch_launcher.shutil.which", return_value=None), patch(
+            "openemux.core.retroarch_launcher.installed_retroarch_apps", return_value=[]
+        ):
+            self.assertIsNone(self.launcher._resolve_retroarch_binary())
+
     def test_a_configured_path_that_is_there_wins(self):
         binary = self.base / "retroarch"
         binary.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -1694,6 +1754,30 @@ class TheInheritedCoreOptionsTests(_ResolutionCase):
             self.assertEqual(
                 self.launcher._inherited_core_options("mednafen_psx_hw_libretro.so"), {}
             )
+
+    def test_a_per_game_override_is_never_taken_as_the_base(self):
+        # Gambatte/Alleyway.opt sorts before Gambatte/Gambatte.opt; with
+        # global_core_options on, taking it would give every game its values.
+        config_root = self.base / ".config" / "retroarch" / "config" / "Gambatte"
+        config_root.mkdir(parents=True)
+        (config_root / "Alleyway.opt").write_text(
+            'gambatte_gb_colorization = "SGB"\n', encoding="utf-8"
+        )
+        (config_root / "Gambatte.opt").write_text(
+            'gambatte_gb_colorization = "auto"\n', encoding="utf-8"
+        )
+        with patch.object(Path, "home", classmethod(lambda _cls: self.base)):
+            values = self.launcher._inherited_core_options("gambatte_libretro.so")
+        self.assertEqual(values.get("gambatte_gb_colorization"), "auto")
+
+    def test_only_overrides_and_no_per_core_file_inherits_nothing(self):
+        config_root = self.base / ".config" / "retroarch" / "config" / "Gambatte"
+        config_root.mkdir(parents=True)
+        (config_root / "Alleyway.opt").write_text(
+            'gambatte_gb_colorization = "SGB"\n', encoding="utf-8"
+        )
+        with patch.object(Path, "home", classmethod(lambda _cls: self.base)):
+            self.assertEqual(self.launcher._inherited_core_options("gambatte_libretro.so"), {})
 
     def test_a_config_directory_that_cannot_be_listed_inherits_nothing(self):
         config_root = self.base / ".config" / "retroarch" / "config"
@@ -2135,6 +2219,16 @@ class TheUsersRetroArchConfigTests(unittest.TestCase):
             path = RetroArchLauncher._user_retroarch_cfg(["/opt/ra/retroarch.exe"])
         self.assertEqual(path, Path("/opt/ra/retroarch.cfg"))
 
+    def test_macos_reads_the_one_in_application_support(self):
+        # IS_WINDOWS too: the suite also runs on Windows, whose branch comes first.
+        with patch("openemux.core.retroarch_launcher.IS_WINDOWS", False), patch(
+            "openemux.core.retroarch_launcher.IS_MACOS", True
+        ), patch(
+            "openemux.core.retroarch_launcher.MACOS_RETROARCH_SUPPORT", "/Users/u/Library/Application Support/RetroArch"
+        ):
+            path = RetroArchLauncher._user_retroarch_cfg(["/Applications/RetroArch.app/Contents/MacOS/RetroArch"])
+        self.assertEqual(path, Path("/Users/u/Library/Application Support/RetroArch/config/retroarch.cfg"))
+
     def test_linux_reads_the_xdg_one(self):
         with patch("openemux.core.retroarch_launcher.IS_WINDOWS", False), patch.dict(
             "openemux.core.retroarch_launcher.os.environ", {"XDG_CONFIG_HOME": "/x"}
@@ -2170,6 +2264,50 @@ class TheUsersRetroArchConfigTests(unittest.TestCase):
                 RetroArchLauncher._user_retroarch_cfg(None),
                 Path("/home/u/.config/retroarch/retroarch.cfg"),
             )
+
+
+class RewindAtLaunchTests(_ResolutionCase):
+    """The rewind hotkey works: RetroArch's rewind is switched on at launch."""
+
+    def _overrides(self, console="GBA", **kwargs):
+        self.launcher._write_runtime_override(console, **kwargs)
+        return self.launcher.last_runtime_overrides
+
+    def _hardcore(self, hardcore):
+        from openemux.core.retroachievements import AchievementsStore
+
+        store = AchievementsStore(self.base / "cheevos.config")
+        store.set_account("player", "token")
+        store.set_enabled(True)
+        store.set_hardcore(hardcore)
+        self.config.achievements = store
+
+    def test_a_light_console_launches_with_rewind_on(self):
+        self.assertEqual(self._overrides("GBA")["rewind_enable"], '"true"')
+
+    def test_an_alias_is_resolved_before_the_check(self):
+        self.assertEqual(self._overrides("SNES")["rewind_enable"], '"true"')
+
+    def test_the_heavy_consoles_leave_it_to_retroarch(self):
+        for console in ("N64", "PS", "SATURN", "GC", "PSP", "NDS"):
+            with self.subTest(console=console):
+                self.assertNotIn("rewind_enable", self._overrides(console))
+
+    def test_hardcore_leaves_it_off(self):
+        self._hardcore(True)
+        self.assertNotIn("rewind_enable", self._overrides("GBA"))
+
+    def test_achievements_without_hardcore_keep_it_on(self):
+        self._hardcore(False)
+        self.assertEqual(self._overrides("GBA")["rewind_enable"], '"true"')
+
+    def test_netplay_still_turns_it_off(self):
+        from openemux.core.netplay import HOST, NetplayLaunch
+
+        session = NetplayLaunch(
+            role=HOST, code="1234", nick="p1", core_filename=f"mgba_libretro{CORE_SUFFIX}"
+        )
+        self.assertEqual(self._overrides("GBA", netplay=session)["rewind_enable"], '"false"')
 
 
 class CheatsAtLaunchTests(_ResolutionCase):
@@ -2236,3 +2374,70 @@ class CheatsAtLaunchTests(_ResolutionCase):
         _close_log(popen.return_value)
         self.assertIn("cheat_database_path", self.launcher.last_runtime_overrides)
 
+
+
+class RetroArchsAssetsTests(_ResolutionCase):
+    """The vendored RetroArch reads the fonts and icons OpenEmux downloaded (issue 1108)."""
+
+    def setUp(self):
+        super().setUp()
+        self.vendored = self.base / VENDORED_RETROARCH
+        self.vendored.parent.mkdir(parents=True)
+        self.vendored.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    def _install_assets(self):
+        root = self.config.get_runtime_dir() / "retroarch_assets"
+        for marker in ("ozone/regular.ttf", "ozone/bold.ttf", "xmb/monochrome/png/menu_check.png"):
+            (root / marker).parent.mkdir(parents=True, exist_ok=True)
+            (root / marker).write_bytes(b"x")
+        return root
+
+    def _overrides(self, launch_prefix, windows=False):
+        with patch("openemux.core.retroarch_launcher.IS_WINDOWS", windows):
+            path = self.launcher._write_runtime_override("GBA", launch_prefix=launch_prefix)
+        return Path(path).read_text(encoding="utf-8").splitlines()
+
+    @staticmethod
+    def _named(lines):
+        return [line for line in lines if line.startswith("assets_directory")]
+
+    def test_the_vendored_retroarch_is_pointed_at_them(self):
+        root = self._install_assets()
+        lines = self._overrides([str(self.vendored)])
+        self.assertEqual(
+            self._named(lines), [f'assets_directory = "{retroarch_launcher.cfg_path(root)}"']
+        )
+
+    def test_before_the_download_nothing_is_named(self):
+        self.assertEqual(self._named(self._overrides([str(self.vendored)])), [])
+
+    def test_a_retroarch_of_the_users_own_keeps_its_assets(self):
+        # A distribution package, a configured binary or the RetroArch
+        # Flatpak: their own assets may hold other XMB themes and sounds.
+        self._install_assets()
+        for prefix in (
+            ["/usr/bin/retroarch"],
+            [str(self.base / "retroarch")],
+            ["flatpak", "run", "--die-with-parent", "org.libretro.RetroArch"],
+            ["flatpak-spawn", "--host", "flatpak", "run", "org.libretro.RetroArch"],
+            [],
+            None,
+        ):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(self._named(self._overrides(prefix)), [])
+
+    def test_windows_keeps_the_assets_beside_retroarch_exe(self):
+        self._install_assets()
+        self.assertEqual(self._named(self._overrides([str(self.vendored)], windows=True)), [])
+
+    def test_a_launch_passes_its_prefix_along(self):
+        self._install_assets()
+        self.config.binary_path = str(self.vendored)
+        (self.base / f"mgba_libretro{CORE_SUFFIX}").write_bytes(b"core")
+        with patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen, patch(
+            "openemux.core.retroarch_launcher.IS_WINDOWS", False
+        ):
+            popen.return_value = Mock(pid=1)
+            self.launcher._launch_process("/roms/GBA/a.gba", "GBA")
+        _close_log(popen.return_value)
+        self.assertIn("assets_directory", self.launcher.last_runtime_overrides)

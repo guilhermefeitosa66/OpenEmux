@@ -284,5 +284,80 @@ class StemsWithStatesTests(unittest.TestCase):
             self.assertEqual(stems_with_states(root / "missing"), set())
 
 
+class ConsoleListingTests(unittest.TestCase):
+    """Every game's states in one walk, for the Save States page (issue 1133)."""
+
+    def _write(self, path, mtime):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"state")
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def test_states_are_grouped_by_stem_newest_first(self):
+        with TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            self._write(root / "Chrono Trigger (USA).state", 100)
+            self._write(root / "Chrono Trigger (USA).state3", 300)
+            self._write(root / "Chrono Trigger (USA).state3.png", 300)
+            self._write(root / "Terranigma.state1", 200)
+            self._write(root / "notes.txt", 1)
+            found = save_states.list_console_states(root)
+        self.assertEqual(sorted(found), ["Chrono Trigger (USA)", "Terranigma"])
+        self.assertEqual([s.slot for s in found["Chrono Trigger (USA)"]], [3, 0])
+        self.assertIsNotNone(found["Chrono Trigger (USA)"][0].thumbnail)
+
+    def test_the_automatic_state_only_when_asked(self):
+        with TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            self._write(root / "Snes9x" / "Terranigma.state.auto", 10)
+            self.assertEqual(save_states.list_console_states(root), {})
+            found = save_states.list_console_states(root, include_auto=True)
+        self.assertEqual(found["Terranigma"][0].slot, save_states.AUTO_SLOT)
+
+    def test_the_newest_copy_of_a_slot_wins(self):
+        with TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            self._write(root / "Terranigma.state1", 10)
+            self._write(root / "Snes9x" / "Terranigma.state1", 20)
+            self._write(root / "bsnes" / "Terranigma.state1", 5)
+            found = save_states.list_console_states(root)
+        self.assertEqual(len(found["Terranigma"]), 1)
+        self.assertEqual(found["Terranigma"][0].mtime, 20)
+
+    def test_a_missing_folder_or_a_vanishing_file_lists_nothing(self):
+        self.assertEqual(save_states.list_console_states("/no/such/dir"), {})
+        with TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            self._write(root / "Terranigma.state1", 10)
+            (root / "Dir.state2").mkdir()
+            with mock.patch.object(Path, "stat", side_effect=OSError("gone")):
+                self.assertEqual(save_states.list_console_states(root), {})
+
+    def test_a_folder_that_cannot_be_checked_is_not_a_folder(self):
+        unreadable = mock.Mock()
+        unreadable.is_dir.side_effect = PermissionError("denied")
+        self.assertFalse(save_states._is_dir(unreadable))
+
+    def test_delete_with_a_remover_hands_it_both_files(self):
+        with TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            self._write(root / "Terranigma.state1", 10)
+            self._write(root / "Terranigma.state1.png", 10)
+            state = save_states.list_states(root, "/r/Terranigma.sfc")[0]
+            remove = mock.Mock(return_value=True)
+            self.assertTrue(save_states.delete_state(state, remove=remove))
+        self.assertEqual([c.args[0].name for c in remove.call_args_list], ["Terranigma.state1", "Terranigma.state1.png"])
+
+    def test_a_remover_that_fails_keeps_the_thumbnail(self):
+        with TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            self._write(root / "Terranigma.state1", 10)
+            self._write(root / "Terranigma.state1.png", 10)
+            state = save_states.list_states(root, "/r/Terranigma.sfc")[0]
+            remove = mock.Mock(return_value=False)
+            self.assertFalse(save_states.delete_state(state, remove=remove))
+        remove.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

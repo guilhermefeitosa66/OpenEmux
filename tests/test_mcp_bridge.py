@@ -153,6 +153,36 @@ class ServerTests(_Live):
         self.assertFalse(server.running)
         self.assertFalse(self.client().available())
 
+    def test_stop_does_not_wake_an_accept_loop_that_already_ended(self):
+        # Nobody would answer the wake-up handshake, and the connection would
+        # wait in the listener's backlog for good (issue 1092).
+        server = self.start()
+        server._stopping.set()
+        server._thread.join(timeout=5)
+        ended = mock.Mock(is_alive=mock.Mock(return_value=False))
+        server._thread = ended
+        with mock.patch.object(server, "_wake", side_effect=AssertionError("woke a dead loop")):
+            server.stop()
+        self.assertFalse(server.running)
+
+    def test_a_wake_up_nobody_answers_does_not_hang_stop(self):
+        server = self.start()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        stuck = threading.Thread(target=release.wait)
+        stuck.start()
+        self.addCleanup(stuck.join)
+        real_thread = server._thread
+        server._thread = stuck
+        with mock.patch.object(bridge, "WAKE_SECONDS", 0.05), mock.patch.object(
+            server, "_wake", side_effect=lambda: release.wait(5)
+        ):
+            started = time.monotonic()
+            server.stop()
+        self.assertLess(time.monotonic() - started, 4)
+        release.set()
+        real_thread.join(timeout=5)
+
     def test_accept_loop_edges(self):
         server = BridgeServer(lambda r: r, self.config_dir, self.environ)
         closed = mock.Mock(accept=mock.Mock(side_effect=OSError("closed")))
@@ -161,6 +191,67 @@ class ServerTests(_Live):
         late = mock.Mock(accept=mock.Mock(side_effect=lambda: server._stopping.set() or conn))
         server._accept_loop(late)
         conn.close.assert_called_once()
+
+    def test_the_paths_a_busy_machine_may_not_take_on_its_own(self):
+        # The live tests reach these only when the threads happen to be
+        # scheduled that way; on a loaded runner they may not be, and the
+        # coverage floor must not depend on it.
+        server = BridgeServer(lambda r: {"ok": True}, self.config_dir, self.environ)
+        refused = mock.Mock(accept=mock.Mock(
+            side_effect=[AuthenticationError("bad token"), OSError("closed")]))
+        with self.assertLogs("openemux.core.mcp.bridge", "WARNING"):
+            server._accept_loop(refused)  # a refusal is logged and the loop goes on
+        self.assertEqual(refused.accept.call_count, 2)
+        # An idle client: the poll times out and the loop polls again.
+        conn = mock.MagicMock()
+        conn.__enter__.return_value = conn
+        conn.poll.side_effect = [False, EOFError()]
+        server._serve(conn)
+        self.assertEqual(conn.poll.call_count, 2)
+        # stop() when the connection meant to wake accept() cannot be opened:
+        # a pipe that refuses (Windows).
+        listener = mock.Mock()
+        server._listener = listener
+        server._family = "AF_PIPE"
+        server._thread = mock.Mock(is_alive=mock.Mock(return_value=True))
+        with mock.patch.object(bridge, "Client", side_effect=OSError("refused")) as client:
+            server.stop()
+        client.assert_called_once()
+        listener.close.assert_called_once_with()
+        self.assertFalse(server.running)
+
+    @posix_only("a Unix socket; MSYS2's Python has no AF_UNIX")
+    def test_a_wake_up_with_nobody_at_the_socket_is_no_error(self):
+        server = BridgeServer(lambda r: r, self.config_dir, self.environ, windows=False)
+        server._address = str(self.tmp / "nobody.sock")
+        server._wake()
+
+    def test_the_wake_up_ends_the_loop_without_a_warning(self):
+        server = BridgeServer(lambda r: r, self.config_dir, self.environ)
+
+        def woken():
+            server._stopping.set()
+            raise EOFError("the wake-up hung up")
+
+        listener = mock.Mock(accept=mock.Mock(side_effect=woken))
+        with self.assertNoLogs("openemux.core.mcp.bridge", "WARNING"):
+            server._accept_loop(listener)
+        listener.accept.assert_called_once_with()
+
+    @posix_only("the bare wake-up connect is the Unix socket's; a pipe has no backlog to hang in")
+    def test_stop_never_waits_on_a_loop_that_already_left(self):
+        # The loop checks the flag after every connection; a stop() landing
+        # right then used to hang on a wake-up nobody would answer.
+        server = self.start()
+        server._stopping.set()
+        conn = Client(server.address, family=server._family, authkey=read_token(self.config_dir))
+        conn.close()
+        server._thread.join(timeout=5)
+        self.assertFalse(server._thread.is_alive())
+        server._stopping.clear()
+        done = threading.Event()
+        threading.Thread(target=lambda: (server.stop(), done.set()), daemon=True).start()
+        self.assertTrue(done.wait(10), "stop() hung on its wake-up")
 
     def test_serve_stops_when_the_answer_cannot_be_sent(self):
         server = BridgeServer(lambda r: {"ok": True}, self.config_dir, self.environ)

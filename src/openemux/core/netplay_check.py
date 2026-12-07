@@ -16,6 +16,8 @@ talk over this small channel, on the port right above RetroArch's:
    or ``{"error": "wrong_code"}``;
 4. joiner -> host  ``{"status": "ready" | <reason>, "nick": ...}`` -- the
    joiner found the same file and the same core, or says why not;
+   ``other_game`` (issue 1105) is a joiner who has the host's file but
+   started from another game of the library;
 5. on ``ready`` the host starts its game, waits until RetroArch listens, and
    answers ``{"go": <netplay port>}`` (or ``{"error": ...}``); the joiner then
    starts its own game, connecting.
@@ -40,7 +42,10 @@ from openemux.core import netplay
 
 logger = logging.getLogger(__name__)
 
-PROTOCOL = 1
+#: 2 since issue 1105: the host no longer sets a RetroArch password, which a
+#: stock RetroArch client answers with a dialog. An older host still sets
+#: one, so the two refuse each other ("update both") instead.
+PROTOCOL = 2
 MAX_LINE = 8192
 IO_TIMEOUT = 10.0
 #: How long the host waits for the joiner's verdict: the joiner may hash
@@ -55,7 +60,11 @@ MAX_FAILED_PROOFS = 20
 READY = "ready"
 CORE_MISSING = "core_missing"
 CORE_VERSION = "core_version"
-JOINER_STATUSES = (READY, netplay.MISSING_GAME, netplay.DIFFERENT_GAME, CORE_MISSING, CORE_VERSION)
+#: The joiner has the host's file but picked another game to join from.
+OTHER_GAME = "other_game"
+JOINER_STATUSES = (
+    READY, netplay.MISSING_GAME, netplay.DIFFERENT_GAME, CORE_MISSING, CORE_VERSION, OTHER_GAME,
+)
 
 #: The joiner's errors, as the UI names them.
 UNREACHABLE = "unreachable"
@@ -278,17 +287,27 @@ def _valid_offer(offer):
         isinstance(game.get("title", ""), str)
 
 
-def judge_offer(offer, roms, catalog, find=netplay.find_matching_rom):
+def judge_offer(offer, roms, catalog, find=netplay.find_matching_rom, picked=None):
     """The joiner's verdict on the host's offer: ``(status, rom)``.
 
     ``roms`` are the joiner's games of that console, ``catalog`` its
     ``CoreCatalog``. The core has to be the same file, installed, with the
     same ``.info`` name and version (both unknown counts as the same).
+    ``picked`` is the game the joiner started from: the host's file found
+    under another entry is ``OTHER_GAME``. When it is of the host's console
+    it is searched first, so a copy of the same file elsewhere in the
+    library does not count against it.
     """
     game, core = offer["game"], offer["core"]
+    if picked is not None and netplay.resolve_system_id(picked.get("console")) == netplay.resolve_system_id(
+        game["console"]
+    ):
+        roms = [picked, *(rom for rom in roms if rom.get("path") != picked.get("path"))]
     rom, reason = find(roms, game["sha256"], game["size"], game.get("title", ""))
     if rom is None:
         return reason, None
+    if picked is not None and rom.get("path") != picked.get("path"):
+        return OTHER_GAME, rom
     # The joiner's own file of that core: ``.so`` and ``.dll`` alike.
     filename = netplay.local_core_filename(core["filename"])
     if not netplay.core_allowed(game["console"], filename) or not catalog.is_installed(filename):

@@ -15,7 +15,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Graphene", "1.0")
 from gi.repository import Adw, Gio, GLib, Graphene, Gtk, Pango
 
-from openemux.core import bulk_metadata, metadata_lookup
+from openemux.core import bulk_metadata, bulk_settings, metadata_lookup
 from openemux.core.game_metadata import TABLE_FIELDS, MetadataStore
 from openemux.core.library_view import (
     ACHIEVEMENTS_COLUMN,
@@ -50,6 +50,18 @@ UNAVAILABLE_KEYS = {
     metadata_lookup.UNAVAILABLE_OFF: "metadata.lookup.off",
     metadata_lookup.UNAVAILABLE_NO_ACCOUNT: "metadata.lookup.no_account",
 }
+
+#: Where Settings opens to fix each reason (``preferences.PLACES``): the
+#: provider's switch, or the account.
+UNAVAILABLE_PLACES = {
+    metadata_lookup.UNAVAILABLE_OFF: "artwork",
+    metadata_lookup.UNAVAILABLE_NO_ACCOUNT: "screenscraper",
+}
+
+
+def open_unavailable_place(win, reason):
+    """Open Settings where ``reason`` is fixed; the desktop dialog, or None."""
+    return win._open_preferences(place=UNAVAILABLE_PLACES[reason])
 
 #: The chooser's list of columns scrolls past this height, in pixels.
 CHOOSER_MAX_HEIGHT = 360
@@ -376,26 +388,46 @@ class LibraryMetadata:
             return self.open_dialog(roms[0])
         return self.open_bulk_dialog(roms)
 
-    def apply_bulk(self, edit):
-        """Write a bulk edit, refresh what shows it and offer to undo it."""
-        snapshot = edit.apply()
-        logger.info("bulk metadata applied: games=%d", len(snapshot))
-        if not snapshot:
+    def apply_bulk(self, edit, settings=None, access=None):
+        """Write a bulk edit, refresh what shows it and offer to undo it.
+
+        ``settings`` (a :class:`BulkSettings`, issue 1087) is written with it
+        through ``access``, and the one toast undoes both."""
+        snapshot = edit.apply() if edit.summary()[0] else {}
+        settings_snapshot = (
+            settings.apply(access.write, skip=self.store.is_gone) if settings is not None else {}
+        )
+        if settings_snapshot:
+            access.finish(settings_snapshot)
+        games = set(snapshot) | set(settings_snapshot)
+        logger.info("bulk edit applied: games=%d settings=%d", len(games), len(settings_snapshot))
+        if not games:
             # Every game went (renamed or deleted) while the editor was open.
             self.win._toast(self.t("toast.bulk_metadata.none"), timeout=5)
             return snapshot
-        self.refresh_paths(snapshot)
-        toast = Adw.Toast(title=self.t("toast.bulk_metadata.applied", count=len(snapshot)))
+        if snapshot:
+            self.refresh_paths(snapshot)
+        roms = settings.roms if settings is not None else []
+        toast = Adw.Toast(title=self.t("toast.bulk_metadata.applied", count=len(games)))
         toast.set_timeout(UNDO_TIMEOUT)
         toast.set_button_label(self.t("toast.bulk_metadata.undo"))
-        toast.connect("button-clicked", lambda _t: self.undo_bulk(snapshot))
+        toast.connect(
+            "button-clicked",
+            lambda _t: self.undo_bulk(snapshot, settings_snapshot, roms, access),
+        )
         self.win.toast_overlay.add_toast(toast)
         return snapshot
 
-    def undo_bulk(self, snapshot):
+    def undo_bulk(self, snapshot, settings_snapshot=None, roms=(), access=None):
         """Put the games of a bulk edit back as they were before it."""
         restored = bulk_metadata.undo(self.store, snapshot)
-        logger.info("bulk metadata undone: games=%d", len(restored))
+        settings_restored = []
+        if settings_snapshot:
+            settings_restored = bulk_settings.undo(settings_snapshot, roms, access.read, access.write)
+            access.finish(settings_snapshot)
+        logger.info(
+            "bulk edit undone: games=%d settings=%d", len(restored), len(settings_restored)
+        )
         self.refresh_paths(restored)
         self.win._toast(self.t("toast.bulk_metadata.undone"), timeout=4)
         return restored
@@ -441,7 +473,11 @@ class LibraryMetadata:
         """"Look up game info": every game of the page in view."""
         reason = metadata_lookup.unavailable_reason(self._settings())
         if reason is not None:
-            self.win._toast(self.t(UNAVAILABLE_KEYS[reason]), timeout=6)
+            toast = Adw.Toast(title=self.t(UNAVAILABLE_KEYS[reason]))
+            toast.set_timeout(6)
+            toast.set_button_label(self.t("toast.screenscraper.open_prefs"))
+            toast.connect("button-clicked", lambda _t: open_unavailable_place(self.win, reason))
+            self.win.add_toast(toast)
             return False
         roms = self.win.scope_roms()
         if not roms:

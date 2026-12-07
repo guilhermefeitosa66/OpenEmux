@@ -169,6 +169,22 @@ class RenameRomTests(unittest.TestCase):
             self.assertTrue((states_dir / "Kirby 2.state").exists())
             self.assertFalse((states_dir / "Kirby.state").exists())
 
+    def test_screenshots_follow_the_rename(self):
+        # They carry the same stem in their names (issue 1133).
+        with TemporaryDirectory() as tmp:
+            roms_dir = Path(tmp) / "roms"
+            shots_dir = Path(tmp) / "screenshots" / "GB"
+            shots_dir.mkdir(parents=True)
+            rom = _rom(roms_dir, name="Kirby", suffix=".gb")
+            (shots_dir / "Kirby-261201-100000.png").write_bytes(b"png")
+            (shots_dir / "Kirby 2-261201-100000.png").write_bytes(b"other")
+
+            rename_rom(roms_dir, rom, "Kirby DX", screenshots_dir=shots_dir)
+
+            self.assertTrue((shots_dir / "Kirby DX-261201-100000.png").exists())
+            self.assertTrue((shots_dir / "Kirby 2-261201-100000.png").exists())
+            self.assertFalse((shots_dir / "Kirby-261201-100000.png").exists())
+
     def test_state_rename_refuses_to_overwrite(self):
         with TemporaryDirectory() as tmp:
             roms_dir = Path(tmp) / "roms"
@@ -246,7 +262,7 @@ class WhenTheTrashRefusesTests(unittest.TestCase):
     def test_a_path_the_trash_will_not_take_is_reported_not_raised(self):
         # A volume with no trash directory, or a file already gone: the
         # caller turns this into "could not be moved to the trash".
-        with self.assertLogs("openemux.core.rom_actions", level="WARNING"):
+        with self.assertLogs("openemux.core.file_trash", level="WARNING"):
             self.assertFalse(_gio_trash("/nowhere/at/all/Game.sfc"))
 
     def test_a_delete_of_a_file_that_is_not_there_says_so(self):

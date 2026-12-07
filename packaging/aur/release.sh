@@ -119,7 +119,7 @@ verify_installed() {
   fi
   test -x /usr/bin/openemux
   test -f "$desktop"
-  grep -q '^Exec=/usr/bin/openemux$' "$desktop"
+  grep -q '^Exec=/usr/bin/openemux %U$' "$desktop"
   desktop-file-validate "$desktop"
   test -f "/usr/share/icons/hicolor/512x512/apps/${APP_ID}.png"
   appstreamcli validate --no-net "/usr/share/metainfo/${APP_ID}.metainfo.xml"

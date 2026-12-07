@@ -3,7 +3,7 @@
 ``Gtk.FileDialog`` (GTK 4.10) takes its filters as a ``Gio.ListStore`` rather
 than through ``add_filter``, and every picker that asks for an image builds the
 same one out of :data:`SUPPORTED_COVER_EXTS`. It used to be built twice by
-hand, in ``ui/window.py`` and ``ui/artwork_manager.py``, which is how the two
+hand, in ``ui/window.py`` and ``ui/artwork_dialogs.py``, which is how the two
 drifted apart in the first place (issue #235).
 """
 

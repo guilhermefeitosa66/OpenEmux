@@ -16,7 +16,20 @@ if HAVE_DISPLAY:
     from openemux.ui.theme_picker import ThemePicker, export_name
 
 
+class _Fade:
+    """The window's crossfade, run at once: what the picker fades is the change."""
+
+    def __init__(self):
+        self.runs = 0
+
+    def run(self, change):
+        self.runs += 1
+        change()
+
+
 class _Window:
+    theme_fade = None
+
     def t(self, key, **kwargs):
         return key + ("|" + kwargs["name"] if "name" in kwargs else "")
 
@@ -27,6 +40,7 @@ class _Window:
 class _Prefs:
     def __init__(self, config, root=None):
         self.win = _Window()
+        self.win.theme_fade = _Fade()
         self.config = config
         self.t = self.win.t
         self.toasts = []
@@ -173,9 +187,13 @@ class ReadyMadeTests(unittest.TestCase):
         self.picker.combo.set_selected(self.picker.ids.index(theme_id))
 
     def test_listed_after_the_built_ins_and_before_the_users(self):
-        self.assertEqual(self.picker.ids[:8], ["system", "light", "dark", "pastel", "dracula",
-                                               "kitty", "neon", "tokyo-night"])
-        self.assertEqual(self.picker.ids[8], self.mine.id)
+        self.assertEqual(self.picker.ids[:18], ["system", "light", "dark", "pastel", "dracula",
+                                                "kitty", "neon", "tokyo-night", "rose-pine",
+                                                "rose-pine-dawn", "nord", "nord-light",
+                                                "gruvbox", "gruvbox-light",
+                                                "solarized", "solarized-light",
+                                                "everforest", "everforest-light"])
+        self.assertEqual(self.picker.ids[18], self.mine.id)
         self.assertEqual(picker_module.theme_label(self.prefs.t, self.store, "neon"),
                          "theme.ready.neon")
 
@@ -235,10 +253,12 @@ class ReadyMadeTests(unittest.TestCase):
     def test_a_card_per_theme_and_a_click_applies_it(self):
         self.assertEqual(list(self.picker.card_buttons),
                          ["system", "light", "dark", "pastel", "dracula", "kitty", "neon",
-                          "tokyo-night", self.mine.id])
+                          "tokyo-night", "rose-pine", "rose-pine-dawn", "nord",
+                          "nord-light", "gruvbox", "gruvbox-light", "solarized", "solarized-light",
+                          "everforest", "everforest-light", self.mine.id])
         self.picker.card_buttons["neon"].emit("clicked")
         self.assertEqual(self.config.get_ui_settings()["theme"], "neon")
-        self.apply.assert_called_with("neon", store=self.store)
+        self.apply.assert_called_with("neon", store=self.store, slots=("light", "dark"))
         self.assertTrue(self.picker.card_buttons["neon"].has_css_class("ready-theme-current"))
         self.assertFalse(self.picker.card_buttons["kitty"].has_css_class("ready-theme-current"))
         self.select("system")

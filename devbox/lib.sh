@@ -15,6 +15,9 @@
 # container exists to prevent, so the number is high, fixed, and asserted
 # (see devbox-x: the server has to answer with the VNC extension, which only
 # ours has).
+#
+# :77 is the shared box's. An agent's box (issue 1089) is created with a
+# display of its own, from :100 up, in DEVBOX_DISPLAY -- devbox.sh picks it.
 DEVBOX_DISPLAY=${DEVBOX_DISPLAY:-:77}
 
 # Loopback only. The network namespace is the host's, so binding the VNC port

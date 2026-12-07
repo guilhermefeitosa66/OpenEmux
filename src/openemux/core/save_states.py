@@ -20,6 +20,10 @@ logger = logging.getLogger(__name__)
 
 _STATE_SUFFIX_RE = re.compile(r"^\.state(\d*)$")
 
+#: The slot number a ``SaveState`` for the automatic state carries (issue
+#: 1133): not a user slot, so it sorts apart from them.
+AUTO_SLOT = -1
+
 
 class SaveState:
     """One state file on disk: slot, timestamps, optional screenshot."""
@@ -57,9 +61,21 @@ def _entries(directory):
         return []
 
 
+def _is_dir(path):
+    """``path.is_dir()``, False when it cannot be checked.
+
+    Before Python 3.13, Path.is_dir() raises any OSError other than "no such
+    file" (a permission error, a file removed mid-scan) instead of answering.
+    """
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
 def _scan_dirs(directory):
     """The console directory and each per-core subdirectory under it."""
-    return [directory] + [entry for entry in _entries(directory) if entry.is_dir()]
+    return [directory] + [entry for entry in _entries(directory) if _is_dir(entry)]
 
 
 def list_states(states_dir, rom_path):
@@ -196,17 +212,67 @@ def rename_states(states_dir, old_stem, new_stem):
     return moved
 
 
-def delete_state(state):
-    """Remove one state and its screenshot; True when the state file went."""
-    removed = False
+def _unlink(path):
     try:
-        state.path.unlink()
-        removed = True
+        Path(path).unlink()
+        return True
     except OSError as exc:
-        logger.warning("save state delete failed: path=%s error=%s", state.path, exc)
-    if state.thumbnail is not None:
-        try:
-            state.thumbnail.unlink()
-        except OSError:
-            pass
+        logger.warning("save state delete failed: path=%s error=%s", path, exc)
+        return False
+
+
+def delete_state(state, remove=None):
+    """Remove one state and its screenshot; True when the state file went.
+
+    ``remove`` is how each file goes: deleted for good by default, or the
+    trash the app's own Delete uses (issue 1133).
+    """
+    remove = remove or _unlink
+    removed = bool(remove(state.path))
+    if removed and state.thumbnail is not None and state.thumbnail.is_file():
+        remove(state.thumbnail)
     return removed
+
+
+def list_console_states(states_dir, include_auto=False):
+    """``{stem: [states, newest first]}`` for every game in one console's folder.
+
+    The Save States page's listing (issue 1133): one walk of the folder and
+    its per-core subdirectories for all its games. With ``include_auto`` the
+    automatic state is listed too, as slot :data:`AUTO_SLOT`. When the same
+    slot exists twice (two cores saved it), the newest wins, as in
+    :func:`list_states`.
+    """
+    directory = Path(states_dir)
+    if not _is_dir(directory):
+        return {}
+    found = {}
+    for scan_dir in _scan_dirs(directory):
+        for path in _entries(scan_dir):
+            if path.name.endswith(".state.auto"):
+                if not include_auto:
+                    continue
+                stem, slot = path.name[: -len(".state.auto")], AUTO_SLOT
+            else:
+                slot = _slot_for(path)
+                if slot is None:
+                    continue
+                stem = path.stem
+            try:
+                if not path.is_file():
+                    continue
+                mtime = path.stat().st_mtime
+            except OSError:
+                continue
+            slots = found.setdefault(stem, {})
+            current = slots.get(slot)
+            if current is not None and current.mtime >= mtime:
+                continue
+            thumbnail = path.with_name(path.name + ".png")
+            slots[slot] = SaveState(
+                path, slot, mtime, thumbnail=thumbnail if thumbnail.is_file() else None
+            )
+    return {
+        stem: sorted(slots.values(), key=lambda state: (state.mtime, state.slot), reverse=True)
+        for stem, slots in found.items()
+    }

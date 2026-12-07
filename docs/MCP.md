@@ -138,7 +138,7 @@ Some things stay out of an agent's reach, on purpose:
   does an agent through it.
 - **Changing the ROMs folder** and **importing a saves backup**: they move a
   whole library.
-- **Cropping artwork** in the artwork manager, and theme **background
+- **Cropping artwork** with "Adjust…" in Game details, and theme **background
   pictures**: both are chosen by eye in their editors.
 - **Opening the file manager or a dialog**, the **welcome tour**, the **bug
   report** and **quitting** the app.

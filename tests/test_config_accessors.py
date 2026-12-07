@@ -22,6 +22,7 @@ from openemux.core.config import (
     MIGRATION_VERSION,
     ConfigManager,
     normalize_artwork_providers,
+    normalize_background_strength,
 )
 from openemux.core.systems import LEGACY_ID_MAP, SYSTEM_IDS
 from tests.platform_marks import posix_only
@@ -68,6 +69,65 @@ class LoadingAConfigDocumentTests(_ConfigCase):
         self.assertEqual(loaded["setup"]["bootstrap"]["completed_steps"], [])
 
 
+class AWriterSwappingTheFileTests(_ConfigCase):
+    """Windows refuses an open while os.replace swaps the file (issue 1092)."""
+
+    def _denied(self, times):
+        real_open = open
+        calls = {"n": 0}
+
+        def _open(path, *args, **kwargs):
+            if Path(path) == self.config.config_file and calls["n"] < times:
+                calls["n"] += 1
+                raise PermissionError(13, "Permission denied")
+            return real_open(path, *args, **kwargs)
+
+        return mock.patch("builtins.open", _open), calls
+
+    def test_a_brief_denial_is_waited_out_and_the_config_kept(self):
+        self.config.set_roms_path("/games/mine")
+        patch, calls = self._denied(2)
+        with patch, mock.patch.object(config_module, "_RETRY_DENIED_READ", True), mock.patch.object(
+            config_module.time, "sleep"
+        ) as sleep:
+            loaded = self.config.load_config()
+        self.assertEqual(calls["n"], 2)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(loaded["roms_path"], "/games/mine")
+        self.assertEqual(list(self.tmp.glob("config.yaml.broken-*")), [])
+
+    def test_a_denial_that_lasts_is_handled_as_an_unreadable_file(self):
+        patch, calls = self._denied(config_module._READ_ATTEMPTS)
+        with patch, mock.patch.object(config_module, "_RETRY_DENIED_READ", True), mock.patch.object(
+            config_module.time, "sleep"
+        ), mock.patch.object(
+            config_module, "quarantine_state_file"
+        ) as quarantine, self.assertLogs("openemux.core.config", level="ERROR"):
+            self.config.load_config()
+        self.assertEqual(calls["n"], config_module._READ_ATTEMPTS)
+        self.assertIsInstance(quarantine.call_args.args[1], PermissionError)
+
+
+class ADeniedReadElsewhereTests(_ConfigCase):
+    def test_off_windows_a_denied_read_is_not_retried(self):
+        real_open = open
+        calls = []
+
+        def _open(path, *args, **kwargs):
+            if Path(path) == self.config.config_file:
+                calls.append(path)
+                raise PermissionError(13, "Permission denied")
+            return real_open(path, *args, **kwargs)
+
+        with mock.patch("builtins.open", _open), mock.patch.object(
+            config_module, "_RETRY_DENIED_READ", False
+        ), mock.patch.object(config_module, "quarantine_state_file"), self.assertLogs(
+            "openemux.core.config", level="ERROR"
+        ):
+            self.config.load_config()
+        self.assertEqual(len(calls), 1)
+
+
 class WhereTheArtworkLivesTests(_ConfigCase):
     def test_covers_follow_the_rom_library_by_default(self):
         self.assertEqual(self.config.get_covers_dir(), self.config.get_roms_path())
@@ -95,6 +155,16 @@ class WhereTheArtworkLivesTests(_ConfigCase):
         self.assertEqual(
             self.config.get_cover_sync_settings()["screenscraper_user"], "player1"
         )
+
+
+class WhereTheScreenshotsLiveTests(_ConfigCase):
+    """Issue 1133: beside the config, one folder per console."""
+
+    def test_the_screenshots_follow_the_config_directory(self):
+        self.assertEqual(self.config.get_screenshots_dir(), self.tmp / "screenshots")
+
+    def test_a_console_alias_is_resolved(self):
+        self.assertEqual(self.config.get_console_screenshots_dir("SNES"), self.tmp / "screenshots" / "SFC")
 
 
 class TheUpdateSettingsTests(_ConfigCase):
@@ -430,6 +500,15 @@ class TheStartFullscreenSettingTests(_ConfigCase):
 class TheClickOpensDetailsSettingTests(_ConfigCase):
     """A click on a game opens its details by default (issue 1072)."""
 
+    def test_rename_on_save_is_on_by_default_and_kept(self):
+        # Issue 1086: saving Game details renames the file after the metadata.
+        self.assertIs(self.config.get_rename_on_save(), True)
+        self.assertIs(self.config.get_ui_settings()["rename_on_save"], True)
+        self.assertIs(self.config.set_rename_on_save(0), False)
+        self.assertIs(self.config.get_rename_on_save(), False)
+        self.config.config["ui"].pop("rename_on_save", None)
+        self.assertIs(self.config.get_rename_on_save(), True)
+
     def test_it_starts_on(self):
         self.assertIs(self.config.get_click_opens_details(), True)
         self.assertIs(self.config.get_ui_settings()["click_opens_details"], True)
@@ -531,6 +610,30 @@ class TheBezelSettingsTests(_ConfigCase):
         with mock.patch.object(config_module.bezels, "import_custom", side_effect=OSError("full")):
             self.assertEqual(self.config.set_custom_bezel("PS", self.png()), "unreadable")
         self.assertEqual(self.config.get_bezel_for_console("PS"), "none")
+
+
+class BackgroundPictureSettingTests(_ConfigCase):
+    def test_an_old_config_shows_the_picture_at_full_strength(self):
+        ui = self.config.get_ui_settings()
+        self.assertTrue(ui["background_picture"])
+        self.assertEqual(ui["background_strength"], 100)
+
+    def test_both_are_stored(self):
+        self.config.set_background_picture(False)
+        self.assertEqual(self.config.set_background_strength(42.4), 42)
+        self.config.save_config()
+        again = ConfigManager(self.tmp / "config.yaml").get_ui_settings()
+        self.assertFalse(again["background_picture"])
+        self.assertEqual(again["background_strength"], 42)
+
+    def test_a_strength_is_a_whole_percent_in_range(self):
+        self.assertEqual(normalize_background_strength(150), 100)
+        self.assertEqual(normalize_background_strength(-3), 0)
+        self.assertEqual(normalize_background_strength("55"), 55)
+        for bad in (None, "much", float("nan"), [1]):
+            self.assertEqual(normalize_background_strength(bad), 100, bad)
+        self.config.config["ui"]["background_strength"] = "junk"
+        self.assertEqual(self.config.get_ui_settings()["background_strength"], 100)
 
 
 if __name__ == "__main__":

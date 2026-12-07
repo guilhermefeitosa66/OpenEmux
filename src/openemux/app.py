@@ -48,13 +48,16 @@ from openemux.core.first_boot import FirstBootBootstrapper
 from openemux.core.housekeeping import run_startup_housekeeping
 from openemux.core.portable_import import apply_pending_import, should_offer_on_first_start
 from openemux.core.startup_logging import close_startup_log, configure_startup_logging
-from openemux.core import win32_shell
+from openemux.core import cover_cache, win32_shell
 
 
 class OpenEmuxApplication(Adw.Application):
     def __init__(self):
+        # HANDLES_OPEN: a ROM double-clicked in the file manager, or named on
+        # the command line, arrives in do_open -- in this process, or in the
+        # one already running, which GApplication forwards it to.
         super().__init__(application_id=APP_ID,
-                         flags=gi.repository.Gio.ApplicationFlags.FLAGS_NONE)
+                         flags=gi.repository.Gio.ApplicationFlags.HANDLES_OPEN)
         # `openemux --big-picture`: open straight into the couch layout, for
         # a launcher entry or a Steam shortcut. The window reads the flag.
         self.add_main_option(
@@ -70,6 +73,11 @@ class OpenEmuxApplication(Adw.Application):
         self._bootstrap_css = None
         self._housekeeping_done = False
         self.main_window = None
+        # Files opened before the main window exists (a cold start, the
+        # first-boot setup, the portable-import offer): handed over once it
+        # does, by _deliver_opened_files.
+        self._opened_paths = []
+        self._opened_unreadable = 0
         # Window handles the Windows shell was told are OpenEmux, by window
         # (issue #509). Only the packaged Windows bundle has a launcher to
         # point a pinned button at; everywhere else this stays empty.
@@ -191,11 +199,16 @@ class OpenEmuxApplication(Adw.Application):
             self._themes_tidied = True
             themes.purge_leftovers()
             moved = themes.move_reserved_ids()
-            current = self.config_manager.get_ui_settings()["theme"]
-            if current in moved:
-                self.config_manager.set_theme(moved[current])
+            ui = self.config_manager.get_ui_settings()
+            if ui["theme"] in moved:
+                self.config_manager.set_theme(moved[ui["theme"]])
+            for slot in ("light", "dark"):
+                if ui[f"theme_{slot}"] in moved:
+                    self.config_manager.set_theme_slot(slot, moved[ui[f"theme_{slot}"]])
         theming.set_cache_dir(self.config_manager.store_path("theme_backgrounds"))
-        theming.apply_theme(self.config_manager.get_ui_settings()["theme"], store=themes)
+        ui = self.config_manager.get_ui_settings()
+        theming.set_background_picture(ui["background_picture"], ui["background_strength"])
+        theming.apply_settings(self.config_manager)
 
     def do_shutdown(self):
         # Last line of defence against a game outliving the app. Closing the
@@ -214,6 +227,9 @@ class OpenEmuxApplication(Adw.Application):
         share = getattr(self.main_window, "_share_coordinator", None)
         if share is not None:
             share.shutdown()
+        # The cover decode workers, idle for the rest of the process
+        # otherwise (issue 1092); a decode still running is not waited on.
+        cover_cache.shutdown_pool()
         # A debounced setting save still waiting (issue 905).
         self.config_manager.flush()
         # One line for the performance checks: a grouped page on a big
@@ -257,9 +273,40 @@ class OpenEmuxApplication(Adw.Application):
         if hwnd is not None:
             win32_shell.clear_window_identity(hwnd)
 
+    def do_open(self, files, _n_files, _hint):
+        """Files from the file manager or the command line (``%U``).
+
+        Collected, then activation runs as for a plain start -- the first-boot
+        setup and the portable-import offer included -- and the main window
+        takes them once it is up.
+        """
+        for gfile in files:
+            path = gfile.get_path()
+            if path:
+                self._opened_paths.append(path)
+            else:
+                self._opened_unreadable += 1
+        self.activate()
+
+    def _deliver_opened_files(self):
+        if not self._opened_paths and not self._opened_unreadable:
+            return
+        paths, self._opened_paths = self._opened_paths, []
+        unreadable, self._opened_unreadable = self._opened_unreadable, 0
+        self.main_window.open_files.open(paths, unreadable)
+
+    def _game_running(self):
+        runtime = getattr(self.main_window, "runtime_manager", None)
+        return bool(runtime is not None and runtime.is_running())
+
     def _present_main_window(self):
         if self.main_window:
-            self.main_window.present()
+            # A ROM opened while a game runs is added behind the game: the
+            # library does not jump in front of it (issue 1131).
+            opened = bool(self._opened_paths or self._opened_unreadable)
+            if not (opened and self._game_running()):
+                self.main_window.present()
+            self._deliver_opened_files()
             return
         self.config_manager.ensure_rom_directories()
         self.main_window = OpenEmuxWindow(application=self)
@@ -267,6 +314,7 @@ class OpenEmuxApplication(Adw.Application):
         self._settle_renderer_probe(self.main_window)
         self.main_window.maybe_show_welcome()
         self.main_window.maybe_report_recovered_state()
+        self._deliver_opened_files()
 
     #: How long after a window is presented the renderer counts as working.
     #: A renderer that crashes does so at realization or on the first frame,
@@ -403,6 +451,10 @@ class OpenEmuxApplication(Adw.Application):
 
         if initial_boot:
             self._present_main_window()
+        elif self.main_window:
+            # A ROM opened during a retry started from Preferences waited for
+            # it (do_activate returns early while it runs): hand it over now.
+            self._deliver_opened_files()
 
         if self.main_window and hasattr(self.main_window, "on_bootstrap_finished"):
             self.main_window.on_bootstrap_finished(result)

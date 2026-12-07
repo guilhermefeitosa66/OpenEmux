@@ -29,12 +29,16 @@ from openemux.core.input_profiles import (
 )
 from openemux.core.paths import is_running_in_flatpak
 from openemux.core.platform import (
+    IS_MACOS,
     IS_WINDOWS,
     MACHINE,
+    MACOS_RETROARCH_SUPPORT,
     VENDORED_RETROARCH,
     cfg_path,
+    installed_retroarch_apps,
     popen_kwargs,
 )
+from openemux.core.retroarch_buildbot_updater import has_menu_assets, menu_assets_dir
 from openemux.core.retroarch_command import uses_stdin_channel
 from openemux.core.shaders import ShaderCatalog, normalize_shader_id
 from openemux.core.systems import SYSTEM_IDS, get_runtime_core_candidates, resolve_system_id
@@ -120,6 +124,12 @@ DEFAULT_NOTIFICATION_OVERRIDES = {
     "notification_show_fast_forward": '"true"',
 }
 
+#: Consoles whose save states are too large, or whose cores too heavy, for
+#: rewind to stay smooth: RetroArch snapshots the whole state every frame to
+#: rewind, which on these costs frames and memory. Rewind is left as the
+#: user's retroarch.cfg has it there (off unless they turned it on).
+REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "SATURN", "GC", "PSP", "NDS"})
+
 
 def x11_display_available(env=None):
     """Is there an X display RetroArch can be put on (XWayland included)?
@@ -130,7 +140,9 @@ def x11_display_available(env=None):
     (``window_title``). Without one (a Wayland session with no XWayland)
     RetroArch is left to pick its own backend.
     """
-    if IS_WINDOWS:
+    # macOS: a DISPLAY there means XQuartz, and RetroArch.app is a Cocoa app
+    # that never draws on it.
+    if IS_WINDOWS or IS_MACOS:
         return False
     return bool(((env if env is not None else os.environ).get("DISPLAY") or "").strip())
 
@@ -306,7 +318,9 @@ class RetroArchLauncher:
         packaged = shutil.which("retroarch")
         if packaged:
             return packaged
-        return None
+        # macOS: a RetroArch.app the user installed is never on PATH.
+        apps = installed_retroarch_apps()
+        return str(apps[0]) if apps else None
 
     def _flatpak_fallback_prefix(self):
         """``flatpak run org.libretro.RetroArch``, when that is all there is.
@@ -431,6 +445,23 @@ class RetroArchLauncher:
         """
         return {"video_fullscreen": '"true"' if self._start_fullscreen() else '"false"'}
 
+    def _rewind_overrides(self, console):
+        """Turn rewind on, so the rewind hotkey (W by default) does something.
+
+        RetroArch ships with ``rewind_enable`` off, and the hotkey is a dead key
+        until it is on. Not on the heavy consoles (see
+        ``REWIND_HEAVY_SYSTEMS``), and not under RetroAchievements hardcore,
+        which forbids rewinding. Netplay turns it off again for a session: its
+        overrides are written last.
+        """
+        if resolve_system_id(console) in REWIND_HEAVY_SYSTEMS:
+            return {}
+        if retroachievements.hardcore_in_effect(
+            getattr(self.config_manager, "achievements", None)
+        ):
+            return {}
+        return {"rewind_enable": '"true"'}
+
     def _bezel_overlay(self, console, overlay_dir, shader_dir):
         """The bar with the console's bezel under it, or ``None`` (issue #507).
 
@@ -471,7 +502,7 @@ class RetroArchLauncher:
             overlay_cfg = Path(overlay_dir) / name
         return overlay_bar.write_netplay_overlay(overlay_cfg, client=netplay.is_client)
 
-    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None):
+    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None):
         """Assemble this launch's ``--appendconfig`` file and return its path.
 
         Seven concerns, one file. They used to be one 170-line function whose
@@ -488,6 +519,10 @@ class RetroArchLauncher:
         # the app can list and manage them.
         states_dir = self.config_manager.get_console_states_dir(console)
         states_dir.mkdir(parents=True, exist_ok=True)
+        # Screenshots likewise (issue 1133). It must exist before RetroArch
+        # reads its config: a screenshot_directory that does not is dropped.
+        shots_dir = self.config_manager.get_console_screenshots_dir(console)
+        shots_dir.mkdir(parents=True, exist_ok=True)
 
         # RetroArch's own default for every input key comes first, so nothing
         # input-related is left for the user's retroarch.cfg to fill in, and
@@ -497,6 +532,7 @@ class RetroArchLauncher:
         overrides.update(self._joypad_driver_overrides())
         overrides.update(self._desktop_ui_overrides())
         overrides.update(DEFAULT_NOTIFICATION_OVERRIDES)
+        overrides.update(self._asset_overrides(launch_prefix))
         overrides.update(self._bios_overrides(console, core_filename))
         overrides.update(self._shader_overrides(shader_path, shader_enabled))
         overrides.update(self._session_overrides(network_cmd_port))
@@ -512,8 +548,10 @@ class RetroArchLauncher:
         overrides.update(
             self._savestate_overrides(states_dir, state_slot, auto_resume=auto_resume, resume=resume)
         )
+        overrides.update(self._screenshot_overrides(shots_dir))
         overrides.update(self._window_overrides())
         overrides.update(self._launch_mode_overrides())
+        overrides.update(self._rewind_overrides(console))
         # The game's controls are drawn by RetroArch itself (issue #469).
         # With a bezel, the bar's pages with it drawn under them (issue #507).
         overrides.update(overlay_bar.runtime_overrides(
@@ -542,6 +580,10 @@ class RetroArchLauncher:
         )
         if options_path:
             overrides["core_options_path"] = f'"{cfg_path(options_path)}"'
+            # RetroArch reads core_options_path only with its global options
+            # file on; otherwise it reads its own per-core .opt and ignores
+            # ours (issue #1134). Ours already carries that .opt's values.
+            overrides["global_core_options"] = '"true"'
         if netplay is not None:
             # Last, so nothing above can undo a session's privacy settings
             # or give back an action that breaks it (issue 1075).
@@ -682,6 +724,38 @@ class RetroArchLauncher:
         # without it Select feels unresponsive in games that use it.
         overrides["input_hotkey_block_delay"] = '"5"'
         return overrides
+
+    def _asset_overrides(self, launch_prefix=None):
+        """Point RetroArch at the fonts and icons OpenEmux downloaded.
+
+        The vendored Linux RetroArch carries no ``assets/``, and its default
+        ``assets_directory`` (``~/.config/retroarch/assets``) is empty unless
+        the user once updated a stock RetroArch's assets. With no Ozone faces
+        there, every notification -- achievement popups included -- and the
+        menu fell back to RetroArch's bitmap font, pixelated and out of
+        proportion with the window (issue 1108). With them, the widgets scale
+        with the window's diagonal, as in a stock RetroArch.
+
+        Only for the vendored RetroArch, and only once the subset is on
+        disk, so a launch before the download names nothing, as before. A
+        RetroArch the user installed (a distribution package, a binary named
+        in ``runtime.retroarch.binary``, the RetroArch Flatpak) keeps its own
+        assets -- other XMB themes and the menu sounds included. Never on
+        Windows, whose portable tree reads its own ``assets/``.
+        """
+        if IS_WINDOWS or not self._launches_vendored_retroarch(launch_prefix):
+            return {}
+        assets_dir = menu_assets_dir(self.config_manager.get_runtime_dir())
+        if not has_menu_assets(assets_dir):
+            return {}
+        return {"assets_directory": f'"{cfg_path(assets_dir)}"'}
+
+    def _launches_vendored_retroarch(self, launch_prefix):
+        """Whether ``launch_prefix`` runs the RetroArch OpenEmux vendors."""
+        if not launch_prefix:
+            return False
+        vendored = Path(os.path.abspath(self.project_root / VENDORED_RETROARCH))
+        return Path(os.path.abspath(launch_prefix[0])) == vendored
 
     def _bios_overrides(self, console, core_filename):
         """Point the core at this console's BIOS folder, if it needs one."""
@@ -908,6 +982,8 @@ class RetroArchLauncher:
             )
         if IS_WINDOWS and prefix:
             return Path(prefix[0]).parent / "retroarch.cfg"
+        if IS_MACOS:
+            return Path(MACOS_RETROARCH_SUPPORT).expanduser() / "config" / "retroarch.cfg"
         config_home = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
         return Path(config_home) / "retroarch" / "retroarch.cfg"
 
@@ -994,6 +1070,23 @@ class RetroArchLauncher:
         return overrides
 
     @staticmethod
+    def _screenshot_overrides(shots_dir):
+        """Screenshots in OpenEmux's own tree, named after the game (issue 1133).
+
+        RetroArch names each one ``<content stem>-YYMMDD-HHMMSS.png``, which
+        is how the app matches it back to its game. The other three are stated
+        because the user's own retroarch.cfg may change them: sorting adds the
+        ROM's parent folder (not the game), "in content dir" puts the file
+        next to the ROM, and a fixed name overwrites the last one.
+        """
+        return {
+            "screenshot_directory": f'"{cfg_path(shots_dir)}"',
+            "sort_screenshots_by_content_enable": '"false"',
+            "screenshots_in_content_dir": '"false"',
+            "auto_screenshot_filename": '"true"',
+        }
+
+    @staticmethod
     def _window_overrides():
         """RetroArch's own window, decorated, and our log kept ours.
 
@@ -1069,6 +1162,11 @@ class RetroArchLauncher:
         Name>.opt``, and the display name is its own lookup -- but every
         option a core owns is prefixed with the core's own name, so the file
         can be recognised by its contents instead.
+
+        Only that per-core file counts. The same folder also holds per-game
+        and per-folder overrides (``Gambatte/Alleyway.opt``), and since
+        ``global_core_options`` makes RetroArch read the file we write, one
+        game's override taken as the base would reach every game.
         """
         prefix = core_options.option_prefix(core_filename)
         if not prefix:
@@ -1081,6 +1179,8 @@ class RetroArchLauncher:
         except OSError:
             return {}
         for candidate in candidates:
+            if candidate.stem != candidate.parent.name:
+                continue
             values = core_options.read_options_file(candidate)
             if any(key.startswith(prefix) for key in values):
                 return values
@@ -1229,6 +1329,7 @@ class RetroArchLauncher:
             resume=resume,
             rom_path=rom_path,
             netplay=netplay,
+            launch_prefix=launch_prefix,
         )
         cmd.extend(["--appendconfig", runtime_override])
         if shader_path:

@@ -284,6 +284,24 @@ class PlaylistManager:
             self._drop_favorites_cache()
         return is_now_favorite
 
+    def set_favorites(self, rom_paths, favorite):
+        """Make every one of ``rom_paths`` a favorite, or none of them
+        (issue 1087), in one write. Returns how many changed."""
+        paths = {str(Path(path)) for path in rom_paths}
+        playlist_path = self.get_favorites_playlist_path()
+        with self._write_lock:
+            current = self.list_favorite_paths()
+            changed = (paths - current) if favorite else (paths & current)
+            if not changed:
+                return 0
+            if favorite:
+                current |= changed
+            else:
+                current -= changed
+            write_path_lines(playlist_path, sorted(current))
+            self._drop_favorites_cache()
+        return len(changed)
+
     def remove_missing_favorites(self):
         """Drop the favorites whose ROM is really gone -- not merely unreachable.
 

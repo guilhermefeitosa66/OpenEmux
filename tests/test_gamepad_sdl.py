@@ -349,6 +349,30 @@ class LoadTests(unittest.TestCase):
             gs.load_sdl2(loader=_loader, names=("SDL2.dll", "libSDL2-2.0.so.0"))
         self.assertEqual(tried[:2], ["SDL2.dll", "libSDL2-2.0.so.0"])
 
+    def test_a_frozen_app_tries_its_own_copy_first(self):
+        # The macOS app ships SDL2 in Contents/Frameworks, which dlopen does not
+        # search for a bare name.
+        names = gs.library_names(frozen_dir="/App/Contents/Frameworks")
+        self.assertEqual(names[0], "/App/Contents/Frameworks/libSDL2-2.0.0.dylib")
+        self.assertEqual(names[1:], gs.SDL2_LIBRARY_NAMES)
+
+    def test_a_source_run_uses_the_plain_names(self):
+        with unittest.mock.patch.object(gs.sys, "_MEIPASS", None, create=True):
+            self.assertEqual(gs.library_names(), gs.SDL2_LIBRARY_NAMES)
+
+    def test_no_names_given_means_the_default_list(self):
+        tried = []
+
+        def _loader(name):
+            tried.append(name)
+            raise OSError("nope")
+
+        with unittest.mock.patch.object(gs, "library_names", return_value=("x", "y")), \
+                unittest.mock.patch.object(gs.ctypes.util, "find_library", return_value=None), \
+                self.assertRaises(gs.SdlUnavailable):
+            gs.load_sdl2(loader=_loader)
+        self.assertEqual(tried, ["x", "y"])
+
     def test_the_failure_is_a_gamepad_error_the_ui_already_handles(self):
         with self.assertRaises(GamepadError) as caught:
             gs.load_sdl2(loader=lambda name: (_ for _ in ()).throw(OSError("nope")),

@@ -122,7 +122,7 @@ if grep -q '^TryExec=' "$DESKTOP"; then
   echo "FAIL: the exported desktop entry still carries TryExec" >&2
   exit 1
 fi
-grep -q '^Exec=openemux$' "$DESKTOP"
+grep -q '^Exec=openemux %U$' "$DESKTOP"
 test -f .flatpak-build-dir/files/share/metainfo/io.github.guilhermefeitosa66.OpenEmux.metainfo.xml
 echo "desktop entry and metainfo in place"
 

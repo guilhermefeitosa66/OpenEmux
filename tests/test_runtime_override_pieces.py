@@ -23,6 +23,11 @@ from openemux.core import retroarch_command, retroarch_launcher, video_driver
 from openemux.core.retroarch_launcher import RetroArchLauncher
 from tests.test_retroarch_launcher import _DummyConfig
 
+from tests.platform_marks import pin_not_macos
+
+# Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.core.video_driver", "openemux.core.retroarch_launcher", "openemux.core.platform")
+
 
 def _launcher(tmp="/tmp/openemux-test", **config_attrs):
     config = _DummyConfig(Path(tmp), "/usr/bin/retroarch", "/cores/core.so")
@@ -61,6 +66,20 @@ class TheSaveStatePieceTests(unittest.TestCase):
     def test_a_play_from_this_state_launch_names_its_slot(self):
         overrides = RetroArchLauncher._savestate_overrides(Path("/states/SFC"), 3)
         self.assertEqual(overrides["state_slot"], '"3"')
+
+
+class TheScreenshotPieceTests(unittest.TestCase):
+    """Screenshots in OpenEmux's own tree, named after the game (issue 1133)."""
+
+    def test_screenshots_land_in_the_directory_they_are_given(self):
+        overrides = RetroArchLauncher._screenshot_overrides(Path("/screenshots/SFC"))
+        self.assertIn("/screenshots/SFC", overrides["screenshot_directory"])
+
+    def test_the_users_own_sorting_and_naming_are_overridden(self):
+        overrides = RetroArchLauncher._screenshot_overrides(Path("/screenshots/SFC"))
+        self.assertEqual(overrides["sort_screenshots_by_content_enable"], '"false"')
+        self.assertEqual(overrides["screenshots_in_content_dir"], '"false"')
+        self.assertEqual(overrides["auto_screenshot_filename"], '"true"')
 
 
 class TheWindowPieceTests(unittest.TestCase):

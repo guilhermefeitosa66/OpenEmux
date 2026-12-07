@@ -1,0 +1,27 @@
+version: 1
+name: 'Nord Light'
+base: light
+window_bg: '#eceff4'
+headerbar_bg: '#e5e9f0'
+sidebar_bg: '#e5e9f0'
+library_bg: '#eceff4'
+console_list_bg: '#e5e9f0'
+card_bg: '#eceff4'
+popover_bg: '#eceff4'
+details_bg: '#eceff4'
+text_primary: '#2e3440'
+text_secondary: '#4c566a'
+sidebar_text_primary: '#3b4252'
+sidebar_text_secondary: '#4c566a'
+accent: '#4c6a92'
+selection_bg: '#d8dee9'
+accent_button_bg: '#88c0d0'
+accent_button_fg: '#2e3440'
+border_color: '#d8dee9'
+shadow_color: '#4c566a'
+corner_radius: 10.0
+shadow_strength: 0.15
+icon_color: '#5e81ac'
+library_image: images/library.png
+library_image_dim: 0.3
+library_image_blur: 0.0

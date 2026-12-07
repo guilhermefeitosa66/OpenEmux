@@ -38,6 +38,36 @@
 
   <launchable type="desktop-id">io.github.guilhermefeitosa66.OpenEmux.desktop</launchable>
 
+  <!-- The ROM types "Open With" offers OpenEmux for: the desktop entry's
+       MimeType= without the legacy aliases (src/openemux/core/file_types.py). -->
+  <provides>
+    <mediatype>application/vnd.nintendo.nitro.rom</mediatype>
+    <mediatype>application/vnd.nintendo.snes.rom</mediatype>
+    <mediatype>application/x-atari-2600-rom</mediatype>
+    <mediatype>application/x-atari-5200-rom</mediatype>
+    <mediatype>application/x-atari-7800-rom</mediatype>
+    <mediatype>application/x-atari-lynx-rom</mediatype>
+    <mediatype>application/x-fds-disk</mediatype>
+    <mediatype>application/x-gameboy-color-rom</mediatype>
+    <mediatype>application/x-gameboy-rom</mediatype>
+    <mediatype>application/x-gamecube-rom</mediatype>
+    <mediatype>application/x-gamegear-rom</mediatype>
+    <mediatype>application/x-gba-rom</mediatype>
+    <mediatype>application/x-genesis-32x-rom</mediatype>
+    <mediatype>application/x-genesis-rom</mediatype>
+    <mediatype>application/x-genesis-rom-smd</mediatype>
+    <mediatype>application/x-n64-rom</mediatype>
+    <mediatype>application/x-neo-geo-pocket-color-rom</mediatype>
+    <mediatype>application/x-neo-geo-pocket-rom</mediatype>
+    <mediatype>application/x-nes-rom</mediatype>
+    <mediatype>application/x-pc-engine-rom</mediatype>
+    <mediatype>application/x-sg1000-rom</mediatype>
+    <mediatype>application/x-sms-rom</mediatype>
+    <mediatype>application/x-virtual-boy-rom</mediatype>
+    <mediatype>application/x-wonderswan-color-rom</mediatype>
+    <mediatype>application/x-wonderswan-rom</mediatype>
+  </provides>
+
   <!-- Pinned to a commit, not to main: a software centre re-indexes these
        URLs long after the user installed, so a screenshot refresh that renames
        a file under docs/assets/ (it has happened twice) 404s the Flathub
@@ -88,6 +118,18 @@
   </keywords>
 
   <releases>
+    <release version="1.27.0" date="2026-12-07">
+      <description>
+        <p>Your saves and screenshots in one place, and more themes.</p>
+        <ul>
+          <li>Save States and Screenshots pages list every state and screenshot of every game</li>
+          <li>Five new ready-made themes with light variants, backgrounds sharp at any window size and a smooth fade between themes</li>
+          <li>System theme mode picks one theme for light and one for dark</li>
+          <li>Original Game Boy games can play in color</li>
+          <li>Open a ROM from the file manager, and start Play together from each game</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.26.0" date="2026-12-04">
       <description>
         <p>Every game gets a home.</p>

@@ -7,7 +7,7 @@ edited a song:
 * **Summary**: the game at a glance (its box in 3D, title, year, region,
   developer and publisher, rating, play time), Play and Favorite, the save
   states, the achievements, the core/shader/cheats and the collections;
-* **Game Info**, **ROM Hack**, **Notes** and **File** (``game_details_form``);
+* **Game Info**, **File** and **Personal** (``game_details_form``);
 * **Artwork**: the cover, the label and the shell color with a live preview
   of the cartridge (``game_details_artwork``).
 
@@ -30,35 +30,52 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk, Pango
+gi.require_version("Gdk", "4.0")
+from gi.repository import Adw, Gdk, Gtk, Pango
 
-from openemux.core import save_states
-from openemux.core.game_metadata import display_title, rating_stars
+from openemux.core import rom_naming, save_states, screenshots
+from openemux.core.captures import KIND_SCREENSHOTS
+from openemux.core.game_metadata import display_title, is_rom_hack
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, resolve_local_art
 from openemux.core.systems import get_system_display_name
 from openemux.ui.box_art import BoxArt
 from openemux.ui.cheats_dialog import summary as cheats_summary
 from openemux.ui.game_details_artwork import GameDetailsArtwork
-from openemux.ui.game_details_form import GameDetailsForm
+from openemux.ui.game_details_form import GameDetailsForm, RatingStars
+from openemux.ui.captures import attach_menu, capture_tile, hotkey_label, show_menu, stamp, thumbnail_texture
+from openemux.ui.image_files import picture_for_file
 
 logger = logging.getLogger(__name__)
 
 #: A save state's screenshot beside its row.
 THUMBNAIL_SIZE = 64
-#: Under this width the tabs move to a bar at the bottom.
+#: How many screenshots the Summary shows before "See All" (issue 1133):
+#: as many as fit the clamp's width.
+SCREENSHOT_STRIP = 3
+#: Under this width the tabs move to a bar at the bottom, until the window
+#: has measured the width its tabs really need (issue 1086).
 NARROW_BREAKPOINT = "max-width: 720sp"
+#: Room the header bar keeps on each side of the centered tabs: the close
+#: button and the bar's padding.
+HEADER_SIDE_ROOM = 56
 
-#: The tabs, in order: name, title key, icon.
+#: The tabs, in order: name, title key, icon. Issue 1086 folded ROM Hack into
+#: Game Info and turned Notes into Personal.
 TABS = (
     ("summary", "details.tab.summary", "view-reveal-symbolic"),
     ("info", "details.tab.info", "document-edit-symbolic"),
-    ("hack", "details.tab.hack", "applications-engineering-symbolic"),
     ("artwork", "details.tab.artwork", "image-x-generic-symbolic"),
     ("file", "details.tab.file", "folder-symbolic"),
-    ("notes", "details.tab.notes", "text-x-generic-symbolic"),
+    ("personal", "details.tab.personal", "starred-symbolic"),
 )
 TAB_NAMES = tuple(name for name, _key, _icon in TABS)
+#: Tab names from before issue 1086, still accepted (an agent's tool call).
+TAB_ALIASES = {"hack": "info", "notes": "personal"}
+
+#: The fields the file name is built from: a Save that changes one of them
+#: renames the file, while "Rename the file when saving" is on.
+NAME_FIELDS = ("title", "subtitle", "region", "version", "hack_version", "rom_hack")
 
 
 def release_year(release_date):
@@ -95,6 +112,12 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         toolbar = Adw.ToolbarView()
         # What a custom theme's "Game details" color paints (issue 1011).
         toolbar.add_css_class("game-details-view")
+        # A file dropped anywhere in the dialog stops here (issue 1097): only
+        # the Artwork tab's previews take one, never the ROM import the main
+        # window starts on a drop.
+        self.drop_guard = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+        self.drop_guard.connect("drop", self._refuse_drop)
+        toolbar.add_controller(self.drop_guard)
         self.stack = Adw.ViewStack()
         header = Adw.HeaderBar()
         self.switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
@@ -104,10 +127,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.pages = {
             "summary": self._build_summary_page(),
             "info": self._build_info_page(),
-            "hack": self._build_hack_page(),
             "artwork": self._build_artwork_page(),
             "file": self._build_file_page(),
-            "notes": self._build_notes_page(),
+            "personal": self._build_personal_page(),
         }
         for name, title_key, icon in TABS:
             self.stack.add_titled_with_icon(self.pages[name], name, self.t(title_key), icon)
@@ -118,15 +140,24 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         toolbar.add_bottom_bar(self.switcher_bar)
         self.save_bar = self._build_save_bar()
         toolbar.add_bottom_bar(self.save_bar)
-        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(NARROW_BREAKPOINT))
+        self.narrow = narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse(NARROW_BREAKPOINT))
         narrow.add_setter(self.switcher_bar, "reveal", True)
         narrow.add_setter(header, "title-widget", self.narrow_title)
         self.add_breakpoint(narrow)
+        # The tabs' real width depends on the language and the font: the
+        # breakpoint follows it, so no tab is ever clipped (issue 1086).
+        self.connect("map", self._on_map)
+        # Opened narrow, the tabs are out of the header and cannot be
+        # measured: again when they come back to it.
+        narrow.connect("unapply", self._on_map)
 
         root = Adw.NavigationPage(title=self.t("details.title"), child=toolbar)
         root.set_tag("details")
         self.navigation.add(root)
-        self.set_child(self.navigation)
+        # Toasts of its own (issue 1097): the window's sit under the dialog,
+        # and on a narrow window the dialog covers them.
+        self.toast_overlay = Adw.ToastOverlay(child=self.navigation)
+        self.set_child(self.toast_overlay)
 
         self._loaded = self._snapshot()
         self._sync_dirty()
@@ -135,9 +166,21 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.show_tab(tab)
         self._on_tab_shown()
 
+    def toast(self, text, timeout=3):
+        """Say ``text`` over the dialog, where it can be seen."""
+        toast = Adw.Toast(title=text)
+        toast.set_timeout(timeout)
+        self.toast_overlay.add_toast(toast)
+
+    @staticmethod
+    def _refuse_drop(*_args):
+        """A file dropped outside the Artwork tab's previews: taken, and refused."""
+        return False
+
     # ----- tabs -----------------------------------------------------------
     def show_tab(self, name):
         """Bring tab ``name`` forward; an unknown name shows Summary."""
+        name = TAB_ALIASES.get(name, name)
         name = name if name in TAB_NAMES else "summary"
         self.stack.set_visible_child_name(name)
         return name
@@ -148,6 +191,28 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
 
     def visible_tab(self):
         return self.stack.get_visible_child_name()
+
+    def tabs_width(self):
+        """The width the header needs to show every tab whole: the
+        switcher's natural width (its buttons are all as wide as the widest,
+        so they stay evenly spaced) and room for the close button on each
+        side, since the tabs are centered. 0 when it cannot be measured."""
+        _minimum, natural, _b1, _b2 = self.switcher.measure(Gtk.Orientation.HORIZONTAL, -1)
+        return natural + 2 * HEADER_SIDE_ROOM if natural > 0 else 0
+
+    def _on_map(self, *_args):
+        self.fit_tabs()
+
+    def fit_tabs(self):
+        """Move the tabs to the bottom bar below the width they need."""
+        if self.switcher.get_root() is None:
+            return None
+        width = self.tabs_width()
+        if width <= 0:
+            return None
+        condition = f"max-width: {width}px"
+        self.narrow.set_condition(Adw.BreakpointCondition.parse(condition))
+        return condition
 
     def navigation_push(self, page):
         """Show ``page`` over the details, with a way back (issue 1040)."""
@@ -182,6 +247,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self._sync_dirty()
 
     def _sync_dirty(self):
+        self._sync_rename_preview()
         dirty = self.is_dirty()
         self.save_bar.set_revealed(dirty)
         # libadwaita asks through close-attempt only while this is False.
@@ -205,9 +271,40 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             self.win.set_rom_cartridge_color(self.rom, color)
         logger.info("game details saved: rom=%s", self.rom.get("name"))
         self.win.metadata.refresh_rom(self.rom, retitled=retitled)
+        if any(field in changed for field in NAME_FIELDS):
+            self._rename_after_save()
         self._loaded = self._snapshot()
         self._sync_dirty()
         self.refresh_hero()
+
+    def _rename_after_save(self):
+        """The file name follows the metadata just saved (issue 1086), while
+        the setting is on and the game has a title of its own: without one,
+        the file name *is* the title, and rebuilding it from the other fields
+        alone would drop what only the name holds (languages, dump tags)."""
+        if not self.config.get_rename_on_save() or not self.store.title(self.path):
+            return None
+        runtime = self.win.runtime_manager
+        if runtime.is_running() and (runtime.active_rom or {}).get("path") == self.path:
+            # Its saves are being written under the old name: not now.
+            return None
+        stem = Path(self.path).stem
+        name = rom_naming.name_from_metadata(stem, self.store.get(self.path))
+        if not name or name == stem:
+            return None
+        renamed = self.win._apply_rename(self.rom, name)
+        if renamed is not None:
+            self.follow_rename(renamed)
+        return renamed
+
+    def follow_rename(self, renamed):
+        """The file was renamed with the window open: show the new one."""
+        self.rom = renamed
+        self.path = str(renamed["path"])
+        self.file_row.set_subtitle(self._file_name())
+        self.path_row.set_subtitle(display_text(self.path))
+        self._sync_artwork()
+        self.refresh_box()
 
     def revert(self):
         """Put the tabs back as the game is stored."""
@@ -217,6 +314,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             for field, row in self.rows.items():
                 row.set_text(current.get(field, ""))
             self.rows["title"].set_text(current.get("title") or self._file_name())
+            self.set_hack(is_rom_hack(current))
             self.rating_row.set_rating(current.get("rating", ""))
             self.notes_view.get_buffer().set_text(current.get("notes", ""))
             if self.color_row is not None:
@@ -318,6 +416,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         # look for first (issue 1072).
         self.states_group = self._build_states()
         body.append(self.states_group)
+        # The game's screenshots under its states (issue 1133).
+        self.screenshots_group = self._build_screenshots()
+        body.append(self.screenshots_group)
         # RetroAchievements (issue 1026), only while the library shows them.
         self.achievements_group = None
         if self.win.achievements.enabled():
@@ -376,8 +477,10 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         facts.append(self.release_label)
         self.credits_label = self._hero_label()
         facts.append(self.credits_label)
-        self.rating_label = self._hero_label("rating-stars")
-        facts.append(self.rating_label)
+        # Clickable (issue 1086): a star rates the game at once, like Favorite.
+        self.summary_stars = RatingStars(self.t, on_pick=self.rate)
+        self.summary_stars.set_halign(Gtk.Align.START)
+        facts.append(self.summary_stars)
         # When and for how long (issue 910), or that it was never played.
         self.played_label = self._hero_label("caption", "dim-label")
         facts.append(self.played_label)
@@ -422,15 +525,25 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         )
         self.credits_label.set_label(credits)
         self.credits_label.set_visible(bool(credits))
-        rating = values.get("rating", "")
-        self.rating_label.set_label(rating_stars(rating))
-        self.rating_label.set_visible(bool(rating))
-        if rating:
-            self.rating_label.update_property(
-                [Gtk.AccessibleProperty.LABEL], [self.t("details.rating.value", value=rating)]
-            )
+        self.summary_stars.show_rating(values.get("rating", ""))
         self.played_label.set_label(self.win.play_caption(rom) or self.t("details.never_played"))
         self._sync_favorite()
+
+    def rate(self, rating):
+        """Keep ``rating`` now, from the Summary's stars: like Favorite, it
+        acts at once, and the Personal tab follows without an unsaved edit."""
+        merged = self.store.get(self.path)
+        merged["rating"] = rating
+        self.store.set_fields(self.path, merged)
+        self._building = True
+        try:
+            self.rating_row.set_rating(rating)
+        finally:
+            self._building = False
+        self._loaded[0]["rating"] = self.rating_row.rating
+        self._sync_dirty()
+        self.win.metadata.refresh_rom(self.rom)
+        self.refresh_hero()
 
     def _sync_favorite(self):
         is_favorite = self.win._is_favorite_rom(self.rom)
@@ -490,8 +603,8 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         """Rebuild a combo row: "Console default (X)" first, then the options.
 
         ``options`` is ``[(value, label)]``; ``override`` the per-game value
-        in effect or ``None``. The subtitle says which scope the value comes
-        from, and the reset arrow shows only while this game has its own.
+        in effect or ``None``. The reset arrow shows only while this game has
+        its own.
         """
         self._building = True
         try:
@@ -511,11 +624,11 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             self._building = False
 
     def _mark_scope(self, row, overridden):
-        """The subtitle and the reset arrow say where the value in effect comes from."""
-        if overridden:
-            row.set_subtitle(self.t("details.scope.game"))
-        else:
-            row.set_subtitle(self.t("details.scope.console", value=row.console_label))
+        """The reset arrow says this game has its own value.
+
+        No subtitle (issue 1097): the selection already reads "Console
+        default (X)" or the game's own choice, and the arrow says the rest.
+        """
         row.reset_button.set_visible(overridden)
 
     def _sync_settings(self):
@@ -558,9 +671,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
     # Each handler writes only when the selection differs from what is stored,
     # and never rebuilds the row from inside its own notify::selected: a
     # set_model there corrupted the combo row (and a write on every echoed
-    # notification was a loop of saves that never ended). The scope line and
-    # the reset arrow are updated in place; the console default's label does
-    # not change with a per-game choice.
+    # notification was a loop of saves that never ended). The reset arrow is
+    # updated in place; the console default's label does not change with a
+    # per-game choice.
     def _on_core_selected(self, row, _pspec):
         if self._building:
             return
@@ -596,7 +709,13 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         rom = self.rom
         states_dir = self.config.get_console_states_dir(rom["console"])
         found = save_states.list_states(states_dir, rom["path"])
+        self.states = found
         self.state_rows = []
+        # The game's state files, the newest first, selected in the file
+        # manager (issue 1133).
+        newest = sorted(found, key=lambda state: state.mtime, reverse=True)
+        self.states_reveal = self._reveal_button([state.path for state in newest])
+        group.set_header_suffix(self.states_reveal)
         if self.win.has_auto_state(rom):
             auto = Adw.ActionRow(
                 title=self.t("details.states.auto"),
@@ -610,7 +729,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
                 subtitle=datetime.fromtimestamp(state.mtime).strftime("%d/%m/%Y %H:%M"),
             )
             if state.thumbnail is not None and Path(state.thumbnail).is_file():
-                shot = Gtk.Picture.new_for_filename(str(state.thumbnail))
+                shot = picture_for_file(state.thumbnail)
                 shot.set_size_request(THUMBNAIL_SIZE, THUMBNAIL_SIZE)
                 shot.set_content_fit(Gtk.ContentFit.COVER)
                 row.add_prefix(shot)
@@ -619,6 +738,13 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             load.set_valign(Gtk.Align.CENTER)
             load.connect("clicked", lambda _b, slot=state.slot: self._on_load_state(slot))
             row.add_suffix(load)
+            more = Gtk.Button.new_from_icon_name("view-more-symbolic")
+            more.add_css_class("flat")
+            more.set_valign(Gtk.Align.CENTER)
+            more.set_tooltip_text(self.t("context.more_options"))
+            more.connect("clicked", lambda button, s=state: show_menu(button, self._state_entries(s)))
+            row.add_suffix(more)
+            row.more = more
             row.set_activatable_widget(load)
             row.slot = state.slot
             group.add(row)
@@ -629,6 +755,104 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
 
     def _on_load_state(self, slot):
         self.leave(lambda: self.win.launch_rom_at_state(self.rom, slot))
+
+    def _state_entries(self, state):
+        """A state row's menu: Load is its own button, so no Play here."""
+        return self.win.capture_actions.state_entries(
+            self.rom, state, with_play=False, with_details=False, parent=self
+        )
+
+    def _reveal_button(self, paths):
+        """The header button that shows ``paths`` in the file manager; hidden with none."""
+        button = Gtk.Button.new_from_icon_name("folder-open-symbolic")
+        button.add_css_class("flat")
+        button.set_valign(Gtk.Align.CENTER)
+        button.set_tooltip_text(self.t("captures.reveal"))
+        button.set_visible(bool(paths))
+        button.connect("clicked", lambda _b: self.win.capture_actions.reveal(paths))
+        return button
+
+    # ----- screenshots (issue 1133) -------------------------------------------
+    def _build_screenshots(self):
+        group = Adw.PreferencesGroup(title=self.t("details.group.screenshots"))
+        rom = self.rom
+        shots_dir = self.config.get_console_screenshots_dir(rom["console"])
+        self.screenshots = screenshots.list_screenshots(shots_dir, rom["path"])
+        self.screenshots_reveal = self._reveal_button([shot.path for shot in self.screenshots])
+        group.set_header_suffix(self.screenshots_reveal)
+        self.screenshot_tiles = []
+        self.see_all_screenshots = None
+        if not self.screenshots:
+            key = hotkey_label(self.config, KIND_SCREENSHOTS, rom["console"])
+            group.add(Adw.ActionRow(title=self.t("details.screenshots.empty", hotkey=key)))
+            return group
+        strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        strip.set_homogeneous(True)
+        strip.set_halign(Gtk.Align.START)
+        for shot in self.screenshots[:SCREENSHOT_STRIP]:
+            tile = self._screenshot_tile(shot)
+            strip.append(tile)
+            self.screenshot_tiles.append(tile)
+        group.add(strip)
+        self.see_all_screenshots = self._action_row(
+            group, "details.screenshots.see_all", "view-grid-symbolic", self._open_all_screenshots
+        )
+        self.see_all_screenshots.set_title(
+            self.t("details.screenshots.see_all", count=len(self.screenshots))
+        )
+        return group
+
+    def _screenshot_entries(self, shot):
+        return self.win.capture_actions.screenshot_entries(self.rom, shot, with_details=False, parent=self)
+
+    def _screenshot_tile(self, shot):
+        tile = capture_tile(thumbnail_texture(shot.path), stamp(shot.mtime))
+        tile.item = shot
+        tile.connect("clicked", lambda button, s=shot: show_menu(button, self._screenshot_entries(s)))
+        attach_menu(tile, lambda s=shot: self._screenshot_entries(s))
+        return tile
+
+    def _open_all_screenshots(self):
+        """Every screenshot of the game, on a page over the details."""
+        flow = Gtk.FlowBox()
+        flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        flow.set_homogeneous(True)
+        flow.set_halign(Gtk.Align.START)
+        flow.set_valign(Gtk.Align.START)
+        flow.set_max_children_per_line(6)
+        flow.set_column_spacing(12)
+        flow.set_row_spacing(12)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(flow, f"set_margin_{side}")(18)
+        self.all_screenshot_tiles = []
+        for shot in self.screenshots:
+            tile = self._screenshot_tile(shot)
+            flow.append(tile)
+            self.all_screenshot_tiles.append(tile)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        scroller.set_child(flow)
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(Adw.HeaderBar())
+        toolbar.set_content(scroller)
+        page = Adw.NavigationPage(title=self.t("details.group.screenshots"), child=toolbar)
+        page.set_tag("screenshots")
+        self.screenshots_page = page
+        self.navigation_push(page)
+        return page
+
+    def refresh_captures(self):
+        """Read the game's states and screenshots again (one was deleted)."""
+        for name, build in (("states_group", self._build_states), ("screenshots_group", self._build_screenshots)):
+            old = getattr(self, name)
+            new = build()
+            self.body.insert_child_after(new, old)
+            self.body.remove(old)
+            setattr(self, name, new)
+        if self.navigation.get_visible_page() is not self.navigation.find_page("details"):
+            # The full list was open: it showed the file that just went.
+            self.navigation.pop_to_tag("details")
 
     def _action_row(self, group, title_key, icon, on_activate):
         row = Adw.ActionRow(title=self.t(title_key), activatable=True)

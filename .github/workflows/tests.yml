@@ -27,6 +27,10 @@ jobs:
   changes:
     name: What changed
     runs-on: ubuntu-latest
+    # Every job here has a limit (issue 1093). Without one, a stuck step holds
+    # a runner -- and the pull request's required check -- for GitHub's own
+    # six-hour default. Each limit is about twice the slowest green run.
+    timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
     steps:
@@ -63,6 +67,7 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,6 +98,9 @@ jobs:
     name: Unit tests (Python ${{ matrix.python-version }})
     needs: changes
     runs-on: ubuntu-latest
+    # Green runs take 11 to 26 min; this leaves room for the apt step's whole
+    # 24 min budget on top of the slowest of them.
+    timeout-minutes: 55
     # Gated step by step rather than with a job-level `if`: a matrix job that is
     # skipped as a whole reports one check under its unexpanded name, so the
     # four required "Unit tests (Python 3.1x)" checks would never arrive.
@@ -126,15 +134,36 @@ jobs:
 
       - name: Install system dependencies (GTK4 / libadwaita / GObject-introspection)
         if: env.CODE == 'true'
-        run: make install-sys-deps
-
-      - name: Install a virtual X server
-        if: env.CODE == 'true'
-        # A handful of tests build real GTK widgets, which needs a display --
+        timeout-minutes: 24
+        # The median install takes 0.4 min, but a mirror that trickles one
+        # package a minute once held this step for 31 min (issue 1093). So
+        # apt drops a dead connection after 30 s, and an attempt that is still
+        # running after 5 min is killed and started again on a fresh
+        # connection; the .debs it fetched stay in apt's cache, so the next
+        # attempt resumes rather than starting over. `dpkg --configure -a`
+        # finishes whatever an interrupted attempt left half-installed, and
+        # an apt or dpkg that outlived its killed attempt (sudo does not pass a
+        # KILL on) is waited for through DPkg::Lock::Timeout instead of
+        # failing the next attempt on the lock. The step limit covers three
+        # attempts, their kill grace and the repairs in between. A
+        # package that does not exist fails all three attempts in seconds and
+        # the job goes red as before.
+        #
+        # xvfb comes from this same list. A handful of tests build real GTK widgets, which needs a display --
         # without one GDK segfaults instead of failing, taking the whole run
         # down with no failing test to point at. Under xvfb they run; without
         # it they skip themselves (tests/gtk_display.py).
-        run: sudo apt-get install -y xvfb
+        run: |
+          printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "30";' \
+            'Acquire::https::Timeout "30";' 'DPkg::Lock::Timeout "120";' | sudo tee /etc/apt/apt.conf.d/80-ci-bounded
+          for attempt in 1 2 3; do
+            if timeout --kill-after=30s 300 make install-sys-deps; then
+              exit 0
+            fi
+            echo "::warning::apt attempt $attempt failed or ran past 5 min"
+            sudo timeout 180 dpkg --configure -a || true
+          done
+          exit 1
 
       - name: Create virtualenv and install Python dependencies
         if: env.CODE == 'true'
@@ -144,28 +173,32 @@ jobs:
 
       - name: Run unit tests under coverage
         if: env.CODE == 'true'
-        # Two processes, and not for speed: one cannot hold every window the
-        # suite builds. GTK keeps caches for the life of a process, so a run
-        # that constructs a thousand application windows peaks at ~6 GB -- more
-        # than the runner has. What the kernel reaps first is the X server, and
-        # that arrives here as a bare "Terminated" with no failing test to
-        # point at. The split is by the harness that builds those windows, so a
-        # new UI test file joins the right half by importing it.
+        # scripts/run_tests.py, the runner `make test` and the devbox use too
+        # (issue 1094): the test modules split into one shard per vCPU,
+        # balanced on tests/durations.json, each shard in a process of its own
+        # with its own Xvfb (-displayfd, so parallel servers never race for a
+        # display number) and its own session bus. One process could not hold
+        # every window the suite builds anyway -- GTK keeps caches for the life
+        # of a process, and the X server is what the kernel reaped first.
         #
-        # `coverage report` enforces fail_under from pyproject.toml, so a PR
-        # that drops the total below the floor fails here rather than moving
-        # the badge quietly.
-        run: |
-          windowed=$(grep -l window_harness tests/test_*.py | sed 's|tests/|tests.|;s|\.py$||')
-          rest=$(ls tests/test_*.py | sed 's|tests/|tests.|;s|\.py$||' | grep -vxF "$windowed")
-          run_suite() {
-            xvfb-run -a env PYTHONPATH=src .venv/bin/python \
-              -m coverage run --parallel-mode -m unittest -v $1
-          }
-          run_suite "$rest"
-          run_suite "$windowed"
-          .venv/bin/python -m coverage combine
-          .venv/bin/python -m coverage report
+        # The shards skip the durability fsync (tests/fast_io.py; the
+        # durability tests put it back), keep temp files on /dev/shm and draw
+        # with GSK_RENDERER=cairo: this runner has no GPU, so GTK's default
+        # renderer is a software rasteriser too, and a slower one.
+        #
+        # Each shard measures in --parallel-mode; the runner combines the data
+        # and `coverage report` enforces fail_under from pyproject.toml on the
+        # whole of it, so a PR that drops the total below the floor fails here
+        # rather than moving the badge quietly.
+        #
+        # Each shard ends with its 25 slowest tests where `unittest` can say
+        # (3.12+; tests/run_shard.py leaves the flag out on older versions).
+        #
+        # A shard takes one to three minutes here. One that hangs dumps every
+        # thread's stack at 570 s (tests/run_shard.py's watchdog) and is
+        # killed at 600, so a hang names its test and costs ten minutes, not
+        # the job's whole budget.
+        run: .venv/bin/python scripts/run_tests.py --python .venv/bin/python --coverage -v --durations 25 --timeout 600
 
       # The README's coverage badge is a shields.io endpoint badge fed by
       # badges/coverage.json on the `badges` branch. This job only *computes*
@@ -221,6 +254,7 @@ jobs:
       github.event_name == 'push' && github.ref == 'refs/heads/develop'
       && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       # The one job in this workflow that writes anything. It force-pushes a
       # single JSON file to the unprotected, CI-owned `badges` branch, which is
@@ -253,6 +287,8 @@ jobs:
     # Skipped for a Markdown-only change; a skipped job counts as passing.
     if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
+    # Green runs take 19 to 28 min, and the MSYS2 update has a tail of its own.
+    timeout-minutes: 60
     # The suite is `unittest` over `TemporaryDirectory`, so most of it is
     # already portable -- and what is *not* is exactly what a Windows port has
     # to find: a hardcoded "/", a path built with os.path.join on a POSIX
@@ -267,7 +303,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up MSYS2 (UCRT64)
-        uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
         with:
           msystem: UCRT64
           update: true
@@ -324,7 +360,19 @@ jobs:
         # build real widgets skip themselves when no display opened
         # (tests/gtk_display.py), so this job never segfaults on a runner
         # without an interactive desktop.
-        run: PYTHONPATH=src python -m unittest discover -s tests -v
+        #
+        # PyGObject's gi/events.py calls an asyncio API Python 3.14 deprecates,
+        # and printed that warning ~20,000 times, burying the results in a
+        # 145,000-line log (issue 1093). Only that module's DeprecationWarning
+        # is dropped; `default` keeps every other warning on screen, as
+        # unittest itself would without PYTHONWARNINGS. The run ends with its
+        # 25 slowest tests.
+        env:
+          PYTHONWARNINGS: default,ignore::DeprecationWarning:gi.events
+        # The same runner as Linux (issue 1094): shards as plain processes
+        # (Windows has no Xvfb), and no durability fsync -- NTFS
+        # FlushFileBuffers was most of a window test's time here.
+        run: python scripts/run_tests.py -v --durations 25 --timeout 600
 
   smoke:
     name: Headless start-up
@@ -332,6 +380,7 @@ jobs:
     # Skipped for a Markdown-only change; a skipped job counts as passing.
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -342,10 +391,31 @@ jobs:
           python-version: '3.12'
 
       - name: Install system dependencies (GTK4 / libadwaita / GObject-introspection)
-        run: make install-sys-deps
-
-      - name: Install a virtual X server
-        run: sudo apt-get install -y xvfb
+        timeout-minutes: 24
+        # The median install takes 0.4 min, but a mirror that trickles one
+        # package a minute once held this step for 31 min (issue 1093). So
+        # apt drops a dead connection after 30 s, and an attempt that is still
+        # running after 5 min is killed and started again on a fresh
+        # connection; the .debs it fetched stay in apt's cache, so the next
+        # attempt resumes rather than starting over. `dpkg --configure -a`
+        # finishes whatever an interrupted attempt left half-installed, and
+        # an apt or dpkg that outlived its killed attempt (sudo does not pass a
+        # KILL on) is waited for through DPkg::Lock::Timeout instead of
+        # failing the next attempt on the lock. The step limit covers three
+        # attempts, their kill grace and the repairs in between. A
+        # package that does not exist fails all three attempts in seconds and
+        # the job goes red as before. xvfb comes from this same list.
+        run: |
+          printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "30";' \
+            'Acquire::https::Timeout "30";' 'DPkg::Lock::Timeout "120";' | sudo tee /etc/apt/apt.conf.d/80-ci-bounded
+          for attempt in 1 2 3; do
+            if timeout --kill-after=30s 300 make install-sys-deps; then
+              exit 0
+            fi
+            echo "::warning::apt attempt $attempt failed or ran past 5 min"
+            sudo timeout 180 dpkg --configure -a || true
+          done
+          exit 1
 
       - name: Create virtualenv and install Python dependencies
         run: |

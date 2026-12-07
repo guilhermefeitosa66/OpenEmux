@@ -1,0 +1,27 @@
+version: 1
+name: 'Rosé Pine'
+base: dark
+window_bg: '#191724'
+headerbar_bg: '#1f1d2e'
+sidebar_bg: '#15131f'
+library_bg: '#191724'
+console_list_bg: '#1f1d2e'
+card_bg: '#1f1d2e'
+popover_bg: '#26233a'
+details_bg: '#191724'
+text_primary: '#e0def4'
+text_secondary: '#908caa'
+sidebar_text_primary: '#e0def4'
+sidebar_text_secondary: '#908caa'
+accent: '#c4a7e7'
+selection_bg: '#403d52'
+accent_button_bg: '#c4a7e7'
+accent_button_fg: '#191724'
+border_color: '#26233a'
+shadow_color: '#000000'
+corner_radius: 12.0
+shadow_strength: 0.3
+icon_color: '#ebbcba'
+library_image: images/library.png
+library_image_dim: 0.7
+library_image_blur: 0.0

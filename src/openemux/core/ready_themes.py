@@ -1,16 +1,21 @@
 """The ready-made themes the app ships (issue 1012).
 
-Pastel, Dracula, Kitty, Neon and Tokyo Night: a color scheme and a background
-picture each, so a complete look is one click away. They are read-only, like
-System, Light and Dark; "Duplicate" makes an editable copy.
+Pastel, Dracula, Kitty, Neon, Tokyo Night, Rosé Pine, Rosé Pine Dawn, Nord,
+Nord Light, Gruvbox, Gruvbox Light, Solarized, Solarized Light, Everforest
+and Everforest Light: a color
+scheme and a background picture each, so a complete look is one click away. They are
+read-only, like System, Light and Dark; "Duplicate" makes an editable copy.
 
-Both apps ship the same five with the same ids and the same values. Android's
+Android ships the first five with the same ids and the same values; the
+others are the desktop's alone for now (Android does not have them yet). Android's
 ``theme.yaml`` files (``openemux-android``,
 ``pkg/android/openemux/src/main/assets/themes/``) are the reference; each one
 is copied here as ``ui/assets/themes/<id>/theme.yaml``, the picture's name
 being the one thing that differs (each app ships its own copy: a PNG here).
+For the desktop-only themes, the ``theme.yaml`` here is the reference until
+the Android app gets a copy.
 The pictures are ours, drawn by ``tools/theme_backgrounds.py`` (MIT); the
-Dracula and Tokyo Night palettes are MIT-licensed, credited in
+Dracula, Tokyo Night, Rosé Pine, Nord, Gruvbox, Solarized and Everforest palettes are MIT-licensed, credited in
 ``THIRD_PARTY_NOTICES.md``. Every theme passes the editor's contrast check,
 its picture included at its own dim (a test holds it).
 """

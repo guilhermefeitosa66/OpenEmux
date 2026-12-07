@@ -12,7 +12,9 @@ if HAVE_DISPLAY:
     from openemux.core import metadata_lookup
     from openemux.ui import bulk_metadata_dialog as dialog_module
     from openemux.ui import library_metadata as library_metadata_module
+    from openemux.ui import bulk_settings_group as group_module
     from openemux.ui.bulk_metadata_dialog import BulkMetadataDialog
+    from openemux.ui.bulk_settings_group import KEEP, GameSettingsAccess
     from openemux.ui.game_details import GameDetailsDialog
 
 ON = {"providers": [{"id": "screenscraper", "enabled": True}],
@@ -72,6 +74,8 @@ class EntryTests(_BulkCase):
             self.win.edit_metadata_for(other)
             self.assertEqual(edit.call_args.args[0], [other])
         self.assertEqual(self.win.selection_metadata_button.get_label(), self.said("selection.edit_metadata"))
+        # "Edit", not "Edit Metadata" (issue 1087): the editor does more now.
+        self.assertEqual(self.said("selection.edit_metadata"), "Edit")
 
 
 @needs_display
@@ -203,8 +207,31 @@ class LookupTests(_BulkCase):
     def test_unavailable(self):
         with self.settings({"providers": []}):
             dialog = self.dialog()
-        self.assertFalse(dialog.lookup_button.get_sensitive())
+        self.assertTrue(dialog.lookup_button.get_sensitive())
         self.assertEqual(dialog.lookup_row.get_subtitle(), self.said("metadata.lookup.off"))
+
+    def test_an_unavailable_lookup_opens_settings(self):
+        prefs = Adw.Dialog()
+        with self.settings({"providers": []}):
+            dialog = self.dialog()
+            with mock.patch.object(self.win, "_open_preferences", return_value=prefs) as open_prefs, \
+                    mock.patch.object(dialog, "start_lookup") as start:
+                self.assertFalse(dialog.toggle_lookup())
+        open_prefs.assert_called_once_with(place="artwork")
+        start.assert_not_called()
+        with self.settings(ON):
+            prefs.emit("closed")
+        self.assertEqual(dialog.lookup_row.get_subtitle(), self.said("bulk_metadata.lookup.hint"))
+        dialog._closed = True
+        with self.settings({"providers": []}):
+            prefs.emit("closed")
+        self.assertEqual(dialog.lookup_row.get_subtitle(), self.said("bulk_metadata.lookup.hint"))
+        # In Big Picture there is no dialog to wait for.
+        dialog._closed = False
+        with self.settings({"providers": []}), mock.patch.object(
+            self.win, "_open_preferences", return_value=None
+        ):
+            self.assertFalse(dialog.toggle_lookup())
 
     def test_lookup_fills_empty_fields_in_the_preview_only(self):
         answers = {self.a["name"]: ({"developer": "Other", "genre": "Shooter"}, "checksum", "ok")}
@@ -333,6 +360,204 @@ class ApplyTests(_BulkCase):
         dialog = self.meta.open_bulk_dialog([self.a, self.b])
         self.addCleanup(dialog.force_close)
         self.assertIsInstance(dialog, Adw.Dialog)
+
+
+class _Core:
+    def __init__(self, filename, display_name):
+        self.filename = filename
+        self.display_name = display_name
+
+
+@needs_display
+class GameSettingsTests(_BulkCase):
+    """Shell color, shader, core and favorite in the bulk editor (issue 1087)."""
+
+    def setUp(self):
+        super().setUp()
+        self.config = self.win.config_manager
+        self.cores = [_Core("snes9x_libretro.so", "Snes9x"), _Core("bsnes_libretro.so", "bsnes")]
+        patcher = mock.patch.object(
+            self.win.core_catalog, "cores_for_console", side_effect=lambda _c: list(self.cores)
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def pick(self, dialog, key, value):
+        row = dialog.settings_group.rows[key]
+        index = next(i for i, (v, _l) in enumerate(row.entries) if v is not KEEP and v == value)
+        row.set_selected(index)
+        self.pump()
+
+    def subtitle(self, dialog, rom):
+        return dialog.game_rows[str(rom["path"])].get_subtitle()
+
+    def test_the_rows_and_what_they_start_on(self):
+        self.config.set_rom_cartridge_color(self.a["path"], "SFC", "black")
+        dialog = self.dialog()
+        rows = dialog.settings_group.rows
+        self.assertEqual(set(rows), {"cartridge_color", "shader", "core", "favorite"})
+        color = rows["cartridge_color"]
+        # The games disagree: "Multiple values", each keeps its own.
+        self.assertIs(color.entries[0][0], KEEP)
+        self.assertEqual(color.get_selected(), 0)
+        self.assertEqual(color.get_subtitle(), self.said("bulk_metadata.multiple"))
+        self.assertEqual(color.swatches[self.said("cartridge_color.black")], "#26262A")
+        self.assertIsNone(color.swatches[self.said("bulk_settings.console_default")])
+        # They agree: the shared value is selected, no "Multiple values" entry.
+        self.assertEqual(rows["favorite"].entries[rows["favorite"].get_selected()][0], False)
+        self.assertEqual(rows["core"].entries[rows["core"].get_selected()][0], None)
+        self.assertEqual(self.subtitle(dialog, self.a), self.said("bulk_metadata.no_changes"))
+
+    def test_the_core_row_needs_one_console_with_cores(self):
+        fc = self.rom("FC")
+        dialog = self.dialog([self.a, fc])
+        self.assertNotIn("core", dialog.settings_group.rows)
+        self.cores = []
+        dialog = self.dialog()
+        self.assertNotIn("core", dialog.settings_group.rows)
+
+    def test_no_color_row_where_no_console_has_shells(self):
+        ps = {"console": "PS", "path": "/roms/PS/x.chd", "name": "x"}
+        dialog = self.dialog([ps, dict(ps, path="/roms/PS/y.chd", name="y")])
+        self.assertNotIn("cartridge_color", dialog.settings_group.rows)
+
+    def test_a_color_for_all_previewed_applied_and_undone(self):
+        self.config.set_rom_cartridge_color(self.a["path"], "SFC", "black")
+        dialog = self.dialog()
+        self.pick(dialog, "cartridge_color", "red")
+        row = dialog.settings_group.rows["cartridge_color"]
+        self.assertTrue(row.revert.get_visible())
+        self.assertEqual(row.get_subtitle(), "")
+        self.assertIn(self.said("cartridge_color.red"), self.subtitle(dialog, self.a))
+        self.assertIn(self.said("cartridge_color.black"), self.subtitle(dialog, self.a))
+        self.assertIn(self.said("bulk_settings.console_default"), self.subtitle(dialog, self.b))
+        self.assertTrue(dialog.apply_button.get_sensitive())
+        self.assertEqual(dialog.summary(), (2, 2))
+        added = []
+        with mock.patch.object(self.win.toast_overlay, "add_toast", added.append):
+            dialog._on_confirm_response(None, "apply")
+        self.assertEqual(self.config.get_rom_cartridge_color_override(self.a["path"]), "red")
+        self.assertEqual(self.config.get_rom_cartridge_color_override(self.b["path"]), "red")
+        toast = added[0]
+        self.assertEqual(toast.get_title(), self.said("toast.bulk_metadata.applied", count=2))
+        toast.emit("button-clicked")
+        self.assertEqual(self.config.get_rom_cartridge_color_override(self.a["path"]), "black")
+        self.assertIsNone(self.config.get_rom_cartridge_color_override(self.b["path"]))
+        self.assertIn(self.said("toast.bulk_metadata.undone"), self.toasts)
+
+    def test_keep_and_revert_leave_each_game_alone(self):
+        self.config.set_rom_cartridge_color(self.a["path"], "SFC", "black")
+        dialog = self.dialog()
+        self.pick(dialog, "cartridge_color", "red")
+        row = dialog.settings_group.rows["cartridge_color"]
+        row.set_selected(0)  # "Multiple values"
+        self.pump()
+        self.assertFalse(dialog.settings.is_set("cartridge_color"))
+        self.pick(dialog, "cartridge_color", "red")
+        row.revert.emit("clicked")
+        self.pump()
+        self.assertEqual(row.get_selected(), 0)
+        self.assertFalse(row.revert.get_visible())
+        self.assertFalse(dialog.apply_button.get_sensitive())
+
+    def test_shader_core_and_favorite_together(self):
+        dialog = self.dialog()
+        self.pick(dialog, "core", "bsnes_libretro.so")
+        self.pick(dialog, "favorite", True)
+        shader_row = dialog.settings_group.rows["shader"]
+        shader_value = shader_row.entries[-1][0]
+        self.pick(dialog, "shader", shader_value)
+        self.assertIn("bsnes", self.subtitle(dialog, self.a))
+        with mock.patch.object(self.win, "after_favorites_changed") as refreshed, \
+                mock.patch.object(self.win.toast_overlay, "add_toast") as add:
+            dialog._on_confirm_response(None, "apply")
+        refreshed.assert_called_once_with()
+        for rom in (self.a, self.b):
+            self.assertEqual(self.config.get_rom_core_override(rom["path"]), "bsnes_libretro.so")
+            self.assertEqual(self.config.get_rom_shader_override(rom["path"]), shader_value)
+            self.assertTrue(self.win.playlist_manager.is_favorite(rom["path"]))
+        toast = add.call_args.args[0]
+        with mock.patch.object(self.win, "after_favorites_changed") as refreshed:
+            toast.emit("button-clicked")
+        refreshed.assert_called_once_with()
+        for rom in (self.a, self.b):
+            self.assertIsNone(self.config.get_rom_core_override(rom["path"]))
+            self.assertIsNone(self.config.get_rom_shader_override(rom["path"]))
+            self.assertFalse(self.win.playlist_manager.is_favorite(rom["path"]))
+
+    def test_a_game_that_cannot_take_it_says_so(self):
+        ps = {"console": "PS", "path": "/roms/PS/x.chd", "name": "x"}
+        dialog = self.dialog([self.a, ps])
+        self.pick(dialog, "cartridge_color", "red")
+        self.assertEqual(
+            self.subtitle(dialog, ps),
+            self.said("bulk_settings.skipped", field=self.said("context.cartridge_color")),
+        )
+        self.assertEqual(dialog.summary(), (1, 1))
+
+    def test_metadata_and_settings_count_together(self):
+        dialog = self.dialog()
+        self.type_into(dialog, "publisher", "Konami")
+        self.pick(dialog, "favorite", True)
+        self.assertEqual(dialog.summary(), (2, 4))
+        with self.caught_dialog() as caught:
+            confirm = dialog.confirm_apply()
+        self.assertEqual(caught, [confirm])
+        self.assertEqual(confirm.get_body(), self.said("bulk_metadata.confirm.body", fields=4))
+
+    def test_a_value_no_longer_offered_is_still_shown(self):
+        for rom in (self.a, self.b):
+            self.config.set_rom_core(rom["path"], "gone_libretro.so")
+        dialog = self.dialog()
+        row = dialog.settings_group.rows["core"]
+        self.assertEqual(row.entries[row.get_selected()], ("gone_libretro.so", "gone_libretro.so"))
+
+    def test_labels_for_values_outside_the_rows(self):
+        group = self.dialog().settings_group
+        self.assertEqual(
+            group.label_for("cartridge_color", "#d23c2a"),
+            self.said("cartridge_color.custom_hex", hex="#D23C2A"),
+        )
+        self.assertEqual(group.label_for("cartridge_color", "deep-sea"), "Deep Sea")
+        self.assertEqual(group.label_for("core", None), self.said("bulk_settings.console_default"))
+        self.assertEqual(group.label_for("core", "x.so"), "x.so")
+        del group.rows["core"]
+        self.assertEqual(group.label_for("core", None), self.said("bulk_settings.console_default"))
+
+    def test_saved_custom_colors_are_offered_where_shells_can_be_made(self):
+        self.config.cartridge_colors.remember_color("#123456")
+        with mock.patch.object(group_module.cartridge_render, "supports_custom_color", return_value=True):
+            dialog = self.dialog()
+        values = [v for v, _l in dialog.settings_group.rows["cartridge_color"].entries]
+        self.assertIn("#123456", values)
+
+    def test_the_access_reads_checks_and_writes(self):
+        access = GameSettingsAccess(self.win)
+        self.assertTrue(access.can_apply("core", self.a, None))
+        self.assertTrue(access.can_apply("core", self.a, "snes9x_libretro.so"))
+        self.assertFalse(access.can_apply("core", self.a, "nope.so"))
+        self.assertTrue(access.can_apply("favorite", self.a, True))
+        self.assertTrue(access.can_apply("cartridge_color", self.a, "red"))
+        self.assertFalse(access.can_apply("cartridge_color", {"console": "PS"}, "red"))
+        # Back to the console's shell: any game can, shells or not.
+        self.assertTrue(access.can_apply("cartridge_color", {"console": "PS"}, None))
+        access.finish({self.a["path"]: [("shader", None, "crt")]})  # no favorite: no refresh
+
+
+@needs_display
+class BulkColorFromTheWindowTests(_BulkCase):
+    def test_games_whose_console_cannot_wear_it_are_skipped(self):
+        ps = {"console": "PS", "path": "/roms/PS/x.chd", "name": "x"}
+        with mock.patch.object(self.win, "set_rom_cartridge_color") as set_color:
+            self.assertEqual(self.win.set_rom_cartridge_colors([self.a, ps, self.b], "red"), 2)
+        self.assertEqual(
+            set_color.call_args_list, [mock.call(self.a, "red"), mock.call(self.b, "red")]
+        )
+
+    def test_after_favorites_changed_refreshes_the_sidebar(self):
+        with mock.patch.object(self.win.sidebar, "sync_favorites_row") as sync:
+            self.win.after_favorites_changed()
+        sync.assert_called_once_with()
 
 
 if __name__ == "__main__":

@@ -39,17 +39,20 @@ make bootstrap
 # Run the app
 make run
 
-# Run all unit tests -- in the devbox, never on the developer's screen
+# Run all unit tests -- in the devbox, never on the developer's screen (~2 min)
 make devbox-tests
 
-# On the host: a private Xvfb display, never the developer's screen
+# On the host: parallel shards on private Xvfb displays, never the developer's screen
 make test
 
 # Run a single test file there
 make devbox-tests CMD=tests.test_scanner
 
-# The same suite on the host, for the core modules only (see the note below)
-PYTHONPATH=src .venv/bin/python -m unittest discover -s tests
+# Only the tests the branch's changes reach (a first pass, never instead of the full run)
+make devbox-tests CMD=--affected
+
+# The whole suite with the combined coverage report (fail_under applies)
+make devbox-tests CMD=--coverage
 
 # Clean build artifacts
 make clean
@@ -64,23 +67,44 @@ The suite opens real windows. `tests/gtk_display.py` exists because GTK
 **segfaults** rather than failing when a widget is built with no display, so
 every test that builds one is skipped without a display and runs with one.
 
-A host run never uses the developer's screen for that (issue #528). `make test`
-and `make coverage` go through `scripts/run_tests.py`, which runs the suite
-under `xvfb-run -a` with `WAYLAND_DISPLAY` unset and the portals off, so the
-widget tests run and nothing appears. A bare `python -m unittest` on a desktop
-session skips the widget tests instead, with a note saying why;
-`OPENEMUX_TESTS_ON_DESKTOP=1` puts them back on the real screen for someone who
-wants to watch. Without Xvfb installed, the run says what to install
-(`make install-sys-deps` does it on Debian/Ubuntu).
+**One runner for every run: `scripts/run_tests.py`** (issue 1094). CI,
+`make test`, `make coverage` and `make devbox-tests` all go through it. It
+splits the test modules into shards balanced on `tests/durations.json` (one per
+CPU, capped by free memory; `JOBS=N` overrides) and runs each with
+`tests/run_shard.py` in a process of its own, with its own X server (Xvfb, or
+Xvnc in the devbox, started with `-displayfd`), its own session bus,
+`WAYLAND_DISPLAY` unset and the portals off, so the widget tests run and
+nothing appears (issue #528). The shards skip the durability fsync
+(`tests/fast_io.py`; the tests about durability put it back), keep temp files
+on `/dev/shm` and draw with `GSK_RENDERER=cairo`. With `--coverage` the data of
+every shard is combined and the 100% floor checked on the whole. A heavy
+module is spread across shards by test class; the two that drive virtual
+gamepads through `/dev/uinput` always share one shard, since those devices are
+the whole machine's. The summary at the end gives each
+shard's tests, time and peak memory; `--update-durations` records the module
+times when the suite has changed shape.
 
-For UI work, still: **`make devbox-tests`**. The container has an Xvnc of its own on `:77`,
+A bare `python -m unittest` on a desktop session skips the widget tests
+instead, with a note saying why; `OPENEMUX_TESTS_ON_DESKTOP=1` puts them back
+on the real screen for someone who wants to watch. Without Xvfb installed, the
+run says what to install (`make install-sys-deps` does it on Debian/Ubuntu).
+
+**Affected tests first, the whole suite once before the push.** While working,
+`make devbox-tests CMD=--affected` (or `make test-affected` on the host) runs
+the test files the branch changed and every test file that imports a module it
+changed. Before pushing, the whole suite runs once: it takes about two minutes
+in the devbox, so there is no reason to skip it.
+
+For UI work, still: **`make devbox-tests`**. The container has an Xvnc of its own,
 headless unless somebody asks for `make devbox-view`, and it tracks the current
 Ubuntu LTS, so the suite also meets a much newer GTK/libadwaita than a
 developer's desktop typically has.
 
 ```bash
-make devbox-tests                        # the whole suite
+make devbox-tests                        # the whole suite, in shards
 make devbox-tests CMD=tests.test_grid    # one module
+make devbox-tests CMD=--affected         # what the branch reaches
+make devbox-tests JOBS=4                 # four shards
 ```
 
 **Wayland too** (issue 994): the same container runs a headless mutter, isolated
@@ -88,9 +112,12 @@ like `:77` (a private runtime dir and session bus, input through mutter's
 RemoteDesktop D-Bus API, never `/dev/uinput`). `WAYLAND=1` sends the suite there:
 
 ```bash
-make devbox-tests WAYLAND=1                       # the suite on Wayland
-make devbox-tests WAYLAND=1 CMD=tests.test_grid   # one module
+make devbox-tests WAYLAND=1 CMD=tests.test_grid   # one module on Wayland
+make devbox-tests WAYLAND=1                       # the suite, one shard at a time (slow)
 ```
+
+The Wayland run goes one shard at a time: the box has a single compositor, and
+shards running at once would share its focus.
 
 Most users run a Wayland session, and popover, focus and grab bugs can show up
 only there; a change to popovers, menus, focus or input deserves a run on both.
@@ -104,12 +131,14 @@ Two traps inside the container:
 * `coverage` comes from `python3-coverage`, which `devbox/provision.sh`
   installs. A container built before that was added needs
   `sudo apt-get install -y python3-coverage` inside it once (or
-  `make devbox-rm PURGE=1 && make devbox-up`).
+  `make devbox-down && make devbox-up` for an agent's box,
+  `make devbox-rm PURGE=1 && make devbox-up` for the shared one).
 
 Running the suite on the host is still right for a core-only change: those
-tests need no display and take seconds. `devbox/devbox.sh` (for `devbox-tests`)
+tests need no display and take seconds
+(`.venv/bin/python scripts/run_tests.py tests.test_scanner`). `devbox/devbox.sh` (for `devbox-tests`)
 and `devbox/bin/devbox-tests` set
-`OPENEMUX_TESTS_PRIVATE_DISPLAY=1` so the guard knows `:77` is nobody's screen;
+`OPENEMUX_TESTS_PRIVATE_DISPLAY=1` so the guard knows the box's display is nobody's screen;
 without it, the host's `XDG_SESSION_TYPE` that distrobox forwards would skip
 every widget test in there. Anything under `src/openemux/ui/` goes
 through the devbox.
@@ -117,11 +146,12 @@ through the devbox.
 **Stop what you started.** The container stays up after the command that needed
 it returns, and the Xvnc inside it goes on running too -- idle, and holding a
 share of the developer's memory for the rest of the day. Ending the activity
-includes ending the processes it raised:
+includes ending the processes it raised: your own devbox comes down and is
+removed when your work ends (see "Your own devbox" below), and nothing of a
+`make packages` run is left either:
 
 ```bash
-distrobox stop -Y openemux-devbox    # keeps the provisioning, frees the memory
-make devbox-rm PURGE=1               # only when the container itself is wrong
+make devbox-down                     # your box: container, Xvnc, home and display, gone
 docker ps                            # anything left from `make packages`
 ```
 
@@ -136,7 +166,8 @@ keyboard with it. Driving it from there — clicking, typing, resizing,
 screenshotting — makes the machine unusable for as long as the test lasts.
 
 **So do not run the app on the host display.** `devbox/` is a distrobox
-container on the current Ubuntu LTS with an X server of its own (Xvnc on `:77`),
+container on the current Ubuntu LTS with an X server of its own (an Xvnc, one
+per agent -- see "Your own devbox" below),
 running the app from this checkout. It is the default way to look at a change:
 
 ```bash
@@ -150,6 +181,7 @@ make devbox-tests                       # the suite against a newer GTK/libadwai
 make devbox-verify                      # is the container able to run the app?
 make devbox-view                        # watch it over VNC, when you want to look
 make devbox                             # a shell inside, tools on PATH
+make devbox-down                        # done: remove your box
 ```
 
 The container has a `$HOME` of its own, so `~/.openemux` in there is throwaway
@@ -157,7 +189,8 @@ and the user's real config and library are never touched. It opens on a
 synthetic library (39 placeholder ROMs across eight consoles, the rest empty on
 purpose) with the bootstrap pre-marked done, the welcome tour off and the
 update check off — `devbox-seed --tour` and `devbox-app start --first-boot` ask
-for the real thing. `make devbox-rm PURGE=1` throws the whole container away.
+for the real thing. `make devbox-down` throws an agent's whole box away (on the
+maintainer's shared box it only stops it; `make devbox-rm PURGE=1` removes that one).
 
 The checkout is mounted at its real path, so an edit saved on the host is live
 in the container: restart the app, do not rebuild anything.
@@ -166,6 +199,52 @@ in the container: restart the app, do not rebuild anything.
 host's `/tmp`, network **and PID namespace**, so a display collision or a
 `pkill` by name reaches the developer's own session. Read it before changing
 anything in `devbox/`.
+
+### Your own devbox, never someone else's
+
+**Every agent works in a devbox of its own** -- an interactive session, a
+pipeline seat, a screenshot or video run alike -- and **removes it when its work
+ends**. The shared `openemux-devbox` on `:77` has one display and one app: two
+agents in it test each other's windows, and on 2026-12-04 a video recording
+captured an app another session had restarted from its branch, with that
+session's clicks in the frame. So do not start, restart or drive an app you did
+not start, and do not use `:77` for agent work (it stays the maintainer's, for
+`make devbox-view`).
+
+Nothing to set up (issue 1089): `devbox/devbox.sh` gives each agent its own
+container, home, X display (`:100` and up) and VNC port, named after the
+worktree it runs from (`OpenEmux-wt/dev-1089` → `openemux-devbox-dev-1089`) or,
+in the main checkout, after the Claude Code session; `AGENT=<id>` on any
+`make devbox-*` target names it explicitly. Run the commands **from the
+checkout you are working in**: a worktree's `./devbox/devbox.sh` is that
+worktree's box.
+
+```bash
+make devbox-up          # your box: memory checked first, created from the base image in seconds
+make devbox-app         # ...and every other devbox-* target, on your box only
+make devbox-where       # its name, home, display and VNC port (eval "$(./devbox/devbox.sh where)")
+make devbox-down        # done, failed or abandoned: container, Xvnc, home and display, gone
+make devbox-list        # every agent's box on the machine; nothing of yours should be left
+```
+
+- **Memory first.** A box is about 2 GB; before one is created or started,
+  `devbox.sh` runs `memoria-livre --precisa 2` and waits (up to an hour, saying
+  so) when it does not fit.
+- **Where things are.** The app log is `$DEVBOX_HOME/.devbox/app.log` and
+  captures land in `$DEVBOX_HOME/devbox-out`; inside the box the display is
+  `$DEVBOX_DISPLAY`. Never hard-code `:77` or `~/.local/share/openemux-devbox`.
+- **Teardown is part of the work**: `make devbox-down` before the final answer,
+  on success, failure or an abandoned task. It acts only on your own box.
+  Never `distrobox stop` or `rm` a box that is not yours, and never `pkill` by
+  name: distrobox shares the host's PID namespace.
+- A box made by hand the old way (exporting `DEVBOX_NAME`, `DEVBOX_ROOT`,
+  `DEVBOX_DISPLAY`, `DEVBOX_VNC_PORT`) still works as it did: explicit variables
+  win.
+
+`devbox/README.md` ("One devbox per agent") has the identity rules, the display
+slots, the base image and the measured costs. The pipeline's tools
+(`devbox-lock.sh`, `devbox-reap.sh`, `cleanup.sh`, the supervisor) follow the
+same rule: each worktree's box is removed when its job ends.
 
 This is **not** `packaging/testenv/`: that matrix installs the *release
 artifacts* on six distros and borrows the real display to do it, which is what
@@ -176,7 +255,7 @@ The same tools drive a headless **Wayland** session in the same container
 (issue 994), with `WAYLAND=1`: `make devbox-app WAYLAND=1`,
 `make devbox-xdo WAYLAND=1 CMD='key ctrl+f'`, `make devbox-shot WAYLAND=1 OUT=/tmp/wl.png`.
 xdotool's verbs, no window ids; the app runs on one session at a time. It stops
-with the rest (`./devbox/devbox.sh x stop`, `distrobox stop`); on its own,
+with the rest (`./devbox/devbox.sh x stop`, `make devbox-down`); on its own,
 `make devbox-wl ACTION=stop`.
 
 `make run` is still the right call when the *user* asks to see the app on their
@@ -247,7 +326,7 @@ own screen.
   exercises by hand. The only lines that may be left out are the ones that
   genuinely cannot run (a platform branch this build never reaches), and each
   gets `# pragma: no cover` with a comment saying why. Measure it with
-  `make devbox-tests` under `coverage`; a bare host run under-reports, because
+  `make devbox-tests CMD=--coverage`; a bare host run under-reports, because
   the UI tests skip themselves without a display.
 
 ## Regression test book
@@ -307,7 +386,7 @@ When the user asks for a new release, run the whole sequence — no confirmation
    - `packaging/appimage/AppImageBuilder.yml` → `version:` under the app metadata (~line 42)
    - `packaging/rpm/openemux.spec` → a new `%changelog` entry (the `Version:` field itself is templated)
    - `packaging/common/io.github.guilhermefeitosa66.OpenEmux.metainfo.xml` → a new `<release>` entry at the top of `<releases>` (AppStream shows it in software centers)
-3. Write `release/RELEASE_NOTES_v<X.Y.Z>.md`, following the previous file in that folder. Only the English notes are committed.
+3. Write `release/RELEASE_NOTES_v<X.Y.Z>.md`, following the previous file in that folder. Only the English notes are committed. While macOS is a beta, the notes carry the section in `release/macos-beta-section.md` (version filled in): beta, unsigned with the "Open Anyway" step, community-tested, where to report.
    Then prepare the site's "What's new" in the site repository (`../site-openemux-libre-apps-org`, on a local branch): the version in `site/version.txt`, the `news.*` strings in all eight `site/strings/*.json` (headline, four highlights, the three earlier releases), and the CSS animation in `site/page.html` when the headline feature changed. The download links follow `site/version.txt`. Rebuild with `make build` and run `make test` there; the `release` skill (phase 3.5) has the details. The site goes live in step 10, once the release exists.
 4. Commit as `[no-issue] chore: release <X.Y.Z>` (the bump and the notes).
 5. Build every artifact into `dist/`: `make packages-clean && make packages` (or `make appimage` / `make deb` / `make rpm` / `make flatpak` individually). Clean first — `dist/` keeps the previous version's artifacts, and step 7 uploads everything in there. Builds run in Docker containers and need an x86_64 host; see `docs/DEVELOPMENT.md`.
@@ -317,6 +396,8 @@ When the user asks for a new release, run the whole sequence — no confirmation
    **`--target main` is not optional.** Without it `gh` tags the repo's *default* branch, which is `develop` — and `develop` does not carry the version bump until step 9, so the tag lands on the previous version. The uploaded artifacts still look right (they are built locally), which is what makes this easy to miss; the damage shows up in step 8, where the Flatpak workflow builds that tag and publishes a release one version behind. After creating the release, verify: `gh api repos/guilhermefeitosa66/OpenEmux/git/refs/tags/v<X.Y.Z> --jq .object.sha` must equal `git rev-parse main`.
 8. Publish the Flatpak to the distribution repo so `flatpak update` sees the new version: dispatch the workflow in the satellite repo with the release tag —
    `gh workflow run publish.yml --repo guilhermefeitosa66/openemux-flatpak -f ref=v<X.Y.Z>` — and confirm it succeeded.
+   Then the macOS beta: the `.dmg` files cannot come out of `make packages` (Docker on Linux), so `.github/workflows/macos.yml` -- dispatched by hand, never triggered any other way -- builds them from the tag on two macOS runners and attaches them to the release, refreshing `SHA256SUMS` to list them:
+   `gh workflow run macos.yml -f release_tag=v<X.Y.Z>` -- confirm the run succeeded (`gh run list --workflow macos.yml --limit 1`, `gh run watch <id>`: both builds and the attach job), then that the release lists `OpenEmux-<X.Y.Z>-macos-arm64.dmg`, `OpenEmux-<X.Y.Z>-macos-x86_64.dmg` and a `SHA256SUMS` naming both (`gh release view v<X.Y.Z> --json assets --jq '.assets[].name'`; `gh release download v<X.Y.Z> -p SHA256SUMS -O - | grep macos`). A failure there does not undo the release: fix it and dispatch again (the attach step replaces, never duplicates).
    Then the AUR's release packages (`openemux`, `openemux-bin`, `openemux-appimage`; see `packaging/README.md`): dispatch `.github/workflows/aur.yml` for the same tag. Publishing needs the `AUR_SSH_PRIVATE_KEY` secret; while it is not set, dispatch a dry run instead, which builds, checks and prints the diff without pushing, so the release never fails over it:
    `if gh secret list | grep -q '^AUR_SSH_PRIVATE_KEY'; then DRY=false; else DRY=true; fi; gh workflow run aur.yml -f tag=v<X.Y.Z> -f dry_run=$DRY` -- and confirm the run succeeded (`gh run list --workflow aur.yml --limit 1`, `gh run watch <id>`).
 9. Merge `main` back into `develop` so the version bump is not stranded on the release branch, and push.

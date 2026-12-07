@@ -122,6 +122,7 @@ class _Window:
         self.capture_active = None
         self._core_repair_running = False
         self.achievements = _Achievements()
+        self.theme_fade = _ImmediateFade()
 
     def t(self, key, **kwargs):
         return key
@@ -154,6 +155,13 @@ class _Window:
             self.calls.append((name, args, kwargs))
 
         return _record
+
+
+class _ImmediateFade:
+    """The window's theme crossfade, applying the change at once."""
+
+    def run(self, change):
+        change()
 
 
 def _group_titles(root):
@@ -198,11 +206,11 @@ class _PreferencesCase(unittest.TestCase):
 
 @needs_display
 class TheDialogOpensOnEverythingItOwnsTests(_PreferencesCase):
-    def test_all_seven_pages_are_built(self):
-        # AI Agents is the seventh (issue 1031).
+    def test_all_eight_pages_are_built(self):
+        # AI Agents (issue 1031), and Accounts for every sign-in.
         self.assertEqual(
             sorted(self.prefs._pages),
-            ["agents", "bios", "cores", "input", "library", "system", "video"],
+            ["accounts", "agents", "bios", "cores", "input", "library", "system", "video"],
         )
 
     def test_a_named_page_can_be_opened_straight_away(self):
@@ -388,6 +396,46 @@ class TheArtworkProviderRowsTests(_PreferencesCase):
         self.assertIs(self.prefs._console_reorderer.autoscroll, self.prefs._library_autoscroll)
         self.assertIs(self.prefs._provider_reorderer.autoscroll, self.prefs._library_autoscroll)
 
+    def _suffix_kinds(self, row):
+        """The row's switch, account button and menu, in the order shown."""
+        kinds = []
+        for widget in _walk(row):
+            if isinstance(widget, Gtk.Switch):
+                kinds.append("switch")
+            elif isinstance(widget, Gtk.MenuButton):
+                kinds.append("menu")
+            elif (
+                isinstance(widget, Gtk.Button)
+                and widget.get_icon_name() == "system-users-symbolic"
+            ):
+                kinds.append("account")
+        return kinds
+
+    def _assert_switches_line_up(self):
+        # Issue 1139: every row ends with switch + menu, so the switches form
+        # one column; ScreenScraper's account button goes before its switch.
+        rows = self.prefs._provider_rows
+        self.assertGreater(len(rows), 1)
+        ids = [p["id"] for p in self.config.get_artwork_providers()]
+        self.assertIn("screenscraper", ids)
+        self.assertEqual(len(ids), len(rows))
+        for provider_id, row in zip(ids, rows):
+            expected = ["switch", "menu"]
+            if provider_id == "screenscraper":
+                expected = ["account"] + expected
+            self.assertEqual(self._suffix_kinds(row), expected, provider_id)
+
+    def test_every_provider_row_ends_with_its_switch_and_menu(self):
+        self._assert_switches_line_up()
+
+    def test_the_switches_still_line_up_after_a_reorder(self):
+        ids = [p["id"] for p in self.config.get_artwork_providers()]
+        self.prefs._apply_provider_order(list(reversed(ids)), ids[-1])
+        self.assertEqual(
+            [p["id"] for p in self.config.get_artwork_providers()], list(reversed(ids))
+        )
+        self._assert_switches_line_up()
+
     def test_disabling_a_provider_is_stored(self):
         provider_id = self.config.get_artwork_providers()[0]["id"]
         self.prefs._set_provider_enabled(provider_id, False)
@@ -425,12 +473,17 @@ class TheScreenScraperAccountTests(_PreferencesCase):
         self.assertEqual(settings["screenscraper_devid"], "devid")
         self.assertEqual(settings["screenscraper_devpassword"], "devpass")
 
-    def test_the_account_rows_go_away_when_the_provider_is_off(self):
+    def test_the_account_rows_stay_when_the_provider_is_off_and_a_row_says_so(self):
         self._set_screenscraper(False)
-        self.assertFalse(self.prefs._ss_user_row.get_visible())
-        self.assertFalse(self.prefs._ss_advanced_row.get_visible())
-        self.assertFalse(self.prefs._ss_hint_row.get_visible())
-        self.assertFalse(self.prefs._ss_embedded_hint_row.get_visible())
+        self.assertTrue(self.prefs._ss_user_row.get_visible())
+        self.assertTrue(self.prefs._ss_advanced_row.get_visible())
+        self.assertTrue(self.prefs._ss_off_row.get_visible())
+        self._set_screenscraper(True)
+        self.assertFalse(self.prefs._ss_off_row.get_visible())
+
+    def test_switching_the_provider_off_on_the_library_page_reaches_the_accounts_page(self):
+        self.prefs._set_provider_enabled("screenscraper", False)
+        self.assertTrue(self.prefs._ss_off_row.get_visible())
 
     def test_a_build_with_no_embedded_credential_asks_for_one(self):
         self.prefs._ss_embedded = False
@@ -443,6 +496,137 @@ class TheScreenScraperAccountTests(_PreferencesCase):
         self._set_screenscraper(True)
         self.assertFalse(self.prefs._ss_hint_row.get_visible())
         self.assertTrue(self.prefs._ss_embedded_hint_row.get_visible())
+
+
+@needs_display
+class TheAccountsPageTests(_PreferencesCase):
+    def test_it_holds_screenscraper_then_retroachievements(self):
+        self.assertEqual(
+            _group_titles(self.prefs._pages["accounts"]),
+            ["prefs.group.screenscraper", "prefs.group.achievements"],
+        )
+
+    def test_no_other_page_holds_an_account(self):
+        for name, page in self.prefs._pages.items():
+            if name == "accounts":
+                continue
+            titles = _group_titles(page)
+            self.assertNotIn("prefs.group.screenscraper", titles, name)
+            self.assertNotIn("prefs.group.achievements", titles, name)
+
+    def test_the_system_page_ends_with_troubleshooting(self):
+        self.assertEqual(
+            _group_titles(self.prefs._pages["system"])[-1], "prefs.group.troubleshooting"
+        )
+
+    def test_the_focus_row_is_the_username_signed_out_and_the_key_signed_in(self):
+        self.assertIs(self.prefs._achievements_focus_row, self.prefs._cheevos_user_row)
+        self.config.achievements.set_account("player1", "token")
+        self.prefs._refresh_achievements()
+        self.assertIs(self.prefs._achievements_focus_row, self.prefs._cheevos_key_row)
+        self.assertIsNotNone(self.prefs._cheevos_hardcore_row)
+
+
+@needs_display
+class TheLibraryPageLayoutTests(_PreferencesCase):
+    def test_the_groups_in_order(self):
+        self.assertEqual(
+            _group_titles(self.prefs._pages["library"]),
+            [
+                "prefs.group.roms_folder",
+                "prefs.group.games",
+                "prefs.group.console_order",
+                "prefs.group.artwork",
+                "prefs.group.maintenance",
+                "prefs.group.share",
+            ],
+        )
+
+    def test_view_mode_and_sort_order_sit_in_the_games_group(self):
+        games = self.prefs._click_opens_details_row.get_ancestor(Adw.PreferencesGroup)
+        self.assertIs(self.prefs._view_mode_combo.get_ancestor(Adw.PreferencesGroup), games)
+        self.assertIs(self.prefs._sort_combo.get_ancestor(Adw.PreferencesGroup), games)
+
+    def test_sync_covers_heads_the_artwork_group_and_stays_first(self):
+        group = self.prefs._providers_group
+        self.assertIs(self.prefs._sync_covers_row.get_ancestor(Adw.PreferencesGroup), group)
+        # A reorder rebuilds the provider rows; the sync row stays above them.
+        order = [entry["id"] for entry in self.config.get_artwork_providers()]
+        self.prefs._apply_provider_order(list(reversed(order)), order[-1])
+        rows = [row for row in _walk(group) if isinstance(row, Adw.ActionRow)]
+        self.assertIs(rows[0], self.prefs._sync_covers_row)
+
+    def test_sync_covers_opens_the_sync_dialog(self):
+        self.prefs._sync_covers_row.emit("activated")
+        self.assertEqual(len(self.called("_show_sync_covers_dialog")), 1)
+
+
+@needs_display
+class PlacesTests(_PreferencesCase):
+    def setUp(self):
+        super().setUp()
+        self.focused = []
+        patcher = mock.patch.object(Gtk.Widget, "grab_focus", lambda w: self.focused.append(w))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _drain(self):
+        context = GLib.MainContext.default()
+        while context.pending():
+            context.iteration(False)
+
+    def test_each_place_opens_its_page_and_focuses_its_row(self):
+        expected = {
+            "artwork": ("library", lambda: self.prefs._sync_covers_row),
+            "screenscraper": ("accounts", lambda: self.prefs._ss_user_row),
+            "achievements": ("accounts", lambda: self.prefs._cheevos_user_row),
+        }
+        for place, (page, row) in expected.items():
+            self.focused.clear()
+            self.prefs.show_place(place)
+            self._drain()
+            self.assertIs(self.prefs.get_visible_page(), self.prefs._pages[page], place)
+            self.assertIn(row(), self.focused, place)
+
+    def test_hardcore_focuses_the_switch_once_signed_in(self):
+        self.config.achievements.set_account("player1", "token")
+        self.prefs._refresh_achievements()
+        self.prefs.show_place("hardcore")
+        self._drain()
+        self.assertIn(self.prefs._cheevos_hardcore_row, self.focused)
+
+    def test_a_place_whose_row_is_not_there_only_opens_the_page(self):
+        # Signed out, there is no hardcore switch to focus.
+        self.prefs.show_place("hardcore")
+        self._drain()
+        self.assertIs(self.prefs.get_visible_page(), self.prefs._pages["accounts"])
+        self.assertEqual(self.focused, [])
+
+    def test_an_unknown_place_leaves_the_dialog_as_it_is(self):
+        before = self.prefs.get_visible_page()
+        self.prefs.show_place("nowhere")
+        self.assertIs(self.prefs.get_visible_page(), before)
+
+    def test_the_off_row_leads_to_the_provider_switch(self):
+        self.prefs._ss_off_row.emit("activated")
+        self._drain()
+        self.assertIs(self.prefs.get_visible_page(), self.prefs._pages["library"])
+        self.assertIn(self.prefs._sync_covers_row, self.focused)
+
+    def test_the_screenscraper_provider_row_leads_to_its_account(self):
+        buttons = [
+            widget
+            for row in self.prefs._provider_rows
+            for widget in _walk(row)
+            if isinstance(widget, Gtk.Button)
+            and widget.get_icon_name() == "system-users-symbolic"
+        ]
+        self.assertEqual(len(buttons), 1)
+        self.assertEqual(buttons[0].get_tooltip_text(), "prefs.screenscraper.account_button")
+        buttons[0].emit("clicked")
+        self._drain()
+        self.assertIs(self.prefs.get_visible_page(), self.prefs._pages["accounts"])
+        self.assertIn(self.prefs._ss_user_row, self.focused)
 
 
 @needs_display
@@ -1999,7 +2183,6 @@ class TheVideoSubpagesTests(_PreferencesCase):
         self.assertEqual(
             _group_titles(self.prefs._pages["video"]),
             [
-                "prefs.group.appearance",
                 "prefs.group.launch_mode",
                 "prefs.group.game_bar",
                 "prefs.group.per_console",
@@ -2223,12 +2406,12 @@ class TheCoreOptionRowsTests(_PreferencesCase):
         patcher = mock.patch.object(
             prefs_module.core_options,
             "options_for_core",
-            lambda filename: [self.option] if filename else [],
+            lambda filename, console: [self.option] if filename else [],
         )
         patcher.start()
         self.addCleanup(patcher.stop)
         label_patch = mock.patch.object(
-            prefs_module.core_options, "value_label", lambda value: f"label:{value}"
+            prefs_module.core_options, "value_label", lambda value, *_: f"label:{value}"
         )
         label_patch.start()
         self.addCleanup(label_patch.stop)
@@ -2264,6 +2447,52 @@ class TheCoreOptionRowsTests(_PreferencesCase):
         )
         self.prefs._refresh_core_options()
         self.assertEqual(self.prefs._core_options_rows[0].get_selected(), 0)
+
+
+@needs_display
+class TheGameBoyColorsRowTests(_PreferencesCase):
+    """Issue #1134: "Colors" under Game Boy with Gambatte, and nowhere else."""
+
+    def _rows_for(self, console_id):
+        return [row for row in self.prefs._core_options_rows if row._core_option[0] == console_id]
+
+    def _labels(self, row):
+        model = row.get_model()
+        return [model.get_string(i) for i in range(model.get_n_items())]
+
+    def test_game_boy_with_gambatte_gets_a_translated_colors_row(self):
+        self.config.set_console_core_override("GB", "gambatte_libretro.so")
+        self.prefs._refresh_core_options()
+        [row] = self._rows_for("GB")
+        self.assertEqual(row.get_title(), self.prefs.t("core_options.gb_colors"))
+        self.assertEqual(self._labels(row), [
+            self.prefs.t("core_options.gb_colors.off"),
+            self.prefs.t("core_options.gb_colors.auto"),
+            self.prefs.t("core_options.gb_colors.gbc"),
+            self.prefs.t("core_options.gb_colors.sgb"),
+        ])
+        self.assertEqual(row.get_selected(), 0)
+        self.assertTrue(self.prefs._core_options_group.get_visible())
+
+    def test_picking_a_color_stores_it_for_game_boy(self):
+        self.config.set_console_core_override("GB", "gambatte_libretro.so")
+        self.prefs._refresh_core_options()
+        [row] = self._rows_for("GB")
+        row.set_selected(2)
+        self.assertEqual(
+            self.config.core_options.get_for_console("GB", "gambatte_libretro.so"),
+            {"gambatte_gb_colorization": "GBC"},
+        )
+
+    def test_game_boy_color_with_gambatte_has_no_colors_row(self):
+        self.config.set_console_core_override("GBC", "gambatte_libretro.so")
+        self.prefs._refresh_core_options()
+        self.assertEqual(self._rows_for("GBC"), [])
+
+    def test_game_boy_with_mgba_has_no_colors_row(self):
+        self.config.set_console_core_override("GB", "mgba_libretro.so")
+        self.prefs._refresh_core_options()
+        self.assertEqual(self._rows_for("GB"), [])
 
 
 @needs_display
@@ -2313,6 +2542,64 @@ class TheSystemPageTests(_PreferencesCase):
         row.get_selected.return_value = 99
         self.prefs._on_theme_changed(row)
         self.assertEqual(self.config.get_ui_settings()["theme"], before)
+
+    def test_the_background_picture_switch_is_stored_and_applied(self):
+        self.assertTrue(self.prefs._background_picture_row.get_active())
+        self.assertTrue(self.prefs._background_strength_row.get_sensitive())
+        with mock.patch("openemux.ui.theming.set_background_picture") as applied:
+            self.prefs._background_picture_row.set_active(False)
+        applied.assert_called_once_with(False, 100)
+        self.assertFalse(self.config.get_ui_settings()["background_picture"])
+        self.assertFalse(self.prefs._background_strength_row.get_sensitive())
+        prefs = _built_preferences(self.win)
+        self.assertFalse(prefs._background_picture_row.get_active())
+        self.assertFalse(prefs._background_strength_row.get_sensitive())
+
+    def test_the_wheel_over_the_strength_slider_scrolls_the_page_instead(self):
+        scale = self.prefs._background_strength_scale
+        self.prefs.present()
+        scrolled = scale.get_ancestor(Gtk.ScrolledWindow)
+        self.assertIsNotNone(scrolled)
+        adjustment = scrolled.get_vadjustment()
+        adjustment.set_upper(10000)
+        adjustment.set_page_size(100)
+        adjustment.set_value(0)
+        wheel = mock.Mock()
+        wheel.get_unit.return_value = Gdk.ScrollUnit.WHEEL
+        self.assertTrue(self.prefs._scroll_page_not_strength(wheel, 0, 2))
+        moved = adjustment.get_value()
+        self.assertGreaterEqual(moved, 96)
+        touchpad = mock.Mock()
+        touchpad.get_unit.return_value = Gdk.ScrollUnit.SURFACE
+        self.prefs._scroll_page_not_strength(touchpad, 0, 10)
+        self.assertEqual(adjustment.get_value(), moved + 10)
+        self.assertEqual(scale.get_value(), 100)  # the slider never moved
+        old_gtk = mock.Mock(spec=[])  # no get_unit before GTK 4.8: a notch
+        self.prefs._scroll_page_not_strength(old_gtk, 0, 1)
+        self.assertGreaterEqual(adjustment.get_value(), moved + 10 + 48)
+        with mock.patch.object(scale, "get_ancestor", return_value=None):
+            self.assertTrue(self.prefs._scroll_page_not_strength(wheel, 0, 1))
+
+    def test_the_strength_slider_applies_once_it_rests(self):
+        scale = self.prefs._background_strength_scale
+        self.assertEqual(scale.get_value(), 100)
+        timeouts = []
+        removed = []
+        with mock.patch("openemux.ui.preferences.GLib.timeout_add",
+                        lambda delay, fn: timeouts.append((delay, fn)) or len(timeouts)), \
+             mock.patch("openemux.ui.preferences.GLib.source_remove", removed.append), \
+             mock.patch("openemux.ui.theming.set_background_picture") as applied:
+            scale.set_value(70)
+            scale.set_value(40)
+            self.assertEqual(removed, [1])
+            applied.assert_not_called()
+            delay, fn = timeouts[-1]
+            self.assertEqual(delay, prefs_module.BACKGROUND_STRENGTH_DELAY_MS)
+            self.assertFalse(fn())
+        applied.assert_called_once_with(True, 40)
+        self.assertEqual(self.config.get_ui_settings()["background_strength"], 40)
+        self.assertEqual(self.prefs._format_strength(scale, 39.6), "40%")
+        self.assertEqual(_built_preferences(self.win)._background_strength_scale.get_value(), 40)
 
     def test_turning_the_tips_off_is_stored_and_applied(self):
         self.prefs._tips_row.set_active(False)

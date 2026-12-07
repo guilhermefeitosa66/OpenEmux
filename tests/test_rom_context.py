@@ -210,17 +210,21 @@ class WhichSubmenusAppearTests(unittest.TestCase):
         self.assertEqual(entries[-1][0], "share.menu.single")
 
     def test_play_together_follows_start_fresh_where_it_is_offered(self):
-        # Issue 1075: only on the consoles that can be played together.
+        # Issue 1075: only on the consoles that can be played together;
+        # issue 1105: a submenu, to host the game or to join from it.
         window = _Window(auto_state=True, play_together=True)
         entries = RomContextMenuServices(window).build_submenus(ROM)
-        labels = [entry[0] for entry in entries if isinstance(entry, tuple)]
-        self.assertEqual(labels[:2], ["context.start_fresh", "netplay.menu.play_together"])
-        row = [e for e in entries if isinstance(e, tuple) and e[0] == "netplay.menu.play_together"][0]
-        self.assertEqual(row[2], "system-users-symbolic")
-        row[1]()
-        self.assertEqual(window.calls, [("play_together", (ROM,), {})])
+        labels = [getattr(e, "label", None) or e[0] for e in entries if e is not SEPARATOR]
+        start = labels.index("context.start_fresh")
+        self.assertEqual(labels[start + 1], "netplay.menu.play_together")
+        menu = [e for e in entries if isinstance(e, Submenu) and e.label == "netplay.menu.play_together"][0]
+        self.assertEqual((menu.label, menu.icon_name), ("netplay.menu.play_together", "system-users-symbolic"))
+        self.assertEqual([e[0] for e in menu.entries], ["netplay.menu.host", "netplay.menu.join_game"])
+        menu.entries[0][1]()
+        menu.entries[1][1]()
+        self.assertEqual(window.calls, [("play_together", (ROM,), {}), ("join_game", (ROM,), {})])
         plain = RomContextMenuServices(_Window(auto_state=True)).build_submenus(ROM)
-        self.assertNotIn("netplay.menu.play_together", [e[0] for e in plain if isinstance(e, tuple)])
+        self.assertNotIn("netplay.menu.play_together", [getattr(e, "label", None) for e in plain])
 
     def test_share_offers_the_game_or_the_selection_it_belongs_to(self):
         other = {**ROM, "path": "/roms/SFC/Other.sfc"}
@@ -354,10 +358,32 @@ class ShaderSubmenuTests(unittest.TestCase):
         self.assertFalse(catalog.show_all_asked)
 
 
-class CartridgeColorLeftTheMenuTests(unittest.TestCase):
-    """Issue 1082: the shell color lives in the details' Artwork tab."""
+class CartridgeColorSubmenuTests(unittest.TestCase):
+    """Back in the menu (issue 1087) after issue 1082 took it out."""
 
-    def test_no_color_submenu_even_on_a_shelf_of_colored_shells(self):
+    def _services(self, window):
+        return RomContextMenuServices(window)
+
+    def test_it_is_absent_outside_cartridge_view(self):
+        services = RomContextMenuServices(_Window(view_mode="cover"))
+        self.assertIsNone(_by_title(services.build_submenus(ROM), "context.cartridge_color"))
+
+    def test_it_is_absent_for_a_rom_with_no_console(self):
+        services = RomContextMenuServices(_Window(view_mode="cartridge"))
+        rom = {"path": "/roms/x.bin", "name": "x"}
+        self.assertIsNone(services._cartridge_color_submenu(rom))
+
+    def test_it_is_absent_when_the_console_has_fewer_than_two_shells(self):
+        # A menu with one choice is noise.
+        from unittest.mock import patch
+
+        from openemux.core import cartridge_render
+
+        services = RomContextMenuServices(_Window(view_mode="cartridge"))
+        with patch.object(cartridge_render, "frame_colors_for", return_value=["default"]):
+            self.assertIsNone(_by_title(services.build_submenus(ROM), "context.cartridge_color"))
+
+    def test_the_default_shell_is_checked_while_there_is_no_override(self):
         from unittest.mock import patch
 
         from openemux.core import cartridge_colors, cartridge_render
@@ -366,9 +392,137 @@ class CartridgeColorLeftTheMenuTests(unittest.TestCase):
         with patch.object(
             cartridge_render,
             "frame_colors_for",
-            return_value=[cartridge_colors.DEFAULT_COLOR_ID, "black"],
-        ):
-            self.assertIsNone(_by_title(services.build_submenus(ROM), "context.cartridge_color"))
+            return_value=[cartridge_colors.DEFAULT_COLOR_ID, "black", "red"],
+        ), patch.object(cartridge_render, "supports_custom_color", return_value=False):
+            submenu = _by_title(services.build_submenus(ROM), "context.cartridge_color")
+        self.assertEqual(_checked(submenu), ["cartridge_color.default"])
+        # Every named color carries its swatch.
+        rows = [entry for entry in submenu.entries if entry is not SEPARATOR]
+        self.assertEqual([row[3] for row in rows[1:]], ["#26262A", "#B23A34"])
+
+
+class CustomCartridgeColorEntriesTests(unittest.TestCase):
+    """Any shell color (issue 983): the game's own, then the picker."""
+
+    def _submenu(self, override=None, supported=True, saved=(), selected=(), colors=None):
+        from unittest.mock import patch
+
+        from openemux.core import cartridge_colors, cartridge_render
+
+        overrides = override if isinstance(override, dict) else (
+            {ROM["path"]: override} if override else {}
+        )
+        window = _Window(
+            view_mode="cartridge",
+            selected=list(selected),
+            config=_Config(rom_color=overrides, saved_colors=saved),
+        )
+        services = RomContextMenuServices(window)
+        title = "context.cartridge_color"
+        if len(selected) > 1:
+            title = "context.cartridge_color.many(count)"
+        with patch.object(
+            cartridge_render,
+            "frame_colors_for",
+            return_value=colors or [cartridge_colors.DEFAULT_COLOR_ID, "black"],
+        ), patch.object(cartridge_render, "supports_custom_color", return_value=supported):
+            return window, _by_title(services.build_submenus(ROM), title)
+
+    def test_the_picker_closes_the_menu(self):
+        window, submenu = self._submenu()
+        last = submenu.entries[-1]
+        self.assertEqual(last[0], "cartridge_color.pick")
+        self.assertIs(submenu.entries[-2], SEPARATOR)
+        self.assertEqual(_checked(submenu), ["cartridge_color.default"])
+        last[1]()
+        self.assertEqual(
+            window.calls, [("open_cartridge_color_dialog", (ROM,), {"targets": [ROM]})]
+        )
+
+    def test_a_custom_color_is_listed_checked_with_its_swatch(self):
+        window, submenu = self._submenu(override="#d23c2a")
+        row = submenu.entries[-2]
+        self.assertEqual(row[0], "cartridge_color.custom_hex(hex)")
+        self.assertEqual(row[3], "#d23c2a")
+        self.assertEqual(_checked(submenu), ["cartridge_color.custom_hex(hex)"])
+        row[1]()
+        self.assertEqual(window.calls, [("set_rom_cartridge_color", (ROM, "#d23c2a"), {})])
+
+    def test_the_default_row_clears_the_override(self):
+        window, submenu = self._submenu(override="black")
+        submenu.entries[0][1]()
+        self.assertEqual(window.calls, [("set_rom_cartridge_color", (ROM, None), {})])
+
+    def test_saved_colors_follow_the_game_s_own(self):
+        window, submenu = self._submenu(override="#d23c2a", saved=["#111111", "#222222"])
+        rows = submenu.entries[-4:-1]
+        self.assertEqual([row[3] for row in rows], ["#d23c2a", "#111111", "#222222"])
+        self.assertEqual([row[2] for row in rows], ["emblem-ok-symbolic", None, None])
+        rows[2][1]()
+        self.assertEqual(window.calls, [("set_rom_cartridge_color", (ROM, "#222222"), {})])
+
+    def test_a_saved_game_color_is_listed_once(self):
+        _window, submenu = self._submenu(override="#222222", saved=["#111111", "#222222"])
+        rows = submenu.entries[-3:-1]
+        self.assertEqual([row[3] for row in rows], ["#111111", "#222222"])
+
+    def test_no_picker_where_no_custom_shell_can_be_made(self):
+        _window, submenu = self._submenu(supported=False, saved=["#111111"])
+        labels = [entry[0] for entry in submenu.entries if entry is not SEPARATOR]
+        self.assertNotIn("cartridge_color.pick", labels)
+        self.assertNotIn("cartridge_color.custom_hex(hex)", labels)
+        self.assertIsNot(submenu.entries[-1], SEPARATOR)
+
+    def test_the_game_s_custom_color_is_listed_even_without_the_picker(self):
+        _window, submenu = self._submenu(override="#d23c2a", supported=False, saved=["#111111"])
+        self.assertEqual(submenu.entries[-1][0], "cartridge_color.custom_hex(hex)")
+        self.assertEqual(submenu.entries[-1][3], "#d23c2a")
+        self.assertEqual(_checked(submenu), ["cartridge_color.custom_hex(hex)"])
+
+    def test_an_id_outside_the_table_is_title_cased(self):
+        from openemux.core import cartridge_colors
+
+        _window, submenu = self._submenu(
+            colors=[cartridge_colors.DEFAULT_COLOR_ID, "black", "sea-foam"], supported=False
+        )
+        self.assertIn("Sea Foam", _labels(submenu))
+
+
+class CartridgeColorOnASelectionTests(unittest.TestCase):
+    """One color for every selected game (issue 1087)."""
+
+    OTHER = {"console": "SFC", "path": "/roms/SFC/Other.sfc", "name": "Other"}
+
+    def _submenu(self, overrides, **kwargs):
+        return CustomCartridgeColorEntriesTests._submenu(
+            self, override=overrides, selected=[ROM, self.OTHER], **kwargs
+        )
+
+    def test_the_title_counts_the_games_and_a_pick_colors_them_all(self):
+        window, submenu = self._submenu({})
+        black = next(e for e in submenu.entries if e is not SEPARATOR and e[0] == "cartridge_color.black")
+        black[1]()
+        self.assertEqual(
+            window.calls, [("set_rom_cartridge_colors", ([ROM, self.OTHER], "black"), {})]
+        )
+
+    def test_a_color_they_all_wear_is_checked(self):
+        _window, submenu = self._submenu({ROM["path"]: "black", self.OTHER["path"]: "black"})
+        self.assertEqual(_checked(submenu), ["cartridge_color.black"])
+
+    def test_different_colors_check_nothing(self):
+        _window, submenu = self._submenu({ROM["path"]: "black", self.OTHER["path"]: "#d23c2a"})
+        self.assertEqual(_checked(submenu), [])
+        # Mixed: no game's own custom color is singled out.
+        self.assertNotIn("#d23c2a", [e[3] for e in submenu.entries if e is not SEPARATOR])
+
+    def test_the_picker_gets_the_whole_selection(self):
+        window, submenu = self._submenu({})
+        submenu.entries[-1][1]()
+        self.assertEqual(
+            window.calls,
+            [("open_cartridge_color_dialog", (ROM,), {"targets": [ROM, self.OTHER]})],
+        )
 
 
 class CollectionEntriesTests(unittest.TestCase):

@@ -48,6 +48,10 @@ install -Dm755 "$ROOT_DIR/packaging/common/openemux-launcher.sh" "$DESTDIR/usr/b
 install -Dm755 "$ROOT_DIR/packaging/common/openemux-mcp-launcher.sh" "$DESTDIR/usr/bin/openemux-mcp"
 install -Dm644 "$ROOT_DIR/packaging/common/openemux.desktop" \
   "$DESTDIR/usr/share/applications/$APP_ID.desktop"
+# The ROM extensions shared-mime-info has no glob for, so "Open With" offers
+# OpenEmux for those too (src/openemux/core/file_types.py).
+install -Dm644 "$ROOT_DIR/packaging/common/$APP_ID.xml" \
+  "$DESTDIR/usr/share/mime/packages/$APP_ID.xml"
 
 # AppStream metainfo. Without it GNOME Software and KDE Discover know the app
 # only as a bare desktop entry -- no summary, no screenshots, no release notes
@@ -72,7 +76,9 @@ install -Dm644 "$ROOT_DIR/packaging/common/$APP_ID.metainfo.xml" \
 # Exec to the bundle path and leaves TryExec alone -- so the integrated entry
 # named a binary that does not exist and was silently hidden from the menu
 # (issue #256).
-sed -i 's|^Exec=.*|Exec=/usr/bin/openemux|' \
+# Only the program is rewritten: the %U after it is how a file manager hands
+# OpenEmux the ROM that was double-clicked.
+sed -i 's|^Exec=[^ ]*|Exec=/usr/bin/openemux|' \
   "$DESTDIR/usr/share/applications/$APP_ID.desktop"
 grep -q '^TryExec=' "$DESTDIR/usr/share/applications/$APP_ID.desktop" ||
   sed -i '/^Exec=/a TryExec=/usr/bin/openemux' \

@@ -36,7 +36,10 @@ from openemux.ui.scopes import (
     ALL_CONSOLES_ID,
     FAVORITES_ID,
     RECENT_ID,
+    SAVE_STATES_ID,
+    SCREENSHOTS_ID,
     collection_slug,
+    is_capture_scope,
     is_collection_scope,
     sidebar_row_ids,
 )
@@ -168,6 +171,10 @@ class ConsoleSidebar:
             return t("sidebar.favorites")
         if console_id == RECENT_ID:
             return t("sidebar.recent")
+        if console_id == SAVE_STATES_ID:
+            return t("sidebar.states")
+        if console_id == SCREENSHOTS_ID:
+            return t("sidebar.screenshots")
         if is_collection_scope(console_id):
             slug = collection_slug(console_id)
             return self.win.collection_manager.get_name(slug) or slug
@@ -178,7 +185,7 @@ class ConsoleSidebar:
 
     def tooltip_for(self, console_id):
         """The row's tooltip: the console's folder id, where it went."""
-        if console_id in VIRTUAL_VIEWS or is_collection_scope(console_id):
+        if console_id in VIRTUAL_VIEWS or is_collection_scope(console_id) or is_capture_scope(console_id):
             return None
         return self.win.t("sidebar.console.tooltip", id=console_id)
 
@@ -188,7 +195,12 @@ class ConsoleSidebar:
 
         slugs = [c["slug"] for c in self.win.collection_manager.list_collections()]
         for row_id in sidebar_row_ids(
-            consoles, slugs, self._wants_favorites_row(), self._wants_recent_row()
+            consoles,
+            slugs,
+            self._wants_favorites_row(),
+            self._wants_recent_row(),
+            has_states=self._wants_capture_row(SAVE_STATES_ID),
+            has_screenshots=self._wants_capture_row(SCREENSHOTS_ID),
         ):
             self._append_row(row_id)
 
@@ -213,6 +225,41 @@ class ConsoleSidebar:
         if self.win.play_history.has_history():
             return True
         return self.win.current_console == RECENT_ID
+
+    def _wants_capture_row(self, scope):
+        """Whether a capture row belongs in the list (issue 1133).
+
+        Once there is a save state (or a screenshot); and while the user
+        stands on the page, as with Favorites.
+        """
+        if self.win.current_console == scope:
+            return True
+        return self.win.has_captures(scope)
+
+    def sync_capture_rows(self):
+        """Insert or remove the "Save States" and "Screenshots" rows (issue 1133).
+
+        They sit after All, Recently played and Favorites, in that order.
+        """
+        if self.find_row(ALL_CONSOLES_ID) is None:
+            # An empty library has no rows at all.
+            return
+        for scope in (SAVE_STATES_ID, SCREENSHOTS_ID):
+            wanted = self._wants_capture_row(scope)
+            row = self.find_row(scope)
+            if wanted == (row is not None):
+                continue
+            if not wanted:
+                self.list_box.remove(row)
+                continue
+            before = (ALL_CONSOLES_ID, RECENT_ID, FAVORITES_ID, SAVE_STATES_ID)
+            position = 0
+            while True:
+                child = self.list_box.get_row_at_index(position)
+                if child is None or getattr(child, "id", None) not in before:
+                    break
+                position += 1
+            self._append_row(scope, position=position)
 
     def sync_recent_row(self):
         """Insert or remove just the "Recently played" row, keeping the selection."""
@@ -334,7 +381,7 @@ class ConsoleSidebar:
     # not part of the hardware arrangement.
     #
     # The payload is the console id as a string. The window already accepts
-    # dropped *files* on the content stack and on the artwork manager; a
+    # dropped *files* on the content stack and on the Artwork tab's previews; a
     # string target matches neither, so the two cannot swallow each other.
 
     def _is_console_row(self, console_id):
@@ -525,6 +572,9 @@ class ConsoleSidebar:
         if is_collection_scope(console_id):
             self._show_collection_menu(row, console_id, x, y)
             return
+        if is_capture_scope(console_id):
+            self._show_capture_menu(row, console_id, x, y)
+            return
 
         t = self.win.t
         self._menu_console = console_id
@@ -586,6 +636,20 @@ class ConsoleSidebar:
                 (t("sidebar.move_down"), "sidebar.move-down", "go-down-symbolic")
             )
         return entries
+
+    def _show_capture_menu(self, row, scope, x, y):
+        """A capture row's one action: its folder (issue 1133)."""
+        page = self.win.capture_pages[scope]
+        self._present(
+            build_context_popover([
+                (
+                    self.win.t("context.open_folder"),
+                    (lambda root=page.root(): self.win._open_path_in_file_manager(root)),
+                    "folder-open-symbolic",
+                ),
+            ]),
+            row, x, y,
+        )
 
     def _show_collection_menu(self, row, scope, x, y):
         t = self.win.t
