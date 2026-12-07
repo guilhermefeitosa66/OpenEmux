@@ -308,6 +308,17 @@ def _prune_empty_dirs(folder):
             continue
 
 
+def _prune_parents(path, stop):
+    """Remove the directories above ``path`` left empty, up to ``stop`` (kept)."""
+    parent = path.parent
+    while parent != stop and stop in parent.parents:
+        try:
+            parent.rmdir()
+        except OSError:
+            return
+        parent = parent.parent
+
+
 def _rename_whole(src, dst, case_only):
     if case_only:
         temporary = src.with_name(src.name + _TEMP_SUFFIX)
@@ -416,6 +427,7 @@ def undo_folder_move(journal_dir, journal):
         for relative in journal["moves"]:
             if os.path.lexists(dst / relative):
                 _move_file(dst / relative, src / relative)
+                _prune_parents(dst / relative, dst)
         for relative in journal["duplicates"]:
             # Its twin stays in the target: the dropped copy comes back.
             target = src / relative
