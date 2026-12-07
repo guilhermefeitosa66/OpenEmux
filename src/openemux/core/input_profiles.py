@@ -229,17 +229,18 @@ def apply_v6_keyboard_defaults(bindings, defaults):
     for action, replaceable in V6_KEYBOARD_DEFAULTS.items():
         new_value = defaults.get(action, "")
         current = str(updated.get(action, "")).strip().lower()
-        if current not in replaceable:
-            continue
-        taken = {
-            str(value).strip().lower()
-            for other, value in updated.items()
-            if other != action and value is not None
-        }
-        if new_value in taken:
+        if current not in replaceable or _held_by_another(updated, action, new_value):
             continue
         updated[action] = new_value
     return updated
+
+
+def _held_by_another(bindings, action, key):
+    """Whether a keyboard action other than ``action`` is bound to ``key``."""
+    return any(
+        other != action and value is not None and str(value).strip().lower() == key
+        for other, value in bindings.items()
+    )
 
 
 def apply_v5_keyboard_defaults(bindings, defaults):
@@ -268,7 +269,10 @@ def apply_v4_keyboard_defaults(bindings, defaults):
         if not new_value:
             continue
         current = str(updated.get(action, "")).strip().lower()
-        if current in replaceable:
+        # Reset's default is F10 since issue 1106, and a pre-4 profile may
+        # have put F10 on something else: no modifier on a keyboard, so one
+        # key would fire both.
+        if current in replaceable and not _held_by_another(updated, action, new_value):
             updated[action] = new_value
     for action, superseded in V4_KEYBOARD_CLEARED.items():
         current = str(updated.get(action, "")).strip().lower()

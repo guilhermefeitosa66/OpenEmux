@@ -367,6 +367,16 @@ class V4KeyboardDefaultsMigrationTests(unittest.TestCase):
                 profile["devices"]["keyboard"]["bindings"]["audio_mute"], "m"
             )
 
+    def test_an_empty_reset_skips_f10_when_another_action_holds_it(self):
+        # No modifier on a keyboard: both would fire on one key (issue 1106).
+        with TemporaryDirectory() as tmp_dir:
+            profile, _path = self._load(
+                tmp_dir, self._v3_profile({"audio_mute": "F10", "reset_game": ""})
+            )
+            bindings = profile["devices"]["keyboard"]["bindings"]
+            self.assertEqual(bindings["audio_mute"], "f10")
+            self.assertEqual(bindings["reset_game"], "")
+
     def test_a_deliberate_binding_is_left_alone(self):
         with TemporaryDirectory() as tmp_dir:
             profile, _path = self._load(
@@ -588,7 +598,11 @@ class V6KeyboardDefaultsMigrationTests(unittest.TestCase):
         with TemporaryDirectory() as tmp_dir:
             profile, _path = self._load(tmp_dir, self._v5_profile({"reset_game": "r"}))
             pad = profile["devices"]["gamepad_p1"]["bindings"]
-            self.assertNotEqual(pad.get("reset_game", ""), "f10")
+            # Exactly what the same pad gets with the v6 step already behind it.
+            at_v6 = self._v5_profile({"reset_game": "r"})
+            at_v6["version"] = 6
+            unchanged, _path = self._load(tmp_dir, at_v6)
+            self.assertEqual(pad, unchanged["devices"]["gamepad_p1"]["bindings"])
 
     def test_choosing_r_again_sticks(self):
         with TemporaryDirectory() as tmp_dir:
