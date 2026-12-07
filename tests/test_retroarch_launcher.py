@@ -1735,6 +1735,30 @@ class TheInheritedCoreOptionsTests(_ResolutionCase):
                 self.launcher._inherited_core_options("mednafen_psx_hw_libretro.so"), {}
             )
 
+    def test_a_per_game_override_is_never_taken_as_the_base(self):
+        # Gambatte/Alleyway.opt sorts before Gambatte/Gambatte.opt; with
+        # global_core_options on, taking it would give every game its values.
+        config_root = self.base / ".config" / "retroarch" / "config" / "Gambatte"
+        config_root.mkdir(parents=True)
+        (config_root / "Alleyway.opt").write_text(
+            'gambatte_gb_colorization = "SGB"\n', encoding="utf-8"
+        )
+        (config_root / "Gambatte.opt").write_text(
+            'gambatte_gb_colorization = "auto"\n', encoding="utf-8"
+        )
+        with patch.object(Path, "home", classmethod(lambda _cls: self.base)):
+            values = self.launcher._inherited_core_options("gambatte_libretro.so")
+        self.assertEqual(values.get("gambatte_gb_colorization"), "auto")
+
+    def test_only_overrides_and_no_per_core_file_inherits_nothing(self):
+        config_root = self.base / ".config" / "retroarch" / "config" / "Gambatte"
+        config_root.mkdir(parents=True)
+        (config_root / "Alleyway.opt").write_text(
+            'gambatte_gb_colorization = "SGB"\n', encoding="utf-8"
+        )
+        with patch.object(Path, "home", classmethod(lambda _cls: self.base)):
+            self.assertEqual(self.launcher._inherited_core_options("gambatte_libretro.so"), {})
+
     def test_a_config_directory_that_cannot_be_listed_inherits_nothing(self):
         config_root = self.base / ".config" / "retroarch" / "config"
         config_root.mkdir(parents=True)

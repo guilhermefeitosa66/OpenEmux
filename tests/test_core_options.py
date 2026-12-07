@@ -226,10 +226,6 @@ class WhatTheStoreRefusesTests(unittest.TestCase):
             self.assertFalse(store.config_file.exists())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 GAMBATTE = "gambatte_libretro.so"
 COLORS = "gambatte_gb_colorization"
 
@@ -311,3 +307,7 @@ class GameBoyColorsTests(unittest.TestCase):
         for module in (de, en, es, fr, ja, pt_BR, ta, zh_CN):
             for key in keys:
                 self.assertIn(key, module.TRANSLATIONS, f"{module.__name__}: {key}")
+
+
+if __name__ == "__main__":
+    unittest.main()
