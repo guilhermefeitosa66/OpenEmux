@@ -320,6 +320,10 @@ class TheConfigManagerTests(unittest.TestCase):
         self.config.assign_console_folder("Discs", "PS")
         self.assertNotIn("ignored_folders", self.library())
 
+    def test_a_damaged_library_section_reads_as_no_settings(self):
+        self.config.config["library"] = "broken"
+        self.assertEqual(self.config._library_folder_settings(), ({}, {}, []))
+
     def test_assigning_a_console_with_no_folder(self):
         (self.root / "Discs").mkdir()
         self.config.assign_console_folder("Discs", "PS")

@@ -244,6 +244,25 @@ class MoveTests(_Base):
                 apply_folder_move(plan_folder_move(self.root, "SFC", "a", "b"), self.journals)
 
 
+class TheEdgeTests(_Base):
+    def test_a_linked_directory_moves_as_a_link(self):
+        target = self.root.parent / "elsewhere"
+        target.mkdir()
+        (self.root / "a").mkdir()
+        (self.root / "b").mkdir()
+        (self.root / "a" / "discs").symlink_to(target, target_is_directory=True)
+        plan = plan_folder_move(self.root, "SFC", "a", "b")
+        self.assertEqual(plan.moves, ["discs"])
+        apply_folder_move(plan, self.journals)
+        self.assertTrue((self.root / "b" / "discs").is_symlink())
+
+    def test_pruning_leaves_what_is_not_a_plain_empty_folder(self):
+        folder_ops._prune_empty_dirs(self.root / "missing")
+        _touch(self.root / "keep" / "sub" / "x")
+        folder_ops._prune_parents(self.root / "keep" / "sub" / "gone", self.root)
+        self.assertTrue((self.root / "keep" / "sub" / "x").is_file())
+
+
 class JournalTests(_Base):
     def _crash_after_journal(self, plan):
         with mock.patch.object(folder_ops, "_run", side_effect=RuntimeError("crash")):
