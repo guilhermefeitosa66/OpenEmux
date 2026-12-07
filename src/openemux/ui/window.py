@@ -4076,7 +4076,12 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return
         waiting, self._after_rescan = self._after_rescan, []
         for callback in waiting:
-            callback()
+            # One failing step must not drop the rest, nor stop the scan's
+            # done handler (its toasts and banners) that runs this.
+            try:
+                callback()
+            except Exception:
+                logger.exception("after-rescan step failed")
 
     def _queue_rescan(self, console, show_toast):
         """Remember a rescan that could not start, to run when this one ends.

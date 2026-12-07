@@ -376,6 +376,16 @@ class TheBootstrapFlowTests(_ApplicationCase):
         self.app._finish_bootstrap_flow(result, initial_boot=False)
         window.on_bootstrap_finished.assert_called_once_with(result)
 
+    def test_a_rom_opened_during_a_retry_is_handed_over_when_it_ends(self):
+        # do_activate returns early while the retry runs, so the file waits;
+        # the retry ending must deliver it rather than leave it queued.
+        window = mock.Mock()
+        self.app.main_window = window
+        self.app._opened_paths = ["/tmp/a.sfc"]
+        self.app._finish_bootstrap_flow({"success": True}, initial_boot=False)
+        window.open_files.open.assert_called_once_with(["/tmp/a.sfc"], 0)
+        self.assertEqual(self.app._opened_paths, [])
+
 
 @needs_display
 class TheWindowsShellIdentityTests(_ApplicationCase):

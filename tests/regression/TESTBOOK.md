@@ -2953,7 +2953,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `appimage=None`) and About shows the packaged version — not whatever a `~/.local/bin/openemux`
   symlink points at. The packaged desktop entry must not resolve `Exec` through `PATH`.
 - **Check:** `grep '^Exec=' /usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop`
-  prints exactly `Exec=/usr/bin/openemux`; the build scripts assert the same at package time.
+  prints exactly `Exec=/usr/bin/openemux %U` (the `%U` hands opened ROMs to the app); the build
+  scripts assert the same at package time.
 
 ### RT-205 — The AppImage runtime asks the host for no library
 - **Area:** Packaging

@@ -117,7 +117,7 @@ appstreamcli validate --no-net \
 # The packaged entry must point at /usr/bin explicitly: a PATH-relative Exec
 # resolves through ~/.local/bin, where AppImage managers drop shadowing
 # symlinks, and the menu icon then opens a different (often stale) install.
-grep -q '^Exec=/usr/bin/openemux$' \
+grep -q '^Exec=/usr/bin/openemux %U$' \
   "$STAGE/usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop"
 
 # The release history, rendered from the spec's %changelog so a release

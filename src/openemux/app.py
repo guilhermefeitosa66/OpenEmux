@@ -451,6 +451,10 @@ class OpenEmuxApplication(Adw.Application):
 
         if initial_boot:
             self._present_main_window()
+        elif self.main_window:
+            # A ROM opened during a retry started from Preferences waited for
+            # it (do_activate returns early while it runs): hand it over now.
+            self._deliver_opened_files()
 
         if self.main_window and hasattr(self.main_window, "on_bootstrap_finished"):
             self.main_window.on_bootstrap_finished(result)

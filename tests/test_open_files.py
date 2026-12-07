@@ -261,6 +261,15 @@ class RunningAfterTheRescanTests(WindowCase):
         self.win._drain_after_rescan()
         step.assert_called_once()
 
+    def test_a_failing_step_does_not_drop_the_ones_after_it(self):
+        broken = mock.Mock(side_effect=RuntimeError("boom"))
+        after = mock.Mock()
+        self.win._after_rescan = [broken, after]
+        with self.assertLogs("openemux.ui.window", level="ERROR"):
+            self.win._drain_after_rescan()
+        after.assert_called_once()
+        self.assertEqual(self.win._after_rescan, [])
+
 
 if __name__ == "__main__":
     unittest.main()

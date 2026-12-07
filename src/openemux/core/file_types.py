@@ -63,12 +63,14 @@ OWN_GLOBS = (".a52", ".gcm", ".sgx", ".vboy")
 #: The one type the app defines itself, rather than adding a glob to.
 OWN_TYPES = ("application/x-atari-5200-rom",)
 
-#: Old names of renamed types. shared-mime-info 2.2 renamed both; a desktop
-#: still on an older database (Ubuntu 22.04's 2.1) only knows these, so the
-#: desktop entry lists them too.
+#: Older names of renamed or split types. shared-mime-info 2.2 renamed the
+#: SNES type; 2.5 renamed the DS type and split ``.smd`` off the Genesis type.
+#: A desktop on an older database (Ubuntu 22.04's 2.1, 24.04's 2.4) only knows
+#: the older names, so the desktop entry lists them too.
 LEGACY_ALIASES = {
     "application/vnd.nintendo.snes.rom": "application/x-snes-rom",
     "application/vnd.nintendo.nitro.rom": "application/x-nintendo-ds-rom",
+    "application/x-genesis-rom-smd": "application/x-genesis-rom",
 }
 
 #: Single-console extensions deliberately not registered, with the reason.
