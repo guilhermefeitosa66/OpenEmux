@@ -20,6 +20,7 @@ from openemux.core.archives import (
 )
 from openemux.core import library_layout
 from openemux.core.dir_walk import walk_files
+from openemux.core.disc_sheets import is_sheet, same_file_key, sheet_references
 from openemux.core.systems import SYSTEM_IDS, get_supported_extensions
 
 logger = logging.getLogger(__name__)
@@ -82,8 +83,11 @@ def _detect_console_from_archive(path):
         logger.warning("rom_import: unreadable archive %s: %s", path, exc)
         return []
 
+    # A disc game zipped with its sheet: the tracks are the sheet's, so a
+    # ".bin" track must not make the zip a Mega Drive game (issue #1155).
+    sheets = [name for name in names if _is_importable_sheet(Path(name))]
     candidates = []
-    for name in names:
+    for name in sheets or names:
         for system_id in EXTENSION_TO_SYSTEMS.get(Path(name).suffix.lower(), []):
             if system_id not in candidates:
                 candidates.append(system_id)
@@ -95,9 +99,20 @@ def _is_importable(path):
     return suffix in EXTENSION_TO_SYSTEMS or suffix in ARCHIVE_EXTENSIONS
 
 
-def _expand_paths(paths):
-    """Flatten the requested paths into a list of candidate files."""
+def _is_importable_sheet(path):
+    """A sheet that is itself a game file of some console (``.cue``, ...)."""
+    return is_sheet(path) and path.suffix.lower() in EXTENSION_TO_SYSTEMS
+
+
+def _walk_request(paths):
+    """The requested files: ``(importable, other)``.
+
+    ``other`` holds the files a dropped folder walk found that are no game of
+    any console on their own -- a ``.wav`` audio track, say -- which still
+    travel with a sheet that lists them.
+    """
     files = []
+    other = []
     for raw in paths:
         path = Path(raw)
         if path.is_dir():
@@ -105,11 +120,85 @@ def _expand_paths(paths):
             # a folder whose contents live on another disk imported nothing
             # (issue #228).
             for child in sorted(walk_files(path)):
-                if child.is_file() and _is_importable(child):
-                    files.append(child)
+                if not child.is_file():
+                    continue
+                (files if _is_importable(child) else other).append(child)
         elif path.is_file():
             files.append(path)
-    return files
+    return files, other
+
+
+class _ImportPlan:
+    """The files of one import, with each sheet's tracks tied to it.
+
+    A ``.cue`` and the tracks it lists are one game, so they go to one console
+    together: the tracks are not detected or asked about on their own, they
+    take the console of the sheet at the top of the chain (an ``.m3u`` above
+    its ``.cue`` files, once ``.m3u`` is importable) and keep their place
+    relative to it (issue #1155).
+    """
+
+    def __init__(self, paths):
+        files, other = _walk_request(paths)
+        by_key = {same_file_key(path): path for path in files}
+        other_by_key = {same_file_key(path): path for path in other}
+        listed_by = {}
+        self.missing = []
+
+        for sheet in [path for path in files if _is_importable_sheet(path)]:
+            sheet_key = same_file_key(sheet)
+            for name in sheet_references(sheet) or ():
+                track = sheet.parent / name
+                key = same_file_key(track)
+                if key == sheet_key:
+                    continue
+                if key not in by_key:
+                    if key not in other_by_key:
+                        self.missing.append({"sheet": str(sheet), "track": str(track)})
+                        continue
+                    by_key[key] = other_by_key.pop(key)
+                    files.append(by_key[key])
+                listed_by.setdefault(key, sheet)
+
+        self.files = files
+        self._root = {}
+        for key in listed_by:
+            root = self._find_root(key, listed_by)
+            if same_file_key(root) != key:
+                self._root[key] = root
+
+    @staticmethod
+    def _find_root(key, listed_by):
+        seen = set()
+        sheet = None
+        while key in listed_by and key not in seen:
+            seen.add(key)
+            sheet = listed_by[key]
+            key = same_file_key(sheet)
+        return sheet
+
+    def sheet_of(self, path):
+        """The sheet ``path`` belongs to, or ``None`` for a game of its own."""
+        return self._root.get(same_file_key(path))
+
+    def destination(self, path):
+        """Where ``path`` goes under its console folder, as a relative path.
+
+        A track keeps its place relative to its sheet, so ``FILE
+        "tracks/Track 1.bin"`` still resolves; one outside the sheet's folder
+        lands beside the sheet, which is all a flat library can offer.
+        """
+        sheet = self.sheet_of(path)
+        if sheet is None:
+            return Path(path.name)
+        try:
+            relative = Path(os.path.relpath(os.path.normpath(path), os.path.normpath(sheet.parent)))
+        except ValueError:
+            # Windows: the track is on another drive than the sheet.
+            return Path(path.name)
+        if relative.parts[0] == os.pardir:
+            return Path(path.name)
+        return relative
 
 
 def _file_digest(path):
@@ -199,26 +288,45 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
     ``forced_console`` overrides detection entirely and sends every file to that
     console -- the UI uses it when the user picked a target explicitly.
 
-    Returns ``{"imported": [...], "skipped": [...], "unknown": [...], "errors": [...]}``.
+    A disc sheet (``.cue``) and the tracks it lists go to the sheet's console
+    together; a track the sheet lists that is not in the import is listed
+    under ``"missing_tracks"`` as ``{"sheet": ..., "track": ...}``.
+
+    Returns ``{"imported": [...], "skipped": [...], "unknown": [...], "errors": [...],
+    "extracted": [...], "missing_tracks": [...]}``.
     """
     mode = normalize_import_mode(mode or (IMPORT_MOVE if move else IMPORT_COPY))
     roms_dir = Path(roms_dir)
     overrides = {str(k).lower(): v for k, v in (console_overrides or {}).items()}
 
-    files = _expand_paths(paths)
+    plan = _ImportPlan(paths)
+    files = plan.files
     total = len(files)
+
+    def console_for(path):
+        console = forced_console or overrides.get(path.suffix.lower())
+        if not console:
+            candidates = detect_console(path)
+            console = candidates[0] if candidates else None
+        return console
 
     # "extracted" lists the archives that had to be unpacked because the target
     # console's core cannot read a ROM out of a zip; the UI surfaces this so the
     # behavior difference between consoles is visible rather than surprising.
-    result = {"imported": [], "skipped": [], "unknown": [], "errors": [], "extracted": []}
+    result = {
+        "imported": [],
+        "skipped": [],
+        "unknown": [],
+        "errors": [],
+        "extracted": [],
+        "missing_tracks": list(plan.missing),
+    }
+    for missing in plan.missing:
+        logger.warning("rom_import: %s lists %s, which is not in the import", missing["sheet"], missing["track"])
 
     for index, source in enumerate(files, start=1):
-        suffix = source.suffix.lower()
-        console = forced_console or overrides.get(suffix)
-        if not console:
-            candidates = detect_console(source)
-            console = candidates[0] if candidates else None
+        sheet = plan.sheet_of(source)
+        console = console_for(sheet or source)
 
         if not console:
             logger.info("rom_import: unknown console for %s", source)
@@ -233,7 +341,7 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
 
             # Cores that need a real file on disk cannot read a ROM out of an
             # archive, so unpack rather than copying the container across.
-            if is_archive(source) and not loads_archives_natively(console):
+            if sheet is None and is_archive(source) and not loads_archives_natively(console):
                 # An archive the core cannot read has to become real files, so
                 # there is nothing for a link to point at: link mode extracts
                 # like copy mode does.
@@ -254,7 +362,8 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
                 _emit(on_progress, index, total, source, console, "imported")
                 continue
 
-            dest = target_dir / source.name
+            dest = target_dir / plan.destination(source)
+            dest.parent.mkdir(parents=True, exist_ok=True)
 
             if dest.exists() and dest.resolve() == source.resolve():
                 result["skipped"].append(str(dest))
@@ -267,6 +376,10 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
                 _emit(on_progress, index, total, source, console, "skipped")
                 continue
 
+            if sheet is not None and dest.exists():
+                # A renamed track would leave the sheet pointing at the file
+                # that was already there, so stop at the clash instead.
+                raise FileExistsError(f"a different file named {dest.name} is already in {dest.parent}")
             dest = _unique_destination(dest)
             if mode == IMPORT_MOVE:
                 shutil.move(str(source), str(dest))
@@ -309,9 +422,16 @@ def _emit(on_progress, current, total, source, console, status):
 
 
 def collect_ambiguous_extensions(paths):
-    """Return ``{extension: [candidate ids]}`` for files needing disambiguation."""
+    """Return ``{extension: [candidate ids]}`` for files needing disambiguation.
+
+    The tracks a sheet in the same import lists are left out: they follow the
+    sheet's console, so asking about them would only invite a split.
+    """
     ambiguous = {}
-    for source in _expand_paths(paths):
+    plan = _ImportPlan(paths)
+    for source in plan.files:
+        if plan.sheet_of(source) is not None:
+            continue
         suffix = source.suffix.lower()
         if suffix in ambiguous:
             continue
