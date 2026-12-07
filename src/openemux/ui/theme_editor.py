@@ -48,6 +48,7 @@ from openemux.ui import theming
 from openemux.ui.cartridge_palettes import PaletteArea
 from openemux.ui.color_picker import ColorPicker
 from openemux.ui.file_dialogs import image_filters
+from openemux.ui.image_files import set_picture_file
 from openemux.ui.theme_preview import (
     LAYOUT_GRID,
     LAYOUT_TABLE,
@@ -524,7 +525,7 @@ class ImageRow(SettingRow):
         self.remove_button.set_sensitive(path is not None)
         if path != self._thumb_path:
             self._thumb_path = path
-            self.thumbnail.set_filename(str(path) if path is not None else None)
+            set_picture_file(self.thumbnail, path)
         if self.error:
             self.set_subtitle(self.error)
             self.add_css_class("error")

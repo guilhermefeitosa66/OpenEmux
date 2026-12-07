@@ -1,0 +1,154 @@
+name: macOS
+
+# The macOS beta (issue 1110): OpenEmux.app in two disk images, one for Apple
+# Silicon and one for Intel, each carrying the vendored RetroArch.
+#
+# Dispatched by hand, and only by hand. macOS runners are the expensive ones
+# and nobody on the project owns a Mac to look at what they produce, so the
+# .dmg is built once per release -- release step 8 in CLAUDE.md -- and at no
+# other time: no push, pull_request, schedule or release trigger, and no macOS
+# job in packages.yml. tests/test_ci_workflows.py holds both to that.
+#
+#   gh workflow run macos.yml -f release_tag=v1.30.0   # build that tag, attach both
+#   gh workflow run macos.yml --ref <branch>            # build a branch, artifacts only
+#
+# Unsigned beyond the ad-hoc signature Apple Silicon needs to run at all
+# (packaging/macos/build.sh): no Developer ID, no notarization. Gatekeeper asks
+# the user to allow the app once in System Settings -> Privacy & Security.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Attach both .dmg files to this release (e.g. v1.30.0). Empty: build the selected ref and keep the .dmg files as workflow artifacts.'
+        type: string
+        default: ''
+
+concurrency:
+  group: macos-${{ inputs.release_tag || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: macOS (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      # One architecture failing must not hide the state of the other.
+      fail-fast: false
+      matrix:
+        include:
+          # The bundle is made of Homebrew bottles poured for the runner's
+          # macOS, so the runner sets the oldest macOS each .dmg runs on.
+          # macos-14 is the oldest Apple Silicon image.
+          - arch: arm64
+            runner: macos-14
+          # The only Intel image GitHub still offers (macos-13 is retired), so
+          # the Intel .dmg needs macOS 15. Untested by anyone on the project:
+          # the release notes say so.
+          - arch: x86_64
+            runner: macos-15-intel
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The release being attached to, so the .dmg carries its version.
+          # Empty: the ref the workflow was dispatched on.
+          ref: ${{ inputs.release_tag }}
+
+      - name: Is this the expected architecture?
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          sw_vers
+          test "$(uname -m)" = "$ARCH" || { echo "runner is $(uname -m), expected $ARCH" >&2; exit 1; }
+
+      - name: Install the macOS build stack
+        # GTK 4, libadwaita, PyGObject, SDL2 and the WebP loader from Homebrew:
+        # the app bundle is made of them (packaging/macos/build.sh).
+        # --overwrite: the runner image ships Python links of its own that a
+        # plain `brew install python` refuses to replace.
+        run: make install-sys-deps-macos BREW_INSTALL="brew install --overwrite"
+
+      - name: Restore the vendored RetroArch download
+        # Keyed on the manifest: a RetroArch bump re-downloads, nothing else does.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: vendors/.cache
+          key: retroarch-macos-universal-${{ hashFiles('vendors/manifest.json') }}
+
+      - name: Fetch the vendored RetroArch
+        # libretro's universal RetroArch.app (one bundle for arm64 and x86_64),
+        # checked against both hashes in vendors/manifest.json: a changed
+        # upstream file fails here instead of shipping.
+        run: make vendor-retroarch
+
+      - name: Build the .dmg
+        env:
+          # A release .dmg without RetroArch would launch no game.
+          OPENEMUX_REQUIRE_RETROARCH: '1'
+        run: make dmg
+
+      - name: Show what was produced
+        if: always()
+        run: ls -lh dist/ || true
+
+      - name: Upload the .dmg
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openemux-macos-${{ matrix.arch }}
+          path: dist/*.dmg
+          if-no-files-found: ${{ job.status == 'success' && 'error' || 'ignore' }}
+          retention-days: 14
+
+  attach:
+    # Its own job, so `contents: write` is never held by a job that runs a
+    # build. Attaches both .dmg files to the release with a SHA256SUMS that
+    # lists them, and only when both architectures built.
+    name: Attach both .dmg files to ${{ inputs.release_tag }}
+    needs: build
+    if: inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.release_tag }}
+    steps:
+      - name: Download both .dmg files
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name openemux-macos-arm64 --dir dist
+          gh run download "$GITHUB_RUN_ID" --name openemux-macos-x86_64 --dir dist
+          ls -l dist/
+
+      - name: Check they are this release's version
+        run: |
+          for arch in arm64 x86_64; do
+            dmg="OpenEmux-${TAG#v}-macos-$arch.dmg"
+            test -f "dist/$dmg" || { echo "no dist/$dmg: was the tag checked out?" >&2; exit 1; }
+          done
+
+      - name: Attach them, with SHA256SUMS updated
+        run: |
+          mkdir -p sums
+          gh release download "$TAG" --pattern SHA256SUMS --dir sums
+          cp sums/SHA256SUMS sums/updated
+          for arch in arm64 x86_64; do
+            name="OpenEmux-${TAG#v}-macos-$arch.dmg"
+            # Replace, not append: a re-run must not list a .dmg twice.
+            grep -v "  $name\$" sums/updated > sums/next || true
+            (cd dist && sha256sum "$name") >> sums/next
+            mv sums/next sums/updated
+          done
+          sort -k2 sums/updated > SHA256SUMS
+          cat SHA256SUMS
+          gh release upload "$TAG" \
+            "dist/OpenEmux-${TAG#v}-macos-arm64.dmg" \
+            "dist/OpenEmux-${TAG#v}-macos-x86_64.dmg" \
+            SHA256SUMS --clobber

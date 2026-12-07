@@ -33,7 +33,9 @@ from openemux.core.filename_pattern import ERROR_UNKNOWN, PatternError, compile_
 from openemux.core.game_metadata import (
     BULK_FIELDS,
     FIELD_GROUPS,
+    GROUP_GAME,
     GROUP_HACK,
+    GROUP_TITLE,
     RATINGS,
     clean_value,
     rating_stars,
@@ -188,7 +190,10 @@ class BulkMetadataDialog(Adw.Dialog):
         return group
 
     def _build_group(self, group_id, title_key):
-        fields = [name for name, group in FIELD_GROUPS if group == group_id and name in BULK_FIELDS]
+        groups = (GROUP_TITLE, GROUP_GAME) if group_id == GROUP_GAME else (group_id,)
+        # The subtitle sits with the title in the details (issue 1086); here,
+        # with no title to edit, it opens the Game group as before.
+        fields = [name for name, group in FIELD_GROUPS if group in groups and name in BULK_FIELDS]
         group = Adw.PreferencesGroup(title=self.t(title_key))
         parent = group
         if group_id == GROUP_HACK:

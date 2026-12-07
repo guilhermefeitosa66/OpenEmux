@@ -339,7 +339,8 @@ class KeyboardDefaultsTests(unittest.TestCase):
 
     def test_the_requested_keys(self):
         defaults = default_bindings_for_device("keyboard", console="SFC")
-        self.assertEqual(defaults["reset_game"], "r")
+        # Issue 1106: off `r`, a slip away from the shoulder keys.
+        self.assertEqual(defaults["reset_game"], "f10")
         self.assertEqual(defaults["audio_mute"], "m")
         self.assertEqual(defaults["turbo"], "t")
         self.assertEqual(defaults["state_slot_increase"], "pageup")
@@ -351,7 +352,7 @@ class KeyboardDefaultsTests(unittest.TestCase):
             "keyboard",
             console="SFC",
         )
-        self.assertEqual(overrides["input_reset"], '"r"')
+        self.assertEqual(overrides["input_reset"], '"f10"')
         self.assertEqual(overrides["input_audio_mute"], '"m"')
         self.assertEqual(overrides["input_state_slot_increase"], '"pageup"')
         self.assertEqual(overrides["input_state_slot_decrease"], '"pagedown"')
@@ -808,14 +809,19 @@ class ResetGameHotkeyTests(unittest.TestCase):
 
     def test_it_is_never_bound_on_a_pad(self):
         # Every reachable Select combo is already taken, so a pad default
-        # would fire two hotkeys at once. The keyboard gets `r` (issue #146).
+        # would fire two hotkeys at once. The keyboard gets F10 (issue 1106).
         defaults = default_bindings_for_device("gamepad", console="SFC")
         self.assertEqual(defaults["reset_game"], "")
         self.assertEqual(normalize_bindings({}, "gamepad", console="SFC")["reset_game"], "")
 
-    def test_the_keyboard_default_is_r(self):
+    def test_the_keyboard_default_is_f10(self):
+        # Issue 1106: `r` sat among the shoulder keys, and RetroArch restarts
+        # the game the instant reset fires.
         defaults = default_bindings_for_device("keyboard", console="SFC")
-        self.assertEqual(defaults["reset_game"], "r")
+        self.assertEqual(defaults["reset_game"], "f10")
+        # Nothing else on the keyboard shares it: there is no modifier there.
+        others = {a: v for a, v in defaults.items() if a != "reset_game"}
+        self.assertNotIn("f10", others.values())
 
     def test_an_unbound_reset_emits_no_key_at_all(self):
         overrides = to_retroarch_overrides({}, "gamepad", console="SFC")

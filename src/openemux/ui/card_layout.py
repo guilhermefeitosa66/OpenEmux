@@ -4,7 +4,7 @@ Pure geometry plus one widget: the aspect ratio of every console's box art,
 the card size those imply, how many of them fit a viewport, and the cartridge
 SVG a card is framed with. `ui/grid.py` was 2,200 lines with all of this at
 the top of it (issue #238); it is what both the card and the grid measure
-themselves against, and what the artwork manager sizes its preview with.
+themselves against, and what the Artwork tab sizes its cover preview with.
 """
 
 import weakref

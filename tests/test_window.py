@@ -22,6 +22,10 @@ from unittest import mock
 
 from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import REAL_CORE_REPAIR, REAL_STARTUP_SCAN, WindowCase
+from tests.platform_marks import pin_not_macos
+
+# Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.ui.window")
 
 if HAVE_DISPLAY:
     import gi
@@ -1703,6 +1707,40 @@ class TheCoverPickerTests(WindowCase):
         self.dialogs[-1].open.call_args[0][2](source, None)
         self.assertEqual(self.toasts, [])
 
+    def test_a_dropped_image_is_saved_as_chosen_by_the_user(self):
+        # Issue 1097: the Artwork tab's previews take a dropped file.
+        rom = self.rom()
+        source = self.tmp / "art.png"
+        source.write_bytes(b"\x89PNG\r\n\x1a\n")
+        self.assertTrue(self.win.set_rom_art_from_file(rom, str(source), LABEL_ART, origin="drop"))
+        self.assertTrue((self.home.roms / "SFC" / LABEL_ART / f"{rom['name']}.png").is_file())
+        state = artwork_sources.describe(self.home.roms, "SFC", rom["name"], LABEL_ART)
+        self.assertEqual(state.source, artwork_sources.SOURCE_MANUAL)
+        self.assertIn(self.said("toast.label.updated", name=rom["name"]), self.toasts)
+
+    def test_a_dropped_file_that_is_not_an_image_is_refused(self):
+        source = self.tmp / "notes.txt"
+        source.write_text("x")
+        self.assertFalse(self.win.set_rom_art_from_file(self.rom(), str(source)))
+        self.assertIn(self.said("toast.cover.invalid_extension"), self.toasts)
+
+    def test_the_slot_s_own_file_dropped_back_is_reported_not_raised(self):
+        rom = self.rom()
+        target = self.home.roms / "SFC" / COVER_ART / f"{rom['name']}.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"\x89PNG\r\n\x1a\n")
+        told = []
+        self.assertFalse(self.win.set_rom_art_from_file(rom, str(target), notify=told.append))
+        self.assertEqual(told, [self.said("artwork.toast.save_failed")])
+
+    def test_the_outcome_goes_to_whoever_asked_to_be_told(self):
+        rom = self.rom()
+        source = self.tmp / "art.png"
+        source.write_bytes(b"\x89PNG\r\n\x1a\n")
+        told = []
+        self.assertTrue(self.win.set_rom_art_from_file(rom, str(source), notify=told.append))
+        self.assertEqual(told, [self.said("toast.cover.updated", name=rom["name"])])
+
     def test_the_label_picker_is_titled_after_the_label(self):
         self.win._choose_cover_for_rom(self.rom(), kind=LABEL_ART)
         self.dialogs[-1].set_title.assert_called_once_with(
@@ -1850,6 +1888,24 @@ class OpeningFoldersTests(WindowCase):
         ) as popen:
             self.win._reveal_rom_in_files(rom)
         self.assertEqual(popen.call_args[0][0][:2], ["explorer", "/select,"])
+
+    def test_on_macos_finder_reveals_the_file(self):
+        rom = self.rom()
+        with mock.patch.object(window_module, "IS_WINDOWS", False), mock.patch.object(
+            window_module, "IS_MACOS", True
+        ), mock.patch.object(window_module.subprocess, "Popen") as popen:
+            self.win._reveal_rom_in_files(rom)
+        self.assertEqual(popen.call_args[0][0], ["open", "-R", str(Path(rom["path"]))])
+
+    def test_a_finder_that_will_not_start_opens_the_parent_folder(self):
+        rom = self.rom()
+        with mock.patch.object(window_module, "IS_WINDOWS", False), mock.patch.object(
+            window_module, "IS_MACOS", True
+        ), mock.patch.object(
+            window_module.subprocess, "Popen", side_effect=OSError("no open")
+        ), mock.patch.object(self.win, "_open_path_in_file_manager") as open_path:
+            self.win._reveal_rom_in_files(rom)
+        open_path.assert_called_once_with(Path(rom["path"]).parent)
 
     def test_an_explorer_that_will_not_start_opens_the_parent_folder(self):
         rom = self.rom()
@@ -2541,6 +2597,19 @@ class TheDialogsAndMenusTests(WindowCase):
             ],
         )
 
+    def test_the_menu_shortcuts_use_the_platform_primary_key(self):
+        # Control on Linux (this module pins IS_MACOS off).
+        app = self.win.get_application()
+        _ok, key, mods = Gtk.accelerator_parse(app.get_accels_for_action("win.quit")[0])
+        self.assertEqual((key, mods), (Gdk.KEY_q, Gdk.ModifierType.CONTROL_MASK))
+
+    def test_on_macos_the_primary_key_is_command(self):
+        # GTK reads <Primary> as Control on a Mac too; Command is <Meta>.
+        with mock.patch.object(window_module, "IS_MACOS", True):
+            self.assertEqual(window_module.platform_accel("<Primary><Shift>s"), "<Meta><Shift>s")
+            self.assertEqual(window_module.platform_accel("<Ctrl>space"), "<Ctrl>space")
+        self.assertEqual(window_module.platform_accel("<Primary>q"), "<Primary>q")
+
     def test_the_shortcuts_window_lists_every_group(self):
         with mock.patch.object(Gtk.ShortcutsWindow, "present"):
             self.win._show_shortcuts()
@@ -2573,12 +2642,12 @@ class TheDialogsAndMenusTests(WindowCase):
         self.assertEqual(model.get_n_items(), 1)
         return model.get_item_link(0, "section")
 
-    def test_the_primary_menu_offers_the_seven_entries(self):
+    def test_the_primary_menu_offers_the_six_entries(self):
         # Big Picture leads them (issue 914): the couch layout, one entry
         # from the menu for a mouse user who does not know F11. "Join a
-        # game" follows it (issue 1075).
+        # game" left for the game's own menu (issue 1105).
         section = self.app_section()
-        self.assertEqual(section.get_n_items(), 7)
+        self.assertEqual(section.get_n_items(), 6)
         self.assertEqual(
             section.get_item_attribute_value(0, "action", None).get_string(), "win.big-picture"
         )
@@ -3067,12 +3136,42 @@ class TheGameAndInputHandoffTests(WindowCase):
             self.win._on_close_stop_game()
         stop.assert_not_called()
 
-    def test_the_artwork_manager_opens_on_the_rom_it_was_asked_for(self):
+    def test_pick_another_match_opens_over_the_window_on_its_slot(self):
+        # Issue 1097: the artwork manager's search, as a dialog.
         rom = self.rom()
         with mock.patch(
-            "openemux.ui.artwork_manager.ArtworkManagerWindow.present"
-        ):
-            self.win.open_artwork_manager(rom, art_dir=COVER_ART)
+            "openemux.ui.artwork_dialogs.ArtworkMatchDialog.present"
+        ) as present, mock.patch("openemux.ui.artwork_dialogs._SearchTab.search_if_idle"):
+            dialog = self.win.open_artwork_match(rom, art_dir=LABEL_ART)
+        self.addCleanup(dialog.force_close)
+        self.assertEqual(dialog.art_dir, LABEL_ART)
+        present.assert_called_once_with(self.win)
+
+    def test_adjust_opens_the_editor_on_the_slot_s_current_image(self):
+        from gi.repository import GdkPixbuf
+
+        rom = self.rom()
+        target = self.home.roms / "SFC" / COVER_ART / f"{rom['name']}.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 30, 20)
+        pixbuf.savev(str(target), "png", [], [])
+        parent = Gtk.Box()
+        with mock.patch("openemux.ui.artwork_dialogs.ArtworkAdjustDialog.present") as present:
+            dialog = self.win.open_artwork_adjust(rom, COVER_ART, parent=parent)
+        self.addCleanup(dialog.force_close)
+        self.assertEqual(dialog.editor.pixbuf.get_width(), 30)
+        present.assert_called_once_with(parent)
+
+    def test_adjust_with_no_art_or_unreadable_art_opens_nothing(self):
+        rom = self.rom()
+        self.assertIsNone(self.win.open_artwork_adjust(rom, COVER_ART))
+        target = self.home.roms / "SFC" / COVER_ART / f"{rom['name']}.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"not a png")
+        told = []
+        self.assertIsNone(self.win.open_artwork_adjust(rom, COVER_ART, notify=told.append))
+        self.assertEqual(told, [self.said("artwork.toast.unreadable")])
+        self.assertIn(self.said("artwork.toast.unreadable"), self.toasts)
 
 
 @needs_display
@@ -3474,6 +3573,19 @@ class ReloadingAfterASyncTests(WindowCase):
             self.win.refresh_rom_artwork(self.rom(), fade=True)
         refresh.assert_called_once_with(self.rom(), fade=True)
 
+    def test_one_rom_artwork_refresh_reaches_its_open_game_details(self):
+        # Issue 1098: saving in the artwork manager updates an open Game details.
+        dialog = mock.Mock()
+        dialog.rom = self.rom()
+        self.win.game_details = dialog
+        self.win.refresh_rom_artwork(self.rom())
+        dialog.refresh_artwork.assert_called_once_with()
+        other = dict(self.rom(), path="/elsewhere/other.sfc")
+        self.win.refresh_rom_artwork(other)
+        dialog.refresh_artwork.assert_called_once_with()
+        self.win.game_details = None
+        self.win.refresh_rom_artwork(self.rom())
+
 
 @needs_display
 class TheSyncScopeDefaultTests(WindowCase):
@@ -3767,6 +3879,35 @@ class TheDeferredAssetDownloadTests(WindowCase):
             self.win.on_bootstrap_finished({"success": True})
         start.assert_called_once_with()
 
+    def test_an_install_with_the_sweep_done_fetches_retroarchs_assets_alone(self):
+        # Issue 1108: a first boot from before the assets were part of the
+        # sweep gets them at the next start, with a label that says so.
+        fake = mock.Mock()
+        fake.download_menu_assets.return_value = {
+            "assets_only": True, "failed": 0, "cancelled": False,
+        }
+        with mock.patch.object(window_module, "menu_assets_owed", return_value=True), \
+                mock.patch.object(window_module, "FirstBootBootstrapper", return_value=fake), \
+                mock.patch.object(window_module, "Thread") as thread:
+            self.assertTrue(self.win._start_deferred_asset_download())
+            self.assertEqual(self.win.banner.get_title(), self.said("status.assets.downloading"))
+            thread.call_args.kwargs["target"]()
+        fake.download_menu_assets.assert_called_once()
+        fake.download_deferred_assets.assert_not_called()
+        self.assertTrue(self.pump_until(lambda: not self.win._core_job_running))
+
+    def test_a_failed_assets_only_fetch_shows_no_banner(self):
+        # Retried at the next start instead: an offline machine must not open
+        # on a cores-and-shaders failure banner every time.
+        self.win._on_deferred_assets_done_ui(
+            "task", {"assets_only": True, "failed": 1, "cancelled": False}
+        )
+        self.assertFalse(self.win.assets_banner.get_revealed())
+
+    def test_nothing_starts_when_the_assets_are_there_too(self):
+        with mock.patch.object(window_module, "menu_assets_owed", return_value=False):
+            self.assertFalse(self.win._start_deferred_asset_download())
+        self.assertEqual(len(self.win.tasks), 0)
 
 @needs_display
 class TheMissingCoreRepairTests(WindowCase):

@@ -37,6 +37,14 @@ class OnDeveloperDesktopTests(unittest.TestCase):
         self.assertFalse(gtk_display.on_developer_desktop(
             {"WAYLAND_DISPLAY": "w"}, "win32"))
 
+    def test_macos_is_always_a_desktop(self):
+        # No session variables and no Xvfb there: any window is on the screen.
+        self.assertTrue(gtk_display.on_developer_desktop({}, "darwin"))
+
+    def test_macos_honours_the_opt_in(self):
+        self.assertFalse(gtk_display.on_developer_desktop(
+            {"OPENEMUX_TESTS_ON_DESKTOP": "1"}, "darwin"))
+
     def test_defaults_read_the_process(self):
         with unittest.mock.patch.dict(gtk_display.os.environ,
                                       {"OPENEMUX_TESTS_ON_DESKTOP": "1"}):

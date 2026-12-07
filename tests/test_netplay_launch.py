@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from openemux.core import netplay, overlay_bar
 from openemux.core import pause_session as ps
-from openemux.core.netplay import CLIENT, HOST, JOINED, PEER_LEFT, NetplayLaunch
+from openemux.core.netplay import CLIENT, HOST, INTRUDER, JOINED, PEER_LEFT, NetplayLaunch
 from openemux.core.platform import CORE_SUFFIX
 from openemux.core.runtime_manager import RuntimeManager
 from tests.test_retroarch_launcher import _close_log, _ResolutionCase
@@ -166,6 +166,13 @@ class TheRuntimeDuringASessionTests(unittest.TestCase):
         self.assertIsNotNone(self.manager.poll_active())
         self.assertIsNone(self.manager.active_netplay)
         self.assertEqual(self.manager.poll_netplay(), [])
+
+    def test_the_host_watches_for_the_player_the_check_let_in(self):
+        from dataclasses import replace
+
+        self.manager.launch("/roms/SFC/a.sfc", "SFC", netplay_launch=replace(HOST_SIDE, peer_nick="Ana"))
+        self.log.write_text("[Netplay] Bob has joined as player 2\n")
+        self.assertEqual(self.manager.poll_netplay(), [INTRUDER])
 
     def test_the_unpacked_retry_keeps_the_session(self):
         self.manager.retroarch_launcher.launches_an_appimage = lambda: True

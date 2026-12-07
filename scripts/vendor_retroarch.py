@@ -67,7 +67,7 @@ SEVENZIP_CANDIDATES = ("7zz", "7z", "7za")
 #: Kinds that unpack into a directory tree. What lands in vendors/ for these is
 #: not the thing that was downloaded, so the manifest records a hash for each
 #: (see the module docstring).
-TREE_KINDS = ("archive-7z", "appimage-in-7z")
+TREE_KINDS = ("archive-7z", "appimage-in-7z", "app-in-dmg")
 
 #: The AppImage runtime's own unpacker. Writes ./squashfs-root and needs no
 #: FUSE -- which is the whole reason the Linux artifact can be a tree at all.
@@ -121,7 +121,12 @@ def default_artifact_name():
     caller reports that as the design rather than as a failure: the ARM
     packages use the distribution's RetroArch instead (issue #119).
     """
-    return "win64" if sys.platform == "win32" else f"linux-{_machine()}"
+    if sys.platform == "win32":
+        return "win64"
+    if sys.platform == "darwin":
+        # One universal RetroArch.app serves both Apple Silicon and Intel.
+        return "macos-universal"
+    return f"linux-{_machine()}"
 
 
 def _rel(path):
@@ -399,10 +404,55 @@ def extract_appimage_tree(archive, dest):
     return dest
 
 
+def extract_app_from_dmg(archive, dest):
+    """Copy the ``RetroArch.app`` out of libretro's macOS disk image into ``dest``.
+
+    macOS only: ``hdiutil`` mounts the image read-only and out of Finder's
+    sight, and ``ditto`` copies the bundle with its symlinks, permissions and
+    extended attributes intact -- a plain copy breaks the frameworks'
+    ``Versions/Current`` links and with them the code signature. Staged and
+    swapped into place like the other kinds.
+    """
+    if sys.platform != "darwin":
+        raise VendorError("the macOS RetroArch can only be unpacked on macOS (hdiutil)")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=".extract-", dir=str(dest.parent)))
+    mountpoint = Path(tempfile.mkdtemp(prefix="retroarch-dmg-"))
+    attached = False
+    try:
+        print("    mounting the disk image")
+        subprocess.run(
+            ["hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen",
+             "-mountpoint", str(mountpoint), str(archive)],
+            check=True, stdout=subprocess.DEVNULL,
+        )
+        attached = True
+        apps = sorted(mountpoint.glob("*.app"))
+        if len(apps) != 1:
+            raise VendorError(
+                f"expected one .app in {archive.name}, found {[a.name for a in apps]}"
+            )
+        print(f"    copying {apps[0].name}")
+        subprocess.run(["ditto", str(apps[0]), str(staging / "RetroArch.app")], check=True)
+        if dest.exists():
+            shutil.rmtree(dest)
+        staging.replace(dest)
+    except subprocess.CalledProcessError as exc:
+        raise VendorError(f"{exc.cmd[0]} failed (exit {exc.returncode})") from exc
+    finally:
+        if attached:
+            subprocess.run(["hdiutil", "detach", "-quiet", str(mountpoint)], check=False)
+        shutil.rmtree(staging, ignore_errors=True)
+        shutil.rmtree(mountpoint, ignore_errors=True)
+    return dest
+
+
 def extract(entry, archive, dest):
     """Put ``archive``'s payload at ``dest``, however this kind is packed."""
     if entry["kind"] == "archive-7z":
         return extract_7z(archive, dest)
+    if entry["kind"] == "app-in-dmg":
+        return extract_app_from_dmg(archive, dest)
     if entry["kind"] == "appimage-in-7z":
         return extract_appimage_tree(archive, dest)
     return shutil.copy2(archive, dest)
@@ -591,8 +641,12 @@ def main(argv=None):
                 # packages lean on the distribution's instead (issue #119).
                 # Failing here would fail `make bootstrap` on every Pi.
                 print(f"No RetroArch is vendored for this platform ({default}).")
-                print("  The launcher falls back to a distribution or Flatpak")
-                print("  RetroArch; nothing to fetch.")
+                if sys.platform == "darwin":
+                    print("  The launcher falls back to /Applications/RetroArch.app;")
+                    print("  nothing to fetch.")
+                else:
+                    print("  The launcher falls back to a distribution or Flatpak")
+                    print("  RetroArch; nothing to fetch.")
                 return 0
             names = [default]
 

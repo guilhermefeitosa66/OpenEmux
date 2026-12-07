@@ -11,6 +11,8 @@ from openemux.core.platform import CORE_SUFFIX
 from openemux.core.netplay_check import (
     CORE_MISSING,
     CORE_VERSION,
+    OTHER_GAME,
+    PROTOCOL,
     HOST_FAILED,
     PROTOCOL_ERROR,
     READY,
@@ -175,8 +177,11 @@ class JoinerSideTests(unittest.TestCase):
         self.assertEqual(self._code([{"error": WRONG_CODE}]), WRONG_CODE)
 
     def test_a_hello_of_another_protocol(self):
-        self.assertEqual(self._code([{"hello": 2, "nonce": "n"}]), PROTOCOL_ERROR)
-        self.assertEqual(self._code([{"hello": 1}]), PROTOCOL_ERROR)
+        # 1 is an OpenEmux from before issue 1105, whose host still sets a
+        # RetroArch password: refused, never the emulator's prompt.
+        self.assertEqual(self._code([{"hello": 1, "nonce": "n"}]), PROTOCOL_ERROR)
+        self.assertEqual(self._code([{"hello": PROTOCOL + 1, "nonce": "n"}]), PROTOCOL_ERROR)
+        self.assertEqual(self._code([{"hello": PROTOCOL}]), PROTOCOL_ERROR)
 
     def test_not_json_or_not_an_object(self):
         self.assertEqual(self._code([b"\xff\xfe\n"]), PROTOCOL_ERROR)
@@ -191,7 +196,7 @@ class JoinerSideTests(unittest.TestCase):
         self.assertEqual(self._code(["close"]), PROTOCOL_ERROR)
 
     def test_an_offer_that_is_not_one(self):
-        hello = {"hello": 1, "nonce": "n"}
+        hello = {"hello": PROTOCOL, "nonce": "n"}
         bad = [
             "nope",
             {"game": [], "core": {}},
@@ -207,17 +212,17 @@ class JoinerSideTests(unittest.TestCase):
             self.assertEqual(self._code([hello, "read", {"offer": offer}]), PROTOCOL_ERROR, offer)
 
     def test_a_wrong_code_after_the_proof(self):
-        self.assertEqual(self._code([{"hello": 1, "nonce": "n"}, "read", {"error": WRONG_CODE}]), WRONG_CODE)
+        self.assertEqual(self._code([{"hello": PROTOCOL, "nonce": "n"}, "read", {"error": WRONG_CODE}]), WRONG_CODE)
 
     def test_the_go_and_what_else_can_come(self):
-        start = [{"hello": 1, "nonce": "n"}, "read", {"offer": OFFER}, "read"]
+        start = [{"hello": PROTOCOL, "nonce": "n"}, "read", {"offer": OFFER}, "read"]
         self.assertEqual(self._check(start + [{"go": 55435}]), (OFFER, 55435))
         for final in ({"go": 0}, {"go": True}, {"go": "55435"}, {"error": "other"}):
             self.assertEqual(self._code(start + [final]), PROTOCOL_ERROR, final)
         self.assertEqual(self._code(start + [{"error": HOST_FAILED}]), HOST_FAILED)
 
     def test_the_proof_is_keyed_by_the_code(self):
-        fake = _FakeHost(self, [{"hello": 1, "nonce": "abc"}, "read", {"offer": OFFER}, "read", {"go": 1}])
+        fake = _FakeHost(self, [{"hello": PROTOCOL, "nonce": "abc"}, "read", {"offer": OFFER}, "read", {"go": 1}])
         check_host("h", "k7m-q2p", lambda offer: READY, connect=fake.connect, nick="Ana")
         fake.thread.join(2)
         self.assertEqual(fake.received[0], {"proof": proof_for("K7MQ2P", "abc")})
@@ -351,6 +356,38 @@ class JudgingTests(unittest.TestCase):
         offer = dict(OFFER, core=dict(OFFER["core"], filename="snes9x_libretro.dll"))
         catalog = _Catalog(installed=(f"snes9x_libretro{CORE_SUFFIX}",))
         self.assertEqual(self._judge(catalog, offer=offer)[0], READY)
+
+    def test_started_from_another_game(self):
+        picked = {"name": "Other", "console": "SNES", "path": "/roms/other.sfc"}
+        seen = {}
+
+        def find(roms, *args):
+            seen["roms"] = roms
+            return self.ROM, None
+
+        status, rom = judge_offer(OFFER, [self.ROM, picked], _Catalog(), find=find, picked=picked)
+        self.assertEqual((status, rom), (OTHER_GAME, self.ROM))
+        # The picked game is searched first and only once.
+        self.assertEqual(seen["roms"], [picked, self.ROM])
+
+    def test_started_from_a_game_of_another_console(self):
+        picked = {"name": "Other", "console": "MD", "path": "/roms/other.md"}
+        seen = {}
+
+        def find(roms, *args):
+            seen["roms"] = roms
+            return self.ROM, None
+
+        status, _rom = judge_offer(OFFER, [self.ROM], _Catalog(), find=find, picked=picked)
+        self.assertEqual(status, OTHER_GAME)
+        self.assertEqual(seen["roms"], [self.ROM])
+
+    def test_started_from_the_hosts_game(self):
+        status, _rom = judge_offer(OFFER, [self.ROM], _Catalog(), find=lambda *a: (self.ROM, None), picked=self.ROM)
+        self.assertEqual(status, READY)
+
+    def test_another_game_is_a_status_the_host_accepts(self):
+        self.assertIn(OTHER_GAME, netplay_check.JOINER_STATUSES)
 
     def test_the_go_wait_outlasts_the_hosts_start(self):
         # netplay_coordinator.HOST_START_TIMEOUT (120 s) plus the port wait.

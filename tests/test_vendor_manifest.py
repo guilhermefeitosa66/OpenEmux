@@ -111,6 +111,39 @@ class LinuxArtifactTests(unittest.TestCase):
                 self.assertFalse(entry["dest"].endswith(".AppImage"))
 
 
+class MacosArtifactTests(unittest.TestCase):
+    """The RetroArch both macOS .dmg files carry (issue 1110)."""
+
+    def setUp(self):
+        self.entry = _artifacts()["macos-universal"]
+
+    def test_it_is_libretros_universal_app(self):
+        # One bundle for Apple Silicon and Intel: the apple/osx tree has no
+        # arm64 build, and its x86_64 one is an older non-Metal build.
+        self.assertEqual(self.entry["kind"], "app-in-dmg")
+        self.assertTrue(self.entry["url"].startswith("https://buildbot.libretro.com/stable/"))
+        self.assertIn("/apple/osx/universal/", self.entry["url"])
+        self.assertEqual(self.entry["license"], "GPL-3.0-or-later")
+
+    def test_it_is_the_same_version_as_the_other_platforms(self):
+        versions = {entry["version"] for entry in _artifacts().values()}
+        self.assertEqual(versions, {self.entry["version"]})
+
+    def test_the_entrypoint_is_the_binary_the_launcher_execs_on_macos(self):
+        # Read from the source rather than imported: platform.py picks the path
+        # at import time, for the host the suite runs on.
+        vendored = f"{self.entry['dest']}/{self.entry['entrypoint']}"
+        source = (REPO_ROOT / "src" / "openemux" / "core" / "platform.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(f'"{vendored}"\n    if IS_MACOS', source)
+
+    def test_the_licence_ships_beside_it_in_the_app(self):
+        build = (REPO_ROOT / "packaging" / "macos" / "build.sh").read_text(encoding="utf-8")
+        self.assertIn("vendors/RetroArch-COPYING", build)
+        self.assertIn(f"VENDORED={self.entry['dest']}/RetroArch.app", build)
+
+
 class ArchitectureTests(unittest.TestCase):
     def test_there_is_no_arm_artifact_to_fetch(self):
         # libretro publishes none, so `make vendor-retroarch` on a Pi must be a
@@ -137,6 +170,9 @@ class ArchitectureTests(unittest.TestCase):
 
         with unittest.mock.patch.object(script.sys, "platform", "win32"):
             self.assertEqual(script.default_artifact_name(), "win64")
+        # One universal bundle, whichever Mac.
+        with unittest.mock.patch.object(script.sys, "platform", "darwin"):
+            self.assertEqual(script.default_artifact_name(), "macos-universal")
 
 
 class CacheNamingTests(unittest.TestCase):

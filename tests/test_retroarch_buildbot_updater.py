@@ -13,6 +13,11 @@ from openemux.core.platform import CORE_SUFFIX
 from openemux.core.retroarch_buildbot_updater import RetroArchBuildbotUpdater
 from openemux.core.shaders import ShaderCatalog
 
+from tests.platform_marks import pin_not_macos
+
+# Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.core.video_driver")
+
 
 class _FakeConfigManager:
     def __init__(self, base_dir, parallel_downloads=1, retries=1):
@@ -1065,3 +1070,202 @@ class TheCoreInfoFilesTests(unittest.TestCase):
                 summary = updater.install_core_info()
         self.assertTrue(summary["disabled"])
         self.assertEqual((summary["total"], summary["failed"]), (0, 0))
+
+
+#: A miniature of the buildbot's assets.zip: the subset, and what is left out.
+_ASSETS_ZIP_MEMBERS = {
+    "COPYING": b"cc-by",
+    "ozone/regular.ttf": b"regular",
+    "ozone/bold.ttf": b"bold",
+    "ozone/png/icons/default.png": b"icon",
+    "xmb/monochrome/png/menu_check.png": b"check",
+    "xmb/monochrome/font.ttf": b"xmb font",
+    "xmb/flatui/png/menu_check.png": b"other theme",
+    "glui/png/settings.png": b"glui",
+    "pkg/osd-font.ttf": b"osd",
+    "pkg/wiiu/cap32.png": b"console port art",
+    "sounds/ok.ogg": b"sound",
+    "rgui/wallpaper.png": b"rgui",
+}
+
+
+class TheMenuAssetsTests(unittest.TestCase):
+    """RetroArch's fonts and icons, the subset its widgets and menus read (issue 1108)."""
+
+    def _updater(self, tmp_dir):
+        updater = RetroArchBuildbotUpdater(_FakeConfigManager(tmp_dir))
+        updater.settings["assets_url"] = "https://example.invalid/assets.zip"
+        return updater
+
+    def _download(self, updater, members=None, **kwargs):
+        payload = _zip_bytes(_ASSETS_ZIP_MEMBERS if members is None else members)
+        urls = []
+
+        def _fake_urlopen(url, timeout=5):
+            urls.append(str(url))
+            return _FakeResponse(payload)
+
+        with patch("urllib.request.urlopen", side_effect=_fake_urlopen):
+            summary = updater.download_menu_assets_if_missing(**kwargs)
+        return summary, urls
+
+    def test_only_the_subset_is_extracted_and_the_zip_is_removed(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            events = []
+            summary, urls = self._download(updater, on_progress=events.append)
+
+            root = updater.menu_assets_dir
+            kept = sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
+            self.assertEqual(urls, ["https://example.invalid/assets.zip"])
+            self.assertEqual((summary["downloaded"], summary["failed"]), (1, 0))
+            self.assertEqual(
+                kept,
+                [
+                    "COPYING",
+                    "glui/png/settings.png",
+                    "ozone/bold.ttf",
+                    "ozone/png/icons/default.png",
+                    "ozone/regular.ttf",
+                    "pkg/osd-font.ttf",
+                    "xmb/monochrome/font.ttf",
+                    "xmb/monochrome/png/menu_check.png",
+                ],
+            )
+            self.assertEqual(list(updater.cache_dir.iterdir()), [])
+            self.assertFalse(root.with_name("retroarch_assets.part").exists())
+            self.assertTrue(retroarch_buildbot_updater.has_menu_assets(root))
+        self.assertEqual(
+            events,
+            [{"type": "download_progress", "current": 1, "total": 1, "core_name": "retroarch_assets"}],
+        )
+
+    def test_assets_already_there_are_not_fetched_again(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            self._download(updater)
+            with patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")):
+                summary = updater.download_menu_assets_if_missing()
+        self.assertEqual((summary["skipped"], summary["downloaded"]), (1, 0))
+
+    def test_a_disabled_updater_fetches_nothing(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            updater.settings["enabled"] = False
+            with patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")):
+                summary = updater.download_menu_assets_if_missing()
+        self.assertTrue(summary["disabled"])
+        self.assertEqual((summary["total"], summary["failed"]), (0, 0))
+
+    def test_a_cancelled_run_starts_nothing_and_fails_nothing(self):
+        cancel = threading.Event()
+        cancel.set()
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            with patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")):
+                summary = updater.download_menu_assets_if_missing(cancel_event=cancel)
+        self.assertEqual(summary["cancelled"], 1)
+        self.assertEqual(summary["failed"], 0)
+
+    def test_an_unset_cancel_event_changes_nothing(self):
+        with TemporaryDirectory() as tmp_dir:
+            summary, _ = self._download(self._updater(tmp_dir), cancel_event=threading.Event())
+        self.assertEqual(summary["downloaded"], 1)
+
+    def test_no_url_is_a_failure(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = RetroArchBuildbotUpdater(_FakeConfigManager(tmp_dir))
+            with patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")):
+                summary = updater.download_menu_assets_if_missing()
+        self.assertEqual(summary["failed"], 1)
+        self.assertEqual(summary["failures"][0]["error"], "missing url")
+
+    def test_a_failed_download_leaves_nothing_behind(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            error = urllib.error.HTTPError("https://example.invalid/assets.zip", 404, "gone", None, None)
+            with patch("urllib.request.urlopen", side_effect=error):
+                summary = updater.download_menu_assets_if_missing()
+            self.assertFalse(updater.menu_assets_dir.exists())
+            self.assertEqual(list(updater.cache_dir.iterdir()), [])
+        self.assertEqual(summary["failed"], 1)
+        self.assertIn("404", summary["failures"][0]["error"])
+
+    def test_an_archive_without_the_fonts_installs_nothing_and_keeps_what_was_there(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            # An earlier, incomplete install: one face, no icons.
+            leftover = updater.menu_assets_dir / "ozone" / "regular.ttf"
+            leftover.parent.mkdir(parents=True)
+            leftover.write_bytes(b"old")
+            summary, _ = self._download(updater, members={"ozone/regular.ttf": b"new", "sounds/ok.ogg": b"x"})
+            self.assertEqual(leftover.read_bytes(), b"old")
+            self.assertFalse(updater.menu_assets_dir.with_name("retroarch_assets.part").exists())
+        self.assertEqual(summary["failed"], 1)
+        self.assertIn("no Ozone fonts", summary["failures"][0]["error"])
+
+    def test_a_complete_download_replaces_an_incomplete_install(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            stale = updater.menu_assets_dir / "ozone" / "stale.ttf"
+            stale.parent.mkdir(parents=True)
+            stale.write_bytes(b"old")
+            summary, _ = self._download(updater)
+            self.assertFalse(stale.exists())
+            self.assertTrue(retroarch_buildbot_updater.has_menu_assets(updater.menu_assets_dir))
+        self.assertEqual(summary["downloaded"], 1)
+
+    def test_a_member_escaping_the_folder_is_skipped(self):
+        members = dict(_ASSETS_ZIP_MEMBERS)
+        members["ozone/../../escaped.ttf"] = b"evil"
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            with self.assertLogs("openemux.core.retroarch_buildbot_updater", level="WARNING") as logs:
+                summary, _ = self._download(updater, members=members)
+            self.assertFalse((updater.runtime_dir / "escaped.ttf").exists())
+            self.assertFalse((Path(tmp_dir) / "escaped.ttf").exists())
+        self.assertEqual(summary["downloaded"], 1)
+        self.assertIn("unsafe member", "\n".join(logs.output))
+
+    def test_a_cancel_during_the_download_stops_it_and_leaves_nothing(self):
+        cancel = threading.Event()
+        payload = _zip_bytes(_ASSETS_ZIP_MEMBERS)
+
+        class _CancelledMidway(_FakeResponse):
+            def read(self, size=-1):
+                cancel.set()  # the user clicks Cancel after the first chunk
+                return super().read(size)
+
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            with patch("urllib.request.urlopen", return_value=_CancelledMidway(payload)) as urlopen:
+                summary = updater.download_menu_assets_if_missing(cancel_event=cancel)
+            self.assertEqual(urlopen.call_count, 1)  # never retried
+            self.assertFalse(updater.menu_assets_dir.exists())
+            self.assertEqual(list(updater.cache_dir.iterdir()), [])
+        self.assertEqual((summary["cancelled"], summary["failed"]), (1, 0))
+
+    def test_a_cancel_during_the_extraction_stops_it_and_leaves_nothing(self):
+        cancel = threading.Event()
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            real_download = updater._download_file_with_retries
+
+            def _download_then_cancel(url, destination, cancel_event=None):
+                real_download(url, destination)
+                cancel.set()
+
+            updater._download_file_with_retries = _download_then_cancel
+            summary, _ = self._download(updater, cancel_event=cancel)
+            self.assertFalse(updater.menu_assets_dir.exists())
+            self.assertFalse(updater.menu_assets_dir.with_name("retroarch_assets.part").exists())
+        self.assertEqual((summary["cancelled"], summary["failed"]), (1, 0))
+
+    def test_which_members_belong_to_the_subset(self):
+        is_menu_asset = retroarch_buildbot_updater.is_menu_asset
+        self.assertTrue(is_menu_asset("COPYING"))
+        self.assertTrue(is_menu_asset("ozone/png/icons/default.png"))
+        self.assertTrue(is_menu_asset("pkg/osd-font.ttf"))
+        self.assertFalse(is_menu_asset("pkg/wiiu/cap32.png"))
+        self.assertFalse(is_menu_asset("xmb/flatui/png/menu_check.png"))
+        self.assertFalse(is_menu_asset("sounds/ok.ogg"))

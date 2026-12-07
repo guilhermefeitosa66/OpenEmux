@@ -43,6 +43,10 @@ class PackagesWorkflowTests(unittest.TestCase):
         # (issue #986). Named here so an eighth directory still fails.
         self.assertIn("aur", formats)
         formats.discard("aur")
+        # The macOS .dmg is built by macos.yml, dispatched by hand at release
+        # time, and never here (issue 1110): see MacosWorkflowTests.
+        self.assertIn("macos", formats)
+        formats.discard("macos")
         self.assertEqual(
             formats, {"appimage", "deb", "rpm", "arch", "flatpak", "windows"}
         )
@@ -195,6 +199,152 @@ class PackagesWorkflowTests(unittest.TestCase):
         )
 
 
+class MacosWorkflowTests(unittest.TestCase):
+    """The macOS beta's own workflow (issue 1110).
+
+    macOS runners are the costly ones and nobody on the project can look at
+    what they produce, so the .dmg files are built once per release, when the
+    maintainer dispatches this workflow, and at no other time.
+    """
+
+    def setUp(self):
+        self.data, self.text = _workflow("macos.yml")
+        # PyYAML reads `on:` as True (YAML 1.1).
+        self.triggers = self.data.get("on", self.data.get(True))
+
+    def test_only_a_manual_dispatch_starts_it(self):
+        self.assertEqual(set(self.triggers), {"workflow_dispatch"})
+        inputs = self.triggers["workflow_dispatch"]["inputs"]
+        self.assertEqual(set(inputs), {"release_tag"})
+        self.assertEqual(inputs["release_tag"]["default"], "")
+
+    def test_no_other_workflow_starts_a_macos_runner(self):
+        for path in sorted(WORKFLOW_DIR.glob("*.yml")):
+            if path.name == "macos.yml":
+                continue
+            with self.subTest(workflow=path.name):
+                text = path.read_text(encoding="utf-8")
+                self.assertNotRegex(text, r"macos-\d", "a macOS runner outside macos.yml")
+                self.assertNotIn("make dmg", text)
+                self.assertNotIn("build.sh macos", text)
+
+    def test_packages_yml_has_no_macos_target(self):
+        _, text = _workflow("packages.yml")
+        self.assertNotIn("macos", text.lower())
+        self.assertNotIn("release_tag", text)
+
+    def test_both_architectures_are_built_on_their_own_runner(self):
+        build = self.data["jobs"]["build"]
+        self.assertFalse(build["strategy"]["fail-fast"])
+        legs = {leg["arch"]: leg["runner"] for leg in build["strategy"]["matrix"]["include"]}
+        # macos-14 is the oldest Apple Silicon image; macos-15-intel the only
+        # Intel one left. Each sets the oldest macOS its .dmg runs on.
+        self.assertEqual(legs, {"arm64": "macos-14", "x86_64": "macos-15-intel"})
+        self.assertEqual(build["runs-on"], "${{ matrix.runner }}")
+
+    def test_the_build_checks_out_the_release_tag(self):
+        steps = self.data["jobs"]["build"]["steps"]
+        checkout = next(s for s in steps if str(s.get("uses", "")).startswith("actions/checkout"))
+        self.assertEqual(checkout["with"]["ref"], "${{ inputs.release_tag }}")
+
+    def test_the_build_fetches_retroarch_and_requires_it(self):
+        steps = self.data["jobs"]["build"]["steps"]
+        runs = [str(s.get("run", "")) for s in steps]
+        fetch = next(i for i, r in enumerate(runs) if "make vendor-retroarch" in r)
+        build = next(i for i, r in enumerate(runs) if "make dmg" in r)
+        self.assertLess(fetch, build)
+        self.assertEqual(steps[build]["env"]["OPENEMUX_REQUIRE_RETROARCH"], "1")
+
+    def test_each_architecture_uploads_its_dmg(self):
+        steps = self.data["jobs"]["build"]["steps"]
+        upload = next(s for s in steps if str(s.get("uses", "")).startswith("actions/upload-artifact"))
+        self.assertEqual(upload["with"]["name"], "openemux-macos-${{ matrix.arch }}")
+        self.assertEqual(upload["with"]["path"], "dist/*.dmg")
+        self.assertIn("'error'", str(upload["with"]["if-no-files-found"]))
+
+    def test_only_the_attach_job_can_write_to_the_release(self):
+        self.assertEqual(self.data["permissions"], {"contents": "read"})
+        self.assertNotIn("permissions", self.data["jobs"]["build"])
+        attach = self.data["jobs"]["attach"]
+        self.assertEqual(attach["permissions"], {"contents": "write"})
+        self.assertEqual(attach["needs"], "build")
+        self.assertEqual(attach["if"], "inputs.release_tag != ''")
+        self.assertNotIn("uses", "".join(str(s) for s in attach["steps"]),
+                         "the job holding contents: write runs no third-party action")
+
+    def test_attach_uploads_both_dmgs_with_a_sha256sums_that_lists_them_once(self):
+        run = "\n".join(str(step.get("run", "")) for step in self.data["jobs"]["attach"]["steps"])
+        for arch in ("arm64", "x86_64"):
+            with self.subTest(arch=arch):
+                self.assertIn(f"--name openemux-macos-{arch}", run)
+                self.assertIn(f'"dist/OpenEmux-${{TAG#v}}-macos-{arch}.dmg"', run)
+        self.assertIn("for arch in arm64 x86_64", run)
+        self.assertIn("gh release download \"$TAG\" --pattern SHA256SUMS", run)
+        self.assertIn("grep -v", run)
+        self.assertIn("SHA256SUMS --clobber", run)
+
+    def test_the_sha256sums_update_replaces_and_appends(self):
+        # Run the step's own shell with gh and the dist/ files faked: a re-run
+        # must list each .dmg once, and the Linux lines must survive.
+        import shutil
+        import subprocess
+        import tempfile
+
+        import sys
+
+        # The step runs on ubuntu-latest; MSYS2's bash does not take this PATH.
+        if sys.platform == "win32" or not shutil.which("bash") or not shutil.which("sha256sum"):
+            self.skipTest("runs the step's shell as on its Linux runner")
+        step = next(
+            s for s in self.data["jobs"]["attach"]["steps"] if "SHA256SUMS" in str(s.get("run", ""))
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            bindir = tmp / "bin"
+            bindir.mkdir()
+            (tmp / "dist").mkdir()
+            for arch in ("arm64", "x86_64"):
+                (tmp / "dist" / f"OpenEmux-9.9.9-macos-{arch}.dmg").write_bytes(arch.encode())
+            old = (
+                "aaaa  OpenEmux-9.9.9-x86_64.AppImage\n"
+                "bbbb  OpenEmux-9.9.9-macos-arm64.dmg\n"
+            )
+            # gh: `release download` writes the old SHA256SUMS, `release upload`
+            # records its arguments.
+            (bindir / "gh").write_text(
+                "#!/bin/sh\n"
+                'if [ "$2" = download ]; then printf "%s" "$OLD" > sums/SHA256SUMS; fi\n'
+                'if [ "$2" = upload ]; then echo "$@" > uploaded; fi\n'
+            )
+            (bindir / "gh").chmod(0o755)
+            env = {
+                "PATH": f"{bindir}:/usr/bin:/bin",
+                "TAG": "v9.9.9",
+                "OLD": old,
+            }
+            subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp, env=env, check=True,
+                           capture_output=True)
+            sums = (tmp / "SHA256SUMS").read_text().splitlines()
+            names = [line.split("  ", 1)[1] for line in sums]
+            self.assertEqual(
+                names,
+                [
+                    "OpenEmux-9.9.9-macos-arm64.dmg",
+                    "OpenEmux-9.9.9-macos-x86_64.dmg",
+                    "OpenEmux-9.9.9-x86_64.AppImage",
+                ],
+            )
+            self.assertNotIn("bbbb  OpenEmux-9.9.9-macos-arm64.dmg", sums)
+            uploaded = (tmp / "uploaded").read_text()
+            self.assertIn("--clobber", uploaded)
+            self.assertIn("macos-x86_64.dmg", uploaded)
+
+    def test_every_job_has_a_time_limit(self):
+        for job_id, job in self.data["jobs"].items():
+            with self.subTest(job=job_id):
+                self.assertIsInstance(job.get("timeout-minutes"), int)
+
+
 class TestsWorkflowTests(unittest.TestCase):
     """One Python version and no smoke test let two failure classes pass green."""
 
@@ -209,9 +359,18 @@ class TestsWorkflowTests(unittest.TestCase):
         self.assertIsNotNone(job, "nothing runs the suite on Windows")
         self.assertEqual(job["runs-on"], "windows-latest")
         self.assertTrue(
-            any("unittest discover" in str(step.get("run", "")) for step in job["steps"]),
+            any("scripts/run_tests.py" in str(step.get("run", "")) for step in job["steps"]),
             "the Windows job does not run the suite",
         )
+
+    def test_the_linux_suite_runs_sharded_under_coverage(self):
+        # One runner for CI, `make test` and the devbox (issue 1094): the
+        # shards, their displays and the combined coverage floor live there.
+        runs = [str(step.get("run", "")) for step in self.data["jobs"]["unittest"]["steps"]]
+        suite = [run for run in runs if "scripts/run_tests.py" in run]
+        self.assertEqual(len(suite), 1, "the Linux job does not run the suite through the runner")
+        self.assertIn("--coverage", suite[0])
+        self.assertNotIn("unittest discover", "\n".join(runs))
 
     def _windows_setup(self):
         job = self.data["jobs"]["windows"]
@@ -405,7 +564,7 @@ class TestsWorkflowTests(unittest.TestCase):
         # its own without PYTHONWARNINGS.
         step = next(
             step for step in self.data["jobs"]["windows"]["steps"]
-            if "unittest discover" in str(step.get("run", ""))
+            if "scripts/run_tests.py" in str(step.get("run", ""))
         )
         filters = step["env"]["PYTHONWARNINGS"].split(",")
         self.assertEqual(filters[0], "default")
@@ -420,13 +579,12 @@ class TestsWorkflowTests(unittest.TestCase):
         self.assertIn("--durations 25", windows)
         linux = next(
             step["run"] for step in self.data["jobs"]["unittest"]["steps"]
-            if "coverage run" in str(step.get("run", ""))
+            if "scripts/run_tests.py" in str(step.get("run", ""))
         )
         # unittest has --durations from 3.12 on; 3.10 and 3.11 reject it, so
-        # the flag is decided from the interpreter, not passed to every leg.
-        self.assertIn("sys.version_info < (3, 12)", linux)
-        self.assertIn('durations="--durations 25"', linux)
-        self.assertIn("-m unittest -v $durations", linux)
+        # each shard decides from its interpreter (tests/run_shard.py) and
+        # every leg can pass the flag (issue 1094).
+        self.assertIn("--durations 25", linux)
 
     def test_the_required_checks_keep_their_names(self):
         # The ruleset on develop and main lists these by name; a renamed job
@@ -585,12 +743,11 @@ class HeadlessHostRunTests(unittest.TestCase):
         return match.group(1)
 
     def test_test_and_coverage_go_through_the_launcher(self):
-        self.assertIn("scripts/run_tests.py $(PYTHON) -m unittest discover",
-                      self.recipe("test"))
-        coverage = self.recipe("coverage")
-        self.assertIn("scripts/run_tests.py $(PYTHON) -m coverage run", coverage)
-        # The report reads a data file; it needs no display.
-        self.assertIn("\t$(PYTHON) -m coverage report", coverage)
+        # The runner gives every shard a private X server (issue 1094) and
+        # reports the combined coverage itself.
+        self.assertIn("$(PYTHON) scripts/run_tests.py", self.recipe("test"))
+        self.assertIn("$(PYTHON) scripts/run_tests.py --coverage", self.recipe("coverage"))
+        self.assertIn("$(PYTHON) scripts/run_tests.py --affected", self.recipe("test-affected"))
         self.assertTrue((REPO_ROOT / "scripts/run_tests.py").exists())
 
     def test_install_sys_deps_installs_xvfb(self):

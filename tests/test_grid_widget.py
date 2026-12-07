@@ -692,6 +692,11 @@ class SleepingAndWakingTests(_GridCase):
         self.assertTrue(self.grid.is_dormant())
 
     def test_asleep_it_still_measures_as_tall_as_its_rows(self):
+        # Measured at the width the grid was laid out at: on a loaded machine
+        # the first allocation can still be pending, and below a card's width
+        # GTK answers for an unknown width while the sleeping grid counts one
+        # column.
+        self.pump_until(lambda: self.grid.get_width() >= self.grid._card_size[0])
         width = self.grid.get_width()
         awake = self.grid.measure(Gtk.Orientation.VERTICAL, width)[1]
         self.grid.set_dormant(True)

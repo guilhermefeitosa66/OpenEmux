@@ -12,6 +12,7 @@ from openemux.core.mcp.launch import (
     APP_ID,
     APPIMAGE,
     FLATPAK,
+    MACOS,
     SOURCE,
     SYSTEM,
     WINDOWS,
@@ -23,12 +24,20 @@ from openemux.core.mcp.launch import (
     server_command,
     start_app,
 )
+from tests.platform_marks import pin_not_macos
+
+# Written as "windows=False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.core.mcp.launch")
 
 
 class PackageKindTests(unittest.TestCase):
     def test_windows(self):
         self.assertEqual(package_kind({"OPENEMUX_PACKAGED": "1"}, windows=True), WINDOWS)
         self.assertEqual(package_kind({}, windows=True), SOURCE)
+
+    def test_the_macos_app_is_recognised_by_its_hook(self):
+        self.assertEqual(package_kind({"OPENEMUX_PACKAGED": "1"}, windows=False, macos=True), MACOS)
+        self.assertEqual(package_kind({}, windows=False, macos=True), SOURCE)
 
     def test_linux_packages(self):
         self.assertEqual(package_kind({"FLATPAK_ID": APP_ID}, windows=False), FLATPAK)
@@ -65,6 +74,11 @@ class ServerCommandTests(unittest.TestCase):
             ServerCommand("/a/OpenEmux.AppImage", ["--mcp"]),
         )
         self.assertEqual(server_command(APPIMAGE, {}, "/r").command, "OpenEmux.AppImage")
+        # The frozen app's executable is the server too.
+        self.assertEqual(
+            server_command(MACOS, {}, "/r", python="/A/OpenEmux.app/Contents/MacOS/OpenEmux"),
+            ServerCommand("/A/OpenEmux.app/Contents/MacOS/OpenEmux", ["--mcp"]),
+        )
         self.assertEqual(server_command(SYSTEM, {}, "/r"), ServerCommand("openemux-mcp"))
         self.assertTrue(server_command(WINDOWS, {}, "/r").command.endswith("openemux-mcp.exe"))
         source = server_command(SOURCE, {}, "/r", python="/usr/bin/python3")
@@ -90,6 +104,10 @@ class AppCommandTests(unittest.TestCase):
         self.assertEqual(app_command(SYSTEM, env, "/r", which=lambda _n: None)[0], ["/usr/bin/openemux"])
         self.assertEqual(app_command(SYSTEM, env, "/r", which=lambda _n: "/bin/openemux")[0], ["/bin/openemux"])
         self.assertTrue(app_command(WINDOWS, env, "/r")[0][0].endswith("OpenEmux.exe"))
+        self.assertEqual(
+            app_command(MACOS, env, "/r", python="/A/OpenEmux.app/Contents/MacOS/OpenEmux")[0],
+            ["/A/OpenEmux.app/Contents/MacOS/OpenEmux"],
+        )
 
     def test_source_and_an_appimage_without_its_path(self):
         argv, env = app_command(SOURCE, {"PYTHONPATH": "/extra"}, "/r", python="py")

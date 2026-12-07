@@ -112,7 +112,7 @@ def core_stem(core_filename):
     if not core_filename:
         return ""
     name = Path(str(core_filename)).name
-    for suffix in ("_libretro.so", "_libretro.dll", ".so"):
+    for suffix in ("_libretro.so", "_libretro.dll", "_libretro.dylib", ".so", ".dylib"):
         if name.endswith(suffix):
             return name[: -len(suffix)]
     return name

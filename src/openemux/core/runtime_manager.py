@@ -145,7 +145,9 @@ class RuntimeManager:
             self._network_cmd_port = port
             self.active_netplay = netplay_launch
             self._netplay_watcher = (
-                netplay.NetplayLogWatcher(getattr(proc, "_openemux_log_path", None), netplay_launch.role)
+                netplay.NetplayLogWatcher(
+                    getattr(proc, "_openemux_log_path", None), netplay_launch.role, netplay_launch.peer_nick
+                )
                 if netplay_launch is not None
                 else None
             )

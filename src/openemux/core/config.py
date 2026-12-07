@@ -14,9 +14,8 @@ from openemux.core import bezels
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.platform import (
     BUILDBOT_ARCH,
-    BUILDBOT_ARCHES,
     BUILDBOT_OS,
-    BUILDBOT_OSES,
+    BUILDBOT_TREES,
     LEGACY_VENDORED_RETROARCH,
     VENDORED_RETROARCH,
 )
@@ -128,8 +127,7 @@ DEFAULT_CORES_BASE_URL = BUILDBOT_CORES_URL.format(os=BUILDBOT_OS, arch=BUILDBOT
 #: this machine's. Anything else is the user's own and is left alone.
 KNOWN_CORES_BASE_URLS = frozenset(
     BUILDBOT_CORES_URL.format(os=os_name, arch=arch)
-    for os_name in BUILDBOT_OSES
-    for arch in BUILDBOT_ARCHES
+    for os_name, arch in BUILDBOT_TREES
 )
 
 
@@ -205,6 +203,9 @@ UPDATER_DEFAULTS = {
     "core_info_base_url": "https://buildbot.libretro.com/assets/frontend/info.zip",
     "shader_glsl_url": "https://buildbot.libretro.com/assets/frontend/shaders_glsl.zip",
     "shader_slang_url": "https://buildbot.libretro.com/assets/frontend/shaders_slang.zip",
+    # RetroArch's fonts and icons; only the subset the notifications and the
+    # menus read is kept (issue 1108).
+    "assets_url": "https://buildbot.libretro.com/assets/frontend/assets.zip",
     "request_timeout_sec": 30,
     "retries": 3,
     "parallel_downloads": 8,
@@ -451,6 +452,9 @@ DEFAULT_CONFIG = {
         "start_games_fullscreen": False,
         # A click on a game opens its details; off, it plays (issue 1072).
         "click_opens_details": True,
+        # Saving Game details renames the file after the metadata (issue
+        # 1086): the title, region and versions, No-Intro style.
+        "rename_on_save": True,
         # The couch layout: whether OpenEmux opens in it, and how big its
         # text is drawn, as a percentage of the design's.
         "big_picture": {"start": False, "text_size": 100},
@@ -986,6 +990,7 @@ class ConfigManager:
             "translucent_game_bar": bool(ui.get("translucent_game_bar", False)),
             "start_games_fullscreen": bool(ui.get("start_games_fullscreen", False)),
             "click_opens_details": bool(ui.get("click_opens_details", True)),
+            "rename_on_save": bool(ui.get("rename_on_save", True)),
         }
 
     def set_theme(self, theme):
@@ -1348,6 +1353,17 @@ class ConfigManager:
         self.save_config()
         return ui["click_opens_details"]
 
+    def get_rename_on_save(self):
+        """Whether saving Game details renames the file after the metadata
+        (issue 1086). On by default; off for files other programs share."""
+        return bool(self.config.get("ui", {}).get("rename_on_save", True))
+
+    def set_rename_on_save(self, enabled):
+        ui = self.config.setdefault("ui", {})
+        ui["rename_on_save"] = bool(enabled)
+        self.save_config()
+        return ui["rename_on_save"]
+
     def get_swap_confirm_cancel(self):
         return bool(self.config.get("ui", {}).get("swap_confirm_cancel", False))
 
@@ -1443,6 +1459,24 @@ class ConfigManager:
         if not isinstance(share, dict):
             share = self.config["share"] = {}
         share["device_name"] = (name or "").strip()
+        self.save_config()
+
+    #: Longer than any host name or IPv6 address with a zone.
+    NETPLAY_ADDRESS_MAX = 255
+
+    def get_netplay_last_address(self):
+        """The address of the last host the joiner reached (issue 1105); "" when none."""
+        netplay = self.config.get("netplay")
+        address = netplay.get("last_address", "") if isinstance(netplay, dict) else ""
+        if not isinstance(address, str):
+            return ""
+        return address.strip()[: self.NETPLAY_ADDRESS_MAX]
+
+    def set_netplay_last_address(self, address):
+        netplay = self.config.get("netplay")
+        if not isinstance(netplay, dict):
+            netplay = self.config["netplay"] = {}
+        netplay["last_address"] = str(address or "").strip()[: self.NETPLAY_ADDRESS_MAX]
         self.save_config()
 
     def get_runtime_mode(self):

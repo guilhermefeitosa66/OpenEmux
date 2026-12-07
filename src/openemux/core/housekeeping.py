@@ -2,7 +2,7 @@
 
 Four places grew without bound (issue #221): one set of files per game launch
 under ``~/.openemux/runtime``, the buildbot's download cache, the startup log,
-and one temp directory per artwork-manager session under
+and one temp directory per artwork dialog under
 ``~/.cache/openemux``. None of them is ever read by the app after the run that
 wrote it -- they exist for a human looking at a problem -- so the fix is a
 retention policy rather than not writing them.
@@ -36,9 +36,9 @@ RUNTIME_MAX_AGE_DAYS = 7
 #: timestamp, and they are only useful together.
 RUNTIME_KEEP_LAUNCHES = 20
 
-#: An artwork-manager temp directory belongs to an open window. Anything this
+#: An artwork dialog's temp directory belongs to an open dialog. Anything this
 #: old is from a session that ended -- normally *or* by a crash, which is the
-#: case that leaked (the window's close handler is what removes it).
+#: case that leaked (the dialog's close handler is what removes it).
 ARTWORK_TEMP_MAX_AGE_HOURS = 24
 
 #: The cartridge composites (issue 902). Every zoom level and display scale a
@@ -178,11 +178,11 @@ def prune_buildbot_cache(cache_dir):
 def sweep_artwork_temp_dirs(
     artwork_temp_root, max_age_hours=ARTWORK_TEMP_MAX_AGE_HOURS, now=None
 ):
-    """Remove artwork-manager session directories left behind by dead sessions.
+    """Remove artwork dialog directories left behind by dead sessions.
 
-    ``ArtworkManagerWindow`` creates one per session and removes it on
-    ``close-request``, which covers the window being closed and nothing else: a
-    crash, a quit with the window open, or a download that finishes after the
+    Each artwork dialog (issue 1097) creates one and removes it on
+    ``closed``, which covers the dialog being closed and nothing else: a
+    crash, a quit with the dialog open, or a download that finishes after the
     rmtree (``artwork_search`` re-creates the directory it writes into) all
     leave one behind for good.
 

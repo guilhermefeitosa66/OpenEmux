@@ -1,14 +1,17 @@
-"""The editable tabs of Game details: Game Info, ROM Hack, Notes and File.
+"""The editable tabs of Game details: Game Info, Personal and File.
 
 What the user knows about a game (issue 1023) used to be a dialog of its own,
 then a page pushed over the details (issue 1072). Since issue 1082 it is part
 of the details window, one tab per kind of fact, the way iTunes edited a
-song: Game Info (the title, the rating and the fields of the game and the
-release), ROM Hack, Notes, and File (what the app knows about the file,
-read-only, with Rename, Show in folder and Delete).
+song. Issue 1086 sorted the facts out: Game Info describes the game (Title,
+Game, Release and, behind a switch, the ROM hack it is), Personal holds the
+user's own rating and notes, and File what the app knows about the file,
+read-only, with Rename, Rename from Metadata, Show in folder and Delete.
 
-Every field is optional. The title is stored apart from the file name and
-never renames the file; left equal to the file name, nothing is stored.
+Every field is optional. The title is stored apart from the file name; left
+equal to the file name, nothing is stored. The file name can follow the
+metadata (``core/rom_naming``): on request, or on every Save while the
+"Rename the file when saving" setting is on.
 
 ScreenScraper fills the form in (issue 1024). It asks before it replaces a
 value the user typed, and fills the empty fields without asking. Nothing is
@@ -26,17 +29,20 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk
 
-from openemux.core import hasher, metadata_lookup
+from openemux.core import hasher, metadata_lookup, rom_naming
 from openemux.core.game_metadata import (
     FIELD_GROUPS,
     GROUP_GAME,
     GROUP_HACK,
     GROUP_RELEASE,
+    GROUP_TITLE,
+    HACK_FIELDS,
     LOOKUP_BY_NAME,
     LOOKUP_FOUND,
     LOOKUP_NOT_FOUND,
     RATINGS,
     clean_value,
+    is_rom_hack,
 )
 from openemux.core.paths import display_text
 from openemux.core.systems import get_supported_extensions, get_system_display_name
@@ -45,7 +51,8 @@ from openemux.ui.library_metadata import UNAVAILABLE_KEYS, open_unavailable_plac
 logger = logging.getLogger(__name__)
 
 #: Group order and title key, as the Game Info tab and the bulk editor show
-#: them. The ROM hack group has a tab of its own in the details.
+#: them. In the details the title group comes first, and the ROM hack group
+#: is a row with a switch at the bottom (issue 1086).
 GROUPS = (
     (GROUP_GAME, "metadata.group.game"),
     (GROUP_RELEASE, "metadata.group.release"),
@@ -67,21 +74,20 @@ def _start_thread(target, *args):
     threading.Thread(target=target, args=args, daemon=True).start()
 
 
-class RatingRow(Adw.ActionRow):
-    """Five stars and a clear button: the game's rating (issue 1082).
+class RatingStars(Gtk.Box):
+    """Five star buttons: the game's rating (issue 1082), clickable.
 
     Each star is a button a keyboard reaches; the one pressed sets the rating
-    to its number, and the clear button takes it back to unrated.
+    to its number, and pressing the star of the rating in place takes it
+    back to unrated. ``on_pick(rating)`` is called with the new rating.
     """
 
-    def __init__(self, t, rating="", on_changed=None):
-        super().__init__(title=t("metadata.field.rating"))
-        self.t = t
-        self._on_changed = on_changed
+    def __init__(self, t, rating="", on_pick=None):
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self.set_valign(Gtk.Align.CENTER)
+        self.add_css_class("rating-stars")
+        self._on_pick = on_pick
         self.rating = rating if rating in RATINGS else ""
-        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        box.set_valign(Gtk.Align.CENTER)
-        box.add_css_class("rating-stars")
         self.star_buttons = []
         for value in RATINGS:
             button = Gtk.Button()
@@ -91,9 +97,38 @@ class RatingRow(Adw.ActionRow):
             button.update_property(
                 [Gtk.AccessibleProperty.LABEL], [t("details.rating.value", value=value)]
             )
-            button.connect("clicked", lambda _b, v=value: self.set_rating(v))
-            box.append(button)
+            button.connect("clicked", lambda _b, v=value: self.pick(v))
+            self.append(button)
             self.star_buttons.append(button)
+        self.show_rating(self.rating)
+
+    def pick(self, value):
+        """A star was pressed: its rating, or none when it is the current one."""
+        rating = "" if value == self.rating else value
+        if self._on_pick is not None:
+            self._on_pick(rating)
+
+    def show_rating(self, rating):
+        self.rating = rating if rating in RATINGS else ""
+        filled = int(self.rating) if self.rating else 0
+        for index, button in enumerate(self.star_buttons, start=1):
+            button.set_icon_name("starred-symbolic" if index <= filled else "non-starred-symbolic")
+            if index <= filled:
+                button.add_css_class("rating-star-on")
+            else:
+                button.remove_css_class("rating-star-on")
+
+
+class RatingRow(Adw.ActionRow):
+    """The rating row of the Personal tab: the stars and a clear button."""
+
+    def __init__(self, t, rating="", on_changed=None):
+        super().__init__(title=t("metadata.field.rating"))
+        self.t = t
+        self._on_changed = on_changed
+        self.rating = rating if rating in RATINGS else ""
+        self.stars = RatingStars(t, self.rating, on_pick=self.set_rating)
+        self.star_buttons = self.stars.star_buttons
         self.clear_button = Gtk.Button.new_from_icon_name("edit-clear-symbolic")
         self.clear_button.add_css_class("flat")
         self.clear_button.set_valign(Gtk.Align.CENTER)
@@ -102,7 +137,7 @@ class RatingRow(Adw.ActionRow):
             [Gtk.AccessibleProperty.LABEL], [t("details.rating.clear")]
         )
         self.clear_button.connect("clicked", lambda _b: self.set_rating(""))
-        self.add_suffix(box)
+        self.add_suffix(self.stars)
         self.add_suffix(self.clear_button)
         self._sync()
 
@@ -116,13 +151,7 @@ class RatingRow(Adw.ActionRow):
             self._on_changed()
 
     def _sync(self):
-        filled = int(self.rating) if self.rating else 0
-        for index, button in enumerate(self.star_buttons, start=1):
-            button.set_icon_name("starred-symbolic" if index <= filled else "non-starred-symbolic")
-            if index <= filled:
-                button.add_css_class("rating-star-on")
-            else:
-                button.remove_css_class("rating-star-on")
+        self.stars.show_rating(self.rating)
         self.clear_button.set_sensitive(bool(self.rating))
         self.set_subtitle(
             self.t("details.rating.value", value=self.rating)
@@ -149,21 +178,21 @@ class GameDetailsForm:
     def _build_info_page(self):
         current = self.store.get(self.path)
         page = Adw.PreferencesPage()
-        page.add(self._build_lookup())
         page.add(self._build_title(current))
         for group_id, title_key in GROUPS:
             if group_id != GROUP_HACK:
                 page.add(self._build_group(group_id, title_key, current))
+        page.add(self._build_hack(current))
         return page
 
-    def _build_hack_page(self):
+    def _build_personal_page(self):
+        current = self.store.get(self.path)
         page = Adw.PreferencesPage()
-        page.add(self._build_group(GROUP_HACK, "metadata.group.hack", self.store.get(self.path)))
-        return page
-
-    def _build_notes_page(self):
-        page = Adw.PreferencesPage()
-        page.add(self._build_notes(self.store.value(self.path, "notes")))
+        group = Adw.PreferencesGroup()
+        self.rating_row = RatingRow(self.t, current.get("rating", ""), self._form_changed)
+        group.add(self.rating_row)
+        page.add(group)
+        page.add(self._build_notes(current.get("notes", "")))
         return page
 
     def _build_file_page(self):
@@ -172,56 +201,89 @@ class GameDetailsForm:
         page.add(self._build_file_actions())
         return page
 
-    def _build_lookup(self):
-        group = Adw.PreferencesGroup()
-        self.lookup_row = Adw.ActionRow(title=self.t("metadata.lookup.title"))
-        self.lookup_button = Gtk.Button(label=self.t("metadata.lookup.again"))
-        self.lookup_button.set_valign(Gtk.Align.CENTER)
-        self.lookup_button.connect("clicked", lambda _b: self._on_lookup_clicked())
-        self.lookup_row.add_suffix(self.lookup_button)
-        group.add(self.lookup_row)
-        self._sync_lookup_status()
-        return group
-
     def _file_name(self):
         return display_text(self.rom.get("name", ""))
 
     def _build_title(self, current):
+        """Title and Subtitle, with the lookup's button in the group's header
+        (issue 1086): it takes no row, and is found without scrolling."""
         group = Adw.PreferencesGroup(title=self.t("details.group.title"))
+        self.title_group = group
+        self.lookup_button = Gtk.Button()
+        self.lookup_button.set_valign(Gtk.Align.CENTER)
+        self.lookup_button.connect("clicked", lambda _b: self._on_lookup_clicked())
+        group.set_header_suffix(self.lookup_button)
         row = Adw.EntryRow(title=self.t("metadata.field.title"))
         # The file's name until the user types another (issue 1082).
         row.set_text(current.get("title") or self._file_name())
         row.connect("changed", lambda _r: self._form_changed())
         group.add(row)
         self.rows["title"] = row
-        self.file_name_row = Adw.ActionRow(
-            title=self.t("details.title.file_name"), subtitle=self._file_name()
-        )
-        self.file_name_row.add_css_class("property")
-        self.use_file_name_button = Gtk.Button(label=self.t("details.title.use_file_name"))
-        self.use_file_name_button.set_valign(Gtk.Align.CENTER)
-        self.use_file_name_button.add_css_class("flat")
-        self.use_file_name_button.connect("clicked", lambda _b: self.use_file_name())
-        self.file_name_row.add_suffix(self.use_file_name_button)
-        group.add(self.file_name_row)
-        self.rating_row = RatingRow(self.t, current.get("rating", ""), self._form_changed)
-        group.add(self.rating_row)
+        for field in (name for name, group_id in FIELD_GROUPS if group_id == GROUP_TITLE):
+            if field != "title":
+                group.add(self._entry_row(field, current))
+        self._sync_lookup_status()
         return group
 
-    def use_file_name(self):
-        """Show the game under its file's name again."""
-        self.rows["title"].set_text(self._file_name())
+    def _entry_row(self, field, current):
+        row = Adw.EntryRow(title=self.t(f"metadata.field.{field}"))
+        row.set_text(current.get(field, ""))
+        row.connect("changed", lambda _r: self._form_changed())
+        self.rows[field] = row
+        return row
 
     def _build_group(self, group_id, title_key, current):
-        fields = [name for name, group in FIELD_GROUPS if group == group_id]
         group = Adw.PreferencesGroup(title=self.t(title_key))
-        for field in fields:
-            row = Adw.EntryRow(title=self.t(f"metadata.field.{field}"))
-            row.set_text(current.get(field, ""))
-            row.connect("changed", lambda _r: self._form_changed())
-            group.add(row)
-            self.rows[field] = row
+        for field in (name for name, group in FIELD_GROUPS if group == group_id):
+            group.add(self._entry_row(field, current))
         return group
+
+    def _build_hack(self, current):
+        """The ROM hack row: a switch, off and collapsed for most games; on,
+        it shows the hack's four fields (issue 1086)."""
+        group = Adw.PreferencesGroup()
+        self.hack_row = Adw.ExpanderRow(title=self.t("metadata.group.hack.row"))
+        self.hack_row.set_subtitle(self.t("metadata.group.hack.subtitle"))
+        self.hack_row.set_show_enable_switch(True)
+        hack = is_rom_hack(current)
+        self.hack_row.set_enable_expansion(hack)
+        self.hack_row.set_expanded(hack)
+        for field in HACK_FIELDS:
+            self.hack_row.add_row(self._entry_row(field, current))
+        self.hack_row.connect("notify::enable-expansion", lambda *_a: self._on_hack_toggled())
+        group.add(self.hack_row)
+        return group
+
+    def is_hack(self):
+        """Whether the ROM hack switch is on."""
+        return self.hack_row.get_enable_expansion()
+
+    def set_hack(self, hack):
+        """Turn the ROM hack switch on or off, as the store or a lookup says."""
+        self.hack_row.set_enable_expansion(bool(hack))
+        self.hack_row.set_expanded(bool(hack))
+
+    def _on_hack_toggled(self):
+        if self.is_hack():
+            self.hack_row.set_expanded(True)
+            if not self._building:
+                self._take_hack_version()
+        self._form_changed()
+
+    def _take_hack_version(self):
+        """The switch was just turned on: a version in the file name is the
+        hack's (issue 1086). It fills an empty Hack version and, when Release
+        > Version holds that same version, it moves rather than stays there."""
+        version = rom_naming.hack_version_from_file_name(Path(self.path).stem) or (
+            rom_naming.hack_version_from_file_name(self._file_name())
+        )
+        if not version:
+            return
+        release = self.rows["version"].get_text().strip()
+        if not self.rows["hack_version"].get_text().strip():
+            self.rows["hack_version"].set_text(version)
+        if release.lstrip("vV") == version.lstrip("vV"):
+            self.rows["version"].set_text("")
 
     def _build_notes(self, text):
         group = Adw.PreferencesGroup(title=self.t("metadata.field.notes"))
@@ -254,7 +316,7 @@ class GameDetailsForm:
         group = Adw.PreferencesGroup(title=self.t("metadata.group.file"))
         rom = self.rom
         self._fact_row(group, "metadata.fact.console", get_system_display_name(rom["console"]))
-        self._fact_row(group, "metadata.fact.file", self._file_name())
+        self.file_row = self._fact_row(group, "metadata.fact.file", self._file_name())
         self.path_row = self._fact_row(group, "details.fact.path", display_text(self.path))
         try:
             size = Path(self.path).stat().st_size
@@ -287,12 +349,60 @@ class GameDetailsForm:
             group, "context.rename", "document-edit-symbolic",
             lambda: self.leave(lambda: self.win._rename_rom_from_ui(self.rom)),
         )
+        # The file name built from the metadata (issue 1086), shown before
+        # anything is renamed and editable in the rename dialog.
+        self.rename_metadata_row = self._action_row(
+            group, "details.rename_metadata", "document-edit-symbolic",
+            self.rename_from_metadata,
+        )
+        self.rename_on_save_row = Adw.SwitchRow(
+            title=self.t("details.rename_on_save.title"),
+            subtitle=self.t("details.rename_on_save.subtitle"),
+        )
+        self.rename_on_save_row.set_active(self.config.get_rename_on_save())
+        self.rename_on_save_row.connect(
+            "notify::active",
+            lambda row, _p: self.config.set_rename_on_save(row.get_active()),
+        )
+        group.add(self.rename_on_save_row)
         self.delete_row = self._action_row(
             group, "context.delete", "user-trash-symbolic",
             lambda: self.leave(lambda: self.win._confirm_delete_roms([self.rom])),
         )
         self.delete_row.add_css_class("error")
         return group
+
+    # ----- the file name from the metadata ------------------------------------
+    def name_from_form(self):
+        """The file name (no extension) the form's metadata builds, or ""."""
+        values = self.metadata_values()
+        return rom_naming.name_from_metadata(Path(self.path).stem, values)
+
+    def _sync_rename_preview(self):
+        """Rename from Metadata says the name it would give, and is off when
+        that is the name the file already has."""
+        name = self.name_from_form()
+        current = Path(self.path).stem
+        self.rename_metadata_row.set_subtitle(name or self.t("details.rename_metadata.none"))
+        self.rename_metadata_row.set_sensitive(bool(name) and name != current)
+
+    def rename_from_metadata(self):
+        """The rename dialog, prefilled with the name the metadata builds.
+
+        Like Rename, it leaves the details first (asking about unsaved edits,
+        which Save keeps and so go into the name)."""
+        def ask():
+            name = rom_naming.name_from_metadata(
+                Path(self.path).stem, self.store.get(self.path)
+            )
+            if name == Path(self.path).stem:
+                # Saving on the way out already renamed it to that.
+                return
+            self.win._rename_rom_from_ui(
+                self.rom, name=name or None, heading_key="details.rename_metadata.heading"
+            )
+
+        return self.leave(ask)
 
     # ----- the file's checksums ---------------------------------------------
     def start_hashes(self):
@@ -321,15 +431,21 @@ class GameDetailsForm:
         return self.win.config_manager.get_cover_sync_settings()
 
     def _sync_lookup_status(self):
+        """The button says "Look Up" for a game never looked up and "Look Up
+        Again" after (issue 1086); the outcome is the Title group's line."""
+        record = self.store.lookup(self.path) or {}
+        status = record.get("status")
+        self.lookup_button.set_label(
+            self.t("metadata.lookup.again" if status else "metadata.lookup.run")
+        )
+        self.lookup_button.set_tooltip_text(self.t("metadata.lookup.hint"))
         reason = metadata_lookup.unavailable_reason(self._lookup_settings())
         # Clickable either way: when the lookup cannot run, the click opens
         # Settings where it is fixed, and the subtitle says what is missing.
         self.lookup_button.set_sensitive(True)
         if reason is not None:
-            self.lookup_row.set_subtitle(self.t(UNAVAILABLE_KEYS[reason]))
+            self.title_group.set_description(self.t(UNAVAILABLE_KEYS[reason]))
             return
-        record = self.store.lookup(self.path) or {}
-        status = record.get("status")
         if status == LOOKUP_FOUND:
             key = "metadata.lookup.by_name" if record.get("by") == LOOKUP_BY_NAME else "metadata.lookup.by_checksum"
         elif status == LOOKUP_NOT_FOUND:
@@ -337,8 +453,8 @@ class GameDetailsForm:
         elif status:
             key = "metadata.lookup.error"
         else:
-            key = "metadata.lookup.hint"
-        self.lookup_row.set_subtitle(self.t(key))
+            key = None
+        self.title_group.set_description(self.t(key) if key else "")
 
     def _on_lookup_clicked(self):
         """Look the game up, or, when it cannot be, go to where that is fixed."""
@@ -361,12 +477,12 @@ class GameDetailsForm:
         The answer goes into the form and is only kept when the user saves.
         """
         self.lookup_button.set_sensitive(False)
-        self.lookup_row.set_subtitle(self.t("metadata.lookup.running"))
-        self._run(self._lookup_worker, self._lookup_settings())
+        self.title_group.set_description(self.t("metadata.lookup.running"))
+        self._run(self._lookup_worker, self._lookup_settings(), self.is_hack())
 
-    def _lookup_worker(self, settings):
+    def _lookup_worker(self, settings, hack=False):
         try:
-            fields, record = metadata_lookup.fetch_fields(self.rom, settings)
+            fields, record = metadata_lookup.fetch_fields(self.rom, settings, hack=hack)
         except Exception:  # noqa: BLE001 - a lookup never takes the dialog down
             logger.exception("metadata lookup failed: rom=%s", self.rom.get("name"))
             fields, record = {}, None
@@ -388,6 +504,8 @@ class GameDetailsForm:
         """Show a stored value in its row (the title falls back to the file name)."""
         if field == "title":
             self.rows["title"].set_text(value or self._file_name())
+        elif field == "rom_hack":
+            self.set_hack(value == "1")
         elif field == "rating":
             self.rating_row.set_rating(value)
         else:
@@ -400,6 +518,14 @@ class GameDetailsForm:
         if self._closed:
             return False
         self._sync_lookup_status()
+        if fields.get("rom_hack") == "1" and not self.is_hack():
+            # ScreenScraper or the file name says it is a hack (issue 1086).
+            self._building = True
+            try:
+                self.set_hack(True)
+            finally:
+                self._building = False
+            self._form_changed()
         incoming = {
             field: clean_value(field, value)
             for field, value in fields.items()
@@ -447,6 +573,11 @@ class GameDetailsForm:
         if values["title"].strip() == self._file_name().strip():
             # The file's own name is the default, not a title.
             values["title"] = ""
+        values["rom_hack"] = "1" if self.is_hack() else ""
+        if not self.is_hack():
+            # Off means "not a hack": its fields go with it on Save, though
+            # they come back while the window is open (issue 1086).
+            values.update({field: "" for field in HACK_FIELDS})
         values["rating"] = self.rating_row.rating
         values["notes"] = self._form_value("notes")
         return values
