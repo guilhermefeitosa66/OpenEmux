@@ -9,7 +9,7 @@ import logging
 from openemux.core import bezels, cheats, core_options, hw_driver, overlay_bar, retroachievements
 from openemux.core.appimage_env import host_env
 from openemux.core.audio_driver import resolve_audio_driver
-from openemux.core.bios_catalog import get_required_for_core
+from openemux.core.bios_catalog import bios_system_subdir, get_required_for_core
 from openemux.core.bios_manager import find_missing_required_for_core
 from openemux.core.cores import CoreCatalog, core_search_dirs
 from openemux.core import input_baseline, input_tuning
@@ -127,8 +127,9 @@ DEFAULT_NOTIFICATION_OVERRIDES = {
 #: Consoles whose save states are too large, or whose cores too heavy, for
 #: rewind to stay smooth: RetroArch snapshots the whole state every frame to
 #: rewind, which on these costs frames and memory. Rewind is left as the
-#: user's retroarch.cfg has it there (off unless they turned it on).
-REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "SATURN", "GC", "PSP", "NDS"})
+#: user's retroarch.cfg has it there (off unless they turned it on). Flycast
+#: (DC) cannot rewind at all, so turning it on there would only cost memory.
+REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "SATURN", "DC", "GC", "PSP", "NDS"})
 
 
 def x11_display_available(env=None):
@@ -758,8 +759,16 @@ class RetroArchLauncher:
         return Path(os.path.abspath(launch_prefix[0])) == vendored
 
     def _bios_overrides(self, console, core_filename):
-        """Point the core at this console's BIOS folder, if it needs one."""
-        if not core_filename or not get_required_for_core(console, core_filename):
+        """Point the core at this console's BIOS folder, if it needs one.
+
+        A console whose core reads a subfolder of the system directory
+        (Flycast's ``dc/``) gets it on every launch: its BIOS is optional, so
+        there may be nothing required, but the core reads an imported one from
+        there and keeps its memory cards beside it.
+        """
+        if not core_filename:
+            return {}
+        if not (get_required_for_core(console, core_filename) or bios_system_subdir(console)):
             return {}
         bios_dir = self.config_manager.get_console_bios_dir(console)
         return {"system_directory": f'"{cfg_path(bios_dir)}"'}

@@ -22,7 +22,7 @@ from openemux.core.archives import (
     rename_archive_rom_entry,
 )
 from openemux.core.scraper import SUPPORTED_COVER_EXTS, rename_local_art
-from openemux.core.systems import get_supported_extensions
+from openemux.core.systems import get_supported_extensions, get_track_extensions
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +88,9 @@ def _rename_sibling_saves(old_path, new_path, console):
     (``Game.sfc`` next to ``Game.smc``) is its own game and stays put, and
     an existing target is never overwritten.
     """
-    rom_extensions = {ext.lower() for ext in get_supported_extensions(console)}
+    # Disc tracks are content too: a .gdi names its tracks by file name, so
+    # renaming them along with the sheet would break the game.
+    rom_extensions = set(get_supported_extensions(console)) | set(get_track_extensions(console))
     art_extensions = {f".{ext.lower().lstrip('.')}" for ext in SUPPORTED_COVER_EXTS}
     prefix = f"{old_path.stem}."
     moved = 0

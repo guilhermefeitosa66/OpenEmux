@@ -6,6 +6,12 @@ from openemux.core.systems import get_runtime_core_candidates, resolve_system_id
 # Requirement entries:
 # - {"file": "<filename>", "cores": ["core_libretro.so", ...]?}
 # - {"any_of": ["file1", "file2"], "cores": [...]} (satisfied if any file exists)
+#
+# A console may also name a "system_subdir": the folder, inside RetroArch's
+# system directory, where its core looks for the files. Its BIOS files then
+# live in that subfolder of the console's BIOS folder, and every launch points
+# RetroArch's system directory at the BIOS folder, BIOS present or not: the
+# core keeps its own files there too (see bios_files_dir).
 CONSOLE_BIOS_REQUIREMENTS = {
     "A5200": {
         "required": [
@@ -133,6 +139,16 @@ CONSOLE_BIOS_REQUIREMENTS = {
             {"file": "IPL.bin", "cores": ["dolphin_libretro.so"]},
         ],
     },
+    # Flycast boots without a BIOS (its own HLE BIOS) and reads a real one
+    # from <system>/dc/. It writes the memory cards (vmu_save_A1.bin ...) and
+    # the console's clock and settings (dc_nvmem.bin) beside it.
+    "DC": {
+        "system_subdir": "dc",
+        "required": [],
+        "optional": [
+            {"file": "dc_boot.bin", "cores": ["flycast_libretro.so"]},
+        ],
+    },
 }
 
 
@@ -215,6 +231,18 @@ def has_any_bios_requirement(console):
     system_id = resolve_system_id(console)
     data = CONSOLE_BIOS_REQUIREMENTS.get(system_id, {})
     return bool(data.get("required") or data.get("optional"))
+
+
+def bios_system_subdir(console):
+    """The subfolder of the system directory ``console``'s core reads, or ``""``."""
+    data = CONSOLE_BIOS_REQUIREMENTS.get(resolve_system_id(console), {})
+    return data.get("system_subdir", "")
+
+
+def bios_files_dir(bios_dir, console):
+    """Where ``console``'s BIOS files go inside its BIOS folder ``bios_dir``."""
+    subdir = bios_system_subdir(console)
+    return bios_dir / subdir if subdir else bios_dir
 
 
 def get_console_candidate_cores(console):

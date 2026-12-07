@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from openemux.core import library_layout
+from openemux.core.bios_catalog import bios_files_dir
 from openemux.core.bios_importer import canonical_bios_names
 from openemux.core.game_metadata import clean_fields
 from openemux.core.save_backup import is_battery_save
@@ -259,13 +260,14 @@ def bios_files(roms_dir, console):
     """``[(name, path)]``: the catalog BIOS of ``console`` this device has.
 
     Read from the first of the console's folders that has a ``bios/`` --
-    the folder ``ConfigManager.get_console_bios_dir`` names -- and matched against the
+    the folder ``ConfigManager.get_console_bios_dir`` names, or the subfolder
+    of it the console's core reads (``bios_catalog.bios_files_dir``) -- and matched against the
     console's catalog without regard to case; ``name`` is the catalog's
     spelling, which is what a core opens. A file with the exact spelling wins
     over a case variant. Nothing else in the folder is ever offered.
     """
     expected = canonical_bios_names(console)
-    directory = library_layout.bios_dir(roms_dir, console)
+    directory = bios_files_dir(library_layout.bios_dir(roms_dir, console), console)
     found = {}
     try:
         entries = sorted(directory.iterdir())

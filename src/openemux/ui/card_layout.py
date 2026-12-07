@@ -101,6 +101,7 @@ CONSOLE_COVER_ASPECTS = {
     "PSP": 0.58,
     "S32X": 0.73,
     "SATURN": 1.00,
+    "DC": 1.00,
     "SFC": 1.41,
     "SG1000": 0.73,
     "SMS": 0.71,

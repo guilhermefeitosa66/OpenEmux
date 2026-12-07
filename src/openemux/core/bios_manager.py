@@ -2,6 +2,7 @@ import logging
 from pathlib import Path
 
 from openemux.core.bios_catalog import (
+    bios_files_dir,
     get_console_bios_union,
     get_required_for_core,
     has_any_bios_requirement,
@@ -45,8 +46,11 @@ def _evaluate_entry(entry, bios_dir):
 
 
 def get_console_bios_dir(config_manager, console):
+    """Where ``console``'s BIOS files go: its BIOS folder, or the subfolder of
+    it its core reads (Flycast's ``dc/``, see ``bios_catalog.bios_files_dir``).
+    """
     system_id = resolve_system_id(console)
-    return config_manager.get_console_bios_dir(system_id)
+    return bios_files_dir(Path(config_manager.get_console_bios_dir(system_id)), system_id)
 
 
 def scan_console_bios_status(config_manager, console):

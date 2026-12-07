@@ -50,6 +50,7 @@ RA_CONSOLE_IDS = {
     "VB": 28,
     "SG1000": 33,
     "SATURN": 39,
+    "DC": 40,
     "PSP": 41,
     "CV": 44,
     "INTV": 45,

@@ -6,6 +6,7 @@ from openemux.core.bios_catalog import get_required_for_core
 from openemux.core.bios_manager import (
     _entry_label,
     find_missing_required_for_core,
+    get_console_bios_dir,
     scan_console_bios_status,
 )
 
@@ -86,3 +87,25 @@ class HowARequirementIsLabelledTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+class SubfolderTests(unittest.TestCase):
+    """Issue 1141: the Dreamcast's BIOS lives in its BIOS folder's dc/."""
+
+    def test_the_dreamcast_bios_dir_is_the_subfolder_flycast_reads(self):
+        cfg = _DummyConfig("/roms")
+        self.assertEqual(get_console_bios_dir(cfg, "DC"), Path("/roms/DC/bios/dc"))
+        self.assertEqual(get_console_bios_dir(cfg, "PS"), Path("/roms/PS/bios"))
+
+    def test_a_bios_in_the_subfolder_is_found(self):
+        with TemporaryDirectory() as tmp_dir:
+            cfg = _DummyConfig(tmp_dir)
+            files = cfg.get_console_bios_dir("DC") / "dc"
+            files.mkdir(parents=True)
+            (files / "dc_boot.bin").write_bytes(b"bios")
+
+            status = scan_console_bios_status(cfg, "DC")
+
+        self.assertEqual(status["bios_dir"], files)
+        self.assertEqual(status["required"], [])
+        self.assertTrue(status["optional"][0]["present"])

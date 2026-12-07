@@ -33,7 +33,7 @@ ARCHIVE_EXTENSIONS = (".zip",)
 # Systems whose cores need a real file on disk (needs_fullpath) and therefore
 # cannot load a ROM straight out of an archive. Importing a zip for one of
 # these extracts it instead of copying it as-is.
-EXTRACT_ON_IMPORT_SYSTEMS = frozenset({"MCD", "SATURN", "PS", "PSP", "PCECD", "GC"})
+EXTRACT_ON_IMPORT_SYSTEMS = frozenset({"MCD", "SATURN", "DC", "PS", "PSP", "PCECD", "GC"})
 
 # Entries inside an archive that are never the actual ROM.
 _IGNORED_PREFIXES = ("__MACOSX/", ".")

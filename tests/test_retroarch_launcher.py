@@ -243,6 +243,32 @@ class RetroArchLauncherTests(unittest.TestCase):
         self.assertIsNone(error)
         self.assertIn("system_directory", content)
 
+    def test_the_dreamcast_always_gets_its_bios_folder_as_the_system_directory(self):
+        # Issue 1141: Flycast's BIOS is optional, so nothing is required, but
+        # it reads an imported one from <system>/dc/ and keeps its memory
+        # cards there; a console with an optional BIOS only gets nothing.
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            cfg = _DummyConfig(base, base / "retroarch", base / "core")
+            launcher = RetroArchLauncher(base, cfg)
+
+            dc = launcher._bios_overrides("DC", f"flycast_libretro{CORE_SUFFIX}")
+            gc = launcher._bios_overrides("GC", f"dolphin_libretro{CORE_SUFFIX}")
+            no_core = launcher._bios_overrides("DC", None)
+
+        self.assertEqual(set(dc), {"system_directory"})
+        self.assertIn(Path(cfg.get_console_bios_dir("DC")).name, dc["system_directory"])
+        self.assertNotIn("dc\"", dc["system_directory"])
+        self.assertEqual(gc, {})
+        self.assertEqual(no_core, {})
+
+    def test_the_dreamcast_never_turns_rewind_on(self):
+        # Flycast cannot rewind (issue 1141).
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            launcher = RetroArchLauncher(base, _DummyConfig(base, base / "retroarch", base / "core"))
+            self.assertEqual(launcher._rewind_overrides("DC"), {})
+
     def test_launch_applies_shader_when_available(self):
         with TemporaryDirectory() as tmp_dir:
             base = Path(tmp_dir)
