@@ -25,7 +25,7 @@ from openemux.core.extra_cores import (
     is_extra_core,
 )
 from openemux.core.retroarch_buildbot_updater import RetroArchBuildbotUpdater
-from openemux.core.first_boot import FirstBootBootstrapper, _first_failure_reason
+from openemux.core.first_boot import FirstBootBootstrapper, _first_failure_reason, menu_assets_owed
 from openemux.core.library_view import (
     DEFAULT_ZOOM,
     SORT_ACHIEVEMENTS,
@@ -604,17 +604,21 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         #442); the remaining ~200 cores and the second shader pack come down
         here, under the task banner, while the library is already usable.
         Owed until a sweep finishes clean, so a sweep cut short by closing the
-        app resumes at the next launch.
+        app resumes at the next launch. An install whose sweep was done before
+        RetroArch's fonts and icons were part of it fetches only those, once
+        (issue 1108).
         """
         if self._core_job_running:
             return False
-        if is_running_in_flatpak() or not self.config_manager.deferred_assets_pending():
+        if is_running_in_flatpak():
+            return False
+        sweep_owed = self.config_manager.deferred_assets_pending()
+        if not sweep_owed and not menu_assets_owed(self.config_manager):
             return False
         self._core_job_running = True
         cancel_event = Event()
-        task_id = self.tasks.begin(
-            "cores", self.t("status.cores.downloading"), on_cancel=cancel_event.set
-        )
+        label = "status.cores.downloading" if sweep_owed else "status.assets.downloading"
+        task_id = self.tasks.begin("cores", self.t(label), on_cancel=cancel_event.set)
 
         def _on_progress(evt):
             GLib.idle_add(
@@ -623,9 +627,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         def _worker():
             try:
-                summary = FirstBootBootstrapper(self.config_manager).download_deferred_assets(
-                    on_progress=_on_progress, cancel_event=cancel_event
+                bootstrapper = FirstBootBootstrapper(self.config_manager)
+                download = (
+                    bootstrapper.download_deferred_assets
+                    if sweep_owed
+                    else bootstrapper.download_menu_assets
                 )
+                summary = download(on_progress=_on_progress, cancel_event=cancel_event)
             except Exception as exc:
                 # The done handler is what clears the running flag; a worker
                 # that dies before reaching it must still reach it (#214).
@@ -642,6 +650,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Owed still, and not by the user's choice: say so where it stays
         # readable, with a way to try again now (issue 909).
         failed = bool(summary.get("failed")) or bool(summary.get("error"))
+        # RetroArch's fonts and icons fetched alone (issue 1108) are retried
+        # at every start until they arrive; a banner about cores and shaders
+        # nobody asked for, on every start of an offline machine, is not.
+        if summary.get("assets_only"):
+            failed = False
         self.assets_banner.set_revealed(failed and not summary.get("cancelled"))
         # Both catalogs cached what was on disk when the window opened; the
         # cores and presets that just arrived are invisible until they rescan.

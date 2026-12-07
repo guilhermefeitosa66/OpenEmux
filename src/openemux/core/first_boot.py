@@ -4,17 +4,52 @@ from dataclasses import dataclass
 from openemux import __version__
 from openemux.core.cores import core_search_dirs, pickable_core_filenames
 from openemux.core.paths import get_project_root, is_running_in_flatpak
-from openemux.core.platform import CORE_SUFFIX
+from openemux.core.platform import CORE_SUFFIX, IS_WINDOWS, VENDORED_RETROARCH
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.retroarch_buildbot_updater import (
     SHADER_PACKS,
     RetroArchBuildbotUpdater,
+    has_menu_assets,
+    menu_assets_dir,
     shader_pack_for,
 )
 from openemux.core.scanner import RomScanner
 from openemux.core.systems import SYSTEM_IDS, curated_core_filenames, get_runtime_core_candidates
 
 logger = logging.getLogger(__name__)
+
+
+def vendored_retroarch_present():
+    """Whether this install carries the RetroArch OpenEmux vendors."""
+    return (get_project_root() / VENDORED_RETROARCH).exists()
+
+
+def menu_assets_apply():
+    """Whether this install is one that needs RetroArch's assets fetched.
+
+    Only where the game runs in the vendored Linux RetroArch, which has no
+    ``assets/`` (issue 1108). Not on Windows, whose portable tree carries its
+    own beside ``retroarch.exe``; not inside Flatpak, where the RetroArch
+    Flatpak ships its own; not where no RetroArch is vendored (the ARM
+    packages), since the distribution's RetroArch has its own and the
+    launcher would not point it at ours.
+    """
+    return not IS_WINDOWS and not is_running_in_flatpak() and vendored_retroarch_present()
+
+
+def menu_assets_owed(config_manager):
+    """Whether RetroArch's fonts and icons are still to be fetched (issue 1108).
+
+    True on an install whose first boot predates them, too: the deferred
+    sweep may be long done, and this is what brings them down at the next
+    start without a reinstall. Never with the updater turned off. Cheap
+    enough for the main loop: three ``stat`` calls.
+    """
+    if not menu_assets_apply():
+        return False
+    if not config_manager.get_retroarch_updater_settings().get("enabled", True):
+        return False
+    return not has_menu_assets(menu_assets_dir(config_manager.get_runtime_dir()))
 
 
 @dataclass
@@ -249,13 +284,25 @@ class FirstBootBootstrapper:
             shaders_summary = self.updater.download_shader_packs_if_missing(
                 on_progress=on_progress, packs=packs
             )
+        if cancelled or not menu_assets_apply():
+            assets_summary = {"total": 0, "downloaded": 0, "failed": 0, "failures": []}
+        else:
+            # RetroArch's fonts and icons, without which its notifications
+            # and menu draw a bitmap font (issue 1108).
+            assets_summary = self.updater.download_menu_assets_if_missing(
+                on_progress=on_progress, cancel_event=cancel_event
+            )
         failed = (
             int(playable_summary.get("failed", 0))
             + int(cores_summary.get("failed", 0))
             + int(shaders_summary.get("failed", 0))
+            + int(assets_summary.get("failed", 0))
         )
-        cancelled = cancelled or bool(cores_summary.get("cancelled")) or bool(
-            playable_summary.get("cancelled")
+        cancelled = (
+            cancelled
+            or bool(cores_summary.get("cancelled"))
+            or bool(playable_summary.get("cancelled"))
+            or bool(assets_summary.get("cancelled"))
         )
         if not failed and not cancelled:
             self.config_manager.mark_deferred_assets_done()
@@ -264,14 +311,33 @@ class FirstBootBootstrapper:
                 "deferred asset download left owed: failed=%d cancelled=%s first=%s",
                 failed,
                 cancelled,
-                _first_failure_reason(playable_summary, cores_summary, shaders_summary),
+                _first_failure_reason(
+                    playable_summary, cores_summary, shaders_summary, assets_summary
+                ),
             )
         return {
             "playable": playable_summary,
             "cores": cores_summary,
             "shaders": shaders_summary,
+            "assets": assets_summary,
             "failed": failed,
             "cancelled": cancelled,
+        }
+
+    def download_menu_assets(self, on_progress=None, cancel_event=None):
+        """Fetch only RetroArch's fonts and icons, for a sweep already done.
+
+        Shaped like ``download_deferred_assets``'s summary, so the window's
+        done handler reads either one.
+        """
+        assets_summary = self.updater.download_menu_assets_if_missing(
+            on_progress=on_progress, cancel_event=cancel_event
+        )
+        return {
+            "assets_only": True,
+            "assets": assets_summary,
+            "failed": int(assets_summary.get("failed", 0)),
+            "cancelled": bool(assets_summary.get("cancelled")),
         }
 
     def download_console_core(self, console, on_progress=None, cancel_event=None):

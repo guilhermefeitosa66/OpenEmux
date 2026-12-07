@@ -489,6 +489,7 @@ TRANSLATIONS = {
     "status.covers.starting": "Iniciando sincronización de carátulas...",
     "status.covers.progress": "Sincronizando carátulas",
     "status.cores.downloading": "Descargando los núcleos restantes",
+    "status.assets.downloading": "Descargando las fuentes y los iconos de RetroArch",
     "status.cores.repairing": "Descargando los núcleos que faltan",
     "status.cores.restoring": "Restaurando los núcleos que faltan",
     "toast.cores.verify.ok": "Todos los núcleos están instalados",

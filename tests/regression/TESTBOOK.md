@@ -415,7 +415,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   is recorded as owed (`setup.bootstrap.deferred_assets: pending`) and the banner's "Downloading
   cores" sweep fetches it: the curated cores first, then the core info, then the other cores a
   picker lists, then the shader pack the video driver reads (`shaders_glsl` for Linux's `gl`,
-  `shaders_slang` for Windows' `d3d11`) and the other one. A game launched before its core arrived
+  `shaders_slang` for Windows' `d3d11`) and the other one, then RetroArch's fonts and icons on Linux
+  (RT-1460). A game launched before its core arrived
   fetches that console's core on the spot ("Preparing Super Nintendo… (1/2)" on the banner, Stop
   cancels it) and then starts. Inside Flatpak, or with the updater off, nothing is owed. Cores that
   later go missing from disk are restored at start-up without re-running the first boot (RT-370).
@@ -425,6 +426,70 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `tests/test_systems.py` (`TheCuratedCoreSetTests`), `tests/test_retroarch_buildbot_updater.py`
   (`ASweepOverPartOfTheListingTests`, `WhichShaderPackTheDriverReadsTests`,
   `OneShaderPackOfTwoTests`).
+
+### RT-1460 — A new install downloads RetroArch's fonts and icons with the cores
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** Linux, not Flatpak. A **throwaway** `HOME` that has just finished a first boot
+  with network (`devbox-app start --first-boot`).
+- **Steps:**
+  1. Wait for the "Downloading the remaining cores" banner to go away.
+  2. List `~/.openemux/runtime/retroarch_assets` and `~/.openemux/runtime/buildbot_cache`.
+- **Expected:** The background sweep fetched RetroArch's `assets.zip` after the shader packs
+  (issue 1108) and kept only the part the notifications and menus read: `ozone/`,
+  `xmb/monochrome/`, `glui/`, the fonts at the top of `pkg/` and `COPYING` (about 20 MiB; no other
+  XMB theme, no `sounds/`). `ozone/regular.ttf`, `ozone/bold.ttf` and
+  `xmb/monochrome/png/menu_check.png` exist; `buildbot_cache` holds no `assets.zip` and there is no
+  `retroarch_assets.part` folder. If the download fails, the sweep stays owed and the retry banner
+  appears, as for the cores; Cancel on the banner stops the download within a moment. On Windows
+  nothing is downloaded (the bundled RetroArch ships its own `assets/`), nor inside Flatpak (the
+  RetroArch Flatpak ships its own), nor where no RetroArch is vendored (the ARM packages use the
+  distribution's, which has its own).
+- **Check:** `ls "$DEVBOX_HOME/.openemux/runtime/retroarch_assets"` prints `COPYING glui ozone pkg xmb`
+  and `ls "$DEVBOX_HOME/.openemux/runtime/retroarch_assets/xmb"` prints `monochrome`; suite files
+  `tests/test_retroarch_buildbot_updater.py` (`TheMenuAssetsTests`), `tests/test_first_boot.py`
+  (`RetroArchsMenuAssetsTests`).
+
+### RT-1461 — An install from before gets RetroArch's fonts and icons at the next start
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** Linux, not Flatpak, network. An install whose first boot is done
+  (`setup.bootstrap.deferred_assets: done`) and with no `~/.openemux/runtime/retroarch_assets`
+  (delete it to simulate an install from before issue 1108).
+- **Steps:**
+  1. Start OpenEmux and read the pill/banner at the top.
+  2. Wait for it to go away, then restart OpenEmux.
+- **Expected:** Step 1 shows "Downloading RetroArch's fonts and icons" with a "Cancel" button; the
+  library is usable meanwhile, and no core is downloaded again. Afterwards the folder exists as in
+  RT-1460. Step 2 starts no download at all. Offline, the start-up fetch fails quietly: no banner,
+  the library opens as usual, and it is tried again at the next start. With the updater off
+  nothing is fetched.
+- **Check:** screenshot of step 1; `ls "$DEVBOX_HOME/.openemux/runtime/retroarch_assets/ozone/regular.ttf"`
+  succeeds after step 2; suite files `tests/test_window.py` (`TheDeferredAssetDownloadTests`),
+  `tests/test_first_boot.py` (`RetroArchsMenuAssetsTests`).
+- **Restore:** none (the folder is OpenEmux's own).
+
+### RT-1462 — In-game notifications and RetroArch's menu use sharp fonts, in proportion to the window
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** Linux, not Flatpak, RetroArch's fonts and icons downloaded (RT-1460), a real
+  game in the library. RetroAchievements logged in for step 4 (optional).
+- **Steps:**
+  1. Launch the game windowed.
+  2. Save a state from the in-game bar and look at the notification.
+  3. Open RetroArch's menu from the in-game bar (or F1) and look at the text and icons; close it.
+  4. With RetroAchievements on, look at the "logged in" popup at the start, or unlock an
+     achievement.
+  5. Repeat steps 2–4 in fullscreen.
+- **Expected:** The notifications, the achievement popup and RetroArch's menu are drawn with smooth
+  (anti-aliased) fonts and icons, never the blocky bitmap font (issue 1108), and their size follows
+  the window: smaller in a small window, larger in fullscreen, never covering most of the game. The
+  latest `~/.openemux/runtime/runtime_*.cfg` has `assets_directory` pointing at
+  `~/.openemux/runtime/retroarch_assets`; the user's own `~/.config/retroarch/retroarch.cfg` is
+  not changed. With a RetroArch of the user's own (`runtime.retroarch.binary`, a distribution
+  package, the RetroArch Flatpak) no `assets_directory` is written: it keeps its own assets.
+- **Check:** human only (the look); `grep assets_directory "$(ls -t ~/.openemux/runtime/runtime_*.cfg | head -1)"`
+  prints the folder; suite file `tests/test_retroarch_launcher.py` (`RetroArchsAssetsTests`).
 
 ### RT-317 — The remaining cores arrive in the background, and the pickers see them
 - **Area:** Startup

@@ -489,6 +489,7 @@ TRANSLATIONS = {
     "status.covers.starting": "カバーの同期を開始しています...",
     "status.covers.progress": "カバーを同期中",
     "status.cores.downloading": "残りのコアをダウンロード中",
+    "status.assets.downloading": "RetroArch のフォントとアイコンをダウンロード中",
     "status.cores.repairing": "足りないコアをダウンロード中",
     "status.cores.restoring": "足りないコアを復元中",
     "toast.cores.verify.ok": "すべてのコアがインストールされています",

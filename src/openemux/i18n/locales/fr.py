@@ -489,6 +489,7 @@ TRANSLATIONS = {
     "status.covers.starting": "Démarrage de la synchronisation des jaquettes...",
     "status.covers.progress": "Synchronisation des jaquettes",
     "status.cores.downloading": "Téléchargement des cœurs restants",
+    "status.assets.downloading": "Téléchargement des polices et des icônes de RetroArch",
     "status.cores.repairing": "Téléchargement des cœurs manquants",
     "status.cores.restoring": "Restauration des cœurs manquants",
     "toast.cores.verify.ok": "Tous les cœurs sont installés",

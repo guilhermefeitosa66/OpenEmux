@@ -205,6 +205,9 @@ UPDATER_DEFAULTS = {
     "core_info_base_url": "https://buildbot.libretro.com/assets/frontend/info.zip",
     "shader_glsl_url": "https://buildbot.libretro.com/assets/frontend/shaders_glsl.zip",
     "shader_slang_url": "https://buildbot.libretro.com/assets/frontend/shaders_slang.zip",
+    # RetroArch's fonts and icons; only the subset the notifications and the
+    # menus read is kept (issue 1108).
+    "assets_url": "https://buildbot.libretro.com/assets/frontend/assets.zip",
     "request_timeout_sec": 30,
     "retries": 3,
     "parallel_downloads": 8,

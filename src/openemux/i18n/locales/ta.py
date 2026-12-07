@@ -491,6 +491,7 @@ TRANSLATIONS = {
     "status.covers.starting": "அட்டை ஒத்திசைவு தொடங்குகிறது...",
     "status.covers.progress": "அட்டைகள் ஒத்திசைக்கப்படுகின்றன",
     "status.cores.downloading": "மீதமுள்ள கோர்களைப் பதிவிறக்குகிறது",
+    "status.assets.downloading": "RetroArch இன் எழுத்துருக்களையும் சின்னங்களையும் பதிவிறக்குகிறது",
     "status.cores.repairing": "இல்லாத கோர்களைப் பதிவிறக்குகிறது",
     "status.cores.restoring": "இல்லாத கோர்களை மீட்டெடுக்கிறது",
     "toast.cores.verify.ok": "எல்லா கோர்களும் நிறுவப்பட்டுள்ளன",
