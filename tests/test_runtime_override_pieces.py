@@ -180,6 +180,39 @@ class TheBiosPieceTests(unittest.TestCase):
         launcher, _config = _launcher()
         self.assertEqual(launcher._bios_overrides("PS", None), {})
 
+    def test_a_core_with_a_required_bios_gets_the_console_folder(self):
+        launcher, config = _launcher()
+        self.assertEqual(
+            launcher._bios_overrides("PS", "mednafen_psx_libretro.so"),
+            {"system_directory": f'"{config.get_console_bios_dir("PS")}"'},
+        )
+
+    def test_a_core_with_only_optional_bios_gets_the_console_folder_too(self):
+        # Issue 1156: the DS firmware and the Master System and Game Gear
+        # boot ROMs are optional, and the core only finds them there.
+        launcher, config = _launcher()
+        for console, core in (
+            ("NDS", "desmume_libretro.so"),
+            ("NDS", "melonds_libretro.so"),
+            ("SMS", "gearsystem_libretro.so"),
+            ("GG", "gearsystem_libretro.so"),
+        ):
+            with self.subTest(console=console, core=core):
+                self.assertEqual(
+                    launcher._bios_overrides(console, core),
+                    {"system_directory": f'"{config.get_console_bios_dir(console)}"'},
+                )
+
+    def test_a_core_the_optional_file_is_not_for_gets_none(self):
+        launcher, _config = _launcher()
+        self.assertEqual(launcher._bios_overrides("SMS", "genesis_plus_gx_libretro.so"), {})
+
+    def test_dolphin_keeps_its_own_system_folder(self):
+        # It reads IPL.bin from dolphin-emu/Sys/GC/<region>/, not from the
+        # top of the folder, and keeps its Sys data there (issue 1156).
+        launcher, _config = _launcher()
+        self.assertEqual(launcher._bios_overrides("GC", "dolphin_libretro.so"), {})
+
 
 class TheInputPieceTests(unittest.TestCase):
     def test_the_keyboard_profile_reaches_player_one(self):
