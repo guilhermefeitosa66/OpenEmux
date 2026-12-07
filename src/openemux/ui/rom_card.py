@@ -885,8 +885,8 @@ class RomItem(Gtk.Box):
 
         # The empty cover is exactly where someone notices art is missing, so
         # the fix starts there rather than through the context menu. Reuses
-        # the artwork manager that already ships a name search and a CRC32
-        # search -- no new dialog, and no editing filenames by hand (#127).
+        # the artwork search (issue 1097: Pick another match…) with its name and CRC32
+        # searches -- no editing filenames by hand (#127).
         if not self.compact and self.context_services is not None:
             search_btn = Gtk.Button(label=self.t("rom.artwork.search"))
             search_btn.add_css_class("flat")
@@ -1042,7 +1042,7 @@ class RomItem(Gtk.Box):
         if self.context_services is None or rom is None:
             return
         logger.info("rom artwork: search from empty cover rom=%s", rom.get("name"))
-        self.context_services.win.open_artwork_manager(rom, COVER_ART)
+        self.context_services.win.open_artwork_match(rom, COVER_ART)
 
     def _sync_artwork_state(self, entry, token):
         """Reflect the resolved artwork state (main thread only)."""

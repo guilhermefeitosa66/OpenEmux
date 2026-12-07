@@ -8,7 +8,7 @@ including the rubber band drawn over it.
 
 The card it recycles is `ui/rom_card.py`; the sizes both measure themselves
 against are in `ui/card_layout.py` (issue #238). The names those two used to
-live under here are re-exported, since the window, the artwork manager and the
+live under here are re-exported, since the window, the artwork dialogs and the
 tests already import them from this module.
 """
 

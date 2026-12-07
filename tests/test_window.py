@@ -1703,6 +1703,40 @@ class TheCoverPickerTests(WindowCase):
         self.dialogs[-1].open.call_args[0][2](source, None)
         self.assertEqual(self.toasts, [])
 
+    def test_a_dropped_image_is_saved_as_chosen_by_the_user(self):
+        # Issue 1097: the Artwork tab's previews take a dropped file.
+        rom = self.rom()
+        source = self.tmp / "art.png"
+        source.write_bytes(b"\x89PNG\r\n\x1a\n")
+        self.assertTrue(self.win.set_rom_art_from_file(rom, str(source), LABEL_ART, origin="drop"))
+        self.assertTrue((self.home.roms / "SFC" / LABEL_ART / f"{rom['name']}.png").is_file())
+        state = artwork_sources.describe(self.home.roms, "SFC", rom["name"], LABEL_ART)
+        self.assertEqual(state.source, artwork_sources.SOURCE_MANUAL)
+        self.assertIn(self.said("toast.label.updated", name=rom["name"]), self.toasts)
+
+    def test_a_dropped_file_that_is_not_an_image_is_refused(self):
+        source = self.tmp / "notes.txt"
+        source.write_text("x")
+        self.assertFalse(self.win.set_rom_art_from_file(self.rom(), str(source)))
+        self.assertIn(self.said("toast.cover.invalid_extension"), self.toasts)
+
+    def test_the_slot_s_own_file_dropped_back_is_reported_not_raised(self):
+        rom = self.rom()
+        target = self.home.roms / "SFC" / COVER_ART / f"{rom['name']}.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"\x89PNG\r\n\x1a\n")
+        told = []
+        self.assertFalse(self.win.set_rom_art_from_file(rom, str(target), notify=told.append))
+        self.assertEqual(told, [self.said("artwork.toast.save_failed")])
+
+    def test_the_outcome_goes_to_whoever_asked_to_be_told(self):
+        rom = self.rom()
+        source = self.tmp / "art.png"
+        source.write_bytes(b"\x89PNG\r\n\x1a\n")
+        told = []
+        self.assertTrue(self.win.set_rom_art_from_file(rom, str(source), notify=told.append))
+        self.assertEqual(told, [self.said("toast.cover.updated", name=rom["name"])])
+
     def test_the_label_picker_is_titled_after_the_label(self):
         self.win._choose_cover_for_rom(self.rom(), kind=LABEL_ART)
         self.dialogs[-1].set_title.assert_called_once_with(
@@ -3040,12 +3074,42 @@ class TheGameAndInputHandoffTests(WindowCase):
             self.win._on_close_stop_game()
         stop.assert_not_called()
 
-    def test_the_artwork_manager_opens_on_the_rom_it_was_asked_for(self):
+    def test_pick_another_match_opens_over_the_window_on_its_slot(self):
+        # Issue 1097: the artwork manager's search, as a dialog.
         rom = self.rom()
         with mock.patch(
-            "openemux.ui.artwork_manager.ArtworkManagerWindow.present"
-        ):
-            self.win.open_artwork_manager(rom, art_dir=COVER_ART)
+            "openemux.ui.artwork_dialogs.ArtworkMatchDialog.present"
+        ) as present, mock.patch("openemux.ui.artwork_dialogs._SearchTab.search_if_idle"):
+            dialog = self.win.open_artwork_match(rom, art_dir=LABEL_ART)
+        self.addCleanup(dialog.force_close)
+        self.assertEqual(dialog.art_dir, LABEL_ART)
+        present.assert_called_once_with(self.win)
+
+    def test_adjust_opens_the_editor_on_the_slot_s_current_image(self):
+        from gi.repository import GdkPixbuf
+
+        rom = self.rom()
+        target = self.home.roms / "SFC" / COVER_ART / f"{rom['name']}.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 30, 20)
+        pixbuf.savev(str(target), "png", [], [])
+        parent = Gtk.Box()
+        with mock.patch("openemux.ui.artwork_dialogs.ArtworkAdjustDialog.present") as present:
+            dialog = self.win.open_artwork_adjust(rom, COVER_ART, parent=parent)
+        self.addCleanup(dialog.force_close)
+        self.assertEqual(dialog.editor.pixbuf.get_width(), 30)
+        present.assert_called_once_with(parent)
+
+    def test_adjust_with_no_art_or_unreadable_art_opens_nothing(self):
+        rom = self.rom()
+        self.assertIsNone(self.win.open_artwork_adjust(rom, COVER_ART))
+        target = self.home.roms / "SFC" / COVER_ART / f"{rom['name']}.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"not a png")
+        told = []
+        self.assertIsNone(self.win.open_artwork_adjust(rom, COVER_ART, notify=told.append))
+        self.assertEqual(told, [self.said("artwork.toast.unreadable")])
+        self.assertIn(self.said("artwork.toast.unreadable"), self.toasts)
 
 
 @needs_display

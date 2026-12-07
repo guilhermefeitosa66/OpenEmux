@@ -14,7 +14,7 @@
  "tests.test_archives": 0.0,
  "tests.test_arm_packaging": 0.0,
  "tests.test_artwork_index": 0.1,
- "tests.test_artwork_manager": 2.0,
+ "tests.test_artwork_dialogs": 2.0,
  "tests.test_artwork_providers": 0.0,
  "tests.test_artwork_search": 0.0,
  "tests.test_artwork_sources": 0.1,
