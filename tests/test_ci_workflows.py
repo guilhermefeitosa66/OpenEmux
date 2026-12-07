@@ -290,8 +290,11 @@ class MacosWorkflowTests(unittest.TestCase):
         import subprocess
         import tempfile
 
-        if not shutil.which("bash") or not shutil.which("sha256sum"):
-            self.skipTest("needs bash and sha256sum")
+        import sys
+
+        # The step runs on ubuntu-latest; MSYS2's bash does not take this PATH.
+        if sys.platform == "win32" or not shutil.which("bash") or not shutil.which("sha256sum"):
+            self.skipTest("runs the step's shell as on its Linux runner")
         step = next(
             s for s in self.data["jobs"]["attach"]["steps"] if "SHA256SUMS" in str(s.get("run", ""))
         )

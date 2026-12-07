@@ -2164,7 +2164,10 @@ class TheUsersRetroArchConfigTests(unittest.TestCase):
         self.assertEqual(path, Path("/opt/ra/retroarch.cfg"))
 
     def test_macos_reads_the_one_in_application_support(self):
-        with patch("openemux.core.retroarch_launcher.IS_MACOS", True), patch(
+        # IS_WINDOWS too: the suite also runs on Windows, whose branch comes first.
+        with patch("openemux.core.retroarch_launcher.IS_WINDOWS", False), patch(
+            "openemux.core.retroarch_launcher.IS_MACOS", True
+        ), patch(
             "openemux.core.retroarch_launcher.MACOS_RETROARCH_SUPPORT", "/Users/u/Library/Application Support/RetroArch"
         ):
             path = RetroArchLauncher._user_retroarch_cfg(["/Applications/RetroArch.app/Contents/MacOS/RetroArch"])
