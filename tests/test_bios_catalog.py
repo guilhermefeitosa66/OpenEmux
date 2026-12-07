@@ -12,6 +12,7 @@ from unittest import mock
 
 from openemux.core.bios_catalog import (
     CONSOLE_BIOS_REQUIREMENTS,
+    core_reads_bios_folder,
     consoles_with_bios_entries,
     get_console_bios_requirements,
     get_console_bios_union,
@@ -166,7 +167,7 @@ class TheTableItselfTests(unittest.TestCase):
     def test_no_entry_carries_an_unknown_key(self):
         for system_id, kind, entry in _all_entries():
             with self.subTest(system=system_id, kind=kind, entry=entry):
-                self.assertLessEqual(set(entry), {"file", "any_of", "cores"})
+                self.assertLessEqual(set(entry), {"file", "any_of", "cores", "in_system_dir"})
 
     def test_filenames_are_plain_names_not_paths(self):
         # They are joined onto ~/.openemux/bios/<console>/ and compared against
@@ -250,6 +251,24 @@ class TheUnionOfACatalogWithRepeatsTests(unittest.TestCase):
         ):
             union = get_console_bios_union("PS")
         self.assertEqual([entry["file"] for entry in union["optional"]], ["extra.bin"])
+
+
+class WhichCoresReadTheBiosFolderTests(unittest.TestCase):
+    """Issue 1156: optional files count, a file the core looks for elsewhere does not."""
+
+    def test_a_required_file_counts(self):
+        self.assertTrue(core_reads_bios_folder("PS", "mednafen_psx_libretro.so"))
+
+    def test_an_optional_file_counts_too(self):
+        self.assertTrue(core_reads_bios_folder("SMS", "gearsystem_libretro.so"))
+        self.assertTrue(core_reads_bios_folder("NDS", "melonds_libretro.so"))
+
+    def test_a_console_with_no_file_for_that_core_does_not(self):
+        self.assertFalse(core_reads_bios_folder("SMS", "genesis_plus_gx_libretro.so"))
+        self.assertFalse(core_reads_bios_folder("SFC", "snes9x_libretro.so"))
+
+    def test_a_file_the_core_reads_from_its_own_subfolder_does_not(self):
+        self.assertFalse(core_reads_bios_folder("GC", "dolphin_libretro.so"))
 
 
 if __name__ == "__main__":

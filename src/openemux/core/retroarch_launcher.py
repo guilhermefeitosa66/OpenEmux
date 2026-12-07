@@ -9,7 +9,7 @@ import logging
 from openemux.core import bezels, cheats, core_options, hw_driver, overlay_bar, retroachievements
 from openemux.core.appimage_env import host_env
 from openemux.core.audio_driver import resolve_audio_driver
-from openemux.core.bios_catalog import get_required_for_core
+from openemux.core.bios_catalog import core_reads_bios_folder
 from openemux.core.bios_manager import find_missing_required_for_core
 from openemux.core.cores import CoreCatalog, core_search_dirs
 from openemux.core import input_baseline, input_tuning
@@ -758,8 +758,13 @@ class RetroArchLauncher:
         return Path(os.path.abspath(launch_prefix[0])) == vendored
 
     def _bios_overrides(self, console, core_filename):
-        """Point the core at this console's BIOS folder, if it needs one."""
-        if not core_filename or not get_required_for_core(console, core_filename):
+        """Point the core at this console's BIOS folder, if it reads one there.
+
+        Optional files as well as required ones: without the folder the core
+        looks in RetroArch's own system folder, where the files the user
+        imported are not (issue 1156).
+        """
+        if not core_filename or not core_reads_bios_folder(console, core_filename):
             return {}
         bios_dir = self.config_manager.get_console_bios_dir(console)
         return {"system_directory": f'"{cfg_path(bios_dir)}"'}

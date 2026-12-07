@@ -4649,6 +4649,35 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   turns present. No new Flatpak permission was needed.
 - **Check:** human only (needs the Flatpak build on a desktop session).
 
+### RT-1565 — A core with only optional BIOS files is pointed at the console's BIOS folder
+- **Area:** BIOS
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a Nintendo DS game with DeSmuME or melonDS, a Master System
+  or Game Gear game with Gearsystem, and a GameCube game with Dolphin. Read the launch's
+  `runtime_<console>_*.cfg`.
+- **Expected:** DS, Master System and Game Gear launches set `system_directory` to that console's
+  BIOS folder, as a PlayStation launch does, though none of their files is required. Dolphin's
+  launch sets no `system_directory`: it reads `IPL.bin` from `dolphin-emu/Sys/GC/<region>/`, not
+  from the top of the folder, and keeps its `Sys` data there. A Master System launch with a core
+  the file is not for (Genesis Plus GX) sets none either.
+- **Check:** suite files `tests/test_runtime_override_pieces.py` (`TheBiosPieceTests`) and
+  `tests/test_bios_catalog.py` (`WhichCoresReadTheBiosFolderTests`).
+
+### RT-1566 — The Master System boot screen plays with an imported `bios.sms`
+- **Area:** BIOS
+- **Mode:** MANUAL
+- **Preconditions:** A real Master System BIOS dump named `bios.sms` and a Master System game;
+  Gearsystem is the Master System core.
+- **Steps:**
+  1. "Settings" → "BIOS" → "Import" on "SMS — Master System" and pick `bios.sms`.
+  2. Launch the game. In RetroArch's "Quick Menu" → "Core Options" → "System", set
+     "Master System BIOS (restart)" to "Enabled". Close the game.
+  3. Launch the game again from OpenEmux.
+- **Expected:** The SEGA boot screen plays before the game starts. Without step 1 the game
+  starts straight away, with the option on or off.
+- **Check:** human only (needs a BIOS dump, which cannot be shipped or generated).
+
 ## Settings & configuration
 
 ### RT-100 — Every Settings tab opens
