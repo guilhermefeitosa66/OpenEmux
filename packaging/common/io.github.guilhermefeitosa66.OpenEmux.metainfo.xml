@@ -118,6 +118,11 @@
   </keywords>
 
   <releases>
+    <release version="1.27.1" date="2026-12-07">
+      <description>
+        <p>A fix for the Android app. The desktop app is unchanged.</p>
+      </description>
+    </release>
     <release version="1.27.0" date="2026-12-07">
       <description>
         <p>Your saves and screenshots in one place, and more themes.</p>
