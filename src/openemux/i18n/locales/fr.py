@@ -425,6 +425,8 @@ TRANSLATIONS = {
     "theme.ready.nord-light": "Nord Light",
     "theme.ready.gruvbox": "Gruvbox",
     "theme.ready.gruvbox-light": "Gruvbox Light",
+    "theme.ready.solarized": "Solarized",
+    "theme.ready.solarized-light": "Solarized Clair",
     "header.theme.to_light": "Passer au thème clair",
     "header.theme.to_dark": "Passer au thème sombre",
     "settings.system.gamepad_nav.title": "Piloter l’interface à la manette",

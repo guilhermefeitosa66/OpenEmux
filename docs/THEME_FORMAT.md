@@ -185,7 +185,7 @@ the reason as one of `not-a-zip`, `too-many-entries`, `bad-entry`,
 
 Both apps ship the same five read-only themes, with the same ids and values,
 and the desktop more that the Android app does not have yet: Rosé Pine, Rosé
-Pine Dawn, Nord, Nord Light, Gruvbox and Gruvbox Light.
+Pine Dawn, Nord, Nord Light, Gruvbox, Gruvbox Light, Solarized and Solarized Light.
 Android's `theme.yaml` files (`openemux-android`,
 `pkg/android/openemux/src/main/assets/themes/<id>/theme.yaml`) are the
 reference; the desktop ships copies at
@@ -232,3 +232,35 @@ The values (a blank cell is the base's default):
 | `library_image` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` | `images/library.png` |
 | `library_image_dim` | `0.3` | `0.7` | `0.7` | `0.5` | `0.7` | `0.7` | `0.3` | `0.7` | `0.3` | `0.7` | `0.3` |
 | `library_image_blur` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` | `0` |
+
+The desktop's own (its `theme.yaml` is the reference); keys not listed are
+the base's default, `library_image` is `images/library.png` and
+`library_image_blur` is `0`:
+
+| Key | `solarized` | `solarized-light` |
+|---|---|---|
+| name | Solarized | Solarized Light |
+| base | dark | light |
+| `window_bg` | `#002b36` | `#fdf6e3` |
+| `sidebar_bg` | `#00212b` | `#eee8d5` |
+| `headerbar_bg` | `#073642` | `#eee8d5` |
+| `library_bg` | `#002b36` | `#fdf6e3` |
+| `card_bg` | `#002b36` | `#fdf6e3` |
+| `popover_bg` | `#002b36` | `#fdf6e3` |
+| `details_bg` | `#002b36` | `#fdf6e3` |
+| `console_list_bg` | `#002b36` | `#fdf6e3` |
+| `row_alt_bg` | `#022f3a` |  |
+| `text_primary` | `#93a1a1` | `#073642` |
+| `text_secondary` | `#839496` | `#586e75` |
+| `sidebar_text_primary` | `#93a1a1` | `#073642` |
+| `sidebar_text_secondary` | `#839496` | `#4f656c` |
+| `accent` | `#2aa198` | `#207972` |
+| `selection_bg` | `#073642` | `#e3dcc6` |
+| `accent_button_bg` | `#2aa198` | `#2aa198` |
+| `accent_button_fg` | `#002b36` | `#002b36` |
+| `border_color` | `#073642` | `#eee8d5` |
+| `corner_radius` | `10` | `10` |
+| `shadow_color` | `#000000` | `#586e75` |
+| `shadow_strength` | `0.3` | `0.15` |
+| `icon_color` | `#268bd2` | `#2076b2` |
+| `library_image_dim` | `0.7` | `0.3` |

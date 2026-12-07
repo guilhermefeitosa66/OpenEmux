@@ -20132,7 +20132,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
   2. Pick "Light", then "Dark", then "System"; `make devbox-shot OUT=$SCRATCH/RT-1238.png WIN=1`
      after each.
 - **Expected:** 1: the list reads "System", "Light", "Dark", then the ready-made "Pastel",
-  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), "Rosé Pine", "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox", "Gruvbox Light", and nothing else; while "System" is
+  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), "Rosé Pine", "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox", "Gruvbox Light", "Solarized", "Solarized Light", and nothing else; while "System" is
   picked, a "Light theme" and a "Dark theme" row follow it (RT-1430); the "Themes"
   cards (a card for every theme, see RT-1397), a "New Theme…" row and an "Import Theme…" row sit under it. 2: the app paints light, dark, then the desktop's appearance, as before; with any
   of the three picked there is no edit (pencil) button and no "More Theme Actions" (⋮) menu beside
@@ -20477,7 +20477,8 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Steps:**
   1. "Settings" ▸ "System" ▸ "Interface": look at the "Themes" cards.
   2. Click each card in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night", "Rosé Pine",
-     "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox", "Gruvbox Light".
+     "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox", "Gruvbox Light", "Solarized",
+     "Solarized Light".
   3. With "Kitty" picked, quit and start the app again; open Big Picture.
 - **Expected:** 1: after the "System", "Light" and "Dark" cards (RT-1397), seven cards, each a
   small drawing of the app in that theme with its picture.
@@ -20626,6 +20627,48 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Check:** suite file `tests/test_ready_themes.py` (the values, the picture, the contrast at every
   window shape and `test_gruvbox_sidebar_text_is_the_body_foreground_not_an_accent`); the
   screenshots for a human look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1500 — Solarized: deep teal, a dusk sun in the corner, the sidebar in the normal text color
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Solarized" card; close Settings.
+  2. Open a console with games; `make devbox-shot OUT=$SCRATCH/RT-1500-1600.png WIN=1`.
+  3. `make devbox-res RES=5120x1440`; capture again (`RT-1500-ultra.png`); back to `1600x1000`.
+- **Expected:** 2: the window is Solarized's deep teal (`#002b36`), the header bar a shade lighter;
+  the body text and the sidebar's console names are the same soft grey-blue (`#93a1a1`), not cyan,
+  blue or any other accent color; the icons are blue, the accent buttons cyan, and no other bright
+  color covers a large area. Behind the games, a big flat orange-yellow sun sits low in the lower
+  right, half set behind calm teal horizon bands, its reflection striped in the water below it.
+  3: the bands run to both edges of the ultrawide window; the sun is still whole in the lower right
+  corner, not drifting toward the middle and not cut off.
+- **Check:** suite file `tests/test_ready_themes.py` (values, base, contrast with the picture at its
+  dim and at every window shape, the scene reaching both sides); the screenshots for a human look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1501 — Solarized Light: cream surfaces, a day sun in the corner, dark teal text
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Solarized Light" card; close Settings.
+  2. Open a console with games; `make devbox-shot OUT=$SCRATCH/RT-1501-1600.png WIN=1`.
+  3. `make devbox-res RES=5120x1440`; capture again (`RT-1501-ultra.png`); back to `1600x1000`.
+  4. Pick "System"; open its "Light theme" list.
+- **Expected:** 2: a light theme: cream surfaces (`#fdf6e3`), the header bar and the sidebar a
+  shade darker (`#eee8d5`); the body text and the sidebar's console names are the same dark teal
+  (`#073642`), not an accent color; the icons are blue and the accent buttons cyan. Behind the
+  games, a big flat pale-yellow sun sits low in the lower right, half set behind pale cream bands,
+  its reflection striped below it; nothing in the picture is dark. 3: the bands run to both edges
+  of the ultrawide window; the sun is still whole in the lower right corner. 4: "Solarized Light"
+  is offered there, and not in the "Dark theme" list.
+- **Check:** suite file `tests/test_ready_themes.py` (values, base, contrast with the picture at its
+  dim and at every window shape, the scene reaching both sides), `tests/test_theme_picker.py`
+  (`SlotTests`); the screenshots for a human look.
 - **Restore:** pick the theme that was in use before step 1.
 
 ### RT-1277 — Ready-made themes are read-only; Duplicate makes an editable copy
@@ -22507,7 +22550,8 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
   1. Pick "Light", then "Dark".
   2. Pick each ready theme in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night",
      "Rosé Pine", "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox",
-     "Gruvbox Light".
+     "Gruvbox Light", "Solarized",
+     "Solarized Light".
   3. Pick the custom theme without the key.
 - **Expected:** 1: a subtle stripe on both, the text equally readable on striped and plain rows. 2:
   on each, the stripe is visible and subtle, the background picture still shows through the striped

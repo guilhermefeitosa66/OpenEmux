@@ -25,19 +25,24 @@ derived from another project, wallpaper site or desktop (Caelestia included):
 | Nord Light | the same mountains in daylight, white snow under a pale sky | OpenEmux contributors | MIT (the app's) |
 | Gruvbox | pixel invaders of our own design, a cannon, bunkers and chunky hills | OpenEmux contributors | MIT (the app's) |
 | Gruvbox Light | the same invaders, cannon and hills on cream, in the faded light palette | OpenEmux contributors | MIT (the app's) |
+| Solarized | a big flat dusk sun low in the corner, set behind deep-teal horizon bands, its reflection in the water | OpenEmux contributors | MIT (the app's) |
+| Solarized Light | the same sun as a bright day sun, pale yellow in a cream sky over cream bands | OpenEmux contributors | MIT (the app's) |
 
 ## Colors
 
 `<id>/theme.yaml` holds each theme's values, copied from the Android app's
 (`pkg/android/openemux/src/main/assets/themes/<id>/theme.yaml`), the reference
 for both apps; only the picture's file name differs. Rosé Pine, Rosé Pine Dawn,
-Nord, Nord Light, Gruvbox and Gruvbox Light are the exception: the Android app does not have them yet, so
+Nord, Nord Light, Gruvbox, Gruvbox Light, Solarized and Solarized Light are the exception: the Android app does not have them yet, so
 their values start here. Rosé Pine's are mapped from the
 main (dark) and Dawn (light) palettes with every text color on the palette's text and subtle
 colors and the bright ones kept to the accent, icons and selection. Dracula
 (https://draculatheme.com, MIT), Tokyo Night
 (https://github.com/enkia/tokyo-night-vscode-theme, MIT), Rosé Pine
-(https://rosepinetheme.com, MIT), Nord (https://www.nordtheme.com, MIT) and
-Gruvbox (https://github.com/morhetz/gruvbox, MIT) are credited in
+(https://rosepinetheme.com, MIT), Nord (https://www.nordtheme.com, MIT), Gruvbox (https://github.com/morhetz/gruvbox, MIT) and
+Solarized (https://ethanschoonover.com/solarized, MIT) are credited in
 `THIRD_PARTY_NOTICES.md`; Pastel and Neon come from the app's own palettes
-(issue 983); Kitty's colors are the app's own.
+(issue 983); Kitty's colors are the app's own. Solarized's and Solarized Light's colors are Ethan
+Schoonover's Solarized palette (https://ethanschoonover.com/solarized, MIT),
+credited in `THIRD_PARTY_NOTICES.md`; their `theme.yaml` exists only here until
+the Android app has a copy.

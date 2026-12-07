@@ -894,6 +894,77 @@ GRUVBOX_LIGHT = {
 
 def gruvbox_light():
     return _gruvbox(GRUVBOX_LIGHT, 7)
+#: Ethan Schoonover's Solarized palette (https://ethanschoonover.com/solarized).
+SOLARIZED = {
+    "base03": "#002B36", "base02": "#073642", "base01": "#586E75", "base00": "#657B83",
+    "base0": "#839496", "base1": "#93A1A1", "base2": "#EEE8D5", "base3": "#FDF6E3",
+    "yellow": "#B58900", "orange": "#CB4B16", "red": "#DC322F", "magenta": "#D33682",
+    "violet": "#6C71C4", "blue": "#268BD2", "cyan": "#2AA198", "green": "#859900",
+}
+
+
+def solarized_scene(sky, sun, halos, bands, glints):
+    """A big flat sun low in the right corner, set behind calm horizon bands.
+
+    ``sky`` is the gradient's stops; ``sun`` the disc's (top to bottom);
+    ``halos`` the rings around it, ``(radius, color, opacity)``; ``bands``
+    the horizontal strips from the horizon down, ``(height, color)``;
+    ``glints`` the sun's reflection, ``(color, opacity)``. The sun and its
+    reflection sit in the bottom-right corner layer, so they keep to that
+    corner at every window shape; the bands run the whole span.
+    """
+    horizon, cx, r = 640, 1230, 200
+    defs = gradient("sky", sky) + gradient("sun", sun)
+    disc = "".join(
+        f'<circle cx="{cx}" cy="{horizon}" r="{radius}" fill="{color}" opacity="{opacity}"/>'
+        for radius, color, opacity in halos
+    ) + f'<circle cx="{cx}" cy="{horizon}" r="{r}" fill="url(#sun)"/>'
+    span = SPAN_RIGHT - SPAN_LEFT
+    strips, y = [], horizon
+    for height, color in bands:
+        strips.append(f'<rect x="{SPAN_LEFT}" y="{y}" width="{span}" height="{HEIGHT + 200 - y}" '
+                      f'fill="{color}"/>')
+        y += height
+    # The reflection: the disc mirrored in the water as strips, thinner and
+    # further apart toward the viewer, all in one path.
+    color, opacity = glints
+    dashes, depth, step = [], 10, 9
+    while depth < r:
+        half = math.sqrt(r * r - depth * depth)
+        dashes.append(f"M{cx - half:.0f} {horizon + depth:.0f}h{2 * half:.0f}v{step / 2.5:.0f}"
+                      f"h{-2 * half:.0f}z")
+        depth += step
+        step *= 1.25
+    glint = f'<path d="{"".join(dashes)}" fill="{color}" opacity="{opacity}"/>'
+    return svg("url(#sky)", [
+        (BOTTOM_RIGHT, disc),
+        (BOTTOM, "".join(strips)),
+        (BOTTOM_RIGHT, glint),
+    ], defs)
+
+
+def solarized():
+    s = SOLARIZED
+    return solarized_scene(
+        sky=[(0, "#00212B"), (0.55, s["base03"]), (0.9, "#0A3A44"), (1, "#173F42")],
+        sun=[(0, s["yellow"]), (1, s["orange"])],
+        halos=[(330, "#04313D", 1), (270, "#083945", 1), (232, "#0E414C", 1)],
+        bands=[(26, "#0B4250"), (40, s["base02"]), (62, "#05313C"), (96, s["base03"]),
+               (300, "#00232C")],
+        glints=(s["orange"], 0.75),
+    )
+
+
+def solarized_light():
+    s = SOLARIZED
+    return solarized_scene(
+        sky=[(0, s["base3"]), (0.7, "#FBF2DA"), (1, "#F6EBCB")],
+        sun=[(0, "#F2D477"), (1, "#E9C04C")],
+        halos=[(330, s["yellow"], 0.06), (270, s["yellow"], 0.09), (232, "#F2D477", 0.25)],
+        bands=[(26, "#EFE5C9"), (40, s["base2"]), (62, "#F4EEDC"), (96, "#F8F2E1"),
+               (300, s["base3"])],
+        glints=("#E9C04C", 0.5),
+    )
 
 
 DRAWINGS = {
@@ -908,6 +979,8 @@ DRAWINGS = {
     "nord-light": nord_light,
     "gruvbox": gruvbox,
     "gruvbox-light": gruvbox_light,
+    "solarized": solarized,
+    "solarized-light": solarized_light,
 }
 
 

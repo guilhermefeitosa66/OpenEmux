@@ -425,6 +425,8 @@ TRANSLATIONS = {
     "theme.ready.nord-light": "Nord Light",
     "theme.ready.gruvbox": "Gruvbox",
     "theme.ready.gruvbox-light": "Gruvbox Light",
+    "theme.ready.solarized": "Solarized",
+    "theme.ready.solarized-light": "Solarized Claro",
     "header.theme.to_light": "Cambiar al tema claro",
     "header.theme.to_dark": "Cambiar al tema oscuro",
     "settings.system.gamepad_nav.title": "Controlar la interfaz con un mando",

@@ -1,7 +1,8 @@
 """The ready-made themes the app ships (issue 1012).
 
 Pastel, Dracula, Kitty, Neon, Tokyo Night, Rosé Pine, Rosé Pine Dawn, Nord,
-Nord Light, Gruvbox and Gruvbox Light: a color scheme and a background picture each, so a complete look is one click away. They are
+Nord Light, Gruvbox, Gruvbox Light, Solarized and Solarized Light: a color
+scheme and a background picture each, so a complete look is one click away. They are
 read-only, like System, Light and Dark; "Duplicate" makes an editable copy.
 
 Android ships the first five with the same ids and the same values; the
@@ -13,7 +14,7 @@ being the one thing that differs (each app ships its own copy: a PNG here).
 For the desktop-only themes, the ``theme.yaml`` here is the reference until
 the Android app gets a copy.
 The pictures are ours, drawn by ``tools/theme_backgrounds.py`` (MIT); the
-Dracula, Tokyo Night, Rosé Pine, Nord and Gruvbox palettes are MIT-licensed, credited in
+Dracula, Tokyo Night, Rosé Pine, Nord, Gruvbox and Solarized palettes are MIT-licensed, credited in
 ``THIRD_PARTY_NOTICES.md``. Every theme passes the editor's contrast check,
 its picture included at its own dim (a test holds it).
 """

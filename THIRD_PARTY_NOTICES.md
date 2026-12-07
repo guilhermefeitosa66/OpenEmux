@@ -17,7 +17,7 @@ components OpenEmux ships or fetches.
 
 ## Theme color schemes
 
-The ready-made themes (issue 1012) reuse three published color schemes. Only the
+The ready-made themes (issue 1012) reuse published color schemes. Only the
 colors are used; no code, picture or other file of any of them is shipped.
 The pictures of every ready-made theme are OpenEmux's own (see
 `src/openemux/ui/assets/themes/CREDITS.md`).
@@ -27,6 +27,7 @@ The pictures of every ready-made theme are OpenEmux's own (see
 - **Rosé Pine** (main and Dawn) — https://rosepinetheme.com (https://github.com/rose-pine/rose-pine-theme) — Copyright (c) Rosé Pine, MIT License.
 - **Nord** — https://www.nordtheme.com — Copyright (c) 2016-present Sven Greb, MIT License.
 - **Gruvbox** — https://github.com/morhetz/gruvbox — Copyright (c) Pavel Pertsev (morhetz), MIT License.
+- **Solarized** — https://ethanschoonover.com/solarized — Copyright (c) 2011 Ethan Schoonover, MIT License.
 
 ## RetroArch
 

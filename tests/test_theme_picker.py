@@ -73,10 +73,11 @@ class ListTests(_PickerCase):
     def test_built_ins_first_then_the_users_themes_by_name(self):
         picker = self.picker()
         ready = ["pastel", "dracula", "kitty", "neon", "tokyo-night", "rose-pine",
-                 "rose-pine-dawn", "nord", "nord-light", "gruvbox", "gruvbox-light"]
+                 "rose-pine-dawn", "nord", "nord-light", "gruvbox", "gruvbox-light",
+                 "solarized", "solarized-light"]
         self.assertEqual(picker.ids, ["system", "light", "dark", *ready, "night", "paper"])
         model = picker.combo.get_model()
-        self.assertEqual(model.get_string(14), "Night")
+        self.assertEqual(model.get_string(16), "Night")
         self.assertEqual(picker.selected_id(), "system")
 
     def test_the_stored_theme_is_selected(self):
@@ -146,6 +147,7 @@ class HelperTests(_PickerCase):
              ("rose-pine-dawn", "theme.ready.rose-pine-dawn"),
              ("nord", "theme.ready.nord"), ("nord-light", "theme.ready.nord-light"),
              ("gruvbox", "theme.ready.gruvbox"), ("gruvbox-light", "theme.ready.gruvbox-light"),
+             ("solarized", "theme.ready.solarized"), ("solarized-light", "theme.ready.solarized-light"),
              ("night", "Night"), ("paper", "Paper")],
         )
         self.assertEqual(theme_label(t, self.store, "dark"), "theme.dark")
@@ -339,7 +341,7 @@ class SlotTests(_PickerCase):
     def test_each_slot_lists_only_themes_of_its_base(self):
         picker = self.picker()
         self.assertEqual(picker.slot_ids["light"], ["light", "pastel", "rose-pine-dawn", "nord-light", "gruvbox-light",
-                                                     "paper"])
+                                                     "solarized-light", "paper"])
         dark = picker.slot_ids["dark"]
         self.assertEqual((dark[0], dark[-1]), ("dark", "night"))
         self.assertIn("dracula", dark)
