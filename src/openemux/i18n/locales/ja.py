@@ -427,6 +427,8 @@ TRANSLATIONS = {
     "theme.ready.gruvbox-light": "Gruvbox Light",
     "theme.ready.solarized": "Solarized",
     "theme.ready.solarized-light": "Solarized ライト",
+    "theme.ready.everforest": "Everforest",
+    "theme.ready.everforest-light": "Everforest Light",
     "header.theme.to_light": "ライトテーマに切り替え",
     "header.theme.to_dark": "ダークテーマに切り替え",
     "settings.system.gamepad_nav.title": "ゲームパッドで画面を操作",

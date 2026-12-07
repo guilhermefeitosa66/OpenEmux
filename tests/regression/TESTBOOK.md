@@ -20132,7 +20132,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
   2. Pick "Light", then "Dark", then "System"; `make devbox-shot OUT=$SCRATCH/RT-1238.png WIN=1`
      after each.
 - **Expected:** 1: the list reads "System", "Light", "Dark", then the ready-made "Pastel",
-  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), "Rosé Pine", "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox", "Gruvbox Light", "Solarized", "Solarized Light", and nothing else; while "System" is
+  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), "Rosé Pine", "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox", "Gruvbox Light", "Solarized", "Solarized Light", "Everforest", "Everforest Light", and nothing else; while "System" is
   picked, a "Light theme" and a "Dark theme" row follow it (RT-1430); the "Themes"
   cards (a card for every theme, see RT-1397), a "New Theme…" row and an "Import Theme…" row sit under it. 2: the app paints light, dark, then the desktop's appearance, as before; with any
   of the three picked there is no edit (pencil) button and no "More Theme Actions" (⋮) menu beside
@@ -20248,7 +20248,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
      `make devbox-shot OUT=$SCRATCH/RT-1430-<n>.png WIN=1` with each one open. Close each with Escape.
   3. Pick "Dark" in the "Theme" row, then "System" again.
 - **Expected:** 1: "Light theme" and "Dark theme" rows sit right under "Theme", reading "Light"
-  and "Dark". 2: "Light theme" lists "Light", then the light ready-made themes ("Pastel"), then
+  and "Dark". 2: "Light theme" lists "Light", then the light ready-made themes ("Pastel", "Everforest Light"), then
   the person's light-based themes; "Dark theme" lists "Dark", the dark ready-made themes
   ("Dracula", "Kitty", "Neon", "Tokyo Night"…) and the person's dark-based themes. Neither lists
   "System" or a theme of the other base. 3: both rows disappear while "Dark" is picked and come
@@ -20478,7 +20478,8 @@ import replaced. Save states are not part of it. The runner has no Android devic
   1. "Settings" ▸ "System" ▸ "Interface": look at the "Themes" cards.
   2. Click each card in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night", "Rosé Pine",
      "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox", "Gruvbox Light", "Solarized",
-     "Solarized Light".
+     "Solarized Light", "Everforest",
+     "Everforest Light".
   3. With "Kitty" picked, quit and start the app again; open Big Picture.
 - **Expected:** 1: after the "System", "Light" and "Dark" cards (RT-1397), seven cards, each a
   small drawing of the app in that theme with its picture.
@@ -20668,6 +20669,49 @@ import replaced. Save states are not part of it. The runner has no Android devic
   is offered there, and not in the "Dark theme" list.
 - **Check:** suite file `tests/test_ready_themes.py` (values, base, contrast with the picture at its
   dim and at every window shape, the scene reaching both sides), `tests/test_theme_picker.py`
+  (`SlotTests`); the screenshots for a human look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1502 — Everforest: soft greens at dusk, the sidebar in the normal text color
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Everforest" card; close Settings.
+  2. Open a console with games in the sidebar; `make devbox-shot OUT=$SCRATCH/RT-1502-1600.png WIN=1`.
+  3. `make devbox-res RES=5120x1440`; capture again (`RT-1502-ultra.png`); back to `1600x1000`.
+- **Expected:** 2: a dark theme in muted grey-green (`#2d353b`), the body text a warm beige
+  (`#d3c6aa`). The sidebar's console names are that same beige, not green or any other accent;
+  the selected row is a darker green-grey, the accent buttons Everforest's soft green, the icons
+  its aqua; no red, orange, yellow or purple covers any large area. Low behind the games, a
+  forest edge at dusk: rolling lines of round broadleaf and pointed conifer trees, darker toward
+  the front, under a sky that warms near the horizon, with a few faint stars and small glowing
+  fireflies over the trees. 3: the treelines run to both edges of the ultrawide window with no
+  repeating stretch; nothing is cut off or stretched.
+- **Check:** suite file `tests/test_ready_themes.py` (values, base, contrast with the picture at its
+  dim and at every window shape, the scene reaching both sides); the screenshots for a human look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1503 — Everforest Light: the same forest on a hazy morning, dark text on cream
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Everforest Light" card; close Settings.
+  2. Open a console with games; `make devbox-shot OUT=$SCRATCH/RT-1503-1600.png WIN=1`.
+  3. `make devbox-res RES=5120x1440`; capture again (`RT-1503-ultra.png`); back to `1600x1000`.
+  4. Pick "System" in "Theme" and open the "Light theme" list.
+- **Expected:** 2: a light theme: warm cream surfaces (`#fdf6e3`, `#f4f0d9`), slate grey-blue text
+  (`#5c6a72`) in the body and the sidebar, the selected row a pale yellow-green, the accent a deep
+  olive green, the icons a deep aqua. Low behind the games, Everforest's forest edge in the
+  morning: pale green treelines, darker toward the front, with soft mist lying between them, under
+  a hazy sky with a soft sun high on the right. 3: the treelines run to both edges of the
+  ultrawide window with no repeating stretch; the sun stays in the upper right. 4: "Everforest
+  Light" is listed with the light themes, and "Everforest" is not.
+- **Check:** suite file `tests/test_ready_themes.py` (values, base, contrast with the picture at its
+  dim and at every window shape, the scene reaching both sides) and `tests/test_theme_picker.py`
   (`SlotTests`); the screenshots for a human look.
 - **Restore:** pick the theme that was in use before step 1.
 
@@ -22551,7 +22595,8 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
   2. Pick each ready theme in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night",
      "Rosé Pine", "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox",
      "Gruvbox Light", "Solarized",
-     "Solarized Light".
+     "Solarized Light", "Everforest",
+     "Everforest Light".
   3. Pick the custom theme without the key.
 - **Expected:** 1: a subtle stripe on both, the text equally readable on striped and plain rows. 2:
   on each, the stripe is visible and subtle, the background picture still shows through the striped

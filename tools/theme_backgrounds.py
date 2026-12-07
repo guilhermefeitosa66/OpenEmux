@@ -967,6 +967,112 @@ def solarized_light():
     )
 
 
+def _crown(cx, cy, r):
+    """A circle as path data, always wound the same way so crowns merge."""
+    return f"M{cx - r:.0f} {cy:.0f}a{r:.0f} {r:.0f} 0 1 0 {2 * r:.0f} 0a{r:.0f} {r:.0f} 0 1 0 {-2 * r:.0f} 0Z"
+
+
+def _treeline(rng, ground, color, height, spacing):
+    """A row of round broadleaf and soft conifer silhouettes across the span.
+
+    ``ground`` is the :func:`wave` the trees stand on, ``height`` the range of
+    their heights and ``spacing`` the range of gaps between them. Every tree
+    goes into one path (each shape wound the same way, so they merge into a
+    single silhouette) with its hill under it: cheap to draw at any width.
+    """
+    y, amplitude, period = ground
+    d = []
+    x = SPAN_LEFT - 60
+    while x < SPAN_RIGHT + 60:
+        h = rng.uniform(*height)
+        base = wave_y(x, y, amplitude, period) + 12
+        if rng.random() < 0.55:
+            # A broadleaf: a round crown of three overlapping discs.
+            r = h * 0.36
+            d.append(_crown(x, base - r, r * 1.05))
+            d.append(_crown(x - r * 0.65, base - r * 0.9, r * 0.8))
+            d.append(_crown(x + r * 0.15, base - h + r, r * 0.95))
+            d.append(_crown(x + r * 0.7, base - r * 1.05, r * 0.75))
+            x += r * 1.6
+        else:
+            # A conifer: a soft, rounded spire.
+            w = h * 0.3
+            d.append(f"M{x - w:.0f} {base:.0f}L{x + w:.0f} {base:.0f}"
+                     f"Q{x + w * 0.45:.0f} {base - h * 0.55:.0f} {x:.0f} {base - h:.0f}"
+                     f"Q{x - w * 0.45:.0f} {base - h * 0.55:.0f} {x - w:.0f} {base:.0f}Z")
+            x += w * 1.3
+        x += rng.uniform(*spacing)
+        if rng.random() < 0.06:
+            x += rng.uniform(40, 120)  # a clearing
+    return wave(y, amplitude, period, color) + f'<path d="{"".join(d)}" fill="{color}"/>'
+
+
+#: The rolling ground under each treeline, back to front: (y, amplitude,
+#: period). Periods no multiple of one another or of the box, so the hills
+#: never fall into step on a wide window.
+EVERFOREST_GROUNDS = ((700, 70, 2300), (780, 80, 1700), (865, 60, 2900), (945, 50, 1300))
+EVERFOREST_TREES = (((40, 100), (-8, 4)), ((55, 120), (-6, 6)), ((65, 145), (-2, 12)),
+                    ((80, 170), (2, 20)))
+
+
+def _mist(top, depth, opacity):
+    """A soft band of mist across the span, thickest in its middle."""
+    return (f'<rect x="{SPAN_LEFT}" y="{top}" width="{SPAN_RIGHT - SPAN_LEFT}" height="{depth}" '
+            f'fill="url(#mist)" opacity="{opacity}"/>')
+
+
+def everforest():
+    # A forest edge at dusk: treelines darkening toward the front, a warm
+    # glow low in the sky, a few stars and fireflies over the trees.
+    rng = random.Random(6)
+    defs = gradient("dusk", [(0, "#232A2E"), (0.5, "#2D353B"), (0.8, "#3A464A"), (1, "#4D4C43")]) + (
+        '<radialGradient id="glow"><stop offset="0" stop-color="#DBBC7F" stop-opacity="0.55"/>'
+        '<stop offset="1" stop-color="#DBBC7F" stop-opacity="0"/></radialGradient>'
+    )
+    colors = ("#425047", "#374139", "#2B332F", "#1E2326")
+    forest = "".join(
+        _treeline(rng, ground, color, *trees)
+        for ground, color, trees in zip(EVERFOREST_GROUNDS, colors, EVERFOREST_TREES)
+    )
+    glows, cores = [], []
+    for _ in range(wide(22)):
+        x, y = rng.uniform(SPAN_LEFT, SPAN_RIGHT), rng.uniform(640, 960)
+        r = rng.uniform(9, 16)
+        glows.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{r:.0f}" fill="url(#glow)"/>')
+        cores.append(_crown(x, y, rng.uniform(1.4, 2.2)))
+    fireflies = "".join(glows) + f'<path d="{"".join(cores)}" fill="#E1D58F" opacity="0.9"/>'
+    return svg("url(#dusk)", [
+        (TOP, stars(rng, 40, "#D3C6AA", 0, 480, size=(0.8, 2), opacity=(0.25, 0.7))),
+        (BOTTOM, forest + fireflies),
+    ], defs)
+
+
+def everforest_light():
+    # The same forest edge on a hazy morning: pale greens fading into the
+    # mist that lies between the treelines, a soft sun high on the right.
+    rng = random.Random(6)
+    defs = gradient("morning", [(0, "#F1F5EC"), (0.55, "#FDF6E3"), (1, "#FBF0D5")]) + (
+        '<linearGradient id="mist" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0" stop-color="#FDF6E3" stop-opacity="0"/>'
+        '<stop offset="0.7" stop-color="#FDF6E3"/>'
+        '<stop offset="1" stop-color="#FDF6E3" stop-opacity="0"/></linearGradient>'
+        + '<radialGradient id="sun"><stop offset="0" stop-color="#FFFBEF"/>'
+        '<stop offset="0.35" stop-color="#FAEDCD" stop-opacity="0.9"/>'
+        '<stop offset="1" stop-color="#FAEDCD" stop-opacity="0"/></radialGradient>'
+    )
+    colors = ("#D3DBBF", "#BDCAA0", "#A5B886", "#8CA26C")
+    forest = []
+    for ground, color, trees in zip(EVERFOREST_GROUNDS, colors, EVERFOREST_TREES):
+        forest.append(_treeline(rng, ground, color, *trees))
+        # Mist settles at the foot of each line, in front of it.
+        forest.append(_mist(ground[0] - 90, 130, 0.6))
+    sun = '<circle cx="1250" cy="200" r="190" fill="url(#sun)"/>'
+    return svg("url(#morning)", [
+        (TOP_RIGHT, sun),
+        (BOTTOM, "".join(forest[:-1])),
+    ], defs)
+
+
 DRAWINGS = {
     "pastel": pastel,
     "dracula": dracula,
@@ -981,6 +1087,8 @@ DRAWINGS = {
     "gruvbox-light": gruvbox_light,
     "solarized": solarized,
     "solarized-light": solarized_light,
+    "everforest": everforest,
+    "everforest-light": everforest_light,
 }
 
 

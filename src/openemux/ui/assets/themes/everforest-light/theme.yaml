@@ -1,0 +1,27 @@
+version: 1
+name: 'Everforest Light'
+base: light
+window_bg: '#fdf6e3'
+headerbar_bg: '#f4f0d9'
+sidebar_bg: '#f4f0d9'
+library_bg: '#fdf6e3'
+console_list_bg: '#f4f0d9'
+card_bg: '#fffbef'
+popover_bg: '#fffbef'
+details_bg: '#fdf6e3'
+text_primary: '#5c6a72'
+text_secondary: '#56645b'
+sidebar_text_primary: '#5c6a72'
+sidebar_text_secondary: '#56645b'
+accent: '#5d6b00'
+selection_bg: '#eaedc8'
+accent_button_bg: '#8da101'
+accent_button_fg: '#232a2e'
+border_color: '#e6e2cc'
+shadow_color: '#829181'
+corner_radius: 10.0
+shadow_strength: 0.15
+icon_color: '#2d8664'
+library_image: images/library.png
+library_image_dim: 0.4
+library_image_blur: 0.0

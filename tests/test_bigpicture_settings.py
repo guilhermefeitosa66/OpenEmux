@@ -945,7 +945,8 @@ class TheSystemSection(SettingsCase):
                                               "kitty", "neon", "tokyo-night", "rose-pine",
                                               "rose-pine-dawn", "nord", "nord-light",
                                               "gruvbox", "gruvbox-light",
-                                              "solarized", "solarized-light"])
+                                              "solarized", "solarized-light",
+                                              "everforest", "everforest-light"])
         with mock.patch.object(
             settings_module.theming, "apply_theme", return_value="dark"
         ) as apply_theme, mock.patch.object(

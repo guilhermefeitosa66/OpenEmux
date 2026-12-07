@@ -36,7 +36,8 @@ THEMES = (THEME_SYSTEM, THEME_LIGHT, THEME_DARK)
 READY_MADE = ("pastel", "dracula", "kitty", "neon", "tokyo-night", "rose-pine",
               "rose-pine-dawn", "nord", "nord-light",
               "gruvbox", "gruvbox-light",
-              "solarized", "solarized-light")
+              "solarized", "solarized-light",
+              "everforest", "everforest-light")
 
 DEFAULT_THEME = THEME_SYSTEM
 

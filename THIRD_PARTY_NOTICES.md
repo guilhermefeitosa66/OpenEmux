@@ -28,6 +28,7 @@ The pictures of every ready-made theme are OpenEmux's own (see
 - **Nord** — https://www.nordtheme.com — Copyright (c) 2016-present Sven Greb, MIT License.
 - **Gruvbox** — https://github.com/morhetz/gruvbox — Copyright (c) Pavel Pertsev (morhetz), MIT License.
 - **Solarized** — https://ethanschoonover.com/solarized — Copyright (c) 2011 Ethan Schoonover, MIT License.
+- **Everforest** — https://github.com/sainnhe/everforest — Copyright (c) 2019 Sainnhe Park, MIT License.
 
 ## RetroArch
 

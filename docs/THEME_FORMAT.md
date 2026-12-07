@@ -185,7 +185,7 @@ the reason as one of `not-a-zip`, `too-many-entries`, `bad-entry`,
 
 Both apps ship the same five read-only themes, with the same ids and values,
 and the desktop more that the Android app does not have yet: Rosé Pine, Rosé
-Pine Dawn, Nord, Nord Light, Gruvbox, Gruvbox Light, Solarized and Solarized Light.
+Pine Dawn, Nord, Nord Light, Gruvbox, Gruvbox Light, Solarized, Solarized Light, Everforest and Everforest Light.
 Android's `theme.yaml` files (`openemux-android`,
 `pkg/android/openemux/src/main/assets/themes/<id>/theme.yaml`) are the
 reference; the desktop ships copies at
