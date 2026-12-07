@@ -7,8 +7,8 @@ Every picture in this folder was drawn for OpenEmux, from shapes, by
 `<id>/images/library.png` its 1600 × 1000 rendering. The app draws the SVG
 itself, live at the window's size, and keeps the PNG as the fallback. The scenes are the Android
 app's (`openemux-android`, `pkg/android/openemux/art/themes/`, also original),
-laid out again for a wide desktop window; Nord's is the desktop's own, the
-Android app having no Nord yet. Nothing here is copied, traced or
+laid out again for a wide desktop window; Rosé Pine's, Nord's and Gruvbox's
+are the desktop's own, the Android app having none of them yet. Nothing here is copied, traced or
 derived from another project, wallpaper site or desktop (Caelestia included):
 "in the spirit of" a look means the mood only.
 
@@ -23,19 +23,21 @@ derived from another project, wallpaper site or desktop (Caelestia included):
 | Rosé Pine Dawn | the same plants in the bottom corners under a pale dawn sky | OpenEmux contributors | MIT (the app's) |
 | Nord | flat, stepped mountain ridges with frost-blue snow caps and a faint aurora band | OpenEmux contributors | MIT (the app's) |
 | Nord Light | the same mountains in daylight, white snow under a pale sky | OpenEmux contributors | MIT (the app's) |
+| Gruvbox | pixel invaders of our own design, a cannon, bunkers and chunky hills | OpenEmux contributors | MIT (the app's) |
+| Gruvbox Light | the same invaders, cannon and hills on cream, in the faded light palette | OpenEmux contributors | MIT (the app's) |
 
 ## Colors
 
 `<id>/theme.yaml` holds each theme's values, copied from the Android app's
 (`pkg/android/openemux/src/main/assets/themes/<id>/theme.yaml`), the reference
 for both apps; only the picture's file name differs. Rosé Pine, Rosé Pine Dawn,
-Nord and Nord Light are the exception: the Android app does not have them yet, so
+Nord, Nord Light, Gruvbox and Gruvbox Light are the exception: the Android app does not have them yet, so
 their values start here. Rosé Pine's are mapped from the
 main (dark) and Dawn (light) palettes with every text color on the palette's text and subtle
 colors and the bright ones kept to the accent, icons and selection. Dracula
 (https://draculatheme.com, MIT), Tokyo Night
 (https://github.com/enkia/tokyo-night-vscode-theme, MIT), Rosé Pine
-(https://rosepinetheme.com, MIT) and Nord (https://www.nordtheme.com, MIT) are
-credited in
+(https://rosepinetheme.com, MIT), Nord (https://www.nordtheme.com, MIT) and
+Gruvbox (https://github.com/morhetz/gruvbox, MIT) are credited in
 `THIRD_PARTY_NOTICES.md`; Pastel and Neon come from the app's own palettes
 (issue 983); Kitty's colors are the app's own.

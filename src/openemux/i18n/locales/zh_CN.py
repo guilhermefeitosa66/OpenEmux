@@ -423,6 +423,8 @@ TRANSLATIONS = {
     "theme.ready.rose-pine-dawn": "Rosé Pine Dawn",
     "theme.ready.nord": "Nord",
     "theme.ready.nord-light": "Nord Light",
+    "theme.ready.gruvbox": "Gruvbox",
+    "theme.ready.gruvbox-light": "Gruvbox Light",
     "header.theme.to_light": "切换到浅色主题",
     "header.theme.to_dark": "切换到深色主题",
     "settings.system.gamepad_nav.title": "用手柄操作界面",

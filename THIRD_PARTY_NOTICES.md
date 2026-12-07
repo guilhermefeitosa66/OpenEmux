@@ -26,6 +26,7 @@ The pictures of every ready-made theme are OpenEmux's own (see
 - **Tokyo Night** — https://github.com/enkia/tokyo-night-vscode-theme — Copyright (c) enkia, MIT License.
 - **Rosé Pine** (main and Dawn) — https://rosepinetheme.com (https://github.com/rose-pine/rose-pine-theme) — Copyright (c) Rosé Pine, MIT License.
 - **Nord** — https://www.nordtheme.com — Copyright (c) 2016-present Sven Greb, MIT License.
+- **Gruvbox** — https://github.com/morhetz/gruvbox — Copyright (c) Pavel Pertsev (morhetz), MIT License.
 
 ## RetroArch
 

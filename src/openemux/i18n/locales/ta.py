@@ -425,6 +425,8 @@ TRANSLATIONS = {
     "theme.ready.rose-pine-dawn": "Rosé Pine Dawn",
     "theme.ready.nord": "Nord",
     "theme.ready.nord-light": "Nord Light",
+    "theme.ready.gruvbox": "Gruvbox",
+    "theme.ready.gruvbox-light": "Gruvbox Light",
     "header.theme.to_light": "வெளிர் தீமுக்கு மாறு",
     "header.theme.to_dark": "கரும் தீமுக்கு மாறு",
     "settings.system.gamepad_nav.title": "கேம்பேடு மூலம் இடைமுகத்தைக் கட்டுப்படுத்து",

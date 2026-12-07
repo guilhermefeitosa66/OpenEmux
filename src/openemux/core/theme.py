@@ -34,7 +34,8 @@ THEMES = (THEME_SYSTEM, THEME_LIGHT, THEME_DARK)
 #: ``openemux.core.ready_themes``; the ids are reserved here so a user theme
 #: can never take one.
 READY_MADE = ("pastel", "dracula", "kitty", "neon", "tokyo-night", "rose-pine",
-              "rose-pine-dawn", "nord", "nord-light")
+              "rose-pine-dawn", "nord", "nord-light",
+              "gruvbox", "gruvbox-light")
 
 DEFAULT_THEME = THEME_SYSTEM
 

@@ -20132,7 +20132,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
   2. Pick "Light", then "Dark", then "System"; `make devbox-shot OUT=$SCRATCH/RT-1238.png WIN=1`
      after each.
 - **Expected:** 1: the list reads "System", "Light", "Dark", then the ready-made "Pastel",
-  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), "Rosé Pine", "Rosé Pine Dawn", "Nord", "Nord Light", and nothing else; while "System" is
+  "Dracula", "Kitty", "Neon", "Tokyo Night" (issue 1012), "Rosé Pine", "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox", "Gruvbox Light", and nothing else; while "System" is
   picked, a "Light theme" and a "Dark theme" row follow it (RT-1430); the "Themes"
   cards (a card for every theme, see RT-1397), a "New Theme…" row and an "Import Theme…" row sit under it. 2: the app paints light, dark, then the desktop's appearance, as before; with any
   of the three picked there is no edit (pencil) button and no "More Theme Actions" (⋮) menu beside
@@ -20477,7 +20477,7 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Steps:**
   1. "Settings" ▸ "System" ▸ "Interface": look at the "Themes" cards.
   2. Click each card in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night", "Rosé Pine",
-     "Rosé Pine Dawn", "Nord", "Nord Light".
+     "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox", "Gruvbox Light".
   3. With "Kitty" picked, quit and start the app again; open Big Picture.
 - **Expected:** 1: after the "System", "Light" and "Dark" cards (RT-1397), seven cards, each a
   small drawing of the app in that theme with its picture.
@@ -20578,6 +20578,54 @@ import replaced. Save states are not part of it. The runner has no Android devic
   aurora. 3: the range runs to both edges of the ultrawide window, with no repeating stretch.
 - **Check:** suite file `tests/test_ready_themes.py` (values, base, contrast with the picture at its
   dim and at every window shape, the scene reaching both sides); the screenshots for a human look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1490 — Gruvbox: warm greys, pixel invaders, the sidebar in the normal text color
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Gruvbox" card; close Settings.
+  2. Open a console with games in the sidebar; `make devbox-shot OUT=$SCRATCH/RT-1490-gruvbox.png WIN=1`.
+  3. Open a game's context menu and Settings ▸ "System" once more; `make devbox-shot OUT=$SCRATCH/RT-1490-popover.png WIN=1`
+     with each open.
+  4. `make devbox-res RES=5120x1440`, wait two seconds; `make devbox-shot OUT=$SCRATCH/RT-1490-wide.png WIN=1`.
+- **Expected:** 2: the window is a warm dark grey (`#282828`), the sidebar a shade darker; in the
+  corners behind the games, chunky pixel invaders (orange, yellow, green), and along the bottom a
+  pixel cannon, bunkers and stepped hills; the middle of the library stays clear. The sidebar's console names are cream (`#ebdbb2`) like the body text, not orange, yellow
+  or any other bright color; the counts and secondary lines are a muted tan; the selected row is a
+  lighter grey. The accent (links, switches, focus) and the suggested buttons are orange with dark
+  labels; the icons are yellow. 3: the menu and Settings are readable on their warm grey
+  backgrounds; no text sits in orange or yellow on a grey surface except the accent itself. 4: the
+  invaders stay whole in the top corners and the cannon in the lower left; the hills and ground
+  run out to both edges; zoomed in, every pixel square has sharp edges.
+- **Check:** suite file `tests/test_ready_themes.py` (the values, the picture, the contrast at every
+  window shape and
+  `test_gruvbox_sidebar_text_is_the_body_foreground_not_an_accent`); the screenshots for a human
+  look.
+- **Restore:** pick the theme that was in use before step 1.
+
+### RT-1491 — Gruvbox Light: cream, faded accents, the same invaders, readable everywhere
+- **Area:** Custom themes
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running (`make devbox-app`) on its synthetic library, the
+  sidebar shown (window at least 1280 wide).
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": click the "Gruvbox Light" card; close Settings.
+  2. Open a console with games in the sidebar; `make devbox-shot OUT=$SCRATCH/RT-1491-light.png WIN=1`.
+  3. Open a game's context menu; `make devbox-shot OUT=$SCRATCH/RT-1491-popover.png WIN=1`.
+  4. `make devbox-res RES=5120x1440`, wait two seconds; `make devbox-shot OUT=$SCRATCH/RT-1491-wide.png WIN=1`.
+- **Expected:** 2: the app is light (a light theme, so Adwaita's light widgets): a cream window
+  (`#fbf1c7`), dark brown-grey text (`#3c3836`) in the library and in the sidebar alike, the
+  selected sidebar row a darker cream; cards have a thin tan border. Behind the games, faintly, the
+  Gruvbox scene on cream: rust, ochre and green invaders in the top corners, a teal cannon,
+  tan bunkers and hills along the bottom. The accent and the suggested buttons are rust
+  (`#af3a03`) with cream labels; the icons are a dark teal. 3: the menu reads dark on cream. 4: as
+  RT-1490's step 4, on cream.
+- **Check:** suite file `tests/test_ready_themes.py` (the values, the picture, the contrast at every
+  window shape and `test_gruvbox_sidebar_text_is_the_body_foreground_not_an_accent`); the
+  screenshots for a human look.
 - **Restore:** pick the theme that was in use before step 1.
 
 ### RT-1277 — Ready-made themes are read-only; Duplicate makes an editable copy
@@ -22458,7 +22506,8 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
 - **Steps:**
   1. Pick "Light", then "Dark".
   2. Pick each ready theme in turn: "Pastel", "Dracula", "Kitty", "Neon", "Tokyo Night",
-     "Rosé Pine", "Rosé Pine Dawn", "Nord", "Nord Light".
+     "Rosé Pine", "Rosé Pine Dawn", "Nord", "Nord Light", "Gruvbox",
+     "Gruvbox Light".
   3. Pick the custom theme without the key.
 - **Expected:** 1: a subtle stripe on both, the text equally readable on striped and plain rows. 2:
   on each, the stripe is visible and subtle, the background picture still shows through the striped

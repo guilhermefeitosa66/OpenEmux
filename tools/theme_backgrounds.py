@@ -16,7 +16,8 @@ window shows them. Rosé Pine was drawn for the desktop first: plants -- ferns,
 broad leaves, buds and a pine or two -- in the bottom corners under a dusk sky;
 Rosé Pine Dawn is the same scene in the morning's pale light. Nord's flat,
 stepped ridges with frost-blue snow caps are the desktop's own too, and Nord
-Light's are the same mountains in daylight.
+Light's are the same mountains in daylight. Gruvbox's and Gruvbox Light's pixel
+invaders over chunky hills are the desktop's own as well.
 
 One SVG fits every window shape
 -------------------------------
@@ -765,6 +766,134 @@ def nord_light():
     # Nord's mountains in daylight: a pale Snow Storm sky, no aurora.
     defs = gradient("day", [(0, "#D8DEE9"), (0.6, "#E5E9F0"), (1, "#ECEFF4")])
     return svg("url(#day)", [(BOTTOM, _mountains(NORD_LIGHT_LAYERS, NORD_SEED))], defs)
+# Two invaders of our own: a one-eyed walker and a domed jelly. "#" is the
+# body, "w" the white of an eye and "o" its dark; neither is any arcade game's
+# sprite.
+_CYCLOPS = (
+    "...####...",
+    ".########.",
+    "###wwww###",
+    "###woow###",
+    "###wwww###",
+    ".########.",
+    "..#.##.#..",
+    ".#..##..#.",
+    "#..#..#..#",
+)
+_JELLY = (
+    "...####...",
+    ".########.",
+    "##o####o##",
+    "##########",
+    ".#.#..#.#.",
+    "#..#..#..#",
+    ".#..##..#.",
+)
+_BUNKER = ("..######..", ".########.", "##########", "###....###", "##......##")
+_CANNON = ("....##....", "...####...", ".########.", "##########", "##########")
+
+
+def _pixels(rows, x, y, cell, colors):
+    """A pixel sprite as one path per color: ``colors`` maps a cell's letter to its fill.
+
+    Whole design units and ``crispEdges``, so the squares stay squares when an
+    ultrawide window scales the layer up.
+    """
+    paths = {}
+    for r, line in enumerate(rows):
+        for c, ch in enumerate(line):
+            if ch in colors:
+                paths.setdefault(colors[ch], []).append(
+                    f"M{x + c * cell} {y + r * cell}h{cell}v{cell}h-{cell}z")
+    return "".join(f'<path d="{"".join(d)}" fill="{fill}"/>' for fill, d in paths.items())
+
+
+def _crisp(body):
+    return f'<g shape-rendering="crispEdges">{body}</g>'
+
+
+def _gruvbox(p, seed):
+    """The Gruvbox scene: invaders in the top corners, a cannon, bunkers and hills."""
+    rng = random.Random(seed)
+    defs = gradient("sky", p["sky"])
+    # Pixel stars across the whole span: small squares, one path per color.
+    dots = {}
+    for _ in range(wide(80)):
+        px, py = rng.randint(SPAN_LEFT, SPAN_RIGHT), rng.randint(0, 760)
+        size = rng.choice([3, 4, 6])
+        dots.setdefault(rng.choice(p["stars"]), []).append(f"M{px} {py}h{size}v{size}h-{size}z")
+    sky = "".join(f'<path d="{"".join(d)}" fill="{c}" opacity="0.6"/>' for c, d in dots.items())
+
+    def invader(rows, x, y, cell, color):
+        return _pixels(rows, x, y, cell, {"#": color, "w": p["eye_white"], "o": p["eye"]})
+
+    def shot(x, y):
+        return _pixels(("#.", ".#", "#.", ".#", "#."), x, y, 6, {"#": p["shot"]})
+
+    left = (invader(_CYCLOPS, 70, 70, 14, p["invaders"][0])
+            + invader(_JELLY, 250, 150, 12, p["invaders"][1])
+            + invader(_JELLY, 90, 300, 10, p["invaders"][2])
+            + shot(174, 430))
+    right = (invader(_CYCLOPS, 1390, 90, 14, p["invaders"][2])
+             + invader(_JELLY, 1250, 210, 11, p["invaders"][0])
+             + invader(_CYCLOPS, 1440, 330, 10, p["invaders"][1])
+             + shot(1324, 330) + shot(1494, 460))
+    # Chunky stepped hills and a flat ground strip across the whole span.
+    ground = []
+    x, step = SPAN_LEFT, 40
+    while x < SPAN_RIGHT:
+        w = step * rng.randint(2, 4)
+        h = 40 + 40 * rng.randint(0, 3)
+        ground.append(f"M{x} {900 - h}h{w}v{h}h-{w}z")
+        x += w
+    span = SPAN_RIGHT - SPAN_LEFT
+    floor = (f'<path d="{"".join(ground)}" fill="{p["hills"]}"/>'
+             f'<rect x="{SPAN_LEFT}" y="900" width="{span}" height="100" fill="{p["ground"]}"/>'
+             f'<rect x="{SPAN_LEFT}" y="900" width="{span}" height="8" fill="{p["ground_edge"]}"/>')
+    # Bunkers stand in the bottom corners with the cannon, not in the wide
+    # layer: there they would slide under the cannon as the window widens.
+    def bunkers(*xs):
+        return "".join(_pixels(_BUNKER, bx, 840, 12, {"#": p["bunker"]}) for bx in xs)
+
+    cannon = (bunkers(120, 640) + _pixels(_CANNON, 360, 840, 12, {"#": p["cannon"]})
+              + f'<rect x="417" y="790" width="6" height="34" fill="{p["invaders"][1]}"/>')
+    return svg("url(#sky)", [
+        (TOP, _crisp(sky)),
+        (BOTTOM, _crisp(floor)),
+        (BOTTOM_LEFT, _crisp(cannon)),
+        (BOTTOM_RIGHT, _crisp(bunkers(1000, 1360))),
+        (TOP_LEFT, _crisp(left)),
+        (TOP_RIGHT, _crisp(right)),
+    ], defs)
+
+
+GRUVBOX = {
+    "sky": [(0, "#1D2021"), (0.6, "#282828"), (1, "#32302F")],
+    "stars": ["#EBDBB2", "#EBDBB2", "#FABD2F", "#8EC07C"],
+    "invaders": ["#FE8019", "#FABD2F", "#8EC07C"],
+    "eye_white": "#EBDBB2", "eye": "#282828", "shot": "#FB4934",
+    "hills": "#3C3836", "ground": "#504945", "ground_edge": "#665C54",
+    "bunker": "#665C54", "cannon": "#83A598",
+}
+
+
+def gruvbox():
+    return _gruvbox(GRUVBOX, 6)
+
+
+#: The light palette's faded accents, which stay readable on cream.
+GRUVBOX_LIGHT = {
+    "sky": [(0, "#F9F5D7"), (0.6, "#FBF1C7"), (1, "#F2E5BC")],
+    "stars": ["#D5C4A1", "#D5C4A1", "#B57614", "#427B58"],
+    "invaders": ["#AF3A03", "#B57614", "#427B58"],
+    "eye_white": "#FBF1C7", "eye": "#3C3836", "shot": "#9D0006",
+    "hills": "#EBDBB2", "ground": "#D5C4A1", "ground_edge": "#BDAE93",
+    "bunker": "#BDAE93", "cannon": "#076678",
+}
+
+
+def gruvbox_light():
+    return _gruvbox(GRUVBOX_LIGHT, 7)
 
 
 DRAWINGS = {
@@ -777,6 +906,8 @@ DRAWINGS = {
     "rose-pine-dawn": rose_pine_dawn,
     "nord": nord,
     "nord-light": nord_light,
+    "gruvbox": gruvbox,
+    "gruvbox-light": gruvbox_light,
 }
 
 

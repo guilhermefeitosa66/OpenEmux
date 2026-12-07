@@ -425,6 +425,8 @@ TRANSLATIONS = {
     "theme.ready.rose-pine-dawn": "Rosé Pine Dawn",
     "theme.ready.nord": "Nord",
     "theme.ready.nord-light": "Nord Light",
+    "theme.ready.gruvbox": "Gruvbox",
+    "theme.ready.gruvbox-light": "Gruvbox Light",
     "header.theme.to_light": "Switch to the light theme",
     "header.theme.to_dark": "Switch to the dark theme",
     "settings.system.gamepad_nav.title": "Control the interface with a gamepad",
