@@ -184,10 +184,17 @@ class ConsoleSidebar:
         return get_system_display_name(console_id)
 
     def tooltip_for(self, console_id):
-        """The row's tooltip: the console's folder id, where it went."""
+        """The row's tooltip: the console's folder name(s), where it went.
+
+        The folder's real name (issue 1147): ``snes`` for a renamed or muOS
+        folder, ``SFC, snes`` for a console that has two.
+        """
         if console_id in VIRTUAL_VIEWS or is_collection_scope(console_id) or is_capture_scope(console_id):
             return None
-        return self.win.t("sidebar.console.tooltip", id=console_id)
+        layout = self.win.config_manager.library_layout()
+        names = [entry.name for entry in layout.entries_for(console_id)]
+        folder = ", ".join(names) if names else layout.primary(console_id).name
+        return self.win.t("sidebar.console.tooltip", id=folder)
 
     def rebuild(self, consoles):
         while child := self.list_box.get_first_child():
@@ -887,7 +894,9 @@ class ConsoleSidebar:
     def _act_open_folder(self, _action, _param):
         console = self._menu_console
         logger.info("sidebar context action: open_folder console=%s", console)
-        self.win._open_path_in_file_manager(self.win.roms_path / console)
+        # The console's primary folder, whatever it is called; the file
+        # manager helper creates it when the console has none yet (issue 1147).
+        self.win._open_path_in_file_manager(self.win.config_manager.get_console_dir(console))
 
     def _act_move_up(self, _action, _param):
         self._move_menu_console(-1)

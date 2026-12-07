@@ -614,7 +614,9 @@ class TheBiosSection(SettingsCase):
         open_folder.assert_called_once_with("PS")
         # A file copied in by hand shows once the status is reloaded.
         name = console_bios_names("PS")[0]
-        (get_console_bios_dir(self.config, "PS") / name).write_bytes(b"bios")
+        bios_dir = get_console_bios_dir(self.config, "PS")
+        bios_dir.mkdir(parents=True, exist_ok=True)  # made on demand (issue 1147)
+        (bios_dir / name).write_bytes(b"bios")
         bios.reload(show_toast=True)
         self.assertIn(self.said("bios.reloaded"), self.toasts)
         self.assertTrue(bios.rows["bios:PS"].subtitle_label.get_label().startswith("1/"))

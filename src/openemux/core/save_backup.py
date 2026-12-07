@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import Thread
 
+from openemux.core import library_layout
 from openemux.core.scraper import SUPPORTED_COVER_EXTS
 from openemux.core.systems import SYSTEM_IDS, get_supported_extensions, resolve_system_id
 
@@ -72,11 +73,10 @@ def collect_battery_saves(roms_dir, consoles=None):
     roms_dir = Path(roms_dir)
     found = {}
     for console in _consoles_to_scan(consoles):
-        console_dir = roms_dir / console
-        if not console_dir.is_dir():
-            continue
+        # Every folder the console has (issue 1147).
         saves = sorted(
             path
+            for console_dir in library_layout.console_dirs(roms_dir, console)
             for path in console_dir.iterdir()
             if is_battery_save(path, console)
         )
@@ -142,8 +142,13 @@ def export_saves(dest_zip, states_dir, roms_dir, consoles=None, on_progress=None
                     written += 1
                     _emit(on_progress, written, total, path)
             for console, paths in sorted(saves.items()):
+                primary = library_layout.console_dir(roms_dir, console)
                 for path in paths:
-                    archive.write(path, f"{SAVES_PREFIX}/{console}/{path.name}")
+                    # A save from another folder of the console keeps that
+                    # folder's name, so two folders' "Mario.srm" never
+                    # collide and each goes back beside its game.
+                    name = path.name if path.parent == primary else f"{path.parent.name}/{path.name}"
+                    archive.write(path, f"{SAVES_PREFIX}/{console}/{name}")
                     written += 1
                     _emit(on_progress, written, total, path)
             archive.writestr(
@@ -258,7 +263,14 @@ def _target_for(member_name, states_dir, roms_dir):
     if prefix == STATES_PREFIX:
         base = states_dir / canonical
     elif prefix == SAVES_PREFIX:
-        base = roms_dir / canonical
+        # Backups name the console: they restore into the primary folder,
+        # whatever it is called here, unless the save came from another
+        # folder of the console that this library has too (issue 1147).
+        base = library_layout.console_dir(roms_dir, canonical)
+        if len(rest) == 2:
+            if library_layout.layout_for(roms_dir).console_of_name(rest[0]) == canonical:
+                base = Path(roms_dir) / rest[0]
+            rest = rest[1:]
     else:
         return None
     target = (base / Path(*rest)).resolve()

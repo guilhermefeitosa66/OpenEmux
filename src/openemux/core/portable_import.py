@@ -63,6 +63,9 @@ SPACE_MARGIN = 64 * 1024 * 1024
 #: The stores keyed by ROM path, under ``rom_overrides`` (YAML).
 ROM_KEYED_YAML = ("cores", "shaders", "cartridge_colors")
 
+#: The JSON stores keyed by ROM path at the top level.
+ROM_KEYED_JSON = ("game_metadata", "cheats")
+
 #: First-boot steps an import owes again: they set up the profile's RetroArch.
 REOPENED_BOOTSTRAP_STEPS = ("retroarch_environment", "retroarch_download_all_cores")
 
@@ -283,11 +286,29 @@ def rewrite_paths(config_dir, mapping):
     """
     config_dir = Path(config_dir)
     _rewrite_config(config_dir / STORE_FILENAMES["config"], mapping)
+    rewrite_rom_paths(config_dir, mapping)
+
+
+def rewrite_rom_paths(config_dir, mapping):
+    """Rewrite every store keyed by ROM path, and nothing of ``config.yaml``.
+
+    What a console folder moved by ``openemux --undo-folder-op`` needs, with
+    the app closed (issue 1147); the portable import runs it too.
+    """
+    config_dir = Path(config_dir)
     for list_file in sorted(config_dir.rglob("*.list")):
         _rewrite_list(list_file, mapping)
     for name in ROM_KEYED_YAML:
         _rewrite_rom_keyed_yaml(config_dir / STORE_FILENAMES[name], mapping)
     _rewrite_play_history(config_dir / STORE_FILENAMES["play_history"], mapping)
+    # The per-game stores added since (issue 1147 found them missing): a
+    # game's metadata and cheats, keyed at the top, and the achievements
+    # cache and each console's scan index, keyed under "roms".
+    for name in ROM_KEYED_JSON:
+        _rewrite_keyed_json(config_dir / STORE_FILENAMES[name], mapping)
+    _rewrite_keyed_json(config_dir / STORE_FILENAMES["achievements_cache"], mapping, under="roms")
+    for meta_file in sorted(config_dir.rglob("*.meta.json")):
+        _rewrite_keyed_json(meta_file, mapping, under="roms")
 
 
 def _load_yaml(path):
@@ -365,6 +386,11 @@ def _rewrite_rom_keyed_yaml(path, mapping):
 
 
 def _rewrite_play_history(path, mapping):
+    _rewrite_keyed_json(path, mapping)
+
+
+def _rewrite_keyed_json(path, mapping, under=None):
+    """Remap the keys of a JSON store keyed by ROM path (of ``data[under]``)."""
     if not path.is_file():
         return
     try:
@@ -373,7 +399,12 @@ def _rewrite_play_history(path, mapping):
         return
     if not isinstance(data, dict):
         return
-    data = {remap_path(str(key), mapping): value for key, value in data.items()}
+    if under is None:
+        data = {remap_path(str(key), mapping): value for key, value in data.items()}
+    elif isinstance(data.get(under), dict):
+        data[under] = {remap_path(str(key), mapping): value for key, value in data[under].items()}
+    else:
+        return
     atomic_write_text(path, json.dumps(data, indent=2, sort_keys=True))
 
 

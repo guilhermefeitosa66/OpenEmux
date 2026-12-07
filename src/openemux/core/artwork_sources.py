@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from openemux.core.atomic_write import atomic_write_text
-from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art
+from openemux.core.scraper import COVER_ART, LABEL_ART, art_dir, find_local_art
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ class ArtState:
 
 
 def sources_path(roms_dir, console, kind):
-    return Path(roms_dir) / console / kind / SOURCES_FILE
+    return art_dir(roms_dir, console, kind) / SOURCES_FILE
 
 
 def _load(path):
