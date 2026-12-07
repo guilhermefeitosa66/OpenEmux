@@ -612,9 +612,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return False
         if is_running_in_flatpak():
             return False
-        bootstrapper = FirstBootBootstrapper(self.config_manager)
         sweep_owed = self.config_manager.deferred_assets_pending()
-        if not sweep_owed and not bootstrapper.needs_menu_assets():
+        if not sweep_owed and not FirstBootBootstrapper(self.config_manager).needs_menu_assets():
             return False
         self._core_job_running = True
         cancel_event = Event()
@@ -628,6 +627,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         def _worker():
             try:
+                bootstrapper = FirstBootBootstrapper(self.config_manager)
                 download = (
                     bootstrapper.download_deferred_assets
                     if sweep_owed

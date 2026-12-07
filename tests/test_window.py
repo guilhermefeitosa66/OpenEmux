@@ -3817,6 +3817,28 @@ class TheDeferredAssetDownloadTests(WindowCase):
             self.win.on_bootstrap_finished({"success": True})
         start.assert_called_once_with()
 
+    def test_an_install_with_the_sweep_done_fetches_retroarchs_assets_alone(self):
+        # Issue 1108: a first boot from before the assets were part of the
+        # sweep gets them at the next start, with a label that says so.
+        fake = mock.Mock()
+        fake.needs_menu_assets.return_value = True
+        fake.download_menu_assets.return_value = {"failed": 0, "cancelled": False}
+        with mock.patch.object(window_module, "FirstBootBootstrapper", return_value=fake), \
+                mock.patch.object(window_module, "Thread") as thread:
+            self.assertTrue(self.win._start_deferred_asset_download())
+            self.assertEqual(self.win.banner.get_title(), self.said("status.assets.downloading"))
+            thread.call_args.kwargs["target"]()
+        fake.download_menu_assets.assert_called_once()
+        fake.download_deferred_assets.assert_not_called()
+        self.assertTrue(self.pump_until(lambda: not self.win._core_job_running))
+
+    def test_nothing_starts_when_the_assets_are_there_too(self):
+        fake = mock.Mock()
+        fake.needs_menu_assets.return_value = False
+        with mock.patch.object(window_module, "FirstBootBootstrapper", return_value=fake):
+            self.assertFalse(self.win._start_deferred_asset_download())
+        self.assertEqual(len(self.win.tasks), 0)
+
 
 @needs_display
 class TheMissingCoreRepairTests(WindowCase):

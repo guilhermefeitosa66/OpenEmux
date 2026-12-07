@@ -143,6 +143,14 @@ class WindowCase(unittest.TestCase):
         )
         repair_patch.start()
         self.addCleanup(repair_patch.stop)
+        # A throwaway home has no RetroArch assets, and the window would fetch
+        # them at start-up (issue 1108); the tests that want that ask for it.
+        assets_patch = mock.patch(
+            "openemux.core.first_boot.FirstBootBootstrapper.needs_menu_assets",
+            return_value=False,
+        )
+        assets_patch.start()
+        self.addCleanup(assets_patch.stop)
 
         # Drained after the window is destroyed and before the throwaway home
         # goes away: a window leaves idle callbacks behind, and one that runs

@@ -219,14 +219,16 @@ def _clean(**extra):
 class _RecordingUpdater:
     """Stands in for the updater's download methods and records the calls."""
 
-    def __init__(self, updater, cores=None, shaders=None, info=None):
+    def __init__(self, updater, cores=None, shaders=None, info=None, assets=None):
         self.calls = {}
         self._cores = cores or _clean()
         self._shaders = shaders or _clean()
         self._info = info or _clean()
+        self._assets = assets or _clean()
         updater.download_all = self._record("download_all", lambda: self._cores)
         updater.download_shader_packs_if_missing = self._record("shaders", lambda: self._shaders)
         updater.install_core_info = self._record("core_info", lambda: self._info)
+        updater.download_menu_assets_if_missing = self._record("assets", lambda: self._assets)
 
     def _record(self, name, result):
         def _call(**kwargs):
@@ -777,3 +779,139 @@ class _FakeListing:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RetroArchsMenuAssetsTests(unittest.TestCase):
+    """The fonts and icons RetroArch's notifications and menu read (issue 1108)."""
+
+    def _bootstrapper(self, tmp_dir, enabled=True):
+        cfg = _FakeConfigManager(tmp_dir)
+        cfg.config["runtime"]["retroarch"]["updater"]["enabled"] = enabled
+        return cfg, FirstBootBootstrapper(cfg)
+
+    def _on_linux(self, windows=False, flatpak=False):
+        return (
+            patch("openemux.core.first_boot.IS_WINDOWS", windows),
+            patch("openemux.core.first_boot.is_running_in_flatpak", return_value=flatpak),
+        )
+
+    def _install_markers(self, bootstrapper):
+        root = bootstrapper.updater.menu_assets_dir
+        for marker in ("ozone/regular.ttf", "ozone/bold.ttf", "xmb/monochrome/png/menu_check.png"):
+            (root / marker).parent.mkdir(parents=True, exist_ok=True)
+            (root / marker).write_bytes(b"x")
+
+    def test_the_sweep_fetches_them_after_the_shader_packs(self):
+        with TemporaryDirectory() as tmp_dir:
+            cfg, bootstrapper = self._bootstrapper(tmp_dir)
+            cfg.mark_deferred_assets_pending()
+            recorder = _RecordingUpdater(bootstrapper.updater)
+            order = []
+            for name in ("download_shader_packs_if_missing", "download_menu_assets_if_missing"):
+                fn = getattr(bootstrapper.updater, name)
+
+                def _noting(fn=fn, name=name, **kwargs):
+                    order.append(name)
+                    return fn(**kwargs)
+
+                setattr(bootstrapper.updater, name, _noting)
+            windows, flatpak = self._on_linux()
+            with windows, flatpak:
+                result = bootstrapper.download_deferred_assets()
+        self.assertEqual(order, ["download_shader_packs_if_missing", "download_menu_assets_if_missing"])
+        self.assertIn("cancel_event", recorder.calls["assets"])
+        self.assertEqual(result["assets"], _clean())
+        self.assertFalse(cfg.deferred_assets_pending())
+
+    def test_a_failure_leaves_the_sweep_owed(self):
+        assets = _clean(failed=1, failures=[{"artifact": "retroarch_assets", "error": "reset"}])
+        with TemporaryDirectory() as tmp_dir:
+            cfg, bootstrapper = self._bootstrapper(tmp_dir)
+            cfg.mark_deferred_assets_pending()
+            _RecordingUpdater(bootstrapper.updater, assets=assets)
+            windows, flatpak = self._on_linux()
+            with windows, flatpak, self.assertLogs("openemux.core.first_boot", "WARNING") as logs:
+                result = bootstrapper.download_deferred_assets()
+        self.assertTrue(cfg.deferred_assets_pending())
+        self.assertEqual(result["failed"], 1)
+        self.assertIn("retroarch_assets: reset", "\n".join(logs.output))
+
+    def test_a_cancelled_fetch_leaves_the_sweep_owed(self):
+        with TemporaryDirectory() as tmp_dir:
+            cfg, bootstrapper = self._bootstrapper(tmp_dir)
+            cfg.mark_deferred_assets_pending()
+            _RecordingUpdater(bootstrapper.updater, assets=_clean(cancelled=1))
+            windows, flatpak = self._on_linux()
+            with windows, flatpak, self.assertLogs("openemux.core.first_boot", "WARNING"):
+                result = bootstrapper.download_deferred_assets()
+        self.assertTrue(result["cancelled"])
+        self.assertTrue(cfg.deferred_assets_pending())
+
+    def test_a_cancelled_sweep_does_not_ask_for_them(self):
+        cancel = threading.Event()
+        cancel.set()
+        with TemporaryDirectory() as tmp_dir:
+            cfg, bootstrapper = self._bootstrapper(tmp_dir)
+            cfg.mark_deferred_assets_pending()
+            recorder = _RecordingUpdater(bootstrapper.updater)
+            windows, flatpak = self._on_linux()
+            with windows, flatpak, self.assertLogs("openemux.core.first_boot", "WARNING"):
+                result = bootstrapper.download_deferred_assets(cancel_event=cancel)
+        self.assertNotIn("assets", recorder.calls)
+        self.assertEqual(result["assets"]["failed"], 0)
+
+    def test_windows_never_asks_for_them(self):
+        with TemporaryDirectory() as tmp_dir:
+            cfg, bootstrapper = self._bootstrapper(tmp_dir)
+            cfg.mark_deferred_assets_pending()
+            recorder = _RecordingUpdater(bootstrapper.updater)
+            windows, flatpak = self._on_linux(windows=True)
+            with windows, flatpak:
+                bootstrapper.download_deferred_assets()
+                needed = bootstrapper.needs_menu_assets()
+        self.assertNotIn("assets", recorder.calls)
+        self.assertFalse(needed)
+
+    def test_they_are_needed_only_on_linux_outside_flatpak_with_the_updater_on(self):
+        cases = (
+            ({}, True, True),
+            ({"windows": True}, True, False),
+            ({"flatpak": True}, True, False),
+            ({}, False, False),
+        )
+        for where, enabled, expected in cases:
+            with self.subTest(where=where, enabled=enabled), TemporaryDirectory() as tmp_dir:
+                _, bootstrapper = self._bootstrapper(tmp_dir, enabled=enabled)
+                windows, flatpak = self._on_linux(**where)
+                with windows, flatpak:
+                    self.assertIs(bootstrapper.needs_menu_assets(), expected)
+
+    def test_they_are_not_needed_once_on_disk(self):
+        with TemporaryDirectory() as tmp_dir:
+            _, bootstrapper = self._bootstrapper(tmp_dir)
+            self._install_markers(bootstrapper)
+            windows, flatpak = self._on_linux()
+            with windows, flatpak:
+                self.assertFalse(bootstrapper.needs_menu_assets())
+
+    def test_an_install_whose_sweep_is_done_fetches_only_them(self):
+        with TemporaryDirectory() as tmp_dir:
+            _, bootstrapper = self._bootstrapper(tmp_dir)
+            recorder = _RecordingUpdater(bootstrapper.updater, assets=_clean(downloaded=1))
+            cancel = threading.Event()
+            result = bootstrapper.download_menu_assets(on_progress=lambda _event: None, cancel_event=cancel)
+        self.assertEqual(list(recorder.calls), ["assets"])
+        self.assertIs(recorder.calls["assets"]["cancel_event"], cancel)
+        self.assertEqual((result["failed"], result["cancelled"]), (0, False))
+        self.assertEqual(result["assets"]["downloaded"], 1)
+
+    def test_the_standalone_fetch_reports_a_failure_and_a_cancellation(self):
+        for assets, expected in (
+            (_clean(failed=1), (1, False)),
+            (_clean(cancelled=1), (0, True)),
+        ):
+            with self.subTest(assets=assets), TemporaryDirectory() as tmp_dir:
+                _, bootstrapper = self._bootstrapper(tmp_dir)
+                _RecordingUpdater(bootstrapper.updater, assets=assets)
+                result = bootstrapper.download_menu_assets()
+                self.assertEqual((result["failed"], result["cancelled"]), expected)
