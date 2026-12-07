@@ -13,6 +13,11 @@ from openemux.core.platform import CORE_SUFFIX
 from openemux.core.retroarch_buildbot_updater import RetroArchBuildbotUpdater
 from openemux.core.shaders import ShaderCatalog
 
+from tests.platform_marks import pin_not_macos
+
+# Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.core.video_driver")
+
 
 class _FakeConfigManager:
     def __init__(self, base_dir, parallel_downloads=1, retries=1):

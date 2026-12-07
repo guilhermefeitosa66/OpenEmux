@@ -1521,6 +1521,7 @@ TRANSLATIONS = {
     "settings.agents.package.appimage": "AppImage",
     "settings.agents.package.system": ".deb, .rpm அல்லது Arch தொகுப்பு",
     "settings.agents.package.windows": "Windows",
+    "settings.agents.package.macos": "macOS",
     "settings.agents.package.source": "மூலக் குறியீடு",
     "settings.agents.client.command": "முனையத்தில் ஒரு கட்டளை",
     "settings.agents.client.snippet": "அதன் அமைப்புக் கோப்புக்கான துணுக்கு",

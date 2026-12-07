@@ -23,6 +23,11 @@ from unittest import mock
 from openemux import main as main_module
 from tests.platform_marks import posix_only
 
+from tests.platform_marks import pin_not_macos
+
+# Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.main")
+
 
 class _EnvironmentCase(unittest.TestCase):
     """A test that may set environment variables without leaking them."""
@@ -171,6 +176,15 @@ class TheVendoredTypelibsTests(_EnvironmentCase):
     def test_a_system_that_ships_the_typelibs_needs_no_fallback(self):
         self._vendor()
         self._ensure(system_has_them=True)
+        self.assertNotIn("GI_TYPELIB_PATH", os.environ)
+
+    def test_macos_never_probes_for_typelibs(self):
+        # Homebrew's (or the bundle's) introspection knows its own directory.
+        self._vendor()
+        with mock.patch.object(main_module, "IS_MACOS", True), mock.patch.object(
+            main_module, "get_project_root", lambda: self.tmp
+        ), self._system_probe(False):
+            main_module._ensure_gtk_typelibs()
         self.assertNotIn("GI_TYPELIB_PATH", os.environ)
 
     def test_a_system_without_them_falls_back_to_the_vendored_pair(self):
@@ -447,6 +461,11 @@ class DesktopIntegrationTests(unittest.TestCase):
     def test_a_tree_with_no_logo_writes_nothing(self):
         self.logo.unlink()
         main_module._ensure_desktop_integration()
+        self.assertFalse(self.entry().exists())
+
+    def test_macos_writes_no_freedesktop_entry(self):
+        with mock.patch.object(main_module, "IS_MACOS", True):
+            main_module._ensure_desktop_integration()
         self.assertFalse(self.entry().exists())
 
     def test_a_packaged_install_owns_its_own_entry(self):

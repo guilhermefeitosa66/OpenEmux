@@ -19,6 +19,17 @@
 #   pay for parsing the whole app on the way up.
 set -eu
 
+# macOS: PyGObject and pycairo come from Homebrew (pygobject3, py3cairo), built
+# against its GTK. pip-building them would need the whole introspection tool
+# chain and could pick up a different GTK, so the venv sees Homebrew's
+# site-packages and those two pins are left out of the install.
+venv_flags=""
+locked_requirements() { cat requirements.lock; }
+if [ "$(uname -s)" = "Darwin" ]; then
+    venv_flags="--system-site-packages"
+    locked_requirements() { grep -viE '^(PyGObject|pycairo)==' requirements.lock; }
+fi
+
 venv=$1
 want_python=$2
 stamp="$venv/.requirements.sha256"
@@ -43,7 +54,7 @@ if [ "$have" != "$want" ]; then
     # Guarded: an empty name must never become `rm -rf` on the repo root.
     case "$venv" in ""|"/"|".") echo "dev-ready: refusing to remove '$venv'" >&2; exit 1 ;; esac
     rm -rf "$venv"
-    "$want_python" -m venv "$venv"
+    "$want_python" -m venv $venv_flags "$venv"
     "$venv/bin/python3" -m pip install --quiet --upgrade pip
     rm -f "$stamp"
 fi
@@ -51,7 +62,8 @@ fi
 lock_sha=$(sha256sum requirements.lock | cut -d' ' -f1)
 if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$lock_sha" ]; then
     echo "==> dev-ready: installing requirements.lock into $venv"
-    "$venv/bin/python3" -m pip install --quiet -r requirements.lock
+    locked_requirements > "$venv/.requirements.txt"
+    "$venv/bin/python3" -m pip install --quiet -r "$venv/.requirements.txt"
     echo "$lock_sha" > "$stamp"
 fi
 

@@ -22,6 +22,10 @@ from unittest import mock
 
 from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import REAL_CORE_REPAIR, REAL_STARTUP_SCAN, WindowCase
+from tests.platform_marks import pin_not_macos
+
+# Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.ui.window")
 
 if HAVE_DISPLAY:
     import gi
@@ -1885,6 +1889,24 @@ class OpeningFoldersTests(WindowCase):
             self.win._reveal_rom_in_files(rom)
         self.assertEqual(popen.call_args[0][0][:2], ["explorer", "/select,"])
 
+    def test_on_macos_finder_reveals_the_file(self):
+        rom = self.rom()
+        with mock.patch.object(window_module, "IS_WINDOWS", False), mock.patch.object(
+            window_module, "IS_MACOS", True
+        ), mock.patch.object(window_module.subprocess, "Popen") as popen:
+            self.win._reveal_rom_in_files(rom)
+        self.assertEqual(popen.call_args[0][0], ["open", "-R", str(Path(rom["path"]))])
+
+    def test_a_finder_that_will_not_start_opens_the_parent_folder(self):
+        rom = self.rom()
+        with mock.patch.object(window_module, "IS_WINDOWS", False), mock.patch.object(
+            window_module, "IS_MACOS", True
+        ), mock.patch.object(
+            window_module.subprocess, "Popen", side_effect=OSError("no open")
+        ), mock.patch.object(self.win, "_open_path_in_file_manager") as open_path:
+            self.win._reveal_rom_in_files(rom)
+        open_path.assert_called_once_with(Path(rom["path"]).parent)
+
     def test_an_explorer_that_will_not_start_opens_the_parent_folder(self):
         rom = self.rom()
         with mock.patch.object(window_module, "IS_WINDOWS", True), mock.patch.object(
@@ -2547,6 +2569,19 @@ class TheDialogsAndMenusTests(WindowCase):
                 (self.win.t("about.link.foundation"), "https://libre-apps.org/"),
             ],
         )
+
+    def test_the_menu_shortcuts_use_the_platform_primary_key(self):
+        # Control on Linux (this module pins IS_MACOS off).
+        app = self.win.get_application()
+        _ok, key, mods = Gtk.accelerator_parse(app.get_accels_for_action("win.quit")[0])
+        self.assertEqual((key, mods), (Gdk.KEY_q, Gdk.ModifierType.CONTROL_MASK))
+
+    def test_on_macos_the_primary_key_is_command(self):
+        # GTK reads <Primary> as Control on a Mac too; Command is <Meta>.
+        with mock.patch.object(window_module, "IS_MACOS", True):
+            self.assertEqual(window_module.platform_accel("<Primary><Shift>s"), "<Meta><Shift>s")
+            self.assertEqual(window_module.platform_accel("<Ctrl>space"), "<Ctrl>space")
+        self.assertEqual(window_module.platform_accel("<Primary>q"), "<Primary>q")
 
     def test_the_shortcuts_window_lists_every_group(self):
         with mock.patch.object(Gtk.ShortcutsWindow, "present"):

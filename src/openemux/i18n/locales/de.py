@@ -1515,6 +1515,7 @@ TRANSLATIONS = {
     "settings.agents.package.appimage": "AppImage",
     "settings.agents.package.system": ".deb-, .rpm- oder Arch-Paket",
     "settings.agents.package.windows": "Windows",
+    "settings.agents.package.macos": "macOS",
     "settings.agents.package.source": "Quellcode",
     "settings.agents.client.command": "Ein Befehl im Terminal",
     "settings.agents.client.snippet": "Ein Ausschnitt für die Einstellungsdatei",

@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 from openemux.core.paths import get_project_root, is_running_in_appimage, is_running_in_flatpak
-from openemux.core.platform import IS_WINDOWS
+from openemux.core.platform import IS_MACOS, IS_WINDOWS
 
 APP_ID = "io.github.guilhermefeitosa66.OpenEmux"
 SERVER_NAME = "openemux"
@@ -25,8 +25,9 @@ FLATPAK = "flatpak"
 APPIMAGE = "appimage"
 SYSTEM = "system"
 WINDOWS = "windows"
+MACOS = "macos"
 SOURCE = "source"
-PACKAGE_KINDS = (FLATPAK, APPIMAGE, SYSTEM, WINDOWS, SOURCE)
+PACKAGE_KINDS = (FLATPAK, APPIMAGE, SYSTEM, WINDOWS, MACOS, SOURCE)
 
 #: A project root under one of these is a .deb, .rpm or Arch install.
 SYSTEM_PREFIXES = ("/opt/", "/usr/")
@@ -65,11 +66,15 @@ SNIPPET_FILES = {
 }
 
 
-def package_kind(environ=None, windows=IS_WINDOWS, project_root=None):
+def package_kind(environ=None, windows=IS_WINDOWS, project_root=None, macos=None):
     """One of :data:`PACKAGE_KINDS` for the running process."""
     environ = os.environ if environ is None else environ
+    macos = IS_MACOS if macos is None else macos
     if windows:
         return WINDOWS if environ.get("OPENEMUX_PACKAGED") else SOURCE
+    if macos:
+        # OPENEMUX_PACKAGED is set by the app bundle's runtime hook.
+        return MACOS if environ.get("OPENEMUX_PACKAGED") else SOURCE
     if environ.get("FLATPAK_ID") or (environ is os.environ and is_running_in_flatpak()):
         return FLATPAK
     if environ.get("APPIMAGE") or (environ is os.environ and is_running_in_appimage()):
@@ -112,6 +117,9 @@ def server_command(kind, environ=None, project_root=None, python=None):
         return ServerCommand("openemux-mcp")
     if kind == WINDOWS:
         return ServerCommand(str(root / "openemux-mcp.exe"))
+    if kind == MACOS:
+        # The app's own executable serves MCP with --mcp (packaging/macos/entry.py).
+        return ServerCommand(python or sys.executable, ["--mcp"])
     return ServerCommand(
         python or sys.executable,
         ["-m", "openemux.core.mcp"],
@@ -139,6 +147,8 @@ def app_command(kind, environ=None, project_root=None, python=None, which=shutil
         return [which("openemux") or "/usr/bin/openemux"], env
     if kind == WINDOWS:
         return [str(root / "OpenEmux.exe")], env
+    if kind == MACOS:
+        return [python or sys.executable], env
     env["PYTHONPATH"] = os.pathsep.join(
         part for part in (str(root / "src"), env.get("PYTHONPATH", "")) if part
     )

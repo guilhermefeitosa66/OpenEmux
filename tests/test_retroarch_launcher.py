@@ -16,6 +16,11 @@ from openemux.core.retroarch_launcher import (
     x11_only_env,
 )
 
+from tests.platform_marks import pin_not_macos
+
+# Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
+setUpModule, tearDownModule = pin_not_macos("openemux.core.video_driver", "openemux.core.retroarch_launcher", "openemux.core.platform")
+
 
 def _close_log(proc):
     """Close the launch log the mocked process is holding open.
@@ -1237,6 +1242,13 @@ class X11DisplayTests(unittest.TestCase):
     def test_a_wayland_session_without_xwayland_has_none(self):
         with patch.object(retroarch_launcher, "IS_WINDOWS", False):
             self.assertFalse(x11_display_available({"WAYLAND_DISPLAY": "w-0"}))
+
+    def test_a_mac_never_puts_retroarch_on_x11(self):
+        # DISPLAY there means XQuartz; RetroArch.app is a Cocoa app.
+        with patch("openemux.core.retroarch_launcher.IS_MACOS", True), patch(
+            "openemux.core.retroarch_launcher.IS_WINDOWS", False
+        ):
+            self.assertFalse(x11_display_available({"DISPLAY": ":0"}))
             self.assertFalse(x11_display_available({"DISPLAY": "  "}))
 
     def test_windows_never_has_one(self):
@@ -1473,6 +1485,22 @@ class _ResolutionCase(unittest.TestCase):
 
 
 class FindingRetroArchTests(_ResolutionCase):
+    def test_macos_falls_back_to_an_installed_app(self):
+        # A RetroArch.app is never on PATH; it is found where users put it.
+        self.config.binary_path = "retroarch"
+        app = "/Applications/RetroArch.app/Contents/MacOS/RetroArch"
+        with patch("openemux.core.retroarch_launcher.shutil.which", return_value=None), patch(
+            "openemux.core.retroarch_launcher.installed_retroarch_apps", return_value=[Path(app)]
+        ):
+            self.assertEqual(self.launcher._resolve_retroarch_binary(), app)
+
+    def test_nothing_installed_anywhere_resolves_to_none(self):
+        self.config.binary_path = "retroarch"
+        with patch("openemux.core.retroarch_launcher.shutil.which", return_value=None), patch(
+            "openemux.core.retroarch_launcher.installed_retroarch_apps", return_value=[]
+        ):
+            self.assertIsNone(self.launcher._resolve_retroarch_binary())
+
     def test_a_configured_path_that_is_there_wins(self):
         binary = self.base / "retroarch"
         binary.write_text("#!/bin/sh\n", encoding="utf-8")
@@ -2134,6 +2162,16 @@ class TheUsersRetroArchConfigTests(unittest.TestCase):
         with patch("openemux.core.retroarch_launcher.IS_WINDOWS", True):
             path = RetroArchLauncher._user_retroarch_cfg(["/opt/ra/retroarch.exe"])
         self.assertEqual(path, Path("/opt/ra/retroarch.cfg"))
+
+    def test_macos_reads_the_one_in_application_support(self):
+        # IS_WINDOWS too: the suite also runs on Windows, whose branch comes first.
+        with patch("openemux.core.retroarch_launcher.IS_WINDOWS", False), patch(
+            "openemux.core.retroarch_launcher.IS_MACOS", True
+        ), patch(
+            "openemux.core.retroarch_launcher.MACOS_RETROARCH_SUPPORT", "/Users/u/Library/Application Support/RetroArch"
+        ):
+            path = RetroArchLauncher._user_retroarch_cfg(["/Applications/RetroArch.app/Contents/MacOS/RetroArch"])
+        self.assertEqual(path, Path("/Users/u/Library/Application Support/RetroArch/config/retroarch.cfg"))
 
     def test_linux_reads_the_xdg_one(self):
         with patch("openemux.core.retroarch_launcher.IS_WINDOWS", False), patch.dict(

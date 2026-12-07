@@ -1515,6 +1515,7 @@ TRANSLATIONS = {
     "settings.agents.package.appimage": "AppImage",
     "settings.agents.package.system": ".deb、.rpm 或 Arch 软件包",
     "settings.agents.package.windows": "Windows",
+    "settings.agents.package.macos": "macOS",
     "settings.agents.package.source": "源代码",
     "settings.agents.client.command": "在终端中运行的一条命令",
     "settings.agents.client.snippet": "粘贴到其设置文件的代码片段",

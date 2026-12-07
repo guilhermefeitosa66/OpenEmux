@@ -1521,6 +1521,7 @@ TRANSLATIONS = {
     "settings.agents.package.appimage": "AppImage",
     "settings.agents.package.system": "pacote .deb, .rpm ou Arch",
     "settings.agents.package.windows": "Windows",
+    "settings.agents.package.macos": "macOS",
     "settings.agents.package.source": "código-fonte",
     "settings.agents.client.command": "Um comando no terminal",
     "settings.agents.client.snippet": "Um trecho para o arquivo de configuração",

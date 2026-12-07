@@ -14,9 +14,8 @@ from openemux.core import bezels
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.platform import (
     BUILDBOT_ARCH,
-    BUILDBOT_ARCHES,
     BUILDBOT_OS,
-    BUILDBOT_OSES,
+    BUILDBOT_TREES,
     LEGACY_VENDORED_RETROARCH,
     VENDORED_RETROARCH,
 )
@@ -128,8 +127,7 @@ DEFAULT_CORES_BASE_URL = BUILDBOT_CORES_URL.format(os=BUILDBOT_OS, arch=BUILDBOT
 #: this machine's. Anything else is the user's own and is left alone.
 KNOWN_CORES_BASE_URLS = frozenset(
     BUILDBOT_CORES_URL.format(os=os_name, arch=arch)
-    for os_name in BUILDBOT_OSES
-    for arch in BUILDBOT_ARCHES
+    for os_name, arch in BUILDBOT_TREES
 )
 
 
