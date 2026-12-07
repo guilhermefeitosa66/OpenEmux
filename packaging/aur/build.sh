@@ -103,7 +103,7 @@ retroarch --version
 test ! -e /opt/openemux/vendors/RetroArch-Linux-x86_64
 test ! -e /opt/openemux/vendors/RetroArch-Linux-aarch64
 test -f /usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop
-grep -q '^Exec=/usr/bin/openemux$' \
+grep -q '^Exec=/usr/bin/openemux %U$' \
   /usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop
 test -f /usr/share/icons/hicolor/512x512/apps/io.github.guilhermefeitosa66.OpenEmux.png
 appstreamcli validate --no-net \

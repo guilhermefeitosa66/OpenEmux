@@ -158,7 +158,7 @@ test -f /usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop
 test -f /usr/share/metainfo/io.github.guilhermefeitosa66.OpenEmux.metainfo.xml
 # PATH-relative Exec would let a ~/.local/bin shadow (AppImage-manager
 # symlink) hijack the menu icon; the packaged entry must be explicit.
-grep -q '^Exec=/usr/bin/openemux$' /usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop
+grep -q '^Exec=/usr/bin/openemux %U$' /usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop
 test -f /usr/share/icons/hicolor/512x512/apps/io.github.guilhermefeitosa66.OpenEmux.png
 test -f /usr/share/pixmaps/io.github.guilhermefeitosa66.OpenEmux.png
 

@@ -62,6 +62,9 @@ script:
   - install -Dm755 packaging/appimage/gdk-pixbuf-query-loaders AppDir/usr/bin/gdk-pixbuf-query-loaders
   - ln -sf gdk-pixbuf-query-loaders AppDir/usr/bin/gdk-pixbuf-query-loaders-64
   - install -Dm644 packaging/common/openemux.desktop AppDir/usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop
+  # The ROM types shared-mime-info lacks (core/file_types.py), for the AUR
+  # package that installs this AppImage and for integrators that read it.
+  - install -Dm644 packaging/common/io.github.guilhermefeitosa66.OpenEmux.xml AppDir/usr/share/mime/packages/io.github.guilhermefeitosa66.OpenEmux.xml
   # AppStream metainfo, so an integrated AppImage is known to the software
   # centre the same way the native packages are (issue #253).
   - install -Dm644 packaging/common/io.github.guilhermefeitosa66.OpenEmux.metainfo.xml AppDir/usr/share/metainfo/io.github.guilhermefeitosa66.OpenEmux.metainfo.xml

@@ -78,13 +78,12 @@ Requires:       librsvg2
 # declared rather than inherited from somebody else's Recommends.
 Requires:       webp-pixbuf-loader
 Requires:       adwaita-icon-theme
-# shared-mime-info is deliberately absent. It was declared so that the
-# `update-desktop-database` in the scriptlets had something to index -- but the
-# desktop entry carries no MimeType, so it indexed nothing (issue #256). GTK
-# needs the shared MIME database at runtime and gtk4 already pulls it in, so
-# nothing changes for the user. Declare it again the day OpenEmux can open a
-# ROM handed to it by a file manager, together with a MimeType= line and a %%U
-# on Exec.
+# shared-mime-info: the desktop entry lists the ROM types OpenEmux opens from
+# the file manager (MimeType=, with %%U on Exec), and the package ships the
+# types shared-mime-info lacks in /usr/share/mime/packages. It was dropped
+# while the entry had no MimeType and so indexed nothing (issue #256), and is
+# back now that it does.
+Requires:       shared-mime-info
 # No fuse-libs. The vendored RetroArch used to be an AppImage whose runtime
 # mounts itself with FUSE 2, so this package required fuse-libs -- and Fedora
 # 40, the floor it targets, ships FUSE 3, so installing OpenEmux pulled a
@@ -137,7 +136,7 @@ rm -rf %{buildroot}/usr/share/doc/openemux
 # tree -- stage_tree.sh rewrites Exec/TryExec on the way in.
 desktop-file-validate \
   %{buildroot}/usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop
-grep -q '^Exec=/usr/bin/openemux$' \
+grep -q '^Exec=/usr/bin/openemux %%U$' \
   %{buildroot}/usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop
 # Only the native packages install /usr/bin/openemux, so only they may promise
 # TryExec resolves (issue #256).
@@ -154,6 +153,7 @@ appstreamcli validate --no-net \
 /usr/bin/openemux-mcp
 /usr/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop
 /usr/share/metainfo/io.github.guilhermefeitosa66.OpenEmux.metainfo.xml
+/usr/share/mime/packages/io.github.guilhermefeitosa66.OpenEmux.xml
 /usr/share/icons/hicolor/*/apps/io.github.guilhermefeitosa66.OpenEmux.png
 /usr/share/pixmaps/io.github.guilhermefeitosa66.OpenEmux.png
 %license LICENSE
@@ -175,6 +175,9 @@ fi
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database -q /usr/share/applications || :
 fi
+if command -v update-mime-database >/dev/null 2>&1; then
+  update-mime-database /usr/share/mime || :
+fi
 
 %postun
 if [ $1 -eq 0 ]; then
@@ -183,6 +186,9 @@ if [ $1 -eq 0 ]; then
   fi
   if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database -q /usr/share/applications || :
+  fi
+  if command -v update-mime-database >/dev/null 2>&1; then
+    update-mime-database /usr/share/mime || :
   fi
 fi
 

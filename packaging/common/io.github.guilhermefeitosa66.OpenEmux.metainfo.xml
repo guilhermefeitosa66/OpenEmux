@@ -38,6 +38,36 @@
 
   <launchable type="desktop-id">io.github.guilhermefeitosa66.OpenEmux.desktop</launchable>
 
+  <!-- The ROM types "Open With" offers OpenEmux for: the desktop entry's
+       MimeType= without the legacy aliases (src/openemux/core/file_types.py). -->
+  <provides>
+    <mediatype>application/vnd.nintendo.nitro.rom</mediatype>
+    <mediatype>application/vnd.nintendo.snes.rom</mediatype>
+    <mediatype>application/x-atari-2600-rom</mediatype>
+    <mediatype>application/x-atari-5200-rom</mediatype>
+    <mediatype>application/x-atari-7800-rom</mediatype>
+    <mediatype>application/x-atari-lynx-rom</mediatype>
+    <mediatype>application/x-fds-disk</mediatype>
+    <mediatype>application/x-gameboy-color-rom</mediatype>
+    <mediatype>application/x-gameboy-rom</mediatype>
+    <mediatype>application/x-gamecube-rom</mediatype>
+    <mediatype>application/x-gamegear-rom</mediatype>
+    <mediatype>application/x-gba-rom</mediatype>
+    <mediatype>application/x-genesis-32x-rom</mediatype>
+    <mediatype>application/x-genesis-rom</mediatype>
+    <mediatype>application/x-genesis-rom-smd</mediatype>
+    <mediatype>application/x-n64-rom</mediatype>
+    <mediatype>application/x-neo-geo-pocket-color-rom</mediatype>
+    <mediatype>application/x-neo-geo-pocket-rom</mediatype>
+    <mediatype>application/x-nes-rom</mediatype>
+    <mediatype>application/x-pc-engine-rom</mediatype>
+    <mediatype>application/x-sg1000-rom</mediatype>
+    <mediatype>application/x-sms-rom</mediatype>
+    <mediatype>application/x-virtual-boy-rom</mediatype>
+    <mediatype>application/x-wonderswan-color-rom</mediatype>
+    <mediatype>application/x-wonderswan-rom</mediatype>
+  </provides>
+
   <!-- Pinned to a commit, not to main: a software centre re-indexes these
        URLs long after the user installed, so a screenshot refresh that renames
        a file under docs/assets/ (it has happened twice) 404s the Flathub

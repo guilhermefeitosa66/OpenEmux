@@ -1036,6 +1036,13 @@ TRANSLATIONS = {
     "import.done": "{imported} ROM-கள் இறக்குமதி செய்யப்பட்டன, {skipped} தவிர்க்கப்பட்டன",
     "import.failed": "எதுவும் இறக்குமதி செய்யப்படவில்லை: {unknown} அடையாளம் காணப்படாத கோப்புகள்",
     "import.nothing_new": "இறக்குமதி செய்ய புதிய ROM-கள் இல்லை",
+    # A ROM opened from the file manager (ui/open_files.py).
+    "open.added": '“{name}” உங்கள் நூலகத்தில் சேர்க்கப்பட்டது',
+    "open.in_library": '“{name}” உங்கள் நூலகத்தில் உள்ளது',
+    "open.play": 'விளையாடு',
+    "open.unsupported": 'OpenEmux-ஆல் {name}-ஐத் திறக்க முடியாது: இந்த வகைக் கோப்பை எந்தக் கன்சோலும் இயக்காது',
+    "open.unsupported_many": 'இந்த {count} கோப்புகளில் எதுவும் OpenEmux திறக்கக்கூடிய விளையாட்டு அல்ல',
+    "open.not_local": 'OpenEmux இந்தக் கணினியில் உள்ள கோப்புகளை மட்டுமே திறக்க முடியும்',
     "import.drop_hint": "இறக்குமதி செய்ய கோப்புகளை இங்கே இழுத்துவிடுங்கள்",
     "toast.sync_no_consoles": "அட்டைகளை ஒத்திசைக்க அட்டவணைப்படுத்தப்பட்ட கன்சோல்கள் இல்லை",
     "import.extracted": "{count} காப்பகம்(கள்) பிரிக்கப்பட்டன: இந்தக் கன்சோலின் கோரால் .zip இலிருந்து ROM-களைப் படிக்க முடியாது",

@@ -44,6 +44,7 @@ prepare() {
   for path in "usr/share/applications/$_appid.desktop" \
               "usr/share/icons/hicolor/512x512/apps/$_appid.png" \
               "usr/share/metainfo/$_appid.metainfo.xml" \
+              "usr/share/mime/packages/$_appid.xml" \
               'usr/lib/openemux/LICENSE' 'usr/lib/openemux/copyright'; do
     ./"$_appimage" --appimage-extract "$path" >/dev/null
     test -f "squashfs-root/$path"
@@ -64,8 +65,9 @@ package() {
   cd "$srcdir/squashfs-root"
   install -Dm644 "usr/share/applications/$_appid.desktop" \
     "$pkgdir/usr/share/applications/$_appid.desktop"
-  # The same Exec line the native packages write (stage_tree.sh).
-  sed -i 's|^Exec=.*|Exec=/usr/bin/openemux|' \
+  # The same Exec line the native packages write (stage_tree.sh), keeping the
+  # %U a file manager hands the double-clicked ROM through.
+  sed -i 's|^Exec=[^ ]*|Exec=/usr/bin/openemux|' \
     "$pkgdir/usr/share/applications/$_appid.desktop"
   grep -q '^TryExec=' "$pkgdir/usr/share/applications/$_appid.desktop" ||
     sed -i '/^Exec=/a TryExec=/usr/bin/openemux' \
@@ -74,6 +76,9 @@ package() {
     "$pkgdir/usr/share/icons/hicolor/512x512/apps/$_appid.png"
   install -Dm644 "usr/share/metainfo/$_appid.metainfo.xml" \
     "$pkgdir/usr/share/metainfo/$_appid.metainfo.xml"
+  # pacman's shared-mime-info hook merges it into the MIME database.
+  install -Dm644 "usr/share/mime/packages/$_appid.xml" \
+    "$pkgdir/usr/share/mime/packages/$_appid.xml"
   install -Dm644 usr/lib/openemux/LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 usr/lib/openemux/copyright "$pkgdir/usr/share/licenses/$pkgname/copyright"
 }

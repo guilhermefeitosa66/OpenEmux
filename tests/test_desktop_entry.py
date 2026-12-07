@@ -9,7 +9,8 @@ Three defects, grouped because they are all "the package is almost right":
   from the menu. Native packages were unaffected: they do install
   ``/usr/bin/openemux``.
 * ``shared-mime-info`` declared as a hard dependency by both native packages,
-  with no ``MimeType=`` anywhere for it to index.
+  with no ``MimeType=`` anywhere for it to index. (The entry lists ROM types
+  now, so the dependency is back; the two are tested together.)
 * No ``md5sums``, so ``debsums openemux`` could not verify a single one of the
   600+ installed files of a package that ships an executable AppImage, and no
   changelog at all.
@@ -61,25 +62,40 @@ class TheSharedEntryPromisesNothingItCannotKeepTests(unittest.TestCase):
                 self.assertIn(key, entries)
 
 
-class NoDependencyIndexesNothingTests(unittest.TestCase):
-    """`shared-mime-info` was declared for an association that never existed."""
+class TheEntryOpensRomsAndTheDependencyIsBackTests(unittest.TestCase):
+    """`MimeType=`, the `%U` field code and `shared-mime-info` go together.
 
-    def test_the_entry_declares_no_mimetype_and_no_field_code(self):
-        # If one of these ever changes, the dependency has to come back with
-        # it -- which is what the next test checks.
+    `shared-mime-info` was dropped while the entry had no `MimeType=` for it to
+    index (#256). Now the entry lists the ROM types OpenEmux opens from the
+    file manager, so the dependency is back -- and either half without the
+    other would be the same defect again.
+    """
+
+    def test_the_entry_declares_mimetypes_and_a_field_code(self):
         entries = _entries()
-        self.assertNotIn("MimeType", entries)
-        self.assertNotRegex(entries["Exec"], r"%[fFuU]")
+        self.assertIn("MimeType", entries)
+        self.assertRegex(entries["Exec"], r"^openemux %U$")
 
-    def test_neither_native_package_requires_shared_mime_info(self):
+    def test_both_native_packages_require_shared_mime_info(self):
         deb = (REPO_ROOT / "packaging/deb/build.sh").read_text(encoding="utf-8")
-        depends = next(
-            line for line in deb.splitlines() if line.startswith("Depends:")
-        )
-        self.assertNotIn("shared-mime-info", depends)
+        self.assertRegex(deb, r'DEPENDS="\$DEPENDS [^"]*shared-mime-info')
 
         spec = (REPO_ROOT / "packaging/rpm/openemux.spec").read_text(encoding="utf-8")
-        self.assertNotRegex(spec, r"(?m)^Requires:\s+shared-mime-info$")
+        self.assertRegex(spec, r"(?m)^Requires:\s+shared-mime-info$")
+
+    def test_both_native_packages_rebuild_the_mime_database(self):
+        for path in ("packaging/deb/build.sh", "packaging/rpm/openemux.spec"):
+            with self.subTest(path=path):
+                text = (REPO_ROOT / path).read_text(encoding="utf-8")
+                self.assertIn("update-mime-database /usr/share/mime", text)
+
+    def test_the_native_packages_keep_the_field_code(self):
+        # stage_tree.sh makes Exec absolute; rewriting the whole line dropped
+        # the %U, and a double-clicked ROM never reached the app.
+        text = STAGE_TREE.read_text(encoding="utf-8")
+        self.assertIn("s|^Exec=[^ ]*|Exec=/usr/bin/openemux|", text)
+        spec = (REPO_ROOT / "packaging/rpm/openemux.spec").read_text(encoding="utf-8")
+        self.assertIn("grep -q '^Exec=/usr/bin/openemux %%U$'", spec)
 
     def test_the_appimage_still_bundles_it(self):
         # A different reason there: XDG_DATA_DIRS leads into the AppDir, so GTK

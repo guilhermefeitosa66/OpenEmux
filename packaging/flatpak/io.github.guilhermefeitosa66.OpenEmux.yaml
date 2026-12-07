@@ -139,6 +139,10 @@ modules:
       # `command: openemux` is /app/bin/openemux and always present.
       - sed -i '/^TryExec=/d'
         ${FLATPAK_DEST}/share/applications/io.github.guilhermefeitosa66.OpenEmux.desktop
+      # The ROM types shared-mime-info lacks (core/file_types.py). Flatpak
+      # exports share/mime/packages files named after the app id.
+      - install -Dm644 packaging/common/io.github.guilhermefeitosa66.OpenEmux.xml
+        ${FLATPAK_DEST}/share/mime/packages/io.github.guilhermefeitosa66.OpenEmux.xml
       - install -Dm644 packaging/flatpak/io.github.guilhermefeitosa66.OpenEmux.png
         ${FLATPAK_DEST}/share/icons/hicolor/512x512/apps/io.github.guilhermefeitosa66.OpenEmux.png
       - install -Dm644 LICENSE

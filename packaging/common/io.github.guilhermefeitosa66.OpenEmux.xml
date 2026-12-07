@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The ROM extensions shared-mime-info has no glob for, so a file manager can
+  offer OpenEmux for them too. Everything else the desktop entry lists is
+  already in freedesktop.org.xml. The list is OpenEmux's decision in
+  src/openemux/core/file_types.py (OWN_GLOBS, OWN_TYPES), and
+  tests/test_file_types.py fails when the two disagree.
+
+  Installed to share/mime/packages/; a package merges it into the database
+  with update-mime-database.
+-->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-atari-5200-rom">
+    <comment>Atari 5200 ROM</comment>
+    <sub-class-of type="application/octet-stream"/>
+    <generic-icon name="application-x-executable"/>
+    <glob pattern="*.a52"/>
+  </mime-type>
+  <mime-type type="application/x-gamecube-rom">
+    <glob pattern="*.gcm"/>
+  </mime-type>
+  <mime-type type="application/x-pc-engine-rom">
+    <glob pattern="*.sgx"/>
+  </mime-type>
+  <mime-type type="application/x-virtual-boy-rom">
+    <glob pattern="*.vboy"/>
+  </mime-type>
+</mime-info>

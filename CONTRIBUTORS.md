@@ -224,6 +224,11 @@ Reported, with a screen recording, that the submenus of a game's right-click men
 ([#985](https://github.com/guilhermefeitosa66/OpenEmux/issues/985)). The menu gave the focus back to
 its focused row each time a submenu appeared, which closed the submenu; that refocus is now ignored.
 
+Asked for what OpenEmu does in Finder: double-click a ROM in the file manager and OpenEmux opens it
+([#1131](https://github.com/guilhermefeitosa66/OpenEmux/issues/1131)). The ROM is added to the
+library with the user's import mode and the game is shown with a "Play" button; OpenEmux is
+offered in "Open With" for the extensions that belong to one console, in every Linux package.
+
 Then proposed one place for everything about a game: [#1082](https://github.com/guilhermefeitosa66/OpenEmux/issues/1082) turned the separate Metadata,
 label and cartridge color entries into a tabbed "Game details" window (Summary, Game Info, ROM
 Hack, Artwork, File, Notes), with a display title kept apart from the file name, a rating per game
