@@ -46,7 +46,7 @@ from openemux.core.game_metadata import (
 )
 from openemux.core.paths import display_text
 from openemux.core.systems import get_supported_extensions, get_system_display_name
-from openemux.ui.library_metadata import UNAVAILABLE_KEYS
+from openemux.ui.library_metadata import UNAVAILABLE_KEYS, open_unavailable_place
 
 logger = logging.getLogger(__name__)
 
@@ -211,7 +211,7 @@ class GameDetailsForm:
         self.title_group = group
         self.lookup_button = Gtk.Button()
         self.lookup_button.set_valign(Gtk.Align.CENTER)
-        self.lookup_button.connect("clicked", lambda _b: self.start_lookup())
+        self.lookup_button.connect("clicked", lambda _b: self._on_lookup_clicked())
         group.set_header_suffix(self.lookup_button)
         row = Adw.EntryRow(title=self.t("metadata.field.title"))
         # The file's name until the user types another (issue 1082).
@@ -440,7 +440,9 @@ class GameDetailsForm:
         )
         self.lookup_button.set_tooltip_text(self.t("metadata.lookup.hint"))
         reason = metadata_lookup.unavailable_reason(self._lookup_settings())
-        self.lookup_button.set_sensitive(reason is None)
+        # Clickable either way: when the lookup cannot run, the click opens
+        # Settings where it is fixed, and the subtitle says what is missing.
+        self.lookup_button.set_sensitive(True)
         if reason is not None:
             self.title_group.set_description(self.t(UNAVAILABLE_KEYS[reason]))
             return
@@ -453,6 +455,21 @@ class GameDetailsForm:
         else:
             key = None
         self.title_group.set_description(self.t(key) if key else "")
+
+    def _on_lookup_clicked(self):
+        """Look the game up, or, when it cannot be, go to where that is fixed."""
+        reason = metadata_lookup.unavailable_reason(self._lookup_settings())
+        if reason is None:
+            self.start_lookup()
+            return
+        prefs = open_unavailable_place(self.win, reason)
+        if prefs is not None:
+            # Back from Settings, the row says whether it can run now.
+            prefs.connect("closed", self._on_settings_closed)
+
+    def _on_settings_closed(self, _prefs):
+        if not self._closed:
+            self._sync_lookup_status()
 
     def start_lookup(self):
         """Look this game up again, off the UI thread.

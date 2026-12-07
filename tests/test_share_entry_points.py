@@ -118,10 +118,10 @@ class EntryPointTests(WindowCase):
         self.assertNotIn("Share All Games Nearby…", labels)
 
     def test_the_device_name_in_preferences(self):
-        prefs = OpenEmuxPreferences(self.win, page="system")
+        prefs = OpenEmuxPreferences(self.win, page="library")
         row = prefs._share_name_row
         self.assertEqual(row.get_text(), "")
         row.set_text("  QA Box ")
         row.emit("apply")
         self.assertEqual(self.config.get_share_device_name(), "QA Box")
-        self.assertEqual(OpenEmuxPreferences(self.win, page="system")._share_name_row.get_text(), "QA Box")
+        self.assertEqual(OpenEmuxPreferences(self.win, page="library")._share_name_row.get_text(), "QA Box")

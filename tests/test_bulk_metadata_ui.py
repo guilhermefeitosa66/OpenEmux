@@ -207,8 +207,31 @@ class LookupTests(_BulkCase):
     def test_unavailable(self):
         with self.settings({"providers": []}):
             dialog = self.dialog()
-        self.assertFalse(dialog.lookup_button.get_sensitive())
+        self.assertTrue(dialog.lookup_button.get_sensitive())
         self.assertEqual(dialog.lookup_row.get_subtitle(), self.said("metadata.lookup.off"))
+
+    def test_an_unavailable_lookup_opens_settings(self):
+        prefs = Adw.Dialog()
+        with self.settings({"providers": []}):
+            dialog = self.dialog()
+            with mock.patch.object(self.win, "_open_preferences", return_value=prefs) as open_prefs, \
+                    mock.patch.object(dialog, "start_lookup") as start:
+                self.assertFalse(dialog.toggle_lookup())
+        open_prefs.assert_called_once_with(place="artwork")
+        start.assert_not_called()
+        with self.settings(ON):
+            prefs.emit("closed")
+        self.assertEqual(dialog.lookup_row.get_subtitle(), self.said("bulk_metadata.lookup.hint"))
+        dialog._closed = True
+        with self.settings({"providers": []}):
+            prefs.emit("closed")
+        self.assertEqual(dialog.lookup_row.get_subtitle(), self.said("bulk_metadata.lookup.hint"))
+        # In Big Picture there is no dialog to wait for.
+        dialog._closed = False
+        with self.settings({"providers": []}), mock.patch.object(
+            self.win, "_open_preferences", return_value=None
+        ):
+            self.assertFalse(dialog.toggle_lookup())
 
     def test_lookup_fills_empty_fields_in_the_preview_only(self):
         answers = {self.a["name"]: ({"developer": "Other", "genre": "Shooter"}, "checksum", "ok")}

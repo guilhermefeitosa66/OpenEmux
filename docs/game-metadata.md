@@ -89,7 +89,7 @@ overwritten, so a typo never costs you the rest.
   ROM hack fields are behind its "ROM hack" switch) and the Personal tab
   (rating and notes; the stars in Summary rate at once). Changes wait in the window until **Save**; leaving with unsaved
   changes asks first.
-- **ScreenScraper**, while it is on in Preferences ▸ Artwork: games added to the
+- **ScreenScraper**, while it is on in Settings ▸ Library ▸ Artwork: games added to the
   library are looked up on their own, by checksum first and then by name; the
   View menu's "Look Up Game Info" asks for every game on the page. A lookup
   only fills **empty** fields. "Look Up" (in the Title group's header of the

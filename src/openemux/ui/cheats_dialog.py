@@ -80,9 +80,10 @@ class CheatsDialog(Adw.Dialog):
 
         # Hardcore and cheats cannot be on together: say why nothing applies.
         self.banner = Adw.Banner(title=self.t("cheats.hardcore"))
-        self.banner.set_revealed(
-            retroachievements.hardcore_in_effect(getattr(win.config_manager, "achievements", None))
-        )
+        # Its button opens Settings where hardcore mode is turned off.
+        self.banner.set_button_label(self.t("toast.screenscraper.open_prefs"))
+        self.banner.connect("button-clicked", lambda _b: self._open_hardcore_setting())
+        self._sync_banner()
         toolbar.add_top_bar(self.banner)
 
         self.toasts = Adw.ToastOverlay()
@@ -117,6 +118,16 @@ class CheatsDialog(Adw.Dialog):
         self.refresh()
 
     # ----- the pages --------------------------------------------------------
+    def _sync_banner(self, *_args):
+        store = getattr(self.win.config_manager, "achievements", None)
+        self.banner.set_revealed(retroachievements.hardcore_in_effect(store))
+
+    def _open_hardcore_setting(self):
+        prefs = self.win._open_preferences(place="hardcore")
+        if prefs is not None:
+            # Back from Settings, the banner says whether it still applies.
+            prefs.connect("closed", self._sync_banner)
+
     def _build_empty(self):
         page = Adw.StatusPage(
             icon_name="applications-games-symbolic",

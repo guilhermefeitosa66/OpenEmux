@@ -2353,11 +2353,38 @@ class TheArtworkSyncTests(WindowCase):
         self.assertEqual(toast.get_timeout(), 8)
         with mock.patch.object(self.win, "_open_preferences") as open_prefs:
             toast.emit("button-clicked")
-        open_prefs.assert_called_once_with(page="library")
+        open_prefs.assert_called_once_with(place="screenscraper")
 
     def test_an_unknown_problem_shows_nothing(self):
         self.assertIsNone(self.win._toast_screenscraper_problem("something-else"))
         self.assertEqual(self.toasts, [])
+
+
+@needs_display
+class PreferencePlacesTests(WindowCase):
+    """Settings opened at a named place: the page that holds it."""
+
+    def test_a_place_opens_its_page_and_shows_it(self):
+        with mock.patch("openemux.ui.window.OpenEmuxPreferences") as dialog_class:
+            dialog = self.win._open_preferences(place="screenscraper")
+        dialog_class.assert_called_once_with(self.win, page="accounts")
+        self.assertIs(dialog, dialog_class.return_value)
+        dialog.show_place.assert_called_once_with("screenscraper")
+        dialog.present.assert_called_once_with(self.win)
+
+    def test_a_page_alone_shows_no_place(self):
+        with mock.patch("openemux.ui.window.OpenEmuxPreferences") as dialog_class:
+            self.win._open_preferences(page="video")
+        dialog_class.assert_called_once_with(self.win, page="video")
+        dialog_class.return_value.show_place.assert_not_called()
+
+    def test_big_picture_gets_the_place_as_its_section(self):
+        shell = mock.Mock()
+        with mock.patch.object(self.win, "_big_picture", True), mock.patch.object(
+            self.win, "big_picture_shell", shell
+        ):
+            self.assertIsNone(self.win._open_preferences(page="library", place="artwork"))
+        shell.open_settings.assert_called_once_with("artwork", console=None)
 
 
 @needs_display

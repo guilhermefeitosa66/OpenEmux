@@ -1040,7 +1040,7 @@ copy that must be kept in sync).
 Official builds bake the project's ScreenScraper **developer** account
 (`devid` + `devpassword`) into the artifact so cover scraping via ScreenScraper
 works out of the box. End users still add their own ScreenScraper account
-(`ssid`/`sspassword`) in Preferences — that is what spends their own quota
+(`ssid`/`sspassword`) in Settings ▸ Accounts — that is what spends their own quota
 rather than the project's shared pool.
 
 The credential lives **only** in a local, gitignored `.env`. CI builds packages
@@ -1080,7 +1080,7 @@ cp .env.example .env
 so a build without a `.env` simply ships no credential. ScreenScraper is still
 on in a fresh config (issue #455), but with no credential it returns nothing and
 the sync falls through to the next provider. End users may add their own
-ScreenScraper account (`ssid`/`sspassword`) in Preferences — separate from this
+ScreenScraper account (`ssid`/`sspassword`) in Settings ▸ Accounts — separate from this
 developer credential — for a quota of their own.
 
 **Rotation.** A credential shipped in a client is extractable, so if the project

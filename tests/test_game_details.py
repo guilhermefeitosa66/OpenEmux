@@ -743,8 +743,39 @@ class TheLookupTests(_DetailsCase):
                 self.assertTrue(dialog.lookup_button.is_ancestor(dialog.title_group))
         with self.settings({"providers": []}):
             dialog = self.dialog()
-        self.assertEqual(dialog.title_group.get_description(), self.said("metadata.lookup.off"))
-        self.assertFalse(dialog.lookup_button.get_sensitive())
+        self.assertEqual((dialog.title_group.get_description() or ""), self.said("metadata.lookup.off"))
+        # Still clickable: the click goes to where it is fixed.
+        self.assertTrue(dialog.lookup_button.get_sensitive())
+
+    def test_an_unavailable_lookup_opens_settings(self):
+        prefs = Adw.Dialog()
+        with self.settings({"providers": []}):
+            dialog = self.dialog()
+            with mock.patch.object(self.win, "_open_preferences", return_value=prefs) as open_prefs, \
+                    mock.patch.object(dialog, "start_lookup") as start:
+                dialog.lookup_button.emit("clicked")
+        open_prefs.assert_called_once_with(place="artwork")
+        start.assert_not_called()
+        # Back from Settings, the row follows what changed there.
+        with self.settings(ON):
+            prefs.emit("closed")
+        self.assertEqual((dialog.title_group.get_description() or ""), "")
+        # Closed in the meantime: nothing to update.
+        dialog._closed = True
+        with self.settings({"providers": []}):
+            prefs.emit("closed")
+        self.assertEqual((dialog.title_group.get_description() or ""), "")
+
+    def test_with_no_account_the_click_opens_the_account_and_big_picture_returns_nothing(self):
+        with self.settings({"providers": ON["providers"]}), mock.patch(
+            "openemux.core.cover_sync.embedded_credentials.get_embedded_dev_credentials",
+            return_value=("", ""),
+        ):
+            dialog = self.dialog()
+            self.assertEqual((dialog.title_group.get_description() or ""), self.said("metadata.lookup.no_account"))
+            with mock.patch.object(self.win, "_open_preferences", return_value=None) as open_prefs:
+                dialog.lookup_button.emit("clicked")
+        open_prefs.assert_called_once_with(place="screenscraper")
 
     def answer(self, fields):
         return mock.patch.object(

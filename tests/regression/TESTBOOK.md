@@ -1909,7 +1909,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   3. Click "Settings" on the second toast.
 - **Expected:** The usual "Cover sync done" toast, then "ScreenScraper refused the request.
   Some artwork was not fetched. Check your ScreenScraper account." with a "Settings" button
-  that opens Settings on the "Library" page, where the ScreenScraper account is. A daily-quota
+  that opens Settings on the "Accounts" page, at "ScreenScraper Account", with the focus in
+  "ScreenScraper username". A daily-quota
   answer (`430`) says "ScreenScraper daily quota reached…" and a connection error says
   "ScreenScraper could not be reached…". A sync where ScreenScraper only answered or said "not
   found" shows no second toast, and neither does a cancelled sync.
@@ -2259,7 +2260,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Covers
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none.
-- **Steps:** As a QA person: on a fresh install, open "Preferences" and find "Artwork Providers".
+- **Steps:** As a QA person: on a fresh install, open "Settings" → "Library" and find "Artwork".
 - **Expected:** The list reads "libretro thumbnails", "ScreenScraper", "OpenEmux mirror", all
   three switched on. ScreenScraper used to come up off: a new config has no provider list, so it
   took the migration meant for pre-1.9 configs, whose old `cover_source` default meant
@@ -2910,7 +2911,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** MANUAL
 - **Preconditions:** A RetroAchievements account, and a game that has achievements.
 - **Steps:**
-  1. Open "Settings" → "System" → "RetroAchievements", sign in, and confirm the group now says
+  1. Open "Settings" → "Accounts" → "RetroAchievements", sign in, and confirm the group now says
      "Signed in as …".
   2. Launch the game and play until an achievement would unlock.
   3. Read the newest `runtime_*.cfg` in `~/.openemux/runtime/` and `~/.openemux/cheevos.config`.
@@ -4755,7 +4756,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. Close it and open it again a few times; also open it from the controller button (Input page)
      and from a missing-BIOS banner (BIOS page).
 - **Expected:** The dialog appears at once, with every page listed in its sidebar (Library, BIOS,
-  Input, Video, Cores, System, AI Agents), opened on the page asked for. Only that page is built up
+  Input, Video, Cores, System, Accounts, AI Agents), opened on the page asked for. Only that page is built up
   front; the others are built when shown or in the background right after (issue 1047). Measured
   in the devbox: about 75 ms from the click to the first frame, down from about 420 ms.
 - **Check:** human only (perceived delay). The lazy build itself is covered by
@@ -10250,7 +10251,7 @@ stands in for the other device; multicast may not cross the container.
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app running.
 - **Steps:**
-  1. Open "Settings", page "System", group "Share Nearby", type `QA Box` in "Device Name" and press
+  1. Open "Settings", page "Library", group "Share Nearby", type `QA Box` in "Device Name" and press
      Enter.
   2. Close Settings and open "Receive Games…".
 - **Expected:** The receive dialog reads "Visible as “QA Box”".
@@ -16055,7 +16056,7 @@ the date.
   (n/m)"), a bar when the task has a total and a spinner when not, and a red "Stop" while it can be
   stopped; the corner chip shows the same title. 3: "Every console" with the game count and one row
   per console with games; on the right the panel and "Providers, in order" listing the enabled
-  providers as the config orders them, with the note about Settings › Library. 4: the sync starts
+  providers as the config orders them, with the note about Settings → Artwork. 4: the sync starts
   for that console (toast "Cover sync started…"); "Stop" marks it stopping and disappears; when it
   ends the panel is idle again.
 - **Check:** suite file `tests/test_bigpicture_tasks.py` (`TheImportPage`, `TheProgressPanel`,
@@ -20952,13 +20953,14 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 ### RT-1286 — No ScreenScraper, no request
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
-- **Preconditions:** ScreenScraper turned off in Preferences ▸ Artwork.
+- **Preconditions:** ScreenScraper turned off in Settings → Library → Artwork.
 - **Steps:**
   1. View mode menu ▸ "Look Up Game Info"; open a game's "Game details…" ▸ "Game Info".
   2. Add a new ROM and rescan.
 - **Expected:** 1: a toast and the "Game Info" tab's "Title" group say "ScreenScraper is off in
-  Preferences > Artwork."; its "Look Up" button is disabled. On a build from source with no account the text is "ScreenScraper
-  needs an account: add yours in Preferences > Artwork." 2: nothing is looked up.
+  Settings → Library → Artwork."; the toast has a "Settings" button, and the "Look Up" button stays
+  clickable (RT-1468 says where both lead). On a build from source with no account the text is
+  "ScreenScraper needs an account: add yours in Settings → Accounts." 2: nothing is looked up.
 - **Check:** `tests/test_metadata_ui.py` (`test_unavailable_lookups_say_why`, `test_lookup_status_lines`).
 
 ### RT-1287 — Games added after the update are looked up on their own
@@ -21074,16 +21076,17 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 ### RT-1303 — Look up all selected games: only empty fields are filled
 - **Area:** Game metadata
 - **Mode:** MANUAL
-- **Preconditions:** ScreenScraper on in Preferences ▸ Artwork with a working account; two
+- **Preconditions:** ScreenScraper on in Settings → Library → Artwork with a working account; two
   well-known games selected, one with "Developer" set to "Mine".
 - **Steps:**
   1. "Edit" ▸ "Look Up".
   2. When it ends, read the list; click "Apply" and confirm.
-  3. Turn ScreenScraper off in Preferences; open "Edit" again.
+  3. Turn ScreenScraper off in Settings → Library → Artwork; open "Edit" again.
 - **Expected:** 1: the button turns into "Stop", the row counts "Looking up… 1 of 2" and the task
   banner shows the lookup. 2: "Found 2 of 2 games."; the list offers only the empty fields of each
-  game, "Developer" of the first stays "Mine"; after Apply they are in the Table. 3: "Look Up" is
-  insensitive and the row says "ScreenScraper is off in Preferences > Artwork."
+  game, "Developer" of the first stays "Mine"; after Apply they are in the Table. 3: the row says
+  "ScreenScraper is off in Settings → Library → Artwork."; "Look Up" stays clickable and opens
+  Settings at "Library" → "Artwork" instead of looking anything up.
 - **Check:** human only; `tests/test_bulk_metadata_ui.py` (`LookupTests`) and
   `tests/test_metadata_lookup.py` (`FetchManyTests`) cover it without the network.
 - **Restore:** Undo from the toast; turn ScreenScraper back on.
@@ -21386,7 +21389,7 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Mode:** MANUAL
 - **Preconditions:** A RetroAchievements account with achievements unlocked in a game of the library.
 - **Steps:**
-  1. Preferences ▸ System ▸ RetroAchievements: sign in.
+  1. Settings ▸ Accounts ▸ RetroAchievements: sign in.
   2. Paste the key from "Keys" in the RetroAchievements settings ("Open settings" opens them) into
      "Web API key" and press Enter.
 - **Expected:** 1: the rows show "Web API key" and the hint. 2: a toast says "Web API key saved"; the
@@ -21484,10 +21487,10 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Steps:**
   1. Enter Big Picture; open a console with achievements; open a game.
   2. Turn on the "With achievements" chip.
-  3. Settings ▸ RetroAchievements.
+  3. Settings ▸ "Accounts" ▸ RetroAchievements.
 - **Expected:** 1: the covers carry the trophy pill; the game's line under its title ends with
   "N/M achievements". 2: only games with achievements remain. 3: "Progress in the library" says
-  "On" (or, without a key, "Add a Web API key in Preferences on the desktop").
+  "On" (or, without a key, "Add a Web API key in Settings → Accounts on the desktop").
 - **Check:** `tests/test_bigpicture_games.py` (`test_the_achievements_chip`), `tests/test_bigpicture_details.py` (`test_the_achievements_line`), `tests/test_bigpicture_settings.py` (`test_the_library_progress_row`).
 
 ### RT-1322 — Signing out takes the progress away
@@ -21823,11 +21826,13 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
 - **Mode:** MANUAL
 - **Preconditions:** Signed in to RetroAchievements, achievements on; a game with an enabled cheat.
 - **Steps:**
-  1. Preferences › Achievements: turn hardcore on. Open the game's Cheats.
+  1. Settings › Accounts › RetroAchievements: turn "Hardcore mode" on. Open the game's Cheats.
   2. Play the game.
   3. Turn hardcore off and play again.
 - **Expected:** Step 1 shows the banner "Hardcore mode is on, so cheats are not applied. Turn it off
-  in Preferences to use them." In step 2 the cheat has no effect and the game stays in hardcore;
+  in Settings → Accounts → RetroAchievements to use them." with a "Settings" button, which opens
+  Settings on "Accounts" with the focus on "Hardcore mode"; closing Settings with hardcore turned
+  off takes the banner away. In step 2 the cheat has no effect and the game stays in hardcore;
   in step 3 the cheat works.
 - **Check:** human only; `tests/test_cheats.py` (`test_hardcore_leaves_them_out`),
   `tests/test_retroarch_launcher.py` (`test_hardcore_keeps_them_out`),
@@ -21877,8 +21882,9 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
   4. Click "Shaders" again; click "Restore defaults"; go back.
   5. In "Shaders", turn "Show all shaders" on; close "Settings" and open it again.
   6. Type "shader" in the search of "Settings", then "bezel".
-- **Expected:** 1: the page holds "Appearance" (View mode, Sort order), "Game Window", "In-Game Bar"
-  and "Per Console", with a "Bezels" row reading "Off for every console" and a "Shaders" row reading
+- **Expected:** 1: the page holds "Game Window", "In-Game Bar" and "Per Console" (View mode and
+  Sort order are on "Library" → "Games" now, RT-1467), with a "Bezels" row reading "Off for every
+  console" and a "Shaders" row reading
   "Default for every console", each with an arrow; no per-console list on the page (issue 1046).
   2: a "Bezels" subpage with a back arrow holds the description, one row per 4:3 console and the
   footer; back on Video the row reads "On for 1 console". 3: the "Shaders" subpage has "Show all
@@ -22087,8 +22093,8 @@ scenarios are `MANUAL` (the logic is in openemux-android's `CheatsTest`, `CheatS
 ### RT-1367 — Artwork providers are reordered by drag, keys or the row menu
 - **Area:** Covers
 - **Mode:** AUTO-UI
-- **Preconditions:** App running; Settings → Library → "Artwork Providers" with its three
-  providers; network for step 4.
+- **Preconditions:** App running; Settings → Library → "Artwork" with its three providers under
+  "Sync Covers"; network for step 4.
 - **Steps:**
   1. Look at the provider rows.
   2. Drag "OpenEmux mirror" by its grip onto the upper half of the first row; release. Click its
@@ -23390,3 +23396,87 @@ are the "Pick another match…" and "Adjust…" dialogs. Suggested by mtesseract
   `.dmg`.
 - **Check:** suite file `tests/test_ci_workflows.py` (`MacosWorkflowTests`).
 - **Restore:** none.
+
+  `test_the_legs_that_can_print_their_slowest_tests_do`, `test_the_required_checks_keep_their_names`).
+
+## Settings layout and accounts
+
+Every setting sits on the page a user would look for it on, and every message that names a place in
+Settings names one that exists (`ui/preferences.py`, `PLACES`). The sign-ins share an "Accounts"
+page; a button whose service is not set up stays clickable and opens Settings at the place that
+fixes it.
+
+### RT-1466 — Settings has an "Accounts" page with every sign-in
+- **Area:** Settings
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Settings" and look at the pages in its sidebar; open "Accounts".
+  2. Open "Library" and "System".
+- **Expected:** 1: the pages read Library, BIOS, Input, Video, Cores, System, Accounts, AI Agents.
+  "Accounts" holds "ScreenScraper Account" (username, password, "Advanced" and the credentials
+  note) and "RetroAchievements" (sign-in, or once signed in "Track achievements", "Hardcore mode"
+  and "Web API key"). 2: neither page has a ScreenScraper or RetroAchievements group any more;
+  "System" ends with "Troubleshooting".
+- **Check:** suite file `tests/test_preferences.py` (`TheAccountsPageTests`).
+
+### RT-1467 — The Library page holds the library's look, its artwork and sharing
+- **Area:** Settings
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Settings" → "Library" and read its groups from the top.
+- **Expected:** "ROMs Folder", "Games" ("Clicking a game opens its details", "View mode", "Sort games
+  by"), "Console Order", "Artwork" ("Sync Covers" first, then the providers), "Maintenance" ("Scan
+  ROMs" only) and "Share Nearby". The "Video" page no longer has an "Appearance" group.
+- **Check:** suite file `tests/test_preferences.py` (`TheLibraryPageLayoutTests`).
+
+### RT-1468 — A lookup that cannot run opens Settings where it is fixed
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** ScreenScraper turned off in Settings → Library → Artwork.
+- **Steps:**
+  1. Open a game's "Game details…" ▸ "Game Info"; read the lookup row, click "Look Up Again".
+  2. Close Settings; turn ScreenScraper on in Settings → Library → Artwork with no account on a
+     build from source without developer credentials; repeat step 1.
+  3. Select two games, "Edit" ▸ "Look Up"; and View mode menu ▸ "Look Up Game Info", then the
+     toast's "Settings" button.
+- **Expected:** 1: the row says "ScreenScraper is off in Settings → Library → Artwork."; the button is
+  clickable and opens Settings on "Library" with the focus on "Sync Covers" in "Artwork"; nothing
+  is looked up. Closing Settings with ScreenScraper turned on updates the row. 2: the row says
+  "ScreenScraper needs an account: add yours in Settings → Accounts."; the click opens "Accounts"
+  with the focus in "ScreenScraper username". 3: the bulk editor's "Look Up" and the toast's
+  "Settings" lead to the same places. In Big Picture the same calls open the "Artwork" or
+  "ScreenScraper" entry of its Settings.
+- **Check:** suite files `tests/test_game_details.py` (`test_an_unavailable_lookup_opens_settings`),
+  `tests/test_bulk_metadata_ui.py` (`test_an_unavailable_lookup_opens_settings`),
+  `tests/test_metadata_ui.py` (`test_unavailable_lookups_say_why`), `tests/test_window.py`
+  (`PreferencePlacesTests`).
+
+### RT-1469 — The ScreenScraper account and its provider switch lead to each other
+- **Area:** Settings
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Settings → Library → "Artwork": click the people icon on the "ScreenScraper" row.
+  2. Back on "Library", turn ScreenScraper off; open "Accounts".
+  3. Click "ScreenScraper is turned off".
+- **Expected:** 1: Settings shows "Accounts" with the focus in "ScreenScraper username". 2: the
+  account rows are still there (one typed while off is kept), and a first row "ScreenScraper is
+  turned off" says to turn it on in Settings → Library → Artwork; with ScreenScraper on, that row is
+  hidden. 3: Settings shows "Library" with the focus on "Sync Covers".
+- **Check:** suite file `tests/test_preferences.py` (`PlacesTests`).
+- **Restore:** Turn ScreenScraper back on.
+
+### RT-1470 — Big Picture lists its accounts under one heading
+- **Area:** Desktop — Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on.
+- **Steps:**
+  1. Open "Settings"; read the left column; open "ScreenScraper", then "Artwork".
+  2. With ScreenScraper off in "Artwork", open "ScreenScraper" and press A on its first row.
+- **Expected:** 1: an "Accounts" heading lists "RetroAchievements" and "ScreenScraper"; the
+  "ScreenScraper" entry holds the account rows; "Artwork" ("Search order and sources") holds "Sync
+  Covers" and the providers, and no account. 2: the first row says "ScreenScraper is turned off";
+  A opens "Artwork".
+- **Check:** suite file `tests/test_bigpicture_settings.py` (`TheAccountsEntriesTests`).
