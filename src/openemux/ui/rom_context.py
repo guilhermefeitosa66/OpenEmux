@@ -358,12 +358,20 @@ class RomContextMenuServices:
         )
 
     def _play_together_entry(self, rom):
-        """Two players on the same network (issue 1075), on the consoles it works for."""
+        """Two players on the same network (issue 1075), on the consoles it works for.
+
+        Both start from the same game (issue 1105): one hosts it, the other
+        joins from it.
+        """
         if not self.win.can_play_together(rom):
             return None
-        return (
-            self.win.t("netplay.menu.play_together"),
-            (lambda r=rom: self.win.play_together(r)),
+        t = self.win.t
+        return Submenu(
+            t("netplay.menu.play_together"),
+            [
+                (t("netplay.menu.host"), (lambda r=rom: self.win.play_together(r)), None),
+                (t("netplay.menu.join_game"), (lambda r=rom: self.win.join_game(r)), None),
+            ],
             "system-users-symbolic",
         )
 

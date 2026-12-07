@@ -1976,8 +1976,6 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Import button's menu.
         app_section = Gio.Menu()
         app_section.append(self.t("menu.big_picture"), "win.big-picture")
-        # Playing together on the same network (issue 1075).
-        app_section.append(self.t("netplay.menu.join"), "win.join-game")
         app_section.append(self.t("menu.preferences"), "win.preferences")
         app_section.append(self.t("menu.shortcuts"), "win.shortcuts")
         app_section.append(self.t("menu.welcome"), "win.welcome")
@@ -2005,7 +2003,6 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             ("about", lambda *_: self._show_about(), None),
             ("report-bug", lambda *_: self.show_bug_report(), None),
             ("receive-games", lambda *_: self.receive_games(), None),
-            ("join-game", lambda *_: self.join_game(), None),
             ("search", lambda *_: self._toggle_search(), ["<Ctrl>f"]),
             ("rescan", lambda *_: self._on_refresh_clicked(None), ["F5", "<Ctrl>r"]),
             ("import", lambda *_: self.imports.open_picker(), ["<Ctrl>o"]),
@@ -2801,8 +2798,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def play_together(self, rom):
         self.netplay.host(rom)
 
-    def join_game(self):
-        self.netplay.join()
+    def join_game(self, rom):
+        self.netplay.join(rom)
 
     def _target_roms_for(self, rom):
         """The roms an action applies to: the selection if it holds ``rom``."""

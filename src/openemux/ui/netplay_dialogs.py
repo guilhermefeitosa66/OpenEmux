@@ -179,19 +179,28 @@ class HostDialog(Adw.Dialog):
 
 
 class JoinDialog(Adw.Dialog):
-    """"Join a game": the host's address and code, then the check."""
+    """"Join someone's game" on ``game``: the host's address and code, then the check.
 
-    def __init__(self, t, on_join, on_cancel=None, address=""):
+    The address comes filled in with the last host reached, and then the
+    cursor waits in the code (issue 1105). The code field types the code's
+    own way: capitals, ``K7P-4QX``, nothing outside its alphabet.
+    """
+
+    def __init__(self, t, on_join, on_cancel=None, address="", game="", console=""):
         super().__init__()
         self.t = t
         self._on_join = on_join
         self._on_cancel = on_cancel
         self.busy = False
+        self._masking = False
         self.set_title(t("netplay.join.title"))
         self.set_content_width(DIALOG_WIDTH)
         view, column = _page(t("netplay.join.title"))
         self.set_child(view)
 
+        self.subtitle = _label(t("netplay.host.subtitle", game=game, console=console), ("dim-label",))
+        self.subtitle.set_visible(bool(game))
+        column.append(self.subtitle)
         self.instruction = _label(t("netplay.join.instruction"), ("dim-label",))
         column.append(self.instruction)
         group = Adw.PreferencesGroup()
@@ -199,10 +208,12 @@ class JoinDialog(Adw.Dialog):
         self.address_row.set_text(address)
         self.code_row = Adw.EntryRow(title=t("netplay.join.code"))
         self.code_row.add_css_class("monospace")
+        self.code_row.connect("changed", lambda *_: self._mask())
         for row in (self.address_row, self.code_row):
             row.connect("changed", lambda *_: self._sync())
             row.connect("entry-activated", lambda *_: self.join())
             group.add(row)
+        self.set_focus(self.code_row if address else self.address_row)
         column.append(group)
 
         self.notice = _notice()
@@ -227,6 +238,21 @@ class JoinDialog(Adw.Dialog):
 
     def values(self):
         return self.address_row.get_text().strip(), netplay.normalize_code(self.code_row.get_text())
+
+    def _mask(self):
+        """Re-type the code the code's way; the cursor goes to the end."""
+        if self._masking:
+            return
+        text = self.code_row.get_text()
+        masked = netplay.mask_code(text)
+        if masked == text:
+            return
+        self._masking = True
+        try:
+            self.code_row.set_text(masked)
+            self.code_row.set_position(-1)
+        finally:
+            self._masking = False
 
     def _sync(self):
         address, code = self.values()
