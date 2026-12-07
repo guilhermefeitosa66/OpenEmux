@@ -1311,7 +1311,9 @@ class TheArtworkTabTests(_DetailsCase):
         self.assertEqual(dialog.previews["cover"].get_visible_child_name(), "drop")
         with mock.patch.object(self.win, "set_rom_art_from_file", return_value=True) as set_art:
             self.assertTrue(dialog._on_drop("cover", self._files(source)))
-        self.assertEqual(set_art.call_args.args, (self.rom, str(source), COVER_ART))
+        rom, path, art_dir = set_art.call_args.args
+        # GIO gives the path in the platform's own spelling (backslashes on Windows).
+        self.assertEqual((rom, Path(path), art_dir), (self.rom, Path(source), COVER_ART))
         self.assertEqual(set_art.call_args.kwargs["origin"], "drop")
         self.assertEqual(set_art.call_args.kwargs["on_done"], dialog._on_artwork_changed)
         self.assertEqual(set_art.call_args.kwargs["notify"], dialog.toast)
