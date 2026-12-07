@@ -24775,3 +24775,30 @@ fixes it.
 - **Expected:** The game is found; `list_games` names it `snes/Chrono Trigger.sfc` from then on.
 - **Check:** suite file `tests/test_agent_actions.py`
   (`test_an_id_from_before_a_folder_rename_still_resolves`).
+
+### RT-1600 — A console with no cover list does not close the Android app
+- **Area:** Android — Library
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone (1.27.1 or later), with a Dreamcast or Arcade game in the
+  library.
+- **Steps:**
+  1. Open the app; wait for the cover sync to finish.
+  2. Close it from Recents and open it again.
+- **Expected:** 1 and 2: the library opens and stays open. The Dreamcast or Arcade game shows with
+  no synced cover (or with a cover set by hand) and plays. No "Something went wrong" sheet appears.
+- **Check:** `adb logcat -b crash -d` shows no `FileNotFoundException: covers/covers_` after the
+  start; `CoversTitlesTest` (openemux-android).
+
+### RT-1601 — An unexpected error on Android is shown, logged and leads back to the library
+- **Area:** Android — App
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:** An error nothing caught happens off the main thread, or in a coroutine on the main
+  thread (a defect; there is no button for it).
+- **Expected:** The app stays open. A "Something went wrong" sheet appears over the current screen,
+  with "Show details" (the error and its trace) and "Back to the library", which closes it and
+  returns to the shelf. The error is in logcat (tag `OpenEmux`) and in the app's
+  `files/logs/errors.log`. An error that does close the app is shown on the next start with "OpenEmux
+  closed because of an error last time."
+- **Check:** `AppErrorsTest` (openemux-android): survivable threads, log rotation, the crash kept for
+  the next start, the first error kept until dismissed.
