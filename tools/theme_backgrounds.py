@@ -108,6 +108,19 @@ def wave(y, amplitude, period, color, bottom=HEIGHT):
     return f'<path d="{" ".join(d)}" fill="{color}"/>'
 
 
+def wave_y(x, y, amplitude, period):
+    """The height of :func:`wave`'s ridge at ``x``: where to stand things on it.
+
+    Each half period is one quadratic curve with its control point midway,
+    rising to ``y - amplitude / 2`` and then dipping as far below.
+    """
+    start = math.floor(SPAN_LEFT / period) * period
+    half = period / 2
+    segment, t = divmod((x - start) / half, 1)
+    sign = 1 if int(segment) % 2 == 0 else -1
+    return y - sign * 2 * amplitude * t * (1 - t)
+
+
 def stars(rng, count, color, top, bottom, size=(1, 3), opacity=(0.4, 1.0)):
     """``count`` stars per box width, scattered across the whole span."""
     out = []
@@ -151,32 +164,81 @@ def pastel():
 
 def dracula():
     rng = random.Random(2)
-    defs = gradient("night", [(0, "#1E1F29"), (0.6, "#282A36"), (1, "#3A2E4F")])
+    # The crescent is the full moon with a disc of the sky's own color over
+    # it, which also hides the stars behind it. The sky is flat over its top
+    # 30%, and the moon's layer is pinned to the top and scaled by at most
+    # height / 1000, so the disc (down to y 280) always lies in that flat
+    # band: it matches the sky at every window shape.
+    top_sky = "#1E1F29"
+    defs = gradient("night", [(0, top_sky), (0.3, top_sky), (0.6, "#282A36"), (1, "#3A2E4F")])
     moon = (
-        '<circle cx="1260" cy="210" r="110" fill="#F8F8F2" opacity="0.92"/>'
-        '<circle cx="1305" cy="180" r="100" fill="#282A36"/>'
+        # Opaque, in the color it had at 92% over the sky: no star shows through.
+        '<circle cx="1260" cy="210" r="110" fill="#E6E6E1"/>'
+        f'<circle cx="1305" cy="180" r="100" fill="{top_sky}"/>'
     )
-    hills = wave(780, 90, 1040, "#44475A") + wave(880, 60, 1640, "#21222C")
+    # The pines stand on the far hill's ridge (their feet a little into it),
+    # wherever the window cuts the span; the near hill comes in front.
+    back = (780, 90, 1040)
     pines = []
     first = math.floor((SPAN_LEFT - 30) / 74)
     for i in range(first, math.ceil((SPAN_RIGHT - 30) / 74) + 1):
         x = 30 + i * 74 + rng.uniform(-14, 14)
         h = rng.uniform(70, 150)
-        base_y = 820 + 30 * math.sin(i / 3.0)
+        base_y = wave_y(x, *back) + 14
         pines.append(f'<polygon points="{x - h / 5:.0f},{base_y:.0f} {x:.0f},{base_y - h:.0f} '
                      f'{x + h / 5:.0f},{base_y:.0f}" fill="#191A21"/>')
-    bats = []
-    for _ in range(7):
+    hills = wave(*back, "#44475A") + "".join(pines) + wave(880, 60, 1640, "#21222C")
+    # The bats share one layer, so boxes kept apart here stay apart at every
+    # window shape; they keep off the moon too.
+    bats, boxes = [], [(1130, 80, 260, 260)]  # the moon, and a margin round it
+    while len(bats) < 7:
         x, y, s = rng.uniform(700, 1150), rng.uniform(220, 520), rng.uniform(0.6, 1.2)
+        box = (x - 12, y - 16 * s - 12, 72 * s + 24, 26 * s + 24)  # the wings' reach, plus a gap
+        if any(_overlap(box, other) for other in boxes):
+            continue
+        boxes.append(box)
         bats.append(
             f'<path transform="translate({x:.0f} {y:.0f}) scale({s:.2f})" fill="#BD93F9" opacity="0.7" '
             'd="M0 0 Q10 -14 22 -4 Q30 -16 36 -2 Q42 -16 50 -4 Q62 -14 72 0 Q54 -2 44 10 Q36 4 28 10 Q18 -2 0 0Z"/>'
         )
     return svg("url(#night)", [
-        (TOP, stars(rng, 140, "#F8F8F2", 0, 600)),
+        (TOP, sky_stars(rng, 140, "#F8F8F2")),
         (TOP_RIGHT, moon + "".join(bats)),
-        (BOTTOM, hills + "".join(pines)),
+        (BOTTOM, hills),
     ], defs)
+
+
+def _overlap(first, second):
+    """Whether two (x, y, width, height) boxes touch."""
+    return (first[0] < second[0] + second[2] and second[0] < first[0] + first[2]
+            and first[1] < second[1] + second[3] and second[1] < first[1] + first[3])
+
+
+#: How far down a TOP layer can show: a window 2.5 times as tall as wide.
+TALL_SKY = 4000
+
+
+def sky_stars(rng, count, color):
+    """Stars over the whole sky a TOP layer can show, at ``count`` per 1600 x 600.
+
+    A wide window shows the span's full width but only the box's height; a
+    tall one shows the box's width but far down (to :data:`TALL_SKY`). Both
+    parts are filled at one density, so no edge shows; the hills, in front,
+    hide what falls behind them. One path per opacity keeps the file small.
+    """
+    density = count / (WIDTH * 600)
+    parts = ((SPAN_LEFT, 0, SPAN_RIGHT - SPAN_LEFT, HEIGHT),
+             (-100, HEIGHT, WIDTH + 200, TALL_SKY - HEIGHT))
+    by_opacity = {}
+    for x0, y0, w, h in parts:
+        for _ in range(round(density * w * h)):
+            x, y = x0 + rng.uniform(0, w), y0 + rng.uniform(0, h)
+            r = round(rng.uniform(1, 3) * 2) / 2
+            o = round(rng.uniform(0.4, 1.0), 1)
+            by_opacity.setdefault(o, []).append(
+                f"M{x - r:.0f} {y:.0f}a{r:g} {r:g} 0 1 0 {2 * r:g} 0a{r:g} {r:g} 0 1 0 {-2 * r:g} 0")
+    return "".join(f'<path d="{"".join(arcs)}" fill="{color}" opacity="{o:.1f}"/>'
+                   for o, arcs in sorted(by_opacity.items()))
 
 
 def kitty():

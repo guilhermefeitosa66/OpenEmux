@@ -25,12 +25,11 @@ one the slot's colors were made for. A forced scheme (a live preview, Big
 Picture) is never taken for the desktop's: the slot only follows while the
 scheme is ``DEFAULT`` and nothing is suspended.
 
-A ready-made theme's library picture is drawn from its SVG at the library's
-own size (``theme_images.render_size``): the window reports that size with an
-:class:`AreaSizeProbe`, and a size that lands on a new step re-renders the
-picture a moment after the resizing stops. Until the new one is ready, the
-one on screen stays (stretched); before any size is known, the shipped PNG is
-used.
+A ready-made theme's library picture is drawn live by the window
+(``ui/scene_background``) from its SVG, laid out for whatever shape the
+library has as it is resized; :func:`library_scene` says what to draw. The
+PNG's processed copy is still painted under it by CSS: what shows until the
+scene is drawn, and what Big Picture paints.
 
 The person's "Background picture" setting applies over every theme
 (``set_background_picture``): off paints no picture at all, and a strength
@@ -94,17 +93,9 @@ _dark_handler = None
 #: Processed backgrounds being rendered, and who waits for each one.
 _rendering = set()
 _waiting = {}
-#: area -> its size in device pixels, as ``theme_images.render_size`` steps it.
-_area_sizes = {}
-#: The pending re-render after a resize, so a drag renders once at its end.
-_resize_source = None
 #: The "Background picture" setting: shown at all, and how strongly (0-100).
 _picture_shown = True
 _picture_strength = 100
-#: A resize came while Big Picture was up; done when it closes.
-_resize_skipped = False
-#: How long a size must hold before the picture is drawn again for it.
-RESIZE_DELAY_MS = 300
 
 
 @dataclass
@@ -222,6 +213,34 @@ def set_background_picture(shown, strength=100):
     _repaint_backgrounds()
 
 
+@dataclass(frozen=True)
+class LibraryScene:
+    """What the window draws live behind the library (``ui/scene_background``)."""
+
+    drawing: Path
+    #: Percent of the area's color laid over the picture.
+    dim: int
+    surface: str
+
+
+def library_scene():
+    """The ready-made scene to draw behind the library right now, or None.
+
+    None under a theme with no drawing, with the picture off (or at 0%),
+    while Big Picture is up, and for a blurred picture, which only its
+    processed copy can show.
+    """
+    if _suspended or _paint.base is None or not picture_shown():
+        return None
+    drawing = drawing_for(_paint.folder, "library", _paint.values.get("library_image"))
+    if drawing is None:
+        return None
+    dim, blur, surface, _fit = background_settings(_paint.base, _paint.values, "library")
+    if blur > 0:
+        return None
+    return LibraryScene(drawing, faded_dim(int(round(dim * 100)), _picture_strength), surface)
+
+
 def picture_shown():
     """Whether the setting lets any picture show (off or 0% shows none)."""
     return _picture_shown and _picture_strength > 0
@@ -254,14 +273,6 @@ def prepare_backgrounds(base, values, folder, on_ready=None, on_screen=False):
         dim = int(round(dim * 100))
         if on_screen:
             dim = faded_dim(dim, _picture_strength)
-        drawing = drawing_for(folder, area, name)
-        size = _area_sizes.get(area) if drawing is not None else None
-        if size is not None:
-            background = _prepare_drawn(area, drawing, source, size, (dim, blur, surface),
-                                        on_ready)
-            if background is not None:
-                ready[area] = background
-            continue
         target = theme_images.processed_path(source, dim, blur, surface, _cache_dir)
         if target.is_file():
             ready[area] = {"path": target, "uri": target.as_uri(), "fit": fit, "source": source}
@@ -294,63 +305,6 @@ def _queue(target, on_ready):
     return True
 
 
-def _prepare_drawn(area, drawing, png, size, settings, on_ready):
-    """``area``'s picture drawn from ``drawing`` at ``size``, or what stands in.
-
-    Painted stretched: ``size`` has the area's shape to within a size step.
-    While it renders, the picture on screen stays if it is this same one at
-    another size; otherwise the PNG's processed copy, when it is cached.
-    """
-    dim, blur, surface = settings
-    target = theme_images.processed_path(drawing, dim, blur, surface, _cache_dir, size)
-    if target.is_file():
-        return {"path": target, "uri": target.as_uri(), "fit": "stretch", "source": drawing}
-    if _queue(target, on_ready):
-        protect = [background["path"] for background in _paint.backgrounds.values()]
-
-        def work():
-            done = theme_images.render(drawing, dim, blur, surface, _cache_dir, protect,
-                                       size=size, fallback=png)
-            GLib.idle_add(_landed, target, done is not None)
-
-        _spawn(work)
-    shown = _paint.backgrounds.get(area)
-    if shown is not None and shown.get("source") in (drawing, png):
-        return shown
-    standby = theme_images.processed_path(png, dim, blur, surface, _cache_dir)
-    if standby.is_file():
-        return {"path": standby, "uri": standby.as_uri(), "fit": "stretch", "source": png}
-    return None
-
-
-def set_area_size(area, width, height, scale=1):
-    """The window's ``area`` is ``width`` x ``height`` at ``scale`` now.
-
-    A size on a new step draws a ready-made theme's picture again for it,
-    :data:`RESIZE_DELAY_MS` after the last change.
-    """
-    global _resize_source
-    size = theme_images.render_size(width, height, scale)
-    if size is None or _area_sizes.get(area) == size:
-        return
-    _area_sizes[area] = size
-    if _resize_source is not None:
-        GLib.source_remove(_resize_source)
-    _resize_source = GLib.timeout_add(RESIZE_DELAY_MS, _resized)
-
-
-def _resized():
-    global _resize_source, _resize_skipped
-    _resize_source = None
-    _resize_skipped = _suspended
-    if _suspended or _paint.base is None:
-        return GLib.SOURCE_REMOVE
-    if any(drawing_for(_paint.folder, area, _paint.values.get(f"{area}_image"))
-           for area in IMAGE_AREAS):
-        _repaint_backgrounds()
-    return GLib.SOURCE_REMOVE
-
-
 def _repaint_backgrounds():
     """Prepare the backgrounds of what is on screen again, and paint them."""
     paint = _paint
@@ -372,32 +326,6 @@ def _repaint_when_ready(generation, base, values, folder):
     return landed
 
 
-class AreaSizeProbe(Gtk.Widget):
-    """An empty overlay child that tells theming the size of the area it covers.
-
-    Put in a ``Gtk.Overlay`` over the area, it is given the area's size on
-    every allocation and asks for none itself.
-    """
-
-    def __init__(self, area):
-        super().__init__(can_target=False, can_focus=False)
-        self.area = area
-
-    def do_measure(self, orientation, for_size):
-        return 0, 0, -1, -1
-
-    def do_size_allocate(self, width, height, baseline):
-        set_area_size(self.area, width, height, self.scale())
-
-    def scale(self):
-        """The fractional scale where GTK has one (4.12), else the integer one."""
-        native = self.get_native()
-        surface = native.get_surface() if native is not None else None
-        if surface is not None and hasattr(surface, "get_scale"):
-            return surface.get_scale()
-        return self.get_scale_factor()  # pragma: no cover - GTK older than 4.12
-
-
 def _landed(target, ok):
     """A render finished (on the main loop): call back whoever waited for it."""
     _rendering.discard(target)
@@ -406,8 +334,6 @@ def _landed(target, ok):
         for callback in waiters:
             callback()
     return GLib.SOURCE_REMOVE
-
-
 
 
 def uses_css_variables():
@@ -576,14 +502,13 @@ def set_suspended(suspended):
     if suspended:
         if _provider is not None:
             _load_css("")
-        return
-    # The scheme is Big Picture's to give back; only the colors return here.
-    if _paint.base is not None:
-        _load_css(_stylesheet())
-        if _resize_skipped:
-            _resized()
-    # The desktop may have flipped while Big Picture held the scheme.
-    _on_dark_changed()
+    else:
+        # The scheme is Big Picture's to give back; only the colors return here.
+        if _paint.base is not None:
+            _load_css(_stylesheet())
+        # The desktop may have flipped while Big Picture held the scheme.
+        _on_dark_changed()
+    _notify()  # the live scene hides under Big Picture, and comes back after
 
 
 def applied_theme():

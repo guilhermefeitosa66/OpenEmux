@@ -15,13 +15,12 @@ hash of everything that went into it (``processed_path``). The average color
 of the result feeds the editor's contrast check.
 
 A ready-made theme also ships the SVG its PNG was drawn from, laid out to
-adapt to any shape (``tools/theme_backgrounds.py``). For those the window
-asks for the processed copy *at the library's own pixel size*
-(``render(..., size=(w, h), fallback=png)``): the SVG is rasterised at that
-size by GdkPixbuf's SVG loader (librsvg), so a 5120 px wide window gets a
-sharp picture with nothing cut off, rather than the 1600 px PNG stretched
-and cropped. Sizes come in steps (:func:`render_size`), so resizing a window
-renders a handful of pictures, not one per pixel.
+adapt to any shape (``tools/theme_backgrounds.py``). The window draws that
+one live (``core/theme_scene``, ``ui/scene_background``); here it can be
+processed *at a given pixel size* (``render(..., size=(w, h), fallback=png)``,
+rasterised by GdkPixbuf's SVG loader, librsvg), which is how the contrast
+check looks at the picture at every window shape. :func:`render_size` steps
+a size, so a caller rendering per size makes a handful, not one per pixel.
 
 Widget-free, like ``cover_cache``: GdkPixbuf only, so it runs off the main
 thread and in the host test run.

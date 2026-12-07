@@ -40,9 +40,6 @@ def _reset():
     theming._rendering.clear()
     theming._waiting.clear()
     theming._cache_dir = None
-    theming._area_sizes.clear()
-    theming._resize_source = None
-    theming._resize_skipped = False
     theming._picture_shown = True
     theming._picture_strength = 100
     Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.DEFAULT)
@@ -88,34 +85,15 @@ class _Case(unittest.TestCase):
 
 
 @needs_display
-class DrawnBackgroundTests(_Case):
-    """A ready-made picture drawn from its SVG at the library's own size."""
+class LibrarySceneTests(_Case):
+    """What the window draws live behind the library (``ui/scene_background``)."""
 
     def setUp(self):
         super().setUp()
-        self.timeouts = []
-        self.removed = []
-        timeout = mock.patch.object(
-            theming.GLib, "timeout_add",
-            lambda delay, fn: self.timeouts.append((delay, fn)) or len(self.timeouts))
-        timeout.start()
-        self.addCleanup(timeout.stop)
-        remove = mock.patch.object(theming.GLib, "source_remove", self.removed.append)
-        remove.start()
-        self.addCleanup(remove.stop)
         self.kitty = ready_themes.get("kitty")
 
-    def paint_kitty(self):
-        theming.paint(self.kitty.base, self.kitty.values, self.kitty.folder)
-
-    def resize(self, width, height, scale=1):
-        theming.set_area_size("library", width, height, scale)
-        while self.timeouts:
-            _delay, fn = self.timeouts.pop(0)
-            fn()
-
-    def library(self):
-        return theming.current_paint().backgrounds.get("library")
+    def paint_kitty(self, **changes):
+        theming.paint(self.kitty.base, {**self.kitty.values, **changes}, self.kitty.folder)
 
     def test_only_a_shipped_themes_own_picture_is_drawn(self):
         folder = self.kitty.folder
@@ -128,89 +106,46 @@ class DrawnBackgroundTests(_Case):
         (self.images / "library.svg").write_text("<svg/>")
         self.assertIsNone(theming.drawing_for(self.images, "library", "images/library.png"))
 
-    def test_before_any_size_the_png_is_painted(self):
+    def test_a_ready_made_theme_names_its_scene_dim_and_color(self):
         self.paint_kitty()
+        scene = theming.library_scene()
+        self.assertEqual(scene.drawing, self.kitty.folder / "library.svg")
+        self.assertEqual(scene.dim, int(round(self.kitty.effective("library_image_dim") * 100)))
+        self.assertEqual(scene.surface, self.kitty.effective("library_bg"))
+        # The PNG's processed copy is still painted under it, by CSS.
         self.run_idle()
-        self.assertEqual(self.library()["fit"], "cover")
-        self.assertEqual(theme_size(self.library()["path"]), (1600, 1000))
+        self.assertEqual(theming.current_paint().backgrounds["library"]["fit"], "cover")
 
-    def test_a_size_draws_the_picture_at_it_stretched(self):
+    def test_the_strength_fades_the_scene(self):
         self.paint_kitty()
-        self.run_idle()
-        self.resize(300, 150)
-        self.run_idle()
-        self.assertEqual(self.library()["fit"], "stretch")
-        self.assertEqual(theme_size(self.library()["path"]), (384, 256))
-        self.assertIn("background-size: 100% 100%", self.css())
-
-    def test_a_resize_waits_for_the_resizing_to_stop(self):
-        self.paint_kitty()
-        theming.set_area_size("library", 300, 150)
-        theming.set_area_size("library", 310, 150)  # the same step: nothing new
-        theming.set_area_size("library", 500, 150)
-        self.assertEqual(len(self.timeouts), 2)
-        self.assertEqual(self.removed, [1])
-        self.assertEqual(self.timeouts[-1][0], theming.RESIZE_DELAY_MS)
-        theming.set_area_size("library", 0, 150)  # not laid out: ignored
-        self.assertEqual(len(self.timeouts), 2)
-
-    def test_while_a_new_size_renders_the_picture_on_screen_stays(self):
-        self.paint_kitty()
-        self.resize(300, 150)
-        self.run_idle()
-        shown = self.library()
-        spawned = []
-        with mock.patch.object(theming, "_spawn", spawned.append):
-            self.resize(700, 150)
-        self.assertIs(self.library(), shown)
-        self.assertEqual(len(spawned), 1)
-        spawned[0]()
-        self.run_idle()
-        self.assertEqual(theme_size(self.library()["path"]), (768, 256))
-
-    def test_a_new_theme_waits_on_the_pngs_copy_or_on_nothing(self):
-        self.resize(300, 150)
-        spawned = []
-        with mock.patch.object(theming, "_spawn", spawned.append):
-            self.paint_kitty()
-        self.assertIsNone(self.library())  # nothing cached yet: its plain color
-        theme_images = theming.theme_images
-        png = self.kitty.image_path("library")
+        theming.set_background_picture(True, 50)
         dim = int(round(self.kitty.effective("library_image_dim") * 100))
-        theme_images.render(png, dim, 0, self.kitty.effective("library_bg"), self.cache)
-        with mock.patch.object(theming, "_spawn", spawned.append):
-            self.paint_kitty()
-        self.assertEqual(self.library()["path"],
-                         theme_images.processed_path(png, dim, 0,
-                                                     self.kitty.effective("library_bg"),
-                                                     self.cache))
-        self.assertEqual(self.library()["fit"], "stretch")
+        self.assertEqual(theming.library_scene().dim, theming.faded_dim(dim, 50))
 
-    def test_nothing_is_redrawn_for_themes_without_a_drawing(self):
+    def test_no_scene_without_a_drawing_a_picture_or_the_desktop(self):
+        self.assertIsNone(theming.library_scene())  # a built-in theme
         theming.paint("dark", {"library_image": "images/library.png"}, self.images)
-        self.run_idle()
-        before = self.library()
-        self.resize(300, 150)
-        self.assertIs(self.library(), before)
-        theming.apply_theme("dark")
-        self.resize(900, 150)
-        self.assertEqual(theming.current_paint().backgrounds, {})
-
-    def test_a_resize_during_big_picture_is_done_when_it_closes(self):
+        self.assertIsNone(theming.library_scene())  # the person's own picture
+        self.paint_kitty(library_image_blur=4)
+        self.assertIsNone(theming.library_scene())  # blurred: only the copy shows that
         self.paint_kitty()
-        self.run_idle()
+        theming.set_background_picture(False)
+        self.assertIsNone(theming.library_scene())
+        theming.set_background_picture(True)
         theming.set_suspended(True)
-        self.resize(300, 150)
-        self.run_idle()
-        self.assertEqual(self.library()["fit"], "cover")
+        self.assertIsNone(theming.library_scene())  # Big Picture paints its own
         theming.set_suspended(False)
-        self.run_idle()
-        self.assertEqual(self.library()["fit"], "stretch")
-        # Closing again with nothing left over draws nothing new.
+        self.assertIsNotNone(theming.library_scene())
+
+    def test_big_picture_coming_and_going_is_heard(self):
+        self.paint_kitty()
+        heard = []
+        theming.add_listener(lambda: heard.append(theming.library_scene()))
+        self.addCleanup(theming._listeners.clear)
         theming.set_suspended(True)
-        with mock.patch.object(theming, "_resized") as resized:
-            theming.set_suspended(False)
-        resized.assert_not_called()
+        theming.set_suspended(False)
+        self.assertIsNone(heard[0])
+        self.assertIsNotNone(heard[1])
 
 
 @needs_display
@@ -287,46 +222,6 @@ class BackgroundPictureSettingTests(_Case):
         theming.set_background_picture(False)
         self.assertEqual(heard[-1], {})
         self.assertEqual(self.css(), "")  # the desktop's provider stays empty meanwhile
-
-    def test_a_drawn_picture_fades_too_and_keeps_its_picture_meanwhile(self):
-        kitty = ready_themes.get("kitty")
-        theming._area_sizes["library"] = (256, 128)
-        theming.paint(kitty.base, kitty.values, kitty.folder)
-        self.run_idle()
-        drawn = theming.current_paint().backgrounds["library"]
-        self.assertEqual(drawn["fit"], "stretch")
-        spawned = []
-        with mock.patch.object(theming, "_spawn", spawned.append):
-            theming.set_background_picture(True, 40)
-        self.assertIs(theming.current_paint().backgrounds["library"], drawn)
-        spawned[0]()
-        self.run_idle()
-        self.assertNotEqual(theming.current_paint().backgrounds["library"]["path"], drawn["path"])
-
-
-def theme_size(path):
-    return GdkPixbuf.Pixbuf.get_file_info(str(path))[1:]
-
-
-@needs_display
-class AreaSizeProbeTests(WindowCase):
-    def test_the_library_reports_its_size(self):
-        with mock.patch.object(theming, "set_area_size") as reported:
-            self.win.set_default_size(900, 600)
-            self.win.present()
-            self.pump_until(lambda: reported.called)
-        self.assertTrue(reported.called)
-        area, width, height, scale = reported.call_args[0]
-        self.assertEqual(area, "library")
-        self.assertGreater(width, 0)
-        self.assertGreater(height, 0)
-        self.assertGreaterEqual(scale, 1)
-
-    def test_a_probe_asks_for_no_space_and_takes_no_clicks(self):
-        probe = theming.AreaSizeProbe("library")
-        self.assertEqual(probe.measure(Gtk.Orientation.HORIZONTAL, -1)[:2], (0, 0))
-        self.assertFalse(probe.get_can_target())
-        self.assertEqual(probe.scale(), 1)  # not in a window yet
 
 
 @needs_display

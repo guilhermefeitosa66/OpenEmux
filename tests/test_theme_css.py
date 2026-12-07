@@ -196,7 +196,6 @@ class BackgroundRuleTests(unittest.TestCase):
         for fit, size, repeat in (("cover", "cover", "no-repeat"),
                                   ("contain", "contain", "no-repeat"),
                                   ("tile", "auto", "repeat"),
-                                  ("stretch", "100% 100%", "no-repeat"),
                                   ("bogus", "cover", "no-repeat")):
             css = stylesheet({}, backgrounds={"library": {"uri": "file:///c/a.png", "fit": fit}})
             self.assertIn(
