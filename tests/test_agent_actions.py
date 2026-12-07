@@ -453,7 +453,7 @@ class ConsoleSettingsTests(_AgentCase):
         )
         self.option = mock.Mock(key="region", values=["auto", "ntsc"], default="auto")
         self.option.is_valid.side_effect = lambda value: value in ("auto", "ntsc")
-        self.patch(actions_module, "options_for_core", side_effect=lambda core: [self.option] if core else [])
+        self.patch(actions_module, "options_for_core", side_effect=lambda core, console: [self.option] if core else [])
         self.patch(self.win.core_catalog, "cores_for_console",
                    return_value=[SimpleNamespace(filename="snes9x_libretro.so", display_name="Snes9x")])
 
@@ -506,6 +506,13 @@ class ConsoleSettingsTests(_AgentCase):
         self.assertIn("no option", self.refused("set_core_option", console="SFC", key="turbo", value="on"))
         self.core_path.return_value = None
         self.assertIn("no option", self.refused("set_core_option", console="SFC", key="region", value="ntsc"))
+
+    def test_the_options_asked_for_are_the_consoles_own(self):
+        # Issue #1134: one core can serve two consoles with different options.
+        self.ok("get_console_settings", console="GB")
+        actions_module.options_for_core.assert_called_with("snes9x_libretro.so", "GB")
+        self.ok("set_core_option", console="GBC", key="region", value="ntsc")
+        actions_module.options_for_core.assert_called_with("snes9x_libretro.so", "GBC")
 
     def test_downloading_cores(self):
         sweep = self.patch(self.win, "_start_deferred_asset_download")

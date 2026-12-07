@@ -4502,6 +4502,41 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   human confirms the picture.
 - **Restore:** Put the option back to its first value, which removes it from the store.
 
+### RT-1530 — "Colors" appears under Game Boy with Gambatte, and nowhere else
+- **Area:** Shaders
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running (`make devbox-app`), "Game Boy" and "Game Boy Color"
+  both on their default core, Gambatte.
+- **Steps:**
+  1. Open "Settings" → "Cores" and look at the "Advanced" group.
+  2. Open the "Colors" row under "GB — Game Boy" and look at its choices.
+  3. In "Cores per Console", pick mGBA for "Game Boy" and look at "Advanced" again.
+- **Expected:** Step 1: "Advanced" has a "Colors" row for "GB — Game Boy" with "Off" selected, and
+  no "Colors" row for "GBC — Game Boy Color". Step 2: the choices are "Off", "Automatic",
+  "Game Boy Color" and "Super Game Boy", in the app's language. Step 3: the "Colors" row is gone
+  (issue #1134).
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_core_options.py`
+  (`GameBoyColorsTests`), `tests/test_preferences.py` (`TheGameBoyColorsRowTests`).
+- **Restore:** Put "Game Boy" back on its default core.
+
+### RT-1531 — A Game Boy game launches in color
+- **Area:** Shaders
+- **Mode:** MANUAL
+- **Preconditions:** Gambatte resolving for "Game Boy", with an original Game Boy game that has a
+  Game Boy Color palette (for example *Pokémon Red* or *The Legend of Zelda: Link's Awakening*).
+- **Steps:**
+  1. Open "Settings" → "Cores" → "Advanced" and set "Colors" under "GB — Game Boy" to
+     "Game Boy Color".
+  2. Launch the game, look at it, quit.
+  3. Read the newest `coreopts_gb_*.cfg` in `~/.openemux/runtime/`.
+  4. Set "Colors" back to "Off" and launch the game again.
+- **Expected:** Step 2: the game shows in color instead of green-gray. Step 3: the file has
+  `gambatte_gb_colorization = "GBC"`. Step 4: green-gray again, and no new `coreopts_gb_*.cfg`
+  is written for that launch (issue #1134).
+- **Check:** suite files `tests/test_core_options.py`, `tests/test_retroarch_launcher.py`; the
+  human confirms the picture.
+- **Restore:** "Colors" back to "Off" (step 4 does it).
+
 ### RT-227 — A shader pack can only write inside the shader folder
 - **Area:** Shaders
 - **Mode:** AUTO-SUITE
