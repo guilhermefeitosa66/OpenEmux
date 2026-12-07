@@ -16,7 +16,7 @@ Screenshots, the Accounts page, the System theme mode and the rewind fix are the
 
 macOS is a **beta**, tested by the community: the maintainer has no Mac. Two disk images, each with RetroArch inside:
 
-- **Apple Silicon** (M1 and later): `OpenEmux-1.27.0-macos-arm64.dmg`, macOS 14 Sonoma or newer.
+- **Apple Silicon** (M1 and later): `OpenEmux-1.27.0-macos-arm64.dmg`, macOS 15 Sequoia or newer.
 - **Intel**: `OpenEmux-1.27.0-macos-x86_64.dmg`, macOS 15 Sequoia or newer. Nobody has tested this one yet.
 
 The app is **not signed with an Apple Developer ID**. Drag OpenEmux to Applications, try to open it once, then go to **System Settings → Privacy & Security** and click **Open Anyway**. If games do not start, look there for a message about RetroArch too.
