@@ -1625,6 +1625,15 @@ class CoverFilesTests(WindowCase):
         self.assertEqual(done, [True])
         self.assertIn(self.said("toast.cover.removed", name=rom["name"]), self.toasts)
 
+    def test_an_arcade_cover_removed_is_said_under_its_title(self):
+        # Issue 1142: the set's title, as the card shows it, never "sf2".
+        base = self.rom()
+        rom = dict(base, console="ARCADE", name="sf2", path=str(Path(base["path"]).with_name("sf2.zip")))
+        self._write_cover(rom)
+        self.win._remove_cover_for_rom(rom)
+        title = "Street Fighter II: The World Warrior (World 910522)"
+        self.assertIn(self.said("toast.cover.removed", name=title), self.toasts)
+
     def test_removing_a_label_says_label_rather_than_cover(self):
         rom = self.rom()
         self._write_cover(rom, LABEL_ART)

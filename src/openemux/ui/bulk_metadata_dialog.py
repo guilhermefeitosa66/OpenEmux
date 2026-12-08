@@ -31,6 +31,7 @@ from openemux.core.bulk_metadata import (
 )
 from openemux.core.filename_pattern import ERROR_UNKNOWN, PatternError, compile_pattern
 from openemux.core.game_metadata import (
+    display_title,
     BULK_FIELDS,
     FIELD_GROUPS,
     GROUP_GAME,
@@ -248,7 +249,7 @@ class BulkMetadataDialog(Adw.Dialog):
         self.game_list.add_css_class("boxed-list")
         self.game_list.set_selection_mode(Gtk.SelectionMode.NONE)
         for rom in self.roms:
-            row = Adw.ActionRow(title=display_text(rom.get("name", "")))
+            row = Adw.ActionRow(title=display_text(display_title(rom, self.store)))
             row.set_use_markup(False)
             row.set_subtitle_lines(3)
             self.game_list.append(row)

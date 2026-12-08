@@ -793,7 +793,10 @@ def lookup_game_metadata(
     ``"name"`` for whichever answered, None when neither did; ``status`` is
     the last request's ``STATUS_*``.
     """
-    attempts = (("checksum", True), ("name", False)) if rom_path else (("name", False),)
+    # An arcade set is asked for by its file name alone (fetch_game sends no
+    # checksum for one), so a second, identical try would only spend quota.
+    by_checksum_first = rom_path and not is_arcade(resolve_system_id(console))
+    attempts = (("checksum", True), ("name", False)) if by_checksum_first else (("name", False),)
     status = STATUS_NOT_FOUND
     for by, by_checksum in attempts:
         payload, status = fetch_game(

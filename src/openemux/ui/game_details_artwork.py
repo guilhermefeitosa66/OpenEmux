@@ -26,6 +26,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk
 from openemux.core import artwork_sources, cartridge_colors, cartridge_render, cover_cache
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art
+from openemux.core.game_metadata import default_name
 from openemux.ui.image_files import set_picture_file
 from openemux.ui.card_layout import cover_size_for_console
 from openemux.ui.grid import FixedSizePicture
@@ -202,7 +203,7 @@ class GameDetailsArtwork:
         art_dir, _art_type = SLOTS[slot]
         state = artwork_sources.describe(self._roms_dir(), self.rom["console"], self.rom["name"], art_dir)
         if state is None or state.source != artwork_sources.SOURCE_SYNCED:
-            self.toast(self.t("artwork.toast.reset_not_found", name=self.rom.get("name", "")))
+            self.toast(self.t("artwork.toast.reset_not_found", name=default_name(self.rom)))
 
     # ----- the cover ----------------------------------------------------------
     def _build_cover_group(self):
@@ -213,7 +214,7 @@ class GameDetailsArtwork:
         self.cover_picture.add_css_class("rom-cover")
         self.cover_picture.update_property(
             [Gtk.AccessibleProperty.LABEL],
-            [self.t("details.artwork.cover_a11y", name=self.rom.get("name", ""))],
+            [self.t("details.artwork.cover_a11y", name=default_name(self.rom))],
         )
         return self._slot_group("cover", "details.artwork.cover", self.cover_picture, size)
 

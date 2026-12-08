@@ -237,6 +237,23 @@ class LookupTests(unittest.TestCase):
         self.assertEqual(len(urls), 2)
         self.assertTrue(fields)
 
+    def test_an_unknown_arcade_set_is_asked_for_once(self):
+        # Issue 1142: both tries would send the same name; one is enough.
+        urls = []
+
+        def opener(url, timeout=None):
+            urls.append(url)
+            raise urllib.error.HTTPError(url, 404, "Not found", {}, None)
+
+        with TemporaryDirectory() as tmp:
+            rom = Path(tmp) / "unknownset.zip"
+            rom.write_bytes(b"not read")
+            _fields, by, _status = lookup_game_metadata(
+                creds(), "ARCADE", "unknownset", rom_path=str(rom), opener=opener
+            )
+        self.assertIsNone(by)
+        self.assertEqual(len(urls), 1)
+
     def test_neither_finds_it(self):
         def opener(url, timeout=None):
             raise urllib.error.HTTPError(url, 404, "Not found", {}, None)
