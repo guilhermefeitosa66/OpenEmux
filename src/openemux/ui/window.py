@@ -107,6 +107,7 @@ from openemux.ui.library_pages import LibraryPages, is_mixed_scope
 from openemux.ui.retranslate import RetranslateRegistry
 from openemux.ui.save_history_ui import SaveHistoryActions
 from openemux.ui.scene_background import SceneBackground
+from openemux.ui.smart_playlists import SmartPlaylists
 from openemux.ui.theme_crossfade import ThemeCrossfade
 from openemux.ui.console_icons import console_icon
 from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
@@ -207,9 +208,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.roms_path = self.config_manager.get_roms_path()
         self.scanner = RomScanner(self.roms_path)
         self.playlist_manager = PlaylistManager(self.config_manager, self.scanner)
+        # Smart playlists (issue 1170): their games come from the library, so
+        # the window resolves them for the manager.
+        self.smart_playlists = SmartPlaylists(self)
         self.collection_manager = CollectionManager(
             self.config_manager.get_playlists_dir() / "collections",
             entries_loader=self.playlist_manager.entries_for_paths,
+            smart_resolver=self._resolve_smart_playlist,
         )
         self.current_console = None
         # Every content-stack page, its grid and its load state: one owner
@@ -2958,6 +2963,12 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         scope = collection_scope(slug)
         if self.pages.has(scope):
             self.pages.ensure_collection_loaded(slug)
+        # A smart playlist may have an "In playlist" rule (issue 1170).
+        self.smart_playlists.refresh()
+
+    def _resolve_smart_playlist(self, slug, definition):
+        """The games of a smart playlist now: the collection manager's resolver."""
+        return self.smart_playlists.resolve(slug, definition)
 
     def _maybe_show_bootstrap_warning(self):
         state = self.config_manager.get_bootstrap_state()
@@ -3316,6 +3327,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.collection_manager = CollectionManager(
             self.config_manager.get_playlists_dir() / "collections",
             entries_loader=self.playlist_manager.entries_for_paths,
+            smart_resolver=self._resolve_smart_playlist,
         )
         self._offer_covers_after_scan = True
         self._rescan_all_consoles(show_toast=False)
@@ -3776,6 +3788,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.achievements.on_game_ended(rom)
         # Restore is possible again now that nothing runs (issue 1168).
         self.on_save_history_changed(rom)
+        # Play counts, play time and last played feed smart playlists (issue 1170).
+        self.smart_playlists.refresh()
         # Big Picture's chips count states and plays, and Recent lists them.
         self._notify_big_picture_library()
 
@@ -3911,6 +3925,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # The first star puts the row in the sidebar, the last one takes it
         # out -- unless the user is standing on the page (issue #382).
         self.sidebar.sync_favorites_row()
+        # A smart playlist may ask for favorites (issue 1170).
+        self.smart_playlists.refresh()
         self._notify_big_picture_library()
 
     def _choose_cover_for_rom(self, rom, on_done=None, kind=COVER_ART):

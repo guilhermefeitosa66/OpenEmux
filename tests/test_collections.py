@@ -139,7 +139,7 @@ class AnIndexThatCannotBeTrustedTests(unittest.TestCase):
             )
 
             self.assertEqual(
-                manager.list_collections(), [{"slug": "rpgs", "name": "RPGs"}]
+                manager.list_collections(), [{"slug": "rpgs", "name": "RPGs", "kind": "list"}]
             )
 
 
@@ -193,6 +193,131 @@ class NamesThatCollideTests(unittest.TestCase):
             manager.add(slug, ["/g/SFC/a.sfc"])
             manager.repath_rom("/g/SFC/b.sfc", "/g/SFC/c.sfc")
             self.assertEqual(manager.paths(slug), ["/g/SFC/a.sfc"])
+
+
+class SmartPlaylistTests(unittest.TestCase):
+    """Smart playlists (issue 1170): rules instead of a list."""
+
+    RULES = {"match": "all", "rules": [{"field": "favorite", "op": "yes"}]}
+
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name) / "collections"
+        self.resolved = []
+
+        def resolver(slug, definition):
+            self.resolved.append((slug, definition))
+            return [{"path": "/g/SFC/a.sfc"}, {"path": "/g/FC/b.nes"}]
+
+        self.manager = CollectionManager(self.dir, entries_loader=lambda paths: paths, smart_resolver=resolver)
+
+    def test_create_smart_writes_rules_and_marks_the_index(self):
+        slug = self.manager.create_smart("Favs", self.RULES)
+        self.assertTrue(self.manager.is_smart(slug))
+        self.assertEqual(self.manager.list_collections(), [{"slug": slug, "name": "Favs", "kind": "smart"}])
+        self.assertIn("kind: smart", (self.dir / "collections.yaml").read_text())
+        self.assertTrue((self.dir / f"{slug}.rules.yaml").exists())
+        self.assertFalse((self.dir / f"{slug}.list").exists())
+        self.assertEqual(self.manager.rules(slug), self.RULES)
+        self.assertEqual(self.manager.list_slugs("smart"), [slug])
+        self.assertEqual(self.manager.list_slugs("list"), [])
+
+    def test_its_games_come_from_the_resolver(self):
+        slug = self.manager.create_smart("Favs", self.RULES)
+        self.assertEqual(self.manager.paths(slug), ["/g/SFC/a.sfc", "/g/FC/b.nes"])
+        self.assertEqual(self.manager.load_entries(slug), [{"path": "/g/SFC/a.sfc"}, {"path": "/g/FC/b.nes"}])
+        self.assertTrue(self.manager.contains(slug, "/g/FC/b.nes"))
+        self.assertEqual(self.resolved[0], (slug, self.RULES))
+
+    def test_without_a_resolver_it_is_empty(self):
+        manager = CollectionManager(self.dir)
+        slug = manager.create_smart("Favs", self.RULES)
+        self.assertEqual(manager.paths(slug), [])
+
+    def test_nothing_is_added_or_removed_by_hand(self):
+        slug = self.manager.create_smart("Favs", self.RULES)
+        self.assertEqual(self.manager.add(slug, ["/g/x.sfc"]), 0)
+        self.assertEqual(self.manager.remove(slug, ["/g/SFC/a.sfc"]), 0)
+        self.assertFalse((self.dir / f"{slug}.list").exists())
+
+    def test_renames_and_deletes_of_roms_leave_it_alone(self):
+        smart_slug = self.manager.create_smart("Favs", self.RULES)
+        list_slug = self.manager.create("Mine")
+        self.manager.add(list_slug, ["/g/SFC/a.sfc"])
+        self.manager.repath_rom("/g/SFC/a.sfc", "/g/SFC/z.sfc")
+        self.manager.forget_rom("/g/FC/b.nes")
+        self.assertEqual(self.manager.paths(list_slug), ["/g/SFC/z.sfc"])
+        self.assertFalse((self.dir / f"{smart_slug}.list").exists())
+        self.assertEqual(self.resolved, [])
+
+    def test_set_rules_and_refusals(self):
+        slug = self.manager.create_smart("Favs", self.RULES)
+        other = {"match": "any", "rules": [{"field": "play_count", "op": "is", "value": 0}], "limit": {"count": 5, "by": "random"}}
+        self.manager.set_rules(slug, other)
+        self.assertEqual(self.manager.rules(slug), other)
+        hand_made = self.manager.create("Mine")
+        self.assertIsNone(self.manager.rules(hand_made))
+        self.assertFalse(self.manager.is_smart("nope"))
+        with self.assertRaises(ValueError):
+            self.manager.set_rules(hand_made, other)
+        with self.assertRaises(ValueError):
+            self.manager.convert_to_list(hand_made)
+        with self.assertRaises(ValueError):
+            self.manager.create_smart("mine", other)
+
+    def test_convert_to_list_keeps_todays_games(self):
+        slug = self.manager.create_smart("Favs", self.RULES)
+        self.assertEqual(self.manager.convert_to_list(slug), 2)
+        self.assertFalse(self.manager.is_smart(slug))
+        self.assertFalse((self.dir / f"{slug}.rules.yaml").exists())
+        self.assertEqual(self.manager.paths(slug), ["/g/SFC/a.sfc", "/g/FC/b.nes"])
+        self.assertEqual(self.manager.list_collections()[0]["kind"], "list")
+
+    def test_convert_when_the_rules_file_is_already_gone(self):
+        slug = self.manager.create_smart("Favs", self.RULES)
+        (self.dir / f"{slug}.rules.yaml").unlink()
+        self.assertTrue(self.manager.is_smart(slug))  # the index still says so
+        self.assertEqual(self.manager.rules(slug), {"match": "all", "rules": []})
+        self.assertEqual(self.manager.convert_to_list(slug), 2)
+
+    def test_delete_removes_the_rules_file(self):
+        slug = self.manager.create_smart("Favs", self.RULES)
+        self.manager.delete(slug)
+        self.assertFalse((self.dir / f"{slug}.rules.yaml").exists())
+        self.assertEqual(self.manager.list_collections(), [])
+
+    def test_a_broken_rules_file_is_set_aside_and_the_playlist_stays_smart(self):
+        slug = self.manager.create_smart("Favs", self.RULES)
+        rules_file = self.dir / f"{slug}.rules.yaml"
+        for broken in ("- just\n- a list\n", "{unclosed: [\n"):
+            rules_file.write_text(broken)
+            with self.assertLogs("openemux.core.state_recovery", "WARNING"):
+                self.assertEqual(self.manager.rules(slug), {"match": "all", "rules": []})
+            self.assertTrue(self.manager.is_smart(slug))
+            self.assertTrue(list(self.dir.glob(f"{slug}.rules.yaml.broken-*")))
+
+    def test_an_older_version_dropping_the_kind_does_not_lose_it(self):
+        slug = self.manager.create_smart("Favs", self.RULES)
+        # An older OpenEmux rewrites the index with slug and name only.
+        (self.dir / "collections.yaml").write_text(f"version: 1\ncollections:\n- slug: {slug}\n  name: Favs\n")
+        self.assertTrue(self.manager.is_smart(slug))
+        self.assertEqual(self.manager.list_collections()[0]["kind"], "smart")
+        self.assertEqual(self.manager.rules(slug), self.RULES)
+
+    def test_a_lost_index_rebuilds_smart_playlists_from_their_rules(self):
+        smart_slug = self.manager.create_smart("Best Favs", self.RULES)
+        list_slug = self.manager.create("Mine")
+        (self.dir / "collections.yaml").unlink()
+        listed = {c["slug"]: c["kind"] for c in self.manager.list_collections()}
+        self.assertEqual(listed, {smart_slug: "smart", list_slug: "list"})
+        self.assertEqual(self.manager.get_name(smart_slug), "Best Favs")
+
+    def test_a_rules_file_with_no_slug_is_not_rebuilt_into_a_playlist(self):
+        self.manager.create("Mine")
+        (self.dir / ".rules.yaml").write_text("match: all\nrules: []\n")
+        (self.dir / "collections.yaml").unlink()
+        self.assertEqual([c["slug"] for c in self.manager.list_collections()], ["mine"])
 
 
 if __name__ == "__main__":
