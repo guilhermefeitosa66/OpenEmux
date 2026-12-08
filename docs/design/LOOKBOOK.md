@@ -46,6 +46,31 @@ The common needs, per surface. Each name links to its entry.
 
 When the table and a page disagree, the page has the detail.
 
+## Across surfaces
+
+The same component on each surface. The HTML lookbook (`make lookbook`) builds its "Components across surfaces" page from this table, with each entry's first picture side by side; a component one surface does not have says so in its cell.
+
+| Component | Desktop | Big Picture | Android |
+|---|---|---|---|
+| Navigation | [Split view and console sidebar](desktop.md#split-view-and-console-sidebar) | [Rail](big-picture.md#rail) | [Main tabs (bottom bar)](android.md#main-tabs-bottom-bar) |
+| Library home | [Main window](desktop.md#main-window) | [Shelf and shelf card](big-picture.md#shelf-and-shelf-card) | [Shelf](android.md#shelf) |
+| Games of a console | [Cartridge Grid](desktop.md#cartridge-grid) | [Games page](big-picture.md#games-page) | [Games page](android.md#games-page) |
+| List view | [Table](desktop.md#table) | [Games page](big-picture.md#games-page) | [Games page](android.md#games-page) |
+| Game details | [Game details dialog](desktop.md#game-details-dialog) | [Game details](big-picture.md#game-details) | [Game details](android.md#game-details) |
+| Search | [Search bar](desktop.md#search-bar) | [On-screen keyboard](big-picture.md#on-screen-keyboard) | [Search](android.md#search) |
+| Selection | [Selection bar](desktop.md#selection-bar) | [Games page](big-picture.md#games-page) | [Selection mode](android.md#selection-mode) |
+| Toast | [Toasts](desktop.md#toasts) | [Toast](big-picture.md#toast) | [Toasts and pills](android.md#toasts-and-pills) |
+| Task progress | [Banners](desktop.md#banners) | [Task banner](big-picture.md#task-banner) | [Banners and pills on the shelf](android.md#banners-and-pills-on-the-shelf) |
+| Destructive confirmation | [Alert dialogs](desktop.md#alert-dialogs) | [Confirmation dialog](big-picture.md#confirmation-dialog) | [OeConfirmDialog](android.md#oeconfirmdialog) |
+| Empty state | [Empty states](desktop.md#empty-states) | [Empty state](big-picture.md#empty-state) | [Empty, loading and error states](android.md#empty-loading-and-error-states) |
+| Settings | [Preferences dialog](desktop.md#preferences-dialog) | [Settings](big-picture.md#settings) | [Settings](android.md#settings) |
+| Input settings | [Preferences dialog](desktop.md#preferences-dialog) | [Input settings](big-picture.md#input-settings) | [Settings](android.md#settings) |
+| Import | [Import flow](desktop.md#import-flow) | [Import page](big-picture.md#import-page) | [Import](android.md#import) |
+| Share nearby | [Share Nearby](desktop.md#share-nearby) | not shown there | [Share nearby](android.md#share-nearby) |
+| Hint bar | [Tip bar and key hints](desktop.md#tip-bar-and-key-hints) | [Hint bar](big-picture.md#hint-bar) | [Hint bar](android.md#hint-bar) |
+| Buttons | [Header bars](desktop.md#header-bars) | [Buttons](big-picture.md#buttons) | [PrimaryButton](android.md#primarybutton) |
+| Text field | [Search bar](desktop.md#search-bar) | [Text entry](big-picture.md#text-entry) | [OeTextField](android.md#oetextfield) |
+
 ## Writing an entry
 
 Every component or pattern entry has the same shape, so a reader (or an agent) finds the same things in the same place:
@@ -61,13 +86,31 @@ Every component or pattern entry has the same shape, so a reader (or an agent) f
 
 A gap also goes in [gaps.md](gaps.md) under its page, with the next free ID.
 
+The picture is **generated, not taken by hand**: a new desktop or Big Picture component gets a scene in `tools/lookbook_scenes.py` (its slug is the image path, `desktop/<slug>`), a new Android component a preview test in `openemux-android` (`src/lookbook/`, built with `-Plookbook`). Then `make lookbook-shots ONLY='desktop/<slug>'` or `make lookbook-android` writes the image, its light variant and its other states, and the entry links the base image. A hand capture is the exception, for a state no gallery can reach; `gallery.json` marks it `capture` and the entry says why.
+
+## Browsing it
+
+`make lookbook` builds the HTML lookbook into `build/lookbook/` (not committed; it is rebuilt from these pages and the images in seconds) and `xdg-open build/lookbook/index.html` opens it, offline. It has every page of this folder with a sidebar and a search box, every image with its variants (state, light and dark, ready-made themes, phone layouts) and a light/dark switch for all of them, the color tokens drawn as swatches, the spacing, radius and type scales drawn to size, the gaps marked, and a [Components across surfaces](#across-surfaces) page with the desktop, Big Picture and Android versions side by side. The Markdown stays the source: edit the pages here, never the HTML.
+
 ## Screenshots
 
-- **Fictional content only**: the demo library (`tools/demo_library.py --configure`), never a real library, no accounts signed in.
-- **English locale, dark theme**, unless the entry is about the light theme or a locale.
-- **Desktop and Big Picture in your own devbox** (`make devbox-up`, `make devbox-shot`), never on your screen; **Android in an emulator** (the pipeline's `emulator-lock.sh` for agents).
-- **TrueColor, lossless**: WebP lossless (`cwebp -lossless`), never PNG8 or a reduced palette. Desktop at 1x and at most 1280 px wide; Big Picture at 1280 × 720; Android phone portrait at 540 px wide.
+The images under `img/` come from three generators, recorded per file in `img/gallery.json`:
+
+| Generator | Images | Command | Where it runs |
+|---|---|---|---|
+| `gallery` | `desktop/`, `big-picture/`, `foundations/`, `patterns/` | `make lookbook-shots` (`ONLY='<glob>'` for some) | Your own devbox: the real `OpenEmuxWindow` over a throwaway home with the demo library, put in each state by `tools/lookbook_scenes.py` |
+| `compose` | `android/` components | `make lookbook-android` | The JVM (Robolectric + Roborazzi in `../openemux-android`), no emulator |
+| `capture` | full Android screens that need the app's data, states that need a running game or a second device | by hand, as below | An emulator or the devbox |
+
+- **Fictional content only**: the demo library (`tools/demo_library.py`), never a real library, no accounts signed in.
+- **English locale.** The base image `<slug>.webp` is the dark theme; `<slug>.light.webp` the light one; other variants are `<slug>.<variant>.webp` (a ready-made theme such as `nord`, a state such as `hover`, a layout such as `landscape`). The HTML lookbook groups them under the base image.
+- **TrueColor, lossless**: WebP lossless, never PNG8 or a reduced palette. Desktop at 1x and 1280 × 800; Big Picture at 1280 × 720; Android phone portrait at 1080 px wide or the component's own size.
 - **The window itself**: no fake title bar, frame or device chrome added around a capture.
-- Files go in `docs/design/img/<surface>/<slug>.webp`, named after what they show.
+- **Reproducible only where they are generated**: fonts differ between machines, so desktop images come from the devbox and Android ones from Robolectric's renderer, never from a desktop session.
+- **A hand capture** (`capture`): desktop in your own devbox (`make devbox-shot`), never on your screen; Android in an emulator (the pipeline's `emulator-lock.sh` for agents); then add the file to `gallery.json` with `"generator": "capture"` and the reason.
+
+### Visual regression
+
+Every image is committed, so a pull request that changes a component shows the image diff on GitHub once its author reruns the gallery. `make lookbook-check` renders every scene into a temporary folder and lists the images that differ from the committed ones (beyond antialiasing); the [UX review](UX_REVIEW.md) starts from that list.
 
 Some entries have no screenshot because the state needs something a capture environment does not have (a running game, a second device on the network); the entry says so.
