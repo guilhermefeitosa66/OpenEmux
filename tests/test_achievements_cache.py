@@ -293,6 +293,23 @@ class DumpCheckCacheTests(unittest.TestCase):
         again.clear_progress()
         self.assertEqual(again.versions(10), (rows, 5))
 
+    def test_facts_are_kept_and_survive_a_reload(self):
+        # Issue 1217: the game summary the game info lookup reads.
+        self.assertIsNone(self.cache.facts(10))
+        facts = {"developer": "Sonic Team", "genre": "Platformer"}
+        self.cache.set_facts(10, facts, now=7)
+        self.assertEqual(self.cache.facts(10), (facts, 7))
+        self.cache.save()
+        again = AchievementsCache(self.file)
+        self.assertEqual(again.facts(10), (facts, 7))
+        again.clear_progress()
+        self.assertEqual(again.facts(10), (facts, 7))
+        # Odd entries read as what can be read.
+        again._facts["2"] = {"facts": {"developer": 3, "genre": "Puzzle"}, "fetched_at": "x"}
+        again._facts["3"] = {"facts": "junk"}
+        self.assertEqual(again.facts(2), ({"genre": "Puzzle"}, 0))
+        self.assertEqual(again.facts(3), ({}, 0))
+
     def test_odd_entries_read_as_empty(self):
         self.cache._versions["1"] = {"rows": ["junk", {"md5": "aa"}], "fetched_at": "x"}
         self.cache._times["1"] = {"times": "junk"}

@@ -24,8 +24,10 @@ if HAVE_DISPLAY:
 
 #: ScreenScraper the only game info source on (issue 1217), as before there
 #: were sources; the offline database has tests of its own.
-SS_ONLY = [{"id": "screenscraper", "enabled": True}, {"id": "libretro", "enabled": False}]
-NO_SOURCE = [{"id": "screenscraper", "enabled": False}, {"id": "libretro", "enabled": False}]
+SS_ONLY = [{"id": "screenscraper", "enabled": True}, {"id": "libretro", "enabled": False},
+           {"id": "retroachievements", "enabled": False}]
+NO_SOURCE = [{"id": "screenscraper", "enabled": False}, {"id": "libretro", "enabled": False},
+             {"id": "retroachievements", "enabled": False}]
 ON = {"providers": [{"id": "screenscraper", "enabled": True}], "metadata_sources": SS_ONLY,
       "screenscraper_devid": "dev", "screenscraper_devpassword": "pw"}
 
@@ -1037,7 +1039,8 @@ class TheLookupTests(_DetailsCase):
         with tempfile.TemporaryDirectory() as tmp:
             facts = Path(tmp) / "game_facts.tsv"
             facts.write_text(f"{self.rom['console']}\t{crc}\tHome\tBrew\tPuzzle\t\t2020\t\t1\n", encoding="utf-8")
-            offline = [{"id": "libretro", "enabled": True}, {"id": "screenscraper", "enabled": False}]
+            offline = [{"id": "libretro", "enabled": True}, {"id": "screenscraper", "enabled": False},
+                       {"id": "retroachievements", "enabled": False}]
             with self.settings({"metadata_sources": offline}), mock.patch.dict(
                 metadata_sources._instances, {"libretro": LibretroSource(facts)}
             ), mock.patch("openemux.core.screenscraper.lookup_game") as online:
@@ -1051,6 +1054,43 @@ class TheLookupTests(_DetailsCase):
         self.assertEqual(
             dialog.title_group.get_description(),
             self.said("metadata.lookup.source.found", source=self.said("metadata.source.libretro")),
+        )
+
+    def test_a_field_a_source_filled_says_which_in_its_tooltip(self):
+        # Issue 1217: "Genre: Puzzle · from the offline database".
+        path = self.rom["path"]
+        self.store.merge_lookup(
+            path, {"genre": "Puzzle", "developer": "Home"},
+            lookup={"sources": {"libretro": {"status": "found"}},
+                    "fields": {"genre": "libretro", "developer": "libretro"}},
+        )
+        fields = self.store.get(path)
+        fields["publisher"] = "Mine"
+        self.store.set_fields(path, fields)
+        self.store.mark_sources(path, {"genre": "libretro", "developer": "es-de"})
+        dialog = self.dialog(lookup_runner=inline)
+        tip = self.said(
+            "metadata.field.from_source", field=self.said("metadata.field.genre"), value="Puzzle",
+            source=self.said("metadata.from.libretro"),
+        )
+        self.assertEqual(dialog.rows["genre"].get_tooltip_text(), tip)
+        # Typed by the user, empty, or from a source this version has no name for: none.
+        self.assertIsNone(dialog.rows["publisher"].get_tooltip_text())
+        self.assertIsNone(dialog.rows["series"].get_tooltip_text())
+        self.assertIsNone(dialog.rows["developer"].get_tooltip_text())
+        self.assertIsNone(dialog.rows["title"].get_tooltip_text())
+        # Changed in the form, it is the user's.
+        dialog.rows["genre"].set_text("Puzzle game")
+        self.assertIsNone(dialog.rows["genre"].get_tooltip_text())
+        # A lookup's value, not saved yet, already says where it came from.
+        with self.settings(ON):
+            with self.answer({"region": "USA"}):
+                dialog.start_lookup()
+                self.pump()
+        self.assertEqual(
+            dialog.rows["region"].get_tooltip_text(),
+            self.said("metadata.field.from_source", field=self.said("metadata.field.region"), value="USA",
+                      source=self.said("metadata.from.screenscraper")),
         )
 
     def test_a_source_value_is_updated_without_asking(self):

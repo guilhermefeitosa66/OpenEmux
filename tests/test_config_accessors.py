@@ -695,10 +695,11 @@ class GameMetadataSettingsTests(_ConfigCase):
 class MetadataSourcesTests(_ConfigCase):
     """Issue 1217: the game info sources, in order, each with a switch."""
 
-    def test_a_new_config_has_both_on_screenscraper_first(self):
+    def test_a_new_config_has_every_source_on_screenscraper_first(self):
         self.assertEqual(
             self.config.get_metadata_sources(),
-            [{"id": "screenscraper", "enabled": True}, {"id": "libretro", "enabled": True}],
+            [{"id": "screenscraper", "enabled": True}, {"id": "libretro", "enabled": True},
+             {"id": "retroachievements", "enabled": True}],
         )
         self.assertEqual(self.config.get_cover_sync_settings()["metadata_sources"], self.config.get_metadata_sources())
 
@@ -711,7 +712,7 @@ class MetadataSourcesTests(_ConfigCase):
 
     def test_set_keeps_the_order_and_survives_a_reload(self):
         saved = self.config.set_metadata_sources([{"id": "libretro", "enabled": True}])
-        self.assertEqual([entry["id"] for entry in saved], ["libretro", "screenscraper"])
+        self.assertEqual([entry["id"] for entry in saved], ["libretro", "screenscraper", "retroachievements"])
         reloaded = ConfigManager(self.tmp / "config.yaml")
         self.assertEqual(reloaded.get_metadata_sources(), saved)
         # The artwork switch no longer decides once the list is stored.
@@ -723,6 +724,6 @@ class MetadataSourcesTests(_ConfigCase):
 
     def test_a_broken_metadata_section_is_replaced(self):
         self.config.config["metadata"] = "junk"
-        self.assertEqual(len(self.config.get_metadata_sources()), 2)
+        self.assertEqual(len(self.config.get_metadata_sources()), 3)
         self.config.set_metadata_sources([])
         self.assertIsInstance(self.config.config["metadata"], dict)

@@ -3,7 +3,9 @@
 Issue 1172 adds two public calls for one game at a time: the versions
 RetroAchievements supports (``API_GetGameHashes``), so the details can say
 why a file has no achievements, and the median times to beat, complete and
-master (``API_GetGameProgression``).
+master (``API_GetGameProgression``). Issue 1217 adds a game's summary
+(``API_GetGame``): developer, publisher, genre and release date, for the
+game info lookup.
 
 RetroAchievements documents its Web API (``/API/API_*.php``) for apps and
 front-ends, and sends emulators to rcheevos: so the library reads the user's
@@ -167,6 +169,24 @@ class WebApi:
                 }
             )
         return versions
+
+    def game_facts(self, game_id):
+        """A game's developer, publisher, genre and release date (issue 1217):
+        ``{"developer", "publisher", "genre", "released", "granularity"}``,
+        each ``""`` where RetroAchievements has none."""
+        payload = self.call("GetGame", i=int(game_id))
+        if not isinstance(payload, dict):
+            raise WebApiError("Unexpected answer")
+        return {
+            key: str(payload.get(field) or "").strip()
+            for key, field in (
+                ("developer", "Developer"),
+                ("publisher", "Publisher"),
+                ("genre", "Genre"),
+                ("released", "Released"),
+                ("granularity", "ReleasedAtGranularity"),
+            )
+        }
 
     def game_progression(self, game_id):
         """A game's median times, in seconds, or None where RA has none
