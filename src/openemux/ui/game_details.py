@@ -543,6 +543,16 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.favorite_button.add_css_class("pill")
         self.favorite_button.connect("clicked", self._on_favorite)
         buttons.append(self.favorite_button)
+        # Playing together from here as on Android (issue 1258): the context
+        # menu's Host and Join, on the games the context menu offers them.
+        self.play_together_button = Gtk.Button(
+            child=Adw.ButtonContent(
+                label=self.t("netplay.menu.play_together"), icon_name="system-users-symbolic"
+            )
+        )
+        self.play_together_button.add_css_class("pill")
+        self.play_together_button.connect("clicked", self._on_play_together)
+        buttons.append(self.play_together_button)
         facts.append(buttons)
         row.append(facts)
         self.refresh_hero()
@@ -573,6 +583,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self._sync_status_label(values.get("status", ""))
         self.played_label.set_label(self.win.play_caption(rom) or self.t("details.never_played"))
         self._sync_favorite()
+        self.play_together_button.set_visible(self.win.can_play_together(rom))
 
     def _sync_status_label(self, status):
         self.status_label.set_visible(bool(status))
@@ -611,6 +622,17 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
 
     def _on_play(self, _button):
         self.leave(lambda: self.win.on_launch_game(self.rom))
+
+    def play_together_entries(self):
+        """The context menu's two entries; each closes the dialog first, like Play."""
+        t = self.t
+        return [
+            (t("netplay.menu.host"), lambda: self.leave(lambda: self.win.play_together(self.rom)), None),
+            (t("netplay.menu.join_game"), lambda: self.leave(lambda: self.win.join_game(self.rom)), None),
+        ]
+
+    def _on_play_together(self, button):
+        show_menu(button, self.play_together_entries())
 
     def _on_favorite(self, _button):
         self.win._toggle_favorite_from_ui(self.rom)

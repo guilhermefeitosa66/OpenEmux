@@ -1274,6 +1274,12 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     border: 1px solid {p['border']};
     padding: {s('row_padding')}px;
 }}
+.big-picture .bp-netplay-field {{
+    padding: {s('row_padding')}px {s('gap') * 2}px;
+}}
+.big-picture .bp-netplay-notice {{
+    color: {p['danger']};
+}}
 .big-picture progressbar trough,
 .big-picture progressbar progress {{
     min-height: {max(4, s('gap') // 3)}px;

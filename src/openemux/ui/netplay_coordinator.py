@@ -107,6 +107,26 @@ class NetplayCoordinator:
             return True
         return False
 
+    def _big_picture_shell(self):
+        """The Big Picture shell while the mode is on, else ``None`` (issue 1258)."""
+        if not getattr(self.win, "big_picture", False):
+            return None
+        return getattr(self.win, "big_picture_shell", None)
+
+    def _host_view(self, *args, **kwargs):
+        """The host's dialog, or its page in Big Picture, where a pad cannot use a dialog."""
+        shell = self._big_picture_shell()
+        if shell is not None:
+            return shell.netplay_host_page(*args, **kwargs)
+        return netplay_dialogs.HostDialog(*args, **kwargs)
+
+    def _join_view(self, *args, **kwargs):
+        """The joiner's dialog, or its page in Big Picture: the pad types on the keyboard there."""
+        shell = self._big_picture_shell()
+        if shell is not None:
+            return shell.netplay_join_page(*args, **kwargs)
+        return netplay_dialogs.JoinDialog(*args, **kwargs)
+
     def _error(self, body):
         return netplay_dialogs.alert(self.win, self.t, self.t("netplay.error.heading"), body)
 
@@ -188,7 +208,7 @@ class NetplayCoordinator:
             return GLib.SOURCE_REMOVE
         self.server = server
         self.hosting = {"rom": rom, "filename": filename, "code": code, "offer": offer}
-        self.host_dialog = netplay_dialogs.HostDialog(
+        self.host_dialog = self._host_view(
             self.t, title, get_system_display_name(console), self._addresses(), code,
             on_cancel=self._host_closed,
         )
@@ -294,7 +314,7 @@ class NetplayCoordinator:
         if not self.can_play_together(rom) or self.busy():
             return False
         self._join_rom = rom
-        self.join_dialog = netplay_dialogs.JoinDialog(
+        self.join_dialog = self._join_view(
             self.t, self._join, on_cancel=self._join_closed,
             address=self.win.config_manager.get_netplay_last_address(),
             game=self._title(rom), console=get_system_display_name(resolve_system_id(rom["console"])),

@@ -845,6 +845,18 @@ class BigPictureShell(Gtk.Box):
         self.push(self._text_entry)
         return self._text_entry
 
+    def netplay_host_page(self, *args, **kwargs):
+        """The host's page of playing together (issue 1258): a new one per session."""
+        from openemux.ui.bigpicture.netplay_pages import NetplayHostPage
+
+        return NetplayHostPage(self, *args, **kwargs)
+
+    def netplay_join_page(self, *args, **kwargs):
+        """The joiner's page of playing together (issue 1258): a new one per try."""
+        from openemux.ui.bigpicture.netplay_pages import NetplayJoinPage
+
+        return NetplayJoinPage(self, *args, **kwargs)
+
     def confirm(self, heading, body, confirm_label, on_confirm, destructive=True,
                 cancel_label=None):
         """A yes/no question, the safe answer focused, B as Cancel."""
