@@ -385,6 +385,15 @@ class AgentActions:
                 raise AgentError(f"rules[{index}]: {rule['field']} takes these operators: {ops}.")
             if status == "incomplete":
                 raise AgentError(f"rules[{index}]: the value does not fit {rule['op']}.")
+            if rule["field"] == "console":
+                unknown = [
+                    value for value in smart_collections.clean_rule(rule)["value"]
+                    if value not in SYSTEM_IDS
+                ]
+                if unknown:
+                    raise AgentError(
+                        f"rules[{index}]: no console {', '.join(unknown)}. Use list_consoles."
+                    )
         return smart_collections.parse_definition(definition)
 
     def tool_create_smart_collection(self, args):

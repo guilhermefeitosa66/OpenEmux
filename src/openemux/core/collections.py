@@ -239,8 +239,19 @@ class CollectionManager:
                 raise ValueError(f"not a mapping: {type(raw).__name__}")
         except Exception as exc:
             quarantine_state_file(rules_file, exc)
+            # The rules file may have been the only proof it is smart (an
+            # index an older version rewrote): the index says so from now on.
+            self._mark_smart(slug)
             return parse_definition(None)
         return parse_definition(raw)
+
+    def _mark_smart(self, slug):
+        collections = self._load_index()
+        for entry in collections:
+            if entry["slug"] == slug and entry.get("kind") != KIND_SMART:
+                entry["kind"] = KIND_SMART
+                self._save_index(collections)
+                return
 
     def _resolve(self, slug):
         if self.smart_resolver is None:
@@ -295,6 +306,11 @@ class CollectionManager:
         unique by suffixing so two names that slugify the same still coexist.
         """
         slug = self._add_to_index(name)
+        # A rules file left by a smart playlist an older version deleted (it
+        # only knew the list file) would make this new list smart.
+        stale_rules = self._rules_file(slug)
+        if stale_rules.exists():
+            stale_rules.unlink()
         # Touch the list file so the collection exists even while empty.
         self.collections_dir.mkdir(parents=True, exist_ok=True)
         self._list_file(slug).touch(exist_ok=True)

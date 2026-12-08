@@ -292,10 +292,14 @@ class RuleRow(Adw.PreferencesRow):
         op = self.ops()[dropdown.get_selected()]
         if op == self.rule.get("op"):
             return
+        old_op = self.rule.get("op")
         self.rule["op"] = op
-        if smart.FIELDS_BY_ID[self.field_id()].kind != smart.TEXT:
+        kind = smart.FIELDS_BY_ID[self.field_id()].kind
+        same_shape = kind in (smart.TEXT, smart.CHOICE) or {old_op, op} <= {smart.BEFORE, smart.AFTER}
+        if not same_shape:
             # A count of days is no date, nor one number a range: start over.
-            # Text carries over ("contains" to "is" keeps what was typed).
+            # Text, a list of choices and a date carry over ("contains" to
+            # "is" keeps what was typed, "any of" to "none of" what was ticked).
             self.rule.pop("value", None)
             self.rule.pop("unit", None)
         self._build_value()
@@ -375,8 +379,17 @@ class RuleRow(Adw.PreferencesRow):
         self._add(entry)
 
     def _build_choice(self, field):
-        choices = self.dialog.choices(field.id)
+        choices = list(self.dialog.choices(field.id))
         chosen = set(self.rule.get("value") or ())
+        # A saved value the library does not offer right now (a console with
+        # no games today, a deleted playlist) stays ticked, so opening the
+        # editor to rename never drops it from the rules.
+        offered = {value for value, _label in choices}
+        choices += [
+            (value, self._choice_label(field.id, value))
+            for value in self.rule.get("value") or ()
+            if value not in offered
+        ]
         button = Gtk.MenuButton(hexpand=True, valign=Gtk.Align.CENTER)
         popover = Gtk.Popover()
         list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -401,6 +414,15 @@ class RuleRow(Adw.PreferencesRow):
             list_box.append(empty)
         self._add(button)
         self._sync_choice_label(button)
+
+    @staticmethod
+    def _choice_label(field_id, value):
+        """The label of a saved choice the editor does not offer any more."""
+        if field_id == "console":
+            return get_system_display_name(value)
+        if field_id == "core":
+            return Path(value).stem
+        return str(value)
 
     def _chosen(self):
         return [value for value, check in self.checks.items() if check.get_active()]

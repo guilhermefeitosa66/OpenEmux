@@ -305,6 +305,27 @@ class SmartPlaylistTests(unittest.TestCase):
         self.assertEqual(self.manager.list_collections()[0]["kind"], "smart")
         self.assertEqual(self.manager.rules(slug), self.RULES)
 
+    def test_a_broken_rules_file_keeps_it_smart_when_the_index_had_no_kind(self):
+        slug = self.manager.create_smart("Favs", self.RULES)
+        # An older OpenEmux dropped the kind, then the rules file broke.
+        (self.dir / "collections.yaml").write_text(f"version: 1\ncollections:\n- slug: {slug}\n  name: Favs\n")
+        (self.dir / f"{slug}.rules.yaml").write_text("{unclosed: [\n")
+        with self.assertLogs("openemux.core.state_recovery", "WARNING"):
+            self.assertEqual(self.manager.rules(slug), {"match": "all", "rules": []})
+        self.assertFalse((self.dir / f"{slug}.rules.yaml").exists())
+        self.assertTrue(self.manager.is_smart(slug))
+        self.assertIn("kind: smart", (self.dir / "collections.yaml").read_text())
+
+    def test_a_new_list_ignores_the_rules_an_older_version_left_behind(self):
+        # An older OpenEmux deleted a smart "Favs" knowing only its list file.
+        self.manager.create("Other")
+        (self.dir / "favs.rules.yaml").write_text("match: all\nrules: []\n")
+        slug = self.manager.create("Favs")
+        self.assertEqual(slug, "favs")
+        self.assertFalse(self.manager.is_smart(slug))
+        self.assertFalse((self.dir / "favs.rules.yaml").exists())
+        self.assertEqual(self.manager.add(slug, ["/g/x.sfc"]), 1)
+
     def test_a_lost_index_rebuilds_smart_playlists_from_their_rules(self):
         smart_slug = self.manager.create_smart("Best Favs", self.RULES)
         list_slug = self.manager.create("Mine")
