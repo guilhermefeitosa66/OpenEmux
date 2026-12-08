@@ -690,3 +690,39 @@ class GameMetadataSettingsTests(_ConfigCase):
     def test_a_column_sort_is_kept(self):
         self.config.set_sort_order("meta_developer_desc")
         self.assertEqual(self.config.get_sort_order(), "meta_developer_desc")
+
+
+class MetadataSourcesTests(_ConfigCase):
+    """Issue 1217: the game info sources, in order, each with a switch."""
+
+    def test_a_new_config_has_both_on_screenscraper_first(self):
+        self.assertEqual(
+            self.config.get_metadata_sources(),
+            [{"id": "screenscraper", "enabled": True}, {"id": "libretro", "enabled": True}],
+        )
+        self.assertEqual(self.config.get_cover_sync_settings()["metadata_sources"], self.config.get_metadata_sources())
+
+    def test_screenscraper_off_for_artwork_starts_off_here(self):
+        providers = self.config.get_artwork_providers()
+        for entry in providers:
+            entry["enabled"] = entry["id"] != "screenscraper"
+        self.config.set_artwork_providers(providers)
+        self.assertEqual(self.config.get_metadata_sources()[0], {"id": "screenscraper", "enabled": False})
+
+    def test_set_keeps_the_order_and_survives_a_reload(self):
+        saved = self.config.set_metadata_sources([{"id": "libretro", "enabled": True}])
+        self.assertEqual([entry["id"] for entry in saved], ["libretro", "screenscraper"])
+        reloaded = ConfigManager(self.tmp / "config.yaml")
+        self.assertEqual(reloaded.get_metadata_sources(), saved)
+        # The artwork switch no longer decides once the list is stored.
+        providers = reloaded.get_artwork_providers()
+        for entry in providers:
+            entry["enabled"] = False
+        reloaded.set_artwork_providers(providers)
+        self.assertTrue(reloaded.get_metadata_sources()[1]["enabled"])
+
+    def test_a_broken_metadata_section_is_replaced(self):
+        self.config.config["metadata"] = "junk"
+        self.assertEqual(len(self.config.get_metadata_sources()), 2)
+        self.config.set_metadata_sources([])
+        self.assertIsInstance(self.config.config["metadata"], dict)

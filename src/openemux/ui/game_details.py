@@ -269,6 +269,8 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             merged = self.store.get(self.path)
             merged.update(changed)
             self.store.set_fields(self.path, merged)
+            # What a lookup filled is the source's until the user edits it.
+            self.store.mark_sources(self.path, self.looked_up_sources(values))
         color = self.pending_color()
         if color != loaded_color and color != self.config.get_rom_cartridge_color_override(self.path):
             self.win.set_rom_cartridge_color(self.rom, color)
@@ -433,17 +435,11 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         # The game's screenshots under its states (issue 1133).
         self.screenshots_group = self._build_screenshots()
         body.append(self.screenshots_group)
-        # RetroAchievements (issue 1026), only while the library shows them.
+        # RetroAchievements (issue 1026): the section while the library shows
+        # them, else a line saying what is missing (issue 1227).
         self.achievements_group = None
-        if self.win.achievements.enabled():
-            from openemux.ui.achievements_section import AchievementsSection
-
-            # Short, so what follows stays in reach; "See All" pushes the
-            # whole list onto a page of its own (issue 1040).
-            self.achievements_group = AchievementsSection(
-                self.win, self.rom, on_see_all=self.navigation_push
-            )
-            body.append(self.achievements_group)
+        self.achievements_setup = None
+        body.append(self._build_achievements())
         self.settings_group = self._build_settings()
         body.append(self.settings_group)
         self.collections_group = self._build_collections()
@@ -451,6 +447,36 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         clamp.set_child(body)
         scroller.set_child(clamp)
         return scroller
+
+    def _build_achievements(self):
+        if not self.win.achievements.enabled():
+            from openemux.ui.achievements_section import AchievementsSetupHint
+
+            self.achievements_setup = AchievementsSetupHint(
+                self.win, on_settings_closed=self._on_achievements_settings_closed
+            )
+            return self.achievements_setup
+        from openemux.ui.achievements_section import AchievementsSection
+
+        # Short, so what follows stays in reach; "See All" pushes the
+        # whole list onto a page of its own (issue 1040).
+        self.achievements_group = AchievementsSection(
+            self.win, self.rom, on_see_all=self.navigation_push
+        )
+        return self.achievements_group
+
+    def _on_achievements_settings_closed(self):
+        """Back from Settings opened by the hint: the section once it can show."""
+        hint = self.achievements_setup
+        # Settings can outlive these details: nothing to swap on a closed one.
+        if hint is None or self._closed:
+            return
+        if not self.win.achievements.enabled():
+            hint.sync()
+            return
+        self.achievements_setup = None
+        self.body.insert_child_after(self._build_achievements(), hint)
+        self.body.remove(hint)
 
     def _title(self):
         return display_text(display_title(self.rom, self.store))

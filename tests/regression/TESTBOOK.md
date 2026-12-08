@@ -23203,8 +23203,9 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   2. Open the game's "Game details…" ▸ "Game Info".
 - **Expected:** 1: the banner shows "Looking up game info" with a count and "Cancel"; at the end a
   toast says how many games got info. 2: publisher, release date, genre, players, region... are
-  filled; "Developer" is still "Mine"; the lookup row says "Found by checksum." (or "Found by
-  name: check it is the right game.").
+  filled; "Developer" is still "Mine"; the lookup row says "ScreenScraper: found." (or
+  "ScreenScraper: found by name, check it is the right game."), followed by the offline
+  database's line (RT-2160).
 - **Check:** human only (network); `tests/test_metadata_lookup.py`, `tests/test_screenscraper_metadata.py`.
 
 ### RT-1285 — "Look Up Again" asks before replacing a value in the form, then replaces
@@ -23220,17 +23221,18 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   title is never set by a lookup (RT-1406).
 - **Check:** human only; `tests/test_game_details.py` (`test_a_lookup_asks_before_replacing_what_was_typed`).
 
-### RT-1286 — No ScreenScraper, no request
+### RT-1286 — No source on, no lookup
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
-- **Preconditions:** ScreenScraper turned off in Settings → Library → Artwork.
+- **Preconditions:** Both sources turned off in Settings → Library → "Game info".
 - **Steps:**
   1. View mode menu ▸ "Look Up Game Info"; open a game's "Game details…" ▸ "Game Info".
   2. Add a new ROM and rescan.
-- **Expected:** 1: a toast and the "Game Info" tab's "Title" group say "ScreenScraper is off in
-  Settings → Library → Artwork."; the toast has a "Settings" button, and the "Look Up" button stays
-  clickable (RT-1468 says where both lead). On a build from source with no account the text is
-  "ScreenScraper needs an account: add yours in Settings → Accounts." 2: nothing is looked up.
+- **Expected:** 1: a toast and the "Game Info" tab's "Title" group say "Every game info source is
+  off in Settings → Library → Game info."; the toast has a "Settings" button, and the "Look Up"
+  button stays clickable (RT-1468 says where both lead). With only ScreenScraper on, on a build
+  from source with no account, the text is "ScreenScraper needs an account: add yours in
+  Settings → Accounts." 2: nothing is looked up.
 - **Check:** `tests/test_metadata_ui.py` (`test_unavailable_lookups_say_why`, `test_lookup_status_lines`).
 
 ### RT-1287 — Games added after the update are looked up on their own
@@ -23351,15 +23353,95 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Steps:**
   1. "Edit" ▸ "Look Up".
   2. When it ends, read the list; click "Apply" and confirm.
-  3. Turn ScreenScraper off in Settings → Library → Artwork; open "Edit" again.
+  3. Turn both sources off in Settings → Library → "Game info"; open "Edit" again.
 - **Expected:** 1: the button turns into "Stop", the row counts "Looking up… 1 of 2" and the task
   banner shows the lookup. 2: "Found 2 of 2 games."; the list offers only the empty fields of each
   game, "Developer" of the first stays "Mine"; after Apply they are in the Table. 3: the row says
-  "ScreenScraper is off in Settings → Library → Artwork."; "Look Up" stays clickable and opens
-  Settings at "Library" → "Artwork" instead of looking anything up.
+  "Every game info source is off in Settings → Library → Game info."; "Look Up" stays clickable and
+  opens Settings at "Library" → "Game info" instead of looking anything up.
 - **Check:** human only; `tests/test_bulk_metadata_ui.py` (`LookupTests`) and
   `tests/test_metadata_lookup.py` (`FetchManyTests`) cover it without the network.
-- **Restore:** Undo from the toast; turn ScreenScraper back on.
+- **Restore:** Undo from the toast; turn both sources back on.
+
+### RT-2160 — Look Up works offline, from the offline database
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with its seeded library; ScreenScraper turned off in Settings →
+  Library → "Game info" ("Offline database (libretro)" left on); a cartridge ROM whose CRC32 is in
+  `src/openemux/data/game_facts.tsv` (in the devbox: a copy of a homebrew or test ROM; the seeded
+  placeholders are not in it), its "Developer" empty.
+- **Steps:**
+  1. Open the game's "Game details…" ▸ "Game Info" and click "Look Up".
+  2. Capture the window (`make devbox-shot OUT=$SCRATCH/RT-2160.png WIN=1`); click "Cancel".
+- **Expected:** "Developer", "Publisher", "Genre" (and "Series", "Players", "Release date" when the
+  database has them) fill in at once; the line under "Title" says "Offline database (libretro):
+  found." and nothing about ScreenScraper; no request leaves the machine. A game not in the file
+  says "Offline database (libretro): not found." and nothing changes.
+- **Check:** the screenshot shows the filled rows and that line; `tests/test_metadata_sources.py`,
+  `tests/test_game_details.py` (`test_offline_only_lookup_fills_the_form`).
+- **Restore:** "Cancel" leaves the game unchanged; turn ScreenScraper back on.
+
+### RT-2161 — Settings → Library → Game info orders the sources
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** A fresh devbox (`make devbox-app`), or a config from 1.27 with ScreenScraper on
+  for artwork.
+- **Steps:**
+  1. Open Settings ▸ "Library" and scroll to "Game info"; capture it.
+  2. Move "Offline database (libretro)" above "ScreenScraper" with its "Move" menu; reopen Settings.
+- **Expected:** 1: the group lists "ScreenScraper" then "Offline database (libretro)", each with a
+  switch, both on; the description says the topmost source fills a field first. A config from
+  1.27 that had ScreenScraper off for artwork shows it off here too. 2: the new order is kept.
+- **Check:** the screenshot; `tests/test_preferences.py` (`GameInfoSourcesTests`),
+  `tests/test_config_accessors.py` (`MetadataSourcesTests`).
+- **Restore:** Move "ScreenScraper" back to the top.
+
+### RT-2162 — The first source with a value fills each field
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Both sources on; a game ScreenScraper knows without a genre, which the
+  offline database has.
+- **Steps:**
+  1. "Look Up Game Info" on its page; open its details ▸ "Game Info".
+- **Expected:** The fields ScreenScraper knows are ScreenScraper's; "Genre" comes from the offline
+  database; the line under "Title" names both sources. With the offline database first, the
+  fields it has are its own and ScreenScraper fills only the rest.
+- **Check:** `tests/test_metadata_lookup.py` (`SourceOrderTests`).
+
+### RT-2163 — ScreenScraper's id is kept and used again
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game ScreenScraper found by checksum.
+- **Steps:**
+  1. Open `~/.openemux/game_metadata.json`; read the game's entry.
+  2. Rename the file in the app; click "Look Up Again" in its details.
+- **Expected:** 1: the entry has `"_ids": {"screenscraper": "<id>"}` and `_lookup` per source. A
+  game found by name alone has no `_ids`. 2: the id follows the rename, and the new lookup asks
+  ScreenScraper with `gameid=<id>` and no checksum (one request, in the log).
+- **Check:** `tests/test_metadata_lookup.py` (`StoredIdTests`), `tests/test_screenscraper_metadata.py`
+  (`GameIdTests`), `tests/test_game_metadata.py` (`SourceRecordTests`).
+
+### RT-2164 — A field a source filled is updated without asking; a typed one is asked about
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game whose "Genre" a lookup filled and whose "Developer" the user typed.
+- **Steps:**
+  1. In its details ▸ "Game Info", click "Look Up Again" while a source has other values for both.
+- **Expected:** "Replace what you typed?" counts only "Developer"; "Keep mine" still updates
+  "Genre". After the user edits "Genre" and saves, it is theirs and the next lookup asks about it.
+- **Check:** `tests/test_game_details.py` (`test_a_source_value_is_updated_without_asking`),
+  `tests/test_game_metadata.py` (`SourceRecordTests`).
+
+### RT-2165 — A lookup with ScreenScraper out of quota goes on offline
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Both sources on; ScreenScraper answering HTTP 430.
+- **Steps:**
+  1. "Look Up Game Info" on a page of games the offline database knows.
+- **Expected:** Every game is still looked up in the offline database; the end toast says "Game
+  info filled in for N of M games, K from the offline database only", and the quota toast follows.
+  With ScreenScraper the only source on, the run stops at the quota as before.
+- **Check:** `tests/test_metadata_lookup.py` (`RunTests`), `tests/test_metadata_ui.py`.
 
 ## Android — Game metadata and the Table view
 
@@ -23616,8 +23698,8 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Steps:**
   1. Browse the library in every view; open the view mode menu and "Sort by"; open a game's details.
 - **Expected:** No trophy on any cover, no "Achievement progress" in "Sort by", no "Only with
-  achievements", no "Achievements" column in "Columns", no "Achievements" section in the details.
-  No request goes to retroachievements.org.
+  achievements", no "Achievements" column in "Columns"; the details' "Achievements" section is only the line asking
+  to sign in (RT-2220). No request goes to retroachievements.org.
 - **Check:** `tests/test_achievements_ui.py` (`test_off_until_signed_in_with_a_key`, `test_signed_out_no_pill`, `test_no_section_while_off`, `test_filter_and_sort_only_while_on`).
 
 ### RT-1314 — The Web API key turns the library's achievements on
@@ -23633,6 +23715,81 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   `unlocked/total` top-right on the cover, and a thin bar at the cover's bottom edge when something is
   unlocked. Clearing the key and pressing Enter says "Web API key removed" and takes it all away.
 - **Check:** human only; `tests/test_achievements_ui.py` (`test_signing_in_refreshes_and_signing_out_forgets`), `tests/test_preferences.py` (`test_the_web_api_key_row`).
+
+### RT-2220 — Signed out, Game details says achievements need an account and a key
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Not signed in to RetroAchievements.
+- **Steps:**
+  1. Open "Game details…" on any game; look at "Summary" under the screenshots.
+  2. Press "Set Up…".
+- **Expected:** 1: an "Achievements" section with one line, "Sign in to RetroAchievements and enter
+  your Web API key to show your achievements here.", and a "Set Up…" button; no progress, no badges,
+  no request to retroachievements.org. 2: Settings opens on "Accounts" with the focus in the
+  RetroAchievements "Username" field.
+- **Check:** suite file `tests/test_achievements_ui.py` (`SetupHintTests`:
+  `test_signed_out_it_asks_for_the_account_and_the_key`, `test_the_button_opens_settings_at_the_key`),
+  `tests/test_game_details.py` (`test_the_save_states_follow_the_hero`).
+
+### RT-2221 — Signed in without a Web API key, Game details asks for the key
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Signed in to RetroAchievements, the "Web API key" field empty.
+- **Steps:**
+  1. Open "Game details…" on any game.
+  2. Press "Set Up…" in the "Achievements" section.
+- **Expected:** 1: the section's line reads "Enter your RetroAchievements Web API key to show your
+  achievements here." 2: Settings opens on "Accounts" with the focus in "Web API key".
+- **Check:** suite file `tests/test_achievements_ui.py` (`SetupHintTests`:
+  `test_signed_in_without_a_key_it_asks_for_the_key`, `test_the_button_opens_settings_at_the_key`),
+  `tests/test_preferences.py`
+  (`test_the_focus_row_is_the_username_signed_out_and_the_key_signed_in`).
+
+### RT-2222 — Back from Settings with a key, the real section replaces the line
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2221, with a valid Web API key at hand.
+- **Steps:**
+  1. Open "Game details…" on a game with achievements; press "Set Up…".
+  2. Paste the key into "Web API key", press Enter, close Settings.
+- **Expected:** Without closing Game details, the line is gone and the "Achievements" section in its
+  place shows the progress and badges, as RT-1316 describes. Closing Settings without a key leaves
+  the line, updated to what is still missing.
+- **Check:** human only; `tests/test_achievements_ui.py` (`SetupHintTests`:
+  `test_back_with_a_key_the_section_takes_its_place`,
+  `test_signed_in_with_a_key_the_section_as_before`).
+
+### RT-2223 — A key typed in Settings is kept when the field loses the focus
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements, the "Web API key" field empty.
+- **Steps:**
+  1. Settings ▸ Accounts: paste a key into "Web API key" without pressing Enter or the check mark.
+  2. Press Tab, or click another row.
+  3. Type a few more characters into the field, then switch to another application (Alt+Tab)
+     and back.
+  4. Click "Sign out".
+- **Expected:** 2: a toast says "Web API key saved" and the library starts checking achievements.
+  Leaving the field again without changing it says nothing more. 3: nothing is saved and no
+  toast appears while the field keeps the focus. 4: only "Signed out" is said; the edited key is
+  not saved on the way out.
+- **Check:** human only; `tests/test_preferences.py`
+  (`test_the_key_is_kept_when_the_field_loses_the_focus`,
+  `test_the_key_waits_while_the_window_is_inactive`,
+  `test_signing_out_does_not_take_the_focus_from_the_key`).
+
+### RT-2224 — A key typed in Settings is kept when Settings closes
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements, the "Web API key" field empty.
+- **Steps:**
+  1. Settings ▸ Accounts: paste a key into "Web API key"; close Settings with Escape or its close
+     button, without pressing Enter or the check mark.
+  2. Open Settings ▸ Accounts again.
+- **Expected:** 1: the main window shows the toast "Web API key saved". 2: the field holds the key.
+- **Check:** human only; `tests/test_preferences.py` (`test_the_key_is_kept_when_settings_closes`,
+  `test_the_key_toast_follows_where_the_focus_went`,
+  `test_closing_with_no_key_field_saves_nothing`).
 
 ### RT-1315 — Games are identified the way RetroAchievements does
 - **Area:** RetroAchievements library
@@ -25919,19 +26076,19 @@ fixes it.
 ### RT-1468 — A lookup that cannot run opens Settings where it is fixed
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
-- **Preconditions:** ScreenScraper turned off in Settings → Library → Artwork.
+- **Preconditions:** Both sources turned off in Settings → Library → "Game info".
 - **Steps:**
   1. Open a game's "Game details…" ▸ "Game Info"; read the lookup row, click "Look Up Again".
-  2. Close Settings; turn ScreenScraper on in Settings → Library → Artwork with no account on a
-     build from source without developer credentials; repeat step 1.
+  2. Close Settings; turn only ScreenScraper on in Settings → Library → "Game info", with no
+     account, on a build from source without developer credentials; repeat step 1.
   3. Select two games, "Edit" ▸ "Look Up"; and View mode menu ▸ "Look Up Game Info", then the
      toast's "Settings" button.
-- **Expected:** 1: the row says "ScreenScraper is off in Settings → Library → Artwork."; the button is
-  clickable and opens Settings on "Library" with the focus on "Sync Covers" in "Artwork"; nothing
-  is looked up. Closing Settings with ScreenScraper turned on updates the row. 2: the row says
+- **Expected:** 1: the row says "Every game info source is off in Settings → Library → Game info.";
+  the button is clickable and opens Settings on "Library" with the focus on the first row of
+  "Game info"; nothing is looked up. Closing Settings with a source turned on updates the row. 2: the row says
   "ScreenScraper needs an account: add yours in Settings → Accounts."; the click opens "Accounts"
   with the focus in "ScreenScraper username". 3: the bulk editor's "Look Up" and the toast's
-  "Settings" lead to the same places. In Big Picture the same calls open the "Artwork" or
+  "Settings" lead to the same places. In Big Picture the same calls open the "Game info" or
   "ScreenScraper" entry of its Settings.
 - **Check:** suite files `tests/test_game_details.py` (`test_an_unavailable_lookup_opens_settings`),
   `tests/test_bulk_metadata_ui.py` (`test_an_unavailable_lookup_opens_settings`),
