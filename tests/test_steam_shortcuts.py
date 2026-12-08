@@ -378,6 +378,19 @@ class WritingTests(_SteamCase):
         self.library.apply([self.shortcut(art={"hero": self.image("h.png")})], owned=owned)
         self.assertEqual([p.name for p in self.library.grid_dir.iterdir()], [f"{appid}_hero.png"])
 
+    def test_wide_art_leaves_the_logo_position_steam_wrote(self):
+        # <appid>.json shares the wide image's stem; it is Steam's, not an old image.
+        owned, _ = self.library.apply([self.shortcut(art={"wide": self.image("w.jpg")})])
+        appid = owned["/roms/SFC/Game.sfc"]
+        position = self.library.grid_dir / f"{appid}.json"
+        position.write_text("{}")
+        self.library.apply([self.shortcut(art={"wide": self.image("w.png")})], owned=owned)
+        self.assertTrue(position.exists())
+        self.assertFalse((self.library.grid_dir / f"{appid}.jpg").exists())
+
+    def test_a_nul_never_reaches_a_shortcuts_name(self):
+        self.assertEqual(self.shortcut(name="Ga\x00me").name, "Game")
+
     def test_art_steam_cannot_read_is_reported_not_fatal(self):
         _owned, report = self.library.apply([self.shortcut(art={"hero": self.image("h.webp")})])
         self.assertEqual(report.art_failed, [("/roms/SFC/Game.sfc", "hero")])
@@ -453,6 +466,17 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(again.art_choice("/a"), {"game": 3})
         again.set_art_choice("/a", None)
         self.assertEqual(again.art_choice("/a"), {})
+
+    def test_each_account_keeps_its_own_shortcuts(self):
+        self.store.set_account(100)
+        self.store.set_owned({"/a": 1})
+        self.store.set_account(200)
+        self.assertEqual(self.store.owned(), {})
+        self.store.set_owned({"/b": 2})
+        self.store.set_account(200)  # the same account: nothing moves
+        self.assertEqual(self.store.owned(), {"/b": 2})
+        self.store.set_account(100)
+        self.assertEqual((self.store.account(), self.store.owned()), ("100", {"/a": 1}))
 
     def test_an_empty_store_has_nothing(self):
         self.assertEqual((self.store.owned(), self.store.account()), ({}, ""))

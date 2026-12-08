@@ -149,6 +149,12 @@ class PreferencesTests(WindowCase):
         prefs = self.prefs()
         prefs._steam_account_row.set_selected(1)
         self.assertEqual(self.win.steam.target().account.id, "77")
+        # Each account has its own shortcuts: the app row says what is true there.
+        self.win.steam.store.set_owned({"openemux": 1})
+        prefs._steam_account_row.set_selected(0)
+        self.assertEqual(prefs._steam_app_row.get_title(), self.said("settings.steam.app.add"))
+        prefs._steam_account_row.set_selected(1)
+        self.assertEqual(prefs._steam_app_row.get_title(), self.said("settings.steam.app.remove"))
 
     def test_openemux_itself_and_the_update_are_buttons(self):
         make_steam(self)

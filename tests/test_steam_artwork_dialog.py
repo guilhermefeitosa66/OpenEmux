@@ -188,6 +188,20 @@ class PickerTests(_DialogCase):
         _t, _y, directory, stem = self.flow.art_target(self.rom_)
         self.assertEqual(set(sgdb.cached_art(directory, stem)), set(dialog_module.SLOT_ORDER))
 
+    def test_a_slot_the_new_game_has_nothing_for_drops_the_old_games_image(self):
+        # The wrong game's icon must not stay behind and go to Steam.
+        _t, _y, directory, stem = self.flow.art_target(self.rom_)
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / f"{stem}_icon.png").write_bytes(PNG)
+        self.client.empty = {"icon"}
+        dialog = self.dialog()
+        dialog.pick_game(self.client.results[1])
+        with mock.patch.object(self.flow, "artwork_saved"):
+            dialog._on_save(None)
+        kept = sgdb.cached_art(directory, stem)
+        self.assertNotIn("icon", kept)
+        self.assertIn("logo", kept)
+
     def test_choosing_the_cover_clears_a_kept_portrait(self):
         dialog = self.dialog()
         dialog.pick_game(self.client.results[0])

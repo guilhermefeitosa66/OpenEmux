@@ -238,7 +238,7 @@ class SteamArtworkDialog(Adw.Dialog):
             self.slots_box.remove(child)
             child = following
         same_game = self.choice.get("game") == self.game.id
-        remembered = self.choice.get("images") or {} if same_game else {}
+        remembered = (self.choice.get("images") or {}) if same_game else {}
         for slot in SLOT_ORDER:
             self.slots_box.append(self._slot_row(slot, slots.get(slot, []), remembered.get(slot)))
         self.save_button.set_sensitive(True)
@@ -305,6 +305,9 @@ class SteamArtworkDialog(Adw.Dialog):
         def _work():
             images = {}
             try:
+                # A slot the game shown has nothing for: the previous game's
+                # image must not stay behind and go to Steam.
+                sgdb.clear_cached(self.directory, self.stem, [s for s in SLOT_ORDER if s not in picked])
                 for slot, choice in picked.items():
                     if choice == COVER:
                         sgdb.clear_cached(self.directory, self.stem, (slot,))
