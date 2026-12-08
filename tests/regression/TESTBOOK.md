@@ -27896,3 +27896,148 @@ downloads ROMs or patches.
 - **Check:** suite files `tests/test_agent_actions.py` (`test_the_play_status`),
   `tests/test_mcp_catalog.py` (`test_the_play_status_takes_its_ids_only`),
   `tests/test_game_metadata.py` (`test_a_shared_status_fills_an_empty_one_as_the_user_s`).
+
+## Dump identification (issue 1211)
+
+No dump list ships yet: the scenarios that need one build a tiny list from synthetic files
+(`tests/test_identity.py`'s `build_index`, or `make identity-db DATS=<folder>` over fixture DATs).
+Never download from Dat-o-Matic or Redump to run them.
+
+### RT-2200 — Without a dump list every game is "Not checked" and no Dump column is offered
+- **Area:** Dump identification
+- **Mode:** AUTO-PROBE
+- **Preconditions:** No `identity-index/identity.db` in the config folder, no shipped list.
+- **Steps:**
+  1. Open a game's details, File tab.
+  2. In the Table view, open the column chooser.
+- **Expected:** 1: "Dump" says "Not checked"; no "Identified as" row. 2: "Dump" is not among the
+  columns. Nothing is read from the ROM for the check.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "import tempfile, pathlib as p; from openemux.core import identity as i; t=tempfile.TemporaryDirectory(); d=p.Path(t.name); f=d/'a.nes'; f.write_bytes(b'x'*64); r=i.Identifier(i.IdentityIndex(d/'none.db', shipped_zip=d/'none.zip'), i.IdentityCache(d/'c.json')); assert not r.available(); assert r.identify(f, 'FC').status==i.NOT_CHECKED; assert not (d/'c.json').exists(); t.cleanup(); print('RT-2200 OK')"`;
+  suite file `tests/test_identity_ui.py` (`WithoutAListTests`).
+
+### RT-2201 — A cartridge that matches the list is "Verified dump" with its proper name
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A list holding the game's dump; the game in the library.
+- **Steps:** Open the game's details, File tab.
+- **Expected:** "Dump" says "Verified dump (No-Intro)"; "Identified as" gives the list's name,
+  e.g. "Metroid (USA)". A "SHA-1" row sits under "MD5" with 40 hex digits.
+- **Check:** suite files `tests/test_identity_ui.py` (`test_a_verified_dump`, `test_the_sha1_row`),
+  `tests/test_identity.py`.
+
+### RT-2202 — A headered file still matches: iNES, FDS, Lynx, 7800 and SNES copier headers
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A list holding a headerless dump; the same data in a file with its header.
+- **Steps:** Let the pass after a scan read the file.
+- **Expected:** Verified. A headerless file of the same console is never cut: a header is found
+  by its signature (or, for SNES, by size and extension), never by offset alone.
+- **Check:** suite files `tests/test_rom_headers.py`, `tests/test_hasher.py` (`DumpHashesTests`),
+  `tests/test_identity.py`.
+
+### RT-2203 — A Nintendo 64 image in any byte order matches
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A list holding a big-endian (.z64) dump.
+- **Steps:** Have the same image as .z64, .v64 and .n64.
+- **Expected:** All three are verified.
+- **Check:** suite files `tests/test_rom_headers.py` (`N64OrderTests`), `tests/test_hasher.py`.
+
+### RT-2204 — A zipped ROM is identified from the archive, without unpacking it
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A list holding the dump; the ROM inside a `.zip`.
+- **Steps:** Let the pass read it.
+- **Expected:** Verified, from the entry's size and CRC and its SHA-1 when the entry is no bigger
+  than 64 MB.
+- **Check:** suite files `tests/test_hasher.py`, `tests/test_identity.py`.
+
+### RT-2205 — A disc is verified when every track its sheet names matches
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A list holding a two-track Redump disc; the game as `.cue` + two `.bin`.
+- **Steps:** Let the pass read it; then change one byte of a track.
+- **Expected:** "Verified dump (Redump)", whatever the `.cue` itself says. After the change: "Not
+  recognized". An `.m3u` is verified when every disc in it is.
+- **Check:** suite file `tests/test_identity.py`.
+
+### RT-2206 — Compressed images are "Not checked" and never read
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A list; a game as `.chd` (or `.rvz`, `.cso`, `.pbp`, `.7z`...).
+- **Steps:** Open its details.
+- **Expected:** "Dump" says "Not checked"; the file is not opened for it.
+- **Check:** suite file `tests/test_identity.py`.
+
+### RT-2207 — A file the list does not hold is "Not recognized", or "ROM hack" for a hack
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A list; a game it does not hold.
+- **Steps:**
+  1. Open its details.
+  2. Mark it as a ROM hack in the Release group, save, and open the details again.
+- **Expected:** 1: "Not recognized", no "Identified as". 2: "ROM hack"; the Dump cell says the same.
+- **Check:** suite file `tests/test_identity_ui.py` (`test_not_recognized_and_rom_hack`,
+  `test_a_rom_hack_says_so`).
+
+### RT-2208 — An unread game is checked when its File tab opens
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A list; a game the pass has not read yet.
+- **Steps:** Open its details on Summary, then go to File.
+- **Expected:** "Dump" says "Checking…", then the answer.
+- **Check:** suite file `tests/test_identity_ui.py`
+  (`test_an_unread_game_is_checked_when_the_file_tab_opens`).
+
+### RT-2209 — A verified dump fills empty Region, Languages and Version only, once
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A list; a verified game with "Region" typed by hand and the rest empty.
+- **Steps:**
+  1. Let the pass run.
+  2. Empty "Version" and let a scan run again.
+- **Expected:** 1: "Region" keeps what was typed; "Languages" and "Version" come from the dump's
+  name. No file is renamed. 2: "Version" stays empty.
+- **Check:** suite file `tests/test_identity_ui.py`
+  (`test_a_value_the_user_typed_is_kept_and_the_fill_happens_once`).
+
+### RT-2210 — The Table view's "Dump" column
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A list; the Table view.
+- **Steps:** Add the "Dump" column, then sort by it.
+- **Expected:** Cells say "Verified", "Not recognized", "ROM hack" or "Not checked" (empty while
+  unread), and the column sorts by that text. The page redraws when the pass ends.
+- **Check:** suite file `tests/test_identity_ui.py` (`test_the_dump_column_sorts_and_draws`,
+  `test_every_cell`, `test_the_page_redraws_only_when_it_shows_the_change`).
+
+### RT-2211 — Cover sync names a verified dump after the list
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A list; a verified game whose file name is not the list's.
+- **Steps:** Sync covers.
+- **Expected:** The thumbnail is looked up by the list's name first, before the name index's CRC
+  table.
+- **Check:** suite file `tests/test_cover_sync.py` (`IdentifiedNameTests`).
+
+### RT-2212 — Renamed and deleted games keep or drop their answer; a corrupt list is no list
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A list; a verified game.
+- **Steps:**
+  1. Rename the game from the app.
+  2. Delete it.
+  3. Replace `identity.db` with a file that is not a database.
+- **Expected:** 1: still verified, without reading it again. 2: its entry is gone. 3: every game
+  is "Not checked", nothing fails.
+- **Check:** suite files `tests/test_identity_ui.py` (`test_renames_and_deletions_are_followed`,
+  `test_a_corrupt_list_is_no_list`), `tests/test_identity.py`.
+
+### RT-2213 — The list builds from DATs, the same bytes every time, with no network
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A folder of fixture Logiqx DATs.
+- **Steps:** Run `make identity-db DATS=<folder>` twice.
+- **Expected:** Both runs write the same `identity.db.zip`; cue and gdi entries are left out; a DAT
+  of an unknown console is skipped with a warning; an empty folder writes nothing.
+- **Check:** suite file `tests/test_generate_identity_db.py`.

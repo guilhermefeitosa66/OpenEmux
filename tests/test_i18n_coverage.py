@@ -33,6 +33,8 @@ DYNAMIC_PREFIXES = (
     # (issue 1217), built from its id.
     "metadata.source.",
     "metadata.from.",
+    # Which list verified a dump (issue 1211), built from the dump's source.
+    "identity.source.",
     # Why an old setup's game was not imported (issue 1173), built from the
     # matching's reason.
     "setup_import.reason.",

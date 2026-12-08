@@ -29,7 +29,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk
 
-from openemux.core import hasher, metadata_lookup, metadata_sources, play_status, rom_naming, rom_patches
+from openemux.core import hasher, identity, metadata_lookup, metadata_sources, play_status, rom_naming, rom_patches
 from openemux.core.rom_actions import can_rename
 from openemux.core.game_metadata import (
     FIELD_GROUPS,
@@ -232,6 +232,8 @@ class GameDetailsForm:
         #: ``lookup_runner(target, *args)`` starts a thread; tests run inline.
         self._run = lookup_runner or _start_thread
         self._hashes_started = False
+        #: The dump check shown in the File tab (issue 1211).
+        self.identity_answer = None
         self._closed = False
         self.rows = {}
         #: The lookup's "replace what you typed?" question while it is open.
@@ -503,6 +505,8 @@ class GameDetailsForm:
         )
         self.crc_row = self._fact_row(group, "metadata.fact.crc32", self.t("metadata.fact.calculating"))
         self.md5_row = self._fact_row(group, "metadata.fact.md5", self.t("metadata.fact.calculating"))
+        self.sha1_row = self._fact_row(group, "metadata.fact.sha1", self.t("metadata.fact.calculating"))
+        self._build_dump_rows(group)
         played = self.win.play_history.last_played(self.path)
         self._fact_row(
             group,
@@ -512,6 +516,51 @@ class GameDetailsForm:
             else self.t("metadata.fact.never"),
         )
         return group
+
+    # ----- the dump check (issue 1211) ---------------------------------------
+    def _build_dump_rows(self, group):
+        """"Dump" (verified, not recognized, not checked...) and, for a
+        verified one, "Identified as" with the dump's proper name. Neither
+        for a game not identified at all (arcade)."""
+        self.dump_row = self._fact_row(group, "metadata.fact.dump", "")
+        self.identified_row = self._fact_row(group, "metadata.fact.identified_as", "")
+        library = getattr(self.win, "identity", None)
+        answer = library.status(self.rom) if library is not None else None
+        self._show_identity(answer)
+
+    def _show_identity(self, answer):
+        if self._closed:
+            return
+        self.identity_answer = answer
+        self.dump_row.set_visible(answer is not None)
+        verified = answer is not None and answer.status == identity.VERIFIED
+        self.identified_row.set_visible(verified)
+        if answer is None:
+            return
+        self.dump_row.set_subtitle(self._dump_text(answer))
+        self.identified_row.set_subtitle(answer.name if verified else "")
+
+    def _dump_text(self, answer):
+        if answer.status == identity.VERIFIED:
+            source = self.t(f"identity.source.{answer.source}") if answer.source else ""
+            return self.t("identity.status.verified", source=source)
+        if answer.status == identity.UNKNOWN:
+            if is_rom_hack(self.store.get(self.path)):
+                return self.t("identity.status.rom_hack")
+            return self.t("identity.status.unknown")
+        if answer.status == identity.PENDING:
+            return self.t("identity.status.checking")
+        return self.t("identity.status.not_checked")
+
+    def _start_identity_check(self):
+        """Read the game now when nothing was read yet: the pass after a scan
+        may not have reached it."""
+        library = getattr(self.win, "identity", None)
+        answer = self.identity_answer
+        if library is None or answer is None or answer.status != identity.PENDING:
+            return False
+        library.check(self.rom, self._show_identity)
+        return True
 
     def _build_file_actions(self):
         group = Adw.PreferencesGroup()
@@ -590,18 +639,22 @@ class GameDetailsForm:
             return False
         self._hashes_started = True
         self._run(self._hash_worker)
+        self._start_identity_check()
         return True
 
     def _hash_worker(self):
-        identity = hasher.rom_identity(self.path, get_supported_extensions(self.rom["console"]))
-        GLib.idle_add(self._show_hashes, identity.crc32, identity.md5)
+        extensions = get_supported_extensions(self.rom["console"])
+        found = hasher.rom_identity(self.path, extensions)
+        sha1 = hasher.rom_sha1(self.path, extensions)
+        GLib.idle_add(self._show_hashes, found.crc32, found.md5, sha1)
 
-    def _show_hashes(self, crc32, md5):
+    def _show_hashes(self, crc32, md5, sha1=None):
         if self._closed:
             return False
         unknown = self.t("metadata.fact.unknown")
         self.crc_row.set_subtitle(crc32 or unknown)
         self.md5_row.set_subtitle(md5 or unknown)
+        self.sha1_row.set_subtitle(sha1 or unknown)
         return False
 
     # ----- the lookup -------------------------------------------------------

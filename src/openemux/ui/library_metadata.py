@@ -27,6 +27,7 @@ from openemux.core.game_metadata import (
 )
 from openemux.core.library_view import (
     ACHIEVEMENTS_COLUMN,
+    DUMP_COLUMN,
     SORT_NAME_ASC,
     SORT_NAME_DESC,
     SORT_STATUS,
@@ -166,12 +167,19 @@ class LibraryMetadata:
         columns = self.win.config_manager.get_table_columns()
         if not self._achievements_on():
             columns = [c for c in columns if c != ACHIEVEMENTS_COLUMN]
+        if not self._dump_check_on():
+            columns = [c for c in columns if c != DUMP_COLUMN]
         return columns
 
     def _achievements_on(self):
         """Whether the achievements column may show (issue 1026)."""
         achievements = getattr(self.win, "achievements", None)
         return bool(achievements is not None and achievements.enabled())
+
+    def _dump_check_on(self):
+        """Whether the Dump column may show: there is a dump list (issue 1211)."""
+        identity = getattr(self.win, "identity", None)
+        return bool(identity is not None and identity.available())
 
     def register_actions(self):
         """The lookup of the page in view."""
@@ -184,6 +192,8 @@ class LibraryMetadata:
         choices = list(TABLE_FIELDS)
         if self._achievements_on():
             choices.append(ACHIEVEMENTS_COLUMN)
+        if self._dump_check_on():
+            choices.append(DUMP_COLUMN)
         return choices
 
     def build_column_chooser(self):

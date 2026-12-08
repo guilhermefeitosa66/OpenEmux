@@ -95,6 +95,10 @@ STORE_FILENAMES = {
     # finishes one a crash interrupted, and what undoes one.
     "folder_ops": "folder-ops",
     "artwork_index": "artwork-index",
+    # The No-Intro / Redump dump list, extracted from the package, and each
+    # file's checksums against it (issue 1211).
+    "identity_index": "identity-index",
+    "rom_identity": "rom_identity.json",
     "cartridge_cache": "cache/cartridges",
     # Shells generated for a custom cartridge color (issue 983), one per
     # console and color. Not under cache/: housekeeping prunes that by age,

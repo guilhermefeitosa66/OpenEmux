@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from threading import Thread
 
-from openemux.core import artwork_sources, embedded_credentials, hasher, screenscraper
+from openemux.core import artwork_sources, embedded_credentials, hasher, identity, screenscraper
 from openemux.core.arcade import is_arcade, set_title
 from openemux.core.artwork_index import ArtworkNameIndex
 from openemux.core.config import (
@@ -562,17 +562,39 @@ def _get_name_index():
     return _NAME_INDEX
 
 
-def _resolve_hash_stem(console, rom_path, sync_settings):
-    """Stage 1 for the file-based providers: the canonical stem by CRC32.
+#: The most a cover sync reads to identify a game it has not read before
+#: (issue 1211): a cartridge, not a disc image. A disc is identified by the
+#: pass after the scan, and found here once that pass has read it.
+IDENTITY_READ_LIMIT = hasher.ARCHIVE_MD5_CAP_BYTES
 
-    Gated on the index actually carrying a ``crc_index`` table, so hashing
-    the ROM file -- the only costly step -- never runs for nothing. One
-    resolution serves every file-based provider (#175: "one index hit fixes
-    both").
+
+def _identified_name(console, rom_path):
+    """The No-Intro / Redump name of a verified dump (issue 1211), or None.
+
+    Thumbnails are named after those lists, so this is the exact stem.
+    """
+    system_id = resolve_system_id(console)
+    answer = identity.shared_identifier().identify(
+        rom_path, system_id, get_supported_extensions(console), read_limit=IDENTITY_READ_LIMIT
+    )
+    return answer.name if answer is not None and answer.status == identity.VERIFIED else None
+
+
+def _resolve_hash_stem(console, rom_path, sync_settings):
+    """Stage 1 for the file-based providers: the canonical stem by content.
+
+    The dump list's name for a verified dump first (issue 1211); then the
+    name index's ``crc_index`` table, gated on the index actually carrying
+    one, so hashing the ROM file -- the only costly step -- never runs for
+    nothing. One resolution serves every file-based provider (#175: "one
+    index hit fixes both").
     """
     if not rom_path:
         return None
     try:
+        name = _identified_name(console, rom_path)
+        if name:
+            return name
         index = _get_name_index()
         if not index.has_crc_index():
             return None
@@ -581,10 +603,10 @@ def _resolve_hash_stem(console, rom_path, sync_settings):
             return None
         # The CRC of the ROM itself: a zipped ROM's archive matches nothing
         # in the index, the entry inside it does (issue #506).
-        identity = hasher.rom_identity(rom_path, get_supported_extensions(console))
-        if not identity.crc32:
+        found = hasher.rom_identity(rom_path, get_supported_extensions(console))
+        if not found.crc32:
             return None
-        return index.resolve_by_crc(thumb_system, identity.crc32)
+        return index.resolve_by_crc(thumb_system, found.crc32)
     except Exception as exc:  # noqa: BLE001
         logger.warning("cover_sync hash stage failed: rom=%s error=%s", rom_path, exc)
         return None

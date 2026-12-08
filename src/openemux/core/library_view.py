@@ -128,8 +128,13 @@ ACHIEVEMENTS_COLUMN = "achievements"
 #: in the status's own order rather than by its stored id.
 STATUS_COLUMN = "status"
 
+#: The Table column of a game's dump check (issue 1211): "Verified", "Not
+#: recognized"... from the No-Intro / Redump identification, not a metadata
+#: field. Offered only while there is a dump list to compare with.
+DUMP_COLUMN = "dump"
+
 #: Every column the Table can show, in order.
-TABLE_COLUMNS = TABLE_FIELDS + (ACHIEVEMENTS_COLUMN,)
+TABLE_COLUMNS = TABLE_FIELDS + (ACHIEVEMENTS_COLUMN, DUMP_COLUMN)
 
 #: How wide each Table column is, in characters (issue 1023). Fixed, so the
 #: header and every row line up without measuring each other.
@@ -152,6 +157,7 @@ TABLE_COLUMN_CHARS = {
     "hack_version": 8,
     "base_rom_version": 8,
     ACHIEVEMENTS_COLUMN: 14,
+    DUMP_COLUMN: 14,
 }
 
 
