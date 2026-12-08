@@ -1525,6 +1525,35 @@ class CoreOptionsOverrideTests(unittest.TestCase):
             lines = Path(override).read_text(encoding="utf-8").splitlines()
         self.assertFalse(any(line.startswith("core_options_path") for line in lines))
 
+    def _dreamcast_options(self, base, chosen=None):
+        flycast = f"flycast_libretro{CORE_SUFFIX}"
+        cfg = _DummyConfig(base, base / "retroarch", base / flycast)
+        if chosen is not None:
+            cfg.core_options = CoreOptionsStore(base / "core_options.config")
+            for key, value in chosen.items():
+                cfg.core_options.set_for_console("DC", flycast, key, value)
+        launcher = RetroArchLauncher(base, cfg)
+        override = launcher._write_runtime_override("DC", core_filename=flycast)
+        lines = Path(override).read_text(encoding="utf-8").splitlines()
+        named = [line for line in lines if line.startswith("core_options_path")]
+        self.assertEqual(len(named), 1, lines)
+        self.assertIn('global_core_options = "true"', lines)
+        return Path(named[0].split("=", 1)[1].strip().strip('"')).read_text(encoding="utf-8")
+
+    def test_every_dreamcast_launch_asks_for_a_card_per_game(self):
+        # Issue 1213: with nothing chosen, and with no options store at all.
+        with TemporaryDirectory() as tmp_dir:
+            written = self._dreamcast_options(Path(tmp_dir))
+        self.assertIn('reicast_per_content_vmus = "VMU A1"', written)
+
+    def test_the_card_per_game_goes_with_the_players_own_choices(self):
+        with TemporaryDirectory() as tmp_dir:
+            written = self._dreamcast_options(
+                Path(tmp_dir), {"reicast_threaded_rendering": "disabled"}
+            )
+        self.assertIn('reicast_per_content_vmus = "VMU A1"', written)
+        self.assertIn('reicast_threaded_rendering = "disabled"', written)
+
 
 if __name__ == "__main__":
     unittest.main()

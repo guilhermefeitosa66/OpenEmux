@@ -116,8 +116,8 @@ def folder_listed_files(folder):
     """What the sheets in ``folder`` list, as :func:`same_file_key` values.
 
     A Dreamcast ``.bin`` is a disc track when a ``.gdi`` or ``.cue`` beside it
-    names it, and a core's save (Flycast's per-game ``Game.A1.bin`` memory
-    card) when none does (issue 1141).
+    names it, and a core's save (a game's Flycast memory card, named after
+    the disc: ``T-8101N.A1.bin``, issue 1213) when none does (issue 1141).
     """
     try:
         entries = [entry for entry in Path(folder).iterdir() if is_sheet(entry) and entry.is_file()]

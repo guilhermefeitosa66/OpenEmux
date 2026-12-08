@@ -171,6 +171,17 @@ class BuildTests(ManifestTestCase):
             ("rom", "Game.sfc"), ("battery_save", "Game.data.szsnes"), ("battery_save", "Game.srm"),
         ])
 
+    def test_a_dreamcast_games_card_goes_with_it(self):
+        # Issue 1213: named after the disc, so only the card store knows it.
+        rom = self.lib.rom("DC", "Crazy Taxi.chd")
+        card = self.lib.file("roms/DC/MK-51035.A1.bin", b"\x01" * 1024)
+        self.lib.file("roms/DC/Crazy Taxi.A1.bin", b"\x02" * 1024)
+        built = self.build([rom], save_cards=lambda path: [card, Path(rom["path"])])
+        self.assertEqual(self.names(built), [
+            ("rom", "Crazy Taxi.chd"), ("battery_save", "Crazy Taxi.A1.bin"),
+            ("battery_save", "MK-51035.A1.bin"),
+        ])
+
     def test_a_cue_units_saves_leave_its_m3u_and_cue_alone(self):
         rom = self.lib.cue_game("PS", "Game")
         self.lib.file("roms/PS/Game.m3u", "Game.cue\n")

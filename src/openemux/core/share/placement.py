@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from openemux.core import library_layout
+from openemux.core import dreamcast_vmu, library_layout
 from openemux.core.arcade import is_arcade
 from openemux.core.archives import ARCHIVE_EXTENSIONS
 from openemux.core.bios_catalog import bios_files_dir
@@ -451,12 +451,18 @@ class _Planner:
         name = item["name"]
         suffix = Path(name).suffix.lower()
         rom_suffixes = {ext.lower() for ext in get_supported_extensions(console)}
+        # A Dreamcast memory card is named after the disc, not the ROM
+        # (issue 1213): it keeps that name, which is what Flycast looks for.
+        card = console == dreamcast_vmu.CONSOLE and dreamcast_vmu.is_card_name(name)
         if (
-            not name.startswith(f"{stem}.")
+            not (card or name.startswith(f"{stem}."))
             or suffix in rom_suffixes or suffix in _ART_SUFFIXES or suffix in (".cue", ".m3u")
         ):
             return self.skip(plan, item, SkipReason.INVALID_ITEM)
-        target = rom_dir / f"{final_stem}{name[len(stem):]}"
+        if card and not name.startswith(f"{stem}."):
+            target = rom_dir / name
+        else:
+            target = rom_dir / f"{final_stem}{name[len(stem):]}"
 
         def keep_both():
             # RetroArch only loads <stem>.srm: the incoming copy is kept beside

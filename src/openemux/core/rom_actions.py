@@ -149,7 +149,8 @@ def _rename_sibling_saves(old_path, new_path, console):
     """
     # Disc tracks are content too: a .gdi names its tracks by file name, so
     # renaming them along with the sheet would break the game. A file of a
-    # track extension no sheet names is a save (Flycast's Game.A1.bin).
+    # track extension no sheet names is a save (a Flycast memory card the disc
+    # had no product id for, so it is named Game.A1.bin; issue 1213).
     rom_extensions = set(get_supported_extensions(console))
     listed = folder_listed_files(old_path.parent)
     art_extensions = {f".{ext.lower().lstrip('.')}" for ext in SUPPORTED_COVER_EXTS}
