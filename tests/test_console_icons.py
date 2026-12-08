@@ -216,6 +216,12 @@ class TheSoftGridTests(unittest.TestCase):
         self.assertEqual([at(1, 0), at(0, 1), at(1, 1)], [(160, 80, 40, 255)] * 3)
         self.assertEqual(at(2, 0), (0, 0, 0, 0))
 
+    def test_without_the_grid_it_is_a_plain_blow_up(self):
+        at = _pixels(console_icons.soft_grid_texture(self.art, 3, grid=False))
+        self.assertEqual({at(x, y) for x in range(3) for y in range(3)}, {(200, 100, 50, 255)})
+        self.assertEqual(at(3, 0), (0, 0, 0, 0))
+        self.assertIsNot(console_icons.soft_grid_texture(self.art, 3), console_icons.soft_grid_texture(self.art, 3, grid=False))
+
     def test_a_wider_cell_gets_a_wider_seam(self):
         at = _pixels(console_icons.soft_grid_texture(self.art, 12))
         self.assertEqual(at(9, 0), (200, 100, 50, 255))
@@ -232,7 +238,7 @@ class TheSoftGridTests(unittest.TestCase):
         first = console_icons.soft_grid_texture(self.art, 4)
         console_icons.soft_grid_texture(self.art, 5)
         console_icons.soft_grid_texture(self.art, 6)
-        self.assertEqual(sorted(console_icons._GRIDDED[self.art]), [5, 6])
+        self.assertEqual(sorted(console_icons._GRIDDED[self.art]), [(5, True), (6, True)])
         self.assertIsNot(console_icons.soft_grid_texture(self.art, 4), first)
 
 
@@ -268,34 +274,58 @@ class TheRendererTests(unittest.TestCase):
         grid.assert_not_called()
 
     def test_from_2x_it_draws_the_soft_grid(self):
-        art = console_icons.ConsolePixelArt([self.big, self.small])
+        art = console_icons.ConsolePixelArt([self.big, self.small], grid=True)
         node, grid = self._draw(art, 76, 76)  # the shelf's box at 1080p: 2x, centred
-        grid.assert_called_once_with(self.big, 2)
+        grid.assert_called_once_with(self.big, 2, grid=True)
         bounds = node.get_bounds()
         self.assertEqual((bounds.get_x(), bounds.get_width()), (6, 64))
         _node, grid = self._draw(art, 96, 96)  # 3x
-        grid.assert_called_once_with(self.big, 3)
+        grid.assert_called_once_with(self.big, 3, grid=True)
 
     def test_big_picture_s_chip_draws_the_small_art_gridded(self):
         art = console_icons.ConsolePixelArt([self.big, self.small], grid=True)
         node, grid = self._draw(art, 32, 32)
-        grid.assert_called_once_with(self.small, 2)
+        grid.assert_called_once_with(self.small, 2, grid=True)
         self.assertEqual(node.get_bounds().get_width(), 32)
         _node, grid = self._draw(art, 32, 32, scale=2)
-        grid.assert_called_once_with(self.big, 2)
+        grid.assert_called_once_with(self.big, 2, grid=True)
 
     def test_from_4x_it_draws_the_soft_grid_1_to_1(self):
-        art = console_icons.ConsolePixelArt([self.big, self.small])
+        art = console_icons.ConsolePixelArt([self.big, self.small], grid=True)
         node, grid = self._draw(art, 132, 132)  # the shelf's old 132-px box: 4x, centred
-        grid.assert_called_once_with(self.big, 4)
+        grid.assert_called_once_with(self.big, 4, grid=True)
         bounds = node.get_bounds()
         self.assertEqual((bounds.get_x(), bounds.get_width()), (2, 128))
 
     def test_hidpi_reaches_4x_at_half_the_logical_size(self):
-        art = console_icons.ConsolePixelArt([self.big, self.small])
+        art = console_icons.ConsolePixelArt([self.big, self.small], grid=True)
         node, grid = self._draw(art, 64, 64, scale=2)
-        grid.assert_called_once_with(self.big, 4)
+        grid.assert_called_once_with(self.big, 4, grid=True)
         self.assertEqual(node.get_bounds().get_width(), 64)
+
+    def test_a_row_icon_stays_plain_at_any_scale(self):
+        # The 16-px rows never take the grid, even where a scale of 3 or 4
+        # blows the art up (issue 1257): a plain copy, drawn 1:1.
+        art = console_icons.ConsolePixelArt([self.big, self.small])
+        for scale, art_texture, cell in ((3, self.small, 3), (4, self.big, 2)):
+            node, grid = self._draw(art, 16, 16, scale=scale)
+            grid.assert_called_once_with(art_texture, cell, grid=False)
+            self.assertEqual(node.get_texture().get_width(), 16 * scale)
+
+    def test_a_fractional_scale_keeps_the_nearest_filter(self):
+        # At 125 % the origin can fall between physical pixels: a texture node
+        # would blend neighbours, the nearest filter keeps edges hard.
+        art = console_icons.ConsolePixelArt([self.big, self.small], grid=True)
+        snapshot = Gtk.Snapshot()
+        with mock.patch.object(art, "get_width", return_value=32), \
+                mock.patch.object(art, "get_height", return_value=32), \
+                mock.patch.object(art, "_device_scale", return_value=1.25):
+            art.do_snapshot(snapshot)
+        node = snapshot.to_node()
+        self.assertEqual(node.get_node_type(), Gsk.RenderNodeType.TEXTURE_SCALE_NODE)
+        self.assertEqual(node.get_filter(), Gsk.ScalingFilter.NEAREST)
+        # 40 physical: the 16-px art at 2x, gridded (Big Picture).
+        self.assertEqual(node.get_texture().get_width(), 32)
 
     def test_it_draws_one_texture_pixel_per_screen_pixel(self):
         # A scaled-texture node goes through an offscreen at the logical size

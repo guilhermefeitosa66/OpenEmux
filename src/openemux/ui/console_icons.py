@@ -36,9 +36,7 @@ CONSOLE_ICON_SIZE = 16
 #: Android's ``PixelGrid.kt`` says 4, where its 64 dp shelf icon is 5x to 7x;
 #: the desktop's slots are 1x to 4x (Big Picture's shelf at 2x on a 1080p
 #: screen, its chips at 1x), so at 4 its grid never showed (issue 1257). Where both
-#: apps grid an icon they draw it the same: same seam, same shade. Never
-#: above 2: ``ConsolePixelArt`` draws one texture pixel per screen pixel, so a
-#: cell of 2 or more has to be the gridded copy.
+#: apps grid an icon they draw it the same: same seam, same shade.
 SOFT_GRID_FROM = 2
 #: A seam's colour: its pixel's, this much as bright (same alpha).
 SOFT_GRID_SHADE = 0.8
@@ -240,16 +238,19 @@ _GRIDDED = {}
 _GRIDDED_PER_ART = 2
 
 
-def soft_grid_texture(texture, cell):
+def soft_grid_texture(texture, cell, grid=True):
     """``texture`` at ``cell`` physical pixels per art pixel, with the soft grid.
 
     Every opaque pixel gets a seam on its right and bottom edges
     (``soft_grid_seam``), in its own colour at ``SOFT_GRID_SHADE``, alpha kept;
     a transparent one gets nothing, so no grid shows on the background
     (issue 966, the POC's variant D). Drawn 1:1, nearest-neighbour.
+    ``grid=False``: the same blow-up with no seam, for an icon that stays
+    plain but must still be drawn one texture pixel per screen pixel.
     """
+    key = (cell, grid)
     cells = _GRIDDED.setdefault(texture, {})
-    gridded = cells.get(cell)
+    gridded = cells.get(key)
     if gridded is not None:
         return gridded
     width, height = texture.get_width(), texture.get_height()
@@ -257,7 +258,7 @@ def soft_grid_texture(texture, cell):
     downloader.set_format(Gdk.MemoryFormat.R8G8B8A8)
     data, stride = downloader.download_bytes()
     pixels = data.get_data()
-    seam = soft_grid_seam(cell)
+    seam = soft_grid_seam(cell) if grid else 0
     clear = bytes(4) * cell
     out = bytearray()
     for row in range(height):
@@ -279,7 +280,7 @@ def soft_grid_texture(texture, cell):
                                     GLib.Bytes.new(bytes(out)), side * 4)
     while len(cells) >= _GRIDDED_PER_ART:
         cells.pop(next(iter(cells)))
-    cells[cell] = gridded
+    cells[key] = gridded
     return gridded
 
 
@@ -294,8 +295,9 @@ class ConsolePixelArt(Gtk.Widget):
     nearest-neighbour (issues 966, 1257). The slot's size is the
     caller's (``set_size_request`` or the stylesheet).
 
-    ``grid``: prefer the art that carries the grid on a tie (``pick_pixel_art``),
-    for Big Picture's icons; the 16-px rows keep the more detailed art.
+    ``grid``: the soft grid, from ``SOFT_GRID_FROM``, and the art that carries
+    it on a tie (``pick_pixel_art``), for Big Picture's icons. Without it (the
+    16-px rows) the icon stays plain at any scale and keeps the detailed art.
     """
 
     def __init__(self, textures, grid=False):
@@ -327,13 +329,20 @@ class ConsolePixelArt(Gtk.Widget):
             snapshot.append_scaled_texture(texture, Gsk.ScalingFilter.TRILINEAR, rect)
             return
         cell = round(size * scale / natives[index])
-        if cell >= SOFT_GRID_FROM:
-            texture = soft_grid_texture(texture, cell)
-        # One physical pixel per texture pixel now: the art itself at 1x, its
-        # gridded copy from 2x. ``append_texture`` draws that pixel for pixel;
-        # ``append_scaled_texture`` goes through an offscreen at the logical
-        # size, which blurred every icon at scale 2 (issue 1257).
-        snapshot.append_texture(texture, rect)
+        gridded = self.grid and cell >= SOFT_GRID_FROM
+        whole = scale == int(scale)
+        if gridded or (whole and cell > 1):
+            texture = soft_grid_texture(texture, cell, grid=gridded)
+        if whole:
+            # A texture of the physical size, drawn pixel for pixel:
+            # ``append_scaled_texture`` goes through an offscreen at the
+            # logical size, which blurred every icon at scale 2 (issue 1257).
+            snapshot.append_texture(texture, rect)
+        else:
+            # At 125 % or 150 % the widget's origin can fall between physical
+            # pixels, where ``append_texture`` would blend neighbours: the
+            # nearest-neighbour filter keeps the edges hard.
+            snapshot.append_scaled_texture(texture, Gsk.ScalingFilter.NEAREST, rect)
 
 
 def console_icon(console_id, smart=False):
