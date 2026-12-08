@@ -193,6 +193,14 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Tue Dec 08 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.27.3-1
+- Sega Dreamcast, played with Flycast
+- Arcade: FinalBurn Neo ROM sets, with their titles and covers
+- Save history: the last versions of every game's save, restored from Game details
+- RetroAchievements says why a game has no achievements, and shows its time to beat
+- Console folders follow the library: recognized by name, created on demand, renamed in Settings
+- Disc games import whole, and optional BIOS files reach the core
+
 * Mon Dec 07 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.27.1-1
 - Android hotfix: the app no longer closes on start after a Dreamcast or Arcade game is imported
 

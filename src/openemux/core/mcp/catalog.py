@@ -24,6 +24,7 @@ from openemux.core.library_view import (
     VIEW_MODES,
     ZOOM_LEVELS,
 )
+from openemux.core.play_status import STATUSES
 from openemux.core.rom_importer import IMPORT_COPY, IMPORT_LINK
 from openemux.core.smart_collections import FIELDS as SMART_FIELDS
 from openemux.core.smart_collections import KIND_OPS, LIMIT_ORDERS, MATCHES, MAX_LIMIT, UNITS
@@ -227,7 +228,15 @@ METADATA_VALUES = {
     "description": (
         "Fields to set; an empty string clears one. Fields: " + ", ".join(FIELDS) + "."
     ),
-    "properties": {name: {"type": "string", "maxLength": 4000} for name in FIELDS},
+    "properties": {
+        **{name: {"type": "string", "maxLength": 4000} for name in FIELDS},
+        # The play status (issue 1171): one of its ids, or "" to clear it.
+        "status": {
+            "type": "string",
+            "enum": ["", *STATUSES],
+            "description": "Play status: " + ", ".join(STATUSES) + "; empty clears it.",
+        },
+    },
     "additionalProperties": False,
 }
 
@@ -398,8 +407,8 @@ TOOLS = (
     Tool(
         "set_metadata",
         "Set game details",
-        "Set details (genre, developer, release date, hack author...) on one or "
-        "more games: the same fields for every game given.",
+        "Set details (genre, developer, release date, hack author, play "
+        "status...) on one or more games: the same fields for every game given.",
         {"games": GAMES, "fields": METADATA_VALUES},
         ("games", "fields"),
         area="metadata",
