@@ -19,7 +19,8 @@ if HAVE_DISPLAY:
     import gi
 
     gi.require_version("Gtk", "4.0")
-    from gi.repository import Gdk, GLib, Gtk
+    gi.require_version("Gsk", "4.0")
+    from gi.repository import Gdk, GLib, Gsk, Gtk
 
     from openemux.ui import console_icons
 
@@ -295,6 +296,16 @@ class TheRendererTests(unittest.TestCase):
         node, grid = self._draw(art, 64, 64, scale=2)
         grid.assert_called_once_with(self.big, 4)
         self.assertEqual(node.get_bounds().get_width(), 64)
+
+    def test_it_draws_one_texture_pixel_per_screen_pixel(self):
+        # A scaled-texture node goes through an offscreen at the logical size
+        # and blurred every icon at scale 2 (issue 1257): a plain texture node
+        # of the physical size, at the logical rect, is drawn pixel for pixel.
+        art = console_icons.ConsolePixelArt([self.big, self.small])
+        for slot, scale, side in ((16, 1, 16), (16, 2, 32), (76, 1, 64), (32, 2, 64)):
+            node, _grid = self._draw(art, slot, slot, scale=scale)
+            self.assertEqual(node.get_node_type(), Gsk.RenderNodeType.TEXTURE_NODE)
+            self.assertEqual(node.get_texture().get_width(), side)
 
     def test_a_slot_smaller_than_every_art_is_drawn_smooth(self):
         art = console_icons.ConsolePixelArt([self.big, self.small])

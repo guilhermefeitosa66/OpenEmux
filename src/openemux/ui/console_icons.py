@@ -36,7 +36,9 @@ CONSOLE_ICON_SIZE = 16
 #: Android's ``PixelGrid.kt`` says 4, where its 64 dp shelf icon is 5x to 7x;
 #: the desktop's slots are 1x to 4x (Big Picture's shelf at 2x on a 1080p
 #: screen, its chips at 1x), so at 4 its grid never showed (issue 1257). Where both
-#: apps grid an icon they draw it the same: same seam, same shade.
+#: apps grid an icon they draw it the same: same seam, same shade. Never
+#: above 2: ``ConsolePixelArt`` draws one texture pixel per screen pixel, so a
+#: cell of 2 or more has to be the gridded copy.
 SOFT_GRID_FROM = 2
 #: A seam's colour: its pixel's, this much as bright (same alpha).
 SOFT_GRID_SHADE = 0.8
@@ -287,8 +289,9 @@ class ConsolePixelArt(Gtk.Widget):
     ``Gtk.Image`` and ``Gtk.Picture`` scale with a linear filter, which blurs
     the art big and smears it small. This draws it itself, picking among
     ``textures`` (the same art at several sizes) with ``pick_pixel_art`` in
-    physical pixels, nearest-neighbour, and from ``SOFT_GRID_FROM`` pixels per
-    art pixel up with the soft grid (issues 966, 1257). The slot's size is the
+    physical pixels, one texture pixel per screen pixel, and from
+    ``SOFT_GRID_FROM`` pixels per art pixel up with the soft grid, blown up
+    nearest-neighbour (issues 966, 1257). The slot's size is the
     caller's (``set_size_request`` or the stylesheet).
 
     ``grid``: prefer the art that carries the grid on a tie (``pick_pixel_art``),
@@ -326,7 +329,11 @@ class ConsolePixelArt(Gtk.Widget):
         cell = round(size * scale / natives[index])
         if cell >= SOFT_GRID_FROM:
             texture = soft_grid_texture(texture, cell)
-        snapshot.append_scaled_texture(texture, Gsk.ScalingFilter.NEAREST, rect)
+        # One physical pixel per texture pixel now: the art itself at 1x, its
+        # gridded copy from 2x. ``append_texture`` draws that pixel for pixel;
+        # ``append_scaled_texture`` goes through an offscreen at the logical
+        # size, which blurred every icon at scale 2 (issue 1257).
+        snapshot.append_texture(texture, rect)
 
 
 def console_icon(console_id, smart=False):

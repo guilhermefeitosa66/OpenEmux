@@ -197,7 +197,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 
 ### Chip
 **For:** a console chip (walks with LB/RB) or a filter chip with its count. **Use when / not when:** switching scope or toggling a filter on the games page.
-**Built from:** `Chip` (`Gtk.Button` `.bp-chip`, `.bp-chip-icon` with a `PixelIcon` `.bp-chip-art` or glyph `.bp-chip-glyph`); `src/openemux/ui/bigpicture/widgets.py`, used in `games.py`. Height 56, pill radius, `surface2`, 22 px weight 500; icon 32, glyph 24, gap 10.
+**Built from:** `Chip` (`Gtk.Button` `.bp-chip`, `.bp-chip-icon` with a `PixelIcon` `.bp-chip-art` or glyph `.bp-chip-glyph`); `src/openemux/ui/bigpicture/widgets.py`, used in `games.py`. Height 56, pill radius, `surface2`, 22 px weight 500; icon 32, glyph 24, gap 10. The icon carries the soft pixel grid: at 1080p the 16 px art at 2x (issue 1257).
 **States:** default; focus (`focus_fill`); current console `.bp-current` (inverted: `chip_current_bg` `#F3F3F6`, text `#17171C`; focused `focus_selected`); filter on `.bp-on` (`accent_soft` / `accent_on_soft`; focused `focus_selected`).
 ![Games page with a filter chip on and focused](img/big-picture/games-chips.webp)
 
@@ -232,7 +232,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 
 ### Shelf and shelf card
 **For:** the Library tab's root: page heading "Shelf", "N consoles · M games", the search pill, "Import ROMs", the banners, "Consoles", then the cards. **Use when / not when:** one card per scope with games: All games first, Favorites, the playlists, then each console; no card for Recently played (it has a tab).
-**Built from:** `ShelfPage` and `ShelfCard` (`Gtk.Button` `.bp-shelf-card` + `bp-shelf-<console>` or `bp-shelf-all`; `.bp-shelf-art` with the console's pixel art (`PixelIcon`) or an icon, `.bp-shelf-eyebrow` short code, `.bp-shelf-name` up to two lines, `.bp-shelf-count`); `src/openemux/ui/bigpicture/shelf.py`. Grid of `COLUMNS` = 3, spacing `GRID_SPACING` = 24 (unscaled). Card min height 150, radius 24, padding `16 24`, art 76 (icon 38), text white, eyebrow white 72 %, count white 78 %.
+**Built from:** `ShelfPage` and `ShelfCard` (`Gtk.Button` `.bp-shelf-card` + `bp-shelf-<console>` or `bp-shelf-all`; `.bp-shelf-art` with the console's pixel art (`PixelIcon`) or an icon, `.bp-shelf-eyebrow` short code, `.bp-shelf-name` up to two lines, `.bp-shelf-count`); `src/openemux/ui/bigpicture/shelf.py`. Grid of `COLUMNS` = 3, spacing `GRID_SPACING` = 24 (unscaled). Card min height 150, radius 24, padding `16 24`, art 76 (icon 38; the 32 px art at 2x with the soft pixel grid at 1080p), text white, eyebrow white 72 %, count white 78 %.
 **States:** default (console color); focus (9 px `focus_fill` plate outside the card); refresh keeps the focused card. Hints: Open, Order (Y opens Settings › ROM folder), Search, Tabs.
 ![Shelf, first card focused](img/big-picture/shelf.webp)
 > **Gap BP-05.** Card text is hard-coded white (`color: #ffffff`, eyebrow and count `rgba(255,255,255,…)`) while Favorites and playlist cards have no console color and sit on `surface2`. Under a light custom theme `surface2` is the theme's `popover_bg`, so those cards get white text on a light background (no contrast floor is applied to them). **Recommended:** derive the card ink from the card's background (`readable_on`), as the palette already does for the other roles.
@@ -279,7 +279,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 ![File browser in files mode with one file marked](img/big-picture/file-browser.webp)
 
 ### Import page
-**For:** the Import tab: how games get in. **Built from:** `ImportPage` (`import_page.py`): heading, lead line, three full-width buttons ("Choose files" `.bp-accent-button`, "Choose a whole folder" and "Receive games" `.bp-plain-button`), then "ACCEPTED FORMATS" (`caps`) and one non-focusable `FormatRow` (`.bp-row .bp-list-row`, pixel art 40 × 40, the console name and its extensions) per console.
+**For:** the Import tab: how games get in. **Built from:** `ImportPage` (`import_page.py`): heading, lead line, three full-width buttons ("Choose files" `.bp-accent-button`, "Choose a whole folder" and "Receive games" `.bp-plain-button`), then "ACCEPTED FORMATS" (`caps`) and one non-focusable `FormatRow` (`.bp-row .bp-list-row`, pixel art 40 × 40 with the soft pixel grid, the console name and its extensions) per console.
 **States:** focus on the buttons only. Hints: Choose, Back, Tabs.
 ![Import tab](img/big-picture/import.webp)
 
