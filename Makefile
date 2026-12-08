@@ -54,7 +54,7 @@ VENV_PYTHON ?= $(if $(wildcard /usr/bin/python3),/usr/bin/python3,python3)
 # form resolves through $(PYTHON) and cannot go stale.
 PIP := $(PYTHON) -m pip
 
-.PHONY: all setup setup-dev venv dev-ready run test test-affected coverage smoke lint icons name-db game-facts identity-db clean install-sys-deps bootstrap check-retroarch lock-deps
+.PHONY: all setup setup-dev venv dev-ready run test test-affected coverage smoke lint icons lookbook lookbook-shots lookbook-check lookbook-android name-db game-facts identity-db clean install-sys-deps bootstrap check-retroarch lock-deps
 .PHONY: install-sys-deps-windows install-sys-deps-macos vendor-retroarch vendor-retroarch-win64 verify-vendors
 .PHONY: appimage appimage-clean deb rpm flatpak windows windows-clean dmg dmg-clean checksums packages packages-clean aur-git aur-release aur-publish
 .PHONY: distrobox-install testenv-matrix testenv-list testenv-status testenv-rm-all
@@ -292,6 +292,28 @@ identity-db:
 #   make icons FILTER=view  open on a filter
 icons:
 	PYTHONPATH=src $(PYTHON) tools/icon_browser.py $(FILTER)
+
+# The design lookbook (issue 1246), docs/design/ as a browsable site and its
+# images generated from the real components.
+#   make lookbook                       build/lookbook/index.html (offline; xdg-open it)
+#   make lookbook-shots                 desktop + Big Picture images, in your own devbox
+#   make lookbook-shots ONLY='desktop/toast*'   some scenes (globs over the slugs)
+#   make lookbook-check                 render to a temp dir, list the images that changed
+#   make lookbook-android               Compose previews of ../openemux-android -> img/android
+lookbook:
+	$(PYTHON) tools/lookbook_html.py $(OUT)
+
+LOOKBOOK_GALLERY = ./devbox/devbox.sh exec bash -c '. /openemux/devkit/lib.sh && cd "$(CURDIR)" && \
+	dbus-run-session -- /usr/bin/python3 tools/lookbook_gallery.py $(foreach g,$(ONLY),--only "$(g)") $(1)'
+
+lookbook-shots:
+	@$(call LOOKBOOK_GALLERY,)
+
+lookbook-check:
+	@$(call LOOKBOOK_GALLERY,--check)
+
+lookbook-android:
+	$(PYTHON) tools/lookbook_android.py $(if $(ANDROID),--repo $(ANDROID),)
 
 # -f rather than -x: the vendored Windows build is a .exe, and MSYS2 does not
 # report the executable bit for it the way Linux does for an ELF.

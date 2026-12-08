@@ -46,6 +46,31 @@ The common needs, per surface. Each name links to its entry.
 
 When the table and a page disagree, the page has the detail.
 
+## Across surfaces
+
+The same component on each surface. The HTML lookbook (`make lookbook`) builds its "Components across surfaces" page from this table, with each entry's first picture side by side; a component one surface does not have says so in its cell.
+
+| Component | Desktop | Big Picture | Android |
+|---|---|---|---|
+| Navigation | [Split view and console sidebar](desktop.md#split-view-and-console-sidebar) | [Rail](big-picture.md#rail) | [Main tabs (bottom bar)](android.md#main-tabs-bottom-bar) |
+| Library home | [Main window](desktop.md#main-window) | [Shelf and shelf card](big-picture.md#shelf-and-shelf-card) | [Shelf](android.md#shelf) |
+| Games of a console | [Cartridge Grid](desktop.md#cartridge-grid) | [Games page](big-picture.md#games-page) | [Games page](android.md#games-page) |
+| List view | [Table](desktop.md#table) | [Games page](big-picture.md#games-page) | [Games page](android.md#games-page) |
+| Game details | [Game details dialog](desktop.md#game-details-dialog) | [Game details](big-picture.md#game-details) | [Game details](android.md#game-details) |
+| Search | [Search bar](desktop.md#search-bar) | [On-screen keyboard](big-picture.md#on-screen-keyboard) | [Search](android.md#search) |
+| Selection | [Selection bar](desktop.md#selection-bar) | [Games page](big-picture.md#games-page) | [Selection mode](android.md#selection-mode) |
+| Toast | [Toasts](desktop.md#toasts) | [Toast](big-picture.md#toast) | [Toasts and pills](android.md#toasts-and-pills) |
+| Task progress | [Banners](desktop.md#banners) | [Task banner](big-picture.md#task-banner) | [Banners and pills on the shelf](android.md#banners-and-pills-on-the-shelf) |
+| Destructive confirmation | [Alert dialogs](desktop.md#alert-dialogs) | [Confirmation dialog](big-picture.md#confirmation-dialog) | [OeConfirmDialog](android.md#oeconfirmdialog) |
+| Empty state | [Empty states](desktop.md#empty-states) | [Empty state](big-picture.md#empty-state) | [Empty, loading and error states](android.md#empty-loading-and-error-states) |
+| Settings | [Preferences dialog](desktop.md#preferences-dialog) | [Settings](big-picture.md#settings) | [Settings](android.md#settings) |
+| Input settings | [Preferences dialog](desktop.md#preferences-dialog) | [Input settings](big-picture.md#input-settings) | [Settings](android.md#settings) |
+| Import | [Import flow](desktop.md#import-flow) | [Import page](big-picture.md#import-page) | [Import](android.md#import) |
+| Share nearby | [Share Nearby](desktop.md#share-nearby) | not shown there | [Share nearby](android.md#share-nearby) |
+| Hint bar | [Tip bar and key hints](desktop.md#tip-bar-and-key-hints) | [Hint bar](big-picture.md#hint-bar) | [Hint bar](android.md#hint-bar) |
+| Buttons | [Header bars](desktop.md#header-bars) | [Buttons](big-picture.md#buttons) | [PrimaryButton](android.md#primarybutton) |
+| Text field | [Search bar](desktop.md#search-bar) | [Text entry](big-picture.md#text-entry) | [OeTextField](android.md#oetextfield) |
+
 ## Writing an entry
 
 Every component or pattern entry has the same shape, so a reader (or an agent) finds the same things in the same place:
