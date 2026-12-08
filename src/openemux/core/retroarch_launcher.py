@@ -1166,16 +1166,22 @@ class RetroArchLauncher:
     def _write_core_options(self, console, core_filename, runtime_dir, timestamp):
         """This launch's core-options file, or ``None`` when there is nothing to say.
 
-        Written only when the user actually chose something: pointing
-        RetroArch at our file replaces the one it would have read, and doing
-        that for a console nobody configured would quietly drop whatever they
-        set inside RetroArch itself. What they set there is carried over
-        anyway -- ours go on top of it, not instead of it.
+        Written only when the user actually chose something, or OpenEmux sets
+        an option itself (``core_options.fixed_options``: Flycast's per-game
+        memory card, issue 1213): pointing RetroArch at our file replaces the
+        one it would have read, and doing that for a console nobody configured
+        would quietly drop whatever they set inside RetroArch itself. What
+        they set there is carried over anyway -- ours go on top of it, not
+        instead of it.
         """
-        store = getattr(self.config_manager, "core_options", None)
-        if store is None or not core_filename:
+        if not core_filename:
             return None
-        chosen = store.get_for_console(resolve_system_id(console), core_filename)
+        store = getattr(self.config_manager, "core_options", None)
+        chosen = (
+            store.get_for_console(resolve_system_id(console), core_filename)
+            if store is not None else {}
+        )
+        chosen = {**chosen, **core_options.fixed_options(core_filename, console)}
         if not chosen:
             return None
         inherited = self._inherited_core_options(core_filename)

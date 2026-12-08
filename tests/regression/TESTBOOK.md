@@ -4973,10 +4973,12 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** a Dreamcast game that has saved to its memory card once.
 - **Steps:**
   1. "Settings" → "System" → "Export saves", then open the archive.
-  2. Delete `DC/bios/dc/vmu_save_A1.bin` from a throwaway library and import the archive.
-- **Expected:** The four shared memory cards (`vmu_save_A1.bin` …) and `dc_nvmem.bin` (the
-  console's clock and settings) are in the archive under `saves/DC/bios/dc/`; the BIOS is not.
-  The import puts the card back where it was, and the game finds its save (issue 1141).
+  2. Delete the game's card (`DC/<product id>.A1.bin`, beside the game) and
+     `DC/bios/dc/vmu_save_A1.bin` from a throwaway library, and import the archive.
+- **Expected:** The game's own card (`saves/DC/<product id>.A1.bin`, issue 1213), the shared
+  memory cards (`vmu_save_A1.bin` …) and `dc_nvmem.bin` (the console's clock and settings, under
+  `saves/DC/bios/dc/`) are in the archive; the BIOS is not. The import puts each card back where it
+  was, and the game finds its save (issue 1141).
 - **Check:** suite file `tests/test_save_backup.py` (`DreamcastTests`). The game session is for the
   human.
 
@@ -5002,6 +5004,70 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   print('RT-1609 OK')"
   ```
 - **Restore:** set it back to "On (faster)".
+### RT-2100 — Each Dreamcast game saves to a memory card of its own
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** a throwaway library with two Dreamcast games (any formats: `.chd`, `.gdi`,
+  `.cdi`) that have never been played, and no `DC/bios/dc/vmu_save_A1.bin`.
+- **Steps:**
+  1. Launch the first game, save in it, quit.
+  2. Launch the second game, open its save/load screen, then save in it and quit.
+  3. Launch the first game again and load.
+- **Expected:** After step 1 a card named after the disc's product id (`T-8101N.A1.bin`; after the
+  ROM file for a disc that has none) is beside the first game. In step 2 the second game finds no
+  save of the first game on its card, and its own card appears beside it. Step 3 loads the first
+  game's save. RetroArch's "Quick Menu" → "Core Options" → "Per-Game VMUs" reads "VMU A1" (issue
+  1213).
+- **Check:** the game sessions are for the human. The option and the card learning are in suite
+  files `tests/test_core_options.py` (`DreamcastPerGameCardTests`), `tests/test_retroarch_launcher.py`
+  (`test_every_dreamcast_launch_asks_for_a_card_per_game`), `tests/test_dreamcast_vmu.py` and
+  `tests/test_runtime_manager.py` (`ADreamcastGamesOwnCardTests`). Flycast's naming was read from its
+  source (`shell/libretro/oslib.cpp`, `getVmuPath`), not seen in a real run.
+
+### RT-2101 — Saves on the shared card carry over to each game's first launch
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** a throwaway library where a Dreamcast game saved before issue 1213, so
+  `DC/bios/dc/vmu_save_A1.bin` holds its save, and no card beside the game.
+- **Steps:**
+  1. Note `sha256sum DC/bios/dc/vmu_save_A1.bin`.
+  2. Launch the game and load.
+  3. Quit, clear the game's save from inside the game, quit, and launch it again.
+- **Expected:** Step 2 loads the old save: the shared card was copied beside the game and became its
+  card (`<product id>.A1.bin`); no `<ROM name>.A1.bin` is left beside it. The shared card's checksum
+  is unchanged. After step 3 the save stays gone: the shared card is copied once per game.
+- **Check:** the game session is for the human; suite file `tests/test_dreamcast_vmu.py`
+  (`PrepareTest`, `SettleTest`).
+
+### RT-2102 — Both discs of a multi-disc Dreamcast game use one card
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** a two-disc Dreamcast game in a throwaway library, each disc a game of its own
+  (or one `.m3u`), and a save on the shared card from before issue 1213.
+- **Steps:**
+  1. Play disc 1 up to its end-of-disc save and quit.
+  2. Launch disc 2.
+- **Expected:** Disc 2 finds disc 1's save. Beside the discs there is one `<product id>.A1.bin` and
+  no `<ROM name>.A1.bin` copy (the copy made for disc 2 was not needed and was removed).
+- **Check:** the game session is for the human; suite file `tests/test_dreamcast_vmu.py`
+  (`test_an_unused_copy_is_removed_when_the_game_had_its_own_card`).
+
+### RT-2103 — A Dreamcast game's card is in its save history and goes with Share Nearby
+- **Area:** Dreamcast
+- **Mode:** AUTO-SUITE
+- **Preconditions:** save history on; a Dreamcast game that has saved once in a session.
+- **Steps:**
+  1. Open the game's "Game details" → "Save history".
+  2. Restore an older copy.
+  3. Send the game to another device with "Share Nearby" and launch it there.
+- **Expected:** The history lists copies of the game's card; restoring one changes only that card,
+  never another game's. The other device receives the card beside the game under its product-id
+  name, and the game finds its save there (issue 1213).
+- **Check:** suite files `tests/test_save_history.py` (`DreamcastCardTests`),
+  `tests/test_share_manifest.py` (`test_a_dreamcast_games_card_goes_with_it`),
+  `tests/test_share_placement.py` (`DreamcastCardTests`), `tests/test_share_receive.py`
+  (`DreamcastCardReceiveTests`). The two-device session is for the human.
+
 ### RT-1610 — A core with only optional BIOS files is pointed at the console's BIOS folder
 - **Area:** BIOS
 - **Mode:** AUTO-SUITE

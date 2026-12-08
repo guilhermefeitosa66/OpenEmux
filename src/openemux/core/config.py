@@ -53,6 +53,7 @@ from openemux.core.cores import CoreConfigStore
 from openemux.core.cartridge_colors import CartridgeColorStore
 from openemux.core.cheats import CheatStore
 from openemux.core.core_options import CoreOptionsStore
+from openemux.core.dreamcast_vmu import VmuCardStore
 from openemux.core.retroachievements import AchievementsStore
 from openemux.core.retroarch_log import clamp_volume_db
 from openemux.core.session_store import SessionStore
@@ -645,6 +646,9 @@ class ConfigManager:
         self.achievements = AchievementsStore(self.store_path("achievements"))
         # Each game's cheats (issue 1042), applied by the launcher.
         self.cheats = CheatStore(self.store_path("cheats"), self.store_path("cheat_picks"))
+        # Which memory card is each Dreamcast game's (issue 1213), learned
+        # by the runtime around each session.
+        self.vmu_cards = VmuCardStore(self.store_path("vmu_cards"))
         # Which view the library was left on (issue #383). Its own file: it is
         # rewritten on every navigation, and config.yaml holds the settings.
         self.session = SessionStore(self.store_path("session"))

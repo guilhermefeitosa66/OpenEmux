@@ -234,7 +234,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.connect("notify::is-active", self._on_active_changed)
         self.play_history = PlayHistory(self.config_manager.get_play_history_file())
         # Copies of each game's save after every session (issue 1168).
-        self.save_history = SaveHistory(self.config_manager.get_save_history_dir())
+        self.save_history = SaveHistory(
+            self.config_manager.get_save_history_dir(),
+            # A Dreamcast game's memory card is in its set (issue 1213).
+            cards=getattr(self.config_manager, "vmu_cards", None),
+        )
         self.save_history_actions = SaveHistoryActions(self)
         # What the user knows about each game, the Table's columns and the
         # ScreenScraper lookup (issues 1023 and 1024).
@@ -4064,6 +4068,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.metadata.repath(old_path, new_path)
         self.config_manager.cheats.repath(old_path, new_path)
         self.achievements.repath(old_path, new_path)
+        self.config_manager.vmu_cards.repath(old_path, new_path)
         self.patch_bases.rename(old_path, new_path)
         try:
             # The save history follows the game's saves (issue 1168).
@@ -4143,6 +4148,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.metadata.forget(rom["path"])
             self.config_manager.cheats.forget(rom["path"])
             self.achievements.forget(rom["path"])
+            self.config_manager.vmu_cards.forget(rom["path"])
             deleted += 1
 
         if deleted:

@@ -68,7 +68,8 @@ def is_battery_save(path, console, listed=None):
     Neither a ROM (any extension the console's cores load), nor a disc track
     a sheet beside it names (a Dreamcast ``.gdi``'s ``.bin`` and ``.raw``),
     nor artwork. A small file with a track extension a sheet does not name is
-    a save: Flycast's per-game memory cards are ``Game.A1.bin``, 128 KiB. A
+    a save: a Dreamcast game's memory card is ``T-8101N.A1.bin``, 128 KiB,
+    named after the disc's product id (issue 1213). A
     large one is a track whose sheet is gone (one a delete left behind before
     issue 1141), never something to put in a saves archive. ``listed`` is what the folder's
     sheets name (:func:`folder_listed_files`), for a caller asking about many
