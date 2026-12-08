@@ -26261,3 +26261,123 @@ in "Settings" › "Cores".
 - **Check:** `grep "screenscraper lookup: console=ARCADE" "$DEVBOX_HOME/.devbox/app.log"` shows `systemeid=75`
   and `romnom=sf2.zip`; `tests/test_screenscraper_metadata.py`
   (`test_an_arcade_set_is_asked_for_by_its_file_name`).
+
+## Play status (issue 1171)
+
+### RT-1980 — A game's play status is set from the right-click menu
+- **Area:** Play status
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app open on a console with games, in the Covers view.
+- **Steps:**
+  1. Right-click a game with no status and open "Status".
+  2. Pick "Beaten".
+  3. Right-click it again, open "Status" and pick "No status".
+- **Expected:** 1: the submenu lists "No status" (checked), "Want to play", "Playing", "Beaten",
+  "Completed", "Mastered", "Dropped". 2: the card shows a green tick badge at the bottom left; its
+  tooltip says "Beaten". 3: the badge goes.
+- **Check:** screenshot after step 2 shows the badge on the card; after step 3 it is gone.
+- **Restore:** step 3 puts the game back as it was.
+
+### RT-1981 — A selection gets one status in one go
+- **Area:** Play status
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Two games selected, one "Playing", one with no status.
+- **Steps:** Right-click one of them, open "Status of 2 games", pick "Dropped".
+- **Expected:** No status is checked while they differ. Both games become "Dropped" at once; both
+  cards show the muted minus badge.
+- **Check:** suite files `tests/test_rom_context.py` (`StatusSubmenuTests`),
+  `tests/test_play_status_ui.py` (`test_a_menu_pick_sets_every_game_in_one_go`).
+
+### RT-1982 — Game details holds the status, and Summary says since when
+- **Area:** Play status
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with no status.
+- **Steps:**
+  1. Open "Game details…" on the "Personal" tab; set "Status" to "Dropped".
+  2. Click "Save"; look at the "Summary" tab.
+- **Expected:** 1: the save bar appears (an edit, like the rating). 2: Summary shows "Dropped since
+  <today>".
+- **Check:** suite file `tests/test_play_status_ui.py` (`GameDetailsTests`).
+
+### RT-1983 — The bulk editor sets the status of many games
+- **Area:** Play status
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Two games selected.
+- **Steps:** "Edit Metadata", set "Status" to "Beaten", click "Apply".
+- **Expected:** The preview lists "Status: — → Beaten" (status names, not ids); after Apply both games
+  are Beaten, and the toast's "Undo" takes it back.
+- **Check:** suite file `tests/test_play_status_ui.py` (`BulkEditorTests`).
+
+### RT-1984 — The Table shows and sorts by status
+- **Area:** Play status
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app; two games of a console with different statuses ("Playing" and
+  "Dropped").
+- **Steps:**
+  1. Switch to the "Table" view and turn on the "Status" column.
+  2. Choose "Sort by" ▸ "Status".
+- **Expected:** 1: the column names each game's status ("Playing", "Dropped"), empty for none; rows
+  show no badge. 2: Playing comes first, then games with no status, Dropped last.
+- **Check:** screenshot after step 2 shows the order.
+- **Restore:** turn the column off, set the sort back to "Name (A-Z)", clear the two statuses.
+
+### RT-1985 — The first real session makes a game Playing
+- **Area:** Play status
+- **Mode:** MANUAL
+- **Preconditions:** "Set the status from play and achievements" on (Settings ▸ Library ▸ Games, the
+  default); a game with no status.
+- **Steps:**
+  1. Play the game for under a minute and quit.
+  2. Play it again for over a minute and quit.
+- **Expected:** 1: still no status. 2: the card shows the "Playing" badge, and Game details says
+  "Playing since <today>".
+- **Check:** human only (`tests/test_game_session.py`
+  `test_a_real_session_makes_the_game_playing` covers the logic).
+
+### RT-1986 — A RetroAchievements award sets Beaten, Completed or Mastered
+- **Area:** Play status
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Signed in to RetroAchievements with a Web API key; a game the account has beaten
+  or mastered; the game has no status, or one the app suggested.
+- **Steps:** Start the app (or refresh achievements).
+- **Expected:** A beaten award (casual or hardcore) makes the game "Beaten", every achievement in
+  casual "Completed", every one in hardcore "Mastered". A status only ever moves forward.
+- **Check:** suite files `tests/test_play_status.py`, `tests/test_game_metadata.py` (`StatusTests`),
+  `tests/test_play_status_ui.py` (`AchievementsSuggestTests`).
+
+### RT-1987 — A status the user chose is never changed; Game details offers the award
+- **Area:** Play status
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game set to "Playing" by hand whose RetroAchievements award is "completed".
+- **Steps:** Refresh achievements; open "Game details…" on "Personal".
+- **Expected:** The status stays "Playing". Under it a line reads "RetroAchievements says Completed"
+  with the award's date and a "Use it" button, which puts "Completed" in the row (Save keeps it).
+  With the setting off, no status is set by play or awards at all.
+- **Check:** suite file `tests/test_play_status_ui.py`
+  (`test_never_over_a_status_the_user_chose`, `test_an_award_ahead_of_the_status_is_offered`,
+  `test_off_in_settings_nothing_is_suggested`).
+
+### RT-1988 — Big Picture sets the status with the pad and filters on Playing
+- **Area:** Play status
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture open on a console.
+- **Steps:**
+  1. Open a game, choose the "Status" row, pick "Playing".
+  2. Back on the games, turn on the "Playing" chip.
+- **Expected:** 1: the row and the game's line say "Playing". 2: the chip counts the Playing games
+  and the grid shows only them.
+- **Check:** suite files `tests/test_bigpicture_details.py` (`TheStatusRow`),
+  `tests/test_bigpicture_games.py` (`test_the_playing_chip`).
+
+### RT-1989 — An agent sets the status; Share nearby carries it
+- **Area:** Play status
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:** An agent calls `set_metadata` with `{"status": "beaten"}`; the game is then sent with
+  Share nearby to another desktop where it has no status.
+- **Expected:** The status is set (and is the user's: no suggestion replaces it); an unknown value
+  such as `"won"` is refused. The receiver's copy becomes "Beaten"; a receiver that already has a
+  status keeps its own.
+- **Check:** suite files `tests/test_agent_actions.py` (`test_the_play_status`),
+  `tests/test_mcp_catalog.py` (`test_the_play_status_takes_its_ids_only`),
+  `tests/test_game_metadata.py` (`test_a_shared_status_fills_an_empty_one_as_the_user_s`).

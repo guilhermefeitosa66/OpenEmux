@@ -57,6 +57,7 @@ FACET_KEYS = {
     library_facets.HAS_STATE: "big_picture.facet.has_state",
     library_facets.MISSING_ARTWORK: "big_picture.facet.missing_artwork",
     library_facets.NEVER_PLAYED: "big_picture.facet.never_played",
+    library_facets.PLAYING: "big_picture.facet.playing",
     library_facets.HAS_ACHIEVEMENTS: "big_picture.facet.has_achievements",
 }
 
@@ -334,6 +335,7 @@ class GamesPage(BigPage):
                 lambda rom: win._has_local_cover(rom, kind),
                 win.play_history.last_played,
                 has_achievements=self._has_achievements(),
+                status=lambda path: win.game_metadata.value(path, "status"),
             )
             self._facts_scope = win.current_console
             self._facts_achievements = achievements_on

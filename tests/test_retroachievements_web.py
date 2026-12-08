@@ -193,6 +193,27 @@ class GameProgressionTests(unittest.TestCase):
             api.game_progression(1)
 
 
+class AwardTests(unittest.TestCase):
+    """The highest award of each game (issue 1171)."""
+
+    def test_completion_progress_keeps_the_award(self):
+        row = {"GameID": 5, "Title": "G", "MaxPossible": 10, "NumAwarded": 10, "NumAwardedHardcore": 10,
+               "HighestAwardKind": "mastered", "HighestAwardDate": "2024-04-23T21:28:49+00:00"}
+        api, _net = _api({"GetUserCompletionProgress": {"Count": 1, "Total": 1, "Results": [row]}})
+        games = api.completion_progress()
+        self.assertEqual(games[5]["award"], "mastered")
+        self.assertEqual(games[5]["award_date"], "2024-04-23T21:28:49+00:00")
+
+    def test_game_progress_asks_for_the_award(self):
+        api, net = _api({"GetGameInfoAndUserProgress": {
+            "Title": "G", "NumAchievements": 1, "HighestAwardKind": "beaten-hardcore",
+            "HighestAwardDate": "2024-01-01T00:00:00+00:00", "Achievements": []}})
+        detail = api.game_progress(9)
+        self.assertIn("a=1", net.requests[0].full_url)
+        self.assertEqual(detail["award"], "beaten-hardcore")
+        self.assertEqual(detail["award_date"], "2024-01-01T00:00:00+00:00")
+
+
 class CompletionTests(unittest.TestCase):
     def test_pages_until_the_total(self):
         def answer(url):
@@ -205,7 +226,10 @@ class CompletionTests(unittest.TestCase):
             api, net = _api({"GetUserCompletionProgress": answer})
             games = api.completion_progress()
         self.assertEqual(sorted(games), [1, 2, 3, 4])
-        self.assertEqual(games[3], {"title": "G", "total": 10, "awarded": 2, "awarded_hardcore": 1})
+        self.assertEqual(
+            games[3],
+            {"title": "G", "total": 10, "awarded": 2, "awarded_hardcore": 1, "award": "", "award_date": ""},
+        )
         self.assertEqual(len(net.requests), 2)
         self.assertIn("u=player", net.requests[0].full_url)
 
