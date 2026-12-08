@@ -19701,6 +19701,26 @@ library with games in several consoles.
   multiple of its size, no seams between pixels, nothing blurred.
 - **Check:** human only (`adb exec-out screencap -p > small-icons.png`).
 
+### RT-1797 — Dreamcast and Arcade show their own icons, gridded when enlarged
+- **Area:** Android — Soft pixel grid on console icons
+- **Mode:** MANUAL
+- **Preconditions:** RT-1215's phone; a Dreamcast game and an arcade set you own, imported (FinalBurn
+  Neo need not be downloaded); dark theme.
+- **Steps:**
+  1. Open the "Library" tab (the shelf) and look closely at the "Sega Dreamcast" and "Arcade" cards.
+  2. Switch the system to the light theme and look at the same cards.
+  3. Open the library's "All games" page and look at the console chips; open Settings → a list of
+     consoles (for example the cores or BIOS list).
+  4. Open Import with a `.chd` file, so the console picker shows.
+- **Expected:** Step 1: the Dreamcast card shows a white Dreamcast with the orange swirl, the Arcade card
+  an arcade cabinet, each sharp and with the soft pixel grid the other cards have (RT-1215); neither
+  falls back to a lettered chip. Step 2: the same look in the light theme. Steps 3 and 4: both icons
+  show small and plain, like the other consoles (RT-1216); no chip or row is left without an icon.
+- **Check:** unit-level `ConsoleIconTest` in `guilhermefeitosa66/openemux-android`
+  (`./gradlew --no-daemon testDebugUnitTest --tests '*ConsoleIconTest'`); the art is reproducible:
+  `python3 tools/gen-console-dc-arcade.py /tmp/dc-arcade && cmp /tmp/dc-arcade/console_dc.png src/main/res/drawable-nodpi/console_dc.png && cmp /tmp/dc-arcade/console_arcade.png src/main/res/drawable-nodpi/console_arcade.png`
+  (both under `pkg/android/openemux/`); `adb exec-out screencap -p > dc-arcade-icons.png` for the eye check.
+
 ## Android — Release build
 
 Issue 916 (`build.gradle.kts`, `proguard-rules.pro`, `src/main/baseline-prof.txt`): the release build is
