@@ -22,13 +22,15 @@ import threading
 import time
 from pathlib import Path
 
+from openemux.core import dreamcast_vmu
 from openemux.core.atomic_write import stage_stream
 from openemux.core.cartridge_colors import color_name_key
 from openemux.core.game_metadata import clean_fields
 from openemux.core.scraper import is_image_file
-from openemux.core.share.placement import ROM_EXISTING, ROM_PLACED
+from openemux.core.share.placement import ACTION_SEND, ROM_EXISTING, ROM_PLACED
 from openemux.core.share.protocol import (
     IDLE_TIMEOUT,
+    KIND_BATTERY_SAVE,
     KIND_COVER,
     KIND_LABEL,
     ErrorCode,
@@ -72,6 +74,9 @@ class LibraryHooks:
 
     def set_game_info(self, rom_path, info):
         pass
+
+    def link_save_card(self, rom_path, card_path):
+        """A Dreamcast game's memory card arrived beside it (issue 1213)."""
 
 
 class _Cancelled(Exception):
@@ -401,11 +406,23 @@ class IncomingTransfer:
                 info = clean_fields(metadata.get("info"))
                 if info:
                     self.hooks.set_game_info(path, info)
+                self._link_cards(game, path)
                 if game.rom_status not in ROM_PLACED:
                     continue
                 self._apply_overrides(game, path, metadata)
             except Exception:
                 logger.exception("share receive: metadata for %s not applied", path)
+
+    def _link_cards(self, game, path):
+        """Tell the library which received memory card is the game's (issue 1213)."""
+        if game.console != dreamcast_vmu.CONSOLE:
+            return
+        for decision in game.decisions:
+            if (
+                decision.kind == KIND_BATTERY_SAVE and decision.action == ACTION_SEND
+                and decision.target is not None and dreamcast_vmu.is_card_name(decision.target.name)
+            ):
+                self.hooks.link_save_card(path, decision.target)
 
     def _apply_overrides(self, game, path, metadata):
         color = metadata.get("cartridge_color")

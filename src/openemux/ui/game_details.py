@@ -314,7 +314,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
 
     def revert(self):
         """Put the tabs back as the game is stored."""
-        current = self.store.get(self.path)
+        current = self._with_patch_defaults(self.store.get(self.path))
         self._building = True
         try:
             for field, row in self.rows.items():
@@ -348,7 +348,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         user has not touched, and leave theirs as they are."""
         loaded_values, loaded_color = self._loaded
         values = self.metadata_values()
-        current = self.store.get(self.path)
+        current = self._with_patch_defaults(self.store.get(self.path))
         merged = dict(loaded_values)
         self._building = True
         try:

@@ -574,16 +574,19 @@ class DreamcastTests(unittest.TestCase):
             self.assertFalse(save_backup.is_battery_save(roms / "DC" / "track02.raw", "DC"))
 
     def test_a_track_extension_no_sheet_names_is_a_save(self):
-        # Flycast's per-game memory cards are Game.A1.bin beside the game.
+        # A game's memory card beside it, named after the disc's product id
+        # (issue 1213), or after the ROM for a disc that has none.
         with TemporaryDirectory() as tmp_dir:
             roms = self._library(tmp_dir)
-            card = roms / "DC" / "Game.A1.bin"
-            card.write_bytes(b"card")
-            self.assertTrue(save_backup.is_battery_save(card, "DC"))
+            cards = [roms / "DC" / "Game.A1.bin", roms / "DC" / "MK-51035.A1.bin"]
+            for card in cards:
+                card.write_bytes(b"card")
+                self.assertTrue(save_backup.is_battery_save(card, "DC"))
             found = save_backup.collect_battery_saves(roms, ["DC"])
             # By name: on MSYS2 a joined path and a listed one differ in their
             # separators and do not compare equal.
-            self.assertIn(card.name, [path.name for path in found["DC"]])
+            for card in cards:
+                self.assertIn(card.name, [path.name for path in found["DC"]])
 
     def test_a_large_track_no_sheet_names_is_no_save(self):
         # A track a delete left behind before issue 1141: hundreds of MB that
@@ -646,3 +649,14 @@ class DreamcastTests(unittest.TestCase):
             save_backup.import_saves(dest, states, roms)
 
             self.assertEqual(card.read_bytes(), b"card")
+
+
+class RomPatchIsNotASaveTests(unittest.TestCase):
+    def test_a_patch_beside_the_roms_is_a_game(self):
+        # Issue 1169: a .bps is content; its own save is a save.
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "Hack.bps").write_bytes(b"p")
+            (folder / "Hack.bps.srm").write_bytes(b"s")
+            self.assertFalse(save_backup.is_battery_save(folder / "Hack.bps", "SFC"))
+            self.assertTrue(save_backup.is_battery_save(folder / "Hack.bps.srm", "SFC"))

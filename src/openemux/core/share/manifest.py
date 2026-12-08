@@ -152,8 +152,12 @@ def collect_unit(rom):
 
 # -- the sending side ----------------------------------------------------
 
-def battery_saves(unit, console):
-    """The core saves beside the unit's main file: same stem, then a dot."""
+def battery_saves(unit, console, cards=()):
+    """The core saves beside the unit's main file: same stem, then a dot.
+
+    Plus ``cards``, the game's saves named otherwise: a Dreamcast memory
+    card, named after the disc (issue 1213).
+    """
     prefix = f"{unit.main.stem}."
     taken = {path for path, _ in unit.parts}
     listed = folder_listed_files(unit.main.parent)
@@ -165,6 +169,14 @@ def battery_saves(unit, console):
             continue
         if is_battery_save(sibling, console, listed):
             saves.append(sibling)
+    # By name, the cards being beside the game: on MSYS2 a listed path and a
+    # joined one differ in their separators and never compare equal.
+    names = {path.name for path in saves} | {path.name for path in taken}
+    for card in cards:
+        card = Path(card)
+        if card.name not in names and is_battery_save(card, console, listed):
+            saves.append(card)
+            names.add(card.name)
     return saves
 
 
@@ -213,10 +225,11 @@ def _metadata(rom_path, config, playlists, catalog, game_info=None):
     return metadata
 
 
-def _game_files(rom, unit, console, roms_dir, states_dir, catalog, resolve_core):
+def _game_files(rom, unit, console, roms_dir, states_dir, catalog, resolve_core, save_cards=None):
     """``[(kind, path, extra)]`` for one game, in manifest order."""
     files = [(KIND_ROM, path, {"role": role}) for path, role in unit.parts]
-    files += [(KIND_BATTERY_SAVE, path, {}) for path in battery_saves(unit, console)]
+    cards = save_cards(rom["path"]) if save_cards is not None else ()
+    files += [(KIND_BATTERY_SAVE, path, {}) for path in battery_saves(unit, console, cards)]
 
     console_states = Path(states_dir) / console
     core_path = resolve_core(console, rom["path"])
@@ -306,11 +319,14 @@ def _sha256(path, on_bytes, cancel):
 
 
 def build_manifest(roms, *, roms_dir, states_dir, catalog, resolve_core, config, playlists=None,
-                   hash_limit=HASH_LIMIT, on_progress=None, cancel=None, game_info=None):
+                   hash_limit=HASH_LIMIT, on_progress=None, cancel=None, game_info=None,
+                   save_cards=None):
     """The manifest for ``roms``, the source of every item, and what was left out.
 
     ``game_info`` is the sender's ``MetadataStore``: each game's metadata
-    travels in ``metadata.info`` (issue 1023).
+    travels in ``metadata.info`` (issue 1023). ``save_cards(rom_path)`` lists
+    a game's saves not named after it (``VmuCardStore.card_paths``: a
+    Dreamcast memory card, issue 1213).
 
     ``resolve_core(console, rom_path)`` is the launcher's core resolution
     (``RetroArchLauncher.resolve_core_path``). Hashing reads every file up to
@@ -328,12 +344,18 @@ def build_manifest(roms, *, roms_dir, states_dir, catalog, resolve_core, config,
         if console not in SYSTEM_IDS:
             built.excluded.append({"rom": rom, "reason": SkipReason.UNSUPPORTED_CONSOLE})
             continue
+        if rom.get("patch"):
+            # Patched games are not shared yet (issue 1169).
+            built.excluded.append({"rom": rom, "reason": SkipReason.ROM_PATCH})
+            continue
         unit = collect_unit(rom)
         if unit is None:
             built.excluded.append({"rom": rom, "reason": SkipReason.UNIT_INCOMPLETE})
             continue
         try:
-            files = _game_files(rom, unit, console, roms_dir, states_dir, catalog, resolve_core)
+            files = _game_files(
+                rom, unit, console, roms_dir, states_dir, catalog, resolve_core, save_cards
+            )
             stats = [path.stat() for _, path, _ in files]
         except OSError as exc:
             logger.warning("share manifest: %s left out: %s", rom.get("path"), exc)

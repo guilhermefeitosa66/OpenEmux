@@ -21,6 +21,7 @@ import logging
 import os
 from pathlib import Path
 
+from openemux.core import dreamcast_vmu
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.state_recovery import quarantine_state_file
 from openemux.core.systems import resolve_system_id
@@ -145,6 +146,24 @@ CORE_OPTIONS = {
         ),
     ],
 }
+
+
+#: Options OpenEmux sets on every launch of a console, whatever the user
+#: chose: they are how a feature works, not a preference. Per core stem, then
+#: console. Flycast gives each Dreamcast game a memory card of its own in
+#: slot A1 (issue 1213, ``core/dreamcast_vmu.py``); the value was read from
+#: Flycast's ``libretro_core_options.h``.
+FIXED_OPTIONS = {
+    "flycast": {
+        "DC": {dreamcast_vmu.PER_GAME_OPTION: dreamcast_vmu.PER_GAME_VALUE},
+    },
+}
+
+
+def fixed_options(core_filename, console):
+    """The options every launch of ``console`` on this core carries, or ``{}``."""
+    by_console = FIXED_OPTIONS.get(core_stem(core_filename), {})
+    return dict(by_console.get(resolve_system_id(console), {}))
 
 
 #: Values whose stored spelling is not what a person should be shown. Only

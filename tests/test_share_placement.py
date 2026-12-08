@@ -294,6 +294,26 @@ class SaveTests(PlacementTestCase):
         self.assertEqual((self.answers(plan)["a"], self.answers(plan)["b"]), ("send", "exists_skip"))
 
 
+class DreamcastCardTests(PlacementTestCase):
+    """Issue 1213: a memory card named after the disc keeps its name."""
+
+    def dc(self, *extra):
+        return manifest(game([item("r", "rom", "Crazy Taxi.chd", b"disc")] + list(extra),
+                             console="DC", title="Crazy Taxi"))
+
+    def test_a_product_id_card_lands_beside_the_game_under_its_own_name(self):
+        plan = self.plan(self.dc(item("v", "battery_save", "MK-51035.A1.bin")))
+        self.assertEqual(self.target(plan, "v"), "roms/DC/MK-51035.A1.bin")
+
+    def test_a_card_named_after_the_rom_follows_the_rom(self):
+        plan = self.plan(self.dc(item("v", "battery_save", "Crazy Taxi.A1.bin")))
+        self.assertEqual(self.target(plan, "v"), "roms/DC/Crazy Taxi.A1.bin")
+
+    def test_a_card_name_is_no_save_on_another_console(self):
+        plan = self.plan(self.sfc(item("v", "battery_save", "MK-51035.A1.bin")))
+        self.assertEqual(self.answers(plan)["v"], "invalid_item")
+
+
 class StateTests(PlacementTestCase):
     def state(self, slot=1, mtime=2000, item_id="t", **identity):
         name = "Game.state.auto" if slot == "auto" else f"Game.state{slot or ''}"
