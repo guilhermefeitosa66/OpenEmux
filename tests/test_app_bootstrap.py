@@ -166,15 +166,23 @@ class ThePathOutTests(_ApplicationCase):
         # quit action and the session going away.
         runtime = mock.Mock()
         runtime.is_running.return_value = True
-        self.app.main_window = mock.Mock(runtime_manager=runtime)
+        self.app.main_window = mock.Mock(runtime_manager=runtime, game=None)
         with mock.patch.object(Adw.Application, "do_shutdown"):
             self.app.do_shutdown()
         runtime.stop_active.assert_called_once_with(block=True)
 
+    def test_quitting_goes_through_the_session_to_keep_its_save_copy(self):
+        # The game session stops it and takes the save history copy (issue 1168).
+        game = mock.Mock()
+        self.app.main_window = mock.Mock(runtime_manager=mock.Mock(), game=game)
+        with mock.patch.object(Adw.Application, "do_shutdown"):
+            self.app.do_shutdown()
+        game.stop_for_exit.assert_called_once_with()
+
     def test_quitting_with_no_game_running_stops_nothing(self):
         runtime = mock.Mock()
         runtime.is_running.return_value = False
-        self.app.main_window = mock.Mock(runtime_manager=runtime)
+        self.app.main_window = mock.Mock(runtime_manager=runtime, game=None)
         with mock.patch.object(Adw.Application, "do_shutdown"):
             self.app.do_shutdown()
         runtime.stop_active.assert_not_called()

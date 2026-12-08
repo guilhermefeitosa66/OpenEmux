@@ -46,6 +46,15 @@ Every change an agent makes shows a notification in the window ("AI agent:
 …") and a line in the log (*Log* button). Nothing an agent does bypasses the
 checks the app makes for a person.
 
+## Game ids
+
+A game is named by its path in the ROMs folder, as `list_games` gives it:
+`snes/Chrono Trigger.sfc`. The first part is the console's folder as it is
+called on disk, which can be the console id (`SFC`), a name another frontend
+uses (`snes`, `Super Nintendo`) or one the user chose in Settings. An id kept
+from before the folder was renamed, written with the console id
+(`SFC/Chrono Trigger.sfc`), still finds the game in any folder of that console.
+
 ## Tools
 
 | Tool | What it does | Notes |
@@ -71,6 +80,8 @@ checks the app makes for a person.
 | `stop_game` | Stop the game |  |
 | `list_save_states` | List save states | read-only |
 | `delete_save_state` | Delete a save state | asks first |
+| `list_save_history` | List save history | read-only |
+| `restore_save_version` | Restore a save version | asks first |
 | `show_scope` | Show a part of the library |  |
 | `show_game_details` | Show a game's details |  |
 | `set_layout` | Change the layout |  |

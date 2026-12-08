@@ -1,4 +1,6 @@
-from openemux.core.platform import normalize_core_filename
+from pathlib import PurePath
+
+from openemux.core.platform import core_stem, normalize_core_filename
 
 SYSTEMS = [
     {
@@ -35,6 +37,17 @@ SYSTEMS = [
         "extensions": [".lnx"],
         "thumbnail_system": "Atari - Lynx",
         "runtime_core_candidates": ["mednafen_lynx_libretro.so"],
+        "icon_name": "applications-games-symbolic",
+    },
+    {
+        "id": "ARCADE",
+        "display_name": "Arcade",
+        "aliases": ["fbneo"],
+        # The zip (or 7z) *is* the game: a set of chip dumps FinalBurn Neo
+        # opens by its exact name (issue 1142), never a container to look into.
+        "extensions": [".zip", ".7z"],
+        "thumbnail_system": "FBNeo - Arcade Games",
+        "runtime_core_candidates": ["fbneo_libretro.so"],
         "icon_name": "applications-games-symbolic",
     },
     {
@@ -209,6 +222,20 @@ SYSTEMS = [
         "icon_name": "applications-games-symbolic",
     },
     {
+        "id": "DC",
+        "display_name": "Sega Dreamcast",
+        "aliases": ["dreamcast"],
+        # A .gdi or .cue game is a sheet plus track files; only the sheet is
+        # the game (see "track_extensions").
+        "extensions": [".chd", ".gdi", ".cdi", ".cue", ".m3u"],
+        # The track files a .gdi or .cue names. They are part of the game but
+        # never a library entry of their own, and never a save.
+        "track_extensions": [".bin", ".raw"],
+        "thumbnail_system": "Sega - Dreamcast",
+        "runtime_core_candidates": ["flycast_libretro.so"],
+        "icon_name": "applications-games-symbolic",
+    },
+    {
         "id": "PS",
         "display_name": "Sony PlayStation",
         "aliases": [],
@@ -291,6 +318,51 @@ LEGACY_ID_MAP = {
     "GBA": "GBA",
 }
 
+#: Folder names other frontends and handhelds give each console (issue 1147):
+#: EmulationStation/ES-DE, Batocera, RetroArch's playlist names, Onion and
+#: muOS, plus the plain display names. Written already normalised (see
+#: ``library_layout.normalize_folder_name``: casefolded, with spaces, dashes,
+#: underscores, dots and apostrophes dropped), so ``Super Nintendo``,
+#: ``super_nintendo`` and ``SUPERNINTENDO`` are one entry. These match folders
+#: on disk only; ``resolve_system_id`` keeps reading id strings as it always
+#: did. Names that mean several consoles (``nintendo``, ``sega``, ``atari``,
+#: ``ngc``) are left out on purpose: a folder called that is assigned by hand.
+FOLDER_ALIASES = {
+    "A2600": ("atari2600", "2600", "a2600"),
+    "A5200": ("atari5200", "5200", "a5200"),
+    "A7800": ("atari7800", "7800", "a7800"),
+    "LYNX": ("lynx", "atarilynx"),
+    "CV": ("cv", "colecovision", "coleco"),
+    "FDS": ("fds", "famicomdisksystem", "familycomputerdisksystem"),
+    "FC": ("fc", "nes", "famicom", "nintendoentertainmentsystem", "familycomputer"),
+    "GB": ("gb", "gameboy", "nintendogameboy"),
+    "GBC": ("gbc", "gameboycolor", "nintendogameboycolor"),
+    "GBA": ("gba", "gameboyadvance", "nintendogameboyadvance"),
+    "GG": ("gg", "gamegear", "segagamegear"),
+    "INTV": ("intv", "intellivision", "mattelintellivision"),
+    "NGP": ("ngp", "ngpc", "neogeopocket", "neogeopocketcolor"),
+    "N64": ("n64", "nintendo64"),
+    "NDS": ("nds", "nintendods"),
+    "GC": ("gc", "gamecube", "nintendogamecube"),
+    "O2": ("o2", "odyssey2", "magnavoxodyssey2", "videopac", "philipsvideopac"),
+    "SG1000": ("sg1000", "segasg1000"),
+    "S32X": ("s32x", "32x", "sega32x"),
+    "MCD": ("mcd", "segacd", "megacd", "segamegacd"),
+    "MD": ("md", "genesis", "megadrive", "segagenesis", "segamegadrive"),
+    "SMS": ("sms", "mastersystem", "segamastersystem"),
+    "SATURN": ("saturn", "segasaturn"),
+    "DC": ("dc", "dreamcast", "segadreamcast"),
+    "PS": ("ps", "ps1", "psx", "psone", "playstation", "sonyplaystation"),
+    "PSP": ("psp", "playstationportable", "sonyplaystationportable"),
+    "SFC": ("sfc", "snes", "supernintendo", "supernes", "superfamicom", "nintendosnes", "snessfc"),
+    "PCE": ("pce", "pcengine", "tg16", "turbografx", "turbografx16", "necpcengine"),
+    "PCECD": ("pcecd", "pcenginecd", "tgcd", "turbografxcd", "turbografx16cd"),
+    "VECTREX": ("vectrex", "gcevectrex"),
+    "VB": ("vb", "virtualboy", "nintendovirtualboy"),
+    "WS": ("ws", "wsc", "wonderswan", "wonderswancolor", "bandaiwonderswan"),
+    "ARCADE": ("arcade", "fbneo", "finalburnneo", "fba", "finalburnalpha"),
+}
+
 ALIAS_TO_ID = {}
 for system in SYSTEMS:
     ALIAS_TO_ID[system["id"].upper()] = system["id"]
@@ -325,12 +397,24 @@ def get_supported_extensions(value):
     return [ext.lower() for ext in system.get("extensions", [])]
 
 
+def get_track_extensions(value):
+    """The extensions of a console's disc track files, which a sheet names.
+
+    A Dreamcast ``.gdi`` names ``.bin`` and ``.raw`` tracks that are not games
+    on their own: they belong to the game but are neither listed nor saves.
+    """
+    system = get_system(value)
+    if not system:
+        return []
+    return [ext.lower() for ext in system.get("track_extensions", [])]
+
+
 def get_runtime_core_candidates(value):
     """Core filenames to try for ``value``, with the extension this platform uses.
 
     ``SYSTEMS`` above spells every candidate ``.so``. That stays the canonical
     form and the extension is corrected here, because this is the only reader of
-    those 31 lists -- rewriting them per platform would be the same information
+    those lists -- rewriting them per platform would be the same information
     stored twice, and one of the copies would drift (issue #118).
     """
     system = get_system(value)
@@ -339,17 +423,55 @@ def get_runtime_core_candidates(value):
     return [normalize_core_filename(name) for name in system.get("runtime_core_candidates", [])]
 
 
+#: Cores a console names that are never downloaded on the user's behalf: not at
+#: first boot, not by the core repair, not by a launch that finds none. The user
+#: fetches one on purpose from "Cores per Console" (issue 1142). FinalBurn Neo's
+#: license is non-commercial, and OpenEmux does not redistribute it or fetch it
+#: unasked. Spelled ``.so`` like the candidate lists, with the name a picker shows
+#: before the core (and its ``.info``) is on disk.
+OPT_IN_CORES = {"fbneo_libretro.so": "FinalBurn Neo"}
+
+
+def is_opt_in_core(filename):
+    """Whether ``filename`` (any platform's extension) is in :data:`OPT_IN_CORES`."""
+    if not filename:
+        return False
+    return f"{core_stem(PurePath(str(filename)).name)}.so" in OPT_IN_CORES
+
+
+def opt_in_core_name(filename):
+    """The picker name of an opt-in core, or ``""`` for any other core."""
+    if not is_opt_in_core(filename):
+        return ""
+    return OPT_IN_CORES[f"{core_stem(PurePath(str(filename)).name)}.so"]
+
+
+def get_opt_in_core_candidates(value):
+    """The opt-in cores ``value`` names, with this platform's extension."""
+    return [name for name in get_runtime_core_candidates(value) if is_opt_in_core(name)]
+
+
+def get_downloadable_core_candidates(value):
+    """The candidates of ``value`` that may be downloaded unasked (no opt-in core)."""
+    return [name for name in get_runtime_core_candidates(value) if not is_opt_in_core(name)]
+
+
 def curated_core_filenames():
     """Every core some console names, once each, with this platform's extension.
 
     This is the set that makes every console playable, and so the set the first
-    boot waits for: 35 cores out of the ~240 the buildbot lists. The rest only
+    boot waits for: 36 cores out of the ~240 the buildbot lists. The rest only
     populate the core pickers, and they arrive after the window opens (issue
-    #442).
+    #442). The opt-in cores are left out (:data:`OPT_IN_CORES`).
     """
     return sorted(
-        {name for system_id in SYSTEM_IDS for name in get_runtime_core_candidates(system_id)}
+        {name for system_id in SYSTEM_IDS for name in get_downloadable_core_candidates(system_id)}
     )
+
+
+def opt_in_core_filenames():
+    """The opt-in cores, with this platform's extension."""
+    return sorted(normalize_core_filename(name) for name in OPT_IN_CORES)
 
 
 def get_thumbnail_system(value):

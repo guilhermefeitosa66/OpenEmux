@@ -34,6 +34,7 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, Gtk, Pango
 
 from openemux.core import rom_naming, save_states, screenshots
+from openemux.core.rom_actions import can_rename
 from openemux.core.captures import KIND_SCREENSHOTS
 from openemux.core.game_metadata import display_title, is_rom_hack
 from openemux.core.paths import display_text
@@ -45,6 +46,7 @@ from openemux.ui.game_details_artwork import GameDetailsArtwork
 from openemux.ui.game_details_form import GameDetailsForm, RatingStars
 from openemux.ui.captures import attach_menu, capture_tile, hotkey_label, show_menu, stamp, thumbnail_texture
 from openemux.ui.image_files import picture_for_file
+from openemux.ui.save_history_ui import SaveHistorySection
 
 logger = logging.getLogger(__name__)
 
@@ -284,6 +286,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         alone would drop what only the name holds (languages, dump tags)."""
         if not self.config.get_rename_on_save() or not self.store.title(self.path):
             return None
+        if not can_rename(self.rom):
+            # An arcade set keeps its set name (issue 1142).
+            return None
         runtime = self.win.runtime_manager
         if runtime.is_running() and (runtime.active_rom or {}).get("path") == self.path:
             # Its saves are being written under the old name: not now.
@@ -313,7 +318,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         try:
             for field, row in self.rows.items():
                 row.set_text(current.get(field, ""))
-            self.rows["title"].set_text(current.get("title") or self._file_name())
+            self.rows["title"].set_text(current.get("title") or self._default_title())
             self.set_hack(is_rom_hack(current))
             self.rating_row.set_rating(current.get("rating", ""))
             self.notes_view.get_buffer().set_text(current.get("notes", ""))
@@ -416,6 +421,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         # look for first (issue 1072).
         self.states_group = self._build_states()
         body.append(self.states_group)
+        # The in-game save's history under the states (issue 1168).
+        self.save_history_group = SaveHistorySection(self)
+        body.append(self.save_history_group)
         # The game's screenshots under its states (issue 1133).
         self.screenshots_group = self._build_screenshots()
         body.append(self.screenshots_group)
@@ -853,6 +861,10 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         if self.navigation.get_visible_page() is not self.navigation.find_page("details"):
             # The full list was open: it showed the file that just went.
             self.navigation.pop_to_tag("details")
+
+    def refresh_save_history(self, _rom=None):
+        """A copy was taken or restored, or a game ended: read the history again."""
+        self.save_history_group.refresh()
 
     def _action_row(self, group, title_key, icon, on_activate):
         row = Adw.ActionRow(title=self.t(title_key), activatable=True)

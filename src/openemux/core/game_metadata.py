@@ -22,6 +22,7 @@ import logging
 import threading
 from pathlib import Path
 
+from openemux.core.arcade import set_title
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.library_search import fold
 from openemux.core.paths import from_stored_path, store_path, with_stored_keys
@@ -159,13 +160,22 @@ def clean_fields(fields):
     return cleaned
 
 
+def default_name(rom):
+    """The name a game is shown under when nobody gave it a title: an arcade
+    set's title from the shipped list (issue 1142), else ``rom["name"]``."""
+    if not isinstance(rom, dict):
+        return ""
+    return set_title(rom) or rom.get("name", "")
+
+
 def display_title(rom, store=None):
-    """The name a game is shown under: its stored title, else the file's name.
+    """The name a game is shown under: its stored title, else
+    :func:`default_name`.
 
     ``rom["name"]`` itself never changes with it: artwork files, caches and
     side stores are keyed by the name (issue 1082).
     """
-    name = rom.get("name", "") if isinstance(rom, dict) else ""
+    name = default_name(rom)
     if store is None or not isinstance(rom, dict):
         return name
     return store.value(rom.get("path", ""), "title") or name

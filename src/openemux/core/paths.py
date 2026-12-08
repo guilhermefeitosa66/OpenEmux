@@ -48,6 +48,8 @@ STORE_FILENAMES = {
     "input": "input",
     "runtime": "runtime",
     "states": "states",
+    # Copies of each game's in-game save, one folder per game (issue 1168).
+    "save_history": "save-history",
     # Screenshots taken in game (issue 1133), one folder per console.
     "screenshots": "screenshots",
     "bios": "bios",
@@ -73,6 +75,9 @@ STORE_FILENAMES = {
     # Where the library was left (issue #383). Its own file because it is
     # written on every view change; config.yaml is not.
     "session": "session.json",
+    # The journal of each console-folder rename or merge (issue 1147): what
+    # finishes one a crash interrupted, and what undoes one.
+    "folder_ops": "folder-ops",
     "artwork_index": "artwork-index",
     "cartridge_cache": "cache/cartridges",
     # Shells generated for a custom cartridge color (issue 983), one per

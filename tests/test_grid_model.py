@@ -35,6 +35,16 @@ class RomEntryTests(unittest.TestCase):
         self.assertNotIn("\udce9", item.display_name)
         item.display_name.encode("utf-8")  # must not raise
 
+    def test_an_arcade_set_shows_its_title_and_is_found_by_its_name(self):
+        # Issue 1142.
+        item = RomEntry({"name": "sf2", "path": "/roms/ARCADE/sf2.zip", "console": "ARCADE"})
+        self.assertEqual(item.display_name, "Street Fighter II: The World Warrior (World 910522)")
+        self.assertIn("street fighter", item.search_name)
+        self.assertIn("sf2", item.search_name)
+        # A title the user typed still wins.
+        rom = {"name": "sf2", "path": "/roms/ARCADE/sf2.zip", "console": "ARCADE"}
+        self.assertEqual(RomEntry(rom, title="SF2!").display_name, "SF2!")
+
     def test_the_rom_dict_is_kept_untouched(self):
         rom = {"name": "Chrono Trigger", "path": "/roms/ct.sfc", "console": "SFC"}
         self.assertIs(RomEntry(rom).rom, rom)

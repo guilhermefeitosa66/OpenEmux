@@ -524,6 +524,16 @@ class HostingTests(_CoordinatorCase):
         self.coordinator.host(self.rom)
         self.assertEqual(self.alerts, [("netplay.error.heading", "netplay.error.prepare_failed(console=Super Nintendo)")])
 
+    def test_an_opt_in_core_is_pointed_at_not_failed(self):
+        # Issue 1142: FinalBurn Neo is never fetched unasked.
+        self.win.prepared = "opt_in"
+        asked = []
+        self.win.game._ask_for_opt_in_core = asked.append
+        self.coordinator.host(self.rom)
+        self.assertEqual(asked, [self.rom])
+        self.assertEqual(self.alerts, [])
+        self.assertFalse(self.coordinator.preparing)
+
     def test_a_file_that_cannot_be_read(self):
         self.rom["path"] = self.rom["path"] + ".gone"
         self.coordinator.host(self.rom)

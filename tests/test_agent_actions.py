@@ -80,6 +80,21 @@ class GameIdTests(_AgentCase):
         with self.assertRaises(AgentError):
             self.actions.resolve("SFC/Nope.sfc")
 
+    def test_an_id_from_before_a_folder_rename_still_resolves(self):
+        # Issue 1147: the folder is called "snes" now; ids an agent kept
+        # name the console id.
+        library = {"snes/Chrono Trigger.sfc": {"name": "Chrono Trigger"}}
+        roms = Path(self.win.roms_path)
+        (roms / "snes").mkdir()
+        self.config.assign_console_folder("snes", "SFC")
+        found = self.actions._resolve_by_console_id("SFC/Chrono Trigger.sfc", library)
+        self.assertEqual(found["name"], "Chrono Trigger")
+        self.assertIsNone(self.actions._resolve_by_console_id("Chrono Trigger.sfc", library))
+        self.assertIsNone(self.actions._resolve_by_console_id("XYZ/Chrono Trigger.sfc", library))
+        self.assertIsNone(self.actions._resolve_by_console_id("SFC/Other.sfc", library))
+        with self.assertRaises(AgentError):
+            self.actions.resolve("GBA/Nope.gba")
+
 
 class StatusTests(_AgentCase):
     def test_idle(self):
@@ -170,6 +185,14 @@ class LibraryTests(_AgentCase):
         self.assertEqual(renamed, "SFC/Chrono Trigger (USA).sfc")
         self.patch(self.win, "_apply_rename")
         self.assertIn("could not rename", self.refused("rename_game", game=self.SM, name="Other"))
+
+    def test_an_arcade_game_keeps_its_name(self):
+        # Issue 1142: FinalBurn Neo opens the set by its file name.
+        sf2 = {"path": "/roms/ARCADE/sf2.zip", "name": "sf2", "console": "ARCADE"}
+        self.patch(self.actions, "resolve", return_value=sf2)
+        apply_rename = self.patch(self.win, "_apply_rename")
+        self.assertIn("keeps its set name", self.refused("rename_game", game="ARCADE/sf2.zip", name="Street Fighter II"))
+        apply_rename.assert_not_called()
 
     def test_delete_needs_confirm_and_reports_what_went(self):
         delete = self.patch(self.win, "_delete_roms")
@@ -286,6 +309,49 @@ class PlayTests(_AgentCase):
         self.assertIn("no save state", self.refused("delete_save_state", game=self.CT, state_slot=2, confirm=True))
         delete.return_value = False
         self.assertIn("could not delete", self.refused("delete_save_state", game=self.CT, state_slot=1, confirm=True))
+
+
+class SaveHistoryToolTests(_AgentCase):
+    """Issue 1168: an agent lists a game's save versions and restores one."""
+
+    def setUp(self):
+        super().setUp()
+        from openemux.core.save_history import game_save_set
+
+        self.game = self.rom(self.CT)
+        self.save = Path(self.game["path"]).with_suffix(".srm")
+        self.set = game_save_set(self.game["path"], "SFC")
+
+    def test_listing_and_restoring_a_version(self):
+        self.assertEqual(self.ok("list_save_history", game=self.CT), {"enabled": True, "versions": []})
+        self.save.write_bytes(b"good")
+        good = self.win.save_history.snapshot(self.set, "after_session", session_seconds=30)
+        listed = self.ok("list_save_history", game=self.CT)["versions"]
+        self.assertEqual(listed, [{
+            "version": good.id, "saved": good.created, "reason": "after_session", "label": "",
+            "session_seconds": 30.0, "size": 4, "shared": False,
+        }])
+        self.save.write_bytes(b"ruined")
+        self.assertIn("confirm", self.refused("restore_save_version", game=self.CT, version=good.id))
+        result = self.ok("restore_save_version", game=self.CT, version=good.id, confirm=True)
+        self.assertEqual(self.save.read_bytes(), b"good")
+        self.assertEqual(result["restored"], good.id)
+        self.assertIsNotNone(result["backup"])
+
+    def test_a_restore_over_the_same_save_has_no_backup(self):
+        self.save.write_bytes(b"same")
+        copy = self.win.save_history.snapshot(self.set, "after_session")
+        result = self.ok("restore_save_version", game=self.CT, version=copy.id, confirm=True)
+        self.assertIsNone(result["backup"])
+
+    def test_refusals(self):
+        self.assertIn("no saved version", self.refused("restore_save_version", game=self.CT, version="x", confirm=True))
+        self.save.write_bytes(b"good")
+        copy = self.win.save_history.snapshot(self.set, "after_session")
+        with mock.patch.object(self.win.save_history, "restore", side_effect=OSError("disk full")):
+            self.assertIn("disk full", self.refused("restore_save_version", game=self.CT, version=copy.id, confirm=True))
+        self.patch(self.win.runtime_manager, "is_running", return_value=True)
+        self.assertIn("stop_game", self.refused("restore_save_version", game=self.CT, version=copy.id, confirm=True))
 
 
 class ViewTests(_AgentCase):

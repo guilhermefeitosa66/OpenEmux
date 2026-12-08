@@ -24,6 +24,7 @@ from openemux.core import (
     retroachievements,
     rom_importer,
     save_backup,
+    save_history,
 )
 from openemux.core.embedded_credentials import has_embedded_dev_credentials
 from openemux.core.paths import is_running_in_flatpak
@@ -61,13 +62,19 @@ from openemux.core.input_tuning import INPUT_TUNING
 from openemux.core.shaders import normalize_shader_id, resolve_default_shader_id
 from openemux.core.mcp.launch import client_setups, package_kind, server_command
 from openemux.core.share.identity import default_device_name
+from openemux.ui.console_folders import ConsoleFoldersGroup
 from openemux.ui.reorderable_rows import RowReorderer, install_autoscroll
 from openemux.ui import theming
 from openemux.ui.theme_picker import ThemePicker
 from openemux.ui.console_icons import console_icon
 from openemux.ui.controller_drawing import ControllerDrawing
 from openemux.ui.portable_import_dialog import PortableImportGroup
-from openemux.core.systems import SYSTEM_IDS, get_system_display_name, resolve_system_id
+from openemux.core.systems import (
+    SYSTEM_IDS,
+    get_system_display_name,
+    opt_in_core_name,
+    resolve_system_id,
+)
 from openemux.core.bios_importer import (
     REASON_ERROR,
     REASON_OTHER_CONSOLE,
@@ -351,6 +358,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._import_mode_row.connect("notify::selected", self._on_import_mode_changed)
         folder_group.add(self._import_mode_row)
         page.add(folder_group)
+        # Where each console's games are, under the ROMs folder (issue 1147).
+        self._console_folders = ConsoleFoldersGroup(self, self.win.folder_actions)
+        page.add(self._console_folders.group)
 
         # What a click on a game does (issue 1072): its details, where Play
         # is, or the game itself. Read at every click.
@@ -2427,8 +2437,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
         for console_id in SYSTEM_IDS:
             cores = self.win.core_catalog.cores_for_console(console_id)
+            downloadable = self.win.core_catalog.downloadable_for_console(console_id)
             title = f"{console_id} — {get_system_display_name(console_id)}"
-            if not cores:
+            if not cores and not downloadable:
                 # Nothing installed: say so rather than offer an empty picker.
                 row = Adw.ActionRow(title=title, subtitle=self.t("settings.cores.none"))
                 row.add_prefix(console_icon(console_id))
@@ -2436,17 +2447,22 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 group.add(row)
                 continue
 
-            auto_label = cores[0].display_name
             # Optional cores not downloaded yet go last (issue 1025).
-            choices = cores + self.win.core_catalog.downloadable_for_console(console_id)
+            choices = cores + downloadable
             filenames = [None] + [core.filename for core in choices]
-            labels = [self.t("settings.cores.automatic", core=auto_label)]
+            if cores:
+                auto_label = cores[0].display_name
+                labels = [self.t("settings.cores.automatic", core=auto_label)]
+                subtitle = self.t("settings.cores.auto_resolves", core=auto_label)
+            else:
+                # Only a core the user fetches on purpose runs it (issue
+                # 1142): nothing to resolve yet, and its license said.
+                labels = [self.t("settings.cores.none")]
+                opt_in = opt_in_core_name(downloadable[0].filename)
+                subtitle = self.t("settings.cores.opt_in", core=opt_in) if opt_in else labels[0]
             labels += [core.display_name for core in choices]
 
-            row = Adw.ComboRow(
-                title=title,
-                subtitle=self.t("settings.cores.auto_resolves", core=auto_label),
-            )
+            row = Adw.ComboRow(title=title, subtitle=subtitle)
             row.add_prefix(console_icon(console_id))
             row.set_model(Gtk.StringList.new(labels))
             override = self.config.get_console_core_override(console_id)
@@ -2761,6 +2777,17 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         page.add(welcome_group)
 
         saves_group = Adw.PreferencesGroup(title=self.t("prefs.group.saves"))
+        # A copy of each game's in-game save after every session (issue 1168).
+        self._save_history_row = Adw.SwitchRow(
+            title=self.t("settings.system.saves.history.title"),
+            subtitle=self.t("settings.system.saves.history.subtitle", count=save_history.DEFAULT_KEEP),
+        )
+        self._save_history_row.add_prefix(
+            Gtk.Image.new_from_icon_name("document-open-recent-symbolic")
+        )
+        self._save_history_row.set_active(self.config.get_save_history_enabled())
+        self._save_history_row.connect("notify::active", self._on_save_history_changed)
+        saves_group.add(self._save_history_row)
         export_row = Adw.ActionRow(
             title=self.t("settings.system.saves.export.title"),
             subtitle=self.t("settings.system.saves.export.subtitle"),
@@ -3052,6 +3079,10 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         filters.append(zip_filter)
         return filters, zip_filter
 
+    def _on_save_history_changed(self, row, *_a):
+        # Off stops new copies; the ones already kept stay restorable.
+        self.config.set_save_history_enabled(row.get_active())
+
     def _on_export_saves(self, _row):
         dialog = Gtk.FileDialog()
         dialog.set_title(self.t("saves.export.dialog.title"))
@@ -3105,11 +3136,16 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             return  # dismissed
         if source is None or not source.get_path():
             return
+        hook = None
+        if self.config.get_save_history_enabled():
+            # Every save the import replaces is kept in its history first (issue 1168).
+            hook = save_history.before_overwrite_hook(self.win.save_history)
         save_backup.import_saves_async(
             source.get_path(),
             self.config.get_states_dir(),
             self.config.get_roms_path(),
             on_done=lambda outcome: GLib.idle_add(self._on_import_done, outcome),
+            before_overwrite=hook,
         )
 
     def _on_import_done(self, outcome):

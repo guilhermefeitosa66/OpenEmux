@@ -196,6 +196,16 @@ class TheSearchTabTests(_ArtworkManagerCase):
         tab._start_search(by_hash=False)
         self.assertEqual(self.searches[0]["rom_name"], "Chrono Trigger")
 
+    def test_an_arcade_set_is_searched_for_by_its_title(self):
+        # Issue 1142: "sf2" finds nothing; the set's title does.
+        self.manager.rom.update(name="sf2", console="ARCADE", path="/roms/ARCADE/sf2.zip")
+        tab = self.cover_tab()
+        tab.name_entry.set_text("")
+        tab._start_search(by_hash=False)
+        self.assertEqual(
+            self.searches[0]["rom_name"], "Street Fighter II: The World Warrior (World 910522)"
+        )
+
     def test_searching_by_hash_hands_over_the_rom_path(self):
         self.manager.rom["path"] = str(self.tmp / "game.sfc")
         self.cover_tab()._start_search(by_hash=True)

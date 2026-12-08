@@ -55,8 +55,8 @@ class UnwritableBiosDirTests(unittest.TestCase):
     @posix_only("a directory made unwritable with chmod")
     def test_the_bios_page_still_reports_a_status(self):
         with self._read_only_library() as config:
-            with self.assertLogs("openemux.core.bios_manager", level="WARNING"):
-                status = bios_manager.scan_console_bios_status(config, "PS")
+            # Issue 1147: a look creates nothing, so there is nothing to fail.
+            status = bios_manager.scan_console_bios_status(config, "PS")
 
             self.assertEqual(status["console"], "PS")
             self.assertTrue(status["has_entries"])
@@ -68,10 +68,9 @@ class UnwritableBiosDirTests(unittest.TestCase):
     @posix_only("a directory made unwritable with chmod")
     def test_the_pre_launch_check_still_answers(self):
         with self._read_only_library() as config:
-            with self.assertLogs("openemux.core.bios_manager", level="WARNING"):
-                missing = bios_manager.find_missing_required_for_core(
-                    config, "PS", "pcsx_rearmed_libretro.so"
-                )
+            missing = bios_manager.find_missing_required_for_core(
+                config, "PS", "pcsx_rearmed_libretro.so"
+            )
 
             self.assertIsInstance(missing, list)
 
@@ -310,7 +309,9 @@ class EnsureRomDirectoriesTests(unittest.TestCase):
 
             self.assertTrue(failed)
 
-    def test_a_writable_path_reports_nothing_and_lays_out_the_library(self):
+    def test_a_writable_path_reports_nothing_and_makes_only_the_root(self):
+        # Issue 1147: no console folder, covers/ or bios/ until something
+        # goes into it.
         with TemporaryDirectory() as tmp_dir:
             roms = Path(tmp_dir) / "roms"
             config = self._config(tmp_dir, roms)
@@ -318,12 +319,10 @@ class EnsureRomDirectoriesTests(unittest.TestCase):
             failed = config.ensure_rom_directories()
 
             self.assertEqual(failed, [])
-            self.assertTrue((roms / "SFC").is_dir())
-            self.assertTrue((roms / "SFC" / "covers").is_dir())
-            self.assertTrue((roms / "SFC" / "bios").is_dir())
+            self.assertTrue(roms.is_dir())
+            self.assertEqual(list(roms.iterdir()), [])
 
-    def test_the_console_directories_are_created_once_not_twice(self):
-        """The loop ran before *and* after the migration; once is enough."""
+    def test_no_console_directory_is_created(self):
         with TemporaryDirectory() as tmp_dir:
             config = self._config(tmp_dir, Path(tmp_dir) / "roms")
             made = []
@@ -337,7 +336,7 @@ class EnsureRomDirectoriesTests(unittest.TestCase):
                 config.ensure_rom_directories()
 
             console_dirs = [p for p in made if p.name == "SFC"]
-            self.assertEqual(len(console_dirs), 1, console_dirs)
+            self.assertEqual(console_dirs, [])
 
 
 if __name__ == "__main__":

@@ -14,7 +14,12 @@ from openemux.core.retroarch_buildbot_updater import (
     shader_pack_for,
 )
 from openemux.core.scanner import RomScanner
-from openemux.core.systems import SYSTEM_IDS, curated_core_filenames, get_runtime_core_candidates
+from openemux.core.systems import (
+    SYSTEM_IDS,
+    curated_core_filenames,
+    get_downloadable_core_candidates,
+    opt_in_core_filenames,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -270,7 +275,9 @@ class FirstBootBootstrapper:
             cores_summary = self.updater.download_all(
                 on_progress=on_progress,
                 only=wanted,
-                skip=curated,
+                # The opt-in cores stay out even with "download every core"
+                # on: they come only from "Cores per Console" (issue 1142).
+                skip=curated + opt_in_core_filenames(),
                 cancel_event=cancel_event,
             )
         cancelled = cancelled or bool(cancel_event is not None and cancel_event.is_set())
@@ -350,14 +357,41 @@ class FirstBootBootstrapper:
         """
         if is_running_in_flatpak() or not self.updater.settings.get("enabled", True):
             return "ready"
+        candidates = get_downloadable_core_candidates(console)
+        if not candidates:
+            # Only an opt-in core runs it (issue 1142): the user fetches that
+            # one on purpose, so there is nothing to download here.
+            return "failed"
         summary = self.updater.download_all(
             on_progress=on_progress,
-            only=get_runtime_core_candidates(console),
+            only=candidates,
             cancel_event=cancel_event,
         )
         if cancel_event is not None and cancel_event.is_set():
             return "cancelled"
         return "ready" if int(summary.get("downloaded", 0)) > 0 else "failed"
+
+    def download_opt_in_core(self, filename, on_progress=None, cancel_event=None):
+        """Fetch one opt-in core the user chose in "Cores per Console" (issue 1142).
+
+        The only way such a core comes down (``systems.OPT_IN_CORES``).
+        ``"ready"`` once it is on disk, ``"cancelled"`` or ``"failed"``
+        otherwise, and ``"unavailable"`` inside Flatpak or with the updater
+        off, where OpenEmux downloads no core at all.
+        """
+        if is_running_in_flatpak() or not self.updater.settings.get("enabled", True):
+            return "unavailable"
+        summary = self.updater.download_all(
+            on_progress=on_progress, only=[filename], cancel_event=cancel_event
+        )
+        if cancel_event is not None and cancel_event.is_set():
+            return "cancelled"
+        if int(summary.get("downloaded", 0)) > 0:
+            # The picker names it from its .info, which the sweep may not
+            # have brought down yet.
+            self.updater.install_core_info()
+            return "ready"
+        return "failed"
 
     def missing_curated_cores(self, ignore_unavailable=True):
         """The cores some console names that no searched directory holds.

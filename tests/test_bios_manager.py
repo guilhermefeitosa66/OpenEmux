@@ -6,6 +6,7 @@ from openemux.core.bios_catalog import get_required_for_core
 from openemux.core.bios_manager import (
     _entry_label,
     find_missing_required_for_core,
+    get_console_bios_dir,
     scan_console_bios_status,
 )
 
@@ -46,8 +47,9 @@ class BiosManagerTests(unittest.TestCase):
             self.assertEqual(missing_after, [])
 
     def test_a_look_at_the_missing_files_creates_no_folder(self):
-        # Issue 911: the sidebar checks every console at start-up; only a
-        # launch earns the console its BIOS folder.
+        # Issue 911: the sidebar checks every console at start-up. Issue
+        # 1147: neither does the pre-launch check; the folder is made when
+        # the first BIOS file is imported, or by "Show folder".
         with TemporaryDirectory() as tmp_dir:
             cfg = _DummyConfig(tmp_dir)
             missing = find_missing_required_for_core(
@@ -56,11 +58,32 @@ class BiosManagerTests(unittest.TestCase):
             self.assertTrue(missing)
             self.assertFalse(cfg.get_console_bios_dir("PS").exists())
             find_missing_required_for_core(cfg, "PS", "mednafen_psx_libretro.so")
-            self.assertTrue(cfg.get_console_bios_dir("PS").is_dir())
+            self.assertFalse(cfg.get_console_bios_dir("PS").exists())
+            scan_console_bios_status(cfg, "PS")
+            self.assertFalse(cfg.get_console_bios_dir("PS").exists())
 
     def test_required_mapping_exists_for_known_core(self):
         required = get_required_for_core("SATURN", "kronos_libretro.so")
         self.assertTrue(required)
+
+
+class ArcadeBiosSetsTests(unittest.TestCase):
+    """FinalBurn Neo's BIOS sets count next to the games too (issue 1142)."""
+
+    def test_a_bios_set_is_found_in_the_bios_folder_or_beside_the_games(self):
+        with TemporaryDirectory() as tmp_dir:
+            cfg = _DummyConfig(tmp_dir)
+            bios_dir = cfg.get_console_bios_dir("ARCADE")
+            bios_dir.mkdir(parents=True)
+            (bios_dir / "pgm.zip").write_bytes(b"pgm")
+            (bios_dir.parent / "neogeo.zip").write_bytes(b"neogeo")
+
+            status = scan_console_bios_status(cfg, "ARCADE")
+
+        present = {entry["label"] for entry in status["optional"] if entry["present"]}
+        self.assertEqual(present, {"pgm.zip", "neogeo.zip"})
+        self.assertEqual(status["required"], [])
+        self.assertEqual(len(status["optional"]), 20)
 
 
 class HowARequirementIsLabelledTests(unittest.TestCase):
@@ -83,3 +106,25 @@ class HowARequirementIsLabelledTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+class SubfolderTests(unittest.TestCase):
+    """Issue 1141: the Dreamcast's BIOS lives in its BIOS folder's dc/."""
+
+    def test_the_dreamcast_bios_dir_is_the_subfolder_flycast_reads(self):
+        cfg = _DummyConfig("/roms")
+        self.assertEqual(get_console_bios_dir(cfg, "DC"), Path("/roms/DC/bios/dc"))
+        self.assertEqual(get_console_bios_dir(cfg, "PS"), Path("/roms/PS/bios"))
+
+    def test_a_bios_in_the_subfolder_is_found(self):
+        with TemporaryDirectory() as tmp_dir:
+            cfg = _DummyConfig(tmp_dir)
+            files = cfg.get_console_bios_dir("DC") / "dc"
+            files.mkdir(parents=True)
+            (files / "dc_boot.bin").write_bytes(b"bios")
+
+            status = scan_console_bios_status(cfg, "DC")
+
+        self.assertEqual(status["bios_dir"], files)
+        self.assertEqual(status["required"], [])
+        self.assertTrue(status["optional"][0]["present"])

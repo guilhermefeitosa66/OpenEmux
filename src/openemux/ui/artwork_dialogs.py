@@ -32,6 +32,7 @@ from gi.repository import Adw, Gdk, GdkPixbuf, GLib, Gtk, Pango
 
 from openemux.core import artwork_search, artwork_sources
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
+from openemux.core.game_metadata import default_name
 from openemux.core import cover_cache
 from openemux.core.hasher import rom_identity
 from openemux.core.library_view import ZOOM_LEVELS, scale_spacing
@@ -75,7 +76,8 @@ class _SearchTab(Gtk.Box):
 
         fields = Gtk.Grid(column_spacing=8, row_spacing=8)
         fields.attach(Gtk.Label(label=t("artwork.search.name"), xalign=0), 0, 0, 1, 1)
-        self.name_entry = Gtk.Entry(hexpand=True, text=manager.rom.get("name", ""))
+        # An arcade game is searched for by its set's title (issue 1142).
+        self.name_entry = Gtk.Entry(hexpand=True, text=default_name(manager.rom))
         fields.attach(self.name_entry, 1, 0, 1, 1)
         fields.attach(Gtk.Label(label=t("artwork.search.hash"), xalign=0), 0, 1, 1, 1)
         self.hash_entry = Gtk.Entry(hexpand=True, editable=False)
@@ -176,7 +178,7 @@ class _SearchTab(Gtk.Box):
 
         artwork_search.search_artwork_async(
             console=rom["console"],
-            rom_name=self.name_entry.get_text().strip() or rom["name"],
+            rom_name=self.name_entry.get_text().strip() or default_name(rom),
             sync_settings=self.manager.sync_settings,
             art_kind=self.art_kind,
             dest_dir=dest,
@@ -325,7 +327,7 @@ class _SearchTab(Gtk.Box):
         rom = self.manager.rom
         artwork_search.suggest_artwork_async(
             console=rom["console"],
-            query=self.name_entry.get_text().strip() or rom["name"],
+            query=self.name_entry.get_text().strip() or default_name(rom),
             dest_dir=dest,
             on_result=lambda cand, s=seq: self._decode_result(s, cand),
             should_cancel=lambda s=seq: s != self._search_seq or self.manager.closed,

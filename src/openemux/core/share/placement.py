@@ -27,7 +27,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from openemux.core import library_layout
+from openemux.core.arcade import is_arcade
 from openemux.core.archives import ARCHIVE_EXTENSIONS
+from openemux.core.bios_catalog import bios_files_dir
 from openemux.core.bios_importer import canonical_bios_names
 from openemux.core.save_backup import (
     ON_COLLISION_KEEP_BOTH,
@@ -310,7 +313,7 @@ class _Planner:
 
     def plan_rom(self, plan, console, main, roms):
         """Decide every part of the unit as one; returns the names the rest follow."""
-        console_dir = self.roms_dir / console
+        console_dir = self.console_dir(console)
         name = main["name"]
         stem, suffix = Path(name).stem, Path(name).suffix
         multi = main.get("part") is not None
@@ -338,6 +341,10 @@ class _Planner:
             return finish(ROM_EXISTING, existing, existing.parent, stem)
 
         policy = self.policy(main)
+        if is_arcade(console) and policy == ON_COLLISION_KEEP_BOTH:
+            # An arcade set cannot take another name: FinalBurn Neo opens it
+            # by its set name (issue 1142). The one already here stays.
+            policy = ON_COLLISION_SKIP
         taken_here = any(path in self.taken for path in candidates)
         def invalid():
             plan.absent_reason = SkipReason.INVALID_ITEM
@@ -358,6 +365,13 @@ class _Planner:
             if not self.send_unit(plan, pairs, console_dir, policy, replacing=True):
                 return invalid()
             return finish(ROM_REPLACED, existing, existing.parent, stem)
+
+        if is_arcade(console):
+            # Its name is taken by another file of this offer.
+            for item in roms:
+                self.skip(plan, item, SkipReason.EXISTS_SKIP)
+            plan.absent_reason = SkipReason.EXISTS_SKIP
+            return finish(ROM_ABSENT, None, None, stem)
 
         # Keep both: the unit gets a free name; a multi-file unit also a free
         # folder. Its other parts keep their names -- the cue or m3u
@@ -403,6 +417,14 @@ class _Planner:
 
     # -- saves, states, art ----------------------------------------------
 
+    def console_dir(self, console):
+        """Where this device keeps ``console``: its primary folder (issue 1147).
+
+        The wire names the console, never a folder, so a game sent from a
+        ``snes/`` folder lands in whatever folder holds Super Nintendo here.
+        """
+        return library_layout.console_dir(self.roms_dir, console)
+
     def resolve_conflict(self, plan, item, target, base, existing, keep_both):
         """Send, skip or keep both for an item whose target may be taken.
 
@@ -443,7 +465,7 @@ class _Planner:
             return free_name(rom_dir, f"{target.name}.shared-{stamp}", "", self.taken)
 
         existing = target if target.exists() else None
-        self.resolve_conflict(plan, item, target, self.roms_dir / console, existing, keep_both)
+        self.resolve_conflict(plan, item, target, self.console_dir(console), existing, keep_both)
 
     def plan_state(self, plan, console, item, final_stem):
         state = item["state"]
@@ -476,7 +498,7 @@ class _Planner:
         if suffix not in _ART_SUFFIXES or not is_receivable_name(f"{title}{suffix}"):
             return self.skip(plan, item, SkipReason.INVALID_ITEM)
         art_kind = _ART_DIRS[item["kind"]]
-        base = self.roms_dir / console / art_kind
+        base = self.console_dir(console) / art_kind
         target = base / f"{title}{suffix}"
         existing = target if target.exists() else find_local_art(self.roms_dir, console, title, art_kind)
         # Keeping both copies of a cover means nothing: the library shows one.
@@ -487,7 +509,7 @@ class _Planner:
         canonical = canonical_bios_names(console).get(item["name"].lower())
         if canonical is None:
             return self.skip(plan, item, SkipReason.INVALID_ITEM)
-        base = self.roms_dir / console / "bios"
+        base = bios_files_dir(library_layout.bios_dir(self.roms_dir, console), console)
         target = base / canonical
         if target in self.taken or ("sha256" in item and _same_content(target, item)):
             # The same BIOS is already there (or already coming): nothing to

@@ -211,6 +211,47 @@ class LaunchingOnAnOptionalCoreTests(ExtraCoreWindowCase):
         self.installer.install.assert_not_called()
 
 
+FBNEO = "fbneo_libretro" + (CORE_SUFFIX if HAVE_DISPLAY else ".so")
+
+
+class FinalBurnNeoTests(ExtraCoreWindowCase):
+    """FinalBurn Neo comes from the buildbot, only when chosen (issue 1142)."""
+
+    def test_choosing_it_downloads_it_from_the_buildbot(self):
+        seen = []
+        with mock.patch.object(window_module, "FirstBootBootstrapper") as boot, mock.patch.object(
+            self.win.core_catalog, "refresh"
+        ):
+            boot.return_value.download_opt_in_core.return_value = "ready"
+            self.win.install_extra_core(FBNEO, seen.append)
+        self.assertEqual(seen, ["ready"])
+        self.assertEqual(boot.return_value.download_opt_in_core.call_args.args, (FBNEO,))
+        self.installer.install.assert_not_called()
+
+    def test_it_needs_a_download_until_installed(self):
+        self.assertTrue(self.win.core_needs_download(FBNEO))
+        self.installed.add(FBNEO)
+        self.assertFalse(self.win.core_needs_download(FBNEO))
+
+    def test_a_launch_without_it_downloads_nothing_and_says_so(self):
+        launcher = self.win.runtime_manager.retroarch_launcher
+        with mock.patch.object(launcher, "resolve_core_path", return_value=None), mock.patch.object(
+            window_module, "FirstBootBootstrapper"
+        ) as boot:
+            self.assertEqual(self.win.prepare_console_core("ARCADE", rom_path="/r/sf2.zip"), "opt_in")
+        boot.assert_not_called()
+
+    def test_a_launch_with_it_installed_is_ready(self):
+        launcher = self.win.runtime_manager.retroarch_launcher
+        with mock.patch.object(launcher, "resolve_core_path", return_value="/cores/fbneo.so"):
+            self.assertEqual(self.win.prepare_console_core("ARCADE", rom_path="/r/sf2.zip"), "ready")
+
+    def test_open_cores_settings_opens_the_cores_page(self):
+        with mock.patch.object(self.win, "_open_preferences") as open_preferences:
+            self.win.open_cores_settings()
+        open_preferences.assert_called_once_with(page="cores")
+
+
 class KeepingThemUpToDateTests(ExtraCoreWindowCase):
     def test_nothing_is_asked_without_an_installed_one(self):
         self.installer.available.return_value = True

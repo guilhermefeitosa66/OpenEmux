@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import Thread
 
 from openemux.core import artwork_sources, embedded_credentials, hasher, screenscraper
+from openemux.core.arcade import is_arcade, set_title
 from openemux.core.artwork_index import ArtworkNameIndex
 from openemux.core.config import (
     ARTWORK_PROVIDER_KINDS_AVAILABLE,
@@ -20,7 +21,9 @@ from openemux.core.scraper import (
     COVER_ART,
     LABEL_ART,
     SUPPORTED_COVER_EXTS,
+    art_dir as scraper_art_dir,
     find_local_art,
+    get_art_path_candidates,
     image_format,
     is_image,
     is_image_file,
@@ -137,10 +140,17 @@ def _sanitize_thumbnail_name(game_name):
     return game_name.translate(_THUMBNAIL_SANITIZE)
 
 
-def _build_cover_url(system, game_name):
+#: Where libretro keeps box art, and the title screens an arcade game falls
+#: back to: only about half the arcade games have box art (they had flyers,
+#: not boxes), while nine in ten have a title screen (issue 1142).
+BOXARTS = "Named_Boxarts"
+TITLE_SCREENS = "Named_Titles"
+
+
+def _build_cover_url(system, game_name, folder=BOXARTS):
     return (
         "https://thumbnails.libretro.com/"
-        f"{urllib.parse.quote(system, safe='')}/Named_Boxarts/"
+        f"{urllib.parse.quote(system, safe='')}/{folder}/"
         f"{urllib.parse.quote(_sanitize_thumbnail_name(game_name) + '.png', safe='')}"
     )
 
@@ -396,7 +406,10 @@ def _libretro_candidates(console, rom_name, sync_settings, rom_path=None, names=
             region_priority=sync_settings.get("region_priority", ["USA", "World", "Europe", "Japan"]),
             name_cleanup=bool(sync_settings.get("name_cleanup", True)),
         )
-    return [_build_cover_url(system, candidate) for candidate in names]
+    urls = [_build_cover_url(system, candidate) for candidate in names]
+    if is_arcade(system_id):
+        urls += [_build_cover_url(system, candidate, TITLE_SCREENS) for candidate in names]
+    return urls
 
 
 def _build_openemux_art_url(system, game_name):
@@ -665,7 +678,16 @@ def _screenscraper_block(name, provider, console, rom_name, sync_settings,
 
 def _file_provider_block(name, provider, console, rom_name, sync_settings,
                          rom_path, hash_stem):
-    """A file host's ladder: the canonical stem, the name, then the variants."""
+    """A file host's ladder: the canonical stem, the name, then the variants.
+
+    An arcade game is asked for by its title alone (issue 1142): the title
+    is the thumbnail's own name, so no hash and no variant can find more, and
+    with thousands of sets each variant would be thousands of misses.
+    """
+    if is_arcade(console):
+        return [(name, STAGE_EXACT, url) for url in provider(
+            console, rom_name, sync_settings, rom_path=rom_path, names=[rom_name]
+        )]
     block = []
     stem = hash_stem.get()
     if stem:
@@ -856,8 +878,7 @@ def _drop_stale_art(roms_dir, console, rom_name, art_dir, keep):
         # Nothing to compare against: deleting here would risk taking the file
         # that was just downloaded with it.
         return
-    for ext in SUPPORTED_COVER_EXTS:
-        candidate = Path(roms_dir) / console / art_dir / f"{rom_name}.{ext}"
+    for candidate in get_art_path_candidates(Path(roms_dir), console, rom_name, art_dir):
         if candidate == Path(keep) or not candidate.exists():
             continue
         try:
@@ -905,9 +926,13 @@ def _process_rom(console, rom, roms_dir_path, art_dir, art_kind, sync_settings,
         return {"status": "skipped", "console": console, "rom_name": name,
                 "rom_path": rom_path}
 
-    target = roms_dir_path / console / art_dir / f"{name}.png"
+    # The console's primary folder (issue 1147); written into, it is made.
+    target = scraper_art_dir(roms_dir_path, console, art_dir) / f"{name}.png"
+    # An arcade game is looked up by its set's title, saved under its set
+    # name (issue 1142).
+    lookup_name = set_title(rom) or name
     candidates = _staged_cover_candidates(
-        console, name, sync_settings, rom_path=rom.get("path"),
+        console, lookup_name, sync_settings, rom_path=rom.get("path"),
         provider_rotation=rotation, gates=gates, quota=quota,
     )
     # Recorded as they are consumed rather than counted up front: the ladder
@@ -953,7 +978,7 @@ def _process_rom(console, rom, roms_dir_path, art_dir, art_kind, sync_settings,
 
     stage, cancelled = _try_candidates(candidates)
 
-    if stage is None and not cancelled:
+    if stage is None and not cancelled and not is_arcade(console):
         # Stage 4 (#175): every provider exhausted its ladder, so resolve
         # the name once against the local FTS index and try only URLs whose
         # stems are known to exist in the mirror. Runs last and globally on

@@ -60,8 +60,9 @@ from openemux.core.cover_sync import (
 )
 from openemux.core.collections import CollectionManager
 from openemux.core.playlist_manager import PlaylistManager
+from openemux.core.save_history import SaveHistory
 from openemux.core.paths import display_text, get_project_root, is_running_in_flatpak
-from openemux.core.rom_actions import RomActionError, delete_rom, rename_rom
+from openemux.core.rom_actions import RomActionError, can_rename, delete_rom, rename_rom
 from openemux.core.runtime_manager import RuntimeManager
 from openemux.core.theme import toggled_theme
 from openemux.core.update_checker import DEFAULT_DOWNLOAD_URL, check_for_update_async
@@ -84,12 +85,19 @@ from openemux.core.console_order import (
     move_console,
     place_console,
 )
-from openemux.core.systems import SYSTEM_IDS, get_system_display_name
+from openemux.core.systems import (
+    SYSTEM_IDS,
+    get_downloadable_core_candidates,
+    get_opt_in_core_candidates,
+    get_system_display_name,
+    is_opt_in_core,
+)
 from openemux.i18n import LANGUAGE_META, tr
 from openemux.core.gamepad_backend import make_navigator
 from openemux.ui.cartridge_color_dialog import open_cartridge_color_dialog
 from openemux.ui.grid import RomGrid
 from openemux.ui.game_session import GameSession
+from openemux.ui.console_folders import ConsoleFolderActions
 from openemux.ui.import_flow import ImportFlow
 from openemux.ui.open_files import OpenFilesFlow
 from openemux.ui.log_panel import BugReportDialog, LogPanel
@@ -97,6 +105,7 @@ from openemux.ui.library_achievements import LibraryAchievements
 from openemux.ui.library_metadata import LibraryMetadata
 from openemux.ui.library_pages import LibraryPages, is_mixed_scope
 from openemux.ui.retranslate import RetranslateRegistry
+from openemux.ui.save_history_ui import SaveHistoryActions
 from openemux.ui.scene_background import SceneBackground
 from openemux.ui.theme_crossfade import ThemeCrossfade
 from openemux.ui.console_icons import console_icon
@@ -215,6 +224,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         }
         self.connect("notify::is-active", self._on_active_changed)
         self.play_history = PlayHistory(self.config_manager.get_play_history_file())
+        # Copies of each game's save after every session (issue 1168).
+        self.save_history = SaveHistory(self.config_manager.get_save_history_dir())
+        self.save_history_actions = SaveHistoryActions(self)
         # What the user knows about each game, the Table's columns and the
         # ScreenScraper lookup (issues 1023 and 1024).
         self.metadata = LibraryMetadata(self)
@@ -242,6 +254,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # scans running or queued now have refreshed it (run_after_rescan).
         self._after_rescan = []
         self.imports = ImportFlow(self)
+        # Renaming, merging and assigning console folders (issue 1147).
+        self.folder_actions = ConsoleFolderActions(self)
         # A ROM double-clicked in the file manager (OpenEmuxApplication.do_open).
         self.open_files = OpenFilesFlow(self)
         # Callbacks that re-apply translated text, registered where each
@@ -498,6 +512,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # launcher passes over a missing choice, as for any other core.
         if launcher.resolve_core_path(console, rom_path):
             return "ready"
+        if get_opt_in_core_candidates(console) and not get_downloadable_core_candidates(console):
+            # Only a core the user fetches on purpose runs it (issue 1142).
+            return "opt_in"
         state = FirstBootBootstrapper(self.config_manager).download_console_core(
             console, on_progress=on_progress, cancel_event=cancel_event
         )
@@ -543,9 +560,16 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         def _worker():
             try:
-                state = self._extra_core_installer().install(
-                    filename, on_progress=_on_progress, cancel_event=cancel_event
-                )
+                if is_opt_in_core(filename):
+                    # From the buildbot, like the other cores, but only now
+                    # that the user picked it (issue 1142).
+                    state = FirstBootBootstrapper(self.config_manager).download_opt_in_core(
+                        filename, on_progress=_on_progress, cancel_event=cancel_event
+                    )
+                else:
+                    state = self._extra_core_installer().install(
+                        filename, on_progress=_on_progress, cancel_event=cancel_event
+                    )
             except Exception:
                 logger.exception("optional core install crashed")
                 state = "failed"
@@ -569,7 +593,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def core_needs_download(self, filename):
         """Whether choosing ``filename`` downloads it first (an optional core not on disk)."""
-        return bool(filename) and is_extra_core(filename) and not self.core_catalog.is_installed(filename)
+        return (
+            bool(filename)
+            and (is_extra_core(filename) or is_opt_in_core(filename))
+            and not self.core_catalog.is_installed(filename)
+        )
 
     def _with_core(self, filename, apply, on_done=None, target=None):
         """Run ``apply`` once ``filename`` is installed; ``on_done(applied)`` after.
@@ -2363,8 +2391,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         synchronous, since after this the app is on its way out and no worker
         would survive it.
         """
-        if self.runtime_manager.is_running():
-            self.runtime_manager.stop_active(block=True)
+        # The session's save history copy is taken on the way (issue 1168).
+        self.game.stop_for_exit()
         return False
 
     def set_input_capture_active(self, active):
@@ -3508,6 +3536,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.sidebar.set_bios_warning(console, missing)
             self.pages.set_bios_banner(console, missing)
 
+    def open_cores_settings(self):
+        """Settings, on the Cores page (issue 1142)."""
+        self._open_preferences(page="cores")
+
     def open_bios_settings(self, console):
         """Preferences, on the BIOS page, with ``console``'s row open."""
         self._open_preferences(page="bios")
@@ -3741,6 +3773,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._refresh_captures()
         # What the session unlocked (issue 1026).
         self.achievements.on_game_ended(rom)
+        # Restore is possible again now that nothing runs (issue 1168).
+        self.on_save_history_changed(rom)
         # Big Picture's chips count states and plays, and Recent lists them.
         self._notify_big_picture_library()
 
@@ -3945,7 +3979,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _rename_rom_from_ui(self, rom, name=None, heading_key="dialog.rename.heading"):
         """Ask for a new file name and rename. ``name`` prefills the entry
         (Rename from Metadata, issue 1086: the name it built, to preview and
-        edit); the game's own name otherwise."""
+        edit); the game's own name otherwise. Nothing for a game whose file
+        keeps its name (an arcade set, issue 1142): F2 reaches here past the
+        menus that hide Rename."""
+        if not can_rename(rom):
+            return
         entry = Gtk.Entry()
         entry.set_text(display_text(rom["name"] if name is None else name))
         entry.set_activates_default(True)
@@ -3980,6 +4018,37 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         GLib.idle_add(_focus_entry)
 
+    def repath_rom_everywhere(self, console, old_path, new_path):
+        """Point every store keyed by ROM path at the ROM's new path.
+
+        After a ROM rename, and for each game a console-folder rename or
+        merge moved (issue 1147).
+        """
+        self.playlist_manager.repath_rom(console, old_path, new_path)
+        self.play_history.repath(old_path, new_path)
+        self.config_manager.repath_rom_shader(old_path, new_path)
+        self.config_manager.repath_rom_core(old_path, new_path)
+        self.config_manager.repath_rom_cartridge_color(old_path, new_path)
+        self.collection_manager.repath_rom(old_path, new_path)
+        self.metadata.repath(old_path, new_path)
+        self.config_manager.cheats.repath(old_path, new_path)
+        self.achievements.repath(old_path, new_path)
+        try:
+            # The save history follows the game's saves (issue 1168).
+            self.save_history.move_rom(old_path, new_path, console)
+        except OSError as exc:
+            logger.warning("save history not moved: %s -> %s: %s", old_path, new_path, exc)
+
+    def on_save_history_changed(self, rom):
+        """A copy of ``rom``'s save was taken or restored: Game details follows."""
+        details = getattr(self, "game_details", None)
+        if details is not None and hasattr(details, "refresh_save_history"):
+            details.refresh_save_history(rom)
+        shell = getattr(self, "big_picture_shell", None)
+        if shell is not None and hasattr(shell, "refresh_save_history"):
+            shell.refresh_save_history(rom)
+        return False
+
     def _apply_rename(self, rom, new_name):
         """Rename ``rom`` and everything keyed on it; the renamed rom, or None
         when it failed (a toast says why)."""
@@ -3995,15 +4064,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # OSError: a read-only folder, a name the file system refuses.
             self._toast(self.t("toast.rom.rename_failed", error=str(exc)), timeout=6)
             return None
-        self.playlist_manager.repath_rom(rom["console"], rom["path"], renamed["path"])
-        self.play_history.repath(rom["path"], renamed["path"])
-        self.config_manager.repath_rom_shader(rom["path"], renamed["path"])
-        self.config_manager.repath_rom_core(rom["path"], renamed["path"])
-        self.config_manager.repath_rom_cartridge_color(rom["path"], renamed["path"])
-        self.collection_manager.repath_rom(rom["path"], renamed["path"])
-        self.metadata.repath(rom["path"], renamed["path"])
-        self.config_manager.cheats.repath(rom["path"], renamed["path"])
-        self.achievements.repath(rom["path"], renamed["path"])
+        self.repath_rom_everywhere(rom["console"], rom["path"], renamed["path"])
         self._toast(self.t("toast.rom.renamed", name=renamed["name"]))
         self._reload_current_page()
         return renamed
@@ -4308,6 +4369,12 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # What the library held before, so the games the scan finds can be
         # told apart and looked up (issue 1024).
         self.metadata.remember_library(self._library_roms())
+        # A folder rename a crash interrupted is finished before the scan
+        # reads the folders (issue 1147).
+        try:
+            self.folder_actions.recover()
+        except Exception:
+            logger.exception("folder op recovery failed")
         self._rescan_all_consoles(show_toast=False, only_changed=True)
 
     def _show_sync_covers_dialog(self):

@@ -409,6 +409,12 @@ class TableColumnTests(unittest.TestCase):
         ordered = sort_roms(self.LIBRARY, "meta_rating_asc", metadata=metadata)
         self.assertEqual(self.names(ordered), ["Delta", "Beta", "Alpha", "Gamma"])
 
+    def test_an_arcade_set_sorts_by_its_title(self):
+        # Issue 1142: "sf2" is "Street Fighter II", after "Delta".
+        arcade_game = {"name": "sf2", "path": "/roms/ARCADE/sf2.zip", "console": "ARCADE"}
+        ordered = sort_roms(self.LIBRARY + [arcade_game], "name_asc", metadata=lambda path, field: "")
+        self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Gamma", "sf2"])
+
     def test_without_metadata_it_is_by_title(self):
         ordered = sort_roms(self.LIBRARY, "meta_developer_asc")
         self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Gamma"])

@@ -64,6 +64,27 @@ class UnitTests(ManifestTestCase):
         self.assertEqual([(p.name, role) for p, role in unit.parts],
                          [("Game.cue", "cue"), ("Track 1.bin", "bin"), ("Track 2.bin", "bin")])
 
+    def test_a_gdi_travels_with_its_tracks(self):
+        # Issue 1141: only the sheet used to travel, and the game did not start.
+        for name in ("track01.bin", "track 02.raw"):
+            self.lib.file(f"roms/DC/{name}")
+        gdi = self.lib.file(
+            "roms/DC/Game.gdi", '2\n1 0 4 2352 track01.bin 0\n2 756 0 2352 "track 02.raw" 0\n'
+        )
+        unit = collect_unit({"path": str(gdi)})
+        self.assertEqual([(p.name, role) for p, role in unit.parts],
+                         [("Game.gdi", "main"), ("track01.bin", "bin"), ("track 02.raw", "bin")])
+        (self.lib.roms / "DC" / "track01.bin").unlink()
+        self.assertIsNone(collect_unit({"path": str(gdi)}))
+
+    def test_an_m3u_of_gdi_discs_brings_their_tracks(self):
+        self.lib.file("roms/DC/d1.bin")
+        self.lib.file("roms/DC/Disc 1.gdi", "1\n1 0 4 2352 d1.bin 0\n")
+        self.lib.file("roms/DC/Disc 2.chd")
+        m3u = self.lib.file("roms/DC/Game.m3u", "Disc 1.gdi\nDisc 2.chd\n")
+        self.assertEqual([(p.name, role) for p, role in collect_unit({"path": str(m3u)}).parts],
+                         [("Game.m3u", "m3u"), ("Disc 1.gdi", "disc"), ("Disc 2.chd", "disc"), ("d1.bin", "bin")])
+
     def test_cue_lines_that_name_no_file(self):
         self.lib.file("roms/PS/Track 1.bin")
         cue = self.lib.file("roms/PS/Game.cue", 'REM a comment\nFILE "   " BINARY\nFILE "Track 1.bin" BINARY\n')
@@ -355,6 +376,15 @@ class BiosTests(ManifestTestCase):
         self.lib.file("roms/PS/bios/Scph5501.Bin", b"variant too")
         [(name, path)] = manifest_module.bios_files(self.lib.roms, "PS")
         self.assertEqual((name, path.name), ("scph5501.bin", "scph5501.bin"))
+
+    def test_the_dreamcast_bios_is_read_from_flycasts_subfolder(self):
+        # Issue 1141: Flycast reads <system>/dc/dc_boot.bin.
+        self.lib.file("roms/DC/bios/dc/dc_boot.bin", b"bios")
+        self.lib.file("roms/DC/bios/dc/vmu_save_A1.bin", b"card")
+        self.assertEqual(
+            [(name, path.parent.name) for name, path in manifest_module.bios_files(self.lib.roms, "DC")],
+            [("dc_boot.bin", "dc")],
+        )
 
     def test_no_bios_folder_is_no_bios(self):
         self.assertEqual(manifest_module.bios_files(self.lib.roms, "PS"), [])

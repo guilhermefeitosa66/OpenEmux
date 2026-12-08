@@ -19,7 +19,7 @@ import re
 from pathlib import Path, PurePosixPath
 
 from openemux import __version__
-from openemux.core import save_states
+from openemux.core import save_history, save_states
 from openemux.core.bezels import CUSTOM
 from openemux.core.bios_manager import scan_all_bios_status, scan_console_bios_status
 from openemux.core.cartridge_colors import CARTRIDGE_COLOR_TABLE, parse_hex
@@ -31,6 +31,7 @@ from openemux.core.cover_sync import (
     build_artwork_passes,
 )
 from openemux.core import cartridge_render
+from openemux.core.rom_actions import can_rename
 from openemux.core.custom_themes import KEYS_BY_NAME, clean_name, validate_value
 from openemux.core.game_metadata import display_title
 from openemux.core.input_actions import get_actions_for_console, retroarch_key_token
@@ -45,7 +46,7 @@ from openemux.core.mcp.launch import package_kind
 from openemux.core.mcp.theme_reference import agent_keys
 from openemux.core.rom_importer import collect_ambiguous_extensions
 from openemux.core.scraper import COVER_ART, LABEL_ART, SUPPORTED_COVER_EXTS
-from openemux.core.systems import SYSTEM_IDS, get_system_display_name
+from openemux.core.systems import SYSTEM_IDS, get_system_display_name, resolve_system_id
 from openemux.core.theme import READY_MADE, THEMES, THEME_SYSTEM
 from openemux.ui.scopes import (
     ALL_CONSOLES_ID,
@@ -110,8 +111,29 @@ class AgentActions:
             for candidate in library.values():
                 if str(candidate["path"]) == game:
                     return candidate
+            rom = self._resolve_by_console_id(game, library)
+        if rom is None:
             raise AgentError(f"No game {game!r} in the library. Use list_games to find it.")
         return rom
+
+    def _resolve_by_console_id(self, game, library):
+        """``SFC/Game.sfc`` after the folder was renamed to ``snes`` (issue 1147).
+
+        Ids an agent kept from before a rename name the console id as the
+        folder; tried against every folder of that console.
+        """
+        parts = PurePosixPath(str(game).replace("\\", "/")).parts
+        if len(parts) < 2:
+            return None
+        console = resolve_system_id(parts[0])
+        if console not in SYSTEM_IDS:
+            return None
+        rest = PurePosixPath(*parts[1:]).as_posix()
+        for folder in self.config.library_layout().entries_for(console):
+            rom = library.get(f"{folder.name}/{rest}")
+            if rom is not None:
+                return rom
+        return None
 
     def resolve_many(self, games):
         library = self.library()
@@ -292,6 +314,8 @@ class AgentActions:
         name = args["name"].strip()
         if not name:
             raise AgentError("The new name is empty.")
+        if not can_rename(rom):
+            raise AgentError("An arcade game keeps its set name; FinalBurn Neo opens it by that name.")
         before = set(self.library())
         self.win._apply_rename(rom, name)
         added = sorted(set(self.library()) - before)
@@ -447,6 +471,38 @@ class AgentActions:
                     grid.refresh_rom_play_state(rom)
                 return {"deleted": args["state_slot"]}
         raise AgentError(f"{rom['name']} has no save state in slot {args['state_slot']}.")
+
+    def tool_list_save_history(self, args):
+        rom = self.resolve(args["game"])
+        versions = [
+            {
+                "version": copy.id,
+                "saved": copy.created,
+                "reason": copy.reason,
+                "label": copy.label,
+                "session_seconds": copy.session_seconds,
+                "size": copy.files_size,
+                "shared": save_set.kind == save_history.KIND_SHARED,
+            }
+            for save_set, copies in self.win.save_history_actions.sets(rom)
+            for copy in copies
+        ]
+        versions.sort(key=lambda version: version["saved"], reverse=True)
+        return {"enabled": self.config.get_save_history_enabled(), "versions": versions}
+
+    def tool_restore_save_version(self, args):
+        rom = self.resolve(args["game"])
+        actions = self.win.save_history_actions
+        if not actions.can_restore():
+            raise AgentError("A game is running: stop_game first, or the restore would be overwritten.")
+        for save_set, copies in actions.sets(rom):
+            if any(copy.id == args["version"] for copy in copies):
+                outcome = actions.restore(rom, save_set, args["version"])
+                if "error" in outcome:
+                    raise AgentError(f"OpenEmux could not restore that version: {outcome['error']}")
+                backup = outcome["backup"]
+                return {"restored": args["version"], "backup": backup.id if backup is not None else None}
+        raise AgentError(f"{rom['name']} has no saved version {args['version']}.")
 
     # ----- view --------------------------------------------------------------------
     def tool_show_scope(self, args):

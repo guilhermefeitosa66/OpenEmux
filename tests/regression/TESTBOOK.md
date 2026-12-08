@@ -209,7 +209,6 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   old its `config.yaml` was (issue #239).
 - **Check:** suite file `tests/test_updater_defaults.py`.
 
-
 ### RT-233 — The suite reports no leaked file descriptors and no stray output
 - **Area:** Startup
 - **Mode:** AUTO-PROBE
@@ -990,6 +989,67 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   print("RT-016 OK")
   EOF
   ```
+- **Restore:** none — the probe works entirely inside `$SCRATCH`.
+
+### RT-1581 — A disc game imported as .cue + .bin stays in one console
+- **Area:** Library
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none (uses a temporary directory).
+- **Steps:** As a QA person: put `Game.cue` (listing `Game (Track 1).bin` and
+  `Game (Track 2).bin`), only the first of those tracks, and a lone `Sonic.bin` in a folder. Drag
+  the folder onto the window and choose "detect automatically" in the "Which console?" dialog.
+  Accept the suggestions.
+- **Expected:** Only `.cue` and `.bin` are asked about, and only because of `Sonic.bin`: the
+  tracks the sheet lists are never asked about on their own. `Game.cue` and `Game (Track 1).bin`
+  both land under PlayStation, and the library shows one "Game". `Sonic.bin` lands under Mega
+  Drive as before. The finished toast adds that 1 track listed by a disc sheet was not in the
+  import. The tracks used to be detected on their own and went to Mega Drive (issue #1155).
+  Choosing only `Game.cue` in the file chooser brings the tracks beside it on disk along. When a
+  track's name is already taken in the console folder by a different file, nothing of that game
+  is imported (no sheet without its track): the toast counts it as failed.
+- **Check:**
+  ```bash
+  SCRATCH="$SCRATCH" PYTHONPATH=src .venv/bin/python - <<'EOF'
+  import os, shutil
+  from pathlib import Path
+  from openemux.core.rom_importer import collect_ambiguous_extensions, import_roms
+  from openemux.core.scanner import RomScanner
+
+  base = Path(os.environ["SCRATCH"]) / "rt1581"
+  shutil.rmtree(base, ignore_errors=True)
+  src = base / "src"
+  src.mkdir(parents=True)
+  (src / "Game.cue").write_text(
+      'FILE "Game (Track 1).bin" BINARY\n  TRACK 01 MODE2/2352\n'
+      'FILE "Game (Track 2).bin" BINARY\n  TRACK 02 AUDIO\n')
+  (src / "Game (Track 1).bin").write_bytes(b"track-one")
+  (src / "Sonic.bin").write_bytes(b"cartridge")
+
+  assert set(collect_ambiguous_extensions([src])) == {".cue", ".bin"}
+  (src / "Sonic.bin").rename(base / "Sonic.bin")
+  assert set(collect_ambiguous_extensions([src])) == {".cue"}
+  (base / "Sonic.bin").rename(src / "Sonic.bin")
+
+  result = import_roms([src], base / "roms")
+  assert sorted(p.name for p in (base / "roms/PS").iterdir()) == ["Game (Track 1).bin", "Game.cue"]
+  assert [p.name for p in (base / "roms/MD").iterdir()] == ["Sonic.bin"]
+  assert [Path(m["track"]).name for m in result["missing_tracks"]] == ["Game (Track 2).bin"]
+  assert [r["name"] for r in RomScanner(base / "roms").scan_console("PS")] == ["Game"]
+
+  (src / "Game (Track 2).bin").write_bytes(b"track-two")
+  only = import_roms([src / "Game.cue"], base / "only-sheet")
+  assert sorted(p.name for p in (base / "only-sheet/PS").iterdir()) == [
+      "Game (Track 1).bin", "Game (Track 2).bin", "Game.cue"]
+  (base / "clash/PS").mkdir(parents=True)
+  (base / "clash/PS/Game (Track 2).bin").write_bytes(b"another game")
+  clash = import_roms([src / "Game.cue"], base / "clash")
+  assert clash["imported"] == [] and len(clash["errors"]) == 3
+  print("RT-1581 OK")
+  EOF
+  ```
+  The toast is covered by `tests/test_import_flow.py`
+  (`test_tracks_a_disc_sheet_lists_but_the_import_lacked_are_mentioned`); copy, move, link and a
+  `.zip` holding the sheet and its tracks by `tests/test_rom_importer.py` (`DiscSheetImportTests`).
 - **Restore:** none — the probe works entirely inside `$SCRATCH`.
 
 ### RT-017 — An interrupted import never leaves a half-extracted ROM
@@ -1782,7 +1842,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   from openemux.core.systems import SYSTEMS
   framed = set(cr.consoles_with_frames())
   missing = {s['id'] for s in SYSTEMS} - framed
-  assert missing == {'FDS', 'GC', 'MCD', 'SATURN', 'PS', 'PSP', 'PCECD'}, missing
+  assert missing == {'FDS', 'GC', 'MCD', 'SATURN', 'DC', 'PS', 'PSP', 'PCECD'}, missing
   for c in framed:
       assert len(cr.frame_colors_for(c)) == 13, c
       for color in cr.frame_colors_for(c):
@@ -2574,7 +2634,6 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   same height: any two disagreeing either cuts the game or leaves the image resampled. Every page
   of the bar names images that exist, and every toggle's target is a page (issue #469).
 - **Check:** suite file `tests/test_overlay_bar.py` (`ShippedAssetsTests`).
-
 
 ### RT-334 — A PlayStation or PSP game shows the bar, not a touch gamepad
 - **Area:** Launch
@@ -4277,7 +4336,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   from openemux.core.input_actions import get_actions_for_console, normalize_bindings, to_retroarch_overrides
   for console in ("N64", "PS", "GC"):
       assert "r_up" in get_actions_for_console(console), console
-  for console in ("PSP", "SATURN", "SFC", "MD"):
+  for console in ("PSP", "SATURN", "DC", "SFC", "MD"):
       assert "r_up" not in get_actions_for_console(console), console
   assert normalize_bindings({}, "keyboard", "N64")["r_up"] == ""
   overrides = to_retroarch_overrides({"r_up": "8"}, "keyboard", "N64")
@@ -4649,6 +4708,163 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   turns present. No new Flatpak permission was needed.
 - **Check:** human only (needs the Flatpak build on a desktop session).
 
+## Dreamcast
+
+### RT-1604 — The Dreamcast is a console, with its icon, its folder and Flycast
+- **Area:** Dreamcast
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Look at the console list in the sidebar, and at "Settings" → "Cores".
+- **Expected:** "DC — Sega Dreamcast" is listed with a Dreamcast icon (the console seen from
+  above: an off-white body, a round lid with an orange swirl, four dark ports along the front), its
+  games go in the ROM folder `DC/`, and its core is Flycast, which the first boot downloads with the
+  other playable cores. Its games are `.chd`, `.gdi`, `.cdi`, `.cue` and `.m3u`. OpenEmu has no
+  Dreamcast icon of its own (its `dc_library.png` is its arcade placeholder), so the icon is
+  OpenEmux's drawing (issue 1141), the same art as the Android app's Dreamcast icon (issue 1194):
+  `tools/draw_console_icons.py` redraws both files exactly as committed.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core.systems import get_system, curated_core_filenames, get_runtime_core_candidates
+  from openemux.ui.console_icons import CONSOLE_ICON_FILES
+  dc = get_system('dreamcast')
+  assert dc['id'] == 'DC' and dc['display_name'] == 'Sega Dreamcast', dc
+  assert dc['extensions'] == ['.chd', '.gdi', '.cdi', '.cue', '.m3u'], dc['extensions']
+  assert get_runtime_core_candidates('DC')[0] in curated_core_filenames()
+  assert CONSOLE_ICON_FILES['DC'] == 'dreamcast__dreamcast_library@2x.png'
+  print('RT-1604 OK')"
+  .venv/bin/python -c 'import PIL' && .venv/bin/python -m unittest tests.test_draw_console_icons
+  ```
+
+### RT-1605 — A .gdi game is one entry; its tracks are neither games nor saves
+- **Area:** Dreamcast
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a throwaway Dreamcast `.gdi` game with its `.bin` and `.raw` tracks in `DC/`.
+- **Steps:**
+  1. Rescan the library and look at the Dreamcast.
+  2. "Settings" → "System" → "Export saves", then open the archive.
+  3. Rename the game from its right-click menu, then launch it.
+  4. Put a multi-disc game in `DC/` as `Game.m3u` listing two discs, and rescan.
+  5. Share the `.gdi` game with a second OpenEmux ("Share nearby"), then delete it from its
+     right-click menu.
+- **Expected:** The library shows one entry, the `.gdi`; no track is listed. The archive holds no
+  track file, but a per-game memory card no sheet names (`Game.A1.bin`) is in it as a save. After
+  the rename the tracks keep their names, so the renamed sheet still finds them and the game
+  starts, and `Game.A1.bin` is renamed with the game. The multi-disc game is one entry, the
+  `.m3u`. The receiver gets the sheet and every track, and its game starts. The delete sends the
+  tracks to the trash with the sheet (a track another sheet also lists stays) (issue 1141).
+- **Check:** suite files `tests/test_save_backup.py` (`DreamcastTests`), `tests/test_rom_actions.py`
+  (`test_a_disc_sheets_tracks_stay_put`, `DeletingADiscGameTests`), `tests/test_scanner.py`
+  (`test_an_m3u_is_one_game_and_hides_its_discs`), `tests/test_share_manifest.py`
+  (`test_a_gdi_travels_with_its_tracks`), `tests/test_systems.py` (`DreamcastTests`). The launches
+  are for the human.
+
+### RT-1606 — A Dreamcast game starts without a BIOS, and uses an imported one
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** a Dreamcast game the user owns; no file in the Dreamcast BIOS folder.
+- **Steps:**
+  1. Launch the game.
+  2. "Settings" → "BIOS": import the user's own `dc_boot.bin` for "DC — Sega Dreamcast".
+  3. Launch the game again.
+- **Expected:** Step 1 boots straight into the game with Flycast's built-in BIOS, with no BIOS
+  dialog. The BIOS page lists `dc_boot.bin` as optional; after step 2 it reads present, the file is
+  in the Dreamcast BIOS folder's `dc/` subfolder, and step 3 shows the Dreamcast boot animation
+  before the game.
+- **Check:** human only; the logic is in suite files `tests/test_bios_importer.py`
+  (`TheDreamcastSubfolderTests`), `tests/test_bios_manager.py` (`SubfolderTests`) and
+  `tests/test_retroarch_launcher.py`
+  (`test_the_dreamcast_always_gets_its_bios_folder_as_the_system_directory`).
+
+### RT-1607 — The Dreamcast pad: four buttons, two triggers and the stick
+- **Area:** Dreamcast
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. "Settings" → "Input", "Console" on "DC — Sega Dreamcast", "Device" on "Keyboard".
+- **Expected:** "Game Controls" lists the D-pad, A, B, X, Y, L2 and R2 (the two analog triggers),
+  Start and Select (kept for the hotkeys), and the four "Analog stick" directions; no L1, R1 or
+  right stick. There is no drawing of the controller: the Android app, where the drawings come
+  from, has no Dreamcast skin.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core.input_actions import get_actions_for_console
+  from openemux.core.controller_layouts import layout_for
+  actions = get_actions_for_console('DC')
+  for a in ('a', 'b', 'x', 'y', 'l2', 'r2', 'start', 'l_up', 'l_left'):
+      assert a in actions, a
+  for a in ('l1', 'r1', 'r_up'):
+      assert a not in actions, a
+  assert layout_for('DC') is None
+  print('RT-1607 OK')"
+  ```
+
+### RT-1608 — The Dreamcast memory cards are in "Export saves" and come back
+- **Area:** Dreamcast
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a Dreamcast game that has saved to its memory card once.
+- **Steps:**
+  1. "Settings" → "System" → "Export saves", then open the archive.
+  2. Delete `DC/bios/dc/vmu_save_A1.bin` from a throwaway library and import the archive.
+- **Expected:** The four shared memory cards (`vmu_save_A1.bin` …) and `dc_nvmem.bin` (the
+  console's clock and settings) are in the archive under `saves/DC/bios/dc/`; the BIOS is not.
+  The import puts the card back where it was, and the game finds its save (issue 1141).
+- **Check:** suite file `tests/test_save_backup.py` (`DreamcastTests`). The game session is for the
+  human.
+
+### RT-1609 — Threaded rendering is a Dreamcast core option, on by default
+- **Area:** Dreamcast
+- **Mode:** AUTO-PROBE
+- **Preconditions:** Flycast installed, and the Dreamcast on its default core.
+- **Steps:**
+  1. "Settings" → "Cores": find "Threaded rendering" for "DC — Sega Dreamcast" under "Core options".
+  2. Set it to "Off (more reliable save states)", launch a Dreamcast game and open RetroArch's
+     "Quick Menu" → "Core Options".
+- **Expected:** The row reads "On (faster)" on a fresh config. After step 2 Flycast's "Threaded
+  Rendering" reads "disabled" (issue 1141: on by default for speed, off for whoever wants save
+  states RetroAchievements calls reliable).
+- **Check:** the game session is for the human; suite file `tests/test_core_options.py`
+  (`DreamcastThreadedRenderingTests`), plus:
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core import core_options
+  [o] = core_options.options_for_core('flycast_libretro.so', 'DC')
+  assert (o.key, o.default) == ('reicast_threaded_rendering', 'enabled'), (o.key, o.default)
+  assert core_options.sanitize('flycast_libretro.so', {o.key: 'disabled'}, 'DC') == {o.key: 'disabled'}
+  print('RT-1609 OK')"
+  ```
+- **Restore:** set it back to "On (faster)".
+### RT-1610 — A core with only optional BIOS files is pointed at the console's BIOS folder
+- **Area:** BIOS
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a Nintendo DS game with DeSmuME or melonDS, a Master System
+  or Game Gear game with Gearsystem, and a GameCube game with Dolphin. Read the launch's
+  `runtime_<console>_*.cfg`.
+- **Expected:** DS, Master System and Game Gear launches set `system_directory` to that console's
+  BIOS folder, as a PlayStation launch does, though none of their files is required. Dolphin's
+  launch sets no `system_directory`: it reads `IPL.bin` from `dolphin-emu/Sys/GC/<region>/`, not
+  from the top of the folder, and keeps its `Sys` data there. A Master System launch with a core
+  the file is not for (Genesis Plus GX) sets none either.
+- **Check:** suite files `tests/test_runtime_override_pieces.py` (`TheBiosPieceTests`) and
+  `tests/test_bios_catalog.py` (`WhichCoresReadTheBiosFolderTests`).
+
+### RT-1611 — The Master System boot screen plays with an imported `bios.sms`
+- **Area:** BIOS
+- **Mode:** MANUAL
+- **Preconditions:** A real Master System BIOS dump named `bios.sms` and a Master System game;
+  Gearsystem is the Master System core.
+- **Steps:**
+  1. "Settings" → "BIOS" → "Import" on "SMS — Master System" and pick `bios.sms`.
+  2. Launch the game. In RetroArch's "Quick Menu" → "Core Options" → "System", set
+     "Master System BIOS (restart)" to "Enabled". Close the game.
+  3. Launch the game again from OpenEmux.
+- **Expected:** The SEGA boot screen plays before the game starts. Without step 1 the game
+  starts straight away, with the option on or off.
+- **Check:** human only (needs a BIOS dump, which cannot be shipped or generated).
+
 ## Settings & configuration
 
 ### RT-100 — Every Settings tab opens
@@ -4778,7 +4994,6 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** one screenshot per dialog showing the heading, the dropdown and the two responses;
   the launch log gained no `Traceback` and no cover-sync or scan task line.
 
-
 ### RT-371 — "Verify cores" downloads only what is missing
 - **Area:** Settings
 - **Mode:** AUTO-UI
@@ -4801,7 +5016,6 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   ~/.local/share/openemux-devbox/home/.config/retroarch/cores | grep -E "snes9x|mgba"` lists both
   files. The rules in `tests/test_preferences.py` (`TheSystemPageTests`) and
   `tests/test_window.py` (`TheMissingCoreRepairTests.test_what_each_outcome_says`).
-
 
 ### RT-1367 — Settings opens with no perceptible delay
 - **Area:** Settings
@@ -5199,7 +5413,6 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   them running at once used to drop one edit (issue #208).
 - **Check:** suite files `tests/test_atomic_write.py`, `tests/test_playlist_manager.py`.
 
-
 ### RT-163 — An unreadable settings file is kept, not overwritten
 - **Area:** Data safety
 - **Mode:** AUTO-PROBE
@@ -5279,6 +5492,124 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   one file.
 - **Restore:** `cp $SCRATCH/play_history.bak ~/.openemux/play_history.json && rm -f
   ~/.openemux/play_history.json.broken-*` with the app closed.
+
+### RT-1920 — A session that changed the save leaves a copy in "Save history"
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** A cartridge game that writes an in-game save (`.srm` beside the ROM), and
+  "Preferences" → "System" → "Keep a history of in-game saves" on (the default).
+- **Steps:**
+  1. Play the game, save in the game, and quit RetroArch.
+  2. Open the game's details. Look at the "In-game save" group on "Summary".
+  3. Click "Save history".
+  4. Play again without saving, quit, and reopen "Save history".
+- **Expected:** Step 2 shows "Last copy:" with the time of the session's end. Step 3 lists a copy
+  "After playing <time>" with its size, and an older "Before playing" copy when the save existed
+  before the launch. Step 4 adds no copy (issue 1168).
+- **Check:** suite files `tests/test_save_history.py`, `tests/test_game_session.py`
+  (`SaveHistoryTests`); the human confirms the rows and the session length.
+
+### RT-1921 — Restore asks first, keeps the current save, and can be undone
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with at least two copies in "Save history", nothing running.
+- **Steps:**
+  1. In the game's details, open "Save history" and click "Restore" on the older copy.
+  2. Read the question, click "Cancel". Then click "Restore" again and confirm.
+  3. Click "Undo" on the toast.
+- **Expected:** Cancel changes nothing. Confirming puts the older save back, adds a "Before a
+  restore" copy of the save it replaced, and shows "Save from <date> restored" with "Undo". Undo
+  puts the replaced save back.
+- **Check:** suite file `tests/test_save_history_ui.py` (`RestoringTests`).
+
+### RT-1922 — Nothing is restored while a game is running
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** A game with a copy in "Save history".
+- **Steps:**
+  1. Start any game, then open this game's details and "Save history".
+  2. In Big Picture, open the game's page and press A on "Save history".
+- **Expected:** The page says "Close the game to restore a save" and every "Restore" button is
+  greyed out. Big Picture shows the same sentence as a toast and opens no list. An AI agent's
+  `restore_save_version` is refused with "stop_game first".
+- **Check:** suite files `tests/test_save_history_ui.py`, `tests/test_bigpicture_details.py`
+  (`TheSaveHistoryRow`), `tests/test_agent_actions.py` (`SaveHistoryToolTests`); the human
+  confirms with a real game running.
+
+### RT-1923 — Big Picture lists the copies and restores one with a gamepad
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** Big Picture open, a gamepad, a game with copies in its save history.
+- **Steps:**
+  1. Open the game's page. Move to the "Save history" row: its value is the newest copy's date.
+  2. Press A. Pick a copy with A.
+  3. On the question, press A on "Restore".
+- **Expected:** Step 2 lists every copy (date, reason and size; a shared memory card says so).
+  The question names the copy's date, with "Cancel" focused. Step 3 restores it and toasts "Save
+  from <date> restored".
+- **Check:** suite file `tests/test_bigpicture_details.py` (`TheSaveHistoryRow`); the human
+  confirms with the pad.
+
+### RT-1924 — The history keeps the last 10 copies of a game
+- **Area:** Data safety
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Change one game's save twelve times, keeping a copy after each.
+- **Expected:** Ten copies remain, the newest ten.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "import pathlib, tempfile; from openemux.core import save_history as h; d = pathlib.Path(tempfile.mkdtemp(dir='$SCRATCH')); rom = d / 'G.sfc'; rom.write_bytes(b'r'); s = h.game_save_set(rom, 'SFC'); hist = h.SaveHistory(d / 'h'); [((d / 'G.srm').write_bytes(bytes([i])), hist.snapshot(s, 'after_session')) for i in range(12)]; assert len(hist.copies(s)) == h.DEFAULT_KEEP == 10; print('RT-1924 OK')"`
+
+### RT-1925 — A renamed game keeps its save history
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with copies in its save history.
+- **Steps:**
+  1. Rename the game from its details.
+  2. Open "Save history" again.
+- **Expected:** The same copies are listed, and a restore writes the save under the new name.
+- **Check:** suite files `tests/test_save_history.py` (`MoveTests`), `tests/test_save_history_ui.py`
+  (`TheWindowTests`).
+
+### RT-1926 — "Import saves" keeps each save it replaces in the history first
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A save backup file, and a game whose current save differs from the backup's.
+- **Steps:**
+  1. "Settings" → "System" → "Import saves", and pick the file.
+  2. Open the game's "Save history".
+- **Expected:** A "Before an import" copy holds the save the import replaced.
+- **Check:** suite files `tests/test_save_backup.py`, `tests/test_save_history.py`
+  (`BeforeOverwriteHookTests`), `tests/test_preferences.py`.
+
+### RT-1927 — Turning save history off stops new copies and keeps the old ones
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with copies in its save history.
+- **Steps:**
+  1. "Settings" → "System": turn off "Keep a history of in-game saves".
+  2. Play the game and change its save.
+  3. Open "Save history".
+- **Expected:** No new copy. The old copies are still listed and can be restored. A game with no
+  copy says "Save history is off in Settings → System".
+- **Check:** suite files `tests/test_game_session.py` (`SaveHistoryTests`),
+  `tests/test_save_history_ui.py` (`TheSummaryRowTests`), `tests/test_config_save_history.py`.
+- **Restore:** Turn the switch back on.
+
+### RT-1928 — A GameCube memory card has a history of its own, with a warning on restore
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** Two GameCube games that save to the memory card (Dolphin keeps it under
+  `User/GC` in the GameCube folder).
+- **Steps:**
+  1. Play one game, save in it, quit.
+  2. Open the other game's "Save history".
+  3. Click "Restore" on a "Memory card shared by every GameCube game" copy.
+- **Expected:** Step 2 lists the memory card copies under "Memory card shared by every GameCube
+  game", separately from that game's own saves. Step 3's question says the card is replaced for
+  every GameCube game.
+- **Check:** suite file `tests/test_save_history.py`; the human confirms the folder Dolphin
+  really writes.
+
 
 ## Disk housekeeping
 
@@ -5505,7 +5836,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   folder), then open "Settings" → "BIOS" and launch a game that needs a BIOS.
 - **Expected:** The page lists every console with its files reported missing, and the pre-launch
   check says which BIOS is missing. Both used to `mkdir` the directory unguarded on a path they
-  only ever read, so both raised `OSError`.
+  only ever read, so both raised `OSError`. Since issue 1147 neither creates the folder at all.
 - **Check:** suite file `tests/test_robustness_gaps.py` (`UnwritableBiosDirTests`).
 
 ### RT-182 — Choosing an unwritable ROMs folder is reported, not a crash
@@ -5515,10 +5846,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person: in "Settings" → "ROMs", pick a folder on a read-only disk.
 - **Expected:** A toast says the folder was set but could not be laid out. The layout call used to
   create 93 directories with nothing caught, and the exception escaped into the GTK main loop from
-  the folder-change handler, taking the rest of it down mid-way. (It also built the same 93
-  directories twice; once, after the migration, is enough.)
+  the folder-change handler, taking the rest of it down mid-way. Since issue 1147 it creates only
+  the ROMs folder itself: no console folder is made until a game goes in (RT-1569).
 - **Check:** suite file `tests/test_robustness_gaps.py` (`EnsureRomDirectoriesTests`), including
-  `test_the_console_directories_are_created_once_not_twice`.
+  `test_no_console_directory_is_created`.
 
 ### RT-183 — An unreadable states subdirectory does not break the states menu
 - **Area:** Robustness
@@ -5679,7 +6010,6 @@ Windows paths. Anything needing a real Windows desktop is `MANUAL`.
 - **Expected:** Cores land in `vendors/RetroArch-Win64/cores`. `%APPDATA%\RetroArch` is not
   created, and an existing one is unchanged -- the bundled RetroArch runs portable.
 - **Check:** human only.
-
 
 ### RT-194 — The Windows artifacts build from a clean tree
 - **Area:** Packaging (Windows)
@@ -8426,7 +8756,6 @@ Android device, so these are `MANUAL`: a person runs them on a phone or a headle
   active. Landscape and the drawn skin show the same pill.
 - **Check:** human only (`adb exec-out screencap -p > shot.png` per state).
 
-
 ### RT-577 — Slow motion on the package skins, right before fast forward
 - **Area:** Android — Skin quick actions
 - **Mode:** MANUAL
@@ -8735,7 +9064,6 @@ game's movement. `$PKG` is `com.openemux.mobile`.
   adb exec-out run-as $PKG sh -c 'cat files/launch/current/skin/skin.cfg' | grep -E 'dpad_area|_dead_zone|_movable'
   ```
   One `dpad_area` desc per overlay with `_dead_zone = 0.25` and no `_movable` line.
-
 
 ### RT-938 — A touch beside the D-pad starts the movement
 - **Area:** Android — On-screen D-pad
@@ -9804,7 +10132,6 @@ or into an environment that cannot run the tests.
   print("RT-291 OK")
   EOF
   ```
-
 
 ### RT-342 — The README states the relationship with OpenEmu
 - **Area:** Developer tooling & docs
@@ -11467,7 +11794,6 @@ and `--es pads fake,real` stands for a second controller connected next to the f
   leaving the game. Step 2: the touch skin is back at once. On a real phone,
   `adb logcat -d | grep "counted as a gamepad"` names each device the app counted as a controller.
 - **Check:** human only; `adb logcat -d | grep OpenEmuxGame` shows `gamepad true: landscape -> pad-landscape` then `gamepad false`.
-
 
 ### RT-1016 — With no controller, the "Touch controls" tile shows the gamepad layout and the key brings the skin back
 - **Area:** Android — In-game controls with a gamepad
@@ -13497,7 +13823,6 @@ made with "Duplicate" (RT-919) and renamed "Mine" (its folder `console-colors-co
   Layouts panel, switches upright/sideways, starts Try and opens More; in Try, L1/R1 press the
   previous/next control and name it. In Portuguese every text of the editor is translated ("Salvar", "Desfazer", "Tamanho").
 - **Check:** JVM suite `SkinEditorTextTest.everyLocaleHasEveryStringWithItsArguments`.
-
 
 ### RT-807 — The toolbar switches between the upright and the sideways layout
 - **Area:** Android — Skin editor
@@ -16006,6 +16331,72 @@ openemux-android's `GameInfoTest`, `RomNamingTest`, `MetadataLookupTest`, `CartC
 - **Check:** human only; `RomRenameTest`.
 
 
+## Android — Console folders made on demand (issue 1152)
+
+The library scan no longer makes `roms/<ID>` for every console
+([openemux-android](https://github.com/guilhermefeitosa66/openemux-android), `data/Library.kt`):
+a console's folder appears when something is put in it (an import, a game received through Share
+nearby, a backup restored), and the states, saves and play-time folders when a game is launched.
+A missing console folder is a console with no games; a `roms/` folder that cannot be listed still
+leaves the shelf as it was (issue 608). `$PKG` is `com.openemux.mobile`; the folders are
+under `/sdcard/Android/data/$PKG/files/`. The scan rules are unit-tested in `LibraryStartupTest`.
+
+### RT-1564 — A fresh install has no console folders
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** The app not installed (`adb uninstall $PKG`), then installed.
+- **Steps:**
+  1. Open the app, finish the first boot, close it.
+  2. `adb shell ls /sdcard/Android/data/$PKG/files/`, then `adb shell ls /sdcard/Android/data/$PKG/files/roms`.
+- **Expected:** 1: the library opens on the empty shelf. 2: there is no `roms` folder, or it is
+  empty; no `GBA`, `SFC`, `DC`, `ARCADE` or any other console folder.
+- **Check:** human only; `LibraryStartupTest.aFreshInstallIsAnEmptyLibraryAndGetsNoConsoleFolder`.
+
+### RT-1565 — Importing a game makes its console's folder, and only that one
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** RT-1564's install; a Game Boy Advance ROM on the phone.
+- **Steps:**
+  1. Settings › Import, pick the `.gba` file.
+  2. `adb shell ls /sdcard/Android/data/$PKG/files/roms`.
+- **Expected:** 1: the game is on the Game Boy Advance shelf. 2: only `GBA` is listed.
+- **Check:** human only; `RomIntakeTest`, `LibraryStartupTest.aScanCreatesNoFolderForAConsoleWithNoGames`.
+
+### RT-1566 — Play, save a state and import a battery save into missing folders
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** RT-1565's game, never played (no `states/GBA` or `saves/GBA`).
+- **Steps:**
+  1. Open the game's screen: no save states listed. Play it, save a state from the pause menu, quit.
+  2. Open the game's screen again.
+  3. In the game's details, import a battery save (`.srm`) for it.
+- **Expected:** 1: the game starts normally. 2: the state is listed with its picture;
+  `states/GBA` exists. 3: the save is installed and the next launch uses it.
+- **Check:** human only; `LibraryStartupTest.aGameWithNoStatesFolderHasNoStates`, `GameFilesTest`.
+
+### RT-1567 — Receiving a game through Share nearby makes its console's folder
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** Two phones on the same network; the receiving one has no folder for the
+  sent game's console.
+- **Steps:**
+  1. Send the game from the other phone and accept it.
+- **Expected:** The game is received and listed on its console's shelf; that console's folder
+  now exists under `roms/`.
+- **Check:** human only; `IncomingTransferTest`, `PlacementTest`.
+
+### RT-1568 — An install with the old empty folders keeps working
+- **Area:** Android — Console folders
+- **Mode:** MANUAL
+- **Preconditions:** A version before issue 1152 installed and opened once (every console has an
+  empty `roms/<ID>`), with a few games.
+- **Steps:**
+  1. Update to this version over it and open the app.
+  2. `adb shell ls /sdcard/Android/data/$PKG/files/roms`.
+- **Expected:** 1: the same games on the same shelves. 2: the empty folders are still there;
+  nothing was removed.
+- **Check:** human only; `LibraryStartupTest.aScanCreatesNoFolderForAConsoleWithNoGames`.
+
 ## Retired
 
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
@@ -17376,7 +17767,6 @@ A phone in landscape, a tablet's side panel and a half-open foldable start with 
   the same layout in light. Step 4: the left column starts with the same grid.
 - **Check:** human only (`adb shell uiautomator dump`: the four buttons share two left edges and
   two right edges).
-
 
 ### RT-1145 — Save and load are the desktop's outlined floppy, on the pause sheet and every skin
 - **Area:** Android — Pause sheet on a phone in portrait
@@ -19428,6 +19818,26 @@ library with games in several consoles.
   multiple of its size, no seams between pixels, nothing blurred.
 - **Check:** human only (`adb exec-out screencap -p > small-icons.png`).
 
+### RT-1797 — Dreamcast and Arcade show their own icons, gridded when enlarged
+- **Area:** Android — Soft pixel grid on console icons
+- **Mode:** MANUAL
+- **Preconditions:** RT-1215's phone; a Dreamcast game and an arcade set you own, imported (FinalBurn
+  Neo need not be downloaded); dark theme.
+- **Steps:**
+  1. Open the "Library" tab (the shelf) and look closely at the "Sega Dreamcast" and "Arcade" cards.
+  2. Switch the system to the light theme and look at the same cards.
+  3. Open the library's "All games" page and look at the console chips; open Settings → a list of
+     consoles (for example the cores or BIOS list).
+  4. Open Import with a `.chd` file, so the console picker shows.
+- **Expected:** Step 1: the Dreamcast card shows a white Dreamcast with the orange swirl, the Arcade card
+  an arcade cabinet, each sharp and with the soft pixel grid the other cards have (RT-1215); neither
+  falls back to a lettered chip. Step 2: the same look in the light theme. Steps 3 and 4: both icons
+  show small and plain, like the other consoles (RT-1216); no chip or row is left without an icon.
+- **Check:** unit-level `ConsoleIconTest` in `guilhermefeitosa66/openemux-android`
+  (`./gradlew --no-daemon testDebugUnitTest --tests '*ConsoleIconTest'`); the art is reproducible:
+  `python3 tools/gen-console-dc-arcade.py /tmp/dc-arcade && cmp /tmp/dc-arcade/console_dc.png src/main/res/drawable-nodpi/console_dc.png && cmp /tmp/dc-arcade/console_arcade.png src/main/res/drawable-nodpi/console_arcade.png`
+  (both under `pkg/android/openemux/`); `adb exec-out screencap -p > dc-arcade-icons.png` for the eye check.
+
 ## Android — Release build
 
 Issue 916 (`build.gradle.kts`, `proguard-rules.pro`, `src/main/baseline-prof.txt`): the release build is
@@ -21210,7 +21620,6 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Check:** suite files `tests/test_config_accessors.py` (`BackgroundPictureSettingTests`),
   `tests/test_theme_layout_ui.py` (`BackgroundPictureSettingTests`), `tests/test_preferences.py`.
 
-
 ### RT-1477 — Switching themes fades from the old look to the new one
 - **Area:** Custom themes
 - **Mode:** MANUAL
@@ -22184,8 +22593,9 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   same summary and bar, then one row per achievement with its badge, title, description,
   "N points" ("· Hardcore" when unlocked in hardcore) and the unlock date or "Locked"; locked
   badges are dimmed. 4: the spinner turns there too and the list redraws; back returns to the
-  details, on the "Summary" tab. A game without a set says "RetroAchievements has no achievements for this game." and
-  has no "See All".
+  details, on the "Summary" tab. A recognized game whose set is empty says "RetroAchievements has
+  no achievements for this game." and has no "See All"; a game RetroAchievements does not
+  recognize says why instead (RT-1640 to RT-1646, issue 1172).
 - **Check:** `tests/test_achievements_ui.py` (`DetailsTests`), `tests/test_achievements_badges.py`.
 
 ### RT-1317 — Offline, the library keeps the last answer
@@ -22242,7 +22652,8 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   2. Turn on the "With achievements" chip.
   3. Settings ▸ "Accounts" ▸ RetroAchievements.
 - **Expected:** 1: the covers carry the trophy pill; the game's line under its title ends with
-  "N/M achievements". 2: only games with achievements remain. 3: "Progress in the library" says
+  "N/M achievements", then "~5 h to beat" when the desktop's Game details already fetched that
+  game's time to beat (RT-1648). 2: only games with achievements remain. 3: "Progress in the library" says
   "On" (or, without a key, "Add a Web API key in Settings → Accounts on the desktop").
 - **Check:** `tests/test_bigpicture_games.py` (`test_the_achievements_chip`), `tests/test_bigpicture_details.py` (`test_the_achievements_line`), `tests/test_bigpicture_settings.py` (`test_the_library_progress_row`).
 
@@ -22253,8 +22664,139 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Steps:**
   1. Preferences ▸ System ▸ RetroAchievements ▸ "Sign Out".
 - **Expected:** Pills, menus, column and section disappear; `~/.openemux/achievements.json` keeps no
-  progress (only the consoles' game lists) and `cheevos.config` no key.
+  progress (only the consoles' game lists, the games' supported versions and median times, and the
+  games picked with "Find the Game…"; issue 1172) and `cheevos.config` no key.
 - **Check:** `tests/test_achievements_ui.py` (`test_signing_in_refreshes_and_signing_out_forgets`), `tests/test_achievements_cache.py` (`test_clear_progress_keeps_the_index`).
+
+### RT-1640 — A console RetroAchievements does not support says so
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a game on a console RetroAchievements has no hashing for (e.g. a
+  GameCube disc).
+- **Steps:**
+  1. Open the game's details.
+- **Expected:** The "Achievements" section says "RetroAchievements doesn't support this console.",
+  with no refresh button. It never says "RetroAchievements has no achievements for this game."
+- **Check:** `tests/test_achievements_ui.py` (`test_a_console_retroachievements_does_not_support`,
+  `DumpCheckTests.test_status_follows_the_cases`).
+
+### RT-1641 — A game not checked yet says "Checking", then the answer
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a ROM added since the last achievements refresh.
+- **Steps:**
+  1. Open the new game's details at once.
+  2. Wait for the background refresh to end.
+- **Expected:** 1: the section says "Checking with RetroAchievements…". 2: without reopening, it
+  shows the game's achievements, or why it has none (RT-1642 to RT-1645). Only one library
+  refresh is started for it. When that refresh could not check it (offline, or the file cannot be
+  read), the section says "This game couldn't be checked with RetroAchievements. Refresh to try
+  again." with a refresh button instead of "Checking…" for good; reopening the details does not
+  start another library refresh, and the refresh button does.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_checking_asks_the_library_once_and_redraws`,
+  `DumpCheckTests.test_a_game_that_could_not_be_checked`).
+
+### RT-1642 — A version RetroAchievements does not support lists the versions it does
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a dump of a game with achievements whose hash RetroAchievements does
+  not know, named like the game (e.g. "Sonic the Hedgehog (Japan) (Rev 1).md").
+- **Steps:**
+  1. Open its details.
+  2. Click "Patch" on a version that has one.
+  3. Press the section's refresh button.
+- **Expected:** 1: the section says "This version of Sonic the Hedgehog has no achievements.
+  RetroAchievements supports these versions:", then one row per version with RetroAchievements'
+  file name, the one closest to the file first (same region, then most tags in common). A version
+  that needs a patch says "Needs RetroAchievements' patch" and has a "Patch" button. Under the
+  list, "Your file: <hash>" (selectable), then "Find the Game…" and "Not This Game". 2: the browser
+  opens the patch link; OpenEmux downloads and applies nothing. 3: a spinner turns while the list
+  is asked for again. Reopening the details within 7 days asks the network nothing. When
+  RetroAchievements lists no version at all, the section says "This version of <game> has no
+  achievements, and RetroAchievements lists no other version of it." with no empty list.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_a_version_retroachievements_does_not_support`),
+  `tests/test_achievements_match.py`, `tests/test_retroachievements_web.py` (`GameHashesTests`).
+
+### RT-1643 — Several games by one name: the user picks
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; an unrecognized file whose name matches two RetroAchievements games
+  of its console.
+- **Steps:**
+  1. Open its details.
+  2. Click one of the games listed.
+  3. Close and reopen the details.
+- **Expected:** 1: "This version has no achievements, and RetroAchievements has more than one game
+  by this name. Which one is it?" and one row per game. 2: the versions of that game appear, as in
+  RT-1642. 3: the pick is kept.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_several_games_by_one_name`).
+
+### RT-1644 — "Not This Game" and "Find the Game…"
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1642.
+- **Steps:**
+  1. Click "Not This Game".
+  2. Click "Find the Game…", type part of another game's title, and click it in the list.
+  3. Rename the ROM in the library, then reopen its details.
+- **Expected:** 1: the section says the file is not recognized (RT-1645) and offers only "Find the
+  Game…". 2: a "Find the Game" dialog opens with the file's name typed in its search; the list
+  follows what is typed ("No game with achievements by that name." when nothing matches);
+  picking one closes it and the section lists that game's versions. 3: the pick follows the
+  rename.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_not_this_game_then_find_it`,
+  `DumpCheckTests.test_the_find_dialog`), `tests/test_achievements_cache.py`
+  (`test_links_are_saved_and_follow_the_file`).
+
+### RT-1645 — A file RetroAchievements does not recognize at all
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a ROM on a supported console whose name matches no game with
+  achievements (e.g. a homebrew).
+- **Steps:**
+  1. Open its details.
+- **Expected:** "RetroAchievements doesn't recognize this file. The game may have no achievements,
+  or this version isn't supported.", then "Your file: <hash>" and "Find the Game…". No refresh
+  button.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_status_follows_the_cases`,
+  `DumpCheckTests.test_the_find_dialog`).
+
+### RT-1646 — The supported versions offline, with nothing cached
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** RT-1314; offline; an unrecognized file whose versions were never fetched.
+- **Steps:**
+  1. Open its details.
+  2. Reconnect and press the section's refresh button.
+- **Expected:** 1: the message of RT-1642, then "The supported versions couldn't be loaded." and
+  no list. 2: the versions appear.
+- **Check:** human only; `tests/test_achievements_ui.py` (`DumpCheckTests.test_versions_that_cannot_be_loaded`).
+
+### RT-1647 — A recognized game shows its time to beat
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a recognized game RetroAchievements has median times for.
+- **Steps:**
+  1. Open its details.
+  2. Hover the times line.
+  3. Click "See All (M)".
+- **Expected:** 1: under "N of M unlocked · X of Y points", one line like "Time to beat 5 h ·
+  Complete 19 h · Master 22 h" (hours rounded, "45 min" under an hour); a time RetroAchievements
+  does not have is left out, and the line is hidden when it has none. 2: "Medians of
+  RetroAchievements players." and, when known, "Beaten in hardcore in N h." 3: the same line under
+  the page's count.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_time_to_beat`,
+  `DumpCheckTests.test_no_times_no_row`), `tests/test_retroachievements_web.py` (`GameProgressionTests`).
+
+### RT-1648 — Big Picture shows the cached time to beat
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1647 done for a game.
+- **Steps:**
+  1. Enter Big Picture and open that game.
+- **Expected:** The game's line ends with "~5 h to beat". A game whose details never fetched a time
+  shows none; Big Picture never asks the network for it.
+- **Check:** `tests/test_bigpicture_details.py` (`test_the_time_to_beat_from_the_cache`).
 
 ## AI agents through MCP (issue 1031)
 
@@ -24561,3 +25103,695 @@ fixes it.
 - **Check:** suite file `tests/test_app_bootstrap.py`
   (`test_a_file_opened_while_a_game_runs_does_not_raise_the_library`); the `RuntimeManager.launch`
   refusal is covered by `tests/test_runtime_manager.py`.
+
+## Console folders (issue 1147)
+
+### RT-1569 — A new ROMs folder gets no console folders until a game goes in
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: in "Settings" → "Library", choose an empty folder as the ROMs folder.
+  Look at it in the file manager. Import one `.sfc` game, then sync covers for it.
+- **Expected:** Choosing the folder creates no console folder at all. The import creates only
+  `SFC/`, without `covers/`, `labels/` or `bios/`; the cover sync then creates `SFC/covers/`.
+- **Check:** suite files `tests/test_robustness_gaps.py` (`EnsureRomDirectoriesTests`),
+  `tests/test_console_folder_paths.py` (`TheImporterTests`, `TheArtTests`).
+
+### RT-1570 — A muOS / ES-DE library is recognised as it is
+- **Area:** Console folders
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:** As a QA person: point the ROMs folder at a library with `SNES/`, `GBA/`, `Genesis/`,
+  `Random/` (holding only `.sfc` files) and `Discs/` (holding only `.cue`/`.bin`), then refresh.
+- **Expected:** The Super Nintendo games of `SNES/` and `Random/`, the Game Boy Advance games and
+  the Mega Drive games of `Genesis/` all show under their consoles. `Discs/` is not guessed.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python - <<'PY'
+  import tempfile, pathlib
+  from openemux.core.library_layout import LibraryLayout
+  root = pathlib.Path(tempfile.mkdtemp())
+  for name in ("SNES/a.sfc", "GBA/b.gba", "Genesis/c.md", "Random/d.sfc", "Discs/e.cue", "Discs/e.bin"):
+      (root / name).parent.mkdir(exist_ok=True); (root / name).write_bytes(b"x")
+  layout = LibraryLayout(root)
+  got = {e.name: (e.console, e.how) for e in layout.entries}
+  assert got == {"SNES": ("SFC", "alias"), "GBA": ("GBA", "id"), "Genesis": ("MD", "alias"),
+                 "Random": ("SFC", "detected")}, got
+  assert [e.name for e in layout.unassigned] == ["Discs"]
+  print("RT-1570 OK")
+  PY
+  ```
+
+### RT-1571 — An unassigned folder is assigned in Settings
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** a ROMs folder with a folder of `.cue`/`.bin` PlayStation discs named `Discs`.
+- **Steps:** Open "Settings" → "Library" → "Console Folders". Expand "Unassigned Folders". In the
+  `Discs` row choose "PlayStation".
+- **Expected:** The folder leaves "Unassigned Folders", a "PlayStation" row lists `Discs`, and the
+  discs show in the library under PlayStation. Choosing "Not a console folder" instead keeps it out
+  of the library and keeps it in the list with that choice shown.
+- **Check:** human only (logic: `tests/test_library_layout.py` `TheConfigManagerTests`,
+  `tests/test_console_folders.py` `TheGroupTests`).
+
+### RT-1572 — "Console Folders" lists each console with its folder names
+- **Area:** Console folders
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox library (its folders are named by id).
+- **Steps:**
+  1. Start the app (`make devbox-app`) and open "Settings" → "Library".
+  2. Scroll to "Console Folders" and capture it (`make devbox-shot OUT=$SCRATCH/RT-1572.png WIN=1`).
+- **Expected:** One row per console that has a folder, titled with the console's name and with the
+  folder name (`SFC`, `GBA`...) as subtitle, each with a "Folder actions" menu button; at the end a
+  "Remove Empty Folders…" row.
+- **Check:** the screenshot shows the group as described.
+
+### RT-1573 — Renaming a console folder moves it and everything follows
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** a Super Nintendo game in `SFC/` that is a favorite, in a collection, has play
+  time, a custom title, a per-game shader, a cover, a label and a battery save.
+- **Steps:** "Settings" → "Library" → "Console Folders" → "Super Nintendo" → "Folder actions" →
+  "Rename Folder…". Type `snes`, "Continue", then "Rename".
+- **Expected:** The dialog says "“SFC” will be renamed to “snes”" while typing, the confirmation
+  counts the games, covers, labels and saves. Afterwards the folder is `snes/` on disk and the game
+  keeps all of the above and launches. The toast "Moved to “snes”" offers "Undo".
+- **Check:** human only (logic: `tests/test_folder_ops.py` `MoveTests`,
+  `tests/test_console_folders.py` `RenameTests`).
+
+### RT-1574 — Merging never overwrites a file, and Undo puts both folders back
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** `SFC/` and `snes/` both hold games; one file name exists in both with
+  different content.
+- **Steps:** Rename `SFC` to `snes` ("Merge"), read the toast, then press "Undo".
+- **Expected:** The confirmation says the clashing file stays in `SFC`. After the merge the
+  clashing file is still in `SFC/` and `snes/` still has its own version; the toast says how many
+  files were left. "Undo" restores both folders as they were.
+- **Check:** human only (logic: `tests/test_folder_ops.py` `MoveTests.test_a_merge_never_overwrites`).
+
+### RT-1575 — A rename the app did not finish is finished at the next start
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: kill the app in the middle of a large folder merge, then start it.
+- **Expected:** The toast "A folder change interrupted last time was finished" shows, and every
+  file is in the target folder.
+- **Check:** suite files `tests/test_folder_ops.py` (`JournalTests`),
+  `tests/test_console_folders.py` (`RecoveryTests`).
+
+### RT-1576 — "Remove Empty Folders…" lists what goes and what stays
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** an install from before issue 1147, with the 93 empty folders; one console
+  folder with only orphan covers, one with a `notes.txt`.
+- **Steps:** "Settings" → "Library" → "Console Folders" → "Remove Empty Folders…".
+- **Expected:** The dialog lists the empty folders, then "These folders are kept:" with the
+  orphan-covers folder ("has artwork for games that are not here") and the one with the text file
+  ("has other files"). "Cancel" is the default. "Remove" sends the listed folders to the trash and
+  the toast says how many. With nothing to remove, the toast "No empty folders" shows instead.
+- **Check:** human only (logic: `tests/test_folder_ops.py` `EmptyFolderTests`).
+
+### RT-1577 — "Open folder" and "Import BIOS" work on a console with no folder
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** no `GBA/` folder in the ROMs folder.
+- **Steps:** As a QA person: right-click "Game Boy Advance" in the sidebar → "Open folder"; in
+  "Settings" → "BIOS" import a BIOS for a console with no folder.
+- **Expected:** The file manager opens the console's folder, created on the spot; the BIOS lands
+  in `<folder>/bios/`, created on the spot.
+- **Check:** suite files `tests/test_console_sidebar.py`
+  (`test_open_folder_opens_a_renamed_folder`), `tests/test_library_layout.py`
+  (`test_ensure_console_dir_makes_the_primary`).
+
+### RT-1578 — Share nearby lands a game in the receiver's own folder
+- **Area:** Console folders
+- **Mode:** MANUAL
+- **Preconditions:** two desktops; the sender keeps Super Nintendo in `snes/`, the receiver in
+  `SFC/`.
+- **Steps:** Send a game with its cover, label and battery save.
+- **Expected:** On the receiver it lands in `SFC/`, with its art in `SFC/covers/` and
+  `SFC/labels/`, and the save beside the game.
+- **Check:** human only (logic: `tests/test_console_folder_paths.py` `TheShareTests`).
+
+### RT-1579 — The sidebar tooltip names the console's real folders
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: hover a console whose games are in `SFC/` and `Super Nintendo/`.
+- **Expected:** The tooltip reads "Folder: SFC, Super Nintendo".
+- **Check:** suite file `tests/test_console_sidebar.py` (`test_the_tooltip_names_the_real_folders`).
+
+### RT-1580 — An AI agent's old game id still works after a rename
+- **Area:** Console folders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: rename `SFC` to `snes`, then ask an agent to launch
+  `SFC/Chrono Trigger.sfc`.
+- **Expected:** The game is found; `list_games` names it `snes/Chrono Trigger.sfc` from then on.
+- **Check:** suite file `tests/test_agent_actions.py`
+  (`test_an_id_from_before_a_folder_rename_still_resolves`).
+
+### RT-1600 — A console with no cover list does not close the Android app
+- **Area:** Android — Library
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone (1.27.1 or later), with a Dreamcast or Arcade game in the
+  library.
+- **Steps:**
+  1. Open the app; wait for the cover sync to finish.
+  2. Close it from Recents and open it again.
+- **Expected:** 1 and 2: the library opens and stays open. The Dreamcast or Arcade game shows with
+  no synced cover (or with a cover set by hand) and plays. No "Something went wrong" sheet appears.
+- **Check:** `adb logcat -b crash -d` shows no `FileNotFoundException: covers/covers_` after the
+  start; `CoversTitlesTest` (openemux-android).
+
+### RT-1601 — An unexpected error on Android is shown, logged and leads back to the library
+- **Area:** Android — App
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:** An error nothing caught happens off the main thread, or in a coroutine on the main
+  thread (a defect; there is no button for it).
+- **Expected:** The app stays open. A "Something went wrong" sheet appears over the current screen,
+  with "Show details" (the error and its trace) and "Back to the library", which closes it and
+  returns to the shelf. The error is in logcat (tag `OpenEmux`) and in the app's
+  `files/logs/errors.log`. An error that does close the app is shown on the next start with "OpenEmux
+  closed because of an error last time."
+- **Check:** `AppErrorsTest` (openemux-android): survivable threads, log rotation, the crash kept for
+  the next start, the first error kept until dismissed.
+
+### RT-1602 — An imported GameCube IPL plays the boot animation on Android
+- **Area:** Android — Emulation
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with Dolphin downloaded; a real GameCube `IPL.bin` dump
+  (NTSC or PAL) and two GameCube games, one of the dump's region (USA or Japan for NTSC, Europe for
+  PAL) and one of another region.
+- **Steps:**
+  1. With no `IPL.bin` imported, start the game of the dump's region; quit it.
+  2. Settings → BIOS → GameCube: import `IPL.bin`. Start the same game again.
+  3. Quit, then start the game of the other region.
+  4. Delete the imported `IPL.bin` (or replace it with a dump of the other region) and start the
+     first game again.
+- **Expected:** 1: the game starts directly, with no GameCube boot animation. 2: the GameCube boot
+  animation plays, then the game starts, with its text and settings as before. 3: the game starts
+  directly, as in step 1, with no crash or error. 4: the game starts directly (with a dump of the
+  other region, the game of that region is now the one that plays the animation).
+- **Check:** after step 2, `adb logcat -d -s OpenEmuxLaunch | grep "IPL in dolphin-emu/Sys/GC"`
+  names the dump's region folders, and the launch's `core-options.cfg` has
+  `dolphin_skip_gc_bios = "disabled"`; after step 1 the log says `no IPL imported` and nothing is
+  under `Android/data/com.openemux.mobile/files/system/dolphin-emu/Sys/GC/<USA|EUR|JAP>/`.
+  `GcIplTest` (openemux-android) covers the
+  regions, the copies and the failures.
+
+### RT-1680 — An unsupported version of a game RetroAchievements knows says so, with the supported versions
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done (Web API key saved); a dump RetroAchievements does not recognize of
+  a game it has a set for, named like the game (e.g. a European or "Rev 1" dump when RA supports
+  only another one); the library refreshed once.
+- **Steps:**
+  1. Open the game's page.
+  2. On a version row with a "Patch" button, tap "Patch".
+- **Expected:** 1: an "Achievements" card says "RetroAchievements has achievements for “<RA
+  title>”, but not for this version of the game.", then "Supported versions:" with RA's file names,
+  one per row; there is no progress bar and no "See all". While the list loads it reads "Loading
+  supported versions…". 2: the browser opens on RA's patch; the app downloads nothing.
+- **Check:** human only; `AchievementsMatchTest`, `AchievementsCacheTest` (`unsupportedFor`),
+  `RaWebApiTest` (`gameHashes`, `safePatchUrl`) in openemux-android.
+
+### RT-1681 — A game RetroAchievements does not know keeps no Achievements card
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done; a homebrew or a game RA has no set for, and a game whose title
+  matches two RA games (if at hand).
+- **Steps:**
+  1. Open each game's page.
+- **Expected:** No Achievements card, as before this change. A tile never shows a trophy pill for
+  an unsupported version (RT-1680's game included).
+- **Check:** human only; `AchievementsMatchTest` (several matches give none) in openemux-android.
+
+### RT-1682 — A recognized game shows RetroAchievements' median times
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1333 done; a recognized game RA has times for (any popular set), and one
+  with a recently published set that has none.
+- **Steps:**
+  1. Open the first game's page, then "See all (n)".
+  2. Open the second game's page.
+- **Expected:** 1: under "x of y unlocked", a line "Median time: Beat 5 h · Complete 18 h · Master
+  22 h" (hours from one hour up, minutes below), the parts RA lacks left out; the sheet shows the
+  same line under its bar. 2: no time line.
+- **Check:** human only; `RaWebApiTest` (`gameTimes`), `AchievementsLibraryUiTest` (`playTime`) in
+  openemux-android.
+
+### RT-1683 — Supported versions and times are cached for offline use
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1680 and RT-1682 done; another unsupported-version game whose page was never
+  opened.
+- **Steps:**
+  1. Turn on airplane mode, force-stop the app and open it again.
+  2. Open RT-1680's and RT-1682's games, then the never-opened one; tap "Retry".
+- **Expected:** 2: the versions and the times show from the cache. The never-opened game says "The
+  supported versions could not be loaded." with "Retry", which stays there offline. Back online,
+  "Retry" loads the list.
+- **Check:** human only; `AchievementsSyncTest` (`refreshVersions`, `refreshTimes`, a week's cache)
+  in openemux-android.
+
+### RT-1684 — Without the Web API key nothing new shows
+- **Area:** RetroAchievements (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1680 and RT-1682 done.
+- **Steps:**
+  1. Settings › Accounts › RetroAchievements: remove the Web API key.
+  2. Open RT-1680's and RT-1682's games.
+- **Expected:** No Achievements card on either page, and no version list or time line. Saving the
+  key again brings both back from the cache, without signing in again.
+- **Check:** human only; `AchievementsSyncTest` (the library asks nothing without a key) in
+  openemux-android.
+
+### RT-1770 — A game's play status is set, changed and cleared on Android's Personal tab
+- **Area:** Android — Game details
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with at least one game in the library.
+- **Steps:**
+  1. Open a game → "Personal". Under "Status", tap "Playing".
+  2. Tap "Beaten".
+  3. Tap "No status".
+- **Expected:** 1: "Playing" is checked, and back in the library the game's tile shows a play mark in
+  its top-right corner. 2: "Beaten" is checked and the mark is a check. 3: nothing is checked, the
+  "No status" row is gone, and the tile has no mark.
+- **Check:** `PlayStatusTest`, `LibraryStatusTest` (openemux-android).
+
+### RT-1771 — A play status is set for several games from the Android library
+- **Area:** Android — Library
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with at least three games; a gamepad for step 3.
+- **Steps:**
+  1. Long-press a game, tap two more, then the trophy button "Set status" in the selection bar.
+  2. Pick "Want to play".
+  3. With the gamepad, focus another game, press Y, choose "Status", then "Dropped".
+- **Expected:** 1: a "Status" sheet for "3 games". 2: the sheet closes, the selection stays, and the
+  three games are Want to play (no mark on the tile; their Personal tab shows it checked). 3: the
+  options sheet's "Status" row said "No status"; afterwards the game's tile shows a muted ✕ mark and
+  its "Status" row says "Dropped".
+- **Check:** `LibraryStatusTest` (openemux-android).
+
+### RT-1772 — The Android library sorts by play status and filters by "Playing"
+- **Area:** Android — Library
+- **Mode:** MANUAL
+- **Preconditions:** Games with the statuses Playing, Want to play, Beaten, Completed, Mastered and
+  Dropped, and one with none.
+- **Steps:**
+  1. Sort → "Play status".
+  2. Tap the "Playing" chip.
+  3. Switch to the Table view.
+- **Expected:** 1: Playing first, then Want to play, no status, Beaten, Completed, Mastered,
+  Dropped, A–Z within each; the heading reads "By play status". 2: only the Playing game, and the
+  chip's count matches. 3: each row shows its status mark before the favorite star, and TalkBack
+  reads the status after the row's other details.
+- **Check:** `LibraryFiltersTest` (openemux-android).
+
+### RT-1773 — RetroAchievements awards fill in the Android play status, never over the player's own
+- **Area:** Android — Achievements
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements with a Web API key; a game in the library whose
+  set the account has beaten (or completed / mastered) on RetroAchievements, with no status.
+- **Steps:**
+  1. Tap "Refresh achievements" (or play and close any game), then open the game → "Personal".
+  2. Set its status by hand to "Playing". Refresh achievements again.
+  3. Tap "Use it" next to "RetroAchievements says …".
+  4. Tap "No status", then "Refresh achievements" again.
+  5. Remove the Web API key in Settings and go back to the game.
+- **Expected:** 1: the status is Beaten (beaten award), Completed (every achievement, casual) or
+  Mastered (hardcore), set by itself. 2: it stays "Playing"; under the statuses: "RetroAchievements
+  says Beaten." with "Use it". 3: the award's status is checked and the line is gone. 4: the status
+  stays empty (a status the player cleared is not filled in again); the offer line is back. 5:
+  statuses still show and can be changed; no offer line.
+- **Check:** `PlayStatusTest`, `LibraryStatusTest`, `AchievementsSyncTest`, `AchievementsCacheTest`,
+  `RaWebApiTest` (openemux-android).
+
+### RT-1774 — An Android play status survives a backup and travels with Share nearby
+- **Area:** Android — Data
+- **Mode:** MANUAL
+- **Preconditions:** A game with the status Completed; a second phone (or the desktop) for step 3.
+- **Steps:**
+  1. Settings → "Back up and restore": back up with the settings included; clear the game's status;
+     restore that backup.
+  2. Open the game → "Personal".
+  3. Share the game nearby to a device that has it with no status, then to one where it is "Dropped".
+- **Expected:** 2: "Completed" is checked again. 3: the first device shows Completed; the second keeps
+  Dropped (a received status only fills an empty one).
+- **Check:** `GameInfoTest` (openemux-android): `fillEmpty` keeps the receiver's status.
+
+### RT-1820 — A patch file is a game of its console on Android, paired with its base ROM
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** a ROM of a cartridge console (e.g. `Game.nes` in `roms/FC/`) and an IPS patch
+  named after the hack beside it (e.g. `Game (Hack).ips`); a `.bps` made for that ROM, with any name.
+- **Steps:**
+  1. Open the app (or "Refresh" the library) and open the console.
+  2. Open the patch's game page.
+  3. Put an `.ips` in `roms/ARCADE/` and refresh.
+- **Expected:** 1: the ROM and each patch are separate games of the console. 2: a "Patch" card
+  shows "IPS patch", "Base ROM" with the ROM's title and file name, and "Change base ROM"; the BPS
+  finds its ROM by checksum whatever its name. 3: the arcade folder lists no patch.
+- **Check:** human only; `LibraryPatchesTest`, `RomPatchesTest` (`pairPatchBase`) in
+  openemux-android.
+
+### RT-1821 — A patch plays with saves and states of its own, and the ROM stays untouched
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1820's ROM and patch; the ROM's SHA-256 noted
+  (`adb shell sha256sum <rom>`).
+- **Steps:**
+  1. Play the patch, save in game (a battery save) and make a state, then quit.
+  2. Play the ROM itself.
+  3. Check the ROM's SHA-256 again.
+- **Expected:** 1: the hack runs; the log has `[ENV] Patch: "…/Game (Hack).ips"`; the save is
+  `saves/FC/Game (Hack).srm` and the state is the hack's. 2: the original game runs, without the
+  hack's save or state. 3: the hash is unchanged.
+- **Check:** human only; `adb logcat -d | grep "ENV] Patch"`; `RomPatchesTest`
+  (`patchedContent`) in openemux-android.
+
+### RT-1822 — A patch whose base ROM is missing is dimmed and asks for one
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** a patch with no ROM it can pair with (a lone `.bps`, or RT-1820's patch with the
+  ROM moved away); another game of the same console.
+- **Steps:**
+  1. Look at the patch in the library.
+  2. Tap "Play" on its game page.
+  3. Choose the other game as its base ROM, then play.
+  4. Restart the app.
+- **Expected:** 1: its tile is half see-through. 2: a sheet explains the base ROM is missing and
+  lists the console's games to choose from; for a BPS/UPS, the card shows the CRC32 the base must
+  have. 3: the tile is no longer dimmed and the game plays (a BPS checks the checksum and refuses a
+  wrong ROM). 4: the choice is kept.
+- **Check:** human only; `LibraryPatchesTest` (`aPatchWithNoBaseIsMarkedUntilOneIsPicked`) in
+  openemux-android.
+
+### RT-1823 — A patch on a core that loads from the file gets the patched copy, or a clear refusal
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** an IPS or BPS patch for a console whose core reads the game from its file
+  (`needs_fullpath`, e.g. a Nintendo DS or N64 core); an `.xdelta` for such a console too, if at hand.
+- **Steps:**
+  1. Play the IPS/BPS patch.
+  2. Play the `.xdelta`.
+- **Expected:** 1: the patched game plays (the app writes the patched copy to
+  `files/launch/current/patched/`). 2: a sheet "Can't play this patch" names the core; nothing
+  launches.
+- **Check:** human only; `RomPatchesTest` (`patchLaunch`, `needsFullPath`) in openemux-android.
+
+### RT-1824 — A patch named exactly like its ROM shares the ROM's saves (known limitation)
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** `Game.ips` beside `Game.sfc`.
+- **Steps:**
+  1. Play the patch and save in game; then play the ROM.
+- **Expected:** 1: both entries use `saves/SFC/Game.srm` and the same states. This is expected:
+  rename the patch (e.g. `Game (Hack).ips`) to keep them apart.
+- **Check:** human only.
+
+### RT-1825 — Patches stay out of Share nearby, achievements and label lookup
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1820's patch; RetroAchievements set up (RT-1333), if at hand; a second phone
+  for Share nearby, if at hand.
+- **Steps:**
+  1. Open the patch's game page.
+  2. Select the patch and its ROM and send them with Share nearby.
+- **Expected:** 1: no achievements card or badge and no label search for the patch. 2: the ROM is
+  offered; the patch is listed as skipped with "Patched games can't be shared yet".
+- **Check:** human only; `ManifestBuilderTest` (patch entry), `ShareFormatTest` in openemux-android.
+
+### RT-1826 — Android keeps a history of each game's battery save
+- **Area:** Save history (Android)
+- **Mode:** MANUAL
+- **Preconditions:** a game with a battery save (e.g. Pokémon, Zelda).
+- **Steps:**
+  1. Play it, save in game, and go back to the app. Repeat once.
+  2. Play it again without saving, and go back.
+  3. On the game page ("File" tab), "Save history".
+- **Expected:** 1–3: the history lists one copy per session that changed the save, newest first,
+  each with date, "After playing <time>" and size; the session that changed nothing adds none. At
+  most 10 copies are kept; the oldest go first.
+- **Check:** human only; `adb shell run-as com.openemux.mobile ls files/save-history/<console>/<stem>`;
+  `SaveHistoryTest` in openemux-android.
+
+### RT-1827 — Restoring a copy from the history can itself be undone
+- **Area:** Save history (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1826 done (two copies or more).
+- **Steps:**
+  1. In "Save history", tap an older copy and confirm "Restore".
+  2. Play the game.
+  3. Open "Save history" again.
+- **Expected:** 1: "Save restored". 2: the game loads the older progress. 3: a
+  new copy "Before restoring a copy" holds the save that was replaced, and restoring it brings it
+  back. While the game is running, restore is refused.
+- **Check:** human only; `SaveHistoryTest` (`restore`) in openemux-android.
+
+### RT-1828 — Anything that overwrites a save keeps the old one in the history first
+- **Area:** Save history (Android)
+- **Mode:** MANUAL
+- **Preconditions:** a game with a battery save; a save file for it to import; a backup; a second
+  phone for Share nearby, if at hand.
+- **Steps:**
+  1. Import a save for the game ("Import game save" on its "File" tab).
+  2. Use "Restore previous save".
+  3. Receive the game's save over Share nearby, replacing the current one.
+  4. Restore a backup.
+  5. Replace the save file by hand with the app closed, then play.
+  6. Rename the game.
+- **Expected:** after each of 1–5, "Save history" has a copy with the matching reason ("Before
+  importing a save", "Before restoring the previous save", "Before receiving a save", "Before
+  restoring a backup", "Before playing") holding the save as it was. 6: the history follows the new name.
+- **Check:** human only; `SaveHistoryTest`, `IncomingTransferTest`, `RomRenameTest` in
+  openemux-android.
+
+## Arcade games with FinalBurn Neo (issue 1142)
+
+One "Arcade" system for FinalBurn Neo ROM sets. A set is a zip FinalBurn Neo opens by its exact
+name (`sf2.zip`), so OpenEmux never extracts, renames or rewrites it. FinalBurn Neo is free for
+non-commercial use only: OpenEmux never bundles it and never downloads it unasked; the user picks it
+in "Settings" › "Cores".
+
+### RT-1612 — "Arcade" is a system, with the cabinet icon
+- **Area:** Arcade
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running (`make devbox-app`).
+- **Steps:**
+  1. Look at the console list in the sidebar.
+- **Expected:** "Arcade" is listed, with the arcade cabinet icon (sharp, not blurry, on a HiDPI
+  screen too).
+- **Check:** the screenshot shows "Arcade" with the cabinet icon; `tests/test_systems.py`,
+  `tests/test_console_icons.py`.
+
+### RT-1613 — FinalBurn Neo is never downloaded at first boot or by "download all cores"
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A fresh config, online.
+- **Steps:**
+  1. Go through the first-boot download, with and without "Download all cores" turned on.
+  2. Use "Repair cores".
+- **Expected:** No `fbneo_libretro` file appears in the cores folder at any point. Every other
+  console's core is downloaded as before.
+- **Check:** `tests/test_first_boot.py` (`TheOptInCoreTests`), `tests/test_systems.py`
+  (`TheOptInCoreTests`).
+
+### RT-1614 — "Cores" offers FinalBurn Neo with its license note, and choosing it downloads it
+- **Area:** Arcade
+- **Mode:** MANUAL
+- **Preconditions:** Online; no `fbneo_libretro` file in the cores folder.
+- **Steps:**
+  1. Open "Settings" › "Cores" and find the "Arcade" row.
+  2. Choose "FinalBurn Neo · download".
+- **Expected:** 1: the row shows "None" and the note "FinalBurn Neo is free for non-commercial use
+  only, so it is never downloaded on its own. Choose it to download it." 2: the download banner,
+  then the toast that FinalBurn Neo was installed; `fbneo_libretro.so` and its `.info` are in the
+  cores folder, and the row shows "FinalBurn Neo". Big Picture's settings offer the same choice.
+- **Check:** human only; logic in `tests/test_cores.py` (`TheOptInCoreTests`),
+  `tests/test_first_boot.py` (`TheOptInCoreTests`), `tests/test_preferences.py`,
+  `tests/test_bigpicture_settings.py`, `tests/test_window_extra_cores.py`.
+- **Restore:** delete the two `fbneo_libretro` files.
+
+### RT-1615 — Launching an arcade game without FinalBurn Neo explains where to get it
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** An arcade set in the library; no `fbneo_libretro` file in the cores folder.
+- **Steps:**
+  1. Launch the arcade game.
+  2. Press "Open Cores settings".
+  3. Choose "Play together" on the same game.
+- **Expected:** Nothing is downloaded. A dialog "FinalBurn Neo is needed" says that Arcade games
+  play with FinalBurn Neo, that its license allows non-commercial use only and that it is chosen in
+  "Settings" › "Cores". "Open Cores settings" opens Settings on the "Cores" page; "Cancel" closes it.
+  "Play together" shows the same dialog, never a "could not prepare" error.
+- **Check:** `tests/test_game_session.py`, `tests/test_window_extra_cores.py`,
+  `tests/test_netplay_ui.py`.
+
+### RT-1616 — Importing an arcade set keeps it whole and keeps its name
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `sf2.zip` and `neogeo.zip` (any content) outside the library.
+- **Steps:**
+  1. Import both files ("Add Games" or drag and drop).
+- **Expected:** Both land in `roms/ARCADE/` as `sf2.zip` and `neogeo.zip`, unextracted and
+  unrenamed, without asking which console. `sf2` shows in the Arcade library (under its title, RT-1589); `neogeo` does not (it is
+  a BIOS set, listed in the BIOS page instead). Importing a different `sf2.zip` again leaves the
+  first one in place and the toast says one arcade set was left out because a file with the same name
+  is already there — never `sf2 (2).zip`. A broken zip imported alongside is counted in the same
+  toast as a file that could not be imported, whether or not anything else was imported.
+- **Check:** `tests/test_rom_importer.py` (`ArcadeImportTests`), `tests/test_scanner.py`
+  (`ArcadeScanTests`), `tests/test_playlist_manager.py`, `tests/test_import_flow.py`.
+
+### RT-1617 — A zip holding one console ROM still goes to that console
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `tetris.zip` holding only `Tetris.gb` (`tetris` is also an arcade set name);
+  `contra.zip` holding `Contra (USA).nes`, `Contra (Japan).nes` and a `readme.txt`; a
+  `Super Mario World (USA).7z`.
+- **Steps:**
+  1. Import the three.
+- **Expected:** `tetris.zip` is handled as a Game Boy game and `contra.zip` as a NES game, as
+  before this change, not as arcade sets: a readme or a second regional dump beside the ROM does
+  not make a set. The `.7z`, whose name is no arcade set, is not recognised (as before), and does
+  not land in Arcade.
+- **Check:** `tests/test_rom_importer.py` (`ArcadeImportTests`).
+
+### RT-1618 — An arcade game cannot be renamed
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** An arcade set in the library.
+- **Steps:**
+  1. Right-click it; open its details; open it in Big Picture's details.
+  2. Select it in the grid and press F2.
+  3. Ask an AI agent over MCP to rename it.
+- **Expected:** No "Rename" entry in the menu, no rename rows in the details, no rename button in
+  Big Picture, and F2 opens nothing. The agent gets an error saying an arcade set keeps its name.
+  Other consoles' games still offer "Rename", and F2 still renames them.
+- **Check:** `tests/test_rom_actions.py` (`AnArcadeSetKeepsItsNameTests`), `tests/test_rom_context.py`,
+  `tests/test_game_details.py`, `tests/test_bigpicture_details.py`, `tests/test_agent_actions.py`.
+
+### RT-1619 — Share nearby never keeps an arcade set beside another of its name
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `roms/ARCADE/sf2.zip` on the receiving device; a different `sf2.zip` offered.
+- **Steps:**
+  1. Receive it with the default "Keep both".
+- **Expected:** The incoming set is skipped as already there; no `sf2 (2).zip` is written.
+  "Replace" still replaces it.
+- **Check:** `tests/test_share_placement.py` (`ArcadeTests`).
+
+### RT-1790 — A RetroArch folder shows a preview before anything changes on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with two games RetroArch played in the library. On shared
+  storage, a copy of a RetroArch folder with `playlists/*.lpl` and `playlists/logs/<core>/*.lrtl` for
+  those games and for one game that is not in the library.
+- **Steps:**
+  1. "Settings" → "Bring over what you had" → "Choose a folder", and pick the RetroArch folder.
+- **Expected:** "RetroArch · 2 of 3 games are in your library", a "What changes" card with "Play time" and
+  "Last played" at "2 games", and "Not in your library" at 1, which lists the third game when tapped.
+  The two games' play time and last played are still what they were.
+- **Check:** `RetroArchReaderTest`, `CarryOverTest`, `CarryOverFilesTest` (openemux-android).
+
+### RT-1791 — An ES-DE folder shows favorites, ratings and details in the preview on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with a game whose `ES-DE/gamelists/<system>/gamelist.xml`
+  entry has a rating, `<favorite>true</favorite>`, a developer and a last-played date.
+- **Steps:**
+  1. "Settings" → "Bring over what you had" → "Choose a folder", and pick the `ES-DE` folder.
+- **Expected:** "ES-DE · 1 of 1 game is in your library", with "Last played", "Favorites", "Ratings" and
+  "Game details" at "1 game". Nothing has changed yet.
+- **Check:** `EsDeReaderTest`, `EsDeSystemsTest`, `CarryOverTest` (openemux-android).
+
+### RT-1792 — Bringing over fills only what is empty on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** RT-1791's folder. Before the import, give the game a rating of 2 stars by hand
+  ("Personal" tab).
+- **Steps:**
+  1. Pick the `ES-DE` folder again; the preview shows "Kept as they are" with 1 field.
+  2. Tap "Bring over".
+  3. Open the game.
+- **Expected:** 2: "Brought over to 1 game." 3: the game is a favorite, the developer is filled in, the
+  rating is still 2 stars, and no other game changed.
+- **Check:** `CarryOverTest`, `CarryOverStoreTest` (openemux-android).
+
+### RT-1793 — The last import can be undone on Android, keeping later edits
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** RT-1792 just done.
+- **Steps:**
+  1. Open the game and change its genre by hand.
+  2. Back to "Bring over what you had", tap "Undo last import".
+- **Expected:** "Put back as it was." The game is no longer a favorite, the developer is empty again,
+  last played is back to before, and the genre keeps the hand edit. The "Undo last import" row is gone.
+- **Check:** `CarryOverStoreTest` (openemux-android).
+
+### RT-1794 — A folder with nothing to bring over changes nothing on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone; any folder with no `.lpl`, `.lrtl` or `gamelist.xml`.
+- **Steps:**
+  1. "Settings" → "Bring over what you had" → "Choose a folder", and pick that folder.
+- **Expected:** "No RetroArch playlists or ES-DE game lists in this folder." and "Choose another
+  folder"; the library is unchanged.
+- **Check:** `CarryOverFilesTest` (openemux-android).
+
+### RT-1795 — "Bring over what you had" opens from Settings and from the Import screen on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with at least one game; airplane mode on.
+- **Steps:**
+  1. "Settings" → "General" → "Bring over what you had".
+  2. The "Import" tab → "Coming from RetroArch or ES-DE?".
+- **Expected:** 1 and 2 open the same screen, which works offline; with an empty library the Import
+  tab does not show the row.
+- **Check:** `ListDetailTest`, `StringsCarryOverTest` (openemux-android).
+
+### RT-1589 — An arcade game shows under its title, and a typed title still wins
+- **Area:** Arcade
+- **Mode:** AUTO-UI
+- **Preconditions:** `roms/ARCADE/sf2.zip` and `roms/ARCADE/mygame.zip` (a name no list knows) in the library.
+- **Steps:**
+  1. Open the Arcade library.
+  2. Search "street fighter", then search "sf2".
+  3. Open "Game details" for Street Fighter II, set the Title to "SF2" and save.
+- **Expected:** The card reads "Street Fighter II: The World Warrior (World 910522)" and the game sorts
+  by that title; `mygame` shows as "mygame". Both searches find it. In "Game details" the Title row
+  starts with the set's title and the File row says `sf2`; saving without editing it stores no
+  title. After step 3 the card reads "SF2" and the file is still `sf2.zip`.
+- **Check:** `tests/test_grid_model.py` (`test_an_arcade_set_shows_its_title_and_is_found_by_its_name`),
+  `tests/test_library_view.py` (`test_an_arcade_set_sorts_by_its_title`), `tests/test_game_details.py`
+  (`test_an_arcade_set_shows_its_title_and_keeping_it_stores_none`), `tests/test_game_metadata.py`.
+
+### RT-1590 — "Sync covers" finds arcade covers by title, or the title screen
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `roms/ARCADE/sf2.zip` with no cover; network on.
+- **Steps:**
+  1. Run "Sync covers" for Arcade.
+- **Expected:** The cover is fetched from libretro's "FBNeo - Arcade Games" by the set's title: its
+  box art when there is one, else its title screen. It is saved as `roms/ARCADE/covers/sf2.png`
+  (the set's name, never the title, which can hold a `/`). Only the exact title is asked for: no
+  region variants, no ROM hashing. "Pick another match…" starts with the set's title in its search
+  field.
+- **Check:** `tests/test_cover_sync.py` (`ArcadeCoverTests`), `tests/test_artwork_dialogs.py`
+  (`test_an_arcade_set_is_searched_for_by_its_title`).
+
+### RT-1591 — ScreenScraper asks for an arcade set by its file name
+- **Area:** Arcade
+- **Mode:** MANUAL
+- **Preconditions:** A ScreenScraper account signed in under "Settings" ▸ "Library"; `roms/ARCADE/sf2.zip`.
+- **Steps:**
+  1. Run "Sync covers" with ScreenScraper as a source, or "Look up game info" on the game.
+  2. Read the app log.
+- **Expected:** The `screenscraper lookup` line has `systemeid=75` and `romnom=sf2.zip`, with no
+  `crc=` or `md5=`. The game's cover or info is found.
+- **Check:** `grep "screenscraper lookup: console=ARCADE" "$DEVBOX_HOME/.devbox/app.log"` shows `systemeid=75`
+  and `romnom=sf2.zip`; `tests/test_screenscraper_metadata.py`
+  (`test_an_arcade_set_is_asked_for_by_its_file_name`).

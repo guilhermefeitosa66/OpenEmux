@@ -18,6 +18,8 @@ SHELF_COLORS = {
     "A2600": "#6B4A2E",
     "A5200": "#5A4A3E",
     "A7800": "#4E4A58",
+    # Not in the Android app (issue 1142): a dark cabinet red.
+    "ARCADE": "#5A2E46",
     "LYNX": "#3E4A5E",
     "CV": "#2E3E5A",
     "FDS": "#8A3A3A",
@@ -38,6 +40,9 @@ SHELF_COLORS = {
     "MD": "#26262E",
     "SMS": "#2E4A6B",
     "SATURN": "#3A3A4A",
+    # Not in Console.kt: the Android app has no Dreamcast. A dark take on the
+    # orange of its swirl, light enough under white text.
+    "DC": "#8A4A1E",
     "PS": "#4A4A5A",
     "PSP": "#26262E",
     "SFC": "#4A4757",
@@ -59,6 +64,7 @@ SHORT_NAMES = {
     "A2600": "2600",
     "A5200": "5200",
     "A7800": "7800",
+    "ARCADE": "ARCADE",
     "LYNX": "LYNX",
     "CV": "COLECO",
     "FDS": "FDS",
@@ -79,6 +85,7 @@ SHORT_NAMES = {
     "MD": "MD",
     "SMS": "SMS",
     "SATURN": "SATURN",
+    "DC": "DC",
     "PS": "PS1",
     "PSP": "PSP",
     "SFC": "SNES",

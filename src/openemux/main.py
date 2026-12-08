@@ -425,6 +425,11 @@ def _ensure_desktop_integration():
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--undo-folder-op":
+        # Support only (issue 1147): no window, no GTK, the app closed.
+        from openemux.core.folder_ops import undo_from_command_line
+
+        return undo_from_command_line(sys.argv[2])
     try:
         prepare_process()
         # GLib on its own, before the application object exists: it pulls in no

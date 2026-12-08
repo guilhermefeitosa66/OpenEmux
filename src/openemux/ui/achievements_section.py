@@ -11,9 +11,16 @@ out loud), with the refresh button in its header.
 
 Both draw from the cache at once; the section asks for a fresh copy in the
 background, and the refresh buttons ask again.
+
+Issue 1172: a game with no achievements says why (an unsupported console,
+not checked yet, a version RetroAchievements does not support, or a file it
+does not know), lists the versions RA supports with their patch links, and
+lets the user say which game a file is ("Find the game..."). A recognized
+game shows its median time to beat, to complete and to master.
 """
 
 import time
+from pathlib import Path
 
 import gi
 
@@ -22,7 +29,8 @@ gi.require_version("Adw", "1")
 gi.require_version("Graphene", "1.0")
 from gi.repository import Adw, Graphene, Gsk, Gtk
 
-from openemux.core import achievements_sync
+from openemux.core import achievements_match, achievements_sync
+from openemux.ui import library_achievements as library
 from openemux.ui.icons import TROPHY_ICON
 from openemux.ui.image_files import picture_for_file
 from openemux.ui.library_achievements import compact_badges, format_date, unlocked_at
@@ -44,6 +52,45 @@ SECTION_SPACING = 12
 
 #: Opening the dialog refreshes a list older than this.
 STALE_SECONDS = 5 * 60
+
+#: Whether an unrecognized file's hash shows under the versions RetroAchievements
+#: supports (issue 1172), selectable, for a forum post.
+SHOW_FILE_HASH = True
+
+
+def times_text(t, times):
+    """``("Time to beat 5 h · Complete 18 h · Master 22 h", tooltip)``.
+
+    A time RetroAchievements does not have is left out; ``("", "")`` when it
+    has none (issue 1172).
+    """
+    times = times or {}
+    parts = []
+    for key, label in (
+        (library.beat_key(), "achievements.time.beat"),
+        ("complete", "achievements.time.complete"),
+        ("master", "achievements.time.master"),
+    ):
+        value = library.duration_text(t, times.get(key))
+        if value:
+            parts.append(t(label, time=value))
+    if not parts:
+        return "", ""
+    tooltip = t("achievements.time.tooltip")
+    hardcore = library.duration_text(t, times.get("beat_hardcore"))
+    if hardcore and not library.HARDCORE_TIME_TO_BEAT:
+        tooltip = f"{tooltip} {t('achievements.time.tooltip_hardcore', time=hardcore)}"
+    return " · ".join(parts), tooltip
+
+
+def _plain_row(title, subtitle=""):
+    """An action row showing ``title`` as text, never as markup."""
+    row = Adw.ActionRow(title=title)
+    row.set_use_markup(False)
+    row.set_title_lines(0)
+    if subtitle:
+        row.set_subtitle(subtitle)
+    return row
 
 
 def _badge_holder():
@@ -198,7 +245,7 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
         self.refresh_button.update_property(
             [Gtk.AccessibleProperty.LABEL], [self.t("achievements.details.refresh")]
         )
-        self.refresh_button.connect("clicked", lambda _b: self.refresh())
+        self.refresh_button.connect("clicked", lambda _b: self.refresh_all())
         self.spinner = Gtk.Spinner()
         suffix = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         suffix.append(self.spinner)
@@ -216,16 +263,231 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
         self.summary_label.add_css_class("caption")
         self.summary_label.add_css_class("dim-label")
         self.progress.append(self.summary_label)
+        # The median times under the count (issue 1172), hidden until known.
+        self.times_label = Gtk.Label()
+        self.times_label.set_xalign(0.0)
+        self.times_label.set_wrap(True)
+        self.times_label.add_css_class("caption")
+        self.times_label.add_css_class("dim-label")
+        self.times_label.set_visible(False)
+        self.progress.append(self.times_label)
 
-        self.game_id, detail = win.achievements.details(self.path)
-        if self.game_id is None:
+        self.game_id = None
+        self.status = None
+        #: The widgets of an unrecognized game's view, for the tests.
+        self.version_rows = []
+        self.pick_rows = []
+        self.find_button = None
+        self.not_this_button = None
+        self.hash_label = None
+        self.mismatch_label = None
+        #: A library refresh asked for once while "Checking...".
+        self._kicked = False
+        win.achievements.add_listener(self._on_library_refreshed)
+        self.draw_status()
+
+    def draw_status(self):
+        """Draw what the game has, or why it has nothing (issue 1172)."""
+        status = self.status = self.win.achievements.status(self.rom)
+        # A view drawn anew owns no fetch yet: one left from the view before
+        # (another game picked) must not keep the spinner turning.
+        self._sync_busy(False)
+        if status is None:
+            # Signed out while the dialog was open.
+            self.game_id = None
             self.refresh_button.set_visible(False)
             self._message(self.t("achievements.details.none"))
             return
-        self.show(detail)
-        fetched = (detail or {}).get("fetched_at") or 0
-        if detail is None or not 0 <= self._clock() - fetched < STALE_SECONDS:
-            self.refresh()
+        kind = status.kind
+        if kind == library.RECOGNIZED:
+            self.refresh_button.set_visible(True)
+            self.game_id, detail = self.win.achievements.details(self.path)
+            self.show(detail)
+            self._sync_times()
+            fetched = (detail or {}).get("fetched_at") or 0
+            if detail is None or not 0 <= self._clock() - fetched < STALE_SECONDS:
+                self.refresh()
+            self._fetch_times()
+            return
+        self.game_id = None
+        self.refresh_button.set_visible(
+            (kind == library.MISMATCH and status.game_id is not None) or kind == library.CHECK_FAILED
+        )
+        if kind == library.UNSUPPORTED:
+            self._message(self.t("achievements.details.unsupported"))
+        elif kind == library.CHECKING:
+            self._message(self.t("achievements.details.checking"))
+            if not self._kicked and not self.win.achievements.running:
+                self._kicked = True
+                self.win.achievements.start_refresh()
+        elif kind == library.CHECK_FAILED:
+            self._message(self.t("achievements.details.check_failed"))
+        elif kind == library.MISMATCH:
+            self._show_mismatch(status)
+        else:
+            self._show_unrecognized(status)
+
+    def _on_library_refreshed(self):
+        if self.status is not None and self.status.kind in (library.CHECKING, library.CHECK_FAILED):
+            self.draw_status()
+
+    # ----- an unrecognized file (issue 1172) ------------------------------------
+    def _game_buttons(self, status):
+        """"Find the game..." and, for a guess or a pick, "Not this game"."""
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.find_button = Gtk.Button(label=self.t("achievements.details.find"))
+        self.find_button.connect("clicked", lambda _b: self.open_find())
+        box.append(self.find_button)
+        self.not_this_button = None
+        if status.kind == library.MISMATCH:
+            self.not_this_button = Gtk.Button(label=self.t("achievements.details.not_this_game"))
+            self.not_this_button.connect("clicked", lambda _b: self.pick(0))
+            box.append(self.not_this_button)
+        return box
+
+    def _hash_line(self, status):
+        self.hash_label = None
+        if not SHOW_FILE_HASH or not status.md5:
+            return None
+        self.hash_label = Gtk.Label(label=self.t("achievements.details.your_file", hash=status.md5))
+        self.hash_label.set_xalign(0.0)
+        self.hash_label.set_selectable(True)
+        self.hash_label.set_wrap(True)
+        self.hash_label.add_css_class("caption")
+        self.hash_label.add_css_class("dim-label")
+        return self.hash_label
+
+    def _show_unrecognized(self, status):
+        self._clear()
+        self.version_rows = []
+        self.pick_rows = []
+        row = _plain_row(self.t("achievements.details.unrecognized"))
+        self._add(row)
+        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SECTION_SPACING)
+        # The group sets its other widgets close under the row; a section's
+        # gap, as between the parts of the other views.
+        self.content.set_margin_top(SECTION_SPACING // 2)
+        line = self._hash_line(status)
+        if line is not None:
+            self.content.append(line)
+        self.content.append(self._game_buttons(status))
+        self._add(self.content)
+
+    def _show_mismatch(self, status, fetch=True):
+        self._clear()
+        self.version_rows = []
+        self.pick_rows = []
+        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=SECTION_SPACING)
+        self.mismatch_label = Gtk.Label()
+        self.mismatch_label.set_xalign(0.0)
+        self.mismatch_label.set_wrap(True)
+        self.content.append(self.mismatch_label)
+        rows = Gtk.ListBox()
+        rows.add_css_class("boxed-list")
+        rows.set_selection_mode(Gtk.SelectionMode.NONE)
+        if status.game_id is None:
+            # Several games by this name: the user says which.
+            self.mismatch_label.set_label(self.t("achievements.details.mismatch_pick"))
+            for game_id, title in status.games:
+                row = _plain_row(title)
+                row.set_activatable(True)
+                row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+                row.connect("activated", lambda _r, gid=game_id: self.pick(gid))
+                rows.append(row)
+                self.pick_rows.append(row)
+            self.content.append(rows)
+        else:
+            self.mismatch_label.set_label(
+                self.t("achievements.details.mismatch", title=status.games[0][1])
+            )
+            entry = self.win.achievements.versions_for(status.game_id)
+            if entry is None:
+                self.mismatch_label.set_label(
+                    self.mismatch_label.get_label() + "\n" + self.t("achievements.details.versions_loading")
+                )
+            else:
+                versions = achievements_match.rank_versions(Path(self.path).name, entry[0])
+                for version in versions:
+                    row = self._version_row(version)
+                    rows.append(row)
+                    self.version_rows.append(row)
+                if versions:
+                    self.content.append(rows)
+                else:
+                    # No list to introduce.
+                    self.mismatch_label.set_label(
+                        self.t("achievements.details.mismatch_no_versions", title=status.games[0][1])
+                    )
+            if fetch and self.win.achievements.refresh_public(
+                "versions", status.game_id, on_done=self._versions_callback(status.game_id)
+            ):
+                self._sync_busy(True)
+        line = self._hash_line(status)
+        if line is not None:
+            self.content.append(line)
+        self.content.append(self._game_buttons(status))
+        self._add(self.content)
+
+    def _version_row(self, version):
+        url = version.get("patch_url") or ""
+        row = _plain_row(
+            version.get("name") or version.get("md5") or "",
+            self.t("achievements.details.version_patch") if url else "",
+        )
+        if url:
+            button = Gtk.Button(label=self.t("achievements.details.patch"))
+            button.set_valign(Gtk.Align.CENTER)
+            button.set_tooltip_text(url)
+            button.connect("clicked", lambda _b: self.win._open_uri(url))
+            row.add_suffix(button)
+            row.patch_button = button
+        return row
+
+    def _versions_callback(self, game_id):
+        return lambda ok: self._on_versions(ok, game_id)
+
+    def _on_versions(self, ok, game_id):
+        status = self.status
+        if status is None or status.kind != library.MISMATCH or status.game_id != game_id:
+            # An answer for a game the view moved on from: the view's own
+            # fetch, if any, still runs and still owns the spinner.
+            return
+        self._sync_busy(False)
+        if self.win.achievements.versions_for(status.game_id) is not None:
+            # Redrawn from the cache, without asking again: the answer just came.
+            self._show_mismatch(status, fetch=False)
+        elif not ok:
+            self.mismatch_label.set_label(
+                self.t("achievements.details.mismatch", title=status.games[0][1])
+                + "\n"
+                + self.t("achievements.details.versions_failed")
+            )
+
+    def pick(self, game_id):
+        """The user says which game the file is; 0 says none (issue 1172)."""
+        self.win.achievements.link_game(self.path, game_id)
+        self.draw_status()
+
+    def open_find(self):
+        """"Find the game...": search the console's list (issue 1172)."""
+        dialog = FindGameDialog(self)
+        dialog.present(self.get_root() or self.win)
+        return dialog
+
+    # ----- time to beat (issue 1172) ------------------------------------------------
+    def _fetch_times(self, force=False):
+        return self.win.achievements.refresh_public(
+            "times", self.game_id, on_done=lambda _ok: self._sync_times(), force=force
+        )
+
+    def _sync_times(self):
+        entry = self.win.achievements.times_for(self.game_id) if self.game_id is not None else None
+        text, tooltip = times_text(self.t, entry[0] if entry else None)
+        self.times_label.set_label(text)
+        self.times_label.set_tooltip_text(tooltip or None)
+        self.times_label.set_visible(bool(text))
+        if self.list_page is not None:
+            self.list_page.sync_times(text)
 
     # ----- content ------------------------------------------------------------
     def _clear(self):
@@ -308,6 +570,7 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
             return None
         self.list_page = AchievementsListPage(self)
         self.list_page.show(self.detail)
+        self.list_page.sync_times(self.times_label.get_label() if self.times_label.get_visible() else "")
         self.list_page.sync_busy(self.spinner.get_spinning())
         if self.on_see_all is not None:
             self.on_see_all(self.list_page)
@@ -315,12 +578,32 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
 
     # ----- refresh ------------------------------------------------------------
     def refresh(self):
-        """Ask RetroAchievements for the game's list again."""
+        """Ask RetroAchievements for the game's list again; for a version it
+        does not support, for the versions it does (issue 1172)."""
+        status = self.status
+        if status is not None and status.kind == library.CHECK_FAILED:
+            started = self.win.achievements.start_refresh(force=True)
+            self.draw_status()
+            return started
+        if status is not None and status.kind == library.MISMATCH and status.game_id is not None:
+            started = self.win.achievements.refresh_public(
+                "versions", status.game_id, on_done=self._versions_callback(status.game_id), force=True
+            )
+            if started:
+                self._sync_busy(True)
+            return started
         if self.game_id is None:
             return False
         started = self.win.achievements.refresh_game(self.path, on_done=self._on_refreshed)
         if started:
             self._sync_busy(True)
+        return started
+
+    def refresh_all(self):
+        """The refresh buttons: the list, and the times with it."""
+        started = self.refresh()
+        if started and self.game_id is not None:
+            self._fetch_times(force=True)
         return started
 
     def _sync_busy(self, busy):
@@ -354,6 +637,8 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
         self._rows = []
         self.badges = []
         self._drawing = 0
+        self._summary = ""
+        self._times = ""
 
         toolbar = Adw.ToolbarView()
         # A custom theme paints this page like the details (issue 1011).
@@ -369,7 +654,7 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
         self.refresh_button.update_property(
             [Gtk.AccessibleProperty.LABEL], [self.t("achievements.details.refresh")]
         )
-        self.refresh_button.connect("clicked", lambda _b: section.refresh())
+        self.refresh_button.connect("clicked", lambda _b: section.refresh_all())
         header.pack_end(self.refresh_button)
         self.spinner = Gtk.Spinner()
         header.pack_end(self.spinner)
@@ -404,7 +689,8 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
         self._rows = []
         self.badges = []
         text, fraction = _summary(self.t, detail)
-        self.group.set_description(text)
+        self._summary = text
+        self._describe()
         items = detail.get("achievements") or []
         if not items:
             # A refresh emptied the set while the page was open.
@@ -417,6 +703,14 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
         for item in items:
             self._add(self._row(item))
         self._load_badges(items)
+
+    def sync_times(self, text):
+        """The median times under the count (issue 1172)."""
+        self._times = text or ""
+        self._describe()
+
+    def _describe(self):
+        self.group.set_description("\n".join(part for part in (self._summary, self._times) if part))
 
     def _add(self, widget):
         self.group.add(widget)
@@ -450,3 +744,65 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
         if not when:
             row.add_css_class("achievement-locked")
         return row
+
+
+class FindGameDialog(Adw.Dialog):
+    """"Find the game...": the console's games with achievements, searched
+    by title; picking one says the file is that game (issue 1172)."""
+
+    def __init__(self, section):
+        super().__init__(title=section.t("achievements.find.title"))
+        self.section = section
+        self.t = section.t
+        self.set_content_width(420)
+        self.set_content_height(480)
+        self.rows = []
+        toolbar = Adw.ToolbarView()
+        toolbar.add_top_bar(Adw.HeaderBar())
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.set_margin_top(12)
+        box.set_margin_bottom(12)
+        box.set_margin_start(12)
+        box.set_margin_end(12)
+        self.entry = Gtk.SearchEntry()
+        self.entry.set_placeholder_text(self.t("achievements.find.placeholder"))
+        self.entry.update_property(
+            [Gtk.AccessibleProperty.LABEL], [self.t("achievements.find.placeholder")]
+        )
+        box.append(self.entry)
+        self.list = Gtk.ListBox()
+        self.list.add_css_class("boxed-list")
+        self.list.set_selection_mode(Gtk.SelectionMode.NONE)
+        # As tall as its rows, not the whole dialog.
+        self.list.set_valign(Gtk.Align.START)
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_vexpand(True)
+        scroller.set_child(self.list)
+        box.append(scroller)
+        toolbar.set_content(box)
+        self.set_child(toolbar)
+        self.entry.set_text(achievements_match.plain_title(section.rom.get("name") or Path(section.path).stem))
+        self.entry.connect("search-changed", lambda _e: self.search())
+        self.search()
+
+    def search(self):
+        for row in self.rows:
+            self.list.remove(row)
+        self.rows = []
+        found = self.section.win.achievements.search_games(self.section.status, self.entry.get_text())
+        for game_id, title in found:
+            row = _plain_row(title)
+            row.set_activatable(True)
+            row.connect("activated", lambda _r, gid=game_id: self.choose(gid))
+            self.list.append(row)
+            self.rows.append(row)
+        if not found:
+            row = _plain_row(self.t("achievements.find.none"))
+            self.list.append(row)
+            self.rows.append(row)
+        return found
+
+    def choose(self, game_id):
+        self.close()
+        self.section.pick(game_id)

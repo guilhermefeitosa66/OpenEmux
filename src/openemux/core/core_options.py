@@ -126,6 +126,24 @@ CORE_OPTIONS = {
             },
         ),
     ],
+    "flycast": [
+        # On by default and faster, but RetroAchievements' docs advise turning
+        # it off for reliable save states; the choice is the player's. Flycast
+        # still names its options "reicast_*" (CORE_OPTION_NAME in
+        # libretro_core_option_defines.h), whatever the libretro docs say: the
+        # key, values and default were read from the buildbot's
+        # flycast_libretro.so.
+        CoreOption(
+            "reicast_threaded_rendering",
+            "core_options.threaded_rendering",
+            ["enabled", "disabled"],
+            "enabled",
+            value_label_keys={
+                "enabled": "core_options.threaded_rendering.on",
+                "disabled": "core_options.threaded_rendering.off",
+            },
+        ),
+    ],
 }
 
 

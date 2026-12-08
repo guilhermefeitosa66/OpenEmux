@@ -4,6 +4,8 @@ import logging
 import threading
 import time
 
+from openemux.core import library_layout
+from openemux.core.arcade import is_arcade, is_bios_set
 from openemux.core.archives import archive_rom_name, is_archive, loads_archives_natively
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.dir_walk import relative_to_base
@@ -457,6 +459,9 @@ class PlaylistManager:
         its index and not walked. Refresh asks for everything.
         """
         selected_consoles = list(consoles or SYSTEM_IDS)
+        # The ROM root read afresh: a folder added since, or files dropped
+        # into a folder only inference can place (issue 1147).
+        self.config_manager.refresh_library_layout()
         summary = {
             "consoles": {},
             "total_consoles": len(selected_consoles),
@@ -518,6 +523,12 @@ class PlaylistManager:
         Archives are resolved through their inner entry so a zipped ROM shows
         the real game title -- which is also what cover lookups match on.
         """
+        if is_arcade(console):
+            # The zip is the game, named after its set; a BIOS set is no game
+            # (issue 1142).
+            if path.suffix.lower() not in extensions or is_bios_set(path):
+                return None
+            return path.stem
         if is_archive(path):
             if not loads_archives_natively(console):
                 # The core needs a real file; the importer extracts these, so a
@@ -549,5 +560,9 @@ class PlaylistManager:
         relative = relative_to_base(path, roms_base)
         if relative is None or len(relative.parts) < 2:
             return None
-        console = resolve_system_id(relative.parts[0])
-        return console if console in SYSTEM_IDS else None
+        # The folder as the library lays it out (issue 1147): a renamed,
+        # assigned or detected folder. A folder that is not there right now
+        # (an unmounted drive) still answers by its name.
+        folder = relative.parts[0]
+        console = library_layout.layout_for(roms_base).console_of_name(folder)
+        return console or library_layout.console_for_folder_name(folder)

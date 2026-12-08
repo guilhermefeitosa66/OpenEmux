@@ -287,10 +287,12 @@ class TheSectionOrderTests(_DetailsCase):
         dialog = self.dialog()
         children = _children(dialog.body)
         self.assertIs(children[1], dialog.states_group)
-        # The screenshots right under the states (issue 1133).
-        self.assertIs(children[2], dialog.screenshots_group)
+        # The in-game save's history under the states (issue 1168), then
+        # the screenshots (issue 1133).
+        self.assertIs(children[2], dialog.save_history_group)
+        self.assertIs(children[3], dialog.screenshots_group)
         self.assertIsNone(dialog.achievements_group)
-        self.assertIs(children[3], dialog.settings_group)
+        self.assertIs(children[4], dialog.settings_group)
         self.assertIs(children[-1], dialog.collections_group)
 
     def test_the_achievements_come_after_the_save_states(self):
@@ -299,8 +301,9 @@ class TheSectionOrderTests(_DetailsCase):
             dialog = self.dialog()
         children = _children(dialog.body)
         self.assertEqual(
-            children[1:5],
-            [dialog.states_group, dialog.screenshots_group, dialog.achievements_group, dialog.settings_group],
+            children[1:6],
+            [dialog.states_group, dialog.save_history_group, dialog.screenshots_group,
+             dialog.achievements_group, dialog.settings_group],
         )
 
 
@@ -620,6 +623,16 @@ class TheGameInfoTests(_DetailsCase):
         with mock.patch.object(self.win.metadata, "refresh_rom") as refresh:
             dialog.save()  # nothing edited since: nothing written
         refresh.assert_called_once_with(self.rom, retitled=False)
+
+    def test_an_arcade_set_shows_its_title_and_keeping_it_stores_none(self):
+        # Issue 1142: the set's title is the default, not a title of the user's.
+        rom = {"name": "sf2", "path": str(self.home.roms / "ARCADE" / "sf2.zip"), "console": "ARCADE"}
+        dialog = self.dialog(rom=rom)
+        title = "Street Fighter II: The World Warrior (World 910522)"
+        self.assertEqual(dialog.rows["title"].get_text(), title)
+        self.assertEqual(dialog.metadata_values()["title"], "")
+        dialog.rows["title"].set_text("SF2")
+        self.assertEqual(dialog.metadata_values()["title"], "SF2")
 
     def test_a_save_that_keeps_the_title_is_no_retitle(self):
         dialog = self.dialog()
@@ -1065,6 +1078,14 @@ class TheFileNameFromMetadataTests(_DetailsCase):
         self.assertEqual(dialog.get_heading(), self.said("details.rename_metadata.heading"))
         self.assertEqual(dialog.get_extra_child().get_text(), "Chrono (Japan)")
 
+    def test_an_arcade_game_gets_no_rename_dialog(self):
+        # Issue 1142: F2 reaches the dialog past the menus that hide Rename.
+        dialogs = []
+        rom = dict(self.rom, console="ARCADE", name="sf2")
+        with mock.patch.object(window_module.Adw.AlertDialog, "present", lambda d, _p: dialogs.append(d)):
+            self.win._rename_rom_from_ui(rom)
+        self.assertEqual(dialogs, [])
+
     def test_the_setting_row(self):
         dialog = self.dialog(tab="file")
         row = dialog.rename_on_save_row
@@ -1119,6 +1140,15 @@ class TheFileNameFromMetadataTests(_DetailsCase):
         with mock.patch.object(self.win, "_apply_rename") as rename:
             dialog.save()
         rename.assert_not_called()
+
+    def test_an_arcade_set_is_never_renamed_on_save(self):
+        # Issue 1142: FinalBurn Neo opens the set by its file name.
+        self.win.config_manager.set_rename_on_save(True)
+        dialog = self.dialog()
+        self.store.set_fields(self.rom["path"], {"title": "Street Fighter II"})
+        dialog.reload()
+        dialog.rom = dict(dialog.rom, console="ARCADE")
+        self.assertIsNone(dialog._rename_after_save())
 
     def test_no_rename_while_the_game_runs(self):
         self.win.config_manager.set_rename_on_save(True)

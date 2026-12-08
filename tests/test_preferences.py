@@ -18,6 +18,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from tests.gtk_display import HAVE_DISPLAY, needs_display
@@ -37,6 +38,7 @@ if HAVE_DISPLAY:
     from openemux.core.input_actions import GLOBAL_HOTKEY_ACTIONS
     from openemux.core.shaders import ShaderCatalog
     from openemux.ui import preferences as prefs_module
+    from openemux.ui.console_folders import ConsoleFolderActions
     from openemux.ui.preferences import OpenEmuxPreferences
 
 
@@ -123,6 +125,12 @@ class _Window:
         self._core_repair_running = False
         self.achievements = _Achievements()
         self.theme_fade = _ImmediateFade()
+        # The console folders group (issue 1147) asks what is running.
+        self.imports = SimpleNamespace(running=False)
+        self._cover_sync_running = False
+        self._scan_running = False
+        self._share_coordinator = None
+        self.folder_actions = ConsoleFolderActions(self)
 
     def t(self, key, **kwargs):
         return key
@@ -534,6 +542,7 @@ class TheLibraryPageLayoutTests(_PreferencesCase):
             _group_titles(self.prefs._pages["library"]),
             [
                 "prefs.group.roms_folder",
+                "prefs.group.console_folders",
                 "prefs.group.games",
                 "prefs.group.console_order",
                 "prefs.group.artwork",
@@ -2329,6 +2338,20 @@ class TheCoresPageTests(_PreferencesCase):
         self.prefs = _built_preferences(self.win)
         return self._core_row("SFC")
 
+    def test_a_core_fetched_only_on_purpose_says_why_and_offers_itself(self):
+        # Issue 1142: FinalBurn Neo is never downloaded unasked.
+        catalog = self.win.core_catalog
+        catalog.downloadable = {"ARCADE": [_Core("fbneo_libretro.so", "FinalBurn Neo · download")]}
+        self.prefs = _built_preferences(self.win)
+        row = self._core_row("ARCADE")
+        self.assertEqual(row._core_filenames, [None, "fbneo_libretro.so"])
+        self.assertEqual(row.get_model().get_string(0), self.prefs.t("settings.cores.none"))
+        self.assertEqual(row.get_subtitle(), self.prefs.t("settings.cores.opt_in", core="FinalBurn Neo"))
+        # A console whose only offer is an optional core says just "none".
+        catalog.downloadable = {"ARCADE": [_Core("pokedaisy_libretro.so", "PokeDaisy · download")]}
+        self.prefs = _built_preferences(self.win)
+        self.assertEqual(self._core_row("ARCADE").get_subtitle(), self.prefs.t("settings.cores.none"))
+
     def test_an_optional_core_is_offered_after_the_installed_ones(self):
         # Issue 1025.
         row = self._with_pokedaisy()
@@ -3094,6 +3117,30 @@ class SaveBackupTests(_PreferencesCase):
         with mock.patch.object(save_backup, "import_saves_async") as restore:
             self.prefs._on_import_source_chosen(dialog, None)
         self.assertEqual(restore.call_args[0][0], str(self.tmp / "backup.zip"))
+
+    def test_an_import_keeps_what_it_replaces_in_the_save_history(self):
+        # Issue 1168: on by default, so the import gets a hook...
+        source = mock.Mock()
+        source.get_path.return_value = str(self.tmp / "backup.zip")
+        dialog = mock.Mock()
+        dialog.open_finish.return_value = source
+        self.win.save_history = mock.Mock()
+        with mock.patch.object(save_backup, "import_saves_async") as restore:
+            self.prefs._on_import_source_chosen(dialog, None)
+        self.assertTrue(callable(restore.call_args.kwargs["before_overwrite"]))
+        # ...and none with the history off.
+        self.config.set_save_history_enabled(False)
+        with mock.patch.object(save_backup, "import_saves_async") as restore:
+            self.prefs._on_import_source_chosen(dialog, None)
+        self.assertIsNone(restore.call_args.kwargs["before_overwrite"])
+
+    def test_the_save_history_switch_is_stored(self):
+        # Issue 1168: on by default; off keeps the copies already made.
+        self.assertTrue(self.prefs._save_history_row.get_active())
+        self.prefs._save_history_row.set_active(False)
+        self.assertFalse(self.config.get_save_history_enabled())
+        prefs = _built_preferences(self.win)
+        self.assertFalse(prefs._save_history_row.get_active())
 
     def test_a_dismissed_import_picker_starts_nothing(self):
         dialog = mock.Mock()

@@ -614,7 +614,9 @@ class TheBiosSection(SettingsCase):
         open_folder.assert_called_once_with("PS")
         # A file copied in by hand shows once the status is reloaded.
         name = console_bios_names("PS")[0]
-        (get_console_bios_dir(self.config, "PS") / name).write_bytes(b"bios")
+        bios_dir = get_console_bios_dir(self.config, "PS")
+        bios_dir.mkdir(parents=True, exist_ok=True)  # made on demand (issue 1147)
+        (bios_dir / name).write_bytes(b"bios")
         bios.reload(show_toast=True)
         self.assertIn(self.said("bios.reloaded"), self.toasts)
         self.assertTrue(bios.rows["bios:PS"].subtitle_label.get_label().startswith("1/"))
@@ -843,6 +845,31 @@ class TheConsoleSection(SettingsCase):
         self.assertEqual(cores.rows["core:SFC"].kind, ROW_INFO)
         self.assertFalse(cores.options_group.get_visible())
         self.assertIn(self.said("settings.cores.none"), cores.summary())
+
+    def test_a_core_fetched_only_on_purpose_is_offered_with_its_license_note(self):
+        # Issue 1142: FinalBurn Neo is never downloaded unasked.
+        for target, value in (("cores_for_console", []),
+                              ("downloadable_for_console", [_Core("fbneo_libretro.so", "FinalBurn Neo · download")])):
+            patcher = mock.patch.object(self.win.core_catalog, target, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        page = self.open_settings("console:ARCADE")
+        row = page.sections["console:ARCADE"].rows["core:ARCADE"]
+        self.assertNotEqual(row.kind, ROW_INFO)
+        self.assertEqual(row.subtitle_label.get_label(), self.said("settings.cores.opt_in", core="FinalBurn Neo"))
+        row.emit("clicked")
+        self.pump()
+        self.assertEqual(self.chooser_ids(), ["", "fbneo_libretro.so"])
+
+    def test_a_console_whose_only_offer_is_an_optional_core_says_none(self):
+        for target, value in (("cores_for_console", []),
+                              ("downloadable_for_console", [_Core("pokedaisy_libretro.so", "PokeDaisy · download")])):
+            patcher = mock.patch.object(self.win.core_catalog, target, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        page = self.open_settings("console:GBA")
+        row = page.sections["console:GBA"].rows["core:GBA"]
+        self.assertEqual(row.subtitle_label.get_label(), self.said("settings.cores.none"))
 
     def test_a_console_with_cores_gets_a_picker_and_its_core_options(self):
         installed = [_Core("mednafen_psx_hw_libretro.so", "Beetle PSX HW"), _Core("pcsx_rearmed_libretro.so", "PCSX")]

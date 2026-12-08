@@ -15,11 +15,13 @@ import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from openemux.core import library_layout
+from openemux.core.bios_catalog import bios_files_dir
 from openemux.core.bios_importer import canonical_bios_names
 from openemux.core.game_metadata import clean_fields
 from openemux.core.save_backup import is_battery_save
 from openemux.core.save_states import list_states
-from openemux.core.scanner import _CUE_FILE_RE
+from openemux.core.disc_sheets import cue_references, folder_listed_files, gdi_references, m3u_entries
 from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art
 from openemux.core.share.protocol import (
     ITEM_KINDS,
@@ -48,7 +50,7 @@ logger = logging.getLogger(__name__)
 HASH_LIMIT = 64 * 1024 * 1024
 HASH_CHUNK = 1024 * 1024
 #: Suffixes that make up a unit rather than a core's save beside it.
-_UNIT_SUFFIXES = (".cue", ".m3u")
+_UNIT_SUFFIXES = (".cue", ".gdi", ".m3u")
 STATE_SLOTS = range(10)
 AUTO_SLOT = "auto"
 
@@ -94,30 +96,6 @@ def _is_bare(name):
     return bool(name) and "/" not in name and "\\" not in name and name not in (".", "..")
 
 
-def _cue_references(cue_path):
-    """The file names a cue sheet references, or ``None`` when unreadable."""
-    try:
-        lines = cue_path.read_text(encoding="utf-8", errors="ignore").splitlines()
-    except OSError:
-        return None
-    names = []
-    for line in lines:
-        match = _CUE_FILE_RE.match(line)
-        if match:
-            name = (match.group(1) or match.group(2) or "").strip()
-            if name:
-                names.append(name)
-    return names
-
-
-def _m3u_entries(m3u_path):
-    try:
-        lines = m3u_path.read_text(encoding="utf-8", errors="ignore").splitlines()
-    except OSError:
-        return None
-    return [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
-
-
 def _referenced(directory, names, role, parts):
     """Append ``names`` to ``parts``; ``False`` when one leaves the directory or is missing."""
     for name in names:
@@ -132,8 +110,10 @@ def _referenced(directory, names, role, parts):
 def collect_unit(rom):
     """The files a ROM is made of, or ``None`` when one is missing.
 
-    A ``.cue`` brings every file it references (role ``bin``); an ``.m3u``
-    brings its discs (role ``disc``) and each disc's own cue references. A
+    A ``.cue`` brings every file it references (role ``bin``), and so does a
+    Dreamcast ``.gdi`` (its main file has the role ``main``, the protocol
+    having no ``gdi`` one); an ``.m3u`` brings its discs (role ``disc``) and
+    each disc's own sheet references. A
     reference that leaves the cue's directory cannot travel without breaking
     the cue, so such a unit is not offered.
     """
@@ -144,18 +124,26 @@ def collect_unit(rom):
     directory = main.parent
     if suffix == ".cue":
         parts = [(main, "cue")]
-        names = _cue_references(main)
+        names = cue_references(main)
+        if names is None or not _referenced(directory, names, "bin", parts):
+            return None
+        return Unit(main, parts)
+    if suffix == ".gdi":
+        parts = [(main, "main")]
+        names = gdi_references(main)
         if names is None or not _referenced(directory, names, "bin", parts):
             return None
         return Unit(main, parts)
     if suffix == ".m3u":
         parts = [(main, "m3u")]
-        discs = _m3u_entries(main)
+        discs = m3u_entries(main)
         if discs is None or not _referenced(directory, discs, "disc", parts):
             return None
+        readers = {".cue": cue_references, ".gdi": gdi_references}
         for disc in discs:
-            if disc.lower().endswith(".cue"):
-                names = _cue_references(directory / disc)
+            reader = readers.get(Path(disc).suffix.lower())
+            if reader is not None:
+                names = reader(directory / disc)
                 if names is None or not _referenced(directory, names, "bin", parts):
                     return None
         return Unit(main, parts)
@@ -168,13 +156,14 @@ def battery_saves(unit, console):
     """The core saves beside the unit's main file: same stem, then a dot."""
     prefix = f"{unit.main.stem}."
     taken = {path for path, _ in unit.parts}
+    listed = folder_listed_files(unit.main.parent)
     saves = []
     for sibling in sorted(unit.main.parent.iterdir()):
         if sibling in taken or not sibling.name.startswith(prefix):
             continue
         if sibling.suffix.lower() in _UNIT_SUFFIXES:
             continue
-        if is_battery_save(sibling, console):
+        if is_battery_save(sibling, console, listed):
             saves.append(sibling)
     return saves
 
@@ -257,14 +246,15 @@ def _game_files(rom, unit, console, roms_dir, states_dir, catalog, resolve_core)
 def bios_files(roms_dir, console):
     """``[(name, path)]``: the catalog BIOS of ``console`` this device has.
 
-    Read from ``<roms>/<console>/bios/`` -- the folder
-    ``ConfigManager.get_console_bios_dir`` names -- and matched against the
+    Read from the first of the console's folders that has a ``bios/`` --
+    the folder ``ConfigManager.get_console_bios_dir`` names, or the subfolder
+    of it the console's core reads (``bios_catalog.bios_files_dir``) -- and matched against the
     console's catalog without regard to case; ``name`` is the catalog's
     spelling, which is what a core opens. A file with the exact spelling wins
     over a case variant. Nothing else in the folder is ever offered.
     """
     expected = canonical_bios_names(console)
-    directory = Path(roms_dir) / console / "bios"
+    directory = bios_files_dir(library_layout.bios_dir(roms_dir, console), console)
     found = {}
     try:
         entries = sorted(directory.iterdir())

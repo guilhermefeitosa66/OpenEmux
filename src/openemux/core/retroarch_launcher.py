@@ -9,7 +9,7 @@ import logging
 from openemux.core import bezels, cheats, core_options, hw_driver, overlay_bar, retroachievements
 from openemux.core.appimage_env import host_env
 from openemux.core.audio_driver import resolve_audio_driver
-from openemux.core.bios_catalog import get_required_for_core
+from openemux.core.bios_catalog import core_reads_bios_folder
 from openemux.core.bios_manager import find_missing_required_for_core
 from openemux.core.cores import CoreCatalog, core_search_dirs
 from openemux.core import input_baseline, input_tuning
@@ -127,8 +127,9 @@ DEFAULT_NOTIFICATION_OVERRIDES = {
 #: Consoles whose save states are too large, or whose cores too heavy, for
 #: rewind to stay smooth: RetroArch snapshots the whole state every frame to
 #: rewind, which on these costs frames and memory. Rewind is left as the
-#: user's retroarch.cfg has it there (off unless they turned it on).
-REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "SATURN", "GC", "PSP", "NDS"})
+#: user's retroarch.cfg has it there (off unless they turned it on). Flycast
+#: (DC) cannot rewind at all, so turning it on there would only cost memory.
+REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "SATURN", "DC", "GC", "PSP", "NDS"})
 
 
 def x11_display_available(env=None):
@@ -758,10 +759,23 @@ class RetroArchLauncher:
         return Path(os.path.abspath(launch_prefix[0])) == vendored
 
     def _bios_overrides(self, console, core_filename):
-        """Point the core at this console's BIOS folder, if it needs one."""
-        if not core_filename or not get_required_for_core(console, core_filename):
+        """Point the core at this console's BIOS folder, if it reads one there.
+
+        Optional files as well as required ones: without the folder the core
+        looks in RetroArch's own system folder, where the files the user
+        imported are not (issue 1156).
+        """
+        if not core_filename or not core_reads_bios_folder(console, core_filename):
             return {}
         bios_dir = self.config_manager.get_console_bios_dir(console)
+        # It must exist before RetroArch reads its config, like the states
+        # folder: a system_directory that does not is dropped. Console folders
+        # are made on demand (issue 1147), and with only optional files nothing
+        # has made this one yet.
+        try:
+            bios_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            logger.warning("launch: cannot create the BIOS folder %s: %s", bios_dir, exc)
         return {"system_directory": f'"{cfg_path(bios_dir)}"'}
 
     @staticmethod

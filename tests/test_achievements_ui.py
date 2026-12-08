@@ -28,13 +28,28 @@ class FakeClient:
         self.case = case
         self.error = None
         self.detail = None
+        self.versions = []
+        self.times = {}
         self.calls = []
 
     def game_list(self, console_id):
         self.calls.append(("list", console_id))
         if self.error:
             raise self.error
-        return self.case.index.get(console_id, ({}, {}))
+        hashes, totals = self.case.index.get(console_id, ({}, {}))
+        return hashes, totals, self.case.titles.get(console_id, {})
+
+    def game_hashes(self, game_id):
+        self.calls.append(("versions", game_id))
+        if self.error:
+            raise self.error
+        return self.versions
+
+    def game_progression(self, game_id):
+        self.calls.append(("times", game_id))
+        if self.error:
+            raise self.error
+        return self.times
 
     def completion_progress(self):
         self.calls.append(("progress",))
@@ -79,6 +94,7 @@ class _Case(WindowCase):
         sfc_hash = cheevos_hash.game_hash(self.sfc["path"], "SFC")
         other_hash = cheevos_hash.game_hash(self.sfc2["path"], "SFC")
         self.index = {3: ({sfc_hash: 100, other_hash: 101}, {100: 3, 101: 4})}
+        self.titles = {3: {100: "Chrono", 101: "Metroid"}}
         self.progress = {100: {"total": 3, "awarded": 1, "awarded_hardcore": 0}}
         self.store = self.config.achievements
 
@@ -626,16 +642,18 @@ class DetailsTests(_Case):
 
     def test_a_fresh_copy_is_not_asked_for_again(self):
         self.ach.cache.set_details(100, DETAIL, now=section_module.time.time())
+        self.ach.cache.set_times(100, {}, now=section_module.time.time())
         self.client.calls.clear()
         with mock.patch.object(module, "fetch_badge", return_value=None):
             AchievementsSection(self.win, self.sfc)
         self.assertEqual(self.client.calls, [])
 
-    def test_a_game_without_a_set(self):
+    def test_a_console_retroachievements_does_not_support(self):
+        # Issue 1172: said as such, not "no achievements for this game".
         section = AchievementsSection(self.win, {"path": "/none.sfc"})
         self.assertFalse(section.refresh_button.get_visible())
         self.assertFalse(section.refresh())
-        self.assertEqual(section._rows[0].get_title(), self.said("achievements.details.none"))
+        self.assertEqual(section._rows[0].get_title(), self.said("achievements.details.unsupported"))
 
     def test_an_empty_set(self):
         self.client.detail = {"total": 0, "awarded": 0, "achievements": []}
@@ -672,7 +690,339 @@ class DetailsTests(_Case):
             self.client.calls.clear()
             section.refresh_button.emit("clicked")
             self.pump()
-        self.assertEqual(self.client.calls, [("game", 100)])
+        # The times come with the list (issue 1172).
+        self.assertEqual(self.client.calls, [("game", 100), ("times", 100)])
+
+
+VERSIONS = [
+    {"md5": "aa11", "name": "Chrono (Japan).sfc", "labels": ["nointro"], "patch_url": ""},
+    {"md5": "bb22", "name": "Chrono (Europe) (Rev 1).sfc", "labels": ["nointro", "rapatches"],
+     "patch_url": "https://example.org/patch.zip"},
+]
+
+
+@needs_display
+class DumpCheckTests(_Case):
+    """Issue 1172: why a game has no achievements, and its time to beat."""
+
+    def setUp(self):
+        super().setUp()
+        self.sign_in()
+        self.client.detail = DETAIL
+        self.client.calls.clear()
+
+    def unknown_rom(self, name, md5="ffff", console=3):
+        path = Path(self.tmp) / f"{name}.sfc"
+        path.write_bytes(name.encode("utf-8"))
+        self.ach.cache.remember_hash(str(path), console, (1, 2), md5)
+        return {"path": str(path), "console": "SFC", "name": name}
+
+    def test_status_follows_the_cases(self):
+        rom = self.unknown_rom("Chrono (Europe) (Rev 1)")
+        status = self.ach.status(rom)
+        self.assertEqual((status.kind, status.game_id, status.games, status.md5, status.picked),
+                         (module.MISMATCH, 100, [(100, "Chrono")], "ffff", False))
+        self.assertEqual(self.ach.status(self.sfc).kind, module.RECOGNIZED)
+        self.assertEqual(self.ach.status({"path": "/x.bin", "console": "XYZ"}).kind, module.UNSUPPORTED)
+        self.assertEqual(self.ach.status({"path": "/new.sfc", "console": "SFC"}).kind, module.CHECKING)
+        self.assertEqual(self.ach.status(self.unknown_rom("Zelda")).kind, module.UNRECOGNIZED)
+        # A pick wins; a pick of a game no longer listed gives way to the title.
+        self.ach.link_game(rom["path"], 101)
+        self.assertEqual(self.ach.status(rom).games, [(101, "Metroid")])
+        self.assertTrue(self.ach.status(rom).picked)
+        self.ach.link_game(rom["path"], 999)
+        self.assertEqual(self.ach.status(rom)[:3], (module.MISMATCH, 100, [(100, "Chrono")]))
+        self.assertFalse(self.ach.status(rom).picked)
+        self.ach.link_game(rom["path"], 0)
+        self.assertTrue(self.ach.status(rom).picked)
+        self.store.sign_out()
+        self.ach.account_changed()
+        self.assertIsNone(self.ach.status(rom))
+        self.assertEqual(self.ach.search_games(None, "x"), [])
+
+    def test_search_games(self):
+        status = self.ach.status(self.unknown_rom("Zelda"))
+        self.assertEqual(self.ach.search_games(status, "metr"), [(101, "Metroid")])
+        self.assertEqual(self.ach.search_games(module.Status("x", None, [], "", None, False), "a"), [])
+
+    def test_a_version_retroachievements_does_not_support(self):
+        self.client.versions = VERSIONS
+        rom = self.unknown_rom("Chrono (Europe) (Rev 1)")
+        section = AchievementsSection(self.win, rom)
+        self.assertIn(self.said("achievements.details.versions_loading"), section.mismatch_label.get_label())
+        self.assertTrue(section.spinner.get_spinning())
+        self.pump()
+        self.assertFalse(section.spinner.get_spinning())
+        self.assertEqual(section.mismatch_label.get_label(),
+                         self.said("achievements.details.mismatch", title="Chrono"))
+        # The closest version first, with its patch.
+        self.assertEqual([row.get_title() for row in section.version_rows],
+                         ["Chrono (Europe) (Rev 1).sfc", "Chrono (Japan).sfc"])
+        first = section.version_rows[0]
+        self.assertEqual(first.get_subtitle(), self.said("achievements.details.version_patch"))
+        with mock.patch.object(self.win, "_open_uri") as open_uri:
+            first.patch_button.emit("clicked")
+        open_uri.assert_called_once_with("https://example.org/patch.zip")
+        self.assertFalse(hasattr(section.version_rows[1], "patch_button"))
+        self.assertEqual(section.hash_label.get_label(), self.said("achievements.details.your_file", hash="ffff"))
+        self.assertTrue(section.hash_label.get_selectable())
+        self.assertTrue(section.refresh_button.get_visible())
+        self.assertIsNotNone(section.not_this_button)
+        self.assertEqual(self.client.calls, [("versions", 100)])
+        # Fresh: a second opening asks nothing; the refresh button asks again.
+        AchievementsSection(self.win, rom)
+        self.assertEqual(self.client.calls, [("versions", 100)])
+        section.refresh_button.emit("clicked")
+        self.pump()
+        self.assertEqual(self.client.calls, [("versions", 100), ("versions", 100)])
+        self.assertEqual(len(section.version_rows), 2)
+
+    def test_versions_that_cannot_be_loaded(self):
+        self.client.error = WebApiError("down")
+        rom = self.unknown_rom("Chrono")
+        with self.assertLogs("openemux.core.achievements_sync", "INFO"):
+            section = AchievementsSection(self.win, rom)
+            self.pump()
+        self.assertIn(self.said("achievements.details.versions_failed"), section.mismatch_label.get_label())
+        self.assertTrue(section.refresh_button.get_sensitive())
+        self.assertEqual(section.version_rows, [])
+        # An answer for a view that moved on is dropped.
+        section.pick(0)
+        section._on_versions(False, 100)
+        self.assertEqual(section._rows[0].get_title(), self.said("achievements.details.unrecognized"))
+
+    def test_an_answer_for_another_game_is_dropped(self):
+        self.client.versions = VERSIONS
+        held = []
+        self.ach._start_thread = held.append
+        section = AchievementsSection(self.win, self.unknown_rom("Chrono"))
+        self.assertTrue(section.spinner.get_spinning())
+        # An answer for game 101 says nothing of game 100's view.
+        section._on_versions(False, 101)
+        self.assertTrue(section.spinner.get_spinning())
+        self.assertIn(self.said("achievements.details.versions_loading"), section.mismatch_label.get_label())
+        # Picking another game leaves no spinner behind.
+        section.pick(0)
+        self.assertFalse(section.spinner.get_spinning())
+
+    def test_one_fetch_at_a_time_per_game(self):
+        held, heard = [], []
+        self.ach._start_thread = held.append
+        self.assertTrue(self.ach.refresh_public("times", 100, lambda ok: heard.append(("a", ok))))
+        self.assertTrue(self.ach.refresh_public("times", 100, lambda ok: heard.append(("b", ok)), force=True))
+        self.assertEqual(len(held), 1)
+        held[0]()
+        self.pump()
+        self.assertEqual(heard, [("a", True), ("b", True)])
+        self.assertEqual(self.ach._public, {})
+        # A late answer for callers no longer registered leaves the new ones alone.
+        self.ach._public[("times", 100)] = keep = [print]
+        self.ach._public_done(("times", 100), [], True)
+        self.assertIs(self.ach._public[("times", 100)], keep)
+
+    def test_a_game_that_could_not_be_checked(self):
+        rom = {"path": str(Path(self.tmp) / "gone.sfc"), "console": "SFC", "name": "Chrono"}
+        with mock.patch.object(self.win, "_library_roms", return_value=[rom]):
+            section = AchievementsSection(self.win, rom)
+            self.pump()
+        self.assertEqual(section.status.kind, module.CHECK_FAILED)
+        self.assertEqual(section._rows[0].get_title(), self.said("achievements.details.check_failed"))
+        self.assertTrue(section.refresh_button.get_visible())
+        # Opened again, it does not start the library refresh again.
+        with mock.patch.object(self.ach, "start_refresh") as start:
+            AchievementsSection(self.win, rom)
+        start.assert_not_called()
+        # The refresh button tries again, and "Checking..." follows.
+        with mock.patch.object(self.ach, "start_refresh", return_value=True) as start, \
+                mock.patch.object(type(self.ach), "running", new_callable=mock.PropertyMock, return_value=True):
+            self.assertTrue(section.refresh())
+            self.assertEqual(section.status.kind, module.CHECKING)
+        start.assert_called_once_with(force=True)
+        # A sign-out forgets what was tried.
+        self.store.sign_out()
+        self.ach.account_changed()
+        self.assertEqual(self.ach._covered, set())
+
+    def test_a_cancelled_refresh_covers_nothing(self):
+        cancel = object()
+        self.ach._refreshing = (cancel, {"/a.sfc"})
+        self.ach._on_refresh_done(self.win.tasks.begin(module.TASK_KIND, "x", 1), cancel,
+                                  achievements_sync.CANCELLED, None, False)
+        self.assertNotIn("/a.sfc", self.ach._covered)
+        # Nor does the end of a refresh that was replaced.
+        self.ach._refreshing = (object(), {"/b.sfc"})
+        self.ach._on_refresh_done(self.win.tasks.begin(module.TASK_KIND, "x", 1), cancel,
+                                  achievements_sync.DONE, None, False)
+        self.assertNotIn("/b.sfc", self.ach._covered)
+
+    def test_a_set_with_no_versions_listed(self):
+        self.ach.cache.set_versions(100, [], now=section_module.time.time())
+        section = AchievementsSection(self.win, self.unknown_rom("Chrono"))
+        self.assertEqual(section.version_rows, [])
+        self.assertEqual(section.mismatch_label.get_label(),
+                         self.said("achievements.details.mismatch_no_versions", title="Chrono"))
+        self.assertEqual(self.client.calls, [])
+
+    def test_a_crash_while_fetching_still_answers(self):
+        done = []
+        with mock.patch.object(achievements_sync, "refresh_times", side_effect=RuntimeError("boom")), \
+                self.assertLogs("openemux.ui.library_achievements", "ERROR"):
+            self.assertTrue(self.ach.refresh_public("times", 100, done.append))
+            self.pump()
+        self.assertEqual(done, [False])
+
+    def test_refresh_public_asks_only_when_needed(self):
+        self.assertFalse(self.ach.refresh_public("times", None, print))
+        self.ach.cache.set_times(100, {}, now=section_module.time.time())
+        self.assertFalse(self.ach.refresh_public("times", 100, print))
+        self.store.sign_out()
+        self.ach.account_changed()
+        self.assertFalse(self.ach.refresh_public("times", 100, print, force=True))
+
+    def test_several_games_by_one_name(self):
+        self.titles[3] = {100: "Tetris", 101: "Tetris"}
+        self.ach.cache.set_index(3, *self.index[3], now=section_module.time.time(), titles=self.titles[3])
+        self.client.versions = VERSIONS
+        rom = self.unknown_rom("Tetris (World)")
+        section = AchievementsSection(self.win, rom)
+        self.assertEqual(section.mismatch_label.get_label(), self.said("achievements.details.mismatch_pick"))
+        self.assertEqual([row.get_title() for row in section.pick_rows], ["Tetris", "Tetris"])
+        self.assertFalse(section.refresh_button.get_visible())
+        self.assertFalse(section.refresh())
+        section.pick_rows[1].emit("activated")
+        self.pump()
+        self.assertEqual(self.ach.cache.link_for(rom["path"]), 101)
+        self.assertEqual(section.status.game_id, 101)
+        self.assertEqual(len(section.version_rows), 2)
+
+    def test_not_this_game_then_find_it(self):
+        self.client.versions = VERSIONS
+        rom = self.unknown_rom("Chrono")
+        section = AchievementsSection(self.win, rom)
+        self.pump()
+        section.not_this_button.emit("clicked")
+        self.assertEqual(self.ach.cache.link_for(rom["path"]), 0)
+        self.assertEqual(section._rows[0].get_title(), self.said("achievements.details.unrecognized"))
+        self.assertIsNone(section.not_this_button)
+        self.assertFalse(section.refresh_button.get_visible())
+        with mock.patch.object(section_module.FindGameDialog, "present") as present:
+            section.find_button.emit("clicked")
+        present.assert_called_once()
+
+    def test_the_find_dialog(self):
+        rom = self.unknown_rom("Zzz_Top (USA)")
+        section = AchievementsSection(self.win, rom)
+        self.assertEqual(section._rows[0].get_title(), self.said("achievements.details.unrecognized"))
+        with mock.patch.object(section_module.FindGameDialog, "present"):
+            dialog = section.open_find()
+        self.assertEqual(dialog.entry.get_text(), "Zzz Top")
+        self.assertEqual([row.get_title() for row in dialog.rows], [self.said("achievements.find.none")])
+        dialog.entry.set_text("metroid")
+        self.assertEqual(dialog.search(), [(101, "Metroid")])
+        with mock.patch.object(dialog, "close") as close:
+            dialog.rows[0].emit("activated")
+        close.assert_called_once()
+        self.assertEqual(self.ach.cache.link_for(rom["path"]), 101)
+        self.assertEqual(section.status.kind, module.MISMATCH)
+        self.assertTrue(section.status.picked)
+
+    def test_the_hash_line_can_be_left_out(self):
+        with mock.patch.object(section_module, "SHOW_FILE_HASH", False):
+            section = AchievementsSection(self.win, self.unknown_rom("Zelda"))
+        self.assertIsNone(section.hash_label)
+        section = AchievementsSection(self.win, self.unknown_rom("Zelda2", md5=""))
+        self.assertIsNone(section.hash_label)
+
+    def test_checking_asks_the_library_once_and_redraws(self):
+        rom = {"path": str(Path(self.tmp) / "new.sfc"), "console": "SFC", "name": "Chrono"}
+        with mock.patch.object(self.ach, "start_refresh") as start:
+            section = AchievementsSection(self.win, rom)
+            self.assertEqual(section._rows[0].get_title(), self.said("achievements.details.checking"))
+            section._on_library_refreshed()
+        start.assert_called_once()
+        self.ach.cache.remember_hash(rom["path"], 3, (1, 2), "ffff")
+        self.ach._tell_listeners()
+        self.assertEqual(section.status.kind, module.MISMATCH)
+        # Once past "Checking...", a library refresh changes nothing here.
+        drawn = section.content
+        section._on_library_refreshed()
+        self.assertIs(section.content, drawn)
+
+    def test_a_closed_section_stops_listening(self):
+        class Owner:
+            def __init__(self):
+                self.heard = 0
+
+            def heard_it(self):
+                self.heard += 1
+
+        self.ach._listeners = []
+        kept, gone = Owner(), Owner()
+        self.ach.add_listener(kept.heard_it)
+        self.ach.add_listener(gone.heard_it)
+        del gone
+        self.ach._tell_listeners()
+        self.assertEqual(kept.heard, 1)
+        self.assertEqual(len(self.ach._listeners), 1)
+
+    def test_signed_out_while_open(self):
+        section = AchievementsSection(self.win, self.sfc)
+        self.store.sign_out()
+        self.ach.account_changed()
+        section.draw_status()
+        self.assertEqual(section._rows[0].get_title(), self.said("achievements.details.none"))
+        self.assertFalse(section.refresh_button.get_visible())
+
+    def test_time_to_beat(self):
+        self.client.detail = DETAIL
+        self.client.times = {"beat": 17878, "beat_hardcore": 19224, "complete": None, "master": 2700}
+        with mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+        hours = self.said("achievements.time.hours", hours=5)
+        text = " · ".join([
+            self.said("achievements.time.beat", time=hours),
+            self.said("achievements.time.master", time=self.said("achievements.time.minutes", minutes=45)),
+        ])
+        self.assertTrue(section.times_label.get_visible())
+        self.assertEqual(section.times_label.get_label(), text)
+        self.assertIn(self.said("achievements.time.tooltip_hardcore", time=hours),
+                      section.times_label.get_tooltip_text())
+        self.assertIs(section.times_label.get_parent(), section.progress)
+        page = section.open_list()
+        self.assertIn(text, page.group.get_description())
+        self.assertEqual(self.ach.time_to_beat(self.sfc["path"]), 17878)
+        # The page follows a later answer too.
+        self.ach.cache.set_times(100, {"beat": 3600}, now=1)
+        section._sync_times()
+        self.assertIn(self.said("achievements.time.beat", time=self.said("achievements.time.hours", hours=1)),
+                      page.group.get_description())
+
+    def test_hardcore_time_to_beat(self):
+        times = {"beat": 17878, "beat_hardcore": 36000}
+        with mock.patch.object(module, "HARDCORE_TIME_TO_BEAT", True):
+            text, tooltip = section_module.times_text(self.win.t, times)
+        self.assertIn(self.said("achievements.time.hours", hours=10), text)
+        self.assertEqual(tooltip, self.said("achievements.time.tooltip"))
+        self.assertEqual(section_module.times_text(self.win.t, None), ("", ""))
+        self.assertEqual(module.duration_text(self.win.t, 0), "")
+
+    def test_no_times_no_row(self):
+        self.client.detail = DETAIL
+        self.client.times = {"beat": None}
+        with mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+        self.assertFalse(section.times_label.get_visible())
+        self.assertIsNone(section.times_label.get_tooltip_text())
+
+    def test_time_to_beat_off_or_unknown(self):
+        self.assertIsNone(self.ach.time_to_beat(self.sfc["path"]))
+        self.assertIsNone(self.ach.time_to_beat("/none.sfc"))
+        self.ach.cache.set_times(100, {"beat": 60}, now=1)
+        self.store.sign_out()
+        self.ach.account_changed()
+        self.assertIsNone(self.ach.time_to_beat(self.sfc["path"]))
 
 
 if __name__ == "__main__":

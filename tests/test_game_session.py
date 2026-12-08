@@ -13,6 +13,7 @@ instead of a five-second wait.
 """
 
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from tests.gtk_display import HAVE_DISPLAY, needs_display
@@ -49,7 +50,7 @@ class _Runtime:
         self.stopped = 0
         self.checked_bios = None
 
-    def launch(self, path, console, state_slot=None, resume=True, check_bios=True):
+    def launch(self, path, console, state_slot=None, resume=True, check_bios=True, **_kwargs):
         self.launched.append((path, console, state_slot))
         self.resumed = resume
         self.checked_bios = check_bios
@@ -61,6 +62,10 @@ class _Runtime:
 
     def is_running(self):
         return self.running
+
+    def active_seconds(self):
+        # The window's close handler asks, when a test's window goes away.
+        return 0.0
 
     def relaunch_active(self):
         return self.relaunch_result
@@ -456,6 +461,42 @@ class TheBiosDialogTests(_SessionCase):
 
 
 @needs_display
+class TheOptInCoreDialogTests(_SessionCase):
+    """Issue 1142: FinalBurn Neo is never fetched unasked; the launch says where it is."""
+
+    def _ask(self):
+        self.core_state = "opt_in"
+        rom = dict(self.rom(), console="ARCADE")
+        with self.caught_dialog() as caught:
+            self.session.launch(rom)
+        self.assertEqual(self.runtime.launched, [])
+        self.assertEqual(self.toasts, [])
+        self.assertEqual(len(caught), 1)
+        return caught[0]
+
+    def test_the_dialog_names_the_core_and_its_license(self):
+        dialog = self._ask()
+        self.assertEqual(dialog.get_heading(), self.said("opt_in_core.dialog.heading", core="FinalBurn Neo"))
+        self.assertEqual(
+            dialog.get_body(),
+            self.said("opt_in_core.dialog.body", console="Arcade", core="FinalBurn Neo"),
+        )
+
+    def test_open_takes_the_user_to_the_cores_page(self):
+        dialog = self._ask()
+        with mock.patch.object(self.win, "open_cores_settings") as open_cores:
+            dialog.emit("response", "open")
+        open_cores.assert_called_once_with()
+
+    def test_cancel_does_nothing(self):
+        dialog = self._ask()
+        with mock.patch.object(self.win, "open_cores_settings") as open_cores:
+            dialog.emit("response", "cancel")
+        open_cores.assert_not_called()
+        self.assertEqual(self.runtime.launched, [])
+
+
+@needs_display
 class LaunchingAtASaveStateTests(_SessionCase):
     def test_the_slot_is_seeded_and_the_state_loaded_once_the_game_is_up(self):
         rom = self.rom()
@@ -712,3 +753,130 @@ class NoticingTheGameEndedTests(_SessionCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@needs_display
+class SaveHistoryTests(_SessionCase):
+    """Issue 1168: a copy of the save before a launch, after a session, at exit."""
+
+    def setUp(self):
+        super().setUp()
+        self.game = self.rom()
+        self.save = Path(self.game["path"]).with_suffix(".srm")
+
+    def copies(self):
+        from openemux.core.save_history import game_save_set
+
+        return self.win.save_history.copies(game_save_set(self.game["path"], "SFC"))
+
+    def ended(self, ran_for=90.0):
+        self.runtime.poll_result = {"rom": self.game, "exit_code": 0, "ran_for": ran_for}
+        self.session.poll()
+
+    def test_a_launch_keeps_the_save_as_it_was_before(self):
+        self.save.write_bytes(b"before")
+        self.session.launch(self.game)
+        self.assertEqual([c.reason for c in self.copies()], ["before_launch"])
+        self.assertEqual(len(self.runtime.launched), 1)
+
+    def test_a_session_that_changed_the_save_adds_a_copy_with_its_length(self):
+        self.save.write_bytes(b"before")
+        self.session.launch(self.game)
+        self.save.write_bytes(b"after")
+        with mock.patch.object(self.win, "on_save_history_changed") as changed:
+            self.ended(ran_for=4321)
+        newest = self.copies()[0]
+        self.assertEqual((newest.reason, newest.session_seconds), ("after_session", 4321.0))
+        # Once for the copy, once for the window's end-of-game refresh.
+        self.assertEqual(changed.call_count, 2)
+
+    def test_a_session_that_changed_nothing_adds_nothing(self):
+        self.save.write_bytes(b"same")
+        self.session.launch(self.game)
+        with mock.patch.object(self.win, "on_save_history_changed") as changed:
+            self.ended()
+        self.assertEqual(len(self.copies()), 1)
+        # The window's own end-of-game refresh, and the copy's end, which
+        # offers restore again whether or not a copy was taken.
+        self.assertEqual(changed.call_count, 2)
+        self.assertFalse(self.session.saves_busy())
+
+    def test_a_failing_copy_never_stops_the_launch(self):
+        self.save.write_bytes(b"before")
+        with mock.patch.object(self.session, "copy_saves", side_effect=MemoryError()), \
+                self.assertLogs("openemux.ui.game_session", "ERROR"):
+            self.session.launch(self.game)
+        self.assertEqual(len(self.runtime.launched), 1)
+
+    def test_the_saves_are_busy_while_the_after_session_copy_runs(self):
+        seen = []
+        real = self.session.copy_saves
+
+        def _copy(*args, **kwargs):
+            seen.append(self.session.saves_busy())
+            return real(*args, **kwargs)
+
+        self.save.write_bytes(b"before")
+        self.session.launch(self.game)
+        with mock.patch.object(self.session, "copy_saves", side_effect=_copy):
+            self.ended()
+        self.assertEqual(seen, [True])
+        self.assertFalse(self.session.saves_busy())
+
+    def test_a_netplay_session_says_so(self):
+        self.session.launch_netplay(self.game, {"mode": "host"}, lambda *_a: None)
+        self.save.write_bytes(b"after netplay")
+        self.ended()
+        self.assertEqual(self.copies()[0].reason, "after_netplay")
+
+    def test_history_off_keeps_nothing(self):
+        self.config.set_save_history_enabled(False)
+        self.save.write_bytes(b"before")
+        self.session.launch(self.game)
+        self.ended()
+        self.assertEqual(self.copies(), [])
+
+    def test_a_rom_without_a_console_is_not_copied(self):
+        self.assertEqual(self.session.copy_saves({"path": self.game["path"]}, "after_session"), [])
+
+    def test_the_app_closing_stops_the_game_and_keeps_its_copy(self):
+        self.save.write_bytes(b"played")
+        self.runtime.running = True
+        self.runtime.active_rom = self.game
+        self.runtime.active_seconds = lambda: 60.0
+
+        def _stop(block=False):
+            self.runtime.running = False
+            return True, None
+
+        self.runtime.stop_active = _stop
+        self.assertTrue(self.session.stop_for_exit())
+        newest = self.copies()[0]
+        self.assertEqual((newest.reason, newest.session_seconds), ("after_session", 60.0))
+
+    def test_a_netplay_game_closed_with_the_app_says_so(self):
+        self.save.write_bytes(b"played")
+        self.session._session_netplay = True
+        self.runtime.running = True
+        self.runtime.active_rom = self.game
+        self.runtime.active_seconds = lambda: 5.0
+
+        def _stop(block=False):
+            self.runtime.running = False
+            return True, None
+
+        self.runtime.stop_active = _stop
+        self.session.stop_for_exit()
+        self.assertEqual(self.copies()[0].reason, "after_netplay")
+
+    def test_a_game_that_would_not_stop_is_not_copied(self):
+        self.save.write_bytes(b"played")
+        self.runtime.running = True
+        self.runtime.active_seconds = lambda: 5.0
+        self.assertTrue(self.session.stop_for_exit())
+        self.assertEqual(self.runtime.stopped, 1)
+        self.assertEqual(self.copies(), [])
+
+    def test_nothing_running_nothing_to_stop(self):
+        self.assertFalse(self.session.stop_for_exit())
+        self.assertEqual(self.runtime.stopped, 0)

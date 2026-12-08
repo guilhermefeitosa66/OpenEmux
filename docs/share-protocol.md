@@ -393,7 +393,7 @@ what is longer, and only fills the fields it has empty for that game.
 | `size` | integer, required | Bytes, non-negative. |
 | `mtime` | number, required | Unix seconds. |
 | `sha256` | string, optional | Hex SHA-256 of the content; when present the receiver MUST verify it. |
-| `part` | object, optional | Groups the files of a multi-file unit: `{"unit": "<string>", "role": "cue" \| "bin" \| "m3u" \| "disc" \| "main"}`. |
+| `part` | object, optional | Groups the files of a multi-file unit: `{"unit": "<string>", "role": "cue" \| "bin" \| "m3u" \| "disc" \| "main"}`. A Dreamcast `.gdi` is sent as `main` with its tracks as `bin`. |
 | `state` | object, optional | For `kind: state`: `{"core", "core_version", "slot"}`, `slot` being `"auto"` or 0–9. |
 
 **Limits and rules.**
@@ -474,7 +474,7 @@ the Android app has such skins: the desktop app neither sends nor takes one.
 | `NGP` | NeoGeo Pocket | `SG1000` | SG-1000 |
 | `N64` | Nintendo 64 | `S32X` | Sega 32X |
 | `NDS` | Nintendo DS | `O2` | Odyssey² |
-| `GC` | Nintendo GameCube | | |
+| `GC` | Nintendo GameCube | `DC` | Sega Dreamcast |
 
 A receiver that does not support a console answers its items
 `skip` / `unsupported_console`.
