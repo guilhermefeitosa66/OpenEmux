@@ -205,6 +205,8 @@ TRANSLATIONS = {
     "achievements.details.unrecognized": "RetroAchievements இந்தக் கோப்பை அடையாளம் காணவில்லை. விளையாட்டுக்குச் சாதனைகள் இல்லாமல் இருக்கலாம், அல்லது இந்தப் பதிப்பு ஆதரிக்கப்படவில்லை.",
     "achievements.details.mismatch": "{title} இன் இந்தப் பதிப்புக்குச் சாதனைகள் இல்லை. RetroAchievements ஆதரிக்கும் பதிப்புகள்:",
     "achievements.details.mismatch_pick": "இந்தப் பதிப்புக்குச் சாதனைகள் இல்லை, இந்தப் பெயரில் RetroAchievements இல் ஒன்றுக்கு மேற்பட்ட விளையாட்டுகள் உள்ளன. எது?",
+    "achievements.details.mismatch_no_versions": "{title} இன் இந்தப் பதிப்பில் சாதனைகள் இல்லை, RetroAchievements இதன் வேறு பதிப்பையும் பட்டியலிடவில்லை.",
+    "achievements.details.check_failed": "இந்த விளையாட்டை RetroAchievements இல் சரிபார்க்க முடியவில்லை. மீண்டும் முயல புதுப்பிக்கவும்.",
     "achievements.details.versions_loading": "ஆதரிக்கப்படும் பதிப்புகள் ஏற்றப்படுகின்றன…",
     "achievements.details.versions_failed": "ஆதரிக்கப்படும் பதிப்புகளை ஏற்ற முடியவில்லை.",
     "achievements.details.version_patch": "RetroAchievements பேட்ச் தேவை",

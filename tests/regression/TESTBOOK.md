@@ -22681,8 +22681,12 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   2. Wait for the background refresh to end.
 - **Expected:** 1: the section says "Checking with RetroAchievements…". 2: without reopening, it
   shows the game's achievements, or why it has none (RT-1642 to RT-1645). Only one library
-  refresh is started for it.
-- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_checking_asks_the_library_once_and_redraws`).
+  refresh is started for it. When that refresh could not check it (offline, or the file cannot be
+  read), the section says "This game couldn't be checked with RetroAchievements. Refresh to try
+  again." with a refresh button instead of "Checking…" for good; reopening the details does not
+  start another library refresh, and the refresh button does.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_checking_asks_the_library_once_and_redraws`,
+  `DumpCheckTests.test_a_game_that_could_not_be_checked`).
 
 ### RT-1642 — A version RetroAchievements does not support lists the versions it does
 - **Area:** RetroAchievements library
@@ -22699,7 +22703,9 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   that needs a patch says "Needs RetroAchievements' patch" and has a "Patch" button. Under the
   list, "Your file: <hash>" (selectable), then "Find the Game…" and "Not This Game". 2: the browser
   opens the patch link; OpenEmux downloads and applies nothing. 3: a spinner turns while the list
-  is asked for again. Reopening the details within 7 days asks the network nothing.
+  is asked for again. Reopening the details within 7 days asks the network nothing. When
+  RetroAchievements lists no version at all, the section says "This version of <game> has no
+  achievements, and RetroAchievements lists no other version of it." with no empty list.
 - **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_a_version_retroachievements_does_not_support`),
   `tests/test_achievements_match.py`, `tests/test_retroachievements_web.py` (`GameHashesTests`).
 

@@ -205,6 +205,11 @@ class AchievementsCache:
             game_id = _dict(index.get("hashes")).get(md5) if md5 else None
             if game_id:
                 return Lookup(KNOWN, int(game_id), md5, console)
+            if "titles" not in index:
+                # A list kept before the titles were (issue 1172): its title
+                # match would find nothing, so the file waits for the refresh
+                # that fetches the list again.
+                return Lookup(PENDING, None, md5, console)
             return Lookup(UNKNOWN, None, md5, console)
 
     def titles(self, console_id):
@@ -331,7 +336,8 @@ class AchievementsCache:
     def set_link(self, rom_path, game_id):
         with self._lock:
             self._links[str(rom_path)] = max(0, int(game_id))
-            self._changed()
+            # Saved off the main thread by the caller (issue 1050).
+            self._changed(save=False)
 
     def clear_link(self, rom_path):
         with self._lock:

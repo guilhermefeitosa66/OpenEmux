@@ -175,10 +175,17 @@ class GameProgressionTests(unittest.TestCase):
         self.assertIn("i=228", net.requests[0].full_url)
 
     def test_odd_values_are_none(self):
-        api, _net = _api({"GetGameProgression": {"MedianTimeToBeat": True, "MedianTimeToMaster": "x"}})
+        api, _net = _api({"GetGameProgression": {"MedianTimeToBeat": True, "MedianTimeToMaster": "x",
+                                                 "MedianTimeToComplete": [1]}})
         self.assertEqual(api.game_progression(1), {
             "beat": None, "beat_hardcore": None, "complete": None, "master": None,
         })
+
+    def test_a_decimal_time_is_a_time(self):
+        api, _net = _api({"GetGameProgression": {"MedianTimeToBeat": "18000.6", "MedianTimeToMaster": 59.7,
+                                                 "MedianTimeToComplete": "inf"}})
+        times = api.game_progression(1)
+        self.assertEqual((times["beat"], times["master"], times["complete"]), (18001, 60, None))
 
     def test_an_unexpected_answer(self):
         api, _net = _api({"GetGameProgression": []})

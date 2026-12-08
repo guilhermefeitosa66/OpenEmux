@@ -260,7 +260,11 @@ def _seconds(value):
     """A positive number of seconds, or None."""
     if isinstance(value, bool):
         return None
-    number = _int(value)
+    try:
+        # A decimal string ("18000.5") is a time too.
+        number = round(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return None
     return number if number > 0 else None
 
 

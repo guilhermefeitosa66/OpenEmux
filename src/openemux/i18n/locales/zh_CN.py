@@ -204,6 +204,8 @@ TRANSLATIONS = {
     "achievements.details.unrecognized": "RetroAchievements 无法识别此文件。该游戏可能没有成就，或此版本不受支持。",
     "achievements.details.mismatch": "此版本的 {title} 没有成就。RetroAchievements 支持以下版本：",
     "achievements.details.mismatch_pick": "此版本没有成就，而 RetroAchievements 中有多个同名游戏。是哪一个？",
+    "achievements.details.mismatch_no_versions": "此版本的 {title} 没有成就，RetroAchievements 也未列出它的其他版本。",
+    "achievements.details.check_failed": "无法通过 RetroAchievements 检查此游戏。请刷新重试。",
     "achievements.details.versions_loading": "正在加载支持的版本…",
     "achievements.details.versions_failed": "无法加载支持的版本。",
     "achievements.details.version_patch": "需要 RetroAchievements 的补丁",

@@ -204,6 +204,8 @@ TRANSLATIONS = {
     "achievements.details.unrecognized": "RetroAchievements はこのファイルを認識できません。ゲームに実績がないか、このバージョンが対応していない可能性があります。",
     "achievements.details.mismatch": "このバージョンの {title} には実績がありません。RetroAchievements が対応しているバージョン：",
     "achievements.details.mismatch_pick": "このバージョンには実績がありません。この名前のゲームが RetroAchievements に複数あります。どれですか？",
+    "achievements.details.mismatch_no_versions": "この{title}のバージョンには実績がなく、RetroAchievementsに他のバージョンもありません。",
+    "achievements.details.check_failed": "このゲームをRetroAchievementsで確認できませんでした。更新してもう一度お試しください。",
     "achievements.details.versions_loading": "対応バージョンを読み込んでいます…",
     "achievements.details.versions_failed": "対応バージョンを読み込めませんでした。",
     "achievements.details.version_patch": "RetroAchievements のパッチが必要",

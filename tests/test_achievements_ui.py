@@ -726,12 +726,12 @@ class DumpCheckTests(_Case):
         self.assertEqual(self.ach.status({"path": "/x.bin", "console": "XYZ"}).kind, module.UNSUPPORTED)
         self.assertEqual(self.ach.status({"path": "/new.sfc", "console": "SFC"}).kind, module.CHECKING)
         self.assertEqual(self.ach.status(self.unknown_rom("Zelda")).kind, module.UNRECOGNIZED)
-        # A pick wins; a pick of a game no longer listed is no game.
+        # A pick wins; a pick of a game no longer listed gives way to the title.
         self.ach.link_game(rom["path"], 101)
         self.assertEqual(self.ach.status(rom).games, [(101, "Metroid")])
         self.assertTrue(self.ach.status(rom).picked)
         self.ach.link_game(rom["path"], 999)
-        self.assertEqual(self.ach.status(rom).kind, module.UNRECOGNIZED)
+        self.assertEqual(self.ach.status(rom)[:3], (module.MISMATCH, 100, [(100, "Chrono")]))
         self.assertFalse(self.ach.status(rom).picked)
         self.ach.link_game(rom["path"], 0)
         self.assertTrue(self.ach.status(rom).picked)
@@ -788,13 +788,79 @@ class DumpCheckTests(_Case):
         self.assertEqual(section.version_rows, [])
         # An answer for a view that moved on is dropped.
         section.pick(0)
-        section._on_versions(False)
+        section._on_versions(False, 100)
         self.assertEqual(section._rows[0].get_title(), self.said("achievements.details.unrecognized"))
+
+    def test_an_answer_for_another_game_is_dropped(self):
+        self.client.versions = VERSIONS
+        held = []
+        self.ach._start_thread = held.append
+        section = AchievementsSection(self.win, self.unknown_rom("Chrono"))
+        self.assertTrue(section.spinner.get_spinning())
+        # An answer for game 101 says nothing of game 100's view.
+        section._on_versions(False, 101)
+        self.assertTrue(section.spinner.get_spinning())
+        self.assertIn(self.said("achievements.details.versions_loading"), section.mismatch_label.get_label())
+        # Picking another game leaves no spinner behind.
+        section.pick(0)
+        self.assertFalse(section.spinner.get_spinning())
+
+    def test_one_fetch_at_a_time_per_game(self):
+        held, heard = [], []
+        self.ach._start_thread = held.append
+        self.assertTrue(self.ach.refresh_public("times", 100, lambda ok: heard.append(("a", ok))))
+        self.assertTrue(self.ach.refresh_public("times", 100, lambda ok: heard.append(("b", ok)), force=True))
+        self.assertEqual(len(held), 1)
+        held[0]()
+        self.pump()
+        self.assertEqual(heard, [("a", True), ("b", True)])
+        self.assertEqual(self.ach._public, {})
+        # A late answer for callers no longer registered leaves the new ones alone.
+        self.ach._public[("times", 100)] = keep = [print]
+        self.ach._public_done(("times", 100), [], True)
+        self.assertIs(self.ach._public[("times", 100)], keep)
+
+    def test_a_game_that_could_not_be_checked(self):
+        rom = {"path": str(Path(self.tmp) / "gone.sfc"), "console": "SFC", "name": "Chrono"}
+        with mock.patch.object(self.win, "_library_roms", return_value=[rom]):
+            section = AchievementsSection(self.win, rom)
+            self.pump()
+        self.assertEqual(section.status.kind, module.CHECK_FAILED)
+        self.assertEqual(section._rows[0].get_title(), self.said("achievements.details.check_failed"))
+        self.assertTrue(section.refresh_button.get_visible())
+        # Opened again, it does not start the library refresh again.
+        with mock.patch.object(self.ach, "start_refresh") as start:
+            AchievementsSection(self.win, rom)
+        start.assert_not_called()
+        # The refresh button tries again, and "Checking..." follows.
+        with mock.patch.object(self.ach, "start_refresh", return_value=True) as start, \
+                mock.patch.object(type(self.ach), "running", new_callable=mock.PropertyMock, return_value=True):
+            self.assertTrue(section.refresh())
+            self.assertEqual(section.status.kind, module.CHECKING)
+        start.assert_called_once_with(force=True)
+        # A sign-out forgets what was tried.
+        self.store.sign_out()
+        self.ach.account_changed()
+        self.assertEqual(self.ach._covered, set())
+
+    def test_a_cancelled_refresh_covers_nothing(self):
+        cancel = object()
+        self.ach._refreshing = (cancel, {"/a.sfc"})
+        self.ach._on_refresh_done(self.win.tasks.begin(module.TASK_KIND, "x", 1), cancel,
+                                  achievements_sync.CANCELLED, None, False)
+        self.assertNotIn("/a.sfc", self.ach._covered)
+        # Nor does the end of a refresh that was replaced.
+        self.ach._refreshing = (object(), {"/b.sfc"})
+        self.ach._on_refresh_done(self.win.tasks.begin(module.TASK_KIND, "x", 1), cancel,
+                                  achievements_sync.DONE, None, False)
+        self.assertNotIn("/b.sfc", self.ach._covered)
 
     def test_a_set_with_no_versions_listed(self):
         self.ach.cache.set_versions(100, [], now=section_module.time.time())
         section = AchievementsSection(self.win, self.unknown_rom("Chrono"))
         self.assertEqual(section.version_rows, [])
+        self.assertEqual(section.mismatch_label.get_label(),
+                         self.said("achievements.details.mismatch_no_versions", title="Chrono"))
         self.assertEqual(self.client.calls, [])
 
     def test_a_crash_while_fetching_still_answers(self):

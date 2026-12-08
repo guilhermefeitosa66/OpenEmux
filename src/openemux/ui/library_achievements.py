@@ -48,6 +48,9 @@ RECOGNIZED = KNOWN
 MISMATCH = "mismatch"
 #: An unknown file that looks like nothing RetroAchievements has.
 UNRECOGNIZED = "unrecognized"
+#: Still not known after a library refresh went over it: the game list could
+#: not be fetched, or the file could not be read.
+CHECK_FAILED = "check_failed"
 
 
 class LibraryAchievements:
@@ -73,6 +76,12 @@ class LibraryAchievements:
         #: Told when a library refresh ends (issue 1172): a details section
         #: waiting on "Checking..." redraws. Weak, so a closed one goes away.
         self._listeners = []
+        #: The paths a finished library refresh went over: one of them still
+        #: not checked is :data:`CHECK_FAILED`, not "Checking..." forever.
+        self._covered = set()
+        self._refreshing = None
+        #: ``(kind, game_id)`` fetches in flight, each with its callers.
+        self._public = {}
 
     @property
     def t(self):
@@ -129,14 +138,17 @@ class LibraryAchievements:
         if cheevos_hash.RA_CONSOLE_IDS.get(system) is None or not cheevos_hash.is_supported(system):
             return Status(UNSUPPORTED, None, [], "", None, False)
         found = self.cache.lookup(path)
+        if found.state == PENDING and path in self._covered and not self.running:
+            return Status(CHECK_FAILED, None, [], found.md5, found.console_id, False)
         if found.state != UNKNOWN:
             return Status(found.state, found.game_id, [], found.md5, found.console_id, False)
         titles = self.cache.titles(found.console_id)
         link = self.cache.link_for(path)
-        if link is not None:
-            if link and link in titles:
-                return Status(MISMATCH, link, [(link, titles[link])], found.md5, found.console_id, True)
-            return Status(UNRECOGNIZED, None, [], found.md5, found.console_id, link == 0)
+        if link == 0:
+            return Status(UNRECOGNIZED, None, [], found.md5, found.console_id, True)
+        if link in titles:
+            return Status(MISMATCH, link, [(link, titles[link])], found.md5, found.console_id, True)
+        # No link, or one to a game no longer listed: the title decides.
         names = [rom.get("name") or "", Path(path).stem]
         ids = achievements_match.candidates(names, titles)
         games = [(game_id, titles[game_id]) for game_id in ids]
@@ -155,6 +167,8 @@ class LibraryAchievements:
     def link_game(self, path, game_id):
         """The user says the file is ``game_id``; 0 says it is no game."""
         self.cache.set_link(path, game_id)
+        # The file is written off the main thread (issue 1050).
+        self._start_thread(self.cache.save_if_dirty)
 
     def versions_for(self, game_id):
         """``(versions, fetched_at)`` cached for a game, or None."""
@@ -179,7 +193,8 @@ class LibraryAchievements:
 
         ``on_done(ok)`` runs on the main thread. Returns False, and fetches
         nothing, when the cached copy is recent (and not ``force``d) or the
-        library does not show achievements.
+        library does not show achievements. Asked again while the same fetch
+        runs, it fetches nothing more and tells this caller too.
         """
         if not self._enabled or game_id is None:
             return False
@@ -189,6 +204,11 @@ class LibraryAchievements:
         }[kind]
         if not force and achievements_sync.is_fresh(read(game_id), clock()):
             return False
+        key = (kind, game_id)
+        if key in self._public:
+            self._public[key].append(on_done)
+            return True
+        callers = self._public[key] = [on_done]
         client = self._client()
         account = self._account
 
@@ -199,10 +219,16 @@ class LibraryAchievements:
             except Exception:  # noqa: BLE001 - the caller must hear back
                 logger.exception("%s of game %s failed", kind, game_id)
                 ok = False
-            GLib.idle_add(_once, on_done, ok)
+            GLib.idle_add(_once, self._public_done, key, callers, ok)
 
         self._start_thread(worker)
         return True
+
+    def _public_done(self, key, callers, ok):
+        if self._public.get(key) is callers:
+            del self._public[key]
+        for on_done in callers:
+            on_done(ok)
 
     def add_listener(self, callback):
         """``callback()`` after each library refresh, while its owner lives."""
@@ -229,6 +255,7 @@ class LibraryAchievements:
             self._cancel.set()
             self._cancel = None
             self._again = None
+        self._covered = set()
         if not self.store.is_signed_in():
             self.cache.clear_progress()
         self._enabled = enabled
@@ -260,6 +287,7 @@ class LibraryAchievements:
         roms = self.win._library_roms()
         cancel = threading.Event()
         self._cancel = cancel
+        self._refreshing = (cancel, {str(rom.get("path") or "") for rom in roms})
         tasks = self.win.tasks
         label = self.t("achievements.task.label")
         task_id = tasks.begin(TASK_KIND, label, len(roms), on_cancel=cancel.set)
@@ -290,6 +318,11 @@ class LibraryAchievements:
         self.win.tasks.finish(task_id)
         if self._cancel is cancel:
             self._cancel = None
+        if self._refreshing is not None and self._refreshing[0] is cancel:
+            paths = self._refreshing[1]
+            self._refreshing = None
+            if outcome != achievements_sync.CANCELLED:
+                self._covered |= paths
         logger.info("achievements refresh end: %s", outcome)
         self._redraw()
         self._refilter()
