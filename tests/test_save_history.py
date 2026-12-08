@@ -543,7 +543,11 @@ class DreamcastCardTests(unittest.TestCase):
         stem = self.games / "Crazy Taxi.A1.bin"
         stem.write_bytes(b"\x02" * 1024)
         game_set = save_history.game_save_set(self.rom, "DC", ("Crazy Taxi.A1.bin", "Gone.A1.bin"))
-        self.assertEqual(game_set.files(), {".A1.bin": stem})
+        files = game_set.files()
+        # The same file, not the same string: on MSYS2 a listed path keeps a
+        # backslash a joined one does not.
+        self.assertEqual(list(files), [".A1.bin"])
+        self.assertTrue(files[".A1.bin"].samefile(stem))
 
     def test_a_copy_of_the_card_restores_only_that_card(self):
         [copy] = self.history.snapshot_rom(self.rom, "DC", REASON_AFTER_SESSION)
