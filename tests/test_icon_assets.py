@@ -164,6 +164,22 @@ class TheGameBoyColorHasItsOwnIconTests(unittest.TestCase):
         self.assertIn("Game Boy Color icon", " ".join(COPYRIGHT.read_text(encoding="utf-8").split()))
 
 
+class TheDreamcastIconIsTheAndroidAppsTests(unittest.TestCase):
+    """Issue 1194: both apps show the same Dreamcast icon, drawn by one tool."""
+
+    def test_the_attribution_and_the_copyright_name_the_tool_that_draws_it(self):
+        for text in (ATTRIBUTION.read_text(encoding="utf-8"), COPYRIGHT.read_text(encoding="utf-8")):
+            text = " ".join(text.split())
+            self.assertIn("tools/draw_console_icons.py", text)
+            self.assertNotIn("draw_dreamcast_icon", text)
+            self.assertIn("console_dc.png", text)
+
+    def test_the_retired_drawing_tool_is_gone(self):
+        tools = PROJECT_ROOT / "tools"
+        self.assertFalse((tools / "draw_dreamcast_icon.py").exists())
+        self.assertTrue((tools / "draw_console_icons.py").is_file())
+
+
 class TheThirdPartyTermsShipWithTheArtworkTests(unittest.TestCase):
     """Installing the bare MIT LICENSE claimed MIT over ~18 MB that was not."""
 
