@@ -153,6 +153,8 @@ class TheStoreRewriteTests(unittest.TestCase):
             for name in ("game_metadata.json", "cheats.json", "play_history.json"):
                 (config / name).write_text(json.dumps({old: {"x": 1}}), encoding="utf-8")
             (config / "achievements.json").write_text(json.dumps({"roms": {old: 1}}), encoding="utf-8")
+            # Each Dreamcast game's memory card (issue 1213).
+            (config / "vmu_cards.json").write_text(json.dumps({"version": 1, "games": {old: 1}}), encoding="utf-8")
             (config / "playlists").mkdir()
             (config / "playlists" / "SFC.meta.json").write_text(json.dumps({"roms": {old: 1}}), encoding="utf-8")
             (config / "playlists" / "x.meta.json").write_text(json.dumps({"roms": []}), encoding="utf-8")
@@ -161,6 +163,7 @@ class TheStoreRewriteTests(unittest.TestCase):
             for name in ("game_metadata.json", "cheats.json", "play_history.json"):
                 self.assertEqual(list(json.loads((config / name).read_text())), [new], name)
             self.assertEqual(list(json.loads((config / "achievements.json").read_text())["roms"]), [new])
+            self.assertEqual(list(json.loads((config / "vmu_cards.json").read_text())["games"]), [new])
             meta = json.loads((config / "playlists" / "SFC.meta.json").read_text())
             self.assertEqual(list(meta["roms"]), [new])
             self.assertEqual((config / "playlists" / "SFC.list").read_text().split(), [new])

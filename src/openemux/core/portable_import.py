@@ -64,7 +64,7 @@ SPACE_MARGIN = 64 * 1024 * 1024
 ROM_KEYED_YAML = ("cores", "shaders", "cartridge_colors")
 
 #: The JSON stores keyed by ROM path at the top level.
-ROM_KEYED_JSON = ("game_metadata", "cheats")
+ROM_KEYED_JSON = ("game_metadata", "cheats", "cheat_picks")
 
 #: First-boot steps an import owes again: they set up the profile's RetroArch.
 REOPENED_BOOTSTRAP_STEPS = ("retroarch_environment", "retroarch_download_all_cores")
@@ -307,6 +307,8 @@ def rewrite_rom_paths(config_dir, mapping):
     for name in ROM_KEYED_JSON:
         _rewrite_keyed_json(config_dir / STORE_FILENAMES[name], mapping)
     _rewrite_keyed_json(config_dir / STORE_FILENAMES["achievements_cache"], mapping, under="roms")
+    # Each Dreamcast game's memory card (issue 1213), keyed under "games".
+    _rewrite_keyed_json(config_dir / STORE_FILENAMES["vmu_cards"], mapping, under="games")
     for meta_file in sorted(config_dir.rglob("*.meta.json")):
         _rewrite_keyed_json(meta_file, mapping, under="roms")
 

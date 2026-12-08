@@ -686,6 +686,26 @@ class TheMetaIndexTests(unittest.TestCase):
             manager = self._manager(Path(tmp_dir))
             self.assertFalse(manager.playlist_is_current("SFC"))
 
+    def test_an_index_from_an_older_scan_is_not_current(self):
+        # ROM patches (issue 1169) were not listed before version 2: the
+        # first start after the upgrade rescans, folders untouched or not.
+        import json
+
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            manager = self._manager(base)
+            (base / "roms" / "SFC" / "Game.sfc").write_bytes(b"x")
+            manager.scan_and_rebuild_playlist("SFC")
+            self.assertTrue(manager.playlist_is_current("SFC"))
+            meta_path = manager.get_meta_path("SFC")
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["version"] = 1
+            meta_path.write_text(json.dumps(meta), encoding="utf-8")
+            self.assertFalse(manager.playlist_is_current("SFC"))
+            del meta["version"]
+            meta_path.write_text(json.dumps(meta), encoding="utf-8")
+            self.assertFalse(manager.playlist_is_current("SFC"))
+
     def test_a_broken_index_is_set_aside_and_the_list_still_loads(self):
         with TemporaryDirectory() as tmp_dir:
             base = Path(tmp_dir)
