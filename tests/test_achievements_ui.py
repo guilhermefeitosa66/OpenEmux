@@ -18,7 +18,7 @@ if HAVE_DISPLAY:
     from openemux.core.retroachievements_web import WebApiError
     from openemux.ui import achievements_section as section_module
     from openemux.ui import library_achievements as module
-    from openemux.ui.achievements_section import AchievementsSection
+    from openemux.ui.achievements_section import AchievementsSection, AchievementsSetupHint
     from openemux.ui.game_details import GameDetailsDialog
     from openemux.ui.grid import _cell_value
 
@@ -453,6 +453,105 @@ class MenuTests(_Case):
         self.assertFalse(self.win._filter_has_achievements)
 
 
+class _FakePreferences:
+    """The Settings dialog the hint opens, closed by hand."""
+
+    def __init__(self):
+        self.handlers = []
+
+    def connect(self, signal, handler):
+        self.handlers.append((signal, handler))
+
+    def close(self):
+        for signal, handler in self.handlers:
+            if signal == "closed":
+                handler(self)
+
+
+@needs_display
+class SetupHintTests(_Case):
+    """Issue 1227: without a Web API key, Game details says what is missing."""
+
+    def _children(self, box):
+        children, child = [], box.get_first_child()
+        while child is not None:
+            children.append(child)
+            child = child.get_next_sibling()
+        return children
+
+    def test_signed_out_it_asks_for_the_account_and_the_key(self):
+        dialog = GameDetailsDialog(self.win, self.sfc)
+        hint = dialog.achievements_setup
+        self.assertIsNone(dialog.achievements_group)
+        self.assertEqual(hint.get_title(), self.said("achievements.details.title"))
+        self.assertEqual(hint.row.get_title(), self.said("achievements.details.setup.sign_in"))
+        self.assertEqual(hint.button.get_label(), self.said("achievements.details.setup.open"))
+        # Where the section goes: after the screenshots, before the settings.
+        children = self._children(dialog.body)
+        self.assertIs(children[children.index(dialog.screenshots_group) + 1], hint)
+        self.assertEqual(self.client.calls, [])
+
+    def test_signed_in_without_a_key_it_asks_for_the_key(self):
+        self.sign_in(key="")
+        self.assertFalse(self.ach.enabled())
+        dialog = GameDetailsDialog(self.win, self.sfc)
+        self.assertIsNone(dialog.achievements_group)
+        self.assertEqual(
+            dialog.achievements_setup.row.get_title(), self.said("achievements.details.setup.key")
+        )
+
+    def test_signed_in_with_a_key_the_section_as_before(self):
+        self.sign_in()
+        self.client.detail = DETAIL
+        dialog = GameDetailsDialog(self.win, self.sfc)
+        self.assertIsNone(dialog.achievements_setup)
+        self.assertIsInstance(dialog.achievements_group, AchievementsSection)
+
+    def test_the_button_opens_settings_at_the_key(self):
+        dialog = GameDetailsDialog(self.win, self.sfc)
+        prefs = _FakePreferences()
+        with mock.patch.object(self.win, "_open_preferences", return_value=prefs) as opened:
+            dialog.achievements_setup.button.emit("clicked")
+        opened.assert_called_once_with(place="achievements")
+        # Back from Settings signed in, still without a key: the line follows.
+        self.store.set_account("player", "token")
+        self.ach.account_changed()
+        hint = dialog.achievements_setup
+        prefs.close()
+        self.assertIs(dialog.achievements_setup, hint)
+        self.assertEqual(hint.row.get_title(), self.said("achievements.details.setup.key"))
+
+    def test_back_with_a_key_the_section_takes_its_place(self):
+        dialog = GameDetailsDialog(self.win, self.sfc)
+        hint = dialog.achievements_setup
+        prefs = _FakePreferences()
+        with mock.patch.object(self.win, "_open_preferences", return_value=prefs):
+            hint.open_settings()
+        self.client.detail = DETAIL
+        self.sign_in()
+        prefs.close()
+        self.assertIsNone(dialog.achievements_setup)
+        self.assertIsInstance(dialog.achievements_group, AchievementsSection)
+        children = self._children(dialog.body)
+        self.assertNotIn(hint, children)
+        self.assertIs(children[children.index(dialog.screenshots_group) + 1], dialog.achievements_group)
+        # A second close (another Settings it opened) changes nothing.
+        dialog._on_achievements_settings_closed()
+        self.assertIsInstance(dialog.achievements_group, AchievementsSection)
+
+    def test_big_picture_settings_or_no_listener_connect_nothing(self):
+        hint = AchievementsSetupHint(self.win)
+        prefs = _FakePreferences()
+        with mock.patch.object(self.win, "_open_preferences", return_value=prefs):
+            self.assertIs(hint.open_settings(), prefs)
+        self.assertEqual(prefs.handlers, [])
+        # Big Picture opens its own Settings and returns no dialog.
+        hint.on_settings_closed = mock.Mock()
+        with mock.patch.object(self.win, "_open_preferences", return_value=None):
+            self.assertIsNone(hint.open_settings())
+        hint.on_settings_closed.assert_not_called()
+
+
 @needs_display
 class DetailsTests(_Case):
     def setUp(self):
@@ -461,10 +560,12 @@ class DetailsTests(_Case):
         self.client.detail = DETAIL
 
     def test_no_section_while_off(self):
+        # Signed out, the hint stands in for it (issue 1227).
         self.store.sign_out()
         self.ach.account_changed()
         dialog = GameDetailsDialog(self.win, self.sfc)
         self.assertIsNone(dialog.achievements_group)
+        self.assertIsInstance(dialog.achievements_setup, AchievementsSetupHint)
 
     def test_the_section_is_compact(self):
         badge = Path(self.tmp) / "b.png"

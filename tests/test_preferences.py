@@ -2925,6 +2925,54 @@ class TheAchievementsAccountTests(_PreferencesCase):
         self.assertEqual(self.config.achievements.get_web_api_key(), "")
         self.assertEqual(self.toasts(), ["toast.achievements.key_saved", "toast.achievements.key_removed"])
 
+    def _key_focus(self):
+        controllers = self.prefs._cheevos_key_row.observe_controllers()
+        return [
+            controllers.get_item(i) for i in range(controllers.get_n_items())
+            if isinstance(controllers.get_item(i), Gtk.EventControllerFocus)
+        ][-1]
+
+    def test_the_key_is_kept_when_the_field_loses_the_focus(self):
+        # Issue 1227: a pasted key kept without pressing the check mark.
+        self.config.achievements.set_account("player1", "tok")
+        self.prefs._refresh_achievements()
+        self.prefs._cheevos_key_row.set_text(" key123 ")
+        self.win.achievements.on = True
+        self._key_focus().emit("leave")
+        self.assertEqual(self.config.achievements.get_web_api_key(), "key123")
+        self.assertEqual(self.toasts(), ["toast.achievements.key_saved"])
+        # Leaving it again unchanged saves nothing more.
+        self._key_focus().emit("leave")
+        self.assertEqual(self.win.achievements.changes, 1)
+        self.assertEqual(self.toasts(), ["toast.achievements.key_saved"])
+
+    def test_the_key_is_kept_when_settings_closes(self):
+        self.config.achievements.set_account("player1", "tok")
+        self.prefs._refresh_achievements()
+        self.prefs._cheevos_key_row.set_text("key123")
+        self.win.achievements.on = True
+        self.prefs._on_closed()
+        self.assertEqual(self.config.achievements.get_web_api_key(), "key123")
+        self.assertEqual(self.win.achievements.changes, 1)
+        # The dialog is going away: the window says it.
+        self.assertEqual(self.toasts(), [])
+        self.assertEqual(
+            [call[1] for call in self.called("_toast")], [("toast.achievements.key_saved",)]
+        )
+
+    def test_closing_with_no_key_field_saves_nothing(self):
+        # Signed out: no field at all.
+        self.prefs._on_closed()
+        # A field left from before a sign-out is not the account's any more.
+        self.config.achievements.set_account("player1", "tok")
+        self.prefs._refresh_achievements()
+        stale = self.prefs._cheevos_key_row
+        self.prefs._on_achievements_sign_out(None)
+        stale.set_text("key123")
+        self.prefs._commit_achievements_key()
+        self.assertEqual(self.config.achievements.get_web_api_key(), "")
+        self.assertEqual(self.win.achievements.changes, 1)
+
     def test_signing_in_and_out_tells_the_library(self):
         self.prefs._on_achievements_login_ok("player1", "tok")
         self.prefs._on_achievements_sign_out(None)

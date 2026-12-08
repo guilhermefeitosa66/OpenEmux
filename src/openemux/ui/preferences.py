@@ -320,6 +320,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- shared helpers -------------------------------------------------
     def _on_closed(self):
+        # A key typed or pasted without pressing its check mark is still the
+        # one the user meant (issue 1227).
+        self._commit_achievements_key(closing=True)
         if self.wallpaper_rows is not None:
             self.wallpaper_rows.close()
         self._stop_background_build()
@@ -3221,6 +3224,11 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             self._cheevos_key_row.set_text(store.get_web_api_key())
             self._cheevos_key_row.set_show_apply_button(True)
             self._cheevos_key_row.connect("apply", self._on_achievements_key_applied)
+            # Kept on leaving the field too, not only on the check mark: a
+            # pasted key and a closed dialog used to keep nothing (issue 1227).
+            key_focus = Gtk.EventControllerFocus()
+            key_focus.connect("leave", lambda _c: self._commit_achievements_key())
+            self._cheevos_key_row.add_controller(key_focus)
             add(self._cheevos_key_row)
 
             hint = Adw.ActionRow(
@@ -3269,14 +3277,30 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
         Thread(target=_worker, daemon=True).start()
 
-    def _on_achievements_key_applied(self, row):
+    def _on_achievements_key_applied(self, row, toast=None):
         self.config.achievements.set_web_api_key(row.get_text())
         enabled = self.win.achievements.account_changed()
-        self._toast(
+        (toast or self._toast)(
             self.t(
                 "toast.achievements.key_saved" if enabled else "toast.achievements.key_removed"
             )
         )
+
+    def _commit_achievements_key(self, closing=False):
+        """Save the key field when it holds something other than the saved key.
+
+        Run when the field loses the focus and when Settings closes (issue
+        1227); closing, the toast goes to the window, the dialog being gone.
+        Nothing happens when there is no field (signed out, the page never
+        built, a row left from before a sign-out) or when it matches the key
+        already saved.
+        """
+        row = getattr(self, "_cheevos_key_row", None)
+        if row is None or row not in getattr(self, "_achievements_rows", ()):
+            return
+        if row.get_text().strip() == self.config.achievements.get_web_api_key():
+            return
+        self._on_achievements_key_applied(row, toast=self.win._toast if closing else None)
 
     def _on_achievements_login_ok(self, username, token):
         self.config.achievements.set_account(username, token)
