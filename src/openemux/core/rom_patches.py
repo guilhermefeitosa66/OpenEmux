@@ -50,6 +50,7 @@ from pathlib import Path
 from openemux.core import archives, hasher
 from openemux.core.atomic_write import atomic_write_bytes, atomic_write_text
 from openemux.core.paths import from_stored_path, store_path, to_stored_path
+from openemux.core.rom_headers import COPIER_EXTENSIONS, COPIER_HEADER_SIZE, has_copier_header
 from openemux.core.rom_naming import base_title
 from openemux.core.state_recovery import quarantine_state_file
 
@@ -89,9 +90,10 @@ UNPATCHABLE_BASE_EXTENSIONS = frozenset(
 #: the start of each patched launch and when a game ends.
 LAUNCH_DIR_NAME = "patched"
 
-#: A copier header's size, and the extensions of the ROMs that may have one.
-HEADER_SIZE = 512
-HEADER_EXTENSIONS = frozenset({".smc", ".sfc", ".swc", ".fig"})
+#: A copier header's size, and the extensions of the ROMs that may have one:
+#: the same rule the dump check strips headers by (issue 1211).
+HEADER_SIZE = COPIER_HEADER_SIZE
+HEADER_EXTENSIONS = COPIER_EXTENSIONS
 
 #: An ``.ips`` named like this was made for the ROM with its header.
 _HEADERED_NAME = re.compile(r"(?<![a-z])headered")
@@ -210,12 +212,6 @@ def source_requirement(path):
 
 
 # ----- copier headers --------------------------------------------------------
-
-
-def has_copier_header(size, suffix):
-    """Whether a ROM of ``size`` bytes and extension ``suffix`` starts with a
-    copier header (see the module's docstring)."""
-    return str(suffix).lower() in HEADER_EXTENSIONS and size % 1024 == HEADER_SIZE
 
 
 def _strips(data, suffix, patch, fmt, patch_name):

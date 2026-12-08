@@ -28,6 +28,7 @@ from openemux.core.retroarch_buildbot_updater import RetroArchBuildbotUpdater
 from openemux.core.first_boot import FirstBootBootstrapper, _first_failure_reason, menu_assets_owed
 from openemux.core.library_view import (
     DEFAULT_ZOOM,
+    DUMP_COLUMN,
     SORT_ACHIEVEMENTS,
     SORT_ORDERS,
     SORT_ORDERS_NEEDING_FILE_STAT,
@@ -59,7 +60,7 @@ from openemux.core.cover_sync import (
     sync_artwork_async,
 )
 from openemux.core.collections import CollectionManager
-from openemux.core.game_data import library_game_data
+from openemux.core.game_data import GameData, PathStore, library_game_data
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.save_history import SaveHistory
 from openemux.core.starting_points import StartingPointStore
@@ -106,6 +107,7 @@ from openemux.ui.import_flow import ImportFlow
 from openemux.ui.open_files import OpenFilesFlow
 from openemux.ui.log_panel import BugReportDialog, LogPanel
 from openemux.ui.library_achievements import LibraryAchievements
+from openemux.ui.library_identity import LibraryIdentity
 from openemux.ui.library_metadata import LibraryMetadata
 from openemux.ui.library_relink import LibraryRelink
 from openemux.ui.library_pages import LibraryPages, is_mixed_scope
@@ -256,6 +258,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.game_details = None
         # RetroAchievements in the library (issue 1026).
         self.achievements = LibraryAchievements(self)
+        # Which No-Intro / Redump dump each game is (issue 1211).
+        self.identity = LibraryIdentity(self)
         # Games moved in the file manager keep their data (issue 1209).
         self.relink = LibraryRelink(self)
         self.visible_consoles = []
@@ -1749,9 +1753,16 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             order,
             file_stat=self._file_stat_from_index(roms) if needs_stat else None,
             last_played=self.play_history.last_played if needs_history else None,
-            metadata=self.game_metadata.value,
+            metadata=self._sort_value,
             achievements=self.achievements.progress_for,
         )
+
+    def _sort_value(self, path, field):
+        """A Table column's value for sorting: the Dump column's from the dump
+        check (issue 1211), every other one from the metadata."""
+        if field == DUMP_COLUMN:
+            return self.identity.cell_text(path)
+        return self.game_metadata.value(path, field)
 
     @classmethod
     def _file_stat_from_index(cls, roms):
@@ -4075,7 +4086,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         Built on each use: a new ROM folder replaces the playlist and
         collection managers.
         """
-        return library_game_data(
+        data = library_game_data(
             self.playlist_manager,
             self.play_history,
             self.config_manager,
@@ -4089,6 +4100,14 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # A deleted game's starting points go to the trash, like the game.
             file_trash.move_to_trash,
         )
+        # Each file's dump checksums follow it (issue 1211): a cache that
+        # rebuilds itself, so it lists no paths of its own.
+        identity = PathStore(
+            "identity",
+            lambda _console, old_path, new_path: self.identity.repath(old_path, new_path),
+            lambda _console, path: self.identity.forget(path),
+        )
+        return GameData(data.stores + (identity,))
 
     def repath_rom_everywhere(self, console, old_path, new_path):
         """Point every store keyed by ROM path at the ROM's new path.
@@ -4415,6 +4434,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # After every scan: new games get hashed, and the progress is asked
         # for when the copy is old (issue 1026).
         self.achievements.start_refresh()
+        # New and changed files are compared with the dump list (issue 1211).
+        self.identity.start_refresh()
         return False
 
     def _start_startup_scan(self):

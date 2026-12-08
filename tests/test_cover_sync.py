@@ -1190,6 +1190,49 @@ class StagedCandidateTests(unittest.TestCase):
         self.assertIsNone(stem)
 
 
+class IdentifiedNameTests(unittest.TestCase):
+    """Stage 1 names a verified dump after the dump list (issue 1211)."""
+
+    def setUp(self):
+        from openemux.core import identity
+        from tests.test_identity import build_index
+
+        hasher.forget_rom_digests()
+        self.addCleanup(hasher.forget_rom_digests)
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        body = bytes(range(256)) * 8
+        db = build_index(self.tmp / "identity.db", [
+            ("SFC", "Chrono Trigger (USA)", identity.SOURCE_NO_INTRO, [body], ("USA", "En", "", "chrono trigger")),
+        ])
+        identifier = identity.Identifier(
+            identity.IdentityIndex(db, shipped_zip=self.tmp / "none.zip"),
+            identity.IdentityCache(self.tmp / "rom_identity.json"),
+        )
+        identity.reset_shared_identifier(identifier)
+        self.addCleanup(identity.reset_shared_identifier)
+        self.verified = self.tmp / "ct.sfc"
+        self.verified.write_bytes(body)
+        self.other = self.tmp / "other.sfc"
+        self.other.write_bytes(b"\x01" * 2048)
+
+    def test_a_verified_dump_is_named_after_the_list_without_the_name_index(self):
+        with patch("openemux.core.cover_sync._get_name_index") as index:
+            stem = cover_sync._resolve_hash_stem("SFC", str(self.verified), {})
+        self.assertEqual(stem, "Chrono Trigger (USA)")
+        index.assert_not_called()
+
+    def test_an_unknown_file_falls_back_to_the_crc_index(self):
+        class _Index:
+            def has_crc_index(self):
+                return False
+
+        with patch("openemux.core.cover_sync._get_name_index", return_value=_Index()):
+            self.assertIsNone(cover_sync._resolve_hash_stem("SFC", str(self.other), {}))
+        self.assertIsNone(cover_sync._identified_name("ARCADE", str(self.other)))
+
+
 class ParallelSyncTests(unittest.TestCase):
     """#186: bounded fan-out with per-host politeness budgets."""
 
