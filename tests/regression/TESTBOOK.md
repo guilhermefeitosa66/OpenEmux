@@ -23876,8 +23876,8 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Steps:**
   1. Browse the library in every view; open the view mode menu and "Sort by"; open a game's details.
 - **Expected:** No trophy on any cover, no "Achievement progress" in "Sort by", no "Only with
-  achievements", no "Achievements" column in "Columns", no "Achievements" section in the details.
-  No request goes to retroachievements.org.
+  achievements", no "Achievements" column in "Columns"; the details' "Achievements" section is only the line asking
+  to sign in (RT-2220). No request goes to retroachievements.org.
 - **Check:** `tests/test_achievements_ui.py` (`test_off_until_signed_in_with_a_key`, `test_signed_out_no_pill`, `test_no_section_while_off`, `test_filter_and_sort_only_while_on`).
 
 ### RT-1314 — The Web API key turns the library's achievements on
@@ -23893,6 +23893,81 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   `unlocked/total` top-right on the cover, and a thin bar at the cover's bottom edge when something is
   unlocked. Clearing the key and pressing Enter says "Web API key removed" and takes it all away.
 - **Check:** human only; `tests/test_achievements_ui.py` (`test_signing_in_refreshes_and_signing_out_forgets`), `tests/test_preferences.py` (`test_the_web_api_key_row`).
+
+### RT-2220 — Signed out, Game details says achievements need an account and a key
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Not signed in to RetroAchievements.
+- **Steps:**
+  1. Open "Game details…" on any game; look at "Summary" under the screenshots.
+  2. Press "Set Up…".
+- **Expected:** 1: an "Achievements" section with one line, "Sign in to RetroAchievements and enter
+  your Web API key to show your achievements here.", and a "Set Up…" button; no progress, no badges,
+  no request to retroachievements.org. 2: Settings opens on "Accounts" with the focus in the
+  RetroAchievements "Username" field.
+- **Check:** suite file `tests/test_achievements_ui.py` (`SetupHintTests`:
+  `test_signed_out_it_asks_for_the_account_and_the_key`, `test_the_button_opens_settings_at_the_key`),
+  `tests/test_game_details.py` (`test_the_save_states_follow_the_hero`).
+
+### RT-2221 — Signed in without a Web API key, Game details asks for the key
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Signed in to RetroAchievements, the "Web API key" field empty.
+- **Steps:**
+  1. Open "Game details…" on any game.
+  2. Press "Set Up…" in the "Achievements" section.
+- **Expected:** 1: the section's line reads "Enter your RetroAchievements Web API key to show your
+  achievements here." 2: Settings opens on "Accounts" with the focus in "Web API key".
+- **Check:** suite file `tests/test_achievements_ui.py` (`SetupHintTests`:
+  `test_signed_in_without_a_key_it_asks_for_the_key`, `test_the_button_opens_settings_at_the_key`),
+  `tests/test_preferences.py`
+  (`test_the_focus_row_is_the_username_signed_out_and_the_key_signed_in`).
+
+### RT-2222 — Back from Settings with a key, the real section replaces the line
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2221, with a valid Web API key at hand.
+- **Steps:**
+  1. Open "Game details…" on a game with achievements; press "Set Up…".
+  2. Paste the key into "Web API key", press Enter, close Settings.
+- **Expected:** Without closing Game details, the line is gone and the "Achievements" section in its
+  place shows the progress and badges, as RT-1316 describes. Closing Settings without a key leaves
+  the line, updated to what is still missing.
+- **Check:** human only; `tests/test_achievements_ui.py` (`SetupHintTests`:
+  `test_back_with_a_key_the_section_takes_its_place`,
+  `test_signed_in_with_a_key_the_section_as_before`).
+
+### RT-2223 — A key typed in Settings is kept when the field loses the focus
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements, the "Web API key" field empty.
+- **Steps:**
+  1. Settings ▸ Accounts: paste a key into "Web API key" without pressing Enter or the check mark.
+  2. Press Tab, or click another row.
+  3. Type a few more characters into the field, then switch to another application (Alt+Tab)
+     and back.
+  4. Click "Sign out".
+- **Expected:** 2: a toast says "Web API key saved" and the library starts checking achievements.
+  Leaving the field again without changing it says nothing more. 3: nothing is saved and no
+  toast appears while the field keeps the focus. 4: only "Signed out" is said; the edited key is
+  not saved on the way out.
+- **Check:** human only; `tests/test_preferences.py`
+  (`test_the_key_is_kept_when_the_field_loses_the_focus`,
+  `test_the_key_waits_while_the_window_is_inactive`,
+  `test_signing_out_does_not_take_the_focus_from_the_key`).
+
+### RT-2224 — A key typed in Settings is kept when Settings closes
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements, the "Web API key" field empty.
+- **Steps:**
+  1. Settings ▸ Accounts: paste a key into "Web API key"; close Settings with Escape or its close
+     button, without pressing Enter or the check mark.
+  2. Open Settings ▸ Accounts again.
+- **Expected:** 1: the main window shows the toast "Web API key saved". 2: the field holds the key.
+- **Check:** human only; `tests/test_preferences.py` (`test_the_key_is_kept_when_settings_closes`,
+  `test_the_key_toast_follows_where_the_focus_went`,
+  `test_closing_with_no_key_field_saves_nothing`).
 
 ### RT-1315 — Games are identified the way RetroAchievements does
 - **Area:** RetroAchievements library

@@ -320,6 +320,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- shared helpers -------------------------------------------------
     def _on_closed(self):
+        # A key typed or pasted without pressing its check mark is still the
+        # one the user meant (issue 1227).
+        self._commit_achievements_key(closing=True)
         if self.wallpaper_rows is not None:
             self.wallpaper_rows.close()
         self._stop_background_build()
@@ -3173,9 +3176,11 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         Signed out it asks for one; signed in it says who, and offers the two
         switches that only mean anything with an account.
         """
-        for row in self._achievements_rows:
+        # Emptied before the rows go: removing a focused key field emits its
+        # focus "leave", which must not see it as live and save it.
+        rows, self._achievements_rows = self._achievements_rows, []
+        for row in rows:
             self._achievements_group.remove(row)
-        self._achievements_rows = []
         store = self.config.achievements
 
         def add(row):
@@ -3189,6 +3194,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             sign_out = Gtk.Button(label=self.t("settings.achievements.signout"))
             sign_out.set_valign(Gtk.Align.CENTER)
             sign_out.add_css_class("flat")
+            # Clicking it leaves the key field alone: a key typed there is
+            # not saved (and toasted) on the way out of the account.
+            sign_out.set_focus_on_click(False)
             sign_out.connect("clicked", self._on_achievements_sign_out)
             account.add_suffix(sign_out)
             add(account)
@@ -3221,6 +3229,11 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             self._cheevos_key_row.set_text(store.get_web_api_key())
             self._cheevos_key_row.set_show_apply_button(True)
             self._cheevos_key_row.connect("apply", self._on_achievements_key_applied)
+            # Kept on leaving the field too, not only on the check mark: a
+            # pasted key and a closed dialog used to keep nothing (issue 1227).
+            key_focus = Gtk.EventControllerFocus()
+            key_focus.connect("leave", self._on_achievements_key_leave)
+            self._cheevos_key_row.add_controller(key_focus)
             add(self._cheevos_key_row)
 
             hint = Adw.ActionRow(
@@ -3269,14 +3282,51 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
         Thread(target=_worker, daemon=True).start()
 
-    def _on_achievements_key_applied(self, row):
+    def _on_achievements_key_applied(self, row, toast=None):
         self.config.achievements.set_web_api_key(row.get_text())
         enabled = self.win.achievements.account_changed()
-        self._toast(
+        (toast or self._toast)(
             self.t(
                 "toast.achievements.key_saved" if enabled else "toast.achievements.key_removed"
             )
         )
+
+    def _on_achievements_key_leave(self, _controller):
+        # Where the focus went is only known once it has landed.
+        GLib.idle_add(self._commit_achievements_key_after_leave)
+
+    def _commit_achievements_key_after_leave(self):
+        """Save the key the field just let go of, unless it did not really.
+
+        The focus still in the field means the window went inactive (the user
+        switched to the browser, mid-paste): nothing is saved yet. The focus
+        outside this dialog means Settings is closing, so the toast goes to
+        the window.
+        """
+        row = getattr(self, "_cheevos_key_row", None)
+        root = self.get_root()
+        focus = root.get_focus() if root is not None else None
+        if focus is not None and (focus is row or focus.is_ancestor(row)):
+            return False
+        closing = root is not None and not (focus is not None and focus.is_ancestor(self))
+        self._commit_achievements_key(closing=closing)
+        return False
+
+    def _commit_achievements_key(self, closing=False):
+        """Save the key field when it holds something other than the saved key.
+
+        Run when the field loses the focus and when Settings closes (issue
+        1227); closing, the toast goes to the window, the dialog being gone.
+        Nothing happens when there is no field (signed out, the page never
+        built, a row left from before a sign-out) or when it matches the key
+        already saved.
+        """
+        row = getattr(self, "_cheevos_key_row", None)
+        if row is None or row not in getattr(self, "_achievements_rows", ()):
+            return
+        if row.get_text().strip() == self.config.achievements.get_web_api_key():
+            return
+        self._on_achievements_key_applied(row, toast=self.win._toast if closing else None)
 
     def _on_achievements_login_ok(self, username, token):
         self.config.achievements.set_account(username, token)
