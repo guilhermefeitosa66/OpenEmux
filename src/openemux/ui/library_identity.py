@@ -210,8 +210,17 @@ class LibraryIdentity:
             if empty:
                 changes[path] = empty
         written = store.update_many(changes) if changes else []
+        # Filled once: the games written and the ones with nothing empty to
+        # fill. A game the store skipped (renamed or deleted meanwhile) is
+        # not marked, or its new path would never be filled. One save.
+        done = {str(path) for path in written}
+        marked = False
         for path in fills:
-            self.identifier.mark_filled(path)
+            if path not in changes or str(path) in done:
+                self.identifier.mark_filled(path, save=False)
+                marked = True
+        if marked:
+            self.identifier.cache.save()
         return written
 
     def _redraw(self, metadata_changed):

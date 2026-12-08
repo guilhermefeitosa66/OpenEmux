@@ -116,6 +116,16 @@ class ThePassTests(_IdentityCase):
         self.assertEqual(store.value(self.metroid["path"], "version"), "")
         self.assertEqual(self.library.fill_metadata({self.metroid["path"]: {"region": "USA"}}), [])
 
+    def test_a_game_the_store_skipped_is_not_marked_filled(self):
+        # Renamed or deleted while the pass ran: its new path must still be
+        # filled later, so the old one is not marked.
+        self.run_pass()
+        path = self.chrono["path"]
+        self.library.identifier.cache.put(path, {"stamp": "1", "kind": "none"})
+        with mock.patch.object(self.win.game_metadata, "update_many", return_value=[]):
+            self.assertEqual(self.library.fill_metadata({path: {"region": "USA"}}), [])
+        self.assertFalse(self.library.identifier.is_filled(path))
+
     def test_a_rom_hack_says_so(self):
         self.win.game_metadata.set_fields(self.chrono["path"], {"rom_hack": "1"})
         self.run_pass()
