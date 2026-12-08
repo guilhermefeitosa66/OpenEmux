@@ -3176,9 +3176,11 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         Signed out it asks for one; signed in it says who, and offers the two
         switches that only mean anything with an account.
         """
-        for row in self._achievements_rows:
+        # Emptied before the rows go: removing a focused key field emits its
+        # focus "leave", which must not see it as live and save it.
+        rows, self._achievements_rows = self._achievements_rows, []
+        for row in rows:
             self._achievements_group.remove(row)
-        self._achievements_rows = []
         store = self.config.achievements
 
         def add(row):
@@ -3192,6 +3194,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             sign_out = Gtk.Button(label=self.t("settings.achievements.signout"))
             sign_out.set_valign(Gtk.Align.CENTER)
             sign_out.add_css_class("flat")
+            # Clicking it leaves the key field alone: a key typed there is
+            # not saved (and toasted) on the way out of the account.
+            sign_out.set_focus_on_click(False)
             sign_out.connect("clicked", self._on_achievements_sign_out)
             account.add_suffix(sign_out)
             add(account)
@@ -3227,7 +3232,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             # Kept on leaving the field too, not only on the check mark: a
             # pasted key and a closed dialog used to keep nothing (issue 1227).
             key_focus = Gtk.EventControllerFocus()
-            key_focus.connect("leave", lambda _c: self._commit_achievements_key())
+            key_focus.connect("leave", self._on_achievements_key_leave)
             self._cheevos_key_row.add_controller(key_focus)
             add(self._cheevos_key_row)
 
@@ -3285,6 +3290,27 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 "toast.achievements.key_saved" if enabled else "toast.achievements.key_removed"
             )
         )
+
+    def _on_achievements_key_leave(self, _controller):
+        # Where the focus went is only known once it has landed.
+        GLib.idle_add(self._commit_achievements_key_after_leave)
+
+    def _commit_achievements_key_after_leave(self):
+        """Save the key the field just let go of, unless it did not really.
+
+        The focus still in the field means the window went inactive (the user
+        switched to the browser, mid-paste): nothing is saved yet. The focus
+        outside this dialog means Settings is closing, so the toast goes to
+        the window.
+        """
+        row = getattr(self, "_cheevos_key_row", None)
+        root = self.get_root()
+        focus = root.get_focus() if root is not None else None
+        if focus is not None and (focus is row or focus.is_ancestor(row)):
+            return False
+        closing = root is not None and not (focus is not None and focus.is_ancestor(self))
+        self._commit_achievements_key(closing=closing)
+        return False
 
     def _commit_achievements_key(self, closing=False):
         """Save the key field when it holds something other than the saved key.

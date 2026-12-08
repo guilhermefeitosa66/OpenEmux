@@ -539,6 +539,20 @@ class SetupHintTests(_Case):
         dialog._on_achievements_settings_closed()
         self.assertIsInstance(dialog.achievements_group, AchievementsSection)
 
+    def test_details_closed_before_settings_are_left_alone(self):
+        # Settings outlives the details it was opened from: nothing to swap.
+        dialog = GameDetailsDialog(self.win, self.sfc)
+        hint = dialog.achievements_setup
+        prefs = _FakePreferences()
+        with mock.patch.object(self.win, "_open_preferences", return_value=prefs):
+            hint.open_settings()
+        dialog._on_closed()
+        self.client.detail = DETAIL
+        self.sign_in()
+        prefs.close()
+        self.assertIs(dialog.achievements_setup, hint)
+        self.assertIsNone(dialog.achievements_group)
+
     def test_big_picture_settings_or_no_listener_connect_nothing(self):
         hint = AchievementsSetupHint(self.win)
         prefs = _FakePreferences()
