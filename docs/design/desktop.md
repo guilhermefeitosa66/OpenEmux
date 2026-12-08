@@ -1,0 +1,482 @@
+# Desktop layout
+
+This page is the lookbook of the desktop layout: the libadwaita window people use with a mouse and keyboard (Big Picture, the TV layout in the same window, has its own page).
+Every entry says what a component is for, what it is built from (widget, CSS classes, file) and which states it has, with values read from the code.
+The rule behind all of it is in `docs/PRODUCT.md` ("Design system"): prefer a stock Adwaita widget or style class over custom code or CSS.
+Colors, spacing, radii and type sizes are tokens: they live in [foundations.md](foundations.md) and are only referenced here.
+Where the code breaks its own rule, a gap (`D-NN`) says what and recommends a fix; the gaps describe, they do not change the app.
+
+## Contents
+
+- [Structure](#structure): window, split view, sidebar, header bars, primary menu, search bar, banners, toasts, tip bar, log panel, selection bar
+- [Library](#library): view modes, card sizes and zoom, ROM card, overlays and badges, cartridge grid, Table, grouped pages, selection, drag and drop, capture pages
+- [Menus](#menus): context menus, view-mode menu, import menu
+- [Game details](#game-details)
+- [Dialogs](#dialogs): alert dialogs, import flow, artwork, share, netplay, cheats, setup import, bulk metadata, cartridge color, smart playlist, bug report, about, shortcuts
+- [Settings](#settings): the preferences dialog, its pages and row types, adding a setting
+- [Themes](#themes): theme picker, ready-made theme cards, wallpaper rows, theme editor and preview, what a user theme may change
+- [Onboarding](#onboarding): first boot window, welcome tour
+- [Empty states](#empty-states)
+- [Keyboard and gamepad focus](#keyboard-and-gamepad-focus)
+- [Gaps](#gaps)
+
+---
+
+## Structure
+
+### Main window
+**For:** the one window of the app, holding the desktop layout and Big Picture side by side. **Use when / not when:** every screen of the desktop layout lives inside it; a task that needs its own window is an `Adw.Dialog` over it, not a new top-level window (the only other top-level window is the first boot window).
+**Built from:** `Adw.ApplicationWindow` → `Gtk.Overlay` (theme cross-fade) → `Adw.ToastOverlay` → `Gtk.Stack` (`mode_stack`, pages `desktop` and Big Picture) → `Adw.NavigationSplitView`, `src/openemux/ui/window.py` (`OpenEmuxWindow.__init__`, lines 358-409). Opens maximized; minimum size `set_size_request(360, 420)` (line 209). Window classes: `.animated` while the desktop enables animations, `.keynav-active` while steering by keyboard or gamepad, `.big-picture` in Big Picture.
+**States:**
+- Wide (over 550sp): sidebar and content side by side.
+- Narrow (`Adw.Breakpoint` `max-width: 550sp`, line 395): the split view collapses into one pane with back navigation, and the Controller settings, Big Picture and theme buttons leave the content header (issue 1044).
+
+![The main window in the Cartridge Grid, dark theme](img/desktop/window-overview.webp)
+![The window collapsed below 550sp](img/desktop/window-narrow.webp)
+
+### Split view and console sidebar
+**For:** choosing where you are in the library: All, Recently played, Favorites, Save States, Screenshots, playlists and one row per console with games. **Use when / not when:** a new place in the library is a sidebar row (a scope), not a tab or a header button.
+**Built from:** `Adw.NavigationSplitView` with sidebar width 260-360 px at fraction 0.28 (`DEFAULT_SIDEBAR_WIDTHS`, `DEFAULT_SIDEBAR_FRACTION`, `window.py` lines 162-163); a custom theme with `sidebar_width` sets min `min(width, 200)`, max `width`, fraction 0.4 (lines 166-167, 1321-1327). The sidebar page is an `Adw.NavigationPage` → `Adw.ToolbarView` with an `Adw.HeaderBar` (title "Library", primary menu at the end), a `Gtk.ListBox` with `.navigation-sidebar`, and a footer `Adw.Bin` with two flat buttons: "Import ROMs" (`Adw.ButtonContent`) and "New playlist" (`Adw.SplitButton` whose arrow offers "New smart playlist…"), `src/openemux/ui/console_sidebar.py` (`ConsoleSidebar._build`, `_append_row`). The page carries `.console-sidebar-pane` (what a theme's sidebar picture paints).
+A row: `Gtk.ListBoxRow` → box with margins 10/16 px, spacing 12: console icon (`console_icons.console_icon`), name (ellipsized), a hidden `dialog-warning-symbolic` with `.warning` for missing BIOS, and on non-virtual rows a flat `view-more-symbolic` button with `.sidebar-menu-button`.
+Virtual rows appear only when they have content, or while the user stands on them: Favorites once something is favorited, Recently played once something was launched, Save States and Screenshots once a capture exists (`_wants_favorites_row`, `_wants_recent_row`, `_wants_capture_row`).
+**States:**
+- Selected: Adwaita's `.navigation-sidebar` selection.
+- Hover: the "⋯" button fades in (`set_opacity(1)`, `set_can_target(True)`), out on leave (`_show_menu_button`, `_hide_menu_button`).
+- Focus (keyboard / gamepad): `.keynav-active .navigation-sidebar > row:focus` draws a 2 px `@accent_bg_color` outline at offset -2 px (`style.css` 572-578).
+- Warning: the BIOS icon shows with the missing file names as tooltip (`set_bios_warning`).
+- Dragging a console row to reorder: the row gets `.console-row-dragging` (opacity 0.45), the drop line is `.console-drop-above` / `.console-drop-below`, an inset 2 px accent box-shadow so the row keeps its height (`style.css` 50-63).
+- Dropping files: the whole sidebar toolbar is a drop target with console detection (`import_flow.install_drop_target(toolbar, detect=True)`); it gets `.rom-drop-active` (accent tint 0.12, 2 px dashed accent outline at -8 px, radius 12 px, `style.css` 411-416).
+
+> **Gap D-18.** The row's "⋯" button appears on pointer hover only (an `Gtk.EventControllerMotion`); keyboard or gamepad focus on the row never reveals it, while a ROM card shows its menu button on focus too (`RomItem.set_focus_visual`). **Recommended:** reveal the row button on `:focus-within` as well, or drop it and rely on the context menu key, so both surfaces behave the same.
+
+### Header bars
+**For:** the actions that belong to the window and the page in view. **Use when / not when:** a primary action of the whole library goes here; an action on selected games goes in the selection bar; an action on one game goes in its context menu or Game details.
+**Built from:** `Adw.HeaderBar` inside each pane's `Adw.ToolbarView`, `window.py` `_build_content` (line 1052). Content header, start side: Reload visible page (`view-refresh-symbolic`), Import (`Adw.SplitButton`, `folder-download-symbolic`, arrow menu "More Import Options"), Sync covers (`emblem-photos-symbolic`). Title: `Adw.WindowTitle` (scope name, game count as subtitle). End side, packed from the window controls inward by frequency of use (issue 1044): Settings (`preferences-system-symbolic`), View mode (`Gtk.MenuButton`), Search (`Gtk.ToggleButton`), Light/Dark toggle, Big Picture (`video-display-symbolic`), Controller settings for this console (`input-gaming-symbolic`, only on a console page). Every icon-only button has a tooltip.
+**States:**
+- Narrow: Controller settings, Big Picture and the theme toggle hidden (breakpoint setters, `window.py` 395-409).
+- Theme toggle: the icon shows what a click gives (sun while dark, moon while light), and follows `Adw.StyleManager` `notify::dark` (`_build_theme_button`).
+- Themed: `headerbar` min-height follows a custom theme's density (`theme_css._shape_rules`, 47 px × factor).
+
+### Primary menu
+**For:** entries about the app itself. **Use when / not when:** app-level only; receiving games lives in the Import button's menu, not here.
+**Built from:** `Gtk.MenuButton` with `open-menu-symbolic`, `set_primary(True)`, tooltip "Main Menu", a `Gio.Menu` with one section: Big Picture, Settings, Keyboard Shortcuts, Welcome, Report a Bug…, About OpenEmux (`window.py` `_build_primary_menu`, line 2088). Packed in the sidebar header. The gamepad's Select button opens it.
+**States:** default `Gtk.PopoverMenu` states only.
+
+![Primary menu open](img/desktop/primary-menu.webp)
+
+### Search bar
+**For:** filtering the page in view by name; on a console page it offers the whole library with the query kept. **Use when / not when:** search is a mode revealed on demand (HIG), never a permanent field.
+**Built from:** `Gtk.SearchBar` (key capture on the window) holding a `Gtk.SearchEntry` and a flat "Search everywhere" button, as a second top bar of the content toolbar; its mode is bound both ways to the header's Search toggle (`window.py` 1139-1168). Ctrl+F toggles it; Enter launches the single match or lands on the first (issue 906); Escape closes it and clears the query.
+**States:**
+- No match: `self.search_empty`, an `Adw.StatusPage` (`system-search-symbolic`) laid over the page, with two pill buttons, "Clear search" and (on a console page) "Search everywhere" as `.suggested-action` (lines 1202-1221).
+
+![Search with no match](img/desktop/search-no-match.webp)
+
+### Banners
+**For:** something still true or still running: a scan, a cover sync, an import, a game being started or played, an available update, covers to fetch after the first scan, assets that failed to download. **Use when / not when:** use a banner for an ongoing state with at most one action; a one-off event is a toast; a decision is an alert dialog.
+**Built from:** four `Adw.Banner`s stacked as top bars of the content toolbar (`window.py` 1170-1199):
+- the progress banner, driven by `TaskRegistry` (`src/openemux/ui/task_banner.py`): shows the first running task and counts the rest, with "Cancel" (or a task's own label such as "Stop") only while the task can be interrupted; also shows the drop hint "Drop the files here to import them" during a file drag;
+- the update banner ("OpenEmux {version} is available", button "Download");
+- the covers banner ("Fetch covers for {count} games?", button "Fetch covers", issue 909);
+- the assets banner (cores and shaders not downloaded, button "Retry", issue 909).
+Elsewhere: `Adw.Banner` in Preferences > Input while a game runs, in Cheats while hardcore mode is on, and in the save history page.
+**States:** revealed / hidden (`set_revealed`); with or without button.
+
+![Progress banner during a cover sync, with Cancel](img/desktop/task-banner.webp)
+
+> **Gap D-04.** The four content banners are independent, so two or more can be revealed at the same time (for example the update and the covers offers), and nothing decides their order beyond pack order. `PRODUCT.md` describes "the" banner as one. **Recommended:** write down a precedence (progress first, then one notice at a time) and route the three notice banners through one owner like `TaskRegistry`.
+
+### BIOS banner
+**For:** telling the user, on a console page, that its core needs system files the BIOS folder lacks (issue 911), one step from the fix.
+**Built from:** a hand-built `Gtk.Box` with `.bios-banner` (warning tint `alpha(@warning_bg_color, 0.18)`, bottom border, padding 8/14 px, `style.css` 596-600) prepended to the page: `dialog-warning-symbolic` with `.warning`, a wrapping label naming the files, "Import BIOS" as `.suggested-action`, and a flat close button (`library_pages.py` `_build_bios_banner`, line 338).
+**States:** shown; dismissed for the session (comes back after an import or a core change if files are still missing).
+
+![BIOS banner over a console page](img/desktop/bios-banner.webp)
+
+> **Gap D-03.** The BIOS notice is a custom box styled to look like a banner, while the rule table in `PRODUCT.md` names `Adw.Banner` for "something still true". **Recommended:** use an `Adw.Banner` (title + "Import BIOS" button) per console page, or record in `PRODUCT.md` why a dismiss button and a warning tint need the custom box.
+
+### Toasts
+**For:** something that happened and needs no answer ("Added to favorites", "Scan already running", "Cover saved"). **Use when / not when:** never for errors that need a decision (alert dialog) or for ongoing work (banner).
+**Built from:** `Adw.Toast` on the window's `Adw.ToastOverlay`, through `OpenEmuxWindow._toast(text, timeout=3)` and `add_toast` (`window.py` 2601-2606); 33 `Adw.Toast(` call sites in `src/openemux/ui/`. Default timeout 3 s; longer ones are passed explicitly (6 s for a failed delete, 10 s for recovered save states). Game details has its own `Adw.ToastOverlay` so its toasts show over the dialog. While an AI agent's call runs, toasts are collected and announced once (`add_toast`, issue 1031).
+**States:** with or without a button (Undo on bulk metadata and save-history restores).
+
+![A toast at the bottom of the window](img/desktop/toast.webp)
+
+### Tip bar and key hints
+**For:** a quiet rotating tip on the left, and the input hints for the current context on the right (keyboard names or the gamepad's letters). **Use when / not when:** not for anything that needs acting on (banners own that).
+**Built from:** `Gtk.CenterBox` with `.tip-bar` (`@headerbar_bg_color`, top border `@headerbar_shade_color`, padding 4/12 px, min-height 30 px, `style.css` 358-363), the last bottom bar of the content toolbar (`window.py` `_build_tip_bar`, line 1898). Start: a 💡 label (`TIP_ICON`, `src/openemux/core/tips.py` line 18) with `.caption .tip-bar-icon`, then the tip with `.caption .dim-label`, ellipsized. End: up to 8 hint slots (`MAX_INPUT_HINTS`) of a key label with `.caption .hint-key` (keycap: `alpha(@window_fg_color, 0.08)` fill, 1 px border, radius 5 px) and a `.caption .dim-label` text, a vertical separator, and the flat "Log" toggle with an error-count `.log-badge`. Hints come from `NavigationController.refresh_hints` (`navigation.py` line 1115) per context: grid, sidebar, dialog/popover, grid selection.
+**States:**
+- Mouse: hints hidden, tip shown.
+- Keyboard: "Enter Open", "Esc Back", "Menu Options", "Ctrl+D Favorite", "Tab Switch pane" on the grid.
+- Gamepad: the pad's own letters (`controller_glyphs`), never ⓐ-style glyphs.
+- Tips off (Settings): the tip side hides, the bar keeps its height.
+
+![Tip bar with keyboard hints while steering by keyboard](img/desktop/tip-bar-keynav.webp)
+
+> **Gap D-05.** The tip marker is an emoji (U+1F4A1) in a label, not a symbolic icon; `PRODUCT.md` "Iconography" asks for symbolic icons for every control and no other icon set. It also ignores the theme's icon color and scale. **Recommended:** a bundled symbolic bulb in `assets/icons/symbolic/` (the code notes Adwaita has none), drawn with `Gtk.Image`.
+
+> **Gap D-06.** The keyboard hints are hard-coded English strings ("Enter", "Esc", "Menu", "Ctrl+D", "Tab", `navigation.py` 1190-1204), not translated and not spelled for macOS, where the accelerators use Command (`platform_accel`). **Recommended:** build the key names from the accelerators (`Gtk.accelerator_get_label`) so they follow the locale and the platform.
+
+### Log panel
+**For:** showing the live log and starting a bug report, for people who are not developers.
+**Built from:** `LogPanel` (`src/openemux/ui/log_panel.py`, line 71): a `Gtk.Revealer` (slide up) above the tip bar, height `PANEL_HEIGHT` 280 px, with `.log-panel` (header-bar colors, top border, padding 10/14/12 px). Inside: a `.heading` title, a `.caption .log-live` "live" label (`@success_color`), "Report a Bug…" as `.suggested-action`, a flat close button, a `.log-notice` box (accent tint 0.12, radius 8 px, 0.9em), and a `Gtk.TextView` `.log-view` (0.85em) in a `.log-scroll` (radius 8 px, 1 px border).
+**States:** hidden / revealed (the tip bar's Log toggle, persisted as `show_log_panel`); error badge on the toggle (`.log-badge`, `@error_bg_color`, radius 9 px, 0.8em bold).
+
+![Log panel open](img/desktop/log-panel.webp)
+
+### Selection bar
+**For:** actions on several selected games at once. **Use when / not when:** only while a selection exists; it belongs to the page's selection, not to the window, so it is not in the header.
+**Built from:** a `Gtk.Revealer` bottom bar holding a `.toolbar` box (spacing 12, margins 6/12): a `.heading` count ("{count} selected"), "Select all", "Sync covers", "Edit" (bulk metadata), "Share" (`.raised`, `Adw.ButtonContent`), "Delete" (`.destructive-action`) and a flat `window-close-symbolic` "Clear selection" (`window.py` `_build_selection_bar`, line 1785).
+**States:** revealed while at least one game is selected; the count ellipsizes first in a narrow window.
+
+![Rubber-band selection with the selection bar](img/desktop/selection.webp)
+
+---
+
+## Library
+
+### View modes
+**For:** three ways to lay out the same games. **Use when / not when:** a layout is chosen per page or globally from the View mode menu, never a separate page.
+**Built from:** `VIEW_MODES = ("cover", "cartridge", "list")`, default `cartridge` (`src/openemux/core/library_view.py` lines 16-28), labeled "Cover Grid", "Cartridge Grid" and "Table". Grids are one `RomGrid(Gtk.GridView)` with `.rom-grid` (no background, `style.css` 87-89; item wrapper padding and margin 0, lines 96-101), `src/openemux/ui/grid.py` line 134. The header icon is `view-grid-symbolic` for both grids and `view-list-symbolic` for the Table (`VIEW_MODE_ICONS`).
+**States:** each page either follows the global layout or carries its own ("Use the global layout" in the menu).
+
+### Card sizes and zoom
+**For:** keeping each card the shape of the art it holds. **Use when / not when:** derive sizes from these functions; never hard-code a card size in a widget.
+**Built from:** `src/openemux/ui/card_layout.py`: base artwork width `FIXED_ITEM_WIDTH` 200 px, height from the console's box aspect (`CONSOLE_COVER_ASPECTS`, for example FC 0.73, SFC 1.41, GBA 1.00, MD 0.70, N64 1.37; default 1.0); pages that mix consoles fit every card in `UNIFORM_SLOT_SIZE` (200 × 175); caption height 44 px, plus 18 px for the console line on mixed pages (`card_size_for`). Gap between cards `GRID_SPACING` 24 px, page margin `GRID_MARGIN` 28 px; Table rows `LIST_ROW_SPACING` 4 px, `LIST_MARGIN` 12 px, thumbnail 64 px high and at most 96 px wide, min row width 320 px (`library_view.py` 36-41). Zoom levels `ZOOM_LEVELS = (0.5, 0.75, 1.0, 1.25, 1.5, 2.0)`, default 1.0; spacing never scales under 8 px (`MIN_SCALED_SPACING`). A theme's `grid_gap` and `card_scale` are read by the widgets (`theme_css.layout_metrics`).
+**States:** zoom changed by the -/+ stepper in the View mode menu (`.zoom-controls`, padding 4/8 px, min-width 180 px), Ctrl +/-/0, Ctrl + wheel, and pinch.
+
+### ROM card
+**For:** one game in a grid: its art, title and the state badges. **Use when / not when:** every list of games on the desktop uses this card (grids and Table rows are the same `RomItem`); do not build a second game tile.
+**Built from:** `RomItem(Gtk.Box)` with `.rom-card` (radius 10 px, padding 8 px, `style.css` 5-8), `src/openemux/ui/rom_card.py` line 323. Children: a `Gtk.Overlay` `.rom-art` with the cover (`.rom-cover`: radius 8 px, shadow `0 4px 12px rgba(0,0,0,0.35)`), a `.rom-cover-backdrop` behind covers kept at their own proportions, the overlays below, and a caption: `.rom-title` (0.85rem, weight 500, `@window_fg_color`) and on mixed pages `.caption .dim-label .rom-console` (italic).
+**States:**
+- Default: art, title; the favorite star shown only on a favorite.
+- Hover: `.rom-card-hover` (accent tint 0.12 and a 3 px lift, `style.css` 26-29; the lift and tint animate 0.15 s only under `.animated`), the play overlay, the star and the "⋯" button appear.
+- Focus (keyboard / gamepad): the same overlays (`set_focus_visual`), and `.keynav-active gridview > child:focus-within .rom-card` draws a 2 px accent outline at -2 px with the 0.12 tint (`style.css` 121-125).
+- Selected: `.rom-card-selected` (accent tint 0.30 plus a 2 px accent outline, `style.css` 219-223).
+- Loading (starting a game): the play icon becomes a `Gtk.Spinner` (36 px × zoom) and the art drops to opacity 0.55 (`set_launching`, issue 904).
+- No artwork: `.rom-cover-placeholder` (diagonal gradient from `@card_bg_color` to accent 0.15, 1 px border, radius 8 px) with a 0.4-opacity `applications-games-symbolic` and a flat `.artwork-search-button` (0.85em), plus the `.artwork-missing-badge`.
+- Patch without its base ROM: `.patch-base-missing` dims art and title to 0.45 (issue 1169).
+- Screen readers: the card's accessible label is the title and its description lists console, favorite, missing art, resume, play status, play time and achievements (`_sync_accessible_description`, issue 915).
+
+![Cover Grid with one card hovered](img/desktop/cover-grid-hover.webp)
+
+### Cover overlays and badges
+**For:** the state of a game read at a glance on its art. These sit on pictures, so they keep their own black and white and never follow the theme (`style.css` 173-176, issue 1060).
+**Built from:** children of the card's overlay, `rom_card.py` 461-640, styles in `style.css`:
+| Element | Position | Widget and class | Look |
+|---|---|---|---|
+| Play overlay | whole art | `Gtk.Box` `.play-overlay` + `media-playback-start-symbolic` 40 px × zoom `.play-icon` | `alpha(black, 0.55)` layer, radius 8 px, white icon at 0.95. Over a cartridge (`.play-overlay.cartridge`) no layer, only the icon with an icon shadow |
+| Favorite star | top left | `Gtk.Button` `starred-symbolic` `.rom-menu-button .circular .favorite-badge` | white on `alpha(black, 0.55)`; lit `#f6c90e` with `.favorite-on` or on hover |
+| More options | top right, hover/focus | `Gtk.Button` `view-more-symbolic` `.rom-menu-button .circular` | white on `alpha(black, 0.55)`, 0.75 on hover, min 24 × 24 px |
+| Missing artwork | bottom right | `Gtk.Image` `image-missing-symbolic` `.artwork-missing-badge` | `@warning_color` on `alpha(@window_bg_color, 0.85)` disc |
+| Resume | bottom left | `Gtk.Image` `media-playback-start-symbolic` `.resume-badge` | accent disc at 0.9 (issue 910) |
+| Play status | bottom left, beside resume | `Gtk.Image` `.status-badge .status-<status>` | playing: accent; beaten/completed/mastered: `@success_color` 0.9; dropped: muted (issue 1171) |
+| Achievements | top right, hidden on hover | `.achievements-pill` (trophy + count), `.achievements-bar` progress at the bottom | white on `alpha(black, 0.72)`, 0.8em bold; `.mastered` in the accent; 4 px bar (issue 1026) |
+Every badge has a tooltip and an accessible label (`update_property`, issue 915).
+
+![Cards with favorite, resume, status, achievements and missing-artwork badges](img/desktop/card-badges.webp)
+
+> **Gap D-07.** Hovering or focusing a card shows a large play icon over the art, but a plain click (including on that icon) opens Game details by default, and Play is inside the dialog (issues 1040, 1072; `RomItem.on_click`). The overlay promises the opposite of what the click does. **Recommended:** while clicks open details, show a details affordance (or no glyph) on hover, and keep the play glyph for the "click plays" setting.
+
+> **Gap D-08.** `starred-symbolic` means three different things: the favorite star, the "Play from" submenu (`rom_context.py` line 383) and the "Personal" tab of Game details (`game_details.py` line 73). **Recommended:** keep the star for favorites only; pick distinct symbolic icons for starting points and for the Personal tab.
+
+### Cartridge Grid
+**For:** the default layout: each game drawn as its console's cartridge with the game's label on it.
+**Built from:** the same `RomItem`; the art is a composite of the console's frame (`src/openemux/ui/assets/images/cartridges/`, one SVG per console in twelve colors plus default, `card_layout.cartridge_frame_for`) and the label, rendered at the display's scale (`cartridge_render_scale`). `.rom-cartridge` removes the cover's box-shadow and radius because the silhouette is the frame's alpha; the shadow is baked into the composite (`style.css` 132-141, issues 725 and 903). The shell color comes from the game's "Cartridge color" (context menu or the cartridge color dialog).
+**States:** as the ROM card; the play overlay has no dark layer here (`.play-overlay.cartridge`).
+
+![Cartridge Grid on a SNES page](img/desktop/cartridge-grid.webp)
+
+### Table
+**For:** a dense list with sortable, resizable metadata columns. **Use when / not when:** the layout for large libraries and metadata work; not a separate widget from the grid.
+**Built from:** the same `RomGrid` and `RomItem` in compact mode: `.rom-row` (padding 6/10 px, radius 8 px, no lift on hover, title 0.95rem, `style.css` 34-45), every other row `.rom-row-alt` (`@row_alt_bg_color`, defined as `alpha(@view_fg_color, 0.04)`, issue 1059), metadata cells `.dim-label .rom-column`. A pinned header row above the scroller (`library_pages.make_page`, line 243): `.table-header-row` (padding 6 px) with the master `Gtk.CheckButton` (tri-state), a "Select all" caption over the art column, `.table-columns` with one bold `button.table-header` per column (min-height 24 px, no side padding) and `.table-resize-handle` edges (6 px, accent border on hover). The columns are chosen in the View mode menu ("Columns"). On a row the star and menu buttons are flat in the row's text color (`style.css` 451-466).
+**States:** hover (`.rom-card-hover` tint, no lift); selected (`.rom-card-selected`); a per-row check button ("Select this ROM").
+
+![Table view with striped rows, columns and the header](img/desktop/table-view.webp)
+
+### Grouped pages
+**For:** All, Favorites, Recently played and playlists, which mix consoles: games grouped under one heading per console.
+**Built from:** `library_pages.LibraryPages._build_grouped` and `_group_header` (line 748): a row with `.console-group-header` (margin-bottom 2 px, `style.css` 75-81), the console icon, the name as `.heading` (forced to weight 700) and the count as `.dim-label .caption` ("9 games"), margins `GRID_MARGIN` or `LIST_MARGIN`, top 12 px. The count follows the search. `src/openemux/ui/grid_group.py` holds the sections.
+**States:** count updated by search; empty groups hidden.
+
+![All page grouped by console](img/desktop/all-grouped.webp)
+
+### Selection
+**For:** acting on many games. **Use when / not when:** selection never launches a game.
+**Built from:** `GridSelection` and `BandLayer` (`src/openemux/ui/grid_selection.py`): a rubber band drawn on a layer over the whole page, in the theme's accent (`band_colors`: fill alpha 0.18, edge 0.75; libadwaita blue `(53, 132, 228)` when no accent is known); Ctrl-click toggles, Shift-click ranges, Ctrl+A / Ctrl+Shift+A, a drag under 8 px (`CLICK_SLOP_PX`) is a click. Gamepad selection mode (hold confirm) toasts on entry and changes the hints (`window.enter_selection_mode`). Selected cards get `.rom-card-selected`; the selection bar appears.
+**States:** none / some / all (the Table's master check shows the indeterminate state).
+
+### Capture pages
+**For:** the "Save States" and "Screenshots" sidebar entries: a grid of thumbnails grouped by game, newest game first (issue 1133).
+**Built from:** `src/openemux/ui/captures.py`; a click on a thumbnail opens its menu and never starts a game. Empty: `Adw.StatusPage` with the kind's icon; a search with no match: `Adw.StatusPage` `system-search-symbolic` (lines 341-342).
+
+---
+
+## Menus
+
+### Context menus
+**For:** the actions on one game, a selection, a console row, a playlist row or the sidebar's empty area. **Use when / not when:** every right-click, Menu key and gamepad context menu uses these helpers; a menu of app-level choices uses a `Gio.Menu` instead (see the gap).
+**Built from:** `build_context_popover(entries)` in `src/openemux/ui/context_menu.py`: a `Gtk.Popover` subclass with `.menu`, no arrow, holding a `.context-menu-box` (padding 6 px) of flat buttons `.context-menu-item` (padding 6/10 px, min-height 22 px, radius 6 px, icon 16 px at opacity 0.75, `style.css` 418-434). The rows are hand-built because GTK 4 hides icons on menu-model items. Entries are a leaf `(label, action, icon)`, a leaf with a 14 px color swatch (cartridge colors), `SEPARATOR`, or a `Submenu` that opens a nested popover on hover or focus. One context menu may be open at a time (`present_context_popover`). The ROM menu's entries: `rom_context.card_menu_entries` (Game details…, favorite, Play from, Load state, Start fresh, Play together, Core, Shader, Cartridge color, Status, playlists, Share, Steam, Show in file manager, Rename…, Delete ROM…).
+**States:** insensitive row (`action=None`, for example an empty save slot); radio-like rows marked by an icon on the chosen entry only; submenu open.
+
+![ROM context menu with the Cartridge color submenu open](img/desktop/context-menu.webp)
+
+### View-mode, import and smart-playlist menus
+**For:** the header's layout menu (scope heading, "Use the global layout", the three modes as radios, "Sort by" submenu, "Columns" in the Table, "Missing artwork" / "Has achievements" filters, "Look Up Game Info", the zoom stepper), the Import button's arrow menu, and the sidebar footer's "New smart playlist…".
+**Built from:** `Gio.Menu` models in `Gtk.MenuButton` / `Adw.SplitButton` (`window.py` `_populate_view_mode_menu`, line 1362), with two custom children registered into the popover (`zoom`, `table-columns`). The smart playlist entry is a bare `Gtk.Popover` holding one flat button (`console_sidebar.py` 151-158).
+**States:** stateful actions draw radios and checks (`view-mode`, `sort-order`, `layout-follow-global`).
+
+![View mode menu open](img/desktop/view-mode-menu.webp)
+
+> **Gap D-11.** Three menu builds coexist: icon rows hand-built in `context_menu.py`, icon-less `Gio.Menu` popovers in the header and primary menu, and a lone `Gtk.Popover` with one button for "New smart playlist…". The same kind of choice (for example "Sort by" versus a context submenu) looks different by where it opens. **Recommended:** document when each is used (model menus for app and view choices, icon menus for object actions) and make the smart-playlist entry a `Gio.Menu` item like the Import button's.
+
+---
+
+## Game details
+
+### Game details dialog
+**For:** the game's hub: everything about one game and every per-game setting (issues 913, 1040, 1082). A click on a game, Alt+Return and the gamepad's X open it on Summary; other ways in open it on their tab.
+**Built from:** `GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog)`, `src/openemux/ui/game_details.py` line 90: content 800 × 760, floor 360 × 400. `Adw.NavigationView` → `Adw.NavigationPage` → `Adw.ToolbarView` with `.game-details-view` (what a theme's `details_bg` paints) → `Adw.HeaderBar` with an `Adw.ViewSwitcher` (policy WIDE) over an `Adw.ViewStack`. Tabs (`TABS`, line 68): Summary (`view-reveal-symbolic`), Game Info (`document-edit-symbolic`), Artwork (`image-x-generic-symbolic`), File (`folder-symbolic`), Personal (`starred-symbolic`). Bottom bars: an `Adw.ViewSwitcherBar` and the save bar (`Gtk.ActionBar` `.game-details-save-bar`: "Unsaved changes" dim label, Revert, Save as `.suggested-action`). Its own `Adw.ToastOverlay`. A file drop anywhere is refused except on the Artwork previews.
+- Summary (`_build_summary_page`, line 411): `Adw.Clamp` max 600 px, body spacing 18 with margins 18/24. Hero: `BoxArt` (the cover as a 3D box) or a 120 × 160 `image-x-generic-symbolic` 48 px placeholder; facts: `.title-2` title, `.dim-label` release, credits, `RatingStars` (`.rating-stars`, `@warning_color`, 1.2em, clickable), `.caption` status, `.caption .dim-label` played time; buttons: Play (`.suggested-action .pill`) and Favorite (`.pill`, `Adw.ButtonContent` with the star). Then `Adw.PreferencesGroup`s: starting points, save states (rows with a 64 px thumbnail, flat Load and "⋯"), save history, screenshots (strip of 3, "See All" pushes a page), achievements (`AchievementsSection`, "See All" pushes a page), settings (Cheats row, Core and Shader `Adw.ComboRow`s with a flat reset), playlists (`Adw.SwitchRow` per playlist).
+- Game Info, File, Personal: `Adw.PreferencesPage`s of `Adw.EntryRow`, `Adw.ComboRow` and an `Adw.ExpanderRow` for ROM hacks (`game_details_form.py`).
+- Artwork: `Adw.PreferencesPage` with the cover and cartridge groups, a 200 px cartridge preview, a Steam group, drop previews (`game_details_artwork.py`).
+**States:**
+- Narrow (`max-width: 720sp`, measured against the real tab width): the switcher moves to the bottom bar and the header shows an `Adw.WindowTitle`.
+- Dirty: the save bar is revealed; leaving asks with an `Adw.AlertDialog` ("Discard changes?").
+- Drop over an artwork preview: `.artwork-drop-hover` (2 px dashed `@accent_color`, accent tint 0.15, radius 8 px).
+- Empty sections: a plain `Adw.ActionRow` saying so (no save states, no screenshots with the hotkey to take one).
+
+![Game details, Summary tab](img/desktop/details-summary.webp)
+![Game details, Artwork tab](img/desktop/details-artwork.webp)
+
+> **Gap D-09.** Two star colors: the favorite star is the fixed gold `#f6c90e` (`style.css` 199, 214, 465, `.favorites-sidebar-icon`), the rating stars are `@warning_color` (`style.css` 716-719), and they sit side by side in the Summary hero. **Recommended:** one star color for both, recorded as a token in `foundations.md`.
+
+---
+
+## Dialogs
+
+All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the only other `Gtk.Window`s are the first boot window and the shortcuts window.
+
+### Alert dialogs
+**For:** a decision, or an action that destroys something: delete ROMs, discard changes, which console a file belongs to, rename, new playlist, theme delete. **Use when / not when:** never for news that needs no answer (toast).
+**Built from:** `Adw.AlertDialog` (37 call sites): heading, body, `add_response`; the destructive answer gets `Adw.ResponseAppearance.DESTRUCTIVE` (13 sites), a confirming one `SUGGESTED` (23 sites); default and close response "cancel" (`window.py` `_confirm_delete_roms`, line 4130). Some carry an extra child (a name entry, a base choice in "New Theme…").
+**States:** default response focused; destructive in red.
+
+![Delete ROM confirmation](img/desktop/alert-delete.webp)
+
+### Import flow
+**For:** getting ROMs into the library from the Import button, a drop or the empty library.
+**Built from:** `src/openemux/ui/import_flow.py`: a `Gtk.FileDialog` picker; `Adw.AlertDialog`s for "which console" (one response per console, labeled with its id and display name) and for extensions several consoles claim; the run is a progress-banner task; then rescan and artwork fetch. Drop targets: the content stack and the sidebar (`install_drop_target`), with `.rom-drop-active` and the banner's drop hint while a drag hovers.
+**States:** drag over (dashed accent outline); running (banner with Cancel); done (toast).
+
+![Dragging ROM files over the library](img/desktop/drop-import.webp)
+
+### Artwork dialogs
+**For:** "Pick another match…" (search results by name and hash, one click to pick) and "Adjust…" (crop, flip, rotate, reset) from the Artwork tab; "Steam artwork…" (SteamGridDB images per Steam slot).
+**Built from:** `ArtworkMatchDialog` 820 × 620 and `ArtworkAdjustDialog` 780 × 620 (`src/openemux/ui/artwork_dialogs.py` lines 691, 719): results in a `Gtk.FlowBox`, the picked one stamped with `.artwork-check` (accent disc, padding 12 px, shadow). `SteamArtworkDialog` 760 × 640 (`steam_artwork_dialog.py`): strips of toggle images, the chosen one `.steam-art-choice:checked` (accent 0.25 fill, 3 px inset accent ring); no API key: `Adw.StatusPage` `image-x-generic-symbolic`.
+**States:** loading, results, picked, no results.
+
+### Share Nearby
+**For:** sending games to another device on the network, and receiving them (issue 589).
+**Built from:** `ShareDialog` 480 × 640 (`src/openemux/ui/share_dialog.py`) with an `Adw.NavigationView`: device list, then waiting, progress and result pages that replace it. Status pages: ready to receive (share icon), unavailable (`dialog-error-symbolic`), no devices (`network-wireless-no-route-symbolic`). `IncomingOfferDialog` 480 × 720 (`share_offer.py`): sender, games, size, the verification code `.share-code` (monospace, tabular figures, letter-spacing 0.1em) and the QR `.share-qr` (white, padding 8 px, radius 6 px); focus starts on Decline.
+
+![Share Nearby, device list](img/desktop/share.webp)
+
+### Play together (netplay)
+**For:** hosting or joining a netplay game (issue 1075).
+**Built from:** `HostDialog` and `JoinDialog`, both `DIALOG_WIDTH` 400 (`src/openemux/ui/netplay_dialogs.py`): `Adw.PreferencesGroup` of `Adw.ActionRow` (address, code) or `Adw.EntryRow` (join). The one-time code row is `row.netplay-code` (subtitle monospace 1.5em bold, letter-spacing 0.15em); a failed check is a `.netplay-notice` box (warning tint 0.2, radius 8 px).
+
+### Cheats
+**For:** a game's cheats: list, editor, import/export, and "Find codes…" from libretro's database (issues 1042, 1214).
+**Built from:** `CheatsDialog` 480 × 560 with an `Adw.NavigationView`, an `Adw.Banner` while hardcore mode is on, a `.boxed-list` of `.cheat-row`s (codes in monospace); `CheatEditDialog` 420 wide; `CheatCodesPage` and `GamePickerPage` (`Adw.NavigationPage`, `cheat_codes.py`). Empty: `Adw.StatusPage` `applications-games-symbolic` with three pill buttons (Add, Import, Find codes).
+
+### Setup import and portable import
+**For:** bringing over an old RetroArch or ES-DE setup (issue 1173), and copying the profile into a portable folder (issue 768).
+**Built from:** `SetupImportDialog` 520 × 620 (`setup_import_dialog.py`): `Adw.NavigationView` with three pages (setups found plus "Choose a folder…", a preview that writes nothing, the result with "Undo import"); a working state is an `Adw.StatusPage`. `portable_import_dialog.py` asks, shows progress and errors.
+
+### Bulk metadata
+**For:** editing metadata of many games at once (issue 1029).
+**Built from:** `BulkMetadataDialog` 920 × 720 (`bulk_metadata_dialog.py`): the form beside a `.boxed-list` preview of each game; shared values show as themselves, differing ones as "Multiple values"; ScreenScraper lookup and a file-name pattern fill fields; Apply asks first and the toast offers Undo. Narrow below 720sp.
+
+### Cartridge color
+**For:** any shell color for one game, beyond the named ones (issue 983).
+**Built from:** `CartridgeColorDialog` 600 wide (`cartridge_color_dialog.py`), narrow below 500sp: the game's cartridge preview beside `ColorPicker` (`color_picker.py`: a drawn saturation/brightness plane, a `.hue-slider` whose trough is the hue gradient, a hex entry), saved colors as `.color-swatch` buttons (28 px), `.palette-add` (dashed) and `PaletteArea` palettes (`.palette-dots`). The same picker is used by the theme editor.
+
+![Custom cartridge color dialog](img/desktop/cartridge-color.webp)
+
+### Smart playlist editor
+**For:** the rules of a smart playlist (issue 1170).
+**Built from:** `SmartPlaylistDialog` 620 × 640 (`smart_playlists.py`): rule rows with `Gtk.SpinButton`s, an `Adw.SpinRow` limit.
+
+### Report a Bug
+**For:** handing the developer the log and system facts through a pre-filled GitHub issue form.
+**Built from:** an `Adw.Dialog` 560 wide built in `log_panel.py` (line 209): numbered steps (`.report-step`, 26 px accent disc), a facts grid in `.monospace`, "Copy" (`.suggested-action .pill`, `.success` "Copied" label) and "Open the form" (`.pill`, `web-browser-symbolic`).
+
+### About
+**Built from:** `Adw.AboutDialog` (`window.py` `_show_about`): version, website, source and foundation links, MIT license, acknowledgements (OpenEmu, RetroArch, libretro, PokeDaisy) and legal sections.
+
+### Keyboard shortcuts
+**For:** listing every accelerator. `PRODUCT.md`: an action with an accelerator is listed here; gamepad controls are not (the tip bar shows them in context).
+**Built from:** `Gtk.ShortcutsWindow` (modal) with one section and three groups, General, Library, Game (`window.py` `_show_shortcuts`, line 2546), including gestures (Ctrl + wheel, pinch, stretch). Opened by Ctrl+? and the primary menu.
+
+![Keyboard Shortcuts window](img/desktop/shortcuts.webp)
+
+> **Gap D-12.** The shortcuts window misses accelerators the window registers: Ctrl+R (rescan), Ctrl+? (this window), Ctrl+= and the keypad zoom keys (`_install_actions`, `window.py` 2111-2142), which breaks the rule that every accelerator is listed. It is also built on `Gtk.ShortcutsWindow`, deprecated since GTK 4.18 in favor of `Adw.ShortcutsDialog` (libadwaita 1.8). **Recommended:** generate the list from the action table so it cannot drift, and move to `Adw.ShortcutsDialog` where the runtime has it.
+
+> **Gap D-13.** There is no dialog size scale: content widths are 400, 420, 480, 520, 560, 600, 620, 760, 780, 800, 820, 900, 920 and 1100 px, and dialog breakpoints are 500, 720 and 760sp (`game_details.py`, `bulk_metadata_dialog.py`, `cartridge_color_dialog.py`, `theme_editor.py`). **Recommended:** a short set of dialog sizes (small alert-like, medium form, large two-pane) in `foundations.md`, and one narrow breakpoint for two-pane dialogs.
+
+---
+
+## Settings
+
+### Preferences dialog
+**For:** every setting, in one place. **Use when / not when:** per-game settings go in Game details, not here.
+**Built from:** `OpenEmuxPreferences(Adw.PreferencesDialog)`, `src/openemux/ui/preferences.py` line 147. Pages (`PAGES`, line 106), built lazily on first show and then in the background one per idle turn so search finds their rows (issue 1047):
+| Page | Icon | Groups (en) |
+|---|---|---|
+| Library | `folder-symbolic` | ROMs Folder, Games (layout rows), Console Order, Artwork Providers, Game info, Share Nearby, Maintenance |
+| BIOS | `media-floppy-symbolic` | per-console BIOS files and import |
+| Input | `input-gaming-symbolic` | Controller, Controller drawing, Game Controls, System Hotkeys, Stick and Feedback, Turbo |
+| Video | `applications-graphics-symbolic` | Game Window, In-Game Bar, Per Console (subpages: Shaders per Console, Bezels) |
+| Cores | `application-x-executable-symbolic` | Cores per Console, Advanced (core options), Core downloads |
+| System | `applications-system-symbolic` | Language, Interface (theme, wallpaper, background picture), Big Picture, Getting started, Saves, Initial Setup, Portable |
+| Accounts | `system-users-symbolic` | ScreenScraper Account, RetroAchievements, SteamGridDB |
+| AI Agents | `utilities-terminal-symbolic` | setup commands in `.card .agent-setup-text` labels |
+`PLACES` (line 122) maps named destinations (artwork, game_info, screenscraper, achievements, hardcore) to a page and a row that takes focus.
+**Row types used** (counts across `src/openemux/ui/`, Big Picture excluded): `Adw.ActionRow` 85, `Adw.ComboRow` 30, `Adw.SwitchRow` 26, `Adw.EntryRow` 13, `Adw.ExpanderRow` 8, `Adw.PasswordEntryRow` 5, `Adw.SpinRow` (Input, Big Picture text size, smart playlists), one `Adw.PreferencesRow` (the theme cards), and `Gtk.Scale` inside rows for "Picture strength", wallpaper transparency and the theme editor. Subpages are pushed with `_build_subpage` (line 2267).
+**Input page specifics:** the controller drawing (`ControllerDrawing`, `.controller-drawing-card` with no padding, targets `button.controller-target` that ring in the accent with a dark and a light line so they read on any console body, `.current` and `.lit` while capturing, `style.css` 285-350); the row being remapped gets `.input-mapping-current` (accent 0.18, radius 8 px).
+**States:** search (built-in); a page shell visible before its build; a group's description under its title.
+
+![Preferences, Library page](img/desktop/prefs-library.webp)
+![Preferences, Input page with the controller drawing](img/desktop/prefs-input.webp)
+
+### Adding a setting
+The order from `PRODUCT.md`: a row in an existing group before a new group, a new group before a new page. In practice:
+1. Pick the page's builder (`_build_<page>_page`) and the group it belongs to.
+2. Use the stock row for the value's type: `Adw.SwitchRow` (on/off), `Adw.ComboRow` (a choice), `Adw.SpinRow` (a number), `Adw.EntryRow` / `Adw.PasswordEntryRow` (text, secrets), `Adw.ActionRow` with a suffix button (an action or a file). Title in sentence case, a subtitle when the effect is not obvious.
+3. Read the initial value from `ConfigManager` and save on `notify::active` / `notify::selected` / `changed`. For a `Adw.ComboRow`, compare with the stored value and return inside the handler; never rebuild the model there (it looped and crashed on GTK 4.22).
+4. Add the strings to every locale in `src/openemux/i18n/locales/`, and a scenario to `tests/regression/TESTBOOK.md`.
+5. If other parts of the app send the user to it, add it to `PLACES`.
+
+> **Gap D-16.** `PRODUCT.md` no longer matches the code: it lists the pages as "ROMs, BIOS, Input, Video/Shaders, System" (there are eight: Library, BIOS, Input, Video, Cores, System, Accounts, AI Agents), and it says "the app sets no explicit accessible names" while `src/openemux/ui/` has 98 `update_property` / `AccessibleProperty` calls (cards, badges, buttons, issue 915). `preferences.py` also still says "building all seven up front". **Recommended:** update `PRODUCT.md` (and the comment) to the current pages and accessibility baseline.
+
+---
+
+## Themes
+
+### Theme picker
+**For:** choosing System, Light, Dark, a ready-made theme or one of the user's own, and managing the user's themes (issues 1011, 1012).
+**Built from:** `ThemePicker` (`src/openemux/ui/theme_picker.py` line 94), first rows of Settings > System > Interface: an `Adw.ComboRow` "Theme" with a flat Edit button and a flat menu (Duplicate, Rename, Export…, Delete) only on a user theme; under "System", two `Adw.ComboRow`s "Light theme" and "Dark theme", each listing themes of that base only; a `Adw.PreferencesRow` "Themes" holding `Gtk.FlowBox`es of cards (ready-made, then "Mine"); "New Theme…" and "Import Theme…" `Adw.ActionRow`s. Name and base for a new theme, rename and delete are `Adw.AlertDialog`s. `src/openemux/ui/theming.py` is the only module that sets the color scheme and paints a theme; a theme change cross-fades (`theme_crossfade.py`, `.theme-fade-host`).
+**States:** the card in use gets `.ready-theme-current` (2 px accent outline at -2 px) on `.ready-theme-card` (flat button, padding 6 px, radius 12 px).
+
+![Settings, Interface group with theme cards](img/desktop/theme-picker.webp)
+
+### Theme card and preview
+**For:** a miniature of the app in a theme's colors and shapes.
+**Built from:** `ThemePreview` and `ThemeCard(Gtk.DrawingArea)` (`src/openemux/ui/theme_preview.py`, line 400): drawn with cairo, not real widgets, because libadwaita's named colors are global (header, sidebar with a selected console, three cards, the details pane with Play; grid or Table layout). Preview height 300 px (170 narrow), miniature scale 0.4 of a 1100 px reference; card image 320 px (`theme_picker.CARD_IMAGE`).
+
+### Wallpaper rows
+**For:** the user's own picture behind the theme on screen, and how much of the library color lies over it (issue 1235).
+**Built from:** `WallpaperRows` (`src/openemux/ui/wallpaper_rows.py` line 45): a "Wallpaper" row with a thumbnail, "Choose…" and a reset button; a "Transparency" row (only once a picture is set) with a `Gtk.Scale` 0-90 % applied 250 ms after it rests (`TRANSPARENCY_DELAY_MS`), with a readability warning. Followed by the "Background picture" `Adw.SwitchRow` and "Picture strength" scale.
+
+### Theme editor
+**For:** creating and editing a theme: sections, one row per setting with reset-to-base, "Reset All", contrast warnings, a live preview, and a switch that paints the whole app with the draft.
+**Built from:** `ThemeEditorDialog(Adw.Dialog)` 1100 × 740 (`src/openemux/ui/theme_editor.py` line 551): section list, controls and preview side by side; below `max-width: 760sp` the preview moves above the controls and the section list becomes a "Section" row. Controls: `ColorPicker` for colors, `Gtk.Scale` (160 px, `SCALE_WIDTH`) or `Gtk.SpinButton` for numbers, choices, a font row, image rows (staged copies, never the user's file), "Start from a Palette" (`PaletteArea`). Save as `.suggested-action`; Cancel restores what was on screen. Contrast is checked against WCAG AA (4.5:1 text, 3:1 `icon_color`).
+**States:** dirty; contrast warning on a pair; whole-app preview on.
+
+![Theme editor](img/desktop/theme-editor.webp)
+
+### What a user theme may and may not change
+The contract is `docs/THEME_FORMAT.md`; the CSS is generated by `src/openemux/ui/theme_css.py`, only for the keys the theme changed, so an unchanged theme paints exactly like its base. The key list and defaults are tokens: see [foundations.md](foundations.md).
+- **May change:** Adwaita's named colors through `NAMED_COLORS` (window, sidebar, header bar, view, card, popover/dialog, text, accent, accent button, borders); app areas through `APP_RULES` (`.library-area`, `.game-details-view`, secondary text, sidebar selection) and `row_alt_bg_color`; corner radius (cards at the value, buttons/entries/rows at half, covers at value − 4, pills and circular buttons excluded), border width, shadow color and strength (cards and covers), icon size and color (header bar, Table header, sidebar icons), font family and scale (`window`), density (boxed-list rows 50 px, sidebar rows 36 px, `.rom-card` and `.rom-row` padding, header bar 47 px, all × factor), grid gap, card scale, sidebar width, and library/sidebar background pictures with fit, dim and blur.
+- **May not change:** the cover overlays and badges (black, white and the favorite gold stay fixed so they read on any art, issue 1060); the QR code's white; the hue slider; the play overlay; Big Picture's sizes (it reads only `console_list_bg` among the Big-Picture-only keys); layout, breakpoints, which widgets exist, or any CSS outside the generated rules. A theme file carries values only, never CSS.
+
+> **Gap D-15.** The editor's base value for `corner_radius` is 12 (`THEME_FORMAT.md`), but without a theme the app draws `.rom-card` at 10 px and `.rom-cover` at 8 px (`style.css` 6, 128). Touching the slider and putting it back on "12" therefore changes the cards, and the preview's "base" look is not the real one. **Recommended:** make the default radius in `custom_themes.THEME_KEYS` match `style.css` (or the reverse), per [foundations.md](foundations.md).
+
+---
+
+## Onboarding
+
+### First boot window
+**For:** the progress screen while the first start creates folders and downloads cores.
+**Built from:** `FirstBootWindow(Adw.ApplicationWindow)` 640 × 480 (`src/openemux/ui/first_boot_window.py`): an `Adw.ToolbarView` with an untitled header bar and an `Adw.StatusPage` (`system-software-install-symbolic`, title from `bootstrap.title`) holding a 420 px box: a `.dim-label` subtitle, a `Gtk.ProgressBar` with percentage text, a `.caption .dim-label` status line. `bp-*` classes only matter when the app opens in Big Picture.
+**States:** running; closing while running asks first (`_on_close_request`); finished.
+
+![First boot window](img/desktop/first-boot.webp)
+
+### Welcome tour
+**For:** a slide tour on the first launch, re-openable from the primary menu and Settings > System.
+**Built from:** `WelcomeAssistant(Adw.Dialog)` 900 × 640 (`src/openemux/ui/welcome.py`): a topic sidebar (`Gtk.ListBox` `.navigation-sidebar`, one row per slide with its icon) beside an `Adw.Carousel` in an `Adw.Clamp`, with `Adw.CarouselIndicatorDots`, Back/Next and a "don't show again" toggle. Slides (`SLIDES`): welcome, import, views (cycles four images every 2500 ms with a 400 ms slide), covers, shaders, shortcuts, gamepad; "oldsetup" is inserted after import when an old setup is found. Heading `.title-1`, body `.body`, illustration `.welcome-image` (radius 10 px, shadow `0 6px 18px rgba(0,0,0,0.35)`).
+**States:** a slide without its image renders without it; Left/Right step, Escape closes.
+
+![Welcome tour, first slide](img/desktop/welcome.webp)
+
+---
+
+## Empty states
+
+Rule (`PRODUCT.md`): an `Adw.StatusPage` with an icon, one line saying what is missing, and the action that fixes it. The ones in the desktop layout:
+| Where | Icon | Title (en) / description | Action | File |
+|---|---|---|---|---|
+| Library with no consoles | `folder-download-symbolic` | "Your library is empty" / folder, import, drop | "Choose your ROM folder" (`.suggested-action .pill`), "Import files…" (`.pill`) | `window.py` 3091 |
+| Search with no match | `system-search-symbolic` | no match for the query | "Clear search", "Search everywhere" | `window.py` 1202 |
+| Favorites | `starred-symbolic` | `favorites.empty.*` | none | `library_pages.py` 807 |
+| Recently played | `document-open-recent-symbolic` | `recent.empty.*` | none | `library_pages.py` 813 |
+| All (everything filtered) | `folder-open-symbolic` | "No games here yet" / `empty.all_indexed` | none | `library_pages.py` 819 |
+| Smart playlist with no match | smart playlist icon | `smart.empty.*` | "Edit rules" (`.pill .suggested-action`) | `library_pages.py` 828 |
+| Playlist | playlist icon | `collections.empty.*` | none | `library_pages.py` 840 |
+| Console page | `applications-games-symbolic` | "No games here yet" / the playlist file path | none | `library_pages.py` 845 |
+| Save States / Screenshots | the kind's icon | per kind | none | `captures.py` 341 |
+| Cheats | `applications-games-symbolic` | `cheats.empty.*` | Add (`.pill .suggested-action`), Import, Find codes (`.pill`) | `cheats_dialog.py` 141 |
+| Share: no devices / unavailable | `network-wireless-no-route-symbolic` / `dialog-error-symbolic` | | | `share_dialog.py` 172-179 |
+| Steam artwork without a key | `image-x-generic-symbolic` | `steam.art.no_key.title` | | `steam_artwork_dialog.py` 127 |
+
+![Empty library](img/desktop/empty-library.webp)
+
+> **Gap D-01.** Most library empty states carry no action (Favorites, Recently played, All, playlists, console pages, capture pages), and the console page's description is the playlist file path, which is not "what is missing" in the user's words. `PRODUCT.md` already flags it. **Recommended:** add the action each needs (Import to a console page, "Browse the library" from Favorites) and a sentence instead of the path when a change touches them.
+
+> **Gap D-02.** A console page not loaded yet shows a plain `.dim-label` label "Select {console} to load playlist" (`window.py` 3078-3082), not a status page, in developer wording. **Recommended:** a spinner or nothing while loading, and the console's real empty state once loaded.
+
+---
+
+## Keyboard and gamepad focus
+
+### Focus rings
+**For:** showing where focus is while steering without a mouse.
+**Built from:** `NavigationController._sync_focus_visibility` (`navigation.py` line 575) adds `.keynav-active` to the window for keyboard and gamepad input and removes it for the mouse. Under it: rows, list rows, buttons and sidebar rows get a 2 px `@accent_bg_color` outline at -2 px (`style.css` 572-578); grid cards get the ring on the card, never on the cell (`style.css` 107-125). GTK's own ring on grid and flow-box children is suppressed.
+**States:** mouse (no custom ring), keyboard, gamepad (also drives hints and selection mode).
+
+---
+
+## Writing
+
+> **Gap D-14.** Title Case is still common in labels that new code would write in sentence case: "Cover Grid", "Cartridge Grid", "Look Up Game Info", "More Import Options", "Import ROMs", "Main Menu", "Keyboard Shortcuts", "New Theme…", "Import Theme…", tab "Game Info" (while the Settings group is "Game info"), and group titles "ROMs Folder", "Console Order", "Shaders per Console", "In-Game Bar", "Game Controls", "Stick and Feedback", "Share Nearby" (`src/openemux/i18n/locales/en.py`). "Stopping..." uses three periods where every other string uses "…" (`banner.stopping`). **Recommended:** convert them when a change touches them, as `PRODUCT.md` says, starting with the pairs that disagree ("Game Info" / "Game info").
+
+> **Gap D-10.** Custom font sizes outside the 0.8-0.95em band `PRODUCT.md` allows: `.netplay-code` subtitle 1.5em, `.rating-stars` 1.2em, and `.controller-drawing-caption` an absolute 14px that ignores the user's font scale (`style.css` 293-296, 702-707, 721-723). **Recommended:** `.title-*` classes for the code and the stars, and a relative size (or `.caption`) for the drawing caption.
+
+> **Gap D-17.** Radii in `style.css` span 5, 6, 8, 9, 10, 12, 13, 999 and 9999 px, with two spellings of a pill (`999px` and `9999px` on `button.controller-target.round`). **Recommended:** the radius scale in [foundations.md](foundations.md), and one pill value.
+
+---
+
+## Gaps
+
+| ID | Title |
+|---|---|
+| D-01 | Library empty states without an action; console page shows a file path |
+| D-02 | Unloaded console page is a dim label, not a status page |
+| D-03 | BIOS notice is a custom box, not an `Adw.Banner` |
+| D-04 | Four content banners can show at once, with no precedence |
+| D-05 | Tip bar uses an emoji instead of a symbolic icon |
+| D-06 | Keyboard hint labels are hard-coded English and not macOS-aware |
+| D-07 | Play glyph on hover, but a click opens details |
+| D-08 | `starred-symbolic` means favorite, Play from and Personal |
+| D-09 | Favorite gold and rating `@warning_color`: two star colors |
+| D-10 | Font sizes outside the allowed band, one in absolute px |
+| D-11 | Three ways of building menus |
+| D-12 | Shortcuts window misses registered accelerators and is deprecated |
+| D-13 | No dialog size scale; three dialog breakpoints |
+| D-14 | Title Case and "..." left in labels |
+| D-15 | Theme default corner radius differs from the unthemed app |
+| D-16 | `PRODUCT.md` out of date on pages and accessibility |
+| D-17 | Radius values and two pill spellings |
+| D-18 | Sidebar "⋯" button shown on hover only |
