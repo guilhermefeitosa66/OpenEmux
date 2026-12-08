@@ -530,7 +530,7 @@ class DreamcastTests(unittest.TestCase):
         roms = Path(root) / "roms"
         dc = roms / "DC"
         (dc / "bios" / "dc").mkdir(parents=True)
-        (dc / "Game.gdi").write_text("3\n1 0 4 2352 track01.bin 0\n")
+        (dc / "Game.gdi").write_text("2\n1 0 4 2352 track01.bin 0\n2 756 0 2352 track02.raw 0\n")
         (dc / "track01.bin").write_bytes(b"track")
         (dc / "track02.raw").write_bytes(b"audio")
         (dc / "Game.srm").write_bytes(b"battery")
@@ -547,6 +547,32 @@ class DreamcastTests(unittest.TestCase):
             roms = self._library(tmp_dir)
             self.assertFalse(save_backup.is_battery_save(roms / "DC" / "track01.bin", "DC"))
             self.assertFalse(save_backup.is_battery_save(roms / "DC" / "track02.raw", "DC"))
+
+    def test_a_track_extension_no_sheet_names_is_a_save(self):
+        # Flycast's per-game memory cards are Game.A1.bin beside the game.
+        with TemporaryDirectory() as tmp_dir:
+            roms = self._library(tmp_dir)
+            card = roms / "DC" / "Game.A1.bin"
+            card.write_bytes(b"card")
+            self.assertTrue(save_backup.is_battery_save(card, "DC"))
+            found = save_backup.collect_battery_saves(roms, ["DC"])
+            self.assertIn(card, found["DC"])
+
+    def test_a_backup_cannot_write_bios_files_or_other_bios_folders(self):
+        with TemporaryDirectory() as tmp_dir:
+            roms = self._library(tmp_dir)
+            states = Path(tmp_dir) / "states"
+            for member in (
+                "saves/DC/bios/dc/dc_boot.bin",
+                "saves/DC/bios/other/x.bin",
+                "saves/PS/bios/x/scph5501.bin",
+            ):
+                with self.subTest(member=member):
+                    self.assertIsNone(save_backup._target_for(member, states, roms))
+            self.assertEqual(
+                save_backup._target_for("saves/DC/bios/dc/vmu_save_A2.bin", states, roms),
+                (roms / "DC" / "bios" / "dc" / "vmu_save_A2.bin").resolve(),
+            )
 
     def test_the_memory_cards_and_the_clock_are_saves_and_the_bios_is_not(self):
         with TemporaryDirectory() as tmp_dir:

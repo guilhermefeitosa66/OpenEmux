@@ -80,6 +80,56 @@ class DeleteRomTests(unittest.TestCase):
                 delete_rom(Path(tmp), rom, trash=lambda path: True)
 
 
+class DeletingADiscGameTests(unittest.TestCase):
+    """Issue 1141: a sheet's tracks go with it, the library never shows them alone."""
+
+    def _delete(self, sheet, trash=None):
+        trashed = []
+
+        def fake_trash(path):
+            trashed.append(Path(path).name)
+            return True
+
+        rom = {"name": sheet.stem, "path": str(sheet), "console": "DC"}
+        with mock.patch("openemux.core.rom_actions.cartridge_render.drop_cached"):
+            delete_rom(sheet.parent.parent, rom, trash=trash or fake_trash)
+        return trashed
+
+    def test_a_gdi_takes_its_own_tracks_and_leaves_shared_ones(self):
+        with TemporaryDirectory() as tmp:
+            dc = Path(tmp) / "DC"
+            dc.mkdir()
+            for name in ("track01.bin", "track02.raw", "shared.bin", "Other.A1.bin"):
+                (dc / name).write_bytes(b"x")
+            game = dc / "Game.gdi"
+            game.write_text(
+                "4\n1 0 4 2352 track01.bin 0\n2 756 0 2352 track02.raw 0\n"
+                "3 900 4 2352 shared.bin 0\n4 999 4 2352 gone.bin 0\n"
+            )
+            (dc / "Other.gdi").write_text("1\n1 0 4 2352 shared.bin 0\n")
+            (dc / "notes").mkdir()
+            self.assertEqual(self._delete(game), ["Game.gdi", "track01.bin", "track02.raw"])
+
+    def test_an_m3u_takes_none_of_its_discs(self):
+        with TemporaryDirectory() as tmp:
+            dc = Path(tmp) / "DC"
+            dc.mkdir()
+            (dc / "Game (Disc 1).chd").write_bytes(b"x")
+            game = dc / "Game.m3u"
+            game.write_text("Game (Disc 1).chd\n")
+            self.assertEqual(self._delete(game), ["Game.m3u"])
+
+    def test_a_track_the_trash_refuses_is_logged_not_raised(self):
+        with TemporaryDirectory() as tmp:
+            dc = Path(tmp) / "DC"
+            dc.mkdir()
+            (dc / "track01.bin").write_bytes(b"x")
+            game = dc / "Game.gdi"
+            game.write_text("1\n1 0 4 2352 track01.bin 0\n")
+            with self.assertLogs("openemux.core.rom_actions", "WARNING"):
+                self._delete(game, trash=lambda path: Path(path).suffix == ".gdi")
+
+
 class RenameRomTests(unittest.TestCase):
     def test_renames_file_keeping_extension_and_carries_art_over(self):
         with TemporaryDirectory() as tmp:
@@ -230,9 +280,15 @@ class RenameRomTests(unittest.TestCase):
             roms_dir = Path(tmp) / "roms"
             rom = _rom(roms_dir, console="DC", name="Crazy Taxi", suffix=".gdi")
             rom_dir = Path(rom["path"]).parent
+            Path(rom["path"]).write_text(
+                '2\n1 0 4 2352 "Crazy Taxi.bin" 0\n2 756 0 2352 "Crazy Taxi.raw" 0\n'
+            )
             (rom_dir / "Crazy Taxi.bin").write_bytes(b"track 1")
             (rom_dir / "Crazy Taxi.raw").write_bytes(b"track 2")
             (rom_dir / "Crazy Taxi.srm").write_bytes(b"battery")
+            # Flycast's per-game memory card: no sheet names it, so it is a
+            # save and follows the game.
+            (rom_dir / "Crazy Taxi.A1.bin").write_bytes(b"card")
 
             renamed = rename_rom(roms_dir, rom, "Taxi")
 
@@ -240,6 +296,7 @@ class RenameRomTests(unittest.TestCase):
             self.assertTrue((rom_dir / "Crazy Taxi.bin").exists())
             self.assertTrue((rom_dir / "Crazy Taxi.raw").exists())
             self.assertEqual((rom_dir / "Taxi.srm").read_bytes(), b"battery")
+            self.assertEqual((rom_dir / "Taxi.A1.bin").read_bytes(), b"card")
 
     def test_multi_rom_archive_keeps_its_artwork_and_display_name(self):
         # #134 cause 3: the card is named after the entry inside, which the

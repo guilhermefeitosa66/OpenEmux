@@ -21,7 +21,7 @@ from openemux.core.bios_importer import canonical_bios_names
 from openemux.core.game_metadata import clean_fields
 from openemux.core.save_backup import is_battery_save
 from openemux.core.save_states import list_states
-from openemux.core.disc_sheets import cue_references, m3u_entries
+from openemux.core.disc_sheets import cue_references, folder_listed_files, gdi_references, m3u_entries
 from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art
 from openemux.core.share.protocol import (
     ITEM_KINDS,
@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 HASH_LIMIT = 64 * 1024 * 1024
 HASH_CHUNK = 1024 * 1024
 #: Suffixes that make up a unit rather than a core's save beside it.
-_UNIT_SUFFIXES = (".cue", ".m3u")
+_UNIT_SUFFIXES = (".cue", ".gdi", ".m3u")
 STATE_SLOTS = range(10)
 AUTO_SLOT = "auto"
 
@@ -110,8 +110,10 @@ def _referenced(directory, names, role, parts):
 def collect_unit(rom):
     """The files a ROM is made of, or ``None`` when one is missing.
 
-    A ``.cue`` brings every file it references (role ``bin``); an ``.m3u``
-    brings its discs (role ``disc``) and each disc's own cue references. A
+    A ``.cue`` brings every file it references (role ``bin``), and so does a
+    Dreamcast ``.gdi`` (its main file has the role ``main``, the protocol
+    having no ``gdi`` one); an ``.m3u`` brings its discs (role ``disc``) and
+    each disc's own sheet references. A
     reference that leaves the cue's directory cannot travel without breaking
     the cue, so such a unit is not offered.
     """
@@ -126,14 +128,22 @@ def collect_unit(rom):
         if names is None or not _referenced(directory, names, "bin", parts):
             return None
         return Unit(main, parts)
+    if suffix == ".gdi":
+        parts = [(main, "main")]
+        names = gdi_references(main)
+        if names is None or not _referenced(directory, names, "bin", parts):
+            return None
+        return Unit(main, parts)
     if suffix == ".m3u":
         parts = [(main, "m3u")]
         discs = m3u_entries(main)
         if discs is None or not _referenced(directory, discs, "disc", parts):
             return None
+        readers = {".cue": cue_references, ".gdi": gdi_references}
         for disc in discs:
-            if disc.lower().endswith(".cue"):
-                names = cue_references(directory / disc)
+            reader = readers.get(Path(disc).suffix.lower())
+            if reader is not None:
+                names = reader(directory / disc)
                 if names is None or not _referenced(directory, names, "bin", parts):
                     return None
         return Unit(main, parts)
@@ -146,13 +156,14 @@ def battery_saves(unit, console):
     """The core saves beside the unit's main file: same stem, then a dot."""
     prefix = f"{unit.main.stem}."
     taken = {path for path, _ in unit.parts}
+    listed = folder_listed_files(unit.main.parent)
     saves = []
     for sibling in sorted(unit.main.parent.iterdir()):
         if sibling in taken or not sibling.name.startswith(prefix):
             continue
         if sibling.suffix.lower() in _UNIT_SUFFIXES:
             continue
-        if is_battery_save(sibling, console):
+        if is_battery_save(sibling, console, listed):
             saves.append(sibling)
     return saves
 

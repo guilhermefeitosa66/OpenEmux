@@ -5,6 +5,7 @@ from pathlib import Path
 from openemux.core.disc_sheets import (
     SHEET_EXTENSIONS,
     cue_references,
+    folder_listed_files,
     gdi_references,
     is_sheet,
     m3u_entries,
@@ -45,6 +46,16 @@ class DiscSheetTests(unittest.TestCase):
     def test_a_gdi_name_with_an_apostrophe_is_read(self):
         gdi = self._write("Game.gdi", "1\n1 0 4 2352 Tom's.raw 0\n")
         self.assertEqual(gdi_references(gdi), ["Tom's.raw"])
+
+    def test_a_folder_lists_what_its_sheets_name(self):
+        self._write("Game.gdi", "1\n1 0 4 2352 track01.bin 0\n")
+        self._write("Game.cue", 'FILE "Game.bin" BINARY\n')
+        (self.root / "folder.cue").mkdir()
+        self.assertEqual(
+            folder_listed_files(self.root),
+            {same_file_key(self.root / "track01.bin"), same_file_key(self.root / "Game.bin")},
+        )
+        self.assertEqual(folder_listed_files(self.root / "nowhere"), set())
 
     def test_an_m3u_lists_its_discs_without_comments(self):
         m3u = self._write("Game.m3u", "#EXTM3U\nGame (Disc 1).cue\n\n  Game (Disc 2).cue  \n")

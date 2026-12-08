@@ -109,6 +109,18 @@ class PlanTests(_Base):
         )
         self.assertEqual(len(plan.moves), 8)
 
+    def test_disc_tracks_count_as_games_and_a_memory_card_as_a_save(self):
+        # Issue 1141: a .gdi's tracks are part of its game; Flycast's per-game
+        # card (a .bin no sheet names) is a save.
+        src = self.root / "DC"
+        _touch(src / "Game.gdi", b"2\n1 0 4 2352 track01.bin 0\n2 756 0 2352 track02.raw 0\n")
+        _touch(src / "track01.bin")
+        _touch(src / "track02.raw")
+        _touch(src / "Game.A1.bin")
+        plan = plan_folder_move(self.root, "DC", "DC", "dreamcast")
+        self.assertEqual(plan.counts["games"], 3)
+        self.assertEqual(plan.counts["saves"], 1)
+
     def test_a_merge_finds_duplicates_and_conflicts(self):
         _touch(self.root / "SFC" / "Same.sfc", b"same")
         _touch(self.root / "SFC" / "Clash.sfc", b"mine")

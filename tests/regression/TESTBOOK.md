@@ -4718,7 +4718,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** none.
 - **Steps:**
   1. Look at the console list in the sidebar, and at "Settings" → "Cores".
-- **Expected:** "DC - Sega Dreamcast" is listed with a Dreamcast icon (an off-white console with an
+- **Expected:** "DC — Sega Dreamcast" is listed with a Dreamcast icon (an off-white console with an
   orange swirl on its lid), its games go in the ROM folder `DC/`, and its core is Flycast, which the
   first boot downloads with the other playable cores. Its games are `.chd`, `.gdi`, `.cdi`, `.cue`
   and `.m3u`. OpenEmu has no Dreamcast icon of its own (its `dc_library.png` is its arcade
@@ -4744,12 +4744,20 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   1. Rescan the library and look at the Dreamcast.
   2. "Settings" → "System" → "Export saves", then open the archive.
   3. Rename the game from its right-click menu, then launch it.
+  4. Put a multi-disc game in `DC/` as `Game.m3u` listing two discs, and rescan.
+  5. Share the `.gdi` game with a second OpenEmux ("Share nearby"), then delete it from its
+     right-click menu.
 - **Expected:** The library shows one entry, the `.gdi`; no track is listed. The archive holds no
-  track file. After the rename the tracks keep their names, so the renamed sheet still finds them
-  and the game starts (issue 1141).
+  track file, but a per-game memory card no sheet names (`Game.A1.bin`) is in it as a save. After
+  the rename the tracks keep their names, so the renamed sheet still finds them and the game
+  starts, and `Game.A1.bin` is renamed with the game. The multi-disc game is one entry, the
+  `.m3u`. The receiver gets the sheet and every track, and its game starts. The delete sends the
+  tracks to the trash with the sheet (a track another sheet also lists stays) (issue 1141).
 - **Check:** suite files `tests/test_save_backup.py` (`DreamcastTests`), `tests/test_rom_actions.py`
-  (`test_a_disc_sheets_tracks_stay_put`), `tests/test_systems.py` (`DreamcastTests`). The launch
-  after the rename is for the human.
+  (`test_a_disc_sheets_tracks_stay_put`, `DeletingADiscGameTests`), `tests/test_scanner.py`
+  (`test_an_m3u_is_one_game_and_hides_its_discs`), `tests/test_share_manifest.py`
+  (`test_a_gdi_travels_with_its_tracks`), `tests/test_systems.py` (`DreamcastTests`). The launches
+  are for the human.
 
 ### RT-1606 — A Dreamcast game starts without a BIOS, and uses an imported one
 - **Area:** Dreamcast
@@ -4757,7 +4765,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** a Dreamcast game the user owns; no file in the Dreamcast BIOS folder.
 - **Steps:**
   1. Launch the game.
-  2. "Settings" → "BIOS": import the user's own `dc_boot.bin` for "DC - Sega Dreamcast".
+  2. "Settings" → "BIOS": import the user's own `dc_boot.bin` for "DC — Sega Dreamcast".
   3. Launch the game again.
 - **Expected:** Step 1 boots straight into the game with Flycast's built-in BIOS, with no BIOS
   dialog. The BIOS page lists `dc_boot.bin` as optional; after step 2 it reads present, the file is
@@ -4773,7 +4781,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none.
 - **Steps:**
-  1. "Settings" → "Input", "Console" on "DC - Sega Dreamcast", "Device" on "Keyboard".
+  1. "Settings" → "Input", "Console" on "DC — Sega Dreamcast", "Device" on "Keyboard".
 - **Expected:** "Game Controls" lists the D-pad, A, B, X, Y, L2 and R2 (the two analog triggers),
   Start and Select (kept for the hotkeys), and the four "Analog stick" directions; no L1, R1 or
   right stick. There is no drawing of the controller: the Android app, where the drawings come
