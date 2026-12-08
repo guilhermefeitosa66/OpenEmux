@@ -27512,6 +27512,105 @@ in "Settings" › "Cores".
   and `romnom=sf2.zip`; `tests/test_screenscraper_metadata.py`
   (`test_an_arcade_set_is_asked_for_by_its_file_name`).
 
+### RT-2040 — The Arcade input page names Button 1 to 6 and Coin
+- **Area:** Arcade
+- **Mode:** AUTO-UI
+- **Preconditions:** The app open on the library.
+- **Steps:**
+  1. Open "Settings" ▸ "Input" and choose "Arcade" as the console.
+  2. Switch the console to "Super Nintendo" and back.
+  3. In Big Picture, open "Settings" ▸ "Input" and choose "Arcade".
+- **Expected:** The game controls read "D-Pad Up", "D-Pad Down", "D-Pad Left", "D-Pad Right",
+  "Button 1" to "Button 6", "Start" and "Coin", in that order. The Super Nintendo rows still read
+  "A", "B", "X", "Y", "L1", "R1", "Select". Big Picture's rows read the same as the desktop's.
+- **Check:** screenshot of the Arcade rows; `tests/test_input_actions.py` (`ArcadeControlsTests`),
+  `tests/test_preferences.py` and `tests/test_bigpicture_input.py`
+  (`test_an_arcade_row_is_named_after_the_cabinet`).
+
+### RT-2041 — Coin, Start and the six buttons play an arcade game
+- **Area:** Arcade
+- **Mode:** MANUAL
+- **Preconditions:** FinalBurn Neo installed from "Cores per Console"; a six-button fighter (for
+  example `sf2.zip`) in the Arcade library; a keyboard and a modern pad.
+- **Steps:**
+  1. Start the game. Press "Coin" (Select on the pad, Space on the keyboard), then "Start".
+  2. In a fight, press each of the pad's Y, X, L, B, A and R, then the same six keys on the keyboard.
+- **Expected:** Coin adds a credit and Start begins the game. Y, X and L throw the light, medium and
+  heavy punches; B, A and R the light, medium and heavy kicks (FinalBurn Neo's "Classic" layout).
+  The keyboard reaches all six too.
+- **Check:** human only.
+
+### RT-2042 — A vertical arcade game is shown upright and tall
+- **Area:** Arcade
+- **Mode:** MANUAL
+- **Preconditions:** FinalBurn Neo installed; a vertical shooter (for example `1942.zip`) in the
+  Arcade library.
+- **Steps:**
+  1. Start the game, windowed and then fullscreen.
+- **Expected:** The picture is upright, not on its side, and taller than wide, with bars at the
+  sides; it is never stretched to fill a 4:3 or 16:9 frame.
+- **Check:** human only (the look); `grep -E 'video_allow_rotate|aspect_ratio_index|libretro_log_level' "$(ls -t ~/.openemux/runtime/runtime_arcade_*.cfg | head -1)"`
+  shows `"true"`, `"22"` and `"1"`; `tests/test_retroarch_launcher.py`
+  (`test_an_arcade_game_may_turn_the_picture_and_keeps_its_shape`).
+
+### RT-2043 — An arcade game with a RetroAchievements set shows its badge
+- **Area:** Arcade
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements; an arcade set RetroAchievements has a set for
+  (for example `mslug.zip`) with `neogeo.zip` next to it; FinalBurn Neo installed.
+- **Steps:**
+  1. Open the Arcade library and refresh achievements.
+  2. Start the game with hardcore on.
+- **Expected:** The card shows the achievements badge. The game is recognised by its set name
+  alone: the zip's contents do not matter. In hardcore, RetroArch reports hardcore active and
+  achievements unlock.
+- **Check:** human only for hardcore; `tests/test_cheevos_hash.py` (`ArcadeTests`: the MD5 of the
+  file name without its extension, console 27).
+
+### RT-2044 — A set with a missing parent or BIOS says which files are missing
+- **Area:** Arcade
+- **Mode:** MANUAL
+- **Preconditions:** FinalBurn Neo installed; `mslug.zip` in the Arcade library and no `neogeo.zip`
+  anywhere (not next to it, not in the BIOS folder).
+- **Steps:**
+  1. Start the game. FinalBurn Neo shows its own error screen.
+  2. Quit the game.
+- **Expected:** The toast reads "Metal Slug - Super Vehicle-001 did not start: its ROM set does not
+  match FinalBurn Neo. Missing: neogeo.zip", with "Show log". No play time is added and no save
+  copy is taken. It names files only, never where to get them. A clone whose own zip carries all
+  its parent's files starts and shows no such toast.
+- **Check:** `grep "arcade set did not start: kind=missing" "$DEVBOX_HOME/.devbox/app.log"`;
+  `tests/test_retroarch_log.py` (`ArcadeSetProblemTests`), `tests/test_runtime_manager.py`,
+  `tests/test_game_session.py`
+  (`test_an_arcade_set_finalburn_neo_could_not_run_says_what_is_missing`).
+
+### RT-2045 — A set FinalBurn Neo does not know, or cannot run, says so
+- **Area:** Arcade
+- **Mode:** MANUAL
+- **Preconditions:** FinalBurn Neo installed; a zip FinalBurn Neo has no set for, renamed to
+  `mygame.zip`, in the Arcade library.
+- **Steps:**
+  1. Start `mygame`, wait for FinalBurn Neo's error screen, and quit.
+  2. Do the same with a set whose files are all there but from another emulator's version.
+- **Expected:** Step 1: "mygame did not start: FinalBurn Neo does not know this ROM set." Step 2:
+  "… did not start: some files in its ROM set do not match FinalBurn Neo." A set FinalBurn Neo
+  marks as not working says it does not run yet and that a clone might.
+- **Check:** `grep "arcade set did not start" "$DEVBOX_HOME/.devbox/app.log"`;
+  `tests/test_retroarch_log.py` (`ArcadeSetProblemTests`), `tests/test_game_session.py`
+  (`test_an_arcade_set_finalburn_neo_does_not_know_says_so`).
+
+### RT-2046 — Game toasts call an arcade game by its title
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `roms/ARCADE/mslug.zip` in the library.
+- **Steps:**
+  1. Start the game and quit it.
+- **Expected:** "Played …" and every other message about the session name "Metal Slug - Super
+  Vehicle-001", not "mslug". A set no list knows is named by its file name.
+- **Check:** `tests/test_game_session.py`
+  (`test_an_arcade_set_finalburn_neo_could_not_run_says_what_is_missing`,
+  `test_an_arcade_set_finalburn_neo_does_not_know_says_so`).
+
 ---
 
 ## ROM patches (issue 1169)

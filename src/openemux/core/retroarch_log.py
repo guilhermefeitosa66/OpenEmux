@@ -11,6 +11,7 @@ taken; that window is gone, issue #469.)
 
 import logging
 import re
+from collections import namedtuple
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +121,90 @@ def read_is_fuse_failure(log_path, limit=TAIL_LIMIT_BYTES):
         logger.debug("launch failure: cannot read RetroArch log %s: %s", log_path, exc)
         return False
     return is_fuse_failure(raw.decode("utf-8", errors="replace"))
+
+
+# -- an arcade set FinalBurn Neo could not run (issue 1142) ----------------
+#
+# FinalBurn Neo does not fail the load when a set is wrong: it puts its own
+# error screen up and RetroArch keeps running, so the launch never looks like
+# one that died. What went wrong is in the log, as the core reports it while
+# it loads the set (libretro FBNeo, ``src/burner/libretro/libretro.cpp``).
+# The launcher asks for the core's INFO lines on arcade launches
+# (``libretro_log_level``), which is where most of these are.
+
+#: How much of a finished arcade log is read from the start: the set is
+#: loaded at the beginning, whatever the game did afterwards.
+HEAD_LIMIT_BYTES = 256 * 1024
+
+#: The set FinalBurn Neo could not run, and why.
+ARCADE_UNKNOWN = "unknown"
+ARCADE_MISSING = "missing"
+ARCADE_MISMATCH = "mismatch"
+ARCADE_NOT_WORKING = "not_working"
+
+ArcadeSetProblem = namedtuple("ArcadeSetProblem", "kind sets")
+
+_FBNEO_RUNNING = "[FBNeo] Running v"
+_FBNEO_KNOWN = "[FBNeo] Romset name:"
+_FBNEO_NOT_WORKING = "[FBNeo] This romset is known but marked as not working"
+_FBNEO_REQUIRED = re.compile(r"\[FBNeo\] ROM at index \d+ with name .* is required")
+_FBNEO_SEARCHING = re.compile(r"\[FBNeo\] Searching all possible locations for romset (\S+)")
+_FBNEO_FOUND = "[FBNeo] Romset found at "
+_FBNEO_NO_ARCHIVE = "[FBNeo] None of those archives was found in your paths"
+
+
+def arcade_set_problem(text):
+    """What FinalBurn Neo said was wrong with the set, or None.
+
+    ``kind`` is one of the ``ARCADE_*`` names; ``sets`` lists the set files
+    (``sf2.zip``, its parent, its BIOS) it looked for and found nowhere, for
+    ``ARCADE_MISSING``. A log without FinalBurn Neo's start-up line says
+    nothing either way, so it gives None: better silence than a wrong
+    message.
+    """
+    if not text or _FBNEO_RUNNING not in text:
+        return None
+    if _FBNEO_KNOWN not in text:
+        # The core started and never named the set: it does not know it.
+        return ArcadeSetProblem(ARCADE_UNKNOWN, ())
+    if _FBNEO_NOT_WORKING in text:
+        return ArcadeSetProblem(ARCADE_NOT_WORKING, ())
+    if not (_FBNEO_REQUIRED.search(text) or _FBNEO_NO_ARCHIVE in text):
+        # Every ROM was found. A parent or a BIOS that is nowhere is not a
+        # problem then: a non-merged set carries their files itself.
+        return None
+    searched = []
+    found = set()
+    current = None
+    for line in text.splitlines():
+        match = _FBNEO_SEARCHING.search(line)
+        if match:
+            current = match.group(1)
+            searched.append(current)
+        elif _FBNEO_FOUND in line and current is not None:
+            found.add(current)
+    missing = tuple(f"{name}.zip" for name in dict.fromkeys(searched) if name not in found)
+    if missing:
+        return ArcadeSetProblem(ARCADE_MISSING, missing)
+    # Every file is there, but not every ROM in them is the one this version
+    # of FinalBurn Neo expects.
+    return ArcadeSetProblem(ARCADE_MISMATCH, ())
+
+
+def read_arcade_set_problem(log_path, limit=HEAD_LIMIT_BYTES):
+    """:func:`arcade_set_problem` for the start of a finished launch log.
+
+    Never raises: a log we cannot read has nothing to say.
+    """
+    if not log_path:
+        return None
+    try:
+        with open(log_path, "rb") as handle:
+            raw = handle.read(limit)
+    except OSError as exc:
+        logger.debug("arcade set: cannot read RetroArch log %s: %s", log_path, exc)
+        return None
+    return arcade_set_problem(raw.decode("utf-8", errors="replace"))
 
 
 # -- the volume a game ended at (issue 939) --------------------------------
