@@ -3,6 +3,7 @@ import threading
 import time
 
 from openemux.core import hw_driver, netplay, retroarch_log, save_states, window_title
+from openemux.core.arcade import is_arcade
 from openemux.core.retroarch_command import (
     RetroArchCommandClient,
     StdinCommandClient,
@@ -461,7 +462,31 @@ class RuntimeManager:
                 reason,
                 log_path,
             )
+        if not result.get("failure_reason"):
+            self._read_arcade_problem(result)
         return result
+
+    @staticmethod
+    def _read_arcade_problem(result):
+        """What FinalBurn Neo said was wrong with an arcade set (issue 1142).
+
+        The core shows its own error screen and keeps running, so a set it
+        cannot run ends like any game the user quit; only the log tells them
+        apart. Found, the problem goes back with the result as
+        ``arcade_problem`` for the caller to explain.
+        """
+        rom = result.get("rom") or {}
+        if not is_arcade(resolve_system_id(rom.get("console"))):
+            return
+        problem = retroarch_log.read_arcade_set_problem(result.get("log_path"))
+        if problem is not None:
+            logger.warning(
+                "arcade set did not start: kind=%s sets=%s path=%s",
+                problem.kind,
+                ",".join(problem.sets),
+                rom.get("path"),
+            )
+            result["arcade_problem"] = problem
 
     def _remember_finished(self, proc):
         """Carry what a finished launch's log says to the next launch, once.

@@ -1261,6 +1261,14 @@ class BindingLabelsTests(_PreferencesCase):
         )
         self.assertIsNone(self.prefs._input_action_subtitle("a"))
 
+    def test_an_arcade_row_is_named_after_the_cabinet(self):
+        # Issue 1142: Button 1 to 6 and Coin, not the pad's letters.
+        self.assertEqual(self.prefs._input_action_label("y"), "input.action.y")
+        self.prefs.select_input_console("ARCADE")
+        self.assertEqual(self.prefs._input_action_label("y"), "input.action.arcade.button_1")
+        self.assertEqual(self.prefs._input_action_label("select"), "input.action.arcade.coin")
+        self.assertEqual(self.prefs._input_action_label("start"), "input.action.start")
+
     def test_hotkeys_land_in_the_system_group_and_controls_in_the_game_one(self):
         self.assertIs(
             self.prefs._group_for_action("save_state"),

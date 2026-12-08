@@ -41,6 +41,7 @@ from openemux.core.input_actions import (
     ACTION_ORDER,
     GLOBAL_HOTKEY_ACTIONS,
     OPTIONAL_ACTIONS,
+    action_label_key,
     get_actions_for_console,
     retroarch_key_token,
 )
@@ -1455,7 +1456,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._refresh_bindings()
 
     def _input_action_label(self, action):
-        return self.t(f"input.action.{action}")
+        return self.t(action_label_key(self._current_console(), action))
 
     def _input_action_subtitle(self, action):
         """Extra explanation for rows whose title cannot carry it.

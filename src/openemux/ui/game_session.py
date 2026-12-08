@@ -20,7 +20,14 @@ from pathlib import Path
 
 from openemux.core import save_history
 from openemux.core.extra_cores import is_extra_core
+from openemux.core.game_metadata import default_name
 from openemux.core.play_history import format_play_time
+from openemux.core.retroarch_log import (
+    ARCADE_MISMATCH,
+    ARCADE_MISSING,
+    ARCADE_NOT_WORKING,
+    ARCADE_UNKNOWN,
+)
 from openemux.core.systems import (
     get_opt_in_core_candidates,
     get_system_display_name,
@@ -34,6 +41,14 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib
 
 logger = logging.getLogger(__name__)
+
+#: What the toast says for each way FinalBurn Neo can refuse a set (issue 1142).
+_ARCADE_PROBLEM_KEYS = {
+    ARCADE_UNKNOWN: "toast.arcade_set.unknown",
+    ARCADE_MISSING: "toast.arcade_set.missing",
+    ARCADE_MISMATCH: "toast.arcade_set.mismatch",
+    ARCADE_NOT_WORKING: "toast.arcade_set.not_working",
+}
 
 #: Relaunch polls for the old process to exit rather than blocking the main
 #: loop on wait(). The budget has to outlast the stop escalation it is
@@ -545,10 +560,11 @@ class GameSession:
             rom = result.get("rom") or {}
             name = self._game_name(rom)
             reason = result.get("failure_reason")
+            arcade_problem = result.get("arcade_problem")
             if self._launch_task is not None:
                 self.win.tasks.finish(self._launch_task)
                 self._launch_task = None
-            if rom.get("path") and not reason:
+            if rom.get("path") and not reason and arcade_problem is None:
                 # The session's length goes on the game's play time (issue
                 # 910); a launch that died never ran, so it adds nothing.
                 self.win.play_history.record_play_time(rom["path"], result.get("ran_for"))
@@ -557,10 +573,13 @@ class GameSession:
                 # A session that ended on the other side: its own message,
                 # over the library, instead of "played for" (issue 1075).
                 pass
-            elif reason:
+            elif reason or arcade_problem is not None:
                 # It never started. Say so, and say what the log said -- the
                 # exit code alone reads exactly like a clean quit (#226).
-                title = self.win.t("toast.launch_died", name=name, reason=reason)
+                if reason:
+                    title = self.win.t("toast.launch_died", name=name, reason=reason)
+                else:
+                    title = self._arcade_problem_text(name, arcade_problem)
                 splash = self._splash()
                 if splash is not None and splash.rom is not None:
                     # Big Picture: on the splash, with the log a button away (issue 957).
@@ -660,6 +679,15 @@ class GameSession:
             return win.big_picture_shell.splash
         return None
 
+    def _arcade_problem_text(self, name, problem):
+        """Why FinalBurn Neo could not run an arcade set, in words (issue 1142).
+
+        It names the set files it found nowhere -- the set, its parent or its
+        BIOS -- and never where to get them.
+        """
+        key = _ARCADE_PROBLEM_KEYS[problem.kind]
+        return self.win.t(key, name=name, sets=", ".join(problem.sets))
+
     def _game_name(self, rom):
         """The game's title for a message: the index's name, else the file's stem."""
         path = rom.get("path")
@@ -668,7 +696,9 @@ class GameSession:
         name = None
         if rom.get("console"):
             name = self.win.playlist_manager.name_for_path(rom["console"], path)
-        return name or Path(path).stem
+        # An arcade set's title, not "mslug" (issue 1142); a console game's
+        # name as before.
+        return default_name({"name": name or Path(path).stem, "path": path, "console": rom.get("console")})
 
     def _duration_text(self, seconds):
         hours, minutes = format_play_time(seconds)
