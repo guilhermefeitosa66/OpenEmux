@@ -3,6 +3,7 @@
 import queue
 import socket
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -45,6 +46,22 @@ def _recv_exact(sock, size, timeout=3.0):
             break
         data += chunk
     return data
+
+
+def _send_quietly(sock, data):
+    try:
+        sock.sendall(data)
+    except OSError:
+        pass
+
+
+def _wait(predicate, timeout=3.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return False
 
 
 class _Relay:
@@ -156,6 +173,33 @@ class SessionTests(unittest.TestCase):
         self.addCleanup(linked.close)
         self.assertTrue(session.is_open, "a failed link does not end the session")
         self.assertEqual(len(calls), 3)
+
+    def test_a_joiner_on_link_raises_on_is_skipped(self):
+        relay = FakeRelay()
+        self.addCleanup(relay.close)
+        links = queue.Queue()
+        calls = []
+
+        def _on_link(sock):
+            calls.append(sock)
+            if len(calls) == 1:
+                links.put(None)
+                raise RuntimeError("the dialog is gone")
+            links.put(sock)
+
+        session = RelaySession(relay.address, _on_link)
+        self.addCleanup(session.close)
+        session_id = session.open()
+        first = relay_join(relay.address, session_id)
+        self.addCleanup(first.close)
+        with self.assertLogs("openemux.core.netplay_relay", "ERROR"):
+            self.assertIsNone(links.get(timeout=3))
+            self.assertEqual(_recv_exact(first, 1), b"", "the joiner's link is closed")
+        second = relay_join(relay.address, session_id)
+        self.addCleanup(second.close)
+        linked = links.get(timeout=3)
+        self.addCleanup(linked.close)
+        self.assertTrue(session.is_open, "a failed hand-over does not end the session")
 
     def test_join_before_open(self):
         session = RelaySession(("127.0.0.1", 9), lambda sock: None)
@@ -323,12 +367,24 @@ class BridgeTests(unittest.TestCase):
         self.assertFalse(ended.is_set())
         self.assertEqual(_recv_exact(b_far, 1), b"")
 
+    def test_stop_ends_a_send_blocked_on_a_side_that_stopped_reading(self):
+        a, a_far, b, _b_far = self._pair()
+        bridge = Bridge(a, b)
+        bridge.start()
+        payload = b"x" * (1 << 20)
+        threading.Thread(target=lambda: _send_quietly(a_far, payload), daemon=True).start()
+        self.assertTrue(_wait(lambda: bridge.sent > 0))
+        bridge.stop()
+        bridge.join(3)
+        self.assertFalse(bridge.is_running)
+        bridge.stop()  # both sides already closed: nothing to shut down
+
     def test_a_side_that_fails(self):
         a, a_far, b, b_far = self._pair()
         b_far.close()
+        a_far.sendall(b"x" * 10)  # before the bridge, which may close ``a`` as soon as it starts
         bridge = Bridge(a, b)
         bridge.start()
-        a_far.sendall(b"x" * 10)
         bridge.join(3)
         self.assertFalse(bridge.is_running)
 
@@ -465,6 +521,21 @@ class CheckOverRelayTests(unittest.TestCase):
         another, far = socket.socketpair()
         self.addCleanup(far.close)
         self.assertFalse(server.serve_connection(another))
+
+    def test_nobody_is_served_once_the_game_started_or_the_server_stopped(self):
+        for started, stopped in ((True, False), (False, True)):
+            with self.subTest(started=started, stopped=stopped):
+                hosts = []
+                server = CheckServer(OFFER, "K7MQ2P", lambda status, nick: None,
+                                     lambda nick: hosts.append(nick) or 55435)
+                server.started = started
+                if stopped:
+                    server.stop()
+                host, joiner = socket.socketpair()
+                self.addCleanup(joiner.close)
+                self.assertEqual(server.serve_connection(host), started)
+                self.assertEqual(_recv_exact(joiner, 1), b"", "closed without an answer")
+                self.assertEqual(hosts, [])
 
 
 if __name__ == "__main__":
