@@ -16,7 +16,6 @@ from tests.bigpicture_harness import BigPictureCase
 from tests.gtk_display import HAVE_DISPLAY, needs_display
 
 if HAVE_DISPLAY:
-    from openemux.core import netplay
     from openemux.ui import netplay_coordinator as coordinator_module
     from openemux.ui.bigpicture.chooser import TextEntryPage
     from openemux.ui.bigpicture.netplay_pages import NetplayHostPage, NetplayJoinPage
@@ -200,7 +199,7 @@ class JoinPageTests(_PagesCase):
         self.assertIs(self.focus_widget(), page.join_row)
 
     def test_back_cancels_and_finishing_does_not(self):
-        page = self.join()
+        self.join()
         self.press("back")
         self.assertIs(self.visible_page(), self.page_shown)
         self.assertEqual(self.cancelled, [True])
