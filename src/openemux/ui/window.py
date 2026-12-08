@@ -49,7 +49,7 @@ from openemux.core.library_view import (
     zoom_step,
 )
 from openemux.core.platform import IS_MACOS, IS_WINDOWS
-from openemux.core import save_states
+from openemux.core import file_trash, save_states
 from openemux.core.play_history import PlayHistory, format_play_time
 from openemux.core import artwork_sources, cartridge_render
 from openemux.core.config import COVER_ART_TYPE_CARTRIDGE_LABEL
@@ -4164,7 +4164,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.metadata.forget(rom["path"])
             self.config_manager.cheats.forget(rom["path"])
             self.achievements.forget(rom["path"])
-            self.starting_points.forget(rom["path"])
+            # To the trash, like the game itself (issue 1215).
+            self.starting_points.forget(rom["path"], remove=file_trash.move_to_trash)
             self.config_manager.vmu_cards.forget(rom["path"])
             deleted += 1
 

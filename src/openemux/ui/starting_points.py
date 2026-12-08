@@ -138,6 +138,8 @@ class StartingPointActions:
             left[0] -= 1
             if left[0] > 0:
                 return True
+            # Gave up: a scratch state written by now goes all the same.
+            runtime.discard_snapshot(marker)
             on_done(None)
             return False
 

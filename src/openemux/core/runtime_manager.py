@@ -336,6 +336,9 @@ class RuntimeManager:
             return None
         rom = dict(self.active_rom or {})
         states_dir = self.config_manager.get_console_states_dir(rom.get("console"))
+        if self.active_entry is not None:
+            # A starting point saves into its sandbox (issue 1215).
+            states_dir = self.active_entry.states_dir(states_dir)
         existing = self._scratch_state(states_dir, rom.get("path"), slot)
         if not self.send_command(f"SAVE_STATE_SLOT {int(slot)}"):
             return None

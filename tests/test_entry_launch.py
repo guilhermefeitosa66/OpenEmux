@@ -8,7 +8,8 @@ from unittest.mock import Mock, patch
 from openemux.core import retroachievements
 from openemux.core.platform import CORE_SUFFIX
 from openemux.core.runtime_manager import RuntimeManager
-from openemux.core.starting_points import ENTRY_LOADED, EntryLaunch, entry_state_path
+from openemux.core.save_states import AUTO_SLOT
+from openemux.core.starting_points import ENTRY_LOADED, SANDBOX_STATES, EntryLaunch, entry_state_path
 from tests.test_retroarch_launcher import _close_log, _ResolutionCase
 from tests.test_runtime_manager import _DummyConfig, _FakeProcess, _RecordingSleep
 
@@ -56,13 +57,24 @@ class EntryLaunchTests(_ResolutionCase):
         cmd, error = self._launch(EntryLaunch(slot=0, state=state, sandbox=sandbox))
         self.assertIsNone(error)
         self.assertEqual(cmd[-3:], ["--entryslot", "0", self.ROM])
-        self.assertEqual(entry_state_path(self.states, self.ROM, 0).read_bytes(), b"the state")
+        # Staged in the sandbox's states folder, where the session's states go:
+        # a quick save must never land on the user's own slot.
+        sandbox_states = sandbox / SANDBOX_STATES
+        self.assertEqual(entry_state_path(sandbox_states, self.ROM, 0).read_bytes(), b"the state")
+        self.assertFalse(entry_state_path(self.states, self.ROM, 0).exists())
         overrides = self.launcher.last_runtime_overrides
+        self.assertEqual(overrides["savestate_directory"], f'"{sandbox_states}"')
         self.assertEqual(overrides["savefile_directory"], f'"{sandbox}"')
         self.assertEqual(overrides["savestate_auto_save"], '"false"')
         self.assertEqual(overrides["savestate_auto_load"], '"false"')
         override = Path(cmd[cmd.index("--appendconfig") + 1])
         self.assertIn(f'savefile_directory = "{sandbox}"', override.read_text(encoding="utf-8"))
+
+    def test_the_automatic_state_loads_without_an_entry_slot(self):
+        cmd, error = self._launch(EntryLaunch(slot=AUTO_SLOT))
+        self.assertIsNone(error)
+        self.assertNotIn("--entryslot", cmd)
+        self.assertEqual(self.launcher.last_runtime_overrides["savestate_auto_load"], '"true"')
 
     def test_hardcore_is_turned_off_for_this_launch_only(self):
         cmd, _error = self._launch(EntryLaunch(slot=1, hardcore_off=True))
@@ -133,6 +145,19 @@ class RuntimeEntryTests(unittest.TestCase):
         self.manager.poll_active()
         self.assertEqual(len(self.calls), 2)
         self.assertIs(self.calls[1]["entry"], entry)
+
+    def test_a_starting_points_snapshot_is_looked_for_in_its_sandbox(self):
+        sandbox = self.base / "sandbox"
+        self.manager.launch("/roms/SFC/g.sfc", "SFC", entry=EntryLaunch(slot=0, sandbox=sandbox))
+        self.manager.send_command = lambda _command: True
+        marker = self.manager.snapshot_active(slot=101)
+        self.assertEqual(marker["states_dir"], sandbox / SANDBOX_STATES)
+
+    def test_a_slot_launchs_snapshot_stays_in_the_real_folder(self):
+        self.manager.launch("/roms/SFC/g.sfc", "SFC", entry=EntryLaunch(slot=2))
+        self.manager.send_command = lambda _command: True
+        marker = self.manager.snapshot_active(slot=101)
+        self.assertEqual(marker["states_dir"], self.manager.config_manager.get_console_states_dir("SFC"))
 
     def test_the_end_of_the_game_forgets_it(self):
         self.manager.launch("/roms/SFC/g.sfc", "SFC", entry=EntryLaunch(slot=0))

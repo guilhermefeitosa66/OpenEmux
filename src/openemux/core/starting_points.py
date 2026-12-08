@@ -30,8 +30,8 @@ from pathlib import Path
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.paths import from_stored_path, to_stored_path
 from openemux.core.platform import cfg_path
-from openemux.core.save_history import game_save_set
-from openemux.core.save_states import rom_state_stem
+from openemux.core.save_history import game_save_set, shared_save_sets
+from openemux.core.save_states import AUTO_SLOT, rom_state_stem
 from openemux.core.systems import resolve_system_id
 
 logger = logging.getLogger(__name__)
@@ -46,8 +46,14 @@ MAX_NAME_LENGTH = 80
 
 #: RetroArch's verdict on the entry state, in its own log (``command.c``
 #: ``command_event_load_entry_state``, RetroArch 1.10+):
-#: ``[State] Loading entry state from "<path>" succeeded.``
-_ENTRY_RESULT_RE = re.compile(r'Loading entry state from ".*?" (succeeded|failed)')
+#: ``[State] Loading entry state from "<path>" succeeded.``; before 1.19 the
+#: same verdict read ``Found entry state in "<path>" succeeded.``
+_ENTRY_RESULT_RE = re.compile(
+    r'(?:Loading entry state from|Found entry state in) ".*?" (succeeded|failed)'
+)
+#: The sandbox's own states folder: a starting point's quick saves land there,
+#: never on the user's slots.
+SANDBOX_STATES = "states"
 ENTRY_LOADED = "loaded"
 ENTRY_FAILED = "failed"
 
@@ -224,12 +230,13 @@ class StartingPointStore:
                 moved += 1
         return moved
 
-    def forget(self, rom_path):
-        """A game was deleted: its starting points go too. Returns how many."""
+    def forget(self, rom_path, remove=None):
+        """A game was deleted: its starting points go too (``remove``, as in
+        :meth:`delete`: the trash in the app). Returns how many."""
         rom_path = str(rom_path)
         gone = 0
         for point in self.list_all():
-            if point.rom_path == rom_path and self.delete(point):
+            if point.rom_path == rom_path and self.delete(point, remove=remove):
                 gone += 1
         return gone
 
@@ -256,7 +263,11 @@ class EntryLaunch:
       file is removed first, and the slot's own state loads.
     * A starting point is ``EntryLaunch(slot=N, state=<its file>,
       sandbox=<folder>)``: its state is staged as the entry file, and the
-      session's battery saves go to the sandbox, never beside the ROM.
+      session's battery saves *and* save states go to the sandbox, never
+      beside the ROM or onto the user's slots.
+    * "Load state" from the automatic state is ``EntryLaunch(slot=AUTO_SLOT)``:
+      no entry slot, the automatic state is loaded whatever "Resume where I
+      left off" says.
 
     ``slot`` is the one the launch starts on anyway (RetroArch makes the entry
     slot the current one), so quick saves land where they always do.
@@ -269,8 +280,24 @@ class EntryLaunch:
     #: Play with this core instead of the game's (a starting point made with it).
     core_filename: str | None = None
 
+    @property
+    def uses_entry_slot(self):
+        """Does this launch pass ``--entryslot``? Not for the automatic state."""
+        return self.slot != AUTO_SLOT
+
+    def states_dir(self, default):
+        """Where this launch's save states go: the sandbox's, or ``default``."""
+        if self.sandbox is None:
+            return Path(default)
+        return Path(self.sandbox) / SANDBOX_STATES
+
     def stage(self, states_dir, rom_path):
-        """Put the entry file in place, or clear a stale one. Raises ``OSError``."""
+        """Put the entry file in place, or clear a stale one. Raises ``OSError``.
+
+        ``states_dir`` is the launch's, from :meth:`states_dir`.
+        """
+        if not self.uses_entry_slot:
+            return None
         path = entry_state_path(states_dir, rom_path, self.slot)
         if self.state is None:
             path.unlink(missing_ok=True)
@@ -282,9 +309,15 @@ class EntryLaunch:
     def overrides(self):
         """The keys of a starting-point session; none for a plain slot launch."""
         if self.sandbox is None:
+            if not self.uses_entry_slot:
+                # "Load state > Automatic": loaded even with resume off.
+                return {"savestate_auto_load": '"true"'}
             return {}
         sandbox = cfg_path(self.sandbox)
         return {
+            # A quick save in the session lands in the sandbox too: on the
+            # real folder it would overwrite the user's own slot.
+            "savestate_directory": f'"{cfg_path(self.states_dir(None))}"',
             # The battery save goes to the sandbox, wherever the user's
             # retroarch.cfg would put it.
             "savefile_directory": f'"{sandbox}"',
@@ -310,15 +343,17 @@ def _sha256(path):
 
 
 def _hashes(directory):
+    """``{relative path: sha256}`` of every file under ``directory``.
+
+    The staged entry file is left out: it is OpenEmux's, not the session's.
+    """
     found = {}
-    try:
-        entries = sorted(Path(directory).iterdir())
-    except OSError:
-        return found
-    for path in entries:
-        if path.is_file():
+    directory = Path(directory)
+    # A folder that is gone or unreadable simply yields nothing.
+    for path in sorted(directory.rglob("*")):
+        if path.is_file() and not path.name.endswith(".entry"):
             try:
-                found[path.name] = _sha256(path)
+                found[path.relative_to(directory).as_posix()] = _sha256(path)
             except OSError:
                 continue
     return found
@@ -328,9 +363,11 @@ class SaveSandbox:
     """The battery-save folder of one starting-point session.
 
     RetroArch is pointed at it (``savefile_directory``) instead of the folder
-    beside the ROM. The game's real saves are copied in, so a game that reads
-    its save at boot finds it, and nothing is ever copied back: whatever the
-    session writes goes when the sandbox does.
+    beside the ROM, and its save states go to a folder inside it. The game's
+    real saves are copied in (its own, and the console's shared memory cards
+    under the same relative path), so a game that reads its save at boot
+    finds it, and nothing is ever copied back: whatever the session writes
+    goes when the sandbox does.
     """
 
     def __init__(self, directory):
@@ -352,6 +389,19 @@ class SaveSandbox:
                 logger.warning("starting point: save not copied into the sandbox: %s: %s", path, exc)
                 continue
             copied.append(target.name)
+        base = Path(rom_path).parent
+        for save_set in shared_save_sets(rom_path, console):
+            # Shared sets are folders under the ROM's (the save directory).
+            relative = save_set.directory.relative_to(base)
+            for name, path in sorted(save_set.files().items()):
+                target = self.directory / relative / name
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(path, target)
+                except OSError as exc:
+                    logger.warning("starting point: shared save not copied into the sandbox: %s: %s", path, exc)
+                    continue
+                copied.append((relative / name).as_posix())
         self._baseline = _hashes(self.directory)
         return copied
 

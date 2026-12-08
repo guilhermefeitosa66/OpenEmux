@@ -4108,13 +4108,16 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** A cartridge game with a battery save (`.srm` beside the ROM), "Resume where I
   left off" on, an automatic state, and a starting point made from a different moment.
 - **Steps:**
-  1. Note the `.srm` file's checksum (`sha256sum`) and the `.state.auto` file's time.
-  2. Play the starting point, save inside the game, and quit RetroArch.
+  1. Note the `.srm` file's checksum (`sha256sum`), the `.state.auto` file's time and the slot 0
+     state's (`<game>.state`) checksum, made beforehand with a quick save.
+  2. Play the starting point, save inside the game, press the quick-save hotkey (F2), and quit
+     RetroArch.
   3. Compare the checksum and the time again. Open "Save history" in the game's details.
   4. Click "Play" (not the starting point).
 - **Expected:** Step 2 ends with the toast "Progress saved in game during a starting point isn't
-  kept. Your own save is unchanged." Step 3: the `.srm` checksum and the `.state.auto` time are
-  unchanged, and "Save history" has no new copy. Step 4 resumes the user's own game, not the
+  kept. Your own save is unchanged." Step 3: the `.srm` checksum, the `.state.auto` time and the
+  slot 0 state's checksum are unchanged (the session's quick save went to its sandbox), and "Save
+  history" has no new copy. Step 4 resumes the user's own game, not the
   starting point's moment (issue 1215).
 - **Check:** suite files `tests/test_starting_points.py` (`SandboxTests`),
   `tests/test_game_session.py` (`StartingPointLaunchTests`); the human confirms the checksums.
@@ -4200,12 +4203,16 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Launch & runtime
 - **Mode:** MANUAL
 - **Preconditions:** A game with a state in slot 2, the bundled RetroArch.
-- **Steps:** Right-click the game, choose "Load state" → "Slot 2". Open the newest runtime `.cmd`
-  and `.log` files.
-- **Expected:** The game opens at the slot 2 state without first showing its title screen. The
-  `.cmd` file has `--entryslot 2`, and the log says the entry state from `...state2` loaded. No
-  `LOAD_STATE_SLOT` command follows four seconds later, and a quick save (F2) in that game lands
-  on slot 2 (issue 1215).
+- **Steps:**
+  1. Right-click the game, choose "Load state" → "Slot 2". Open the newest runtime `.cmd`
+     and `.log` files. Quit.
+  2. Turn "Resume where I left off" off, right-click the game and choose "Load state" →
+     "Automatic".
+- **Expected:** Step 1: the game opens at the slot 2 state without first showing its title screen.
+  The `.cmd` file has `--entryslot 2`, and the log says the entry state from `...state2` loaded.
+  No `LOAD_STATE_SLOT` command follows four seconds later, and a quick save (F2) in that game lands
+  on slot 2. Step 2: the game opens at its automatic state even with resume off, and its `.cmd`
+  has no `--entryslot` (issue 1215).
 - **Check:** suite file `tests/test_game_session.py` (`LaunchingIntoAStateTests`); the human confirms the
   first frame.
 
@@ -4229,7 +4236,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. Open its details.
   3. Delete the game.
 - **Expected:** Step 2 still lists the starting point. After step 3 the game's starting points
-  folder is gone (issue 1215).
+  folder is gone from `~/.openemux/starting-points/`, and is in the trash with the game, so
+  restoring both brings it back (issue 1215).
 - **Check:** suite files `tests/test_starting_points.py` (`StoreTests`),
   `tests/test_starting_points_actions.py` (`WindowTests`).
 

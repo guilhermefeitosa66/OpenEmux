@@ -918,11 +918,27 @@ class LaunchingIntoAStateTests(_SessionCase):
         self.timers.drain()
         self.assertEqual(self.runtime.loaded_slots, [])
 
-    def test_the_automatic_state_is_a_plain_resume(self):
+    def test_the_automatic_state_is_loaded_even_with_resume_off(self):
         self.session.launch_at_state(self.rom(), -1)
         self.assertEqual(self.runtime.launched[0][2], None)
-        self.assertNotIn("entry", self.runtime.launch_kwargs[0])
+        entry = self.runtime.launch_kwargs[0]["entry"]
+        self.assertEqual(entry.slot, -1)
+        self.assertFalse(entry.uses_entry_slot)
         self.assertTrue(self.runtime.resumed)
+        # No slot to name in a LOAD_STATE fallback.
+        self.runtime.running = True
+        self.timers.drain()
+        self.assertEqual(self.runtime.loaded_slots, [])
+
+    def test_the_automatic_state_asks_about_hardcore_too(self):
+        with mock.patch.object(self.session, "confirm_hardcore_off") as ask:
+            self.session.launch_at_state(self.rom(), -1)
+        ask.assert_called_once()
+
+    def test_a_launch_started_while_hardcore_was_asked_wins(self):
+        self.session._launching = self.rom()
+        self.session._launch_at_state(self.rom(), 3, True)
+        self.assertEqual(self.runtime.launched, [])
 
     def test_an_answer_given_up_front_asks_nothing(self):
         with mock.patch.object(self.session, "confirm_hardcore_off") as ask:
@@ -978,7 +994,11 @@ class StartingPointLaunchTests(_SessionCase):
         state = self.tmp / "made.state"
         state.write_bytes(b"the state")
         self.point = self.win.starting_points.create(self.game["path"], "SFC", state, "Final level")
-        self.states = self.config.get_console_states_dir("SFC")
+        # The entry file is staged in the sandbox's own states folder.
+        self.states = (
+            Path(self.config.get_runtime_dir()) / "starting-point-saves"
+            / session_module.starting_points.SANDBOX_STATES
+        )
         self.entry_file = session_module.starting_points.entry_state_path(self.states, self.game["path"], 0)
 
     def _play(self, **kwargs):
