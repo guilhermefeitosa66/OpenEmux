@@ -231,6 +231,8 @@ class EsdeReaderTests(TempCase):
 
     def test_a_gamelist_gives_every_field_it_has(self):
         media = self.tmp / "media"
+        # Absolute on every platform: "/abs/..." has no drive on Windows.
+        absolute = str(self.tmp / "abs" / "Other.sfc")
         write(media / "snes" / "covers" / "sub" / "Game.png", "x")
         path = gamelist(
             self.tmp / "gamelists" / "snes" / "gamelist.xml",
@@ -250,7 +252,7 @@ class EsdeReaderTests(TempCase):
                     "lastplayed": "20240102T030405",
                     "playtime": "3600",
                 },
-                {"path": "/abs/Other.sfc", "playcount": "bad"},
+                {"path": absolute, "playcount": "bad"},
                 {"path": "relative/no-dot.sfc"},
                 {"name": "no path"},
             ],
@@ -272,7 +274,7 @@ class EsdeReaderTests(TempCase):
             {"developer": "Dev", "publisher": "Pub", "genre": "Action", "players": "1-2", "release_date": "1995-03-11"},
         )
         self.assertEqual(game.cover, str(media / "snes" / "covers" / "sub" / "Game.png"))
-        self.assertEqual(other.path, "/abs/Other.sfc")
+        self.assertEqual(other.path, absolute)
         self.assertIsNone(other.relative)
         self.assertEqual(other.play_count, 0)
         self.assertFalse(other.has_data())
