@@ -92,6 +92,11 @@ first if you think the reasoning should change.
 
 ## Design system
 
+The full reference, per surface (desktop, Big Picture, Android) and with
+screenshots, is the [lookbook](design/LOOKBOOK.md) (being written in issue
+1246). This section keeps the principles; when the two disagree, fix the one
+that is wrong in the same pull request.
+
 The desktop app follows the
 [GNOME Human Interface Guidelines](https://developer.gnome.org/hig/) and is
 built from libadwaita. The rule that governs everything below: **prefer a stock
