@@ -41,9 +41,10 @@ from openemux.core import library_layout
 from openemux.core.archives import ARCHIVE_EXTENSIONS
 from openemux.core.artwork_sources import SOURCES_FILE
 from openemux.core.atomic_write import atomic_write_text
+from openemux.core.disc_sheets import folder_listed_files
 from openemux.core.save_backup import is_battery_save
 from openemux.core.scraper import is_image_file
-from openemux.core.systems import get_supported_extensions
+from openemux.core.systems import get_supported_extensions, get_track_extensions
 
 logger = logging.getLogger(__name__)
 
@@ -146,15 +147,20 @@ def _relative_files(folder):
     return sorted(files)
 
 
-def _kind_of(relative, path, console, rom_suffixes):
+def _kind_of(relative, path, console, rom_suffixes, listed_by_dir):
     first = relative.parts[0].casefold() if len(relative.parts) > 1 else None
     if first in library_layout.RESERVED_SUBFOLDERS:
         return first
     suffix = relative.suffix.lower()
     if suffix in rom_suffixes or suffix in ARCHIVE_EXTENSIONS:
         return "games"
-    if is_battery_save(path, console):
+    if path.parent not in listed_by_dir:
+        listed_by_dir[path.parent] = folder_listed_files(path.parent)
+    if is_battery_save(path, console, listed_by_dir[path.parent]):
         return "saves"
+    if suffix in get_track_extensions(console):
+        # A disc track a sheet beside it names (a .gdi's .bin and .raw).
+        return "games"
     return "other"
 
 
@@ -198,6 +204,7 @@ def plan_folder_move(roms_dir, console, src_name, dst_name):
     )
     counts = {"games": 0, "covers": 0, "labels": 0, "bios": 0, "saves": 0, "other": 0}
     rom_suffixes = {ext.lower() for ext in get_supported_extensions(console)}
+    listed_by_dir = {}
     for relative in _relative_files(src):
         path = src / relative
         target = dst / relative
@@ -209,7 +216,7 @@ def plan_folder_move(roms_dir, console, src_name, dst_name):
                 continue
         else:
             plan.moves.append(str(relative))
-        counts[_kind_of(relative, path, console, rom_suffixes)] += 1
+        counts[_kind_of(relative, path, console, rom_suffixes, listed_by_dir)] += 1
     plan.counts = counts
     return plan
 

@@ -91,6 +91,30 @@ class ScannerTests(unittest.TestCase):
 
         self.assertEqual([rom["path"] for rom in roms], [str(ps_dir / "Metal Gear.cue")])
 
+    def test_an_m3u_is_one_game_and_hides_its_discs(self):
+        # Issue 1141: the Dreamcast is the first console that takes .m3u.
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            dc = base / "DC"
+            dc.mkdir()
+            (dc / "Game.m3u").write_text("Game (Disc 1).chd\nGame (Disc 2).gdi\n", encoding="utf-8")
+            (dc / "Game (Disc 1).chd").write_bytes(b"disc")
+            (dc / "Game (Disc 2).gdi").write_text("1\n1 0 4 2352 t.bin 0\n", encoding="utf-8")
+            (dc / "Other.cdi").write_bytes(b"disc")
+            roms = RomScanner(base).scan_console("DC")
+        self.assertEqual([rom["name"] for rom in roms], ["Game", "Other"])
+
+    def test_a_sheet_the_console_does_not_take_hides_nothing(self):
+        # PlayStation does not take .m3u, so a stray one must not hide a game.
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            ps = base / "PS"
+            ps.mkdir()
+            (ps / "Game.m3u").write_text("Game.chd\n", encoding="utf-8")
+            (ps / "Game.chd").write_bytes(b"disc")
+            roms = RomScanner(base).scan_console("PS")
+        self.assertEqual([rom["name"] for rom in roms], ["Game"])
+
     def test_scan_console_keeps_unreferenced_bin(self):
         with TemporaryDirectory() as tmp_dir:
             base = Path(tmp_dir)

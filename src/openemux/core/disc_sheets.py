@@ -9,6 +9,7 @@ read sheets through here (issue #1155).
 
 import os
 import re
+from pathlib import Path
 
 #: One field of a ``.gdi`` line: a quoted name, or a run of non-blanks. Not
 #: shell rules: an unquoted ``Tom's.raw`` is a plain name, not an open quote.
@@ -100,3 +101,26 @@ def same_file_key(path):
     its tracks are usually reached by the same walk (issue 901).
     """
     return os.path.normcase(os.path.normpath(os.fspath(path)))
+
+
+def listed_files(sheets):
+    """The :func:`same_file_key` of every file the given sheets list."""
+    keys = set()
+    for sheet in sheets:
+        for name in sheet_references(sheet) or ():
+            keys.add(same_file_key(sheet.parent / name))
+    return keys
+
+
+def folder_listed_files(folder):
+    """What the sheets in ``folder`` list, as :func:`same_file_key` values.
+
+    A Dreamcast ``.bin`` is a disc track when a ``.gdi`` or ``.cue`` beside it
+    names it, and a core's save (Flycast's per-game ``Game.A1.bin`` memory
+    card) when none does (issue 1141).
+    """
+    try:
+        entries = [entry for entry in Path(folder).iterdir() if is_sheet(entry) and entry.is_file()]
+    except OSError:
+        return set()
+    return listed_files(entries)

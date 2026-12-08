@@ -27,6 +27,7 @@ from threading import Thread
 from openemux.core import library_layout
 from openemux.core.bios_catalog import bios_system_subdir
 from openemux.core.bios_importer import console_bios_names
+from openemux.core.disc_sheets import folder_listed_files, same_file_key
 from openemux.core.scraper import SUPPORTED_COVER_EXTS
 from openemux.core.systems import (
     SYSTEM_IDS,
@@ -56,13 +57,23 @@ SHARE_COLLISION_POLICIES = COLLISION_POLICIES + (ON_COLLISION_KEEP_BOTH,)
 _ART_SUFFIXES = {f".{ext.lower().lstrip('.')}" for ext in SUPPORTED_COVER_EXTS}
 
 
-def is_battery_save(path, console):
+# Above any memory card a core writes beside a disc game (a Dreamcast VMU is
+# 128 KiB), below any disc track worth the name.
+_MEMORY_CARD_MAX = 1024 * 1024
+
+
+def is_battery_save(path, console, listed=None):
     """Is this file in a console's ROM folder a core's save rather than content?
 
     Neither a ROM (any extension the console's cores load), nor a disc track
-    a ROM's sheet names (a Dreamcast ``.gdi``'s ``.bin`` and ``.raw``), nor
-    artwork. A directory is never one; neither is a dotfile, which is
-    somebody else's bookkeeping.
+    a sheet beside it names (a Dreamcast ``.gdi``'s ``.bin`` and ``.raw``),
+    nor artwork. A small file with a track extension a sheet does not name is
+    a save: Flycast's per-game memory cards are ``Game.A1.bin``, 128 KiB. A
+    large one is a track whose sheet is gone (one a delete left behind before
+    issue 1141), never something to put in a saves archive. ``listed`` is what the folder's
+    sheets name (:func:`folder_listed_files`), for a caller asking about many
+    files of one folder. A directory is never one; neither is a dotfile,
+    which is somebody else's bookkeeping.
     """
     path = Path(path)
     if not path.is_file() or path.name.startswith("."):
@@ -72,8 +83,18 @@ def is_battery_save(path, console):
         return False
     if suffix in _ART_SUFFIXES:
         return False
-    content_suffixes = set(get_supported_extensions(console)) | set(get_track_extensions(console))
-    return suffix not in content_suffixes
+    if suffix in set(get_supported_extensions(console)):
+        return False
+    if suffix in set(get_track_extensions(console)):
+        if listed is None:
+            listed = folder_listed_files(path.parent)
+        if same_file_key(path) in listed:
+            return False
+        try:
+            return path.stat().st_size <= _MEMORY_CARD_MAX
+        except OSError:
+            return False
+    return True
 
 
 def collect_battery_saves(roms_dir, consoles=None):
@@ -90,8 +111,9 @@ def collect_battery_saves(roms_dir, consoles=None):
         saves = sorted(
             path
             for console_dir in library_layout.console_dirs(roms_dir, console)
+            for listed in (folder_listed_files(console_dir),)
             for path in console_dir.iterdir()
-            if is_battery_save(path, console)
+            if is_battery_save(path, console, listed)
         ) + _core_system_files(roms_dir, console)
         if saves:
             found[console] = saves
@@ -312,7 +334,14 @@ def _target_for(member_name, states_dir, roms_dir):
         base = library_layout.console_dir(roms_dir, canonical)
         if len(rest) > 2 and rest[0] == "bios":
             # A core's file kept beside its BIOS (bios/dc/vmu_save_A1.bin):
-            # back to the console's BIOS folder, wherever that is.
+            # back to the console's BIOS folder, wherever that is. Only into
+            # the subfolder the core reads, and never a BIOS file: export
+            # writes nothing else there, so a backup carrying more is not one
+            # of ours.
+            subdir = bios_system_subdir(canonical)
+            names = {name.lower() for name in console_bios_names(canonical)}
+            if not subdir or rest[1] != subdir or rest[-1].lower() in names:
+                return None
             base = library_layout.bios_dir(roms_dir, canonical)
             rest = rest[1:]
         elif len(rest) == 2:

@@ -23,7 +23,8 @@ from openemux.core.archives import (
     rename_archive_rom_entry,
 )
 from openemux.core.scraper import SUPPORTED_COVER_EXTS, rename_local_art
-from openemux.core.systems import get_supported_extensions, get_track_extensions
+from openemux.core.disc_sheets import folder_listed_files, is_sheet, same_file_key, sheet_references
+from openemux.core.systems import get_supported_extensions
 
 logger = logging.getLogger(__name__)
 
@@ -70,12 +71,69 @@ def delete_rom(roms_dir, rom, trash=_gio_trash, cache_dir=None):
     path = Path(rom["path"])
     if not path.exists():
         raise RomActionError(f"{path} is no longer on disk")
+    tracks = _own_tracks(path)
     if not trash(path):
         raise RomActionError(f"{path} could not be moved to the trash")
+    for track in tracks:
+        if not trash(track):
+            logger.warning("rom_actions track left behind: %s", track)
 
     cartridge_render.drop_cached(rom["console"], rom["name"], cache_dir)
     logger.info("rom_actions trashed: console=%s rom=%s path=%s", rom["console"], rom["name"], path)
     return True
+
+
+def _own_tracks(sheet):
+    """The track files ``sheet`` lists that no other sheet beside it lists.
+
+    A ``.gdi`` or ``.cue`` game is its sheet plus these, which the library
+    never shows on their own: left behind by a delete, gigabytes of them
+    would stay on disk where nothing shows them (issue 1141). An ``.m3u``'s
+    discs are games of their own once it is gone, so it takes none along.
+    """
+    if not is_sheet(sheet) or sheet.suffix.lower() == ".m3u":
+        return []
+    own = same_file_key(sheet)
+    try:
+        # By key: on MSYS2 the listed entry and the game's own path differ in
+        # their separators, and the sheet would count as one of the others.
+        others = [
+            entry for entry in sheet.parent.iterdir()
+            if same_file_key(entry) != own and is_sheet(entry) and entry.is_file()
+        ]
+    except OSError:
+        logger.warning("rom_actions folder unreadable, tracks kept: %s", sheet.parent)
+        return []
+    shared = set()
+    for other in others:
+        names = sheet_references(other)
+        if names is None:
+            # What it shares cannot be known: keep every track rather than
+            # trash one another game still needs.
+            logger.warning("rom_actions unreadable sheet beside, tracks kept: %s", other)
+            return []
+        shared.update(same_file_key(other.parent / name) for name in names)
+    seen = {own}
+    tracks = []
+    # The paths as the sheet spells them: a key is only for comparing, being
+    # lower-cased and re-separated on Windows. Only plain names in the
+    # sheet's own folder: a "../" or an absolute path from an old rip tool
+    # would send some other game's file, or anybody's, to the trash.
+    for name in sheet_references(sheet) or ():
+        if not _is_plain_name(name):
+            continue
+        track = sheet.parent / name
+        key = same_file_key(track)
+        if key in seen or key in shared or not track.is_file():
+            continue
+        seen.add(key)
+        tracks.append(track)
+    return tracks
+
+
+def _is_plain_name(name):
+    return bool(name) and "/" not in name and "\\" not in name and name not in (".", "..") \
+        and not Path(name).is_absolute() and ":" not in name
 
 
 def _rename_sibling_saves(old_path, new_path, console):
@@ -90,8 +148,10 @@ def _rename_sibling_saves(old_path, new_path, console):
     an existing target is never overwritten.
     """
     # Disc tracks are content too: a .gdi names its tracks by file name, so
-    # renaming them along with the sheet would break the game.
-    rom_extensions = set(get_supported_extensions(console)) | set(get_track_extensions(console))
+    # renaming them along with the sheet would break the game. A file of a
+    # track extension no sheet names is a save (Flycast's Game.A1.bin).
+    rom_extensions = set(get_supported_extensions(console))
+    listed = folder_listed_files(old_path.parent)
     art_extensions = {f".{ext.lower().lstrip('.')}" for ext in SUPPORTED_COVER_EXTS}
     prefix = f"{old_path.stem}."
     moved = 0
@@ -101,7 +161,7 @@ def _rename_sibling_saves(old_path, new_path, console):
         if not sibling.name.startswith(prefix):
             continue
         suffix = sibling.suffix.lower()
-        if suffix in rom_extensions or suffix in art_extensions:
+        if suffix in rom_extensions or suffix in art_extensions or same_file_key(sibling) in listed:
             continue
         remainder = sibling.name[len(old_path.stem):]
         target = new_path.with_name(f"{new_path.stem}{remainder}")
