@@ -105,6 +105,12 @@ class MatchingTests(unittest.TestCase):
         self.assertEqual(sgdb.match(results, "Tetris DX").id, 3)
         self.assertIn("Tetris", repr(results[0]))
 
+    def test_the_one_game_of_that_name_with_no_year_still_matches(self):
+        # SteamGridDB often has no release date for a game.
+        self.assertEqual(sgdb.match([Result(4, "Battletoads")], "Battletoads", 1991).id, 4)
+        self.assertIsNone(sgdb.match([Result(4, "Battletoads"), Result(5, "Battletoads")], "Battletoads", 1991))
+        self.assertIsNone(sgdb.match([Result(4, "Battletoads", 1994)], "Battletoads", 1991))
+
     def test_an_image_prints_its_url(self):
         image = Image(1, "https://cdn/x.png")
         self.assertEqual(image.thumb, "https://cdn/x.png")
@@ -176,6 +182,20 @@ class ClientTests(unittest.TestCase):
         self.assertIsNone(opener.requests[0].get_header("Authorization"))
         with self.assertRaises(Unavailable):
             client.fetch("https://cdn/gone")
+
+    def test_only_https_images_are_fetched(self):
+        # The URL comes from the API's answer: never a local file or another scheme.
+        opener = _Opener()
+        for url in ("file:///etc/passwd", "ftp://cdn/x.png", "http://cdn/x.png"):
+            with self.subTest(url=url), self.assertRaises(Unavailable):
+                Client(FAKE_KEY, opener).fetch(url)
+        self.assertEqual(opener.requests, [])
+
+    def test_a_connection_cut_mid_answer_is_unavailable(self):
+        import http.client
+
+        with self.assertRaises(Unavailable):
+            Client(FAKE_KEY, _Opener({"search": http.client.IncompleteRead(b"")})).search("x")
 
     def test_the_real_opener_is_urllib(self):
         with mock.patch("urllib.request.urlopen", return_value=_Response(json.dumps(_ok([])).encode())) as urlopen:

@@ -402,7 +402,8 @@ class Shortcut:
 
     def __init__(self, key, name, launch, art=None, keep_only=False):
         self.key = str(key)
-        self.name = str(name)
+        # A NUL ends a string in the file: never part of a name.
+        self.name = str(name).replace("\x00", "")
         self.launch = launch
         self.art = dict(art or {})
         self.keep_only = bool(keep_only)
@@ -565,7 +566,9 @@ class SteamLibrary:
         for path in self.art_files(appid):
             # By name: on MSYS2 a listed path and a joined one differ in their
             # separators, and the file just written would count as the old one.
-            if path.stem == stem.name and path.name != written.name:
+            # Images only: ``<appid>.json`` (the logo position) shares the stem.
+            if (path.stem == stem.name and path.name != written.name
+                    and path.suffix.lower() in _ALL_ART_EXTS):
                 path.unlink()
         return written
 
@@ -704,8 +707,21 @@ class SteamStore:
         return str(self.load().get("account") or "")
 
     def set_account(self, account_id):
+        """Write to ``account_id`` from now on; each account keeps its own shortcuts.
+
+        The owned list is the current account's: the one being left is put
+        aside under ``other_accounts`` and the one chosen comes back from it,
+        so its shortcuts can still be updated and removed after a switch.
+        """
         data = self.load()
-        data["account"] = str(account_id or "")
+        new, old = str(account_id or ""), str(data.get("account") or "")
+        if new != old:
+            others = self._section(data, "other_accounts")
+            if old:
+                others[old] = self._section(data, "shortcuts")
+                data["shortcuts"] = others.pop(new, {})
+            data["other_accounts"] = others
+        data["account"] = new
         self.save(data)
 
     # -- SteamGridDB choices -----------------------------------------------------

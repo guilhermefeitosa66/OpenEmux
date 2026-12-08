@@ -12,6 +12,7 @@ The file work is :mod:`openemux.core.steam_shortcuts`; the artwork is
 
 import logging
 import threading
+from collections import Counter
 from pathlib import Path
 
 import gi
@@ -26,6 +27,7 @@ from openemux.core.mcp.launch import package_kind
 from openemux.core.paths import is_running_in_flatpak
 from openemux.core.rom_naming import base_title
 from openemux.core.scraper import find_local_art
+from openemux.core.systems import get_system_display_name
 
 logger = logging.getLogger(__name__)
 
@@ -179,7 +181,8 @@ class SteamFlow:
 
     def toggle_roms(self, roms):
         """The menu's one item: remove when every game is in Steam, else add."""
-        if roms and all(self.is_added(r) for r in roms):
+        owned = self.store.owned()
+        if roms and all(r.get("path") in owned for r in roms):
             self.remove_roms(roms)
         else:
             self.add_roms(roms)
@@ -248,6 +251,11 @@ class SteamFlow:
         """The worker's part: close Steam, gather the art, write, start Steam."""
         if restart and not steam.shutdown_steam(target.install, self.in_flatpak):
             return {"error": self.win.t("steam.toast.close_failed")}
+        if self.store.account() != target.account.id:
+            # The owned list belongs to one account: the first write pins it,
+            # and an account gone from this machine hands over to the one
+            # written now with that account's own list, never this one's.
+            self.store.set_account(target.account.id)
         try:
             shortcuts, remove, art_notes = self._plan(target, job)
             library = steam.SteamLibrary(target.install, target.account.id, convert=convert_for_steam)
@@ -279,6 +287,7 @@ class SteamFlow:
         for key in earlier:
             if key in found:
                 shortcuts.append(self._shortcut_for(target, found[key], art, keep_only=True))
+        _unique_names(shortcuts, {**found, **wanted})
         if job["app"] or (steam.APP_KEY in owned and steam.APP_KEY not in removing):
             shortcuts.append(
                 steam.Shortcut(steam.APP_KEY, "OpenEmux", self._launch(target, ["--big-picture"]),
@@ -361,6 +370,24 @@ class SteamFlow:
             self.add_roms([rom])
         else:
             self._say(self.win.t("steam.art.saved"))
+
+
+def _unique_names(shortcuts, roms):
+    """Give games that share a title names of their own, in place.
+
+    Steam's id is the command plus the name, and the command is the same
+    OpenEmux for every game: two games called "Tetris" would be one shortcut
+    with one set of artwork. The console tells most apart; the file name the
+    rest (region variants on one console).
+    """
+    for describe in (
+        lambda rom: get_system_display_name(rom["console"]),
+        lambda rom: Path(rom["path"]).name,
+    ):
+        counts = Counter(s.name for s in shortcuts)
+        for shortcut in shortcuts:
+            if counts[shortcut.name] > 1 and shortcut.key in roms:
+                shortcut.name = f"{shortcut.name} ({describe(roms[shortcut.key])})"
 
 
 class _ArtGatherer:

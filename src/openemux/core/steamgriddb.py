@@ -145,7 +145,10 @@ def match(results, title, year=None):
         for result in same:
             if result.year == year:
                 return result
-        return None
+        # SteamGridDB often has no release date: the one game with that name
+        # and no year is still the match.
+        undated = [r for r in same if r.year is None]
+        return undated[0] if len(same) == 1 and undated else None
     return same[0] if len(same) == 1 else None
 
 
@@ -184,6 +187,7 @@ class Client:
         return urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS)  # nosec B310
 
     def _request(self, url, auth):
+        import http.client
         import urllib.error
         import urllib.request
 
@@ -204,7 +208,8 @@ class Client:
             # 429 and the 5xx: stop the batch, say so.
             logger.info("steamgriddb: HTTP %s for %s", exc.code, url.split("?")[0])
             raise Unavailable(f"SteamGridDB answered HTTP {exc.code}") from None
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, http.client.HTTPException) as exc:
+            # HTTPException: a connection cut mid-body (IncompleteRead) is not an OSError.
             logger.info("steamgriddb: not reached: %s", type(exc).__name__)
             raise Unavailable("SteamGridDB could not be reached") from None
 
@@ -265,7 +270,13 @@ class Client:
         return images
 
     def fetch(self, url):
-        """The bytes of an image on SteamGridDB's CDN (no key: it is public)."""
+        """The bytes of an image on SteamGridDB's CDN (no key: it is public).
+
+        Only ``https``: the URL comes from the API's answer, and urllib would
+        also open ``file://`` and ``ftp://`` ones.
+        """
+        if not str(url).lower().startswith("https://"):
+            raise Unavailable("The image is not on an https address")
         body = self._request(url, auth=False)
         if not body:
             raise Unavailable("The image is gone")

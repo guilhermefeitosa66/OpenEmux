@@ -68,6 +68,12 @@ class BinaryTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(VdfError):
                 steam_vdf.loads(data)
 
+    def test_a_nul_inside_a_string_is_never_written(self):
+        # Written as is, what follows it would be read back as nodes of its own.
+        for nodes in ([Node(STRING, "AppName", 'x\x00\x01Exe\x00"evil"')], [Node(STRING, "a\x00b", "v")]):
+            with self.subTest(nodes=nodes), self.assertRaises(VdfError):
+                steam_vdf.dumps([Node(MAP, "shortcuts", nodes)])
+
     def test_put_keeps_the_spelling_and_place_of_a_key(self):
         entry = [Node(STRING, "appname", "a"), Node(INT32, "x", 1)]
         steam_vdf.put(entry, "AppName", STRING, "b")

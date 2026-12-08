@@ -142,9 +142,15 @@ class GameSession:
         self.win.present()
 
     def _play_failed(self, message):
-        """A ``--play`` launch that did not start: Stop quits, an error is shown."""
+        """A ``--play`` launch that did not start: Stop quits, an error is shown.
+
+        No message is Stop, unless the launch asked the user something (a
+        core downloaded only on purpose): that question already showed the
+        library, and the app stays open for the answer.
+        """
         if message is None:
-            self.win.get_application().quit()
+            if self._quit_when_over:
+                self.win.get_application().quit()
             return
         self._show_library()
         self._toast_now(message, 8)
@@ -223,6 +229,9 @@ class GameSession:
         OpenEmux never fetches it by itself, so a launch without it points at
         "Cores per Console", where choosing it downloads it.
         """
+        if self._quit_when_over:
+            # `--play` kept the window hidden: the question needs it.
+            self._show_library()
         t = self.win.t
         cores = get_opt_in_core_candidates(rom["console"])
         dialog = Adw.AlertDialog(

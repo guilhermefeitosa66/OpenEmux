@@ -3020,21 +3020,18 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             self._steam_account_row.set_selected(targets.index(current) if current in targets else 0)
             self._steam_account_row.connect(
                 "notify::selected",
-                lambda row, *_a: flow.set_account(targets[row.get_selected()].account.id),
+                lambda row, *_a: self._on_steam_account_chosen(targets[row.get_selected()]),
             )
             add(self._steam_account_row)
 
-        added = flow.app_added()
-        self._steam_app_row = Adw.ActionRow(
-            title=self.t("settings.steam.app.remove" if added else "settings.steam.app.add"),
-            subtitle=self.t("settings.steam.app.subtitle"),
+        self._steam_app_row = Adw.ActionRow(subtitle=self.t("settings.steam.app.subtitle"))
+        self._steam_app_button = Gtk.Button()
+        self._steam_app_button.set_valign(Gtk.Align.CENTER)
+        self._steam_app_button.connect(
+            "clicked", lambda _b: flow.remove_app() if flow.app_added() else flow.add_app()
         )
-        app_button = Gtk.Button(
-            label=self.t("settings.steam.app.remove_button" if added else "settings.steam.app.add_button")
-        )
-        app_button.set_valign(Gtk.Align.CENTER)
-        app_button.connect("clicked", lambda _b: flow.remove_app() if added else flow.add_app())
-        self._steam_app_row.add_suffix(app_button)
+        self._steam_app_row.add_suffix(self._steam_app_button)
+        self._sync_steam_app_row()
         add(self._steam_app_row)
 
         self._steam_update_row = Adw.ActionRow(
@@ -3046,6 +3043,22 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         update_button.connect("clicked", lambda _b: flow.update())
         self._steam_update_row.add_suffix(update_button)
         add(self._steam_update_row)
+
+    def _on_steam_account_chosen(self, target):
+        """Another account: its own shortcuts, so "Add OpenEmux" says what is true there.
+
+        Only the app row changes: rebuilding the combo from its own handler
+        loops on GTK 4.22.
+        """
+        self.win.steam.set_account(target.account.id)
+        self._sync_steam_app_row()
+
+    def _sync_steam_app_row(self):
+        added = self.win.steam.app_added()
+        self._steam_app_row.set_title(self.t("settings.steam.app.remove" if added else "settings.steam.app.add"))
+        self._steam_app_button.set_label(
+            self.t("settings.steam.app.remove_button" if added else "settings.steam.app.add_button")
+        )
 
     def set_core_job_running(self, running):
         """Show the Verify cores row busy, or ready, for the window's repair.

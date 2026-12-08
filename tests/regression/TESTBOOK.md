@@ -6637,11 +6637,17 @@ real ones (issue 1164).
 - **Steps:**
   1. "Settings" → "Accounts" → "Steam account": pick the second account.
   2. Add a game to Steam.
+  3. Pick the first account again, and add a game there too.
+  4. Pick the second account again and press "Update Steam shortcuts".
 - **Expected:** the dropdown names both accounts (last signed-in first); the shortcut lands in the
-  chosen account's `shortcuts.vdf`, and the choice is remembered.
+  chosen account's `shortcuts.vdf`, and the choice is remembered. Each account keeps its own
+  shortcuts: after a switch, the menus and "Add OpenEmux to Steam" say what is in the account now
+  chosen, and the update leaves the other account's shortcuts in place (still OpenEmux's to update
+  or remove once that account is chosen again).
 - **Check:** `tests/test_steam_ui.py` (`test_with_two_accounts_a_dropdown_picks_one`),
-  `tests/test_steam_flow.py` (`test_the_chosen_account_wins`), `tests/test_steam_shortcuts.py`
-  (`AccountTests`).
+  `tests/test_steam_flow.py` (`test_the_chosen_account_wins`,
+  `test_each_account_keeps_its_own_shortcuts`), `tests/test_steam_shortcuts.py` (`AccountTests`,
+  `test_each_account_keeps_its_own_shortcuts`).
 
 ### RT-1630 — `openemux --play` with OpenEmux already open says so and starts nothing
 - **Area:** Add to Steam
@@ -6745,6 +6751,17 @@ real ones (issue 1164).
 - **Expected:** the second update makes no request to SteamGridDB and rewrites no image.
 - **Check:** `tests/test_steam_flow.py` (`test_a_second_update_with_nothing_changed_asks_nothing`),
   `tests/test_steamgriddb.py` (`test_with_everything_kept_nothing_is_asked`).
+
+### RT-1929 — Games that share a title get a Steam shortcut each
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** two games with the same title on different consoles, and two with the same
+  title on one console (region variants).
+- **Steps:**
+  1. Select all four and "Add to Steam".
+- **Expected:** four shortcuts, each with artwork of its own. The ones on different consoles are
+  named "<title> (<console>)"; the ones on the same console also carry their file name.
+- **Check:** `tests/test_steam_flow.py` (`test_games_that_share_a_title_get_shortcuts_of_their_own`).
 
 ## Windows platform
 
