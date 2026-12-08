@@ -421,6 +421,21 @@ class MetadataStore:
             self._changed()
         return changed
 
+    def personal_paths(self):
+        """The games whose personal fields (rating, notes...) are filled in.
+
+        What a moved game must not lose (issue 1209). The other fields can
+        come back from a lookup, so they alone do not make a game worth
+        following.
+        """
+        personal = [name for name, group in FIELD_GROUPS if group == GROUP_PERSONAL]
+        with self._lock:
+            return [
+                path
+                for path, entry in self._entries.items()
+                if any(entry.get(name) for name in personal)
+            ]
+
     def is_gone(self, rom_path):
         """Whether the game at ``rom_path`` was renamed or deleted since."""
         with self._lock:

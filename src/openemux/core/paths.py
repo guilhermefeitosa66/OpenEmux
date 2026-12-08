@@ -72,6 +72,9 @@ STORE_FILENAMES = {
     "game_metadata": "game_metadata.json",
     # Each game's cheats (issue 1042): name, codes and on/off, in order.
     "cheats": "cheats.json",
+    # The fingerprint of every game holding the user's data (issue 1209):
+    # how a game moved in the file manager is found again after a scan.
+    "rom_fingerprints": "rom_fingerprints.json",
     # Where the library was left (issue #383). Its own file because it is
     # written on every view change; config.yaml is not.
     "session": "session.json",

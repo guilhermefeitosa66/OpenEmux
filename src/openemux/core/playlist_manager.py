@@ -142,6 +142,20 @@ class PlaylistManager:
             self.get_meta_path(console), json.dumps(payload, sort_keys=True), durable=False
         )
 
+    def indexed_roms(self, consoles=None):
+        """``{path: (console, name, size)}`` for every game the last scans found.
+
+        From each console's index alone, so it reads no ROM and opens no
+        archive: what the re-link after a scan (issue 1209) compares with.
+        """
+        found = {}
+        for console in consoles or SYSTEM_IDS:
+            system_id = resolve_system_id(console)
+            for path, entry in self._read_meta(system_id).get("roms", {}).items():
+                if isinstance(entry, dict):
+                    found[path] = (system_id, entry.get("name") or Path(path).stem, entry.get("size", 0))
+        return found
+
     def name_for_path(self, console, path):
         """The index's display name for a ROM, or None when it has none."""
         return self._read_meta(console).get("roms", {}).get(str(path), {}).get("name")
@@ -304,7 +318,7 @@ class PlaylistManager:
             self._drop_favorites_cache()
         return len(changed)
 
-    def remove_missing_favorites(self):
+    def remove_missing_favorites(self, keep=()):
         """Drop the favorites whose ROM is really gone -- not merely unreachable.
 
         A favorite is an absolute path, and a library kept on an external or
@@ -317,13 +331,19 @@ class PlaylistManager:
         the file is not -- the drive is mounted, the console folder is present,
         and the ROM has genuinely been deleted from it. An unmounted tree is
         left exactly as it is, and the favorites come back with the drive.
+
+        ``keep`` names paths to leave alone even so: games that moved to more
+        than one place, which the user still has to sort out (issue 1209).
         """
+        keep = {str(Path(path)) for path in keep}
         playlist_path = self.get_favorites_playlist_path()
         with self._write_lock:
             if not playlist_path.exists():
                 return 0
             original = read_path_lines(playlist_path)
-            kept = [path for path in original if not self._rom_is_deleted(path)]
+            kept = [
+                path for path in original if path in keep or not self._rom_is_deleted(path)
+            ]
             removed = len(original) - len(kept)
             unreachable = sum(
                 1 for path in kept if not Path(path).exists()

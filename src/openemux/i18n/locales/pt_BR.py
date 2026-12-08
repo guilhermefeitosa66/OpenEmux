@@ -1176,6 +1176,8 @@ TRANSLATIONS = {
     "toast.rom.renamed": "Renomeada para {name}",
     "toast.rom.rename_failed": "Não foi possível renomear: {error}",
     "toast.rom.deleted": "{count} ROM(s) excluída(s) — estão na lixeira",
+    "toast.relinked.one": "Um jogo movido manteve seu tempo de jogo e suas configurações",
+    "toast.relinked": "{count} jogos movidos mantiveram seu tempo de jogo e suas configurações",
     "toast.rom.delete_failed": "Não foi possível excluir {name}",
     "selection.count": "{count} selecionada(s)",
     "selection.clear": "Limpar seleção",

@@ -1170,6 +1170,8 @@ TRANSLATIONS = {
     "toast.rom.renamed": "已重命名为 {name}",
     "toast.rom.rename_failed": "无法重命名：{error}",
     "toast.rom.deleted": "已删除 {count} 个 ROM — 在回收站中",
+    "toast.relinked.one": "已移动的游戏保留了游戏时长和设置",
+    "toast.relinked": "{count} 个已移动的游戏保留了游戏时长和设置",
     "toast.rom.delete_failed": "无法删除 {name}",
     "selection.count": "已选择 {count} 项",
     "selection.clear": "清除选择",
