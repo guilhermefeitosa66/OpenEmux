@@ -24892,3 +24892,26 @@ fixes it.
   closed because of an error last time."
 - **Check:** `AppErrorsTest` (openemux-android): survivable threads, log rotation, the crash kept for
   the next start, the first error kept until dismissed.
+
+### RT-1602 — An imported GameCube IPL plays the boot animation on Android
+- **Area:** Android — Emulation
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with Dolphin downloaded; a real GameCube `IPL.bin` dump
+  (NTSC or PAL) and two GameCube games, one of the dump's region (USA or Japan for NTSC, Europe for
+  PAL) and one of another region.
+- **Steps:**
+  1. With no `IPL.bin` imported, start the game of the dump's region; quit it.
+  2. Settings → BIOS → GameCube: import `IPL.bin`. Start the same game again.
+  3. Quit, then start the game of the other region.
+  4. Delete the imported `IPL.bin` (or replace it with a dump of the other region) and start the
+     first game again.
+- **Expected:** 1: the game starts directly, with no GameCube boot animation. 2: the GameCube boot
+  animation plays, then the game starts, with its text and settings as before. 3: the game starts
+  directly, as in step 1, with no crash or error. 4: the game starts directly (with a dump of the
+  other region, the game of that region is now the one that plays the animation).
+- **Check:** after step 2, `adb logcat -d -s OpenEmuxLaunch | grep "IPL in dolphin-emu/Sys/GC"`
+  names the dump's region folders, and the launch's `core-options.cfg` has
+  `dolphin_skip_gc_bios = "disabled"`; after step 1 the log says `no IPL imported` and nothing is
+  under `Android/data/com.openemux.mobile/files/system/dolphin-emu/Sys/GC/<USA|EUR|JAP>/`.
+  `GcIplTest` (openemux-android) covers the
+  regions, the copies and the failures.
