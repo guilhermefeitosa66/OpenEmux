@@ -286,6 +286,7 @@ class AccountTests(_FlowCase):
         self.flow.set_account("gone")
         self.assertEqual(self.flow.target().account.id, "42")
 
+    @steam_linux_only
     def test_each_account_keeps_its_own_shortcuts(self):
         (self.steam_root / "userdata" / "77" / "config").mkdir(parents=True)
         rom = self.rom()
