@@ -72,6 +72,9 @@ STORE_FILENAMES = {
     "game_metadata": "game_metadata.json",
     # Each game's cheats (issue 1042): name, codes and on/off, in order.
     "cheats": "cheats.json",
+    # The game in libretro's cheat database the user picked by hand for a
+    # ROM the automatic match got wrong (issue 1214).
+    "cheat_picks": "cheat_picks.json",
     # Where the library was left (issue #383). Its own file because it is
     # written on every view change; config.yaml is not.
     "session": "session.json",

@@ -31,7 +31,8 @@ class SplittingCodesTests(unittest.TestCase):
         self.assertEqual(split_codes(12), [])
 
     def test_codes_are_capped_in_number_and_length(self):
-        codes = split_codes("\n".join(["X" * 500] * 100))
+        too_long = "X" * (cheats.MAX_CODE_LENGTH + 5)
+        codes = split_codes("\n".join([too_long] * (cheats.MAX_CODES_PER_CHEAT + 5)))
         self.assertEqual(len(codes), cheats.MAX_CODES_PER_CHEAT)
         self.assertEqual(len(codes[0]), cheats.MAX_CODE_LENGTH)
 
@@ -313,3 +314,92 @@ class LaunchTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FitsTests(unittest.TestCase):
+    """What the cheat database page may add without cutting it (issue 1214)."""
+
+    def test_codes_within_the_caps_fit(self):
+        self.assertTrue(cheats.fits("EDA5-0F6F+61A5-040F"))
+        self.assertTrue(cheats.fits("_L 0x20061758 0x24062710 _L 0x2000 0x1"))
+        self.assertTrue(cheats.fits("+".join(["X" * cheats.MAX_CODE_LENGTH] * cheats.MAX_CODES_PER_CHEAT)))
+
+    def test_a_code_or_a_count_over_the_caps_does_not(self):
+        self.assertFalse(cheats.fits("X" * (cheats.MAX_CODE_LENGTH + 1)))
+        self.assertFalse(cheats.fits("+".join(["1"] * (cheats.MAX_CODES_PER_CHEAT + 1))))
+
+    def test_no_code_at_all_does_not(self):
+        self.assertFalse(cheats.fits(" + \n"))
+        self.assertFalse(cheats.fits(None))
+
+    def test_the_playstation_devices_are_named(self):
+        self.assertEqual(code_formats("PS"), ("GameShark", "Game Buster", "Xploder"))
+
+
+class PickTests(unittest.TestCase):
+    """The database game picked by hand for a ROM (issue 1214)."""
+
+    def setUp(self):
+        self._dir = TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.file = Path(self._dir.name) / "cheats.json"
+        self.picks = Path(self._dir.name) / "cheat_picks.json"
+
+    def test_a_pick_persists_beside_the_cheats(self):
+        store = CheatStore(self.file)
+        self.assertEqual(store.picks_file, self.picks)
+        self.assertIsNone(store.pick("/r/a.sfc"))
+        store.set_pick("/r/a.sfc", " Super Mario World (USA) ")
+        self.assertEqual(CheatStore(self.file).pick("/r/a.sfc"), "Super Mario World (USA)")
+        self.assertFalse(self.file.exists())
+
+    def test_the_same_pick_again_writes_nothing_and_none_forgets(self):
+        store = CheatStore(self.file, self.picks)
+        store.set_pick("/r/a.sfc", "A")
+        with mock.patch.object(store, "_save_picks") as save:
+            store.set_pick("/r/a.sfc", "A")
+            store.set_pick("/r/other.sfc", None)
+        save.assert_not_called()
+        store.set_pick("/r/a.sfc", "")
+        self.assertEqual(json.loads(self.picks.read_text()), {})
+
+    def test_a_pick_follows_a_rename_and_goes_with_a_delete(self):
+        store = CheatStore(self.file)
+        store.set_pick("/r/a.sfc", "A")
+        with mock.patch.object(store, "save") as save:
+            store.repath("/r/a.sfc", "/r/b.sfc")
+        save.assert_not_called()  # no cheats to move: cheats.json is not rewritten
+        self.assertEqual(CheatStore(self.file).pick("/r/b.sfc"), "A")
+        self.assertIsNone(store.pick("/r/a.sfc"))
+        with mock.patch.object(store, "save") as save:
+            store.forget("/r/b.sfc")
+        save.assert_not_called()
+        self.assertIsNone(CheatStore(self.file).pick("/r/b.sfc"))
+
+    def test_cheats_without_a_pick_move_alone(self):
+        store = CheatStore(self.file)
+        store.set("/r/a.sfc", [make_cheat("a", "1")])
+        with mock.patch.object(store, "_save_picks") as save_picks:
+            store.repath("/r/a.sfc", "/r/b.sfc")
+            store.forget("/r/b.sfc")
+        save_picks.assert_not_called()
+
+    def test_junk_in_the_picks_file_is_dropped(self):
+        self.picks.write_text(json.dumps({"/r/a.sfc": 3, "/r/b.sfc": "  ", "/r/c.sfc": "C"}))
+        store = CheatStore(self.file)
+        self.assertIsNone(store.pick("/r/a.sfc"))
+        self.assertIsNone(store.pick("/r/b.sfc"))
+        self.assertEqual(store.pick("/r/c.sfc"), "C")
+
+    def test_a_corrupt_picks_file_is_kept_aside(self):
+        self.picks.write_text("{not json", encoding="utf-8")
+        with mock.patch("openemux.core.cheats.quarantine_state_file") as quarantine:
+            store = CheatStore(self.file)
+        quarantine.assert_called_once_with(self.picks, mock.ANY)
+        self.assertIsNone(store.pick("/r/a.sfc"))
+
+    def test_a_picks_save_that_fails_is_only_logged(self):
+        store = CheatStore(self.file)
+        with mock.patch("openemux.core.cheats.atomic_write_text", side_effect=OSError("full")):
+            with self.assertLogs("openemux.core.cheats", "WARNING"):
+                store.set_pick("/r/a.sfc", "A")
