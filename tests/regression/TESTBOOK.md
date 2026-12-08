@@ -23766,10 +23766,17 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Steps:**
   1. Settings ▸ Accounts: paste a key into "Web API key" without pressing Enter or the check mark.
   2. Press Tab, or click another row.
+  3. Type a few more characters into the field, then switch to another application (Alt+Tab)
+     and back.
+  4. Click "Sign out".
 - **Expected:** 2: a toast says "Web API key saved" and the library starts checking achievements.
-  Leaving the field again without changing it says nothing more.
+  Leaving the field again without changing it says nothing more. 3: nothing is saved and no
+  toast appears while the field keeps the focus. 4: only "Signed out" is said; the edited key is
+  not saved on the way out.
 - **Check:** human only; `tests/test_preferences.py`
-  (`test_the_key_is_kept_when_the_field_loses_the_focus`).
+  (`test_the_key_is_kept_when_the_field_loses_the_focus`,
+  `test_the_key_waits_while_the_window_is_inactive`,
+  `test_signing_out_does_not_take_the_focus_from_the_key`).
 
 ### RT-2224 — A key typed in Settings is kept when Settings closes
 - **Area:** RetroAchievements library
@@ -23781,6 +23788,7 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   2. Open Settings ▸ Accounts again.
 - **Expected:** 1: the main window shows the toast "Web API key saved". 2: the field holds the key.
 - **Check:** human only; `tests/test_preferences.py` (`test_the_key_is_kept_when_settings_closes`,
+  `test_the_key_toast_follows_where_the_focus_went`,
   `test_closing_with_no_key_field_saves_nothing`).
 
 ### RT-1315 — Games are identified the way RetroAchievements does
