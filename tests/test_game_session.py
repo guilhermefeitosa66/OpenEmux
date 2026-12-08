@@ -19,6 +19,8 @@ from unittest import mock
 from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import WindowCase
 
+from openemux.core.retroarch_log import ARCADE_MISSING, ARCADE_UNKNOWN, ArcadeSetProblem
+
 if HAVE_DISPLAY:
     from openemux.core.systems import get_system_display_name
     from openemux.ui import game_session as session_module
@@ -754,6 +756,38 @@ class NoticingTheGameEndedTests(_SessionCase):
             self.said("toast.launch_died", name="x", reason="core not found"),
             self.toasts,
         )
+
+    def test_an_arcade_set_finalburn_neo_could_not_run_says_what_is_missing(self):
+        # Issue 1142: FinalBurn Neo keeps running with its own error screen,
+        # so the end of the game names the set files it found nowhere, and the
+        # session adds no play time.
+        rom = {"path": "/roms/ARCADE/mslug.zip", "console": "ARCADE"}
+        self.runtime.poll_result = {
+            "rom": rom,
+            "exit_code": 0,
+            "ran_for": 30.0,
+            "arcade_problem": ArcadeSetProblem(ARCADE_MISSING, ("mslug.zip", "neogeo.zip")),
+        }
+        with mock.patch.object(self.win, "on_game_ended"):
+            self.session.poll()
+        self.assertIn(
+            self.said(
+                "toast.arcade_set.missing",
+                name="Metal Slug - Super Vehicle-001",
+                sets="mslug.zip, neogeo.zip",
+            ),
+            self.toasts,
+        )
+        self.assertEqual(self.win.play_history.play_seconds(rom["path"]), 0.0)
+
+    def test_an_arcade_set_finalburn_neo_does_not_know_says_so(self):
+        self.runtime.poll_result = {
+            "rom": {"path": "/roms/ARCADE/mygame.zip", "console": "ARCADE"},
+            "exit_code": 0,
+            "arcade_problem": ArcadeSetProblem(ARCADE_UNKNOWN, ()),
+        }
+        self.session.poll()
+        self.assertIn(self.said("toast.arcade_set.unknown", name="mygame"), self.toasts)
 
     def test_a_relaunch_stopping_the_game_is_not_announced_as_finished(self):
         # Issue #267: a relaunch stops the game on purpose.
