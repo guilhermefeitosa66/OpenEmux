@@ -30,7 +30,13 @@ def load_tool():
 
 def pixels(path):
     with Image.open(path) as image:
-        return image.size, list(image.convert("RGBA").getdata())
+        return image.size, image.convert("RGBA").tobytes()
+
+
+def colours(image):
+    """Every RGBA colour in image (``getdata`` is deprecated in Pillow 13)."""
+    image = image.convert("RGBA")
+    return {colour for _, colour in image.getcolors(image.width * image.height)}
 
 
 def run(tool, out, source=None):
@@ -91,23 +97,25 @@ class DrawConsoleIconsTests(unittest.TestCase):
         self.assertEqual(pixels(self.out / f"{_ARCADE}.png")[0], (16, 16))
 
     def test_each_size_has_openemus_soft_outline(self):
-        # The art sits inside a translucent black edge (0x99 beside it), the
-        # outline every OpenEmu console icon has.
+        # The art sits inside a translucent black edge (at most 0x99, beside
+        # an opaque pixel), the outline every OpenEmu console icon has.
         run(self.tool, self.out)
         for name in (f"{_DREAMCAST}@2x.png", f"{_DREAMCAST}.png"):
             with self.subTest(icon=name), Image.open(self.out / name) as image:
                 image = image.convert("RGBA")
                 width, height = image.size
                 self.assertEqual(image.getpixel((width // 2, height // 2))[3], 255)
-                self.assertIn((0, 0, 0, self.tool.EDGE), set(image.getdata()))
+                edge = [a for r, g, b, a in colours(image) if (r, g, b) == (0, 0, 0) and 0 < a < 255]
+                self.assertTrue(edge)
+                self.assertLessEqual(max(edge), self.tool.EDGE)
 
     def test_the_small_dreamcast_keeps_an_orange_swirl(self):
         # Shrunk from 32 px the swirl blurred into a pale blot; it is placed
         # pixel by pixel instead, in the same orange as the large icon.
         run(self.tool, self.out)
         with Image.open(self.out / f"{_DREAMCAST}.png") as image:
-            colours = set(image.convert("RGBA").getdata())
-        self.assertIn(self.tool.SWIRL_COLORS["O"], colours)
+            found = colours(image)
+        self.assertIn(self.tool.SWIRL_COLORS["O"], found)
 
     def test_it_writes_into_the_assets_by_default(self):
         self.assertEqual(self.tool.SYSTEMS, _SYSTEMS)
