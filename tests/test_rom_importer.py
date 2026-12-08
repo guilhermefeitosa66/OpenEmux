@@ -820,6 +820,19 @@ class ArcadeImportTests(unittest.TestCase):
             ["FC"],
         )
 
+    def test_a_set_whose_chip_wears_a_console_extension_stays_arcade(self):
+        # Unclaimed chips beside it: a set, not a Game Boy game with notes.
+        self.assertEqual(
+            detect_console(self._zip("tetris.zip", {"t.p1": b"p", "t.m1": b"m", "t.gb": b"gb", "readme.txt": b"r"})),
+            ["ARCADE"],
+        )
+
+    def test_finder_leftovers_beside_the_rom_do_not_count(self):
+        self.assertEqual(
+            detect_console(self._zip("tetris.zip", {"Tetris.gb": b"gb", "__MACOSX/._Tetris.gb": b"mac"})),
+            ["GB"],
+        )
+
     def test_roms_of_two_consoles_in_a_set_name_stay_arcade(self):
         self.assertEqual(detect_console(self._zip("tetris.zip", {"t.gb": b"gb", "t.nes": b"nes"})), ["ARCADE"])
 

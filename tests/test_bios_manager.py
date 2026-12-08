@@ -18,9 +18,6 @@ class _DummyConfig:
     def get_console_bios_dir(self, console):
         return self.roms_path / console / "bios"
 
-    def get_roms_path(self):
-        return self.roms_path
-
 
 class BiosManagerTests(unittest.TestCase):
     def test_scan_console_status_reports_present_and_missing(self):
@@ -87,21 +84,6 @@ class ArcadeBiosSetsTests(unittest.TestCase):
         self.assertEqual(present, {"pgm.zip", "neogeo.zip"})
         self.assertEqual(status["required"], [])
         self.assertEqual(len(status["optional"]), 20)
-
-    def test_a_bios_set_beside_the_games_of_another_arcade_folder_counts(self):
-        from openemux.core import library_layout
-
-        with TemporaryDirectory() as tmp_dir:
-            cfg = _DummyConfig(tmp_dir)
-            (Path(tmp_dir) / "ARCADE").mkdir()
-            (Path(tmp_dir) / "fbneo").mkdir()
-            (Path(tmp_dir) / "fbneo" / "neogeo.zip").write_bytes(b"neogeo")
-            library_layout.forget()
-            self.addCleanup(library_layout.forget)
-            status = scan_console_bios_status(cfg, "ARCADE")
-
-        present = {entry["label"] for entry in status["optional"] if entry["present"]}
-        self.assertEqual(present, {"neogeo.zip"})
 
 
 class HowARequirementIsLabelledTests(unittest.TestCase):

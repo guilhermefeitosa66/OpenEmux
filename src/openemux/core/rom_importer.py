@@ -86,9 +86,10 @@ def _detect_console_from_archive(path):
 
     An arcade set (issue 1142) is a zip named after the set, holding chip
     dumps whose ``.bin`` and ``.rom`` names would point at a dozen consoles:
-    a zip whose name is a known set, or a BIOS set, is Arcade. Unless it holds
-    exactly one file a console claims by its own extension -- ``tetris`` is
-    an arcade set and also what a zipped Game Boy ``tetris.gb`` is called.
+    a zip whose name is a known set, or a BIOS set, is Arcade. Unless every
+    ROM in it belongs to one console by its own extension, beside nothing but
+    documents (see :func:`_one_console_rom`) -- ``tetris`` is an arcade set
+    and also what a zipped Game Boy ``tetris.gb`` is called.
     """
     try:
         with zipfile.ZipFile(path) as archive:
@@ -110,22 +111,37 @@ def _detect_console_from_archive(path):
     return candidates
 
 
+# What travels beside a ROM in a zip without being one: notes, checksums,
+# scans of the box.
+_DOCUMENT_SUFFIXES = frozenset({
+    ".txt", ".nfo", ".diz", ".md", ".pdf", ".doc", ".rtf", ".htm", ".html", ".url",
+    ".sfv", ".md5", ".sha1", ".crc",
+    ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp",
+})
+
+
 def _one_console_rom(names):
     """Whether a zip's ROMs all belong to one console, by their own extension.
 
-    Only the entries some console claims count: a readme or an ``.nfo`` beside
-    the ROM does not make a set, and two regional dumps of one game
-    (``Contra (USA).nes``, ``Contra (Japan).nes``) are still that console's.
-    An arcade set's chips (``.bin``, ``.rom``, ``.11c``) are claimed by many
-    consoles or by none, so a set never passes.
+    A readme, an ``.nfo`` or a picture beside the ROM does not make a set,
+    and two regional dumps of one game (``Contra (USA).nes``,
+    ``Contra (Japan).nes``) are still that console's. An arcade set's chips
+    (``.bin``, ``.rom``, ``.p1``, ``.11c``) are claimed by many consoles or by
+    none: any entry that is neither a document nor one console's ROM keeps the
+    zip a set, even when one of its chips happens to wear a console's
+    extension (``.int``, ``.ws``).
     """
     owners = set()
     for name in names:
-        if Path(name).name.startswith((".", "__MACOSX")):
+        entry = Path(name)
+        if entry.name.startswith(".") or "__MACOSX" in entry.parts:
             continue
-        claimed = [c for c in EXTENSION_TO_SYSTEMS.get(Path(name).suffix.lower(), []) if c != ARCADE]
+        suffix = entry.suffix.lower()
+        if suffix in _DOCUMENT_SUFFIXES:
+            continue
+        claimed = [c for c in EXTENSION_TO_SYSTEMS.get(suffix, []) if c != ARCADE]
         if not claimed:
-            continue
+            return False
         if len(claimed) != 1:
             return False
         owners.add(claimed[0])
