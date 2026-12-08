@@ -119,6 +119,28 @@ The pictures of every ready-made theme are OpenEmux's own (see
 
 ---
 
+## No-Intro and Redump dump lists
+
+The dump check (issue 1211) compares each game's checksums with a list built
+by `tools/generate_identity_db.py` from the DAT files of
+[No-Intro](https://datomatic.no-intro.org/) (cartridges) and
+[Redump](https://redump.info/) (discs). The list holds only names and
+checksums, never game data, and ships as `src/openemux/data/identity.db.zip`
+once it is built.
+
+- **No-Intro:** the data is published under Dat-o-Matic's
+  [Data Usage License](https://datomatic.no-intro.org/terms.html) (2026-09-11),
+  which allows any use, redistribution included, with no attribution required.
+  It does not cover the images users upload there, which OpenEmux never uses.
+- **Redump:** its [About page](https://redump.info/about) says the data is
+  considered public domain.
+
+Neither asks for credit; both are named here because the names and checksums
+are their work. OpenEmux never downloads from either site: the DATs are
+downloaded by hand when the list is rebuilt.
+
+---
+
 ## The Windows bundle
 
 The Linux packages depend on the distribution's GTK stack and install nothing of

@@ -111,6 +111,14 @@ def _achievements_for(win):
     achievements = getattr(win, "achievements", None)
     return achievements if achievements is not None and achievements.enabled() else None
 
+
+def _identity_for(win):
+    """The window's dump check for the Dump column (issue 1211), None when
+    there is no dump list."""
+    identity = getattr(win, "identity", None)
+    return identity if identity is not None and identity.available() else None
+
+
 class LibraryPages:
     """Owns the page, the grid and the load state of every scope.
 
@@ -662,6 +670,7 @@ class LibraryPages:
             column_widths=win.metadata.widths,
             game_info=win.game_metadata,
             achievements=_achievements_for(win),
+            identity=_identity_for(win),
             # A click opens the game's details on the desktop (issue 1040);
             # Big Picture keeps its own, which the window routes. Not decided
             # here: a page survives a switch between the two layouts.
