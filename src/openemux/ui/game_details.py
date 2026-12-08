@@ -36,6 +36,7 @@ from gi.repository import Adw, Gdk, Gtk, Pango
 from openemux.core import rom_naming, save_states, screenshots
 from openemux.core.rom_actions import can_rename
 from openemux.core.captures import KIND_SCREENSHOTS
+from openemux.core.collections import KIND_SMART
 from openemux.core.game_metadata import display_title, is_rom_hack
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, resolve_local_art
@@ -880,6 +881,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         manager = self.win.collection_manager
         self.collection_rows = []
         for collection in manager.list_collections():
+            if collection.get("kind") == KIND_SMART:
+                # Its games follow its rules, not a switch (issue 1170).
+                continue
             row = Adw.SwitchRow(title=collection["name"])
             row.set_active(manager.contains(collection["slug"], self.rom["path"]))
             row.slug = collection["slug"]

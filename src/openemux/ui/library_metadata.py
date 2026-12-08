@@ -451,6 +451,9 @@ class LibraryMetadata:
                 grid.refresh_rom_metadata(str(path), text, title)
         if retitled or parse_metadata_sort(self.win._sort_order):
             self.win._reload_current_page()
+        else:
+            # Genre, players, rating... are what smart playlists ask (issue 1170).
+            self.win.smart_playlists.refresh()
 
     # ----- path changes -----------------------------------------------------
     def repath(self, old_path, new_path):

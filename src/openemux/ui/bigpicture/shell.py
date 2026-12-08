@@ -53,7 +53,11 @@ CTX_PAGE = "bp-page"
 
 
 def scope_kind(scope_id):
-    """What a library scope is: all, favorites, recent, a playlist, a console."""
+    """What a library scope is: all, favorites, recent, a playlist, a console.
+
+    A smart playlist (issue 1170) is a "collection" here too: everything a
+    playlist card does, it does.
+    """
     if scope_id == ALL_CONSOLES_ID:
         return "all"
     if scope_id == FAVORITES_ID:

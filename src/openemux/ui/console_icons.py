@@ -137,11 +137,17 @@ def console_texture_1x(console_id):
     return texture
 
 
-def scope_icon_name(scope_id):
+#: The glyph of a hand-made playlist, and of a smart one (issue 1170).
+PLAYLIST_ICON = "user-bookmarks-symbolic"
+SMART_PLAYLIST_ICON = "folder-saved-search-symbolic"
+
+
+def scope_icon_name(scope_id, smart=False):
     """The symbolic icon of a view that is not a console, or None for a console.
 
     All, Favorites, Recently played and the playlists: one glyph each, the
-    same in the sidebar and Big Picture's chips.
+    same in the sidebar and Big Picture's chips. ``smart``: the playlist is a
+    smart one (issue 1170), which the scope id alone does not say.
     """
     if scope_id == ALL_CONSOLES_ID:
         return "view-grid-symbolic"
@@ -154,7 +160,7 @@ def scope_icon_name(scope_id):
     if scope_id == SCREENSHOTS_ID:
         return "camera-photo-symbolic"
     if is_collection_scope(scope_id):
-        return "user-bookmarks-symbolic"
+        return SMART_PLAYLIST_ICON if smart else PLAYLIST_ICON
     return None
 
 
@@ -307,7 +313,7 @@ class ConsolePixelArt(Gtk.Widget):
         snapshot.append_scaled_texture(texture, Gsk.ScalingFilter.NEAREST, rect)
 
 
-def console_icon(console_id):
+def console_icon(console_id, smart=False):
     """A fresh icon for ``console_id``, or for one of the virtual views.
 
     A console with art gets a ``ConsolePixelArt`` at ``CONSOLE_ICON_SIZE``;
@@ -316,7 +322,7 @@ def console_icon(console_id):
     A widget cannot have two parents, so every caller gets its own -- only the
     texture behind it is shared.
     """
-    icon_name = scope_icon_name(console_id)
+    icon_name = scope_icon_name(console_id, smart=smart)
     if icon_name is not None:
         icon = Gtk.Image.new_from_icon_name(icon_name)
         if console_id == FAVORITES_ID:

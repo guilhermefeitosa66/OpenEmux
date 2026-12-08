@@ -41,7 +41,7 @@ from openemux.ui.bigpicture.widgets import (
     once,
 )
 from openemux.ui.console_icons import console_art_textures, scope_icon_name
-from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID
+from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, collection_slug, is_collection_scope
 
 #: The view switch: id, icon, the key of its tooltip and heading.
 VIEWS = (
@@ -228,7 +228,10 @@ class GamesPage(BigPage):
         All, Favorites and the playlists take their glyphs (the sidebar's); a
         console with no art, its symbolic icon (the sidebar's fallback).
         """
-        icon_name = scope_icon_name(scope_id)
+        smart = is_collection_scope(scope_id) and self.win.collection_manager.is_smart(
+            collection_slug(scope_id)
+        )
+        icon_name = scope_icon_name(scope_id, smart=smart)
         if icon_name is None:
             textures = console_art_textures(scope_id)
             if textures:

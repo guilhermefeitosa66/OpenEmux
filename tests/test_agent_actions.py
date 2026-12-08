@@ -213,7 +213,7 @@ class CollectionTests(_AgentCase):
 
     def test_the_collection_lifecycle(self):
         slug = self.ok("create_collection", name="Best")["id"]
-        self.assertEqual(self.ok("list_collections")["collections"], [{"id": slug, "name": "Best", "games": 0}])
+        self.assertEqual(self.ok("list_collections")["collections"], [{"id": slug, "name": "Best", "games": 0, "kind": "list"}])
         self.assertEqual(self.ok("add_to_collection", collection=slug, games=[self.CT, self.MET])["added"], 2)
         self.assertEqual(self.ok("remove_from_collection", collection=slug, games=[self.MET])["removed"], 1)
         self.assertEqual(self.ok("rename_collection", collection=slug, name="Top")["name"], "Top")
@@ -225,6 +225,51 @@ class CollectionTests(_AgentCase):
         self.assertIn("Could not create", self.refused("create_collection", name="   "))
         slug = self.ok("create_collection", name="A")["id"]
         self.assertIn("Could not rename", self.refused("rename_collection", collection=slug, name="  "))
+
+
+class SmartCollectionTests(_AgentCase):
+    """Smart collections (issue 1170) over MCP."""
+
+    SNES = [{"field": "console", "op": "any_of", "value": ["SFC"]}]
+
+    def test_the_smart_collection_lifecycle(self):
+        made = self.ok("create_smart_collection", name="SNES", rules=self.SNES)
+        slug = made["id"]
+        self.assertEqual(made["games"], 2)
+        listed = self.ok("list_collections")["collections"]
+        self.assertEqual(listed, [{
+            "id": slug, "name": "SNES", "games": 2, "kind": "smart",
+            "rules": {"match": "all", "rules": self.SNES},
+        }])
+        self.assertEqual(self.ok("list_games", scope=f"collection:{slug}")["total"], 2)
+        self.assertEqual(
+            self.ok("set_smart_collection_rules", collection=slug, match="any",
+                    rules=[{"field": "console", "op": "any_of", "value": ["FC"]}],
+                    limit={"count": 1, "by": "random"}),
+            {"id": slug, "games": 1},
+        )
+        self.assertEqual(
+            self.win.collection_manager.rules(slug)["limit"], {"count": 1, "by": "random"}
+        )
+        self.assertIn("smart collection", self.refused("add_to_collection", collection=slug, games=[self.CT]))
+        self.assertIn("smart collection", self.refused("remove_from_collection", collection=slug, games=[self.CT]))
+        self.assertIn(slug, [entry["id"] for entry in self.ok("get_game", game=self.MET)["collections"]])
+
+    def test_rules_that_cannot_work_are_refused(self):
+        self.assertIn("operators", self.refused(
+            "create_smart_collection", name="X", rules=[{"field": "favorite", "op": "contains"}]))
+        self.assertIn("does not fit", self.refused(
+            "create_smart_collection", name="X", rules=[{"field": "players", "op": "between", "value": [1]}]))
+        self.assertIn("not a known argument", self.refused(
+            "create_smart_collection", name="X", rules=[{"field": "favorite", "op": "yes", "x": 1}]))
+
+    def test_names_and_kinds_that_are_refused(self):
+        hand_made = self.ok("create_collection", name="Mine")["id"]
+        self.assertIn("Could not create", self.refused("create_smart_collection", name="mine", rules=self.SNES))
+        self.assertIn("not a smart collection", self.refused(
+            "set_smart_collection_rules", collection=hand_made, rules=self.SNES))
+        self.assertIn("No collection", self.refused(
+            "set_smart_collection_rules", collection="gone", rules=self.SNES))
 
 
 class MetadataTests(_AgentCase):
