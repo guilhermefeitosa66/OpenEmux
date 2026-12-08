@@ -135,7 +135,7 @@ class CrossfadeTests(WindowCase):
         # Light and Dark leave the library area and the header bar
         # see-through; the overlay's background fills them (issue 1234).
         self.assertTrue(self.overlay.has_css_class("theme-fade-host"))
-        self.addCleanup(theming.apply_theme, theming.applied_theme())
+        self.addCleanup(theming.apply_theme, theming.THEME_SYSTEM)
         self.show()
         self.pump_until(lambda: self.overlay.get_width() > 0)
         for theme in ("light", "dark", "system"):
