@@ -953,6 +953,7 @@ TRANSLATIONS = {
     "cartridge_color.dialog.title": "Custom Color",
     "cartridge_color.dialog.apply": "Apply",
     "cartridge_color.dialog.hue": "Hue",
+    "cartridge_color.dialog.opacity": "Opacity",
     "cartridge_color.dialog.hex": "Hex",
     "cartridge_color.dialog.plane": "Saturation and brightness",
     "cartridge_color.dialog.tooltip": "Pick a custom color",

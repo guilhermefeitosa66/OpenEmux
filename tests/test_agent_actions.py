@@ -656,6 +656,8 @@ class ThemeTests(_AgentCase):
         self.assertEqual(self.ok("set_cartridge_color", games=[self.CT], color=" Red ")["color"], "red")
         self.assertEqual(self.config.get_rom_cartridge_color_override(str(self.rom(self.CT)["path"])), "red")
         self.assertEqual(self.ok("set_cartridge_color", games=[self.CT], color="ABC")["color"], "#aabbcc")
+        # A see-through shell (issue 1236).
+        self.assertEqual(self.ok("set_cartridge_color", games=[self.CT], color="#AABBCC80")["color"], "#aabbcc80")
         self.assertIsNone(self.ok("set_cartridge_color", games=[self.CT], color=None)["color"])
         self.assertIn("not a cartridge color", self.refused("set_cartridge_color", games=[self.CT], color="plaid"))
 

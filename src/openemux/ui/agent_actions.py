@@ -885,9 +885,11 @@ class AgentActions:
         color = args["color"]
         if color is not None:
             known = {entry[0] for entry in CARTRIDGE_COLOR_TABLE}
-            color = color.strip().lower() if color.strip().lower() in known else parse_hex(color)
+            color = color.strip().lower() if color.strip().lower() in known else parse_hex(color, opacity=True)
             if color is None:
-                raise AgentError(f"{args['color']!r} is not a cartridge color (an id from get_game, or #rrggbb).")
+                raise AgentError(
+                    f"{args['color']!r} is not a cartridge color (an id from get_game, #rrggbb or #rrggbbaa)."
+                )
         roms = self.resolve_many(args["games"])
         for rom in roms:
             self.win.set_rom_cartridge_color(rom, color)

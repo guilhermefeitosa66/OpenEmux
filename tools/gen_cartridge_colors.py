@@ -19,6 +19,9 @@ The label-clip marker is never touched. Colours come from issue #79.
 Relief frames (the art embedded as WebP) are skipped: they come, already
 coloured, from the Android generator through import_cartridge_frames.py, and a
 filter copy would overwrite that colouring with a worse one.
+
+"Clear" gets no copy: it is a see-through shell, generated in the app from
+the black and white copies and the console's see-through layers (issue 1236).
 """
 
 import base64
@@ -184,6 +187,10 @@ def is_relief_frame(svg_text):
     return 'xlink:href="data:image/webp;base64,' in svg_text
 
 
+#: Drawn in the app as a see-through shell, never as a file (issue 1236).
+CLEAR_ID = "clear"
+
+
 def main(argv=None):
     only = (sys.argv[1:] if argv is None else argv) or BASE_FRAMES
     written = 0
@@ -198,6 +205,8 @@ def main(argv=None):
         ramp = measure_ramp(text, source.name)
         print(f"{console:5} ramp: slope={ramp[0]:.3f} intercept={ramp[1]:+.3f}")
         for color_id, color_name, base_hex in PALETTE:
+            if color_id == CLEAR_ID:
+                continue
             (ASSETS / f"{console}-{color_id}.svg").write_text(
                 make_variant(text, source.name, color_id, color_name, base_hex, ramp)
             )

@@ -1881,10 +1881,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   before the update. The label fills its window exactly as before, with a soft shadow along its
   top and left edges. Step 2 stays sharp. In step 3 each colour reads as that colour with the
   relief still visible, the label is never tinted, and the PC Engine's contacts stay gold and the
-  WonderSwan's copper. The Nintendo DS card shows its side notches, the large rounded
-  bottom-left corner and the chamfered label corner in relief, the same card as on Android; like
-  today's card it has no lettering and no contacts (a real card's front is all label). Step 4 looks
-  exactly as before.
+  WonderSwan's copper; "Clear" is a see-through shell (RT-2280) rather than a colour. The
+  Nintendo DS card shows its side notches, the large rounded bottom-left corner and the chamfered
+  label corner in relief, the same card as on Android; like today's card it has no lettering and
+  no contacts (a real card's front is all label). Step 4 looks exactly as before.
 - **Check:** human only (a screenshot per console and colour). The art itself:
   ```bash
   PYTHONPATH=src .venv/bin/python -c "
@@ -1893,16 +1893,53 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   for c in cr.consoles_with_frames():
       kind = 'webp' if c in relief else 'png'
       for color in cr.frame_colors_for(c):
+          if color == cr.CLEAR_COLOR_ID:
+              continue  # a see-through shell, generated (RT-2280), not a file
           text = cr.frame_asset_for(c, color=color).read_text()
           assert 'data:image/' + kind + ';base64,' in text, (c, color)
           if c in relief or color == 'default':
               assert 'colorize-' not in text, (c, color)
           else:
               assert 'colorize-' in text, (c, color)
-  assert cr.FRAME_CACHE_VERSION >= 3
+  assert cr.FRAME_CACHE_VERSION >= 5
   print('RT-678 OK')"
   ```
   The rendering is in `tests/test_cartridge_render.py` (`ReliefFrameTests`).
+
+### RT-2280 — A colour below full opacity is a see-through shell, with a board inside
+- **Area:** View modes & layout
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library, which has Game Boy, Game Boy Advance,
+  Nintendo 64 and Super Nintendo games.
+- **Steps:**
+  1. Open the Game Boy page in the cartridge view. Right-click a game ▸ "Cartridge color" ▸
+     "Clear".
+  2. Right-click another Game Boy game ▸ "Cartridge color" ▸ "Pick a Color…". In the dialog, drag
+     "Opacity" from 100 % down to about 40 % and watch the preview; pick a blue on the plane, then
+     "Apply". Do the same for a Game Boy Advance, a Nintendo 64 and a Super Nintendo game.
+  3. Look at the cartridges in the light style, then switch to the dark style (the header bar's
+     theme button) and look again.
+  4. Hover each one, then select it with a rubber band.
+  5. Open "Pick a Color…" on the blue game again and drag "Opacity" back to 100 %; "Apply".
+  6. Restore: set each game's "Cartridge color" back to "Default"; switch the style back.
+- **Expected:** The dialog has an "Opacity" slider under "Hue", from 15 % to 100 %, and the hex
+  field gains two digits below 100 % (`#3167B066`). The preview turns see-through as the slider
+  moves. Below 100 % the shell is plastic in the picked colour that the page shows through on its
+  flat faces: lighter on the light style, darker on the dark one; the lower the opacity, the more
+  shows. Its outline, ridges and grooves stay readable. Through the plastic you see that console's
+  board: green, with gold contacts along the bottom edge where the real cartridge has them, and
+  sized like the real board -- on the Game Boy Advance nearly the shell's full width, with a fine
+  comb of 32 narrow contacts running almost edge to edge, not a square with wide fingers. "Clear"
+  is smoke grey at about 42 %. The label (cover or blank sticker) is fully opaque, as in any other
+  colour. No dark band of the cartridge's own shadow shows through the plastic; the soft shadow
+  still falls below and around the outline. Hover and selection tint shows through the plastic.
+  Step 5 makes the shell solid blue again. The other colours look as before.
+- **Check:** `make devbox-shot OUT=$SCRATCH/rt2280-light.png WIN=1` after step 2 and
+  `make devbox-shot OUT=$SCRATCH/rt2280-dark.png WIN=1` in step 3; compare against the
+  expectations. The colour, the shells and the dialog are in `tests/test_cartridge_colors.py`
+  (`OpacityTests`), `tests/test_cartridge_render.py` (`SeeThroughShellTests`,
+  `SeeThroughColorTests`), `tests/test_make_see_through_layers.py` and
+  `tests/test_cartridge_color_dialog.py` (`SeeThroughTests`).
 
 ### RT-679 — A cartridge's shadow follows its outline, never a rectangle
 - **Area:** View modes & layout
