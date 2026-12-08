@@ -6,6 +6,8 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest.mock import patch
+
 from openemux.core import gc_ipl
 
 NTSC_1_0 = 0x6DAC1F2A
@@ -225,6 +227,24 @@ class SyncTests(_Case):
         with self.assertRaises(OSError):
             self.sync()
         self.assertFalse(self.copy("EUR").with_name("IPL.bin.part").exists())
+
+    def test_a_damaged_record_does_not_stop_the_launch(self):
+        record = gc_ipl.gc_sys_dir(self.system) / gc_ipl.RECORD_NAME
+        record.parent.mkdir(parents=True)
+        record.write_bytes(b"\xff\xfeJAP\nEUR\n")
+        self.import_ipl(forged_dump(PAL_1_2))
+        self.assertEqual(self.sync().folders, {"EUR"})
+        self.assertEqual(self.placed(), {"EUR"})
+
+    def test_the_copies_are_recorded_before_they_are_written(self):
+        # A copy that lands while its record does not would pass for one put
+        # there by hand at the next launch, and never be removed.
+        self.import_ipl(forged_dump(NTSC_1_0))
+        with patch.object(gc_ipl.shutil, "copyfile", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                self.sync()
+        record = gc_ipl.gc_sys_dir(self.system) / gc_ipl.RECORD_NAME
+        self.assertEqual(record.read_text(encoding="utf-8"), "USA\nJAP\n")
 
 
 class LaunchOptionsTests(_Case):
