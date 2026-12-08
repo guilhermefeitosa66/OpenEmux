@@ -33,7 +33,7 @@ tooling and are not in the repository; skip steps that need them.
 
 ## Design: follow the lookbook
 
-- The visual reference is [`docs/design/LOOKBOOK.md`](docs/design/LOOKBOOK.md) : one page per
+- The visual reference is [`docs/design/LOOKBOOK.md`](docs/design/LOOKBOOK.md): one page per
   surface (`desktop.md`, `big-picture.md` with [`docs/BIG_PICTURE.md`](docs/BIG_PICTURE.md) for the
   rationale, `android.md`), the shared tokens (`foundations.md`), the interaction patterns
   (`patterns.md`) and the known gaps (`gaps.md`). Three surfaces: desktop libadwaita, desktop Big

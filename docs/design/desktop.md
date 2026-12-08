@@ -2,7 +2,7 @@
 
 This page is the lookbook of the desktop layout: the libadwaita window people use with a mouse and keyboard (Big Picture, the TV layout in the same window, has its own page).
 Every entry says what a component is for, what it is built from (widget, CSS classes, file) and which states it has, with values read from the code.
-The rule behind all of it is in `docs/PRODUCT.md` ("Design system"): prefer a stock Adwaita widget or style class over custom code or CSS.
+The rule behind all of it is the first rule of the [lookbook](LOOKBOOK.md#the-rules): prefer a stock Adwaita widget or style class over custom code or CSS.
 Colors, spacing, radii and type sizes are tokens: they live in [foundations.md](foundations.md) and are only referenced here.
 Where the code breaks its own rule, a gap (`D-NN`) says what and recommends a fix; the gaps describe, they do not change the app.
 
@@ -86,7 +86,7 @@ Elsewhere: `Adw.Banner` in Preferences > Input while a game runs, in Cheats whil
 
 ![Progress banner during a cover sync, with Cancel](img/desktop/task-banner.webp)
 
-> **Gap D-04.** The four content banners are independent, so two or more can be revealed at the same time (for example the update and the covers offers), and nothing decides their order beyond pack order. `PRODUCT.md` describes "the" banner as one. **Recommended:** write down a precedence (progress first, then one notice at a time) and route the three notice banners through one owner like `TaskRegistry`.
+> **Gap D-04.** The four content banners are independent, so two or more can be revealed at the same time (for example the update and the covers offers), and nothing decides their order beyond pack order, while [patterns.md](patterns.md#telling-the-user-something) treats the banner as one surface. **Recommended:** write down a precedence (progress first, then one notice at a time) and route the three notice banners through one owner like `TaskRegistry`.
 
 ### BIOS banner
 **For:** telling the user, on a console page, that its core needs system files the BIOS folder lacks (issue 911), one step from the fix.
@@ -95,7 +95,7 @@ Elsewhere: `Adw.Banner` in Preferences > Input while a game runs, in Cheats whil
 
 ![BIOS banner over a console page](img/desktop/bios-banner.webp)
 
-> **Gap D-03.** The BIOS notice is a custom box styled to look like a banner, while the rule table in `PRODUCT.md` names `Adw.Banner` for "something still true". **Recommended:** use an `Adw.Banner` (title + "Import BIOS" button) per console page, or record in `PRODUCT.md` why a dismiss button and a warning tint need the custom box.
+> **Gap D-03.** The BIOS notice is a custom box styled to look like a banner, while [patterns.md](patterns.md#telling-the-user-something) names `Adw.Banner` for "something still true". **Recommended:** use an `Adw.Banner` (title + "Import BIOS" button) per console page, or record in this entry why a dismiss button and a warning tint need the custom box.
 
 ### Toasts
 **For:** something that happened and needs no answer ("Added to favorites", "Scan already running", "Cover saved"). **Use when / not when:** never for errors that need a decision (alert dialog) or for ongoing work (banner).
@@ -115,7 +115,7 @@ Elsewhere: `Adw.Banner` in Preferences > Input while a game runs, in Cheats whil
 
 ![Tip bar with keyboard hints while steering by keyboard](img/desktop/tip-bar-keynav.webp)
 
-> **Gap D-05.** The tip marker is an emoji (U+1F4A1) in a label, not a symbolic icon; `PRODUCT.md` "Iconography" asks for symbolic icons for every control and no other icon set. It also ignores the theme's icon color and scale. **Recommended:** a bundled symbolic bulb in `assets/icons/symbolic/` (the code notes Adwaita has none), drawn with `Gtk.Image`.
+> **Gap D-05.** The tip marker is an emoji (U+1F4A1) in a label, not a symbolic icon; [foundations.md, 7. Iconography](foundations.md#7-iconography) asks for symbolic icons for every control and no other icon set. It also ignores the theme's icon color and scale. **Recommended:** a bundled symbolic bulb in `assets/icons/symbolic/` (the code notes Adwaita has none), drawn with `Gtk.Image`.
 
 > **Gap D-06.** The keyboard hints are hard-coded English strings ("Enter", "Esc", "Menu", "Ctrl+D", "Tab", `navigation.py` 1190-1204), not translated and not spelled for macOS, where the accelerators use Command (`platform_accel`). **Recommended:** build the key names from the accelerators (`Gtk.accelerator_get_label`) so they follow the locale and the platform.
 
@@ -251,7 +251,7 @@ Every badge has a tooltip and an accessible label (`update_property`, issue 915)
 ![Game details, Summary tab](img/desktop/details-summary.webp)
 ![Game details, Artwork tab](img/desktop/details-artwork.webp)
 
-> **Gap D-09.** Two star colors: the favorite star is the fixed gold `#f6c90e` (`style.css` 199, 214, 465, `.favorites-sidebar-icon`), the rating stars are `@warning_color` (`style.css` 716-719), and they sit side by side in the Summary hero. **Recommended:** one star color for both, recorded as a token in `foundations.md`.
+> **Gap D-09.** Two star colors: the favorite star is the fixed gold `#f6c90e` (`style.css` 199, 214, 269, 465, `.favorites-sidebar-icon`), the rating stars are `@warning_color` (`style.css` 716-719), and they sit side by side in the Summary hero. **Recommended:** one star color for both, recorded as a token in `foundations.md`.
 
 ---
 
@@ -318,7 +318,7 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 **Built from:** `Adw.AboutDialog` (`window.py` `_show_about`): version, website, source and foundation links, MIT license, acknowledgements (OpenEmu, RetroArch, libretro, PokeDaisy) and legal sections.
 
 ### Keyboard shortcuts
-**For:** listing every accelerator. `PRODUCT.md`: an action with an accelerator is listed here; gamepad controls are not (the tip bar shows them in context).
+**For:** listing every accelerator. Rule: an action with an accelerator is listed here; gamepad controls are not (the tip bar shows them in context).
 **Built from:** `Gtk.ShortcutsWindow` (modal) with one section and three groups, General, Library, Game (`window.py` `_show_shortcuts`, line 2546), including gestures (Ctrl + wheel, pinch, stretch). Opened by Ctrl+? and the primary menu.
 
 ![Keyboard Shortcuts window](img/desktop/shortcuts.webp)
@@ -353,16 +353,14 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 ![Preferences, Input page with the controller drawing](img/desktop/prefs-input.webp)
 
 ### Adding a setting
-The order from `PRODUCT.md`: a row in an existing group before a new group, a new group before a new page. In practice:
+The order: a row in an existing group before a new group, a new group before a new page. In practice:
 1. Pick the page's builder (`_build_<page>_page`) and the group it belongs to.
 2. Use the stock row for the value's type: `Adw.SwitchRow` (on/off), `Adw.ComboRow` (a choice), `Adw.SpinRow` (a number), `Adw.EntryRow` / `Adw.PasswordEntryRow` (text, secrets), `Adw.ActionRow` with a suffix button (an action or a file). Title in sentence case, a subtitle when the effect is not obvious.
 3. Read the initial value from `ConfigManager` and save on `notify::active` / `notify::selected` / `changed`. For a `Adw.ComboRow`, compare with the stored value and return inside the handler; never rebuild the model there (it looped and crashed on GTK 4.22).
 4. Add the strings to every locale in `src/openemux/i18n/locales/`, and a scenario to `tests/regression/TESTBOOK.md`.
 5. If other parts of the app send the user to it, add it to `PLACES`.
 
-> **Gap D-16.** `PRODUCT.md` no longer matches the code: it lists the pages as "ROMs, BIOS, Input, Video/Shaders, System" (there are eight: Library, BIOS, Input, Video, Cores, System, Accounts, AI Agents), and it says "the app sets no explicit accessible names" while `src/openemux/ui/` has 98 `update_property` / `AccessibleProperty` calls (cards, badges, buttons, issue 915). `preferences.py` also still says "building all seven up front". **Recommended:** update `PRODUCT.md` (and the comment) to the current pages and accessibility baseline.
->
-> **Status:** the `PRODUCT.md` part is resolved in issue 1246 (its design section now keeps only principles and points here); the stale comment in `preferences.py` remains.
+> **Gap D-16.** A comment in `preferences.py` still says "building all seven up front", while there are eight pages (Library, BIOS, Input, Video, Cores, System, Accounts, AI Agents). **Recommended:** update the comment.
 
 ---
 
@@ -421,7 +419,7 @@ The contract is `docs/THEME_FORMAT.md`; the CSS is generated by `src/openemux/ui
 
 ## Empty states
 
-Rule (`PRODUCT.md`): an `Adw.StatusPage` with an icon, one line saying what is missing, and the action that fixes it. The ones in the desktop layout:
+Rule: an `Adw.StatusPage` with an icon, one line saying what is missing, and the action that fixes it. The ones in the desktop layout:
 | Where | Icon | Title (en) / description | Action | File |
 |---|---|---|---|---|
 | Library with no consoles | `folder-download-symbolic` | "Your library is empty" / folder, import, drop | "Choose your ROM folder" (`.suggested-action .pill`), "Import files…" (`.pill`) | `window.py` 3091 |
@@ -439,7 +437,7 @@ Rule (`PRODUCT.md`): an `Adw.StatusPage` with an icon, one line saying what is m
 
 ![Empty library](img/desktop/empty-library.webp)
 
-> **Gap D-01.** Most library empty states carry no action (Favorites, Recently played, All, playlists, console pages, capture pages), and the console page's description is the playlist file path, which is not "what is missing" in the user's words. `PRODUCT.md` already flags it. **Recommended:** add the action each needs (Import to a console page, "Browse the library" from Favorites) and a sentence instead of the path when a change touches them.
+> **Gap D-01.** Most library empty states carry no action (Favorites, Recently played, All, playlists, console pages, capture pages), and the console page's description is the playlist file path, which is not "what is missing" in the user's words. **Recommended:** add the action each needs (Import to a console page, "Browse the library" from Favorites) and a sentence instead of the path when a change touches them.
 
 > **Gap D-02.** A console page not loaded yet shows a plain `.dim-label` label "Select {console} to load playlist" (`window.py` 3078-3082), not a status page, in developer wording. **Recommended:** a spinner or nothing while loading, and the console's real empty state once loaded.
 
@@ -456,9 +454,9 @@ Rule (`PRODUCT.md`): an `Adw.StatusPage` with an icon, one line saying what is m
 
 ## Writing
 
-> **Gap D-14.** Title Case is still common in labels that new code would write in sentence case: "Cover Grid", "Cartridge Grid", "Look Up Game Info", "More Import Options", "Import ROMs", "Main Menu", "Keyboard Shortcuts", "New Theme…", "Import Theme…", tab "Game Info" (while the Settings group is "Game info"), and group titles "ROMs Folder", "Console Order", "Shaders per Console", "In-Game Bar", "Game Controls", "Stick and Feedback", "Share Nearby" (`src/openemux/i18n/locales/en.py`). "Stopping..." uses three periods where every other string uses "…" (`banner.stopping`). **Recommended:** convert them when a change touches them, as `PRODUCT.md` says, starting with the pairs that disagree ("Game Info" / "Game info").
+> **Gap D-14.** Title Case is still common in labels that new code would write in sentence case: "Cover Grid", "Cartridge Grid", "Look Up Game Info", "More Import Options", "Import ROMs", "Main Menu", "Keyboard Shortcuts", "New Theme…", "Import Theme…", tab "Game Info" (while the Settings group is "Game info"), and group titles "ROMs Folder", "Console Order", "Shaders per Console", "In-Game Bar", "Game Controls", "Stick and Feedback", "Share Nearby" (`src/openemux/i18n/locales/en.py`). "Stopping..." uses three periods where every other string uses "…" (`banner.stopping`). **Recommended:** convert them when a change touches them, as [foundations.md, 8. Writing](foundations.md#8-writing) says, starting with the pairs that disagree ("Game Info" / "Game info").
 
-> **Gap D-10.** Custom font sizes outside the 0.8-0.95em band `PRODUCT.md` allows: `.netplay-code` subtitle 1.5em, `.rating-stars` 1.2em, and `.controller-drawing-caption` an absolute 14px that ignores the user's font scale (`style.css` 293-296, 702-707, 721-723). **Recommended:** `.title-*` classes for the code and the stars, and a relative size (or `.caption`) for the drawing caption.
+> **Gap D-10.** Custom font sizes outside the 0.8-0.95em band of [foundations.md, 4. Type scale](foundations.md#4-type-scale): `.netplay-code` subtitle 1.5em, `.rating-stars` 1.2em, and `.controller-drawing-caption` an absolute 14px that ignores the user's font scale (`style.css` 293-296, 702-707, 721-723). **Recommended:** `.title-*` classes for the code and the stars, and a relative size (or `.caption`) for the drawing caption.
 
 > **Gap D-17.** Radii in `style.css` span 5, 6, 8, 9, 10, 12, 13, 999 and 9999 px, with two spellings of a pill (`999px` and `9999px` on `button.controller-target.round`). **Recommended:** the radius scale in [foundations.md](foundations.md), and one pill value.
 
@@ -483,7 +481,7 @@ Rule (`PRODUCT.md`): an `Adw.StatusPage` with an icon, one line saying what is m
 | D-13 | No dialog size scale; three dialog breakpoints |
 | D-14 | Title Case and "..." left in labels |
 | D-15 | Theme default corner radius differs from the unthemed app |
-| D-16 | `PRODUCT.md` out of date on pages and accessibility |
+| D-16 | A `preferences.py` comment still counts seven pages |
 | D-17 | Radius values and two pill spellings |
 | D-18 | Sidebar "⋯" button shown on hover only |
 | D-19 | The window does not fit 360 px; header and Preferences overflow |

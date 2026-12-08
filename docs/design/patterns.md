@@ -38,7 +38,7 @@ Android uses the app's own components (`ui/Components.kt`, `ui/PadWindows.kt`) o
 
 ## Telling the user something
 
-**For:** choosing the one right surface for a message. **Use when / not when:** the rule in `docs/PRODUCT.md` ("Telling the user something"): something happened and needs no answer is a toast; something is still true or still running is a banner; the user has to decide, or the action destroys something, is an alert dialog.
+**For:** choosing the one right surface for a message. **Use when / not when:** the rule (rule 4 of the [lookbook](LOOKBOOK.md#the-rules)): something happened and needs no answer is a toast; something is still true or still running is a banner; the user has to decide, or the action destroys something, is an alert dialog.
 
 | Situation | Desktop | Big Picture | Android |
 |---|---|---|---|

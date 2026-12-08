@@ -123,7 +123,7 @@ keeps the same 1.6 floor for its focus fill (`ResolvedTheme.FOCUS_FLOOR`, `Resol
 
 | Exception | Where | Reason |
 |---|---|---|
-| Favorite gold `#f6c90e` | `.favorite-badge`, `.rom-menu-button.favorite-badge.favorite-on`/`:hover`, `.favorites-sidebar-icon`, `.rom-row ... favorite-on` (`style.css:199, 214, 269, 465`) | The favorite star's color (named in `docs/PRODUCT.md`) |
+| Favorite gold `#f6c90e` | `.favorite-badge`, `.rom-menu-button.favorite-badge.favorite-on`/`:hover`, `.favorites-sidebar-icon`, `.rom-row ... favorite-on` (`style.css:199, 214, 269, 465`) | The favorite star's color |
 | White glyphs | `.play-icon`, `.rom-menu-button`, `.status-badge` (and `.status-beaten`...), `.status-dropped` (`alpha(white, 0.8)`), `.achievements-pill` | Overlays "sit on whatever picture the game has, so they keep their own black and white" (`style.css:173–176`, issue 1060) |
 | Black scrims `alpha(black, 0.45–0.75)` | `.play-overlay`, `.favorite-badge`, `.rom-menu-button` (+ `:hover`), `.status-badge`, `.achievements-pill`, `.achievements-bar trough` | Same: legibility on cover art |
 | Drop shadows `rgba(0,0,0,…)` / `alpha(black, …)` | `.rom-cover`, `.rom-cover-placeholder`, `.artwork-check`, `.artwork-missing-badge`, `.welcome-image`, `.reorder-drag-icon`, the play icon's `-gtk-icon-shadow` | Shadows are black in any theme |
@@ -153,7 +153,7 @@ skin editor and paint panel, `SkinEditor.kt` 18, `SkinPaintPanel.kt` 17; then `L
 > stars in the same window. **Recommended:** pick one star color for both.
 
 > **Gap F-04.** Android has no written rule for its hard-coded colors (73 literals outside `Theme.kt`,
-> for example 10 in `LibraryScreens.kt`), where the desktop's `PRODUCT.md` lists its few exceptions.
+> for example 10 in `LibraryScreens.kt`), where the desktop lists its few exceptions in this table.
 > **Recommended:** an exceptions list for Android (skin art, cover overlays) and `Oe` roles for the rest.
 
 ### Android color scheme roles
@@ -213,13 +213,11 @@ across `android:java/com/openemux/mobile`:
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | uses | 233 | 176 | 175 | 170 | 130 | 121 | 109 | 84 | 61 | 38 | 35 | 28 | 18 | 11 | 9 | 8 |
 
-> **Gap F-05.** `docs/PRODUCT.md` says desktop padding is "mostly 4, 6, 8 and 12 px", but 10 px is as
+> **Gap F-05.** Desktop padding was documented as "mostly 4, 6, 8 and 12 px", but 10 px is as
 > common as 8 (7 uses: `.rom-row`, `.context-menu-item`, `.log-notice`, `.log-view`, `.agent-setup-text`,
 > `.netplay-notice`, `.log-panel`) and 14 and 5 also appear. No surface shares a step: the desktop's 4/6/8,
 > Big Picture's 16-based fractions and Android's 20/10/12 are three scales. **Recommended:** document
 > the steps actually in use (add 10) and, for new work, a shared 4-based step list per surface.
->
-> **Status:** `PRODUCT.md` no longer lists spacing steps (issue 1246 moved the values here); the three unrelated scales remain.
 
 ---
 
@@ -238,7 +236,7 @@ Android `RoundedCornerShape` counts (themed and plain together): 14 dp 44, 16 dp
 18 dp 21, 8 dp 18, 20 dp 17, 6 dp 14, 24 dp 4.
 
 > **Gap F-06.** The desktop writes a pill radius two ways (`999px` six times, `9999px` once in
-> `button.controller-target.round`). **Recommended:** one value (`999px`, the one `PRODUCT.md` names).
+> `button.controller-target.round`). **Recommended:** one value (`999px`, the common one).
 
 ---
 
@@ -284,11 +282,9 @@ plus nine inline offsets (`title - 6`, `row_subtitle + 2`, `row_subtitle - 4`...
 
 `MaterialTheme.typography` is never read.
 
-> **Gap F-07.** `docs/PRODUCT.md` says the only custom desktop font sizes are "0.8–0.95em", but
+> **Gap F-07.** Custom desktop font sizes are meant to stay in the 0.8–0.95em band, but
 > `style.css` also has `14px`, `1.2em` and `1.5em`, and mixes `rem` and `em` for the same kind of label.
 > **Recommended:** list these three as exceptions (or move them to classes) and use one unit.
->
-> **Status:** `PRODUCT.md` no longer states the band (issue 1246 moved the values here); the outliers and the rem/em mix remain.
 
 > **Gap F-08.** Android sets `fontSize = N.sp` inline 270 times (14 sp 57, 12 sp 47, 22 sp 41, 13 sp 41...),
 > bypassing `Type` with sizes it does not define (14, 22, 17, 20). **Recommended:** add the sizes that
@@ -408,7 +404,7 @@ by design (Android's issue 1146 names the desktop's).
 
 ### UI copy style
 
-- **Case.** `docs/PRODUCT.md` asks for sentence case and converts Title Case when touched. About 100
+- **Case.** The rule is sentence case, converting Title Case when a change touches a label. About 100
   English desktop values still have two or more capitalized words (some are proper names, like theme
   names), for example `menu.shortcuts` "Keyboard Shortcuts", `prefs.group.console_order` "Console Order",
   `theme.custom.edit` "Edit Theme". Android has the same pattern ("Save States", "Share Nearby",
@@ -417,14 +413,14 @@ by design (Android's issue 1146 names the desktop's).
   `status.covers.starting`, `input.capture.waiting`, `input.capture.waiting_gamepad`,
   `import.progress.starting`, `banner.stopping` (`i18n/locales/en.py:564–1131`). Android: 34 with "…",
   3 with "...".
-- **Names.** Plain and literal (`PRODUCT.md`, "Plain, literal naming"): cartridge colors are black,
+- **Names.** Plain and literal (the product principle "plain, literal naming"): cartridge colors are black,
   white, red, blue, green, yellow, orange, purple, pink, teal, gold and clear on both platforms (the
   file names above).
 - **Buttons** use verbs ("Import Theme…", "Remove Image", "Reset All"); the primary action carries
   `suggested-action` (31 uses), destroying ones `destructive-action` (3).
 
 > **Gap F-13.** Both apps carry Title Case labels and "..." strings that the writing rules retire
-> (listed above). `PRODUCT.md` speaks only for the desktop. **Recommended:** apply the same
+> (listed above). The rule used to be stated only for the desktop; it now covers every surface ([LOOKBOOK.md](LOOKBOOK.md#the-rules), rule 8). **Recommended:** apply the same
 > convert-when-touched rule to Android strings, and state it in Android's docs.
 
 ---
@@ -442,18 +438,11 @@ by design (Android's issue 1146 names the desktop's).
 `Icon()` on Android has no description parameter (`Components.kt:221`): an icon-only control must get
 its label from the parent's `semantics`.
 
-> **Gap F-14.** `docs/PRODUCT.md` says "the app sets no explicit accessible names or descriptions yet",
-> but the desktop has 61 accessible labels in 18 files (`theme_picker.py`, `preferences.py`,
-> `wallpaper_rows.py`, `reorderable_rows.py`, `netplay_dialogs.py`...). **Recommended:** update the
-> baseline in `PRODUCT.md` to what exists.
->
-> **Status:** resolved in issue 1246: `PRODUCT.md` keeps only the principle (tooltip and accessible label on every icon-only control) and the baseline is documented in [9. Accessibility](foundations.md#9-accessibility).
-
 > **Gap F-15.** Focus looks different by surface: a ring on the desktop (also when driven by a gamepad),
-> a fill on Big Picture and Android (issue 951). `PRODUCT.md` documents only the ring, and the Big
+> a fill on Big Picture and Android (issue 951). Only the ring was documented before this lookbook, and the Big
 > Picture widgets' docstring still speaks of "the window's `.keynav-active` ring"
-> (`bigpicture/widgets.py:6`) while its rules set `outline: none`. **Recommended:** record the two focus
-> models and where each applies in `PRODUCT.md`; fix the docstring.
+> (`bigpicture/widgets.py:6`) while its rules set `outline: none`. **Recommended:** fix the docstring; the two
+> focus models and where each applies are recorded in this section.
 
 ![The library grid with a card focused from the keyboard: the 2 px accent ring](img/foundations/focus-ring-desktop.webp)
 ![Big Picture's shelf with a console card focused: the focus mat in the fill color, no ring](img/foundations/focus-fill-big-picture.webp)
@@ -471,13 +460,6 @@ its label from the parent's `semantics`.
 
 ![The desktop on a 360 px wide screen: one pane, the console list behind the back button; the header and the second column are cut (Gap D-19)](img/foundations/narrow-360.webp)
 ![Big Picture at "Text size" 150 % on a 1080p window](img/foundations/big-picture-text-150.webp)
-
-> **Gap F-16.** `docs/PRODUCT.md` says "the window adapts at one breakpoint", but four dialogs have
-> breakpoints of their own (500, 720, 720 and 760 sp, one of them rewritten in px at run time).
-> **Recommended:** list them in `PRODUCT.md`'s "Adaptive layout", as its last paragraph asks of a new
-> breakpoint.
->
-> **Status:** resolved for the docs in issue 1246 (`PRODUCT.md` no longer counts breakpoints); the dialog breakpoints themselves are D-13.
 
 ---
 
@@ -508,7 +490,7 @@ its label from the parent's `semantics`.
 | F-02 | Two favorite golds across surfaces; desktop gold not adapted to light |
 | F-03 | Desktop rating stars (`@warning_color`) and favorite star (`#f6c90e`) differ |
 | F-04 | No written rule for Android's hard-coded colors |
-| F-05 | Desktop spacing steps in `PRODUCT.md` omit 10 px; three unrelated scales |
+| F-05 | Desktop spacing uses 10 px as often as 8; three unrelated scales |
 | F-06 | Pill radius written as `999px` and `9999px` |
 | F-07 | Desktop custom font sizes outside the documented 0.8–0.95em; rem and em mixed |
 | F-08 | Android bypasses `Type` with 270 inline font sizes |
@@ -517,7 +499,5 @@ its label from the parent's `semantics`.
 | F-11 | Unused `material-icons-core` dependency on Android |
 | F-12 | Desktop plurals by `count == 1`, two key suffixes |
 | F-13 | Title Case and "..." remain on both apps; rule only stated for desktop |
-| F-14 | `PRODUCT.md` says there are no accessible names; there are 61 |
 | F-15 | Ring vs fill focus models undocumented; stale Big Picture docstring |
-| F-16 | `PRODUCT.md` claims one breakpoint; four dialogs have their own |
 | F-17 | Not ready for right-to-left on either app |

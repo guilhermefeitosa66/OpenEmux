@@ -17,10 +17,10 @@ Never on your own screen and never on a real library.
 - **Desktop and Big Picture**, in your own devbox, from the checkout under review:
   ```bash
   make devbox-up
-  ./devbox/devbox.sh exec env DEVBOX_REPO="$PWD" /usr/bin/python3 tools/demo_library.py ~/games/demo --configure
+  ./devbox/devbox.sh exec env DEVBOX_REPO="$PWD" sh -c '/usr/bin/python3 tools/demo_library.py "$HOME/games/demo" --configure'   # the box's home, not yours
   make devbox-app
   make devbox-shot OUT=/tmp/review/<name>.png WIN=1     # each state you need
-  make devbox-xdo CMD='key F11'                         # Big Picture
+  make devbox-xdo CMD='key 95'                          # Big Picture (F11, by keycode)
   make devbox-res RES=360x800                           # narrow
   make devbox-down                                      # when done
   ```

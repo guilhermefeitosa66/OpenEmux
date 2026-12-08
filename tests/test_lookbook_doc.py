@@ -33,7 +33,7 @@ def _text(path):
 
 def _slug(heading):
     """GitHub's anchor for a heading: lower case, punctuation dropped."""
-    heading = re.sub(r"[`*_]", "", heading.strip().lower())
+    heading = re.sub(r"[`*]", "", heading.strip().lower())
     return re.sub(r"[^\w\- ]", "", heading).replace(" ", "-")
 
 
@@ -75,6 +75,7 @@ class LookbookLinksTests(unittest.TestCase):
         self.assertEqual(_slug("1. Color roles"), "1-color-roles")
         self.assertEqual(_slug("Segments (view switch)"), "segments-view-switch")
         self.assertEqual(_slug("Empty, loading and error states"), "empty-loading-and-error-states")
+        self.assertEqual(_slug("The `bp_back` link"), "the-bp_back-link")
 
     def test_fenced_templates_are_not_links(self):
         self.assertEqual(_text_of("a\n```\n![x](img/none.webp)\n```\nb"), "a\n\nb")
@@ -84,6 +85,51 @@ def _text_of(raw):
     return FENCE.sub("", raw)
 
 
+def _webp_bitstream(data):
+    """The FourCC of a WebP's image chunk: ``VP8L`` lossless, ``VP8 `` lossy.
+
+    A simple file starts with its image chunk; an extended one (``VP8X``)
+    may carry ICC, EXIF, XMP or animation chunks first, so walk them.
+    """
+    if data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        return None
+    offset = 12
+    while offset + 8 <= len(data):
+        fourcc = data[offset:offset + 4]
+        if fourcc in (b"VP8L", b"VP8 "):
+            return fourcc
+        size = int.from_bytes(data[offset + 4:offset + 8], "little")
+        offset += 8 + size + (size & 1)
+    return None
+
+
+class WebpBitstreamTests(unittest.TestCase):
+    @staticmethod
+    def _chunk(fourcc, payload):
+        pad = b"\0" if len(payload) & 1 else b""
+        return fourcc + len(payload).to_bytes(4, "little") + payload + pad
+
+    def _webp(self, *chunks):
+        body = b"WEBP" + b"".join(chunks)
+        return b"RIFF" + len(body).to_bytes(4, "little") + body
+
+    def test_simple_lossless_and_lossy(self):
+        self.assertEqual(_webp_bitstream(self._webp(self._chunk(b"VP8L", b"x"))), b"VP8L")
+        self.assertEqual(_webp_bitstream(self._webp(self._chunk(b"VP8 ", b"xy"))), b"VP8 ")
+
+    def test_extended_file_with_a_large_profile_first(self):
+        data = self._webp(
+            self._chunk(b"VP8X", b"\0" * 10),
+            self._chunk(b"ICCP", b"\0" * 5001),
+            self._chunk(b"VP8L", b"x"),
+        )
+        self.assertEqual(_webp_bitstream(data), b"VP8L")
+
+    def test_not_a_webp_or_no_image_chunk(self):
+        self.assertIsNone(_webp_bitstream(b"\x89PNG\r\n\x1a\n" + b"\0" * 8))
+        self.assertIsNone(_webp_bitstream(self._webp(self._chunk(b"VP8X", b"\0" * 10))))
+
+
 class LookbookImagesTests(unittest.TestCase):
     def test_images_are_lossless_webp(self):
         images = sorted((DESIGN / "img").rglob("*.*"))
@@ -91,11 +137,7 @@ class LookbookImagesTests(unittest.TestCase):
         for image in images:
             with self.subTest(image=str(image.relative_to(DESIGN))):
                 self.assertEqual(image.suffix, ".webp")
-                head = image.read_bytes()[:16]
-                self.assertEqual(head[:4], b"RIFF")
-                self.assertEqual(head[8:12], b"WEBP")
-                # VP8L is the lossless bitstream; VP8X wraps it (or a lossy one).
-                self.assertIn(b"VP8L", image.read_bytes()[:4096])
+                self.assertEqual(_webp_bitstream(image.read_bytes()), b"VP8L")
 
     def test_every_image_is_used(self):
         used = set()
