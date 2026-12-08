@@ -9,6 +9,7 @@ from openemux.core.archives import archive_rom_name, rename_archive_rom_entry
 from openemux.core.rom_actions import (
     RomActionError,
     _gio_trash,
+    can_rename,
     delete_rom,
     rename_rom,
     sanitize_rom_name,
@@ -78,6 +79,22 @@ class DeleteRomTests(unittest.TestCase):
             Path(rom["path"]).unlink()
             with self.assertRaises(RomActionError):
                 delete_rom(Path(tmp), rom, trash=lambda path: True)
+
+
+class AnArcadeSetKeepsItsNameTests(unittest.TestCase):
+    """FinalBurn Neo opens a set by its name, so it is never renamed (issue 1142)."""
+
+    def test_only_an_arcade_game_cannot_be_renamed(self):
+        self.assertFalse(can_rename({"console": "ARCADE"}))
+        self.assertTrue(can_rename({"console": "GB"}))
+
+    def test_the_rename_is_refused_and_the_file_left_alone(self):
+        with TemporaryDirectory() as tmp:
+            roms_dir = Path(tmp) / "roms"
+            rom = _rom(roms_dir, console="ARCADE", name="sf2", suffix=".zip")
+            with self.assertRaises(RomActionError):
+                rename_rom(roms_dir, rom, "Street Fighter II")
+            self.assertTrue(Path(rom["path"]).exists())
 
 
 class RenameRomTests(unittest.TestCase):
@@ -222,6 +239,24 @@ class RenameRomTests(unittest.TestCase):
             self.assertTrue((rom_dir / "Chrono Trigger.sfc").exists())
             self.assertTrue((rom_dir / "Chrono Trigger.png").exists())
             self.assertFalse((rom_dir / "Chrono Trigger.srm").exists())
+
+    def test_a_disc_sheets_tracks_stay_put(self):
+        # Issue 1141: a .gdi names its tracks by file name, so a track sharing
+        # the sheet's stem is content the sheet still points at, not a save.
+        with TemporaryDirectory() as tmp:
+            roms_dir = Path(tmp) / "roms"
+            rom = _rom(roms_dir, console="DC", name="Crazy Taxi", suffix=".gdi")
+            rom_dir = Path(rom["path"]).parent
+            (rom_dir / "Crazy Taxi.bin").write_bytes(b"track 1")
+            (rom_dir / "Crazy Taxi.raw").write_bytes(b"track 2")
+            (rom_dir / "Crazy Taxi.srm").write_bytes(b"battery")
+
+            renamed = rename_rom(roms_dir, rom, "Taxi")
+
+            self.assertEqual(Path(renamed["path"]).name, "Taxi.gdi")
+            self.assertTrue((rom_dir / "Crazy Taxi.bin").exists())
+            self.assertTrue((rom_dir / "Crazy Taxi.raw").exists())
+            self.assertEqual((rom_dir / "Taxi.srm").read_bytes(), b"battery")
 
     def test_multi_rom_archive_keeps_its_artwork_and_display_name(self):
         # #134 cause 3: the card is named after the entry inside, which the

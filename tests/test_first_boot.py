@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from openemux.core import first_boot
 from openemux.core.first_boot import FirstBootBootstrapper
-from openemux.core.systems import curated_core_filenames, get_runtime_core_candidates
+from openemux.core.systems import curated_core_filenames, get_runtime_core_candidates, opt_in_core_filenames
 
 
 class _FakeConfigManager:
@@ -298,7 +298,9 @@ class TheDeferredDownloadTests(unittest.TestCase):
                 return_value=["extra_libretro.so"] + curated_core_filenames()[:1],
             ):
                 _, recorder, _ = self._run(tmp_dir)
-        self.assertEqual(recorder.calls["download_all"]["skip"], curated_core_filenames())
+        self.assertEqual(
+            recorder.calls["download_all"]["skip"], curated_core_filenames() + opt_in_core_filenames()
+        )
         self.assertEqual(recorder.calls["download_all"]["only"], ["extra_libretro.so"])
 
     def test_the_playable_set_comes_first(self):
@@ -361,7 +363,9 @@ class TheDeferredDownloadTests(unittest.TestCase):
             recorder = _RecordingUpdater(bootstrapper.updater)
             bootstrapper.download_deferred_assets()
         self.assertIsNone(recorder.calls["download_all"]["only"])
-        self.assertEqual(recorder.calls["download_all"]["skip"], curated_core_filenames())
+        self.assertEqual(
+            recorder.calls["download_all"]["skip"], curated_core_filenames() + opt_in_core_filenames()
+        )
 
     def test_the_info_files_are_looked_for_in_the_updaters_core_dir_first(self):
         with TemporaryDirectory() as tmp_dir:
@@ -761,6 +765,57 @@ class DownloadingACoreOnDemandTests(unittest.TestCase):
             off = self._bootstrapper(tmp_dir, enabled=False)
             with patch("openemux.core.first_boot.is_running_in_flatpak", return_value=False):
                 self.assertEqual(off.download_console_core("SFC"), "ready")
+        self.assertEqual(recorder.calls, {})
+
+
+class TheOptInCoreTests(unittest.TestCase):
+    """FinalBurn Neo comes down only when the user picks it (issue 1142)."""
+
+    def _bootstrapper(self, tmp_dir, enabled=True):
+        cfg = _FakeConfigManager(tmp_dir)
+        cfg.config["runtime"]["retroarch"]["updater"]["enabled"] = enabled
+        return FirstBootBootstrapper(cfg)
+
+    def test_a_launch_never_fetches_it(self):
+        with TemporaryDirectory() as tmp_dir:
+            bootstrapper = self._bootstrapper(tmp_dir)
+            recorder = _RecordingUpdater(bootstrapper.updater, cores=_clean(downloaded=1))
+            with patch("openemux.core.first_boot.is_running_in_flatpak", return_value=False):
+                self.assertEqual(bootstrapper.download_console_core("ARCADE"), "failed")
+        self.assertEqual(recorder.calls, {})
+
+    def test_choosing_it_fetches_it_and_its_info(self):
+        with TemporaryDirectory() as tmp_dir:
+            bootstrapper = self._bootstrapper(tmp_dir)
+            recorder = _RecordingUpdater(bootstrapper.updater, cores=_clean(downloaded=1))
+            with patch("openemux.core.first_boot.is_running_in_flatpak", return_value=False):
+                state = bootstrapper.download_opt_in_core("fbneo_libretro.so")
+        self.assertEqual(state, "ready")
+        self.assertEqual(recorder.calls["download_all"]["only"], ["fbneo_libretro.so"])
+        self.assertIn("core_info", recorder.calls)
+
+    def test_a_failed_or_cancelled_download_says_so(self):
+        cancel = threading.Event()
+        cancel.set()
+        with TemporaryDirectory() as tmp_dir:
+            bootstrapper = self._bootstrapper(tmp_dir)
+            _RecordingUpdater(bootstrapper.updater, cores=_clean(failed=1))
+            with patch("openemux.core.first_boot.is_running_in_flatpak", return_value=False):
+                self.assertEqual(bootstrapper.download_opt_in_core("fbneo_libretro.so"), "failed")
+                self.assertEqual(
+                    bootstrapper.download_opt_in_core("fbneo_libretro.so", cancel_event=cancel),
+                    "cancelled",
+                )
+
+    def test_inside_a_flatpak_or_with_the_updater_off_nothing_comes_down(self):
+        with TemporaryDirectory() as tmp_dir:
+            bootstrapper = self._bootstrapper(tmp_dir)
+            recorder = _RecordingUpdater(bootstrapper.updater)
+            with patch("openemux.core.first_boot.is_running_in_flatpak", return_value=True):
+                self.assertEqual(bootstrapper.download_opt_in_core("fbneo_libretro.so"), "unavailable")
+            off = self._bootstrapper(tmp_dir, enabled=False)
+            with patch("openemux.core.first_boot.is_running_in_flatpak", return_value=False):
+                self.assertEqual(off.download_opt_in_core("fbneo_libretro.so"), "unavailable")
         self.assertEqual(recorder.calls, {})
 
 

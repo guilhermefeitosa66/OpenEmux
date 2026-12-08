@@ -30,6 +30,24 @@ file is the Android app's `console_gbc.png`, byte for byte, and the recolour is
 16 px file is the same recolour applied to the 16 px Game Boy icon. They are a
 derivative of OpenEmu's artwork and stay under the terms below.
 
+One icon is OpenEmux's own drawing: `dreamcast__dreamcast_library.png` and its
+`@2x` (issues 1141 and 1194). OpenEmu has no Dreamcast icon: its
+`dc_library.png` is the same file as its arcade placeholder, so it was not
+imported. These two are drawn in the same style by `tools/draw_console_icons.py`,
+a port of `pkg/android/openemux/tools/gen-console-dc-arcade.py` in
+`openemux-android`: the `@2x` file is the Android app's `console_dc.png` pixel
+for pixel, and the 16 px file is the same drawing reduced. They fall under the
+project's MIT terms, not the ones below.
+
+The Arcade icon (issue 1142) is OpenEmu's own: `arcade__arcade_library.png` is
+`OpenEmu/SystemPlugins/Arcade/Images.xcassets/arcade_library.imageset/arcade_library.png`
+at the commit above, byte for byte. OpenEmu ships it at 16 px only, so its
+`@2x` is drawn for OpenEmux by `tools/draw_arcade_icon.py`: the same cabinet
+(olive side panels, blue screen, red joystick, yellow and green buttons, the
+outline and the drop shadow) redrawn at 32 px, its side panels sampled from
+the 16 px icon. It is a derivative of OpenEmu's artwork and stays under the
+terms below.
+
 ### License
 
 The OpenEmu repository ships no separate license file; every source file in it

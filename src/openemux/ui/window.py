@@ -84,7 +84,13 @@ from openemux.core.console_order import (
     move_console,
     place_console,
 )
-from openemux.core.systems import SYSTEM_IDS, get_system_display_name
+from openemux.core.systems import (
+    SYSTEM_IDS,
+    get_downloadable_core_candidates,
+    get_opt_in_core_candidates,
+    get_system_display_name,
+    is_opt_in_core,
+)
 from openemux.i18n import LANGUAGE_META, tr
 from openemux.core.gamepad_backend import make_navigator
 from openemux.ui.cartridge_color_dialog import open_cartridge_color_dialog
@@ -504,6 +510,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # launcher passes over a missing choice, as for any other core.
         if launcher.resolve_core_path(console, rom_path):
             return "ready"
+        if get_opt_in_core_candidates(console) and not get_downloadable_core_candidates(console):
+            # Only a core the user fetches on purpose runs it (issue 1142).
+            return "opt_in"
         state = FirstBootBootstrapper(self.config_manager).download_console_core(
             console, on_progress=on_progress, cancel_event=cancel_event
         )
@@ -549,9 +558,16 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         def _worker():
             try:
-                state = self._extra_core_installer().install(
-                    filename, on_progress=_on_progress, cancel_event=cancel_event
-                )
+                if is_opt_in_core(filename):
+                    # From the buildbot, like the other cores, but only now
+                    # that the user picked it (issue 1142).
+                    state = FirstBootBootstrapper(self.config_manager).download_opt_in_core(
+                        filename, on_progress=_on_progress, cancel_event=cancel_event
+                    )
+                else:
+                    state = self._extra_core_installer().install(
+                        filename, on_progress=_on_progress, cancel_event=cancel_event
+                    )
             except Exception:
                 logger.exception("optional core install crashed")
                 state = "failed"
@@ -575,7 +591,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def core_needs_download(self, filename):
         """Whether choosing ``filename`` downloads it first (an optional core not on disk)."""
-        return bool(filename) and is_extra_core(filename) and not self.core_catalog.is_installed(filename)
+        return (
+            bool(filename)
+            and (is_extra_core(filename) or is_opt_in_core(filename))
+            and not self.core_catalog.is_installed(filename)
+        )
 
     def _with_core(self, filename, apply, on_done=None, target=None):
         """Run ``apply`` once ``filename`` is installed; ``on_done(applied)`` after.
@@ -3513,6 +3533,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             missing = self.missing_bios_for_console(console)
             self.sidebar.set_bios_warning(console, missing)
             self.pages.set_bios_banner(console, missing)
+
+    def open_cores_settings(self):
+        """Settings, on the Cores page (issue 1142)."""
+        self._open_preferences(page="cores")
 
     def open_bios_settings(self, console):
         """Preferences, on the BIOS page, with ``console``'s row open."""

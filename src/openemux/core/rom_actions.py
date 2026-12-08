@@ -15,6 +15,7 @@ import logging
 from pathlib import Path
 
 from openemux.core import artwork_sources, cartridge_render, save_states, screenshots
+from openemux.core.arcade import is_arcade
 from openemux.core.file_trash import move_to_trash
 from openemux.core.archives import (
     archive_entries,
@@ -22,7 +23,7 @@ from openemux.core.archives import (
     rename_archive_rom_entry,
 )
 from openemux.core.scraper import SUPPORTED_COVER_EXTS, rename_local_art
-from openemux.core.systems import get_supported_extensions
+from openemux.core.systems import get_supported_extensions, get_track_extensions
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +89,9 @@ def _rename_sibling_saves(old_path, new_path, console):
     (``Game.sfc`` next to ``Game.smc``) is its own game and stays put, and
     an existing target is never overwritten.
     """
-    rom_extensions = {ext.lower() for ext in get_supported_extensions(console)}
+    # Disc tracks are content too: a .gdi names its tracks by file name, so
+    # renaming them along with the sheet would break the game.
+    rom_extensions = set(get_supported_extensions(console)) | set(get_track_extensions(console))
     art_extensions = {f".{ext.lower().lstrip('.')}" for ext in SUPPORTED_COVER_EXTS}
     prefix = f"{old_path.stem}."
     moved = 0
@@ -123,6 +126,16 @@ def _rename_sibling_saves(old_path, new_path, console):
     return moved
 
 
+def can_rename(rom):
+    """Whether the game's file may be renamed at all.
+
+    Not an arcade set (issue 1142): FinalBurn Neo opens it by its exact set
+    name, so ``sf2.zip`` under any other name is a game that no longer starts.
+    Its title can still change, since that is stored apart from the file.
+    """
+    return not is_arcade(rom.get("console"))
+
+
 def rename_rom(roms_dir, rom, new_name, cache_dir=None, states_dir=None, screenshots_dir=None):
     """Rename a ROM and everything keyed on its name.
 
@@ -136,6 +149,8 @@ def rename_rom(roms_dir, rom, new_name, cache_dir=None, states_dir=None, screens
     everything keyed on the display name deliberately stays put; only the
     container file and its stem-keyed companions move.
     """
+    if not can_rename(rom):
+        raise RomActionError("an arcade set keeps its name: FinalBurn Neo opens it by that name")
     new_name = sanitize_rom_name(new_name)
     console = rom["console"]
     old_name = rom["name"]

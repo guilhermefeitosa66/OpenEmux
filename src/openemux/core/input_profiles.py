@@ -50,7 +50,7 @@ ANALOG_DPAD_MODES = (
 #: D-pad there would steal the stick from the game, so they default to off.
 #: Everything else defaults to the left stick -- a digital-only console has
 #: no analog input to lose, and "the stick also moves" is what players expect.
-ANALOG_NATIVE_CONSOLES = {"N64", "PS", "PSP", "GC", "SATURN"}
+ANALOG_NATIVE_CONSOLES = {"N64", "PS", "PSP", "GC", "SATURN", "DC"}
 
 #: The controller types a console's core actually publishes, and the labels it
 #: publishes them under (issue #151).

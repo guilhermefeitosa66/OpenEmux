@@ -34,6 +34,7 @@ gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, Gtk, Pango
 
 from openemux.core import rom_naming, save_states, screenshots
+from openemux.core.rom_actions import can_rename
 from openemux.core.captures import KIND_SCREENSHOTS
 from openemux.core.game_metadata import display_title, is_rom_hack
 from openemux.core.paths import display_text
@@ -283,6 +284,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         the file name *is* the title, and rebuilding it from the other fields
         alone would drop what only the name holds (languages, dump tags)."""
         if not self.config.get_rename_on_save() or not self.store.title(self.path):
+            return None
+        if not can_rename(self.rom):
+            # An arcade set keeps its set name (issue 1142).
             return None
         runtime = self.win.runtime_manager
         if runtime.is_running() and (runtime.active_rom or {}).get("path") == self.path:

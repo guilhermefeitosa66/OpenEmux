@@ -186,6 +186,14 @@ class LibraryTests(_AgentCase):
         self.patch(self.win, "_apply_rename")
         self.assertIn("could not rename", self.refused("rename_game", game=self.SM, name="Other"))
 
+    def test_an_arcade_game_keeps_its_name(self):
+        # Issue 1142: FinalBurn Neo opens the set by its file name.
+        sf2 = {"path": "/roms/ARCADE/sf2.zip", "name": "sf2", "console": "ARCADE"}
+        self.patch(self.actions, "resolve", return_value=sf2)
+        apply_rename = self.patch(self.win, "_apply_rename")
+        self.assertIn("keeps its set name", self.refused("rename_game", game="ARCADE/sf2.zip", name="Street Fighter II"))
+        apply_rename.assert_not_called()
+
     def test_delete_needs_confirm_and_reports_what_went(self):
         delete = self.patch(self.win, "_delete_roms")
         self.assertIn("confirm", self.refused("delete_game", games=[self.CT]))
