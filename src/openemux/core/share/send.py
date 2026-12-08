@@ -135,15 +135,10 @@ class OutgoingTransfer:
             # ``match`` and compares its saves by content.
             saves_only = "match" in game
             kept = copy.deepcopy(game)
-
-            def held(item):
-                return saves_only or (not save_sync and item["kind"] == KIND_BATTERY_SAVE)
-
-            kept["items"] = [item for item in game["items"] if not held(item)]
-            self._outdated += [
-                {"item_id": item["id"], "reason": SkipReason.PEER_OUTDATED}
-                for item in game["items"] if held(item)
-            ]
+            held = [item for item in game["items"]
+                    if saves_only or (not save_sync and item["kind"] == KIND_BATTERY_SAVE)]
+            kept["items"] = [item for item in kept["items"] if item["id"] not in {h["id"] for h in held}]
+            self._outdated += [{"item_id": item["id"], "reason": SkipReason.PEER_OUTDATED} for item in held]
             if kept["items"]:
                 games.append(kept)
         items = [item for game in games for item in game["items"]]
