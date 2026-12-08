@@ -174,9 +174,12 @@ class SaveSet:
                 continue
             if is_battery_save(path, self.console):
                 found[path.name[len(self.stem):]] = path
+        # By name: on MSYS2 a listed path and a joined one differ in their
+        # separators, so a card already found by its stem never compares equal.
+        listed = {path.name for path in found.values()}
         for name in self.cards:
             path = self.directory / name
-            if path.is_file() and path not in found.values():
+            if path.is_file() and name not in listed:
                 found[name] = path
         return found
 

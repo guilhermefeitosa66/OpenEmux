@@ -35,6 +35,7 @@ from pathlib import Path
 
 from openemux.core.atomic_write import atomic_write_bytes, atomic_write_text
 from openemux.core.bios_catalog import bios_files_dir
+from openemux.core.disc_sheets import same_file_key
 from openemux.core.paths import from_stored_path, with_stored_keys
 from openemux.core.state_recovery import quarantine_state_file
 from openemux.core.systems import resolve_system_id
@@ -234,10 +235,13 @@ class VmuCardStore:
     def card_owners(self, card_path):
         """The games whose stored card is ``card_path``, sorted."""
         card_path = Path(card_path)
+        # One spelling for both folders: on MSYS2 a listed path and a stored
+        # one differ in their separators.
+        folder = same_file_key(card_path.parent)
         with self._lock:
             return sorted(
                 key for key, entry in self._games.items()
-                if entry.get("card") == card_path.name and Path(key).parent == card_path.parent
+                if entry.get("card") == card_path.name and same_file_key(Path(key).parent) == folder
             )
 
     # -- writing ---------------------------------------------------------

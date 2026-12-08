@@ -169,10 +169,14 @@ def battery_saves(unit, console, cards=()):
             continue
         if is_battery_save(sibling, console, listed):
             saves.append(sibling)
+    # By name, the cards being beside the game: on MSYS2 a listed path and a
+    # joined one differ in their separators and never compare equal.
+    names = {path.name for path in saves} | {path.name for path in taken}
     for card in cards:
         card = Path(card)
-        if card not in saves and card not in taken and is_battery_save(card, console, listed):
+        if card.name not in names and is_battery_save(card, console, listed):
             saves.append(card)
+            names.add(card.name)
     return saves
 
 
