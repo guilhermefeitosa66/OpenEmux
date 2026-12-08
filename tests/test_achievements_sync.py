@@ -281,7 +281,7 @@ class RomPatchHashingTests(Base):
         ]
         consoles = sync.hash_roms(self.cache, roms)
         self.assertEqual(consoles, {5})
-        known, value = self.cache.hash_for(str(hack), sync._stamp(str(hack)) + sync._stamp(str(self.rom)))
+        known, value = self.cache.hash_for(str(hack), sync._stamp(str(hack)) + sync._stamp(str(self.rom)) + [str(self.rom)])
         self.assertTrue(known)
         self.assertEqual(value, hashlib.md5(b"Zame").hexdigest())
 

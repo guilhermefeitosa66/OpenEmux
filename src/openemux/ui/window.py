@@ -236,7 +236,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.connect("notify::is-active", self._on_active_changed)
         self.play_history = PlayHistory(self.config_manager.get_play_history_file())
         # Copies of each game's save after every session (issue 1168).
-        self.save_history = SaveHistory(self.config_manager.get_save_history_dir())
+        self.save_history = SaveHistory(
+            self.config_manager.get_save_history_dir(),
+            # A Dreamcast game's memory card is in its set (issue 1213).
+            cards=getattr(self.config_manager, "vmu_cards", None),
+        )
         self.save_history_actions = SaveHistoryActions(self)
         # Save states pinned under their game with a name (issue 1215).
         self.starting_points = StartingPointStore(self.config_manager.get_starting_points_dir())
@@ -4062,6 +4066,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         After a ROM rename, and for each game a console-folder rename or
         merge moved (issue 1147).
         """
+        # The ROM patches paired with this ROM keep it as their base, picked
+        # now, since the name they were matched by is changing (issue 1169).
+        paired = [
+            rom["path"] for rom in self.playlist_manager.load_playlist(console)
+            if (rom.get("patch") or {}).get("base") == str(old_path)
+        ]
+        self.patch_bases.follow_base(old_path, new_path, paired)
         self.playlist_manager.repath_rom(console, old_path, new_path)
         self.play_history.repath(old_path, new_path)
         self.config_manager.repath_rom_shader(old_path, new_path)
@@ -4073,6 +4084,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.achievements.repath(old_path, new_path)
         # Starting points belong to their game (issue 1215).
         self.starting_points.repath(old_path, new_path)
+        self.config_manager.vmu_cards.repath(old_path, new_path)
         self.patch_bases.rename(old_path, new_path)
         try:
             # The save history follows the game's saves (issue 1168).
@@ -4153,6 +4165,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.config_manager.cheats.forget(rom["path"])
             self.achievements.forget(rom["path"])
             self.starting_points.forget(rom["path"])
+            self.config_manager.vmu_cards.forget(rom["path"])
             deleted += 1
 
         if deleted:

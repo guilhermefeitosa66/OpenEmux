@@ -27,6 +27,7 @@ from openemux.core.share import availability
 from openemux.core.share.discovery import local_ipv4_addresses
 from openemux.core.share.display import PROBE_POLICIES, plural
 from openemux.core.share.identity import default_device_name
+from openemux.core.dreamcast_vmu import VmuCardStore
 from openemux.core.share.library_hooks import ManagerLibraryHooks
 from openemux.core.share.manifest import build_manifest
 from openemux.core.share.placement import ACTION_SEND
@@ -285,8 +286,14 @@ class ShareCoordinator:
             catalog=win.core_catalog,
             resolve_core=win.runtime_manager.retroarch_launcher.resolve_core_path,
             config=self.config, playlists=win.playlist_manager,
-            game_info=getattr(win, "game_metadata", None), **kwargs,
+            game_info=getattr(win, "game_metadata", None),
+            save_cards=self._save_cards(), **kwargs,
         )
+
+    def _save_cards(self):
+        """``VmuCardStore.card_paths``: a Dreamcast game's memory card (issue 1213)."""
+        cards = getattr(self.config, "vmu_cards", None)
+        return cards.card_paths if isinstance(cards, VmuCardStore) else None
 
     def inventory(self, roms, on_done):
         """What ``roms`` would send, without hashing anything; ``on_done(built)``."""
@@ -432,6 +439,7 @@ class ShareCoordinator:
             self.config,
             getattr(self.win, "game_metadata", None),
             on_game_info=lambda path: self._dispatch(self._show_game_info, path),
+            save_cards=getattr(self.config, "vmu_cards", None),
         )
         shader_ids = [shader_id for shader_id, _label in self.win.shader_catalog.get_options(show_all=True)]
         # Registered first: a transfer with nothing to upload ends inside accept().

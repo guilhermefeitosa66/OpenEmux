@@ -2,7 +2,7 @@ import logging
 import threading
 import time
 
-from openemux.core import hw_driver, netplay, retroarch_log, rom_patches, save_states, starting_points, window_title
+from openemux.core import dreamcast_vmu, hw_driver, netplay, retroarch_log, rom_patches, save_states, starting_points, window_title
 from openemux.core.retroarch_command import (
     RetroArchCommandClient,
     StdinCommandClient,
@@ -77,6 +77,9 @@ class RuntimeManager:
         #: How the running game was started in a save state, or None: a
         #: starting point's session keeps its saves in a sandbox (issue 1215).
         self.active_entry = None
+        #: A Dreamcast game's memory card as the launch found it, settled
+        #: when the game ends (issue 1213).
+        self._vmu_session = None
 
     def launch(
         self, rom_path, console, state_slot=None, force_extract=False, resume=True,
@@ -118,6 +121,7 @@ class RuntimeManager:
             if entry is not None:
                 # Only a launch into a save state passes it (issue 1215).
                 session["entry"] = entry
+            vmu_session = self._prepare_vmu(rom_path, system_id)
             if patch is not None:
                 session["patch"] = patch
             proc, error_msg = self.retroarch_launcher.launch_process(
@@ -126,7 +130,10 @@ class RuntimeManager:
                 check_bios=check_bios, **session,
             )
             if not proc:
+                if vmu_session is not None:
+                    self._vmu_cards().abandon(vmu_session)
                 return False, error_msg
+            self._vmu_session = vmu_session
             # A launch that started but has something to say. Not an error --
             # the game is up -- so it cannot travel in the error slot; the UI
             # reads it after a successful launch (issue #366).
@@ -492,6 +499,26 @@ class RuntimeManager:
             )
         return result
 
+    def _vmu_cards(self):
+        """The Dreamcast card store, or ``None`` (a stand-in config in tests)."""
+        cards = getattr(self.config_manager, "vmu_cards", None)
+        return cards if isinstance(cards, dreamcast_vmu.VmuCardStore) else None
+
+    def _prepare_vmu(self, rom_path, system_id):
+        """Before a Dreamcast launch: note its cards, copy the shared one in
+        if the game is owed it (issue 1213). ``None`` for any other console."""
+        cards = self._vmu_cards()
+        if system_id != dreamcast_vmu.CONSOLE or cards is None or not rom_path:
+            return None
+        return cards.prepare(rom_path, self.config_manager.get_console_bios_dir(system_id))
+
+    def _settle_vmu(self):
+        """The game ended: learn which card was its own (issue 1213)."""
+        session, self._vmu_session = self._vmu_session, None
+        cards = self._vmu_cards()
+        if session is not None and cards is not None:
+            cards.settle(session)
+
     def _remember_finished(self, proc):
         """Carry what a finished launch's log says to the next launch, once.
 
@@ -503,6 +530,7 @@ class RuntimeManager:
         if proc is None or getattr(proc, "_openemux_finished_remembered", False):
             return
         proc._openemux_finished_remembered = True
+        self._settle_vmu()
         log_path = getattr(proc, "_openemux_log_path", None)
         hw_driver.HwDriverMemory(self.config_manager.get_runtime_dir()).remember_from_log(
             getattr(proc, "_openemux_core_path", None), log_path

@@ -1,6 +1,7 @@
 """A game's cheats (issue 1042): the list, its editor, import and export.
 
-Reached from the Game details' "Cheats" row. Every change is saved at once
+Reached from the Game details' "Cheats" row. "Find codes…" pushes the codes
+libretro's cheat database has for the game (issue 1214, ``cheat_codes``). Every change is saved at once
 through :class:`openemux.core.cheats.CheatStore`; the launcher hands the
 enabled ones to RetroArch the next time the game starts. While
 RetroAchievements hardcore is in effect they are left out of the launch, and
@@ -60,6 +61,10 @@ class CheatsDialog(Adw.Dialog):
         self.add_button.set_tooltip_text(self.t("cheats.add"))
         self.add_button.connect("clicked", lambda _b: self.open_editor())
         header.pack_start(self.add_button)
+        self.find_button = Gtk.Button.new_from_icon_name("system-search-symbolic")
+        self.find_button.set_tooltip_text(self.t("cheats.find"))
+        self.find_button.connect("clicked", lambda _b: self.open_codes())
+        header.pack_start(self.find_button)
         self.menu_button = Gtk.MenuButton(icon_name="view-more-symbolic")
         self.menu_button.set_tooltip_text(self.t("cheats.menu"))
         menu = Gio.Menu()
@@ -86,11 +91,15 @@ class CheatsDialog(Adw.Dialog):
         self._sync_banner()
         toolbar.add_top_bar(self.banner)
 
-        self.toasts = Adw.ToastOverlay()
         self.stack = Gtk.Stack()
-        self.toasts.set_child(self.stack)
-        toolbar.set_content(self.toasts)
-        self.set_child(toolbar)
+        toolbar.set_content(self.stack)
+        # The list, and the codes pages pushed over it; the toasts show over
+        # whichever is on top.
+        self.nav = Adw.NavigationView()
+        self.nav.add(Adw.NavigationPage(child=toolbar, title=self.t("cheats.title"), tag="cheats"))
+        self.toasts = Adw.ToastOverlay()
+        self.toasts.set_child(self.nav)
+        self.set_child(self.toasts)
 
         self.empty_page = self._build_empty()
         self.stack.add_named(self.empty_page, "empty")
@@ -145,6 +154,10 @@ class CheatsDialog(Adw.Dialog):
         self.empty_import_button.add_css_class("pill")
         self.empty_import_button.connect("clicked", lambda _b: self.choose_import())
         buttons.append(self.empty_import_button)
+        self.empty_find_button = Gtk.Button(label=self.t("cheats.find"))
+        self.empty_find_button.add_css_class("pill")
+        self.empty_find_button.connect("clicked", lambda _b: self.open_codes())
+        buttons.append(self.empty_find_button)
         page.set_child(buttons)
         return page
 
@@ -253,6 +266,14 @@ class CheatsDialog(Adw.Dialog):
         editor = CheatEditDialog(self, index, cheat)
         editor.present(self)
         return editor
+
+    def open_codes(self, **kwargs):
+        """Push the codes libretro's cheat database has for this game."""
+        from openemux.ui.cheat_codes import CheatCodesPage
+
+        page = CheatCodesPage(self, **kwargs)
+        self.nav.push(page)
+        return page
 
     # ----- import / export --------------------------------------------------
     def toast(self, text):

@@ -5162,10 +5162,12 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** a Dreamcast game that has saved to its memory card once.
 - **Steps:**
   1. "Settings" → "System" → "Export saves", then open the archive.
-  2. Delete `DC/bios/dc/vmu_save_A1.bin` from a throwaway library and import the archive.
-- **Expected:** The four shared memory cards (`vmu_save_A1.bin` …) and `dc_nvmem.bin` (the
-  console's clock and settings) are in the archive under `saves/DC/bios/dc/`; the BIOS is not.
-  The import puts the card back where it was, and the game finds its save (issue 1141).
+  2. Delete the game's card (`DC/<product id>.A1.bin`, beside the game) and
+     `DC/bios/dc/vmu_save_A1.bin` from a throwaway library, and import the archive.
+- **Expected:** The game's own card (`saves/DC/<product id>.A1.bin`, issue 1213), the shared
+  memory cards (`vmu_save_A1.bin` …) and `dc_nvmem.bin` (the console's clock and settings, under
+  `saves/DC/bios/dc/`) are in the archive; the BIOS is not. The import puts each card back where it
+  was, and the game finds its save (issue 1141).
 - **Check:** suite file `tests/test_save_backup.py` (`DreamcastTests`). The game session is for the
   human.
 
@@ -5191,6 +5193,72 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   print('RT-1609 OK')"
   ```
 - **Restore:** set it back to "On (faster)".
+### RT-2100 — Each Dreamcast game saves to a memory card of its own
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** a throwaway library with two Dreamcast games (any formats: `.chd`, `.gdi`,
+  `.cdi`) that have never been played, and no `DC/bios/dc/vmu_save_A1.bin`.
+- **Steps:**
+  1. Launch the first game, save in it, quit.
+  2. Launch the second game, open its save/load screen, then save in it and quit.
+  3. Launch the first game again and load.
+- **Expected:** After step 1 a card named after the disc's product id (`T-8101N.A1.bin`; after the
+  ROM file for a disc that has none) is beside the first game. In step 2 the second game finds no
+  save of the first game on its card, and its own card appears beside it. Step 3 loads the first
+  game's save. RetroArch's "Quick Menu" → "Core Options" → "Per-Game VMUs" reads "VMU A1" (issue
+  1213).
+- **Check:** the game sessions are for the human. The option and the card learning are in suite
+  files `tests/test_core_options.py` (`DreamcastPerGameCardTests`), `tests/test_retroarch_launcher.py`
+  (`test_every_dreamcast_launch_asks_for_a_card_per_game`), `tests/test_dreamcast_vmu.py` and
+  `tests/test_runtime_manager.py` (`ADreamcastGamesOwnCardTests`). Flycast's naming was read from its
+  source (`shell/libretro/oslib.cpp`, `getVmuPath`), not seen in a real run.
+
+### RT-2101 — Saves on the shared card carry over to each game's first launch
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** a throwaway library where a Dreamcast game saved before issue 1213, so
+  `DC/bios/dc/vmu_save_A1.bin` holds its save, and no card beside the game.
+- **Steps:**
+  1. Note `sha256sum DC/bios/dc/vmu_save_A1.bin`.
+  2. Launch the game and load.
+  3. Quit, clear the game's save from inside the game, quit, and launch it again.
+- **Expected:** Step 2 loads the old save: the shared card was copied beside the game and became its
+  card (`<product id>.A1.bin`); no `<ROM name>.A1.bin` is left beside it. The shared card's checksum
+  is unchanged. After step 3 the save stays gone: the shared card is copied once per game.
+- **Check:** the game session is for the human; suite file `tests/test_dreamcast_vmu.py`
+  (`PrepareTest`, `SettleTest`).
+
+### RT-2102 — Both discs of a multi-disc Dreamcast game use one card
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** a two-disc Dreamcast game in a throwaway library, each disc a game of its own
+  (or one `.m3u`), and a save on the shared card from before issue 1213.
+- **Steps:**
+  1. Play disc 1 up to its end-of-disc save and quit.
+  2. Launch disc 2.
+- **Expected:** Disc 2 finds disc 1's save. Beside the discs there is one `<product id>.A1.bin` and
+  no `<ROM name>.A1.bin` copy (the copy made for disc 2 was not needed and was removed), whether or
+  not disc 2 saved anything.
+- **Check:** the game session is for the human; suite file `tests/test_dreamcast_vmu.py`
+  (`test_an_unused_copy_is_removed_when_the_game_had_its_own_card`,
+  `test_a_copy_nothing_wrote_is_removed_and_offered_again`).
+
+### RT-2103 — A Dreamcast game's card is in its save history and goes with Share Nearby
+- **Area:** Dreamcast
+- **Mode:** AUTO-SUITE
+- **Preconditions:** save history on; a Dreamcast game that has saved once in a session.
+- **Steps:**
+  1. Open the game's "Game details" → "Save history".
+  2. Restore an older copy.
+  3. Send the game to another device with "Share Nearby" and launch it there.
+- **Expected:** The history lists copies of the game's card; restoring one changes only that card,
+  never another game's. The other device receives the card beside the game under its product-id
+  name, and the game finds its save there (issue 1213).
+- **Check:** suite files `tests/test_save_history.py` (`DreamcastCardTests`),
+  `tests/test_share_manifest.py` (`test_a_dreamcast_games_card_goes_with_it`),
+  `tests/test_share_placement.py` (`DreamcastCardTests`), `tests/test_share_receive.py`
+  (`DreamcastCardReceiveTests`). The two-device session is for the human.
+
 ### RT-1610 — A core with only optional BIOS files is pointed at the console's BIOS folder
 - **Area:** BIOS
 - **Mode:** AUTO-SUITE
@@ -23559,7 +23627,8 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
   1. Open any SNES game's details (Alt+Return on its card).
   2. Find "Cheats" under "Settings for this game" and activate it.
 - **Expected:** The row's subtitle reads "No cheats". The "Cheats" dialog opens with "No cheats",
-  "Add a code or import a .cht file.", and the buttons "Add cheat" and "Import…".
+  "Add a code or import a .cht file.", and the buttons "Add cheat", "Import…" and "Find codes…"
+  (issue 1214; the header has a matching search button).
 - **Check:** a `make devbox-shot WIN=1` of each step shows those texts; `tests/test_cheats_dialog.py`.
 
 ### RT-1343 — Add, edit, switch off, reorder and delete cheats
@@ -23644,6 +23713,117 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
 - **Expected:** After the rename the cheat is still there. After the delete, `cheats.json` has no
   entry for it.
 - **Check:** `tests/test_cheats_dialog.py` (`RenameAndDeleteTests`).
+
+### RT-2120 — Find codes asks before downloading libretro's cheat database
+- **Area:** Cheats
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on the synthetic library, with no `cheats.zip` in its runtime
+  dir (`$DEVBOX_HOME/.openemux/runtime/cheats.zip` absent).
+- **Steps:**
+  1. Open an SNES game's details, then "Cheats".
+  2. Press "Find codes…" (on the empty page, or the search button in the header).
+- **Expected:** A page "Codes for this game" opens over the list with "Codes from libretro",
+  "libretro's cheat database has codes for thousands of games. Download it once (about 40 MB) to
+  see the ones for this game." and a "Download" button. Nothing has been downloaded yet.
+- **Check:** a `make devbox-shot WIN=1` shows those texts; `ls $DEVBOX_HOME/.openemux/runtime`
+  has no `cheats.zip`; `tests/test_cheat_codes.py` (`DownloadTests`).
+
+### RT-2121 — Download, then the game's codes by device
+- **Area:** Cheats
+- **Mode:** MANUAL
+- **Preconditions:** Online; a game named the No-Intro way, e.g. `Super Mario World (USA).sfc`.
+- **Steps:**
+  1. In its Cheats, "Find codes…", "Download".
+  2. Open the "From" list.
+- **Expected:** A progress bar counts up to about 40 MB, then the page lists the game's raw codes:
+  the "From" row reads "Raw codes" with "Super Mario World (USA)" under "From", and its list also
+  offers "Game Genie". The runtime dir holds one `cheats.zip`, no unpacked folders. The page ends with
+  "Codes from libretro's cheat database (CC BY-SA 4.0)", a link to libretro-database.
+- **Check:** human only (downloads 40 MB); `tests/test_cheat_codes.py` (`FindingTests`),
+  `tests/test_cheat_database.py` (`DownloadTests`, `ReadingTests`).
+
+### RT-2122 — A renamed file is found by its title, closest region first
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The cheat database downloaded; an SNES file `smw.sfc` titled
+  "Super Mario World" in Game details.
+- **Steps:**
+  1. Open its Cheats, "Find codes…".
+- **Expected:** The page names a "Super Mario World (…)" file, the region first in the cover
+  sync's region priority (USA by default). A file whose name carries a region tag gets that
+  region's file first.
+- **Check:** `tests/test_cheat_database.py` (`MatchingTests`).
+
+### RT-2123 — Search all games, and the pick is remembered
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The cheat database downloaded; a game it finds nothing for, or the wrong one.
+- **Steps:**
+  1. "Find codes…" shows "No codes found"; press "Search all games…".
+  2. Type part of the title in "Search by title" and pick the game.
+  3. Go back, close the dialog, open "Find codes…" again.
+- **Expected:** Step 2 returns to "Codes for this game" with the picked game's codes. Step 3 opens
+  on the same game. `cheat_picks.json` has the game's path; a rename of the game carries it, a
+  delete drops it.
+- **Check:** `tests/test_cheat_codes.py` (`PickingTests`), `tests/test_cheats.py` (`PickTests`).
+
+### RT-2124 — Adding a code, headings, and codes too long to add
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Codes for this game" open on a file with codes.
+- **Steps:**
+  1. Type in "Search codes"; press a code's + button.
+  2. Go back to the list.
+  3. Open a Nintendo DS game's codes.
+- **Expected:** Step 1 filters by name (headings hide while searching); the + turns into a check,
+  "Added". Step 2 lists the code switched on, editable and exportable like a typed one. Step 3 shows
+  the file's group names as headings without a button, and a code longer than the store keeps reads
+  "Too long to add" instead of a button. A game holding 500 cheats says the list is full.
+- **Check:** `tests/test_cheat_codes.py` (`ListTests`), `tests/test_cheat_database.py`
+  (`ParsingTests`), `tests/test_cheats.py` (`FitsTests`).
+
+### RT-2125 — A console the database has no codes for
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The cheat database downloaded; a GameCube, Odyssey² or Vectrex game.
+- **Steps:**
+  1. Open its Cheats, "Find codes…".
+- **Expected:** "No codes found" with "libretro's cheat database has no codes for <console>.".
+- **Check:** `tests/test_cheat_codes.py` (`test_a_console_the_database_lacks`).
+
+### RT-2126 — Offline, with and without the database
+- **Area:** Cheats
+- **Mode:** MANUAL
+- **Preconditions:** Network off.
+- **Steps:**
+  1. Without `cheats.zip`: "Find codes…", "Download".
+  2. With `cheats.zip` already downloaded: "Find codes…".
+- **Expected:** Step 1 shows "Download failed" with the reason and "Try again"; the cheats list
+  still works. Step 2 shows the codes as usual.
+- **Check:** human only (needs the network off); `tests/test_cheat_codes.py`
+  (`test_a_failed_download_offers_a_retry`).
+
+### RT-2127 — Check for new codes on a month-old copy
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `cheats.zip` dated more than 30 days ago (`touch -d '40 days ago'`).
+- **Steps:**
+  1. "Find codes…"; press "Check for new codes".
+- **Expected:** The button shows only on a copy older than 30 days. If the buildbot's copy is newer
+  it downloads again; if not, "The codes are up to date" and the button goes away; offline, "Could
+  not check for new codes: …".
+- **Check:** `tests/test_cheat_codes.py` (`CheckForNewTests`), `tests/test_cheat_database.py`
+  (`test_newer_compares_the_servers_date`).
+
+### RT-2128 — Hardcore: codes can be added, the banner explains
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RetroAchievements hardcore in effect.
+- **Steps:**
+  1. Open a game's Cheats, "Find codes…", add a code.
+- **Expected:** The page shows the same banner as the list ("Hardcore mode is on, so cheats are not
+  applied…"); the code is added and waits until hardcore is off.
+- **Check:** `tests/test_cheat_codes.py` (`test_hardcore_shows_the_banner_here_too`).
 
 ### RT-1349 — A click opens the game's details; no click plays; Enter plays
 - **Area:** Library

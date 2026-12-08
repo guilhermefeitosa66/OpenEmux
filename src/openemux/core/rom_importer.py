@@ -622,6 +622,11 @@ def _archive_patches(archive_path, dest_dir):
                 name = PurePosixPath(info.filename).name
                 if info.is_dir() or name.startswith(".") or not rom_patches.is_patch(name):
                     continue
+                if "\\" in name or ":" in name:
+                    # A Windows separator or drive would leave the staging
+                    # folder there: zip-slip.
+                    logger.warning("rom_import: patch entry refused: %s", info.filename)
+                    continue
                 target = _unique_destination(dest_dir / name)
                 with archive.open(info) as source, open(target, "wb") as handle:
                     shutil.copyfileobj(source, handle)
