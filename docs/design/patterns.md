@@ -129,7 +129,7 @@ Android uses the app's own components (`ui/Components.kt`, `ui/PadWindows.kt`) o
 **Built from:** desktop `Adw.Toast` with `set_button_label(t("...undo"))` and a `button-clicked` handler that reverts: folder move, 10 s (`console_folders.py:290-294`); bulk metadata, `UNDO_TIMEOUT = 10` (`library_metadata.py:55`, 461-463); save copy restore, 8 s (`save_history_ui.py:259-264`). Other toasts with an action: "Play" after opening a file, `PLAY_TOAST_TIMEOUT = 8` (`open_files.py:28`, 90-92), "Show log" (`game_session.py:918-923`).
 **States:** shown with button; dismissed by timeout; after Undo, a short confirmation toast ("folders.undone", `console_folders.py:283`).
 
-![Bulk metadata applied, toast with Undo](img/patterns/undo-toast.webp)
+![Bulk metadata edit on three games: the "3 games changed" toast with Undo](img/patterns/undo-toast.webp)
 
 > **Gap P-07.** Undo windows differ: 10 s for folders and bulk metadata, 8 s for a save restore. **Recommended:** one constant (10 s) for every Undo toast.
 
@@ -174,7 +174,7 @@ Android uses the app's own components (`ui/Components.kt`, `ui/PadWindows.kt`) o
 
 **For:** teaching the app without blocking it. **Use when / not when:** first launch and the first time a feature matters; never a modal for a tip.
 **Built from:**
-- Desktop: the welcome tour (`welcome.py`, `Adw.Dialog` + `Adw.Carousel`, "don't show again"); after the first scan an `Adw.Banner` offers the covers (`covers_banner`, `window.py:1184-1189`); a quiet tip bar under the content, "deliberately not an Adw.Banner" (`window._build_tip_bar`, `window.py:1898-1903`, `.tip-bar`, `.hint-key`); empty states that say what to do (`library_pages._empty_page_for`, `library_pages.py:803-850`).
+- Desktop: the welcome tour (`welcome.py`, `Adw.Dialog` + `Adw.Carousel`, with a "Show on startup" switch); after the first scan an `Adw.Banner` offers the covers (`covers_banner`, `window.py:1184-1189`); a quiet tip bar under the content, "deliberately not an Adw.Banner" (`window._build_tip_bar`, `window.py:1898-1903`, `.tip-bar`, `.hint-key`); empty states that say what to do (`library_pages._empty_page_for`, `library_pages.py:803-850`).
 - Big Picture: the `HintBar` always says what each button does now (`bigpicture/widgets.py:310`, `shell.hints_for`); the tour is reachable from Settings (`bigpicture/settings.py:1075-1083`).
 - Android: `SetupScreen.kt`; the gamepad hint row (`LibraryScreens.kt:186`); `EmptyState` with an action (`Components.kt:813-829`).
 **States:** shown once, dismissed, re-openable from settings.
@@ -215,7 +215,7 @@ No surface pages its lists; everything scrolls with virtualized views. Keep it t
 
 **For:** acting on many games at once. **Use when / not when:** any library grid or list.
 **Built from:**
-- Desktop: click, Ctrl/Shift, rubber band and Ctrl+A over one `SelectionModel` (`grid_selection.py`); a bottom bar revealed while something is selected: count, Select all, Sync covers, Edit metadata, Share (`.raised`), Delete (`.destructive-action`), clear (`window._build_selection_bar`, `window.py:1785-1849`), built as a `Gtk.Revealer` around a `.toolbar` box.
+- Desktop: click, Ctrl/Shift, rubber band and Ctrl+A over one `SelectionModel` (`grid_selection.py`); a bottom bar revealed while something is selected: count, Select all, Sync covers, Edit (bulk metadata), Share (`.raised`), Delete (`.destructive-action`), clear (`window._build_selection_bar`, `window.py:1785-1849`), built as a `Gtk.Revealer` around a `.toolbar` box.
 - Big Picture: the grid hint "Select" (`bigpicture/games.py:480`) and Share acting on the selection (`bigpicture/shell.py:861-869`).
 - Android: `RomSelection` (long press or Start enters, deselecting the last ends it, `Selection.kt`); `SelectionBar` at the top with Share, Color, Status and a red Trash (`LibraryScreens.kt:1530-1555`); Back clears (`LibraryScreens.kt:1041`).
 **States:** off, some selected (count), all selected.

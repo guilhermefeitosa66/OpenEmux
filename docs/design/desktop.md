@@ -31,8 +31,10 @@ Where the code breaks its own rule, a gap (`D-NN`) says what and recommends a fi
 - Wide (over 550sp): sidebar and content side by side.
 - Narrow (`Adw.Breakpoint` `max-width: 550sp`, line 395): the split view collapses into one pane with back navigation, and the Controller settings, Big Picture and theme buttons leave the content header (issue 1044).
 
+> **Gap D-19.** The window does not fit its own minimum width. It asks for 360 × 420 (`set_size_request`, `window.py` line 209), but on a 360 px wide screen the maximized window is laid out wider than the screen: the content header (back, refresh, download, view and picture buttons beside the console title) and the second grid column are cut on the right, and the Preferences dialog overflows too (seen in the lookbook captures and in the UX review trial of PR 1240). At 520 px the header is also cut. **Recommended:** measure the header's and the dialogs' minimum widths at 360 px, move header buttons into a menu below the narrow breakpoint, and add a devbox check at `RES=360x800` to the UI review.
+
 ![The main window in the Cartridge Grid, dark theme](img/desktop/window-overview.webp)
-![The window collapsed below 550sp](img/desktop/window-narrow.webp)
+![The window collapsed below 550sp (captured on a 520 px wide screen: see Gap D-19)](img/desktop/window-narrow.webp)
 
 ### Split view and console sidebar
 **For:** choosing where you are in the library: All, Recently played, Favorites, Save States, Screenshots, playlists and one row per console with games. **Use when / not when:** a new place in the library is a sidebar row (a scope), not a tab or a header button.
@@ -381,6 +383,8 @@ The order from `PRODUCT.md`: a row in an existing group before a new group, a ne
 **For:** the user's own picture behind the theme on screen, and how much of the library color lies over it (issue 1235).
 **Built from:** `WallpaperRows` (`src/openemux/ui/wallpaper_rows.py` line 45): a "Wallpaper" row with a thumbnail, "Choose…" and a reset button; a "Transparency" row (only once a picture is set) with a `Gtk.Scale` 0-90 % applied 250 ms after it rests (`TRANSPARENCY_DELAY_MS`), with a readability warning. Followed by the "Background picture" `Adw.SwitchRow` and "Picture strength" scale.
 
+![Wallpaper and Transparency rows with a picture set, dark theme](img/desktop/wallpaper-rows.webp)
+
 ### Theme editor
 **For:** creating and editing a theme: sections, one row per setting with reset-to-base, "Reset All", contrast warnings, a live preview, and a switch that paints the whole app with the draft.
 **Built from:** `ThemeEditorDialog(Adw.Dialog)` 1100 × 740 (`src/openemux/ui/theme_editor.py` line 551): section list, controls and preview side by side; below `max-width: 760sp` the preview moves above the controls and the section list becomes a "Section" row. Controls: `ColorPicker` for colors, `Gtk.Scale` (160 px, `SCALE_WIDTH`) or `Gtk.SpinButton` for numbers, choices, a font row, image rows (staged copies, never the user's file), "Start from a Palette" (`PaletteArea`). Save as `.suggested-action`; Cancel restores what was on screen. Contrast is checked against WCAG AA (4.5:1 text, 3:1 `icon_color`).
@@ -482,3 +486,4 @@ Rule (`PRODUCT.md`): an `Adw.StatusPage` with an icon, one line saying what is m
 | D-16 | `PRODUCT.md` out of date on pages and accessibility |
 | D-17 | Radius values and two pill spellings |
 | D-18 | Sidebar "⋯" button shown on hover only |
+| D-19 | The window does not fit 360 px; header and Preferences overflow |

@@ -151,6 +151,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 - **Switch on a focused row:** track `focus_track` (white 28 %), checked track `on_focus`, checked knob `accent`. A focused number row's value gets `focus_wash` (white 22 %).
 - **Scrollers** never draw a scrollbar in the mode, and `.bp-scroller` adds a `focus_mat` gutter inside the clip so the plate is never cut; `widgets.reveal_whole()` scrolls the plate into view as focus moves (issue 999).
 - There is no scale-up on focus (no `transform` in the sheet): see [Gap BP-01](#gaps).
+- Some widgets still show the desktop's keyboard focus ring instead of the fill (seen in the captures: the Cancel button of the confirmation dialog, the list view's column header, the targets on the controller drawing): see Gap BP-13.
 
 ![Shelf with the first card focused: the plate around the card](img/big-picture/shelf.webp)
 
@@ -286,11 +287,11 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 **For:** every preference as rows a pad walks. **Use when / not when:** the Settings tab; changes apply at once, no Save (except Input).
 **Built from:** `SettingsPage` (`settings.py`): left column (fixed 560 px, `page_heading`, the BIOS card as a `Row` with an icon, then `caps()` group headings: Appearance (Theme, Language), Accounts (Achievements, ScreenScraper), Artwork (providers, Game info), Consoles (one entry per console), Share nearby, General (ROM folder, Controllers, Check for updates (not in the Flatpak), System, About)); right side a `Gtk.Stack` of sections, "Choose a setting on the left" until one is picked. The left entry for the section on screen is `.bp-current`. System holds "Text size" (`ROW_NUMBER`, "100%", Left/Right in steps of 10, applied live), pause trigger, button glyphs and swap confirm/cancel.
 **States:** nothing chosen (empty state); entry chosen (`.bp-current` on the left); focus in the list (hints Open, Back, Tabs) or in the pane (hints Change, Back); irreversible actions ask first (`shell.confirm`).
-![Settings, System section, Text size row focused](img/big-picture/settings.webp)
+![Settings, Appearance › Theme section, Text size row focused](img/big-picture/settings.webp)
 
 ### Input settings
 **For:** the controller mapping, pad-driven. **Built from:** `InputSection` (`settings_input.py`): rows for console, device, controller type, stick and turbo tuning (`ROW_NUMBER`, steps 0.05 or 5), a `ControllerDrawing` in a desktop `card` (`controller-drawing-card`) with a focusable target per button, one row per action with its binding. Capture: a `.bp-scrim` overlay with a `card .bp-dialog` box, `.bp-dialog-heading` and a `.bp-title` countdown from 8 s (`CAPTURE_TIMEOUT`); Escape, Guide or the timeout cancel without clearing.
-**States:** unsaved changes; capturing (scrim); held input lit on the drawing. Hints: Change, Map all (X), Reset (Y), Back.
+**States:** unsaved changes; capturing (scrim); held input lit on the drawing. Hints: Change, Map all (X), Reset (Y), Back on an action row; the section opens with the settings list's own hints (Open, Back, Tabs) until focus reaches a row.
 ![Input settings with the controller drawing](img/big-picture/settings-input.webp)
 ![A capture in progress, scrim and countdown](img/big-picture/settings-input-capture.webp)
 > **Gap BP-08.** Some pieces inside the mode use desktop classes instead of Big Picture ones: the controller drawing and the capture card are libadwaita `card` (colors from the forced Adwaita scheme, not the palette's `surface`), a drawing caption uses `accent`, the details placeholder `dim-label`, the cover `rom-cover`. **Recommended:** `.bp-panel` / `.bp-dialog` and palette tokens for anything drawn in the mode.
@@ -314,7 +315,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 ### Pause menu
 **For:** the in-game menu over a paused RetroArch window. **Built from:** `PauseMenuWindow` (`pause_menu.py`), an undecorated `Adw.Window` `.big-picture .bp-pause-window` on `game_bg`, centered `.bp-pause-sheet` (`sheet`, radius 28, border, padding 32, requested width 1040): title (`.bp-pane-title`), HARDCORE tag (`.bp-tag-accent`), netplay tag, meta "Playing for 12 min · Snes9x", ✕ icon button; wide tiles Continue (`bp-primary`), Restart, Save, Load (two per row); the slot row (`SlotScale`, trough `raised`, highlight `accent`, white 36 px knob; "See all" pill); one row of seven tiles 216 × 132: Fast forward, Slow motion, Screenshot, Audio, Starting point, RetroArch menu, Quit (`bp-danger`); a states page (`stack` crossfade).
 **States:** default; tile on (`.bp-on`, e.g. fast forward); hardcore (fast/slow off); focus (`focus_fill`, Continue `focus_accent`). Fallback: if the window is not active within 2 s (`ACTIVATION_TIMEOUT_MS`), RetroArch's own menu opens.
-![Pause menu over a game](img/big-picture/pause-menu.webp)
+*No screenshot: the pause menu needs a game running under RetroArch, which the capture devbox does not have.*
 > **Gap BP-04.** The pause window has no hint bar: `PauseMenuWindow.hints()` returns Choose, Back, Slot, "Back to the game", but `window.set_hints()` sends them to the main window's `HintBar`, which the full-screen pause window covers. **Recommended:** a `HintBar` inside the pause window, fed by the same `hints()`.
 
 ## Relation to the Android gamepad layout
@@ -374,3 +375,7 @@ Issue 957 made Big Picture follow the Android app's gamepad layout element by el
 > **Gap BP-11.** Focus styles are listed class by class in one selector list (`theme.py`): a new focusable class gets no focus look until it is added there (18 selectors today; `.bp-shelf-card` and the grid card have rules of their own). **Recommended:** a single `.bp-focusable` class every focusable Big Picture widget carries, styled once.
 
 > **Gap BP-12.** Recent's hints omit Back, see [Hint bar](#hint-bar).
+
+> **Gap BP-13.** The desktop focus ring leaks into the mode: the confirmation dialog's Cancel button, the list view's column header and the controller drawing's targets show the desktop's keyboard focus ring (accent outline) rather than the Big Picture fill, because they are not in the focus selector list (`theme.py`). **Recommended:** the single focus class of BP-11, carried by those widgets too.
+
+> **Gap BP-14.** At Text size 150 % the Shelf header's subtitle is cut ("145 ga…"): the header row does not wrap or give the subtitle room as the scale grows. **Recommended:** let the header wrap under the title at large scales, and check every page at 150 % when a header changes.

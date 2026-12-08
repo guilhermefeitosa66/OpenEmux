@@ -125,7 +125,8 @@ class PointersToLookbookTests(unittest.TestCase):
     def test_contributor_documents_point_to_it(self):
         for name in ("CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", ".github/pull_request_template.md"):
             with self.subTest(document=name):
-                self.assertIn("docs/design/LOOKBOOK.md", (REPO / name).read_text(encoding="utf-8"))
+                text = (REPO / name).read_text(encoding="utf-8")
+                self.assertTrue("docs/design/LOOKBOOK.md" in text, f"{name} does not point to the lookbook")
 
     def test_product_doc_points_to_it(self):
         text = (REPO / "docs" / "PRODUCT.md").read_text(encoding="utf-8")

@@ -469,7 +469,7 @@ its label from the parent's `semantics`.
 | Other conditions | Dialogs: cartridge color `max-width: 500sp`, bulk metadata and game details `max-width: 720sp`, theme editor `max-width: 760sp`; game details then re-sets its condition to the tabs' measured width in px (`game_details.py:216`) | Scale = window height / 1080 × "Text size", clamped 0.6–2.2 (`scale_for`, `bigpicture/theme.py:237`) | `short` (height Compact), `wide`, `tablet` (smallest width ≥ 600 dp), fold postures (tabletop, book) |
 | Sidebar | 260–360 px, 28 % (`DEFAULT_SIDEBAR_WIDTHS`, `window.py:162`); themed: from 200, 40 % | Rail `rail_width` 96 | Rail on short and roomy windows |
 
-![The desktop at 360 px wide: one pane, the console list behind the back button](img/foundations/narrow-360.webp)
+![The desktop on a 360 px wide screen: one pane, the console list behind the back button; the header and the second column are cut (Gap D-19)](img/foundations/narrow-360.webp)
 ![Big Picture at "Text size" 150 % on a 1080p window](img/foundations/big-picture-text-150.webp)
 
 > **Gap F-16.** `docs/PRODUCT.md` says "the window adapts at one breakpoint", but four dialogs have

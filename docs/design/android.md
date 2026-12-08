@@ -316,7 +316,7 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 
 ## Share nearby
 
-**For:** sending games, saves and skins to another OpenEmux on the same network, or receiving. **Built from:** `ShareScreen` (`ui/share/ShareScreen.kt`): `BackLink`, `Display` title, a size subtitle; "What to send" (a row opening `share/items`, or a second column on a wide window); "DEVICES ON THIS NETWORK" (`SectionCaps`) with an 18dp spinner while searching, a `Card` of peers, "Nothing found" card, "THIS DEVICE". Sending replaces the list with Waiting (the code to confirm), Progress and Result views (`ui/share/TransferViews.kt`). An incoming offer is a sheet over any screen (`IncomingOfferSheet`). A transfer left running shows the `TransferChip` toast pill above the tab bar (Start on a pad opens it).
+**For:** sending games, saves and skins to another OpenEmux on the same network, or receiving. **Built from:** `ShareScreen` (`ui/share/ShareScreen.kt`): `BackLink`, `Display` title, a size subtitle; "What to Send" (a row opening `share/items`, or a second column on a wide window); "DEVICES ON THIS NETWORK" (`SectionCaps`) with an 18dp spinner while searching, a `Card` of peers, "Nothing found" card, "THIS DEVICE". Sending replaces the list with Waiting (the code to confirm), Progress and Result views (`ui/share/TransferViews.kt`). An incoming offer is a sheet over any screen (`IncomingOfferSheet`). A transfer left running shows the `TransferChip` toast pill above the tab bar (Start on a pad opens it).
 **States:** no Wi-Fi or service unavailable: `EmptyState`; multicast lock refused: a `WarnBg` banner; preparing: a linear progress (`AccentBright` on `Divider`); a skin cannot go to a computer: that row disabled.
 ![Share screen, devices list](img/android/share-devices.webp)
 
@@ -339,8 +339,7 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 - Big buttons 56dp, 16dp radius: Continue (`Accent`), Restart (`Raised`); Save / Load row with a slot slider.
 - Action tiles (`pauseTiles`, `game/PauseTiles.kt:32`), 4 columns upright, 5 otherwise: Fast forward, Slow motion, Screenshot, Shader, Screens (NDS), Audio, Change skin, Edit skin, Touch controls, RetroArch menu, Quit (no speed, skin edit or RetroArch menu while playing together). Each `ActionTile` (`:1116`): a 60dp face, 18dp radius, `Surface2` (on: `AccentSoft` + 1.5dp `AccentBright`; warn, muted audio or Quit: `DangerBg` + `Danger`), 22dp icon, a label on up to two lines that shrinks to 8sp rather than break a word.
 - Sub-pages: States, state options and delete, Shader, Screens, Skin. Warnings (hardcore, netplay pause off) in `WarnBg` banners.
-![Pause sheet, phone portrait](img/android/pause-phone.webp)
-![Pause sheet, phone held sideways](img/android/pause-landscape.webp)
+*No screenshot: the pause sheet needs a game running, which the capture emulator (an x86_64 AVD running the release build's ARM cores through translation) could not start. Capture it on a device when this entry is next touched.*
 
 ---
 
