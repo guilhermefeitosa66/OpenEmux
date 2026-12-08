@@ -92,6 +92,46 @@ crc_index(crc32 TEXT, system TEXT, name TEXT)   -- optional
 `name` is the artwork filename stem; `system` the libretro thumbnail
 system name (e.g. `Nintendo - Super Nintendo Entertainment System`).
 
+## `generate_identity_db.py` — the No-Intro / Redump dump list (issue 1211)
+
+Builds `src/openemux/data/identity.db.zip`, the list the dump check
+(`openemux.core.identity`) compares each game with, from a folder of Logiqx
+XML DAT files:
+
+```bash
+make identity-db DATS=/path/to/dats
+```
+
+- **Where the DATs come from.** No-Intro's from
+  [Dat-o-Matic](https://datomatic.no-intro.org/) (its daily pack, "Standard
+  DAT"), Redump's from [redump.info](https://redump.info/downloads/). Both are
+  downloaded **by hand**: Dat-o-Matic bans automated clients, and
+  redump.info's robots.txt disallows `/datfile/`. The app never downloads
+  them either.
+- **Which consoles.** A DAT counts when its header `<name>` is a console's
+  `thumbnail_system` in `core/systems.py`, after a trailing note such as
+  `(Headerless)` or `(Parent-Clone)` is dropped, or one of the few names in
+  `SYSTEM_ALIASES`. Any other DAT is skipped with a line in the log.
+- **What goes in.** For each dump: its name, the region, languages and
+  revision read from the name, the name without its tags (`game_key`), the
+  source (Redump when the header names it, otherwise No-Intro), and the size,
+  CRC32 and SHA-1 of each file. A disc's `.cue` or `.gdi` is left out: a
+  user's sheet differs in spacing and naming, so only the tracks are compared.
+- **Reproducible.** Rows are sorted and the zip has a fixed timestamp: the
+  same DATs give the same file. `meta.version` is a hash of the contents,
+  which the app uses to tell a new list from the old one.
+
+The schema is `identity.SCHEMA`:
+
+```sql
+meta(key, value)        -- format, version, dats
+dumps(id, system, name, game_key, region, languages, revision, source, tracks)
+files(dump_id, size, crc32, sha1)
+```
+
+Licences: No-Intro's Data Usage License and Redump's public-domain statement
+(see `THIRD_PARTY_NOTICES.md`).
+
 ## `icon_browser.py` — pick an icon for the UI
 
 A searchable grid of the symbolic icons, rendered through the app's own theme

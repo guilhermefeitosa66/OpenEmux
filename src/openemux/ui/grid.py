@@ -26,6 +26,7 @@ from openemux.core.game_metadata import default_name
 from openemux.core.paths import display_text
 from openemux.core.library_view import (
     ACHIEVEMENTS_COLUMN,
+    DUMP_COLUMN,
     DEFAULT_ZOOM,
     TABLE_ART_CARTRIDGE,
     VIEW_MODE_CARTRIDGE,
@@ -95,15 +96,18 @@ FILTER_CHANGES = {
 _cards_built = 0
 
 
-def _cell_value(game_info, achievements):
+def _cell_value(game_info, achievements, identity=None):
     """A Table cell's text: the achievements column from the achievements
-    (issue 1026), every other column from the game's metadata."""
-    if achievements is None:
+    (issue 1026), the Dump column from the dump check (issue 1211), every
+    other column from the game's metadata."""
+    if achievements is None and identity is None:
         return game_info.value if game_info is not None else None
 
     def value(path, field):
-        if field == ACHIEVEMENTS_COLUMN:
+        if field == ACHIEVEMENTS_COLUMN and achievements is not None:
             return achievements.cell_text(path)
+        if field == DUMP_COLUMN and identity is not None:
+            return identity.cell_text(path)
         return game_info.value(path, field) if game_info is not None else ""
 
     return value
@@ -191,6 +195,7 @@ class RomGrid(Gtk.GridView):
         column_groups=None,
         game_info=None,
         achievements=None,
+        identity=None,
         on_open_callback=None,
         click_opens_details=None,
         table_art=None,
@@ -376,7 +381,7 @@ class RomGrid(Gtk.GridView):
             table_art=table_art,
             title_chars=title_chars,
             column_widths=column_widths,
-            metadata_value=_cell_value(game_info, achievements),
+            metadata_value=_cell_value(game_info, achievements, identity),
             # RetroAchievements on the cards (issue 1026); None when off.
             achievements=achievements.progress_for if achievements is not None else None,
             frame_for_rom=self._frame_path_for_rom,

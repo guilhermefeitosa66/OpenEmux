@@ -54,7 +54,7 @@ VENV_PYTHON ?= $(if $(wildcard /usr/bin/python3),/usr/bin/python3,python3)
 # form resolves through $(PYTHON) and cannot go stale.
 PIP := $(PYTHON) -m pip
 
-.PHONY: all setup setup-dev venv dev-ready run test test-affected coverage smoke lint icons name-db game-facts clean install-sys-deps bootstrap check-retroarch lock-deps
+.PHONY: all setup setup-dev venv dev-ready run test test-affected coverage smoke lint icons name-db game-facts identity-db clean install-sys-deps bootstrap check-retroarch lock-deps
 .PHONY: install-sys-deps-windows install-sys-deps-macos vendor-retroarch vendor-retroarch-win64 verify-vendors
 .PHONY: appimage appimage-clean deb rpm flatpak windows windows-clean dmg dmg-clean checksums packages packages-clean aur-git aur-release aur-publish
 .PHONY: distrobox-install testenv-matrix testenv-list testenv-status testenv-rm-all
@@ -278,6 +278,13 @@ name-db:
 #   make game-facts LIBRETRO_DB=/path/to/libretro-database
 game-facts:
 	$(PYTHON) tools/build_game_facts.py $(or $(LIBRETRO_DB),../libretro-database)
+
+# Build the No-Intro / Redump dump list (issue 1211) from a folder of Logiqx
+# DAT files downloaded by hand. No network; the same DATs give the same file.
+#   make identity-db DATS=/path/to/dats
+identity-db:
+	$(if $(DATS),,$(error DATS=<folder of DAT files> is required))
+	$(PYTHON) tools/generate_identity_db.py --dats $(DATS) --output src/openemux/data/identity.db.zip
 
 # Browse the symbolic icons the UI may use (Adwaita only -- see the tool's
 # docstring for why the desktop's other themes are excluded).

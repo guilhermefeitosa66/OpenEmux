@@ -42,8 +42,9 @@ class FormatRow(Gtk.Box):
         self.add_css_class("bp-list-row")
         texture = console_texture(system["id"])
         if texture is not None:
-            # Crisp at a whole multiple, soft grid from 4x (issue 966).
-            icon = ConsolePixelArt([texture, console_texture_1x(system["id"])])
+            # Crisp at a whole multiple, with the soft grid: at 1080p the
+            # 16-px art at 2x rather than the 32-px one at 1x (issue 1257).
+            icon = ConsolePixelArt([texture, console_texture_1x(system["id"])], grid=True)
             icon.set_size_request(40, 40)
         else:
             icon = Gtk.Image.new_from_icon_name("input-gaming-symbolic")

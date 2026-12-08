@@ -387,12 +387,13 @@ class PixelIcon(ConsolePixelArt):
     """A console chip's icon (issue 962): the shared pixel-art renderer.
 
     ``ConsolePixelArt`` (issue 966) draws it crisp, at a whole multiple, with
-    the soft grid from 4x; this only adds the class the stylesheet sizes the
-    chip's slot with (``min-width``/``min-height``).
+    the soft grid, preferring the art that carries it (issue 1257: a chip at
+    1080p is the 16-px art at 2x); this only adds the class the stylesheet
+    sizes the chip's slot with (``min-width``/``min-height``).
     """
 
     def __init__(self, textures):
-        super().__init__(textures)
+        super().__init__(textures, grid=True)
         self.add_css_class("bp-chip-art")
 
 
