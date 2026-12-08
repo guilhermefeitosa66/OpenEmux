@@ -27,6 +27,10 @@ from openemux.core.share.protocol import (
     PATH_BEACON,
     PATH_MANUAL,
     PATH_MDNS,
+    OUTCOME_IDENTICAL,
+    OUTCOME_KEPT_LOCAL,
+    OUTCOME_PLACED,
+    OUTCOME_REPLACED,
     ErrorCode,
     SkipReason,
 )
@@ -66,6 +70,7 @@ _ERRORS = {
     ErrorCode.IDLE_TIMEOUT: "share.error.idle_timeout",
     ErrorCode.UNAVAILABLE: "share.error.unavailable",
     ErrorCode.BAD_REQUEST: "share.error.bad_request",
+    ErrorCode.HISTORY_FAILED: "share.error.history_failed",
 }
 
 _REASONS = {
@@ -76,6 +81,10 @@ _REASONS = {
     SkipReason.INVALID_ITEM: "share.reason.invalid_item",
     SkipReason.UNIT_INCOMPLETE: "share.reason.unit_incomplete",
     SkipReason.TOO_MANY_ITEMS: "share.reason.too_many_items",
+    SkipReason.IDENTICAL: "share.reason.identical",
+    SkipReason.RECEIVER_NEWER: "share.reason.receiver_newer",
+    SkipReason.MISSING_GAME: "share.reason.missing_game",
+    SkipReason.GAME_RUNNING: "share.reason.game_running",
 }
 
 #: The same reasons, told from the sender's side: ``device`` did it.
@@ -87,6 +96,11 @@ _SENDER_REASONS = {
     SkipReason.UNSUPPORTED_CONSOLE: "share.reason.sent.unsupported_console",
     SkipReason.UNIT_INCOMPLETE: "share.reason.unit_incomplete",
     SkipReason.TOO_MANY_ITEMS: "share.reason.too_many_items",
+    SkipReason.IDENTICAL: "share.reason.sent.identical",
+    SkipReason.RECEIVER_NEWER: "share.reason.sent.receiver_newer",
+    SkipReason.MISSING_GAME: "share.reason.sent.missing_game",
+    SkipReason.GAME_RUNNING: "share.reason.sent.game_running",
+    SkipReason.PEER_OUTDATED: "share.reason.sent.peer_outdated",
 }
 
 #: Why the sender's own build left a game out of the offer.
@@ -95,7 +109,26 @@ _EXCLUDED = {
     SkipReason.UNSUPPORTED_CONSOLE: "share.excluded.unsupported_console",
     SkipReason.TOO_MANY_ITEMS: "share.excluded.too_many_items",
     SkipReason.ROM_PATCH: "share.excluded.rom_patch",
+    SkipReason.NO_SAVE: "share.excluded.no_save",
+    SkipReason.GAME_RUNNING: "share.excluded.game_running",
 }
+
+#: What became of the battery saves, in the order a result page says it:
+#: each outcome's words, (one, many), for the receiving and the sending side.
+_SAVE_OUTCOMES = (
+    (OUTCOME_REPLACED,
+     ("share.result.saves.replaced.one", "share.result.saves.replaced.many"),
+     ("share.result.saves_sent.replaced.one", "share.result.saves_sent.replaced.many")),
+    (OUTCOME_PLACED,
+     ("share.result.saves.placed.one", "share.result.saves.placed.many"),
+     ("share.result.saves_sent.placed.one", "share.result.saves_sent.placed.many")),
+    (OUTCOME_KEPT_LOCAL,
+     ("share.result.saves.kept_local.one", "share.result.saves.kept_local.many"),
+     ("share.result.saves_sent.kept_local.one", "share.result.saves_sent.kept_local.many")),
+    (OUTCOME_IDENTICAL,
+     ("share.result.saves.identical.one", "share.result.saves.identical.many"),
+     ("share.result.saves_sent.identical.one", "share.result.saves_sent.identical.many")),
+)
 
 _KINDS = {
     KIND_ROM: "share.kind.rom",
@@ -123,6 +156,17 @@ PROBE_POLICIES = {
     kind: ON_COLLISION_OVERWRITE
     for kind in (KIND_ROM, KIND_BATTERY_SAVE, KIND_STATE, KIND_COVER, KIND_LABEL, KIND_BIOS)
 }
+
+
+def saves_lines(t, saves, device, receiving):
+    """One line per kind of outcome the battery saves had (issue 1222)."""
+    lines = []
+    for outcome, received, sent in _SAVE_OUTCOMES:
+        count = saves.get(outcome, 0)
+        if count:
+            one, many = received if receiving else sent
+            lines.append(plural(t, count, one, many, device=device))
+    return lines
 
 
 def format_size(n_bytes, t):
@@ -215,6 +259,10 @@ def conflict_rows(probe, manifest):
     rows = []
     for decision in probe.decisions():
         if decision.action != ACTION_SEND or decision.replaces is None:
+            continue
+        if decision.kind in (KIND_BATTERY_SAVE, KIND_STATE):
+            # Saves follow their own rules and screen (issue 1222); a state
+            # never replaces one.
             continue
         game, item = items[decision.item_id]
         if decision.kind == KIND_ROM and not is_main_rom(item):

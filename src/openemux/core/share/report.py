@@ -17,7 +17,7 @@ from pathlib import Path
 
 from openemux.core.share.manifest import is_main_rom
 from openemux.core.share.placement import ACTION_SEND, ROM_ABSENT, ROM_EXISTING
-from openemux.core.share.protocol import KIND_BIOS, KIND_ROM, SkipReason
+from openemux.core.share.protocol import KIND_BATTERY_SAVE, KIND_BIOS, KIND_ROM, OUTCOMES, SkipReason
 
 
 @dataclass
@@ -29,6 +29,8 @@ class DeliveryReport:
     missing: list = field(default_factory=list)
     #: The names of the BIOS files that went through, in manifest order.
     bios: list = field(default_factory=list)
+    #: ``{outcome: count}`` of the battery saves (issue 1222).
+    saves: dict = field(default_factory=dict)
 
     @property
     def complete(self):
@@ -78,6 +80,12 @@ def send_report(built, result):
         if not missing and anything_sent:
             report.delivered += 1
             continue
+        if not roms:
+            # Saves alone (issue 1222): why the first of them did not go.
+            reason = next((reasons.get(item["id"]) for item in game["items"]), None)
+            report.missing.append({"title": game["title"], "console": game["console"], "reason": reason,
+                                   "excluded": False})
+            continue
         # The main ROM's reason first; a ROM already there only when it is all.
         reason = reasons.get((missing or unsent)[0]["id"]) if unsent else None
         report.missing.append({"title": game["title"], "console": game["console"], "reason": reason,
@@ -88,6 +96,8 @@ def send_report(built, result):
         report.missing.append({"title": title, "console": rom.get("console", ""), "reason": entry["reason"],
                                "excluded": True})
     report.total = len(built.manifest["games"]) + len(built.excluded)
+    for outcome in (result.get("outcomes") or {}).values():
+        report.saves[outcome] = report.saves.get(outcome, 0) + 1
     return report
 
 
@@ -103,6 +113,9 @@ def receive_report(plan, unchecked=()):
         if game.game_id in unchecked:
             continue
         report.bios += [d.target.name for d in game.decisions if d.kind == KIND_BIOS and d.action == ACTION_SEND]
+        for decision in game.decisions:
+            if decision.kind == KIND_BATTERY_SAVE and decision.outcome in OUTCOMES:
+                report.saves[decision.outcome] = report.saves.get(decision.outcome, 0) + 1
         report.total += 1
         if game_delivered(game.rom_status, game_actions(game.decisions)):
             report.delivered += 1
@@ -113,6 +126,9 @@ def receive_report(plan, unchecked=()):
 
 
 def _receive_reason(game):
+    if not any(d.kind == KIND_ROM for d in game.decisions):
+        # Saves alone (issue 1222): up to date, newer here, missing, running.
+        return next((d.reason for d in game.decisions if d.reason), game.absent_reason)
     if game.rom_status == ROM_EXISTING:
         return SkipReason.EXISTS_SKIP
     rom = next((d for d in game.decisions if d.kind == KIND_ROM and d.reason), None)

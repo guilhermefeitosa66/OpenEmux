@@ -1,7 +1,8 @@
 """The Share Nearby dialog: pick what to send and to whom (#589).
 
-Opened for a game, a selection or a whole console ("send"), or from the
-Import button's menu to only be visible ("receive"). While it is open this device is
+Opened for a game, a selection or a whole console ("send"), for the saves
+alone of the same ("Send Saves Nearby", issue 1222), or from the Import
+button's menu to only be visible ("receive"). While it is open this device is
 discoverable -- the coordinator keeps the service up -- and it lists the other
 devices as discovery finds them. Choosing one sends; the waiting, progress
 and result pages then replace the list, so Back cannot leave a transfer.
@@ -29,15 +30,19 @@ from openemux.core.share.protocol import (
 from openemux.core.share.selection import (
     BATTERY,
     BIOS,
+    CATEGORIES,
     COVER,
     DETAILS,
     GAME,
     LABEL,
+    SAVE_CATEGORIES,
     STATES,
     apply_selection,
     group_key,
     inventory,
+    is_saves_only,
     kept_roms,
+    saves_only_keys,
     summarize,
 )
 from openemux.core.systems import get_system_display_name
@@ -76,13 +81,16 @@ _ADDRESS_ERRORS = {
 
 
 class ShareDialog(Adw.Dialog):
-    def __init__(self, coordinator, roms=None):
+    def __init__(self, coordinator, roms=None, saves_only=False):
         super().__init__()
         self.coordinator = coordinator
         self.win = coordinator.win
         self.t = self.win.t
         self.roms = list(roms) if roms else None
         self.mode = "send" if self.roms else "receive"
+        #: "Send Saves Nearby": every game goes as its battery save alone,
+        #: and the page lists the saves only (issue 1222).
+        self.saves_only = bool(saves_only and self.roms)
         self.built = None
         self.unchecked = set()
         self._selection_cache = None
@@ -100,7 +108,10 @@ class ShareDialog(Adw.Dialog):
 
         self.set_content_width(480)
         self.set_content_height(640)
-        self.set_title(self.t("share.title" if self.mode == "send" else "share.title.receive"))
+        if self.saves_only:
+            self.set_title(self.t("share.title.saves"))
+        else:
+            self.set_title(self.t("share.title" if self.mode == "send" else "share.title.receive"))
         self.nav = Adw.NavigationView()
         self.toasts = Adw.ToastOverlay(child=self.nav)
         self.set_child(self.toasts)
@@ -290,6 +301,14 @@ class ShareDialog(Adw.Dialog):
         if built is None:
             built = apply_selection(_EmptyBuilt(), ())
         self.built = built
+        if self.saves_only:
+            # The saves alone: the battery save of every game, nothing else.
+            # States stay a choice, off at first: they load in one exact core.
+            games, _excluded = inventory(built)
+            self.unchecked = {
+                group_key(game, category) for game in games
+                for category in CATEGORIES if category != BATTERY
+            }
         self.what_row.set_activatable(True)
         self._update_summary()
 
@@ -326,7 +345,16 @@ class ShareDialog(Adw.Dialog):
         group = Adw.PreferencesGroup()
         self._game_checks = {}
         self._group_pairs = {}
+        self._game_rows = {}
         for game in games:
+            if self.saves_only and not any(category in game["groups"] for category in SAVE_CATEGORIES):
+                row = Adw.ActionRow(title=game["title"])
+                row.set_use_markup(False)
+                row.set_subtitle(t("share.excluded.no_save"))
+                row.add_prefix(Gtk.CheckButton(active=False))
+                row.set_sensitive(False)
+                group.add(row)
+                continue
             group.add(self._game_row(game))
         for entry in excluded:
             row = Adw.ActionRow(title=entry["title"])
@@ -375,8 +403,13 @@ class ShareDialog(Adw.Dialog):
         parent.connect("toggled", lambda b, k=key: self._on_game_toggled(k, b))
         row.add_prefix(parent)
         children = {}
+        groups = {
+            category: group for category, group in game["groups"].items()
+            if not self.saves_only or category in SAVE_CATEGORIES
+        }
         self._group_pairs[key] = {category: group_key(game, category) for category in game["groups"]}
-        for category, group in game["groups"].items():
+        self._game_rows[key] = (row, game)
+        for category, group in groups.items():
             child = Adw.ActionRow(title=t(_GROUP_TITLES[category]), subtitle=self._group_detail(category, group))
             child.set_use_markup(False)
             check = Gtk.CheckButton()
@@ -409,26 +442,42 @@ class ShareDialog(Adw.Dialog):
         parent, children = self._game_checks[key]
         self._syncing = True
         try:
-            game_on = (key, GAME) not in self.unchecked
             pairs = self._group_pairs[key]
-            mixed = game_on and any(pairs[c] in self.unchecked for c in children)
-            parent.set_active(game_on)
-            parent.set_inconsistent(mixed)
+            on = [c for c in children if pairs[c] not in self.unchecked]
+            saves_only = is_saves_only(key, set(pairs), self.unchecked)
+            game_on = (key, GAME) not in self.unchecked or saves_only
+            parent.set_active(bool(on) and game_on)
+            parent.set_inconsistent(bool(on) and game_on and len(on) < len(children))
             for category, (child, check) in children.items():
                 check.set_active(pairs[category] not in self.unchecked)
                 # The BIOS go with the next game of the console when this one
-                # stays behind, so their choice stays open.
-                child.set_sensitive(game_on or category in (GAME, BIOS))
+                # stays behind, and a game's saves can go without it (issue
+                # 1222), so those choices stay open.
+                child.set_sensitive(game_on or category in (GAME, BIOS) + SAVE_CATEGORIES)
+            row, game = self._game_rows[key]
+            subtitle = f"{get_system_display_name(game['console'])} · {format_size(game['size'], self.t)}"
+            if saves_only and not self.saves_only:
+                subtitle = f"{subtitle} · {self.t('share.items.saves_only')}"
+            row.set_subtitle(subtitle)
         finally:
             self._syncing = False
 
     def _on_game_toggled(self, key, button):
         if self._syncing:
             return
+        pairs = self._group_pairs[key]
+        _parent, children = self._game_checks[key]
+        shown = [pairs[category] for category in children]
         if button.get_active():
-            self.unchecked = {pair for pair in self.unchecked if pair[0] != key}
+            self.unchecked -= set(shown)
+            if self.saves_only:
+                self.unchecked.add((key, GAME))
+            else:
+                self.unchecked.discard((key, GAME))
         else:
-            self.unchecked.add((key, GAME))
+            # Unticking the game leaves it out whole, saves included; its BIOS
+            # still go with the console's next game.
+            self.unchecked |= {pairs[category] for category in children if category != BIOS} | {(key, GAME)}
         self._sync_checks(key)
         self._update_summary()
 
@@ -554,7 +603,8 @@ class ShareDialog(Adw.Dialog):
         show_page(self, self.waiting.page)
         self.set_can_close(False)
         roms = kept_roms(self.built, self.roms, self.unchecked)
-        self.transfer = self.coordinator.send(peer, roms, set(self.unchecked), self)
+        saves_only = saves_only_keys(self.built, self.unchecked)
+        self.transfer = self.coordinator.send(peer, roms, set(self.unchecked), self, saves_only=saves_only)
 
     def _cancel(self):
         if self.transfer is not None:

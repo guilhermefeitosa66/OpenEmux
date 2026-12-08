@@ -305,7 +305,7 @@ class TheGamesPage(BigPictureCase):
         chooser = self.shell._chooser
         self.assertIs(self.visible_page(), chooser)
         self.assertEqual([row.option_id for row in chooser.rows],
-                         ["share", "rename", "artwork", "core", "playlists", "remove"])
+                         ["share", "share_saves", "rename", "artwork", "core", "playlists", "remove"])
         with mock.patch.object(self.win, "share_roms") as share:
             next(row for row in chooser.rows if row.option_id == "share").emit("clicked")
             self.pump()

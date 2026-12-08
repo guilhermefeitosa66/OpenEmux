@@ -4,7 +4,10 @@ Every upload is staged as a hidden temporary file in its target's own
 directory and checked (length, sha256, image header for art). Nothing appears
 in the library until the last file has arrived: then everything is committed
 at once, in the plan's order, each existing file it replaces moved aside
-first. A commit that fails halfway is rolled back -- what was placed is
+first. A battery save it replaces is copied into save history before that
+("Before receiving from <device>", issue 1222); when the copy fails, the
+commit fails. A save the user kept theirs over is uploaded too, and goes
+into save history instead of the library. A commit that fails halfway is rolled back -- what was placed is
 removed and what was moved aside comes back -- and a cancel from either side,
 a broken connection, a bad hash, a full disk or a sender that goes quiet
 discard everything staged. Either way the library is left as it was.
@@ -20,12 +23,14 @@ import logging
 import os
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 from openemux.core import dreamcast_vmu
 from openemux.core.atomic_write import stage_stream
 from openemux.core.cartridge_colors import color_name_key
 from openemux.core.game_metadata import clean_fields
+from openemux.core.save_history import REASON_BEFORE_RECEIVE, REASON_RECEIVED_UNUSED, game_save_set
 from openemux.core.scraper import is_image_file
 from openemux.core.share.placement import ACTION_SEND, ROM_EXISTING, ROM_PLACED
 from openemux.core.share.protocol import (
@@ -33,6 +38,7 @@ from openemux.core.share.protocol import (
     KIND_BATTERY_SAVE,
     KIND_COVER,
     KIND_LABEL,
+    OUTCOMES,
     ErrorCode,
     ShareError,
 )
@@ -83,6 +89,10 @@ class _Cancelled(Exception):
     pass
 
 
+class _HistoryFailed(OSError):
+    """A save could not be copied into save history: it is not replaced."""
+
+
 class IncomingTransfer:
     """One accepted offer being received.
 
@@ -92,7 +102,8 @@ class IncomingTransfer:
     """
 
     def __init__(self, offer_id, plan, *, catalog, hooks=None, shader_ids=None, on_progress=None,
-                 on_done=None, on_abort=None, clock=time.monotonic):
+                 on_done=None, on_abort=None, clock=time.monotonic, history=None, label="",
+                 sync=None, peer_id=None):
         self.offer_id = offer_id
         self.plan = plan
         self.catalog = catalog
@@ -104,6 +115,13 @@ class IncomingTransfer:
         #: timeout), so the server can stop the offer for the sender too.
         self.on_abort = on_abort
         self.clock = clock
+        #: Issue 1222: the ``SaveHistory`` a replaced save goes into first,
+        #: the sender's name its copies are labelled with, and the sync
+        #: record (with the sender's device id) the agreed saves go into.
+        self.history = history
+        self.label = label
+        self.sync = sync
+        self.peer_id = peer_id or plan.peer_id
         self.status = STATUS_RECEIVING
         self.result = None
         self._sends = {d.item_id: d for d in plan.to_send()}
@@ -325,14 +343,15 @@ class IncomingTransfer:
                 # Not empty (an upload still finishing will discard into it) or gone.
                 pass
 
-    def _finish(self, status, placed=(), replaced=(), error=None):
+    def _finish(self, status, placed=(), replaced=(), error=None, history=()):
         self.status = status
         skipped = [
             {"item_id": d.item_id, "reason": d.reason}
             for d in self.plan.decisions() if d.item_id not in self._sends
         ]
         self.result = {"status": status, "placed": [str(p) for p in placed],
-                       "replaced": [str(p) for p in replaced], "skipped": skipped}
+                       "replaced": [str(p) for p in replaced], "skipped": skipped,
+                       "history": list(history)}
         if error is not None:
             self.result["error"] = error
         if self._watchdog is not None:
@@ -345,8 +364,22 @@ class IncomingTransfer:
     def _commit(self):
         """Place every staged file at once; called with the lock held."""
         committed, aside = [], []
+        games = {game.game_id: game for game in self.plan.games}
+        #: ``{set key: (save set, copy)}``: the "Before receiving" copies, one per set.
+        copies = {}
         try:
             for decision in self.plan.to_send():
+                if decision.kind == KIND_BATTERY_SAVE and self.history is not None:
+                    game = games[decision.game_id]
+                    save_set = game_save_set(game.rom_path, game.console)
+                    if decision.history_only:
+                        self._keep_unused(save_set, decision)
+                        continue
+                    if decision.replaces is not None and save_set.key not in copies:
+                        copies[save_set.key] = (save_set, self._copy_before(save_set))
+                elif decision.history_only:
+                    self._staged[decision.item_id].discard()
+                    continue
                 if decision.replaces is not None and os.path.lexists(decision.replaces):
                     moved = decision.replaces.with_name(
                         f".{decision.replaces.name}.share-old-{self.offer_id}"
@@ -359,7 +392,8 @@ class IncomingTransfer:
         except OSError as exc:
             logger.warning("share receive %s: commit failed, rolling back: %s", self.offer_id, exc)
             self._rollback(committed, aside)
-            self._finish(STATUS_FAILED, error=ErrorCode.INTERNAL)
+            code = ErrorCode.HISTORY_FAILED if isinstance(exc, _HistoryFailed) else ErrorCode.INTERNAL
+            self._finish(STATUS_FAILED, error=code)
             return
         for moved, _ in aside:
             try:
@@ -367,10 +401,42 @@ class IncomingTransfer:
             except OSError as exc:
                 logger.warning("share receive: replaced file kept at %s (%s)", moved, exc)
         self._apply_metadata()
+        self._record_sync()
         self._finish(
             STATUS_DONE, placed=committed,
             replaced=[original for _, original in aside],
+            history=[(save_set, copy) for save_set, copy in copies.values() if copy is not None],
         )
+
+    def _copy_before(self, save_set):
+        """The "Before receiving" copy of a set about to change, or the newest one it equals."""
+        try:
+            copy = self.history.snapshot(save_set, REASON_BEFORE_RECEIVE, label=self.label)
+            return copy if copy is not None else self.history.newest(save_set)
+        # ValueError: a file dated before 1980, which a zip cannot hold.
+        except (OSError, ValueError, zipfile.BadZipFile) as exc:
+            raise _HistoryFailed(f"save history copy of {save_set.key} failed: {exc}") from exc
+
+    def _keep_unused(self, save_set, decision):
+        """Put a received save the user did not take into save history, not the library."""
+        staged = self._staged[decision.item_id]
+        name = decision.target.name[len(save_set.stem):]
+        try:
+            self.history.snapshot(save_set, REASON_RECEIVED_UNUSED, label=self.label, force=True,
+                                  replace={name: staged.tmp_path})
+        except (OSError, ValueError, zipfile.BadZipFile) as exc:
+            raise _HistoryFailed(f"received save not kept in {save_set.key}: {exc}") from exc
+        staged.discard()
+
+    def _record_sync(self):
+        """Remember every battery save the two devices now agree on (issue 1222)."""
+        if self.sync is None:
+            return
+        agreed = {
+            d.sync_key: d.sha256 for d in self.plan.decisions()
+            if d.kind == KIND_BATTERY_SAVE and d.sync_key and d.sha256 and d.outcome in OUTCOMES
+        }
+        self.sync.record(self.peer_id, agreed)
 
     def _after_commit(self):
         """Tell the caller how the commit went, outside the lock."""

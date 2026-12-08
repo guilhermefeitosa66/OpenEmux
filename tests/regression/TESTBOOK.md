@@ -11474,19 +11474,6 @@ stands in for the other device; multicast may not cross the container.
 - **Check:** `tests/test_share_offer.py` (`NotReceivedTests`); on two real machines the same flow
   is `MANUAL`.
 
-### RT-516 — Conflicts: "Keep Newest" never replaces a newer local save
-- **Area:** Share nearby (desktop)
-- **Mode:** MANUAL
-- **Preconditions:** Machines A and B both have the same game; B's battery save is newer than A's.
-- **Steps:**
-  1. On A, send the game to B.
-  2. On B, press "Review 1 Conflict" in "Incoming Games".
-  3. Leave "Keep Newest" and accept.
-- **Expected:** The "Already in Your Library" page lists the save with both dates ("Yours: … ·
-  Incoming: …"). After the transfer, B's save is unchanged (same date and content).
-- **Check:** human only. The choices and the plan they produce are in `tests/test_share_offer.py`
-  (`ConflictsAndSpaceTests`).
-
 ### RT-517 — Not enough disk space blocks "Accept"
 - **Area:** Share nearby (desktop)
 - **Mode:** AUTO-SUITE
@@ -11636,6 +11623,180 @@ stands in for the other device; multicast may not cross the container.
   validates with nothing rejected.
 - **Check:** `tests/test_share_manifest.py` (`ValidateTests`, `SharedVectorTests`),
   `tests/test_share_placement.py` (`GameLevelTests.test_unsupported_console`).
+
+### RT-2180 — "Send Saves Nearby…" sends a game's battery save alone
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL (pipeline variant by address)
+- **Preconditions:** Two desktop machines (or two instances, RT-2191) with the same SFC game; the
+  game has a battery save on A only.
+- **Steps:**
+  1. On A, right-click the game and choose "Send Saves Nearby…".
+  2. Look at the dialog's title and open "What to Send".
+  3. Choose B and accept on B.
+- **Expected:** 1–2: the dialog is titled "Send Saves Nearby"; "What to Send" lists the game with
+  only "Battery Save" (ticked) and "Save States" (unticked). 3: B's offer shows only the save, and
+  after accepting B has the `.srm` beside its own copy of the ROM, under that copy's file name even
+  when it is named differently. No ROM, cover or label is sent.
+- **Check:** human only; `sha256sum` of B's `.srm` equals A's. The logic is in
+  `tests/test_share_manifest.py` (`SavesOnlyBuildTests`) and `tests/test_share_placement.py`
+  (`SavesOnlyTests`).
+
+### RT-2181 — Every entry point offers the saves alone
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. Right-click a game, then select two games and right-click one of them.
+  2. Right-click a console in the sidebar.
+  3. In Big Picture, open a game's options.
+- **Expected:** 1: "Send Saves Nearby…", then "Send Saves of 2 Games Nearby…". 2: "Send All Saves
+  Nearby…". 3: an option to send the saves. Each opens "Send Saves Nearby" for those games.
+- **Check:** `tests/test_share_entry_points.py`
+  (`test_the_game_menu_sends_the_saves_of_one_game_or_the_selection`,
+  `test_the_console_menu_sends_all_its_saves`), `tests/test_bigpicture_details.py`
+  (`test_options_delete_focus_and_the_hints`).
+
+### RT-2182 — Unticking only "Game" in "What to Send" sends the saves alone
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a battery save.
+- **Steps:**
+  1. "Share Nearby…" on the game, "What to Send", untick "Game" only.
+  2. Untick the game's own check box.
+- **Expected:** 1: the game's row says "… · Saves only" and the save stays ticked. 2: everything of
+  the game is unticked, its save too; ticking the save again sends it alone.
+- **Check:** `tests/test_share_dialog.py` (`SavesOnlyTests`,
+  `WhatToSendTests.test_the_parent_toggles_the_whole_game`).
+
+### RT-2183 — A game with no save, or not on the receiver, is named and skipped
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. "Send Saves Nearby…" on two games, one with a save and one without.
+  2. Send the saves of a game the receiver does not have.
+- **Expected:** 1: "What to Send" lists the game without a save as "No save to send", unticked and
+  greyed out. 2: the receiver skips it as a missing game and the sender's result lists it.
+- **Check:** `tests/test_share_dialog.py` (`SavesOnlyTests`), `tests/test_share_placement.py`
+  (`SavesOnlyTests.test_no_copy_here`), `tests/test_share_report.py` (`SaveOutcomeReportTests`).
+
+### RT-2184 — A received save the receiver has not played since replaces it, into save history
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL (pipeline variant by address)
+- **Preconditions:** A and B have the same game and save after sending it A → B once (RT-2180).
+- **Steps:**
+  1. Play on A and save in the game. Send its saves to B again.
+  2. On B, open the game's details › "Save History".
+- **Expected:** 1: B's offer asks nothing about the save; after accepting, B's save is A's new one
+  and the result says "1 save replaced; the old one is in save history". 2: the newest copy is
+  labelled "Before receiving from <A's name>" and holds B's previous save.
+- **Check:** human only; `sha256sum` of B's `.srm`. The logic is in
+  `tests/test_share_placement.py` (`SaveTests`) and `tests/test_share_receive.py`
+  (`SaveHistoryTests`).
+
+### RT-2185 — A save played on the receiver since is kept, without a question
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A and B agreed on the save (sent once); B played since, A did not.
+- **Steps:**
+  1. Send the game's saves from A to B again.
+- **Expected:** B keeps its save and asks nothing; the save is skipped as newer on B, and both
+  results say B kept its own.
+- **Check:** `tests/test_share_placement.py`
+  (`SaveTests.test_a_save_the_sender_did_not_change_is_skipped`), `tests/test_share_transfer.py`
+  (`LoopbackTransferTests.test_a_multi_file_game_arrives_complete`).
+
+### RT-2186 — A save both computers changed waits for the user: Keep Mine, Take Theirs, Keep Both
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-UI
+- **Preconditions:** Two instances (RT-2191) with the same game and different saves that were never
+  sent between them.
+- **Steps:**
+  1. Send the game's saves from A to B.
+  2. On B, look at "Incoming Games", then open "1 Save Needs Your Decision".
+  3. Choose "Keep Mine" and accept; repeat the send with "Take Theirs", then with "Keep Both".
+- **Expected:** 2: "Accept" is disabled and the note "Choose what to keep for every save before
+  accepting." shows; the "Save Conflicts" page shows "This computer" with B's date, A's name with
+  A's date, and "Keep Mine · Take Theirs · Keep Both" with none chosen. A date alone never decides.
+  3: Keep Mine leaves B's save and puts A's into save history ("Received from A, not used"); Take
+  Theirs puts A's in place and B's into history; Keep Both loads the one saved last and keeps the
+  other in history. Choosing enables "Accept".
+- **Check:** `make devbox-shot` of the "Save Conflicts" page; `sha256sum` of B's `.srm` after each
+  accept. The suite covers it in `tests/test_share_offer.py` (`SaveConflictTests`) and
+  `tests/test_share_receive.py` (`SaveHistoryTests`).
+
+### RT-2187 — "Undo" on the result puts the replaced saves back
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2186, after accepting with "Take Theirs".
+- **Steps:**
+  1. On B's result page, press "Undo".
+- **Expected:** A toast says "The replaced saves are back."; B's `.srm` is its own again and the
+  button is disabled. While a game runs, the undo is refused with the save history's message.
+- **Check:** `sha256sum` of B's `.srm` before the send and after "Undo" are equal. Suite:
+  `tests/test_share_offer.py` (`UndoTests`), `tests/test_share_coordinator.py`
+  (`test_undo_puts_back_every_replaced_save`).
+
+### RT-2188 — A received state never replaces one here
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The receiver has slot 1 of the game; the sender a different slot 1.
+- **Steps:**
+  1. Send the game with its states.
+- **Expected:** The receiver's slot 1 is unchanged; the received state lands in the first free slot.
+  The same state already there is skipped as identical.
+- **Check:** `tests/test_share_placement.py` (`StateTests`), `tests/test_share_transfer.py`
+  (`LoopbackTransferTests.test_a_multi_file_game_arrives_complete`).
+
+### RT-2189 — The saves of a running game are left alone on both sides
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game running.
+- **Steps:**
+  1. Send that game's saves while it runs.
+  2. Receive saves for a game that is running here.
+- **Expected:** 1: the game is listed as not sent because it is running. 2: its saves and states
+  are skipped as running; the rest of the offer arrives.
+- **Check:** `tests/test_share_coordinator.py`
+  (`test_the_saves_of_a_game_running_here_are_held_back`,
+  `test_a_running_game_sent_as_its_saves_alone_is_left_out_with_why`),
+  `tests/test_share_placement.py` (`RunningGameTests`).
+
+### RT-2190 — An app that predates save sync is sent no saves
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A receiver whose `/info` has no `save_sync` (the Android app today, or an older
+  desktop build).
+- **Steps:**
+  1. Send it a game with a battery save, and the saves alone of another.
+- **Expected:** The game arrives without its save; the saves-only game is not offered; the result
+  lists both as needing an update on the other device. Nothing else changes for that receiver.
+- **Check:** `tests/test_share_send.py` (`SaveSyncTests`).
+
+### RT-2191 — Two instances on one machine send saves end to end
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL
+- **Preconditions:** Two throwaway homes, each with its own `HOME`, private X display (Xvfb) and
+  session bus (`dbus-run-session`), and the same SFC game in each library.
+- **Steps:**
+  1. Start an instance in each; on A, "Send Saves Nearby…" › "Connect by Address" with B's address
+     and port from B's "Connect by Address" page.
+  2. Go through RT-2186 and RT-2187 between them.
+- **Expected:** As RT-2186 and RT-2187; nothing is written outside the two homes.
+- **Check:** human only (or a script driving both displays); remove both homes afterwards.
+
+### RT-2192 — macOS asks for local network access with a reason, and finds devices
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL
+- **Preconditions:** A Mac with the `.dmg` build, another device with Share Nearby open on the same
+  network.
+- **Steps:**
+  1. Open "Share Nearby…" for the first time.
+  2. Allow the prompt, then wait for the other device.
+- **Expected:** 1: macOS asks for local network access and shows OpenEmux's reason (finding and
+  sending games to devices on this network). 2: the device is listed. The app's `Info.plist` has
+  `NSLocalNetworkUsageDescription` and `NSBonjourServices` with `_openemux._tcp`.
+- **Check:** human only; `plutil -p OpenEmux.app/Contents/Info.plist | grep -A2 -E "NSLocalNetwork|NSBonjour"`.
 
 ## Android — Share nearby
 
@@ -12208,22 +12369,6 @@ NAT, so discovery itself is checked only on hardware.
   states folder and loads into the game; the incompatible one is not there at all.
 - **Check:** human only; list the receiver's `states/GBA/` folder (`adb shell ls …` or
   `ls ~/.openemux/states/GBA/`) and compare with the sender's.
-
-### RT-556 — "Keep Newest" keeps the newer save, whichever device has it
-- **Area:** Share nearby — cross-device
-- **Mode:** MANUAL (pipeline variant by address)
-- **Preconditions:** The SFC game on both devices (after RT-552); play it on the receiver and save
-  in the game, so the receiver's `.srm` is newer than the sender's.
-- **Steps:**
-  1. Note the receiver's save hash. Send the game from the other device.
-  2. On the receiver, open "Review 1 Conflict", leave "Keep Newest" and accept.
-  3. Now save in the game on the sender, so the sender's save is the newer one, and send again with
-     "Keep Newest".
-  4. Do steps 1 to 3 once with the phone receiving and once with the computer receiving.
-- **Expected:** "Already in Your Library" lists the battery save with both dates, the receiver's
-  marked newer in step 2 and the incoming one in step 3, and "Keep Newest" is already chosen. After
-  step 2 the receiver's save is unchanged (same hash). After step 3 it is the sender's.
-- **Check:** human only; `sha256sum` of the receiver's `.srm` before and after each transfer.
 
 ### RT-557 — Cancelling on the sender stops a transfer between a computer and a phone
 - **Area:** Share nearby — cross-device
@@ -17292,6 +17437,39 @@ under `/sdcard/Android/data/$PKG/files/`. The scan rules are unit-tested in `Lib
 
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
 the date.
+
+### RT-516 — Conflicts: "Keep Newest" never replaces a newer local save
+- **Retired:** 2026-12-08 (issue 1222, save sync).
+- **Reason:** A battery save is no longer placed by its date: it is compared by content with the last version both devices agreed on, and a save both changed waits for the user on "Save Conflicts"; see RT-2184 to RT-2186.
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL
+- **Preconditions:** Machines A and B both have the same game; B's battery save is newer than A's.
+- **Steps:**
+  1. On A, send the game to B.
+  2. On B, press "Review 1 Conflict" in "Incoming Games".
+  3. Leave "Keep Newest" and accept.
+- **Expected:** The "Already in Your Library" page lists the save with both dates ("Yours: … ·
+  Incoming: …"). After the transfer, B's save is unchanged (same date and content).
+- **Check:** human only. The choices and the plan they produce are in `tests/test_share_offer.py`
+  (`ConflictsAndSpaceTests`).
+
+### RT-556 — "Keep Newest" keeps the newer save, whichever device has it
+- **Retired:** 2026-12-08 (issue 1222, save sync).
+- **Reason:** On the desktop a battery save is no longer placed by its date (issue 1222): see RT-2184 to RT-2186. The Android app has no save sync yet, so the desktop sends it no saves (RT-2190).
+- **Area:** Share nearby — cross-device
+- **Mode:** MANUAL (pipeline variant by address)
+- **Preconditions:** The SFC game on both devices (after RT-552); play it on the receiver and save
+  in the game, so the receiver's `.srm` is newer than the sender's.
+- **Steps:**
+  1. Note the receiver's save hash. Send the game from the other device.
+  2. On the receiver, open "Review 1 Conflict", leave "Keep Newest" and accept.
+  3. Now save in the game on the sender, so the sender's save is the newer one, and send again with
+     "Keep Newest".
+  4. Do steps 1 to 3 once with the phone receiving and once with the computer receiving.
+- **Expected:** "Already in Your Library" lists the battery save with both dates, the receiver's
+  marked newer in step 2 and the incoming one in step 3, and "Keep Newest" is already chosen. After
+  step 2 the receiver's save is unchanged (same hash). After step 3 it is the sender's.
+- **Check:** human only; `sha256sum` of the receiver's `.srm` before and after each transfer.
 
 ### RT-1291 — The Metadata sheet saves a game's fields
 - **Retired:** 2026-12-07 (issue 1146, Game details in tabs).

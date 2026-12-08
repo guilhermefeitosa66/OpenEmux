@@ -2907,10 +2907,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self._share_coordinator = ShareCoordinator(self)
         return self._share_coordinator
 
-    def share_roms(self, roms):
+    def share_roms(self, roms, saves_only=False):
+        """Share nearby ``roms``; ``saves_only`` sends their saves alone (issue 1222)."""
         roms = list(roms)
         if roms:
-            self.share.open_send(roms)
+            self.share.open_send(roms, saves_only=saves_only)
 
     def receive_games(self):
         self.share.open_receive()

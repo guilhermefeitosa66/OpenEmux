@@ -7,11 +7,19 @@ manifest order, re-checking each source first. ``cancel()`` stops it from any
 thread: the upload in progress is cut and the receiver is told.
 """
 
+import copy
 import logging
 import threading
 import time
 
-from openemux.core.share.protocol import ErrorCode, ShareError
+from openemux.core.share.protocol import (
+    FEATURE_SAVE_SYNC,
+    KIND_BATTERY_SAVE,
+    OUTCOMES,
+    ErrorCode,
+    ShareError,
+    SkipReason,
+)
 from openemux.core.share.receive import PROGRESS_RATE
 from openemux.core.share.session import (
     STATUS_ACCEPTED,
@@ -41,11 +49,17 @@ class OutgoingTransfer:
     files_done, file_count})`` follows the chunks, at most ``PROGRESS_RATE``
     times a second besides the last one of each file; ``on_done({status, sent,
     skipped, error?})`` ends it, ``status`` being ``done``, ``declined``,
-    ``expired``, ``cancelled`` or ``failed``.
+    ``expired``, ``cancelled`` or ``failed``; ``outcomes`` maps each battery
+    save to what the receiver did with it (issue 1222).
+
+    A receiver that does not compare saves by content (no ``save_sync`` in
+    its ``/info``) would replace its saves by date: it is offered none, and
+    a saves-only game not at all; they come back skipped as ``peer_outdated``.
+    ``sync`` and ``peer_id`` record the saves both sides agree on once done.
     """
 
     def __init__(self, client, sender, built, *, on_code=None, on_progress=None, on_done=None,
-                 poll_interval=POLL_INTERVAL, clock=time.monotonic):
+                 poll_interval=POLL_INTERVAL, clock=time.monotonic, sync=None, peer_id=None):
         self.client = client
         self.sender = sender
         self.built = built
@@ -57,6 +71,10 @@ class OutgoingTransfer:
         self._last_progress = None
         self.offer_id = None
         self.result = None
+        self.sync = sync
+        self.peer_id = peer_id
+        self.outcomes = {}
+        self._outdated = []
         self._cancel = threading.Event()
         self._items = {
             item["id"]: item
@@ -75,7 +93,11 @@ class OutgoingTransfer:
         sent, skipped = [], []
         try:
             self._check_cancel()
-            self.offer_id, code = self.client.offer(self.sender, self.built.manifest)
+            manifest = self._offerable(self.client.info())
+            skipped.extend(self._outdated)
+            if not manifest["games"]:
+                return self._done(RESULT_DONE, sent, skipped)
+            self.offer_id, code = self.client.offer(self.sender, manifest)
             if self.on_code is not None:
                 self.on_code(code)
             answer = self._wait_for_answer()
@@ -83,6 +105,7 @@ class OutgoingTransfer:
                 return self._done(answer["status"], sent, skipped)
             to_send = self._accepted(answer.get("items"), skipped)
             self._upload(to_send, sent)
+            self._record_sync()
             return self._done(RESULT_DONE, sent, skipped)
         except _LocalCancel:
             self._tell_receiver()
@@ -97,6 +120,38 @@ class OutgoingTransfer:
                 return self._done(STATUS_CANCELLED, sent, skipped)
             self._tell_receiver()
             return self._done(RESULT_FAILED, sent, skipped, error=exc.code)
+
+    def _offerable(self, info):
+        """The manifest this receiver may be offered; records what it may not."""
+        manifest = self.built.manifest
+        if FEATURE_SAVE_SYNC in info.get("features", ()):
+            return manifest
+        games = []
+        for game in manifest["games"]:
+            saves_only = "match" in game
+            kept = copy.deepcopy(game)
+            kept["items"] = [] if saves_only else [i for i in game["items"] if i["kind"] != KIND_BATTERY_SAVE]
+            self._outdated += [
+                {"item_id": item["id"], "reason": SkipReason.PEER_OUTDATED}
+                for item in game["items"] if saves_only or item["kind"] == KIND_BATTERY_SAVE
+            ]
+            if kept["items"]:
+                games.append(kept)
+        items = [item for game in games for item in game["items"]]
+        self._items = {item["id"]: item for item in items}
+        return {**manifest, "games": games, "file_count": len(items),
+                "total_size": sum(item["size"] for item in items)}
+
+    def _record_sync(self):
+        """Remember the saves this receiver now agrees on with this device."""
+        if self.sync is None:
+            return
+        agreed = {
+            self.built.save_keys[item_id]: self._items[item_id]["sha256"]
+            for item_id in self.outcomes
+            if item_id in self.built.save_keys and self._items[item_id].get("sha256")
+        }
+        self.sync.record(self.peer_id, agreed)
 
     def _check_cancel(self):
         if self._cancel.is_set():
@@ -118,6 +173,8 @@ class OutgoingTransfer:
         for entry in items if isinstance(items, list) else []:
             if not isinstance(entry, dict) or entry.get("id") not in self._items:
                 continue
+            if entry.get("outcome") in OUTCOMES and self._items[entry["id"]]["kind"] == KIND_BATTERY_SAVE:
+                self.outcomes[entry["id"]] = entry["outcome"]
             if entry.get("action") == "send":
                 wanted.add(entry["id"])
             else:
@@ -187,7 +244,8 @@ class OutgoingTransfer:
             logger.debug("share send %s: cancel not delivered: %s", self.offer_id, exc.code)
 
     def _done(self, status, sent, skipped, error=None):
-        self.result = {"status": status, "sent": list(sent), "skipped": list(skipped)}
+        self.result = {"status": status, "sent": list(sent), "skipped": list(skipped),
+                       "outcomes": dict(self.outcomes)}
         if error is not None:
             self.result["error"] = error
         if self.on_done is not None:
