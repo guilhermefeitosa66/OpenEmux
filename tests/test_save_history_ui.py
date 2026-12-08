@@ -288,6 +288,18 @@ class TheWindowTests(_SavesCase):
         moved = self.history.copies(save_history.game_save_set(new_path, "SFC"))
         self.assertEqual([c.id for c in moved], [copy.id])
 
+    def test_a_rename_and_a_delete_carry_the_dreamcast_card_link(self):
+        # Issue 1213: the store follows the game, and lets a deleted one go.
+        cards = self.win.config_manager.vmu_cards
+        self.assertIs(self.history.cards, cards)
+        cards.link(self.rom["path"], Path(self.rom["path"]).with_name("T-1.A1.bin"))
+        new_path = str(Path(self.rom["path"]).with_name("Renamed.sfc"))
+        self.win.repath_rom_everywhere("SFC", self.rom["path"], new_path)
+        self.assertEqual(cards.card_name(new_path), "T-1.A1.bin")
+        with mock.patch("openemux.ui.window.delete_rom"):
+            self.win._delete_roms([{**self.rom, "path": new_path, "name": "Renamed"}])
+        self.assertEqual(cards.card_name(new_path), "")
+
     def test_a_rename_the_history_cannot_follow_is_logged(self):
         with mock.patch.object(self.history, "move_rom", side_effect=OSError("read-only")):
             with self.assertLogs("openemux.core.game_data", "WARNING"):

@@ -4977,10 +4977,12 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** a Dreamcast game that has saved to its memory card once.
 - **Steps:**
   1. "Settings" → "System" → "Export saves", then open the archive.
-  2. Delete `DC/bios/dc/vmu_save_A1.bin` from a throwaway library and import the archive.
-- **Expected:** The four shared memory cards (`vmu_save_A1.bin` …) and `dc_nvmem.bin` (the
-  console's clock and settings) are in the archive under `saves/DC/bios/dc/`; the BIOS is not.
-  The import puts the card back where it was, and the game finds its save (issue 1141).
+  2. Delete the game's card (`DC/<product id>.A1.bin`, beside the game) and
+     `DC/bios/dc/vmu_save_A1.bin` from a throwaway library, and import the archive.
+- **Expected:** The game's own card (`saves/DC/<product id>.A1.bin`, issue 1213), the shared
+  memory cards (`vmu_save_A1.bin` …) and `dc_nvmem.bin` (the console's clock and settings, under
+  `saves/DC/bios/dc/`) are in the archive; the BIOS is not. The import puts each card back where it
+  was, and the game finds its save (issue 1141).
 - **Check:** suite file `tests/test_save_backup.py` (`DreamcastTests`). The game session is for the
   human.
 
@@ -5006,6 +5008,72 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   print('RT-1609 OK')"
   ```
 - **Restore:** set it back to "On (faster)".
+### RT-2100 — Each Dreamcast game saves to a memory card of its own
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** a throwaway library with two Dreamcast games (any formats: `.chd`, `.gdi`,
+  `.cdi`) that have never been played, and no `DC/bios/dc/vmu_save_A1.bin`.
+- **Steps:**
+  1. Launch the first game, save in it, quit.
+  2. Launch the second game, open its save/load screen, then save in it and quit.
+  3. Launch the first game again and load.
+- **Expected:** After step 1 a card named after the disc's product id (`T-8101N.A1.bin`; after the
+  ROM file for a disc that has none) is beside the first game. In step 2 the second game finds no
+  save of the first game on its card, and its own card appears beside it. Step 3 loads the first
+  game's save. RetroArch's "Quick Menu" → "Core Options" → "Per-Game VMUs" reads "VMU A1" (issue
+  1213).
+- **Check:** the game sessions are for the human. The option and the card learning are in suite
+  files `tests/test_core_options.py` (`DreamcastPerGameCardTests`), `tests/test_retroarch_launcher.py`
+  (`test_every_dreamcast_launch_asks_for_a_card_per_game`), `tests/test_dreamcast_vmu.py` and
+  `tests/test_runtime_manager.py` (`ADreamcastGamesOwnCardTests`). Flycast's naming was read from its
+  source (`shell/libretro/oslib.cpp`, `getVmuPath`), not seen in a real run.
+
+### RT-2101 — Saves on the shared card carry over to each game's first launch
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** a throwaway library where a Dreamcast game saved before issue 1213, so
+  `DC/bios/dc/vmu_save_A1.bin` holds its save, and no card beside the game.
+- **Steps:**
+  1. Note `sha256sum DC/bios/dc/vmu_save_A1.bin`.
+  2. Launch the game and load.
+  3. Quit, clear the game's save from inside the game, quit, and launch it again.
+- **Expected:** Step 2 loads the old save: the shared card was copied beside the game and became its
+  card (`<product id>.A1.bin`); no `<ROM name>.A1.bin` is left beside it. The shared card's checksum
+  is unchanged. After step 3 the save stays gone: the shared card is copied once per game.
+- **Check:** the game session is for the human; suite file `tests/test_dreamcast_vmu.py`
+  (`PrepareTest`, `SettleTest`).
+
+### RT-2102 — Both discs of a multi-disc Dreamcast game use one card
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** a two-disc Dreamcast game in a throwaway library, each disc a game of its own
+  (or one `.m3u`), and a save on the shared card from before issue 1213.
+- **Steps:**
+  1. Play disc 1 up to its end-of-disc save and quit.
+  2. Launch disc 2.
+- **Expected:** Disc 2 finds disc 1's save. Beside the discs there is one `<product id>.A1.bin` and
+  no `<ROM name>.A1.bin` copy (the copy made for disc 2 was not needed and was removed), whether or
+  not disc 2 saved anything.
+- **Check:** the game session is for the human; suite file `tests/test_dreamcast_vmu.py`
+  (`test_an_unused_copy_is_removed_when_the_game_had_its_own_card`,
+  `test_a_copy_nothing_wrote_is_removed_and_offered_again`).
+
+### RT-2103 — A Dreamcast game's card is in its save history and goes with Share Nearby
+- **Area:** Dreamcast
+- **Mode:** AUTO-SUITE
+- **Preconditions:** save history on; a Dreamcast game that has saved once in a session.
+- **Steps:**
+  1. Open the game's "Game details" → "Save history".
+  2. Restore an older copy.
+  3. Send the game to another device with "Share Nearby" and launch it there.
+- **Expected:** The history lists copies of the game's card; restoring one changes only that card,
+  never another game's. The other device receives the card beside the game under its product-id
+  name, and the game finds its save there (issue 1213).
+- **Check:** suite files `tests/test_save_history.py` (`DreamcastCardTests`),
+  `tests/test_share_manifest.py` (`test_a_dreamcast_games_card_goes_with_it`),
+  `tests/test_share_placement.py` (`DreamcastCardTests`), `tests/test_share_receive.py`
+  (`DreamcastCardReceiveTests`). The two-device session is for the human.
+
 ### RT-1610 — A core with only optional BIOS files is pointed at the console's BIOS folder
 - **Area:** BIOS
 - **Mode:** AUTO-SUITE
@@ -23524,7 +23592,8 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
   1. Open any SNES game's details (Alt+Return on its card).
   2. Find "Cheats" under "Settings for this game" and activate it.
 - **Expected:** The row's subtitle reads "No cheats". The "Cheats" dialog opens with "No cheats",
-  "Add a code or import a .cht file.", and the buttons "Add cheat" and "Import…".
+  "Add a code or import a .cht file.", and the buttons "Add cheat", "Import…" and "Find codes…"
+  (issue 1214; the header has a matching search button).
 - **Check:** a `make devbox-shot WIN=1` of each step shows those texts; `tests/test_cheats_dialog.py`.
 
 ### RT-1343 — Add, edit, switch off, reorder and delete cheats
@@ -23609,6 +23678,117 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
 - **Expected:** After the rename the cheat is still there. After the delete, `cheats.json` has no
   entry for it.
 - **Check:** `tests/test_cheats_dialog.py` (`RenameAndDeleteTests`).
+
+### RT-2120 — Find codes asks before downloading libretro's cheat database
+- **Area:** Cheats
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on the synthetic library, with no `cheats.zip` in its runtime
+  dir (`$DEVBOX_HOME/.openemux/runtime/cheats.zip` absent).
+- **Steps:**
+  1. Open an SNES game's details, then "Cheats".
+  2. Press "Find codes…" (on the empty page, or the search button in the header).
+- **Expected:** A page "Codes for this game" opens over the list with "Codes from libretro",
+  "libretro's cheat database has codes for thousands of games. Download it once (about 40 MB) to
+  see the ones for this game." and a "Download" button. Nothing has been downloaded yet.
+- **Check:** a `make devbox-shot WIN=1` shows those texts; `ls $DEVBOX_HOME/.openemux/runtime`
+  has no `cheats.zip`; `tests/test_cheat_codes.py` (`DownloadTests`).
+
+### RT-2121 — Download, then the game's codes by device
+- **Area:** Cheats
+- **Mode:** MANUAL
+- **Preconditions:** Online; a game named the No-Intro way, e.g. `Super Mario World (USA).sfc`.
+- **Steps:**
+  1. In its Cheats, "Find codes…", "Download".
+  2. Open the "From" list.
+- **Expected:** A progress bar counts up to about 40 MB, then the page lists the game's raw codes:
+  the "From" row reads "Raw codes" with "Super Mario World (USA)" under "From", and its list also
+  offers "Game Genie". The runtime dir holds one `cheats.zip`, no unpacked folders. The page ends with
+  "Codes from libretro's cheat database (CC BY-SA 4.0)", a link to libretro-database.
+- **Check:** human only (downloads 40 MB); `tests/test_cheat_codes.py` (`FindingTests`),
+  `tests/test_cheat_database.py` (`DownloadTests`, `ReadingTests`).
+
+### RT-2122 — A renamed file is found by its title, closest region first
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The cheat database downloaded; an SNES file `smw.sfc` titled
+  "Super Mario World" in Game details.
+- **Steps:**
+  1. Open its Cheats, "Find codes…".
+- **Expected:** The page names a "Super Mario World (…)" file, the region first in the cover
+  sync's region priority (USA by default). A file whose name carries a region tag gets that
+  region's file first.
+- **Check:** `tests/test_cheat_database.py` (`MatchingTests`).
+
+### RT-2123 — Search all games, and the pick is remembered
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The cheat database downloaded; a game it finds nothing for, or the wrong one.
+- **Steps:**
+  1. "Find codes…" shows "No codes found"; press "Search all games…".
+  2. Type part of the title in "Search by title" and pick the game.
+  3. Go back, close the dialog, open "Find codes…" again.
+- **Expected:** Step 2 returns to "Codes for this game" with the picked game's codes. Step 3 opens
+  on the same game. `cheat_picks.json` has the game's path; a rename of the game carries it, a
+  delete drops it.
+- **Check:** `tests/test_cheat_codes.py` (`PickingTests`), `tests/test_cheats.py` (`PickTests`).
+
+### RT-2124 — Adding a code, headings, and codes too long to add
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Codes for this game" open on a file with codes.
+- **Steps:**
+  1. Type in "Search codes"; press a code's + button.
+  2. Go back to the list.
+  3. Open a Nintendo DS game's codes.
+- **Expected:** Step 1 filters by name (headings hide while searching); the + turns into a check,
+  "Added". Step 2 lists the code switched on, editable and exportable like a typed one. Step 3 shows
+  the file's group names as headings without a button, and a code longer than the store keeps reads
+  "Too long to add" instead of a button. A game holding 500 cheats says the list is full.
+- **Check:** `tests/test_cheat_codes.py` (`ListTests`), `tests/test_cheat_database.py`
+  (`ParsingTests`), `tests/test_cheats.py` (`FitsTests`).
+
+### RT-2125 — A console the database has no codes for
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The cheat database downloaded; a GameCube, Odyssey² or Vectrex game.
+- **Steps:**
+  1. Open its Cheats, "Find codes…".
+- **Expected:** "No codes found" with "libretro's cheat database has no codes for <console>.".
+- **Check:** `tests/test_cheat_codes.py` (`test_a_console_the_database_lacks`).
+
+### RT-2126 — Offline, with and without the database
+- **Area:** Cheats
+- **Mode:** MANUAL
+- **Preconditions:** Network off.
+- **Steps:**
+  1. Without `cheats.zip`: "Find codes…", "Download".
+  2. With `cheats.zip` already downloaded: "Find codes…".
+- **Expected:** Step 1 shows "Download failed" with the reason and "Try again"; the cheats list
+  still works. Step 2 shows the codes as usual.
+- **Check:** human only (needs the network off); `tests/test_cheat_codes.py`
+  (`test_a_failed_download_offers_a_retry`).
+
+### RT-2127 — Check for new codes on a month-old copy
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `cheats.zip` dated more than 30 days ago (`touch -d '40 days ago'`).
+- **Steps:**
+  1. "Find codes…"; press "Check for new codes".
+- **Expected:** The button shows only on a copy older than 30 days. If the buildbot's copy is newer
+  it downloads again; if not, "The codes are up to date" and the button goes away; offline, "Could
+  not check for new codes: …".
+- **Check:** `tests/test_cheat_codes.py` (`CheckForNewTests`), `tests/test_cheat_database.py`
+  (`test_newer_compares_the_servers_date`).
+
+### RT-2128 — Hardcore: codes can be added, the banner explains
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RetroAchievements hardcore in effect.
+- **Steps:**
+  1. Open a game's Cheats, "Find codes…", add a code.
+- **Expected:** The page shows the same banner as the list ("Hardcore mode is on, so cheats are not
+  applied…"); the code is added and waits until hardcore is off.
+- **Check:** `tests/test_cheat_codes.py` (`test_hardcore_shows_the_banner_here_too`).
 
 ### RT-1349 — A click opens the game's details; no click plays; Enter plays
 - **Area:** Library
@@ -26261,6 +26441,143 @@ in "Settings" › "Cores".
 - **Check:** `grep "screenscraper lookup: console=ARCADE" "$DEVBOX_HOME/.devbox/app.log"` shows `systemeid=75`
   and `romnom=sf2.zip`; `tests/test_screenscraper_metadata.py`
   (`test_an_arcade_set_is_asked_for_by_its_file_name`).
+
+---
+
+## ROM patches (issue 1169)
+
+Fixtures for these scenarios are made up: any small file renamed to the console's extension is a
+"ROM", and a patch is built for it with a tool such as Floating IPS or `beat`. OpenEmux never
+downloads ROMs or patches.
+
+### RT-1940 — A patch file in a console folder is a game of its own
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `Chrono Trigger.sfc` in the Super Nintendo folder.
+- **Steps:**
+  1. Put `Chrono Trigger (Translation).bps` made for that ROM in the same folder.
+  2. Rescan the library.
+- **Expected:** The grid shows both games: "Chrono Trigger" and "Chrono Trigger (Translation)".
+  A patch named exactly like the ROM (`Chrono Trigger.ips`) shows as "Chrono Trigger (IPS)". The
+  patch's entry finds its ROM by checksum when the patch records one (BPS, UPS), else by name.
+- **Check:** suite files `tests/test_scanner.py` (`RomPatchEntriesTests`), `tests/test_rom_patches.py`
+  (`test_find_base_order`, `test_by_checksum_only_the_right_size_is_hashed`, `test_by_name`,
+  `test_a_patch_named_like_a_rom_gets_the_format_in_its_name`).
+
+### RT-1941 — Launching a patch plays the patched game
+- **Area:** ROM patches
+- **Mode:** MANUAL
+- **Preconditions:** RT-1940's two entries; a real ROM of the user's own and a patch made for it.
+- **Steps:**
+  1. Open "Chrono Trigger (Translation)".
+  2. Quit, then open "Chrono Trigger".
+- **Expected:** 1: the game runs with the patch applied (the translated title screen). 2: the
+  original runs unpatched, even though a patch sits beside it. The ROM file on disk is unchanged
+  after both (same checksum as before).
+- **Check:** human only (needs a real game). Command line and files:
+  `tests/test_retroarch_launcher.py` (`RomPatchLaunchTests`), `tests/test_rom_patches.py`
+  (`test_a_memory_core_gets_a_link_named_after_the_patch_and_its_flag`,
+  `test_a_full_path_core_gets_a_patched_copy`).
+
+### RT-1942 — A patched game keeps its own saves and states
+- **Area:** ROM patches
+- **Mode:** MANUAL
+- **Preconditions:** RT-1941.
+- **Steps:**
+  1. Play the patched game, save in-game and make a save state; quit.
+  2. Play the original and look at its saves and states.
+  3. Rename the patch from the game's details.
+- **Expected:** 2: the original has none of the patched game's saves or states; its own are
+  untouched. The patched game's battery save is `Chrono Trigger (Translation).bps.srm` beside the
+  patch. 3: the save and the states follow the rename. Renaming the original leaves the patch and
+  its saves alone. Each game's save history (Game details) holds only its own save's copies.
+- **Check:** human only (needs a real game). Logic: `tests/test_save_states.py`
+  (`RomPatchStemTests`), `tests/test_rom_actions.py` (`RomPatchRenameTests`),
+  `tests/test_save_backup.py` (`RomPatchIsNotASaveTests`), `tests/test_save_history.py`
+  (`RomPatchSaveSetTests`).
+
+### RT-1943 — A patch whose ROM is missing is dimmed and says what it needs
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a `.bps` patch in a console folder and no ROM it was made for.
+- **Steps:**
+  1. Look at its card in the grid; hover it.
+  2. Open it.
+  3. Open its details, "File" page.
+- **Expected:** 1: the cover and the title are dimmed; the tooltip adds "Base ROM missing". 2: an
+  error says "This patch's base ROM isn't in the library.", and nothing starts. 3: "Status" reads that the base ROM is
+  missing, with the size and CRC32 of the ROM it needs.
+- **Check:** suite files `tests/test_rom_card_widget.py` (`test_a_patch_with_no_base_is_dimmed`),
+  `tests/test_retroarch_launcher.py` (`test_a_patch_that_cannot_be_played_says_why`),
+  `tests/test_game_details.py` (`test_the_patch_status_names_what_it_needs`).
+
+### RT-1944 — The Base ROM row picks the ROM by hand
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a patch whose name matches no ROM, and an IPS patch (no checksum) beside two
+  ROMs.
+- **Steps:**
+  1. Open the patch's details, "File" page, "Base ROM".
+  2. Pick a ROM from the list; then pick "Automatic".
+- **Expected:** 2: "Status" changes to "Plays" and the picked ROM's name, and the card stops
+  being dimmed; "Automatic" goes back to the checksum and name matching. The pick survives a
+  restart and a rename of the ROM. Typing in the list's search finds a ROM by any part of its
+  name ("kart" finds "Super Mario Kart"). A wrong ROM picked for a BPS or UPS patch is named in
+  "Status" ("Not the ROM this patch was made for", with the size and CRC32 it needs) and refused at
+  launch ("This patch was made for another version of the game.").
+- **Check:** suite files `tests/test_game_details.py` (`test_the_base_rom_row_picks_and_rescans`,
+  `test_the_patch_status_names_what_it_needs`), `tests/test_rom_patches.py`
+  (`test_whether_a_rom_fits_the_patch`, `test_a_pick_is_kept_with_its_checksum_and_follows_a_rename`),
+  `tests/test_scanner.py` (`test_the_users_pick_wins`).
+
+### RT-1945 — Importing a patch puts it beside its ROM
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `Chrono Trigger.sfc` in the library.
+- **Steps:**
+  1. Drop `Chrono Trigger (Translation).bps` on the window.
+  2. Drop a zip that holds a ROM and a patch for it.
+  3. Drop an `.ips` patch whose name matches no game.
+- **Expected:** 1: the patch lands in the Super Nintendo folder, without a console question.
+  2: both land in the ROM's console folder. 3: OpenEmux asks which console it is for.
+- **Check:** suite file `tests/test_rom_importer.py` (`RomPatchImportTests`).
+
+### RT-1946 — Share nearby leaves patches out
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a console with a ROM and a patch for it.
+- **Steps:** Send the console to another computer with Share nearby.
+- **Expected:** The ROM is sent; the patch is listed among the games left out, with the reason
+  "Can't be sent yet: patched games aren't shared".
+- **Check:** suite file `tests/test_share_manifest.py` (`test_a_rom_patch_is_left_out`).
+
+### RT-1947 — A patched game earns the patched game's achievements
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a RetroAchievements account; a patch for a cartridge game.
+- **Steps:** Open the achievements of the patched game.
+- **Expected:** The game is identified by the hash of the patched ROM, so a hack with its own
+  achievement set shows that set, and the original shows its own. A patch for a disc game, or one
+  whose ROM is missing, shows no achievements.
+- **Check:** suite files `tests/test_cheevos_hash.py` (`RomPatchHashTests`),
+  `tests/test_achievements_sync.py` (`RomPatchHashingTests`).
+
+### RT-1948 — A base ROM with a copier header is patched without it
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a made-up SNES ROM of 1024 bytes, the same ROM with 512 bytes put in front
+  (`Game.smc`, 1536 bytes), and a BPS and an IPS patch made for the 1024-byte ROM, all in the SNES
+  folder (the 1024-byte ROM removed after making the patches).
+- **Steps:**
+  1. Rescan; open the BPS patch's details, "File" page.
+  2. Do the same for the IPS patch; rename a copy of it to `Hack (Headered).ips` and open that.
+  3. Launch the BPS patch with Snes9x.
+- **Expected:** 1: the BPS patch is paired with `Game.smc`, and "Status" says "Plays Game", then
+  "The base ROM has a 512-byte copier header; OpenEmux removes it when patching". 2: the IPS patch
+  says the same; `Hack (Headered).ips` says only "Plays Game". 3: the game starts patched; the
+  launch hands RetroArch a patched copy without the header and no `--bps` flag.
+- **Check:** suite files `tests/test_rom_patches.py` (`CopierHeaderTests`),
+  `tests/test_game_details.py` (`test_the_patch_status_names_what_it_needs`).
 
 ## Play status (issue 1171)
 

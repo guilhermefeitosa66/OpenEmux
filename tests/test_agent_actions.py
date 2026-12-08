@@ -96,6 +96,20 @@ class GameIdTests(_AgentCase):
             self.actions.resolve("GBA/Nope.gba")
 
 
+class RomPatchSummaryTests(_AgentCase):
+    def test_a_patch_names_its_format_status_and_base(self):
+        # Issue 1169: an agent sees which game a patch plays.
+        base = self.rom(self.CT)["path"]
+        patch = {"name": "Hack", "console": "SFC", "path": "/elsewhere/Hack.bps",
+                 "patch": {"format": "bps", "base": base}}
+        self.assertEqual(self.actions.summary(patch)["patch"],
+                         {"format": "bps", "status": "ready", "base": self.CT})
+        patch["patch"] = {"format": "ips", "base": ""}
+        self.assertEqual(self.actions.summary(patch)["patch"],
+                         {"format": "ips", "status": "base_missing", "base": None})
+        self.assertNotIn("patch", self.actions.summary(self.rom(self.CT)))
+
+
 class StatusTests(_AgentCase):
     def test_idle(self):
         status = self.ok("get_status")

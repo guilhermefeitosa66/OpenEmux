@@ -1353,6 +1353,17 @@ class RenamingAndDeletingRomsTests(WindowCase):
             self.said("toast.rom.renamed", name="Chrono Trigger (USA)"), self.toasts
         )
 
+    def test_renaming_a_base_rom_keeps_its_patches_on_it(self):
+        # Issue 1169: the patch was paired by the old name, gone after this.
+        rom = self.rom()
+        old_path = rom["path"]
+        hack = str(Path(old_path).with_name("Hack.ips"))
+        listed = [dict(rom), {"name": "Hack", "path": hack, "console": rom["console"],
+                              "patch": {"format": "ips", "base": old_path, "base_name": rom["name"]}}]
+        with mock.patch.object(self.win.playlist_manager, "load_playlist", return_value=listed):
+            renamed = self.win._apply_rename(rom, "Chrono Trigger (USA)")
+        self.assertEqual(self.win.patch_bases.get(hack), {"base": renamed["path"]})
+
     def test_a_rename_the_action_refuses_is_reported_not_raised(self):
         rom = self.rom()
         with mock.patch.object(

@@ -93,7 +93,8 @@ class GameData:
 
 
 def library_game_data(
-    playlists, play_history, config, collections, metadata, achievements, save_history
+    playlists, play_history, config, collections, metadata, achievements, save_history,
+    patch_bases,
 ):
     """The stores of a library, in the order a rename has always moved them.
 
@@ -105,12 +106,27 @@ def library_game_data(
     def _no_console(method):
         return lambda _console, *paths: method(*paths)
 
+    def _patch_bases_repath(console, old_path, new_path):
+        # The ROM patches paired with this ROM keep it as their base, picked
+        # now, since the name they were matched by is changing (issue 1169).
+        # Before the playlists, which still hold the old pairing.
+        paired = [
+            rom["path"] for rom in playlists.load_playlist(console)
+            if (rom.get("patch") or {}).get("base") == old_path
+        ]
+        patch_bases.follow_base(old_path, new_path, paired)
+        patch_bases.rename(old_path, new_path)
+
     def _save_history_repath(console, old_path, new_path):
         # The save history follows the game's saves (issue 1168).
         save_history.move_rom(old_path, new_path, console)
 
     return GameData(
         [
+            # A pick follows its base and its patch; a deleted game keeps the
+            # picks of its patches, like before. Its CRC finds a moved base
+            # again, so it needs no fingerprint.
+            PathStore("patch_bases", _patch_bases_repath),
             PathStore(
                 "playlists",
                 playlists.repath_rom,
@@ -165,6 +181,13 @@ def library_game_data(
                 "achievements",
                 _no_console(achievements.repath),
                 _no_console(achievements.forget),
+            ),
+            # Which memory card is each Dreamcast game's (issue 1213).
+            PathStore(
+                "vmu_cards",
+                _no_console(config.vmu_cards.repath),
+                _no_console(config.vmu_cards.forget),
+                config.vmu_cards.paths,
             ),
             # Kept when the game is deleted, like before.
             PathStore("save_history", _save_history_repath),

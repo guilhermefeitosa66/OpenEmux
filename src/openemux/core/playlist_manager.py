@@ -4,7 +4,7 @@ import logging
 import threading
 import time
 
-from openemux.core import library_layout
+from openemux.core import library_layout, rom_patches
 from openemux.core.arcade import is_arcade, is_bios_set
 from openemux.core.archives import archive_rom_name, is_archive, loads_archives_natively
 from openemux.core.atomic_write import atomic_write_text
@@ -20,7 +20,8 @@ logger = logging.getLogger(__name__)
 #: by opening the zip), the size and the time the file appeared -- plus the
 #: directory fingerprint the scan saw, so a load is a parse and a start-up
 #: rescan can tell an unchanged console from a changed one without walking it.
-META_VERSION = 1
+#: 2: ROM patches are listed (issue 1169); an older index is rescanned once.
+META_VERSION = 2
 
 #: How long the favorites parse is trusted before the file is stat-ed again
 #: for a change made outside the app. The manager's own writes drop the
@@ -97,19 +98,27 @@ class PlaylistManager:
                     continue
                 entries.append(self._rom_entry(path, system_id, name=display_name))
                 continue
-            entries.append(
-                {
-                    "name": meta.get("name") or Path(path_str).stem,
-                    "path": path_str,
-                    "console": system_id,
-                    "size": meta.get("size", 0),
-                    "added": meta.get("added", 0.0),
-                }
-            )
+            entries.append(self._entry_from_meta(path_str, system_id, meta))
 
         sorted_entries = sorted(entries, key=lambda x: x["name"])
         logger.info("playlist load finished: console=%s total=%d", system_id, len(sorted_entries))
         return sorted_entries
+
+    @staticmethod
+    def _entry_from_meta(path_str, console, meta):
+        """A rom entry as the index recorded it, a ROM patch's base included
+        (issue 1169)."""
+        entry = {
+            "name": meta.get("name") or Path(path_str).stem,
+            "path": path_str,
+            "console": console,
+            "size": meta.get("size", 0),
+            "added": meta.get("added", 0.0),
+        }
+        patch = rom_patches.clean_patch_info(meta.get("patch"))
+        if patch is not None:
+            entry["patch"] = patch
+        return entry
 
     # -- the meta index ----------------------------------------------------
     def _read_meta(self, console):
@@ -129,18 +138,22 @@ class PlaylistManager:
         payload = {
             "version": META_VERSION,
             "dirs": fingerprint,
-            "roms": {
-                rom["path"]: {
-                    "name": rom["name"],
-                    "size": rom.get("size", 0),
-                    "added": rom.get("added", 0.0),
-                }
-                for rom in roms
-            },
+            "roms": {rom["path"]: self._meta_record(rom) for rom in roms},
         }
         atomic_write_text(
             self.get_meta_path(console), json.dumps(payload, sort_keys=True), durable=False
         )
+
+    @staticmethod
+    def _meta_record(rom):
+        record = {
+            "name": rom["name"],
+            "size": rom.get("size", 0),
+            "added": rom.get("added", 0.0),
+        }
+        if rom.get("patch"):
+            record["patch"] = rom["patch"]
+        return record
 
     def indexed_roms(self, consoles=None):
         """``{path: (console, name, size)}`` for every game the last scans found.
@@ -171,6 +184,9 @@ class PlaylistManager:
         meta = self._read_meta(console)
         if not meta or "dirs" not in meta:
             return False
+        if meta.get("version", 0) != META_VERSION:
+            # Written by an older scan that left out what this one lists.
+            return False
         return meta["dirs"] == self.scanner.fingerprint(console)
 
     def entries_for_paths(self, paths):
@@ -195,26 +211,30 @@ class PlaylistManager:
             if not console:
                 continue
             # From the index when it knows the game, so a favorite in an
-            # archive is not re-opened on every visit (issue 901).
-            display_name = self._known_names(console).get(path_str)
-            if display_name is None:
-                display_name = self._playlist_entry_name(
-                    path, console, get_supported_extensions(console)
-                )
+            # archive is not re-opened on every visit (issue 901), and a ROM
+            # patch keeps its base (issue 1169).
+            meta = self._known_meta(console).get(path_str)
+            if meta is not None and meta.get("name"):
+                entries.append(self._entry_from_meta(path_str, console, meta))
+                continue
+            display_name = self._playlist_entry_name(
+                path, console, get_supported_extensions(console)
+            )
             if display_name is None:
                 continue
             entries.append(self._rom_entry(path, console, name=display_name))
         return sorted(entries, key=lambda x: x["name"].lower())
 
-    def _known_names(self, console):
-        """``{path: name}`` from the console's index, read once per call chain."""
+    def _known_meta(self, console):
+        """``{path: record}`` from the console's index, read once per call chain."""
         cache = getattr(self, "_names_cache", None)
         if cache is None or cache[0] != console:
-            names = {
-                path: meta.get("name")
+            records = {
+                path: meta
                 for path, meta in self._read_meta(console).get("roms", {}).items()
+                if isinstance(meta, dict)
             }
-            self._names_cache = cache = (console, names)
+            self._names_cache = cache = (console, records)
         return cache[1]
 
     def load_favorites_playlist(self):
@@ -532,6 +552,12 @@ class PlaylistManager:
         if new_line:
             entry["name"] = Path(new_line).stem if not is_archive(new_line) else entry.get("name")
             roms[new_line] = entry
+        for other in roms.values():
+            # The ROM patches played on it follow their base (issue 1169).
+            patch = other.get("patch") if isinstance(other, dict) else None
+            if isinstance(patch, dict) and patch.get("base") == old_line:
+                patch["base"] = new_line or ""
+                patch["base_name"] = entry.get("name", "") if new_line else ""
         self._names_cache = None
         atomic_write_text(
             self.get_meta_path(console), json.dumps(meta, sort_keys=True), durable=False
@@ -555,16 +581,21 @@ class PlaylistManager:
                 # leftover archive here is not playable.
                 return None
             return archive_rom_name(path, extensions)
-        if path.suffix.lower() not in extensions:
+        if path.suffix.lower() not in extensions and not rom_patches.is_patch(path):
             return None
         return path.stem
 
     def _rom_entry(self, path, console, name=None):
-        return {
+        entry = {
             "name": name or path.stem,
             "path": str(path),
             "console": console,
         }
+        fmt = rom_patches.patch_format(path)
+        if fmt:
+            # Not in the index yet: the next scan pairs it with its base.
+            entry["patch"] = {"format": fmt, "base": "", "base_name": ""}
+        return entry
 
     def _console_from_rom_path(self, path):
         """Which console a ROM path belongs to, or ``None``.

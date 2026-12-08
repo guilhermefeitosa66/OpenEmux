@@ -75,6 +75,7 @@ from openemux.core.scraper import (
     remove_local_art,
     save_local_art,
 )
+from openemux.core.rom_patches import PatchBaseStore
 from openemux.core.scanner import RomScanner
 from openemux.core.shaders import ShaderCatalog
 from openemux.core.state_recovery import quarantined_files, reset_quarantine_log
@@ -208,7 +209,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.load_css()
 
         self.roms_path = self.config_manager.get_roms_path()
-        self.scanner = RomScanner(self.roms_path)
+        #: The base ROMs picked by hand for ROM patches (issue 1169).
+        self.patch_bases = PatchBaseStore(self.config_manager.store_path("rom_patch_bases"))
+        self.scanner = RomScanner(self.roms_path, patch_bases=self.patch_bases)
         self.playlist_manager = PlaylistManager(self.config_manager, self.scanner)
         # Smart playlists (issue 1170): their games come from the library, so
         # the window resolves them for the manager.
@@ -233,7 +236,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.connect("notify::is-active", self._on_active_changed)
         self.play_history = PlayHistory(self.config_manager.get_play_history_file())
         # Copies of each game's save after every session (issue 1168).
-        self.save_history = SaveHistory(self.config_manager.get_save_history_dir())
+        self.save_history = SaveHistory(
+            self.config_manager.get_save_history_dir(),
+            # A Dreamcast game's memory card is in its set (issue 1213).
+            cards=getattr(self.config_manager, "vmu_cards", None),
+        )
         self.save_history_actions = SaveHistoryActions(self)
         # What the user knows about each game, the Table's columns and the
         # ScreenScraper lookup (issues 1023 and 1024).
@@ -3325,7 +3332,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # handler down mid-way (issue #234).
         unwritable = self.config_manager.ensure_rom_directories()
         self.roms_path = self.config_manager.get_roms_path()
-        self.scanner = RomScanner(self.roms_path)
+        self.scanner = RomScanner(self.roms_path, patch_bases=self.patch_bases)
         self.playlist_manager = PlaylistManager(self.config_manager, self.scanner)
         # Rebind the collection loader to the fresh playlist manager.
         self.collection_manager = CollectionManager(
@@ -4058,6 +4065,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.metadata,
             self.achievements,
             self.save_history,
+            self.patch_bases,
         )
 
     def repath_rom_everywhere(self, console, old_path, new_path):

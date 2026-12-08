@@ -361,3 +361,12 @@ class ConsoleListingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RomPatchStemTests(unittest.TestCase):
+    def test_a_rom_patch_s_states_carry_its_whole_file_name(self):
+        # Issue 1169: never the base ROM's "Game" states.
+        from openemux.core.save_states import rom_state_stem
+
+        self.assertEqual(rom_state_stem("/roms/SFC/Game.sfc"), "Game")
+        self.assertEqual(rom_state_stem("/roms/SFC/Game.ips"), "Game.ips")

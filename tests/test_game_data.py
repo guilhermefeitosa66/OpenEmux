@@ -9,6 +9,7 @@ from openemux.core.game_data import GameData, PathStore, library_game_data
 from openemux.core.game_metadata import MetadataStore
 from openemux.core.play_history import PlayHistory
 from openemux.core.playlist_manager import PlaylistManager
+from openemux.core.rom_patches import PatchBaseStore
 from openemux.core.scanner import RomScanner
 
 
@@ -94,9 +95,10 @@ class TheLibraryStoresTests(unittest.TestCase):
         self.metadata = _Metadata(MetadataStore(base / "metadata.json"))
         self.achievements = mock.Mock()
         self.save_history = mock.Mock()
+        self.patch_bases = PatchBaseStore(base / "rom_patch_bases.json")
         self.data = library_game_data(
             self.playlists, self.history, self.config, self.collections,
-            self.metadata, self.achievements, self.save_history,
+            self.metadata, self.achievements, self.save_history, self.patch_bases,
         )
         self.old = str(self.roms / "SFC" / "Old.sfc")
         self.new = str(self.roms / "SFC" / "New.sfc")
@@ -114,6 +116,7 @@ class TheLibraryStoresTests(unittest.TestCase):
         self.collections.add(slug, [path])
         self.metadata.store.set_fields(path, {"rating": "5", "notes": "great"})
         self.config.cheats.set(path, [{"name": "Lives", "codes": ["7E0DBE:09"], "enabled": True}])
+        self.config.vmu_cards.link(path, "T-8101N.A1.bin")
 
     def test_every_store_with_user_data_knows_the_game(self):
         self._fill(self.old)
@@ -127,8 +130,33 @@ class TheLibraryStoresTests(unittest.TestCase):
         self._fill(self.old)
         self.data.repath("SFC", self.old, self.new)
         self.assertEqual(self.data.known_paths(), {self.new})
+        self.assertEqual(self.config.vmu_cards.card_name(self.new), "T-8101N.A1.bin")
         self.achievements.repath.assert_called_once_with(self.old, self.new)
         self.save_history.move_rom.assert_called_once_with(self.old, self.new, "SFC")
+
+    def test_a_renamed_base_keeps_its_patches(self):
+        # A patch paired with the base by name gets it as a pick, and a pick
+        # made by hand follows it (issue 1169).
+        folder = self.roms / "SFC"
+        Path(self.old).write_bytes(b"rom")
+        paired = folder / "Old (Hack).ips"
+        paired.write_bytes(b"PATCHEOF")
+        picked = folder / "Other.bps"
+        picked.write_bytes(b"x")
+        self.patch_bases.set(picked, self.old)
+        self.playlists.scan_and_rebuild_playlist("SFC")
+        self.data.repath("SFC", self.old, self.new)
+        self.assertEqual(self.patch_bases.get(paired)["base"], self.new)
+        self.assertEqual(self.patch_bases.get(picked)["base"], self.new)
+
+    def test_a_renamed_patch_keeps_its_pick(self):
+        Path(self.old).write_bytes(b"rom")
+        hack = str(self.roms / "SFC" / "Hack.bps")
+        moved = str(self.roms / "SFC" / "Hack (v2).bps")
+        self.patch_bases.set(hack, self.old)
+        self.data.repath("SFC", hack, moved)
+        self.assertIsNone(self.patch_bases.get(hack))
+        self.assertEqual(self.patch_bases.get(moved)["base"], self.old)
 
     def test_a_delete_drops_everything_but_the_save_history(self):
         self._fill(self.old)

@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
+from openemux.core import rom_patches
 from openemux.core.atomic_write import atomic_write_bytes, atomic_write_stream, atomic_write_text
 from openemux.core.save_backup import is_battery_save
 from openemux.core.systems import get_supported_extensions, resolve_system_id
@@ -115,12 +116,18 @@ class SaveSet:
     what follows the stem (``.srm``, ``.data.szsnes``), so a copy restores
     beside the game even after a rename; a shared set names them by their
     path under ``directory``.
+
+    ``cards`` are files of the game's whose name is not its stem's: a
+    Dreamcast game's memory card, named after the disc (``T-8101N.A1.bin``,
+    issue 1213). A copy names them by their own file name. They are not part
+    of the key: the history stays the game's when its card is learned.
     """
 
     console: str
     kind: str
     directory: Path
     stem: str = ""
+    cards: tuple = ()
 
     @property
     def name(self):
@@ -166,8 +173,18 @@ class SaveSet:
                 continue
             if path.suffix.lower() in (".cue", ".m3u"):
                 continue
+            if rom_patches.names_a_patch_save(path.name[len(self.stem):]):
+                # ``Game.bps.srm``: the patch beside the ROM's (issue 1169).
+                continue
             if is_battery_save(path, self.console):
                 found[path.name[len(self.stem):]] = path
+        # By name: on MSYS2 a listed path and a joined one differ in their
+        # separators, so a card already found by its stem never compares equal.
+        listed = {path.name for path in found.values()}
+        for name in self.cards:
+            path = self.directory / name
+            if path.is_file() and name not in listed:
+                found[name] = path
         return found
 
     def _shared_files(self):
@@ -193,16 +210,22 @@ class SaveSet:
         if not name or pure.is_absolute() or ".." in pure.parts or "\\" in name:
             return None
         if self.kind == KIND_GAME:
+            if name in self.cards:
+                return self.directory / name
             if "/" in name or not name.startswith("."):
                 return None
             return self.directory / f"{self.stem}{name}"
         return self.directory.joinpath(*pure.parts)
 
 
-def game_save_set(rom_path, console):
-    """The set of a game's own saves: beside the ROM, under its stem."""
+def game_save_set(rom_path, console, cards=()):
+    """The set of a game's own saves: beside the ROM, under its stem -- a ROM
+    patch's whole file name (issue 1169) -- plus ``cards``, its files named
+    otherwise (a Dreamcast memory card)."""
     rom_path = Path(rom_path)
-    return SaveSet(resolve_system_id(console), KIND_GAME, rom_path.parent, rom_path.stem)
+    return SaveSet(
+        resolve_system_id(console), KIND_GAME, rom_path.parent, rom_patches.save_stem(rom_path), tuple(cards)
+    )
 
 
 def shared_save_sets(rom_path, console):
@@ -215,17 +238,19 @@ def shared_save_sets(rom_path, console):
     ]
 
 
-def save_sets_for_rom(rom_path, console):
+def save_sets_for_rom(rom_path, console, cards=()):
     """Every set a session of this game can change: its own, then shared."""
-    return [game_save_set(rom_path, console)] + shared_save_sets(rom_path, console)
+    return [game_save_set(rom_path, console, cards)] + shared_save_sets(rom_path, console)
 
 
-def save_set_for_file(path, console):
+def save_set_for_file(path, console, cards=None):
     """The game set a save file beside a ROM belongs to, or ``None``.
 
     For a writer that knows the file, not the game (an import). The owner is
     the ROM beside it whose stem, then a dot, starts the file's name -- the
-    longest one, so ``Game 2.srm`` never goes to ``Game``.
+    longest one, so ``Game 2.srm`` never goes to ``Game``. Failing that, the
+    first game ``cards`` (a :class:`~openemux.core.dreamcast_vmu.VmuCardStore`)
+    links the file to: a Dreamcast memory card named after the disc.
     """
     path = Path(path)
     console = resolve_system_id(console)
@@ -236,12 +261,18 @@ def save_set_for_file(path, console):
     except OSError:
         return None
     for sibling in siblings:
-        if sibling == path or sibling.suffix.lower() not in roms:
+        is_patch = rom_patches.is_patch(sibling)
+        if sibling == path or not (is_patch or sibling.suffix.lower() in roms):
             continue
-        if path.name.startswith(f"{sibling.stem}.") and (best is None or len(sibling.stem) > len(best)):
-            best = sibling.stem
+        # A ROM patch's saves carry its whole name (issue 1169).
+        stem = sibling.name if is_patch else sibling.stem
+        if path.name.startswith(f"{stem}.") and (best is None or len(stem) > len(best)):
+            best = stem
     if best is None:
-        return None
+        owners = cards.card_owners(path) if cards is not None else []
+        if not owners:
+            return None
+        return SaveSet(console, KIND_GAME, path.parent, rom_patches.save_stem(owners[0]), (path.name,))
     return SaveSet(console, KIND_GAME, path.parent, best)
 
 
@@ -298,8 +329,11 @@ class SaveHistory:
     """The copies of every save set, under one folder."""
 
     def __init__(self, root, keep=DEFAULT_KEEP, total_cap=DEFAULT_TOTAL_CAP,
-                 clock=time.time, device=None):
+                 clock=time.time, device=None, cards=None):
         self.root = Path(root)
+        #: The Dreamcast card store (issue 1213), or ``None``: what puts a
+        #: game's memory card, named after its disc, in the game's set.
+        self.cards = cards
         self.keep = max(1, int(keep))
         self.total_cap = int(total_cap)
         self._clock = clock
@@ -408,10 +442,15 @@ class SaveHistory:
             ),
         )
 
+    def sets_for_rom(self, rom_path, console):
+        """:func:`save_sets_for_rom`, the game's memory card included."""
+        cards = self.cards.save_card_names(rom_path, console) if self.cards is not None else ()
+        return save_sets_for_rom(rom_path, console, cards)
+
     def snapshot_rom(self, rom_path, console, reason, label="", session_seconds=None):
         """Copy every set a game touches (its own, its console's shared cards)."""
         taken = []
-        for save_set in save_sets_for_rom(rom_path, console):
+        for save_set in self.sets_for_rom(rom_path, console):
             try:
                 copy = self.snapshot(save_set, reason, label=label, session_seconds=session_seconds)
             except (OSError, zipfile.BadZipFile) as exc:
@@ -550,7 +589,7 @@ def before_overwrite_hook(history, reason=REASON_BEFORE_IMPORT, label=""):
     seen = set()
 
     def hook(path, console):
-        save_set = save_set_for_file(path, console)
+        save_set = save_set_for_file(path, console, getattr(history, "cards", None))
         if save_set is None or save_set.key in seen:
             return
         seen.add(save_set.key)

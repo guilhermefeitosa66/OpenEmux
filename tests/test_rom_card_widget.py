@@ -227,6 +227,18 @@ class WhatACardShowsTests(_CardCase):
         self.assertEqual(self.card.rom["path"], self.entry.rom["path"])
         self.assertEqual(self.card.get_tooltip_text(), self.entry.display_name)
 
+    def test_a_patch_with_no_base_is_dimmed(self):
+        # Issue 1169: the card says why the game cannot start.
+        rom = dict(self.entry.rom, patch={"format": "ips", "base": "", "base_name": ""})
+        missing = RomEntry(rom)
+        self.card.bind(missing)
+        self.assertTrue(self.card.has_css_class("patch-base-missing"))
+        self.assertEqual(self.card.get_tooltip_text(),
+                         f"{missing.display_name}\n{self.said('patch.status.missing')}")
+        rom = dict(rom, patch={"format": "ips", "base": "/roms/SFC/Base.sfc", "base_name": "Base"})
+        self.card.bind(RomEntry(rom))
+        self.assertFalse(self.card.has_css_class("patch-base-missing"))
+
     def test_an_unbound_card_shows_no_game_at_all(self):
         self.card.unbind()
         self.assertIsNone(self.card.rom)
