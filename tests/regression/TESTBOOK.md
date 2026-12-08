@@ -27984,3 +27984,27 @@ Never download from Dat-o-Matic or Redump to run them.
 - **Expected:** Both runs write the same `identity.db.zip`; cue and gdi entries are left out; a DAT
   of an unknown console is skipped with a warning; an empty folder writes nothing.
 - **Check:** suite file `tests/test_generate_identity_db.py`.
+
+### RT-2272 — Big Picture's button and row icons grow with their labels
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library, English, the screen at 1920x1080
+  (`make devbox-res RES=1920x1080`); Settings › System › "Text size" at 100%.
+- **Steps:**
+  1. Enter Big Picture (F11). Look at the Shelf's search field and "Import ROMs".
+  2. Open a console and a game: look at "Play", "Search artwork…", the favorite, share and rename
+     round buttons and the rows' icons. On the games page, the view switcher and the search and
+     filter round buttons.
+  3. Open Settings: the BIOS card's icon. Open the Import page: its three buttons, then the file
+     browser (folder, file, the check mark of a marked file).
+  4. Set the screen to 2560x1440 (`make devbox-res RES=2560x1440`) and repeat 1–3; then set
+     "Text size" to 150% and repeat 1.
+- **Expected:** 1–3: every icon beside a label is a little taller than the label's capital letters
+  (Android's proportion: 18 dp icon for a 16 sp label, 20 dp for a 15 sp row title, 20 dp in a
+  48 dp round button), never the desktop's small 16 px glyph; the gap between icon and label is
+  about half the label's size. At 1080p: "Import ROMs" icon 27 px, "Play" 29 px, a row's icon
+  32 px, a round button's 28 px. 4: icons and gaps grow by the same factor as the text (36 px for
+  "Import ROMs" at 1440p, 54 px at 1440p with 150 %), and symbolic icons stay sharp, not blurred.
+- **Check:** suite files `tests/test_bigpicture_theme.py` (`IconProportionTest`),
+  `tests/test_bigpicture_widgets.py` (`IconSizeTests`); screenshots of the Shelf and a game's
+  details at both resolutions (`make devbox-shot`) show the icons in proportion to their text.

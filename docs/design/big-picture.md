@@ -110,6 +110,23 @@ Values at scale 1.0 (1080p), from `theme.py` `SIZES`. At 720p everything is ×0.
 | Side panel | `side` | 560 | `.bp-side` |
 | Radius | `radius` / `radius_small` | 18 / 12 | cards, rows; shelf card and Play use `radius + 6` = 24 |
 | Gap | `gap` | 16 | paddings derived from it (`gap // 2`, `gap // 3`...) |
+| Button icon / gap | `button_icon` / `button_gap` (`play_icon`, `pill_icon`, `search_icon` and their gaps) | 27 / 12 (Play 29 / 13, pill 22 / 10, search 25 / 11) | `.bp-button-content` inside `.bp-accent-button`, `.bp-plain-button`, `.bp-button`, `.bp-play`, `.bp-pill-button`, `.bp-search` |
+| Row icon / gap | `row_icon` / `row_gap`, `row_trailing_icon` | 32 / 16, trailing 29 | `.bp-row-content > image`, `image.bp-row-trailing` (rows, file browser, Import formats) |
+| Banner icon / gap | `banner_icon` / `banner_gap` | 27 / 13 | `.bp-banner-content` |
+| Round icon | `round_icon`, `segment_icon` | 28 | `.bp-icon-button > image`, `.bp-segment > image` |
+| Badge icon | `badge // 2`, `wide_badge - 4` | 36 | `image.bp-badge` |
+| Cover placeholder | `cover_placeholder` | 96 | `.bp-cover-placeholder` |
+
+**Icon sizes are derived, never typed (issue 1259).** Every icon beside a label (or alone in a round button) is its label's size, or its button's, times Android's proportion from `Components.kt`, so it grows with the window and with "Text size" exactly as its text does. The ratios are constants in `theme.py`, and `icon_for(base, ratio)` turns them into tokens that `px()` rounds once at the scale in use:
+
+| Role | Android | Ratio (`theme.py`) | Applied to |
+|---|---|---|---|
+| Icon beside a button label | `PrimaryButton` / `SecondaryButton`: 18 dp icon, 16 sp label, 8 dp gap | `ICON_RATIO_BUTTON` 18/16, `ICON_GAP_RATIO` 8/16 | `button` 24, Play `button + 2`, pill `row_subtitle + 2`, search `page_subtitle` |
+| Leading icon of a row | `ListRow`: 20 dp icon beside the 15 sp body, 10 dp apart | `ICON_RATIO_ROW` 20/15, `ROW_GAP_RATIO` 10/15 | `row_title` 24; banners `row_subtitle + 2` |
+| Trailing icon of a row | the details' pencil: 18 dp on 15 sp | `ICON_RATIO_TRAILING` 18/15 | `row_title` |
+| Icon alone in a round button | `RoundIconButton`: 20 dp in a 48 dp circle | `ICON_RATIO_ROUND` 20/48 | `icon_button` 66, `segment` 66 |
+
+A new icon+label button builds its content with `button_content(icon_name, label)` (`widgets.py`), never a `Gtk.Box` with a `spacing` and never `set_pixel_size()`: the class carries the size and the gap.
 | Focus mat | `focus_mat` | 9 | plate around art items, scroller gutter |
 
 Not every size follows the scale: see [Gap BP-02](#gaps).
@@ -192,7 +209,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 
 ### Tile
 **For:** a big square or wide button with a badge, a name and a count (pause menu actions, the BIOS card in Settings). **Use when / not when:** a small set of peer actions; not for long lists.
-**Built from:** `Tile` (`Gtk.Button` `.bp-tile .flat`, optional `.bp-wide`, optional style class) with `make_badge()` (`.bp-badge`: texture, icon at 36 px or letters), `.bp-tile-name`, `.bp-tile-count`; `src/openemux/ui/bigpicture/widgets.py`. 240 × 160 (wide: 200 × 96, badge 40), radius 18, padding 16, `surface` + `border`. Names stay on one line and ellipsize; a wide tile grows to `TILE_NAME_CHARS` = 28 characters.
+**Built from:** `Tile` (`Gtk.Button` `.bp-tile .flat`, optional `.bp-wide`, optional style class) with `make_badge()` (`.bp-badge`: texture, icon at `badge // 2` = 36 px (wide: `wide_badge - 4` = 36) or letters), `.bp-tile-name`, `.bp-tile-count`; `src/openemux/ui/bigpicture/widgets.py`. 240 × 160 (wide: 200 × 96, badge 40), radius 18, padding 16, `surface` + `border`. Names stay on one line and ellipsize; a wide tile grows to `TILE_NAME_CHARS` = 28 characters.
 **States:** default; focus (`focus_fill`); on `.bp-on` (`accent_soft`, name and icon `accent_on_soft`; focused `focus_selected`); danger `.bp-danger` (`danger` text); primary `.bp-primary` in the pause window (`accent`; focused `focus_accent`).
 
 ### Chip
@@ -212,7 +229,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 - `.bp-accent-button`: the page's main action ("Import ROMs", "Choose files"). Height 70, radius 18, `accent`, 24 px weight 600. Focus `focus_accent`.
 - `.bp-plain-button`: a secondary full button ("Choose a whole folder", "Receive games"). Same shape on `surface2`. Focus `focus_fill`.
 - `.bp-button` (`button()`): dialog and panel buttons, height 68, radius 16, `surface2` + border; `suggested-action` on `accent`, `destructive-action` with `danger` text.
-- `.bp-icon-button` (`icon_button()`): round 66 px on `surface` (search, filters, favorite, share, rename, pause ✕); `.bp-on` turns the icon `star`.
+- `.bp-icon-button` (`icon_button()`): round 66 px on `surface`, icon `round_icon` 28 (search, filters, favorite, share, rename, pause ✕); `.bp-on` turns the icon `star`.
 - `.bp-pill-button`: outlined pill, height 56, 1px `accent_soft` border ("Search artwork…", "See all").
 - `.bp-play`: Play / Continue, height 78, radius 24, `accent`, 26 px; focus `focus_accent`.
 - `.bp-back-link`: "‹ Shelf", "‹ Back to the list", 18 px muted, no background; focusable.
@@ -249,7 +266,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 ### Game details
 **For:** one game on the whole screen: art, title, Play, starting points, save states, per-game settings. **Use when / not when:** A on a game in the grid or in Recent; LB/RB walk the neighbouring games.
 **Built from:** `GameDetailsPage` / `GameDetail` (`details.py`): crumb "Console › Title"; top bar with "‹ Back to the list", favorite and share icon buttons; two columns 48 apart: `.bp-details-side` (min 520) with `CoverFrame` (`.bp-details-cover` 480 × 600, radius 18, `surface2`) and a `.bp-pill-button` "Search artwork…"; info column with `.bp-pane-title` (two lines) and a rename icon button, `.bp-pane-meta` "Console · Core · played", `.bp-play`, a "Start fresh" row, starting points and save states as horizontal rows of `StateTile` (`.bp-state`), then Rows: Status, Core, Shader, Cartridge color, Playlists, Save history, Steam rows, and the file path as a `.bp-note`.
-**States:** Play or Continue (when an automatic state exists); favorite on (`.bp-on`, star color); no states (`.bp-pane-meta` empty line); no cover (placeholder icon 96 px, `dim-label`). Hints: Play/Continue, Favorite, Share, Back, "Previous / next game".
+**States:** Play or Continue (when an automatic state exists); favorite on (`.bp-on`, star color); no states (`.bp-pane-meta` empty line); no cover (placeholder icon `.bp-cover-placeholder`, 96 px at 1080p, `dim-label`). Hints: Play/Continue, Favorite, Share, Back, "Previous / next game".
 ![Details page, Play focused](img/big-picture/details.webp)
 > **Gap BP-03.** Two sources for one size: the state tile's picture is sized from `STATE_THUMBNAIL` = 72 × scale in Python (`details.py`) while the stylesheet asks `.bp-state picture` for 120 px min height and `.bp-state` for 160 wide (`state_thumb`); `SIZES["state_tile"]` = 150 is defined and never used; `COVER_SIZE` repeats `cover_w`/`cover_h`; the splash's `ART_SIZE` (420 × 420) sits next to `splash_art_h` = 400. **Recommended:** read every size from `theme.SIZES` through `theme.px()` and delete the unused key.
 
@@ -354,7 +371,7 @@ Issue 957 made Big Picture follow the Android app's gamepad layout element by el
 
 > **Gap BP-01.** The focus block's comment says art items "sit on a plate of the tone and grow a little" (`theme.py`, focus section), but no rule scales anything; Android scales focused items (`Gamepad.kt` `gamepadFocus`, `scale`, 120 ms). **Recommended:** either add a `transform: scale()` on focused art items (GTK 4 CSS supports it) or fix the comment.
 
-> **Gap BP-02.** Many sizes are fixed pixels in Python and do not follow the scale: box spacings everywhere (`spacing=24` in `BigPage`, 28 in the hint bar, 10 in the OSK grid, 48 between the details columns), `GRID_SPACING` = 24 on the Shelf, the Settings left column `set_size_request(560, -1)`, the pause sheet 1040, the splash art 420 × 420, Recent thumbnails 128 × 96, the row icon 28, the tile icon 36, the Import format icon 40, the spinner 32. At 720p or with Text size 150 % they keep their 1080p value while the text around them scales. **Recommended:** route them through `theme.px()` or move them into the generated stylesheet (`border-spacing`, `min-width`).
+> **Gap BP-02.** Many sizes are fixed pixels in Python and do not follow the scale: box spacings everywhere (`spacing=24` in `BigPage`, 28 in the hint bar, 10 in the OSK grid, 48 between the details columns), `GRID_SPACING` = 24 on the Shelf, the Settings left column `set_size_request(560, -1)`, the pause sheet 1040, the splash art 420 × 420, Recent thumbnails 128 × 96, the Import format icon 40, the spinner 32. At 720p or with Text size 150 % they keep their 1080p value while the text around them scales. **Recommended:** route them through `theme.px()` or move them into the generated stylesheet (`border-spacing`, `min-width`).
 
 > **Gap BP-03.** Duplicate or unused size sources (state tile, cover, splash art, `state_tile`), see [Game details](#game-details).
 

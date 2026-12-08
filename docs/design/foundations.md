@@ -360,6 +360,7 @@ by design (Android's issue 1146 names the desktop's).
 | Console icons | OpenEmu's art, 64 PNGs (1x and @2x) | Same art as pixel art at whole multiples (`pick_pixel_art`), with the soft pixel grid from 2 screen pixels per art pixel (`ConsolePixelArt`, issue 1257; the 16 px rows stay plain) | `console_<id>.png` in `res/drawable-nodpi` |
 | Cartridges | 24 consoles × 13 SVGs (312) | Same | `cart_<console>_<color>.webp` in `res/drawable-nodpi` |
 | Themed | `icon_scale` (16 px × scale), `icon_color` on header, Table header and sidebar icons | not themed | `iconScale` on every icon, `Oe.IconTint` on plain ones |
+| Icon to label | the HIG's 16 px beside body text | Android's proportions × the scale (issue 1259): button icon = label × 18/16, row icon = title × 20/15, round button icon = button × 20/48; gaps label × 8/16 and title × 10/15 ([big-picture.md](big-picture.md#sizes-at-tv-distance), `ICON_RATIO_*` in `theme.py`) | `PrimaryButton`/`SecondaryButton` 18 dp on 16 sp, `ListRow` 20 dp on 15 sp, `RoundIconButton` 20 dp in 48 dp |
 
 - **Bundled symbolic fallbacks**: `src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/`
   (84 SVGs, Adwaita's, with their `LICENSE`), registered as an icon search path by `ui/icons.py`.
