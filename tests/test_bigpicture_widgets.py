@@ -29,9 +29,12 @@ if HAVE_DISPLAY:
         Row,
         Segments,
         Tile,
+        button_content,
+        make_badge,
         pick_pixel_art,
         pixel_icon_geometry,
     )
+    from openemux.ui.bigpicture import theme
     from openemux.ui.bigpicture.rail import NavRail
 
 
@@ -236,6 +239,7 @@ class TheAndroidPiecesTests(unittest.TestCase):
     def test_a_pixel_icon_draws_its_texture(self):
         icon = PixelIcon([self._texture()])
         self.assertTrue(icon.has_css_class("bp-chip-art"))
+        self.assertTrue(icon.grid)  # prefers the art that carries the grid (issue 1257)
         snapshot = Gtk.Snapshot()
         with mock.patch.object(icon, "get_width", return_value=32), \
                 mock.patch.object(icon, "get_height", return_value=32):
@@ -334,6 +338,98 @@ class TheAndroidPiecesTests(unittest.TestCase):
         self.assertEqual(rail.desktop.label.get_label(), "BIG_PICTURE.TAB.DESKTOP")
         # With nobody to tell, a click does nothing.
         NavRail(lambda key: key, lambda _tab: None).desktop.emit("clicked")
+
+
+@needs_display
+class IconSizeTests(unittest.TestCase):
+    """Issue 1259: icons take their size from the stylesheet, never a fixed px."""
+
+    def setUp(self):
+        self.provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), self.provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 10,
+        )
+        self.window = Gtk.Window()
+        self.window.add_css_class("big-picture")
+
+    def tearDown(self):
+        Gtk.StyleContext.remove_provider_for_display(Gdk.Display.get_default(), self.provider)
+        self.window.destroy()
+
+    def size_of(self, build, scale, pick=lambda widget: widget):
+        """The width of ``pick(build())`` under the sheet at ``scale``.
+
+        A widget caches its size, so each scale gets a widget of its own,
+        built after the sheet is loaded.
+        """
+        self.provider.load_from_string(theme.stylesheet(scale))
+        widget = build()
+        self.window.set_child(widget)
+        return pick(widget).measure(Gtk.Orientation.HORIZONTAL, -1)[0]
+
+    def test_button_content_takes_text_or_a_label(self):
+        box = button_content("system-search-symbolic", "Search")
+        self.assertTrue(box.has_css_class("bp-button-content"))
+        icon, label = box.get_first_child(), box.get_last_child()
+        self.assertEqual(icon.get_icon_name(), "system-search-symbolic")
+        self.assertEqual(icon.get_pixel_size(), -1)
+        self.assertEqual(label.get_label(), "Search")
+        self.assertEqual(box.get_spacing(), 0)
+        kept = Gtk.Label(label="Play")
+        self.assertIs(button_content("media-playback-start-symbolic", kept).get_last_child(), kept)
+
+    @staticmethod
+    def content_button(css_class, icon_name):
+        def build():
+            button = Gtk.Button()
+            button.add_css_class(css_class)
+            button.set_child(button_content(icon_name, "Label"))
+            return button
+        return build
+
+    @staticmethod
+    def first_icon(button):
+        return button.get_child().get_first_child()
+
+    def test_a_button_icon_grows_with_its_label(self):
+        build = self.content_button("bp-accent-button", "folder-download-symbolic")
+        self.assertEqual(self.size_of(build, 1.0, self.first_icon), 27)
+        self.assertEqual(self.size_of(build, 2.0, self.first_icon), 54)
+
+    def test_play_has_its_own_proportion(self):
+        build = self.content_button("bp-play", "media-playback-start-symbolic")
+        self.assertEqual(self.size_of(build, 1.0, self.first_icon), 29)
+
+    def test_row_icons_follow_the_row_title(self):
+        row = Row("Title", icon_name="folder-symbolic")
+        box = row.get_child()
+        self.assertTrue(box.has_css_class("bp-row-content"))
+        self.assertEqual(box.get_first_child().get_pixel_size(), -1)
+        build = lambda: Row("Title", icon_name="folder-symbolic")  # noqa: E731
+        pick = lambda r: r.get_child().get_first_child()  # noqa: E731
+        self.assertEqual(self.size_of(build, 1.0, pick), 32)
+        self.assertEqual(self.size_of(build, 1.5, pick), 48)
+
+    def test_a_text_row_pencil_is_a_trailing_icon(self):
+        build = lambda: Row("Name", kind=ROW_TEXT, value="x")  # noqa: E731
+        pick = lambda r: r.get_child().get_last_child()  # noqa: E731
+        self.assertTrue(pick(build()).has_css_class("bp-row-trailing"))
+        self.assertEqual(self.size_of(build, 1.0, pick), 29)
+
+    def test_round_and_segment_buttons(self):
+        build = lambda: widgets.icon_button("starred-symbolic")  # noqa: E731
+        self.assertEqual(self.size_of(build, 1.0, Gtk.Button.get_child), 28)
+        segments = lambda: Segments([("a", "view-grid-symbolic", "Grid")], lambda _id: None)  # noqa: E731
+        pick = lambda box: box.buttons["a"].get_child()  # noqa: E731
+        self.assertEqual(self.size_of(segments, 2.0, pick), 55)
+
+    def test_a_badge_icon_takes_the_sheets_size(self):
+        # Its box's min-width is the badge's, so the size is the sheet's
+        # rule (test_bigpicture_theme); here, only that nothing pins it.
+        self.assertEqual(make_badge(icon_name="media-floppy-symbolic").get_pixel_size(), -1)
+
+    def test_a_banner_icon_scales(self):
+        self.assertEqual(self.size_of(Banner, 1.0, lambda banner: banner.icon), 27)
 
 
 @needs_display

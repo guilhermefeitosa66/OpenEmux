@@ -19,12 +19,13 @@ from openemux.ui.bigpicture import theme
 #: ``stylesheet(scale)`` before issue 1012, frozen: a sheet with no theme
 #: must stay byte for byte what it was. Re-frozen since only for the rules
 #: issues 1141 and 1142 added (the Dreamcast's and the Arcade's shelf card
-#: colours) and nothing else.
+#: colours) and for the icon sizes of issue 1259 (one block of rules added,
+#: and the pause tiles sharing one icon size), and nothing else.
 FROZEN = {
-    0.6: "7da7aa6c0683dcf9c6508cb029799a1b82ca1a59bef22702a4675cac266f0e06",
-    1.0: "f89a2d7db7c83615e755e65e65bb82dd73e75246a93741d03605868e644dfe92",
-    1.333: "f2361e493126c42314717ac0274558a2c9fa8db79ebc51817b24a5034bef7d20",
-    2.2: "f62b65d35b865e70ce9c4c219134e818b5fce6cf9bab7cb044ce02699a47f0a6",
+    0.6: "20b5da08a88f0c890a030941159c2f14fb345cbceaa94a45b7a9110359b643d7",
+    1.0: "04abeef5d170ed6be9899853cfb42200bc1858e852917aa1bad7b005ee7c882f",
+    1.333: "bf9007921c971f3d22adf45a0df7ff629929c86eaf5377d0de203c684118b1be",
+    2.2: "4f57661cd932ea078792135173f248796c95c24aef38e22fb358402f0af56e68",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST
@@ -290,6 +291,108 @@ def themed_sheets():
             background={"uri": "file:///tmp/bg.png", "fit": "tile"},
         ))
     return sheets
+
+
+class IconProportionTest(unittest.TestCase):
+    """Issue 1259: every Big Picture icon keeps Android's ratio to its label."""
+
+    #: (icon token, the label or box it follows, ratio, the rule that sizes it)
+    ROLES = (
+        ("button_icon", theme.SIZES["button"], theme.ICON_RATIO_BUTTON,
+         ".big-picture .bp-button-content > image"),
+        ("play_icon", theme.SIZES["button"] + 2, theme.ICON_RATIO_BUTTON,
+         ".big-picture .bp-play .bp-button-content > image"),
+        ("pill_icon", theme.SIZES["row_subtitle"] + 2, theme.ICON_RATIO_BUTTON,
+         ".big-picture .bp-pill-button .bp-button-content > image"),
+        ("search_icon", theme.SIZES["page_subtitle"], theme.ICON_RATIO_BUTTON,
+         ".big-picture .bp-search .bp-button-content > image"),
+        ("row_icon", theme.SIZES["row_title"], theme.ICON_RATIO_ROW,
+         ".big-picture .bp-row-content > image"),
+        ("row_trailing_icon", theme.SIZES["row_title"], theme.ICON_RATIO_TRAILING,
+         ".big-picture .bp-row-content > image.bp-row-trailing"),
+        ("banner_icon", theme.SIZES["row_subtitle"] + 2, theme.ICON_RATIO_ROW,
+         ".big-picture .bp-banner-content > image"),
+        ("round_icon", theme.SIZES["icon_button"], theme.ICON_RATIO_ROUND,
+         ".big-picture .bp-icon-button > image"),
+        ("segment_icon", theme.SIZES["segment"], theme.ICON_RATIO_ROUND,
+         ".big-picture .bp-segment > image"),
+    )
+    GAPS = (
+        ("button_gap", ".big-picture .bp-button-content"),
+        ("play_gap", ".big-picture .bp-play .bp-button-content"),
+        ("pill_gap", ".big-picture .bp-pill-button .bp-button-content"),
+        ("search_gap", ".big-picture .bp-search .bp-button-content"),
+        ("row_gap", ".big-picture .bp-row-content"),
+        ("banner_gap", ".big-picture .bp-banner-content"),
+    )
+    SCALES = (0.6, 1.0, 1.333, 2.2)
+
+    @staticmethod
+    def rule(css, selector):
+        start = css.index(selector + " {")
+        return css[start:css.index("}", start)]
+
+    def test_icon_for_leaves_the_rounding_to_px(self):
+        self.assertEqual(theme.icon_for(20, (9, 8)), 22.5)
+        self.assertEqual(theme.icon_for(24, (18, 16)), 27)
+        self.assertEqual(theme.icon_for(66, (20, 48)), 27.5)
+
+    def test_the_android_ratios(self):
+        self.assertEqual(theme.ICON_RATIO_BUTTON, (18, 16))
+        self.assertEqual(theme.ICON_GAP_RATIO, (8, 16))
+        self.assertEqual(theme.ICON_RATIO_ROW, (20, 15))
+        self.assertEqual(theme.ROW_GAP_RATIO, (10, 15))
+        self.assertEqual(theme.ICON_RATIO_TRAILING, (18, 15))
+        self.assertEqual(theme.ICON_RATIO_ROUND, (20, 48))
+
+    def test_each_icon_is_its_label_times_the_ratio(self):
+        for token, base, ratio, _selector in self.ROLES:
+            with self.subTest(token=token):
+                self.assertEqual(theme.SIZES[token], theme.icon_for(base, ratio))
+        # At 1080p, the sizes the plan published.
+        expected = {"button_icon": 27, "play_icon": 29, "pill_icon": 22, "search_icon": 25,
+                    "row_icon": 32, "row_trailing_icon": 29, "banner_icon": 27,
+                    "round_icon": 28, "segment_icon": 28, "button_gap": 12, "row_gap": 16}
+        self.assertEqual({k: theme.px(k, 1.0) for k in expected}, expected)
+
+    def test_the_sheet_sizes_every_icon_at_every_scale(self):
+        for scale in self.SCALES:
+            css = theme.stylesheet(scale)
+            for token, base, ratio, selector in self.ROLES:
+                with self.subTest(scale=scale, token=token):
+                    size = theme.px(token, scale)
+                    self.assertIn(f"-gtk-icon-size: {size}px;", self.rule(css, selector))
+                    # The label at this scale times Android's ratio, rounded
+                    # once: never more than half a pixel off.
+                    icon, text = ratio
+                    self.assertLessEqual(abs(size - base * scale * icon / text), 0.5)
+            for token, selector in self.GAPS:
+                with self.subTest(scale=scale, gap=token):
+                    self.assertIn(f"border-spacing: {theme.px(token, scale)}px;", self.rule(css, selector))
+
+    def test_icons_grow_with_the_window_and_the_text_size(self):
+        small = theme.stylesheet(theme.scale_for(1080))
+        large = theme.stylesheet(theme.scale_for(1440))
+        larger = theme.stylesheet(theme.scale_for(1440, 150))
+        selector = ".big-picture .bp-button-content > image"
+        self.assertIn("-gtk-icon-size: 27px;", self.rule(small, selector))
+        self.assertIn("-gtk-icon-size: 36px;", self.rule(large, selector))
+        self.assertIn("-gtk-icon-size: 54px;", self.rule(larger, selector))
+
+    def test_badges_and_the_placeholder_scale_too(self):
+        css = theme.stylesheet(2.0)
+        self.assertIn("-gtk-icon-size: 72px;", self.rule(css, ".big-picture image.bp-badge"))
+        self.assertIn("-gtk-icon-size: 76px;",
+                      self.rule(css, ".big-picture .bp-tile.bp-wide image.bp-badge"))
+        self.assertIn("-gtk-icon-size: 192px;", self.rule(css, ".big-picture .bp-cover-placeholder"))
+
+    def test_every_pause_tile_icon_is_one_size(self):
+        # The wide tiles (Continue, Restart, Save, Load) and the square ones
+        # alike: the pause menu's own token, not the wide badge's.
+        css = theme.stylesheet(1.0)
+        rule = self.rule(css, ".bp-pause-window .bp-tile.bp-wide image.bp-badge")
+        self.assertIn(f"-gtk-icon-size: {theme.px('pause_icon', 1.0)}px;", rule)
+        self.assertIn(".bp-pause-window .bp-tile image,\n", css)
 
 
 class GeneratedCssTest(unittest.TestCase):

@@ -1540,26 +1540,35 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   "Recently Played" glyphs (16 px), in sharp square pixels (the hand-drawn 16 px art, not a
   blurred 32 px one), with no pixel rows missing. 2: the dropdown and the settings rows show the
   same 16 px icons, and the list scrolls without stutter. 3: still 16 px on screen, now drawn from
-  the 32 px art one-to-one, sharp. A console with no icon file keeps its symbolic icon.
+  the 32 px art one-to-one, sharp. None of them carries the soft grid (RT-1211): one screen
+  pixel per art pixel has no room for it. A console with no icon file keeps its symbolic icon.
 - **Check:** the screenshots show the above; `tests/test_console_icons.py`
   (`test_a_console_with_art_gets_the_renderer_at_16_px`,
   `test_the_row_slot_takes_the_art_drawn_for_it_1_to_1`, `test_its_row_falls_back_to_the_themed_icon`).
 
-### RT-1211 — Console icons drawn at 4x or more show the soft pixel grid
+### RT-1211 — Console icons drawn at 2x or more show the soft pixel grid
 - **Area:** Navigation & search
-- **Mode:** AUTO-SUITE
-- **Preconditions:** none.
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running on the synthetic library.
 - **Steps:**
-  1. Open Big Picture (F11) where the console art is drawn at 4x its pixels or more (for example
-     the shelf with `GDK_SCALE=2`), and look closely at a console's icon. Then look at the console
-     chips and the sidebar, which draw it smaller.
-- **Expected:** At 4x and above every opaque pixel of the art has a thin seam on its right and
-  bottom edge (an eighth of the pixel, at least one screen pixel), in the pixel's own colour
-  slightly darker (80%), so the art reads as a soft grid; transparent pixels get nothing, so no grid
-  shows on the card's background. Below 4x (the chips, the sidebar) the icon is plain sharp pixels
+  1. Open Big Picture (F11) at scale 1 and capture the shelf
+     (`make devbox-shot OUT=$SCRATCH/bp-shelf-1x.png`); zoom into a console card's icon.
+  2. Open a console's page and capture its chip row; then the "Import" tab and its
+     "ACCEPTED FORMATS" rows.
+  3. Restart the app at scale 2 (`./devbox/devbox.sh exec env GDK_SCALE=2 devbox-app restart`) and
+     repeat steps 1 and 2. Restore: `make devbox-app ACTION=restart`.
+  4. Leave Big Picture and zoom into the sidebar's console icons, at both scales.
+- **Expected:** 1 to 3: every console icon in Big Picture (shelf cards, console chips, import rows)
+  shows the soft grid at scale 1 and at scale 2: every opaque pixel of the art has a thin seam on its
+  right and bottom edge (an eighth of the pixel, at least one screen pixel), in the pixel's own colour
+  slightly darker (80%); transparent pixels get nothing, so no grid shows on the card's background.
+  At scale 1 the chips and the import rows draw the 16 px art at 2x for it (issue 1257). The "All",
+  "Favorites" and playlist glyphs are unchanged. 4: the sidebar's 16 px icons stay plain sharp pixels
   with no grid. No console icon anywhere is blurred or drawn at an uneven size.
-- **Check:** `tests/test_console_icons.py` (`TheSoftGridTests`, `TheRendererTests`),
-  `tests/test_bigpicture_widgets.py` (`test_pixel_art_stays_on_whole_multiples`).
+- **Check:** the screenshots show the above; `tests/test_console_icons.py` (`TheSoftGridTests`,
+  `TheRendererTests`, `test_big_picture_prefers_the_art_that_carries_the_grid_on_a_tie`),
+  `tests/test_bigpicture_widgets.py` (`test_a_pixel_icon_draws_its_texture`),
+  `tests/test_bigpicture_games.py` (`test_a_console_s_icon_prefers_the_soft_grid`).
 
 ## View modes & layout
 
@@ -1872,10 +1881,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   before the update. The label fills its window exactly as before, with a soft shadow along its
   top and left edges. Step 2 stays sharp. In step 3 each colour reads as that colour with the
   relief still visible, the label is never tinted, and the PC Engine's contacts stay gold and the
-  WonderSwan's copper. The Nintendo DS card shows its side notches, the large rounded
-  bottom-left corner and the chamfered label corner in relief, the same card as on Android; like
-  today's card it has no lettering and no contacts (a real card's front is all label). Step 4 looks
-  exactly as before.
+  WonderSwan's copper; "Clear" is a see-through shell (RT-2280) rather than a colour. The
+  Nintendo DS card shows its side notches, the large rounded bottom-left corner and the chamfered
+  label corner in relief, the same card as on Android; like today's card it has no lettering and
+  no contacts (a real card's front is all label). Step 4 looks exactly as before.
 - **Check:** human only (a screenshot per console and colour). The art itself:
   ```bash
   PYTHONPATH=src .venv/bin/python -c "
@@ -1884,16 +1893,53 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   for c in cr.consoles_with_frames():
       kind = 'webp' if c in relief else 'png'
       for color in cr.frame_colors_for(c):
+          if color == cr.CLEAR_COLOR_ID:
+              continue  # a see-through shell, generated (RT-2280), not a file
           text = cr.frame_asset_for(c, color=color).read_text()
           assert 'data:image/' + kind + ';base64,' in text, (c, color)
           if c in relief or color == 'default':
               assert 'colorize-' not in text, (c, color)
           else:
               assert 'colorize-' in text, (c, color)
-  assert cr.FRAME_CACHE_VERSION >= 3
+  assert cr.FRAME_CACHE_VERSION >= 5
   print('RT-678 OK')"
   ```
   The rendering is in `tests/test_cartridge_render.py` (`ReliefFrameTests`).
+
+### RT-2280 — A colour below full opacity is a see-through shell, with a board inside
+- **Area:** View modes & layout
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library, which has Game Boy, Game Boy Advance,
+  Nintendo 64 and Super Nintendo games.
+- **Steps:**
+  1. Open the Game Boy page in the cartridge view. Right-click a game ▸ "Cartridge color" ▸
+     "Clear".
+  2. Right-click another Game Boy game ▸ "Cartridge color" ▸ "Pick a Color…". In the dialog, drag
+     "Opacity" from 100 % down to about 40 % and watch the preview; pick a blue on the plane, then
+     "Apply". Do the same for a Game Boy Advance, a Nintendo 64 and a Super Nintendo game.
+  3. Look at the cartridges in the light style, then switch to the dark style (the header bar's
+     theme button) and look again.
+  4. Hover each one, then select it with a rubber band.
+  5. Open "Pick a Color…" on the blue game again and drag "Opacity" back to 100 %; "Apply".
+  6. Restore: set each game's "Cartridge color" back to "Default"; switch the style back.
+- **Expected:** The dialog has an "Opacity" slider under "Hue", from 15 % to 100 %, and the hex
+  field gains two digits below 100 % (`#3167B066`). The preview turns see-through as the slider
+  moves. Below 100 % the shell is plastic in the picked colour that the page shows through on its
+  flat faces: lighter on the light style, darker on the dark one; the lower the opacity, the more
+  shows. Its outline, ridges and grooves stay readable. Through the plastic you see that console's
+  board: green, with gold contacts along the bottom edge where the real cartridge has them, and
+  sized like the real board -- on the Game Boy Advance nearly the shell's full width, with a fine
+  comb of 32 narrow contacts running almost edge to edge, not a square with wide fingers. "Clear"
+  is smoke grey at about 42 %. The label (cover or blank sticker) is fully opaque, as in any other
+  colour. No dark band of the cartridge's own shadow shows through the plastic; the soft shadow
+  still falls below and around the outline. Hover and selection tint shows through the plastic.
+  Step 5 makes the shell solid blue again. The other colours look as before.
+- **Check:** `make devbox-shot OUT=$SCRATCH/rt2280-light.png WIN=1` after step 2 and
+  `make devbox-shot OUT=$SCRATCH/rt2280-dark.png WIN=1` in step 3; compare against the
+  expectations. The colour, the shells and the dialog are in `tests/test_cartridge_colors.py`
+  (`OpacityTests`), `tests/test_cartridge_render.py` (`SeeThroughShellTests`,
+  `SeeThroughColorTests`), `tests/test_make_see_through_layers.py` and
+  `tests/test_cartridge_color_dialog.py` (`SeeThroughTests`).
 
 ### RT-679 — A cartridge's shadow follows its outline, never a rectangle
 - **Area:** View modes & layout
@@ -11923,8 +11969,8 @@ stands in for the other device; multicast may not cross the container.
 ### RT-2190 — An app that predates save sync is sent no saves
 - **Area:** Share nearby (desktop)
 - **Mode:** AUTO-SUITE
-- **Preconditions:** A receiver whose `/info` has no `save_sync` (the Android app today, or an older
-  desktop build).
+- **Preconditions:** A receiver whose `/info` has no `save_sync` (an older desktop build, or an
+  Android build from before issue 1260).
 - **Steps:**
   1. Send it a game with a battery save, and the saves alone of another.
 - **Expected:** The game arrives without its save; the saves-only game is not offered; the result
@@ -12092,25 +12138,114 @@ same way, from "Share" in the skin's sheet (RT-908 to RT-913); `$SKINS` there is
   Code <code>." 3: the app comes forward with the sheet open (a game running in it keeps running).
 - **Check:** human only; `adb shell dumpsys notification | grep share_offers` while it is posted.
 
-### RT-532 — Conflicts never replace a newer save on their own, and a full disk blocks Accept
+### RT-532 — Conflicts never replace a file on their own, and a full disk blocks Accept
 - **Area:** Android — Share nearby
 - **Mode:** MANUAL
-- **Preconditions:** The receiving phone has the offered game with a battery save newer than the
-  sender's; for part 3, a sender game larger than the phone's free space (fill the data partition
-  with `adb shell fallocate -l <size> /sdcard/fill.bin` and delete it afterwards).
+- **Preconditions:** The receiving phone has the offered game with a cover of its own; for part 3,
+  a sender game larger than the phone's free space (fill the data partition with
+  `adb shell fallocate -l <size> /sdcard/fill.bin` and delete it afterwards). Saves are compared by
+  content since issue 1260 and have no policy: see RT-2305 to RT-2310.
 - **Steps:**
   1. Send the game; on the sheet press "Review 1 Conflict".
-  2. Leave "Keep Newest", go back and press "Accept"; compare the save's mtime before and after
-     (`adb shell stat -c %Y <saves>/<console>/<game>.srm`).
+  2. Leave "Skip", go back and press "Accept"; compare the cover before and after.
   3. Send the large game.
-- **Expected:** "Already in Your Library" lists the save with "Yours: <date> · newer" and
-  "Incoming: <date>", the choices "Keep Newest · Keep Both · Replace · Skip" (art: "Skip · Replace";
-  a disc game of several files: only "Replace · Skip", see RT-842), and the items skipped for other
-  reasons under "SKIPPED". After the transfer the save's mtime is unchanged and the result says
-  "1 save kept (yours was newer)", with no "items skipped" count: a game that did not arrive is
-  listed by name instead (RT-842). 3: "Not enough space." with the needed, free and missing sizes;
-  "Accept" is disabled.
-- **Check:** human only (screenshots and the two `stat` lines).
+- **Expected:** "Already in Your Library" lists the cover with "Yours: <date>" and "Incoming:
+  <date>", the newer one marked "newer", the choices "Skip · Replace" (a ROM: "Keep Newest · Keep
+  Both · Replace · Skip"; a disc game of several files: only "Replace · Skip", see RT-842), and the
+  items skipped for other reasons under "SKIPPED". After the transfer the cover is unchanged, with
+  no "items skipped" count: a game that did not arrive is listed by name instead (RT-842). 3: "Not
+  enough space." with the needed, free and missing sizes; "Accept" is disabled.
+- **Check:** human only (screenshots).
+
+### RT-2305 — Android: a received save it has not played since replaces its own, into save history
+- **Area:** Android — Share nearby
+- **Mode:** MANUAL
+- **Preconditions:** Two devices with the same game (a phone and a computer, or two phones), both
+  on builds with issue 1222 (desktop) or issue 1260 (Android). Send the game's save once from A to
+  the phone so both agree on it.
+- **Steps:**
+  1. Play the game on A and save in game. Do not play it on the phone.
+  2. Send the game from A to the phone; on the phone read the offer sheet, then "Accept".
+  3. On the phone open the game's "File" tab, "Save history".
+  4. Send the same game again from A without playing.
+- **Expected:** 2: the sheet has the note "1 save will replace yours. Yours goes to save history.",
+  no conflict row; the result adds "1 save replaced. The old one is in save history." 3: a copy
+  "Before receiving from <A's name>" holds the phone's old save; the game loads A's progress. 4: the
+  save is skipped "Already up to date" and nothing changes.
+- **Check:** human only; `adb shell run-as com.openemux.mobile cat files/share/sync.json` lists the
+  save's key under A's id; `IncomingTransferTest`, `PlacementTest` in openemux-android.
+
+### RT-2306 — Android: a save played on both devices waits for the user's choice
+- **Area:** Android — Share nearby
+- **Mode:** MANUAL
+- **Preconditions:** RT-2305 done (both devices agree on the save).
+- **Steps:**
+  1. Play and save on A, and play and save on the phone too.
+  2. Send the game from A; on the phone's sheet try "Accept", then press "1 Save Needs Your Decision".
+  3. Choose "Keep Mine", go back and accept. Open "Save history".
+  4. Repeat steps 1–2, choose "Take Theirs" and accept.
+  5. Repeat steps 1–2, choose "Keep Both" and accept.
+- **Expected:** 2: "Accept" is disabled with "Decide what to do with every save first."; the page
+  "Saves Played on Both Devices" shows the game and save name, "Yours: <date>" and "<A>'s: <date>",
+  no "newer" mark and no choice preselected. 3: the phone's save is unchanged; the history has a copy
+  "Received from <A>, not used" with A's save. 4: A's save is in place, the old one in the history
+  as "Before receiving from <A>". 5: under the chips "The one saved last is used; the other goes to
+  save history."; the save with the later date is in place and the other is in the history.
+- **Check:** human only (screenshots, `sha256sum` of the `.srm` before and after);
+  `PlacementTest`, `OfferModelTest`, `ShareCoordinatorTest` in openemux-android.
+
+### RT-2307 — Android sends a game's saves alone, and receives them for its own copy
+- **Area:** Android — Share nearby
+- **Mode:** MANUAL
+- **Preconditions:** The same game on both devices, saved in game on the phone; a third game the
+  other device does not have; a different dump of a fourth game under the same file name on each.
+- **Steps:**
+  1. On the phone pick the game in "Send Games", open "What to Send" and untick "Game", leaving "Save"
+     and "States".
+  2. Send it; on the receiver look at the offer, then accept.
+  3. Send the saves alone of the game the receiver does not have.
+  4. Send the saves alone of the fourth game.
+  5. Do steps 1–4 once with the phone receiving from the computer.
+- **Expected:** 1: the row reads "<console> · Save, States · Saves only · <size>"; cover, label and
+  details stay out even if ticked. 2: the offer shows "Saves only" for the game; the save lands
+  beside the receiver's copy under its own file name. 3: nothing is placed; the result says
+  "You don't have this game" (the sender: "<device> doesn't have this game"). 4: the save is a
+  decision with "Your copy of the game is another version: this save may not load."; its states
+  stay out.
+- **Check:** human only; `SendSelectionTest`, `PlacementTest` (`savesOnly`) in openemux-android.
+
+### RT-2308 — Android: a received state never replaces one
+- **Area:** Android — Share nearby
+- **Mode:** MANUAL
+- **Preconditions:** The game on both devices with the same core; the phone has states in slots 1 and 2.
+- **Steps:**
+  1. Send the game with a state in slot 1 that differs from the phone's.
+  2. Send it again.
+- **Expected:** 1: the phone's slots 1 and 2 are unchanged and the received state is in slot 3.
+  2: "Already up to date": no slot is added. With every slot from 1 to 9 taken, a new state is
+  skipped as "Already there".
+- **Check:** human only; `adb shell ls <states>/<console>`; `PlacementTest` in openemux-android.
+
+### RT-2309 — Android: a save for the game being played is not touched
+- **Area:** Android — Share nearby
+- **Mode:** MANUAL
+- **Preconditions:** The game on both devices.
+- **Steps:**
+  1. Start the game on the phone and leave it running (Home).
+  2. Send the game from the other device and accept.
+- **Expected:** the save and the states are skipped as "The game was running"; the files the game
+  uses are unchanged.
+- **Check:** human only; `PlacementTest` in openemux-android.
+
+### RT-2310 — Android tells the user to update a device that cannot take saves
+- **Area:** Android — Share nearby
+- **Mode:** MANUAL
+- **Preconditions:** A receiver on a build from before issue 1222 (desktop) or 1260 (Android).
+- **Steps:**
+  1. From the phone, send a game with its battery save, and the saves alone of another.
+- **Expected:** the game arrives without its save; the saves-only game is not offered; the result
+  lists both with "Update OpenEmux on <device> to send it saves".
+- **Check:** human only; `OutgoingTransferTest` in openemux-android.
 
 ### RT-533 — A transfer runs in a foreground service and can be cancelled from the notification
 - **Area:** Android — Share nearby
@@ -23725,8 +23860,8 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Steps:**
   1. Open Settings ▸ "Library" and scroll to "Game info"; capture it.
   2. Move "Offline database (libretro)" above "ScreenScraper" with its "Move" menu; reopen Settings.
-- **Expected:** 1: the group lists "ScreenScraper" then "Offline database (libretro)", each with a
-  switch, both on; the description says the topmost source fills a field first. A config from
+- **Expected:** 1: the group lists "ScreenScraper", "Offline database (libretro)" and
+  "RetroAchievements" (issue 1217, phase 3), each with a switch, all on; the description says the topmost source fills a field first. A config from
   1.27 that had ScreenScraper off for artwork shows it off here too. 2: the new order is kept.
 - **Check:** the screenshot; `tests/test_preferences.py` (`GameInfoSourcesTests`),
   `tests/test_config_accessors.py` (`MetadataSourcesTests`).
@@ -23778,6 +23913,72 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   info filled in for N of M games, K from the offline database only", and the quota toast follows.
   With ScreenScraper the only source on, the run stops at the quota as before.
 - **Check:** `tests/test_metadata_lookup.py` (`RunTests`), `tests/test_metadata_ui.py`.
+
+### RT-2300 — RetroAchievements fills what the other sources left empty
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Signed in to RetroAchievements with a Web API key; a game the achievements
+  library recognized (by its file, or picked with "Find the game…"); ScreenScraper and the offline
+  database on above "RetroAchievements", neither knowing its publisher or release date.
+- **Steps:**
+  1. Open its "Game details…" ▸ "Game Info" and click "Look Up".
+- **Expected:** "Publisher" and "Release date" fill in from RetroAchievements (the date as precise
+  as RetroAchievements has it: day, month or year); the fields the sources above knew keep their
+  values; the line under "Title" names "RetroAchievements: found." after the others. A game the
+  achievements library did not recognize is "RetroAchievements: not found.", without a request.
+- **Check:** `tests/test_metadata_lookup.py` (`RetroAchievementsLookupTests`),
+  `tests/test_metadata_sources.py` (`RetroAchievementsSourceTests`, `RetroAchievementsFieldsTests`).
+
+### RT-2301 — One RetroAchievements request per game, kept for a week
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** As RT-2300.
+- **Steps:**
+  1. Look the game up twice in a row; then again with the network off.
+- **Expected:** The first lookup makes one `API_GetGame` request; the second makes none and gives
+  the same values; offline, the kept copy still fills the fields. After a week the next lookup asks
+  again, and an answer that fails keeps the older copy.
+- **Check:** `tests/test_metadata_sources.py` (`test_found_by_the_files_hash_one_request_then_cached`,
+  `test_an_old_copy_is_asked_again_and_kept_when_that_fails`), `tests/test_achievements_cache.py`
+  (`test_facts_are_kept_and_survive_a_reload`), `tests/test_retroachievements_web.py` (`GameFactsTests`).
+
+### RT-2302 — Signed out, RetroAchievements is skipped; alone, it asks to sign in
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox (`make devbox-app`), not signed in to RetroAchievements.
+- **Steps:**
+  1. "Look Up" a game with the default sources.
+  2. In Settings → Library → "Game info" turn off "ScreenScraper" and "Offline database
+     (libretro)"; "Look Up Game Info" from the View menu; click the toast's button.
+- **Expected:** 1: the lookup runs as before and the line under "Title" says nothing about
+  RetroAchievements. 2: a toast says to sign in to RetroAchievements in Settings → Accounts (or turn
+  on another source); its button opens Settings on the RetroAchievements account.
+- **Check:** `tests/test_metadata_ui.py` (`test_signed_out_of_retroachievements_opens_the_accounts`),
+  `tests/test_metadata_lookup.py` (`RetroAchievementsGateTests`).
+- **Restore:** Turn both sources back on.
+
+### RT-2303 — A field a source filled names it in its tooltip
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2160.
+- **Steps:**
+  1. "Look Up" the game, hover "Genre"; click "Save" and hover it again.
+  2. Type something else in "Genre" and hover it.
+- **Expected:** 1: the tooltip reads "Genre: Puzzle · from the offline database" (or "from
+  ScreenScraper" / "from RetroAchievements"), before and after saving. 2: no tooltip: the value is
+  the user's. A field the user typed, or an empty one, never has one.
+- **Check:** `tests/test_game_details.py` (`test_a_field_a_source_filled_says_which_in_its_tooltip`).
+- **Restore:** "Revert", or put the old value back.
+
+### RT-2304 — A source with nothing left to give is not asked
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game ScreenScraper knows fully (developer, publisher, genre, release date).
+- **Steps:**
+  1. Look it up with every source on, signed in to RetroAchievements.
+- **Expected:** RetroAchievements (and the offline database, if ScreenScraper gave all its fields
+  too) is not asked: no request, and the line under "Title" does not name it.
+- **Check:** `tests/test_metadata_lookup.py` (`test_a_source_with_nothing_left_to_give_is_not_asked`).
 
 ## Android — Game metadata and the Table view
 
@@ -27239,15 +27440,46 @@ fixes it.
 - **Steps:**
   1. Import a save for the game ("Import game save" on its "File" tab).
   2. Use "Restore previous save".
-  3. Receive the game's save over Share nearby, replacing the current one.
+  3. Receive the game's save over Share nearby, replacing the current one (a save this phone has not
+     played since it last shared it with that device, issue 1260).
   4. Restore a backup.
   5. Replace the save file by hand with the app closed, then play.
   6. Rename the game.
 - **Expected:** after each of 1–5, "Save history" has a copy with the matching reason ("Before
-  importing a save", "Before restoring the previous save", "Before receiving a save", "Before
+  importing a save", "Before restoring the previous save", "Before receiving from <device>", "Before
   restoring a backup", "Before playing") holding the save as it was. 6: the history follows the new name.
 - **Check:** human only; `SaveHistoryTest`, `IncomingTransferTest`, `RomRenameTest` in
   openemux-android.
+
+### RT-2311 — Android: each Dreamcast game has a memory card of its own
+- **Area:** Save history (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Two Dreamcast games, a save on the shared card (`system/dc/vmu_save_A1.bin`)
+  made before this build (issue 1260); Flycast as the core.
+- **Steps:**
+  1. Launch the first game, load the old save, save in game and go back.
+  2. Launch the second game and save in game; go back.
+  3. Open each game's "File" tab, "Save history".
+  4. Rename the first game.
+- **Expected:** 1: the old save is there on the first launch (the shared card was copied in), and a
+  card for the game appears in `saves/DC/` (named after the disc's product id, or after the ROM). 2:
+  the second game's card is another file; the first game's saves are not on it. 3: each history
+  copy holds that game's own card. 4: the card and its history follow the new name. The shared card
+  in `system/dc/` is never changed.
+- **Check:** human only; `adb shell run-as com.openemux.mobile cat files/vmu-cards.json`;
+  `VmuCardsTest`, `RomRenameTest`, `SaveHistoryTest` in openemux-android.
+
+### RT-2312 — A Dreamcast memory card travels with Share nearby and backups
+- **Area:** Save history (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-2311 done; a desktop with issue 1213, or a second phone.
+- **Steps:**
+  1. Send the first Dreamcast game, with its save, from the phone.
+  2. On the receiver launch it.
+  3. Make a backup with "Saves" ticked, clear the app's data and restore it.
+- **Expected:** 1: the offer lists one save for the game, its card. 2: the receiver's game loads the
+  phone's progress. 3: after the restore the game still finds its own card.
+- **Check:** human only; `ManifestBuilderTest`, `BackupTest` in openemux-android.
 
 ## Arcade games with FinalBurn Neo (issue 1142)
 
@@ -27830,6 +28062,34 @@ downloads ROMs or patches.
 - **Check:** suite files `tests/test_agent_actions.py` (`test_the_play_status`),
   `tests/test_mcp_catalog.py` (`test_the_play_status_takes_its_ids_only`),
   `tests/test_game_metadata.py` (`test_a_shared_status_fills_an_empty_one_as_the_user_s`).
+
+## Big Picture icon sizes (issue 1259)
+
+### RT-2272 — Big Picture's button and row icons grow with their labels
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library, English, the screen at 1920x1080
+  (`make devbox-res RES=1920x1080`); Settings › System › "Text size" at 100%.
+- **Steps:**
+  1. Enter Big Picture (F11). Look at the Shelf's search field and "Import ROMs".
+  2. Open a console and a game: look at "Play", "Search artwork…", the favorite, share and rename
+     round buttons and the rows' icons. On the games page, the view switcher and the search and
+     filter round buttons.
+  3. Open Settings: the BIOS card's icon. Open the Import page: its three buttons, then the file
+     browser (folder, file, the check mark of a marked file).
+  4. Set the screen to 2560x1440 (`make devbox-res RES=2560x1440`) and repeat 1–3; then set
+     "Text size" to 150% and repeat 1.
+- **Expected:** 1–3: every icon beside a label is a little taller than the label's capital letters
+  (Android's proportion: 18 dp icon for a 16 sp label, 20 dp for a 15 sp row title, 20 dp in a
+  48 dp round button), never the desktop's small 16 px glyph; the gap between icon and label is
+  about half the label's size. At 1080p: "Import ROMs" icon 27 px, "Play" 29 px, a row's icon
+  32 px, a round button's 28 px. 4: icons and gaps grow by the same factor as the text (36 px for
+  "Import ROMs" at 1440p, 54 px at 1440p with 150 %), and symbolic icons stay sharp, not blurred.
+- **Check:** suite files `tests/test_bigpicture_theme.py` (`IconProportionTest`),
+  `tests/test_bigpicture_widgets.py` (`IconSizeTests`); screenshots of the Shelf and a game's
+  details at both resolutions (`make devbox-shot`) show the icons in proportion to their text.
+- **Restore:** set "Text size" back to 100% and the screen back to 1920x1080
+  (`make devbox-res RES=1920x1080`).
 
 ## Dump identification (issue 1211)
 

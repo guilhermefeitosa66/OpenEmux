@@ -40,7 +40,10 @@ tooling and are not in the repository; skip steps that need them.
   Picture (TV, gamepad) and Android (Compose).
 - Reuse its components, CSS class families and tokens. Prefer stock Adwaita widgets and style
   classes; no new hard-coded colors, sizes or fonts.
-- A new component or pattern **adds its entry and a screenshot to the lookbook in the same PR**.
+- A new component or pattern **adds its entry to the lookbook in the same PR**, with a gallery entry
+  for its picture (a scene in `tools/lookbook_scenes.py`, or a Compose preview test in
+  `openemux-android`), not a hand-made screenshot. `make lookbook-shots` / `make lookbook-android`
+  regenerate the images; `make lookbook` builds the browsable HTML lookbook.
 - Say what a desktop feature does in Big Picture too.
 - Any visible change attaches **screenshots** to the PR (before/after), captured in the devbox
   with the demo library, English locale.

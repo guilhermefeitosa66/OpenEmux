@@ -12,6 +12,7 @@ here is imported by the app, and nothing here ships in a package.
 | `gen_retroarch_input_defaults.py` | Regenerate RetroArch's default input table every launch starts from (issue #759), after a RetroArch bump | see the script's docstring |
 | `gen_cartridge_colors.py` | Generate the per-colour copies of every cartridge frame | see below |
 | `import_cartridge_frames.py` | Put the Android relief cartridge frames into the desktop SVGs | see below |
+| `make_see_through_layers.py` | Make each console's see-through layers (board, clearness, outline) from its white shell (issue 1236) | see below |
 | `draw_console_icons.py` | Draw the console icons OpenEmu has none of (Dreamcast; Arcade once the console exists), 16 px and 32 px, the same art as the Android app's (issue 1194) | in the script |
 | `export_controller_art.py` | Export the Android bundled skins' controller art for the desktop input page (issue 814) | see below |
 | `selection_input_harness.py` | Drive the real grid with synthesized input on a nested X server | see below |
@@ -178,6 +179,9 @@ console.
 Relief frames (art embedded as WebP, see below) are skipped: their colours come
 already baked from the Android generator.
 
+"Clear" gets no copy: it is a see-through shell the app generates (see
+`make_see_through_layers.py` below).
+
 ## `import_cartridge_frames.py` — the relief cartridge frames
 
 Twenty-three consoles (all but SFC) have relief frames: real height, cast
@@ -204,6 +208,37 @@ The art is WebP because PNG would make the frames three times heavier; librsvg
 2.58 and later decode it on their own (`tests/test_cartridge_render.py` fails if
 the shells come out blank). The Android `bake-frames.py` goes the other way for
 SFC, which stays hand-drawn.
+
+The generator's "Clear" shells are not imported: the app draws clear as a
+see-through shell of its own (see `make_see_through_layers.py` below).
+
+## `make_see_through_layers.py` — the see-through shells' layers
+
+A cartridge colour below full opacity (`#rrggbbaa`, the "Opacity" slider of
+the Custom Color dialog, and the named "Clear") is a see-through shell (issue
+1236). The app mixes the shell in that colour like any custom colour, then
+makes it see-through with the console's layers, `see-through/<CONSOLE>.svg`
+next to the frames, which this tool makes from the white shell:
+
+- `board`: the circuit board seen through the plastic. Its size, place, edge
+  contacts and parts come from `BOARDS`, which follows the real cartridges
+  (board drawings and reproductions for GB, GBC, GBA, FC and MD, photos for
+  the rest). Inside the shell, never under the label window.
+- `clearness`: how much of the shell a fully clear one lets through: the flat
+  faces, but not the ridges, grooves or outline, which stay readable.
+- `shell-silhouette`: the solid outline, which `core/cartridge_render.py`
+  casts the shadow from and cuts it out under, so the shadow never shows
+  through the plastic.
+
+```bash
+.venv/bin/python tools/make_see_through_layers.py          # every console with a white shell
+.venv/bin/python tools/make_see_through_layers.py GB N64   # only these
+```
+
+Needs Pillow (`requirements-dev.txt`) and the PyGObject stack (it rasterizes
+the white shell through `CartridgeFrame`). Re-run it after importing new relief
+frames, regenerating SFC's colours or changing `BOARDS`. Android draws its own
+shells; the same see-through shell belongs in its generator too.
 
 ## `export_controller_art.py` — the controller drawings
 

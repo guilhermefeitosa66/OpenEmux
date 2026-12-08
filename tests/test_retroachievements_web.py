@@ -193,6 +193,29 @@ class GameProgressionTests(unittest.TestCase):
             api.game_progression(1)
 
 
+class GameFactsTests(unittest.TestCase):
+    """``API_GetGame`` for the game info lookup (issue 1217)."""
+
+    def test_the_summary_fields(self):
+        api, net = _api({"GetGame": {
+            "Title": "Sonic", "Developer": " Sonic Team ", "Publisher": "Sega", "Genre": "Platformer",
+            "Released": "1991-06-23 00:00:00", "ReleasedAtGranularity": "day", "ConsoleID": 1,
+        }})
+        self.assertEqual(api.game_facts(1), {
+            "developer": "Sonic Team", "publisher": "Sega", "genre": "Platformer",
+            "released": "1991-06-23 00:00:00", "granularity": "day",
+        })
+        self.assertIn("API_GetGame.php?", net.requests[0].full_url)
+        self.assertIn("i=1", net.requests[0].full_url)
+
+    def test_empty_and_odd_answers(self):
+        api, _net = _api({"GetGame": {"Developer": None, "Genre": ""}})
+        self.assertEqual(set(api.game_facts(1).values()), {""})
+        api, _net = _api({"GetGame": []})
+        with self.assertRaises(WebApiError):
+            api.game_facts(1)
+
+
 class AwardTests(unittest.TestCase):
     """The highest award of each game (issue 1171)."""
 

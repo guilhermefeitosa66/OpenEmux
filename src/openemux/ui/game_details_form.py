@@ -29,7 +29,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk
 
-from openemux.core import hasher, identity, metadata_lookup, play_status, rom_naming, rom_patches
+from openemux.core import hasher, identity, metadata_lookup, metadata_sources, play_status, rom_naming, rom_patches
 from openemux.core.rom_actions import can_rename
 from openemux.core.game_metadata import (
     FIELD_GROUPS,
@@ -805,9 +805,10 @@ class GameDetailsForm:
             current = self._form_value(field)
             ours = field in given and current == stored.get(field, "")
             if value and (replace or ours or not current.strip()):
-                self._set_form_value(field, value)
                 if sources.get(field):
+                    # Recorded first: the row's change redraws its tooltip.
                     self._looked_up[field] = (value, sources[field])
+                self._set_form_value(field, value)
 
     def looked_up_sources(self, values):
         """``{field: source id}`` of the fields of ``values`` (what is being
@@ -817,6 +818,37 @@ class GameDetailsForm:
             for field, (value, source) in self._looked_up.items()
             if values.get(field) == value
         }
+
+    def _field_source(self, field, value, stored, given):
+        """The source whose value ``field`` holds: the last lookup's, unsaved,
+        or the stored one's; "" for the user's own."""
+        looked = self._looked_up.get(field)
+        if looked is not None and looked[0] == value:
+            return looked[1]
+        if field in given and value == stored.get(field, ""):
+            return given[field]
+        return ""
+
+    def sync_source_tooltips(self):
+        """A field a source filled says so in its tooltip (issue 1217):
+        "Genre: Platform · from the offline database". A field the user
+        typed, or changed since, has none."""
+        stored = self.store.get(self.path)
+        given = self.store.sources(self.path)
+        for field, row in self.rows.items():
+            value = row.get_text()
+            source = self._field_source(field, value, stored, given) if value else ""
+            if source in metadata_sources.SOURCE_IDS:
+                row.set_tooltip_text(
+                    self.t(
+                        "metadata.field.from_source",
+                        field=self.t(f"metadata.field.{field}"),
+                        value=value,
+                        source=self.t(f"metadata.from.{source}"),
+                    )
+                )
+            else:
+                row.set_tooltip_text(None)
 
     # ----- the values -------------------------------------------------------
     def metadata_values(self):

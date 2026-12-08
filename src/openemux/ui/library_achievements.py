@@ -23,7 +23,7 @@ from pathlib import Path
 
 from gi.repository import GLib
 
-from openemux.core import achievements_match, achievements_sync, cheevos_hash
+from openemux.core import achievements_match, achievements_sync, cheevos_hash, metadata_sources
 from openemux.core.achievements_cache import KNOWN, PENDING, UNKNOWN, AchievementsCache
 from openemux.core.library_view import SORT_ACHIEVEMENTS, parse_metadata_sort
 from openemux.core.retroachievements_web import fetch_badge
@@ -82,6 +82,9 @@ class LibraryAchievements:
         self._refreshing = None
         #: ``(kind, game_id)`` fetches in flight, each with its callers.
         self._public = {}
+        # Game info from RetroAchievements (issue 1217) reads this account
+        # and cache.
+        metadata_sources.get_source(metadata_sources.SOURCE_RETROACHIEVEMENTS).attach(self)
 
     @property
     def t(self):

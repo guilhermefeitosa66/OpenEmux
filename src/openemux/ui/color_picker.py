@@ -1,7 +1,9 @@
 """A color picker: saturation/brightness plane, hue slider and hex field.
 
 Made for the Custom Color dialog (issue 983) and shared with the theme editor
-(issue 1011). GTK 4 has no color wheel, and its own color chooser cannot sit
+(issue 1011). The Custom Color dialog turns on an opacity slider too (issue
+1236): a cartridge color below full opacity is a see-through shell, kept in
+the color as ``#rrggbbaa``. GTK 4 has no color wheel, and its own color chooser cannot sit
 inside another dialog, so the plane is drawn here, the way GNOME's color
 editor lays it out.
 """
@@ -121,20 +123,24 @@ class SvPlane(Gtk.DrawingArea):
 
 
 class ColorPicker(Gtk.Box):
-    """The three controls, kept in step around one ``#rrggbb`` color.
+    """The controls, kept in step around one ``#rrggbb`` color.
 
     ``on_changed(color)`` runs whenever the color changes, whatever moved
     it; ``on_validity(valid)`` when the hex field starts or stops holding
     something that is not a color (the last good color is kept meanwhile);
-    ``on_activate()`` when Enter is pressed in the hex field.
+    ``on_activate()`` when Enter is pressed in the hex field. With
+    ``opacity`` there is an opacity slider as well, and the color is
+    ``#rrggbbaa`` whenever it is below full (`cartridge_colors.with_opacity`).
     """
 
-    def __init__(self, t, color, on_changed=None, on_validity=None, on_activate=None):
+    def __init__(self, t, color, on_changed=None, on_validity=None, on_activate=None, opacity=False):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         self.on_changed = on_changed
         self.on_validity = on_validity
         self._syncing = False
-        self.color = color
+        self.has_opacity = opacity
+        self.opacity = cartridge_colors.color_opacity(color) if opacity else 1.0
+        self.color = self._with_opacity(cartridge_colors.opaque_hex(color))
         self.hue, self.saturation, self.value = cartridge_colors.hex_to_hsv(color)
 
         self.plane = SvPlane(self._on_plane_changed)
@@ -157,6 +163,25 @@ class ColorPicker(Gtk.Box):
         hue_box.append(self.hue_scale)
         self.append(hue_box)
 
+        self.opacity_scale = None
+        if opacity:
+            opacity_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            opacity_label = Gtk.Label(label=t("cartridge_color.dialog.opacity"), xalign=0)
+            opacity_label.add_css_class("dim-label")
+            opacity_box.append(opacity_label)
+            self.opacity_scale = Gtk.Scale.new_with_range(
+                Gtk.Orientation.HORIZONTAL, round(cartridge_colors.MIN_OPACITY * 100), 100, 1
+            )
+            self.opacity_scale.set_value(round(self.opacity * 100))
+            self.opacity_scale.set_format_value_func(lambda _s, value: f"{round(value)} %")
+            self.opacity_scale.set_value_pos(Gtk.PositionType.RIGHT)
+            self.opacity_scale.update_property(
+                [Gtk.AccessibleProperty.LABEL], [t("cartridge_color.dialog.opacity")]
+            )
+            self.opacity_scale.connect("value-changed", self._on_opacity_changed)
+            opacity_box.append(self.opacity_scale)
+            self.append(opacity_box)
+
         hex_list = Gtk.ListBox()
         hex_list.add_css_class("boxed-list")
         hex_list.set_selection_mode(Gtk.SelectionMode.NONE)
@@ -164,7 +189,7 @@ class ColorPicker(Gtk.Box):
         self.hex_entry = Gtk.Entry()
         self.hex_entry.set_valign(Gtk.Align.CENTER)
         self.hex_entry.set_width_chars(9)
-        self.hex_entry.set_max_length(7)
+        self.hex_entry.set_max_length(9 if opacity else 7)
         self.hex_entry.update_property(
             [Gtk.AccessibleProperty.LABEL], [t("cartridge_color.dialog.hex")]
         )
@@ -177,9 +202,19 @@ class ColorPicker(Gtk.Box):
         self.append(hex_list)
         self._sync_controls(notify=False)
 
+    def _with_opacity(self, color_hex):
+        if not self.has_opacity:
+            return color_hex
+        return cartridge_colors.with_opacity(color_hex, self.opacity)
+
     def set_color(self, color_hex):
-        """Make ``color_hex`` the picked color, every control following it."""
-        self.color = color_hex
+        """Make ``color_hex`` the picked color, every control following it.
+
+        Without the opacity slider an opacity in ``color_hex`` is dropped.
+        """
+        if self.has_opacity:
+            self.opacity = cartridge_colors.color_opacity(color_hex)
+        self.color = self._with_opacity(cartridge_colors.opaque_hex(color_hex))
         hue, saturation, value = cartridge_colors.hex_to_hsv(color_hex)
         # A grey has no hue of its own: keep the slider where it was.
         if saturation != 0:
@@ -188,7 +223,7 @@ class ColorPicker(Gtk.Box):
         self._sync_controls()
 
     def _from_hsv(self):
-        self.color = cartridge_colors.hsv_to_hex(self.hue, self.saturation, self.value)
+        self.color = self._with_opacity(cartridge_colors.hsv_to_hex(self.hue, self.saturation, self.value))
         self._sync_controls()
 
     def _sync_controls(self, notify=True):
@@ -197,7 +232,11 @@ class ColorPicker(Gtk.Box):
             self.plane.set_hsv(self.hue, self.saturation, self.value)
             if round(self.hue_scale.get_value()) != round(self.hue):
                 self.hue_scale.set_value(self.hue)
-            if cartridge_colors.parse_hex(self.hex_entry.get_text()) != self.color:
+            if self.opacity_scale is not None and round(self.opacity_scale.get_value()) != round(
+                self.opacity * 100
+            ):
+                self.opacity_scale.set_value(round(self.opacity * 100))
+            if cartridge_colors.parse_hex(self.hex_entry.get_text(), opacity=self.has_opacity) != self.color:
                 self.hex_entry.set_text(self.color.upper())
             self.hex_entry.remove_css_class("error")
         finally:
@@ -221,10 +260,16 @@ class ColorPicker(Gtk.Box):
         self.hue = scale.get_value()
         self._from_hsv()
 
+    def _on_opacity_changed(self, scale):
+        if self._syncing:
+            return
+        self.opacity = scale.get_value() / 100
+        self._from_hsv()
+
     def _on_hex_changed(self, entry):
         if self._syncing:
             return
-        parsed = cartridge_colors.parse_hex(entry.get_text())
+        parsed = cartridge_colors.parse_hex(entry.get_text(), opacity=self.has_opacity)
         if parsed is None:
             # Keep the last good color; only the field says what is wrong.
             entry.add_css_class("error")

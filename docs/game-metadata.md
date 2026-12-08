@@ -83,7 +83,7 @@ ScreenScraper's own hack flag, or a `(Hack)` / `[h]` tag in the file name, turns
 Three keys starting with `_` are the app's own records, never shown as fields:
 
 - `_lookup`: each source's last lookup, by source (`screenscraper`,
-  `libretro`): `status` (`found`, `not_found` or `error`), `by` (`id`,
+  `libretro`, `retroachievements`): `status` (`found`, `not_found` or `error`), `by` (`id`,
   `checksum` or `name`) and `at` (when). A game with a `_lookup` is not looked
   up again on its own; delete the key to have it asked again by the automatic
   pass. A file from 1.27 or earlier holds one flat record here; it is read as
@@ -94,8 +94,9 @@ Three keys starting with `_` are the app's own records, never shown as fields:
   ScreenScraper no longer knows is dropped on its own. Delete it to have
   the game searched again from scratch.
 - `_sources`: which source filled each field that still holds what it gave.
-  "Look Up Again" updates those fields without asking; a field you edit is
-  yours again and drops out of this list.
+  "Look Up Again" updates those fields without asking, and the field's tooltip
+  on the Game Info tab names the source ("Genre: Puzzle · from the offline
+  database"); a field you edit is yours again and drops out of this list.
 
 `_status` is the app's record of who set the play status and when: `by`
 (`user`, `play` for the first session, or `retroachievements` for an award) and
@@ -127,6 +128,15 @@ overwritten, so a typo never costs you the rest.
     works with no network, no account and no quota. Headered files (iNES
     `.nes`, copier-headered `.smc`) are not matched yet, and disc images
     (`.chd`, `.cue`, `.iso`...) are never read for it.
+  - **RetroAchievements** (online, when you are signed in with a Web API
+    key): developer, publisher, genre and release date of a game the
+    achievements library recognized, by the file's hash or by your pick in
+    "Find the game…". One `API_GetGame` request per game, kept for a week
+    with the rest of the achievements data (`achievements_cache.json`). It
+    never hashes or searches by name for this.
+
+  A source is not asked when the sources above it already gave every field
+  it could fill.
 
   Games added to the library are looked up on their own; the View menu's
   "Look Up Game Info" asks for every game on the page. A lookup only fills

@@ -742,8 +742,8 @@ TOOLS = (
         "set_cartridge_color",
         "Color a cartridge",
         "The cartridge color the Cartridge view draws for games: a color id from "
-        "get_game's cartridge_colors, or \"#rrggbb\". null goes back to the "
-        "console's color.",
+        "get_game's cartridge_colors, \"#rrggbb\", or \"#rrggbbaa\" for a see-through "
+        "shell (aa, below ff, is its opacity). null goes back to the console's color.",
         {"games": GAMES, "color": {"type": ["string", "null"], "maxLength": 32}},
         ("games", "color"),
         area="cartridge",

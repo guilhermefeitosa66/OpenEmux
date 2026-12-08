@@ -41,7 +41,7 @@ docstring, issue 957).
 | Accent | The desktop's accent (`@accent_bg_color`) | Purple `#7C3AED` (`theme.py:140`) | Purple `#7C3AED` (`FocusTones.Accent`, `Theme.kt:126`) |
 | Custom themes | `.openemux-theme` (`docs/THEME_FORMAT.md`) | Mapped from the same theme (`palette_for`, `theme.py:336`) | Same file format (`OeToken`, `android:java/.../data/theme/ResolvedTheme.kt:6`) |
 
-![The desktop library in the dark and light built-in themes, side by side](img/foundations/theme-dark-light.webp)
+![The desktop library in the built-in dark theme; its light variant is beside it in the HTML lookbook (`make lookbook`), and in `theme-dark-light.light.webp`](img/foundations/theme-dark-light.webp)
 
 ### Adwaita named colors used in `style.css`
 
@@ -196,6 +196,8 @@ comments stripped):
 | padding | 7 | 4 | 9 | 1 | 9 | 6 | 7 | 4 | 2 |
 | margin | 2 | 1 | 2 | | 1 | | | | |
 
+<!-- lookbook:scale spacing Desktop 2 4 5 6 8 10 12 14 -->
+
 Theme density rescales five of them (`_shape_rules`, `ui/theme_css.py:148`): `.rom-card` 8, `.rom-row`
 6×10, sidebar row 6 top and bottom, boxed-list row min-height 50, header bar min-height 47, each times
 compact 0.85 / default 1 / comfortable 1.15 and `density_fine`.
@@ -206,12 +208,16 @@ whole px (`px()`). Spacing comes from `gap` 16 and its derivations in the styles
 10, `focus_mat` 9, and the TV safe area `safe_x` 96 / `safe_y` 54 (the page pads half of `safe_x` on
 each side).
 
+<!-- lookbook:scale spacing "Big Picture (1080p)" 4 5 9 10 16 20 24 32 -->
+
 **Android**, dp values in `padding(...)`, `Arrangement.spacedBy(...)` and `Spacer(Modifier.height/width(...))`
 across `android:java/com/openemux/mobile`:
 
 | dp | 20 | 10 | 12 | 8 | 6 | 14 | 4 | 16 | 28 | 18 | 2 | 24 | 3 | 5 | 22 | 32 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | uses | 233 | 176 | 175 | 170 | 130 | 121 | 109 | 84 | 61 | 38 | 35 | 28 | 18 | 11 | 9 | 8 |
+
+<!-- lookbook:scale spacing Android 2 4 6 8 10 12 14 16 20 24 28 32 -->
 
 > **Gap F-05.** Desktop padding was documented as "mostly 4, 6, 8 and 12 px", but 10 px is as
 > common as 8 (7 uses: `.rom-row`, `.context-menu-item`, `.log-notice`, `.log-view`, `.agent-setup-text`,
@@ -234,6 +240,10 @@ across `android:java/com/openemux/mobile`:
 Desktop counts: 8 px ×11, 999px ×6, 6 px ×4, 10 px ×3, 12 px ×2, 0 ×2, 5, 9, 13 and 9999 px ×1 each.
 Android `RoundedCornerShape` counts (themed and plain together): 14 dp 44, 16 dp 40, 12 dp 42, 10 dp 30,
 18 dp 21, 8 dp 18, 20 dp 17, 6 dp 14, 24 dp 4.
+
+<!-- lookbook:scale radius Desktop 5 6 8 10 12 -->
+<!-- lookbook:scale radius "Big Picture (1080p)" 8 10 12 18 24 -->
+<!-- lookbook:scale radius Android 6 8 10 12 14 16 18 20 24 -->
 
 > **Gap F-06.** The desktop writes a pill radius two ways (`999px` six times, `9999px` once in
 > `button.controller-target.round`). **Recommended:** one value (`999px`, the common one).
@@ -265,6 +275,8 @@ Android `RoundedCornerShape` counts (themed and plain together): 14 dp 44, 16 dp
 `shelf_count` 19, `row_subtitle` 18, `hint_key` 18, `tile_count` 18, `shelf_eyebrow` 16, `rail_label` 15;
 plus nine inline offsets (`title - 6`, `row_subtitle + 2`, `row_subtitle - 4`...). Weights 500, 600, 700.
 
+<!-- lookbook:scale type "Big Picture (1080p)" 15 16 18 20 22 24 26 28 32 36 40 58 -->
+
 **Android** `object Type` (`Theme.kt:154`):
 
 | Style | Family, weight | Size / line | Uses |
@@ -279,6 +291,8 @@ plus nine inline offsets (`title - 6`, `row_subtitle + 2`, `row_subtitle - 4`...
 | `Caption` | Inter Medium, muted | 12 | 52 |
 | `Button` | Inter SemiBold, on-accent | 16 | 16 |
 | `Tag` | Inter Bold, +0.4 | 11 | 18 |
+
+<!-- lookbook:scale type Android 11 12 13 15 16 24 32 -->
 
 `MaterialTheme.typography` is never read.
 
@@ -357,9 +371,10 @@ by design (Android's issue 1146 names the desktop's).
 | | Desktop | Big Picture | Android |
 |---|---|---|---|
 | Control icons | Symbolic (`*-symbolic`) from the icon theme, with 84 bundled fallbacks | Same symbolic icons | 40 stroke paths on a 24-unit grid in `object Icons` (`android:java/.../ui/Components.kt:113`), drawn by `Icon(path, color, size = 20.dp, stroke = 2f)` |
-| Console icons | OpenEmu's art, 64 PNGs (1x and @2x) | Same art as pixel art at whole multiples (`pick_pixel_art`) | `console_<id>.png` in `res/drawable-nodpi` |
+| Console icons | OpenEmu's art, 64 PNGs (1x and @2x) | Same art as pixel art at whole multiples (`pick_pixel_art`), with the soft pixel grid from 2 screen pixels per art pixel (`ConsolePixelArt`, issue 1257; the 16 px rows stay plain) | `console_<id>.png` in `res/drawable-nodpi` |
 | Cartridges | 24 consoles × 13 SVGs (312) | Same | `cart_<console>_<color>.webp` in `res/drawable-nodpi` |
 | Themed | `icon_scale` (16 px × scale), `icon_color` on header, Table header and sidebar icons | not themed | `iconScale` on every icon, `Oe.IconTint` on plain ones |
+| Icon to label | the HIG's 16 px beside body text | Android's proportions × the scale (issue 1259): button icon = label × 18/16, row icon = title × 20/15, round button icon = button × 20/48; gaps label × 8/16 and title × 10/15 ([big-picture.md](big-picture.md#sizes-at-tv-distance), `ICON_RATIO_*` in `theme.py`) | `PrimaryButton`/`SecondaryButton` 18 dp on 16 sp, `ListRow` 20 dp on 15 sp, `RoundIconButton` 20 dp in 48 dp |
 
 - **Bundled symbolic fallbacks**: `src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/`
   (84 SVGs, Adwaita's, with their `LICENSE`), registered as an icon search path by `ui/icons.py`.
@@ -459,7 +474,7 @@ its label from the parent's `semantics`.
 | Sidebar | 260–360 px, 28 % (`DEFAULT_SIDEBAR_WIDTHS`, `window.py:162`); themed: from 200, 40 % | Rail `rail_width` 96 | Rail on short and roomy windows |
 
 ![The desktop on a 360 px wide screen: one pane, the console list behind the back button; the header and the second column are cut (Gap D-19)](img/foundations/narrow-360.webp)
-![Big Picture at "Text size" 150 % on a 1080p window](img/foundations/big-picture-text-150.webp)
+![Big Picture at "Text size" 150 % on a 1600×900 window](img/foundations/big-picture-text-150.webp)
 
 ---
 

@@ -68,12 +68,13 @@ class Row(Gtk.Button):
         self.set_hexpand(True)
         self.set_halign(Gtk.Align.FILL)
 
-        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        # The icon's size and the gaps come from the stylesheet, in
+        # proportion to the title (issue 1259).
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        box.add_css_class("bp-row-content")
         box.set_valign(Gtk.Align.CENTER)
         if icon_name:
-            icon = Gtk.Image.new_from_icon_name(icon_name)
-            icon.set_pixel_size(28)
-            box.append(icon)
+            box.append(Gtk.Image.new_from_icon_name(icon_name))
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         text.set_hexpand(True)
         text.set_valign(Gtk.Align.CENTER)
@@ -128,6 +129,7 @@ class Row(Gtk.Button):
             if kind == ROW_TEXT:
                 pencil = Gtk.Image.new_from_icon_name("document-edit-symbolic")
                 pencil.add_css_class("bp-row-chevron")
+                pencil.add_css_class("bp-row-trailing")
                 box.append(pencil)
             elif kind in (ROW_ACTION, ROW_CHOICE):
                 chevron = Gtk.Label(label="›")
@@ -292,7 +294,6 @@ def make_badge(text=None, texture=None, icon_name=None):
         return picture
     if icon_name:
         image = Gtk.Image.new_from_icon_name(icon_name)
-        image.set_pixel_size(36)
         image.add_css_class("bp-badge")
         image.set_valign(Gtk.Align.CENTER)
         return image
@@ -372,6 +373,22 @@ class HintBar(Gtk.Box):
                 slot.set_visible(False)
 
 
+def button_content(icon_name, label):
+    """A button's icon and label side by side, as on Android (issue 1259).
+
+    ``label`` is the text or a ``Gtk.Label`` the caller keeps. The icon's
+    size and the gap are the stylesheet's (``.bp-button-content``), a
+    fraction of the label's size, so both grow with it.
+    """
+    if isinstance(label, str):
+        label = Gtk.Label(label=label, xalign=0.0)
+    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+    box.add_css_class("bp-button-content")
+    box.append(Gtk.Image.new_from_icon_name(icon_name))
+    box.append(label)
+    return box
+
+
 def icon_button(icon_name, tooltip=None, on_click=None):
     """A round button with one icon: the pane's expand, star and share."""
     widget = Gtk.Button.new_from_icon_name(icon_name)
@@ -387,12 +404,13 @@ class PixelIcon(ConsolePixelArt):
     """A console chip's icon (issue 962): the shared pixel-art renderer.
 
     ``ConsolePixelArt`` (issue 966) draws it crisp, at a whole multiple, with
-    the soft grid from 4x; this only adds the class the stylesheet sizes the
-    chip's slot with (``min-width``/``min-height``).
+    the soft grid, preferring the art that carries it (issue 1257: a chip at
+    1080p is the 16-px art at 2x); this only adds the class the stylesheet
+    sizes the chip's slot with (``min-width``/``min-height``).
     """
 
     def __init__(self, textures):
-        super().__init__(textures)
+        super().__init__(textures, grid=True)
         self.add_css_class("bp-chip-art")
 
 
@@ -500,7 +518,8 @@ class Banner(Gtk.Button):
         self.on_activate = on_activate
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         column.set_valign(Gtk.Align.CENTER)
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        row.add_css_class("bp-banner-content")
         self.icon = Gtk.Image.new_from_icon_name(icon_name)
         row.append(self.icon)
         self.title_label = Gtk.Label(xalign=0.0)
