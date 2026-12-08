@@ -5277,10 +5277,54 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** DS, Master System and Game Gear launches set `system_directory` to that console's
   BIOS folder, as a PlayStation launch does, though none of their files is required. Dolphin's
   launch sets no `system_directory`: it reads `IPL.bin` from `dolphin-emu/Sys/GC/<region>/`, not
-  from the top of the folder, and keeps its `Sys` data there. A Master System launch with a core
+  from the top of the folder, and keeps its `Sys` data there (an imported IPL is copied there
+  instead: RT-1829, RT-1830). A Master System launch with a core
   the file is not for (Genesis Plus GX) sets none either.
 - **Check:** suite files `tests/test_runtime_override_pieces.py` (`TheBiosPieceTests`) and
   `tests/test_bios_catalog.py` (`WhichCoresReadTheBiosFolderTests`).
+
+### RT-1829 — An imported GameCube IPL plays the boot animation
+- **Area:** BIOS
+- **Mode:** MANUAL
+- **Preconditions:** Dolphin installed as the GameCube core; a real GameCube `IPL.bin` dump (NTSC
+  or PAL) and two GameCube games, one of the dump's region (USA or Japan for NTSC, Europe for PAL)
+  and one of another region. No `IPL.bin` under RetroArch's
+  `system/dolphin-emu/Sys/GC/<USA|EUR|JAP>/` (`~/.config/retroarch/system/` unless `retroarch.cfg`
+  sets `system_directory`).
+- **Steps:**
+  1. With no `IPL.bin` imported, start the game of the dump's region; quit it.
+  2. Preferences → BIOS → GameCube: import `IPL.bin`. Start the same game again.
+  3. Quit, then start the game of the other region.
+  4. Delete the imported `IPL.bin` (or replace it with a dump of the other region) and start the
+     first game again.
+- **Expected:** 1: the game starts directly, with no GameCube boot animation, and nothing is written
+  under `dolphin-emu/Sys/GC/`. 2: the GameCube boot animation plays, then the game starts, its saves
+  and settings as before. 3: the game starts directly, as in step 1, with no crash or error. 4: the
+  game starts directly, and the copies from step 2 are gone (with a dump of the other region, the
+  game of that region is now the one that plays the animation).
+- **Check:** after step 2, the app's log has `launch: GameCube IPL (CRC32 …) in …/dolphin-emu/Sys/GC
+  for …` naming the dump's region folders (`JAP, USA` for NTSC, `EUR` for PAL), those folders hold
+  `IPL.bin` and `Sys/GC/.openemux-ipl` lists them, and the launch's
+  `~/.openemux/runtime/coreopts_gc_*.cfg` has `dolphin_skip_gc_bios = "disabled"`; RetroArch's log
+  has `Booting GC IPL: …/Sys/GC/<region>/IPL.bin`. After step 1 the app's log says
+  `no GameCube IPL imported`.
+
+### RT-1830 — The GameCube IPL copies follow the imported dump
+- **Area:** BIOS
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a GameCube game with Dolphin with each known IPL dump imported,
+  with none, with an unknown dump, with an `IPL.bin` already put in a region folder by hand, after
+  replacing and after deleting the dump, twice in a row, and in netplay.
+- **Expected:** Each known dump is copied to the region folders it serves under RetroArch's
+  `system/dolphin-emu/Sys/GC/` (NTSC to `USA` and `JAP`, MPAL to `USA`, PAL to `EUR`), and the
+  launch's core options turn `dolphin_skip_gc_bios` off. With no dump, or an unknown one, nothing is
+  written and no core-options file is added. An `IPL.bin` put there by hand, and Dolphin's other
+  `Sys` files, are never touched. A replaced or deleted dump takes its old copies with it; a second
+  launch writes nothing again. `system_directory` is still not set for Dolphin. No IPL in netplay.
+  A copy that cannot be written leaves the launch as before.
+- **Check:** suite files `tests/test_gc_ipl.py` and `tests/test_runtime_override_pieces.py`
+  (`TheGameCubeIplPieceTests`, `TheRetroArchSystemFolderTests`).
 
 ### RT-1611 — The Master System boot screen plays with an imported `bios.sms`
 - **Area:** BIOS
