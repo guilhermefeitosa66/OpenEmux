@@ -52,6 +52,9 @@ class WallpaperRows:
         self.t = t = prefs.t
         self._syncing = False
         self._transparency_source = 0
+        #: The theme a waiting slider move belongs to: the one on screen when
+        #: the slider moved, even if another is shown by the time it applies.
+        self._transparency_theme = None
         #: (picture path, change time, theme id) -> readable dim, measured
         #: off the main thread once per picture and theme.
         self._readable = {}
@@ -264,7 +267,10 @@ class WallpaperRows:
                 if wallpapers.holds_override(theme_id):
                     dim = wallpapers.store_picture(path, folder, theme_id, base, values)
                 else:
-                    dim = wallpapers.theme_dim(wallpapers.into_theme(self.store, own, path))
+                    # Read the theme again: a save made since Choose… was
+                    # pressed (a Transparency move) must not be lost.
+                    theme = self.store.get(theme_id) or own
+                    dim = wallpapers.theme_dim(wallpapers.into_theme(self.store, theme, path))
             except (theme_images.ThemeImageError, OSError) as exc:
                 logger.info("Wallpaper refused (%s): %s", path, exc)
                 GLib.idle_add(self._chosen, theme_id, None)
@@ -323,6 +329,7 @@ class WallpaperRows:
         # render of the picture, so it is drawn once the slider rests.
         if self._transparency_source:
             GLib.source_remove(self._transparency_source)
+        self._transparency_theme = self.theme_id()
         self._transparency_source = GLib.timeout_add(
             TRANSPARENCY_DELAY_MS, self._apply_transparency
         )
@@ -332,7 +339,8 @@ class WallpaperRows:
 
     def _apply_transparency(self):
         self._transparency_source = 0
-        theme_id = self.theme_id()
+        theme_id = self._transparency_theme or self.theme_id()
+        self._transparency_theme = None
         dim = wallpapers.snap_dim(self.transparency_scale.get_value(), 0)
         if wallpapers.holds_override(theme_id):
             if self.config.wallpaper(theme_id) is None:

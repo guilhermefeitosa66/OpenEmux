@@ -298,8 +298,10 @@ class TheSectionOrderTests(_DetailsCase):
         # the screenshots (issue 1133).
         self.assertIs(children[3], dialog.save_history_group)
         self.assertIs(children[4], dialog.screenshots_group)
+        # Signed out: the line asking for an account (issue 1227).
         self.assertIsNone(dialog.achievements_group)
-        self.assertIs(children[5], dialog.settings_group)
+        self.assertIs(children[5], dialog.achievements_setup)
+        self.assertIs(children[6], dialog.settings_group)
         self.assertIs(children[-1], dialog.collections_group)
 
     def test_the_achievements_come_after_the_save_states(self):
@@ -892,16 +894,16 @@ class TheLookupTests(_DetailsCase):
         # until the game was looked up; the outcome is the group's line.
         # Issue 1217: one sentence per source, in the order of Settings.
         ss = self.said("metadata.source.screenscraper")
-        offline = self.said("metadata.source.libretro")
         cases = [
             (None, "", "metadata.lookup.run"),
             ({"screenscraper": {"status": "found", "by": "checksum"}},
              self.said("metadata.lookup.source.found", source=ss), "metadata.lookup.again"),
             ({"screenscraper": {"status": "found", "by": "name"}},
              self.said("metadata.lookup.source.by_name", source=ss), "metadata.lookup.again"),
+            # The offline database is off in these settings: its old answer
+            # is not shown (review of issue 1217).
             ({"screenscraper": {"status": "not_found"}, "libretro": {"status": "found", "by": "checksum"}},
-             self.said("metadata.lookup.source.not_found", source=ss) + " "
-             + self.said("metadata.lookup.source.found", source=offline), "metadata.lookup.again"),
+             self.said("metadata.lookup.source.not_found", source=ss), "metadata.lookup.again"),
             ({"screenscraper": {"status": "error"}, "other": {"status": "found"}},
              self.said("metadata.lookup.source.error", source=ss), "metadata.lookup.again"),
         ]

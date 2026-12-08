@@ -28,8 +28,8 @@ OpenEmu Team; the console icons are OpenEmu's artwork, redistributed under its
 BSD license. The README states the relationship in full, and that statement is
 the reference:
 [OpenEmux and OpenEmu](../README.md#openemux-and-openemu). The Android app is
-an independent design; everything below the "Design system" heading is about
-the desktop app.
+an independent design, with a page of its own in the
+[lookbook](design/android.md).
 
 **Who it is for.** People who have their own games and want a simple,
 good-looking library on their desktop, with a controller in hand and no config
@@ -93,132 +93,50 @@ first if you think the reasoning should change.
 
 ## Design system
 
-The desktop app follows the
-[GNOME Human Interface Guidelines](https://developer.gnome.org/hig/) and is
-built from libadwaita. The rule that governs everything below: **prefer a stock
-Adwaita widget or style class over custom code or CSS.** Custom styling exists
-only where Adwaita has nothing to offer, and `style.css` says so in its first
-line.
+OpenEmux has one look per surface, and the details of each (every component,
+its states, the tokens, the screenshots and the gaps) live in the
+**lookbook**, [`docs/design/LOOKBOOK.md`](design/LOOKBOOK.md). This section
+keeps only the principles; where the two seem to disagree, the lookbook has the
+detail and this section has the intent, and both are fixed in the same pull
+request.
 
-### Structure
+- **One look per surface.** The desktop follows the
+  [GNOME Human Interface Guidelines](https://developer.gnome.org/hig/) and is
+  built from libadwaita ([desktop.md](design/desktop.md)). Big Picture is the
+  TV-distance, gamepad-first mode of the same app
+  ([big-picture.md](design/big-picture.md), rationale in
+  [BIG_PICTURE.md](BIG_PICTURE.md)). The Android app has its own Compose
+  design, touch and gamepad ([android.md](design/android.md)).
+- **Stock components first.** A stock Adwaita widget or style class before
+  custom code or CSS on the desktop (`style.css` says so in its first line);
+  the app's existing composables on Android; the existing `bigpicture/`
+  widgets in Big Picture. A new component is the last resort, and it enters
+  the lookbook in the same pull request.
+- **Theme roles, not colors.** Colors come from the theme's named roles
+  (Adwaita's named colors on the desktop, the `Oe` palette on Android), so
+  light, dark, the accent color and user themes keep working. The few
+  hard-coded colors are listed with their reason in
+  [foundations.md](design/foundations.md); a new one needs the same kind of
+  reason.
+- **One right way to tell the user something**: a toast when nothing needs an
+  answer, a banner while something is still true or running, an alert dialog
+  when the user has to decide or the action destroys something
+  ([patterns.md](design/patterns.md)).
+- **Every action without a mouse**, by keyboard and by gamepad, with a visible
+  focus; every icon-only control with a tooltip and an accessible label.
+- **Every width.** The desktop window works down to 360 px wide; the Android
+  app on phones, tablets and in landscape.
+- **Every surface the feature reaches.** A desktop feature says what it does in
+  Big Picture and, when the Android app has the same feature, on Android, even
+  if the answer is "not shown there".
+- **Plain words.** Sentence case, short literal names ("Black", not "Onyx"),
+  a real ellipsis "…" on actions that open a dialog, and every string
+  translatable in all eight locales
+  ([foundations.md, "Writing"](design/foundations.md#8-writing)).
 
-The window is one shape, everywhere:
-
-- `Adw.ApplicationWindow` → `Adw.ToastOverlay` → `Adw.NavigationSplitView`,
-  with the console list as the sidebar (260–360 px wide, 28% of the window) and
-  the library as the content (`src/openemux/ui/window.py`,
-  `src/openemux/ui/console_sidebar.py`).
-- Each pane is an `Adw.NavigationPage` holding an `Adw.ToolbarView` with an
-  `Adw.HeaderBar`. Primary actions sit in the header bar; the primary menu
-  holds Settings, Keyboard Shortcuts, Welcome, Report a Bug… and About
-  OpenEmux.
-- Settings live in one `Adw.PreferencesDialog` built from
-  `Adw.PreferencesGroup`s and stock rows: `ActionRow`, `ComboRow`, `SwitchRow`,
-  `SpinRow`, `EntryRow`, `PasswordEntryRow`, `ExpanderRow`
-  (`src/openemux/ui/preferences.py`). A new setting is a row in an existing
-  group before it is a new group, and a new group before it is a new page.
-- Empty states are `Adw.StatusPage`s: an icon, one line saying what is
-  missing, and the action that fixes it (`src/openemux/ui/library_pages.py`).
-  Today they stop short of that: none carries an action button, and a
-  console's empty page shows its playlist path as the description. New empty
-  states follow the rule, and existing ones gain the action when a change
-  touches them.
-- The welcome tour is an `Adw.Carousel` inside an `Adw.Clamp`
-  (`src/openemux/ui/welcome.py`).
-
-Telling the user something has one right widget for each situation:
-
-| Situation | Widget |
-|---|---|
-| Something happened and needs no answer ("Cover saved") | `Adw.Toast` |
-| Something is still true or still running (a scan, a sync, an available update) | `Adw.Banner` (`src/openemux/ui/task_banner.py`) |
-| The user has to decide, or the action destroys something | `Adw.AlertDialog` |
-
-### Color and themes
-
-- **No custom palette.** `style.css` defines no theme colors of its own; it uses
-  Adwaita's named colors (`@accent_bg_color`, `@window_bg_color`,
-  `@card_bg_color`, `@headerbar_bg_color`, `@warning_color`, `@error_bg_color`
-  and so on), with tints made by `alpha()`. That is what keeps the app right in
-  both themes and with every accent color the desktop offers.
-- **The exceptions are few and deliberate:** the favorite gold (`#f6c90e`),
-  and the white glyphs, dark scrims and drop shadows laid over cover art,
-  which have to read on any image rather than on the theme. A new hard-coded color needs the same kind of reason.
-- **Light and dark come from Adwaita.** There is no dark-specific CSS. The
-  user's choice (System, Light, Dark; `ui.theme` in the config) is applied by
-  `src/openemux/ui/theming.py`, the only module that sets the color scheme; the
-  window only listens for the dark flag to keep its theme button's icon right.
-
-### Spacing, shape and type
-
-- **Spacing and padding** come from Adwaita's containers and style classes
-  first. Where `style.css` sets padding, it uses small steps (mostly 4, 6, 8
-  and 12 px); match the rule next to the one you are adding.
-- **Corners** are 5–13 px, with 8 px the most common, and pills use `999px`.
-- **Type** comes from Adwaita's style classes: `title-1`…`title-4`,
-  `heading`, `caption`, `dim-label`, `monospace`. The only custom font sizes
-  are the small ones already present (0.8–0.95em, for badges and key hints).
-  Do not add a new size to get emphasis; use a class.
-- **Reuse the existing custom classes** before adding one. They come in a
-  handful of families, each with its own heading in `style.css`: the ROM cards
-  and list rows (`.rom-card`, `.rom-row`, `.rom-cover`, `.rom-title`, …), the
-  play overlay and badges on cover art, the console list's drag-and-drop
-  markers, the tip bar and its key caps (`.tip-bar`, `.hint-key`), the context
-  menus, and the log panel.
-
-### Iconography
-
-- **Symbolic icons** (`*-symbolic`) from the icon theme for every control.
-  Each name the app uses also has a bundled fallback in
-  `src/openemux/ui/assets/icons/symbolic/`, so it renders on a desktop whose
-  theme lacks it; `tests/test_icon_assets.py` keeps that set complete.
-- **Console icons** are OpenEmu's artwork, in
-  `src/openemux/ui/assets/icons/systems/`, credited in
-  [ATTRIBUTION.md](../src/openemux/ui/assets/icons/ATTRIBUTION.md).
-- **Cartridge frames** are one SVG per console in
-  `src/openemux/ui/assets/images/cartridges/`, each in twelve color variants
-  plus the default.
-- No new non-symbolic icon set, and no icon font.
-
-### Adaptive layout
-
-The window adapts at one breakpoint, in `src/openemux/ui/window.py`:
-
-- **Below 550sp** the split view collapses into one pane with navigation
-  between them, and the per-console settings buttons leave the content header.
-
-The window's minimum size is 360 × 420 px, so every view, dialog and new
-control must work at 360 px wide. Check with `make devbox-res RES=520x900`
-(and narrower) in the [devbox](DEVELOPMENT.md).
-
-### Accessibility
-
-- **Every action is reachable without a mouse**, by keyboard and by gamepad
-  (`src/openemux/ui/navigation.py`). An action with an accelerator is listed in
-  the Keyboard Shortcuts window.
-- **Focus rings** for keyboard and gamepad navigation are drawn only while it
-  is in use: the window carries `.keynav-active` and the custom focus styles
-  hang off that class.
-- **Contrast follows the theme** because colors are Adwaita's named colors (see
-  above); a hard-coded color is also a contrast risk.
-- **Icon-only controls have a tooltip** today, and that is the whole baseline:
-  the app sets no explicit accessible names or descriptions yet. New code gives
-  every icon-only control both a tooltip and an accessible label, and existing
-  controls gain one when a change touches them.
-
-### Writing for the UI
-
-- **Sentence case** for new strings: "Sync covers", "Add to playlist". Older
-  labels in Title Case still exist ("Console Order", "Cores per Console");
-  convert them when a change touches them, not in a sweep of their own.
-- **Short, literal, no jargon.** Say what the user gets, not what RetroArch
-  calls it: "Settings", not an option name from `retroarch.cfg`.
-- **Typography:** a real ellipsis "…" (not three dots) for actions that open a
-  dialog and for work in progress; curly quotes and apostrophes. Some older
-  strings still use "..."; the same convert-when-touched rule applies.
-- **Every string is translatable.** It goes through `tr()` with a key present in
-  all eight locales in `src/openemux/i18n/locales/`, translated for real.
-  English is the source of truth.
+Where today's app breaks one of these rules, the gap is written next to the
+rule in the lookbook and indexed in [gaps.md](design/gaps.md), with the
+recommended fix.
 
 ## Contribution fit
 
@@ -246,5 +164,6 @@ a principle or non-goal above.
 - the commit format and credit rules in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 A change to the design system itself (a new widget pattern, a new custom
-class family, a new breakpoint) updates this document in the same pull
-request, so it keeps describing the app as it is.
+class family, a new breakpoint) updates the
+[lookbook](design/LOOKBOOK.md) in the same pull request, entry and
+screenshot, so it keeps describing the app as it is.

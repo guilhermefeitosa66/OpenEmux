@@ -99,7 +99,8 @@ class IdentityTests(unittest.TestCase):
         announcement = device.announcement(4242)
         self.assertEqual(announcement["port"], 4242)
         self.assertEqual((announcement["v"], announcement["vmin"]), (1, 1))
-        self.assertEqual(device.info(), {"id": device.id, "name": "PC", "pf": "desktop", "v": 1, "vmin": 1})
+        self.assertEqual(device.info(), {"id": device.id, "name": "PC", "pf": "desktop", "v": 1, "vmin": 1,
+                                         "features": ["saves_only", "save_sync"]})
         self.assertEqual(device.sender()["fp"], device.fingerprint)
 
 

@@ -132,6 +132,10 @@ def fetch_fields(rom, settings, quota=None, opener=None, hack=False, ids=None, r
     for source in usable_sources(settings):
         if source.id not in runs:
             runs[source.id] = source.new_run()
+        if getattr(runs[source.id], "closed", False):
+            # Out of quota earlier in this run: not asked, so nothing is
+            # recorded and the game stays a candidate for a later pass.
+            continue
         answer = source.lookup(game, ids or {}, runs[source.id], settings=settings or {}, opener=opener)
         outcome = {"status": answer.status, "at": _now()}
         if answer.by:

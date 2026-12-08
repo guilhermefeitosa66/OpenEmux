@@ -529,14 +529,23 @@ class ThemePicker:
         try:
             name = theme_label(self.t, self.store, source.id)
             copy = self.store.duplicate(source.id, copy_name(self.t, name))
-            # A ready-made theme's wallpaper becomes the copy's own picture
-            # (issue 1235): the copy is the way to edit and share it.
-            wallpaper = self.config.wallpaper(source.id) if wallpapers.holds_override(source.id) else None
-            if wallpaper is not None:
-                copy = wallpapers.copy_into(self.store, copy, *wallpaper)
-        except (OSError, theme_images.ThemeImageError) as exc:
+        except OSError as exc:
             self._failed(exc)
             return None
+        # A ready-made theme's wallpaper becomes the copy's own picture
+        # (issue 1235): the copy is the way to edit and share it.
+        wallpaper = self.config.wallpaper(source.id) if wallpapers.holds_override(source.id) else None
+        if wallpaper is not None:
+            try:
+                copy = wallpapers.copy_into(self.store, copy, *wallpaper)
+            except (OSError, theme_images.ThemeImageError) as exc:
+                # The toast says Duplicate failed: no half-made copy stays.
+                try:
+                    self.store.delete(copy.id)
+                except OSError:
+                    logger.warning("Could not remove the failed copy %s", copy.id)
+                self._failed(exc)
+                return None
         self._select_and_apply(copy.id)
         return copy
 

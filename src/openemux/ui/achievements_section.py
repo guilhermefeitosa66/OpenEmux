@@ -806,3 +806,42 @@ class FindGameDialog(Adw.Dialog):
     def choose(self, game_id):
         self.close()
         self.section.pick(game_id)
+
+
+class AchievementsSetupHint(Adw.PreferencesGroup):
+    """The Achievements section while the library cannot show any (issue 1227).
+
+    Signed out, or signed in without a Web API key: one line saying what is
+    missing, and a button to the place in Settings that fixes it (the key row
+    once signed in, the username before). Nothing is fetched.
+    ``on_settings_closed()`` runs when the Settings it opened closes, so the
+    details can put the real section in once the key is there.
+    """
+
+    def __init__(self, win, on_settings_closed=None):
+        super().__init__(title=win.t("achievements.details.title"))
+        self.win = win
+        self.t = win.t
+        self.on_settings_closed = on_settings_closed
+        self.row = Adw.ActionRow()
+        self.row.set_use_markup(False)
+        self.row.set_title_lines(0)
+        self.button = Gtk.Button(label=self.t("achievements.details.setup.open"))
+        self.button.set_valign(Gtk.Align.CENTER)
+        self.button.connect("clicked", lambda _b: self.open_settings())
+        self.row.add_suffix(self.button)
+        self.add(self.row)
+        self.sync()
+
+    def sync(self):
+        """Say what is missing now: the key, or the account and the key."""
+        signed_in = self.win.achievements.store.is_signed_in()
+        key = "achievements.details.setup.key" if signed_in else "achievements.details.setup.sign_in"
+        self.row.set_title(self.t(key))
+
+    def open_settings(self):
+        """Open Settings at RetroAchievements; returns the dialog (None in Big Picture)."""
+        prefs = self.win._open_preferences(place="achievements")
+        if prefs is not None and self.on_settings_closed is not None:
+            prefs.connect("closed", lambda _d: self.on_settings_closed())
+        return prefs

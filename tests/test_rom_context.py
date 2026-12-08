@@ -219,9 +219,11 @@ class WhichSubmenusAppearTests(unittest.TestCase):
         )
         entries = services.build_submenus(ROM)
         self.assertEqual(entries[0].label, "context.load_state")
-        self.assertEqual(entries[-2].label, "context.add_to_collection")
-        # Share nearby (issue #589) closes the list, right after the collections.
-        self.assertEqual(entries[-1][0], "share.menu.single")
+        self.assertEqual(entries[-3].label, "context.add_to_collection")
+        # Share nearby (issue #589) follows the collections, and sending the
+        # saves alone (issue 1222) closes the list.
+        self.assertEqual(entries[-2][0], "share.menu.single")
+        self.assertEqual(entries[-1][0], "share.menu.saves_single")
 
     def test_play_together_follows_start_fresh_where_it_is_offered(self):
         # Issue 1075: only on the consoles that can be played together;
@@ -243,12 +245,16 @@ class WhichSubmenusAppearTests(unittest.TestCase):
     def test_share_offers_the_game_or_the_selection_it_belongs_to(self):
         other = {**ROM, "path": "/roms/SFC/Other.sfc"}
         window = _Window(selected=[ROM, other])
-        label, callback, icon = RomContextMenuServices(window).build_submenus(ROM)[-1]
+        label, callback, icon = RomContextMenuServices(window).build_submenus(ROM)[-2]
         self.assertEqual((label, icon), ("share.menu.many(count)", "openemux-share-symbolic"))
         callback()
         self.assertEqual(window.calls[-1], ("share_roms", ([ROM, other],), {}))
-        label, callback, _icon = RomContextMenuServices(_Window(selected=[other])).build_submenus(ROM)[-1]
-        self.assertEqual(label, "share.menu.single")
+        label, callback, _icon = RomContextMenuServices(window).build_submenus(ROM)[-1]
+        self.assertEqual(label, "share.menu.saves_many(count)")
+        callback()
+        self.assertEqual(window.calls[-1], ("share_roms", ([ROM, other],), {"saves_only": True}))
+        entries = RomContextMenuServices(_Window(selected=[other])).build_submenus(ROM)
+        self.assertEqual([entries[-2][0], entries[-1][0]], ["share.menu.single", "share.menu.saves_single"])
 
     def test_a_rom_with_no_console_or_path_gets_no_per_rom_submenu(self):
         # Both are keys into config overrides; without them there is nothing
