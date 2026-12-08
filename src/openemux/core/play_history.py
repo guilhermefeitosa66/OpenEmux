@@ -182,6 +182,10 @@ class PlayHistory:
         if self._entries.pop(str(rom_path), None) is not None:
             self.save()
 
+    def paths(self):
+        """Every game with a recorded launch or play time (issue 1209)."""
+        return list(self._entries)
+
     def repath(self, old_path, new_path):
         """Follow a renamed ROM, so its history is not orphaned by the rename."""
         entry = self._entries.pop(str(old_path), None)

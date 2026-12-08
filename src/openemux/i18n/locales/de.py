@@ -1187,6 +1187,8 @@ TRANSLATIONS = {
     "toast.rom.renamed": "Umbenannt in {name}",
     "toast.rom.rename_failed": "Umbenennen fehlgeschlagen: {error}",
     "toast.rom.deleted": "{count} ROM(s) gelöscht — im Papierkorb",
+    "toast.relinked.one": "Ein verschobenes Spiel hat seine Spielzeit und Einstellungen behalten",
+    "toast.relinked": "{count} verschobene Spiele haben ihre Spielzeit und Einstellungen behalten",
     "toast.rom.delete_failed": "{name} konnte nicht gelöscht werden",
     "selection.count": "{count} ausgewählt",
     "selection.clear": "Auswahl aufheben",

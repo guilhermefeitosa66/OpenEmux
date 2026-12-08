@@ -526,13 +526,14 @@ class LoadingAPageTests(WindowCase):
             self.pages.ensure_favorites_loaded()
         render.assert_not_called()
 
-    def test_pruning_a_missing_favorite_re_syncs_the_sidebar_row(self):
-        # Pruning can empty the list, and an empty list has no row (#382).
+    def test_opening_favorites_never_prunes_them(self):
+        # A favorite renamed in the file manager looks deleted until the next
+        # scan finds it again: the prune runs after that scan (issue 1209).
         with mock.patch.object(
-            self.win.playlist_manager, "remove_missing_favorites", return_value=True
-        ), mock.patch.object(self.win.sidebar, "sync_favorites_row") as sync:
+            self.win.playlist_manager, "remove_missing_favorites"
+        ) as prune:
             self.pages.ensure_favorites_loaded()
-        sync.assert_called_once()
+        prune.assert_not_called()
 
     def test_an_all_page_that_does_not_exist_loads_nothing(self):
         self.pages.forget(ALL_CONSOLES_ID)

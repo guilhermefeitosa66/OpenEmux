@@ -59,6 +59,7 @@ from openemux.core.cover_sync import (
     sync_artwork_async,
 )
 from openemux.core.collections import CollectionManager
+from openemux.core.game_data import library_game_data
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.save_history import SaveHistory
 from openemux.core.starting_points import StartingPointStore
@@ -106,6 +107,7 @@ from openemux.ui.open_files import OpenFilesFlow
 from openemux.ui.log_panel import BugReportDialog, LogPanel
 from openemux.ui.library_achievements import LibraryAchievements
 from openemux.ui.library_metadata import LibraryMetadata
+from openemux.ui.library_relink import LibraryRelink
 from openemux.ui.library_pages import LibraryPages, is_mixed_scope
 from openemux.ui.retranslate import RetranslateRegistry
 from openemux.ui.save_history_ui import SaveHistoryActions
@@ -254,6 +256,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.game_details = None
         # RetroAchievements in the library (issue 1026).
         self.achievements = LibraryAchievements(self)
+        # Games moved in the file manager keep their data (issue 1209).
+        self.relink = LibraryRelink(self)
         self.visible_consoles = []
         # The queued "remember this view" idle, so a sweep through the sidebar
         # is one write and not one per row (issue #383).
@@ -4064,39 +4068,35 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         GLib.idle_add(_focus_entry)
 
+    @property
+    def game_data(self):
+        """Every store keyed by ROM path, as the window holds them now (issue 1209).
+
+        Built on each use: a new ROM folder replaces the playlist and
+        collection managers.
+        """
+        return library_game_data(
+            self.playlist_manager,
+            self.play_history,
+            self.config_manager,
+            self.collection_manager,
+            self.metadata,
+            self.achievements,
+            self.save_history,
+            self.patch_bases,
+            self.steam.store,
+            self.starting_points,
+            # A deleted game's starting points go to the trash, like the game.
+            file_trash.move_to_trash,
+        )
+
     def repath_rom_everywhere(self, console, old_path, new_path):
         """Point every store keyed by ROM path at the ROM's new path.
 
         After a ROM rename, and for each game a console-folder rename or
         merge moved (issue 1147).
         """
-        # The ROM patches paired with this ROM keep it as their base, picked
-        # now, since the name they were matched by is changing (issue 1169).
-        paired = [
-            rom["path"] for rom in self.playlist_manager.load_playlist(console)
-            if (rom.get("patch") or {}).get("base") == str(old_path)
-        ]
-        self.patch_bases.follow_base(old_path, new_path, paired)
-        self.playlist_manager.repath_rom(console, old_path, new_path)
-        self.play_history.repath(old_path, new_path)
-        self.config_manager.repath_rom_shader(old_path, new_path)
-        self.config_manager.repath_rom_core(old_path, new_path)
-        self.config_manager.repath_rom_cartridge_color(old_path, new_path)
-        self.collection_manager.repath_rom(old_path, new_path)
-        self.metadata.repath(old_path, new_path)
-        self.config_manager.cheats.repath(old_path, new_path)
-        self.achievements.repath(old_path, new_path)
-        # Its Steam shortcut follows on the next write (issue 1164).
-        self.steam.store.repath(old_path, new_path)
-        # Starting points belong to their game (issue 1215).
-        self.starting_points.repath(old_path, new_path)
-        self.config_manager.vmu_cards.repath(old_path, new_path)
-        self.patch_bases.rename(old_path, new_path)
-        try:
-            # The save history follows the game's saves (issue 1168).
-            self.save_history.move_rom(old_path, new_path, console)
-        except OSError as exc:
-            logger.warning("save history not moved: %s -> %s: %s", old_path, new_path, exc)
+        self.game_data.repath(console, old_path, new_path)
 
     def on_save_history_changed(self, rom):
         """A copy of ``rom``'s save was taken or restored: Game details follows."""
@@ -4160,19 +4160,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 logger.warning("rom delete failed: rom=%s error=%s", rom.get("name"), exc)
                 self._toast(self.t("toast.rom.delete_failed", name=rom["name"]), timeout=6)
                 continue
-            self.playlist_manager.forget_rom(rom["console"], rom["path"])
-            self.play_history.forget(rom["path"])
+            self.game_data.forget(rom["console"], rom["path"])
             self.sidebar.sync_recent_row()
-            self.config_manager.forget_rom_shader(rom["path"])
-            self.config_manager.forget_rom_core(rom["path"])
-            self.config_manager.forget_rom_cartridge_color(rom["path"])
-            self.collection_manager.forget_rom(rom["path"])
-            self.metadata.forget(rom["path"])
-            self.config_manager.cheats.forget(rom["path"])
-            self.achievements.forget(rom["path"])
-            # To the trash, like the game itself (issue 1215).
-            self.starting_points.forget(rom["path"], remove=file_trash.move_to_trash)
-            self.config_manager.vmu_cards.forget(rom["path"])
             deleted += 1
 
         if deleted:
@@ -4228,6 +4217,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         origin_view = self.content_stack.get_visible_child_name()
         self._scan_running = True
         task_id = self.tasks.begin("scan", self.t("status.scan.starting"), total=1)
+        known = self.relink.known_paths()
 
         def _worker():
             summary = {"console": console, "roms": 0}
@@ -4235,6 +4225,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 summary["roms"] = len(
                     self.playlist_manager.scan_and_rebuild_playlist(console)
                 )
+                summary["relink"] = self.relink.plan(known)
             except Exception as exc:
                 # _on_rescan_*_done_ui is what clears _scan_running. A worker
                 # that dies without reaching it leaves the flag set for the
@@ -4268,11 +4259,14 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 self.t("status.scan.progress", current=evt.get("current", 0), total=evt.get("total", 0)),
             )
 
+        known = self.relink.known_paths()
+
         def _worker():
             try:
                 summary = self.playlist_manager.scan_and_rebuild_all_playlists(
                     on_progress=_on_progress, only_changed=only_changed
                 )
+                summary["relink"] = self.relink.plan(known)
             except Exception as exc:
                 logger.exception("rescan crashed")
                 summary = {
@@ -4354,6 +4348,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def _on_rescan_single_done_ui(self, task_id, summary, show_toast, origin_view):
         self._scan_running = False
+        # Before the library is drawn again, so a moved game shows its data.
+        self.relink.apply(summary.get("relink"))
         # Games that just arrived get their metadata looked up (issue 1024).
         GLib.idle_add(self._lookup_new_games)
         # After this handler, so its own toast lands first and the queued run
@@ -4375,6 +4371,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def _on_rescan_all_done_ui(self, task_id, summary, show_toast, origin_view):
         self._scan_running = False
+        self.relink.apply(summary.get("relink"))
         GLib.idle_add(self._lookup_new_games)
         GLib.idle_add(self._run_pending_rescan)
         self.tasks.finish(task_id)

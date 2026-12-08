@@ -1193,6 +1193,8 @@ TRANSLATIONS = {
     "toast.rom.renamed": "{name} என மறுபெயரிடப்பட்டது",
     "toast.rom.rename_failed": "மறுபெயரிட முடியவில்லை: {error}",
     "toast.rom.deleted": "{count} ROM(கள்) நீக்கப்பட்டன — குப்பைத் தொட்டியில்",
+    "toast.relinked.one": "நகர்த்தப்பட்ட ஒரு விளையாட்டு அதன் விளையாடிய நேரத்தையும் அமைப்புகளையும் வைத்துக்கொண்டது",
+    "toast.relinked": "நகர்த்தப்பட்ட {count} விளையாட்டுகள் அவற்றின் விளையாடிய நேரத்தையும் அமைப்புகளையும் வைத்துக்கொண்டன",
     "toast.rom.delete_failed": "{name} ஐ நீக்க முடியவில்லை",
     "selection.count": "{count} தேர்ந்தெடுக்கப்பட்டது",
     "selection.clear": "தேர்வை அழி",

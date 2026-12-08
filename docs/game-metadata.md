@@ -173,4 +173,9 @@ then the file name, then the lookup. **Apply** asks first and writes the whole
 batch at once; the toast that follows has an **Undo** for all of it.
 
 Renaming a game in the app keeps its metadata; deleting it removes it. A file
-moved or renamed outside the app is a new game to the library.
+moved or renamed outside the app keeps it too, when the game has a rating or
+notes (issue 1209): OpenEmux keeps a fingerprint of every game holding
+something of yours -- its size and a SHA-1 of its first and last 64 KB, in
+`~/.openemux/rom_fingerprints.json` -- and after a scan a game whose file is
+gone is matched with the file that took its place. A game with only looked-up
+fields is not followed: the lookup finds them again.

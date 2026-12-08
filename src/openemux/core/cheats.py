@@ -371,6 +371,11 @@ class CheatStore:
                 return
         self.save()
 
+    def paths(self):
+        """Every game with cheats (issue 1209)."""
+        with self._lock:
+            return list(self._entries)
+
     def repath(self, old_path, new_path):
         """Follow a renamed ROM, so its cheats and pick are not orphaned."""
         with self._lock:

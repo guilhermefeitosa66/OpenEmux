@@ -1187,6 +1187,8 @@ TRANSLATIONS = {
     "toast.rom.renamed": "{name} に名前を変更しました",
     "toast.rom.rename_failed": "名前を変更できませんでした: {error}",
     "toast.rom.deleted": "{count} 本の ROM を削除しました — ゴミ箱にあります",
+    "toast.relinked.one": "移動したゲームのプレイ時間と設定を引き継ぎました",
+    "toast.relinked": "移動した {count} 本のゲームのプレイ時間と設定を引き継ぎました",
     "toast.rom.delete_failed": "{name} を削除できませんでした",
     "selection.count": "{count} 件を選択中",
     "selection.clear": "選択を解除",

@@ -2160,8 +2160,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
      times.
   2. Close the app, mount the drive, and start the app again.
 - **Expected:** The favorites on that drive are all back once it is mounted. Visiting the page
-  without the drive never removes them: the page's own cleanup only drops a path whose console
-  folder is present and whose file is not — a deleted ROM, not an unplugged disk (issue #210).
+  without the drive never removes them: visiting it cleans nothing up at all, and the cleanup after
+  each scan only drops a path whose console folder is present and whose file is not — a deleted
+  ROM, not an unplugged disk (issues #210, 1209).
 - **Check:** suite file `tests/test_playlist_manager.py`
   (`UnreachableFavoritesTests`).
 
@@ -2171,11 +2172,14 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** A favorite whose ROM sits in a console folder that is present.
 - **Steps:**
   1. Delete the ROM file from outside the app.
-  2. Open "Favorites".
-- **Expected:** The favorite is dropped from `FAVORITES.list` — the folder proves the storage is
-  mounted, so the file really is gone. The counterpart to RT-044: the cleanup still cleans up.
+  2. Click "Refresh" (or start the app again), then open "Favorites".
+- **Expected:** The favorite is dropped from `FAVORITES.list` once the scan is over — the folder
+  proves the storage is mounted, so the file really is gone. The counterpart to RT-044: the cleanup
+  still cleans up. It runs after the scan, not when "Favorites" opens, so a favorite renamed in the
+  file manager is found again first (RT-2066).
 - **Check:** suite file `tests/test_playlist_manager.py`
-  (`test_a_rom_deleted_from_a_mounted_drive_is_pruned`).
+  (`test_a_rom_deleted_from_a_mounted_drive_is_pruned`) and `tests/test_library_relink.py`
+  (`test_a_deleted_favorite_is_pruned_after_the_scan`).
 
 ### RT-041 — A collection lists its games
 - **Area:** Favorites
@@ -5932,6 +5936,156 @@ up its own setup in a temporary folder; none reads the real home.
 - **Check:** suite file `tests/test_save_backup.py`; the human confirms the game resumes and the
   toast counts match.
 - **Restore:** The throwaway copies taken in Preconditions.
+
+## Moved games
+
+A game renamed or moved in the file manager keeps its play time, favorite, rating, notes,
+collections, cheats and per-game settings: after a scan it is recognized by its contents and
+everything follows it, as after a rename in the app (issue 1209). Only games holding the user's own
+data are fingerprinted, and only a certain match moves anything.
+
+### RT-2060 — A game renamed in the file manager keeps its play time and favorite
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A favorite game with some play time, and one scan since it got them (every
+  start scans).
+- **Steps:**
+  1. Close nothing. In the file manager, rename the game's file (keep the extension).
+  2. Click "Refresh".
+- **Expected:** The game shows under its new name with the same play time, still a favorite, still
+  in its collections, with its rating, notes, cheats, core, shader and cartridge color. The old
+  name is not listed anywhere.
+- **Check:** suite files `tests/test_library_relink.py`
+  (`test_a_renamed_game_keeps_its_play_time_favorite_and_save`), `tests/test_game_data.py`
+  (`test_a_rename_carries_everything`).
+
+### RT-2061 — A game moved into a sub-folder keeps its data
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** As RT-2060.
+- **Steps:**
+  1. In the file manager, make a folder inside the console's folder and move the game into it.
+  2. Click "Refresh".
+- **Expected:** As RT-2060: the game keeps everything at its new place.
+- **Check:** suite file `tests/test_library_relink.py`
+  (`test_a_renamed_game_keeps_its_play_time_favorite_and_save` moves it into `RPG/`).
+
+### RT-2062 — A game copied to another disk and deleted from the first keeps its data
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** As RT-2060, with a second disk inside the ROM folder (or the ROM folder moved
+  to a new disk).
+- **Steps:**
+  1. Copy the game to the other disk, then delete the original.
+  2. Click "Refresh".
+- **Expected:** The copy is recognized by its contents (same size, same first and last 64 KB) and
+  takes the game's data. Holds for a cartridge, a zipped game, a `.chd` and an arcade set alike.
+- **Check:** suite file `tests/test_game_relink.py` (`FindMovesTests`, `TheQuickHashTests`,
+  `PlanRelinkTests`).
+
+### RT-2063 — A game moved into another console's folder appears there with its data
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A Game Boy Color game with play time sitting in the Game Boy folder.
+- **Steps:**
+  1. Move it to the Game Boy Color folder in the file manager.
+  2. Click "Refresh".
+- **Expected:** It shows under Game Boy Color with its play time. Its save states and screenshots,
+  which live in the old console's folders, stay where they are.
+- **Check:** suite files `tests/test_game_relink.py`
+  (`test_a_game_moved_to_another_console_folder_takes_that_console`), `tests/test_rom_actions.py`
+  (`test_a_game_moved_to_another_console_takes_nothing_along`).
+
+### RT-2064 — An unplugged drive loses nothing and moves nothing
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Games with play time on a USB drive, and the same games copied on the
+  internal disk with no data of their own.
+- **Steps:**
+  1. Unplug the drive and start the app.
+  2. Plug it back in and click "Refresh".
+- **Expected:** With the drive out, its games are only unreachable: their data stays on their
+  paths and nothing is moved to the internal copies. Back in, they are as before.
+- **Check:** suite file `tests/test_game_relink.py` (`GoneTests`).
+
+### RT-2065 — A game that now exists twice is left alone
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A favorite game with play time.
+- **Steps:**
+  1. Copy its file to two other folders, then delete the original.
+  2. Click "Refresh".
+- **Expected:** Neither copy takes the data, no toast says a game moved, the log says which paths
+  matched, and the favorite is not pruned. When one of the two is the original file renamed (same
+  disk), that one takes the data.
+- **Check:** suite files `tests/test_game_relink.py` (`test_two_copies_leave_the_game_alone`,
+  `test_of_two_copies_the_one_that_kept_the_inode_is_the_moved_one`),
+  `tests/test_playlist_manager.py` (`test_a_favorite_that_moved_to_two_places_is_not_pruned`).
+
+### RT-2066 — Opening "Favorites" never deletes a favorite renamed outside the app
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A favorite game; the app open.
+- **Steps:**
+  1. Rename the favorite's file in the file manager.
+  2. Open "Favorites" (the game is not listed yet), then click "Refresh".
+- **Expected:** After the refresh the game is listed in "Favorites" under its new name.
+- **Check:** suite files `tests/test_library_pages.py` (`test_opening_favorites_never_prunes_them`),
+  `tests/test_library_relink.py` (`test_a_renamed_game_keeps_its_play_time_favorite_and_save`).
+
+### RT-2067 — After an outside rename the save, states and screenshots take the new name
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a battery save beside it, a save state and a screenshot.
+- **Steps:**
+  1. Rename the game's file (not the save) in the file manager.
+  2. Click "Refresh", then start the game.
+- **Expected:** The game starts with its save. The `.srm` beside it, its states and screenshots now
+  carry the new name. A save already present under the new name is never overwritten, and a save
+  another game in the folder still answers to stays where it is.
+- **Check:** suite file `tests/test_rom_actions.py` (`AGameRenamedInTheFileManagerTests`).
+
+### RT-2068 — A disc game is recognized by its tracks, not its sheet
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A `.cue` + `.bin` game (or an `.m3u` multi-disc game) with play time.
+- **Steps:**
+  1. Rename the sheet and its tracks in the file manager, fixing the names inside the sheet.
+  2. Click "Refresh".
+- **Expected:** The game keeps its play time: the first track's bytes did not change.
+- **Check:** suite file `tests/test_game_relink.py` (`WhatIdentifiesAFileTests`,
+  `test_a_sheet_is_read_whatever_its_size_but_only_when_a_sheet_is_gone`).
+
+### RT-2069 — Only games with the user's data are fingerprinted, and a scan where nothing moved reads nothing
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Start the app on a library where only some games were played, starred, rated or collected.
+  2. Read `~/.openemux/rom_fingerprints.json`.
+- **Expected:** It lists only those games. A game with only looked-up details is not in it. When
+  nothing moved, a scan opens no ROM file and shows no toast.
+- **Check:** suite files `tests/test_game_data.py`
+  (`test_looked_up_fields_alone_do_not_make_a_game_worth_following`), `tests/test_game_relink.py`
+  (`test_known_games_on_disk_are_fingerprinted_and_kept`,
+  `test_nothing_gone_or_nothing_new_reads_nothing`), `tests/test_library_relink.py`
+  (`test_nothing_moved_says_nothing`).
+
+### RT-2070 — A toast says the moved games kept their data
+- **Area:** Moved games
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox created (`make devbox-up`), its synthetic library seeded, the app
+  started once and closed again (`make devbox-app`, then `./devbox/devbox.sh app stop`).
+- **Steps:**
+  1. Star a game: start the app, select the first SNES game, press `Ctrl+D`, close the app.
+  2. Rename that game's file under `$DEVBOX_HOME/games/roms/SFC/` (add " (USA)" before the
+     extension).
+  3. Start the app again and wait for the start-up scan; capture
+     (`make devbox-shot OUT=$SCRATCH/RT-2070.png WIN=1`).
+- **Expected:** A toast reads "A moved game kept its play time and settings", and the game shows
+  under its new name with its star.
+- **Check:** the screenshot shows the toast and the starred game under its new name.
+- **Restore:** rename the file back, start the app again (the same toast appears), unstar the game.
 
 ## Data safety
 
