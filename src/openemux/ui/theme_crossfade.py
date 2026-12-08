@@ -8,6 +8,14 @@ theme's background picture is still being drawn (up to :data:`MAX_WAIT_MS`),
 so the fade lands on the picture rather than on its plain color with the
 picture popping in after.
 
+The overlay paints the window's background color behind its child
+(``.theme-fade-host`` in ``style.css``). It changes nothing on screen, but
+it puts that color into the captured still: the built-in themes leave the
+library area and the header bar see-through, showing the window's own
+background, which is drawn under the overlay and so is not captured. A
+still with holes there let the new theme show through on the first frame
+instead of fading (issue 1234).
+
 Dialogs (Settings, where the theme cards are) sit above the window's
 content and change at once; the library fades behind them. With the
 desktop's animations off, or a window that is not on screen, the theme just
@@ -44,6 +52,7 @@ class ThemeCrossfade:
 
     def __init__(self, overlay, background_ready=lambda: True):
         self.overlay = overlay
+        overlay.add_css_class("theme-fade-host")
         #: Whether the new theme's background is drawn (the live scene).
         self.background_ready = background_ready
         self.still = None

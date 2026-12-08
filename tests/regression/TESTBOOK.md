@@ -22484,6 +22484,25 @@ import replaced. Save states are not part of it. The runner has no Android devic
   was on screen, and the last theme picked stays.
 - **Check:** human only (`tests/test_theme_crossfade.py` holds the logic).
 - **Restore:** animations back on; pick the theme that was in use.
+### RT-2240 — Leaving the built-in Light or Dark theme fades the whole window at once
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** built-in "Dark" in use, the desktop's animations on, a console with games
+  selected.
+- **Steps:**
+  1. Click the header's light/dark button, watching the library area between the cards and the
+     header bar.
+  2. Click it again.
+  3. "Settings" ▸ "System" ▸ "Interface": click "Rosé Pine Dawn", watching the library behind the
+     dialog; then click "Dark" again.
+- **Expected:** 1–3: the whole window (sidebar, cards, the gaps between them and the header bar)
+  goes from the old colors to the new ones together in about a quarter of a second. No part takes
+  the new background on the first frame, and the old theme's text never sits on the new background
+  (issue 1234).
+- **Check:** human only (`tests/test_theme_crossfade.py`
+  `test_the_still_is_opaque_under_the_built_in_themes` checks that the captured still has no
+  see-through pixels under Light, Dark and System).
+- **Restore:** pick the theme that was in use.
 ### RT-1278 — Big Picture's console list follows the theme
 - **Area:** Custom themes, Big Picture
 - **Mode:** MANUAL
