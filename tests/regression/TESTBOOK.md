@@ -26227,3 +26227,20 @@ downloads ROMs or patches.
   whose ROM is missing, shows no achievements.
 - **Check:** suite files `tests/test_cheevos_hash.py` (`RomPatchHashTests`),
   `tests/test_achievements_sync.py` (`RomPatchHashingTests`).
+
+### RT-1948 — A base ROM with a copier header is patched without it
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a made-up SNES ROM of 1024 bytes, the same ROM with 512 bytes put in front
+  (`Game.smc`, 1536 bytes), and a BPS and an IPS patch made for the 1024-byte ROM, all in the SNES
+  folder (the 1024-byte ROM removed after making the patches).
+- **Steps:**
+  1. Rescan; open the BPS patch's details, "File" page.
+  2. Do the same for the IPS patch; rename a copy of it to `Hack (Headered).ips` and open that.
+  3. Launch the BPS patch with Snes9x.
+- **Expected:** 1: the BPS patch is paired with `Game.smc`, and "Status" says "Plays Game", then
+  "The base ROM has a 512-byte copier header; OpenEmux removes it when patching". 2: the IPS patch
+  says the same; `Hack (Headered).ips` says only "Plays Game". 3: the game starts patched; the
+  launch hands RetroArch a patched copy without the header and no `--bps` flag.
+- **Check:** suite files `tests/test_rom_patches.py` (`CopierHeaderTests`),
+  `tests/test_game_details.py` (`test_the_patch_status_names_what_it_needs`).

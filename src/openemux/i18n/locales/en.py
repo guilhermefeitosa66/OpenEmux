@@ -2038,5 +2038,6 @@ TRANSLATIONS = {
     "patch.status.missing": "Base ROM missing",
     "patch.status.missing_crc": "Base ROM missing: it needs a ROM of {size} with CRC32 {crc}",
     "patch.status.wrong_base": "Not the ROM this patch was made for: it needs a ROM of {size} with CRC32 {crc}",
+    "patch.status.header": "The base ROM has a 512-byte copier header; OpenEmux removes it when patching",
     "share.excluded.rom_patch": "Can't be sent yet: patched games aren't shared",
 }

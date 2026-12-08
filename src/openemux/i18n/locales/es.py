@@ -2032,5 +2032,6 @@ TRANSLATIONS = {
     "patch.status.missing": "Falta la ROM base",
     "patch.status.missing_crc": "Falta la ROM base: necesita una ROM de {size} con CRC32 {crc}",
     "patch.status.wrong_base": "No es la ROM para la que se hizo este parche: necesita una ROM de {size} con CRC32 {crc}",
+    "patch.status.header": "La ROM base tiene una cabecera de copiadora de 512 bytes; OpenEmux la quita al aplicar el parche",
     "share.excluded.rom_patch": "Aún no se puede enviar: los juegos parcheados no se comparten",
 }

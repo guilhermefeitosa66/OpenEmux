@@ -1067,6 +1067,13 @@ class TheRomPatchTests(_DetailsCase):
         wrong = self.dialog(tab="file", rom=self.patch_rom("Other.bps", made_for, base=self.rom["path"]))
         self.assertEqual(wrong.patch_status_row.get_subtitle(),
                          self.said("patch.status.wrong_base", crc=crc, size=_size_text(10)))
+        # A base ROM with a copier header: the status says it is removed.
+        headered = Path(self.rom["path"]).with_name("Headered.smc")
+        headered.write_bytes(bytes(512) + b"G" * 1024)
+        stripped = self.dialog(tab="file", rom=self.patch_rom(base=str(headered)))
+        self.assertEqual(stripped.patch_status_row.get_subtitle(),
+                         self.said("patch.status.ready", name="Headered")
+                         + "\n" + self.said("patch.status.header"))
         # A ROM has no such group.
         self.assertFalse(hasattr(self.dialog(tab="file"), "base_row"))
 

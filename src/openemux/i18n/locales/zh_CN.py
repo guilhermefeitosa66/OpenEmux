@@ -2032,5 +2032,6 @@ TRANSLATIONS = {
     "patch.status.missing": "缺少基础 ROM",
     "patch.status.missing_crc": "缺少基础 ROM：需要大小为 {size}、CRC32 为 {crc} 的 ROM",
     "patch.status.wrong_base": "不是此补丁对应的 ROM：需要大小为 {size}、CRC32 为 {crc} 的 ROM",
+    "patch.status.header": "基础 ROM 带有 512 字节的拷贝机文件头；OpenEmux 在打补丁时会将其去除",
     "share.excluded.rom_patch": "暂时无法发送：已打补丁的游戏不会被共享",
 }

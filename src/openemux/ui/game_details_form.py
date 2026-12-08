@@ -273,6 +273,8 @@ class GameDetailsForm:
         extensions = get_supported_extensions(self.rom["console"])
         if base and rom_patches.fits_base(self.path, base, extensions):
             text = self.t("patch.status.ready", name=info.get("base_name") or Path(base).stem)
+            if rom_patches.strips_header(self.path, base, extensions):
+                text = f"{text}\n{self.t('patch.status.header')}"
         else:
             # Missing, or picked by hand and not the ROM a .bps/.ups names.
             requirement = rom_patches.source_requirement(self.path)

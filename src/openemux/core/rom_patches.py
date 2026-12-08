@@ -13,6 +13,17 @@ no GTK:
   then the name;
 * the launch plan: which file RetroArch is handed and with which flags.
 
+**Copier headers.** Some SNES dumps start with a 512-byte header that old
+copier devices added (the file's size is then 512 over a multiple of 1 KiB).
+Patches are made for the dump without it, so a header puts every change at
+the wrong offset. OpenEmux removes it: a ``.bps``/``.ups`` that names the ROM
+without its header matches it, and an ``.ips`` is applied to the ROM without
+its header unless the patch's name says ``headered``. RetroArch does nothing
+about headers when it patches, so such a game always gets a patched copy
+written here, without the header -- SNES cores play a ROM either way, and a
+``.bps``/``.ups`` checks its result against the headerless ROM it promises.
+:func:`strips_header` says when that happens.
+
 **Saves.** A patched game must not share saves with its base ROM. RetroArch
 names the battery save, the save states and the screenshots after the content
 file it is handed, so a patched game is launched through a file named after
@@ -29,6 +40,7 @@ are each one constant or one function here: :data:`BLOCK_SAME_NAME_PATCH`,
 import json
 import logging
 import os
+import re
 import shutil
 import zipfile
 import zlib
@@ -76,6 +88,13 @@ UNPATCHABLE_BASE_EXTENSIONS = frozenset(
 #: Where the launch copies and links go, under the runtime folder. Emptied at
 #: the start of each patched launch and when a game ends.
 LAUNCH_DIR_NAME = "patched"
+
+#: A copier header's size, and the extensions of the ROMs that may have one.
+HEADER_SIZE = 512
+HEADER_EXTENSIONS = frozenset({".smc", ".sfc", ".swc", ".fig"})
+
+#: An ``.ips`` named like this was made for the ROM with its header.
+_HEADERED_NAME = re.compile(r"(?<![a-z])headered")
 
 #: Errors a launch can end with: translation keys, run through ``tr()`` by the
 #: UI like every other launch failure.
@@ -188,6 +207,56 @@ def source_requirement(path):
         logger.debug("patch header unreadable: path=%s error=%s", path, exc)
         return None
     return SourceRequirement(size, format(int.from_bytes(footer[0:4], "little"), "08X"))
+
+
+# ----- copier headers --------------------------------------------------------
+
+
+def has_copier_header(size, suffix):
+    """Whether a ROM of ``size`` bytes and extension ``suffix`` starts with a
+    copier header (see the module's docstring)."""
+    return str(suffix).lower() in HEADER_EXTENSIONS and size % 1024 == HEADER_SIZE
+
+
+def _strips(data, suffix, patch, fmt, patch_name):
+    """Whether the patch goes on ``data`` without its copier header."""
+    if not has_copier_header(len(data), suffix):
+        return False
+    if fmt in CHECKSUM_FORMATS:
+        try:
+            _check_footer(patch)
+            source_size, _pos = _varint(patch, 4)
+        except PatchError:
+            return False
+        source_crc = int.from_bytes(patch[-12:-8], "little")
+        return len(data) - HEADER_SIZE == source_size and _crc(data[HEADER_SIZE:]) == source_crc
+    if fmt == "ips":
+        return not _HEADERED_NAME.search(_fold(patch_name))
+    return False
+
+
+def prepare_source(data, suffix, patch, fmt, patch_name=""):
+    """``(bytes, stripped)``: the base ROM's bytes the patch goes on, without
+    the copier header when the patch was made for the ROM without it."""
+    if _strips(data, suffix, patch, fmt, patch_name):
+        return data[HEADER_SIZE:], True
+    return data, False
+
+
+def strips_header(patch_path, base_path, extensions=()):
+    """Whether launching the patch removes the base ROM's copier header."""
+    fmt = patch_format(patch_path)
+    base = Path(base_path)
+    if fmt not in APPLIED_FORMATS:
+        return False
+    try:
+        if not archives.is_archive(base) and not has_copier_header(base.stat().st_size, base.suffix):
+            return False
+        data, suffix = read_base_bytes(base, extensions)
+        patch = Path(patch_path).read_bytes()
+    except (OSError, PatchError):
+        return False
+    return prepare_source(data, suffix, patch, fmt, Path(patch_path).name)[1]
 
 
 # ----- applying --------------------------------------------------------------
@@ -347,12 +416,13 @@ def patched_bytes(patch_path, base_path, extensions=()):
     fmt = patch_format(patch_path)
     if fmt not in APPLIED_FORMATS:
         raise PatchError(ERROR_NEEDS_SOFT_PATCH)
-    data, _suffix = read_base_bytes(base_path, extensions)
+    data, suffix = read_base_bytes(base_path, extensions)
     try:
         patch = Path(patch_path).read_bytes()
     except OSError as exc:
         raise PatchError(ERROR_PATCH_UNREADABLE, str(exc)) from exc
-    return apply_patch(data, patch, fmt)
+    source, _stripped = prepare_source(data, suffix, patch, fmt, Path(patch_path).name)
+    return apply_patch(source, patch, fmt)
 
 
 # ----- pairing with a base ROM -----------------------------------------------
@@ -397,14 +467,38 @@ def _rom_identity(rom, extensions):
     return hasher.rom_identity(rom["path"], extensions)
 
 
+def _matches_without_header(requirement, rom, extensions):
+    """Whether ``rom`` is the ROM a ``.bps``/``.ups`` asks for once its copier
+    header is removed."""
+    path = Path(rom["path"])
+    if not archives.is_archive(path) and (
+        path.suffix.lower() not in HEADER_EXTENSIONS
+        or rom.get("size") != requirement.size + HEADER_SIZE
+    ):
+        return False
+    try:
+        data, suffix = read_base_bytes(path, extensions)
+    except PatchError:
+        return False
+    return (
+        has_copier_header(len(data), suffix)
+        and len(data) - HEADER_SIZE == requirement.size
+        and format(_crc(data[HEADER_SIZE:]), "08X") == requirement.crc32
+    )
+
+
 def match_by_checksum(requirement, roms, extensions):
     """The ROM whose size and CRC32 a ``.bps``/``.ups`` asks for, or None.
-    Only ROMs of the right size are hashed (a zip's size is its entry's)."""
+    Only ROMs of the right size are hashed (a zip's size is its entry's).
+    A ROM that matches only without its copier header comes second."""
     for rom in roms:
         if not archives.is_archive(rom["path"]) and rom.get("size") != requirement.size:
             continue
         identity = _rom_identity(rom, extensions)
         if identity.size == requirement.size and identity.crc32 == requirement.crc32:
+            return rom
+    for rom in roms:
+        if _matches_without_header(requirement, rom, extensions):
             return rom
     return None
 
@@ -624,7 +718,8 @@ def plan_launch(patch_path, base_path, core_path, runtime_dir, extensions=()):
     """How to start a patched game. Raises :class:`PatchError`.
 
     A core that reads the game from memory gets a link named after the patch
-    and the patch's flag: RetroArch patches as it loads. Any other core gets a
+    and the patch's flag: RetroArch patches as it loads. Any other core, and a
+    base ROM whose copier header must go (:func:`strips_header`), gets a
     patched copy under that name, written here (not ``.xdelta``, not a disc).
     """
     patch = Path(patch_path)
@@ -638,7 +733,7 @@ def plan_launch(patch_path, base_path, core_path, runtime_dir, extensions=()):
     clear_launch_dir(runtime_dir)
     folder.mkdir(parents=True, exist_ok=True)
     stem = save_stem(patch)
-    if core_loads_from_memory(core_path):
+    if core_loads_from_memory(core_path) and not strips_header(patch, base, extensions):
         content = folder / f"{stem}{base.suffix}"
         try:
             _link_or_copy(base, content)
@@ -649,9 +744,11 @@ def plan_launch(patch_path, base_path, core_path, runtime_dir, extensions=()):
         raise PatchError(ERROR_NEEDS_SOFT_PATCH)
     source, suffix = read_base_bytes(base, extensions)
     try:
-        data = apply_patch(source, patch.read_bytes(), fmt)
+        patch_data = patch.read_bytes()
     except OSError as exc:
         raise PatchError(ERROR_PATCH_UNREADABLE, str(exc)) from exc
+    source, _stripped = prepare_source(source, suffix, patch_data, fmt, patch.name)
+    data = apply_patch(source, patch_data, fmt)
     content = folder / f"{stem}{suffix}"
     try:
         atomic_write_bytes(content, data)

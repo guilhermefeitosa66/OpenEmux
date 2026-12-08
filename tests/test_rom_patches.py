@@ -553,5 +553,120 @@ class LaunchTests(unittest.TestCase):
         self.assertFalse((folder / "a.sfc").exists())
 
 
+# A made-up SNES ROM, and the same dump with a copier header in front.
+GAME = bytes(range(256)) * 4
+HEADERED = bytes(512) + GAME
+
+
+class CopierHeaderTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.base = self.tmp / "Game.smc"
+        self.base.write_bytes(HEADERED)
+        self.target = b"Z" + GAME[1:]
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _patch(self, name, data):
+        path = self.tmp / name
+        path.write_bytes(data)
+        return path
+
+    def test_what_has_a_copier_header(self):
+        self.assertTrue(rom_patches.has_copier_header(1536, ".SMC"))
+        self.assertTrue(rom_patches.has_copier_header(512, ".fig"))
+        self.assertFalse(rom_patches.has_copier_header(1024, ".sfc"))
+        self.assertFalse(rom_patches.has_copier_header(1536, ".gba"))
+
+    def test_a_bps_or_ups_for_the_rom_without_its_header(self):
+        for name, data in (
+            ("Hack.bps", bps(GAME, self.target, [("tr", b"Z"), ("sr", len(GAME) - 1)])),
+            ("Hack.ups", ups(GAME, self.target)),
+        ):
+            with self.subTest(name):
+                hack = self._patch(name, data)
+                self.assertTrue(rom_patches.fits_base(hack, self.base))
+                self.assertTrue(rom_patches.strips_header(hack, self.base))
+                self.assertEqual(rom_patches.patched_bytes(hack, self.base), self.target)
+
+    def test_a_bps_for_the_headered_rom_keeps_the_header(self):
+        target = HEADERED[:-1] + b"Z"
+        hack = self._patch("Hack.bps", bps(HEADERED, target, [("sr", len(HEADERED) - 1), ("tr", b"Z")]))
+        self.assertFalse(rom_patches.strips_header(hack, self.base))
+        self.assertEqual(rom_patches.patched_bytes(hack, self.base), target)
+
+    def test_a_broken_or_foreign_bps_strips_nothing(self):
+        other = bps(b"x" * 1024, b"y" * 1024, [("tr", b"y" * 1024)])
+        for data in (b"BPS1", other, other[:-1] + b"\0", b"BPS1" + b"\xff" * 20):
+            with self.subTest(data=data[:8]):
+                self.assertEqual(
+                    rom_patches.prepare_source(HEADERED, ".smc", data, "bps"), (HEADERED, False)
+                )
+
+    def test_an_ips_goes_on_the_rom_without_its_header_unless_named_headered(self):
+        records = ips([(0, b"Z")])
+        source, stripped = rom_patches.prepare_source(HEADERED, ".smc", records, "ips", "Hack.ips")
+        self.assertEqual((source, stripped), (GAME, True))
+        hack = self._patch("Hack (Unheadered).ips", records)
+        self.assertEqual(rom_patches.patched_bytes(hack, self.base), self.target)
+        kept = self._patch("Hack (Headered).ips", records)
+        self.assertFalse(rom_patches.strips_header(kept, self.base))
+        self.assertEqual(rom_patches.patched_bytes(kept, self.base), b"Z" + HEADERED[1:])
+        # A ROM with no header is left as it is.
+        self.assertEqual(rom_patches.prepare_source(GAME, ".smc", records, "ips"), (GAME, False))
+
+    def test_xdelta_and_unreadable_files_strip_nothing(self):
+        self.assertEqual(rom_patches.prepare_source(HEADERED, ".smc", b"", "xdelta"), (HEADERED, False))
+        self.assertFalse(rom_patches.strips_header(self._patch("Hack.xdelta", b"x"), self.base))
+        hack = self._patch("Hack.ips", ips([(0, b"Z")]))
+        self.assertFalse(rom_patches.strips_header(hack, self.tmp / "Gone.smc"))
+        self.assertFalse(rom_patches.strips_header(self.tmp / "Gone.ips", self.base))
+        plain = self.tmp / "Plain.sfc"
+        plain.write_bytes(GAME)
+        self.assertFalse(rom_patches.strips_header(hack, plain))
+        broken = self.tmp / "Broken.zip"
+        broken.write_bytes(b"not a zip")
+        self.assertFalse(rom_patches.strips_header(hack, broken, (".smc",)))
+
+    def test_matching_without_the_header(self):
+        requirement = rom_patches.SourceRequirement(len(GAME), format(zlib.crc32(GAME), "08X"))
+        exact = self.tmp / "Exact.sfc"
+        exact.write_bytes(GAME)
+        not_snes = self.tmp / "Game.gba"
+        not_snes.write_bytes(HEADERED)
+        archive = self.tmp / "Zipped.zip"
+        with zipfile.ZipFile(archive, "w") as handle:
+            handle.writestr("Game.smc", HEADERED)
+        broken = self.tmp / "Broken.zip"
+        broken.write_bytes(b"not a zip")
+        wrong = self.tmp / "Wrong.smc"
+        wrong.write_bytes(bytes(512) + b"w" * 1024)
+        ext = (".smc",)
+        find = rom_patches.match_by_checksum
+        self.assertEqual(find(requirement, [rom(self.base), rom(exact)], ext)["path"], str(exact),
+                         "a ROM that matches as it is comes first")
+        self.assertEqual(find(requirement, [rom(not_snes), rom(wrong), rom(self.base)], ext)["path"],
+                         str(self.base))
+        self.assertEqual(find(requirement, [rom(broken), rom(archive)], ext)["path"], str(archive))
+        self.assertIsNone(find(requirement, [rom(not_snes), rom(wrong), rom(broken)], ext))
+
+    def test_a_memory_core_gets_a_copy_without_the_header(self):
+        core = self.tmp / "snes9x_libretro.so"
+        core.write_bytes(b"")
+        core.with_suffix(".info").write_text('needs_fullpath = "false"\n', encoding="utf-8")
+        runtime = self.tmp / "runtime"
+        hack = self._patch("Hack.ips", ips([(0, b"Z")]))
+        plan = rom_patches.plan_launch(hack, self.base, core, runtime)
+        self.assertEqual(plan.args, [], "RetroArch would patch the header too")
+        self.assertEqual(plan.content.name, "Hack.ips.smc")
+        self.assertEqual(plan.content.read_bytes(), self.target)
+        self.assertEqual(self.base.read_bytes(), HEADERED, "the ROM itself is never changed")
+        kept = self._patch("Hack (Headered).ips", ips([(0, b"Z")]))
+        plan = rom_patches.plan_launch(kept, self.base, core, runtime)
+        self.assertEqual(plan.args, ["--ips", str(kept)])
+
+
 if __name__ == "__main__":
     unittest.main()

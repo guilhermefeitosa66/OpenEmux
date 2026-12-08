@@ -2032,5 +2032,6 @@ TRANSLATIONS = {
     "patch.status.missing": "元のROMがありません",
     "patch.status.missing_crc": "元のROMがありません: {size}、CRC32 {crc} のROMが必要です",
     "patch.status.wrong_base": "このパッチ用のROMではありません: {size}、CRC32 {crc} のROMが必要です",
+    "patch.status.header": "ベースROMに512バイトのコピー機ヘッダーがあります。OpenEmuxはパッチ適用時にこれを取り除きます",
     "share.excluded.rom_patch": "まだ送信できません: パッチを当てたゲームは共有されません",
 }

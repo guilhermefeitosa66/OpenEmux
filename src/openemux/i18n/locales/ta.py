@@ -2038,5 +2038,6 @@ TRANSLATIONS = {
     "patch.status.missing": "அடிப்படை ROM இல்லை",
     "patch.status.missing_crc": "அடிப்படை ROM இல்லை: {size} அளவும் CRC32 {crc} உம் கொண்ட ROM தேவை",
     "patch.status.wrong_base": "இந்த பேட்ச் உருவாக்கப்பட்ட ROM இது அல்ல: {size} அளவும் CRC32 {crc} உம் கொண்ட ROM தேவை",
+    "patch.status.header": "அடிப்படை ROM-இல் 512-பைட் நகலெடுப்பான் தலைப்பு உள்ளது; பேட்ச் செய்யும்போது OpenEmux அதை நீக்குகிறது",
     "share.excluded.rom_patch": "இன்னும் அனுப்ப முடியாது: பேட்ச் செய்யப்பட்ட விளையாட்டுகள் பகிரப்படுவதில்லை",
 }
