@@ -15,7 +15,7 @@ from gi.repository import Gtk
 
 from openemux.core.big_picture_shelf import full_name
 from openemux.core.systems import SYSTEMS
-from openemux.ui.bigpicture.widgets import BigPage, body, caps, page_heading
+from openemux.ui.bigpicture.widgets import BigPage, body, button_content, caps, page_heading
 from openemux.ui.console_icons import ConsolePixelArt, console_texture, console_texture_1x
 
 MODE_FILES = "files"
@@ -25,10 +25,8 @@ MODE_FOLDER = "folder"
 def _big_button(label, icon_name, css):
     button = Gtk.Button()
     button.add_css_class(css)
-    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+    box = button_content(icon_name, Gtk.Label(label=label))
     box.set_halign(Gtk.Align.CENTER)
-    box.append(Gtk.Image.new_from_icon_name(icon_name))
-    box.append(Gtk.Label(label=label))
     button.set_child(box)
     return button
 
@@ -37,8 +35,9 @@ class FormatRow(Gtk.Box):
     """A console and the extensions it takes: not focusable, information only."""
 
     def __init__(self, system):
-        super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=18)
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL)
         self.add_css_class("bp-row")
+        self.add_css_class("bp-row-content")
         self.add_css_class("bp-list-row")
         texture = console_texture(system["id"])
         if texture is not None:
@@ -48,6 +47,8 @@ class FormatRow(Gtk.Box):
             icon.set_size_request(40, 40)
         else:
             icon = Gtk.Image.new_from_icon_name("input-gaming-symbolic")
+            # As big as the pixel art of the rows around it (Gap BP-02).
+            icon.set_pixel_size(40)
         icon.set_valign(Gtk.Align.CENTER)
         self.append(icon)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)

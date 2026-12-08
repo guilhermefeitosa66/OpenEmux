@@ -22,8 +22,10 @@ if HAVE_DISPLAY:
 
 #: ScreenScraper the only game info source on (issue 1217), as before there
 #: were sources; the offline database has tests of its own.
-SS_ONLY = [{"id": "screenscraper", "enabled": True}, {"id": "libretro", "enabled": False}]
-NO_SOURCE = [{"id": "screenscraper", "enabled": False}, {"id": "libretro", "enabled": False}]
+SS_ONLY = [{"id": "screenscraper", "enabled": True}, {"id": "libretro", "enabled": False},
+           {"id": "retroachievements", "enabled": False}]
+NO_SOURCE = [{"id": "screenscraper", "enabled": False}, {"id": "libretro", "enabled": False},
+             {"id": "retroachievements", "enabled": False}]
 ON = {"providers": [{"id": "screenscraper", "enabled": True}], "metadata_sources": SS_ONLY,
       "screenscraper_devid": "dev", "screenscraper_devpassword": "pw"}
 
@@ -531,6 +533,19 @@ class LookupTests(_MetadataCase):
         ):
             self.assertFalse(self.meta.lookup_scope())
         self.assertIn(self.said("metadata.lookup.no_account"), self.toasts)
+
+    def test_signed_out_of_retroachievements_opens_the_accounts(self):
+        # Issue 1217: RetroAchievements the only source on, nobody signed in.
+        ra_only = [{"id": "retroachievements", "enabled": True}, {"id": "screenscraper", "enabled": False},
+                   {"id": "libretro", "enabled": False}]
+        shown = []
+        with self.settings({"metadata_sources": ra_only}), \
+                mock.patch.object(self.win, "add_toast", shown.append):
+            self.assertFalse(self.meta.lookup_scope())
+        self.assertEqual([toast.get_title() for toast in shown], [self.said("metadata.lookup.signed_out")])
+        with mock.patch.object(self.win, "_open_preferences") as open_prefs:
+            shown[0].emit("button-clicked")
+        open_prefs.assert_called_once_with(place="achievements")
 
     def test_the_page_is_looked_up_in_the_banner(self):
         self.table()

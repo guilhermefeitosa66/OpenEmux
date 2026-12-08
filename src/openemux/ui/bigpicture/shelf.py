@@ -17,7 +17,7 @@ from gi.repository import Gtk, Pango
 
 from openemux.core.big_picture_shelf import css_class, short_name
 from openemux.ui.bigpicture.banners import TaskBanners
-from openemux.ui.bigpicture.widgets import BigPage, PixelIcon, page_heading
+from openemux.ui.bigpicture.widgets import BigPage, PixelIcon, button_content, page_heading
 from openemux.ui.console_icons import console_texture, console_texture_1x, scope_icon_name
 from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, collection_slug
 
@@ -94,19 +94,13 @@ class ShelfPage(BigPage):
         self.search_button = Gtk.Button()
         self.search_button.add_css_class("bp-search")
         self.search_button.set_valign(Gtk.Align.CENTER)
-        search_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
-        search_box.append(Gtk.Image.new_from_icon_name("system-search-symbolic"))
-        search_box.append(Gtk.Label(label=t("big_picture.shelf.search"), xalign=0.0))
-        self.search_button.set_child(search_box)
+        self.search_button.set_child(button_content("system-search-symbolic", t("big_picture.shelf.search")))
         self.search_button.connect("clicked", lambda _b: self.shell.open_search())
         header.append(self.search_button)
         self.import_button = Gtk.Button()
         self.import_button.add_css_class("bp-accent-button")
         self.import_button.set_valign(Gtk.Align.CENTER)
-        import_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        import_box.append(Gtk.Image.new_from_icon_name("folder-download-symbolic"))
-        import_box.append(Gtk.Label(label=t("big_picture.shelf.import")))
-        self.import_button.set_child(import_box)
+        self.import_button.set_child(button_content("folder-download-symbolic", t("big_picture.shelf.import")))
         self.import_button.connect("clicked", lambda _b: self.shell.open_import())
         header.append(self.import_button)
 

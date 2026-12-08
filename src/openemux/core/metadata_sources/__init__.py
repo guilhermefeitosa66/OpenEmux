@@ -3,12 +3,15 @@
 A metadata source answers one question: what does it know about this game?
 The lookup (``core/metadata_lookup.py``) asks every source the user has on,
 in the order of Settings ▸ Library ▸ Game info, and the first source with a
-value fills each empty field. Two sources so far:
+value fills each empty field. Three sources so far:
 
 * ``screenscraper`` -- online, by ScreenScraper's id, checksum or name
   (:mod:`openemux.core.metadata_sources.screenscraper`);
 * ``libretro`` -- offline, libretro-database's facts by CRC32, shipped with
-  the app (:mod:`openemux.core.metadata_sources.libretro`).
+  the app (:mod:`openemux.core.metadata_sources.libretro`);
+* ``retroachievements`` -- online for a signed-in user, the game the
+  achievements library already matched
+  (:mod:`openemux.core.metadata_sources.retroachievements`).
 
 A source is any object with:
 
@@ -29,19 +32,24 @@ from collections import namedtuple
 
 SOURCE_SCREENSCRAPER = "screenscraper"
 SOURCE_LIBRETRO = "libretro"
-SOURCE_IDS = (SOURCE_SCREENSCRAPER, SOURCE_LIBRETRO)
+SOURCE_RETROACHIEVEMENTS = "retroachievements"
+SOURCE_IDS = (SOURCE_SCREENSCRAPER, SOURCE_LIBRETRO, SOURCE_RETROACHIEVEMENTS)
 
 #: A new config's list: ScreenScraper first, as before there were sources,
-#: then the offline database for what it left empty.
+#: then the offline database for what it left empty, then RetroAchievements
+#: (asked only while signed in, and only for what the others left empty).
+#: An older list gets the sources it lacks appended, in this order.
 DEFAULT_METADATA_SOURCES = (
     {"id": SOURCE_SCREENSCRAPER, "enabled": True},
     {"id": SOURCE_LIBRETRO, "enabled": True},
+    {"id": SOURCE_RETROACHIEVEMENTS, "enabled": True},
 )
 
 #: Why a source cannot run.
 UNAVAILABLE_OFF = "off"
 UNAVAILABLE_NO_ACCOUNT = "no_account"
 UNAVAILABLE_NO_DATA = "no_data"
+UNAVAILABLE_SIGNED_OUT = "signed_out"
 
 #: What a lookup asks about: the console, the game's name and its file.
 GameQuery = namedtuple("GameQuery", "console name path")
@@ -100,6 +108,10 @@ def get_source(source_id):
             from openemux.core.metadata_sources.libretro import LibretroSource
 
             _instances[source_id] = LibretroSource()
+        elif source_id == SOURCE_RETROACHIEVEMENTS:
+            from openemux.core.metadata_sources.retroachievements import RetroAchievementsSource
+
+            _instances[source_id] = RetroAchievementsSource()
         else:
             raise KeyError(source_id)
     return _instances[source_id]
