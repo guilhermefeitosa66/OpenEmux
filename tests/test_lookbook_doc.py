@@ -7,6 +7,7 @@ lossless WebP, the gap index matches the gaps written on the pages, and the
 contributor documents keep pointing at it.
 """
 
+import json
 import re
 import unittest
 from pathlib import Path
@@ -132,7 +133,7 @@ class WebpBitstreamTests(unittest.TestCase):
 
 class LookbookImagesTests(unittest.TestCase):
     def test_images_are_lossless_webp(self):
-        images = sorted((DESIGN / "img").rglob("*.*"))
+        images = sorted(p for p in (DESIGN / "img").rglob("*.*") if p.name != "gallery.json")
         self.assertTrue(images)
         for image in images:
             with self.subTest(image=image.relative_to(DESIGN).as_posix()):
@@ -140,14 +141,30 @@ class LookbookImagesTests(unittest.TestCase):
                 self.assertEqual(_webp_bitstream(image.read_bytes()), b"VP8L")
 
     def test_every_image_is_used(self):
+        """Each image is on a page, or a variant (``x.light.webp``) of one that is."""
         used = set()
         for page in _pages():
             for target in _relative_targets(_text(page)):
                 if target.startswith("img/"):
                     used.add(target)
         for image in sorted((DESIGN / "img").rglob("*.webp")):
-            with self.subTest(image=image.name):
-                self.assertIn(image.relative_to(DESIGN).as_posix(), used)
+            name = image.relative_to(DESIGN).as_posix()
+            stem = name[: -len(".webp")]
+            linked = any(stem == u[: -len(".webp")] or stem.startswith(u[: -len(".webp")] + ".")
+                         for u in used if u.endswith(".webp"))
+            with self.subTest(image=name):
+                self.assertTrue(linked, f"{name} is on no page")
+
+    def test_gallery_manifest_lists_every_image(self):
+        """``img/gallery.json`` says what made each image (issue 1246)."""
+        manifest = json.loads((DESIGN / "img" / "gallery.json").read_text(encoding="utf-8"))["images"]
+        on_disk = {p.relative_to(DESIGN / "img").as_posix() for p in (DESIGN / "img").rglob("*.webp")}
+        self.assertEqual(set(manifest), on_disk)
+        for name, info in manifest.items():
+            with self.subTest(image=name):
+                self.assertIn(info["generator"], ("gallery", "compose", "capture"))
+                if info["generator"] == "capture":
+                    self.assertTrue(info.get("reason"), "a hand capture says why no gallery makes it")
 
 
 class GapIndexTests(unittest.TestCase):
