@@ -31,9 +31,12 @@ file is the Android app's `console_gbc.png`, byte for byte, and the recolour is
 derivative of OpenEmu's artwork and stay under the terms below.
 
 One icon is OpenEmux's own drawing: `dreamcast__dreamcast_library.png` and its
-`@2x` (issue 1141). OpenEmu has no Dreamcast icon: its `dc_library.png` is the
-same file as its arcade placeholder, so it was not imported. These two are
-drawn in the same style by `tools/draw_dreamcast_icon.py` and fall under the
+`@2x` (issues 1141 and 1194). OpenEmu has no Dreamcast icon: its
+`dc_library.png` is the same file as its arcade placeholder, so it was not
+imported. These two are drawn in the same style by `tools/draw_console_icons.py`,
+a port of `pkg/android/openemux/tools/gen-console-dc-arcade.py` in
+`openemux-android`: the `@2x` file is the Android app's `console_dc.png` pixel
+for pixel, and the 16 px file is the same drawing reduced. They fall under the
 project's MIT terms, not the ones below.
 
 ### License

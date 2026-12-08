@@ -4718,11 +4718,13 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** none.
 - **Steps:**
   1. Look at the console list in the sidebar, and at "Settings" → "Cores".
-- **Expected:** "DC - Sega Dreamcast" is listed with a Dreamcast icon (an off-white console with an
-  orange swirl on its lid), its games go in the ROM folder `DC/`, and its core is Flycast, which the
-  first boot downloads with the other playable cores. Its games are `.chd`, `.gdi`, `.cdi`, `.cue`
-  and `.m3u`. OpenEmu has no Dreamcast icon of its own (its `dc_library.png` is its arcade
-  placeholder), so the icon is OpenEmux's drawing (issue 1141).
+- **Expected:** "DC - Sega Dreamcast" is listed with a Dreamcast icon (the console seen from
+  above: an off-white body, a round lid with an orange swirl, four dark ports along the front), its
+  games go in the ROM folder `DC/`, and its core is Flycast, which the first boot downloads with the
+  other playable cores. Its games are `.chd`, `.gdi`, `.cdi`, `.cue` and `.m3u`. OpenEmu has no
+  Dreamcast icon of its own (its `dc_library.png` is its arcade placeholder), so the icon is
+  OpenEmux's drawing (issue 1141), the same art as the Android app's Dreamcast icon (issue 1194):
+  `tools/draw_console_icons.py` redraws both files exactly as committed.
 - **Check:**
   ```bash
   PYTHONPATH=src .venv/bin/python -c "
@@ -4734,6 +4736,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   assert get_runtime_core_candidates('DC')[0] in curated_core_filenames()
   assert CONSOLE_ICON_FILES['DC'] == 'dreamcast__dreamcast_library@2x.png'
   print('RT-1604 OK')"
+  .venv/bin/python -c 'import PIL' && .venv/bin/python -m unittest tests.test_draw_console_icons
   ```
 
 ### RT-1605 — A .gdi game is one entry; its tracks are neither games nor saves
