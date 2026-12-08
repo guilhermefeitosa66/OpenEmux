@@ -10,8 +10,12 @@ does not exist or never asks for one it needs.
 import unittest
 from unittest import mock
 
+from pathlib import Path
+
 from openemux.core.bios_catalog import (
     CONSOLE_BIOS_REQUIREMENTS,
+    bios_files_dir,
+    bios_system_subdir,
     core_reads_bios_folder,
     consoles_with_bios_entries,
     get_console_bios_requirements,
@@ -42,9 +46,9 @@ class LookupTests(unittest.TestCase):
 
     def test_an_unknown_console_is_answered_the_same_way(self):
         self.assertEqual(
-            get_console_bios_requirements("DREAMCAST"), {"required": [], "optional": []}
+            get_console_bios_requirements("JAGUAR"), {"required": [], "optional": []}
         )
-        self.assertFalse(has_any_bios_requirement("DREAMCAST"))
+        self.assertFalse(has_any_bios_requirement("JAGUAR"))
 
     def test_lookups_go_through_the_system_resolver(self):
         # "NES" is FC; a caller handing over the familiar name must not get an
@@ -279,6 +283,30 @@ class WhichCoresReadTheBiosFolderTests(unittest.TestCase):
 
     def test_a_file_the_core_reads_from_its_own_subfolder_does_not(self):
         self.assertFalse(core_reads_bios_folder("GC", "dolphin_libretro.so"))
+
+
+class SystemSubdirTests(unittest.TestCase):
+    """Issue 1141: Flycast reads its BIOS from <system>/dc/."""
+
+    def test_the_dreamcast_names_flycasts_subfolder(self):
+        self.assertEqual(bios_system_subdir("DC"), "dc")
+        self.assertEqual(bios_system_subdir("dreamcast"), "dc")
+
+    def test_other_consoles_and_unknown_ones_have_none(self):
+        self.assertEqual(bios_system_subdir("PS"), "")
+        self.assertEqual(bios_system_subdir("JAGUAR"), "")
+
+    def test_the_files_go_in_the_subfolder_only_where_there_is_one(self):
+        base = Path("/roms/DC/bios")
+        self.assertEqual(bios_files_dir(base, "DC"), base / "dc")
+        self.assertEqual(bios_files_dir(Path("/roms/PS/bios"), "PS"), Path("/roms/PS/bios"))
+
+    def test_the_dreamcast_bios_is_optional_and_flycasts(self):
+        self.assertEqual(get_required_for_core("DC", "flycast_libretro.so"), [])
+        self.assertEqual(
+            get_optional_for_core("DC", "flycast_libretro.so"),
+            [{"file": "dc_boot.bin", "cores": ["flycast_libretro.so"]}],
+        )
 
 
 if __name__ == "__main__":

@@ -127,8 +127,9 @@ DEFAULT_NOTIFICATION_OVERRIDES = {
 #: Consoles whose save states are too large, or whose cores too heavy, for
 #: rewind to stay smooth: RetroArch snapshots the whole state every frame to
 #: rewind, which on these costs frames and memory. Rewind is left as the
-#: user's retroarch.cfg has it there (off unless they turned it on).
-REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "SATURN", "GC", "PSP", "NDS"})
+#: user's retroarch.cfg has it there (off unless they turned it on). Flycast
+#: (DC) cannot rewind at all, so turning it on there would only cost memory.
+REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "SATURN", "DC", "GC", "PSP", "NDS"})
 
 
 def x11_display_available(env=None):

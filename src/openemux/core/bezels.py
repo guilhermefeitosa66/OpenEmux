@@ -41,7 +41,7 @@ BEZEL_MODES = (NONE, SIMPLE, CUSTOM)
 #: cover part of the game or leave a gap, so they are not offered one.
 BEZEL_CONSOLES = frozenset({
     "A2600", "A5200", "A7800", "CV", "FDS", "FC", "INTV", "N64", "GC", "O2",
-    "SG1000", "S32X", "MCD", "MD", "SMS", "SATURN", "PS", "SFC", "PCE", "PCECD",
+    "SG1000", "S32X", "MCD", "MD", "SMS", "SATURN", "DC", "PS", "SFC", "PCE", "PCECD",
 })
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"

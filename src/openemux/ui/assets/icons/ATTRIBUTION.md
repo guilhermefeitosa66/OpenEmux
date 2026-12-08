@@ -30,6 +30,12 @@ file is the Android app's `console_gbc.png`, byte for byte, and the recolour is
 16 px file is the same recolour applied to the 16 px Game Boy icon. They are a
 derivative of OpenEmu's artwork and stay under the terms below.
 
+One icon is OpenEmux's own drawing: `dreamcast__dreamcast_library.png` and its
+`@2x` (issue 1141). OpenEmu has no Dreamcast icon: its `dc_library.png` is the
+same file as its arcade placeholder, so it was not imported. These two are
+drawn in the same style by `tools/draw_dreamcast_icon.py` and fall under the
+project's MIT terms, not the ones below.
+
 ### License
 
 The OpenEmu repository ships no separate license file; every source file in it

@@ -81,6 +81,12 @@ EXCLUDED = {
     ".rvz": "typed as a Wii disc too: registering it would claim Dolphin's Wii games",
     ".cso": "typed as a generic compressed ISO, which PS2 tools use as well",
     ".ciso": "a compressed-ISO format shared with PSP and PS2 tools",
+    ".gdi": (
+        "a Dreamcast sheet whose tracks are separate files: opening it alone would "
+        "import the sheet without them, until an import brings a sheet's tracks along"
+    ),
+    ".cdi": "typed as any DiscJuggler CD image, not only Dreamcast games",
+    ".m3u": "typed as a music playlist: registering it would claim every one on the system",
 }
 
 

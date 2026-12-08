@@ -1843,7 +1843,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   from openemux.core.systems import SYSTEMS
   framed = set(cr.consoles_with_frames())
   missing = {s['id'] for s in SYSTEMS} - framed
-  assert missing == {'FDS', 'GC', 'MCD', 'SATURN', 'PS', 'PSP', 'PCECD'}, missing
+  assert missing == {'FDS', 'GC', 'MCD', 'SATURN', 'DC', 'PS', 'PSP', 'PCECD'}, missing
   for c in framed:
       assert len(cr.frame_colors_for(c)) == 13, c
       for color in cr.frame_colors_for(c):
@@ -4338,7 +4338,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   from openemux.core.input_actions import get_actions_for_console, normalize_bindings, to_retroarch_overrides
   for console in ("N64", "PS", "GC"):
       assert "r_up" in get_actions_for_console(console), console
-  for console in ("PSP", "SATURN", "SFC", "MD"):
+  for console in ("PSP", "SATURN", "DC", "SFC", "MD"):
       assert "r_up" not in get_actions_for_console(console), console
   assert normalize_bindings({}, "keyboard", "N64")["r_up"] == ""
   overrides = to_retroarch_overrides({"r_up": "8"}, "keyboard", "N64")
@@ -4710,6 +4710,123 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   turns present. No new Flatpak permission was needed.
 - **Check:** human only (needs the Flatpak build on a desktop session).
 
+## Dreamcast
+
+### RT-1604 — The Dreamcast is a console, with its icon, its folder and Flycast
+- **Area:** Dreamcast
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Look at the console list in the sidebar, and at "Settings" → "Cores".
+- **Expected:** "DC - Sega Dreamcast" is listed with a Dreamcast icon (an off-white console with an
+  orange swirl on its lid), its games go in the ROM folder `DC/`, and its core is Flycast, which the
+  first boot downloads with the other playable cores. Its games are `.chd`, `.gdi`, `.cdi`, `.cue`
+  and `.m3u`. OpenEmu has no Dreamcast icon of its own (its `dc_library.png` is its arcade
+  placeholder), so the icon is OpenEmux's drawing (issue 1141).
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core.systems import get_system, curated_core_filenames, get_runtime_core_candidates
+  from openemux.ui.console_icons import CONSOLE_ICON_FILES
+  dc = get_system('dreamcast')
+  assert dc['id'] == 'DC' and dc['display_name'] == 'Sega Dreamcast', dc
+  assert dc['extensions'] == ['.chd', '.gdi', '.cdi', '.cue', '.m3u'], dc['extensions']
+  assert get_runtime_core_candidates('DC')[0] in curated_core_filenames()
+  assert CONSOLE_ICON_FILES['DC'] == 'dreamcast__dreamcast_library@2x.png'
+  print('RT-1604 OK')"
+  ```
+
+### RT-1605 — A .gdi game is one entry; its tracks are neither games nor saves
+- **Area:** Dreamcast
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a throwaway Dreamcast `.gdi` game with its `.bin` and `.raw` tracks in `DC/`.
+- **Steps:**
+  1. Rescan the library and look at the Dreamcast.
+  2. "Settings" → "System" → "Export saves", then open the archive.
+  3. Rename the game from its right-click menu, then launch it.
+- **Expected:** The library shows one entry, the `.gdi`; no track is listed. The archive holds no
+  track file. After the rename the tracks keep their names, so the renamed sheet still finds them
+  and the game starts (issue 1141).
+- **Check:** suite files `tests/test_save_backup.py` (`DreamcastTests`), `tests/test_rom_actions.py`
+  (`test_a_disc_sheets_tracks_stay_put`), `tests/test_systems.py` (`DreamcastTests`). The launch
+  after the rename is for the human.
+
+### RT-1606 — A Dreamcast game starts without a BIOS, and uses an imported one
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** a Dreamcast game the user owns; no file in the Dreamcast BIOS folder.
+- **Steps:**
+  1. Launch the game.
+  2. "Settings" → "BIOS": import the user's own `dc_boot.bin` for "DC - Sega Dreamcast".
+  3. Launch the game again.
+- **Expected:** Step 1 boots straight into the game with Flycast's built-in BIOS, with no BIOS
+  dialog. The BIOS page lists `dc_boot.bin` as optional; after step 2 it reads present, the file is
+  in the Dreamcast BIOS folder's `dc/` subfolder, and step 3 shows the Dreamcast boot animation
+  before the game.
+- **Check:** human only; the logic is in suite files `tests/test_bios_importer.py`
+  (`TheDreamcastSubfolderTests`), `tests/test_bios_manager.py` (`SubfolderTests`) and
+  `tests/test_retroarch_launcher.py`
+  (`test_the_dreamcast_always_gets_its_bios_folder_as_the_system_directory`).
+
+### RT-1607 — The Dreamcast pad: four buttons, two triggers and the stick
+- **Area:** Dreamcast
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. "Settings" → "Input", "Console" on "DC - Sega Dreamcast", "Device" on "Keyboard".
+- **Expected:** "Game Controls" lists the D-pad, A, B, X, Y, L2 and R2 (the two analog triggers),
+  Start and Select (kept for the hotkeys), and the four "Analog stick" directions; no L1, R1 or
+  right stick. There is no drawing of the controller: the Android app, where the drawings come
+  from, has no Dreamcast skin.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core.input_actions import get_actions_for_console
+  from openemux.core.controller_layouts import layout_for
+  actions = get_actions_for_console('DC')
+  for a in ('a', 'b', 'x', 'y', 'l2', 'r2', 'start', 'l_up', 'l_left'):
+      assert a in actions, a
+  for a in ('l1', 'r1', 'r_up'):
+      assert a not in actions, a
+  assert layout_for('DC') is None
+  print('RT-1607 OK')"
+  ```
+
+### RT-1608 — The Dreamcast memory cards are in "Export saves" and come back
+- **Area:** Dreamcast
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a Dreamcast game that has saved to its memory card once.
+- **Steps:**
+  1. "Settings" → "System" → "Export saves", then open the archive.
+  2. Delete `DC/bios/dc/vmu_save_A1.bin` from a throwaway library and import the archive.
+- **Expected:** The four shared memory cards (`vmu_save_A1.bin` …) and `dc_nvmem.bin` (the
+  console's clock and settings) are in the archive under `saves/DC/bios/dc/`; the BIOS is not.
+  The import puts the card back where it was, and the game finds its save (issue 1141).
+- **Check:** suite file `tests/test_save_backup.py` (`DreamcastTests`). The game session is for the
+  human.
+
+### RT-1609 — Threaded rendering is a Dreamcast core option, on by default
+- **Area:** Dreamcast
+- **Mode:** AUTO-PROBE
+- **Preconditions:** Flycast installed, and the Dreamcast on its default core.
+- **Steps:**
+  1. "Settings" → "Cores": find "Threaded rendering" for "DC — Sega Dreamcast" under "Core options".
+  2. Set it to "Off (more reliable save states)", launch a Dreamcast game and open RetroArch's
+     "Quick Menu" → "Core Options".
+- **Expected:** The row reads "On (faster)" on a fresh config. After step 2 Flycast's "Threaded
+  Rendering" reads "disabled" (issue 1141: on by default for speed, off for whoever wants save
+  states RetroAchievements calls reliable).
+- **Check:** the game session is for the human; suite file `tests/test_core_options.py`
+  (`DreamcastThreadedRenderingTests`), plus:
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core import core_options
+  [o] = core_options.options_for_core('flycast_libretro.so', 'DC')
+  assert (o.key, o.default) == ('reicast_threaded_rendering', 'enabled'), (o.key, o.default)
+  assert core_options.sanitize('flycast_libretro.so', {o.key: 'disabled'}, 'DC') == {o.key: 'disabled'}
+  print('RT-1609 OK')"
+  ```
+- **Restore:** set it back to "On (faster)".
 ### RT-1602 — A core with only optional BIOS files is pointed at the console's BIOS folder
 - **Area:** BIOS
 - **Mode:** AUTO-SUITE

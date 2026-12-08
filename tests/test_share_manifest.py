@@ -356,6 +356,15 @@ class BiosTests(ManifestTestCase):
         [(name, path)] = manifest_module.bios_files(self.lib.roms, "PS")
         self.assertEqual((name, path.name), ("scph5501.bin", "scph5501.bin"))
 
+    def test_the_dreamcast_bios_is_read_from_flycasts_subfolder(self):
+        # Issue 1141: Flycast reads <system>/dc/dc_boot.bin.
+        self.lib.file("roms/DC/bios/dc/dc_boot.bin", b"bios")
+        self.lib.file("roms/DC/bios/dc/vmu_save_A1.bin", b"card")
+        self.assertEqual(
+            [(name, path.parent.name) for name, path in manifest_module.bios_files(self.lib.roms, "DC")],
+            [("dc_boot.bin", "dc")],
+        )
+
     def test_no_bios_folder_is_no_bios(self):
         self.assertEqual(manifest_module.bios_files(self.lib.roms, "PS"), [])
 

@@ -474,7 +474,7 @@ the Android app has such skins: the desktop app neither sends nor takes one.
 | `NGP` | NeoGeo Pocket | `SG1000` | SG-1000 |
 | `N64` | Nintendo 64 | `S32X` | Sega 32X |
 | `NDS` | Nintendo DS | `O2` | Odyssey² |
-| `GC` | Nintendo GameCube | | |
+| `GC` | Nintendo GameCube | `DC` | Sega Dreamcast |
 
 A receiver that does not support a console answers its items
 `skip` / `unsupported_console`.

@@ -209,6 +209,20 @@ SYSTEMS = [
         "icon_name": "applications-games-symbolic",
     },
     {
+        "id": "DC",
+        "display_name": "Sega Dreamcast",
+        "aliases": ["dreamcast"],
+        # A .gdi or .cue game is a sheet plus track files; only the sheet is
+        # the game (see "track_extensions").
+        "extensions": [".chd", ".gdi", ".cdi", ".cue", ".m3u"],
+        # The track files a .gdi or .cue names. They are part of the game but
+        # never a library entry of their own, and never a save.
+        "track_extensions": [".bin", ".raw"],
+        "thumbnail_system": "Sega - Dreamcast",
+        "runtime_core_candidates": ["flycast_libretro.so"],
+        "icon_name": "applications-games-symbolic",
+    },
+    {
         "id": "PS",
         "display_name": "Sony PlayStation",
         "aliases": [],
@@ -324,6 +338,7 @@ FOLDER_ALIASES = {
     "MD": ("md", "genesis", "megadrive", "segagenesis", "segamegadrive"),
     "SMS": ("sms", "mastersystem", "segamastersystem"),
     "SATURN": ("saturn", "segasaturn"),
+    "DC": ("dc", "dreamcast", "segadreamcast"),
     "PS": ("ps", "ps1", "psx", "psone", "playstation", "sonyplaystation"),
     "PSP": ("psp", "playstationportable", "sonyplaystationportable"),
     "SFC": ("sfc", "snes", "supernintendo", "supernes", "superfamicom", "nintendosnes", "snessfc"),
@@ -368,12 +383,24 @@ def get_supported_extensions(value):
     return [ext.lower() for ext in system.get("extensions", [])]
 
 
+def get_track_extensions(value):
+    """The extensions of a console's disc track files, which a sheet names.
+
+    A Dreamcast ``.gdi`` names ``.bin`` and ``.raw`` tracks that are not games
+    on their own: they belong to the game but are neither listed nor saves.
+    """
+    system = get_system(value)
+    if not system:
+        return []
+    return [ext.lower() for ext in system.get("track_extensions", [])]
+
+
 def get_runtime_core_candidates(value):
     """Core filenames to try for ``value``, with the extension this platform uses.
 
     ``SYSTEMS`` above spells every candidate ``.so``. That stays the canonical
     form and the extension is corrected here, because this is the only reader of
-    those 31 lists -- rewriting them per platform would be the same information
+    those lists -- rewriting them per platform would be the same information
     stored twice, and one of the copies would drift (issue #118).
     """
     system = get_system(value)
@@ -386,7 +413,7 @@ def curated_core_filenames():
     """Every core some console names, once each, with this platform's extension.
 
     This is the set that makes every console playable, and so the set the first
-    boot waits for: 35 cores out of the ~240 the buildbot lists. The rest only
+    boot waits for: 36 cores out of the ~240 the buildbot lists. The rest only
     populate the core pickers, and they arrive after the window opens (issue
     #442).
     """
