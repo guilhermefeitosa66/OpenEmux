@@ -4827,7 +4827,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   print('RT-1609 OK')"
   ```
 - **Restore:** set it back to "On (faster)".
-### RT-1602 — A core with only optional BIOS files is pointed at the console's BIOS folder
+### RT-1610 — A core with only optional BIOS files is pointed at the console's BIOS folder
 - **Area:** BIOS
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none.
@@ -4842,7 +4842,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite files `tests/test_runtime_override_pieces.py` (`TheBiosPieceTests`) and
   `tests/test_bios_catalog.py` (`WhichCoresReadTheBiosFolderTests`).
 
-### RT-1603 — The Master System boot screen plays with an imported `bios.sms`
+### RT-1611 — The Master System boot screen plays with an imported `bios.sms`
 - **Area:** BIOS
 - **Mode:** MANUAL
 - **Preconditions:** A real Master System BIOS dump named `bios.sms` and a Master System game;
