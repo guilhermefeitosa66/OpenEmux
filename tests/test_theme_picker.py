@@ -310,10 +310,30 @@ class DuplicateRenameDeleteTests(_PickerCase):
         self.config.set_wallpaper_dim("nord", 25)
         picker = self.picker()
         self.select(picker, "nord")
+        before = [theme.id for theme in self.store.list()]
         with mock.patch.object(wallpapers, "copy_into",
                                side_effect=theme_images.ThemeImageError("bad")), \
                 self.assertLogs("openemux.ui.theme_picker", level="WARNING"):
             self.assertIsNone(picker.duplicate())
+        self.assertEqual(self.prefs.toasts, ["theme.custom.failed"])
+        # The toast says Duplicate failed, so no copy is left behind.
+        self.assertEqual([theme.id for theme in self.store.list()], before)
+
+    def test_a_copy_that_cannot_be_removed_after_a_failed_wallpaper_is_logged(self):
+        from openemux.core import theme_images, wallpapers
+
+        folder = self.config.store_path("wallpapers")
+        folder.mkdir(parents=True)
+        (folder / "nord.png").write_bytes(b"x")
+        self.config.set_wallpaper_dim("nord", 25)
+        picker = self.picker()
+        self.select(picker, "nord")
+        with mock.patch.object(wallpapers, "copy_into",
+                               side_effect=theme_images.ThemeImageError("bad")), \
+                mock.patch.object(self.store, "delete", side_effect=OSError("busy")), \
+                self.assertLogs("openemux.ui.theme_picker", level="WARNING") as logs:
+            self.assertIsNone(picker.duplicate())
+        self.assertTrue(any("failed copy" in line for line in logs.output))
         self.assertEqual(self.prefs.toasts, ["theme.custom.failed"])
 
     def test_rename(self):

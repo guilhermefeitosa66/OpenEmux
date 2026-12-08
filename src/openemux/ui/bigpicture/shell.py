@@ -24,7 +24,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from openemux.core.custom_themes import KEYS_BY_NAME
-from openemux.core.theme import THEME_LIGHT
+from openemux.core.theme import THEME_DARK, THEME_LIGHT
 from openemux.ui import theming
 from openemux.ui.bigpicture import theme
 from openemux.ui.bigpicture.osk import MODE_SEARCH, OnScreenKeyboard
@@ -314,7 +314,12 @@ class BigPictureShell(Gtk.Box):
         if paint.base is None:
             return {}
         if paint.stock:
-            # A built-in theme with a wallpaper: only the picture follows.
+            # A built-in theme with a wallpaper: only the picture follows,
+            # and only over Dark. Big Picture is always dark for a built-in,
+            # and Light's picture is faded toward a near-white surface for
+            # dark text: under Big Picture's light text it would not read.
+            if paint.base != THEME_DARK:
+                return {}
             background = self._background_args(paint)
             return {"background": background} if background is not None else {}
         values = {key: paint.effective(key) for key in KEYS_BY_NAME}
