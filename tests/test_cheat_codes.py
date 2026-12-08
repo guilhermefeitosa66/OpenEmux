@@ -288,6 +288,20 @@ class DownloadTests(_CodesCase):
             page.start_download()
         self.assertEqual(page.stack.get_visible_child_name(), "download")
 
+    def test_a_failed_refresh_keeps_the_codes_kept(self):
+        page = self.page()
+        with mock.patch.object(page.database, "download", side_effect=CheatDatabaseError("offline")):
+            page.start_download()
+        self.assertEqual(page.stack.get_visible_child_name(), "codes")
+        self.assertEqual(self.toasts, [self.said("cheats.codes.failed.description", error="offline")])
+
+    def test_a_cancelled_refresh_keeps_the_codes_kept(self):
+        page = self.page()
+        with mock.patch.object(page.database, "download", side_effect=cheat_codes.cheat_database.DownloadCancelled("x")):
+            page.start_download()
+        self.assertEqual(page.stack.get_visible_child_name(), "codes")
+        self.assertEqual(self.toasts, [])
+
     def test_progress_without_a_size_pulses(self):
         page = self.downloading_page(None)
         page._show_progress(3 * 1024 * 1024, None)

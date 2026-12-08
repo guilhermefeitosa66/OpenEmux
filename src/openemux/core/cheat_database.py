@@ -25,12 +25,14 @@ ordinary cheat in ``cheats.json``.
 """
 
 import email.utils
+import http.client
 import logging
 import os
 import re
 import threading
 import time
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 
 from openemux.core import cheats
@@ -54,6 +56,10 @@ STALE_AFTER_DAYS = 30
 
 #: A member bigger than this is not a cheat file (the biggest is 3 MB).
 MAX_MEMBER_BYTES = 16 * 1024 * 1024
+
+#: A download bigger than this is not the cheat database (it is 40 MB): it
+#: stops rather than fill the disk.
+MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
 
 #: How many games a search lists.
 SEARCH_LIMIT = 200
@@ -302,8 +308,10 @@ class CheatDatabase:
                         chunk = response.read(CHUNK_BYTES)
                         if not chunk:
                             break
-                        handle.write(chunk)
                         done += len(chunk)
+                        if done > MAX_DOWNLOAD_BYTES:
+                            raise CheatDatabaseError("the download is too big for the cheat database")
+                        handle.write(chunk)
                         if on_progress is not None:
                             on_progress(done, total)
             with zipfile.ZipFile(part) as archive:
@@ -315,7 +323,9 @@ class CheatDatabase:
         except CheatDatabaseError:
             self._discard(part)
             raise
-        except (OSError, ValueError, zipfile.BadZipFile) as exc:
+        except (OSError, ValueError, zipfile.BadZipFile, http.client.HTTPException) as exc:
+            # HTTPException: a chunked reply cut short (IncompleteRead) or a
+            # garbled one; neither is an OSError.
             self._discard(part)
             raise CheatDatabaseError(str(exc)) from exc
         with self._lock:
@@ -343,7 +353,7 @@ class CheatDatabase:
         try:
             with self._open(self._request(self.url, method="HEAD")) as response:
                 stamp = self._last_modified(response.headers)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, http.client.HTTPException) as exc:
             raise CheatDatabaseError(str(exc)) from exc
         return stamp is not None and stamp > mtime + 1
 
@@ -413,7 +423,10 @@ class CheatDatabase:
                 data = archive.read(info)
         except CheatDatabaseError:
             raise
-        except (OSError, KeyError, zipfile.BadZipFile) as exc:
+        except (OSError, KeyError, ValueError, EOFError, NotImplementedError, RuntimeError,
+                zipfile.BadZipFile, zlib.error) as exc:
+            # A damaged copy fails in zlib or as a compression the zipfile
+            # module lacks: still "unreadable", never a dead worker thread.
             raise CheatDatabaseError(str(exc)) from exc
         return parse_entries(data.decode("utf-8-sig", errors="replace"))
 

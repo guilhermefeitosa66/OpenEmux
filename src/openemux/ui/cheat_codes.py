@@ -372,10 +372,10 @@ class CheatCodesPage(Adw.NavigationPage):
             try:
                 self.database.download(on_progress=progress, cancel_event=cancel)
             except cheat_database.DownloadCancelled:
-                return self._dispatch(lambda: self.stack.set_visible_child_name("download"))
+                return self._dispatch(lambda: self._download_stopped(None))
             except cheat_database.CheatDatabaseError as exc:
                 message = str(exc)
-                return self._dispatch(lambda: self._show_failed(message))
+                return self._dispatch(lambda: self._download_stopped(message))
             self._dispatch(self.load)
 
         self._run_async(work)
@@ -388,6 +388,21 @@ class CheatCodesPage(Adw.NavigationPage):
         else:
             self.progress.pulse()
             self.progress.set_text(f"{megabytes:.0f} MB")
+
+    def _download_stopped(self, message):
+        """A download that failed (``message``) or was cancelled (None).
+
+        With a copy kept (a "Check for new codes" download), its codes come
+        back: they are still good. Without one, the page asks again.
+        """
+        if self.database.available():
+            if message is not None:
+                self.owner.toast(self.t("cheats.codes.failed.description", error=message))
+            self.load()
+        elif message is not None:
+            self._show_failed(message)
+        else:
+            self.stack.set_visible_child_name("download")
 
     def _show_failed(self, message):
         self.failed_page.set_description(self.t("cheats.codes.failed.description", error=message))
