@@ -1065,6 +1065,14 @@ class TheFileNameFromMetadataTests(_DetailsCase):
         self.assertEqual(dialog.get_heading(), self.said("details.rename_metadata.heading"))
         self.assertEqual(dialog.get_extra_child().get_text(), "Chrono (Japan)")
 
+    def test_an_arcade_game_gets_no_rename_dialog(self):
+        # Issue 1142: F2 reaches the dialog past the menus that hide Rename.
+        dialogs = []
+        rom = dict(self.rom, console="ARCADE", name="sf2")
+        with mock.patch.object(window_module.Adw.AlertDialog, "present", lambda d, _p: dialogs.append(d)):
+            self.win._rename_rom_from_ui(rom)
+        self.assertEqual(dialogs, [])
+
     def test_the_setting_row(self):
         dialog = self.dialog(tab="file")
         row = dialog.rename_on_save_row

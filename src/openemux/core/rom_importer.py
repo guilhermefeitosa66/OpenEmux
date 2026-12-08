@@ -363,11 +363,23 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
     total = len(files)
 
     def console_for(path):
-        console = forced_console or _arcade_set(path) or overrides.get(path.suffix.lower())
-        if not console:
+        if forced_console:
+            return forced_console
+        suffix = path.suffix.lower()
+        # An archive is opened once: what it holds decides both whether it is
+        # an arcade set and, with no answer for its extension, its console.
+        candidates = detect_console(path) if suffix in ARCHIVE_EXTENSIONS else None
+        # An arcade set wins over the "which console?" answer for its
+        # extension: that answer is for the zips holding a console ROM, and
+        # would otherwise carry every set in the same import along.
+        if candidates == [ARCADE]:
+            return ARCADE
+        console = overrides.get(suffix)
+        if console:
+            return console
+        if candidates is None:
             candidates = detect_console(path)
-            console = candidates[0] if candidates else None
-        return console
+        return candidates[0] if candidates else None
 
     # "extracted" lists the archives that had to be unpacked because the target
     # console's core cannot read a ROM out of a zip; the UI surfaces this so the
@@ -491,18 +503,6 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
         len(result["errors"]),
     )
     return result
-
-
-def _arcade_set(source):
-    """``ARCADE`` for a zip that is an arcade set, else None.
-
-    Decided per file, ahead of the per-extension answer the "which console?"
-    dialog gives for ``.zip``: that answer is for the zips that hold a console
-    ROM, and would otherwise send every arcade set in the same import along.
-    """
-    if source.suffix.lower() in ARCHIVE_EXTENSIONS and detect_console(source) == [ARCADE]:
-        return ARCADE
-    return None
 
 
 def _emit(on_progress, current, total, source, console, status):

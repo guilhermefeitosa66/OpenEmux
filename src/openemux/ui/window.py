@@ -61,7 +61,7 @@ from openemux.core.cover_sync import (
 from openemux.core.collections import CollectionManager
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.paths import display_text, get_project_root, is_running_in_flatpak
-from openemux.core.rom_actions import RomActionError, delete_rom, rename_rom
+from openemux.core.rom_actions import RomActionError, can_rename, delete_rom, rename_rom
 from openemux.core.runtime_manager import RuntimeManager
 from openemux.core.theme import toggled_theme
 from openemux.core.update_checker import DEFAULT_DOWNLOAD_URL, check_for_update_async
@@ -3972,7 +3972,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _rename_rom_from_ui(self, rom, name=None, heading_key="dialog.rename.heading"):
         """Ask for a new file name and rename. ``name`` prefills the entry
         (Rename from Metadata, issue 1086: the name it built, to preview and
-        edit); the game's own name otherwise."""
+        edit); the game's own name otherwise. Nothing for a game whose file
+        keeps its name (an arcade set, issue 1142): F2 reaches here past the
+        menus that hide Rename."""
+        if not can_rename(rom):
+            return
         entry = Gtk.Entry()
         entry.set_text(display_text(rom["name"] if name is None else name))
         entry.set_activates_default(True)
