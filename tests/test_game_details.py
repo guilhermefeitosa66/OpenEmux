@@ -291,8 +291,10 @@ class TheSectionOrderTests(_DetailsCase):
         # the screenshots (issue 1133).
         self.assertIs(children[2], dialog.save_history_group)
         self.assertIs(children[3], dialog.screenshots_group)
+        # Signed out: the line asking for an account (issue 1227).
         self.assertIsNone(dialog.achievements_group)
-        self.assertIs(children[4], dialog.settings_group)
+        self.assertIs(children[4], dialog.achievements_setup)
+        self.assertIs(children[5], dialog.settings_group)
         self.assertIs(children[-1], dialog.collections_group)
 
     def test_the_achievements_come_after_the_save_states(self):
