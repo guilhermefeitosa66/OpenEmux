@@ -27,7 +27,9 @@ CONSOLE_BIOS_REQUIREMENTS = {
     # FinalBurn Neo also finds them next to the games, its own default.
     "ARCADE": {
         "required": [],
-        "optional": [{"file": f"{name}.zip"} for name in sorted(BIOS_SETS)],
+        # Named for FinalBurn Neo: an entry for every core would move the
+        # system folder of any other arcade core (issue 1156).
+        "optional": [{"file": f"{name}.zip", "cores": ["fbneo_libretro.so"]} for name in sorted(BIOS_SETS)],
     },
     "A5200": {
         "required": [
