@@ -2,6 +2,7 @@ import logging
 from pathlib import Path
 
 from openemux.core import library_layout
+from openemux.core.arcade import is_arcade, is_bios_set
 from openemux.core.dir_walk import directory_stamps, walk_entries
 from openemux.core.archives import (
     ARCHIVE_EXTENSIONS,
@@ -96,6 +97,11 @@ class RomScanner:
                 continue
 
             if suffix in extensions:
+                if is_arcade(system_id) and is_bios_set(file):
+                    # neogeo.zip and the like: other games load them, nobody
+                    # plays them (issue 1142).
+                    logger.debug("scan_roms arcade bios set skipped: path=%s", file)
+                    continue
                 logger.debug("scan_roms found rom: console=%s rom=%s path=%s", system_id, file.stem, file)
                 found.append(self._rom(file.stem, file, system_id, info))
 

@@ -316,6 +316,34 @@ class ZippedRomPlaylistTests(unittest.TestCase):
 
             self.assertEqual([entry["name"] for entry in favorites], ["Aladdin (USA)"])
 
+    def test_an_arcade_set_is_listed_and_favorited_under_its_set_name(self):
+        # Issue 1142: the zip is the game; nothing inside it names anything.
+        with TemporaryDirectory() as tmp_dir:
+            roms_dir, manager = self._build(tmp_dir)
+            (roms_dir / "ARCADE").mkdir(parents=True, exist_ok=True)
+            sf2 = roms_dir / "ARCADE" / "sf2.zip"
+            with zipfile.ZipFile(sf2, "w") as archive:
+                archive.writestr("sf2_09.bin", b"a")
+            with zipfile.ZipFile(roms_dir / "ARCADE" / "neogeo.zip", "w") as archive:
+                archive.writestr("sp-s2.sp1", b"bios")
+            (roms_dir / "ARCADE" / "notes.txt").write_text("x")
+
+            manager.scan_and_rebuild_playlist("ARCADE")
+            self.assertEqual([entry["name"] for entry in manager.load_playlist("ARCADE")], ["sf2"])
+            manager.toggle_favorite({"path": str(sf2)})
+            manager.toggle_favorite({"path": str(roms_dir / "ARCADE" / "neogeo.zip")})
+            manager.toggle_favorite({"path": str(roms_dir / "ARCADE" / "notes.txt")})
+            self.assertEqual([entry["name"] for entry in manager.load_favorites_playlist()], ["sf2"])
+
+    def test_a_bios_set_or_a_stray_file_is_no_arcade_game(self):
+        with TemporaryDirectory() as tmp_dir:
+            _roms_dir, manager = self._build(tmp_dir)
+            extensions = {".zip", ".7z"}
+            for name in ("neogeo.zip", "notes.txt"):
+                with self.subTest(name=name):
+                    self.assertIsNone(manager._playlist_entry_name(Path(name), "ARCADE", extensions))
+            self.assertEqual(manager._playlist_entry_name(Path("mslug.7z"), "ARCADE", extensions), "mslug")
+
     def test_stale_archive_for_a_fullpath_core_is_not_listed(self):
         # PS cores need a real file; the importer extracts these, so an archive
         # left in the folder by hand is not playable and must not be offered.

@@ -223,6 +223,11 @@ proposed telling the user why a game has no achievements, and how long it takes 
 ([#1178](https://github.com/guilhermefeitosa66/OpenEmux/issues/1178)) the game page now says when a
 dump is not a version RetroAchievements supports, lists the supported ones with their patch links,
 and shows RetroAchievements' median time to beat, complete and master.
+Then proposed a play status per game (Playing, Beaten, Completed, Dropped...)
+([#1171](https://github.com/guilhermefeitosa66/OpenEmux/issues/1171)); the Android app has it too
+([#1177](https://github.com/guilhermefeitosa66/OpenEmux/issues/1177)): set from the game's Personal
+tab or the library, shown on the tiles, sorted and filtered by, and filled in by RetroAchievements
+awards without ever replacing the player's own choice.
 
 Reported, with a screen recording, that the submenus of a game's right-click menu ("Load state",
 "Core") flickered open and closed on a KDE Plasma Wayland session
@@ -305,6 +310,12 @@ Found that an imported GameCube `IPL.bin` never reached Dolphin, which looks for
 per region, and traced where with strace (issue 1163). The Android app had the same gap (issue
 1174): it now copies the dump into the folder of its own region, told from its checksum, and turns
 off Dolphin's "Skip GameCube BIOS", so a game of that region plays the GameCube boot animation.
+
+Researched and proposed arcade games with FinalBurn Neo
+([#1142](https://github.com/guilhermefeitosa66/OpenEmux/issues/1142)): an "Arcade" system whose ROM
+sets are imported whole and keep their names, BIOS sets recognized, set titles from
+libretro-database, and FinalBurn Neo offered for download in "Cores" with its non-commercial
+license said, never fetched by itself.
 
 ### laurorual ([@laurorual](https://github.com/laurorual))
 

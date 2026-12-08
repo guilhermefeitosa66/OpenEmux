@@ -15,6 +15,22 @@ def _make_zip(path, entries):
             archive.writestr(name, data)
 
 
+class ArcadeScanTests(unittest.TestCase):
+    """An arcade set is listed as the file it is; a BIOS set is not (issue 1142)."""
+
+    def test_sets_are_listed_by_name_and_bios_sets_are_not(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            (base / "ARCADE").mkdir()
+            _make_zip(base / "ARCADE" / "sf2.zip", [("sf2_09.bin", b"a"), ("sf2_18.11c", b"b")])
+            _make_zip(base / "ARCADE" / "neogeo.zip", [("sp-s2.sp1", b"bios")])
+            (base / "ARCADE" / "mslug.7z").write_bytes(b"7z")
+            (base / "ARCADE" / "readme.txt").write_text("x")
+            roms = RomScanner(base).scan_console("ARCADE")
+        self.assertEqual([(rom["name"], Path(rom["path"]).name) for rom in roms],
+                         [("mslug", "mslug.7z"), ("sf2", "sf2.zip")])
+
+
 class ScannerTests(unittest.TestCase):
     def test_scan_console_ignores_covers_and_bios_subfolders(self):
         with TemporaryDirectory() as tmp_dir:

@@ -150,6 +150,39 @@ class RomTests(PlacementTestCase):
         self.assertEqual(self.answers(plan), {"r": "send"})
 
 
+class ArcadeTests(PlacementTestCase):
+    """An arcade set keeps its name: FinalBurn Neo opens it by it (issue 1142)."""
+
+    def test_a_new_set_keeps_its_name(self):
+        plan = self.plan(manifest(game([item("r", "rom", "sf2.zip")], console="ARCADE")))
+        self.assertEqual(self.target(plan, "r"), "roms/ARCADE/sf2.zip")
+
+    def test_a_different_set_of_the_same_name_is_skipped_not_kept_beside(self):
+        self.lib.file("roms/ARCADE/sf2.zip", b"old")
+        plan = self.plan(manifest(game([item("r", "rom", "sf2.zip")], console="ARCADE")))
+        self.assertEqual((self.answers(plan), plan.games[0].rom_status), ({"r": "exists_skip"}, ROM_EXISTING))
+        plan = self.plan(manifest(game([item("r", "rom", "sf2.zip")], console="ARCADE")),
+                         overrides={"r": "keep_both"})
+        self.assertEqual(self.answers(plan), {"r": "exists_skip"})
+
+    def test_overwrite_still_replaces_it(self):
+        self.lib.file("roms/ARCADE/sf2.zip", b"old")
+        plan = self.plan(manifest(game([item("r", "rom", "sf2.zip")], console="ARCADE")),
+                         overrides={"r": "overwrite"})
+        self.assertEqual((self.answers(plan), plan.games[0].rom_status), ({"r": "send"}, ROM_REPLACED))
+
+    def test_two_incoming_sets_of_one_name_send_only_the_first(self):
+        m = manifest(
+            game([item("a", "rom", "sf2.zip", b"one")], game_id="g1", console="ARCADE"),
+            game([item("b", "rom", "sf2.zip", b"two"), item("s", "battery_save", "sf2.srm")],
+                 game_id="g2", console="ARCADE"),
+        )
+        plan = self.plan(m)
+        self.assertEqual(self.target(plan, "a"), "roms/ARCADE/sf2.zip")
+        self.assertEqual(self.answers(plan)["b"], "exists_skip")
+        self.assertEqual(plan.games[1].rom_status, ROM_ABSENT)
+
+
 class UnitTests(PlacementTestCase):
     def ps(self, *extra, **kwargs):
         return manifest(game(cue_items(**kwargs) + list(extra), console="PS"))

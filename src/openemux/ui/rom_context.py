@@ -14,6 +14,7 @@ the popover is parented to it.
 
 from openemux.core import cartridge_colors, cartridge_render
 from openemux.core.library_view import renders_cartridge
+from openemux.core.rom_actions import can_rename
 from openemux.core.scraper import COVER_ART, LABEL_ART
 from openemux.ui.context_menu import SEPARATOR, Submenu
 from openemux.ui.icons import SHARE_ICON
@@ -89,7 +90,7 @@ def card_menu_entries(card):
     # Own section: these act on the file on disk, not on the library entry.
     entries.append(SEPARATOR)
     entries.append((t("context.reveal"), "rom.reveal-in-files", "folder-open-symbolic"))
-    if card.on_rename_rom:
+    if card.on_rename_rom and can_rename(rom):
         entries.append((t("context.rename"), "rom.rename", "document-edit-symbolic"))
     if card.on_delete_rom:
         entries.append((t("context.delete"), "rom.delete", "user-trash-symbolic"))

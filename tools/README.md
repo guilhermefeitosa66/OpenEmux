@@ -6,11 +6,13 @@ here is imported by the app, and nothing here ships in a package.
 | Tool | What it is for | How to run it |
 | --- | --- | --- |
 | `generate_name_db.py` | Regenerates the game-name database the cover lookup reads | `make name-db` |
+| `build_arcade_sets.py` | Rebuilds the arcade set names and titles (`src/openemux/data/arcade_sets.tsv`) from libretro-database (issue 1142) | see the script's docstring |
+| `draw_arcade_icon.py` | Draws the 32 px Arcade console icon from OpenEmu's 16 px one (issue 1142) | see the script's docstring |
 | `icon_browser.py` | Browse the symbolic icons the UI is allowed to use | `make icons` |
 | `gen_retroarch_input_defaults.py` | Regenerate RetroArch's default input table every launch starts from (issue #759), after a RetroArch bump | see the script's docstring |
 | `gen_cartridge_colors.py` | Generate the per-colour copies of every cartridge frame | see below |
 | `import_cartridge_frames.py` | Put the Android relief cartridge frames into the desktop SVGs | see below |
-| `draw_dreamcast_icon.py` | Draw the Dreamcast console icon, 16 px and 32 px (issue 1141; OpenEmu has none) | in the script |
+| `draw_console_icons.py` | Draw the console icons OpenEmu has none of (Dreamcast; Arcade once the console exists), 16 px and 32 px, the same art as the Android app's (issue 1194) | in the script |
 | `export_controller_art.py` | Export the Android bundled skins' controller art for the desktop input page (issue 814) | see below |
 | `selection_input_harness.py` | Drive the real grid with synthesized input on a nested X server | see below |
 | `grid_virtualization_probe.py` | Assert the grid still builds only a screenful of cards | see below |

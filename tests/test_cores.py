@@ -139,6 +139,35 @@ class OptionalCoresInThePickersTests(unittest.TestCase):
             self.assertTrue(catalog.installed()["pokedaisy_gba_libretro" + CORE_SUFFIX].installed)
 
 
+class TheOptInCoreTests(unittest.TestCase):
+    """FinalBurn Neo is offered, never fetched on the user's behalf (issue 1142)."""
+
+    def test_it_is_offered_for_arcade_until_it_is_installed(self):
+        with TemporaryDirectory() as tmp_dir:
+            catalog = CoreCatalog(core_dirs=[Path(tmp_dir)])
+            offered = catalog.downloadable_for_console("ARCADE")
+            self.assertEqual([core.filename for core in offered], ["fbneo_libretro" + CORE_SUFFIX])
+            self.assertEqual(offered[0].display_name, "FinalBurn Neo")
+            self.assertFalse(offered[0].installed)
+            self.assertEqual(catalog.display_name_for("fbneo_libretro" + CORE_SUFFIX), "FinalBurn Neo")
+            (Path(tmp_dir) / ("fbneo_libretro" + CORE_SUFFIX)).write_bytes(b"")
+            catalog.refresh()
+            self.assertEqual(catalog.downloadable_for_console("ARCADE"), [])
+            self.assertEqual(
+                [core.filename for core in catalog.cores_for_console("ARCADE")],
+                ["fbneo_libretro" + CORE_SUFFIX],
+            )
+
+    def test_the_sweep_leaves_it_out_though_its_info_names_arcade(self):
+        with TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "fbneo_libretro.info").write_text(
+                'database = "FBNeo - Arcade Games"\n', encoding="utf-8"
+            )
+            wanted = cores_module.pickable_core_filenames([base])
+        self.assertNotIn("fbneo_libretro" + CORE_SUFFIX, wanted)
+
+
 class PickableCoresTests(unittest.TestCase):
     """What the deferred sweep fetches: the cores a picker would list (issue 908)."""
 

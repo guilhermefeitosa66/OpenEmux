@@ -79,6 +79,9 @@ CONSOLE_COVER_ASPECTS = {
     "A2600": 0.73,
     "A5200": 0.73,
     "A7800": 0.73,
+    # Arcade box art is the flyer (issue 1142): 0.72, the median of 30
+    # libretro FBNeo Named_Boxarts.
+    "ARCADE": 0.72,
     "CV": 0.73,
     "FC": 0.73,
     "FDS": 0.98,

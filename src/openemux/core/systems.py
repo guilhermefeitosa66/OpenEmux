@@ -1,4 +1,6 @@
-from openemux.core.platform import normalize_core_filename
+from pathlib import PurePath
+
+from openemux.core.platform import core_stem, normalize_core_filename
 
 SYSTEMS = [
     {
@@ -35,6 +37,17 @@ SYSTEMS = [
         "extensions": [".lnx"],
         "thumbnail_system": "Atari - Lynx",
         "runtime_core_candidates": ["mednafen_lynx_libretro.so"],
+        "icon_name": "applications-games-symbolic",
+    },
+    {
+        "id": "ARCADE",
+        "display_name": "Arcade",
+        "aliases": ["fbneo"],
+        # The zip (or 7z) *is* the game: a set of chip dumps FinalBurn Neo
+        # opens by its exact name (issue 1142), never a container to look into.
+        "extensions": [".zip", ".7z"],
+        "thumbnail_system": "FBNeo - Arcade Games",
+        "runtime_core_candidates": ["fbneo_libretro.so"],
         "icon_name": "applications-games-symbolic",
     },
     {
@@ -347,6 +360,7 @@ FOLDER_ALIASES = {
     "VECTREX": ("vectrex", "gcevectrex"),
     "VB": ("vb", "virtualboy", "nintendovirtualboy"),
     "WS": ("ws", "wsc", "wonderswan", "wonderswancolor", "bandaiwonderswan"),
+    "ARCADE": ("arcade", "fbneo", "finalburnneo", "fba", "finalburnalpha"),
 }
 
 ALIAS_TO_ID = {}
@@ -409,17 +423,55 @@ def get_runtime_core_candidates(value):
     return [normalize_core_filename(name) for name in system.get("runtime_core_candidates", [])]
 
 
+#: Cores a console names that are never downloaded on the user's behalf: not at
+#: first boot, not by the core repair, not by a launch that finds none. The user
+#: fetches one on purpose from "Cores per Console" (issue 1142). FinalBurn Neo's
+#: license is non-commercial, and OpenEmux does not redistribute it or fetch it
+#: unasked. Spelled ``.so`` like the candidate lists, with the name a picker shows
+#: before the core (and its ``.info``) is on disk.
+OPT_IN_CORES = {"fbneo_libretro.so": "FinalBurn Neo"}
+
+
+def is_opt_in_core(filename):
+    """Whether ``filename`` (any platform's extension) is in :data:`OPT_IN_CORES`."""
+    if not filename:
+        return False
+    return f"{core_stem(PurePath(str(filename)).name)}.so" in OPT_IN_CORES
+
+
+def opt_in_core_name(filename):
+    """The picker name of an opt-in core, or ``""`` for any other core."""
+    if not is_opt_in_core(filename):
+        return ""
+    return OPT_IN_CORES[f"{core_stem(PurePath(str(filename)).name)}.so"]
+
+
+def get_opt_in_core_candidates(value):
+    """The opt-in cores ``value`` names, with this platform's extension."""
+    return [name for name in get_runtime_core_candidates(value) if is_opt_in_core(name)]
+
+
+def get_downloadable_core_candidates(value):
+    """The candidates of ``value`` that may be downloaded unasked (no opt-in core)."""
+    return [name for name in get_runtime_core_candidates(value) if not is_opt_in_core(name)]
+
+
 def curated_core_filenames():
     """Every core some console names, once each, with this platform's extension.
 
     This is the set that makes every console playable, and so the set the first
     boot waits for: 36 cores out of the ~240 the buildbot lists. The rest only
     populate the core pickers, and they arrive after the window opens (issue
-    #442).
+    #442). The opt-in cores are left out (:data:`OPT_IN_CORES`).
     """
     return sorted(
-        {name for system_id in SYSTEM_IDS for name in get_runtime_core_candidates(system_id)}
+        {name for system_id in SYSTEM_IDS for name in get_downloadable_core_candidates(system_id)}
     )
+
+
+def opt_in_core_filenames():
+    """The opt-in cores, with this platform's extension."""
+    return sorted(normalize_core_filename(name) for name in OPT_IN_CORES)
 
 
 def get_thumbnail_system(value):
