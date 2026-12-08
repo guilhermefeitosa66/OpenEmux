@@ -5,8 +5,8 @@ An entry is matched only when it points at exactly one game, tried in order:
 1. the same full path (OpenEmux opened the same ROM folder, issue 1147);
 2. within the entry's consoles: the same path below the console folder,
    then the same file name (for a zip, the name of the file inside counts too);
-3. the same CRC32, for a RetroArch entry that has one, against the games of
-   its consoles nothing else matched. Hashing is the slow step, so it comes
+3. the same CRC32, for a RetroArch entry that has one and names its
+   consoles, against the games of those consoles nothing else matched. Hashing is the slow step, so it comes
    last and each file is hashed once.
 
 Anything else gets a reason and is never imported: no game, several games,
@@ -98,7 +98,9 @@ class LibraryIndex:
         if game is not None:
             return game, None
         reason = reason or name_reason
-        if entry.crc32 and use_crc:
+        # Only against the entry's own consoles: without one, every ROM in
+        # the library would be read in full to hash it.
+        if entry.crc32 and use_crc and consoles:
             game = self._match_crc(entry, consoles, set(claimed))
             if game is not None:
                 return game, None
@@ -107,7 +109,7 @@ class LibraryIndex:
     def _match_crc(self, entry, consoles, claimed):
         candidates = [
             game
-            for console in (consoles or self._by_console)
+            for console in consoles
             for game in self._by_console.get(console, ())
             if game["path"] not in claimed
         ]
