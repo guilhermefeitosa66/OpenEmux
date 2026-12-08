@@ -26,7 +26,7 @@ REPO = Path(__file__).resolve().parents[1]
 
 #: A fixed "now" for everything the demo data dates (last played, added...),
 #: so the relative dates in the pictures do not change from one day to the next.
-FIXED_NOW = 1796000000.0  # 2026-11-28
+FIXED_NOW = 1796000000.0  # 2026-11-30 00:53 UTC
 
 
 class Context:
@@ -138,7 +138,7 @@ class Context:
 
 class Stage:
     def __init__(self):
-        self.root = Path(tempfile.mkdtemp(prefix="lookbook-home-"))
+        self.root = Path(tempfile.mkdtemp(prefix="lookbook-home-", dir=os.environ.get("LOOKBOOK_TMP")))
         os.environ["HOME"] = str(self.root)
         os.environ["XDG_CONFIG_HOME"] = str(self.root / ".config")
         os.environ["XDG_DATA_HOME"] = str(self.root / ".local" / "share")
@@ -288,6 +288,10 @@ class Stage:
         if crop is not None:
             cx, cy, cw, ch = crop
             x, y, width, height = x + cx, y + cy, cw, ch
+        _, _, root_width, root_height = self._geometry("root")
+        if x < 0 or y < 0 or x + width > root_width or y + height > root_height:
+            raise RuntimeError(f"{width}x{height}+{x}+{y} is not all on the {root_width}x{root_height} "
+                               "screen: give the scene a size that fits the devbox display")
         target.parent.mkdir(parents=True, exist_ok=True)
         png = target.with_suffix(".capture.png")
         subprocess.run(["import", "-window", "root", "-crop", f"{width}x{height}+{x}+{y}",
@@ -300,7 +304,8 @@ class Stage:
 
     @staticmethod
     def _geometry(xid):
-        out = subprocess.run(["xwininfo", "-id", str(xid)], check=True, capture_output=True,
+        which = ["-root"] if xid == "root" else ["-id", str(xid)]
+        out = subprocess.run(["xwininfo", *which], check=True, capture_output=True,
                              text=True).stdout
         values = {}
         for line in out.splitlines():

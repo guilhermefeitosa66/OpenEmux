@@ -603,7 +603,8 @@ def bp_splash_error(ctx):
     ctx.cleanups.append(shell.splash.close)
 
 
-@scene("foundations/big-picture-text-150", state="text 150%", size=(1920, 1080), themes=("dark",))
+# 1600x900: the largest 16:9 window the devbox screen (1600x1000) holds whole.
+@scene("foundations/big-picture-text-150", state="text 150%", size=(1600, 900), themes=("dark",))
 def bp_text_150(ctx):
     ctx.win.config_manager.set_big_picture_text_size(150)
     shell = ctx.big_picture()

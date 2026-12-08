@@ -474,7 +474,7 @@ its label from the parent's `semantics`.
 | Sidebar | 260–360 px, 28 % (`DEFAULT_SIDEBAR_WIDTHS`, `window.py:162`); themed: from 200, 40 % | Rail `rail_width` 96 | Rail on short and roomy windows |
 
 ![The desktop on a 360 px wide screen: one pane, the console list behind the back button; the header and the second column are cut (Gap D-19)](img/foundations/narrow-360.webp)
-![Big Picture at "Text size" 150 % on a 1080p window](img/foundations/big-picture-text-150.webp)
+![Big Picture at "Text size" 150 % on a 1600×900 window](img/foundations/big-picture-text-150.webp)
 
 ---
 

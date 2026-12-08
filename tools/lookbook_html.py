@@ -136,10 +136,11 @@ def inline(text, links):
 
 def image(alt, src, links):
     """An image with its variants: ``img/x/y.webp`` plus ``y.light.webp`` etc."""
+    if Gallery.current and src.startswith("img/") and ".." not in src.split("/"):
+        return Gallery.current.figure(src, alt)
     target = links(src)
-    figure = Gallery.current.figure(src, alt) if Gallery.current else None
-    if figure:
-        return figure
+    if target is None:
+        return f'<span class="missing-image">{html.escape(alt)}</span>'
     return f'<img src="{html.escape(target)}" alt="{html.escape(alt)}" loading="lazy">'
 
 
@@ -522,6 +523,21 @@ def document(title, nav, body, index_js):
 """
 
 
+STAMP = ".lookbook-build"
+
+
+def clear(out):
+    """Empty ``out`` for a new build: only a folder this tool wrote, or an empty one."""
+    if out.exists():
+        if any(out.iterdir()) and not (out / STAMP).is_file():
+            raise SystemExit(f"lookbook_html: {out} is not empty and is not a lookbook build; "
+                             "pick a new folder")
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    (out / STAMP).write_text("built by tools/lookbook_html.py; removed on the next build\n",
+                             encoding="utf-8")
+
+
 def build(out=OUT, design=DESIGN):
     """Write the site into ``out``; returns the list of pages written."""
     paths = sorted(design.glob("*.md"), key=page_order)
@@ -538,9 +554,7 @@ def build(out=OUT, design=DESIGN):
         rows = across_surfaces((design / "LOOKBOOK.md").read_text(encoding="utf-8"))
         components = components_page(rows, pages, links)
         index_js = json.dumps(index, ensure_ascii=False, sort_keys=True).replace("</", "<\\/")
-        if out.exists():
-            shutil.rmtree(out)
-        out.mkdir(parents=True)
+        clear(out)
         written = []
         for page in pages:
             (out / page.html_name).write_text(

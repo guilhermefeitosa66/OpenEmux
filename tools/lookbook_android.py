@@ -15,7 +15,7 @@ alone: the full screens captured by hand in an emulator stay ``capture``.
 
 The previews run on the host; the copy runs in the devbox, whose GdkPixbuf
 writes lossless WebP (the host's may not, and a lossy file is refused).
-Gradle runs with ``--no-daemon``, after ``memoria-livre --precisa 3`` when that
+Gradle runs with ``--no-daemon``, after ``memoria-livre --espera 3`` (it waits for the memory) when that
 command exists (the build takes about 3 GB).
 """
 
@@ -29,7 +29,17 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 IMG = REPO / "docs" / "design" / "img"
 MANIFEST = IMG / "gallery.json"
-ANDROID = REPO.parent / "openemux-android"
+def _main_checkout():
+    """The main OpenEmux checkout, also from a worktree in ``../OpenEmux-wt/<name>``."""
+    try:
+        common = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--path-format=absolute",
+                                 "--git-common-dir"], check=True, capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError):
+        return REPO
+    return Path(common.stdout.strip()).parent
+
+
+ANDROID = _main_checkout().parent / "openemux-android"
 PROJECT = Path("pkg") / "android" / "openemux"
 OUTPUT = PROJECT / "build" / "outputs" / "lookbook"
 TESTS = "com.openemux.mobile.ui.lookbook.*"

@@ -90,6 +90,8 @@ def differs(a_pixels, b_pixels, channel=CHANNEL_TOLERANCE, share=PIXEL_TOLERANCE
     """Two same-size RGBA buffers: do they differ beyond the tolerances?"""
     if len(a_pixels) != len(b_pixels):
         return True
+    if a_pixels == b_pixels:
+        return False
     step = 4
     changed = 0
     for i in range(0, len(a_pixels), step):
@@ -159,7 +161,13 @@ def main(argv=None):
     jobs = [(scene, theme) for scene in scenes
             for theme in (args.themes.split(",") if args.themes else scene.themes)]
     started = time.monotonic()
-    done, failures = run_jobs(jobs, out)
+    # The workers' throwaway homes live here, so the ones a crashed worker left go too.
+    homes = Path(tempfile.mkdtemp(prefix="lookbook-homes-"))
+    os.environ["LOOKBOOK_TMP"] = str(homes)
+    try:
+        done, failures = run_jobs(jobs, out)
+    finally:
+        shutil.rmtree(homes, ignore_errors=True)
     for scene, theme in done:
         record(manifest, scene.slug, theme, scene)
     if args.check:
@@ -207,6 +215,9 @@ def run_jobs(jobs, out, spawn=subprocess.Popen):
             failures.append(by_id[crashed])
             print(f"FAIL {crashed}: the worker died (exit {worker.returncode})", flush=True)
         elif pending:
+            for ident in pending:
+                failures.append(by_id[ident])
+                print(f"FAIL {ident}: the worker ended without rendering it", flush=True)
             break
     return done, failures
 

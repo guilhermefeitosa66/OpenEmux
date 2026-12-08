@@ -137,6 +137,19 @@ class BlockTests(unittest.TestCase):
         self.assertEqual(page.images["toasts"], ["img/desktop/toast.webp"])
 
 
+class ImageOutsideTheGalleryTests(unittest.TestCase):
+    def test_an_image_outside_img_is_a_plain_link_and_never_copied(self):
+        lookbook_html.Gallery.current = gallery = lookbook_html.Gallery(lookbook_html.DESIGN)
+        try:
+            out = lookbook_html.image("A", "../../README.md", links())
+            outside = lookbook_html.image("B", "../../../elsewhere.png", links())
+        finally:
+            lookbook_html.Gallery.current = None
+        self.assertIn('<img src="' + lookbook_html.GITHUB, out)
+        self.assertEqual(outside, '<span class="missing-image">B</span>')
+        self.assertEqual(gallery.used, set())
+
+
 class GalleryTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -255,6 +268,18 @@ class BuildTests(unittest.TestCase):
             # A rebuild replaces the old site.
             with redirect_stdout(io.StringIO()):
                 lookbook_html.main([str(Path(tmp) / "x")])
+
+    def test_it_never_empties_a_folder_it_did_not_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            keep = Path(tmp) / "notes.txt"
+            keep.write_text("mine", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                lookbook_html.build(Path(tmp))
+            self.assertEqual(keep.read_text(encoding="utf-8"), "mine")
+            empty = Path(tmp) / "empty"
+            empty.mkdir()
+            lookbook_html.clear(empty)
+            self.assertTrue((empty / lookbook_html.STAMP).is_file())
 
 
 if __name__ == "__main__":

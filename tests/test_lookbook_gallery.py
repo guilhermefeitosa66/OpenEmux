@@ -147,12 +147,13 @@ class WorkerTests(unittest.TestCase):
         self.assertIn("--worker", commands[0])
         self.assertEqual(commands[1][-2:], ["--job", "desktop/s3@dark"])
 
-    def test_a_worker_that_exits_cleanly_with_work_left_stops_the_run(self):
-        with contextlib.redirect_stdout(io.StringIO()):
+    def test_a_worker_that_exits_cleanly_with_work_left_fails_the_rest(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
             done, failures = gallery.run_jobs(
                 self.jobs(), Path("/out"), spawn=lambda *a, **k: self.Worker(["ok desktop/s0@dark\n"], 0))
         self.assertEqual(len(done), 1)
-        self.assertEqual(failures, [])
+        self.assertEqual([s.slug for s, _ in failures], ["desktop/s1", "desktop/s2", "desktop/s3"])
+        self.assertIn("ended without rendering it", out.getvalue())
 
 
 class DisplayGuardTests(unittest.TestCase):
@@ -180,6 +181,18 @@ class DisplayGuardTests(unittest.TestCase):
         finally:
             sys.path[:] = saved
         self.assertIn("desktop/window-overview", out.getvalue())
+
+
+class AndroidCheckoutTests(unittest.TestCase):
+    def test_from_a_worktree_it_finds_the_main_checkout(self):
+        done = mock.Mock(stdout="/home/u/projects/OpenEmux/.git\n")
+        with mock.patch.object(android.subprocess, "run", return_value=done):
+            self.assertEqual(android._main_checkout(), Path("/home/u/projects/OpenEmux"))
+        self.assertEqual(android.ANDROID.name, "openemux-android")
+
+    def test_without_git_it_falls_back_to_this_checkout(self):
+        with mock.patch.object(android.subprocess, "run", side_effect=OSError):
+            self.assertEqual(android._main_checkout(), android.REPO)
 
 
 class AndroidCopyTests(unittest.TestCase):
