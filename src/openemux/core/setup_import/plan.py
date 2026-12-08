@@ -31,7 +31,6 @@ from openemux.core import scraper
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.game_metadata import clean_value
 from openemux.core.setup_import.matching import LibraryIndex
-from openemux.core.setup_import.model import INFO_FIELDS
 from openemux.core.systems import SYSTEM_IDS
 
 logger = logging.getLogger(__name__)
