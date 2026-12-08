@@ -434,18 +434,28 @@ class GameSession:
         RetroArch refuses every state in RetroAchievements hardcore, so the
         user is asked first whether to play this once without it, unless
         ``hardcore_off`` says (an agent, which can't answer a dialog). The
-        automatic state is a plain resume.
+        automatic state is loaded by RetroArch's own auto-load, turned on for
+        this launch whatever "Resume where I left off" says.
         """
         if self._launching is not None:
             return
-        if slot == save_states.AUTO_SLOT:
-            self.launch(rom)
-        elif hardcore_off is not None:
+        if hardcore_off is not None:
             self._launch_at_state(rom, slot, hardcore_off)
         else:
             self.confirm_hardcore_off(lambda choice: self._launch_at_state(rom, slot, choice))
 
     def _launch_at_state(self, rom, slot, hardcore_off):
+        if self._launching is not None:
+            # Another launch started while the hardcore question was open.
+            return
+        self.win.config_manager.flush()
+        entry = starting_points.EntryLaunch(slot=slot, hardcore_off=hardcore_off)
+        if slot == save_states.AUTO_SLOT:
+            # The automatic state: RetroArch loads it itself, resume on or
+            # off; there is no slot to name in a fallback.
+            self._start(rom, {"resume": True, "entry": entry})
+            return
+
         def _load_when_up():
             runtime = self.win.runtime_manager
             # RetroArch 1.22 ignores a seeded state_slot, so the fallback
@@ -458,7 +468,6 @@ class GameSession:
             self.win._toast(self.win.t("states.toast.launching", name=rom["name"], slot=slot))
             GLib.timeout_add_seconds(STATE_LOAD_DELAY_S, _load_when_up)
 
-        entry = starting_points.EntryLaunch(slot=slot, hardcore_off=hardcore_off)
         self._start(rom, {"state_slot": slot, "entry": entry}, on_started=_started, announce=False)
 
     def hardcore_in_effect(self):
@@ -505,6 +514,7 @@ class GameSession:
         """
         if self._launching is not None:
             return False
+        self.win.config_manager.flush()
         runtime_dir = Path(self.win.config_manager.get_runtime_dir())
         sandbox = starting_points.SaveSandbox(runtime_dir / "starting-point-saves")
         entry = starting_points.EntryLaunch(
@@ -558,8 +568,9 @@ class GameSession:
 
     def _clear_entry_file(self, session):
         rom = session["rom"]
-        states_dir = self.win.config_manager.get_console_states_dir(rom["console"])
-        path = starting_points.entry_state_path(states_dir, rom["path"], session["entry"].slot)
+        entry = session["entry"]
+        states_dir = entry.states_dir(self.win.config_manager.get_console_states_dir(rom["console"]))
+        path = starting_points.entry_state_path(states_dir, rom["path"], entry.slot)
         try:
             path.unlink(missing_ok=True)
         except OSError as exc:

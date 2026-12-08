@@ -1,6 +1,7 @@
 """The starting-point dialogs and menus of the window (issue 1215)."""
 
 import os
+import shutil
 import unittest
 from unittest import mock
 
@@ -241,11 +242,15 @@ class SaveRunningTests(_ActionsCase):
 
     def test_a_state_that_never_comes_gives_up(self):
         done = []
-        with mock.patch.object(self.runtime, "snapshot_active", return_value={"states_dir": self.states_dir}), \
-                mock.patch.object(self.runtime, "snapshot_ready", return_value=False):
+        marker = {"states_dir": self.states_dir}
+        with mock.patch.object(self.runtime, "snapshot_active", return_value=marker), \
+                mock.patch.object(self.runtime, "snapshot_ready", return_value=False), \
+                mock.patch.object(self.runtime, "discard_snapshot") as discard:
             self.actions.save_running(self.game, done.append)
             self._drain()
         self.assertEqual(done, [None])
+        # A scratch state written by then is not left behind.
+        discard.assert_called_once_with(marker)
 
     def test_ready_but_gone_makes_nothing(self):
         done = []
@@ -270,9 +275,19 @@ class WindowTests(_ActionsCase):
 
     def test_deleting_the_game_forgets_them(self):
         self.point()
-        with mock.patch("openemux.ui.window.delete_rom"):
+        trashed = []
+
+        def _trash(path):
+            trashed.append(path)
+            shutil.rmtree(path)
+            return True
+
+        with mock.patch("openemux.ui.window.delete_rom"), \
+                mock.patch("openemux.ui.window.file_trash.move_to_trash", side_effect=_trash):
             self.win._delete_roms([self.game])
         self.assertEqual(self.win.starting_points.list_all(), [])
+        # To the trash, like the game: restoring it brings them back.
+        self.assertEqual(len(trashed), 1)
 
     def test_a_change_reaches_game_details_and_big_picture(self):
         details, shell = mock.Mock(), mock.Mock()

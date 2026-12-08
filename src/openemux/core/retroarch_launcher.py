@@ -557,7 +557,8 @@ class RetroArchLauncher:
         )
         if entry is not None:
             if rom_path:
-                entry.stage(states_dir, rom_path)
+                # A starting point's states go to its sandbox (issue 1215).
+                entry.stage(entry.states_dir(states_dir), rom_path)
             overrides.update(entry.overrides())
         overrides.update(self._screenshot_overrides(shots_dir))
         if patch_save_dir is not None:
@@ -1435,7 +1436,7 @@ class RetroArchLauncher:
         cmd.extend(extra_flags)
         if netplay is not None:
             cmd.extend(netplay.cli_args())
-        if entry is not None:
+        if entry is not None and entry.uses_entry_slot:
             cmd.extend(["--entryslot", str(int(entry.slot))])
         cmd.append(content_path)
 

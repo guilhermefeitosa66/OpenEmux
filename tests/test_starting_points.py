@@ -8,8 +8,10 @@ from pathlib import Path
 from unittest import mock
 
 from openemux.core import starting_points
+from openemux.core.save_states import AUTO_SLOT
 from openemux.core.starting_points import (
     ENTRY_FAILED,
+    SANDBOX_STATES,
     ENTRY_LOADED,
     EntryLaunch,
     SaveSandbox,
@@ -176,6 +178,12 @@ class StoreTests(_Case):
         self.assertFalse(point.folder.exists())
         self.assertEqual(len(self.store.list_all()), 1)
 
+    def test_a_deleted_games_points_can_go_to_the_trash(self):
+        point = self.make()
+        trashed = []
+        self.assertEqual(self.store.forget(self.rom, remove=lambda path: trashed.append(path) or True), 1)
+        self.assertEqual(trashed, [point.folder])
+
     def test_an_unreadable_console_folder_is_skipped(self):
         self.make()
         real = Path.iterdir
@@ -214,6 +222,20 @@ class EntryLaunchTests(_Case):
     def test_a_slot_launch_overrides_nothing(self):
         self.assertEqual(EntryLaunch(slot=2).overrides(), {})
 
+    def test_the_automatic_state_is_loaded_and_never_staged(self):
+        launch = EntryLaunch(slot=AUTO_SLOT)
+        self.assertFalse(launch.uses_entry_slot)
+        self.assertEqual(launch.overrides(), {"savestate_auto_load": '"true"'})
+        self.assertIsNone(launch.stage(self.states, self.rom))
+        self.assertEqual(list(self.states.glob("*.entry")), [])
+
+    def test_a_starting_points_states_go_to_its_sandbox(self):
+        sandbox = Path("/tmp/sand box")
+        self.assertEqual(EntryLaunch(slot=2).states_dir(self.states), self.states)
+        launch = EntryLaunch(sandbox=sandbox)
+        self.assertEqual(launch.states_dir(self.states), sandbox / SANDBOX_STATES)
+        self.assertEqual(launch.overrides()["savestate_directory"], f'"{sandbox / SANDBOX_STATES}"')
+
     def test_a_starting_point_session_keeps_its_saves_in_the_sandbox(self):
         overrides = EntryLaunch(sandbox=Path("/tmp/sand box")).overrides()
         self.assertEqual(overrides["savefile_directory"], '"/tmp/sand box"')
@@ -239,6 +261,41 @@ class SandboxTests(_Case):
         sandbox.discard()
         self.assertFalse(sandbox.directory.exists())
         self.assertEqual(srm.read_bytes(), b"real save")
+
+    def test_a_state_saved_in_the_session_counts_and_the_entry_file_does_not(self):
+        sandbox = SaveSandbox(self.tmp / "sandbox")
+        sandbox.prepare(self.rom, "SFC")
+        states = sandbox.directory / SANDBOX_STATES
+        states.mkdir()
+        (states / "Chrono Trigger.state0.entry").write_bytes(b"staged")
+        self.assertFalse(sandbox.changed())
+        (states / "Chrono Trigger.state").write_bytes(b"quick save")
+        self.assertTrue(sandbox.changed())
+
+    def test_the_shared_memory_cards_are_copied_in_too(self):
+        rom = self.tmp / "roms" / "GC" / "Game.iso"
+        rom.parent.mkdir(parents=True)
+        rom.write_bytes(b"iso")
+        card = rom.parent / "User" / "GC" / "USA" / "Card A" / "save.gci"
+        card.parent.mkdir(parents=True)
+        card.write_bytes(b"real card")
+        sandbox = SaveSandbox(self.tmp / "sandbox")
+        self.assertEqual(sandbox.prepare(rom, "GC"), ["User/GC/USA/Card A/save.gci"])
+        copy = sandbox.directory / "User" / "GC" / "USA" / "Card A" / "save.gci"
+        self.assertEqual(copy.read_bytes(), b"real card")
+        copy.write_bytes(b"session card")
+        self.assertTrue(sandbox.changed())
+        sandbox.discard()
+        self.assertEqual(card.read_bytes(), b"real card")
+
+    def test_a_shared_card_that_cannot_be_copied_is_skipped(self):
+        rom = self.tmp / "roms" / "GC" / "Game.iso"
+        card = rom.parent / "User" / "GC" / "card.raw"
+        card.parent.mkdir(parents=True)
+        card.write_bytes(b"real card")
+        sandbox = SaveSandbox(self.tmp / "sandbox")
+        with mock.patch.object(starting_points.shutil, "copy2", side_effect=OSError("no")):
+            self.assertEqual(sandbox.prepare(rom, "GC"), [])
 
     def test_a_new_save_counts_as_a_change(self):
         sandbox = SaveSandbox(self.tmp / "sandbox")
@@ -278,6 +335,9 @@ class EntryResultTests(_Case):
         failed = '[INFO] [State] Loading entry state from "/s/Game.state0.entry" failed.'
         self.assertEqual(entry_state_result(loaded), ENTRY_LOADED)
         self.assertEqual(entry_state_result(failed), ENTRY_FAILED)
+        # RetroArch before 1.19 words the same verdict differently.
+        older = '[INFO] [State] Found entry state in "/s/Game.state2.entry" succeeded.'
+        self.assertEqual(entry_state_result(older), ENTRY_LOADED)
         self.assertIsNone(entry_state_result("nothing yet"))
         self.assertIsNone(entry_state_result(None))
 
