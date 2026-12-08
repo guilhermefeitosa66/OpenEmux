@@ -329,6 +329,19 @@ own screen.
   `make devbox-tests CMD=--coverage`; a bare host run under-reports, because
   the UI tests skip themselves without a display.
 
+## Assignees on issues and pull requests
+
+**Every open issue and every pull request has an assignee.** Whenever you look at one on GitHub (`gh issue view`, `gh pr view`, a list, a board column), check its assignees first; if there are none, the first action is to assign at least the author:
+
+```bash
+gh issue edit <N> --add-assignee "$(gh issue view <N> --json author -q .author.login)"
+gh pr edit <N> --add-assignee "$(gh pr view <N> --json author -q .author.login)"
+```
+
+- The author (the reporter, for an issue) is always assigned. Add others alongside when they have a role: the reporter and the developer can be different people, so an issue someone else reported and we develop carries both the reporter and `guilhermefeitosa66`.
+- Everything we open (issues, sub-issues, `[qa]` issues, PRs) goes out with `--assignee guilhermefeitosa66`.
+- The pipeline only dispatches issues assigned to `guilhermefeitosa66` (`dispatch.py`, `ours()`), so a contributor's issue assigned only to them keeps its real board status without a seat picking it up. To hand one to the pipeline, add `guilhermefeitosa66` and run `board.py snapshot save <N>` before moving it to the Dev queue.
+
 ## Regression test book
 
 `tests/regression/TESTBOOK.md` is the manual-QA regression suite — scenarios written the way a

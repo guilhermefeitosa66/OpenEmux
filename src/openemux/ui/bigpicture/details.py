@@ -22,7 +22,7 @@ gi.require_version("Adw", "1")
 from gi.repository import GLib, Gtk, Pango
 
 from openemux.ui import steam_flow
-from openemux.core import cartridge_colors, cartridge_render, cover_cache, save_history, save_states
+from openemux.core import cartridge_colors, cartridge_render, cover_cache, play_status, save_history, save_states
 from openemux.core.rom_actions import can_rename
 from openemux.core.collections import KIND_SMART
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
@@ -272,6 +272,8 @@ class GameDetail(Gtk.Box):
 
         rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         rows.set_margin_top(12)
+        # The play status (issue 1171), chosen with the pad like the core.
+        self.status_row = Row(t("context.status"), kind=ROW_CHOICE, on_activate=self._open_status_chooser)
         self.core_row = Row(t("context.core"), kind=ROW_CHOICE, on_activate=self._open_core_chooser)
         self.shader_row = Row(t("context.shader"), kind=ROW_CHOICE, on_activate=self._open_shader_chooser)
         self.color_row = Row(
@@ -290,7 +292,7 @@ class GameDetail(Gtk.Box):
         self.save_history_row = Row(
             t("details.save_history.row"), kind=ROW_ACTION, on_activate=self._open_save_history
         )
-        for row in (self.core_row, self.shader_row, self.color_row, self.playlists_row,
+        for row in (self.status_row, self.core_row, self.shader_row, self.color_row, self.playlists_row,
                     self.save_history_row, self.steam_row, self.steam_art_row):
             rows.append(row)
         steam = steam_flow.flow_for(self.win)
@@ -352,6 +354,10 @@ class GameDetail(Gtk.Box):
             self._effective_core_label(),
             win.play_caption(rom) or t("details.never_played"),
         ]
+        status = self._status()
+        if status:
+            parts.append(t(play_status.label_key(status)))
+        self.status_row.set_value(t(play_status.label_key(status)))
         # RetroAchievements (issue 1026): "15/40 achievements" when it has a set.
         achievements = getattr(win, "achievements", None)
         progress = achievements.progress_for(str(rom.get("path", ""))) if achievements is not None else None
@@ -657,6 +663,23 @@ class GameDetail(Gtk.Box):
         # The chooser pops itself first; the next page (or dialog) opens over
         # what was there, not under the closing chooser.
         GLib.idle_add(once(handlers[option]))
+
+    def _status(self):
+        return self.win.game_metadata.value(str(self.rom.get("path", "")), "status")
+
+    def _open_status_chooser(self):
+        t = self.t
+        options = [{"id": "", "label": t("play_status.none")}]
+        options += [{"id": s, "label": t(play_status.label_key(s))} for s in play_status.STATUSES]
+        self.shell.open_chooser(
+            t("context.status"), options, self._status(), self._pick_status,
+            crumbs=self._crumbs(t("context.status")),
+        )
+
+    def _pick_status(self, status):
+        if status != self._status():
+            self.win.metadata.set_status([self.rom], status)
+        self._sync_meta()
 
     def _open_core_chooser(self):
         t = self.t

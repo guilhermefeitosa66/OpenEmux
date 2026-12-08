@@ -383,6 +383,18 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             "notify::active", self._on_click_opens_details_changed
         )
         games_group.add(self._click_opens_details_row)
+        # The first session and RetroAchievements awards may set a game's
+        # play status, never one the user chose (issue 1171).
+        self._status_suggestions_row = Adw.SwitchRow(
+            title=self.t("settings.library.status_suggestions.title"),
+            subtitle=self.t("settings.library.status_suggestions.subtitle"),
+        )
+        self._status_suggestions_row.set_active(self.config.get_play_status_suggestions())
+        self._status_suggestions_row.connect(
+            "notify::active",
+            lambda row, *_a: self.config.set_play_status_suggestions(row.get_active()),
+        )
+        games_group.add(self._status_suggestions_row)
         # How the library lays the games out, and in which order: the
         # library's own look, so here rather than with the game's picture.
         self._build_library_layout_rows(games_group)

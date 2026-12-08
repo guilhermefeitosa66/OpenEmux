@@ -238,6 +238,7 @@ class AchievementsCache:
                     "total": _as_int(row.get("total")),
                     "awarded": _as_int(row.get("awarded")),
                     "awarded_hardcore": _as_int(row.get("awarded_hardcore")),
+                    **_award(row),
                 }
                 for game_id, row in games.items()
             }
@@ -278,6 +279,22 @@ class AchievementsCache:
                 return None
             return Progress(game_id, total, 0, 0)
 
+    def award_for(self, rom_path):
+        """``(kind, date)`` of the highest RetroAchievements award the user has
+        for a ROM's game (issue 1171), or None: ``kind`` is
+        ``"beaten-softcore"``, ``"beaten-hardcore"``, ``"completed"`` or
+        ``"mastered"``, ``date`` an ISO 8601 string."""
+        with self._lock:
+            game_id = self.game_id_for(rom_path)
+            if game_id is None:
+                return None
+            row = self._games.get(str(game_id)) or {}
+            kind = row.get("award")
+            if not isinstance(kind, str) or not kind:
+                return None
+            date = row.get("award_date")
+            return kind, date if isinstance(date, str) else ""
+
     # -- one game's list ---------------------------------------------------------
     def details(self, game_id):
         with self._lock:
@@ -287,11 +304,14 @@ class AchievementsCache:
     def set_details(self, game_id, detail, now):
         with self._lock:
             self._details[str(game_id)] = {**detail, "fetched_at": now}
-            # The game's row follows, so the card agrees with the dialog.
+            # The game's row follows, so the card agrees with the dialog. An
+            # award the answer did not carry stays what the library knew.
+            award = _award(detail) or _award(self._games.get(str(game_id)) or {})
             self._games[str(game_id)] = {
                 "total": _as_int(detail.get("total")),
                 "awarded": _as_int(detail.get("awarded")),
                 "awarded_hardcore": _as_int(detail.get("awarded_hardcore")),
+                **award,
             }
             self._changed(save=False)
 
@@ -375,6 +395,15 @@ class AchievementsCache:
             if entry is None and link is None:
                 return
             self._changed()
+
+
+def _award(row):
+    """A row's award kind and date as stored, or ``{}`` for none."""
+    kind = row.get("award")
+    if not isinstance(kind, str) or not kind:
+        return {}
+    date = row.get("award_date")
+    return {"award": kind[:40], "award_date": date[:40] if isinstance(date, str) else ""}
 
 
 def _is_number(value):
