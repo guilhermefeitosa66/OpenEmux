@@ -447,7 +447,7 @@ its label from the parent's `semantics`.
 > `wallpaper_rows.py`, `reorderable_rows.py`, `netplay_dialogs.py`...). **Recommended:** update the
 > baseline in `PRODUCT.md` to what exists.
 >
-> **Status:** resolved in issue 1246: `PRODUCT.md` keeps only the principle (tooltip and accessible label on every icon-only control) and the baseline is documented in [9. Accessibility](#9-accessibility).
+> **Status:** resolved in issue 1246: `PRODUCT.md` keeps only the principle (tooltip and accessible label on every icon-only control) and the baseline is documented in [9. Accessibility](foundations.md#9-accessibility).
 
 > **Gap F-15.** Focus looks different by surface: a ring on the desktop (also when driven by a gamepad),
 > a fill on Big Picture and Android (issue 951). `PRODUCT.md` documents only the ring, and the Big
