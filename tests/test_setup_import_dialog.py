@@ -262,6 +262,17 @@ class ApplyAndUndoTests(_ImportCase):
         dialog.undo()
         self.assertFalse(undo_last_import(self.win))
 
+    def test_undo_still_works_when_the_journal_file_was_not_saved(self):
+        dialog = self.dialog()
+        dialog.start_preview()
+        with mock.patch.object(import_plan, "save_journal"):
+            dialog.apply()
+        self.assertIsNone(import_plan.load_journal(journal_path(self.config)))
+        self.assertTrue(self.win.playlist_manager.is_favorite(self.metroid))
+        dialog.undo()
+        self.assertFalse(self.win.playlist_manager.is_favorite(self.metroid))
+        self.assertEqual(self.win.play_history.play_seconds(self.chrono), 0.0)
+
     def test_a_rating_typed_by_hand_survives_the_import(self):
         self.win.game_metadata.set_fields(self.metroid, {"rating": "2"})
         dialog = self.dialog()

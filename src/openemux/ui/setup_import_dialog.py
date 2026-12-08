@@ -203,16 +203,18 @@ class SetupImportDialog(Adw.Dialog):
         favorites = set(win.playlist_manager.list_favorite_paths())
         games = import_plan.library_games(win.playlist_manager)
 
-        def has_cover(game):
-            return scraper.find_local_art(roms, game["console"], game["name"]) is not None
-
         def work():
             entries = import_plan.collect_entries(chosen)
             return import_plan.build_plan(
-                entries, games, roms, win.play_history, win.game_metadata, favorites, has_cover
+                entries, games, roms, win.play_history, win.game_metadata, favorites,
+                self._has_cover,
             )
 
         self._runner(work, self._on_plan)
+
+    def _has_cover(self, game):
+        roms = Path(self.win.config_manager.get_roms_path())
+        return scraper.find_local_art(roms, game["console"], game["name"]) is not None
 
     def _build_working_page(self):
         status = Adw.StatusPage(title=self.t("setup_import.working"))
@@ -336,6 +338,7 @@ class SetupImportDialog(Adw.Dialog):
             win.game_metadata,
             win.playlist_manager,
             Path(win.config_manager.get_roms_path()),
+            has_cover=self._has_cover,
         )
         import_plan.save_journal(journal_path(win.config_manager), self.journal)
         win.refresh_library()
@@ -370,7 +373,9 @@ class SetupImportDialog(Adw.Dialog):
     def undo(self):
         if self.journal is None:
             return
-        undo_last_import(self.win)
+        # The journal in memory too: when its file could not be saved, the
+        # undo still has what the import wrote.
+        undo_last_import(self.win, fallback=self.journal)
         self.journal = None
         self.undo_button.set_sensitive(False)
         self._toast(self.t("setup_import.result.undone"))
@@ -378,10 +383,11 @@ class SetupImportDialog(Adw.Dialog):
             self._on_finished()
 
 
-def undo_last_import(win):
-    """Undo the import the journal beside play history describes."""
+def undo_last_import(win, fallback=None):
+    """Undo the import the journal beside play history describes, or
+    ``fallback`` when that file is missing."""
     path = journal_path(win.config_manager)
-    journal = import_plan.load_journal(path)
+    journal = import_plan.load_journal(path) or fallback
     if journal is None:
         return False
     import_plan.undo(journal, win.play_history, win.game_metadata, win.playlist_manager)

@@ -78,17 +78,17 @@ def retroarch_setup(config_dir, default_playlists=()):
     """
     config_dir = Path(config_dir)
     cfg = retroarch.read_cfg(config_dir / "retroarch.cfg")
-    playlists = retroarch.cfg_dir(cfg.get("playlist_directory"))
+    # A configured folder that is not there (a stale path, or ":/playlists"
+    # relative to RetroArch's own app folder) falls back to the defaults.
+    playlists = _existing_dir(retroarch.cfg_dir(cfg.get("playlist_directory")))
     if playlists is None:
         for candidate in (*default_playlists, config_dir / "playlists"):
             if candidate.is_dir():
                 playlists = candidate
                 break
-    playlists = _existing_dir(playlists)
-    logs = retroarch.cfg_dir(cfg.get("runtime_log_directory"))
+    logs = _existing_dir(retroarch.cfg_dir(cfg.get("runtime_log_directory")))
     if logs is None and playlists is not None:
-        logs = playlists / "logs"
-    logs = _existing_dir(logs)
+        logs = _existing_dir(playlists / "logs")
     if playlists is None and logs is None:
         return None
     favorites = None

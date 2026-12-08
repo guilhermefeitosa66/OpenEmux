@@ -295,6 +295,27 @@ class EsdeReaderTests(TempCase):
         self.assertEqual(esde.read_gamelist(self.tmp / "missing.xml", "snes"), [])
         self.assertEqual(esde.read_gamelist(write(self.tmp / "bad.xml", "<gameList>"), "snes"), [])
 
+    def test_a_gamelist_with_a_byte_order_mark(self):
+        path = gamelist(self.tmp / "gamelist.xml", [{"path": "./a.sfc", "favorite": "true"}])
+        path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+        (game,) = esde.read_gamelist(path, "snes")
+        self.assertTrue(game.favorite)
+
+    def test_a_gamelist_with_entities_is_not_read(self):
+        # No DOCTYPE fits inside the wrapping root: no entity is expanded.
+        path = write(
+            self.tmp / "gamelist.xml",
+            '<?xml version="1.0"?>\n<!DOCTYPE g [<!ENTITY x "xx">]>\n'
+            "<gameList><game><path>./a.sfc</path><name>&x;</name></game></gameList>",
+        )
+        self.assertEqual(esde.read_gamelist(path, "snes"), [])
+
+    def test_a_cover_outside_the_covers_folder_is_not_taken(self):
+        media = self.tmp / "media"
+        (media / "gb" / "covers").mkdir(parents=True)
+        write(self.tmp / "secret.png", "x")
+        self.assertIsNone(esde.find_cover(media, "gb", "../../../secret.gb", "secret"))
+
     def test_covers_are_found_by_relative_path_or_name(self):
         media = self.tmp / "media"
         write(media / "gb" / "covers" / "Alone.jpg", "x")
@@ -338,6 +359,18 @@ class SourcesTests(TempCase):
         )
         setup = sources.retroarch_setup(root)
         self.assertEqual((setup.playlists, setup.logs, setup.favorites), (lists, logs, fav))
+
+    def test_retroarch_folders_in_its_config_that_are_not_there(self):
+        # ":/playlists" is relative to RetroArch's own app folder (macOS,
+        # Steam); a moved setup leaves stale paths. The defaults still count.
+        root = self.tmp / "retroarch"
+        (root / "playlists" / "logs").mkdir(parents=True)
+        write(
+            root / "retroarch.cfg",
+            f'playlist_directory = ":/playlists"\nruntime_log_directory = "{self.tmp / "gone"}"\n',
+        )
+        setup = sources.retroarch_setup(root)
+        self.assertEqual((setup.playlists, setup.logs), (root / "playlists", root / "playlists" / "logs"))
 
     def test_retroarch_legacy_favorites_and_no_logs(self):
         root = self.tmp / "retroarch"
@@ -520,10 +553,11 @@ class MatchingTests(TempCase):
         claimed = {self.games[1]["path"]}
         self.assertEqual(self.index.match(renamed, claimed=claimed), (None, "not_found"))
 
-    def test_crc32_without_a_console_looks_everywhere(self):
+    def test_crc32_without_a_console_hashes_nothing(self):
+        # Every ROM in the library would be read in full to hash it.
         self.crcs = {self.games[3]["path"]: "CCCCCCCC"}
-        found, _ = self.index.match(self.entry("Gone", crc32="CCCCCCCC"))
-        self.assertEqual(found, self.games[3])
+        with mock.patch.object(self, "_crc", side_effect=AssertionError("hashed")):
+            self.assertEqual(self.index.match(self.entry("Gone", crc32="CCCCCCCC")), (None, "not_found"))
 
     def test_the_default_crc_reader_hashes_the_file(self):
         rom = write(self.roms / "gb" / "Real.gb", "rom bytes")
@@ -546,6 +580,9 @@ class FakePlaylists:
 
     def load_playlist(self, console):
         return [g for g in self.games if g["console"] == console]
+
+    def list_favorite_paths(self):
+        return sorted(self.favorites)
 
     def set_favorites(self, paths, favorite):
         paths = set(paths)
@@ -660,7 +697,7 @@ class PlanTests(TempCase):
         self.assertEqual(result.matched, 0)
         self.assertTrue(reader.called)
 
-    def _apply(self, result, kinds=plan.KINDS, save_art=None):
+    def _apply(self, result, kinds=plan.KINDS, save_art=None, has_cover=None):
         def save(roms, console, name, source):
             target = Path(roms) / console / "covers" / f"{name}.png"
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -669,7 +706,7 @@ class PlanTests(TempCase):
 
         return plan.apply_plan(
             result, kinds, self.history, self.metadata, self.playlists, self.roms,
-            save_art=save_art or save,
+            save_art=save_art or save, has_cover=has_cover,
         )
 
     def test_apply_writes_each_kind_and_undo_reverts_it(self):
@@ -703,6 +740,40 @@ class PlanTests(TempCase):
         self.assertEqual(self.metadata.value(self.g1["path"], "genre"), "Edited")
         self.assertEqual(self.playlists.favorites, set())
         self.assertFalse(cover.exists())
+
+    def test_apply_merges_again_with_what_changed_since_the_preview(self):
+        result = self.build([
+            self.entry("Game", play_seconds=100, play_count=2, last_played=50, favorite=True,
+                       cover="/c.png"),
+            self.entry("Pocket", play_seconds=30, play_count=1),
+        ])
+        # Between the preview and "Import": Game played longer, Pocket
+        # favorited and given a cover by hand.
+        self.history.update_many({
+            self.g1["path"]: {"play_seconds": 500, "play_count": 1, "last_played": 90},
+            self.g2["path"]: {"play_seconds": 30, "play_count": 1},
+        })
+        self.playlists.favorites.add(self.g1["path"])
+        journal = self._apply(result, has_cover=lambda g: g["path"] == self.g1["path"])
+        self.assertEqual(self.history.entry(self.g1["path"]),
+                         {"last_played": 90, "play_count": 2, "play_seconds": 500})
+        self.assertEqual(journal["play"], {self.g1["path"]: {"play_count": [1, 2]}})
+        self.assertEqual(journal["favorites"], [])
+        self.assertEqual(journal["covers"], [])
+        # Undo leaves the user's own favorite alone.
+        plan.undo(journal, self.history, self.metadata, self.playlists)
+        self.assertIn(self.g1["path"], self.playlists.favorites)
+        self.assertEqual(self.history.entry(self.g1["path"])["play_seconds"], 500)
+
+    def test_undo_keeps_a_cover_replaced_since_the_import(self):
+        result = self.build([self.entry("Game", cover="/c.png")])
+        journal = self._apply(result)
+        cover = Path(journal["covers"][0])
+        self.assertEqual(journal["cover_stamps"], {str(cover): plan.cover_stamp(cover)})
+        cover.write_bytes(PNG + b"the user's own")
+        plan.undo(journal, self.history, self.metadata, self.playlists)
+        self.assertTrue(cover.exists())
+        self.assertIsNone(plan.cover_stamp(self.tmp / "gone.png"))
 
     def test_apply_only_the_kinds_switched_on(self):
         result = self.build([self.entry("Game", play_seconds=100, favorite=True, cover="/c.png", rating="3")])
@@ -745,6 +816,10 @@ class PlanTests(TempCase):
         self.assertFalse(path.exists())
         write(path, "[1]")
         self.assertIsNone(plan.load_journal(path))
+        for damaged in ({"at": "yesterday"}, {"at": True}, {"at": 1, "play": []},
+                        {"at": 1, "covers": {}}, {"at": 1, "cover_stamps": []}):
+            write(path, json.dumps(damaged))
+            self.assertIsNone(plan.load_journal(path), damaged)
         write(path, "{")
         self.assertIsNone(plan.load_journal(path))
         folder = self.tmp / "folder"

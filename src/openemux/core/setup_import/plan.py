@@ -201,20 +201,35 @@ def build_plan(entries, games, roms_dir, play_history, metadata, favorites, has_
 
 
 def apply_plan(plan, kinds, play_history, metadata, playlist_manager, roms_dir,
-               save_art=scraper.save_local_art):
-    """Write the plan's changes of ``kinds``; returns the undo journal."""
+               save_art=scraper.save_local_art, has_cover=None):
+    """Write the plan's changes of ``kinds``; returns the undo journal.
+
+    The library may have moved on since the preview (a game played, a cover
+    synced, a favorite set), so every change is merged again with what is
+    there now: the preview's values never overwrite newer ones, and the
+    journal only lists what this import really changed. ``has_cover(game)``
+    is the same check :func:`build_plan` was given.
+    """
     kinds = set(kinds)
-    journal = {"at": time.time(), "play": {}, "fields": {}, "favorites": [], "covers": []}
+    journal = {
+        "at": time.time(), "play": {}, "fields": {}, "favorites": [], "covers": [],
+        "cover_stamps": {},
+    }
     if KIND_PLAY in kinds:
         changes = {}
         for change in plan.changes:
-            if change.play:
-                path = change.game["path"]
-                old = play_history.entry(path)
-                changes[path] = dict(change.play)
-                journal["play"][path] = {
-                    name: [old[name], value] for name, value in change.play.items()
-                }
+            if not change.play:
+                continue
+            path = change.game["path"]
+            old = play_history.entry(path)
+            merged = {
+                name: _MERGE[name](old[name], value) for name, value in change.play.items()
+            }
+            merged = {name: value for name, value in merged.items() if value != old[name]}
+            if not merged:
+                continue
+            changes[path] = merged
+            journal["play"][path] = {name: [old[name], value] for name, value in merged.items()}
         play_history.update_many(changes)
     if KIND_INFO in kinds:
         changes = {c.game["path"]: dict(c.fields) for c in plan.changes if c.fields}
@@ -223,7 +238,8 @@ def apply_plan(plan, kinds, play_history, metadata, playlist_manager, roms_dir,
             if path in written:
                 journal["fields"][path] = fields
     if KIND_FAVORITES in kinds:
-        paths = [c.game["path"] for c in plan.changes if c.favorite]
+        already = set(playlist_manager.list_favorite_paths())
+        paths = [c.game["path"] for c in plan.changes if c.favorite and c.game["path"] not in already]
         if paths:
             playlist_manager.set_favorites(paths, True)
             journal["favorites"] = sorted(paths)
@@ -232,18 +248,33 @@ def apply_plan(plan, kinds, play_history, metadata, playlist_manager, roms_dir,
             if not change.cover:
                 continue
             game = change.game
+            if has_cover is not None and has_cover(game):
+                continue
             try:
                 target = save_art(roms_dir, game["console"], game["name"], change.cover)
             except (OSError, ValueError) as exc:
                 logger.info("setup import cover skipped: path=%s error=%s", game["path"], exc)
                 continue
             journal["covers"].append(str(target))
+            stamp = cover_stamp(target)
+            if stamp is not None:
+                journal["cover_stamps"][str(target)] = stamp
     logger.info(
         "setup import applied: play=%d info=%d favorites=%d covers=%d",
         len(journal["play"]), len(journal["fields"]),
         len(journal["favorites"]), len(journal["covers"]),
     )
     return journal
+
+
+def cover_stamp(path):
+    """``[size, mtime_ns]`` of a cover the import copied, or None when it is
+    gone: undo deletes a cover only while it is still that file."""
+    try:
+        stat = Path(path).stat()
+    except OSError:
+        return None
+    return [stat.st_size, stat.st_mtime_ns]
 
 
 def journal_counts(journal):
@@ -281,7 +312,12 @@ def undo(journal, play_history, metadata, playlist_manager):
     favorites = journal.get("favorites") or []
     if favorites:
         playlist_manager.set_favorites(favorites, False)
+    stamps = journal.get("cover_stamps") or {}
     for cover in journal.get("covers") or []:
+        if cover in stamps and cover_stamp(cover) != stamps[cover]:
+            # Replaced since the import (a cover the user picked): theirs stays.
+            logger.info("setup import undo: cover changed since, kept: path=%s", cover)
+            continue
         try:
             Path(cover).unlink()
         except OSError as exc:
@@ -303,7 +339,25 @@ def load_journal(path):
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) else None
+    return data if _journal_is_sound(data) else None
+
+
+_JOURNAL_SHAPE = {
+    "play": dict, "fields": dict, "favorites": list, "covers": list, "cover_stamps": dict,
+}
+
+
+def _journal_is_sound(data):
+    """Whether a journal read back has the shape :func:`apply_plan` writes:
+    a damaged file must not break Settings or the undo."""
+    if not isinstance(data, dict):
+        return False
+    at = data.get("at", 0)
+    if isinstance(at, bool) or not isinstance(at, (int, float)):
+        return False
+    return all(
+        isinstance(data.get(key, kind()), kind) for key, kind in _JOURNAL_SHAPE.items()
+    )
 
 
 def clear_journal(path):

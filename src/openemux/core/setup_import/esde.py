@@ -50,7 +50,8 @@ def _read_xml(path):
     content is wrapped in a root of its own.
     """
     try:
-        text = Path(path).read_text(encoding="utf-8", errors="replace")
+        # utf-8-sig: a file saved with a byte-order mark is still read.
+        text = Path(path).read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
         return None
     if text.lstrip().startswith("<?xml"):
@@ -116,9 +117,12 @@ def find_cover(media_dir, system, relative, name):
         return None
     folder = Path(media_dir) / system / "covers"
     stem = str(Path(relative).with_suffix("")) if relative else name
+    base = folder.resolve()
     for ext in COVER_EXTS:
         candidate = folder / f"{stem}.{ext}"
-        if candidate.is_file():
+        # A path with "../" in the gamelist must not pick a file from
+        # outside the covers folder.
+        if candidate.is_file() and candidate.resolve().is_relative_to(base):
             return str(candidate)
     return None
 
