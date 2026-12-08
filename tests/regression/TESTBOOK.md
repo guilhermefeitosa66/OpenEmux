@@ -25414,3 +25414,72 @@ in "Settings" › "Cores".
 - **Expected:** The incoming set is skipped as already there; no `sf2 (2).zip` is written.
   "Replace" still replaces it.
 - **Check:** `tests/test_share_placement.py` (`ArcadeTests`).
+
+### RT-1790 — A RetroArch folder shows a preview before anything changes on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with two games RetroArch played in the library. On shared
+  storage, a copy of a RetroArch folder with `playlists/*.lpl` and `playlists/logs/<core>/*.lrtl` for
+  those games and for one game that is not in the library.
+- **Steps:**
+  1. "Settings" → "Bring over what you had" → "Choose a folder", and pick the RetroArch folder.
+- **Expected:** "RetroArch · 2 of 3 games are in your library", a "What changes" card with "Play time" and
+  "Last played" at "2 games", and "Not in your library" at 1, which lists the third game when tapped.
+  The two games' play time and last played are still what they were.
+- **Check:** `RetroArchReaderTest`, `CarryOverTest`, `CarryOverFilesTest` (openemux-android).
+
+### RT-1791 — An ES-DE folder shows favorites, ratings and details in the preview on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with a game whose `ES-DE/gamelists/<system>/gamelist.xml`
+  entry has a rating, `<favorite>true</favorite>`, a developer and a last-played date.
+- **Steps:**
+  1. "Settings" → "Bring over what you had" → "Choose a folder", and pick the `ES-DE` folder.
+- **Expected:** "ES-DE · 1 of 1 game is in your library", with "Last played", "Favorites", "Ratings" and
+  "Game details" at "1 game". Nothing has changed yet.
+- **Check:** `EsDeReaderTest`, `EsDeSystemsTest`, `CarryOverTest` (openemux-android).
+
+### RT-1792 — Bringing over fills only what is empty on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** RT-1791's folder. Before the import, give the game a rating of 2 stars by hand
+  ("Personal" tab).
+- **Steps:**
+  1. Pick the `ES-DE` folder again; the preview shows "Kept as they are" with 1 field.
+  2. Tap "Bring over".
+  3. Open the game.
+- **Expected:** 2: "Brought over to 1 game." 3: the game is a favorite, the developer is filled in, the
+  rating is still 2 stars, and no other game changed.
+- **Check:** `CarryOverTest`, `CarryOverStoreTest` (openemux-android).
+
+### RT-1793 — The last import can be undone on Android, keeping later edits
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** RT-1792 just done.
+- **Steps:**
+  1. Open the game and change its genre by hand.
+  2. Back to "Bring over what you had", tap "Undo last import".
+- **Expected:** "Put back as it was." The game is no longer a favorite, the developer is empty again,
+  last played is back to before, and the genre keeps the hand edit. The "Undo last import" row is gone.
+- **Check:** `CarryOverStoreTest` (openemux-android).
+
+### RT-1794 — A folder with nothing to bring over changes nothing on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone; any folder with no `.lpl`, `.lrtl` or `gamelist.xml`.
+- **Steps:**
+  1. "Settings" → "Bring over what you had" → "Choose a folder", and pick that folder.
+- **Expected:** "No RetroArch playlists or ES-DE game lists in this folder." and "Choose another
+  folder"; the library is unchanged.
+- **Check:** `CarryOverFilesTest` (openemux-android).
+
+### RT-1795 — "Bring over what you had" opens from Settings and from the Import screen on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with at least one game; airplane mode on.
+- **Steps:**
+  1. "Settings" → "General" → "Bring over what you had".
+  2. The "Import" tab → "Coming from RetroArch or ES-DE?".
+- **Expected:** 1 and 2 open the same screen, which works offline; with an empty library the Import
+  tab does not show the row.
+- **Check:** `ListDetailTest`, `StringsCarryOverTest` (openemux-android).
