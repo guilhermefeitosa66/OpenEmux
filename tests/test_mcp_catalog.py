@@ -25,6 +25,16 @@ class ToolTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(SchemaError):
                 validate(schema, bad)
 
+    def test_the_play_status_takes_its_ids_only(self):
+        # Issue 1171: an id or "" (cleared), never a label.
+        from openemux.core.mcp.schema import SchemaError, validate
+
+        schema = TOOLS_BY_NAME["set_metadata"].input_schema()
+        validate(schema, {"games": ["x"], "fields": {"status": "beaten"}})
+        validate(schema, {"games": ["x"], "fields": {"status": ""}})
+        with self.assertRaises(SchemaError):
+            validate(schema, {"games": ["x"], "fields": {"status": "Beaten"}})
+
     def test_names_are_unique_and_snake_case(self):
         names = [tool.name for tool in TOOLS]
         self.assertEqual(len(names), len(set(names)))

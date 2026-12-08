@@ -34,6 +34,22 @@ class FactsCase(unittest.TestCase):
         )
 
 
+class ThePlayingChip(unittest.TestCase):
+    """Games whose play status is Playing (issue 1171)."""
+
+    def test_it_reads_the_status(self):
+        facts = facets.RomFacts(
+            [], lambda _c: None, lambda _r: True, lambda _p: 0,
+            status=lambda path: "playing" if "Now" in path else "beaten",
+        )
+        self.assertTrue(facts.has(rom("Now"), facets.PLAYING))
+        self.assertFalse(facts.has(rom("Done"), facets.PLAYING))
+
+    def test_without_statuses_no_game_is_playing(self):
+        facts = facets.RomFacts([], lambda _c: None, lambda _r: True, lambda _p: 0)
+        self.assertFalse(facts.has(rom("Now"), facets.PLAYING))
+
+
 class TheFacts(FactsCase):
     def test_each_facet(self):
         f = self.facts
@@ -72,7 +88,7 @@ class TheChips(FactsCase):
         self.assertEqual(
             facets.facet_counts(roms, self.facts),
             {facets.FAVORITES: 1, facets.HAS_STATE: 1, facets.MISSING_ARTWORK: 1, facets.NEVER_PLAYED: 1,
-             facets.HAS_ACHIEVEMENTS: 0},
+             facets.PLAYING: 0, facets.HAS_ACHIEVEMENTS: 0},
         )
 
     def test_toggle_and_normalize(self):

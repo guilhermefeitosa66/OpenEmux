@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -44,14 +45,14 @@ class CleaningTests(unittest.TestCase):
         # Issue 1086 put the subtitle with the title and the rating with the
         # notes, and added the ROM hack switch.
         self.assertEqual(FIELDS[:2], ("title", "subtitle"))
-        self.assertEqual(FIELDS[-2:], ("rating", "notes"))
+        self.assertEqual(FIELDS[-3:], ("rating", "status", "notes"))
         self.assertNotIn("title", TABLE_FIELDS)
         self.assertIn("rating", TABLE_FIELDS)
         self.assertNotIn("notes", TABLE_FIELDS)
         self.assertNotIn("rom_hack", TABLE_FIELDS)
         self.assertEqual(set(TABLE_FIELDS), set(FIELDS) - {"title", "notes", "rom_hack"})
         self.assertNotIn("title", game_metadata.BULK_FIELDS)
-        self.assertEqual(len(FIELDS), 19)
+        self.assertEqual(len(FIELDS), 20)
         self.assertEqual(
             game_metadata.HACK_FIELDS,
             ("hack_author", "hack_version", "base_game", "base_rom_version"),
@@ -360,3 +361,96 @@ class StoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatusTests(unittest.TestCase):
+    """The play status and who set it (issue 1171)."""
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "game_metadata.json"
+        # 2026-12-07 at noon, in the local zone.
+        self.now = time.mktime((2026, 12, 7, 12, 0, 0, 0, 0, -1))
+
+    def store(self):
+        return MetadataStore(self.path, clock=lambda: self.now)
+
+    def test_only_a_known_status_is_kept(self):
+        self.assertEqual(clean_value("status", " Playing "), "playing")
+        self.assertEqual(clean_value("status", "finished"), "")
+        self.assertIn("status", TABLE_FIELDS)
+        self.assertIn("status", game_metadata.UNSEARCHED_FIELDS)
+
+    def test_a_status_set_by_hand_is_the_user_s(self):
+        store = self.store()
+        store.set_fields(ROM, {"status": "beaten", "notes": "x"})
+        self.assertEqual(store.get(ROM), {"status": "beaten", "notes": "x"})
+        self.assertEqual(store.status_record(ROM), {"by": "user", "at": "2026-12-07"})
+        self.assertEqual(store.search_text(ROM), "x")
+        # Saved again unchanged: the record stays as it was.
+        self.now += 86400
+        store.set_fields(ROM, {"status": "beaten", "notes": "y"})
+        self.assertEqual(store.status_record(ROM)["at"], "2026-12-07")
+        # Cleared: no status, no record.
+        store.set_fields(ROM, {"notes": "y"})
+        self.assertIsNone(store.status_record(ROM))
+        self.assertIsNone(self.store().status_record("/elsewhere"))
+
+    def test_the_bulk_editor_marks_the_status_the_user_s(self):
+        store = self.store()
+        self.assertTrue(store.suggest_status(ROM, "playing", "play"))
+        store.update_many({ROM: {"status": "dropped"}})
+        self.assertEqual(store.status_record(ROM)["by"], "user")
+        store.update_many({ROM: {"status": ""}})
+        self.assertEqual(store.get(ROM), {})
+        self.assertIsNone(store.status_record(ROM))
+
+    def test_a_shared_status_fills_an_empty_one_as_the_user_s(self):
+        store = self.store()
+        self.assertEqual(store.merge_lookup(ROM, {"status": "completed"}), ["status"])
+        self.assertEqual(store.status_record(ROM)["by"], "user")
+        # Not over one the receiver has.
+        self.assertEqual(store.merge_lookup(ROM, {"status": "dropped"}), [])
+        self.assertEqual(store.value(ROM, "status"), "completed")
+
+    def test_suggestions_fill_and_move_forward(self):
+        store = self.store()
+        self.assertTrue(store.suggest_status(ROM, "playing", "play"))
+        self.assertEqual(store.status_record(ROM), {"by": "play", "at": "2026-12-07"})
+        self.assertTrue(store.suggest_status(ROM, "beaten", "retroachievements", "2026-03-03T10:00:00+00:00"))
+        self.assertEqual(
+            store.status_record(ROM), {"by": "retroachievements", "at": "2026-03-03T10:00:00+00:00"}
+        )
+        self.assertFalse(store.suggest_status(ROM, "playing", "play"))
+        self.assertFalse(store.suggest_status(ROM, "nonsense", "play"))
+        self.assertEqual(store.value(ROM, "status"), "beaten")
+
+    def test_a_suggestion_never_replaces_the_user_s_status(self):
+        store = self.store()
+        store.set_fields(ROM, {"status": "dropped"})
+        revision = store.revision
+        self.assertFalse(store.suggest_status(ROM, "mastered", "retroachievements"))
+        self.assertEqual(store.value(ROM, "status"), "dropped")
+        self.assertEqual(store.revision, revision)
+
+    def test_no_suggestion_for_a_game_gone_since(self):
+        store = self.store()
+        store.forget(ROM)
+        self.assertFalse(store.suggest_status(ROM, "playing", "play"))
+
+    def test_the_record_is_kept_on_disk_and_cleaned_on_load(self):
+        store = self.store()
+        store.suggest_status(ROM, "playing", "play")
+        self.assertEqual(json.loads(self.path.read_text())[ROM]["_status"]["by"], "play")
+        self.assertEqual(self.store().status_record(ROM), {"by": "play", "at": "2026-12-07"})
+        self.path.write_text(json.dumps({
+            ROM: {"status": "beaten", "_status": {"by": "someone"}},
+            "/b": {"notes": "n", "_status": {"by": "play", "at": "2026-01-01"}},
+            "/c": {"status": "playing", "_status": {"by": "play", "at": 5}},
+        }))
+        store = self.store()
+        self.assertIsNone(store.status_record(ROM))
+        # A record without a status is dropped.
+        self.assertIsNone(store.status_record("/b"))
+        self.assertEqual(store.status_record("/c"), {"by": "play"})

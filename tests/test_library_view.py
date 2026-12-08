@@ -503,6 +503,44 @@ class AchievementsSortTests(unittest.TestCase):
         self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Epsilon", "Gamma"])
 
 
+class StatusSortTests(unittest.TestCase):
+    """By play status (issue 1171): Playing first, Dropped last."""
+
+    LIBRARY = [
+        {"name": "Beta", "path": "/b"},
+        {"name": "Alpha", "path": "/a"},
+        {"name": "Gamma", "path": "/g"},
+        {"name": "Delta", "path": "/d"},
+        {"name": "Epsilon", "path": "/e"},
+    ]
+    STATUSES = {"/b": "dropped", "/a": "beaten", "/g": "playing", "/e": "want_to_play"}
+
+    def metadata(self, path, field):
+        return self.STATUSES.get(path, "") if field == "status" else ""
+
+    def names(self, roms):
+        return [entry["name"] for entry in roms]
+
+    def test_the_sort_order(self):
+        from openemux.core.library_view import SORT_STATUS, normalize_sort_order
+
+        self.assertEqual(normalize_sort_order("status"), SORT_STATUS)
+        ordered = sort_roms(self.LIBRARY, SORT_STATUS, metadata=self.metadata)
+        self.assertEqual(self.names(ordered), ["Gamma", "Epsilon", "Delta", "Alpha", "Beta"])
+
+    def test_the_column_both_ways(self):
+        ordered = sort_roms(self.LIBRARY, "meta_status_asc", metadata=self.metadata)
+        self.assertEqual(self.names(ordered), ["Gamma", "Epsilon", "Delta", "Alpha", "Beta"])
+        ordered = sort_roms(self.LIBRARY, "meta_status_desc", metadata=self.metadata)
+        self.assertEqual(self.names(ordered), ["Beta", "Alpha", "Delta", "Epsilon", "Gamma"])
+
+    def test_without_metadata_it_is_by_title(self):
+        from openemux.core.library_view import SORT_STATUS
+
+        ordered = sort_roms(self.LIBRARY, SORT_STATUS)
+        self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Epsilon", "Gamma"])
+
+
 class CtrlScrollZoomTests(unittest.TestCase):
     """Ctrl + wheel / touchpad scroll as zoom steps (issue 1045)."""
 
