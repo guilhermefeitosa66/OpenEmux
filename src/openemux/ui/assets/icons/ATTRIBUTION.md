@@ -39,6 +39,15 @@ a port of `pkg/android/openemux/tools/gen-console-dc-arcade.py` in
 for pixel, and the 16 px file is the same drawing reduced. They fall under the
 project's MIT terms, not the ones below.
 
+The Arcade icon (issue 1142) is OpenEmu's own: `arcade__arcade_library.png` is
+`OpenEmu/SystemPlugins/Arcade/Images.xcassets/arcade_library.imageset/arcade_library.png`
+at the commit above, byte for byte. OpenEmu ships it at 16 px only, so its
+`@2x` is drawn for OpenEmux by `tools/draw_arcade_icon.py`: the same cabinet
+(olive side panels, blue screen, red joystick, yellow and green buttons, the
+outline and the drop shadow) redrawn at 32 px, its side panels sampled from
+the 16 px icon. It is a derivative of OpenEmu's artwork and stays under the
+terms below.
+
 ### License
 
 The OpenEmu repository ships no separate license file; every source file in it

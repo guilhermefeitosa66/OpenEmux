@@ -251,10 +251,11 @@ class ImportFlow:
         unknown = len(summary["unknown"])
         errors = len(summary["errors"])
         extracted = len(summary.get("extracted", []))
+        kept = len(summary.get("kept", []))
         missing = len(summary.get("missing_tracks", []))
         logger.info(
-            "rom import done: imported=%d extracted=%d skipped=%d unknown=%d errors=%d missing_tracks=%d",
-            imported, extracted, skipped, unknown, errors, missing,
+            "rom import done: imported=%d extracted=%d skipped=%d unknown=%d errors=%d kept=%d missing_tracks=%d",
+            imported, extracted, skipped, unknown, errors, kept, missing,
         )
 
         if imported:
@@ -271,7 +272,13 @@ class ImportFlow:
             if extracted:
                 # Say so explicitly: the user chose a .zip and got loose files.
                 message = f"{message} — {self.win.t('import.extracted', count=extracted)}"
-            timeout = 6 if extracted else 5
+            if kept:
+                # An arcade set cannot be imported under another name (issue 1142).
+                message = f"{message} — {self.win.t('import.kept', count=kept)}"
+            timeout = 6 if extracted or kept else 5
+        elif kept:
+            message = self.win.t("import.kept", count=kept)
+            timeout = 6
         elif unknown or errors:
             message = self.win.t("import.failed", unknown=unknown + errors)
             timeout = 5

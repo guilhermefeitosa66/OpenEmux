@@ -41,6 +41,8 @@ CONSOLE_ICON_FILES = {
     "A2600": "atari_2600__atari2600_library@2x.png",
     "A5200": "atari_5200__atari5200_library@2x.png",
     "A7800": "atari_7800__atari7800_library@2x.png",
+    # OpenEmu's cabinet; its @2x is drawn for OpenEmux (ATTRIBUTION.md).
+    "ARCADE": "arcade__arcade_library@2x.png",
     "LYNX": "lynx__lynx_library@2x.png",
     "CV": "colecovision__colecovision_library@2x.png",
     "FDS": "nintendo_fds__famicom_library@2x.png",

@@ -5,6 +5,7 @@ import threading
 import time
 
 from openemux.core import library_layout
+from openemux.core.arcade import is_arcade, is_bios_set
 from openemux.core.archives import archive_rom_name, is_archive, loads_archives_natively
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.dir_walk import relative_to_base
@@ -522,6 +523,12 @@ class PlaylistManager:
         Archives are resolved through their inner entry so a zipped ROM shows
         the real game title -- which is also what cover lookups match on.
         """
+        if is_arcade(console):
+            # The zip is the game, named after its set; a BIOS set is no game
+            # (issue 1142).
+            if path.suffix.lower() not in extensions or is_bios_set(path):
+                return None
+            return path.stem
         if is_archive(path):
             if not loads_archives_natively(console):
                 # The core needs a real file; the importer extracts these, so a

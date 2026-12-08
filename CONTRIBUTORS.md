@@ -311,6 +311,12 @@ per region, and traced where with strace (issue 1163). The Android app had the s
 1174): it now copies the dump into the folder of its own region, told from its checksum, and turns
 off Dolphin's "Skip GameCube BIOS", so a game of that region plays the GameCube boot animation.
 
+Researched and proposed arcade games with FinalBurn Neo
+([#1142](https://github.com/guilhermefeitosa66/OpenEmux/issues/1142)): an "Arcade" system whose ROM
+sets are imported whole and keep their names, BIOS sets recognized, set titles from
+libretro-database, and FinalBurn Neo offered for download in "Cores" with its non-commercial
+license said, never fetched by itself.
+
 ### laurorual ([@laurorual](https://github.com/laurorual))
 
 Moved a muOS library from an R36S handheld into OpenEmux and reported what got in the way

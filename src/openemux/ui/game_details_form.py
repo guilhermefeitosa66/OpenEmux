@@ -30,6 +30,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk
 
 from openemux.core import hasher, metadata_lookup, rom_naming
+from openemux.core.rom_actions import can_rename
 from openemux.core.game_metadata import (
     FIELD_GROUPS,
     GROUP_GAME,
@@ -365,6 +366,10 @@ class GameDetailsForm:
             lambda row, _p: self.config.set_rename_on_save(row.get_active()),
         )
         group.add(self.rename_on_save_row)
+        # An arcade set keeps its set name; its title is edited above (issue 1142).
+        renamable = can_rename(self.rom)
+        for row in (self.rename_row, self.rename_metadata_row, self.rename_on_save_row):
+            row.set_visible(renamable)
         self.delete_row = self._action_row(
             group, "context.delete", "user-trash-symbolic",
             lambda: self.leave(lambda: self.win._confirm_delete_roms([self.rom])),

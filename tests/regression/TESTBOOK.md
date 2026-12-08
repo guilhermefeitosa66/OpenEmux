@@ -209,7 +209,6 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   old its `config.yaml` was (issue #239).
 - **Check:** suite file `tests/test_updater_defaults.py`.
 
-
 ### RT-233 — The suite reports no leaked file descriptors and no stray output
 - **Area:** Startup
 - **Mode:** AUTO-PROBE
@@ -2636,7 +2635,6 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   of the bar names images that exist, and every toggle's target is a page (issue #469).
 - **Check:** suite file `tests/test_overlay_bar.py` (`ShippedAssetsTests`).
 
-
 ### RT-334 — A PlayStation or PSP game shows the bar, not a touch gamepad
 - **Area:** Launch
 - **Mode:** MANUAL
@@ -4988,7 +4986,6 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** one screenshot per dialog showing the heading, the dropdown and the two responses;
   the launch log gained no `Traceback` and no cover-sync or scan task line.
 
-
 ### RT-371 — "Verify cores" downloads only what is missing
 - **Area:** Settings
 - **Mode:** AUTO-UI
@@ -5011,7 +5008,6 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   ~/.local/share/openemux-devbox/home/.config/retroarch/cores | grep -E "snes9x|mgba"` lists both
   files. The rules in `tests/test_preferences.py` (`TheSystemPageTests`) and
   `tests/test_window.py` (`TheMissingCoreRepairTests.test_what_each_outcome_says`).
-
 
 ### RT-1367 — Settings opens with no perceptible delay
 - **Area:** Settings
@@ -5408,7 +5404,6 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** Every star is in the list. The favorites file is a read-modify-write, and two of
   them running at once used to drop one edit (issue #208).
 - **Check:** suite files `tests/test_atomic_write.py`, `tests/test_playlist_manager.py`.
-
 
 ### RT-163 — An unreadable settings file is kept, not overwritten
 - **Area:** Data safety
@@ -5889,7 +5884,6 @@ Windows paths. Anything needing a real Windows desktop is `MANUAL`.
 - **Expected:** Cores land in `vendors/RetroArch-Win64/cores`. `%APPDATA%\RetroArch` is not
   created, and an existing one is unchanged -- the bundled RetroArch runs portable.
 - **Check:** human only.
-
 
 ### RT-194 — The Windows artifacts build from a clean tree
 - **Area:** Packaging (Windows)
@@ -8636,7 +8630,6 @@ Android device, so these are `MANUAL`: a person runs them on a phone or a headle
   active. Landscape and the drawn skin show the same pill.
 - **Check:** human only (`adb exec-out screencap -p > shot.png` per state).
 
-
 ### RT-577 — Slow motion on the package skins, right before fast forward
 - **Area:** Android — Skin quick actions
 - **Mode:** MANUAL
@@ -8945,7 +8938,6 @@ game's movement. `$PKG` is `com.openemux.mobile`.
   adb exec-out run-as $PKG sh -c 'cat files/launch/current/skin/skin.cfg' | grep -E 'dpad_area|_dead_zone|_movable'
   ```
   One `dpad_area` desc per overlay with `_dead_zone = 0.25` and no `_movable` line.
-
 
 ### RT-938 — A touch beside the D-pad starts the movement
 - **Area:** Android — On-screen D-pad
@@ -10014,7 +10006,6 @@ or into an environment that cannot run the tests.
   print("RT-291 OK")
   EOF
   ```
-
 
 ### RT-342 — The README states the relationship with OpenEmu
 - **Area:** Developer tooling & docs
@@ -11677,7 +11668,6 @@ and `--es pads fake,real` stands for a second controller connected next to the f
   leaving the game. Step 2: the touch skin is back at once. On a real phone,
   `adb logcat -d | grep "counted as a gamepad"` names each device the app counted as a controller.
 - **Check:** human only; `adb logcat -d | grep OpenEmuxGame` shows `gamepad true: landscape -> pad-landscape` then `gamepad false`.
-
 
 ### RT-1016 — With no controller, the "Touch controls" tile shows the gamepad layout and the key brings the skin back
 - **Area:** Android — In-game controls with a gamepad
@@ -13707,7 +13697,6 @@ made with "Duplicate" (RT-919) and renamed "Mine" (its folder `console-colors-co
   Layouts panel, switches upright/sideways, starts Try and opens More; in Try, L1/R1 press the
   previous/next control and name it. In Portuguese every text of the editor is translated ("Salvar", "Desfazer", "Tamanho").
 - **Check:** JVM suite `SkinEditorTextTest.everyLocaleHasEveryStringWithItsArguments`.
-
 
 ### RT-807 — The toolbar switches between the upright and the sideways layout
 - **Area:** Android — Skin editor
@@ -17653,7 +17642,6 @@ A phone in landscape, a tablet's side panel and a half-open foldable start with 
 - **Check:** human only (`adb shell uiautomator dump`: the four buttons share two left edges and
   two right edges).
 
-
 ### RT-1145 — Save and load are the desktop's outlined floppy, on the pause sheet and every skin
 - **Area:** Android — Pause sheet on a phone in portrait
 - **Mode:** MANUAL
@@ -21506,7 +21494,6 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Check:** suite files `tests/test_config_accessors.py` (`BackgroundPictureSettingTests`),
   `tests/test_theme_layout_ui.py` (`BackgroundPictureSettingTests`), `tests/test_preferences.py`.
 
-
 ### RT-1477 — Switching themes fades from the old look to the new one
 - **Area:** Custom themes
 - **Mode:** MANUAL
@@ -25196,3 +25183,107 @@ fixes it.
 - **Expected:** 2: "Completed" is checked again. 3: the first device shows Completed; the second keeps
   Dropped (a received status only fills an empty one).
 - **Check:** `GameInfoTest` (openemux-android): `fillEmpty` keeps the receiver's status.
+
+## Arcade games with FinalBurn Neo (issue 1142)
+
+One "Arcade" system for FinalBurn Neo ROM sets. A set is a zip FinalBurn Neo opens by its exact
+name (`sf2.zip`), so OpenEmux never extracts, renames or rewrites it. FinalBurn Neo is free for
+non-commercial use only: OpenEmux never bundles it and never downloads it unasked; the user picks it
+in "Settings" › "Cores".
+
+### RT-1612 — "Arcade" is a system, with the cabinet icon
+- **Area:** Arcade
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running (`make devbox-app`).
+- **Steps:**
+  1. Look at the console list in the sidebar.
+- **Expected:** "Arcade" is listed, with the arcade cabinet icon (sharp, not blurry, on a HiDPI
+  screen too).
+- **Check:** the screenshot shows "Arcade" with the cabinet icon; `tests/test_systems.py`,
+  `tests/test_console_icons.py`.
+
+### RT-1613 — FinalBurn Neo is never downloaded at first boot or by "download all cores"
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A fresh config, online.
+- **Steps:**
+  1. Go through the first-boot download, with and without "Download all cores" turned on.
+  2. Use "Repair cores".
+- **Expected:** No `fbneo_libretro` file appears in the cores folder at any point. Every other
+  console's core is downloaded as before.
+- **Check:** `tests/test_first_boot.py` (`TheOptInCoreTests`), `tests/test_systems.py`
+  (`TheOptInCoreTests`).
+
+### RT-1614 — "Cores" offers FinalBurn Neo with its license note, and choosing it downloads it
+- **Area:** Arcade
+- **Mode:** MANUAL
+- **Preconditions:** Online; no `fbneo_libretro` file in the cores folder.
+- **Steps:**
+  1. Open "Settings" › "Cores" and find the "Arcade" row.
+  2. Choose "FinalBurn Neo · download".
+- **Expected:** 1: the row shows "None" and the note "FinalBurn Neo is free for non-commercial use
+  only, so it is never downloaded on its own. Choose it to download it." 2: the download banner,
+  then the toast that FinalBurn Neo was installed; `fbneo_libretro.so` and its `.info` are in the
+  cores folder, and the row shows "FinalBurn Neo". Big Picture's settings offer the same choice.
+- **Check:** human only; logic in `tests/test_cores.py` (`TheOptInCoreTests`),
+  `tests/test_first_boot.py` (`TheOptInCoreTests`), `tests/test_preferences.py`,
+  `tests/test_bigpicture_settings.py`, `tests/test_window_extra_cores.py`.
+- **Restore:** delete the two `fbneo_libretro` files.
+
+### RT-1615 — Launching an arcade game without FinalBurn Neo explains where to get it
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** An arcade set in the library; no `fbneo_libretro` file in the cores folder.
+- **Steps:**
+  1. Launch the arcade game.
+  2. Press "Open Cores settings".
+- **Expected:** Nothing is downloaded. A dialog "FinalBurn Neo is needed" says that Arcade games
+  play with FinalBurn Neo, that its license allows non-commercial use only and that it is chosen in
+  "Settings" › "Cores". "Open Cores settings" opens Settings on the "Cores" page; "Cancel" closes it.
+- **Check:** `tests/test_game_session.py`, `tests/test_window_extra_cores.py`.
+
+### RT-1616 — Importing an arcade set keeps it whole and keeps its name
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `sf2.zip` and `neogeo.zip` (any content) outside the library.
+- **Steps:**
+  1. Import both files ("Add Games" or drag and drop).
+- **Expected:** Both land in `roms/ARCADE/` as `sf2.zip` and `neogeo.zip`, unextracted and
+  unrenamed, without asking which console. `sf2` shows in the Arcade library; `neogeo` does not (it is
+  a BIOS set, listed in the BIOS page instead). Importing a different `sf2.zip` again leaves the
+  first one in place and the toast says one arcade set was left out because a file with the same name
+  is already there — never `sf2 (2).zip`.
+- **Check:** `tests/test_rom_importer.py` (`ArcadeImportTests`), `tests/test_scanner.py`
+  (`ArcadeScanTests`), `tests/test_playlist_manager.py`, `tests/test_import_flow.py`.
+
+### RT-1617 — A zip holding one console ROM still goes to that console
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `tetris.zip` holding only `Tetris.gb` (`tetris` is also an arcade set name).
+- **Steps:**
+  1. Import it.
+- **Expected:** It is handled as a Game Boy game, as before this change, not as an arcade set.
+- **Check:** `tests/test_rom_importer.py` (`ArcadeImportTests`).
+
+### RT-1618 — An arcade game cannot be renamed
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** An arcade set in the library.
+- **Steps:**
+  1. Right-click it; open its details; open it in Big Picture's details.
+  2. Ask an AI agent over MCP to rename it.
+- **Expected:** No "Rename" entry in the menu, no rename rows in the details, no rename button in
+  Big Picture. The agent gets an error saying an arcade set keeps its name. Other consoles' games
+  still offer "Rename".
+- **Check:** `tests/test_rom_actions.py` (`AnArcadeSetKeepsItsNameTests`), `tests/test_rom_context.py`,
+  `tests/test_game_details.py`, `tests/test_bigpicture_details.py`, `tests/test_agent_actions.py`.
+
+### RT-1619 — Share nearby never keeps an arcade set beside another of its name
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `roms/ARCADE/sf2.zip` on the receiving device; a different `sf2.zip` offered.
+- **Steps:**
+  1. Receive it with the default "Keep both".
+- **Expected:** The incoming set is skipped as already there; no `sf2 (2).zip` is written.
+  "Replace" still replaces it.
+- **Check:** `tests/test_share_placement.py` (`ArcadeTests`).

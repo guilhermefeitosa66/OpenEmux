@@ -22,6 +22,7 @@ gi.require_version("Adw", "1")
 from gi.repository import GLib, Gtk, Pango
 
 from openemux.core import cartridge_colors, cartridge_render, cover_cache, save_states
+from openemux.core.rom_actions import can_rename
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.game_metadata import display_title
 from openemux.core.paths import display_text
@@ -282,6 +283,8 @@ class GameDetail(Gtk.Box):
         """Show ``rom``: every row re-read, the cover fetched in the background."""
         self.rom = rom
         self.title_label.set_label(shown_title(self.win, rom))
+        # An arcade set keeps its set name (issue 1142).
+        self.rename_button.set_visible(can_rename(rom))
         self.path_note.set_label(str(rom.get("path", "")))
         self._read_states()
         self._sync_meta()
@@ -507,7 +510,7 @@ class GameDetail(Gtk.Box):
         t = self.t
         options = [
             {"id": "share", "label": t("big_picture.options.share")},
-            {"id": "rename", "label": t("context.rename")},
+            *([{"id": "rename", "label": t("context.rename")}] if can_rename(self.rom) else []),
             {"id": "artwork", "label": t("details.group.artwork")},
             {"id": "core", "label": t("context.core")},
             {"id": "playlists", "label": t("details.group.collections")},

@@ -1,5 +1,6 @@
 from copy import deepcopy
 
+from openemux.core.arcade import BIOS_SETS
 from openemux.core.platform import normalize_core_filename
 from openemux.core.systems import get_runtime_core_candidates, resolve_system_id
 
@@ -21,6 +22,15 @@ from openemux.core.systems import get_runtime_core_candidates, resolve_system_id
 # launcher points the system directory at the BIOS folder by the rule above, so
 # the core finds them there and keeps its own files beside them.
 CONSOLE_BIOS_REQUIREMENTS = {
+    # The BIOS sets FinalBurn Neo marks as such (issue 1142), every one
+    # optional: each is needed by some games only (neogeo.zip by 256 of them).
+    # FinalBurn Neo also finds them next to the games, its own default.
+    "ARCADE": {
+        "required": [],
+        # Named for FinalBurn Neo: an entry for every core would move the
+        # system folder of any other arcade core (issue 1156).
+        "optional": [{"file": f"{name}.zip", "cores": ["fbneo_libretro.so"]} for name in sorted(BIOS_SETS)],
+    },
     "A5200": {
         "required": [
             {"file": "5200.rom"},

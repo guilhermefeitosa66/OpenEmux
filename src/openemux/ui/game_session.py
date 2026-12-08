@@ -20,7 +20,11 @@ from pathlib import Path
 
 from openemux.core.extra_cores import is_extra_core
 from openemux.core.play_history import format_play_time
-from openemux.core.systems import get_system_display_name
+from openemux.core.systems import (
+    get_opt_in_core_candidates,
+    get_system_display_name,
+    opt_in_core_name,
+)
 
 import gi
 
@@ -153,6 +157,37 @@ class GameSession:
         dialog.connect("response", _on_response)
         dialog.present(self.win)
 
+    def _ask_for_opt_in_core(self, rom):
+        """The console's core is one the user downloads on purpose (issue 1142).
+
+        Arcade plays on FinalBurn Neo, whose license is non-commercial:
+        OpenEmux never fetches it by itself, so a launch without it points at
+        "Cores per Console", where choosing it downloads it.
+        """
+        t = self.win.t
+        cores = get_opt_in_core_candidates(rom["console"])
+        dialog = Adw.AlertDialog(
+            heading=t("opt_in_core.dialog.heading", core=opt_in_core_name(cores[0])),
+            body=t(
+                "opt_in_core.dialog.body",
+                console=get_system_display_name(rom["console"]),
+                core=opt_in_core_name(cores[0]),
+            ),
+        )
+        dialog.add_response("cancel", t("opt_in_core.dialog.cancel"))
+        dialog.add_response("open", t("opt_in_core.dialog.open"))
+        dialog.set_response_appearance("open", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("open")
+        dialog.set_close_response("cancel")
+
+        def _on_response(_dialog, response):
+            if response == "open":
+                self.win.open_cores_settings()
+
+        dialog.connect("response", _on_response)
+        dialog.present(self.win)
+        return GLib.SOURCE_REMOVE
+
     def launch_netplay(self, rom, netplay_launch, on_done):
         """Start ``rom`` as one side of a two-player session (issue 1075).
 
@@ -230,6 +265,10 @@ class GameSession:
                     )
                 if state == "cancelled":
                     result = (False, None)
+                elif state == "opt_in":
+                    # Never fetched unasked (issue 1142): say where to get it.
+                    result = (False, None)
+                    GLib.idle_add(self._ask_for_opt_in_core, rom)
                 elif state == "mismatch":
                     # An optional core that failed its checksum (issue 1025).
                     result = (False, self.win.t("toast.extra_core.mismatch", core=self._core_name(rom)))
