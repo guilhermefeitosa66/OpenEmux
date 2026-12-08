@@ -100,6 +100,9 @@ class TimeTests(unittest.TestCase):
         self.assertEqual(match.time_parts(17878), ("hours", 5))
         self.assertEqual(match.time_parts(3600), ("hours", 1))
         self.assertEqual(match.time_parts(2700), ("minutes", 45))
+        # Rounded to the minute first: never "60 min".
+        self.assertEqual(match.time_parts(3590), ("hours", 1))
+        self.assertEqual(match.time_parts(3569), ("minutes", 59))
         self.assertEqual(match.time_parts(10), ("minutes", 1))
         self.assertIsNone(match.time_parts(0))
         self.assertIsNone(match.time_parts(None))

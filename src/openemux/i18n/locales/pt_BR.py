@@ -205,6 +205,8 @@ TRANSLATIONS = {
     "achievements.details.unrecognized": "O RetroAchievements não reconhece este arquivo. O jogo pode não ter conquistas, ou esta versão não é suportada.",
     "achievements.details.mismatch": "Esta versão de {title} não tem conquistas. O RetroAchievements suporta estas versões:",
     "achievements.details.mismatch_pick": "Esta versão não tem conquistas, e o RetroAchievements tem mais de um jogo com este nome. Qual é?",
+    "achievements.details.mismatch_no_versions": "Esta versão de {title} não tem conquistas, e o RetroAchievements não lista outra versão dele.",
+    "achievements.details.check_failed": "Não foi possível verificar este jogo no RetroAchievements. Atualize para tentar de novo.",
     "achievements.details.versions_loading": "Carregando as versões suportadas…",
     "achievements.details.versions_failed": "Não foi possível carregar as versões suportadas.",
     "achievements.details.version_patch": "Precisa do patch do RetroAchievements",
