@@ -221,10 +221,21 @@ class SaveConflictTests(_OfferCase):
         self.assertEqual(dialog.saves_row.get_title(), "2 Saves Need Your Decision")
         dialog.saves_row.emit("activated")
         self.assertIn("Apply to All", texts(dialog.saves_page))
-        dialog.choice_buttons[(None, "keep_mine")].set_active(True)
+        with mock.patch.object(dialog, "_replan", wraps=dialog._replan) as replan:
+            dialog.choice_buttons[(None, "keep_mine")].set_active(True)
+        replan.assert_called_once_with()  # not once more per save the buttons follow
         self.assertEqual(dialog.choices, {"g1s": "keep_mine", "g2s": "keep_mine"})
         self.assertTrue(dialog.choice_buttons[("g2s", "keep_mine")].get_active())
         self.assertTrue(dialog.accept_button.get_sensitive())
+
+    def test_a_game_started_before_accept_keeps_its_saves(self):
+        dialog = self.receive([self.conflict_game()])
+        dialog.saves_row.emit("activated")
+        dialog.choice_buttons[("g1s", "take_theirs")].set_active(True)
+        with mock.patch.object(self.share, "_running", return_value={str(self.sfc / "Saved.sfc")}):
+            dialog.accept()
+        _offer_id, plan, _hooks, _kwargs = self.service.accepted
+        self.assertEqual([d.reason for d in plan.decisions() if d.item_id == "g1s"], ["game_running"])
 
     def test_another_version_of_the_game_warns_and_no_save_here_says_so(self):
         (self.sfc / "Saved.srm").unlink()

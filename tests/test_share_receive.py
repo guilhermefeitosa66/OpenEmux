@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from openemux.core.save_backup import is_battery_save
-from openemux.core.save_history import SaveHistory, game_save_set
+from openemux.core.save_history import SaveCopy, SaveHistory, game_save_set
 from openemux.core.scanner import RomScanner
 from openemux.core.share import receive
 from openemux.core.share.placement import plan_receive
@@ -479,6 +479,27 @@ class SaveHistoryTests(ReceiveTestCase):
         self.assertEqual(transfer.status, "done")
         self.assertEqual(self.save.read_bytes(), b"mine")
         self.assertEqual(sorted(p.name for p in self.rom.parent.iterdir()), ["Game.sfc", "Game.srm"])
+
+    def test_keep_mine_without_a_history_is_not_recorded_as_agreed(self):
+        sync = SyncStore(self.lib.root / "sync.json")
+        transfer = self.transfer(transfer_manifest(), plan_kwargs={"choices": {"s": "keep_mine"}, "sync": sync,
+                                                                   "peer_id": "peer"}, sync=sync)
+        self.put(transfer, "s", b"theirs")
+        self.assertEqual(transfer.status, "done")
+        [key] = [d.sync_key for d in transfer.plan.decisions() if d.item_id == "s"]
+        self.assertIsNone(sync.base("peer", key))
+
+    def test_a_save_no_history_copy_holds_is_not_replaced(self):
+        # A file the set does not count as its own is in no copy: replacing
+        # it would lose it, and Undo would put back something else.
+        for copy in (None, SaveCopy("c1", self.lib.root / "c1.zip", 0, "after_session")):
+            self.done.clear()
+            with mock.patch.object(self.history, "snapshot", return_value=None), \
+                    mock.patch.object(self.history, "newest", return_value=copy), \
+                    self.assertLogs(receive.logger, "WARNING"), self.assertRaises(ShareError):
+                self.receive("take_theirs")
+            self.assertEqual((self.done[0]["status"], self.done[0]["error"]), ("failed", "history_failed"))
+            self.assertEqual(self.save.read_bytes(), b"mine")
 
     def test_a_copy_that_fails_leaves_everything_as_it_was(self):
         for choice, error in (("take_theirs", OSError("full")), ("keep_mine", OSError("full")),

@@ -375,8 +375,10 @@ class IncomingTransfer:
                     if decision.history_only:
                         self._keep_unused(save_set, decision)
                         continue
-                    if decision.replaces is not None and save_set.key not in copies:
-                        copies[save_set.key] = (save_set, self._copy_before(save_set))
+                    if decision.replaces is not None:
+                        if save_set.key not in copies:
+                            copies[save_set.key] = (save_set, self._copy_before(save_set))
+                        self._check_copied(copies[save_set.key][1], save_set, decision.replaces)
                 elif decision.history_only:
                     self._staged[decision.item_id].discard()
                     continue
@@ -417,6 +419,18 @@ class IncomingTransfer:
         except (OSError, ValueError, zipfile.BadZipFile) as exc:
             raise _HistoryFailed(f"save history copy of {save_set.key} failed: {exc}") from exc
 
+    @staticmethod
+    def _check_copied(copy, save_set, replaced):
+        """Refuse to replace a save its set's history copy does not hold.
+
+        A file the set does not count as its own (a patch's save, a longer
+        sibling stem's) is in no copy: replacing it would lose it, and Undo
+        would put back something else.
+        """
+        name = replaced.name[len(save_set.stem):]
+        if copy is None or name not in {entry.get("name") for entry in copy.files}:
+            raise _HistoryFailed(f"{replaced.name} is not in the save history copy of {save_set.key}")
+
     def _keep_unused(self, save_set, decision):
         """Put a received save the user did not take into save history, not the library."""
         staged = self._staged[decision.item_id]
@@ -435,6 +449,9 @@ class IncomingTransfer:
         agreed = {
             d.sync_key: d.sha256 for d in self.plan.decisions()
             if d.kind == KIND_BATTERY_SAVE and d.sync_key and d.sha256 and d.outcome in OUTCOMES
+            # Kept mine with no save history to put theirs in: it is gone, so
+            # the two do not agree on it.
+            and not (d.history_only and self.history is None)
         }
         self.sync.record(self.peer_id, agreed)
 

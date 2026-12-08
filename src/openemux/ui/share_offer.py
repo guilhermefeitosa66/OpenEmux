@@ -360,12 +360,19 @@ class IncomingOfferDialog(Adw.Dialog):
 
     def _on_choice(self, item_id, choice):
         """One conflict answered, or every one (``item_id`` ``None``)."""
+        if getattr(self, "_applying", False):
+            # A button set by "apply to all" below: one replan covers them all.
+            return
         targets = [c.item_id for c in self.save_conflicts] if item_id is None else [item_id]
-        for target in targets:
-            self.choices[target] = choice
-            button = self.choice_buttons.get((target, choice))
-            if button is not None and not button.get_active():
-                button.set_active(True)
+        self._applying = True
+        try:
+            for target in targets:
+                self.choices[target] = choice
+                button = self.choice_buttons.get((target, choice))
+                if button is not None and not button.get_active():
+                    button.set_active(True)
+        finally:
+            self._applying = False
         self._replan()
 
     def _skipped_rows(self):
@@ -428,6 +435,8 @@ class IncomingOfferDialog(Adw.Dialog):
     def accept(self):
         if self.answered:
             return
+        # Planned again: a game started since the page opened keeps its saves.
+        self.plan = self.coordinator.plan(self.offer, self.overrides, self.choices)
         try:
             self.transfer = self.coordinator.accept(self.offer, self.plan, self)
         except ShareError as exc:
