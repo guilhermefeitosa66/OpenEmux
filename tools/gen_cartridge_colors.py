@@ -19,9 +19,14 @@ The label-clip marker is never touched. Colours come from issue #79.
 Relief frames (the art embedded as WebP) are skipped: they come, already
 coloured, from the Android generator through import_cartridge_frames.py, and a
 filter copy would overwrite that colouring with a worse one.
+
+"Clear" is not a filter copy: a filter cannot make the shell see-through with
+a board inside (issue 1236). Once the white copy is written,
+make_clear_frames.py makes the clear one from it.
 """
 
 import base64
+import importlib.util
 import re
 import sys
 from pathlib import Path
@@ -184,6 +189,19 @@ def is_relief_frame(svg_text):
     return 'xlink:href="data:image/webp;base64,' in svg_text
 
 
+#: Made by make_clear_frames.py from the white copy, not as a filter copy.
+CLEAR_ID = "clear"
+
+
+def make_clear_frame(console):
+    """Write ``<console>-clear.svg`` from the white copy (tools/make_clear_frames.py)."""
+    path = Path(__file__).resolve().parent / "make_clear_frames.py"
+    spec = importlib.util.spec_from_file_location("make_clear_frames", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.make_clear_frame(console, ASSETS)
+
+
 def main(argv=None):
     only = (sys.argv[1:] if argv is None else argv) or BASE_FRAMES
     written = 0
@@ -198,10 +216,14 @@ def main(argv=None):
         ramp = measure_ramp(text, source.name)
         print(f"{console:5} ramp: slope={ramp[0]:.3f} intercept={ramp[1]:+.3f}")
         for color_id, color_name, base_hex in PALETTE:
+            if color_id == CLEAR_ID:
+                continue
             (ASSETS / f"{console}-{color_id}.svg").write_text(
                 make_variant(text, source.name, color_id, color_name, base_hex, ramp)
             )
             written += 1
+        make_clear_frame(console)
+        written += 1
     print(f"{written} files written to {ASSETS}")
 
 

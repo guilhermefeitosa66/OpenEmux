@@ -12,6 +12,13 @@ z-order, and the art must be transparent over it. The compositor draws the
 cover into the marker's shape and then paints the frame (with the marker
 removed) on top, so the art's own window is what reveals the cover.
 
+A see-through shell (the "Clear" frames, issue 1236) carries a second marker,
+``shell-silhouette``: the shell's solid outline, which the art's own alpha no
+longer is. The shadow is cast from it and cut out under it, so the plastic
+shows what is behind the card and not the cartridge's own shadow. It is
+removed from the art like the label marker, and a frame without one is drawn
+exactly as before.
+
 Widget-free on purpose: Rsvg/GdkPixbuf/cairo are drawing libraries, not GTK,
 so this stays in core/ and is testable without a display.
 """
@@ -52,7 +59,7 @@ logger = logging.getLogger(__name__)
 
 # Bump whenever the frame art or the compositing logic changes so every cached
 # composite is regenerated.
-FRAME_CACHE_VERSION = 4
+FRAME_CACHE_VERSION = 5
 
 #: The shadow baked under the cartridge (issue 903): offset down, blur radius
 #: and opacity in logical pixels, like the CSS drop-shadow it replaces
@@ -65,6 +72,9 @@ SHADOW_PAD = 8
 
 # The name the frame author gives the label object, as an id or inkscape:label.
 CLIP_MARKER = "label-clip"
+
+#: The solid outline of a see-through shell (issue 1236), named the same way.
+SILHOUETTE_MARKER = "shell-silhouette"
 
 # The authored shell: the bare <CONSOLE>.svg, not a -<color> variant.
 DEFAULT_FRAME_COLOR = "default"
@@ -480,13 +490,18 @@ def _register_namespaces():
 
 def _find_clip_element(root):
     """Locate the label marker by id first, then by Inkscape label."""
+    return _find_marker(root, CLIP_MARKER)
+
+
+def _find_marker(root, name):
+    """(parent, element) of the object called ``name``: by id first, then by Inkscape label."""
     inkscape_label = f"{{{INKSCAPE_NS}}}label"
     by_label = None
     for parent in root.iter():
         for child in parent:
-            if child.get("id") == CLIP_MARKER:
+            if child.get("id") == name:
                 return parent, child
-            if by_label is None and child.get(inkscape_label) == CLIP_MARKER:
+            if by_label is None and child.get(inkscape_label) == name:
                 by_label = (parent, child)
     if by_label:
         return by_label
@@ -569,6 +584,15 @@ class CartridgeFrame:
         # which is the cartridge art that gets painted over the cover.
         self._full = _handle_from_bytes(data)
         parent.remove(clip)
+        silhouette_parent, silhouette = _find_marker(root, SILHOUETTE_MARKER)
+        self.silhouette_id = None
+        if silhouette is not None:
+            self.silhouette_id = silhouette.get("id")
+            if not self.silhouette_id:
+                raise CartridgeFrameError(
+                    f"{self.path.name}: '{SILHOUETTE_MARKER}' object has no id"
+                )
+            silhouette_parent.remove(silhouette)
         self._frame = _handle_from_bytes(ET.tostring(root, encoding="utf-8"))
 
         # librsvg handles are not thread-safe: rendering the same handle from
@@ -585,6 +609,7 @@ class CartridgeFrame:
         # frame and the size); the baked shadow likewise.
         self._label_cache = {}
         self._shadow_cache = {}
+        self._silhouette_cache = {}
 
         ok, width, height = self._full.get_intrinsic_size_in_pixels()
         if not ok or width <= 0 or height <= 0:
@@ -658,6 +683,29 @@ class CartridgeFrame:
             self._label_cache = {(out_w, out_h): entry}
             return entry
 
+    def _silhouette(self, out_w, out_h):
+        """The see-through shell's solid outline at this size, or None.
+
+        None for every frame without a ``shell-silhouette`` marker: their own
+        alpha is the outline. Rendered once per size, the latest kept, like
+        :meth:`_rasterized`.
+        """
+        if self.silhouette_id is None:
+            return None
+        cached = self._silhouette_cache.get((out_w, out_h))
+        if cached is not None:
+            return cached
+        with self._lock:
+            cached = self._silhouette_cache.get((out_w, out_h))
+            if cached is not None:
+                return cached
+            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, out_w, out_h)
+            cr = cairo.Context(surface)
+            self._full.render_layer(cr, f"#{self.silhouette_id}", self._viewport(out_w, out_h))
+            surface.flush()
+            self._silhouette_cache = {(out_w, out_h): surface}
+            return surface
+
     def _shadow(self, out_w, out_h, scale):
         """The cartridge's shadow, as a surface the composite's size.
 
@@ -668,18 +716,24 @@ class CartridgeFrame:
         with the frame and reused for every ROM (issue 903): the CSS
         drop-shadow it replaces was a software blur of every card on every
         scroll frame under the cairo renderer.
+
+        A see-through shell casts its shadow from its ``shell-silhouette``,
+        and the shadow is then cut out under the shell (issue 1236): it is
+        drawn offset below the cartridge, so seen through the plastic it
+        would darken the whole body.
         """
         cached = self._shadow_cache.get((out_w, out_h))
         if cached is not None:
             return cached
         (_bbox, mask, frame) = self._rasterized(out_w, out_h)
+        outline = self._silhouette(out_w, out_h)
         pad = shadow_pad(scale)
         width, height = out_w + 2 * pad, out_h + 2 * pad
         silhouette = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
         cr = cairo.Context(silhouette)
         cr.set_source_rgb(0, 0, 0)
         cr.mask_surface(mask, pad, pad)
-        cr.mask_surface(frame, pad, pad)
+        cr.mask_surface(frame if outline is None else outline, pad, pad)
         silhouette.flush()
         # Down twice, up twice: each pass is a cheap box blur in cairo.
         blurred = silhouette
@@ -692,6 +746,12 @@ class CartridgeFrame:
         cr.set_source_surface(blurred, 0, 0)
         cr.get_source().set_filter(cairo.FILTER_BILINEAR)
         cr.paint_with_alpha(SHADOW_ALPHA)
+        if outline is not None:
+            # render() paints the shadow SHADOW_OFFSET_Y lower, so the shell
+            # sits that much higher on the shadow's own surface.
+            cr.set_operator(cairo.OPERATOR_DEST_OUT)
+            cr.set_source_rgb(0, 0, 0)
+            cr.mask_surface(outline, pad, pad - SHADOW_OFFSET_Y * scale)
         shadow.flush()
         self._shadow_cache = {(out_w, out_h): shadow}
         return shadow

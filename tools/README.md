@@ -12,6 +12,7 @@ here is imported by the app, and nothing here ships in a package.
 | `gen_retroarch_input_defaults.py` | Regenerate RetroArch's default input table every launch starts from (issue #759), after a RetroArch bump | see the script's docstring |
 | `gen_cartridge_colors.py` | Generate the per-colour copies of every cartridge frame | see below |
 | `import_cartridge_frames.py` | Put the Android relief cartridge frames into the desktop SVGs | see below |
+| `make_clear_frames.py` | Make the see-through "Clear" cartridge shells from the white ones (issue 1236) | see below |
 | `draw_console_icons.py` | Draw the console icons OpenEmu has none of (Dreamcast; Arcade once the console exists), 16 px and 32 px, the same art as the Android app's (issue 1194) | in the script |
 | `export_controller_art.py` | Export the Android bundled skins' controller art for the desktop input page (issue 814) | see below |
 | `selection_input_harness.py` | Drive the real grid with synthesized input on a nested X server | see below |
@@ -138,6 +139,9 @@ console.
 Relief frames (art embedded as WebP, see below) are skipped: their colours come
 already baked from the Android generator.
 
+"Clear" is not a filter copy: once the white copy is written, the tool calls
+`make_clear_frames.py` for the see-through shell (see below).
+
 ## `import_cartridge_frames.py` — the relief cartridge frames
 
 Twenty-three consoles (all but SFC) have relief frames: real height, cast
@@ -164,6 +168,30 @@ The art is WebP because PNG would make the frames three times heavier; librsvg
 2.58 and later decode it on their own (`tests/test_cartridge_render.py` fails if
 the shells come out blank). The Android `bake-frames.py` goes the other way for
 SFC, which stays hand-drawn.
+
+The "Clear" shells are not imported: the generator still renders an opaque
+clear, and the see-through ones are made here by `make_clear_frames.py`.
+
+## `make_clear_frames.py` — the see-through "Clear" shells
+
+Every console's `<CONSOLE>-clear.svg` is derived from its `-white.svg` (issue
+1236): the white shell's shading tinted smoke grey, see-through on flat faces
+and denser on ridges, grooves and the outline; a plain board with gold contacts
+on the bottom edge drawn under the plastic; the label window kept as the white
+shell has it. The SVG also carries a `shell-silhouette` marker, the shell's
+solid outline, which `core/cartridge_render.py` casts the shadow from and cuts
+it out under, so the shadow never shows through the plastic.
+
+```bash
+.venv/bin/python tools/make_clear_frames.py          # every console with a white shell
+.venv/bin/python tools/make_clear_frames.py GB N64   # only these
+```
+
+Needs Pillow (`requirements-dev.txt`) and the PyGObject stack (it rasterizes
+the white shell through `CartridgeFrame`). Re-run it after importing new relief
+frames or regenerating SFC's colours (which `gen_cartridge_colors.py` does on
+its own). When the Android generator renders a see-through clear shell, the
+same change belongs there and `import_cartridge_frames.MADE_HERE` can go.
 
 ## `export_controller_art.py` — the controller drawings
 

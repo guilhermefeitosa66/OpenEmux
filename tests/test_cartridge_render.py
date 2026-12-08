@@ -1,3 +1,4 @@
+import threading
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -655,6 +656,139 @@ class EveryShippedFrameTests(unittest.TestCase):
                     self.assertLess(g, 60)
 
 
+#: A see-through shell (issue 1236): translucent art over nothing, a solid
+#: silhouette marker found by its Inkscape label, and the label window.
+SEE_THROUGH_SVG = """<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     width="100" height="60" viewBox="0 0 100 60">
+  <rect id="clip" inkscape:label="label-clip" x="30" y="10" width="40" height="20" fill="#00ff00"/>
+  <rect id="solid" inkscape:label="shell-silhouette" x="10" y="5" width="80" height="45" fill="#000"/>
+  <path id="art" fill="#b9c0c7" fill-opacity="0.4" fill-rule="evenodd"
+        d="M10 5 H90 V50 H10 Z M30 10 V30 H70 V10 Z"/>
+</svg>
+"""
+
+
+def _pixel(surface, x, y):
+    offset = y * surface.get_stride() + x * 4
+    return tuple(surface.get_data()[offset:offset + 4])
+
+
+@unittest.skipUnless(rsvg_available(), "librsvg typelib (gir1.2-rsvg-2.0) not installed")
+class SeeThroughShellTests(unittest.TestCase):
+    """A clear shell shows what is behind the card, never its own shadow (issue 1236)."""
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.svg = Path(self._tmp.name) / "X-clear.svg"
+        self.svg.write_text(SEE_THROUGH_SVG)
+
+    def test_the_silhouette_marker_is_found_and_kept_out_of_the_art(self):
+        frame = CartridgeFrame(self.svg)
+        self.assertEqual(frame.silhouette_id, "solid")
+        _box, _mask, art = frame._rasterized(100, 60)
+        # Between the art's window and its edge the art is 40% plastic, not
+        # the black of the marker.
+        self.assertLess(_pixel(art, 20, 40)[3], 120)
+
+    def test_a_frame_without_the_marker_has_no_silhouette(self):
+        frame = CartridgeFrame(FRAME)
+        self.assertIsNone(frame.silhouette_id)
+        self.assertIsNone(frame._silhouette(*frame.size_for_width(100)))
+
+    def test_a_silhouette_with_no_id_is_rejected(self):
+        self.svg.write_text(SEE_THROUGH_SVG.replace('id="solid" ', ""))
+        with self.assertRaises(CartridgeFrameError):
+            CartridgeFrame(self.svg)
+
+    def test_no_shadow_shows_through_the_plastic(self):
+        frame = CartridgeFrame(self.svg)
+        with_shadow = frame.render(None, width=100)
+        frame._shadow_cache = {}
+        with unittest.mock.patch.object(cartridge_render, "SHADOW_ALPHA", 0.0):
+            without = frame.render(None, width=100)
+        pad = cartridge_render.shadow_pad()
+        # The plastic below the label window, where the offset shadow would land.
+        for x, y in ((20, 40), (50, 45), (85, 20)):
+            with self.subTest(x=x, y=y):
+                self.assertEqual(_pixel(with_shadow, pad + x, pad + y), _pixel(without, pad + x, pad + y))
+
+    def test_the_shadow_still_falls_below_the_outline(self):
+        frame = CartridgeFrame(self.svg)
+        surface = frame.render(None, width=100)
+        pad = cartridge_render.shadow_pad()
+        below = _pixel(surface, pad + 50, pad + 50 + cartridge_render.SHADOW_OFFSET_Y)[3]
+        self.assertGreater(below, 0)
+        # The silhouette, not the faint plastic, casts it: as dark as a solid shell's.
+        solid = Path(self._tmp.name) / "X.svg"
+        solid.write_text(SEE_THROUGH_SVG.replace('fill-opacity="0.4"', 'fill-opacity="1"')
+                         .replace('inkscape:label="shell-silhouette"', 'inkscape:label="unused"'))
+        reference = CartridgeFrame(solid).render(None, width=100)
+        self.assertAlmostEqual(
+            below, _pixel(reference, pad + 50, pad + 50 + cartridge_render.SHADOW_OFFSET_Y)[3], delta=2
+        )
+
+    def test_the_silhouette_is_rendered_once_per_size(self):
+        frame = CartridgeFrame(self.svg)
+        first = frame._silhouette(100, 60)
+        with unittest.mock.patch.object(
+            frame._full, "render_layer", side_effect=AssertionError("rasterized again")
+        ):
+            self.assertIs(frame._silhouette(100, 60), first)
+        frame._silhouette(50, 30)
+        self.assertEqual(list(frame._silhouette_cache), [(50, 30)])
+
+    def test_two_threads_asking_at_once_render_it_once(self):
+        frame = CartridgeFrame(self.svg)
+        real = frame._full.render_layer
+        calls = []
+
+        def render_layer(*args):
+            calls.append(args[1])
+            return real(*args)
+
+        # The second caller finds the size cached once it gets the lock.
+        with unittest.mock.patch.object(frame._full, "render_layer", side_effect=render_layer):
+            with frame._lock:
+                cached = {}
+                frame._silhouette_cache = cached
+                worker = threading.Thread(target=frame._silhouette, args=(100, 60))
+                worker.start()
+                worker.join(0.2)
+                cached[(100, 60)] = "made by the other thread"
+            worker.join()
+        self.assertNotIn("#solid", calls)
+
+    def test_every_clear_shell_is_see_through_and_the_others_are_not(self):
+        for console in CARTRIDGE_CONSOLES:
+            for color in cartridge_render.frame_colors_for(console):
+                path = cartridge_render.frame_asset_for(console, color=color)
+                with self.subTest(frame=path.name):
+                    frame = CartridgeFrame(path)
+                    if color != "clear":
+                        self.assertIsNone(frame.silhouette_id)
+                        continue
+                    self.assertEqual(frame.silhouette_id, cartridge_render.SILHOUETTE_MARKER)
+                    w, h = frame.size_for_width(200)
+                    box, _mask, art = frame._rasterized(w, h)
+                    outline = frame._silhouette(w, h)
+                    bx, by, bw, bh = box
+                    body = [
+                        (_pixel(art, x, y)[3], _pixel(outline, x, y)[3])
+                        for y in range(0, h, 3)
+                        for x in range(0, w, 3)
+                        if not (bx - 2 <= x < bx + bw + 2 and by - 2 <= y < by + bh + 2)
+                    ]
+                    solid = [a for a, s in body if s >= 250]
+                    # Inside the outline most of the plastic is see-through ...
+                    clear = sum(1 for a in solid if a < 200)
+                    self.assertGreater(clear / len(solid), 0.3)
+                    # ... and none of it is missing.
+                    self.assertGreater(min(solid), 90)
+
+
 #: The frames redone with relief by the Android generator and imported by
 #: tools/import_cartridge_frames.py (issues #703 and #724). SFC stays hand-drawn.
 RELIEF_CONSOLES = (
@@ -669,8 +803,9 @@ class ReliefFrameTests(unittest.TestCase):
 
     def test_relief_frames_embed_webp_and_the_others_png(self):
         for console in CARTRIDGE_CONSOLES:
-            expected = "webp" if console in RELIEF_CONSOLES else "png"
             for color in cartridge_render.frame_colors_for(console):
+                # The clear shells are made by tools/make_clear_frames.py, as WebP.
+                expected = "webp" if console in RELIEF_CONSOLES or color == "clear" else "png"
                 path = cartridge_render.frame_asset_for(console, color=color)
                 with self.subTest(frame=path.name):
                     self.assertIn(f'xlink:href="data:image/{expected};base64,', path.read_text())
@@ -697,7 +832,10 @@ class ReliefFrameTests(unittest.TestCase):
                         for x in range(0, w, 4)
                         if not (bx <= x < bx + bw and by <= y < by + bh)
                     ]
-                    opaque = sum(1 for a in outside if a == 255)
+                    # A clear shell is see-through by design (issue 1236):
+                    # there the plastic only has to be there.
+                    least = 90 if color == "clear" else 255
+                    opaque = sum(1 for a in outside if a >= least)
                     self.assertGreater(opaque / len(outside), 0.3)
 
 

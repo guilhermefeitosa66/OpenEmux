@@ -17,6 +17,10 @@ and the metal contacts keep their own colour). Everything else, the
 The SVG frame units are the Android `CartFrame` units, so the raster has to
 have the frame's aspect; one that does not is refused.
 
+The "Clear" shells are left alone: they are see-through (issue 1236) and made
+here by `make_clear_frames.py`, while the generator still renders an opaque
+clear. Once it renders the see-through one, `MADE_HERE` can go.
+
     tools/import_cartridge_frames.py                     # every relief frame
     tools/import_cartridge_frames.py GB FC               # only these consoles
     tools/import_cartridge_frames.py --from DIR          # drawables elsewhere
@@ -38,6 +42,9 @@ DEFAULT_SOURCE = (
 
 # Hand-drawn frames the Android generator does not redo; never touched here.
 KEEP = {"SFC"}
+
+# Shell colours made by tools/make_clear_frames.py, not imported (issue 1236).
+MADE_HERE = {"clear"}
 
 # How far each side of the raster may be from the frame's shape, in raster
 # pixels: the generator rounds the short side to a whole pixel.
@@ -88,6 +95,12 @@ def console_of(svg_filename: str) -> str:
     return svg_filename.removesuffix(".svg").split("-")[0]
 
 
+def made_here(svg_filename: str) -> bool:
+    """True for a shell colour another tool makes (`GB-clear.svg`)."""
+    parts = svg_filename.removesuffix(".svg").split("-")
+    return len(parts) > 1 and parts[1] in MADE_HERE
+
+
 def import_frame(svg_text: str, webp: bytes, name: str) -> str:
     """The SVG with its art replaced by `webp` and any colorize filter removed."""
     vb = VIEWBOX_RE.search(svg_text)
@@ -115,7 +128,7 @@ def plan(source: Path, assets: Path, consoles=None):
         if name is None:
             continue
         console = console_of(name)
-        if console in KEEP or (consoles and console not in consoles):
+        if console in KEEP or made_here(name) or (consoles and console not in consoles):
             continue
         target = assets / name
         if not target.is_file():
@@ -151,6 +164,7 @@ def main(argv=None) -> int:
         left = sorted(
             svg.name for svg in args.assets.glob("*.svg")
             if console_of(svg.name) not in KEEP
+            and not made_here(svg.name)
             and (not consoles or console_of(svg.name) in consoles)
             and svg.name not in imported
         )
