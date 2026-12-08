@@ -132,14 +132,37 @@ class IdentityIndex:
         #: The list's version, read once; "" when there is no usable list.
         self._version = None
 
+    @property
+    def _source_path(self):
+        """Which shipped zip member the extracted copy came from."""
+        return self.db_path.with_name(self.db_path.name + ".source")
+
+    def _shipped_source(self):
+        """The shipped member's CRC and size, from the zip's directory, or
+        None when there is no readable shipped list."""
+        try:
+            with zipfile.ZipFile(self.shipped_zip) as archive:
+                info = archive.getinfo(DB_FILENAME)
+        except (OSError, KeyError, zipfile.BadZipFile):
+            return None
+        return f"{info.CRC:08X}:{info.file_size}"
+
     def _needs_extraction(self):
-        """Whether the shipped zip is newer than the extracted copy."""
+        """Whether the shipped list differs from the extracted copy.
+
+        By the member's CRC and size, not by modification times: Flatpak
+        (ostree) installs every file with an mtime of 0 and reproducible
+        builds clamp it to an old date, so a newer list would never be seen.
+        """
         if not self.db_path.exists():
             return True
-        try:
-            return self.shipped_zip.stat().st_mtime > self.db_path.stat().st_mtime
-        except OSError:
+        source = self._shipped_source()
+        if source is None:
             return False
+        try:
+            return self._source_path.read_text(encoding="utf-8").strip() != source
+        except OSError:
+            return True
 
     def _extract(self):
         """Put the shipped list where it is read from. False when there is none."""
@@ -156,6 +179,7 @@ class IdentityIndex:
                     shutil.copyfileobj(member, tmp)
             tmp_path.replace(self.db_path)
             tmp_path = None
+            atomic_write_text(self._source_path, self._shipped_source() or "", durable=False)
             logger.info("identity index extracted: %s", self.db_path)
             return True
         except Exception as exc:  # noqa: BLE001 - no list means "not checked"
@@ -274,6 +298,7 @@ class IdentityCache:
     def __init__(self, store_file=None):
         self.store_file = Path(store_file) if store_file else store_path("rom_identity")
         self._lock = threading.Lock()
+        self._save_lock = threading.Lock()
         self._entries = self._load()
 
     def _load(self):
@@ -293,12 +318,16 @@ class IdentityCache:
         }
 
     def save(self):
-        with self._lock:
-            payload = {to_stored_path(path): entry for path, entry in self._entries.items()}
-        try:
-            atomic_write_text(self.store_file, json.dumps(payload, sort_keys=True), durable=False)
-        except OSError as exc:
-            logger.info("rom identity not saved: %s", exc)
+        # Snapshot and write under one lock of their own, so two threads
+        # saving at once (the cover sync's workers) can never land an older
+        # snapshot after a newer one and drop the entries in between.
+        with self._save_lock:
+            with self._lock:
+                payload = {to_stored_path(path): entry for path, entry in self._entries.items()}
+            try:
+                atomic_write_text(self.store_file, json.dumps(payload, sort_keys=True), durable=False)
+            except OSError as exc:
+                logger.info("rom identity not saved: %s", exc)
 
     def get(self, path):
         with self._lock:
@@ -311,13 +340,14 @@ class IdentityCache:
         if save:
             self.save()
 
-    def mark_filled(self, path):
+    def mark_filled(self, path, save=True):
         with self._lock:
             entry = self._entries.get(str(path))
             if entry is None:
                 return
             entry["filled"] = True
-        self.save()
+        if save:
+            self.save()
 
     def repath(self, old_path, new_path):
         with self._lock:
@@ -553,8 +583,8 @@ class Identifier:
         entry = self.cache.get(path)
         return bool(entry and entry.get("filled"))
 
-    def mark_filled(self, path):
-        self.cache.mark_filled(path)
+    def mark_filled(self, path, save=True):
+        self.cache.mark_filled(path, save=save)
 
     def repath(self, old_path, new_path):
         with self._lock:

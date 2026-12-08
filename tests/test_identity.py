@@ -107,6 +107,37 @@ class IndexTests(_Case):
             archive.write(self.db, identity.DB_FILENAME)
         self.assertEqual(identity.IdentityIndex(out, shipped_zip=shipped).version(), "v1")
 
+    def test_a_new_list_is_seen_whatever_its_mtime(self):
+        # Flatpak installs every file with an mtime of 0: the shipped list is
+        # told apart by its contents, not by its date.
+        index = identity.IdentityIndex(self.tmp / "out" / "identity.db", shipped_zip=self.tmp / "identity.db.zip")
+        old = build_index(self.tmp / "old.db", [SMB], meta={"version": "old"})
+        with zipfile.ZipFile(index.shipped_zip, "w") as archive:
+            archive.write(old, identity.DB_FILENAME)
+        self.assertEqual(index.version(), "old")
+        index.shipped_zip.unlink()
+        with zipfile.ZipFile(index.shipped_zip, "w") as archive:
+            archive.write(self.db, identity.DB_FILENAME)
+        os.utime(index.shipped_zip, (0, 0))
+        index.reload()
+        self.assertEqual(index.version(), "v1")
+
+    def test_the_same_list_is_not_extracted_again(self):
+        shipped = self.tmp / "identity.db.zip"
+        with zipfile.ZipFile(shipped, "w") as archive:
+            archive.write(self.db, identity.DB_FILENAME)
+        index = identity.IdentityIndex(self.tmp / "out" / "identity.db", shipped_zip=shipped)
+        self.assertTrue(index.available())
+        index.reload()
+        with patch.object(identity.shutil, "copyfileobj", side_effect=AssertionError("extracted again")):
+            self.assertEqual(index.version(), "v1")
+
+    def test_a_shipped_zip_without_the_list_keeps_the_extracted_one(self):
+        shipped = self.tmp / "identity.db.zip"
+        with zipfile.ZipFile(shipped, "w") as archive:
+            archive.writestr("other.txt", "nothing")
+        self.assertEqual(identity.IdentityIndex(self.db, shipped_zip=shipped).version(), "v1")
+
     def test_no_list_at_all(self):
         index = identity.IdentityIndex(self.tmp / "nothing.db", shipped_zip=self.tmp / "none.zip")
         self.assertEqual(index.version(), "")
@@ -197,6 +228,12 @@ class CacheTests(_Case):
         self.cache.forget("/b")
         self.cache.forget("/b")
         self.assertIsNone(self.cache.get("/b"))
+
+    def test_marked_filled_without_a_save(self):
+        self.cache.put("/a", {"stamp": "1", "kind": "none"}, save=False)
+        self.cache.mark_filled("/a", save=False)
+        self.assertFalse(self.cache.store_file.exists())
+        self.assertTrue(self.cache.get("/a")["filled"])
 
 
 class CartridgeTests(_Case):
