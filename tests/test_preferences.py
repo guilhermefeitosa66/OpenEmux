@@ -2938,13 +2938,82 @@ class TheAchievementsAccountTests(_PreferencesCase):
         self.prefs._refresh_achievements()
         self.prefs._cheevos_key_row.set_text(" key123 ")
         self.win.achievements.on = True
-        self._key_focus().emit("leave")
+        self._leave_key_field()
         self.assertEqual(self.config.achievements.get_web_api_key(), "key123")
         self.assertEqual(self.toasts(), ["toast.achievements.key_saved"])
         # Leaving it again unchanged saves nothing more.
-        self._key_focus().emit("leave")
+        self._leave_key_field()
         self.assertEqual(self.win.achievements.changes, 1)
         self.assertEqual(self.toasts(), ["toast.achievements.key_saved"])
+
+    def _leave_key_field(self, focus=None, root=False):
+        """Emit the field's "leave" with the focus landing on ``focus``."""
+        fake_root = mock.Mock()
+        fake_root.get_focus.return_value = focus
+        with mock.patch.object(
+            self.prefs, "get_root", return_value=fake_root if root else None
+        ), mock.patch.object(GLib, "idle_add", side_effect=lambda fn, *a: fn(*a)):
+            self._key_focus().emit("leave")
+
+    def test_the_key_waits_while_the_window_is_inactive(self):
+        # Switching to the browser mid-paste leaves the focus in the field:
+        # a half-typed key is not saved.
+        self.config.achievements.set_account("player1", "tok")
+        self.prefs._refresh_achievements()
+        row = self.prefs._cheevos_key_row
+        row.set_text("key1")
+        self._leave_key_field(focus=row, root=True)
+        self._leave_key_field(focus=row.get_delegate() or row.get_first_child(), root=True)
+        self.assertEqual(self.config.achievements.get_web_api_key(), "")
+        self.assertEqual(self.win.achievements.changes, 0)
+
+    def test_the_key_toast_follows_where_the_focus_went(self):
+        self.config.achievements.set_account("player1", "tok")
+        self.prefs._refresh_achievements()
+        row = self.prefs._cheevos_key_row
+        self.win.achievements.on = True
+        # Another row of Settings: the dialog says it.
+        row.set_text("key1")
+        inside = mock.Mock()
+        inside.is_ancestor.side_effect = lambda widget: widget is self.prefs
+        self._leave_key_field(focus=inside, root=True)
+        self.assertEqual(self.toasts(), ["toast.achievements.key_saved"])
+        self.assertEqual(self.called("_toast"), [])
+        # Settings closing (the focus back in the window): the window says it.
+        row.set_text("key2")
+        self._leave_key_field(focus=Gtk.Button(), root=True)
+        self.assertEqual(self.config.achievements.get_web_api_key(), "key2")
+        self.assertEqual(self.toasts(), ["toast.achievements.key_saved"])
+        self.assertEqual(
+            [call[1] for call in self.called("_toast")], [("toast.achievements.key_saved",)]
+        )
+        # ...and when nothing there takes the focus.
+        row.set_text("key3")
+        self._leave_key_field(focus=None, root=True)
+        self.assertEqual(len(self.called("_toast")), 2)
+        # Not in a window at all: the dialog.
+        row.set_text("key4")
+        self._leave_key_field()
+        self.assertEqual(len(self.toasts()), 2)
+
+    def test_signing_out_does_not_take_the_focus_from_the_key(self):
+        self.config.achievements.set_account("player1", "tok")
+        self.prefs._refresh_achievements()
+        sign_out = self.prefs._achievements_rows[0]
+        buttons = []
+        child = sign_out.get_first_child()
+        stack = [child] if child else []
+        while stack:
+            widget = stack.pop()
+            if isinstance(widget, Gtk.Button):
+                buttons.append(widget)
+            nxt = widget.get_first_child()
+            while nxt is not None:
+                stack.append(nxt)
+                nxt = nxt.get_next_sibling()
+        flat = [b for b in buttons if b.has_css_class("flat")]
+        self.assertTrue(flat)
+        self.assertFalse(any(b.get_focus_on_click() for b in flat))
 
     def test_the_key_is_kept_when_settings_closes(self):
         self.config.achievements.set_account("player1", "tok")

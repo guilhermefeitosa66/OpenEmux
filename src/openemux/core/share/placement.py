@@ -11,8 +11,14 @@ Defaults, per kind (the caller overrides any of them, per kind or per item):
 
 * a ROM the library already has, byte for byte, is skipped; one with the
   same name and other content is kept beside it under a free name;
-* battery saves and save states keep the newest -- strictly newer, so a tie
-  keeps the local file and an older save never replaces a newer one;
+* a battery save is compared by content, never by date (issue 1222,
+  ``save_sync``): identical is skipped, a new one placed, one this device has
+  not changed since the last agreement replaced (save history keeps the old
+  one), one the sender has not changed skipped, and anything else is a
+  conflict the user decides -- keep mine, take theirs or keep both;
+* a save state never replaces one here: a different one goes to a free slot,
+  and with none free it is skipped;
+* the saves and states of a game running here are left alone;
 * a cover or label the library already has is skipped: the user's own art wins;
 * a BIOS file goes to the console's BIOS folder under the receiver's catalog
   spelling; the same file already there is skipped, and a different one is
@@ -24,7 +30,6 @@ import logging
 import os
 import shutil
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 
 from openemux.core import dreamcast_vmu, library_layout
@@ -42,6 +47,7 @@ from openemux.core.save_backup import (
 )
 from openemux.core.save_states import list_states
 from openemux.core.scraper import COVER_ART, LABEL_ART, SUPPORTED_COVER_EXTS, find_local_art
+from openemux.core.share import save_sync
 from openemux.core.share.manifest import (
     AUTO_SLOT,
     _auto_state,
@@ -57,6 +63,10 @@ from openemux.core.share.protocol import (
     KIND_ROM,
     KIND_STATE,
     MAX_FILE_NAME_BYTES,
+    OUTCOME_IDENTICAL,
+    OUTCOME_KEPT_LOCAL,
+    OUTCOME_PLACED,
+    OUTCOME_REPLACED,
     SkipReason,
 )
 from openemux.core.systems import SYSTEM_IDS, get_supported_extensions, resolve_system_id
@@ -66,10 +76,23 @@ logger = logging.getLogger(__name__)
 ACTION_SEND = "send"
 ACTION_SKIP = "skip"
 
+#: What the user answers a save conflict with (issue 1222).
+CHOICE_KEEP_MINE = "keep_mine"
+CHOICE_TAKE_THEIRS = "take_theirs"
+#: The more recently saved one is the one the game loads; the other goes
+#: into save history. Either way nothing is lost.
+CHOICE_KEEP_BOTH = "keep_both"
+CHOICES = (CHOICE_KEEP_MINE, CHOICE_TAKE_THEIRS, CHOICE_KEEP_BOTH)
+#: A conflict nobody answered yet: never on the wire, the offer cannot be
+#: accepted while one is left.
+REASON_UNDECIDED = "undecided"
+
+#: Saves and states follow ``save_sync`` and the slot rule, not a policy;
+#: theirs are listed for the callers that still pass one per kind.
 DEFAULT_POLICIES = {
     KIND_ROM: ON_COLLISION_KEEP_BOTH,
     KIND_BATTERY_SAVE: ON_COLLISION_NEWEST,
-    KIND_STATE: ON_COLLISION_NEWEST,
+    KIND_STATE: ON_COLLISION_KEEP_BOTH,
     KIND_COVER: ON_COLLISION_SKIP,
     KIND_LABEL: ON_COLLISION_SKIP,
     KIND_BIOS: ON_COLLISION_SKIP,
@@ -111,6 +134,29 @@ class Decision:
     sha256: str = None
     name: str = ""
     game_id: str = ""
+    #: A battery save's outcome, told to the sender (issue 1222).
+    outcome: str = None
+    #: Uploaded into save history only: the user kept the save here.
+    history_only: bool = False
+    #: The save's sync record key, recorded once the transfer succeeds.
+    sync_key: str = None
+
+
+@dataclass
+class Conflict:
+    """A received save the user has to decide about (issue 1222)."""
+
+    item_id: str
+    game_id: str
+    title: str
+    console: str
+    name: str
+    #: The save here, or ``None`` (a ROM that only matched by name).
+    local: Path
+    local_mtime: float
+    incoming_mtime: float
+    #: The receiver's ROM matched by name only: the save may not load.
+    rom_mismatch: bool = False
 
 
 @dataclass
@@ -124,6 +170,11 @@ class GamePlan:
     decisions: list = field(default_factory=list)
     #: Why the rest of the game is skipped when its ROM is ``absent``.
     absent_reason: str = SkipReason.USER_UNCHECKED
+    conflicts: list = field(default_factory=list)
+    #: A saves-only game whose ROM here matched by name, not content.
+    rom_mismatch: bool = False
+    #: The sync record's name for the game's ROM, once known.
+    identity: str = None
 
 
 def state_compatible(state, catalog):
@@ -182,9 +233,11 @@ def _inside(target, base):
 
 
 class ReceivePlan:
-    def __init__(self, games, reserve=SPACE_RESERVE):
+    def __init__(self, games, reserve=SPACE_RESERVE, peer_id=None):
         self.games = games
         self.reserve = reserve
+        #: The sender's device id: whose sync record the agreed saves go to.
+        self.peer_id = peer_id
 
     def decisions(self):
         return [decision for game in self.games for decision in game.decisions]
@@ -194,12 +247,21 @@ class ReceivePlan:
         sends = [d for d in self.decisions() if d.action == ACTION_SEND]
         return sorted(sends, key=lambda d: COMMIT_ORDER.index(d.kind))
 
+    def conflicts(self):
+        return [conflict for game in self.games for conflict in game.conflicts]
+
+    def undecided(self):
+        """The conflicts still without an answer; Accept waits for them."""
+        return [d for d in self.decisions() if d.reason == REASON_UNDECIDED]
+
     def answer_items(self):
         answer = []
         for decision in self.decisions():
             entry = {"id": decision.item_id, "action": decision.action}
             if decision.action == ACTION_SKIP:
                 entry["reason"] = decision.reason
+            if decision.outcome is not None:
+                entry["outcome"] = decision.outcome
             answer.append(entry)
         return answer
 
@@ -223,11 +285,50 @@ class ReceivePlan:
         return all(check["ok"] for check in (self.space_check() if checks is None else checks))
 
 
+def find_local_rom(roms_dir, console, match):
+    """``(path, exact)`` of this library's copy of a saves-only game, or ``None``.
+
+    Searched in every folder of the console (issue 1147), by content first
+    -- same size and SHA-256, whatever the file is called -- then by name
+    alone (``exact`` false: another version, the save may not load).
+    """
+    roms = {ext.lower() for ext in get_supported_extensions(console)} | set(ARCHIVE_EXTENSIONS)
+    by_name = None
+    for folder in library_layout.console_dirs(roms_dir, console):
+        for path in sorted(folder.rglob("*")):
+            relative = path.relative_to(folder).parts
+            if any(part.startswith(".") or part.lower() in _RESERVED_DIRS for part in relative[:-1]):
+                continue
+            if path.suffix.lower() not in roms or path.name.startswith(".") or not path.is_file():
+                continue
+            try:
+                if path.stat().st_size == match["size"] and save_sync.file_sha256(path) == match["sha256"]:
+                    return path, True
+            except OSError:
+                continue
+            if by_name is None and path.name.lower() == match["name"].lower():
+                by_name = path
+    return (by_name, False) if by_name is not None else None
+
+
+def _hash_or_none(path):
+    try:
+        return save_sync.file_sha256(path)
+    except OSError:
+        return None
+
+
 class _Planner:
-    def __init__(self, roms_dir, states_dir, catalog, policies, overrides, unchecked):
+    def __init__(self, roms_dir, states_dir, catalog, policies, overrides, unchecked,
+                 sync=None, peer_id=None, running=(), choices=None, find_rom=None):
         self.roms_dir = Path(roms_dir)
         self.states_dir = Path(states_dir)
         self.catalog = catalog
+        self.sync = sync
+        self.peer_id = peer_id
+        self.running = {str(path) for path in running}
+        self.choices = {k: v for k, v in (choices or {}).items() if v in CHOICES}
+        self.find_rom = find_rom or (lambda console, match: find_local_rom(self.roms_dir, console, match))
         self.policies = dict(DEFAULT_POLICIES)
         self.policies.update({k: v for k, v in (policies or {}).items() if v in SHARE_COLLISION_POLICIES})
         self.overrides = {k: v for k, v in (overrides or {}).items() if v in SHARE_COLLISION_POLICIES}
@@ -237,19 +338,20 @@ class _Planner:
     def policy(self, item):
         return self.overrides.get(item["id"], self.policies[item["kind"]])
 
-    def skip(self, plan, item, reason):
+    def skip(self, plan, item, reason, **extra):
         plan.decisions.append(Decision(
             item["id"], item.get("kind", ""), ACTION_SKIP, reason,
-            name=item.get("name", ""), game_id=plan.game_id,
+            name=item.get("name", ""), game_id=plan.game_id, sha256=item.get("sha256"), **extra,
         ))
 
-    def send(self, plan, item, target, base, policy=None, replaces=None):
+    def send(self, plan, item, target, base, policy=None, replaces=None, **extra):
         if not _fits(target.name) or not _inside(target, base):
             return self.skip(plan, item, SkipReason.INVALID_ITEM)
-        self.taken.add(target)
+        if not extra.get("history_only"):
+            self.taken.add(target)
         plan.decisions.append(Decision(
             item["id"], item["kind"], ACTION_SEND, None, target, policy, replaces,
-            item["size"], item["mtime"], item.get("sha256"), item["name"], plan.game_id,
+            item["size"], item["mtime"], item.get("sha256"), item["name"], plan.game_id, **extra,
         ))
 
     # -- a game ----------------------------------------------------------
@@ -269,12 +371,26 @@ class _Planner:
         roms = [item for item in items if item["kind"] == KIND_ROM]
         if not items:
             return plan
-        main = next(item for item in roms if is_main_rom(item))
-        if not self._valid_rom_unit(console, main, roms):
-            for item in items:
-                self.skip(plan, item, SkipReason.INVALID_ITEM)
-            return plan
-        stem, rom_dir, final_stem = self.plan_rom(plan, console, main, roms)
+        if validated.match is not None:
+            found = self.find_rom(console, validated.match)
+            if found is None:
+                plan.absent_reason = SkipReason.MISSING_GAME
+                stem = rom_dir = final_stem = None
+            else:
+                local, exact = found
+                plan.rom_status, plan.rom_path, plan.rom_mismatch = ROM_EXISTING, local, not exact
+                if exact:
+                    plan.identity = save_sync.rom_identity(local, validated.match["size"], validated.match["sha256"])
+                stem, rom_dir, final_stem = Path(validated.match["name"]).stem, local.parent, local.stem
+        else:
+            main = next(item for item in roms if is_main_rom(item))
+            if not self._valid_rom_unit(console, main, roms):
+                for item in items:
+                    self.skip(plan, item, SkipReason.INVALID_ITEM)
+                return plan
+            stem, rom_dir, final_stem = self.plan_rom(plan, console, main, roms)
+            plan.identity = self._identity(plan, main)
+        running = plan.rom_path is not None and str(plan.rom_path) in self.running
         art_title = validated.title
         if plan.rom_status == ROM_KEPT_BOTH and Path(main["name"]).suffix.lower() not in ARCHIVE_EXTENSIONS:
             art_title = final_stem
@@ -289,13 +405,33 @@ class _Planner:
                 self.plan_bios(plan, console, item)
             elif plan.rom_status == ROM_ABSENT:
                 self.skip(plan, item, plan.absent_reason)
+            elif running and item["kind"] in (KIND_BATTERY_SAVE, KIND_STATE):
+                self.skip(plan, item, SkipReason.GAME_RUNNING)
             elif item["kind"] == KIND_BATTERY_SAVE:
                 self.plan_save(plan, console, item, stem, rom_dir, final_stem)
+            elif item["kind"] == KIND_STATE and plan.rom_mismatch:
+                # Another version of the game here: its states would not load.
+                self.skip(plan, item, SkipReason.INCOMPATIBLE_STATE)
             elif item["kind"] == KIND_STATE:
                 self.plan_state(plan, console, item, final_stem)
             else:
                 self.plan_art(plan, console, item, art_title)
         return plan
+
+    @staticmethod
+    def _identity(plan, main):
+        """The sync record's name for the game's ROM, as it is here once received."""
+        if plan.rom_path is None:
+            return None
+        if plan.rom_status in ROM_PLACED + (ROM_REPLACED,):
+            # The file here will be the incoming one.
+            if main["size"] > save_sync.IDENTITY_HASH_LIMIT or main.get("sha256"):
+                return save_sync.rom_identity(Path(main["name"]), main["size"], main.get("sha256"))
+            return None
+        try:
+            return save_sync.rom_identity(plan.rom_path, plan.rom_path.stat().st_size)
+        except OSError:
+            return None
 
     @staticmethod
     def _valid_rom_unit(console, main, roms):
@@ -425,13 +561,13 @@ class _Planner:
         """
         return library_layout.console_dir(self.roms_dir, console)
 
-    def resolve_conflict(self, plan, item, target, base, existing, keep_both):
-        """Send, skip or keep both for an item whose target may be taken.
+    def resolve_conflict(self, plan, item, target, base, existing):
+        """Send or skip an item whose target may be taken: a cover or a BIOS.
 
         ``existing`` is the local file the item would replace (it may sit at
-        another path than ``target``: a state in a per-core folder, a cover
-        with another extension). ``keep_both()`` returns where the incoming
-        copy goes beside it, or ``None`` when it has nowhere to go.
+        another path than ``target``: a cover with another extension).
+        Keeping both means nothing for either -- the library shows one cover,
+        a core loads one BIOS -- so ``keep_both`` skips.
         """
         if existing is None and target not in self.taken:
             return self.send(plan, item, target, base)
@@ -439,10 +575,7 @@ class _Planner:
             return self.skip(plan, item, SkipReason.EXISTS_SKIP)
         policy = self.policy(item)
         if policy == ON_COLLISION_KEEP_BOTH:
-            other = keep_both()
-            if other is None:
-                return self.skip(plan, item, SkipReason.EXISTS_SKIP)
-            return self.send(plan, item, other, base, policy)
+            return self.skip(plan, item, SkipReason.EXISTS_SKIP)
         if policy == ON_COLLISION_SKIP or not should_replace(existing, item["mtime"], policy):
             return self.skip(plan, item, SkipReason.EXISTS_SKIP)
         return self.send(plan, item, target, base, policy, replaces=existing)
@@ -460,18 +593,51 @@ class _Planner:
         ):
             return self.skip(plan, item, SkipReason.INVALID_ITEM)
         if card and not name.startswith(f"{stem}."):
+            suffix_here = name
             target = rom_dir / name
         else:
-            target = rom_dir / f"{final_stem}{name[len(stem):]}"
-
-        def keep_both():
-            # RetroArch only loads <stem>.srm: the incoming copy is kept beside
-            # it for a manual restore, and the save the game loads stays.
-            stamp = datetime.fromtimestamp(item["mtime"], timezone.utc).strftime("%Y%m%d-%H%M%S")
-            return free_name(rom_dir, f"{target.name}.shared-{stamp}", "", self.taken)
-
-        existing = target if target.exists() else None
-        self.resolve_conflict(plan, item, target, self.console_dir(console), existing, keep_both)
+            suffix_here = name[len(stem):]
+            target = rom_dir / f"{final_stem}{suffix_here}"
+        base = rom_dir
+        if target in self.taken:
+            return self.skip(plan, item, SkipReason.EXISTS_SKIP)
+        existing = target if target.is_file() else None
+        sync_key = None
+        if plan.identity is not None and not plan.rom_mismatch:
+            sync_key = save_sync.record_key(console, plan.identity, suffix_here)
+        incoming = item.get("sha256")
+        local = _hash_or_none(existing) if existing is not None else None
+        if existing is not None and local is None:
+            return self.skip(plan, item, SkipReason.INVALID_ITEM)
+        agreed = self.sync.base(self.peer_id, sync_key) if self.sync is not None and sync_key else None
+        if agreed is None and save_sync.is_sha(item.get("base_sha256")):
+            agreed = item["base_sha256"]
+        case = save_sync.classify(local, incoming, agreed)
+        if plan.rom_mismatch and case != save_sync.CASE_IDENTICAL:
+            case = save_sync.CASE_CONFLICT
+        sync = {"sync_key": sync_key}
+        if case == save_sync.CASE_IDENTICAL:
+            return self.skip(plan, item, SkipReason.IDENTICAL, outcome=OUTCOME_IDENTICAL, **sync)
+        if case == save_sync.CASE_NEW:
+            return self.send(plan, item, target, base, outcome=OUTCOME_PLACED, **sync)
+        if case == save_sync.CASE_RECEIVER_UNCHANGED:
+            return self.send(plan, item, target, base, replaces=existing, outcome=OUTCOME_REPLACED, **sync)
+        if case == save_sync.CASE_SENDER_UNCHANGED:
+            return self.skip(plan, item, SkipReason.RECEIVER_NEWER, outcome=OUTCOME_KEPT_LOCAL)
+        plan.conflicts.append(Conflict(
+            item["id"], plan.game_id, plan.title, console, target.name, existing,
+            existing.stat().st_mtime if existing is not None else 0, item["mtime"], plan.rom_mismatch,
+        ))
+        choice = self.choices.get(item["id"])
+        if choice == CHOICE_KEEP_BOTH:
+            newer = existing is None or item["mtime"] > existing.stat().st_mtime
+            choice = CHOICE_TAKE_THEIRS if newer else CHOICE_KEEP_MINE
+        if choice == CHOICE_TAKE_THEIRS:
+            outcome = OUTCOME_REPLACED if existing is not None else OUTCOME_PLACED
+            return self.send(plan, item, target, base, replaces=existing, outcome=outcome, **sync)
+        if choice == CHOICE_KEEP_MINE:
+            return self.send(plan, item, target, base, outcome=OUTCOME_KEPT_LOCAL, history_only=True, **sync)
+        return self.skip(plan, item, REASON_UNDECIDED)
 
     def plan_state(self, plan, console, item, final_stem):
         state = item["state"]
@@ -489,15 +655,21 @@ class _Planner:
             existing = _auto_state(console_states, final_stem)
         else:
             existing = local_slots.get(slot)
-
-        def keep_both():
-            for free in STATE_KEEP_BOTH_SLOTS:
-                candidate = console_states / _state_name(final_stem, free)
-                if free not in local_slots and not candidate.exists() and candidate not in self.taken:
-                    return candidate
-            return None
-
-        self.resolve_conflict(plan, item, target, console_states, existing, keep_both)
+        if existing is None and target not in self.taken:
+            return self.send(plan, item, target, console_states)
+        # A state never replaces one here (issue 1222): save history keeps
+        # in-game saves only, so a replaced state could not come back.
+        # The same state in any slot here (an earlier send put it in a free
+        # one) is skipped too, or every send would fill another slot.
+        here = set(local_slots.values())
+        here.update(path for path in (existing, _auto_state(console_states, final_stem)) if path is not None)
+        if item.get("sha256") and any(_hash_or_none(path) == item["sha256"] for path in sorted(here)):
+            return self.skip(plan, item, SkipReason.IDENTICAL)
+        for free in STATE_KEEP_BOTH_SLOTS:
+            candidate = console_states / _state_name(final_stem, free)
+            if free not in local_slots and not candidate.exists() and candidate not in self.taken:
+                return self.send(plan, item, candidate, console_states, ON_COLLISION_KEEP_BOTH)
+        return self.skip(plan, item, SkipReason.EXISTS_SKIP)
 
     def plan_art(self, plan, console, item, title):
         suffix = Path(item["name"]).suffix.lower()
@@ -508,7 +680,7 @@ class _Planner:
         target = base / f"{title}{suffix}"
         existing = target if target.exists() else find_local_art(self.roms_dir, console, title, art_kind)
         # Keeping both copies of a cover means nothing: the library shows one.
-        self.resolve_conflict(plan, item, target, base, existing, lambda: None)
+        self.resolve_conflict(plan, item, target, base, existing)
 
 
     def plan_bios(self, plan, console, item):
@@ -527,7 +699,7 @@ class _Planner:
             return self.skip(plan, item, SkipReason.INVALID_ITEM)
         existing = target if target.exists() else None
         # A core opens its BIOS by name: a second copy beside it is useless.
-        self.resolve_conflict(plan, item, target, base, existing, lambda: None)
+        self.resolve_conflict(plan, item, target, base, existing)
 
 
 def _state_name(stem, slot):
@@ -537,21 +709,30 @@ def _state_name(stem, slot):
 
 
 def plan_receive(manifest, *, roms_dir, states_dir, catalog, policies=None, overrides=None,
-                 unchecked=(), reserve=SPACE_RESERVE):
+                 unchecked=(), reserve=SPACE_RESERVE, sync=None, peer_id=None, running=(),
+                 choices=None, find_rom=None):
     """Decide every item of ``manifest``; nothing is written.
 
     ``policies`` (``{kind: policy}``) replaces the defaults for a kind,
     ``overrides`` (``{item_id: policy}``) for one item, and ``unchecked``
     holds the game or item ids the user deselected. Policies are the
-    ``save_backup`` ones: ``skip``, ``newest``, ``overwrite``, ``keep_both``.
+    ``save_backup`` ones: ``skip``, ``newest``, ``overwrite``, ``keep_both``;
+    battery saves and states follow their own rules instead (issue 1222).
+
+    ``sync`` (a ``save_sync.SyncStore``) and ``peer_id`` say which save
+    each battery save was last agreed on; ``running`` names the ROMs whose
+    saves are left alone; ``choices`` (``{item_id: CHOICE_*}``) answers the
+    conflicts; ``find_rom(console, match)`` finds a saves-only game here.
     """
-    planner = _Planner(roms_dir, states_dir, catalog, policies, overrides, unchecked)
+    planner = _Planner(roms_dir, states_dir, catalog, policies, overrides, unchecked,
+                       sync, peer_id, running, choices, find_rom)
     games = [planner.plan_game(validated) for validated in validate_items(manifest)]
-    return ReceivePlan(games, reserve)
+    return ReceivePlan(games, reserve, peer_id)
 
 
 __all__ = [
-    "ACTION_SEND", "ACTION_SKIP", "DEFAULT_POLICIES", "Decision", "GamePlan", "ReceivePlan",
+    "ACTION_SEND", "ACTION_SKIP", "CHOICES", "CHOICE_KEEP_BOTH", "CHOICE_KEEP_MINE", "CHOICE_TAKE_THEIRS",
+    "Conflict", "DEFAULT_POLICIES", "Decision", "GamePlan", "ReceivePlan", "REASON_UNDECIDED",
     "ON_COLLISION_KEEP_BOTH", "ON_COLLISION_NEWEST", "ON_COLLISION_OVERWRITE", "ON_COLLISION_SKIP",
     "free_name", "free_stem", "plan_receive", "state_compatible",
 ]

@@ -9,7 +9,7 @@ behind it for Back to return to while a transfer is running.
 from gi.repository import Adw, Gtk, Pango
 
 from openemux.core.share.display import (
-    error_key, excluded_reason_key, format_size, plural, reason_key, sender_reason_key, spaced_digits,
+    error_key, excluded_reason_key, format_size, plural, reason_key, saves_lines, sender_reason_key, spaced_digits,
 )
 from openemux.core.share.protocol import ErrorCode
 from openemux.core.share.report import DeliveryReport
@@ -215,11 +215,14 @@ def _missing_group(t, report, device, receiving):
     return group
 
 
-def result_page(t, result, device, receiving, report=None, summary="", on_close=None, on_show=None):
+def result_page(t, result, device, receiving, report=None, summary="", on_close=None, on_show=None,
+                on_undo=None):
     """The status page a transfer ends on; ``result`` is the core's.
 
     ``report`` (a ``DeliveryReport``) says which games arrived; a finished
-    transfer that left some out lists them under the title.
+    transfer that left some out lists them under the title. What became of
+    the battery saves follows (issue 1222), and ``on_undo`` -- given when a
+    received save replaced one here -- adds the button that puts them back.
     """
     status = result.get("status")
     error = result.get("error")
@@ -241,6 +244,9 @@ def result_page(t, result, device, receiving, report=None, summary="", on_close=
             description = "\n".join(filter(None, lines))
         if summary:
             description = f"{description}\n{summary}"
+        saves = saves_lines(t, report.saves, device, receiving)
+        if saves:
+            description = "\n".join([description, *saves])
         if not report.complete:
             missing = _missing_group(t, report, device, receiving)
             content.append(missing)
@@ -254,6 +260,11 @@ def result_page(t, result, device, receiving, report=None, summary="", on_close=
     page_box.set_description(description)
     buttons = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
     buttons.set_halign(Gtk.Align.CENTER)
+    undo = None
+    if on_undo is not None and status == STATUS_DONE:
+        undo = pill(t("share.result.undo"))
+        undo.connect("clicked", lambda _b: on_undo(undo))
+        buttons.append(undo)
     if on_show is not None and status == STATUS_DONE:
         show = pill(t("share.result.show"))
         show.connect("clicked", lambda _b: on_show())
@@ -267,4 +278,5 @@ def result_page(t, result, device, receiving, report=None, summary="", on_close=
     result_nav.close_button = close
     result_nav.focus_widget = close
     result_nav.missing_group = missing
+    result_nav.undo_button = undo
     return result_nav

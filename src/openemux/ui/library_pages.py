@@ -448,10 +448,10 @@ class LibraryPages:
         if not self.has(FAVORITES_ID):
             return
         playlists = self.win.playlist_manager
-        if playlists.remove_missing_favorites():
-            # Pruning can empty the list, and an empty list has no sidebar
-            # row (issue #382).
-            self.win.sidebar.sync_favorites_row()
+        # Deleted favorites are pruned after each scan, once the games moved
+        # in the file manager are found again (issue 1209), not here: a
+        # renamed favorite looks deleted until then. A missing one is simply
+        # not listed.
         self.render(FAVORITES_ID, playlists.load_favorites_playlist())
         self.mark_loaded(FAVORITES_ID)
 

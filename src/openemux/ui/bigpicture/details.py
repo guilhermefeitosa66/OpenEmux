@@ -676,6 +676,7 @@ class GameDetail(Gtk.Box):
         t = self.t
         options = [
             {"id": "share", "label": t("big_picture.options.share")},
+            {"id": "share_saves", "label": t("big_picture.options.share_saves")},
             *([{"id": "rename", "label": t("context.rename")}] if can_rename(self.rom) else []),
             {"id": "artwork", "label": t("details.group.artwork")},
             {"id": "core", "label": t("context.core")},
@@ -691,6 +692,7 @@ class GameDetail(Gtk.Box):
     def _pick_option(self, option):
         handlers = {
             "share": self._on_share,
+            "share_saves": self._on_share_saves,
             "rename": self._on_rename,
             "artwork": self._open_artwork_chooser,
             "core": self._open_core_chooser,
@@ -925,6 +927,9 @@ class GameDetail(Gtk.Box):
 
     def _on_share(self):
         self.win.share_roms([self.rom])
+
+    def _on_share_saves(self):
+        self.win.share_roms([self.rom], saves_only=True)
 
     def _on_delete(self):
         # The window asks first; the grid and this page's game go together.

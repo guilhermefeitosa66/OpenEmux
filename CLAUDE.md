@@ -65,13 +65,14 @@ The app has one look per surface, and a contributor's PR must not invent a secon
 - **Desktop, Big Picture** (`src/openemux/ui/bigpicture/`, [`docs/BIG_PICTURE.md`](docs/BIG_PICTURE.md)): TV distance, gamepad first, mirrors the Android gamepad layout.
 - **Android** (`../openemux-android`, `pkg/android/openemux/`, Compose): its own Material-based design, touch and gamepad.
 
-The reference is the **lookbook**, [`docs/design/LOOKBOOK.md`](docs/design/LOOKBOOK.md): every component and pattern, per surface, with screenshots, tokens (color roles, spacing, radii, type, motion), states, and the standard for patterns not used yet. It is being written in issue 1246; until it lands, the reference is `docs/PRODUCT.md` ("Design system") and `docs/BIG_PICTURE.md`. Rules:
+The reference is the **lookbook**, [`docs/design/LOOKBOOK.md`](docs/design/LOOKBOOK.md) (issue 1246): its rules, then one page per surface (`desktop.md`, `big-picture.md`, `android.md`), the shared tokens (`foundations.md`: color roles, spacing, radii, type, motion, icons, writing, accessibility), the interaction patterns with the standard for the ones not used yet (`patterns.md`), the known gaps (`gaps.md`) and the review procedure (`UX_REVIEW.md`), with screenshots in `docs/design/img/`. `docs/PRODUCT.md` keeps only the design principles. Rules:
 
 - **Use what the lookbook defines.** Before building a widget, dialog, empty state, loading/error state or layout, look it up there and reuse it (the same widget, the same CSS class family, the same composable). No new hard-coded colors, sizes or fonts: theme roles and existing tokens.
 - **A new component or pattern updates the lookbook in the same PR**: the entry (purpose, when to use, states, file) and a screenshot. A UI the lookbook does not describe, added without that update, is an incomplete PR, the same way a behavior change without a TESTBOOK update is.
 - **Every surface the feature reaches.** A new desktop feature says what it does in Big Picture (and, when the Android app has the same feature, on Android), even if the answer is "not shown there".
 - **Screenshots on the issue and the PR.** Any change a user can see attaches screenshots (before and after for a change, every new screen for a feature) to the PR description, and the pipeline's plan attaches its design spec to the issue. Capture in the devbox or the emulator with the demo library, English locale, TrueColor, never on a real library.
-- **Check it with `ux-review`.** The procedure (run the change, capture what the diff touches, compare with the lookbook) is in `docs/design/UX_REVIEW.md` once issue 1246 lands; the `ux-review` skill runs it. Run it before asking for review on any UI change.
+- **A gap is fixed, not copied.** Where the app breaks its own rule, the lookbook says so (a **Gap** with an ID, indexed in `docs/design/gaps.md`). New code follows the rule, not the gap; a PR that fixes a gap deletes it from its page and from `gaps.md`.
+- **Check it with `ux-review`.** The procedure (run the change, capture what the diff touches, compare with the lookbook, report findings by severity) is in `docs/design/UX_REVIEW.md`; the local `ux-review` skill runs it. Run it before asking for review on any UI change. `tests/test_lookbook_doc.py` keeps the lookbook's links, images (lossless WebP) and gap index consistent.
 
 ## Commands
 
@@ -417,7 +418,7 @@ What to look for: binary files and archives in the diff (`git diff --stat`, `git
 
 ### Must be fixed before merge
 
-- **Lookbook**: the UI uses the components, tokens and patterns of `docs/design/LOOKBOOK.md` (`docs/PRODUCT.md` "Design system" until it lands); a new component is added to the lookbook in the PR; screenshots are attached. A deviation with no reason is a requested change, with the lookbook entry it should follow. `ux-review` produces this part of the review for UI PRs.
+- **Lookbook**: the UI uses the components, tokens and patterns of `docs/design/LOOKBOOK.md`; a new component is added to the lookbook in the PR; screenshots are attached. A deviation with no reason is a requested change, with the lookbook entry it should follow. `ux-review` produces this part of the review for UI PRs.
 - The quality bar of `docs/PRODUCT.md` ("Contribution fit"): 100% coverage of the new code, TESTBOOK, every string in all eight locales, the UI seen running, commit format and credit.
 - The fit with `docs/PRODUCT.md`: principles and non-goals. A PR toward a non-goal is declined with the section that rules it out.
 
