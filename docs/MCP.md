@@ -55,6 +55,13 @@ uses (`snes`, `Super Nintendo`) or one the user chose in Settings. An id kept
 from before the folder was renamed, written with the console id
 (`SFC/Chrono Trigger.sfc`), still finds the game in any folder of that console.
 
+A ROM patch in a console folder (`.ips`, `.bps`, `.ups`, `.xdelta`) is a game
+of its own, with the patch file's id: `snes/Chrono Trigger (Translation).bps`.
+Its summary carries a `patch` object: `format`, `status` (`ready` or
+`base_missing`) and `base`, the id of the ROM it plays (or `null` when that
+ROM is not in the library). Launching it plays the patched game; the ROM's own
+file is never changed.
+
 ## Tools
 
 | Tool | What it does | Notes |
@@ -125,6 +132,10 @@ and keeps itself up to date. `list_collections` gives each collection's `kind`
 (`list` or `smart`) and a smart one's rules; `list_games` with the scope
 `collection:<id>` lists the games that match now. Games cannot be added to or
 removed from a smart collection by hand: change its rules instead.
+
+`set_metadata` also sets a game's play status: `status` takes `want_to_play`,
+`playing`, `beaten`, `completed`, `mastered` or `dropped`, and an empty string
+clears it. `get_game` returns it with the other details.
 
 "Asks first" tools cannot be undone from OpenEmux (deleting moves files to the
 trash, where the system allows it). They refuse to run unless the call carries

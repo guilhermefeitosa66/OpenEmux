@@ -5,7 +5,7 @@ then a page pushed over the details (issue 1072). Since issue 1082 it is part
 of the details window, one tab per kind of fact, the way iTunes edited a
 song. Issue 1086 sorted the facts out: Game Info describes the game (Title,
 Game, Release and, behind a switch, the ROM hack it is), Personal holds the
-user's own rating and notes, and File what the app knows about the file,
+user's own rating, play status (issue 1171) and notes, and File what the app knows about the file,
 read-only, with Rename, Rename from Metadata, Show in folder and Delete.
 
 Every field is optional. The title is stored apart from the file name; left
@@ -29,7 +29,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk
 
-from openemux.core import hasher, metadata_lookup, rom_naming
+from openemux.core import hasher, metadata_lookup, play_status, rom_naming, rom_patches
 from openemux.core.rom_actions import can_rename
 from openemux.core.game_metadata import (
     FIELD_GROUPS,
@@ -162,6 +162,68 @@ class RatingRow(Adw.ActionRow):
         )
 
 
+class StatusRow(Adw.ComboRow):
+    """The play status row of the Personal tab (issue 1171): no status, or
+    one of :data:`play_status.STATUSES`."""
+
+    def __init__(self, t, status="", on_changed=None):
+        super().__init__(title=t("metadata.field.status"))
+        self._on_changed = on_changed
+        self.choices = ("",) + play_status.STATUSES
+        self.set_model(Gtk.StringList.new([t(play_status.label_key(s)) for s in self.choices]))
+        self.set_status(status)
+        self.connect("notify::selected", self._on_selected)
+
+    @property
+    def status(self):
+        selected = self.get_selected()
+        return self.choices[selected] if 0 <= selected < len(self.choices) else ""
+
+    def set_status(self, status):
+        self.set_selected(self.choices.index(play_status.clean(status)))
+
+    def _on_selected(self, *_args):
+        if self._on_changed is not None:
+            self._on_changed()
+
+
+class StatusOfferRow(Adw.ActionRow):
+    """"RetroAchievements says Beaten (2026-03-03)", with "Use it" (issue
+    1171): shown when an award is ahead of the status the user chose."""
+
+    def __init__(self, t, on_use):
+        super().__init__()
+        self.t = t
+        self.suggested = ""
+        self.add_prefix(Gtk.Image.new_from_icon_name(play_status.ICONS[play_status.MASTERED]))
+        self.use_button = Gtk.Button(label=t("details.status.use"))
+        self.use_button.set_valign(Gtk.Align.CENTER)
+        self.use_button.connect("clicked", lambda _b: on_use(self.suggested))
+        self.add_suffix(self.use_button)
+        self.set_visible(False)
+
+    def offer(self, suggested, date):
+        """Show ``suggested`` (a status) and the award's ``date``; "" hides it."""
+        self.suggested = suggested
+        self.set_visible(bool(suggested))
+        if not suggested:
+            return
+        status = self.t(play_status.label_key(suggested))
+        self.set_title(self.t("details.status.offer", status=status))
+        self.set_subtitle(status_date(date))
+
+
+def status_date(value):
+    """A stored status or award date as the app shows a day elsewhere:
+    ``2026-03-03T21:28:49+00:00`` -> ``03/03/2026``. Text that is not a
+    date is shown as it is."""
+    day = str(value or "").strip().split(" ", 1)[0].split("T", 1)[0]
+    try:
+        return datetime.strptime(day, "%Y-%m-%d").strftime("%d/%m/%Y")
+    except ValueError:
+        return day
+
+
 class GameDetailsForm:
     """The form behind the editable tabs. Mixed into the details dialog."""
 
@@ -177,8 +239,24 @@ class GameDetailsForm:
         self.lookup_question = None
 
     # ----- building ---------------------------------------------------------
+    def _with_patch_defaults(self, current):
+        """A ROM patch's fields before the user saved any (issue 1169): it is
+        a ROM hack, and its base game is its base ROM's title."""
+        info = self.rom.get("patch") if isinstance(self.rom.get("patch"), dict) else None
+        if info is None:
+            return current
+        current = dict(current)
+        if not is_rom_hack(current):
+            current["rom_hack"] = "1"
+        base = info.get("base") or ""
+        if not current.get("base_game") and base:
+            current["base_game"] = self.store.title(base) or rom_naming.base_title(
+                info.get("base_name") or Path(base).stem
+            )
+        return current
+
     def _build_info_page(self):
-        current = self.store.get(self.path)
+        current = self._with_patch_defaults(self.store.get(self.path))
         page = Adw.PreferencesPage()
         page.add(self._build_title(current))
         for group_id, title_key in GROUPS:
@@ -193,15 +271,99 @@ class GameDetailsForm:
         group = Adw.PreferencesGroup()
         self.rating_row = RatingRow(self.t, current.get("rating", ""), self._form_changed)
         group.add(self.rating_row)
+        self.status_row = StatusRow(self.t, current.get("status", ""), self._on_status_changed)
+        group.add(self.status_row)
+        self.status_offer_row = StatusOfferRow(self.t, self.status_row.set_status)
+        group.add(self.status_offer_row)
+        self.sync_status_offer()
         page.add(group)
         page.add(self._build_notes(current.get("notes", "")))
         return page
 
+    def _on_status_changed(self):
+        self.sync_status_offer()
+        self._form_changed()
+
+    def sync_status_offer(self):
+        """Offer RetroAchievements' award when it is ahead of the status in
+        the form (issue 1171); hidden otherwise."""
+        award = self.win.achievements.award_for(self.path)
+        suggested = play_status.award_status(award[0]) if award else ""
+        if not play_status.offers(self.status_row.status, suggested):
+            suggested = ""
+        self.status_offer_row.offer(suggested, award[1] if award else "")
+
     def _build_file_page(self):
         page = Adw.PreferencesPage()
         page.add(self._build_file())
+        if rom_patches.patch_status(self.rom) is not None:
+            page.add(self._build_patch())
         page.add(self._build_file_actions())
         return page
+
+    # ----- a ROM patch's base ROM (issue 1169) ---------------------------------
+    def _build_patch(self):
+        """Which ROM the patch plays: found automatically, or picked here."""
+        group = Adw.PreferencesGroup(
+            title=self.t("patch.group.title"), description=self.t("patch.group.description")
+        )
+        self._patch_roms = [
+            rom for rom in self.win.playlist_manager.load_playlist(self.rom["console"])
+            if not rom.get("patch")
+        ]
+        names = [self.t("patch.base.automatic")] + [rom["name"] for rom in self._patch_roms]
+        self.base_row = Adw.ComboRow(title=self.t("patch.base.title"), model=Gtk.StringList.new(names))
+        self.base_row.set_expression(Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
+        self.base_row.set_enable_search(True)
+        # Anywhere in the name ("kart" finds "Super Mario Kart"); libadwaita
+        # before 1.6 matches only the start.
+        if hasattr(self.base_row, "set_search_match_mode"):
+            self.base_row.set_search_match_mode(Gtk.StringFilterMatchMode.SUBSTRING)
+        pick = self.win.patch_bases.get(self.path) or {}
+        paths = [rom["path"] for rom in self._patch_roms]
+        if pick.get("base") in paths:
+            self.base_row.set_selected(paths.index(pick["base"]) + 1)
+        self.base_row.connect("notify::selected", lambda *_a: self._on_base_selected())
+        group.add(self.base_row)
+        self.patch_status_row = self._fact_row(group, "patch.status.title", "")
+        self._sync_patch_status()
+        return group
+
+    def _on_base_selected(self):
+        console = self.rom["console"]
+        extensions = get_supported_extensions(console)
+        index = self.base_row.get_selected()
+        base = self._patch_roms[index - 1]["path"] if index > 0 else None
+        self.win.patch_bases.set(self.path, base, extensions)
+        found = rom_patches.find_base(
+            self.path, self._patch_roms, self.win.patch_bases.get(self.path), extensions
+        )
+        self.rom["patch"] = {
+            **self.rom["patch"],
+            "base": found["path"] if found else "",
+            "base_name": found["name"] if found else "",
+        }
+        self._sync_patch_status()
+        # The library and its index learn the new base from a scan.
+        self.win._rescan_single_console(console)
+
+    def _sync_patch_status(self):
+        info = self.rom["patch"]
+        base = info.get("base")
+        extensions = get_supported_extensions(self.rom["console"])
+        if base and rom_patches.fits_base(self.path, base, extensions):
+            text = self.t("patch.status.ready", name=info.get("base_name") or Path(base).stem)
+            if rom_patches.strips_header(self.path, base, extensions):
+                text = f"{text}\n{self.t('patch.status.header')}"
+        else:
+            # Missing, or picked by hand and not the ROM a .bps/.ups names.
+            requirement = rom_patches.source_requirement(self.path)
+            if requirement is None:
+                text = self.t("patch.status.missing")
+            else:
+                key = "patch.status.wrong_base" if base else "patch.status.missing_crc"
+                text = self.t(key, crc=requirement.crc32, size=_size_text(requirement.size))
+        self.patch_status_row.set_subtitle(text)
 
     def _file_name(self):
         return display_text(self.rom.get("name", ""))
@@ -519,6 +681,8 @@ class GameDetailsForm:
             self.set_hack(value == "1")
         elif field == "rating":
             self.rating_row.set_rating(value)
+        elif field == "status":
+            self.status_row.set_status(value)
         else:
             self._set_form_value(field, value)
 
@@ -590,6 +754,7 @@ class GameDetailsForm:
             # they come back while the window is open (issue 1086).
             values.update({field: "" for field in HACK_FIELDS})
         values["rating"] = self.rating_row.rating
+        values["status"] = self.status_row.status
         values["notes"] = self._form_value("notes")
         return values
 

@@ -241,6 +241,12 @@ flowboxchild:focus-visible {
     color: @accent_color;
 }
 
+/* A ROM patch whose base ROM is not in the library (issue 1169). */
+.patch-base-missing .rom-art,
+.patch-base-missing .rom-title {
+    opacity: 0.45;
+}
+
 /* Stamped on a card whose ROM has no artwork (issue #127). Muted rather than
    alarming: a missing cover is a gap to fill, not an error. The filled disc
    is the .artwork-check idiom, so it reads on a light cover and a dark one. */
@@ -468,6 +474,34 @@ button.controller-target.current.lit {
     padding: 4px;
     min-width: 16px;
     min-height: 16px;
+}
+
+/* The play status on a card (issue 1171): beside the resume badge, bottom
+   left. In progress in the accent, finished in green, dropped muted. */
+.status-badge {
+    color: white;
+    background-color: alpha(black, 0.65);
+    border-radius: 999px;
+    padding: 4px;
+    min-width: 16px;
+    min-height: 16px;
+}
+
+.status-badge.status-playing {
+    color: @accent_fg_color;
+    background-color: alpha(@accent_bg_color, 0.9);
+}
+
+.status-badge.status-beaten,
+.status-badge.status-completed,
+.status-badge.status-mastered {
+    color: white;
+    background-color: alpha(@success_color, 0.9);
+}
+
+.status-badge.status-dropped {
+    color: alpha(white, 0.8);
+    background-color: alpha(black, 0.55);
 }
 
 /* RetroAchievements on a card (issue 1026): unlocked/total top-right, out of

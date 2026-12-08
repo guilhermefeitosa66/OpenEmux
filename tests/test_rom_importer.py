@@ -876,3 +876,132 @@ class ArcadeImportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RomPatchImportTests(unittest.TestCase):
+    """A ROM patch goes to its base ROM's console (issue 1169)."""
+
+    ROM = b"tiny-made-up-rom"
+
+    def setUp(self):
+        from tests.test_rom_patches import bps, ips
+
+        self.bps, self.ips = bps, ips
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self.src = self.root / "src"
+        self.src.mkdir()
+        self.roms = self.root / "roms"
+        self.addCleanup(self._tmp.cleanup)
+
+    def _write(self, relative, data):
+        path = self.src / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    def _library_rom(self, console, name, data=None):
+        path = self.roms / console / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(self.ROM if data is None else data)
+        return path
+
+    def _bps(self):
+        return self.bps(self.ROM, b"TINY-made-up-rom", [("tr", b"TINY"), ("sr", 12)])
+
+    def _ips(self):
+        return self.ips([(0, b"T")])
+
+    def test_a_patch_follows_the_rom_it_was_imported_with(self):
+        rom = self._write("Zelda.sfc", self.ROM)
+        patch = self._write("Zelda (Translation).ips", self._ips())
+        # Moved: the ROM is gone from where it was when the patch is placed.
+        result = import_roms([rom, patch], self.roms, mode="move")
+        self.assertEqual(result["unknown"], [])
+        self.assertTrue((self.roms / "SFC" / "Zelda (Translation).ips").exists())
+
+    def test_a_patch_alone_finds_its_console_in_the_library(self):
+        self._library_rom("SFC", "Some Game.sfc")
+        self._library_rom("FC", "Other.nes", b"other")
+        patch = self._write("Renamed Hack.bps", self._bps())
+        self.assertEqual(collect_ambiguous_extensions([patch], roms_dir=self.roms), {})
+        result = import_roms([patch], self.roms)
+        self.assertEqual(result["unknown"], [])
+        self.assertTrue((self.roms / "SFC" / "Renamed Hack.bps").exists())
+
+    def test_by_name_when_only_one_console_has_the_game(self):
+        library = {"GBA": [{"name": "Zelda", "path": "/r/GBA/Zelda.gba", "console": "GBA"}]}
+        patch = self._write("Zelda (Hack).ips", self._ips())
+        self.assertEqual(
+            collect_ambiguous_extensions([patch], library=lambda console: library.get(console, [])), {},
+        )
+        library["SFC"] = [{"name": "Zelda", "path": "/r/SFC/Zelda.sfc", "console": "SFC"}]
+        ambiguous = collect_ambiguous_extensions([patch], library=lambda console: library.get(console, []))
+        self.assertIn("SFC", ambiguous[".ips"])
+
+    def test_a_patch_with_no_base_asks_for_the_console(self):
+        patch = self._write("Mystery.ips", self._ips())
+        ambiguous = collect_ambiguous_extensions([patch])
+        self.assertIn("SFC", ambiguous[".ips"])
+        self.assertIn("GBA", ambiguous[".ips"])
+        result = import_roms([patch], self.roms)
+        self.assertEqual(result["unknown"], [str(patch)])
+        # The console the user picked, as an override or as the target.
+        result = import_roms([patch], self.roms, console_overrides={".ips": "GBA"})
+        self.assertTrue((self.roms / "GBA" / "Mystery.ips").exists())
+        import_roms([patch], self.roms, forced_console="MD")
+        self.assertTrue((self.roms / "MD" / "Mystery.ips").exists())
+
+    def test_a_zip_with_a_rom_and_its_patch(self):
+        archive = self.src / "Zelda.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("Zelda.sfc", self.ROM)
+            zf.writestr("Zelda (Translation).ips", self._ips())
+            zf.writestr("docs/", "")
+            zf.writestr(".hidden.ips", self._ips())
+            zf.writestr("readme.txt", "hi")
+        result = import_roms([archive], self.roms, mode="move")
+        self.assertEqual(result["unknown"], [])
+        self.assertTrue((self.roms / "SFC" / "Zelda.zip").exists())
+        # Copied out of the zip, which is gone with the move.
+        self.assertTrue((self.roms / "SFC" / "Zelda (Translation).ips").exists())
+        self.assertFalse((self.roms / "SFC" / ".hidden.ips").exists())
+
+    def test_a_zip_holding_only_a_patch_is_not_a_game(self):
+        self._library_rom("SFC", "Zelda.sfc")
+        archive = self.src / "Zelda Hack.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("Zelda Hack.bps", self._bps())
+        result = import_roms([archive], self.roms)
+        self.assertEqual(result["unknown"], [])
+        self.assertEqual(sorted(p.name for p in (self.roms / "SFC").iterdir()),
+                         ["Zelda Hack.bps", "Zelda.sfc"])
+
+    def test_a_patch_entry_that_would_leave_the_staging_folder_is_refused(self):
+        # A backslash or a drive is a path on Windows: zip-slip there.
+        from openemux.core import rom_importer
+
+        archive = self.src / "Evil.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("a\\..\\..\\Evil.ips", self._ips())
+            zf.writestr("C:Evil.ips", self._ips())
+            zf.writestr("Fine.ips", self._ips())
+        staging = self.root / "staging"
+        staging.mkdir()
+        written = rom_importer._archive_patches(archive, staging)
+        # zipfile on Windows (MSYS2 included) reads a backslash as a
+        # separator, so there that entry is only its base name, written
+        # inside the staging folder: asked of zipfile, not of the platform.
+        with zipfile.ZipFile(archive) as zf:
+            backslash_kept = any("\\" in name for name in zf.namelist())
+        expected = ["Fine.ips"] if backslash_kept else ["Evil.ips", "Fine.ips"]
+        self.assertEqual(sorted(path.name for path in written), expected)
+        self.assertTrue(all(path.parent == staging for path in written))
+        self.assertEqual(sorted(path.name for path in staging.iterdir()), expected)
+
+    def test_an_unreadable_zip_has_no_patches(self):
+        from openemux.core import rom_importer
+
+        broken = self._write("Broken.zip", b"not a zip")
+        self.assertEqual(rom_importer._archive_patches(broken, self.root), [])
+        self.assertIsNone(rom_importer._size(self.root / "nothing"))

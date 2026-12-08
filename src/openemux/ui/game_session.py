@@ -298,7 +298,9 @@ class GameSession:
                         self.copy_saves(rom, save_history.REASON_BEFORE_LAUNCH)
                     except Exception:
                         logger.exception("save history copy before launch failed")
-                    result = runtime.launch(rom["path"], rom["console"], **kwargs)
+                    # A ROM patch plays its base ROM (issue 1169).
+                    patch = {"patch": rom["patch"]} if rom.get("patch") else {}
+                    result = runtime.launch(rom["path"], rom["console"], **kwargs, **patch)
             except Exception as exc:
                 # The worker is where an exception would go to die quietly;
                 # it comes back as the message the user sees (issue #226).
@@ -553,6 +555,8 @@ class GameSession:
                 # 910); a launch that died never ran, so it adds nothing.
                 self.win.play_history.record_play_time(rom["path"], result.get("ran_for"))
                 self._copy_saves_after(rom, result.get("ran_for"))
+                # The first real session makes a game with no status Playing (issue 1171).
+                self.win.metadata.suggest_playing(rom, result.get("ran_for"))
             if netplay is not None and netplay.on_game_ended(result):
                 # A session that ended on the other side: its own message,
                 # over the library, instead of "played for" (issue 1075).

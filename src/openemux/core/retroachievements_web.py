@@ -210,6 +210,10 @@ class WebApi:
                     "total": _int(row.get("MaxPossible")),
                     "awarded": _int(row.get("NumAwarded")),
                     "awarded_hardcore": _int(row.get("NumAwardedHardcore")),
+                    # "beaten-softcore", "beaten-hardcore", "completed" or
+                    # "mastered"; empty for none (issue 1171).
+                    "award": str(row.get("HighestAwardKind") or ""),
+                    "award_date": str(row.get("HighestAwardDate") or ""),
                 }
             offset += len(results)
             if not results or offset >= _int(payload.get("Total")):
@@ -218,7 +222,7 @@ class WebApi:
 
     def game_progress(self, game_id):
         """One game's achievements and the user's unlocks in it."""
-        payload = self.call("GetGameInfoAndUserProgress", g=int(game_id), u=self.username)
+        payload = self.call("GetGameInfoAndUserProgress", g=int(game_id), u=self.username, a=1)
         if not isinstance(payload, dict):
             raise WebApiError("Unexpected answer")
         raw = payload.get("Achievements") or {}
@@ -245,6 +249,8 @@ class WebApi:
             "total": _int(payload.get("NumAchievements")) or len(achievements),
             "awarded": _int(payload.get("NumAwardedToUser")),
             "awarded_hardcore": _int(payload.get("NumAwardedToUserHardcore")),
+            "award": str(payload.get("HighestAwardKind") or ""),
+            "award_date": str(payload.get("HighestAwardDate") or ""),
             "achievements": achievements,
         }
 

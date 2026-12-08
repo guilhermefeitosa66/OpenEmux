@@ -96,6 +96,20 @@ class GameIdTests(_AgentCase):
             self.actions.resolve("GBA/Nope.gba")
 
 
+class RomPatchSummaryTests(_AgentCase):
+    def test_a_patch_names_its_format_status_and_base(self):
+        # Issue 1169: an agent sees which game a patch plays.
+        base = self.rom(self.CT)["path"]
+        patch = {"name": "Hack", "console": "SFC", "path": "/elsewhere/Hack.bps",
+                 "patch": {"format": "bps", "base": base}}
+        self.assertEqual(self.actions.summary(patch)["patch"],
+                         {"format": "bps", "status": "ready", "base": self.CT})
+        patch["patch"] = {"format": "ips", "base": ""}
+        self.assertEqual(self.actions.summary(patch)["patch"],
+                         {"format": "ips", "status": "base_missing", "base": None})
+        self.assertNotIn("patch", self.actions.summary(self.rom(self.CT)))
+
+
 class StatusTests(_AgentCase):
     def test_idle(self):
         status = self.ok("get_status")
@@ -292,6 +306,13 @@ class MetadataTests(_AgentCase):
             self.ok("get_game", game=self.CT)["metadata"], {"genre": "RPG", "developer": "Squaresoft"}
         )
         self.assertIn("not a known argument", self.refused("set_metadata", games=[self.CT], fields={"x": "y"}))
+
+    def test_the_play_status(self):
+        # Issue 1171: set like any field, and the user's from then on.
+        self.ok("set_metadata", games=[self.CT], fields={"status": "playing"})
+        self.assertEqual(self.ok("get_game", game=self.CT)["metadata"], {"status": "playing"})
+        self.assertEqual(self.win.metadata.store.status_record(self.rom(self.CT)["path"])["by"], "user")
+        self.assertIn("must be one of", self.refused("set_metadata", games=[self.CT], fields={"status": "won"}))
 
     def test_a_display_title_and_a_rating(self):
         # Issue 1082: the title is the name shown, apart from the file's.

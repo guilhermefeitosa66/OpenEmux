@@ -16,6 +16,7 @@ from unittest import mock
 
 from openemux.core import save_history
 from openemux.core.save_history import (
+    COPY_SUFFIX,
     KIND_GAME,
     KIND_SHARED,
     REASON_AFTER_SESSION,
@@ -478,7 +479,16 @@ class PruneTests(unittest.TestCase):
             fx = _Fixture(tmp)
             fx.srm.write_bytes(b"a")
             fx.history.snapshot(fx.set, REASON_AFTER_SESSION)
-            with mock.patch.object(Path, "stat", side_effect=OSError("gone")):
+            real_stat = Path.stat
+
+            def stat(path, *args, **kwargs):
+                # Only the copies vanish: on Python 3.12 Path.is_dir() goes
+                # through Path.stat() too, and the root must still be there.
+                if path.name.endswith(COPY_SUFFIX):
+                    raise OSError("gone")
+                return real_stat(path, *args, **kwargs)
+
+            with mock.patch.object(Path, "stat", autospec=True, side_effect=stat):
                 self.assertEqual(fx.history._all_copy_files(), [])
 
 
@@ -512,3 +522,21 @@ class ReasonTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RomPatchSaveSetTests(unittest.TestCase):
+    """A ROM patch's saves carry its whole file name (issue 1169)."""
+
+    def test_a_patch_and_its_base_rom_keep_their_saves_apart(self):
+        with TemporaryDirectory() as tmp:
+            roms = Path(tmp)
+            for name in ("Game.sfc", "Game.bps", "Game.srm", "Game.bps.srm", "Game.bps.rtc"):
+                (roms / name).write_bytes(b"x")
+            base = save_history.game_save_set(roms / "Game.sfc", "SFC")
+            patch = save_history.game_save_set(roms / "Game.bps", "SFC")
+            self.assertEqual(sorted(base.files()), [".srm"])
+            self.assertEqual(patch.stem, "Game.bps")
+            self.assertEqual(sorted(patch.files()), [".rtc", ".srm"])
+            # A save file found on its own goes to the longest name it starts with.
+            self.assertEqual(save_history.save_set_for_file(roms / "Game.bps.srm", "SFC").stem, "Game.bps")
+            self.assertEqual(save_history.save_set_for_file(roms / "Game.srm", "SFC").stem, "Game")

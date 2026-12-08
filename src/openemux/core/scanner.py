@@ -1,7 +1,7 @@
 import logging
 from pathlib import Path
 
-from openemux.core import library_layout
+from openemux.core import library_layout, rom_patches
 from openemux.core.arcade import is_arcade, is_bios_set
 from openemux.core.dir_walk import directory_stamps, walk_entries
 from openemux.core.archives import (
@@ -16,8 +16,12 @@ logger = logging.getLogger(__name__)
 
 
 class RomScanner:
-    def __init__(self, base_path):
+    def __init__(self, base_path, patch_bases=None):
         self.base_path = Path(base_path)
+        #: The base ROMs picked by hand for ROM patches (issue 1169), a
+        #: :class:`~openemux.core.rom_patches.PatchBaseStore`; None pairs
+        #: every patch automatically.
+        self.patch_bases = patch_bases
 
     def console_path(self, console):
         """The console's primary folder (issue 1147); it may not exist."""
@@ -71,6 +75,7 @@ class RomScanner:
         # tracks they reference can be dropped from what was found.
         found = []
         sheet_files = []
+        patches = []
         for file, info in self._walk(folders):
             if info is None:
                 # A link pointing nowhere, or a file that vanished mid-scan.
@@ -80,6 +85,11 @@ class RomScanner:
             # console takes it as a game, or a stray one would hide its discs.
             if suffix == ".cue" or (is_sheet(file) and suffix in extensions):
                 sheet_files.append(file)
+            if suffix in rom_patches.FORMATS:
+                # A ROM hack or translation (issue 1169): an entry of its
+                # own, once the ROMs it can be paired with are known.
+                patches.append((file, info))
+                continue
 
             if suffix in ARCHIVE_EXTENSIONS and suffix not in extensions:
                 if not allow_archives:
@@ -113,6 +123,11 @@ class RomScanner:
                 logger.debug("scan_roms hidden helper track: console=%s path=%s", system_id, path)
                 continue
             roms.append(rom)
+        plain = list(roms)
+        roms.extend(
+            rom_patches.patch_entry(file, system_id, info, plain, self.patch_bases, extensions)
+            for file, info in patches
+        )
 
         sorted_roms = sorted(roms, key=lambda x: x["name"])
         logger.info("scan_roms finished: console=%s total=%d", system_id, len(sorted_roms))

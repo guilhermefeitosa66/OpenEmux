@@ -26219,3 +26219,260 @@ in "Settings" › "Cores".
 - **Check:** `grep "screenscraper lookup: console=ARCADE" "$DEVBOX_HOME/.devbox/app.log"` shows `systemeid=75`
   and `romnom=sf2.zip`; `tests/test_screenscraper_metadata.py`
   (`test_an_arcade_set_is_asked_for_by_its_file_name`).
+
+---
+
+## ROM patches (issue 1169)
+
+Fixtures for these scenarios are made up: any small file renamed to the console's extension is a
+"ROM", and a patch is built for it with a tool such as Floating IPS or `beat`. OpenEmux never
+downloads ROMs or patches.
+
+### RT-1940 — A patch file in a console folder is a game of its own
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `Chrono Trigger.sfc` in the Super Nintendo folder.
+- **Steps:**
+  1. Put `Chrono Trigger (Translation).bps` made for that ROM in the same folder.
+  2. Rescan the library.
+- **Expected:** The grid shows both games: "Chrono Trigger" and "Chrono Trigger (Translation)".
+  A patch named exactly like the ROM (`Chrono Trigger.ips`) shows as "Chrono Trigger (IPS)". The
+  patch's entry finds its ROM by checksum when the patch records one (BPS, UPS), else by name.
+- **Check:** suite files `tests/test_scanner.py` (`RomPatchEntriesTests`), `tests/test_rom_patches.py`
+  (`test_find_base_order`, `test_by_checksum_only_the_right_size_is_hashed`, `test_by_name`,
+  `test_a_patch_named_like_a_rom_gets_the_format_in_its_name`).
+
+### RT-1941 — Launching a patch plays the patched game
+- **Area:** ROM patches
+- **Mode:** MANUAL
+- **Preconditions:** RT-1940's two entries; a real ROM of the user's own and a patch made for it.
+- **Steps:**
+  1. Open "Chrono Trigger (Translation)".
+  2. Quit, then open "Chrono Trigger".
+- **Expected:** 1: the game runs with the patch applied (the translated title screen). 2: the
+  original runs unpatched, even though a patch sits beside it. The ROM file on disk is unchanged
+  after both (same checksum as before).
+- **Check:** human only (needs a real game). Command line and files:
+  `tests/test_retroarch_launcher.py` (`RomPatchLaunchTests`), `tests/test_rom_patches.py`
+  (`test_a_memory_core_gets_a_link_named_after_the_patch_and_its_flag`,
+  `test_a_full_path_core_gets_a_patched_copy`).
+
+### RT-1942 — A patched game keeps its own saves and states
+- **Area:** ROM patches
+- **Mode:** MANUAL
+- **Preconditions:** RT-1941.
+- **Steps:**
+  1. Play the patched game, save in-game and make a save state; quit.
+  2. Play the original and look at its saves and states.
+  3. Rename the patch from the game's details.
+- **Expected:** 2: the original has none of the patched game's saves or states; its own are
+  untouched. The patched game's battery save is `Chrono Trigger (Translation).bps.srm` beside the
+  patch. 3: the save and the states follow the rename. Renaming the original leaves the patch and
+  its saves alone. Each game's save history (Game details) holds only its own save's copies.
+- **Check:** human only (needs a real game). Logic: `tests/test_save_states.py`
+  (`RomPatchStemTests`), `tests/test_rom_actions.py` (`RomPatchRenameTests`),
+  `tests/test_save_backup.py` (`RomPatchIsNotASaveTests`), `tests/test_save_history.py`
+  (`RomPatchSaveSetTests`).
+
+### RT-1943 — A patch whose ROM is missing is dimmed and says what it needs
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a `.bps` patch in a console folder and no ROM it was made for.
+- **Steps:**
+  1. Look at its card in the grid; hover it.
+  2. Open it.
+  3. Open its details, "File" page.
+- **Expected:** 1: the cover and the title are dimmed; the tooltip adds "Base ROM missing". 2: an
+  error says "This patch's base ROM isn't in the library.", and nothing starts. 3: "Status" reads that the base ROM is
+  missing, with the size and CRC32 of the ROM it needs.
+- **Check:** suite files `tests/test_rom_card_widget.py` (`test_a_patch_with_no_base_is_dimmed`),
+  `tests/test_retroarch_launcher.py` (`test_a_patch_that_cannot_be_played_says_why`),
+  `tests/test_game_details.py` (`test_the_patch_status_names_what_it_needs`).
+
+### RT-1944 — The Base ROM row picks the ROM by hand
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a patch whose name matches no ROM, and an IPS patch (no checksum) beside two
+  ROMs.
+- **Steps:**
+  1. Open the patch's details, "File" page, "Base ROM".
+  2. Pick a ROM from the list; then pick "Automatic".
+- **Expected:** 2: "Status" changes to "Plays" and the picked ROM's name, and the card stops
+  being dimmed; "Automatic" goes back to the checksum and name matching. The pick survives a
+  restart and a rename of the ROM. Typing in the list's search finds a ROM by any part of its
+  name ("kart" finds "Super Mario Kart"). A wrong ROM picked for a BPS or UPS patch is named in
+  "Status" ("Not the ROM this patch was made for", with the size and CRC32 it needs) and refused at
+  launch ("This patch was made for another version of the game.").
+- **Check:** suite files `tests/test_game_details.py` (`test_the_base_rom_row_picks_and_rescans`,
+  `test_the_patch_status_names_what_it_needs`), `tests/test_rom_patches.py`
+  (`test_whether_a_rom_fits_the_patch`, `test_a_pick_is_kept_with_its_checksum_and_follows_a_rename`),
+  `tests/test_scanner.py` (`test_the_users_pick_wins`).
+
+### RT-1945 — Importing a patch puts it beside its ROM
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `Chrono Trigger.sfc` in the library.
+- **Steps:**
+  1. Drop `Chrono Trigger (Translation).bps` on the window.
+  2. Drop a zip that holds a ROM and a patch for it.
+  3. Drop an `.ips` patch whose name matches no game.
+- **Expected:** 1: the patch lands in the Super Nintendo folder, without a console question.
+  2: both land in the ROM's console folder. 3: OpenEmux asks which console it is for.
+- **Check:** suite file `tests/test_rom_importer.py` (`RomPatchImportTests`).
+
+### RT-1946 — Share nearby leaves patches out
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a console with a ROM and a patch for it.
+- **Steps:** Send the console to another computer with Share nearby.
+- **Expected:** The ROM is sent; the patch is listed among the games left out, with the reason
+  "Can't be sent yet: patched games aren't shared".
+- **Check:** suite file `tests/test_share_manifest.py` (`test_a_rom_patch_is_left_out`).
+
+### RT-1947 — A patched game earns the patched game's achievements
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a RetroAchievements account; a patch for a cartridge game.
+- **Steps:** Open the achievements of the patched game.
+- **Expected:** The game is identified by the hash of the patched ROM, so a hack with its own
+  achievement set shows that set, and the original shows its own. A patch for a disc game, or one
+  whose ROM is missing, shows no achievements.
+- **Check:** suite files `tests/test_cheevos_hash.py` (`RomPatchHashTests`),
+  `tests/test_achievements_sync.py` (`RomPatchHashingTests`).
+
+### RT-1948 — A base ROM with a copier header is patched without it
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a made-up SNES ROM of 1024 bytes, the same ROM with 512 bytes put in front
+  (`Game.smc`, 1536 bytes), and a BPS and an IPS patch made for the 1024-byte ROM, all in the SNES
+  folder (the 1024-byte ROM removed after making the patches).
+- **Steps:**
+  1. Rescan; open the BPS patch's details, "File" page.
+  2. Do the same for the IPS patch; rename a copy of it to `Hack (Headered).ips` and open that.
+  3. Launch the BPS patch with Snes9x.
+- **Expected:** 1: the BPS patch is paired with `Game.smc`, and "Status" says "Plays Game", then
+  "The base ROM has a 512-byte copier header; OpenEmux removes it when patching". 2: the IPS patch
+  says the same; `Hack (Headered).ips` says only "Plays Game". 3: the game starts patched; the
+  launch hands RetroArch a patched copy without the header and no `--bps` flag.
+- **Check:** suite files `tests/test_rom_patches.py` (`CopierHeaderTests`),
+  `tests/test_game_details.py` (`test_the_patch_status_names_what_it_needs`).
+
+## Play status (issue 1171)
+
+### RT-1980 — A game's play status is set from the right-click menu
+- **Area:** Play status
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app open on a console with games, in the Covers view.
+- **Steps:**
+  1. Right-click a game with no status and open "Status".
+  2. Pick "Beaten".
+  3. Right-click it again, open "Status" and pick "No status".
+- **Expected:** 1: the submenu lists "No status" (checked), "Want to play", "Playing", "Beaten",
+  "Completed", "Mastered", "Dropped". 2: the card shows a green tick badge at the bottom left; its
+  tooltip says "Beaten". 3: the badge goes.
+- **Check:** screenshot after step 2 shows the badge on the card; after step 3 it is gone.
+- **Restore:** step 3 puts the game back as it was.
+
+### RT-1981 — A selection gets one status in one go
+- **Area:** Play status
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Two games selected, one "Playing", one with no status.
+- **Steps:** Right-click one of them, open "Status of 2 games", pick "Dropped".
+- **Expected:** No status is checked while they differ. Both games become "Dropped" at once; both
+  cards show the muted minus badge.
+- **Check:** suite files `tests/test_rom_context.py` (`StatusSubmenuTests`),
+  `tests/test_play_status_ui.py` (`test_a_menu_pick_sets_every_game_in_one_go`).
+
+### RT-1982 — Game details holds the status, and Summary says since when
+- **Area:** Play status
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with no status.
+- **Steps:**
+  1. Open "Game details…" on the "Personal" tab; set "Status" to "Dropped".
+  2. Click "Save"; look at the "Summary" tab.
+- **Expected:** 1: the save bar appears (an edit, like the rating). 2: Summary shows "Dropped since
+  <today>".
+- **Check:** suite file `tests/test_play_status_ui.py` (`GameDetailsTests`).
+
+### RT-1983 — The bulk editor sets the status of many games
+- **Area:** Play status
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Two games selected.
+- **Steps:** "Edit Metadata", set "Status" to "Beaten", click "Apply".
+- **Expected:** The preview lists "Status: — → Beaten" (status names, not ids); after Apply both games
+  are Beaten, and the toast's "Undo" takes it back.
+- **Check:** suite file `tests/test_play_status_ui.py` (`BulkEditorTests`).
+
+### RT-1984 — The Table shows and sorts by status
+- **Area:** Play status
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app; two games of a console with different statuses ("Playing" and
+  "Dropped").
+- **Steps:**
+  1. Switch to the "Table" view and turn on the "Status" column.
+  2. Choose "Sort by" ▸ "Status".
+- **Expected:** 1: the column names each game's status ("Playing", "Dropped"), empty for none; rows
+  show no badge. 2: Playing comes first, then games with no status, Dropped last.
+- **Check:** screenshot after step 2 shows the order.
+- **Restore:** turn the column off, set the sort back to "Name (A-Z)", clear the two statuses.
+
+### RT-1985 — The first real session makes a game Playing
+- **Area:** Play status
+- **Mode:** MANUAL
+- **Preconditions:** "Set the status from play and achievements" on (Settings ▸ Library ▸ Games, the
+  default); a game with no status.
+- **Steps:**
+  1. Play the game for under a minute and quit.
+  2. Play it again for over a minute and quit.
+- **Expected:** 1: still no status. 2: the card shows the "Playing" badge, and Game details says
+  "Playing since <today>".
+- **Check:** human only (`tests/test_game_session.py`
+  `test_a_real_session_makes_the_game_playing` covers the logic).
+
+### RT-1986 — A RetroAchievements award sets Beaten, Completed or Mastered
+- **Area:** Play status
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Signed in to RetroAchievements with a Web API key; a game the account has beaten
+  or mastered; the game has no status, or one the app suggested.
+- **Steps:** Start the app (or refresh achievements).
+- **Expected:** A beaten award (casual or hardcore) makes the game "Beaten", every achievement in
+  casual "Completed", every one in hardcore "Mastered". A status only ever moves forward.
+- **Check:** suite files `tests/test_play_status.py`, `tests/test_game_metadata.py` (`StatusTests`),
+  `tests/test_play_status_ui.py` (`AchievementsSuggestTests`).
+
+### RT-1987 — A status the user chose is never changed; Game details offers the award
+- **Area:** Play status
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game set to "Playing" by hand whose RetroAchievements award is "completed".
+- **Steps:** Refresh achievements; open "Game details…" on "Personal".
+- **Expected:** The status stays "Playing". Under it a line reads "RetroAchievements says Completed"
+  with the award's date and a "Use it" button, which puts "Completed" in the row (Save keeps it).
+  With the setting off, no status is set by play or awards at all.
+- **Check:** suite file `tests/test_play_status_ui.py`
+  (`test_never_over_a_status_the_user_chose`, `test_an_award_ahead_of_the_status_is_offered`,
+  `test_off_in_settings_nothing_is_suggested`).
+
+### RT-1988 — Big Picture sets the status with the pad and filters on Playing
+- **Area:** Play status
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture open on a console.
+- **Steps:**
+  1. Open a game, choose the "Status" row, pick "Playing".
+  2. Back on the games, turn on the "Playing" chip.
+- **Expected:** 1: the row and the game's line say "Playing". 2: the chip counts the Playing games
+  and the grid shows only them.
+- **Check:** suite files `tests/test_bigpicture_details.py` (`TheStatusRow`),
+  `tests/test_bigpicture_games.py` (`test_the_playing_chip`).
+
+### RT-1989 — An agent sets the status; Share nearby carries it
+- **Area:** Play status
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:** An agent calls `set_metadata` with `{"status": "beaten"}`; the game is then sent with
+  Share nearby to another desktop where it has no status.
+- **Expected:** The status is set (and is the user's: no suggestion replaces it); an unknown value
+  such as `"won"` is refused. The receiver's copy becomes "Beaten"; a receiver that already has a
+  status keeps its own.
+- **Check:** suite files `tests/test_agent_actions.py` (`test_the_play_status`),
+  `tests/test_mcp_catalog.py` (`test_the_play_status_takes_its_ids_only`),
+  `tests/test_game_metadata.py` (`test_a_shared_status_fills_an_empty_one_as_the_user_s`).

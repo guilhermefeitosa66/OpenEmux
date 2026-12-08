@@ -35,6 +35,7 @@ from pathlib import Path
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.paths import STORE_FILENAMES, from_stored_path, store_path, with_stored_keys
 from openemux.core.platform import cfg_path
+from openemux.core.rom_patches import save_stem
 from openemux.core.state_recovery import quarantine_state_file
 from openemux.core.systems import resolve_system_id
 
@@ -423,7 +424,8 @@ def launch_overrides(store, rom_path, console, core_name, runtime_dir, timestamp
     system = (resolve_system_id(console) or "game").lower()
     database = Path(runtime_dir) / f"cheats_{system}_{timestamp}"
     # RetroArch's content basename: the launched file's name, no extension.
-    path = database / core_name / f"{Path(rom_path).stem}.cht"
+    # A ROM patch is launched under its whole file name (issue 1169).
+    path = database / core_name / f"{save_stem(rom_path)}.cht"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(format_cht(cheats), encoding="utf-8")
