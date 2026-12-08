@@ -22,7 +22,6 @@ if HAVE_DISPLAY:
 
     from openemux.core import smart_collections as smart
     from openemux.ui import console_sidebar as sidebar_module
-    from openemux.ui import smart_playlists as module
     from openemux.ui.console_icons import PLAYLIST_ICON, SMART_PLAYLIST_ICON, console_icon, scope_icon_name
     from openemux.ui.context_menu import SEPARATOR, Submenu
     from openemux.ui.scopes import collection_scope
