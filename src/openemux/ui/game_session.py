@@ -712,6 +712,8 @@ class GameSession:
                 elif point_session["changed"]:
                     # Saved in game during a starting point: not kept (issue 1215).
                     self._toast_now(self.win.t("starting_points.toast.save_discarded"), 8)
+                # The first real session makes a game with no status Playing (issue 1171).
+                self.win.metadata.suggest_playing(rom, result.get("ran_for"))
             if netplay is not None and netplay.on_game_ended(result):
                 # A session that ended on the other side: its own message,
                 # over the library, instead of "played for" (issue 1075).

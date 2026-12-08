@@ -22,7 +22,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk
 
-from openemux.core import metadata_lookup
+from openemux.core import metadata_lookup, play_status
 from openemux.core.bulk_metadata import (
     MIXED,
     STATE_CLEARED,
@@ -72,6 +72,26 @@ class RatingComboRow(Adw.ComboRow):
 
     def set_text(self, text):
         self.set_selected(RATINGS.index(text) + 1 if text in RATINGS else 0)
+
+
+class StatusComboRow(Adw.ComboRow):
+    """The bulk editor's play status (issue 1171): "No status" or one of the
+    statuses, read and written as the id the store keeps."""
+
+    def __init__(self, t):
+        super().__init__(title=t("metadata.field.status"))
+        self.choices = ("",) + play_status.STATUSES
+        self.set_model(Gtk.StringList.new([t(play_status.label_key(s)) for s in self.choices]))
+
+    def get_text(self):
+        return self.choices[self.get_selected()] if 0 <= self.get_selected() < len(self.choices) else ""
+
+    def set_text(self, text):
+        self.set_selected(self.choices.index(play_status.clean(text)))
+
+
+#: The fields the form offers as a choice rather than text.
+CHOICE_ROWS = {"rating": RatingComboRow, "status": StatusComboRow}
 
 
 class BulkMetadataDialog(Adw.Dialog):
@@ -154,9 +174,10 @@ class BulkMetadataDialog(Adw.Dialog):
             getattr(box, f"set_margin_{side}")(18)
         box.append(self.settings_group.group)
         box.append(self._build_helpers())
-        # The rating (issue 1082): a choice, not text.
+        # The rating (issue 1082) and the play status (issue 1171): choices, not text.
         rating = Adw.PreferencesGroup()
         rating.add(self._field_row("rating"))
+        rating.add(self._field_row("status"))
         box.append(rating)
         for group_id, title_key in GROUPS:
             box.append(self._build_group(group_id, title_key))
@@ -211,8 +232,8 @@ class BulkMetadataDialog(Adw.Dialog):
         return group
 
     def _field_row(self, field):
-        if field == "rating":
-            row = RatingComboRow(self.t)
+        if field in CHOICE_ROWS:
+            row = CHOICE_ROWS[field](self.t)
         else:
             row = Adw.EntryRow(title=self.t(f"metadata.field.{field}"))
         shared = self.edit.shared(field)
@@ -233,7 +254,7 @@ class BulkMetadataDialog(Adw.Dialog):
         row.revert.set_tooltip_text(self.t("bulk_metadata.keep_each"))
         row.revert.connect("clicked", lambda _b, f=field: self.reset_field(f))
         row.add_suffix(row.revert)
-        signal = "notify::selected" if field == "rating" else "changed"
+        signal = "notify::selected" if field in CHOICE_ROWS else "changed"
         row.connect(signal, lambda r, *_a, f=field: self._on_field_changed(f, r))
         self.rows[field] = row
         return row
@@ -449,6 +470,10 @@ class BulkMetadataDialog(Adw.Dialog):
 
     def _change_text(self, field, old, new):
         empty = self.t("bulk_metadata.empty_value")
+        if field == "status":
+            # The id is stored; the user reads the status's name.
+            old = self.t(play_status.label_key(old)) if old else ""
+            new = self.t(play_status.label_key(new)) if new else ""
         return self.t(
             "bulk_metadata.change",
             field=self.t(f"metadata.field.{field}"),

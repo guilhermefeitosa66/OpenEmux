@@ -12,7 +12,7 @@ showing and returns rows. Presenting them is still the card's business, since
 the popover is parented to it.
 """
 
-from openemux.core import cartridge_colors, cartridge_render
+from openemux.core import cartridge_colors, cartridge_render, play_status
 from openemux.core.library_view import renders_cartridge
 from openemux.core.rom_actions import can_rename
 from openemux.core.scraper import COVER_ART, LABEL_ART
@@ -24,6 +24,8 @@ from openemux.ui.scopes import collection_slug, is_collection_scope
 
 #: The selected games wear different shell colors: no row is checked.
 MIXED_COLORS = object()
+#: The selected games have different play statuses: no row is checked.
+MIXED_STATUSES = object()
 
 
 def card_menu_entries(card):
@@ -121,6 +123,9 @@ class RomContextMenuServices:
         together = self._play_together_entry(rom)
         if together is not None:
             entries.append(together)
+        status = self._status_submenu(rom)
+        if status is not None:
+            entries.append(status)
         core = self._core_submenu(rom)
         if core is not None:
             entries.append(core)
@@ -187,6 +192,32 @@ class RomContextMenuServices:
             (lambda r=rom: self.win.remove_rom_from_current_collection(r)),
             "list-remove-symbolic",
         )
+
+    def _status_submenu(self, rom):
+        """The play status (issue 1171), for the game or the selection it is
+        part of. The check marks the status every one of them already has."""
+        if not rom.get("path"):
+            return None
+        t = self.win.t
+        targets = self.win._target_roms_for(rom)
+        store = self.win.game_metadata
+        statuses = {store.value(str(r.get("path", "")), "status") for r in targets}
+        current = statuses.pop() if len(statuses) == 1 else MIXED_STATUSES
+
+        def _row(status, label):
+            return (
+                label,
+                (lambda: self.win.set_play_status(targets, status)),
+                "emblem-ok-symbolic" if current == status else None,
+            )
+
+        entries = [_row("", t("play_status.none")), SEPARATOR]
+        entries += [_row(status, t(play_status.label_key(status))) for status in play_status.STATUSES]
+        if len(targets) > 1:
+            label = t("context.status.many", count=len(targets))
+        else:
+            label = t("context.status")
+        return Submenu(label, entries, play_status.ICONS[play_status.BEATEN])
 
     def _core_submenu(self, rom):
         console = rom.get("console")

@@ -130,6 +130,10 @@ and keeps itself up to date. `list_collections` gives each collection's `kind`
 `collection:<id>` lists the games that match now. Games cannot be added to or
 removed from a smart collection by hand: change its rules instead.
 
+`set_metadata` also sets a game's play status: `status` takes `want_to_play`,
+`playing`, `beaten`, `completed`, `mastered` or `dropped`, and an empty string
+clears it. `get_game` returns it with the other details.
+
 "Asks first" tools cannot be undone from OpenEmux (deleting moves files to the
 trash, where the system allows it). They refuse to run unless the call carries
 `confirm: true`, and the server tells the agent to ask you before sending it.

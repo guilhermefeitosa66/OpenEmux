@@ -57,6 +57,36 @@ class CacheTests(unittest.TestCase):
         self.cache.set_index(7, {"aa": 10}, {}, now=50)
         self.assertIsNone(self.cache.progress_for("/roms/a.nes"))
 
+    def test_the_award_of_a_game(self):
+        # Issue 1171: the highest award follows the progress and the details.
+        self.known()
+        self.cache.set_index(7, {"aa": 10}, {10: 24}, now=50)
+        self.assertIsNone(self.cache.award_for("/roms/a.nes"))
+        self.assertIsNone(self.cache.award_for("/roms/unknown.nes"))
+        self.cache.set_progress(
+            {10: {"total": 24, "awarded": 24, "award": "mastered", "award_date": "2026-01-02T03:04:05+00:00"}},
+            now=60,
+        )
+        self.assertEqual(self.cache.award_for("/roms/a.nes"), ("mastered", "2026-01-02T03:04:05+00:00"))
+        # Details that carry no award keep the one the library knew.
+        self.cache.set_details(10, {"total": 24, "awarded": 24}, now=70)
+        self.assertEqual(self.cache.award_for("/roms/a.nes")[0], "mastered")
+        self.cache.set_details(10, {"total": 24, "awarded": 24, "award": "completed", "award_date": 5}, now=80)
+        self.assertEqual(self.cache.award_for("/roms/a.nes"), ("completed", ""))
+        # Kept on disk.
+        self.cache.save()
+        again = AchievementsCache(self.file)
+        self.assertEqual(again.award_for("/roms/a.nes"), ("completed", ""))
+
+    def test_a_row_without_a_date_reads_empty(self):
+        self.known()
+        self.cache.set_index(7, {"aa": 10}, {10: 24}, now=50)
+        self.cache.set_progress({10: {"total": 24, "awarded": 3, "award": "beaten-softcore"}}, now=60)
+        self.assertEqual(self.cache.award_for("/roms/a.nes"), ("beaten-softcore", ""))
+        # A hand-edited file with a date that is not text.
+        self.cache._games["10"]["award_date"] = 7
+        self.assertEqual(self.cache.award_for("/roms/a.nes"), ("beaten-softcore", ""))
+
     def test_progress_then_details_win(self):
         self.known()
         self.cache.set_index(7, {"aa": 10}, {10: 24}, now=50)

@@ -33,7 +33,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
-from openemux.core import rom_naming, save_states, screenshots
+from openemux.core import play_status, rom_naming, save_states, screenshots
 from openemux.core.rom_actions import can_rename
 from openemux.core.captures import KIND_SCREENSHOTS
 from openemux.core.collections import KIND_SMART
@@ -44,7 +44,7 @@ from openemux.core.systems import get_system_display_name
 from openemux.ui.box_art import BoxArt
 from openemux.ui.cheats_dialog import summary as cheats_summary
 from openemux.ui.game_details_artwork import GameDetailsArtwork
-from openemux.ui.game_details_form import GameDetailsForm, RatingStars
+from openemux.ui.game_details_form import GameDetailsForm, RatingStars, status_date
 from openemux.ui.captures import attach_menu, capture_tile, hotkey_label, show_menu, stamp, thumbnail_texture
 from openemux.ui.image_files import picture_for_file
 from openemux.ui.save_history_ui import SaveHistorySection
@@ -322,6 +322,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             self.rows["title"].set_text(current.get("title") or self._default_title())
             self.set_hack(is_rom_hack(current))
             self.rating_row.set_rating(current.get("rating", ""))
+            self.status_row.set_status(current.get("status", ""))
             self.notes_view.get_buffer().set_text(current.get("notes", ""))
             if self.color_row is not None:
                 self._fill_color_row()
@@ -494,6 +495,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.summary_stars = RatingStars(self.t, on_pick=self.rate)
         self.summary_stars.set_halign(Gtk.Align.START)
         facts.append(self.summary_stars)
+        # The play status and since when (issue 1171); hidden without one.
+        self.status_label = self._hero_label("caption")
+        facts.append(self.status_label)
         # When and for how long (issue 910), or that it was never played.
         self.played_label = self._hero_label("caption", "dim-label")
         facts.append(self.played_label)
@@ -539,8 +543,20 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.credits_label.set_label(credits)
         self.credits_label.set_visible(bool(credits))
         self.summary_stars.show_rating(values.get("rating", ""))
+        self._sync_status_label(values.get("status", ""))
         self.played_label.set_label(self.win.play_caption(rom) or self.t("details.never_played"))
         self._sync_favorite()
+
+    def _sync_status_label(self, status):
+        self.status_label.set_visible(bool(status))
+        if not status:
+            return
+        name = self.t(play_status.label_key(status))
+        record = self.store.status_record(self.path) or {}
+        date = status_date(record.get("at"))
+        self.status_label.set_label(
+            self.t("details.status.since", status=name, date=date) if date else name
+        )
 
     def rate(self, rating):
         """Keep ``rating`` now, from the Summary's stars: like Favorite, it

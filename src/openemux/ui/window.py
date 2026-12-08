@@ -3594,6 +3594,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         for grid in self.pages.grids():
             grid.refresh_rom_frame(rom)
 
+    def set_play_status(self, roms, status):
+        """The play status picked in a menu, for one game or many (issue 1171)."""
+        return self.metadata.set_status(roms, status)
+
     def set_rom_cartridge_colors(self, roms, color_id):
         """One shell color for many games (issue 1087); returns how many took it.
 

@@ -487,6 +487,17 @@ class TheStartFullscreenSettingTests(_ConfigCase):
         for stored, expected in (("yes", True), (1, True), (0, False)):
             self.config.config["ui"]["start_games_fullscreen"] = stored
             self.assertIs(self.config.get_ui_settings()["start_games_fullscreen"], expected)
+class ThePlayStatusSuggestionsSettingTests(_ConfigCase):
+    """The first session and RetroAchievements set the status (issue 1171)."""
+
+    def test_on_by_default_and_kept(self):
+        self.assertIs(self.config.get_play_status_suggestions(), True)
+        self.assertIs(self.config.set_play_status_suggestions(0), False)
+        self.assertIs(self.config.get_play_status_suggestions(), False)
+        self.config.config["ui"].pop("play_status_suggestions", None)
+        self.assertIs(self.config.get_play_status_suggestions(), True)
+
+
 class TheClickOpensDetailsSettingTests(_ConfigCase):
     """A click on a game opens its details by default (issue 1072)."""
 
