@@ -4,11 +4,13 @@ Never touches the network: the database is a small zip built here, and the
 download reads it through a fake opener.
 """
 
+import http.client
 import io
 import os
 import threading
 import unittest
 import zipfile
+import zlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
@@ -235,6 +237,13 @@ class ReadingTests(_DatabaseCase):
             with self.assertRaises(CheatDatabaseError):
                 self.db.read("SFC", "Super Mario World (USA)")
 
+    def test_a_damaged_member_is_an_error_not_a_crash(self):
+        for error in (zlib.error("bad"), NotImplementedError("lzma"), EOFError(), RuntimeError("encrypted")):
+            with self.subTest(error=type(error).__name__):
+                with mock.patch.object(cheat_database.zipfile.ZipFile, "read", side_effect=error):
+                    with self.assertRaises(CheatDatabaseError):
+                        self.db.read("SFC", "Super Mario World (USA)")
+
     def test_the_index_is_read_once_per_copy(self):
         self.db.games("SFC")
         with mock.patch.object(cheat_database.zipfile, "ZipFile", side_effect=AssertionError("re-read")):
@@ -326,6 +335,24 @@ class DownloadTests(_DatabaseCase):
             db.download()
         self.assertFalse(self.path.exists())
 
+    def test_a_reply_cut_short_is_a_failure(self):
+        class CutResponse(FakeResponse):
+            def read(self, size=-1):
+                raise http.client.IncompleteRead(b"partial")
+
+        db = CheatDatabase(self.path, urlopen=self.opener(CutResponse()))
+        with self.assertRaises(CheatDatabaseError):
+            db.download()
+        self.assertFalse(self.path.with_name("cheats.zip.part").exists())
+
+    def test_a_download_past_the_cap_stops(self):
+        db = CheatDatabase(self.path, urlopen=self.opener(FakeResponse(b"x" * 64)))
+        with mock.patch.object(cheat_database, "MAX_DOWNLOAD_BYTES", 10), mock.patch.object(cheat_database, "CHUNK_BYTES", 8):
+            with self.assertRaisesRegex(CheatDatabaseError, "too big"):
+                db.download()
+        self.assertFalse(self.path.exists())
+        self.assertFalse(self.path.with_name("cheats.zip.part").exists())
+
     def test_a_cancelled_download_leaves_nothing(self):
         data = build_zip(self.dir / "source.zip")
         cancel = threading.Event()
@@ -362,6 +389,9 @@ class DownloadTests(_DatabaseCase):
         offline = CheatDatabase(self.path, urlopen=self.opener(error=OSError("offline")))
         with self.assertRaises(CheatDatabaseError):
             offline.newer_available()
+        garbled = CheatDatabase(self.path, urlopen=self.opener(error=http.client.BadStatusLine("?")))
+        with self.assertRaises(CheatDatabaseError):
+            garbled.newer_available()
 
     def test_the_real_opener_is_urllib(self):
         db = CheatDatabase(self.path, url="https://example.invalid/c.zip", timeout=1)
