@@ -118,6 +118,13 @@ class ActionsTests(_SavesCase):
             outcome = self.win.save_history_actions.restore(self.rom, self.set, copy.id)
         self.assertEqual(outcome, {"error": self.win.t("save_history.running")})
 
+    def test_no_restore_while_a_launch_or_the_session_copy_reads_the_saves(self):
+        copy = self.keep(b"one")
+        with mock.patch.object(self.win.game, "saves_busy", return_value=True):
+            self.assertFalse(self.win.save_history_actions.can_restore())
+            outcome = self.win.save_history_actions.restore(self.rom, self.set, copy.id)
+        self.assertEqual(outcome, {"error": self.win.t("save_history.running")})
+
     def test_a_restore_tells_every_view(self):
         copy = self.keep(b"one")
         self.save.write_bytes(b"ruined")

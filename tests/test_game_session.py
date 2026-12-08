@@ -63,6 +63,10 @@ class _Runtime:
     def is_running(self):
         return self.running
 
+    def active_seconds(self):
+        # The window's close handler asks, when a test's window goes away.
+        return 0.0
+
     def relaunch_active(self):
         return self.relaunch_result
 
@@ -792,8 +796,32 @@ class SaveHistoryTests(_SessionCase):
         with mock.patch.object(self.win, "on_save_history_changed") as changed:
             self.ended()
         self.assertEqual(len(self.copies()), 1)
-        # Only the window's own end-of-game refresh: no copy was taken.
-        self.assertEqual(changed.call_count, 1)
+        # The window's own end-of-game refresh, and the copy's end, which
+        # offers restore again whether or not a copy was taken.
+        self.assertEqual(changed.call_count, 2)
+        self.assertFalse(self.session.saves_busy())
+
+    def test_a_failing_copy_never_stops_the_launch(self):
+        self.save.write_bytes(b"before")
+        with mock.patch.object(self.session, "copy_saves", side_effect=MemoryError()), \
+                self.assertLogs("openemux.ui.game_session", "ERROR"):
+            self.session.launch(self.game)
+        self.assertEqual(len(self.runtime.launched), 1)
+
+    def test_the_saves_are_busy_while_the_after_session_copy_runs(self):
+        seen = []
+        real = self.session.copy_saves
+
+        def _copy(*args, **kwargs):
+            seen.append(self.session.saves_busy())
+            return real(*args, **kwargs)
+
+        self.save.write_bytes(b"before")
+        self.session.launch(self.game)
+        with mock.patch.object(self.session, "copy_saves", side_effect=_copy):
+            self.ended()
+        self.assertEqual(seen, [True])
+        self.assertFalse(self.session.saves_busy())
 
     def test_a_netplay_session_says_so(self):
         self.session.launch_netplay(self.game, {"mode": "host"}, lambda *_a: None)
