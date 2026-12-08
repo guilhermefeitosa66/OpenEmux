@@ -5485,6 +5485,124 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Restore:** `cp $SCRATCH/play_history.bak ~/.openemux/play_history.json && rm -f
   ~/.openemux/play_history.json.broken-*` with the app closed.
 
+### RT-1920 — A session that changed the save leaves a copy in "Save history"
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** A cartridge game that writes an in-game save (`.srm` beside the ROM), and
+  "Preferences" → "System" → "Keep a history of in-game saves" on (the default).
+- **Steps:**
+  1. Play the game, save in the game, and quit RetroArch.
+  2. Open the game's details. Look at the "In-game save" group on "Summary".
+  3. Click "Save history".
+  4. Play again without saving, quit, and reopen "Save history".
+- **Expected:** Step 2 shows "Last copy:" with the time of the session's end. Step 3 lists a copy
+  "After playing <time>" with its size, and an older "Before playing" copy when the save existed
+  before the launch. Step 4 adds no copy (issue 1168).
+- **Check:** suite files `tests/test_save_history.py`, `tests/test_game_session.py`
+  (`SaveHistoryTests`); the human confirms the rows and the session length.
+
+### RT-1921 — Restore asks first, keeps the current save, and can be undone
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with at least two copies in "Save history", nothing running.
+- **Steps:**
+  1. In the game's details, open "Save history" and click "Restore" on the older copy.
+  2. Read the question, click "Cancel". Then click "Restore" again and confirm.
+  3. Click "Undo" on the toast.
+- **Expected:** Cancel changes nothing. Confirming puts the older save back, adds a "Before a
+  restore" copy of the save it replaced, and shows "Save from <date> restored" with "Undo". Undo
+  puts the replaced save back.
+- **Check:** suite file `tests/test_save_history_ui.py` (`RestoringTests`).
+
+### RT-1922 — Nothing is restored while a game is running
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** A game with a copy in "Save history".
+- **Steps:**
+  1. Start any game, then open this game's details and "Save history".
+  2. In Big Picture, open the game's page and press A on "Save history".
+- **Expected:** The page says "Close the game to restore a save" and every "Restore" button is
+  greyed out. Big Picture shows the same sentence as a toast and opens no list. An AI agent's
+  `restore_save_version` is refused with "stop_game first".
+- **Check:** suite files `tests/test_save_history_ui.py`, `tests/test_bigpicture_details.py`
+  (`TheSaveHistoryRow`), `tests/test_agent_actions.py` (`SaveHistoryToolTests`); the human
+  confirms with a real game running.
+
+### RT-1923 — Big Picture lists the copies and restores one with a gamepad
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** Big Picture open, a gamepad, a game with copies in its save history.
+- **Steps:**
+  1. Open the game's page. Move to the "Save history" row: its value is the newest copy's date.
+  2. Press A. Pick a copy with A.
+  3. On the question, press A on "Restore".
+- **Expected:** Step 2 lists every copy (date, reason and size; a shared memory card says so).
+  The question names the copy's date, with "Cancel" focused. Step 3 restores it and toasts "Save
+  from <date> restored".
+- **Check:** suite file `tests/test_bigpicture_details.py` (`TheSaveHistoryRow`); the human
+  confirms with the pad.
+
+### RT-1924 — The history keeps the last 10 copies of a game
+- **Area:** Data safety
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Change one game's save twelve times, keeping a copy after each.
+- **Expected:** Ten copies remain, the newest ten.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "import pathlib, tempfile; from openemux.core import save_history as h; d = pathlib.Path(tempfile.mkdtemp(dir='$SCRATCH')); rom = d / 'G.sfc'; rom.write_bytes(b'r'); s = h.game_save_set(rom, 'SFC'); hist = h.SaveHistory(d / 'h'); [((d / 'G.srm').write_bytes(bytes([i])), hist.snapshot(s, 'after_session')) for i in range(12)]; assert len(hist.copies(s)) == h.DEFAULT_KEEP == 10; print('RT-1924 OK')"`
+
+### RT-1925 — A renamed game keeps its save history
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with copies in its save history.
+- **Steps:**
+  1. Rename the game from its details.
+  2. Open "Save history" again.
+- **Expected:** The same copies are listed, and a restore writes the save under the new name.
+- **Check:** suite files `tests/test_save_history.py` (`MoveTests`), `tests/test_save_history_ui.py`
+  (`TheWindowTests`).
+
+### RT-1926 — "Import saves" keeps each save it replaces in the history first
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A save backup file, and a game whose current save differs from the backup's.
+- **Steps:**
+  1. "Settings" → "System" → "Import saves", and pick the file.
+  2. Open the game's "Save history".
+- **Expected:** A "Before an import" copy holds the save the import replaced.
+- **Check:** suite files `tests/test_save_backup.py`, `tests/test_save_history.py`
+  (`BeforeOverwriteHookTests`), `tests/test_preferences.py`.
+
+### RT-1927 — Turning save history off stops new copies and keeps the old ones
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with copies in its save history.
+- **Steps:**
+  1. "Settings" → "System": turn off "Keep a history of in-game saves".
+  2. Play the game and change its save.
+  3. Open "Save history".
+- **Expected:** No new copy. The old copies are still listed and can be restored. A game with no
+  copy says "Save history is off in Settings → System".
+- **Check:** suite files `tests/test_game_session.py` (`SaveHistoryTests`),
+  `tests/test_save_history_ui.py` (`TheSummaryRowTests`), `tests/test_config_save_history.py`.
+- **Restore:** Turn the switch back on.
+
+### RT-1928 — A GameCube memory card has a history of its own, with a warning on restore
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** Two GameCube games that save to the memory card (Dolphin keeps it under
+  `User/GC` in the GameCube folder).
+- **Steps:**
+  1. Play one game, save in it, quit.
+  2. Open the other game's "Save history".
+  3. Click "Restore" on a "Memory card shared by every GameCube game" copy.
+- **Expected:** Step 2 lists the memory card copies under "Memory card shared by every GameCube
+  game", separately from that game's own saves. Step 3's question says the card is replaced for
+  every GameCube game.
+- **Check:** suite file `tests/test_save_history.py`; the human confirms the folder Dolphin
+  really writes.
+
+
 ## Disk housekeeping
 
 ### RT-170 — Per-launch runtime files are pruned at startup
@@ -25184,6 +25302,133 @@ fixes it.
   Dropped (a received status only fills an empty one).
 - **Check:** `GameInfoTest` (openemux-android): `fillEmpty` keeps the receiver's status.
 
+### RT-1820 — A patch file is a game of its console on Android, paired with its base ROM
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** a ROM of a cartridge console (e.g. `Game.nes` in `roms/FC/`) and an IPS patch
+  named after the hack beside it (e.g. `Game (Hack).ips`); a `.bps` made for that ROM, with any name.
+- **Steps:**
+  1. Open the app (or "Refresh" the library) and open the console.
+  2. Open the patch's game page.
+  3. Put an `.ips` in `roms/ARCADE/` and refresh.
+- **Expected:** 1: the ROM and each patch are separate games of the console. 2: a "Patch" card
+  shows "IPS patch", "Base ROM" with the ROM's title and file name, and "Change base ROM"; the BPS
+  finds its ROM by checksum whatever its name. 3: the arcade folder lists no patch.
+- **Check:** human only; `LibraryPatchesTest`, `RomPatchesTest` (`pairPatchBase`) in
+  openemux-android.
+
+### RT-1821 — A patch plays with saves and states of its own, and the ROM stays untouched
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1820's ROM and patch; the ROM's SHA-256 noted
+  (`adb shell sha256sum <rom>`).
+- **Steps:**
+  1. Play the patch, save in game (a battery save) and make a state, then quit.
+  2. Play the ROM itself.
+  3. Check the ROM's SHA-256 again.
+- **Expected:** 1: the hack runs; the log has `[ENV] Patch: "…/Game (Hack).ips"`; the save is
+  `saves/FC/Game (Hack).srm` and the state is the hack's. 2: the original game runs, without the
+  hack's save or state. 3: the hash is unchanged.
+- **Check:** human only; `adb logcat -d | grep "ENV] Patch"`; `RomPatchesTest`
+  (`patchedContent`) in openemux-android.
+
+### RT-1822 — A patch whose base ROM is missing is dimmed and asks for one
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** a patch with no ROM it can pair with (a lone `.bps`, or RT-1820's patch with the
+  ROM moved away); another game of the same console.
+- **Steps:**
+  1. Look at the patch in the library.
+  2. Tap "Play" on its game page.
+  3. Choose the other game as its base ROM, then play.
+  4. Restart the app.
+- **Expected:** 1: its tile is half see-through. 2: a sheet explains the base ROM is missing and
+  lists the console's games to choose from; for a BPS/UPS, the card shows the CRC32 the base must
+  have. 3: the tile is no longer dimmed and the game plays (a BPS checks the checksum and refuses a
+  wrong ROM). 4: the choice is kept.
+- **Check:** human only; `LibraryPatchesTest` (`aPatchWithNoBaseIsMarkedUntilOneIsPicked`) in
+  openemux-android.
+
+### RT-1823 — A patch on a core that loads from the file gets the patched copy, or a clear refusal
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** an IPS or BPS patch for a console whose core reads the game from its file
+  (`needs_fullpath`, e.g. a Nintendo DS or N64 core); an `.xdelta` for such a console too, if at hand.
+- **Steps:**
+  1. Play the IPS/BPS patch.
+  2. Play the `.xdelta`.
+- **Expected:** 1: the patched game plays (the app writes the patched copy to
+  `files/launch/current/patched/`). 2: a sheet "Can't play this patch" names the core; nothing
+  launches.
+- **Check:** human only; `RomPatchesTest` (`patchLaunch`, `needsFullPath`) in openemux-android.
+
+### RT-1824 — A patch named exactly like its ROM shares the ROM's saves (known limitation)
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** `Game.ips` beside `Game.sfc`.
+- **Steps:**
+  1. Play the patch and save in game; then play the ROM.
+- **Expected:** 1: both entries use `saves/SFC/Game.srm` and the same states. This is expected:
+  rename the patch (e.g. `Game (Hack).ips`) to keep them apart.
+- **Check:** human only.
+
+### RT-1825 — Patches stay out of Share nearby, achievements and label lookup
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1820's patch; RetroAchievements set up (RT-1333), if at hand; a second phone
+  for Share nearby, if at hand.
+- **Steps:**
+  1. Open the patch's game page.
+  2. Select the patch and its ROM and send them with Share nearby.
+- **Expected:** 1: no achievements card or badge and no label search for the patch. 2: the ROM is
+  offered; the patch is listed as skipped with "Patched games can't be shared yet".
+- **Check:** human only; `ManifestBuilderTest` (patch entry), `ShareFormatTest` in openemux-android.
+
+### RT-1826 — Android keeps a history of each game's battery save
+- **Area:** Save history (Android)
+- **Mode:** MANUAL
+- **Preconditions:** a game with a battery save (e.g. Pokémon, Zelda).
+- **Steps:**
+  1. Play it, save in game, and go back to the app. Repeat once.
+  2. Play it again without saving, and go back.
+  3. On the game page ("File" tab), "Save history".
+- **Expected:** 1–3: the history lists one copy per session that changed the save, newest first,
+  each with date, "After playing <time>" and size; the session that changed nothing adds none. At
+  most 10 copies are kept; the oldest go first.
+- **Check:** human only; `adb shell run-as com.openemux.mobile ls files/save-history/<console>/<stem>`;
+  `SaveHistoryTest` in openemux-android.
+
+### RT-1827 — Restoring a copy from the history can itself be undone
+- **Area:** Save history (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1826 done (two copies or more).
+- **Steps:**
+  1. In "Save history", tap an older copy and confirm "Restore".
+  2. Play the game.
+  3. Open "Save history" again.
+- **Expected:** 1: "Save restored". 2: the game loads the older progress. 3: a
+  new copy "Before restoring a copy" holds the save that was replaced, and restoring it brings it
+  back. While the game is running, restore is refused.
+- **Check:** human only; `SaveHistoryTest` (`restore`) in openemux-android.
+
+### RT-1828 — Anything that overwrites a save keeps the old one in the history first
+- **Area:** Save history (Android)
+- **Mode:** MANUAL
+- **Preconditions:** a game with a battery save; a save file for it to import; a backup; a second
+  phone for Share nearby, if at hand.
+- **Steps:**
+  1. Import a save for the game ("Import game save" on its "File" tab).
+  2. Use "Restore previous save".
+  3. Receive the game's save over Share nearby, replacing the current one.
+  4. Restore a backup.
+  5. Replace the save file by hand with the app closed, then play.
+  6. Rename the game.
+- **Expected:** after each of 1–5, "Save history" has a copy with the matching reason ("Before
+  importing a save", "Before restoring the previous save", "Before receiving a save", "Before
+  restoring a backup", "Before playing") holding the save as it was. 6: the history follows the new name.
+- **Check:** human only; `SaveHistoryTest`, `IncomingTransferTest`, `RomRenameTest` in
+  openemux-android.
+
 ## Arcade games with FinalBurn Neo (issue 1142)
 
 One "Arcade" system for FinalBurn Neo ROM sets. A set is a zip FinalBurn Neo opens by its exact
@@ -25297,3 +25542,72 @@ in "Settings" › "Cores".
 - **Expected:** The incoming set is skipped as already there; no `sf2 (2).zip` is written.
   "Replace" still replaces it.
 - **Check:** `tests/test_share_placement.py` (`ArcadeTests`).
+
+### RT-1790 — A RetroArch folder shows a preview before anything changes on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with two games RetroArch played in the library. On shared
+  storage, a copy of a RetroArch folder with `playlists/*.lpl` and `playlists/logs/<core>/*.lrtl` for
+  those games and for one game that is not in the library.
+- **Steps:**
+  1. "Settings" → "Bring over what you had" → "Choose a folder", and pick the RetroArch folder.
+- **Expected:** "RetroArch · 2 of 3 games are in your library", a "What changes" card with "Play time" and
+  "Last played" at "2 games", and "Not in your library" at 1, which lists the third game when tapped.
+  The two games' play time and last played are still what they were.
+- **Check:** `RetroArchReaderTest`, `CarryOverTest`, `CarryOverFilesTest` (openemux-android).
+
+### RT-1791 — An ES-DE folder shows favorites, ratings and details in the preview on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with a game whose `ES-DE/gamelists/<system>/gamelist.xml`
+  entry has a rating, `<favorite>true</favorite>`, a developer and a last-played date.
+- **Steps:**
+  1. "Settings" → "Bring over what you had" → "Choose a folder", and pick the `ES-DE` folder.
+- **Expected:** "ES-DE · 1 of 1 game is in your library", with "Last played", "Favorites", "Ratings" and
+  "Game details" at "1 game". Nothing has changed yet.
+- **Check:** `EsDeReaderTest`, `EsDeSystemsTest`, `CarryOverTest` (openemux-android).
+
+### RT-1792 — Bringing over fills only what is empty on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** RT-1791's folder. Before the import, give the game a rating of 2 stars by hand
+  ("Personal" tab).
+- **Steps:**
+  1. Pick the `ES-DE` folder again; the preview shows "Kept as they are" with 1 field.
+  2. Tap "Bring over".
+  3. Open the game.
+- **Expected:** 2: "Brought over to 1 game." 3: the game is a favorite, the developer is filled in, the
+  rating is still 2 stars, and no other game changed.
+- **Check:** `CarryOverTest`, `CarryOverStoreTest` (openemux-android).
+
+### RT-1793 — The last import can be undone on Android, keeping later edits
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** RT-1792 just done.
+- **Steps:**
+  1. Open the game and change its genre by hand.
+  2. Back to "Bring over what you had", tap "Undo last import".
+- **Expected:** "Put back as it was." The game is no longer a favorite, the developer is empty again,
+  last played is back to before, and the genre keeps the hand edit. The "Undo last import" row is gone.
+- **Check:** `CarryOverStoreTest` (openemux-android).
+
+### RT-1794 — A folder with nothing to bring over changes nothing on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone; any folder with no `.lpl`, `.lrtl` or `gamelist.xml`.
+- **Steps:**
+  1. "Settings" → "Bring over what you had" → "Choose a folder", and pick that folder.
+- **Expected:** "No RetroArch playlists or ES-DE game lists in this folder." and "Choose another
+  folder"; the library is unchanged.
+- **Check:** `CarryOverFilesTest` (openemux-android).
+
+### RT-1795 — "Bring over what you had" opens from Settings and from the Import screen on Android
+- **Area:** Android — Bring over what you had
+- **Mode:** MANUAL
+- **Preconditions:** OpenEmux on the phone with at least one game; airplane mode on.
+- **Steps:**
+  1. "Settings" → "General" → "Bring over what you had".
+  2. The "Import" tab → "Coming from RetroArch or ES-DE?".
+- **Expected:** 1 and 2 open the same screen, which works offline; with an empty library the Import
+  tab does not show the row.
+- **Check:** `ListDetailTest`, `StringsCarryOverTest` (openemux-android).

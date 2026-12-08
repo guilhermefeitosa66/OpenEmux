@@ -46,6 +46,7 @@ from openemux.ui.game_details_artwork import GameDetailsArtwork
 from openemux.ui.game_details_form import GameDetailsForm, RatingStars
 from openemux.ui.captures import attach_menu, capture_tile, hotkey_label, show_menu, stamp, thumbnail_texture
 from openemux.ui.image_files import picture_for_file
+from openemux.ui.save_history_ui import SaveHistorySection
 
 logger = logging.getLogger(__name__)
 
@@ -420,6 +421,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         # look for first (issue 1072).
         self.states_group = self._build_states()
         body.append(self.states_group)
+        # The in-game save's history under the states (issue 1168).
+        self.save_history_group = SaveHistorySection(self)
+        body.append(self.save_history_group)
         # The game's screenshots under its states (issue 1133).
         self.screenshots_group = self._build_screenshots()
         body.append(self.screenshots_group)
@@ -857,6 +861,10 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         if self.navigation.get_visible_page() is not self.navigation.find_page("details"):
             # The full list was open: it showed the file that just went.
             self.navigation.pop_to_tag("details")
+
+    def refresh_save_history(self, _rom=None):
+        """A copy was taken or restored, or a game ended: read the history again."""
+        self.save_history_group.refresh()
 
     def _action_row(self, group, title_key, icon, on_activate):
         row = Adw.ActionRow(title=self.t(title_key), activatable=True)

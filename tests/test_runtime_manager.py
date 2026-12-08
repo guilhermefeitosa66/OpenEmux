@@ -550,6 +550,16 @@ class StartupFailureTests(unittest.TestCase):
         manager._launched_at = clock()
         return manager, proc
 
+    def test_how_long_the_game_has_been_up(self):
+        # Issue 1168: the session's length for an exit that no poll follows.
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager = RuntimeManager(tmp_dir, _DummyConfig(tmp_dir), sleep=_RecordingSleep(), clock=clock)
+            self.assertEqual(manager.active_seconds(), 0.0)
+            manager, _ = self._running(tmp_dir, clock)
+            clock.advance(42)
+            self.assertEqual(manager.active_seconds(), 42)
+
     def test_a_game_still_running_reports_nothing(self):
         with TemporaryDirectory() as tmp_dir:
             clock = _Clock()
