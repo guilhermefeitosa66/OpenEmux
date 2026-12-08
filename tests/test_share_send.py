@@ -6,16 +6,21 @@ from pathlib import Path
 from openemux.core.share import send
 from openemux.core.share.manifest import BuiltManifest
 from openemux.core.share.protocol import ErrorCode, ShareError
+from openemux.core.share.save_sync import SyncStore
 from openemux.core.share.send import OutgoingTransfer
 from tests.share_fixtures import temp_library
 
 
 class FakeClient:
-    def __init__(self, answers, put_error=None, cancel_error=None):
+    def __init__(self, answers, put_error=None, cancel_error=None, features=("saves_only", "save_sync")):
         self.answers = list(answers)
         self.put_error = put_error
         self.cancel_error = cancel_error
+        self.features = list(features)
         self.calls = []
+
+    def info(self):
+        return {"features": self.features}
 
     def offer(self, sender, manifest):
         self.calls.append(("offer",))
@@ -82,7 +87,7 @@ class FlowTests(SendTestCase):
         self.assertEqual([c for c in client.calls if c[0] == "put"], [("put", "i1"), ("put", "i3")])
         self.assertEqual(result, {"status": "done", "sent": ["i1", "i3"], "skipped": [
             {"item_id": "i2", "reason": "exists_skip"}, {"item_id": "i4", "reason": None},
-        ]})
+        ], "outcomes": {}})
         self.assertEqual(self.done, [result])
         self.assertEqual(self.progress[-1], {
             "item_id": "i3", "name": "f3.bin", "bytes": 10, "size": 10, "done_bytes": 20,
@@ -197,6 +202,79 @@ class SourceTests(SendTestCase):
     def test_without_callbacks(self):
         transfer = OutgoingTransfer(FakeClient([ACCEPTED]), {}, self.built, poll_interval=0)
         self.assertEqual(transfer.run()["status"], "done")
+
+
+class SaveSyncTests(unittest.TestCase):
+    """Issue 1222: saves go only to a receiver that compares them, and the result is remembered."""
+
+    def setUp(self):
+        self.lib = temp_library(self)
+        rom = self.lib.file("roms/SFC/Game.sfc", b"rom")
+        save = self.lib.file("roms/SFC/Game.srm", b"save")
+        other = self.lib.file("roms/SFC/Other.srm", b"other")
+        mtime = int(rom.stat().st_mtime)
+        games = [
+            {"id": "g1", "console": "SFC", "title": "Game", "items": [
+                {"id": "r", "kind": "rom", "name": "Game.sfc", "size": 3, "mtime": mtime},
+                {"id": "s", "kind": "battery_save", "name": "Game.srm", "size": 4, "mtime": mtime,
+                 "sha256": "a" * 64},
+            ]},
+            {"id": "g2", "console": "SFC", "title": "Other", "match": {"name": "Other.sfc", "size": 1},
+             "items": [{"id": "o", "kind": "battery_save", "name": "Other.srm", "size": 5, "mtime": mtime,
+                        "sha256": "b" * 64}]},
+        ]
+        self.built = BuiltManifest({"games": games, "total_size": 12, "file_count": 3},
+                                   {"r": rom, "s": save, "o": other})
+        self.built.save_keys = {"s": "key-s", "o": "key-o"}
+        self.offered = []
+
+    def client(self, answers, features=("saves_only", "save_sync")):
+        client = FakeClient(answers, features=features)
+        offer = client.offer
+
+        def recording(sender, manifest):
+            self.offered.append(manifest)
+            return offer(sender, manifest)
+
+        client.offer = recording
+        return client
+
+    def test_a_receiver_without_save_sync_gets_no_saves(self):
+        answer = {"status": "accepted", "items": [{"id": "r", "action": "send"}]}
+        result = OutgoingTransfer(self.client([answer], features=()), {}, self.built, poll_interval=0).run()
+        [manifest] = self.offered
+        self.assertEqual([[i["id"] for i in g["items"]] for g in manifest["games"]], [["r"]])
+        self.assertEqual((manifest["file_count"], manifest["total_size"]), (1, 3))
+        self.assertEqual(result["skipped"][:2], [{"item_id": "s", "reason": "peer_outdated"},
+                                                 {"item_id": "o", "reason": "peer_outdated"}])
+        self.assertEqual(result["sent"], ["r"])
+
+    def test_nothing_left_to_offer_ends_at_once(self):
+        self.built.manifest["games"] = self.built.manifest["games"][1:]
+        client = self.client([], features=())
+        result = OutgoingTransfer(client, {}, self.built, poll_interval=0).run()
+        self.assertEqual(self.offered, [])
+        self.assertEqual((result["status"], result["skipped"]), ("done", [{"item_id": "o",
+                                                                           "reason": "peer_outdated"}]))
+
+    def test_the_outcomes_are_reported_and_remembered(self):
+        answer = {"status": "accepted", "items": [
+            {"id": "r", "action": "skip", "reason": "exists_skip"},
+            {"id": "s", "action": "send", "outcome": "replaced"},
+            {"id": "o", "action": "skip", "reason": "identical", "outcome": "identical"},
+        ]}
+        sync = SyncStore(self.lib.root / "sync.json")
+        transfer = OutgoingTransfer(self.client([answer]), {}, self.built, poll_interval=0, sync=sync,
+                                    peer_id="peer")
+        result = transfer.run()
+        self.assertEqual(result["outcomes"], {"s": "replaced", "o": "identical"})
+        self.assertEqual((sync.base("peer", "key-s"), sync.base("peer", "key-o")), ("a" * 64, "b" * 64))
+
+    def test_an_outcome_for_anything_but_a_save_is_ignored(self):
+        answer = {"status": "accepted", "items": [{"id": "r", "action": "send", "outcome": "placed"},
+                                                  {"id": "s", "action": "send", "outcome": "bogus"}]}
+        result = OutgoingTransfer(self.client([answer]), {}, self.built, poll_interval=0).run()
+        self.assertEqual(result["outcomes"], {})
 
 
 if __name__ == "__main__":

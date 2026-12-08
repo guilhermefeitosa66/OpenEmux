@@ -1,5 +1,6 @@
 """The Incoming Games dialog (#589): consent, conflicts, space, progress, result."""
 
+import hashlib
 from pathlib import Path
 from unittest import mock
 
@@ -169,6 +170,108 @@ class ConflictsAndSpaceTests(_OfferCase):
             self.assertIn("These games need 412.0 MB in /home, and 280.0 MB is free.", widget.get_text())
             self.assertIn("Free up 199.1 MB", widget.get_text())
         self.assertFalse(self.dialog.accept_button.get_sensitive())
+
+
+@needs_display
+class SaveConflictTests(_OfferCase):
+    """Issue 1222: a save both computers changed waits for the user's choice."""
+
+    def setUp(self):
+        super().setUp()
+        self.sfc = self.home.console_dir("SFC")
+        for stem in ("Saved", "Other"):
+            (self.sfc / f"{stem}.sfc").write_bytes(b"rom")
+            (self.sfc / f"{stem}.srm").write_bytes(b"mine")
+
+    def conflict_game(self, stem="Saved", game_id="g1"):
+        return game([item(f"{game_id}r", "rom", f"{stem}.sfc", b"rom"),
+                     item(f"{game_id}s", "battery_save", f"{stem}.srm", b"theirs")], game_id=game_id, title=stem)
+
+    def test_accept_waits_for_a_choice(self):
+        dialog = self.receive([self.conflict_game()])
+        self.assertTrue(dialog.saves_row.get_visible())
+        self.assertEqual(dialog.saves_row.get_title(), "1 Save Needs Your Decision")
+        self.assertTrue(dialog.undecided_note.get_visible())
+        self.assertFalse(dialog.accept_button.get_sensitive())
+        dialog.saves_row.emit("activated")
+        self.assertEqual(tag(dialog), "saves")
+        shown = texts(dialog.saves_page)
+        self.assertIn("This computer", shown)
+        self.assertIn("Phone", shown)
+        self.assertNotIn("Apply to All", shown)
+        self.assertFalse(any(b.get_active() for b in dialog.choice_buttons.values()))
+        dialog.choice_buttons[("g1s", "take_theirs")].set_active(True)
+        self.assertEqual(dialog.choices, {"g1s": "take_theirs"})
+        self.assertTrue(dialog.accept_button.get_sensitive())
+        self.assertFalse(dialog.undecided_note.get_visible())
+        dialog.nav.pop()
+        self.assertIsNone(dialog.saves_page)
+        dialog.accept()
+        _offer_id, plan, _hooks, kwargs = self.service.accepted
+        self.assertEqual(plan.undecided(), [])
+        with mock.patch.object(self.win, "_rescan_single_console"):
+            kwargs["on_done"]({"status": "done", "placed": [], "replaced": [str(self.sfc / "Saved.srm")],
+                               "skipped": [], "history": []})
+        description = status(dialog).get_description()
+        self.assertIn("\n1 save replaced; the old one is in save history", description)
+        self.assertNotIn("file replaced", description)
+
+    def test_apply_to_all(self):
+        dialog = self.receive([self.conflict_game(), self.conflict_game("Other", "g2")])
+        self.assertEqual(dialog.saves_row.get_title(), "2 Saves Need Your Decision")
+        dialog.saves_row.emit("activated")
+        self.assertIn("Apply to All", texts(dialog.saves_page))
+        dialog.choice_buttons[(None, "keep_mine")].set_active(True)
+        self.assertEqual(dialog.choices, {"g1s": "keep_mine", "g2s": "keep_mine"})
+        self.assertTrue(dialog.choice_buttons[("g2s", "keep_mine")].get_active())
+        self.assertTrue(dialog.accept_button.get_sensitive())
+
+    def test_another_version_of_the_game_warns_and_no_save_here_says_so(self):
+        (self.sfc / "Saved.srm").unlink()
+        (self.sfc / "Saved.sfc").write_bytes(b"another version")
+        # The sender's copy: nothing here has its bytes, one file has its name.
+        match = {"name": "Saved.sfc", "size": 5, "sha256": hashlib.sha256(b"their").hexdigest()}
+        dialog = self.receive([game([item("s", "battery_save", "Saved.srm", b"theirs")], match=match,
+                                    title="Saved")])
+        dialog.saves_row.emit("activated")
+        shown = texts(dialog.saves_page)
+        self.assertIn("Your copy of this game is a different version: the save may not load.", shown)
+        self.assertIn("No save", shown)
+
+
+@needs_display
+class UndoTests(_OfferCase):
+    def finish(self, history):
+        dialog = self.receive([game([item("r", "rom", "New Game.sfc", b"new")], title="New Game")])
+        dialog.accept_button.emit("clicked")
+        with mock.patch.object(self.win, "_rescan_single_console"):
+            self.service.accepted[3]["on_done"]({"status": "done", "placed": ["x"], "replaced": [],
+                                                 "skipped": [], "history": history})
+        return dialog
+
+    def test_undo_puts_the_saves_back(self):
+        dialog = self.finish([("set", "copy")])
+        button = dialog.result.undo_button
+        self.assertEqual(button.get_label(), "Undo")
+        with mock.patch.object(self.share, "undo_received", return_value=[]) as undo, \
+                mock.patch.object(self.win, "_toast") as toast:
+            button.emit("clicked")
+        undo.assert_called_once_with([("set", "copy")])
+        toast.assert_called_once_with("The replaced saves are back.")
+        self.assertFalse(button.get_sensitive())
+
+    def test_an_undo_that_fails_says_why_and_can_be_tried_again(self):
+        dialog = self.finish([("set", "copy")])
+        button = dialog.result.undo_button
+        with mock.patch.object(self.share, "undo_received", return_value=["denied"]), \
+                mock.patch.object(self.win, "_toast") as toast:
+            button.emit("clicked")
+        toast.assert_called_once_with("Couldn't put every save back: denied")
+        self.assertTrue(button.get_sensitive())
+
+    def test_no_undo_when_nothing_was_replaced(self):
+        dialog = self.finish([])
+        self.assertIsNone(dialog.result.undo_button)
 
 
 @needs_display

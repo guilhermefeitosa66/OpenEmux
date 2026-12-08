@@ -161,6 +161,13 @@ class ReceiveReportTests(unittest.TestCase):
         reasons = [entry["reason"] for entry in report.receive_report(plan).missing]
         self.assertEqual(reasons, [SkipReason.INVALID_ITEM, SkipReason.UNIT_INCOMPLETE])
 
+    def test_a_rom_without_a_reason_falls_back_to_the_others(self):
+        plan = ReceivePlan([
+            plan_game("odd", ROM_ABSENT, decision("a", ACTION_SEND),
+                      decision("c", ACTION_SKIP, KIND_COVER, SkipReason.INVALID_ITEM)),
+        ])
+        self.assertEqual(report.receive_report(plan).missing[0]["reason"], SkipReason.INVALID_ITEM)
+
     def test_games_the_user_unchecked_are_left_out(self):
         plan = ReceivePlan([
             plan_game("kept", ROM_NEW, decision("a", ACTION_SEND)),
@@ -201,3 +208,33 @@ class BiosReportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SaveOutcomeReportTests(unittest.TestCase):
+    """Issue 1222: what became of the saves, and why a saves-only game did not go."""
+
+    def test_the_sender_counts_the_outcomes(self):
+        save = item("s", KIND_BATTERY_SAVE)
+        alone = {"title": "B", "console": "SFC", "items": [item("o", KIND_BATTERY_SAVE)]}
+        got = report.send_report(
+            built(game("A", item("a"), save), alone),
+            {"sent": ["s"], "skipped": [skip("a", SkipReason.EXISTS_SKIP), skip("o", SkipReason.RECEIVER_NEWER)],
+             "outcomes": {"s": "replaced", "o": "kept_local"}},
+        )
+        self.assertEqual(got.saves, {"replaced": 1, "kept_local": 1})
+        self.assertEqual(got.delivered, 1)
+        self.assertEqual(got.missing, [{"title": "B", "console": "SFC", "reason": SkipReason.RECEIVER_NEWER,
+                                       "excluded": False}])
+
+    def test_the_receiver_counts_the_outcomes_and_names_a_saves_only_reason(self):
+        placed = Decision("s", KIND_BATTERY_SAVE, ACTION_SEND, outcome="placed")
+        same = Decision("o", KIND_BATTERY_SAVE, ACTION_SKIP, SkipReason.IDENTICAL, outcome="identical")
+        plan = ReceivePlan([
+            GamePlan("g1", "SFC", "A", {}, rom_status=ROM_EXISTING, decisions=[placed]),
+            GamePlan("g2", "SFC", "B", {}, rom_status=ROM_EXISTING, decisions=[same]),
+            GamePlan("g3", "SFC", "C", {}, decisions=[], absent_reason=SkipReason.MISSING_GAME),
+        ])
+        got = report.receive_report(plan)
+        self.assertEqual(got.saves, {"placed": 1, "identical": 1})
+        self.assertEqual((got.delivered, got.total), (1, 3))
+        self.assertEqual([m["reason"] for m in got.missing], [SkipReason.IDENTICAL, SkipReason.MISSING_GAME])

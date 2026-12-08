@@ -532,7 +532,12 @@ class ThePlaylistsArtworkAndFileRows(_DetailsCase):
     def test_options_delete_focus_and_the_hints(self):
         page = self.open()
         page.open_options()
-        self.assertEqual(self.ids(), ["share", "rename", "artwork", "core", "playlists", "remove"])
+        self.assertEqual(self.ids(), ["share", "share_saves", "rename", "artwork", "core", "playlists", "remove"])
+        with mock.patch.object(self.win, "share_roms") as share:
+            page._pick_option("share_saves")
+            self.pump()
+        share.assert_called_once_with([self.game], saves_only=True)
+        page.open_options()
         with mock.patch.object(self.win, "_confirm_delete_roms") as delete:
             self.pick("remove")
         delete.assert_called_once_with([self.game])
