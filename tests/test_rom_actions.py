@@ -518,6 +518,29 @@ class AGameRenamedInTheFileManagerTests(unittest.TestCase):
         self.assertEqual((self.folder / "Kirby DX.srm").read_bytes(), b"new save")
         self.assertEqual((self.folder / "Kirby.srm").read_bytes(), b"old save")
 
+    def test_art_the_new_name_already_has_is_never_overwritten(self):
+        _art(self.roms, "GB", "Kirby")
+        artwork_sources.record(
+            self.roms, "GB", COVER_ART, "Kirby", _art(self.roms, "GB", "Kirby"),
+            artwork_sources.SOURCE_MANUAL,
+        )
+        theirs = _art(self.roms, "GB", "Kirby DX", ext="jpg")
+        theirs.write_bytes(b"their cover")
+        artwork_sources.record(
+            self.roms, "GB", COVER_ART, "Kirby DX", theirs, artwork_sources.SOURCE_SYNCED,
+        )
+        # A label the new name lacks still follows.
+        _art(self.roms, "GB", "Kirby", LABEL_ART)
+        self.follow()
+        self.assertEqual(theirs.read_bytes(), b"their cover")
+        self.assertTrue((self.roms / "GB" / COVER_ART / "Kirby.png").exists())
+        self.assertFalse((self.roms / "GB" / COVER_ART / "Kirby DX.png").exists())
+        self.assertTrue((self.roms / "GB" / LABEL_ART / "Kirby DX.png").exists())
+        self.assertEqual(
+            artwork_sources.describe(self.roms, "GB", "Kirby DX", COVER_ART).source,
+            artwork_sources.SOURCE_SYNCED,
+        )
+
     def test_a_save_another_game_still_answers_to_stays(self):
         (self.folder / "Kirby.gb").write_bytes(b"another game")
         (self.folder / "Kirby.srm").write_bytes(b"its save")

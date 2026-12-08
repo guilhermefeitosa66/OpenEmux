@@ -80,6 +80,13 @@ class GameDataTests(unittest.TestCase):
         self.assertEqual(known, {"/r/A.sfc", "/r/B.sfc"})
 
 
+    def test_strict_known_paths_raise_what_a_store_cannot_read(self):
+        data = GameData(
+            [PathStore("broken", mock.Mock(), paths=mock.Mock(side_effect=OSError("gone")))]
+        )
+        with self.assertRaises(OSError):
+            data.known_paths(strict=True)
+
 class TheLibraryStoresTests(unittest.TestCase):
     """The list a rename, a folder move, a delete and a re-link all drive."""
 

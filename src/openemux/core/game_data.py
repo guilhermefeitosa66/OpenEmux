@@ -77,8 +77,13 @@ class GameData:
                     store.name, rom_path, exc,
                 )
 
-    def known_paths(self):
-        """Every game some store holds the user's own data for, one spelling each."""
+    def known_paths(self, strict=False):
+        """Every game some store holds the user's own data for, one spelling each.
+
+        A store that cannot be read is logged and left out; with ``strict``
+        its error is raised instead, for a caller that would take the missing
+        games for games nobody holds data for (the fingerprints, issue 1209).
+        """
         known = set()
         for store in self.stores:
             if store.paths is None:
@@ -86,6 +91,8 @@ class GameData:
             try:
                 paths = list(store.paths())
             except OSError as exc:
+                if strict:
+                    raise
                 logger.warning("game data paths unreadable: store=%s error=%s", store.name, exc)
                 continue
             known.update(str(Path(str(path))) for path in paths if path)

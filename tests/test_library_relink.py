@@ -135,5 +135,19 @@ class WhenSomethingFailsTests(WindowCase):
         self.assertEqual(self.win.play_history.play_count(new), 1)
 
 
+    def test_one_unreadable_store_skips_the_relink_instead_of_forgetting(self):
+        with mock.patch.object(
+            self.win.play_history, "paths", side_effect=OSError("unreadable")
+        ), self.assertLogs("openemux.ui.library_relink", "ERROR"):
+            self.assertIsNone(self.win.relink.known_paths())
+
+    def test_moves_that_fail_to_apply_never_fail_the_scan(self):
+        rom = self.rom("SFC", 0)
+        plan = RelinkPlan(moves=[Move(rom["path"], rom["path"] + "x", "SFC", "SFC", "", "")])
+        with mock.patch.object(
+            self.win.relink.store, "move", side_effect=RuntimeError("bug")
+        ), self.assertLogs("openemux.ui.library_relink", "ERROR"):
+            self.assertEqual(self.win.relink.apply(plan), 0)
+
 if __name__ == "__main__":
     unittest.main()
