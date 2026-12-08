@@ -343,6 +343,9 @@ class TheRuleRowTests(_SmartCase):
         entry = row.value_widgets[0]
         entry.set_text(" 2020-01-01 ")
         self.assertEqual(row.rule, {"field": "last_played", "op": "before", "value": "2020-01-01"})
+        # "before" to "after" both take a date: it stays.
+        row.op_dropdown.set_selected(row.ops().index("after"))
+        self.assertEqual(row.rule, {"field": "last_played", "op": "after", "value": "2020-01-01"})
 
     def test_a_choice_rule(self):
         dialog, row = self.row("console", "any_of")
@@ -354,6 +357,28 @@ class TheRuleRowTests(_SmartCase):
         self.assertTrue(dialog.save_button.get_sensitive())
         row.checks["FC"].set_active(True)
         self.assertEqual(len(button.get_label().split(", ")), 2)
+        # "is any of" to "is none of" keeps what was ticked.
+        row.op_dropdown.set_selected(row.ops().index("none_of"))
+        self.assertEqual(row.rule["op"], "none_of")
+        self.assertEqual(sorted(row.rule["value"]), ["FC", "SFC"])
+
+    def test_saved_choices_the_library_does_not_offer_stay(self):
+        slug = self.make("Kept", {"match": "any", "rules": [
+            {"field": "console", "op": "any_of", "value": ["ZZZ"]},
+            {"field": "collection", "op": "any_of", "value": ["gone"]},
+            {"field": "core", "op": "any_of", "value": ["/cores/foo_libretro.so"]},
+        ]})
+        dialog = self.editor(slug)
+        console, collection, core = dialog.rule_rows
+        self.assertEqual(console.checks["ZZZ"].get_label(), "ZZZ")
+        self.assertEqual(collection.checks["gone"].get_label(), "gone")
+        self.assertEqual(core.checks["/cores/foo_libretro.so"].get_label(), "foo_libretro")
+        self.assertTrue(all(row.checks[row.rule["value"][0]].get_active() for row in dialog.rule_rows))
+        self.assertTrue(dialog.save())
+        self.assertEqual(
+            [rule["value"] for rule in self.manager.rules(slug)["rules"]],
+            [["ZZZ"], ["gone"], ["/cores/foo_libretro.so"]],
+        )
 
     def test_many_choices_are_counted(self):
         for index in range(3):

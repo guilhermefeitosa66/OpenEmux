@@ -262,6 +262,15 @@ class SmartCollectionTests(_AgentCase):
             "create_smart_collection", name="X", rules=[{"field": "players", "op": "between", "value": [1]}]))
         self.assertIn("not a known argument", self.refused(
             "create_smart_collection", name="X", rules=[{"field": "favorite", "op": "yes", "x": 1}]))
+        self.assertIn("no console XYZ", self.refused(
+            "create_smart_collection", name="X",
+            rules=[{"field": "console", "op": "any_of", "value": ["SNES", "XYZ"]}]))
+
+    def test_a_console_alias_is_saved_as_its_id(self):
+        made = self.ok("create_smart_collection", name="Super",
+                       rules=[{"field": "console", "op": "any_of", "value": ["snes"]}])
+        self.assertEqual(made["games"], 2)
+        self.assertEqual(self.win.collection_manager.rules(made["id"])["rules"], self.SNES)
 
     def test_names_and_kinds_that_are_refused(self):
         hand_made = self.ok("create_collection", name="Mine")["id"]

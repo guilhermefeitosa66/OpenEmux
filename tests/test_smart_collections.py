@@ -187,6 +187,11 @@ class YesNoAndChoiceRules(SmartCase):
         self.assertEqual(self.pick({"field": "core", "op": "any_of", "value": [""]}), ["Zelda", "Mario", "Pokemon"])
         self.assertEqual(self.pick({"field": "core", "op": "any_of", "value": ["snes9x_libretro.so"]}), ["Hack"])
 
+    def test_a_console_alias_is_read_as_its_canonical_id(self):
+        rule = {"field": "console", "op": "any_of", "value": ["snes", "SFC", "NES"]}
+        self.assertEqual(smart.clean_rule(rule)["value"], ["SFC", "FC"])
+        self.assertEqual(self.pick(rule), ["Zelda", "Mario", "Hack"])
+
     def test_achievement_rules_need_achievements_on(self):
         facts = self.make_facts(achievements=False)
         self.assertEqual(self.pick({"field": "has_achievements", "op": "no"}, facts=facts), [])
@@ -224,6 +229,14 @@ class MatchingAndLimits(SmartCase):
         first = self.pick(played, limit=limit)
         self.assertEqual(len(first), 2)
         self.assertEqual(self.pick(played, limit=limit, facts=self.make_facts(now=NOW + 60)), first)
+
+    def test_random_follows_the_local_date(self):
+        played = {"field": "console", "op": "any_of", "value": ["SFC", "FC", "GBA"]}
+        limit = {"count": 2, "by": "random"}
+        with mock.patch.object(smart.random, "Random", wraps=smart.random.Random) as seeded:
+            self.pick(played, limit=limit)
+        day = "%04d-%02d-%02d" % time.localtime(NOW)[:3]
+        seeded.assert_called_once_with(f":{day}")
 
 
 class ParsingAndValidating(unittest.TestCase):
@@ -297,6 +310,12 @@ class ParsingAndValidating(unittest.TestCase):
         self.assertIsNone(smart.clean_limit({"count": 0, "by": "random"}))
         self.assertIsNone(smart.clean_limit({"count": 5, "by": "made-up"}))
         self.assertEqual(smart.clean_limit({"count": 10**9, "by": "random"}), {"count": smart.MAX_LIMIT, "by": "random"})
+
+    def test_a_number_that_is_not_finite_is_no_number(self):
+        # A hand-edited ``count: .nan`` used to raise out of clean_limit.
+        self.assertIsNone(smart.clean_limit({"count": float("nan"), "by": "random"}))
+        self.assertIsNone(smart.clean_limit({"count": float("inf"), "by": "random"}))
+        self.assertIsNone(smart.clean_rule({"field": "rating", "op": "at_least", "value": float("nan")}))
 
     def test_parse_definition_is_tolerant(self):
         self.assertEqual(smart.parse_definition("junk"), {"match": "all", "rules": []})

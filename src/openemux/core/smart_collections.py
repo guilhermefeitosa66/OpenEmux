@@ -22,6 +22,7 @@ storage and the MCP schema all read ``FIELDS``.
 Pure and widget-free: one test file, the repo's core-module convention.
 """
 
+import math
 import random
 import re
 import time
@@ -30,6 +31,7 @@ from collections import Counter, namedtuple
 from openemux.core.game_metadata import is_rom_hack
 from openemux.core.library_facets import HAS_STATE, MISSING_ARTWORK, RomFacts
 from openemux.core.library_search import fold
+from openemux.core.systems import resolve_system_id
 
 # -- the definition -----------------------------------------------------------
 MATCH_ALL = "all"
@@ -186,12 +188,14 @@ def release_year(text):
 
 
 def _number(value):
+    """``value`` as a finite float; None for anything else (NaN and infinity too)."""
     if isinstance(value, bool):
         return None
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
         return None
+    return number if math.isfinite(number) else None
 
 
 # -- the facts ---------------------------------------------------------------------
@@ -362,6 +366,9 @@ def _clean_value(field, op, value, unit=None):
         if not isinstance(value, (list, tuple)):
             return None
         values = [str(part) for part in value if isinstance(part, (str, int))]
+        if field.id == "console":
+            # ROMs carry canonical ids: "SNES" or "snes" is "SFC" (issue 1170).
+            values = list(dict.fromkeys(resolve_system_id(part) for part in values))
         return values or None
     return None  # pragma: no cover - every kind is handled above
 
@@ -596,7 +603,8 @@ def evaluate(roms, definition, facts, seed=""):
     if limit is None or len(matched) <= limit["count"]:
         return matched
     if limit["by"] == LIMIT_RANDOM:
-        day = int(facts.now // DAY_SECONDS)
+        # The local date, so the pick changes at the user's midnight, not UTC's.
+        day = "%04d-%02d-%02d" % time.localtime(facts.now)[:3]
         kept = random.Random(f"{seed}:{day}").sample(range(len(matched)), limit["count"])
     else:
         key = _limit_key(limit["by"], facts)
