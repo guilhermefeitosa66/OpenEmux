@@ -247,7 +247,6 @@ class Page:
         lines = text.split("\n")
         out = []
         para = []
-        current = None  # anchor of the section the text belongs to
         stack = []  # (level, anchor): enclosing sections
         words = {}
 
@@ -297,7 +296,6 @@ class Page:
                 while stack and stack[-1][0] >= level:
                     stack.pop()
                 stack.append((level, anchor))
-                current = anchor
                 self.sections.append((anchor, plain(title)))
                 out.append(f'<h{level} id="{anchor}"><a class="self" href="#{anchor}">'
                            f'{inline(title, self.links)}</a></h{level}>')
