@@ -56,6 +56,9 @@ REASON_BEFORE_RESTORE = "before_restore"
 REASON_BEFORE_IMPORT = "before_import"
 #: A save about to be replaced by one from another device; ``label`` names it.
 REASON_BEFORE_RECEIVE = "before_receive"
+#: A save received from another device that the user chose not to use
+#: (issue 1222): kept here so it is never lost; ``label`` names the device.
+REASON_RECEIVED_UNUSED = "received_unused"
 REASONS = (
     REASON_AFTER_SESSION,
     REASON_AFTER_NETPLAY,
@@ -63,6 +66,7 @@ REASONS = (
     REASON_BEFORE_RESTORE,
     REASON_BEFORE_IMPORT,
     REASON_BEFORE_RECEIVE,
+    REASON_RECEIVED_UNUSED,
 )
 
 #: Copies kept per save set; the oldest go first. Issue 1168, open question 3.
@@ -370,7 +374,7 @@ class SaveHistory:
 
     # -- writing -------------------------------------------------------------
     def snapshot(self, save_set, reason, label="", session_seconds=None, force=False,
-                 protect=()):
+                 protect=(), replace=None):
         """Copy the set's files now; the new :class:`SaveCopy`, or ``None``.
 
         ``None`` when the set has no files, or when they are exactly what the
@@ -378,14 +382,19 @@ class SaveHistory:
         adds nothing. Any caller may take one -- the game's end, a restore,
         an import, a save arriving from another device -- each with its own
         ``reason`` and, for the last, a ``label`` naming the device.
+
+        ``replace`` (``{name: path}``) puts other files in the copy in place
+        of the set's own: a received save kept without being used (issue
+        1222) is copied with the rest of the set around it.
         """
         if reason not in REASONS:
             raise ValueError(f"unknown save history reason: {reason}")
         with self._lock:
-            return self._snapshot(save_set, reason, label, session_seconds, force, protect)
+            return self._snapshot(save_set, reason, label, session_seconds, force, protect, replace)
 
-    def _snapshot(self, save_set, reason, label, session_seconds, force, protect):
+    def _snapshot(self, save_set, reason, label, session_seconds, force, protect, replace=None):
         files = save_set.files()
+        files.update(replace or {})
         entries = describe_files(files)
         if not entries:
             return None

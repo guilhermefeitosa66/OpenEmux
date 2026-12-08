@@ -29,9 +29,9 @@ from openemux.core.share.display import PROBE_POLICIES, plural
 from openemux.core.share.identity import default_device_name
 from openemux.core.dreamcast_vmu import VmuCardStore
 from openemux.core.share.library_hooks import ManagerLibraryHooks
-from openemux.core.share.manifest import build_manifest
-from openemux.core.share.placement import ACTION_SEND
-from openemux.core.share.protocol import ErrorCode, ShareError
+from openemux.core.share.manifest import build_manifest, save_sync_keys
+from openemux.core.share.placement import ACTION_SEND, find_local_rom
+from openemux.core.share.protocol import KIND_BATTERY_SAVE, KIND_STATE, ErrorCode, ShareError, SkipReason
 from openemux.core.share.report import send_report
 from openemux.core.share.selection import apply_selection
 from openemux.core.share.service import ShareService
@@ -75,6 +75,7 @@ class ShareCoordinator:
             on_offer=lambda offer: self._dispatch(self._on_offer, offer),
             on_cancel=lambda offer_id: self._dispatch(self._on_remote_cancel, offer_id),
             on_peers_changed=lambda: self._dispatch(self._on_peers_changed),
+            history=getattr(window, "save_history", None),
         )
         self._idle_add = dispatch
         #: The timers and the clock, for the dialogs too.
@@ -307,8 +308,11 @@ class ShareCoordinator:
 
         self._run_async(worker)
 
-    def send(self, peer, roms, unchecked, listener):
+    def send(self, peer, roms, unchecked, listener, saves_only=()):
         """Offer ``roms`` (less ``unchecked``) to ``peer``.
+
+        ``saves_only`` names (by path) the games that go as their saves
+        alone (issue 1222); see :func:`selection.saves_only_keys`.
 
         ``listener`` gets ``on_send_code(code)``, ``on_send_progress(p)`` and
         ``on_send_done(result, report)``, on the main loop -- ``report`` the
@@ -318,12 +322,17 @@ class ShareCoordinator:
         transfer = _Outgoing(self, peer, listener)
         self.transfer = transfer
         self._cancel_grace()
-        self._run_async(self._send_worker, transfer, roms, unchecked)
+        self._run_async(self._send_worker, transfer, roms, unchecked, saves_only)
         return transfer
 
-    def _send_worker(self, transfer, roms, unchecked):
+    def _send_worker(self, transfer, roms, unchecked, saves_only=()):
         try:
-            built = apply_selection(self._build(roms, cancel=transfer.cancelled), unchecked)
+            running = self._running()
+            built = apply_selection(
+                self._build(roms, cancel=transfer.cancelled, saves_only=saves_only), unchecked)
+            if running:
+                self._hold_running(built, running)
+            save_sync_keys(built, self.service.sync, transfer.peer.id)
             if transfer.cancelled.is_set():
                 raise ShareError(ErrorCode.CANCELLED, "cancelled")
             transfer.core = self.service.send(
@@ -354,13 +363,16 @@ class ShareCoordinator:
         transfer.done(result, report)
         self._maybe_start_grace()
 
-    def open_send(self, roms):
-        """The share dialog for ``roms``; the open one again when there is one."""
+    def open_send(self, roms, saves_only=False):
+        """The share dialog for ``roms``; the open one again when there is one.
+
+        ``saves_only`` opens it as "Send Saves Nearby" (issue 1222).
+        """
         from openemux.ui.share_dialog import ShareDialog
         if self.share_dialog is not None:
             self.share_dialog.present(self.win)
             return self.share_dialog
-        self.share_dialog = ShareDialog(self, roms)
+        self.share_dialog = ShareDialog(self, roms, saves_only=saves_only)
         self.share_dialog.present(self.win)
         return self.share_dialog
 
@@ -411,13 +423,89 @@ class ShareCoordinator:
         if dialog is not None and dialog.offer.offer_id == offer_id:
             dialog.on_remote_cancel()
 
-    def plan(self, offer, overrides=None):
-        """What accepting ``offer`` would do, with the user's per-item choices."""
-        return self.service.prepare_receive(offer, overrides=dict(overrides or {}))
+    def plan(self, offer, overrides=None, choices=None):
+        """What accepting ``offer`` would do, with the user's per-item choices
+        and answers to save conflicts (issue 1222)."""
+        return self.service.prepare_receive(
+            offer, overrides=dict(overrides or {}), choices=dict(choices or {}), running=self._running(),
+            find_rom=self._find_rom(offer))
 
     def probe(self, offer):
         """The plan that names every file a conflict would replace."""
-        return self.service.prepare_receive(offer, policies=PROBE_POLICIES)
+        return self.service.prepare_receive(offer, policies=PROBE_POLICIES, running=self._running(),
+                                            find_rom=self._find_rom(offer))
+
+    def _find_rom(self, offer):
+        """``placement.find_local_rom`` for ``offer``'s saves-only games, remembered.
+
+        Finding one hashes every ROM of its size in the console's folders:
+        done once per game of the offer, not on every replan (issue 1222).
+        """
+        offer_id, found = getattr(self, "_rom_matches", (None, None))
+        if offer_id != offer.offer_id:
+            found = {}
+            self._rom_matches = (offer.offer_id, found)
+        roms_dir = self.config.get_roms_path()
+
+        def find(console, match):
+            key = (console, match["name"], match["size"], match["sha256"])
+            if key not in found:
+                found[key] = find_local_rom(roms_dir, console, match)
+            return found[key]
+
+        return find
+
+    def _running(self):
+        """The ROM of the game running here, as a set; empty when none is.
+
+        A netplay session is a running game too.
+        """
+        runtime = getattr(self.win, "runtime_manager", None)
+        if runtime is None or not runtime.is_running():
+            return set()
+        rom = getattr(runtime, "active_rom", None) or {}
+        return {str(rom["path"])} if rom.get("path") else set()
+
+    @staticmethod
+    def _hold_running(built, running):
+        """Leave the saves and states of a game running here out of ``built``.
+
+        The game may not have written its save yet. A game left with nothing
+        to send is listed as excluded, so the result says why.
+        """
+        for game in built.manifest["games"]:
+            if built.keys.get(game["id"]) not in running:
+                continue
+            dropped = [item for item in game["items"] if item["kind"] in (KIND_BATTERY_SAVE, KIND_STATE)]
+            game["items"] = [item for item in game["items"] if item not in dropped]
+            for item in dropped:
+                built.sources.pop(item["id"], None)
+                built.saves.pop(item["id"], None)
+                built.manifest["total_size"] -= item["size"]
+                built.manifest["file_count"] -= 1
+            if not game["items"]:
+                built.excluded.append({
+                    "rom": {"name": game["title"], "console": game["console"], "path": built.keys[game["id"]]},
+                    "reason": SkipReason.GAME_RUNNING,
+                })
+        built.manifest["games"] = [game for game in built.manifest["games"] if game["items"]]
+
+    def undo_received(self, history_copies):
+        """Put back every save a receive replaced; ``[(title-less) error messages]``.
+
+        ``history_copies`` is the result's ``history``: ``[(save_set, copy)]``,
+        each the "Before receiving" copy of a set.
+        """
+        actions = self.win.save_history_actions
+        if not actions.can_restore():
+            return [self.win.t("save_history.running")]
+        errors = []
+        for save_set, copy in history_copies:
+            try:
+                actions.history.restore(save_set, copy.id)
+            except (KeyError, OSError, ValueError) as exc:
+                errors.append(str(exc))
+        return errors
 
     def decline(self, offer_id):
         try:
@@ -449,6 +537,7 @@ class ShareCoordinator:
             transfer.core = self.service.accept(
                 offer.offer_id, plan, hooks,
                 shader_ids=shader_ids,
+                label=offer.sender.get("name", ""),
                 on_progress=lambda progress: self._dispatch(listener.on_receive_progress, progress),
                 on_done=lambda result: self._dispatch(self._receive_done, transfer, result),
             )
@@ -478,14 +567,15 @@ class ShareCoordinator:
     def cancel_incoming(self, offer_id):
         self.service.cancel(offer_id)
 
-    def result_counts(self, result):
+    def result_counts(self, result, saves_replaced=0):
         """The files a finished receive replaced, as text, or ``""``.
 
         What was skipped is no file count: the result page lists the games
-        that did not arrive, by title.
+        that did not arrive, by title. ``saves_replaced`` are left out: the
+        page has a line of their own for them (issue 1222).
         """
-        count = len(result.get("replaced") or ())
-        if not count:
+        count = len(result.get("replaced") or ()) - saves_replaced
+        if count <= 0:
             return ""
         return plural(self.win.t, count, "share.result.replaced.one", "share.result.replaced.many")
 

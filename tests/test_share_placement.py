@@ -5,7 +5,7 @@ from collections import namedtuple
 from pathlib import Path
 from unittest import mock
 
-from openemux.core.share import placement
+from openemux.core.share import placement, save_sync
 from openemux.core.share.placement import (
     ROM_ABSENT,
     ROM_EXISTING,
@@ -19,6 +19,10 @@ from openemux.core.share.placement import (
 from tests.share_fixtures import PNG_BYTES, make_catalog, temp_library
 
 SNES9X = {"core": "Snes9x", "core_version": "1.62.3"}
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
 
 
 def item(item_id, kind, name, data=b"new", mtime=2000, hashed=True, **extra):
@@ -263,26 +267,82 @@ class UnitTests(PlacementTestCase):
 
 
 class SaveTests(PlacementTestCase):
-    def test_policies(self):
-        local = self.lib.file("roms/SFC/Game.srm", b"local", mtime=1000)
-        self.lib.file("roms/SFC/Game.sfc", b"new")
-        cases = (
-            (None, 999, "exists_skip"), (None, 1000, "exists_skip"), (None, 1001, "send"),
-            ("skip", 5000, "exists_skip"), ("overwrite", 1, "send"),
-        )
-        for policy, mtime, expected in cases:
-            m = self.sfc(item("s", "battery_save", "Game.srm", mtime=mtime))
-            plan = self.plan(m, overrides={"s": policy} if policy else None)
-            self.assertEqual(self.answers(plan)["s"], expected, (policy, mtime))
-            if expected == "send":
-                self.assertEqual(self.decisions(plan)["s"].replaces, local)
+    """Issue 1222: a save is compared by content, never placed by its date."""
 
-    def test_keep_both_keeps_the_copy_beside_it(self):
-        self.lib.file("roms/SFC/Game.sfc", b"new")
+    def setUp(self):
+        super().setUp()
+        self.sync = save_sync.SyncStore(self.lib.root / "sync.json")
+        self.rom = self.lib.file("roms/SFC/Game.sfc", b"new")
+        self.key = save_sync.record_key("SFC", save_sync.rom_identity(self.rom, 3), ".srm")
+
+    def save_plan(self, data=b"theirs", local=None, agreed=None, mtime=2000, **kwargs):
+        if local is not None:
+            self.lib.file("roms/SFC/Game.srm", local, mtime=1000)
+        if agreed is not None:
+            self.sync.record("peer", {self.key: sha(agreed)})
+        m = self.sfc(item("s", "battery_save", "Game.srm", data, mtime=mtime))
+        return self.plan(m, sync=self.sync, peer_id="peer", **kwargs)
+
+    def test_a_new_save_is_placed(self):
+        plan = self.save_plan()
+        d = self.decisions(plan)["s"]
+        self.assertEqual((d.action, d.outcome, d.replaces, d.sync_key), ("send", "placed", None, self.key))
+
+    def test_an_identical_save_is_skipped(self):
+        plan = self.save_plan(b"same", local=b"same")
+        d = self.decisions(plan)["s"]
+        self.assertEqual((d.reason, d.outcome, d.sync_key), ("identical", "identical", self.key))
+        self.assertEqual(plan.answer_items()[1], {"id": "s", "action": "skip", "reason": "identical",
+                                                  "outcome": "identical"})
+
+    def test_a_save_unchanged_here_since_the_last_agreement_is_replaced(self):
+        plan = self.save_plan(local=b"agreed", agreed=b"agreed")
+        d = self.decisions(plan)["s"]
+        self.assertEqual((d.action, d.outcome, d.replaces.name), ("send", "replaced", "Game.srm"))
+
+    def test_a_save_the_sender_did_not_change_is_skipped(self):
+        plan = self.save_plan(b"agreed", local=b"played", agreed=b"agreed")
+        d = self.decisions(plan)["s"]
+        self.assertEqual((d.reason, d.outcome, d.sync_key), ("receiver_newer", "kept_local", None))
+
+    def test_the_senders_base_when_this_device_has_no_record(self):
+        self.lib.file("roms/SFC/Game.srm", b"agreed", mtime=1000)
+        m = self.sfc(item("s", "battery_save", "Game.srm", b"theirs", base_sha256=sha(b"agreed")))
+        self.assertEqual(self.decisions(self.plan(m))["s"].outcome, "replaced")
+        m = self.sfc(item("s", "battery_save", "Game.srm", b"theirs", base_sha256="not a hash"))
+        self.assertEqual(self.answers(self.plan(m))["s"], "undecided")
+
+    def test_a_newer_date_alone_never_wins(self):
+        plan = self.save_plan(b"less progress", local=b"more progress", mtime=9999999999)
+        self.assertEqual(self.answers(plan)["s"], "undecided")
+        conflict = plan.conflicts()[0]
+        self.assertEqual((conflict.item_id, conflict.local.name, conflict.local_mtime, conflict.incoming_mtime,
+                          conflict.rom_mismatch), ("s", "Game.srm", 1000, 9999999999, False))
+        self.assertEqual([d.item_id for d in plan.undecided()], ["s"])
+
+    def test_a_save_from_a_sender_that_does_not_hash_it_is_a_conflict(self):
+        self.lib.file("roms/SFC/Game.srm", b"local", mtime=1000)
+        m = self.sfc(item("s", "battery_save", "Game.srm", hashed=False))
+        self.assertEqual(self.answers(self.plan(m))["s"], "undecided")
+
+    def test_the_answers_to_a_conflict(self):
+        cases = (
+            ("keep_mine", 2000, ("send", "kept_local", True, None)),
+            ("take_theirs", 2000, ("send", "replaced", False, "Game.srm")),
+            ("keep_both", 2000, ("send", "replaced", False, "Game.srm")),
+            ("keep_both", 10, ("send", "kept_local", True, None)),
+            ("nonsense", 2000, ("skip", None, False, None)),
+        )
+        for choice, mtime, expected in cases:
+            plan = self.save_plan(local=b"mine", mtime=mtime, choices={"s": choice})
+            d = self.decisions(plan)["s"]
+            replaced = d.replaces.name if d.replaces is not None else None
+            self.assertEqual((d.action, d.outcome, d.history_only, replaced), expected, (choice, mtime))
+
+    def test_a_save_here_that_cannot_be_read(self):
         self.lib.file("roms/SFC/Game.srm", b"local")
-        m = self.sfc(item("s", "battery_save", "Game.srm", mtime=1700000000))
-        plan = self.plan(m, policies={"battery_save": "keep_both"})
-        self.assertEqual(self.target(plan, "s"), "roms/SFC/Game.srm.shared-20231114-221320")
+        with mock.patch.object(placement.save_sync, "file_sha256", side_effect=OSError("denied")):
+            self.assertEqual(self.answers(self.save_plan())["s"], "invalid_item")
 
     def test_names_that_are_not_this_games_saves(self):
         for name in ("Other.srm", "Game.smc", "Game.png", "Game.cue", "Gamesrm"):
@@ -309,9 +369,119 @@ class DreamcastCardTests(PlacementTestCase):
         plan = self.plan(self.dc(item("v", "battery_save", "Crazy Taxi.A1.bin")))
         self.assertEqual(self.target(plan, "v"), "roms/DC/Crazy Taxi.A1.bin")
 
+    def test_a_product_id_card_is_synced_under_its_whole_name(self):
+        # Issue 1222: the sender keys it the same way.
+        self.lib.file("roms/DC/Crazy Taxi.chd", b"disc")
+        match = {"name": "Crazy Taxi.chd", "size": 4, "sha256": sha(b"disc")}
+        plan = self.plan(manifest(game([item("v", "battery_save", "MK-51035.A1.bin")],
+                                       console="DC", title="Crazy Taxi", match=match)))
+        self.assertEqual(self.target(plan, "v"), "roms/DC/MK-51035.A1.bin")
+        self.assertEqual(self.decisions(plan)["v"].sync_key, f"DC|sha256:{sha(b'disc')}|MK-51035.A1.bin")
+
     def test_a_card_name_is_no_save_on_another_console(self):
         plan = self.plan(self.sfc(item("v", "battery_save", "MK-51035.A1.bin")))
         self.assertEqual(self.answers(plan)["v"], "invalid_item")
+
+
+class SavesOnlyTests(PlacementTestCase):
+    """Issue 1222: a game sent as its saves alone, matched to a ROM already here."""
+
+    def saves_only(self, *items, rom=b"rom", name="Game.sfc"):
+        match = {"name": name, "size": len(rom), "sha256": sha(rom)}
+        return manifest(game(list(items), match=match))
+
+    def test_the_save_goes_beside_the_same_rom_under_another_name(self):
+        local = self.lib.file("roms/SFC/Sub/My Copy.sfc", b"rom")
+        plan = self.plan(self.saves_only(item("s", "battery_save", "Game.srm")))
+        self.assertEqual(self.target(plan, "s"), "roms/SFC/Sub/My Copy.srm")
+        g = plan.games[0]
+        self.assertEqual((g.rom_status, g.rom_path, g.rom_mismatch), (ROM_EXISTING, local, False))
+        self.assertEqual(g.identity, f"sha256:{sha(b'rom')}")
+        self.assertEqual(self.decisions(plan)["s"].sync_key, f"SFC|sha256:{sha(b'rom')}|.srm")
+
+    def test_a_rom_of_the_same_name_but_another_content_asks_first(self):
+        self.lib.file("roms/SFC/Game.sfc", b"another version")
+        plan = self.plan(self.saves_only(item("s", "battery_save", "Game.srm")))
+        g = plan.games[0]
+        self.assertTrue(g.rom_mismatch)
+        self.assertIsNone(g.identity)
+        self.assertEqual(self.answers(plan)["s"], "undecided")
+        self.assertTrue(plan.conflicts()[0].rom_mismatch)
+        self.assertIsNone(plan.conflicts()[0].local)
+
+    def test_no_copy_here(self):
+        plan = self.plan(self.saves_only(item("s", "battery_save", "Game.srm"), self.state_item()))
+        self.assertEqual(self.answers(plan), {"s": "missing_game", "t": "missing_game"})
+
+    def state_item(self):
+        return item("t", "state", "Game.state1", state={**SNES9X, "slot": 1})
+
+    def test_a_state_of_a_saves_only_game(self):
+        self.lib.file("roms/SFC/Game.sfc", b"rom")
+        plan = self.plan(self.saves_only(self.state_item()))
+        self.assertEqual(self.target(plan, "t"), "states/SFC/Game.state1")
+
+    def test_the_states_of_another_version_of_the_game_are_not_placed(self):
+        self.lib.file("roms/SFC/Game.sfc", b"another version")
+        plan = self.plan(self.saves_only(self.state_item()))
+        self.assertEqual(self.answers(plan)["t"], "incompatible_state")
+
+    def test_a_rom_item_or_art_in_a_saves_only_game_is_refused(self):
+        self.lib.file("roms/SFC/Game.sfc", b"rom")
+        plan = self.plan(self.saves_only(item("s", "battery_save", "Game.srm"),
+                                         item("c", "cover", "Game.png", PNG_BYTES)))
+        self.assertEqual(self.answers(plan), {"s": "send", "c": "invalid_item"})
+
+    def test_the_search_skips_what_is_no_game(self):
+        for relative in ("roms/SFC/.hidden/Game.sfc", "roms/SFC/covers/Game.sfc", "roms/SFC/Game.txt",
+                         "roms/SFC/.Game.sfc"):
+            self.lib.file(relative, b"rom")
+        (self.lib.roms / "SFC" / "Dir.sfc").mkdir()
+        self.assertIsNone(placement.find_local_rom(self.lib.roms, "SFC", {"name": "Game.sfc", "size": 3,
+                                                                          "sha256": sha(b"rom")}))
+
+    def test_a_rom_that_cannot_be_read_is_passed_over(self):
+        self.lib.file("roms/SFC/A.sfc", b"rom")
+        found = self.lib.file("roms/SFC/Game.sfc", b"rom")
+        real = save_sync.file_sha256
+
+        def flaky(path):
+            if Path(path).name == "A.sfc":
+                raise OSError("denied")
+            return real(path)
+
+        with mock.patch.object(placement.save_sync, "file_sha256", side_effect=flaky):
+            match = {"name": "Game.sfc", "size": 3, "sha256": sha(b"rom")}
+            self.assertEqual(placement.find_local_rom(self.lib.roms, "SFC", match), (found, True))
+
+    def test_the_finder_can_be_given(self):
+        local = self.lib.file("elsewhere/Game.sfc", b"rom")
+        plan = self.plan(self.saves_only(item("s", "battery_save", "Game.srm")),
+                         find_rom=lambda console, match: (local, True))
+        self.assertEqual(self.target(plan, "s"), "elsewhere/Game.srm")
+
+
+class RunningGameTests(PlacementTestCase):
+    def test_the_saves_of_a_game_running_here_are_left_alone(self):
+        rom = self.lib.file("roms/SFC/Game.sfc", b"new")
+        m = self.sfc(item("s", "battery_save", "Game.srm"),
+                     item("t", "state", "Game.state1", state={**SNES9X, "slot": 1}),
+                     item("c", "cover", "Game.png", PNG_BYTES))
+        plan = self.plan(m, running={str(rom)})
+        self.assertEqual(self.answers(plan), {"r": "exists_skip", "s": "game_running", "t": "game_running",
+                                              "c": "send"})
+
+
+class ConflictPolicyTests(PlacementTestCase):
+    def test_keep_both_with_nowhere_to_go(self):
+        self.lib.file("roms/SFC/covers/Game.png", PNG_BYTES)
+        plan = self.plan(self.sfc(item("c", "cover", "Game.png", b"other")), overrides={"c": "keep_both"})
+        self.assertEqual(self.answers(plan)["c"], "exists_skip")
+
+    def test_one_name_twice_with_nothing_here(self):
+        plan = self.plan(self.sfc(item("c", "cover", "Game.png", PNG_BYTES),
+                                  item("d", "cover", "Game.png", PNG_BYTES)))
+        self.assertEqual((self.answers(plan)["c"], self.answers(plan)["d"]), ("send", "exists_skip"))
 
 
 class StateTests(PlacementTestCase):
@@ -332,18 +502,31 @@ class StateTests(PlacementTestCase):
         self.assertEqual([self.target(plan, i) for i in "abc"],
                          ["states/SFC/Game.state", "states/SFC/Game.state4", "states/SFC/Game.state.auto"])
 
-    def test_newest_against_a_local_state(self):
-        self.lib.file("states/SFC/Game.state1", mtime=2000)
-        self.assertEqual(self.answers(self.plan(self.sfc(self.state(mtime=2000))))["t"], "exists_skip")
-        self.assertEqual(self.answers(self.plan(self.sfc(self.state(mtime=2001))))["t"], "send")
+    def test_a_state_never_replaces_one_here(self):
+        self.lib.file("states/SFC/Game.state1", b"new", mtime=1)
+        self.assertEqual(self.answers(self.plan(self.sfc(self.state(mtime=2000))))["t"], "identical")
+        self.lib.file("states/SFC/Game.state1", b"mine", mtime=1)
+        plan = self.plan(self.sfc(self.state(mtime=9999999999)))
+        d = self.decisions(plan)["t"]
+        self.assertEqual((self.target(plan, "t"), d.replaces), ("states/SFC/Game.state2", None))
+
+    def test_the_same_state_in_another_slot_is_not_placed_again(self):
+        # An earlier send put it in a free slot: sending it again adds nothing.
+        self.lib.file("states/SFC/Game.state1", b"mine", mtime=1)
+        self.lib.file("states/SFC/Game.state2", b"new", mtime=1)
+        self.assertEqual(self.answers(self.plan(self.sfc(self.state())))["t"], "identical")
+        self.lib.file("states/SFC/Game.state.auto", b"auto", mtime=1)
+        plan = self.plan(self.sfc(item("t", "state", "Game.state1", b"auto", state={**SNES9X, "slot": 1})))
+        self.assertEqual(self.answers(plan)["t"], "identical")
 
     def test_a_local_state_in_a_per_core_folder(self):
-        local = self.lib.file("states/SFC/Snes9x/Game.state1", mtime=100)
+        self.lib.file("states/SFC/Snes9x/Game.state1", b"mine", mtime=100)
         plan = self.plan(self.sfc(self.state()))
         d = self.decisions(plan)["t"]
-        self.assertEqual((self.target(plan, "t"), d.replaces), ("states/SFC/Game.state1", local))
-        auto = self.lib.file("states/SFC/Snes9x/Game.state.auto", mtime=100)
-        self.assertEqual(self.decisions(self.plan(self.sfc(self.state("auto"))))["t"].replaces, auto)
+        self.assertEqual((self.target(plan, "t"), d.replaces), ("states/SFC/Game.state2", None))
+        self.lib.file("states/SFC/Snes9x/Game.state.auto", b"mine", mtime=100)
+        plan = self.plan(self.sfc(self.state("auto")))
+        self.assertEqual(self.target(plan, "t"), "states/SFC/Game.state2")
 
     def test_keep_both_takes_the_first_free_slot(self):
         for slot in (1, 2):

@@ -969,6 +969,39 @@ class UnreachableFavoritesTests(unittest.TestCase):
             self.assertEqual(self._favorites(manager), [str(path)])
 
 
+class TheLibraryIndexTests(unittest.TestCase):
+    """Every game the scans found, read from the indexes alone (issue 1209)."""
+
+    def test_every_console_index_is_read_and_a_bad_entry_skipped(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            roms_dir = base / "roms"
+            (roms_dir / "SFC").mkdir(parents=True)
+            (roms_dir / "SFC" / "Mario.sfc").write_bytes(b"1234")
+            manager = PlaylistManager(_DummyConfig(base / "playlists", roms_path=roms_dir), RomScanner(roms_dir))
+            manager.scan_and_rebuild_playlist("SFC")
+            meta = manager.get_meta_path("GB")
+            meta.write_text('{"roms": {"/r/GB/Odd.gb": "not a dict", "/r/GB/Kirby.gb": {"size": 2}}}', encoding="utf-8")
+            found = manager.indexed_roms()
+            self.assertEqual(found[str(roms_dir / "SFC" / "Mario.sfc")], ("SFC", "Mario", 4))
+            self.assertEqual(found["/r/GB/Kirby.gb"], ("GB", "Kirby", 2))
+            self.assertNotIn("/r/GB/Odd.gb", found)
+            self.assertEqual(list(manager.indexed_roms(["GB"])), ["/r/GB/Kirby.gb"])
+
+    def test_a_favorite_that_moved_to_two_places_is_not_pruned(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            roms_dir = base / "roms"
+            (roms_dir / "SFC").mkdir(parents=True)
+            manager = PlaylistManager(_DummyConfig(base / "playlists", roms_path=roms_dir), RomScanner(roms_dir))
+            ambiguous = str(roms_dir / "SFC" / "Copied.sfc")
+            deleted = str(roms_dir / "SFC" / "Deleted.sfc")
+            manager.toggle_favorite({"path": ambiguous})
+            manager.toggle_favorite({"path": deleted})
+            self.assertEqual(manager.remove_missing_favorites(keep=[ambiguous]), 1)
+            self.assertEqual(manager.list_favorite_paths(), {ambiguous})
+
+
 class RomPatchIndexTests(unittest.TestCase):
     """A ROM patch keeps its base through the index (issue 1169)."""
 

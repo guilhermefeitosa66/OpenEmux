@@ -468,7 +468,8 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
     def _on_achievements_settings_closed(self):
         """Back from Settings opened by the hint: the section once it can show."""
         hint = self.achievements_setup
-        if hint is None:
+        # Settings can outlive these details: nothing to swap on a closed one.
+        if hint is None or self._closed:
             return
         if not self.win.achievements.enabled():
             hint.sync()

@@ -62,8 +62,10 @@ class FakeDiscovery:
 
 
 class FakeService:
-    def __init__(self, config, catalog, on_offer=None, on_cancel=None, on_peers_changed=None):
+    def __init__(self, config, catalog, on_offer=None, on_cancel=None, on_peers_changed=None, history=None):
         self.config = config
+        self.history = history
+        self.sync = None
         self.catalog = catalog
         self.on_offer = on_offer
         self.on_cancel = on_cancel

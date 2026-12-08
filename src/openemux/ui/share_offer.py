@@ -5,7 +5,11 @@ sending, what, how big, and the verification code both screens must agree
 on; the user accepts or declines before the offer expires. Closing it -- the
 close button, Escape -- declines, and focus starts on "Decline", so a stray
 Enter never accepts. Conflicts with the library and a lack of disk space are
-dealt with here, before anything is accepted.
+dealt with here, before anything is accepted. So are save conflicts (issue
+1222): a received save that both devices changed since they last agreed waits
+for the user to keep theirs, take the incoming one or keep both -- Accept
+stays off until every one has an answer. After a receive that replaced
+saves, the result page offers to put them back from save history.
 """
 
 import html
@@ -23,8 +27,16 @@ from openemux.core.share.display import (
     plural,
     reason_key,
 )
-from openemux.core.share.placement import DEFAULT_POLICIES
-from openemux.core.share.protocol import KIND_STATE, OFFER_TTL, ErrorCode, ShareError, SkipReason
+from openemux.core.share.placement import CHOICE_KEEP_BOTH, CHOICE_KEEP_MINE, CHOICE_TAKE_THEIRS, DEFAULT_POLICIES
+from openemux.core.share.protocol import (
+    KIND_BATTERY_SAVE,
+    KIND_STATE,
+    OFFER_TTL,
+    OUTCOME_REPLACED,
+    ErrorCode,
+    ShareError,
+    SkipReason,
+)
 from openemux.core.share.report import game_actions, game_delivered, receive_report
 from openemux.core.systems import get_system_display_name
 from openemux.ui.share_pages import confirm_cancel, ProgressPage, code_label, label, page, result_page, show_page
@@ -36,6 +48,14 @@ _LISTED_SKIPS = (
     SkipReason.UNSUPPORTED_CONSOLE,
     SkipReason.INVALID_ITEM,
     SkipReason.UNIT_INCOMPLETE,
+    SkipReason.MISSING_GAME,
+    SkipReason.GAME_RUNNING,
+)
+#: A save conflict's answers, as the buttons show them.
+_CHOICES = (
+    (CHOICE_KEEP_MINE, "share.saves.keep_mine"),
+    (CHOICE_TAKE_THEIRS, "share.saves.take_theirs"),
+    (CHOICE_KEEP_BOTH, "share.saves.keep_both"),
 )
 
 
@@ -48,6 +68,10 @@ class IncomingOfferDialog(Adw.Dialog):
         self.offer = offer
         self.device = offer.sender.get("name", "")
         self.overrides = {}
+        #: ``{item_id: CHOICE_*}``: the user's answer to each save conflict.
+        self.choices = {}
+        self.choice_buttons = {}
+        self.saves_page = None
         self.answered = False
         self.transfer = None
         self.progress = None
@@ -125,6 +149,19 @@ class IncomingOfferDialog(Adw.Dialog):
             count = len(self.conflicts)
             self.review_row.set_title(plural(t, count, "share.offer.review.one", "share.offer.review.many"))
         self.notes_group.add(self.review_row)
+        self.save_conflicts = self.plan.conflicts()
+        self.saves_row = Adw.ActionRow()
+        self.saves_row.add_prefix(Gtk.Image.new_from_icon_name("dialog-warning-symbolic"))
+        self.saves_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        self.saves_row.set_activatable(True)
+        self.saves_row.connect("activated", lambda _r: self._push_saves())
+        self.saves_row.set_visible(bool(self.save_conflicts))
+        if self.save_conflicts:
+            count = len(self.save_conflicts)
+            self.saves_row.set_title(plural(t, count, "share.offer.saves_review.one", "share.offer.saves_review.many"))
+        self.notes_group.add(self.saves_row)
+        self.undecided_note = label(t("share.offer.undecided"), css=("dim-label",), xalign=0)
+        self.notes_group.add(self.undecided_note)
         self.space_error = self._space_label()
         self.notes_group.add(self.space_error)
         prefs.add(self.notes_group)
@@ -201,7 +238,9 @@ class IncomingOfferDialog(Adw.Dialog):
         for widget in self._space_labels():
             widget.set_markup(text)
             widget.set_visible(bool(short))
-        self.accept_button.set_sensitive(not short and not self.answered)
+        undecided = bool(self.plan.undecided())
+        self.undecided_note.set_visible(undecided)
+        self.accept_button.set_sensitive(not short and not undecided and not self.answered)
 
     def _space_labels(self):
         labels = [self.space_error]
@@ -252,8 +291,89 @@ class IncomingOfferDialog(Adw.Dialog):
 
     def _on_policy(self, row, policy):
         self.overrides[row["item_id"]] = policy
-        self.plan = self.coordinator.plan(self.offer, self.overrides)
+        self._replan()
+
+    def _replan(self):
+        self.plan = self.coordinator.plan(self.offer, self.overrides, self.choices)
         self._update_plan()
+
+    # -- save conflicts (issue 1222) ---------------------------------------
+
+    def _push_saves(self):
+        t = self.t
+        prefs = Adw.PreferencesPage()
+        all_group = Adw.PreferencesGroup(description=t("share.saves.hint"))
+        if len(self.save_conflicts) > 1:
+            all_row = Adw.ActionRow(title=t("share.saves.apply_all"))
+            all_row.add_suffix(self._choice_box(None))
+            all_group.add(all_row)
+        prefs.add(all_group)
+        for conflict in self.save_conflicts:
+            prefs.add(self._save_group(conflict))
+        self.saves_page = page(t("share.saves.title"), prefs, "saves")
+        self.saves_page.connect("hidden", self._on_saves_hidden)
+        self.nav.push(self.saves_page)
+
+    def _on_saves_hidden(self, _page):
+        self.saves_page = None
+        self.choice_buttons = {}
+
+    def _save_group(self, conflict):
+        t = self.t
+        kind = item_kind_label(KIND_BATTERY_SAVE, t)
+        group = Adw.PreferencesGroup()
+        # The title comes from the other device: no markup in it.
+        group.set_title(html.escape(f"{conflict.title} · {kind}"))
+        mine = Adw.ActionRow(title=t("share.saves.this_computer"))
+        mine.set_subtitle(
+            format_date(conflict.local_mtime) if conflict.local is not None else t("share.saves.no_save"))
+        mine.add_prefix(Gtk.Image.new_from_icon_name("computer-symbolic"))
+        group.add(mine)
+        theirs = Adw.ActionRow(title=self.device)
+        theirs.set_use_markup(False)
+        theirs.set_subtitle(format_date(conflict.incoming_mtime))
+        theirs.add_prefix(Gtk.Image.new_from_icon_name("send-to-symbolic"))
+        group.add(theirs)
+        if conflict.rom_mismatch:
+            group.add(label(t("share.saves.mismatch"), css=("warning",), xalign=0))
+        choice = Adw.ActionRow(title=t("share.saves.choose"))
+        choice.add_suffix(self._choice_box(conflict.item_id))
+        group.add(choice)
+        return group
+
+    def _choice_box(self, item_id):
+        """Three linked toggles, none on at first: a conflict has no default."""
+        box = Gtk.Box(css_classes=["linked"])
+        box.set_valign(Gtk.Align.CENTER)
+        first = None
+        for choice, key in _CHOICES:
+            button = Gtk.ToggleButton(label=self.t(key))
+            if first is None:
+                first = button
+            else:
+                button.set_group(first)
+            button.set_active(item_id is not None and self.choices.get(item_id) == choice)
+            button.connect("toggled", lambda b, c=choice, i=item_id: b.get_active() and self._on_choice(i, c))
+            self.choice_buttons[(item_id, choice)] = button
+            box.append(button)
+        return box
+
+    def _on_choice(self, item_id, choice):
+        """One conflict answered, or every one (``item_id`` ``None``)."""
+        if getattr(self, "_applying", False):
+            # A button set by "apply to all" below: one replan covers them all.
+            return
+        targets = [c.item_id for c in self.save_conflicts] if item_id is None else [item_id]
+        self._applying = True
+        try:
+            for target in targets:
+                self.choices[target] = choice
+                button = self.choice_buttons.get((target, choice))
+                if button is not None and not button.get_active():
+                    button.set_active(True)
+        finally:
+            self._applying = False
+        self._replan()
 
     def _skipped_rows(self):
         t = self.t
@@ -315,6 +435,8 @@ class IncomingOfferDialog(Adw.Dialog):
     def accept(self):
         if self.answered:
             return
+        # Planned again: a game started since the page opened keeps its saves.
+        self.plan = self.coordinator.plan(self.offer, self.overrides, self.choices)
         try:
             self.transfer = self.coordinator.accept(self.offer, self.plan, self)
         except ShareError as exc:
@@ -362,12 +484,23 @@ class IncomingOfferDialog(Adw.Dialog):
 
     def _show_result(self, result):
         report = receive_report(self.plan)
+        self.history_copies = list(result.get("history") or ())
         self.result = result_page(
             self.t, result, self.device, receiving=True, report=report,
-            summary=self.coordinator.result_counts(result),
+            summary=self.coordinator.result_counts(result, report.saves.get(OUTCOME_REPLACED, 0)),
             on_close=self.close, on_show=self._show_in_library if report.delivered else None,
+            on_undo=self._undo if self.history_copies else None,
         )
         show_page(self, self.result)
+
+    def _undo(self, button):
+        """Put back the saves this receive replaced, from their "Before receiving" copies."""
+        errors = self.coordinator.undo_received(self.history_copies)
+        if errors:
+            self.win._toast(self.t("share.result.undo_failed", error=errors[0]))
+            return
+        button.set_sensitive(False)
+        self.win._toast(self.t("share.result.undone"))
 
     @property
     def finished(self):
