@@ -225,8 +225,29 @@ CONSOLE_GAMEPLAY_ACTIONS = {
     "INTV": _gameplay("a", "b", "y"),
     # FinalBurn Neo: up to six buttons on Y, X, L, B, A and R (its "Classic"
     # layout: punches on Y X L, kicks on B A R), Coin on Select (issue 1142).
-    "ARCADE": GAMEPLAY_ACTIONS_4BTN_SHOULDER,
+    # Listed in the cabinet's order, so the input page reads Button 1 to 6.
+    "ARCADE": ["up", "down", "left", "right", "y", "x", "l1", "b", "a", "r1", "start", "select"],
 }
+
+#: The arcade rows' names on the input page (issue 1142): a cabinet has
+#: Button 1 to 6 and a Coin slot, not a pad's letters. Keyed by the RetroPad
+#: button FinalBurn Neo reads each one from; the D-pad and Start keep theirs.
+ARCADE_ACTION_LABELS = {
+    "y": "button_1",
+    "x": "button_2",
+    "l1": "button_3",
+    "b": "button_4",
+    "a": "button_5",
+    "r1": "button_6",
+    "select": "coin",
+}
+
+
+def action_label_key(console, action):
+    """The i18n key of an action's row name on the input page."""
+    if resolve_system_id(console) == "ARCADE" and action in ARCADE_ACTION_LABELS:
+        return f"input.action.arcade.{ARCADE_ACTION_LABELS[action]}"
+    return f"input.action.{action}"
 
 DEFAULT_KEYBOARD_BINDINGS = {
     "up": "up",

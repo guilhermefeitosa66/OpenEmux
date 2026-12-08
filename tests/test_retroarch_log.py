@@ -5,7 +5,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from openemux.core.retroarch_log import (
+    ARCADE_MISMATCH,
+    ARCADE_MISSING,
+    ARCADE_NOT_WORKING,
+    ARCADE_UNKNOWN,
+    arcade_set_problem,
     clamp_volume_db,
+    read_arcade_set_problem,
     failure_reason,
     is_fuse_failure,
     last_volume_db,
@@ -166,3 +172,68 @@ class TheVolumeAGameEndedAtTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+#: What FinalBurn Neo logs while it loads a set (libretro FBNeo, libretro.cpp).
+_RUNNING = "[libretro INFO] [FBNeo] Running v1.0.0.03 \n"
+_NAMED = "[libretro INFO] [FBNeo] Romset name: mslug\n"
+
+
+def _search(name, found):
+    lines = f"[libretro INFO] [FBNeo] Searching all possible locations for romset {name}\n"
+    where = f"/roms/ARCADE/{name}"
+    if found:
+        return lines + f"[libretro INFO] [FBNeo] Romset found at {where}\n"
+    return lines + f"[libretro INFO] [FBNeo] No romset found at {where}\n"
+
+
+_REQUIRED = "[libretro ERROR] [FBNeo] ROM at index 3 with name 201-v1.v1 and CRC 0x23d84a7a is required\n"
+
+
+class ArcadeSetProblemTests(unittest.TestCase):
+    """Issue 1142: FinalBurn Neo keeps running over a set it cannot run."""
+
+    def test_a_set_that_runs_has_nothing_to_say(self):
+        log = _RUNNING + _NAMED + _search("mslug", True) + _search("neogeo", True)
+        self.assertIsNone(arcade_set_problem(log))
+
+    def test_a_missing_parent_is_no_problem_when_every_rom_was_found(self):
+        # A non-merged clone carries its parent's files itself.
+        log = _RUNNING + _NAMED + _search("mslug", True) + _search("neogeo", False)
+        self.assertIsNone(arcade_set_problem(log))
+
+    def test_the_set_files_found_nowhere_are_named(self):
+        log = _RUNNING + _NAMED + _search("mslug", True) + _search("neogeo", False) + _REQUIRED
+        problem = arcade_set_problem(log)
+        self.assertEqual(problem.kind, ARCADE_MISSING)
+        self.assertEqual(problem.sets, ("neogeo.zip",))
+
+    def test_no_archive_anywhere_names_them_all(self):
+        log = (
+            _RUNNING + _NAMED + _search("mslug", False) + _search("neogeo", False)
+            + "[libretro ERROR] [FBNeo] None of those archives was found in your paths\n"
+        )
+        self.assertEqual(arcade_set_problem(log).sets, ("mslug.zip", "neogeo.zip"))
+
+    def test_every_file_there_but_roms_that_differ_is_a_mismatch(self):
+        log = _RUNNING + _NAMED + _search("mslug", True) + _REQUIRED
+        self.assertEqual(arcade_set_problem(log).kind, ARCADE_MISMATCH)
+
+    def test_a_set_the_core_never_names_is_unknown(self):
+        self.assertEqual(arcade_set_problem(_RUNNING).kind, ARCADE_UNKNOWN)
+
+    def test_a_set_marked_not_working_says_so(self):
+        log = _RUNNING + _NAMED + "[libretro ERROR] [FBNeo] This romset is known but marked as not working\n"
+        self.assertEqual(arcade_set_problem(log).kind, ARCADE_NOT_WORKING)
+
+    def test_a_log_without_finalburn_neo_says_nothing(self):
+        self.assertIsNone(arcade_set_problem(""))
+        self.assertIsNone(arcade_set_problem("[INFO] another core\n"))
+
+    def test_it_reads_the_start_of_a_finished_log(self):
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text(_RUNNING + "[INFO] noise\n" * 5000, encoding="utf-8")
+            self.assertEqual(read_arcade_set_problem(log_path).kind, ARCADE_UNKNOWN)
+            self.assertIsNone(read_arcade_set_problem(Path(tmp_dir) / "gone.log"))
+        self.assertIsNone(read_arcade_set_problem(None))

@@ -22,6 +22,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from openemux.core import archives, rom_patches
+from openemux.core.arcade import is_arcade, set_name
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ RA_CONSOLE_IDS = {
     "NDS": 18,
     "O2": 23,
     "A2600": 25,
+    "ARCADE": 27,
     "VB": 28,
     "SG1000": 33,
     "SATURN": 39,
@@ -145,7 +147,22 @@ _SEGA_MAGIC = {"MCD": b"SEGADISCSYSTEM  ", "SATURN": b"SEGA SEGASATURN "}
 
 def is_supported(system_id):
     """True when a game of this console can be identified at all."""
-    return system_id in PLAIN_SYSTEMS or system_id in _CARTRIDGE_RULES or system_id in DISC_SYSTEMS
+    return (
+        system_id in PLAIN_SYSTEMS
+        or system_id in _CARTRIDGE_RULES
+        or system_id in DISC_SYSTEMS
+        or is_arcade(system_id)
+    )
+
+
+def _arcade_hash(path):
+    """An arcade set is known by its name, not its contents (issue 1142).
+
+    rcheevos' ``rc_hash_arcade``: the MD5 of the file name without its
+    extension, case-sensitive, so ``sf2.zip`` is the MD5 of ``sf2``. The
+    file is never opened.
+    """
+    return hashlib.md5(set_name(path).encode("utf-8")).hexdigest()  # nosec B324 - RetroAchievements' id
 
 
 def game_hash(path, system_id, patch_base=None):
@@ -191,6 +208,8 @@ def _cached_patch_hash(path, base, system_id, _stamps):
 
 @lru_cache(maxsize=4096)
 def _cached_hash(path, system_id, _mtime, _size):
+    if is_arcade(system_id):
+        return _arcade_hash(path)
     try:
         if system_id in DISC_SYSTEMS:
             return _disc_hash(Path(path), system_id)

@@ -7,6 +7,7 @@ from openemux.core.input_actions import (
     conflicting_stock_hotkeys,
     default_bindings_for_device,
     RETROARCH_BASE_KEYS,
+    action_label_key,
     get_actions_for_console,
     normalize_bindings,
     retroarch_key_for,
@@ -1021,3 +1022,28 @@ class WhatCountsAsAnAxisTests(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
+
+
+class ArcadeControlsTests(unittest.TestCase):
+    """Issue 1142: FinalBurn Neo's six buttons and Coin, in the cabinet's order."""
+
+    def test_the_rows_read_button_1_to_6_then_start_and_coin(self):
+        gameplay = get_actions_for_console("ARCADE")[:12]
+        labels = [action_label_key("ARCADE", action) for action in gameplay]
+        self.assertEqual(
+            labels,
+            ["input.action.up", "input.action.down", "input.action.left", "input.action.right"]
+            + [f"input.action.arcade.button_{n}" for n in range(1, 7)]
+            + ["input.action.start", "input.action.arcade.coin"],
+        )
+
+    def test_the_buttons_are_finalburn_neos_classic_layout(self):
+        # Punches on Y X L, kicks on B A R; Coin on Select.
+        self.assertEqual(
+            get_actions_for_console("ARCADE")[4:10], ["y", "x", "l1", "b", "a", "r1"]
+        )
+
+    def test_other_consoles_keep_the_pads_names(self):
+        self.assertEqual(action_label_key("SFC", "y"), "input.action.y")
+        self.assertEqual(action_label_key(None, "select"), "input.action.select")
+        self.assertEqual(action_label_key("arcade", "select"), "input.action.arcade.coin")

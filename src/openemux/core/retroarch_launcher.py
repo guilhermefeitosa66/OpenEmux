@@ -9,6 +9,7 @@ import logging
 from openemux.core import bezels, cheats, core_options, gc_ipl, hw_driver, overlay_bar, retroachievements
 from openemux.core import rom_patches
 from openemux.core.appimage_env import host_env
+from openemux.core.arcade import is_arcade
 from openemux.core.audio_driver import resolve_audio_driver
 from openemux.core.bios_catalog import core_reads_bios_folder
 from openemux.core.bios_manager import find_missing_required_for_core, get_console_bios_dir
@@ -469,6 +470,28 @@ class RetroArchLauncher:
             return {}
         return {"rewind_enable": '"true"'}
 
+    def _arcade_overrides(self, console):
+        """What an arcade launch needs on top of a console's (issue 1142).
+
+        A vertical game (most shooters) asks RetroArch to turn the picture by
+        90 degrees: ``video_allow_rotate`` lets it, and the core's own aspect
+        gives the turned picture its tall shape instead of stretching it to
+        4:3. The bar's overrides set the same aspect for their own reason;
+        it is written here too, so a vertical game does not hang on that.
+
+        ``libretro_log_level`` at INFO keeps the lines FinalBurn Neo writes
+        while it loads a set in the log, whatever the user's retroarch.cfg
+        says: they are how a set it cannot run is told apart from a game the
+        user quit (``retroarch_log.arcade_set_problem``).
+        """
+        if not is_arcade(resolve_system_id(console)):
+            return {}
+        return {
+            "video_allow_rotate": '"true"',
+            "aspect_ratio_index": '"22"',
+            "libretro_log_level": '"1"',
+        }
+
     def _bezel_overlay(self, console, overlay_dir, shader_dir):
         """The bar with the console's bezel under it, or ``None`` (issue #507).
 
@@ -570,6 +593,7 @@ class RetroArchLauncher:
         # With a bezel, the bar's pages with it drawn under them (issue #507).
         overrides.update(overlay_bar.runtime_overrides(
             overlay_dir, self._translucent_bar(), overlay_cfg=overlay_cfg))
+        overrides.update(self._arcade_overrides(console))
         if shader_dir:
             # Where the bar's hide/show buttons' "next shader" looks.
             overrides["video_shader_dir"] = f'"{cfg_path(shader_dir)}"'

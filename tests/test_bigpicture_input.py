@@ -107,6 +107,14 @@ class TheRows(InputSectionCase):
             section.save_row.subtitle_label.get_label(), self.said("big_picture.input.save.subtitle")
         )
 
+    def test_an_arcade_row_is_named_after_the_cabinet(self):
+        # Issue 1142: Button 1 to 6 and Coin, not the pad's letters.
+        section = self.section
+        section.select_console("ARCADE")
+        self.assertEqual(section._input_action_label("y"), self.said("input.action.arcade.button_1"))
+        self.assertEqual(section._input_action_label("select"), self.said("input.action.arcade.coin"))
+        self.assertEqual(section._input_action_label("start"), self.said("input.action.start"))
+
     def test_the_console_chooser_lists_every_system_and_reloads_the_rows(self):
         section = self.section
         section.console_row.emit("clicked")

@@ -167,6 +167,24 @@ def _record(name, sector, size, is_dir=False):
     return bytes(record)
 
 
+class ArcadeTests(_Dir, unittest.TestCase):
+    """Issue 1142: rcheevos' rc_hash_arcade, the set's name and nothing else."""
+
+    def test_a_set_is_the_md5_of_its_name_without_the_extension(self):
+        path = self.write("sf2.zip", os.urandom(512))
+        self.assertEqual(game_hash(path, "ARCADE"), md5(b"sf2"))
+
+    def test_the_name_keeps_its_case_and_the_file_is_never_read(self):
+        path = self.write("SF2.7z", b"")
+        with mock.patch.object(cheevos_hash, "_cartridge_bytes") as read:
+            self.assertEqual(game_hash(path, "ARCADE"), md5(b"SF2"))
+        read.assert_not_called()
+
+    def test_arcade_is_retroachievements_console_27(self):
+        self.assertTrue(cheevos_hash.is_supported("ARCADE"))
+        self.assertEqual(cheevos_hash.RA_CONSOLE_IDS["ARCADE"], 27)
+
+
 class _Iso:
     """A tiny ISO 9660 image, cooked (2048-byte sectors)."""
 

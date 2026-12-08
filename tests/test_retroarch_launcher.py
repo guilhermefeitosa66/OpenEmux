@@ -270,6 +270,22 @@ class RetroArchLauncherTests(unittest.TestCase):
             launcher = RetroArchLauncher(base, _DummyConfig(base, base / "retroarch", base / "core"))
             self.assertEqual(launcher._rewind_overrides("DC"), {})
 
+    def test_an_arcade_game_may_turn_the_picture_and_keeps_its_shape(self):
+        # Issue 1142: a vertical shooter is shown upright and tall, and
+        # FinalBurn Neo's load lines stay in the log.
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            cfg = _DummyConfig(base, base / "retroarch", base / "core.so")
+            launcher = RetroArchLauncher(base, cfg)
+            lines = Path(launcher._write_runtime_override("ARCADE")).read_text(
+                encoding="utf-8"
+            ).splitlines()
+            console = launcher._arcade_overrides("SFC")
+        self.assertIn('video_allow_rotate = "true"', lines)
+        self.assertIn('aspect_ratio_index = "22"', lines)
+        self.assertIn('libretro_log_level = "1"', lines)
+        self.assertEqual(console, {})
+
     def test_launch_applies_shader_when_available(self):
         with TemporaryDirectory() as tmp_dir:
             base = Path(tmp_dir)
