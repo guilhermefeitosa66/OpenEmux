@@ -1540,26 +1540,35 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   "Recently Played" glyphs (16 px), in sharp square pixels (the hand-drawn 16 px art, not a
   blurred 32 px one), with no pixel rows missing. 2: the dropdown and the settings rows show the
   same 16 px icons, and the list scrolls without stutter. 3: still 16 px on screen, now drawn from
-  the 32 px art one-to-one, sharp. A console with no icon file keeps its symbolic icon.
+  the 32 px art one-to-one, sharp. None of them carries the soft grid (RT-1211): one screen
+  pixel per art pixel has no room for it. A console with no icon file keeps its symbolic icon.
 - **Check:** the screenshots show the above; `tests/test_console_icons.py`
   (`test_a_console_with_art_gets_the_renderer_at_16_px`,
   `test_the_row_slot_takes_the_art_drawn_for_it_1_to_1`, `test_its_row_falls_back_to_the_themed_icon`).
 
-### RT-1211 — Console icons drawn at 4x or more show the soft pixel grid
+### RT-1211 — Console icons drawn at 2x or more show the soft pixel grid
 - **Area:** Navigation & search
-- **Mode:** AUTO-SUITE
-- **Preconditions:** none.
+- **Mode:** AUTO-UI
+- **Preconditions:** the devbox app running on the synthetic library.
 - **Steps:**
-  1. Open Big Picture (F11) where the console art is drawn at 4x its pixels or more (for example
-     the shelf with `GDK_SCALE=2`), and look closely at a console's icon. Then look at the console
-     chips and the sidebar, which draw it smaller.
-- **Expected:** At 4x and above every opaque pixel of the art has a thin seam on its right and
-  bottom edge (an eighth of the pixel, at least one screen pixel), in the pixel's own colour
-  slightly darker (80%), so the art reads as a soft grid; transparent pixels get nothing, so no grid
-  shows on the card's background. Below 4x (the chips, the sidebar) the icon is plain sharp pixels
+  1. Open Big Picture (F11) at scale 1 and capture the shelf
+     (`make devbox-shot OUT=$SCRATCH/bp-shelf-1x.png`); zoom into a console card's icon.
+  2. Open a console's page and capture its chip row; then the "Import" tab and its
+     "ACCEPTED FORMATS" rows.
+  3. Restart the app at scale 2 (`./devbox/devbox.sh exec env GDK_SCALE=2 devbox-app restart`) and
+     repeat steps 1 and 2. Restore: `make devbox-app ACTION=restart`.
+  4. Leave Big Picture and zoom into the sidebar's console icons, at both scales.
+- **Expected:** 1 to 3: every console icon in Big Picture (shelf cards, console chips, import rows)
+  shows the soft grid at scale 1 and at scale 2: every opaque pixel of the art has a thin seam on its
+  right and bottom edge (an eighth of the pixel, at least one screen pixel), in the pixel's own colour
+  slightly darker (80%); transparent pixels get nothing, so no grid shows on the card's background.
+  At scale 1 the chips and the import rows draw the 16 px art at 2x for it (issue 1257). The "All",
+  "Favorites" and playlist glyphs are unchanged. 4: the sidebar's 16 px icons stay plain sharp pixels
   with no grid. No console icon anywhere is blurred or drawn at an uneven size.
-- **Check:** `tests/test_console_icons.py` (`TheSoftGridTests`, `TheRendererTests`),
-  `tests/test_bigpicture_widgets.py` (`test_pixel_art_stays_on_whole_multiples`).
+- **Check:** the screenshots show the above; `tests/test_console_icons.py` (`TheSoftGridTests`,
+  `TheRendererTests`, `test_big_picture_prefers_the_art_that_carries_the_grid_on_a_tie`),
+  `tests/test_bigpicture_widgets.py` (`test_a_pixel_icon_draws_its_texture`),
+  `tests/test_bigpicture_games.py` (`test_a_console_s_icon_prefers_the_soft_grid`).
 
 ## View modes & layout
 
