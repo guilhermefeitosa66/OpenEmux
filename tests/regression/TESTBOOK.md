@@ -5048,9 +5048,11 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   1. Play disc 1 up to its end-of-disc save and quit.
   2. Launch disc 2.
 - **Expected:** Disc 2 finds disc 1's save. Beside the discs there is one `<product id>.A1.bin` and
-  no `<ROM name>.A1.bin` copy (the copy made for disc 2 was not needed and was removed).
+  no `<ROM name>.A1.bin` copy (the copy made for disc 2 was not needed and was removed), whether or
+  not disc 2 saved anything.
 - **Check:** the game session is for the human; suite file `tests/test_dreamcast_vmu.py`
-  (`test_an_unused_copy_is_removed_when_the_game_had_its_own_card`).
+  (`test_an_unused_copy_is_removed_when_the_game_had_its_own_card`,
+  `test_a_copy_nothing_wrote_is_removed_and_offered_again`).
 
 ### RT-2103 — A Dreamcast game's card is in its save history and goes with Share Nearby
 - **Area:** Dreamcast

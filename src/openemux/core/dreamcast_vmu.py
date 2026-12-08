@@ -318,31 +318,49 @@ class VmuCardStore:
             return ""
         after = _cards(session.folder)
         seed_name = session.seed.name if session.seed is not None else None
+        # A card another game is linked to is that game's, even when it
+        # changed during this session (one received over Share Nearby, one
+        # copied in by hand): taking it would put the other game's saves in
+        # this one's history, where a restore would overwrite them.
+        others = self._owned_by_others(session)
         changed = sorted(
             (name for name, seen in after.items()
-             if name != seed_name and session.before.get(name) != seen),
+             if name != seed_name and name not in others
+             and session.before.get(name) != seen),
             key=lambda name: (after[name][1], name),
             reverse=True,
         )
         card = changed[0] if changed else ""
         if seed_name is not None and seed_name in after:
-            if changed:
-                # Flycast found a card of the game's own and left the copy
-                # alone: it was never read. Removed unless something wrote it.
-                if _file_digest(session.seed) == session.seed_digest:
+            if _file_digest(session.seed) == session.seed_digest:
+                # Nothing wrote the copy: Flycast used a card of the game's
+                # own (an earlier disc's), or the game saved nothing. It is
+                # the shared card's bytes, which stay in the BIOS folder, so
+                # it goes and the next launch copies it again. Kept, it would
+                # pass for the game's card in its history and Share Nearby.
+                with self._lock:
                     _remove(session.seed)
+                    if not changed:
+                        self._set(session.rom_path, seeded=False)
             else:
                 # Flycast read and wrote the copy itself: a disc with no
-                # product id, whose card is named after the ROM. (Or a card
-                # under the id that the session never wrote; that one shows
-                # up as soon as it is written, and the copy is the shared
-                # card's saves, never anybody's progress lost.)
+                # product id, whose card is named after the ROM. Flycast
+                # writes no other A1 card in a session, so this one wins
+                # over anything else that changed in the folder.
                 card = seed_name
         if card:
             self.link(session.rom_path, session.folder / card)
             logger.info("vmu: %s uses card %s", session.rom_path, card)
         return card
 
+    def _owned_by_others(self, session):
+        """Card names in the session's folder linked to another game."""
+        folder = Path(session.folder)
+        with self._lock:
+            return {
+                entry["card"] for key, entry in self._games.items()
+                if entry.get("card") and key != session.rom_path and Path(key).parent == folder
+            }
 
 def _remove(path):
     try:

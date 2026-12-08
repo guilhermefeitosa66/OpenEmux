@@ -258,13 +258,57 @@ class SettleTest(_Base):
         self.store.settle(session)
         self.assertTrue(session.seed.exists())
 
-    def test_a_disc_without_product_id_keeps_the_copy_as_its_card(self):
+    def test_a_disc_without_product_id_keeps_the_copy_it_wrote(self):
         self.shared(_card(7))
         session = self.store.prepare(self.rom, self.bios)
+        session.seed.write_bytes(_card(8))  # Flycast saved to the copy
         self.assertEqual(self.store.settle(session), "Crazy Taxi.A1.bin")
         self.assertTrue(session.seed.exists())
         self.assertEqual(self.store.card_name(self.rom), "")
         self.assertEqual(self.store.card_for(self.rom), session.seed)
+
+    def test_a_copy_nothing_wrote_is_removed_and_offered_again(self):
+        # Either the game used a card of its own nobody wrote (an earlier
+        # disc's), or a disc with no id saved nothing: the copy is only the
+        # shared card's bytes, and kept it would pass for the game's card.
+        self.shared(_card(7))
+        session = self.store.prepare(self.rom, self.bios)
+        self.assertEqual(self.store.settle(session), "")
+        self.assertFalse(session.seed.exists())
+        self.assertFalse(self.store.seeded(self.rom))
+        self.assertIsNone(self.store.card_for(self.rom))
+        again = self.store.prepare(self.rom, self.bios)
+        self.assertEqual(again.seed.read_bytes(), _card(7))
+        self.assertEqual(shared_card(self.bios).read_bytes(), _card(7))
+
+    def test_a_written_copy_wins_over_another_changed_card(self):
+        self.shared(_card(7))
+        session = self.store.prepare(self.rom, self.bios)
+        session.seed.write_bytes(_card(8))
+        other = self.games / "T-9999N.A1.bin"
+        other.write_bytes(_card(2))
+        os.utime(other, ns=(4_000_000_000_000_000_000, 4_000_000_000_000_000_000))
+        self.assertEqual(self.store.settle(session), "Crazy Taxi.A1.bin")
+        self.assertEqual(self.store.card_name(self.rom), "")
+
+    def test_a_card_linked_to_another_game_is_never_taken(self):
+        # Game B's card lands in the folder while A runs (Share Nearby, a
+        # copy by hand): it stays B's, or a restore of A would overwrite it.
+        other_rom = self.games / "Shenmue.chd"
+        theirs = self.games / "MK-51059.A1.bin"
+        theirs.write_bytes(_card(4))
+        self.store.link(other_rom, theirs)
+        session = self.store.prepare(self.rom, self.bios)
+        os.utime(theirs, ns=(3_000_000_000, 3_000_000_000))
+        self.assertEqual(self.store.settle(session), "")
+        self.assertEqual(self.store.card_name(self.rom), "")
+        mine = self.flycast_loads("MK-51035")
+        session = self.store.prepare(self.rom, self.bios)
+        mine.write_bytes(_card(5))
+        os.utime(theirs, ns=(9_000_000_000, 9_000_000_000))
+        os.utime(mine, ns=(5_000_000_000, 5_000_000_000))
+        self.assertEqual(self.store.settle(session), "MK-51035.A1.bin")
+        self.assertEqual(self.store.card_owners(theirs), [str(other_rom)])
 
     def test_a_new_card_is_learned_without_a_copy(self):
         session = self.store.prepare(self.rom, self.bios)
