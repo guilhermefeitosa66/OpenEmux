@@ -37,6 +37,15 @@ under 100% fades the picture further toward the area's color than the
 theme's own dim -- never less, so the theme's contrast check still holds.
 The strength is folded into the dim the render is keyed by, and the theme
 editor, which checks the theme as it is, is not affected.
+
+The person's own wallpaper (issue 1235) takes the place of a built-in or
+ready-made theme's library picture as that theme is painted
+(:func:`set_wallpapers`, :func:`with_wallpaper`): whichever way the theme
+reaches the screen -- picked, a System slot, put back after a preview -- it
+goes through :func:`_paint_theme` or :func:`_paint_builtin`, which look the
+wallpaper up by the theme's id. Built-in Light and Dark are then painted as
+a custom paint with no colors of their own (``Paint.stock``), so the picture
+has somewhere to go and everything else stays libadwaita's.
 """
 
 import logging
@@ -52,7 +61,7 @@ gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk", "4.0")
 from gi.repository import Adw, Gdk, GLib, Gtk
 
-from openemux.core import ready_themes, theme_images
+from openemux.core import ready_themes, theme_images, wallpapers
 from openemux.core.custom_themes import IMAGE_AREAS, IMAGE_SURFACES, KEYS_BY_NAME
 from openemux.core.theme import (
     THEME_DARK, THEME_LIGHT, THEME_SYSTEM, normalize_slot, normalize_theme, resolve_slot,
@@ -96,6 +105,9 @@ _waiting = {}
 #: The "Background picture" setting: shown at all, and how strongly (0-100).
 _picture_shown = True
 _picture_strength = 100
+#: Where the person's wallpapers come from: ``lookup(theme_id)`` gives
+#: (picture path, dim percent) or None. The app hands in the config's.
+_wallpapers = None
 
 
 @dataclass
@@ -108,6 +120,10 @@ class Paint:
     #: area -> {"uri", "fit", "path", "source"} for the backgrounds ready to
     #: show; "source" is the picture (or drawing) it was made from.
     backgrounds: dict = field(default_factory=dict)
+    #: Built-in Light or Dark carrying a wallpaper: the colors are
+    #: libadwaita's own, so whatever themes itself from the paint's colors
+    #: (Big Picture) treats it as the built-in it is.
+    stock: bool = False
 
     def effective(self, key):
         if key in self.values:
@@ -187,6 +203,47 @@ def drawing_for(folder, area, name):
         return None
     drawing = folder / f"{area}.svg"
     return drawing if drawing.is_file() else None
+
+
+def set_wallpapers(lookup):
+    """Where the person's wallpapers come from (issue 1235); None for none.
+
+    Takes effect from the next paint; the caller repaints when it changes
+    one (``apply_settings``).
+    """
+    global _wallpapers
+    _wallpapers = lookup
+
+
+def wallpaper_for(theme_id):
+    """(picture path, dim percent) of ``theme_id``'s wallpaper, or None."""
+    if _wallpapers is None or not wallpapers.holds_override(theme_id):
+        return None
+    return _wallpapers(theme_id)
+
+
+def with_wallpaper(values, wallpaper):
+    """``values`` with the library picture swapped for ``wallpaper``.
+
+    The picture is named by its absolute path: ``prepare_backgrounds`` joins
+    a picture's name onto the theme's folder, and joining an absolute path
+    gives that path, so the theme's other picture (its sidebar's) still
+    comes from the theme's folder. ``drawing_for`` sees no shipped name, so
+    a ready-made theme's live scene steps aside for it.
+    """
+    path, dim = wallpaper
+    values = dict(values)
+    values["library_image"] = str(path)
+    values["library_image_dim"] = dim / 100
+    values["library_image_fit"] = "cover"
+    return values
+
+
+def shown_theme_id():
+    """The id of the theme on screen: under System, the slot's theme."""
+    if _applied[0] == THEME_SYSTEM and _system_shown is not None:
+        return _system_shown
+    return _applied[0]
 
 
 def faded_dim(dim, strength):
@@ -374,10 +431,11 @@ def _stylesheet():
     )
 
 
-def paint(base, values, folder=None, scheme=None):
+def paint(base, values, folder=None, scheme=None, stock=False):
     """Paint ``values`` over ``base`` (light or dark) right now.
 
     ``scheme`` is the ``Adw.ColorScheme`` to set; by default the base's.
+    ``stock`` marks built-in Light or Dark carrying a wallpaper.
     """
     global _paint, _generation
     _generation += 1
@@ -385,7 +443,8 @@ def paint(base, values, folder=None, scheme=None):
     values = dict(values)
     landed = _repaint_when_ready(generation, base, values, folder)
     _paint = Paint(base, values, folder,
-                   prepare_backgrounds(base, values, folder, on_ready=landed, on_screen=True))
+                   prepare_backgrounds(base, values, folder, on_ready=landed, on_screen=True),
+                   stock=stock)
     Adw.StyleManager.get_default().set_color_scheme(
         _COLOR_SCHEMES[base] if scheme is None else scheme
     )
@@ -425,7 +484,7 @@ def apply_theme(theme, store=None, slots=None):
             theme = THEME_SYSTEM
     if custom is not None:
         _applied = (theme, custom.base, dict(custom.values), custom.folder)
-        paint(custom.base, custom.values, custom.folder)
+        _paint_theme(theme, custom.base, custom.values, custom.folder)
         return theme
     _applied = (theme, None, {}, None)
     if theme == THEME_SYSTEM:
@@ -444,9 +503,10 @@ def _paint_system():
     style.set_color_scheme(Adw.ColorScheme.DEFAULT)
     _system_shown, theme = _system_choice(style)
     if theme is None:
-        _paint_builtin(THEME_SYSTEM)
+        _paint_builtin(THEME_SYSTEM, wallpaper_id=_system_shown)
     else:
-        paint(theme.base, theme.values, theme.folder, scheme=Adw.ColorScheme.DEFAULT)
+        _paint_theme(theme.id, theme.base, theme.values, theme.folder,
+                     scheme=Adw.ColorScheme.DEFAULT)
 
 
 def _system_choice(style):
@@ -476,8 +536,28 @@ def _on_dark_changed():
         _paint_system()
 
 
-def _paint_builtin(theme):
+def _paint_theme(theme_id, base, values, folder, scheme=None):
+    """Paint a ready-made or custom theme, with its wallpaper if it has one."""
+    wallpaper = wallpaper_for(theme_id)
+    if wallpaper is not None:
+        values = with_wallpaper(values, wallpaper)
+    paint(base, values, folder, scheme=scheme)
+
+
+def _paint_builtin(theme, wallpaper_id=None):
+    """Put a built-in theme on screen: libadwaita's colors, nothing custom.
+
+    ``wallpaper_id`` is the theme whose wallpaper applies (System names its
+    slot, ``light`` or ``dark``); with one, the picture is painted over the
+    stock colors (``Paint.stock``).
+    """
     global _paint, _generation
+    wallpaper = wallpaper_for(wallpaper_id or theme)
+    if wallpaper is not None:
+        base = wallpaper_id or theme
+        paint(base, with_wallpaper({}, wallpaper), wallpaper[0].parent,
+              scheme=_COLOR_SCHEMES.get(theme, Adw.ColorScheme.DEFAULT), stock=True)
+        return
     _generation += 1
     _paint = Paint()
     scheme = _COLOR_SCHEMES.get(theme, Adw.ColorScheme.DEFAULT)
@@ -495,7 +575,7 @@ def restore():
     elif base is None:
         _paint_builtin(theme)
     else:
-        paint(base, values, folder)
+        _paint_theme(theme, base, values, folder)
 
 
 def set_suspended(suspended):

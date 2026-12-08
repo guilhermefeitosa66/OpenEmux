@@ -69,6 +69,7 @@ from openemux.ui.console_folders import ConsoleFoldersGroup
 from openemux.ui.reorderable_rows import RowReorderer, install_autoscroll
 from openemux.ui import theming
 from openemux.ui.theme_picker import ThemePicker
+from openemux.ui.wallpaper_rows import WallpaperRows
 from openemux.ui.console_icons import console_icon
 from openemux.ui.controller_drawing import ControllerDrawing
 from openemux.ui.portable_import_dialog import PortableImportGroup
@@ -187,6 +188,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         # Filled once the shells exist; the page signals can fire before.
         self._pages = {}
         self._built = set()
+        # Built with the System page (issue 1235).
+        self.wallpaper_rows = None
         self._background_source = 0
 
         self._key_controller = Gtk.EventControllerKey()
@@ -316,6 +319,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- shared helpers -------------------------------------------------
     def _on_closed(self):
+        if self.wallpaper_rows is not None:
+            self.wallpaper_rows.close()
         self._stop_background_build()
         self._stop_gamepad_reader()
         self._stop_held_reader()
@@ -2668,6 +2673,12 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         interface_group.add(self.theme_picker.cards)
         interface_group.add(self.theme_picker.new_row)
         interface_group.add(self.theme_picker.import_row)
+
+        # The person's own picture behind the theme on screen (issue 1235),
+        # first: its own transparency reads before the global fade below.
+        self.wallpaper_rows = WallpaperRows(self)
+        interface_group.add(self.wallpaper_rows.row)
+        interface_group.add(self.wallpaper_rows.transparency_row)
 
         # Over every theme, ready-made and the person's own: no picture, or a
         # fainter one than the theme sets (never a stronger one, so the

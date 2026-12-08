@@ -22573,6 +22573,170 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Check:** suite files `tests/test_theme_preview.py` and `tests/test_theme_editor.py`
   (`test_the_preview_follows_the_librarys_view`).
 
+### RT-2260 — "Wallpaper" puts your own picture behind built-in Light
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** "Light" picked; a PNG, JPEG or WebP picture of your own on disk.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": look at the "Wallpaper" row above "Background picture".
+  2. Click "Choose…" and pick the picture.
+  3. Close Settings.
+- **Expected:** 1: the row's subtitle is "For Light"; no thumbnail, no reset button and no
+  "Transparency" row. 2: the picture appears behind the library at once (with a fade), the
+  thumbnail shows it, a reset button appears beside "Choose…" and a "Transparency" row under it.
+  The colors stay Light's own. 3: the library keeps the picture.
+- **Check:** human only (`tests/test_wallpaper_rows.py`, `BuiltInTests`, holds the logic).
+- **Restore:** "Wallpaper" ▸ reset ("Use the theme's picture").
+
+### RT-2261 — A ready-made theme's picture is swapped, and the theme is not changed
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** "Dracula" picked; a picture of your own on disk.
+- **Steps:**
+  1. Look at the "Wallpaper" row's thumbnail.
+  2. "Choose…" your picture; then click "Nord"; then "Dracula" again.
+  3. Click the reset button ("Use the theme's picture").
+- **Expected:** 1: it shows Dracula's own moon picture. 2: Dracula shows your picture; Nord shows
+  its own; back on Dracula, your picture again, with the transparency you left it at. 3: Dracula's
+  moon scene comes back, drawn live as before; the "Transparency" row goes away.
+- **Check:** human only (`tests/test_wallpaper_rows.py`, `ReadyMadeTests`;
+  `tests/test_wallpaper_theming.py`).
+
+### RT-2262 — System mode keeps a wallpaper per slot and shows the right one on a flip
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** "System" picked, "Light theme" "Nord Light", "Dark theme" "Dracula"; two
+  different pictures on disk.
+- **Steps:**
+  1. With the desktop in light mode, choose the first picture in "Wallpaper".
+  2. Switch the desktop to dark mode; choose the second picture.
+  3. Switch the desktop back to light, then to dark again.
+- **Expected:** 1: the subtitle reads "For Nord Light (light mode)"; the first picture shows. 2:
+  the subtitle reads "For Dracula (dark mode)"; the second picture shows. 3: each mode shows its
+  own picture, with its own transparency.
+- **Check:** human only (`tests/test_wallpaper_theming.py`, `test_system_lays_each_slots_own_wallpaper`).
+- **Restore:** reset both wallpapers.
+
+### RT-2263 — "Transparency" fades your picture as you drag and is kept per theme
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a wallpaper set on "Dark".
+- **Steps:**
+  1. Drag "Transparency" to 0%, then to 80%, letting go each time.
+  2. Click "Light", then "Dark" again.
+  3. Quit OpenEmux and start it again.
+- **Expected:** 1: a quarter of a second after the slider stops, the picture shows fully at 0%
+  and is barely there at 80%, with no flash in between. 2–3: "Dark" still shows it at 80%, and the
+  slider says 80%.
+- **Check:** human only (`tests/test_wallpaper_rows.py`,
+  `test_transparency_is_kept_per_theme_and_painted_live`, `test_a_drag_renders_once_it_rests`;
+  `tests/test_wallpapers.py`, `ConfigTests`).
+- **Restore:** reset the wallpaper.
+
+### RT-2264 — A new wallpaper starts readable, and going below that warns
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the suite.
+- **Expected:** a new wallpaper's transparency starts at the lowest 5% step where the theme's main
+  text reaches 4.5:1 over the picture's average color (a white picture on a dark theme starts high,
+  a dark one at 0%); below that step the "Transparency" row shows a warning icon and "Text may be
+  hard to read over this picture", at or above it the plain subtitle; the slider is never blocked.
+- **Check:** suite files `tests/test_wallpapers.py` (`DimTests`) and `tests/test_wallpaper_rows.py`
+  (`test_transparency_is_kept_per_theme_and_painted_live`,
+  `test_the_readable_dim_is_measured_off_the_main_thread_once`).
+
+### RT-2265 — "Picture strength" and the "Background picture" switch still apply over a wallpaper
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a wallpaper set on "Dark" at 30% "Transparency".
+- **Steps:**
+  1. Set "Picture strength" to 50%.
+  2. Turn "Background picture" off.
+  3. With it off, "Choose…" another picture in "Wallpaper".
+- **Expected:** 1: the picture fades further (it shows at about a third). 2: no picture at all.
+  3: the switch turns itself back on and the new picture shows.
+- **Check:** human only (`tests/test_wallpaper_rows.py`,
+  `test_choosing_paints_it_at_its_readable_dim_and_turns_pictures_on`).
+- **Restore:** "Picture strength" 100%; reset the wallpaper.
+
+### RT-2266 — A file that is not a usable picture is refused
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the suite.
+- **Expected:** a text file renamed to `.png`, a corrupt picture, or one over 40 MB or 8192 px on a
+  side gets the toast "This picture can't be used as a wallpaper"; nothing is written and what was
+  on screen stays.
+- **Check:** suite files `tests/test_wallpapers.py`
+  (`test_a_file_that_is_not_a_picture_is_refused_and_nothing_written`) and
+  `tests/test_wallpaper_rows.py` (`test_a_refused_picture_gets_a_toast_and_changes_nothing`).
+
+### RT-2267 — Moving or deleting the original picture changes nothing
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a throwaway copy of a picture, chosen as the "Light" wallpaper.
+- **Steps:**
+  1. Delete the throwaway copy in the file manager.
+  2. Quit OpenEmux and start it again.
+- **Expected:** the wallpaper still shows; it lives in OpenEmux's own `wallpapers` folder
+  (`~/.openemux/wallpapers/light.png`).
+- **Check:** human only (`tests/test_wallpapers.py`, `test_store_picture_copies_and_measures`).
+- **Restore:** reset the wallpaper.
+
+### RT-2268 — Reset removes the picture and its file, and a new one starts fresh
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the suite.
+- **Expected:** reset on a built-in or ready-made theme deletes its file in `wallpapers` and its
+  transparency, paints the theme's own picture again (none on Light and Dark) and hides
+  "Transparency"; a picture chosen after that starts at its own readable transparency.
+- **Check:** suite files `tests/test_wallpaper_rows.py` (`test_reset_brings_back_the_built_in`)
+  and `tests/test_wallpapers.py` (`test_clearing_forgets_the_entry_and_the_file`).
+
+### RT-2269 — On a theme of your own, the picture goes into the theme
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a theme of your own with no picture, picked.
+- **Steps:**
+  1. "Wallpaper" ▸ "Choose…" a picture; drag "Transparency" to 25%.
+  2. Click the theme's edit (pencil) button and open "Backgrounds".
+  3. Cancel the editor; click the reset button (its tooltip says "Remove picture").
+- **Expected:** 2: the editor's library picture is the one you chose, its dim 25%. 3: the theme
+  has no picture again, in Settings and in the editor.
+- **Check:** human only (`tests/test_wallpaper_rows.py`, `OwnThemeTests`).
+
+### RT-2270 — Duplicate makes a ready-made theme's wallpaper the copy's own picture
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a wallpaper set on "Dracula" at 25% "Transparency".
+- **Steps:**
+  1. "⋮" ▸ "Duplicate".
+  2. Edit the copy and open "Backgrounds"; cancel.
+  3. Pick "Dracula" again; "⋮" ▸ "Export…" and open the file's `theme.yaml`.
+- **Expected:** 1: "Dracula (copy)" is picked and shows your picture. 2: its library picture is
+  yours, dim 25%, fit "Cover". 3: Dracula's export has no wallpaper: the shipped picture only.
+- **Check:** human only (`tests/test_theme_picker.py`,
+  `test_duplicating_a_ready_made_theme_carries_its_wallpaper`).
+- **Restore:** delete "Dracula (copy)"; reset Dracula's wallpaper.
+
+### RT-2271 — Big Picture shows the wallpaper and keeps its own look on Light and Dark
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a wallpaper set on "Light".
+- **Steps:**
+  1. Open Big Picture; leave it.
+  2. Pick "Dracula" with a wallpaper; open Big Picture again.
+- **Expected:** 1: Big Picture shows the picture behind its content and otherwise looks as it
+  always does on Light (its own dark palette). 2: Dracula's palette with your picture.
+- **Check:** human only (`tests/test_theme_layout_ui.py`,
+  `test_a_built_in_with_a_wallpaper_gives_only_the_picture`).
+- **Restore:** reset both wallpapers.
+
 ## Android — Themes
 
 User themes in the Android app (openemux-android, `pkg/android/openemux`, issue 1018): Settings ▸

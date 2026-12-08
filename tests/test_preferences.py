@@ -2579,6 +2579,16 @@ class TheSystemPageTests(_PreferencesCase):
         self.assertFalse(prefs._background_picture_row.get_active())
         self.assertFalse(prefs._background_strength_row.get_sensitive())
 
+    def test_the_wallpaper_rows_sit_above_the_picture_switch_and_close_with_it(self):
+        # Issue 1235.
+        rows = self.prefs.wallpaper_rows
+        group = rows.row.get_ancestor(Adw.PreferencesGroup)
+        self.assertIs(group, self.prefs._background_picture_row.get_ancestor(Adw.PreferencesGroup))
+        self.assertIsNotNone(rows.transparency_row.get_parent())
+        with mock.patch.object(rows, "close") as close:
+            self.prefs._on_closed()
+        close.assert_called_once()
+
     def test_the_wheel_over_the_strength_slider_scrolls_the_page_instead(self):
         scale = self.prefs._background_strength_scale
         self.prefs.present()
