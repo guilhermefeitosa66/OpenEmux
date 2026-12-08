@@ -107,7 +107,8 @@ def content_file(path, depth=SHEET_DEPTH):
 
 def quick_hash(path, size):
     """SHA-1 of the size and of the first and last :data:`QUICK_CHUNK` bytes."""
-    digest = hashlib.sha1(str(size).encode("ascii"))
+    # Tells a moved file from others, never a security check.
+    digest = hashlib.sha1(str(size).encode("ascii"), usedforsecurity=False)
     with open(path, "rb") as handle:
         digest.update(handle.read(QUICK_CHUNK))
         if size > QUICK_CHUNK:
