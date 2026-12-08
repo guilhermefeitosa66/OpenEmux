@@ -25151,11 +25151,13 @@ fixes it.
   1. Tap "Refresh achievements" (or play and close any game), then open the game → "Personal".
   2. Set its status by hand to "Playing". Refresh achievements again.
   3. Tap "Use it" next to "RetroAchievements says …".
-  4. Remove the Web API key in Settings and go back to the game.
+  4. Tap "No status", then "Refresh achievements" again.
+  5. Remove the Web API key in Settings and go back to the game.
 - **Expected:** 1: the status is Beaten (beaten award), Completed (every achievement, casual) or
   Mastered (hardcore), set by itself. 2: it stays "Playing"; under the statuses: "RetroAchievements
-  says Beaten." with "Use it". 3: the award's status is checked and the line is gone. 4: statuses
-  still show and can be changed; no offer line.
+  says Beaten." with "Use it". 3: the award's status is checked and the line is gone. 4: the status
+  stays empty (a status the player cleared is not filled in again); the offer line is back. 5:
+  statuses still show and can be changed; no offer line.
 - **Check:** `PlayStatusTest`, `LibraryStatusTest`, `AchievementsSyncTest`, `AchievementsCacheTest`,
   `RaWebApiTest` (openemux-android).
 
