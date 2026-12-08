@@ -84,7 +84,7 @@ file is never changed.
 | `add_to_collection` | Add games to a collection |  |
 | `remove_from_collection` | Remove games from a collection |  |
 | `set_metadata` | Set game details |  |
-| `lookup_metadata` | Look up game details online | uses the internet |
+| `lookup_metadata` | Look up game details | uses the internet |
 | `launch_game` | Play a game |  |
 | `stop_game` | Stop the game |  |
 | `list_save_states` | List save states | read-only |

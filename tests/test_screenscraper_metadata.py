@@ -281,5 +281,81 @@ class LookupTests(unittest.TestCase):
         self.assertEqual(by, "name")
 
 
+
+class GameIdTests(unittest.TestCase):
+    """Issue 1217: the game's ScreenScraper id, kept and asked for again."""
+
+    def setUp(self):
+        patcher = patch("openemux.core.screenscraper.throttle")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.rom = Path(self._tmp.name) / "Game.gba"
+        self.rom.write_bytes(b"rom")
+
+    def payload(self, game_id="19358"):
+        payload = json.loads(json.dumps(FULL_PAYLOAD))
+        payload["response"]["jeu"]["id"] = game_id
+        return payload
+
+    def test_parse_game_id(self):
+        self.assertEqual(screenscraper.parse_game_id(self.payload()), "19358")
+        self.assertEqual(screenscraper.parse_game_id(self.payload(19358)), "19358")
+        self.assertEqual(screenscraper.parse_game_id(self.payload("x1")), "")
+        self.assertEqual(screenscraper.parse_game_id({"response": {"jeu": "x"}}), "")
+        self.assertEqual(screenscraper.parse_game_id({"response": []}), "")
+        self.assertEqual(screenscraper.parse_game_id(None), "")
+
+    def test_the_id_comes_back_with_a_match(self):
+        result = screenscraper.lookup_game(
+            creds(), "GBA", "Game", rom_path=str(self.rom), opener=lambda url, timeout=None: _Response(self.payload())
+        )
+        self.assertEqual(result[1:], ("checksum", "ok", "19358"))
+
+    def test_a_known_id_is_asked_for_alone(self):
+        urls = []
+
+        def opener(url, timeout=None):
+            urls.append(url)
+            return _Response(self.payload())
+
+        _fields, by, _status, game_id = screenscraper.lookup_game(
+            creds(), "GB", "Game", rom_path=str(self.rom), opener=opener, game_id="19358"
+        )
+        self.assertEqual((by, game_id), ("id", "19358"))
+        self.assertEqual(len(urls), 1)
+        self.assertIn("gameid=19358", urls[0])
+        for param in ("crc=", "md5=", "romtaille=", "systemeid=", "romnom="):
+            self.assertNotIn(param, urls[0])
+
+    def test_a_stale_id_falls_back_to_the_checksum(self):
+        urls = []
+
+        def opener(url, timeout=None):
+            urls.append(url)
+            if "gameid=" in url:
+                raise urllib.error.HTTPError(url, 404, "Not found", {}, None)
+            return _Response(self.payload("7"))
+
+        _fields, by, _status, game_id = screenscraper.lookup_game(
+            creds(), "GB", "Game", rom_path=str(self.rom), opener=opener, game_id="1"
+        )
+        # No Game Boy Color retry for the id: the id is the game, whatever the system.
+        self.assertEqual((by, game_id, len(urls)), ("checksum", "7", 2))
+
+    def test_nothing_found_has_no_id(self):
+        def opener(url, timeout=None):
+            raise urllib.error.HTTPError(url, 404, "Not found", {}, None)
+
+        result = screenscraper.lookup_game(creds(), "GBA", "Game", rom_path=str(self.rom), opener=opener)
+        self.assertEqual(result, ({}, None, screenscraper.STATUS_NOT_FOUND, ""))
+
+    def test_build_url_with_a_game_id(self):
+        url = screenscraper.build_jeu_infos_url(creds(), 12, "Game.gba", crc="AB", game_id="5")
+        self.assertIn("gameid=5", url)
+        self.assertNotIn("crc=", url)
+
+
 if __name__ == "__main__":
     unittest.main()

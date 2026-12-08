@@ -38,9 +38,6 @@ from openemux.core.game_metadata import (
     GROUP_RELEASE,
     GROUP_TITLE,
     HACK_FIELDS,
-    LOOKUP_BY_NAME,
-    LOOKUP_FOUND,
-    LOOKUP_NOT_FOUND,
     RATINGS,
     clean_value,
     default_name,
@@ -48,7 +45,7 @@ from openemux.core.game_metadata import (
 )
 from openemux.core.paths import display_text
 from openemux.core.systems import get_supported_extensions, get_system_display_name
-from openemux.ui.library_metadata import UNAVAILABLE_KEYS, open_unavailable_place
+from openemux.ui.library_metadata import UNAVAILABLE_KEYS, lookup_outcome, open_unavailable_place
 
 logger = logging.getLogger(__name__)
 
@@ -239,6 +236,12 @@ class GameDetailsForm:
         self.rows = {}
         #: The lookup's "replace what you typed?" question while it is open.
         self.lookup_question = None
+        #: What the last lookup put in the form, ``{field: (value, source
+        #: id)}``: on Save, the fields still holding it are the source's
+        #: (issue 1217).
+        self._looked_up = {}
+        #: The source of each field of the answer being put in the form.
+        self._incoming_sources = {}
 
     # ----- building ---------------------------------------------------------
     def _with_patch_defaults(self, current):
@@ -608,10 +611,9 @@ class GameDetailsForm:
     def _sync_lookup_status(self):
         """The button says "Look Up" for a game never looked up and "Look Up
         Again" after (issue 1086); the outcome is the Title group's line."""
-        record = self.store.lookup(self.path) or {}
-        status = record.get("status")
+        records = self.store.lookup(self.path) or {}
         self.lookup_button.set_label(
-            self.t("metadata.lookup.again" if status else "metadata.lookup.run")
+            self.t("metadata.lookup.again" if records else "metadata.lookup.run")
         )
         self.lookup_button.set_tooltip_text(self.t("metadata.lookup.hint"))
         reason = metadata_lookup.unavailable_reason(self._lookup_settings())
@@ -621,15 +623,7 @@ class GameDetailsForm:
         if reason is not None:
             self.title_group.set_description(self.t(UNAVAILABLE_KEYS[reason]))
             return
-        if status == LOOKUP_FOUND:
-            key = "metadata.lookup.by_name" if record.get("by") == LOOKUP_BY_NAME else "metadata.lookup.by_checksum"
-        elif status == LOOKUP_NOT_FOUND:
-            key = "metadata.lookup.not_found"
-        elif status:
-            key = "metadata.lookup.error"
-        else:
-            key = None
-        self.title_group.set_description(self.t(key) if key else "")
+        self.title_group.set_description(lookup_outcome(self.t, records, self._lookup_settings()))
 
     def _on_lookup_clicked(self):
         """Look the game up, or, when it cannot be, go to where that is fixed."""
@@ -657,7 +651,9 @@ class GameDetailsForm:
 
     def _lookup_worker(self, settings, hack=False):
         try:
-            fields, record = metadata_lookup.fetch_fields(self.rom, settings, hack=hack)
+            fields, record = metadata_lookup.fetch_fields(
+                self.rom, settings, hack=hack, ids=self.store.ids(self.path)
+            )
         except Exception:  # noqa: BLE001 - a lookup never takes the dialog down
             logger.exception("metadata lookup failed: rom=%s", self.rom.get("name"))
             fields, record = {}, None
@@ -690,7 +686,8 @@ class GameDetailsForm:
 
     def _on_lookup_done(self, fields, record):
         if record is not None:
-            # The outcome is the app's own record, not the user's data.
+            # The outcome and the ids found are the app's own record, not
+            # the user's data: kept now. The fields wait for Save.
             self.store.merge_lookup(self.path, {}, lookup=record)
         if self._closed:
             return False
@@ -708,10 +705,18 @@ class GameDetailsForm:
             for field, value in fields.items()
             if field == "notes" or (field in self.rows and field != "title")
         }
+        by_field = (record or {}).get("fields") or {}
+        self._incoming_sources = {field: by_field.get(field, "") for field in incoming}
+        stored = self.store.get(self.path)
+        given = self.store.sources(self.path)
         typed = [
             field
             for field, value in incoming.items()
-            if value and self._form_value(field).strip() not in ("", value)
+            if value
+            and self._form_value(field).strip() not in ("", value)
+            # A value a source gave, untouched since, is the source's to
+            # update (issue 1217): only what the user typed is asked about.
+            and not (field in given and self._form_value(field) == stored.get(field, ""))
         ]
         if not typed:
             self._fill_from_lookup(incoming, replace=False)
@@ -738,10 +743,27 @@ class GameDetailsForm:
         self._fill_from_lookup(incoming, replace=response == "replace")
 
     def _fill_from_lookup(self, incoming, replace):
-        """Put a lookup's answer in the form: every field, or the empty ones."""
+        """Put a lookup's answer in the form: every field, the empty ones, and
+        the ones still holding what a source gave."""
+        stored = self.store.get(self.path)
+        given = self.store.sources(self.path)
+        sources = self._incoming_sources
         for field, value in incoming.items():
-            if value and (replace or not self._form_value(field).strip()):
+            current = self._form_value(field)
+            ours = field in given and current == stored.get(field, "")
+            if value and (replace or ours or not current.strip()):
                 self._set_form_value(field, value)
+                if sources.get(field):
+                    self._looked_up[field] = (value, sources[field])
+
+    def looked_up_sources(self, values):
+        """``{field: source id}`` of the fields of ``values`` (what is being
+        saved) that still hold what the last lookup put there."""
+        return {
+            field: source
+            for field, (value, source) in self._looked_up.items()
+            if values.get(field) == value
+        }
 
     # ----- the values -------------------------------------------------------
     def metadata_values(self):

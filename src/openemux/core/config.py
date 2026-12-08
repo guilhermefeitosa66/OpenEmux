@@ -49,6 +49,7 @@ from openemux.core.paths import (
     to_stored_path,
 )
 from openemux.core.console_order import normalize_console_order
+from openemux.core.metadata_sources import SOURCE_SCREENSCRAPER, normalize_metadata_sources
 from openemux.core.cores import CoreConfigStore
 from openemux.core.cartridge_colors import CartridgeColorStore
 from openemux.core.cheats import CheatStore
@@ -1113,7 +1114,33 @@ class ConfigManager:
             "screenscraper_devid": str(sync.get("screenscraper_devid", "") or ""),
             "screenscraper_devpassword": str(sync.get("screenscraper_devpassword", "") or ""),
             "providers": normalize_artwork_providers(sync.get("providers")),
+            # The metadata lookup reads its sources from the same settings,
+            # beside the ScreenScraper account it shares (issue 1217).
+            "metadata_sources": self.get_metadata_sources(),
         }
+
+    def get_metadata_sources(self):
+        """The ordered game info source list (issue 1217), always normalized.
+
+        A config from before it has none: ScreenScraper starts on when it is
+        on for artwork, whose switch was the lookup's until then.
+        """
+        metadata = self.config.get("metadata")
+        stored = metadata.get("sources") if isinstance(metadata, dict) else None
+        screenscraper_on = any(
+            entry["id"] == SOURCE_SCREENSCRAPER and entry["enabled"] for entry in self.get_artwork_providers()
+        )
+        return normalize_metadata_sources(stored, screenscraper_default=screenscraper_on)
+
+    def set_metadata_sources(self, sources):
+        """Persist the whole game info source list (order and switches)."""
+        normalized = normalize_metadata_sources(sources)
+        metadata = self.config.get("metadata")
+        if not isinstance(metadata, dict):
+            metadata = self.config["metadata"] = {}
+        metadata["sources"] = normalized
+        self.save_config()
+        return normalized
 
     def get_artwork_providers(self):
         """The ordered artwork provider list (issue #76), always normalized."""

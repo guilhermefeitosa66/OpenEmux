@@ -121,6 +121,7 @@ PAGES = (
 #: the widget on it that takes the focus (which scrolls it into view).
 PLACES = {
     "artwork": ("library", "_sync_covers_row"),
+    "game_info": ("library", "_game_info_focus_row"),
     "screenscraper": ("accounts", "_ss_user_row"),
     "achievements": ("accounts", "_achievements_focus_row"),
     "hardcore": ("accounts", "_cheevos_hardcore_row"),
@@ -407,6 +408,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
         page.add(self._build_console_order_group())
         page.add(self._build_artwork_providers_group())
+        page.add(self._build_game_info_group())
 
         maint_group = Adw.PreferencesGroup(title=self.t("prefs.group.maintenance"))
         scan_row = Adw.ActionRow(
@@ -427,6 +429,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._library_autoscroll = install_autoscroll(page)
         self._console_reorderer.autoscroll = self._library_autoscroll
         self._provider_reorderer.autoscroll = self._library_autoscroll
+        self._game_info_reorderer.autoscroll = self._library_autoscroll
         return page
 
     def _build_library_layout_rows(self, group):
@@ -652,6 +655,68 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._mutate_providers(_mutate)
         if hasattr(self, "_ss_user_row"):
             self._update_screenscraper_rows_visibility()
+
+    # ----- Game info sources (issue 1217) ---------------------------------
+    def _build_game_info_group(self):
+        """Where "Look Up" gets game info from: the sources in order, each
+        with a switch, like the artwork providers above. The first source
+        with a value fills each empty field."""
+        self._game_info_group = Adw.PreferencesGroup(
+            title=self.t("prefs.group.game_info"),
+            description=self.t("prefs.game_info.description"),
+        )
+        self._game_info_reorderer = RowReorderer(
+            self.t,
+            "game-info",
+            lambda: [entry["id"] for entry in self.config.get_metadata_sources()],
+            self._apply_game_info_order,
+        )
+        self._game_info_rows = []
+        self._rebuild_game_info_rows()
+        return self._game_info_group
+
+    def _rebuild_game_info_rows(self):
+        for row in self._game_info_rows:
+            self._game_info_group.remove(row)
+        self._game_info_rows = []
+        self._game_info_reorderer.reset()
+        sources = self.config.get_metadata_sources()
+        for index, entry in enumerate(sources):
+            row = self._make_game_info_row(entry, index, len(sources))
+            self._game_info_group.add(row)
+            self._game_info_rows.append(row)
+        #: Where "Look Up" sends the user when every source is off.
+        self._game_info_focus_row = self._game_info_rows[0]
+
+    def _make_game_info_row(self, entry, index, count):
+        source_id = entry["id"]
+        row = Adw.ActionRow(
+            title=self.t(f"metadata.source.{source_id}"),
+            subtitle=self.t(f"prefs.game_info.{source_id}.subtitle"),
+        )
+        switch = Gtk.Switch(active=bool(entry["enabled"]))
+        switch.set_valign(Gtk.Align.CENTER)
+        switch.update_property([Gtk.AccessibleProperty.LABEL], [self.t(f"metadata.source.{source_id}")])
+        switch.connect(
+            "notify::active",
+            lambda sw, _p, sid=source_id: self._set_game_info_enabled(sid, sw.get_active()),
+        )
+        row.add_suffix(switch)
+        self._game_info_reorderer.install(row, source_id, index, count)
+        return row
+
+    def _apply_game_info_order(self, order, _moved):
+        """Store the sources in ``order``, each keeping its switch."""
+        by_id = {entry["id"]: entry for entry in self.config.get_metadata_sources()}
+        self.config.set_metadata_sources([by_id[sid] for sid in order if sid in by_id])
+        self._rebuild_game_info_rows()
+
+    def _set_game_info_enabled(self, source_id, enabled):
+        sources = self.config.get_metadata_sources()
+        for entry in sources:
+            if entry["id"] == source_id:
+                entry["enabled"] = bool(enabled)
+        self.config.set_metadata_sources(sources)
 
     def _build_share_group(self):
         """The name Share nearby announces this device by (issue #589)."""
