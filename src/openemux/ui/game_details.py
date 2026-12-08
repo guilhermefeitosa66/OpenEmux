@@ -269,6 +269,8 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             merged = self.store.get(self.path)
             merged.update(changed)
             self.store.set_fields(self.path, merged)
+            # What a lookup filled is the source's until the user edits it.
+            self.store.mark_sources(self.path, self.looked_up_sources(values))
         color = self.pending_color()
         if color != loaded_color and color != self.config.get_rom_cartridge_color_override(self.path):
             self.win.set_rom_cartridge_color(self.rom, color)

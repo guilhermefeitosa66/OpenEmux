@@ -8,7 +8,8 @@ it is applied:
    the user did not touch keeps each game's own value -- "Multiple values"
    stays multiple.
 2. **From file name**: what a pattern read out of each game's file name.
-3. **Look up**: what ScreenScraper knows, for the fields a game has empty.
+3. **Look up**: what the game info sources know (ScreenScraper, the offline
+   database; issue 1217), for the fields a game has empty.
 
 For each game and field the first layer that has something wins. Nothing is
 written until :meth:`BulkEdit.apply`, which saves the whole batch at once and
@@ -143,8 +144,27 @@ class BulkEdit:
 
         Returns the undo: ``{path: [(field, old, new)]}`` of the games written.
         """
-        written = self.store.update_many(self.pending(), lookups=self._records)
+        pending = self.pending()
+        sources = {path: self._lookup_sources(path, fields) for path, fields in pending.items()}
+        written = self.store.update_many(pending, lookups=self._records, sources=sources)
         return {path: self.changes(path) for path in written}
+
+    def _lookup_sources(self, path, fields):
+        """``{field: source id}`` of the fields of ``fields`` whose new value
+        the lookup layer gave (issue 1217): those are the source's, the rest
+        the user's."""
+        lookup = self._lookup.get(path) or {}
+        record = self._records.get(path) or {}
+        by_field = record.get("fields") if isinstance(record.get("fields"), dict) else {}
+        pattern = self._pattern.get(path) or {}
+        return {
+            field: by_field[field]
+            for field, value in fields.items()
+            if field not in self._form
+            and field not in pattern
+            and lookup.get(field) == value
+            and by_field.get(field)
+        }
 
 
 def undo(store, snapshot):

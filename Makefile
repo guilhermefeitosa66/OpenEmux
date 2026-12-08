@@ -54,7 +54,7 @@ VENV_PYTHON ?= $(if $(wildcard /usr/bin/python3),/usr/bin/python3,python3)
 # form resolves through $(PYTHON) and cannot go stale.
 PIP := $(PYTHON) -m pip
 
-.PHONY: all setup setup-dev venv dev-ready run test test-affected coverage smoke lint icons name-db clean install-sys-deps bootstrap check-retroarch lock-deps
+.PHONY: all setup setup-dev venv dev-ready run test test-affected coverage smoke lint icons name-db game-facts clean install-sys-deps bootstrap check-retroarch lock-deps
 .PHONY: install-sys-deps-windows install-sys-deps-macos vendor-retroarch vendor-retroarch-win64 verify-vendors
 .PHONY: appimage appimage-clean deb rpm flatpak windows windows-clean dmg dmg-clean checksums packages packages-clean aur-git aur-release aur-publish
 .PHONY: distrobox-install testenv-matrix testenv-list testenv-status testenv-rm-all
@@ -271,6 +271,13 @@ smoke:
 name-db:
 	$(PYTHON) tools/generate_name_db.py --mirror $(or $(MIRROR),../openemux-artwork) \
 		$(if $(DATS),--dats $(DATS),) --output src/openemux/data/games.db.zip
+
+# Regenerate the offline game info database (issue 1217) from a checkout of
+# libretro-database (a sparse one with metadat/ is enough; see the tool's
+# docstring). Reads files only, no network:
+#   make game-facts LIBRETRO_DB=/path/to/libretro-database
+game-facts:
+	$(PYTHON) tools/build_game_facts.py $(or $(LIBRETRO_DB),../libretro-database)
 
 # Browse the symbolic icons the UI may use (Adwaita only -- see the tool's
 # docstring for why the desktop's other themes are excluded).

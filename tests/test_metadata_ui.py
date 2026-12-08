@@ -20,7 +20,11 @@ if HAVE_DISPLAY:
     from openemux.ui.card_layout import ColumnWidths, FixedWidthCell, TableCell
     from openemux.ui import library_metadata as library_metadata_module
 
-ON = {"providers": [{"id": "screenscraper", "enabled": True}],
+#: ScreenScraper the only game info source on (issue 1217), as before there
+#: were sources; the offline database has tests of its own.
+SS_ONLY = [{"id": "screenscraper", "enabled": True}, {"id": "libretro", "enabled": False}]
+NO_SOURCE = [{"id": "screenscraper", "enabled": False}, {"id": "libretro", "enabled": False}]
+ON = {"providers": [{"id": "screenscraper", "enabled": True}], "metadata_sources": SS_ONLY,
       "screenscraper_devid": "dev", "screenscraper_devpassword": "pw"}
 
 
@@ -511,7 +515,7 @@ class PathTests(_MetadataCase):
 class LookupTests(_MetadataCase):
     def test_unavailable_lookups_say_why(self):
         shown = []
-        with self.settings({"providers": [{"id": "screenscraper", "enabled": False}]}), \
+        with self.settings({"metadata_sources": NO_SOURCE}), \
                 mock.patch.object(self.win, "add_toast", shown.append):
             self.assertFalse(self.meta.lookup_scope())
             self.assertFalse(self.meta.lookup_new_games([self.sfc]))
@@ -520,8 +524,8 @@ class LookupTests(_MetadataCase):
         self.assertEqual(shown[0].get_button_label(), self.said("toast.screenscraper.open_prefs"))
         with mock.patch.object(self.win, "_open_preferences") as open_prefs:
             shown[0].emit("button-clicked")
-        open_prefs.assert_called_once_with(place="artwork")
-        with self.settings({"providers": ON["providers"]}), mock.patch(
+        open_prefs.assert_called_once_with(place="game_info")
+        with self.settings({"metadata_sources": SS_ONLY}), mock.patch(
             "openemux.core.cover_sync.embedded_credentials.get_embedded_dev_credentials",
             return_value=("", ""),
         ):
@@ -531,8 +535,8 @@ class LookupTests(_MetadataCase):
     def test_the_page_is_looked_up_in_the_banner(self):
         self.table()
         answer = ({"developer": "Square"}, "checksum", "ok")
-        with self.settings(ON), mock.patch.object(
-            metadata_lookup.screenscraper, "lookup_game_metadata", return_value=answer
+        with self.settings(ON), mock.patch(
+            "openemux.core.screenscraper.lookup_game", return_value=answer + ("",)
         ), mock.patch.object(self.win.tasks, "begin", return_value="t") as begin, mock.patch.object(
             self.win.tasks, "finish"
         ) as finish:
@@ -576,8 +580,8 @@ class LookupTests(_MetadataCase):
         self.meta._known = set()
         new = dict(self.sfc, added=5.0)
         old = dict(self.rom("SFC", 1), added=0.5)
-        with self.settings(ON), mock.patch.object(
-            metadata_lookup.screenscraper, "lookup_game_metadata", return_value=({}, None, "not_found")
+        with self.settings(ON), mock.patch(
+            "openemux.core.screenscraper.lookup_game", return_value=({}, None, "not_found", "")
         ) as call:
             self.assertTrue(self.meta.lookup_new_games([new, old]))
             self.pump()
@@ -647,3 +651,37 @@ class ControllerThreadTests(_MetadataCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@needs_display
+class LookupSentenceTests(unittest.TestCase):
+    """The toast and the status line of issue 1217, word for word."""
+
+    @staticmethod
+    def t(key, **kwargs):
+        return key + ("" if not kwargs else repr(sorted(kwargs.items())))
+
+    def test_the_summary_says_how_many_came_from_the_offline_database(self):
+        summary = library_metadata_module.lookup_summary
+        self.assertTrue(summary(self.t, {"filled": 2, "total": 3, "cancelled": True}).startswith("toast.metadata.cancelled"))
+        self.assertTrue(summary(self.t, {"filled": 2, "total": 3, "offline": 1}).startswith("toast.metadata.done_offline"))
+        self.assertTrue(summary(self.t, {"filled": 2, "total": 3}).startswith("toast.metadata.done["))
+        self.assertTrue(summary(self.t, {}).startswith("toast.metadata.done["))
+
+    def test_the_outcome_names_every_source_in_settings_order(self):
+        outcome = library_metadata_module.lookup_outcome
+        records = {
+            "libretro": {"status": "found", "by": "checksum"},
+            "screenscraper": {"status": "found", "by": "name"},
+        }
+        settings = {"metadata_sources": [{"id": "libretro", "enabled": True},
+                                         {"id": "screenscraper", "enabled": False}]}
+        # A source turned off since is not named (review of issue 1217).
+        self.assertNotIn("metadata.lookup.source.by_name", outcome(self.t, records, settings))
+        settings["metadata_sources"][1]["enabled"] = True
+        text = outcome(self.t, records, settings)
+        self.assertLess(text.index("metadata.lookup.source.found"), text.index("metadata.lookup.source.by_name"))
+        self.assertIn("metadata.lookup.source.not_found", outcome(self.t, {"libretro": {"status": "not_found"}}, None))
+        self.assertIn("metadata.lookup.source.error", outcome(self.t, {"libretro": {"status": "weird"}}, None))
+        self.assertEqual(outcome(self.t, None, None), "")
+        self.assertEqual(outcome(self.t, {"screenscraper": {}}, None), "")

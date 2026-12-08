@@ -416,10 +416,11 @@ TOOLS = (
     ),
     Tool(
         "lookup_metadata",
-        "Look up game details online",
-        "Fill in game details from ScreenScraper for the games given, or for a "
-        "part of the library, as the Look Up Details menu does. Needs the "
-        "ScreenScraper account set in Settings. Runs in the background.",
+        "Look up game details",
+        "Fill in empty game details for the games given, or for a part of the "
+        "library, as the Look Up Game Info menu does: from the sources on in "
+        "Settings > Library > Game info, ScreenScraper (online) and the offline "
+        "database. Runs in the background.",
         {"games": GAMES, "scope": SCOPE},
         area="metadata",
         open_world=True,
