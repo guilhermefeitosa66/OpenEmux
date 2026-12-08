@@ -560,6 +560,21 @@ class DreamcastTests(unittest.TestCase):
             # separators and do not compare equal.
             self.assertIn(card.name, [path.name for path in found["DC"]])
 
+    def test_a_large_track_no_sheet_names_is_no_save(self):
+        # A track a delete left behind before issue 1141: hundreds of MB that
+        # must never go into a saves archive; and one that cannot be read.
+        with TemporaryDirectory() as tmp_dir:
+            roms = self._library(tmp_dir)
+            track = roms / "DC" / "track03.bin"
+            with track.open("wb") as handle:
+                handle.truncate(save_backup._MEMORY_CARD_MAX + 1)
+            self.assertFalse(save_backup.is_battery_save(track, "DC"))
+            card = roms / "DC" / "Game.A1.bin"
+            card.write_bytes(b"card")
+            with mock.patch.object(Path, "stat", side_effect=OSError("gone")), \
+                    mock.patch.object(Path, "is_file", return_value=True):
+                self.assertFalse(save_backup.is_battery_save(card, "DC", listed=set()))
+
     def test_a_backup_cannot_write_bios_files_or_other_bios_folders(self):
         with TemporaryDirectory() as tmp_dir:
             roms = self._library(tmp_dir)

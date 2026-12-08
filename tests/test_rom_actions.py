@@ -4,7 +4,7 @@ import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from openemux.core import artwork_sources
+from openemux.core import artwork_sources, rom_actions
 from openemux.core.archives import archive_rom_name, rename_archive_rom_entry
 from openemux.core.rom_actions import (
     RomActionError,
@@ -110,6 +110,49 @@ class DeletingADiscGameTests(unittest.TestCase):
             (dc / "Other.gdi").write_text("1\n1 0 4 2352 shared.bin 0\n")
             (dc / "notes").mkdir()
             self.assertEqual(self._delete(game), ["Game.gdi", "track01.bin", "track02.raw"])
+
+    def test_a_track_outside_the_folder_is_never_taken(self):
+        with TemporaryDirectory() as tmp:
+            dc = Path(tmp) / "DC"
+            dc.mkdir()
+            outside = Path(tmp) / "elsewhere.bin"
+            outside.write_bytes(b"x")
+            (dc / "track01.bin").write_bytes(b"x")
+            game = dc / "Game.cue"
+            game.write_text(
+                'FILE "track01.bin" BINARY\n'
+                'FILE "../elsewhere.bin" BINARY\n'
+                f'FILE "{outside}" BINARY\n'
+                'FILE "C:elsewhere.bin" BINARY\n'
+            )
+            self.assertEqual(self._delete(game), ["Game.cue", "track01.bin"])
+            self.assertTrue(outside.exists())
+
+    def test_an_unreadable_sheet_beside_keeps_every_track(self):
+        with TemporaryDirectory() as tmp:
+            dc = Path(tmp) / "DC"
+            dc.mkdir()
+            (dc / "shared.bin").write_bytes(b"x")
+            game = dc / "Game.gdi"
+            game.write_text("1\n1 0 4 2352 shared.bin 0\n")
+            other = dc / "Other.gdi"
+            other.write_text("1\n1 0 4 2352 shared.bin 0\n")
+            real = rom_actions.sheet_references
+            with mock.patch.object(rom_actions, "sheet_references",
+                                   side_effect=lambda s: None if Path(s).name == "Other.gdi" else real(s)), \
+                    self.assertLogs("openemux.core.rom_actions", "WARNING"):
+                self.assertEqual(self._delete(game), ["Game.gdi"])
+
+    def test_an_unlistable_folder_keeps_every_track(self):
+        with TemporaryDirectory() as tmp:
+            dc = Path(tmp) / "DC"
+            dc.mkdir()
+            (dc / "track01.bin").write_bytes(b"x")
+            game = dc / "Game.gdi"
+            game.write_text("1\n1 0 4 2352 track01.bin 0\n")
+            with mock.patch.object(Path, "iterdir", side_effect=OSError("gone")), \
+                    self.assertLogs("openemux.core.rom_actions", "WARNING"):
+                self.assertEqual(self._delete(game), ["Game.gdi"])
 
     def test_an_m3u_takes_none_of_its_discs(self):
         with TemporaryDirectory() as tmp:

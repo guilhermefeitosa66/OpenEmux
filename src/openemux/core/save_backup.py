@@ -57,13 +57,20 @@ SHARE_COLLISION_POLICIES = COLLISION_POLICIES + (ON_COLLISION_KEEP_BOTH,)
 _ART_SUFFIXES = {f".{ext.lower().lstrip('.')}" for ext in SUPPORTED_COVER_EXTS}
 
 
+# Above any memory card a core writes beside a disc game (a Dreamcast VMU is
+# 128 KiB), below any disc track worth the name.
+_MEMORY_CARD_MAX = 1024 * 1024
+
+
 def is_battery_save(path, console, listed=None):
     """Is this file in a console's ROM folder a core's save rather than content?
 
     Neither a ROM (any extension the console's cores load), nor a disc track
     a sheet beside it names (a Dreamcast ``.gdi``'s ``.bin`` and ``.raw``),
-    nor artwork. A track extension a sheet does not name is a save: Flycast's
-    per-game memory cards are ``Game.A1.bin``. ``listed`` is what the folder's
+    nor artwork. A small file with a track extension a sheet does not name is
+    a save: Flycast's per-game memory cards are ``Game.A1.bin``, 128 KiB. A
+    large one is a track whose sheet is gone (one a delete left behind before
+    issue 1141), never something to put in a saves archive. ``listed`` is what the folder's
     sheets name (:func:`folder_listed_files`), for a caller asking about many
     files of one folder. A directory is never one; neither is a dotfile,
     which is somebody else's bookkeeping.
@@ -81,7 +88,12 @@ def is_battery_save(path, console, listed=None):
     if suffix in set(get_track_extensions(console)):
         if listed is None:
             listed = folder_listed_files(path.parent)
-        return same_file_key(path) not in listed
+        if same_file_key(path) in listed:
+            return False
+        try:
+            return path.stat().st_size <= _MEMORY_CARD_MAX
+        except OSError:
+            return False
     return True
 
 

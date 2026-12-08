@@ -147,14 +147,13 @@ def _relative_files(folder):
     return sorted(files)
 
 
-def _kind_of(relative, path, console, rom_suffixes, listed_by_dir=None):
+def _kind_of(relative, path, console, rom_suffixes, listed_by_dir):
     first = relative.parts[0].casefold() if len(relative.parts) > 1 else None
     if first in library_layout.RESERVED_SUBFOLDERS:
         return first
     suffix = relative.suffix.lower()
     if suffix in rom_suffixes or suffix in ARCHIVE_EXTENSIONS:
         return "games"
-    listed_by_dir = {} if listed_by_dir is None else listed_by_dir
     if path.parent not in listed_by_dir:
         listed_by_dir[path.parent] = folder_listed_files(path.parent)
     if is_battery_save(path, console, listed_by_dir[path.parent]):
