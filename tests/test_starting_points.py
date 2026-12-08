@@ -182,7 +182,11 @@ class StoreTests(_Case):
         point = self.make()
         trashed = []
         self.assertEqual(self.store.forget(self.rom, remove=lambda path: trashed.append(path) or True), 1)
-        self.assertEqual(trashed, [point.folder])
+        # Separators aside: on Windows the folder read back is spelled with other ones.
+        self.assertEqual(
+            [str(path).replace("\\", "/") for path in trashed],
+            [str(point.folder).replace("\\", "/")],
+        )
 
     def test_an_unreadable_console_folder_is_skipped(self):
         self.make()
