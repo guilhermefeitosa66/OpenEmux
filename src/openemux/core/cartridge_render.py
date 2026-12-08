@@ -156,6 +156,7 @@ def frame_asset_for(console, assets_dir=None, color=None) -> Path | None:
     Rendering paths use `cartridge_frame(...)`, which does check.
     """
     directory = Path(assets_dir) if assets_dir is not None else CARTRIDGE_ASSETS_DIR
+    stored = color
     color = _as_custom(color)
     if color and is_custom_color(color):
         # Never made here: this runs on the main thread when a card binds,
@@ -164,7 +165,9 @@ def frame_asset_for(console, assets_dir=None, color=None) -> Path | None:
         custom = custom_frame_for(console, color, assets_dir=directory, generate=False)
         if custom is not None:
             return custom
-        request_custom_frame(console, color, assets_dir=directory)
+        # Asked for under the id the cards store ("clear", not its hex), so
+        # the ready shell is reported under the id they match on.
+        request_custom_frame(console, stored, assets_dir=directory)
     elif color and color != DEFAULT_FRAME_COLOR:
         variant = directory / f"{console}-{color}.svg"
         if variant.is_file():
@@ -427,6 +430,9 @@ def can_wear(console, color_id, assets_dir=None) -> bool:
         if color_opacity(color_id) < 1:
             return supports_see_through(console, assets_dir)
         return supports_custom_color(console, assets_dir)
+    if normalize_color_id(color_id) == CLEAR_COLOR_ID:
+        # Drawn, not shipped: without librsvg it can never be made.
+        return supports_see_through(console, assets_dir)
     return normalize_color_id(color_id) in frame_colors_for(console, assets_dir)
 
 
@@ -525,14 +531,18 @@ def request_custom_frame(console, color_hex, assets_dir=None, spawn=None):
         _REQUESTED.add(key)
 
     def work():
+        resolved = _as_custom(color_hex)
         try:
-            made = custom_frame_for(console, color_hex, assets_dir=assets_dir)
+            made = custom_frame_for(console, resolved, assets_dir=assets_dir)
         finally:
             with _REQUESTED_LOCK:
                 _REQUESTED.discard(key)
         if made is not None:
+            # "clear" is drawn as its see-through hex: cards may store either.
+            colors = dict.fromkeys((normalize_color_id(color_hex), normalize_color_id(resolved)))
             for listener in list(_CUSTOM_FRAME_LISTENERS):
-                listener(console, normalize_color_id(color_hex))
+                for color in colors:
+                    listener(console, color)
 
     (spawn or _spawn_worker)(work)
     return True
@@ -613,6 +623,9 @@ class SeeThroughLayers:
 
 _LAYERS = {}
 _LAYERS_LOCK = threading.Lock()
+#: How many consoles' layers stay loaded. Each keeps its rasters at shell
+#: size (some 9 MB): a bulk "Clear" across the library must not keep them all.
+_LAYERS_KEPT = 2
 
 
 def load_see_through_layers(path) -> SeeThroughLayers | None:
@@ -631,7 +644,10 @@ def load_see_through_layers(path) -> SeeThroughLayers | None:
         except (CartridgeFrameError, GLib.Error) as exc:
             logger.warning("cartridge: unusable see-through layers %s: %s", path, exc)
             layers = None
+        _LAYERS.pop(str(path), None)
         _LAYERS[str(path)] = (key, layers)
+        while len(_LAYERS) > _LAYERS_KEPT:
+            del _LAYERS[next(iter(_LAYERS))]
         return layers
 
 
@@ -927,7 +943,10 @@ class CartridgeFrame:
         drawn offset below the cartridge, so seen through the plastic it
         would darken the whole body.
         """
-        cached = self._shadow_cache.get((out_w, out_h))
+        # Keyed on the scale too: the padding and the see-through cut-out
+        # both depend on it, not only on the pixel size.
+        key = (out_w, out_h, scale)
+        cached = self._shadow_cache.get(key)
         if cached is not None:
             return cached
         (_bbox, mask, frame) = self._rasterized(out_w, out_h)
@@ -958,7 +977,7 @@ class CartridgeFrame:
             cr.set_source_rgb(0, 0, 0)
             cr.mask_surface(outline, pad, pad - SHADOW_OFFSET_Y * scale)
         shadow.flush()
-        self._shadow_cache = {(out_w, out_h): shadow}
+        self._shadow_cache = {key: shadow}
         return shadow
 
     def render(self, cover_path=None, width=200, scale=1) -> cairo.ImageSurface:

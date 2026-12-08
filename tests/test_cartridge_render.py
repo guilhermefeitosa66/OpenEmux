@@ -494,7 +494,18 @@ class TheFrameIsRasterizedOnceTests(unittest.TestCase):
         frame.render(None, width=100)
         frame.render(None, width=150)
         self.assertEqual(list(frame._label_cache), [frame.size_for_width(150)])
-        self.assertEqual(list(frame._shadow_cache), [frame.size_for_width(150)])
+        self.assertEqual(list(frame._shadow_cache), [(*frame.size_for_width(150), 1)])
+
+    def test_the_same_pixel_size_at_another_scale_gets_its_own_shadow(self):
+        # 200 px at scale 2 and 400 px at scale 1 are the same pixel size, but
+        # the shadow's padding is not: reusing one for the other misplaced it.
+        frame = load_frame(FRAME)
+        out_w, out_h = frame.size_for_width(400)
+        frame.render(None, width=200, scale=2)
+        frame.render(None, width=400, scale=1)
+        (shadow,) = frame._shadow_cache.values()
+        self.assertEqual(list(frame._shadow_cache), [(out_w, out_h, 1)])
+        self.assertEqual(shadow.get_width(), out_w + 2 * cartridge_render.shadow_pad(1))
 
 
 @unittest.skipUnless(rsvg_available(), "librsvg typelib (gir1.2-rsvg-2.0) not installed")
@@ -750,14 +761,29 @@ class SeeThroughShellTests(unittest.TestCase):
             calls.append(args[1])
             return real(*args)
 
-        # The second caller finds the size cached once it gets the lock.
+        # The second caller finds the size cached once it gets the lock. The
+        # cache is filled only once the worker is at the lock, not after a
+        # timed wait: on a slow runner the worker could start after the fill
+        # and return at the first check, leaving the in-lock one unrun.
+        real_lock = frame._lock
+        at_the_lock = threading.Event()
+
+        class SignallingLock:
+            def __enter__(self):
+                at_the_lock.set()
+                return real_lock.__enter__()
+
+            def __exit__(self, *exc):
+                return real_lock.__exit__(*exc)
+
         with unittest.mock.patch.object(frame._full, "render_layer", side_effect=render_layer):
-            with frame._lock:
+            with real_lock:
                 cached = {}
                 frame._silhouette_cache = cached
+                frame._lock = SignallingLock()
                 worker = threading.Thread(target=frame._silhouette, args=(100, 60))
                 worker.start()
-                worker.join(0.2)
+                self.assertTrue(at_the_lock.wait(10))
                 cached[(100, 60)] = "made by the other thread"
             worker.join()
         self.assertNotIn("#solid", calls)
@@ -1112,7 +1138,38 @@ class SeeThroughColorTests(unittest.TestCase):
             path = cartridge_render.frame_asset_for("GB", assets, color="clear")
         # Not made yet: asked for, and the console's own shell meanwhile.
         self.assertEqual(path, assets / "GB.svg")
-        self.assertEqual(request.call_args.args[1], "#b9c0c76b")
+        # Asked for under the stored id, the one the cards match on.
+        self.assertEqual(request.call_args.args[1], "clear")
+
+    def test_a_clear_shell_made_in_the_background_is_reported_as_clear(self):
+        # The grid matches the cards on the id they store: reported only as
+        # its hex, a "clear" card kept the default shell until a restart.
+        assets = self._assets()
+        heard = []
+        listener = lambda console, color: heard.append((console, color))  # noqa: E731
+        cartridge_render.add_custom_frame_listener(listener)
+        self.addCleanup(cartridge_render.remove_custom_frame_listener, listener)
+        made = []
+        with unittest.mock.patch.object(
+            cartridge_render, "custom_frame_for", side_effect=lambda c, h, **_k: made.append(h) or assets / "GB.svg"
+        ):
+            self.assertTrue(cartridge_render.request_custom_frame("GB", "clear", assets, spawn=lambda w: w()))
+        self.assertEqual(made, ["#b9c0c76b"])
+        self.assertEqual(heard, [("GB", "clear"), ("GB", "#b9c0c76b")])
+
+    def test_clear_cannot_be_worn_without_librsvg(self):
+        assets = self._assets()
+        with unittest.mock.patch.object(cartridge_render, "rsvg_available", return_value=False):
+            self.assertFalse(cartridge_render.can_wear("GB", "clear", assets))
+
+    def test_only_the_latest_consoles_layers_stay_loaded(self):
+        other = self.dir / "other.svg"
+        other.write_text(LAYERS_SVG)
+        with unittest.mock.patch.object(cartridge_render, "_LAYERS", {}), \
+                unittest.mock.patch.object(cartridge_render, "_LAYERS_KEPT", 1):
+            cartridge_render.load_see_through_layers(self.layers_path)
+            cartridge_render.load_see_through_layers(other)
+            self.assertEqual(list(cartridge_render._LAYERS), [str(other)])
 
     def test_a_see_through_shell_carries_its_outline_and_is_remade_for_new_layers(self):
         assets = self._assets()

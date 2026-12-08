@@ -23,6 +23,7 @@ from openemux.core.game_metadata import (
     route_hack_version,
 )
 from openemux.core.metadata_sources import (
+    SOURCE_LIBRETRO,
     SOURCE_SCREENSCRAPER,
     UNAVAILABLE_NO_ACCOUNT,
     UNAVAILABLE_NO_DATA,
@@ -200,9 +201,10 @@ def _count(summary, record, changed):
         summary["found"] += 1
     if changed:
         summary["filled"] += 1
-        if found and SOURCE_SCREENSCRAPER not in found:
-            # Filled with no help from ScreenScraper: off, out of quota,
-            # unreachable or not knowing the game.
+        if found and set(found) <= {SOURCE_LIBRETRO}:
+            # Filled by the offline database alone: ScreenScraper off, out of
+            # quota, unreachable or not knowing the game, and no other online
+            # source (RetroAchievements, issue 1217) giving anything either.
             summary["offline"] += 1
 
 
@@ -267,7 +269,7 @@ def run_lookup(roms, store, settings, should_cancel=None, progress=None, opener=
     quota latch closes and no other source is on; with the offline database
     on it goes on without ScreenScraper. The summary: ``done``, ``total``,
     ``found``, ``filled`` (games with at least one field written),
-    ``offline`` (games filled without ScreenScraper's help), ``cancelled``
+    ``offline`` (games filled by the offline database alone), ``cancelled``
     and ``problem`` (a ``screenscraper.PROBLEM_*`` or None).
     """
     runs = new_runs(settings)
