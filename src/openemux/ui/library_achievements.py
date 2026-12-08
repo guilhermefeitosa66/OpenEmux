@@ -7,15 +7,24 @@ details dialog, and following renames and deletions.
 
 Nothing here touches the network while a card draws: cards read the cache;
 the refresh runs on a worker thread and the window redraws when it is done.
+
+Issue 1172: :meth:`LibraryAchievements.status` says why a game has no
+achievements (an unsupported console, not checked yet, a version
+RetroAchievements does not support, or a file it does not know at all), and
+the details fetch the supported versions and the median times per game.
 """
 
 import logging
 import threading
+import time
+import weakref
+from collections import namedtuple
+from pathlib import Path
 
 from gi.repository import GLib
 
-from openemux.core import achievements_sync
-from openemux.core.achievements_cache import AchievementsCache
+from openemux.core import achievements_match, achievements_sync, cheevos_hash
+from openemux.core.achievements_cache import KNOWN, PENDING, UNKNOWN, AchievementsCache
 from openemux.core.library_view import SORT_ACHIEVEMENTS, parse_metadata_sort
 from openemux.core.retroachievements_web import fetch_badge
 
@@ -23,6 +32,25 @@ logger = logging.getLogger(__name__)
 
 #: The banner task kind of a refresh.
 TASK_KIND = "achievements"
+
+#: Why a game shows achievements or not (issue 1172). ``games`` lists the
+#: ``(game_id, title)`` it may be (one when matched or picked, several for
+#: the user to choose from); ``picked`` is True when the user chose it.
+Status = namedtuple("Status", "kind game_id games md5 console_id picked")
+
+#: RetroAchievements does not support the game's console.
+UNSUPPORTED = "unsupported"
+#: Not hashed yet, or the console's list still loading (the cache's word).
+CHECKING = PENDING
+#: A game RetroAchievements knows (the cache's word).
+RECOGNIZED = KNOWN
+#: An unknown file that looks like a game with achievements.
+MISMATCH = "mismatch"
+#: An unknown file that looks like nothing RetroAchievements has.
+UNRECOGNIZED = "unrecognized"
+#: Still not known after a library refresh went over it: the game list could
+#: not be fetched, or the file could not be read.
+CHECK_FAILED = "check_failed"
 
 
 class LibraryAchievements:
@@ -45,6 +73,15 @@ class LibraryAchievements:
         self._account = threading.Event()
         #: Read from the account once and on every change, not per card.
         self._enabled = achievements_sync.library_enabled(self.store)
+        #: Told when a library refresh ends (issue 1172): a details section
+        #: waiting on "Checking..." redraws. Weak, so a closed one goes away.
+        self._listeners = []
+        #: The paths a finished library refresh went over: one of them still
+        #: not checked is :data:`CHECK_FAILED`, not "Checking..." forever.
+        self._covered = set()
+        self._refreshing = None
+        #: ``(kind, game_id)`` fetches in flight, each with its callers.
+        self._public = {}
 
     @property
     def t(self):
@@ -91,6 +128,121 @@ class LibraryAchievements:
             return None, None
         return game_id, self.cache.details(game_id)
 
+    # ----- why a game has no achievements (issue 1172) ---------------------
+    def status(self, rom):
+        """The :data:`Status` of a ROM, or None while achievements are off."""
+        if not self._enabled:
+            return None
+        path = str(rom.get("path", ""))
+        system = str(rom.get("console") or "").upper()
+        if cheevos_hash.RA_CONSOLE_IDS.get(system) is None or not cheevos_hash.is_supported(system):
+            return Status(UNSUPPORTED, None, [], "", None, False)
+        found = self.cache.lookup(path)
+        if found.state == PENDING and path in self._covered and not self.running:
+            return Status(CHECK_FAILED, None, [], found.md5, found.console_id, False)
+        if found.state != UNKNOWN:
+            return Status(found.state, found.game_id, [], found.md5, found.console_id, False)
+        titles = self.cache.titles(found.console_id)
+        link = self.cache.link_for(path)
+        if link == 0:
+            return Status(UNRECOGNIZED, None, [], found.md5, found.console_id, True)
+        if link in titles:
+            return Status(MISMATCH, link, [(link, titles[link])], found.md5, found.console_id, True)
+        # No link, or one to a game no longer listed: the title decides.
+        names = [rom.get("name") or "", Path(path).stem]
+        ids = achievements_match.candidates(names, titles)
+        games = [(game_id, titles[game_id]) for game_id in ids]
+        if len(ids) == 1:
+            return Status(MISMATCH, ids[0], games, found.md5, found.console_id, False)
+        if ids:
+            return Status(MISMATCH, None, games, found.md5, found.console_id, False)
+        return Status(UNRECOGNIZED, None, [], found.md5, found.console_id, False)
+
+    def search_games(self, status, query):
+        """"Find the game...": ``[(game_id, title)]`` of the console's list."""
+        if status is None or status.console_id is None:
+            return []
+        return achievements_match.search(self.cache.titles(status.console_id), query)
+
+    def link_game(self, path, game_id):
+        """The user says the file is ``game_id``; 0 says it is no game."""
+        self.cache.set_link(path, game_id)
+        # The file is written off the main thread (issue 1050).
+        self._start_thread(self.cache.save_if_dirty)
+
+    def versions_for(self, game_id):
+        """``(versions, fetched_at)`` cached for a game, or None."""
+        return self.cache.versions(game_id)
+
+    def times_for(self, game_id):
+        """``(times, fetched_at)`` cached for a game, or None."""
+        return self.cache.times(game_id)
+
+    def time_to_beat(self, path):
+        """The cached median time to beat a ROM's game, in seconds, or None."""
+        if not self._enabled:
+            return None
+        game_id = self.cache.game_id_for(path)
+        entry = self.cache.times(game_id) if game_id is not None else None
+        if entry is None:
+            return None
+        return entry[0].get(beat_key())
+
+    def refresh_public(self, kind, game_id, on_done, force=False, clock=time.time):
+        """Fetch a game's ``"versions"`` or ``"times"`` in the background.
+
+        ``on_done(ok)`` runs on the main thread. Returns False, and fetches
+        nothing, when the cached copy is recent (and not ``force``d) or the
+        library does not show achievements. Asked again while the same fetch
+        runs, it fetches nothing more and tells this caller too.
+        """
+        if not self._enabled or game_id is None:
+            return False
+        read, fetch = {
+            "versions": (self.cache.versions, achievements_sync.refresh_versions),
+            "times": (self.cache.times, achievements_sync.refresh_times),
+        }[kind]
+        if not force and achievements_sync.is_fresh(read(game_id), clock()):
+            return False
+        key = (kind, game_id)
+        if key in self._public:
+            self._public[key].append(on_done)
+            return True
+        callers = self._public[key] = [on_done]
+        client = self._client()
+        account = self._account
+
+        def worker():
+            try:
+                ok, _error = fetch(self.cache, client, game_id, cancel=account)
+                self.cache.save_if_dirty()
+            except Exception:  # noqa: BLE001 - the caller must hear back
+                logger.exception("%s of game %s failed", kind, game_id)
+                ok = False
+            GLib.idle_add(_once, self._public_done, key, callers, ok)
+
+        self._start_thread(worker)
+        return True
+
+    def _public_done(self, key, callers, ok):
+        if self._public.get(key) is callers:
+            del self._public[key]
+        for on_done in callers:
+            on_done(ok)
+
+    def add_listener(self, callback):
+        """``callback()`` after each library refresh, while its owner lives."""
+        self._listeners.append(weakref.WeakMethod(callback))
+
+    def _tell_listeners(self):
+        alive = []
+        for ref in self._listeners:
+            callback = ref()
+            if callback is not None:
+                alive.append(ref)
+                callback()
+        self._listeners = alive
+
     # ----- the account ----------------------------------------------------
     def account_changed(self):
         """Signed in or out, or the key changed: the library follows."""
@@ -103,6 +255,7 @@ class LibraryAchievements:
             self._cancel.set()
             self._cancel = None
             self._again = None
+        self._covered = set()
         if not self.store.is_signed_in():
             self.cache.clear_progress()
         self._enabled = enabled
@@ -134,6 +287,7 @@ class LibraryAchievements:
         roms = self.win._library_roms()
         cancel = threading.Event()
         self._cancel = cancel
+        self._refreshing = (cancel, {str(rom.get("path") or "") for rom in roms})
         tasks = self.win.tasks
         label = self.t("achievements.task.label")
         task_id = tasks.begin(TASK_KIND, label, len(roms), on_cancel=cancel.set)
@@ -164,9 +318,15 @@ class LibraryAchievements:
         self.win.tasks.finish(task_id)
         if self._cancel is cancel:
             self._cancel = None
+        if self._refreshing is not None and self._refreshing[0] is cancel:
+            paths = self._refreshing[1]
+            self._refreshing = None
+            if outcome != achievements_sync.CANCELLED:
+                self._covered |= paths
         logger.info("achievements refresh end: %s", outcome)
         self._redraw()
         self._refilter()
+        self._tell_listeners()
         if outcome == achievements_sync.FAILED and force:
             self.win._toast(self.t("achievements.toast.failed"), timeout=5)
         again, self._again = self._again, None
@@ -249,6 +409,30 @@ class LibraryAchievements:
 
     def forget(self, rom_path):
         self.cache.forget(rom_path)
+
+
+def beat_key():
+    """Which median is "time to beat": RA's softcore one, unless
+    :data:`HARDCORE_TIME_TO_BEAT` asks for the hardcore one."""
+    return "beat_hardcore" if HARDCORE_TIME_TO_BEAT else "beat"
+
+
+#: Whether "time to beat" is RetroAchievements' hardcore median (issue 1172).
+#: Off, it is the softcore one, and the hardcore one goes in the tooltip.
+HARDCORE_TIME_TO_BEAT = False
+
+
+#: The words of a median time, one key per unit (literal, so the i18n check sees them).
+TIME_KEYS = {"hours": "achievements.time.hours", "minutes": "achievements.time.minutes"}
+
+
+def duration_text(t, seconds):
+    """``"5 h"`` or ``"45 min"`` for a median time; "" for none (issue 1172)."""
+    parts = achievements_match.time_parts(seconds)
+    if parts is None:
+        return ""
+    unit, value = parts
+    return t(TIME_KEYS[unit], **{unit: value})
 
 
 def _once(callback, *args):

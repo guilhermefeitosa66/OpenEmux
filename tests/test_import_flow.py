@@ -381,6 +381,15 @@ class WhenTheImportFinishesTests(_ImportCase):
         self.finish(_summary(imported=["/roms/ARCADE/mslug.zip"], kept=["/tmp/sf2.zip"]))
         self.assertTrue(any(self.said("import.kept", count=1) in text for text in self.toasts))
 
+    def test_files_that_failed_beside_imported_ones_are_said_too(self):
+        self.finish(_summary(imported=["/tmp/mslug.zip"], errors=["/tmp/bad.zip"]))
+        self.assertIn(self.said("import.failed", unknown=1), self.toasts[-1])
+
+    def test_files_that_failed_beside_taken_arcade_names_are_said_too(self):
+        self.finish(_summary(kept=["/tmp/sf2.zip"], errors=["/tmp/bad.zip"]))
+        self.assertIn(self.said("import.kept", count=1), self.toasts[-1])
+        self.assertIn(self.said("import.failed", unknown=1), self.toasts[-1])
+
     def test_an_import_of_only_taken_arcade_names_says_just_that(self):
         self.finish(_summary(kept=["/tmp/sf2.zip"]))
         self.assertEqual(self.toasts, [self.said("import.kept", count=1)])

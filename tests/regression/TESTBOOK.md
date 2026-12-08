@@ -2197,6 +2197,172 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** The collection appears in the sidebar with its games and is cleanly removed.
 - **Check:** human only (mutates the sidebar; kept out of automation on purpose).
 
+### RT-1960 — "New smart playlist…" makes a playlist from rules and opens it
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A library with games on at least two consoles.
+- **Steps:**
+  1. In the sidebar footer, open the arrow beside "New playlist" and choose "New smart playlist…".
+  2. Type a name, set the first rule to "Console" "is any of" one console, and press "Save".
+- **Expected:** The dialog's count says how many games match before saving. After "Save", the
+  playlist appears in the sidebar with the smart-playlist icon (a folder with a magnifier), the
+  window moves to it, a toast says "Smart playlist “<name>” created", and the page lists exactly
+  that console's games. "Save" stays off until there is a name and every rule is complete.
+- **Check:** `tests/test_smart_playlists_ui.py` (`TheControllerTests`, `TheEditorTests`,
+  `TheSidebarTests.test_the_new_button_offers_a_smart_playlist`).
+
+### RT-1961 — Each rule field reads what the library stores, and an empty field never matches a comparison
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. Make smart playlists over each field: console, title, genre, series, developer, publisher,
+     region, languages, players, release year, rating, ROM hack, favorite, in playlist, times
+     played, play time, last played, date added, has save state, missing artwork, has achievements,
+     achievements (%), core.
+- **Expected:** Text compares without case or accents; "Players" uses the highest number of
+  "1-4"; "Release year" the first four-digit year; "not in the last" includes games never played.
+  A game whose field is empty is never matched by a comparison ("Players is at least 2" skips a
+  game with no players value) and is matched by "is empty". The achievements fields match nothing
+  while the library does not show achievements.
+- **Check:** `tests/test_smart_collections.py`.
+
+### RT-1962 — Match all / any and the limit
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A smart playlist with two rules that different games meet.
+- **Steps:**
+  1. In "Edit rules…", switch "Match" between "All rules" and "Any rule".
+  2. Turn on "Limit the number of games", set "Games" to 1 and pick each "Chosen by" order.
+- **Expected:** "All rules" lists only games meeting both rules, "Any rule" games meeting either.
+  The limit keeps that many games, picked by the order chosen; the page keeps the library's own
+  sort. "Random (changes daily)" keeps the same games all day. The dialog's count matches what the
+  page then shows.
+- **Check:** `tests/test_smart_collections.py` (`MatchingAndLimits`),
+  `tests/test_smart_playlists_ui.py` (`test_editing_shows_the_rules_and_saves_them`).
+
+### RT-1963 — A smart playlist on screen follows the data under it
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A smart playlist with the rule "Favorite" "yes", open in the window.
+- **Steps:**
+  1. Favorite a game from another page, come back; then favorite one from a search on this page.
+  2. Play a game, edit a game's genre, add a game to a playlist named in an "In playlist" rule.
+- **Expected:** The page updates without a restart after a favorite changes, a game ends, metadata
+  is saved (one game or bulk) and a playlist's games change. Several changes at once update it
+  once.
+- **Check:** `tests/test_smart_playlists_ui.py` (`KeepingThePageCurrentTests`).
+
+### RT-1964 — The right-click menu of a smart playlist
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A smart playlist in the sidebar.
+- **Steps:**
+  1. Right-click its sidebar row.
+  2. Choose "Edit rules…", change a rule and save; then "Convert to regular playlist".
+- **Expected:** The menu has "Edit rules…", "Rename playlist…", "Convert to regular playlist",
+  the layout submenu and "Delete playlist"; a hand-made playlist's menu has no "Edit rules…" and no
+  "Convert". "Convert" asks first ("This cannot be undone"); on "Convert" the playlist keeps the
+  games that matched, loses its rules and its icon becomes a regular playlist's, and a toast says
+  how many games it kept.
+- **Check:** `tests/test_smart_playlists_ui.py` (`TheSidebarTests`,
+  `test_convert_asks_first_and_keeps_todays_games`), `tests/test_collections.py`
+  (`SmartPlaylistTests`).
+
+### RT-1965 — Games are never added to or removed from a smart playlist by hand
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A smart playlist and a hand-made one.
+- **Steps:**
+  1. Right-click a game and open "Add to playlist"; open its Game details' playlists group.
+  2. In Big Picture, open a game's details and its "Playlists" row.
+  3. Open the smart playlist and right-click one of its games.
+- **Expected:** Only hand-made playlists are listed in every one of them. On the smart playlist's
+  page there is no "Remove from playlist".
+- **Check:** `tests/test_smart_playlists_ui.py` (`ThePagesTests`), `tests/test_bigpicture_details.py`
+  (`test_a_smart_playlist_is_not_offered`).
+
+### RT-1966 — An empty smart playlist says why, and offers its rules
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A smart playlist no game matches (for example "Favorite" "yes" with no
+  favorites).
+- **Steps:**
+  1. Open it.
+- **Expected:** The sidebar row stays. The page says "No games match these rules" with an
+  "Edit rules" button that opens the rule editor.
+- **Check:** `tests/test_smart_playlists_ui.py` (`test_an_empty_smart_page_offers_its_rules`).
+
+### RT-1967 — Ready-made starting points
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Some games with a genre set; RetroAchievements signed out.
+- **Steps:**
+  1. Open "New smart playlist…" and walk the "Start from" list.
+  2. Pick "Genre…" and choose a genre.
+- **Expected:** "Never played", "Recently added", "Two or more players", "Highly rated",
+  "Forgotten favorites", "Most played", "ROM hacks" and "Genre…" each fill in their rules and the
+  name (a name typed by hand is kept). "Has achievements" is offered only while achievements show.
+  "Genre…" lists the library's genres with how many games each has, and names the playlist after
+  the genre. None of them appears in the sidebar until saved.
+- **Check:** `tests/test_smart_playlists_ui.py` (`TheEditorTests`), `tests/test_smart_collections.py`
+  (`Templates`).
+
+### RT-1968 — Big Picture shows smart playlists on the Shelf
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A smart playlist that matches some games.
+- **Steps:**
+  1. Open Big Picture and look at the Shelf; press A on the smart playlist's card.
+- **Expected:** The card sits with the playlists, with the smart-playlist icon and the number of
+  games that match; A opens those games, whose console chip shows the same icon.
+- **Check:** `tests/test_smart_playlists_ui.py` (`BigPictureTests`).
+
+### RT-1969 — AI agents can make and change smart collections
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "AI agents" on in Settings.
+- **Steps:**
+  1. Over MCP, call `create_smart_collection`, `list_collections`, `list_games` with the scope
+     `collection:<id>`, `set_smart_collection_rules`, then `add_to_collection` on it.
+- **Expected:** The collection is created and listed with `kind: smart` and its rules; its games
+  are the ones that match; new rules replace the old; `add_to_collection` and
+  `remove_from_collection` refuse it and say to change its rules. A rule with an operator its field
+  does not take is refused with the operators it does take. `docs/MCP.md` lists both tools.
+- **Check:** `tests/test_agent_actions.py` (`SmartCollectionTests`), `tests/test_mcp_catalog.py`.
+
+### RT-1970 — A broken rules file costs only that playlist's rules
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A smart playlist.
+- **Steps:**
+  1. Write garbage into its `~/.openemux/playlists/collections/<slug>.rules.yaml` and open it.
+  2. Separately, rewrite `collections.yaml` without its `kind: smart` line (what an older version
+     does) and restart.
+- **Expected:** (1) The file is set aside as `<slug>.rules.yaml.broken-<time>`, the playlist stays
+  a smart playlist with no rules (empty), and nothing else is lost. (2) The playlist is still smart,
+  with its rules.
+- **Check:** `tests/test_collections.py` (`SmartPlaylistTests`).
+
+### RT-1971 — Rules over a large library are quick
+- **Area:** Smart playlists
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. Evaluate five rules and a limit over 5,000 games.
+- **Expected:** Well under a second (the target is under 100 ms on a desktop).
+- **Check:** `tests/test_smart_collections.py` (`LargeLibraries`).
+
+### RT-1972 — The rule engine answers headlessly
+- **Area:** Smart playlists
+- **Mode:** AUTO-PROBE
+- **Preconditions:** None.
+- **Steps:**
+  1. Run the Check command.
+- **Expected:** Of two games, the favorite one is in "Favorite yes", the other in "Console is any
+  of FC", and an unknown rule matches nothing.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "from openemux.core import smart_collections as s; f=s.SmartFacts(favorites=['/a']); r=[{'path':'/a','name':'A','console':'SFC'},{'path':'/b','name':'B','console':'FC'}]; e=lambda d: [x['name'] for x in s.evaluate(r, d, f)]; assert e({'rules':[{'field':'favorite','op':'yes'}]})==['A']; assert e({'rules':[{'field':'console','op':'any_of','value':['FC']}]})==['B']; assert e({'rules':[{'field':'status','op':'is','value':'x'}]})==[]; print('RT-1972 OK')"`
+
 ## Covers & artwork
 
 ### RT-050 — Local covers render in the grid
@@ -4716,7 +4882,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** none.
 - **Steps:**
   1. Look at the console list in the sidebar, and at "Settings" → "Cores".
-- **Expected:** "DC - Sega Dreamcast" is listed with a Dreamcast icon (the console seen from
+- **Expected:** "DC — Sega Dreamcast" is listed with a Dreamcast icon (the console seen from
   above: an off-white body, a round lid with an orange swirl, four dark ports along the front), its
   games go in the ROM folder `DC/`, and its core is Flycast, which the first boot downloads with the
   other playable cores. Its games are `.chd`, `.gdi`, `.cdi`, `.cue` and `.m3u`. OpenEmu has no
@@ -4745,12 +4911,20 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   1. Rescan the library and look at the Dreamcast.
   2. "Settings" → "System" → "Export saves", then open the archive.
   3. Rename the game from its right-click menu, then launch it.
+  4. Put a multi-disc game in `DC/` as `Game.m3u` listing two discs, and rescan.
+  5. Share the `.gdi` game with a second OpenEmux ("Share nearby"), then delete it from its
+     right-click menu.
 - **Expected:** The library shows one entry, the `.gdi`; no track is listed. The archive holds no
-  track file. After the rename the tracks keep their names, so the renamed sheet still finds them
-  and the game starts (issue 1141).
+  track file, but a per-game memory card no sheet names (`Game.A1.bin`) is in it as a save. After
+  the rename the tracks keep their names, so the renamed sheet still finds them and the game
+  starts, and `Game.A1.bin` is renamed with the game. The multi-disc game is one entry, the
+  `.m3u`. The receiver gets the sheet and every track, and its game starts. The delete sends the
+  tracks to the trash with the sheet (a track another sheet also lists stays) (issue 1141).
 - **Check:** suite files `tests/test_save_backup.py` (`DreamcastTests`), `tests/test_rom_actions.py`
-  (`test_a_disc_sheets_tracks_stay_put`), `tests/test_systems.py` (`DreamcastTests`). The launch
-  after the rename is for the human.
+  (`test_a_disc_sheets_tracks_stay_put`, `DeletingADiscGameTests`), `tests/test_scanner.py`
+  (`test_an_m3u_is_one_game_and_hides_its_discs`), `tests/test_share_manifest.py`
+  (`test_a_gdi_travels_with_its_tracks`), `tests/test_systems.py` (`DreamcastTests`). The launches
+  are for the human.
 
 ### RT-1606 — A Dreamcast game starts without a BIOS, and uses an imported one
 - **Area:** Dreamcast
@@ -4758,7 +4932,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** a Dreamcast game the user owns; no file in the Dreamcast BIOS folder.
 - **Steps:**
   1. Launch the game.
-  2. "Settings" → "BIOS": import the user's own `dc_boot.bin` for "DC - Sega Dreamcast".
+  2. "Settings" → "BIOS": import the user's own `dc_boot.bin` for "DC — Sega Dreamcast".
   3. Launch the game again.
 - **Expected:** Step 1 boots straight into the game with Flycast's built-in BIOS, with no BIOS
   dialog. The BIOS page lists `dc_boot.bin` as optional; after step 2 it reads present, the file is
@@ -4774,7 +4948,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none.
 - **Steps:**
-  1. "Settings" → "Input", "Console" on "DC - Sega Dreamcast", "Device" on "Keyboard".
+  1. "Settings" → "Input", "Console" on "DC — Sega Dreamcast", "Device" on "Keyboard".
 - **Expected:** "Game Controls" lists the D-pad, A, B, X, Y, L2 and R2 (the two analog triggers),
   Start and Select (kept for the hotkeys), and the four "Analog stick" directions; no L1, R1 or
   right stick. There is no drawing of the controller: the Android app, where the drawings come
@@ -5630,6 +5804,124 @@ up its own setup in a temporary folder; none reads the real home.
   one file.
 - **Restore:** `cp $SCRATCH/play_history.bak ~/.openemux/play_history.json && rm -f
   ~/.openemux/play_history.json.broken-*` with the app closed.
+
+### RT-1920 — A session that changed the save leaves a copy in "Save history"
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** A cartridge game that writes an in-game save (`.srm` beside the ROM), and
+  "Preferences" → "System" → "Keep a history of in-game saves" on (the default).
+- **Steps:**
+  1. Play the game, save in the game, and quit RetroArch.
+  2. Open the game's details. Look at the "In-game save" group on "Summary".
+  3. Click "Save history".
+  4. Play again without saving, quit, and reopen "Save history".
+- **Expected:** Step 2 shows "Last copy:" with the time of the session's end. Step 3 lists a copy
+  "After playing <time>" with its size, and an older "Before playing" copy when the save existed
+  before the launch. Step 4 adds no copy (issue 1168).
+- **Check:** suite files `tests/test_save_history.py`, `tests/test_game_session.py`
+  (`SaveHistoryTests`); the human confirms the rows and the session length.
+
+### RT-1921 — Restore asks first, keeps the current save, and can be undone
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with at least two copies in "Save history", nothing running.
+- **Steps:**
+  1. In the game's details, open "Save history" and click "Restore" on the older copy.
+  2. Read the question, click "Cancel". Then click "Restore" again and confirm.
+  3. Click "Undo" on the toast.
+- **Expected:** Cancel changes nothing. Confirming puts the older save back, adds a "Before a
+  restore" copy of the save it replaced, and shows "Save from <date> restored" with "Undo". Undo
+  puts the replaced save back.
+- **Check:** suite file `tests/test_save_history_ui.py` (`RestoringTests`).
+
+### RT-1922 — Nothing is restored while a game is running
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** A game with a copy in "Save history".
+- **Steps:**
+  1. Start any game, then open this game's details and "Save history".
+  2. In Big Picture, open the game's page and press A on "Save history".
+- **Expected:** The page says "Close the game to restore a save" and every "Restore" button is
+  greyed out. Big Picture shows the same sentence as a toast and opens no list. An AI agent's
+  `restore_save_version` is refused with "stop_game first".
+- **Check:** suite files `tests/test_save_history_ui.py`, `tests/test_bigpicture_details.py`
+  (`TheSaveHistoryRow`), `tests/test_agent_actions.py` (`SaveHistoryToolTests`); the human
+  confirms with a real game running.
+
+### RT-1923 — Big Picture lists the copies and restores one with a gamepad
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** Big Picture open, a gamepad, a game with copies in its save history.
+- **Steps:**
+  1. Open the game's page. Move to the "Save history" row: its value is the newest copy's date.
+  2. Press A. Pick a copy with A.
+  3. On the question, press A on "Restore".
+- **Expected:** Step 2 lists every copy (date, reason and size; a shared memory card says so).
+  The question names the copy's date, with "Cancel" focused. Step 3 restores it and toasts "Save
+  from <date> restored".
+- **Check:** suite file `tests/test_bigpicture_details.py` (`TheSaveHistoryRow`); the human
+  confirms with the pad.
+
+### RT-1924 — The history keeps the last 10 copies of a game
+- **Area:** Data safety
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Change one game's save twelve times, keeping a copy after each.
+- **Expected:** Ten copies remain, the newest ten.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "import pathlib, tempfile; from openemux.core import save_history as h; d = pathlib.Path(tempfile.mkdtemp(dir='$SCRATCH')); rom = d / 'G.sfc'; rom.write_bytes(b'r'); s = h.game_save_set(rom, 'SFC'); hist = h.SaveHistory(d / 'h'); [((d / 'G.srm').write_bytes(bytes([i])), hist.snapshot(s, 'after_session')) for i in range(12)]; assert len(hist.copies(s)) == h.DEFAULT_KEEP == 10; print('RT-1924 OK')"`
+
+### RT-1925 — A renamed game keeps its save history
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with copies in its save history.
+- **Steps:**
+  1. Rename the game from its details.
+  2. Open "Save history" again.
+- **Expected:** The same copies are listed, and a restore writes the save under the new name.
+- **Check:** suite files `tests/test_save_history.py` (`MoveTests`), `tests/test_save_history_ui.py`
+  (`TheWindowTests`).
+
+### RT-1926 — "Import saves" keeps each save it replaces in the history first
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A save backup file, and a game whose current save differs from the backup's.
+- **Steps:**
+  1. "Settings" → "System" → "Import saves", and pick the file.
+  2. Open the game's "Save history".
+- **Expected:** A "Before an import" copy holds the save the import replaced.
+- **Check:** suite files `tests/test_save_backup.py`, `tests/test_save_history.py`
+  (`BeforeOverwriteHookTests`), `tests/test_preferences.py`.
+
+### RT-1927 — Turning save history off stops new copies and keeps the old ones
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with copies in its save history.
+- **Steps:**
+  1. "Settings" → "System": turn off "Keep a history of in-game saves".
+  2. Play the game and change its save.
+  3. Open "Save history".
+- **Expected:** No new copy. The old copies are still listed and can be restored. A game with no
+  copy says "Save history is off in Settings → System".
+- **Check:** suite files `tests/test_game_session.py` (`SaveHistoryTests`),
+  `tests/test_save_history_ui.py` (`TheSummaryRowTests`), `tests/test_config_save_history.py`.
+- **Restore:** Turn the switch back on.
+
+### RT-1928 — A GameCube memory card has a history of its own, with a warning on restore
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** Two GameCube games that save to the memory card (Dolphin keeps it under
+  `User/GC` in the GameCube folder).
+- **Steps:**
+  1. Play one game, save in it, quit.
+  2. Open the other game's "Save history".
+  3. Click "Restore" on a "Memory card shared by every GameCube game" copy.
+- **Expected:** Step 2 lists the memory card copies under "Memory card shared by every GameCube
+  game", separately from that game's own saves. Step 3's question says the card is replaced for
+  every GameCube game.
+- **Check:** suite file `tests/test_save_history.py`; the human confirms the folder Dolphin
+  really writes.
+
 
 ## Disk housekeeping
 
@@ -22613,8 +22905,9 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   same summary and bar, then one row per achievement with its badge, title, description,
   "N points" ("· Hardcore" when unlocked in hardcore) and the unlock date or "Locked"; locked
   badges are dimmed. 4: the spinner turns there too and the list redraws; back returns to the
-  details, on the "Summary" tab. A game without a set says "RetroAchievements has no achievements for this game." and
-  has no "See All".
+  details, on the "Summary" tab. A recognized game whose set is empty says "RetroAchievements has
+  no achievements for this game." and has no "See All"; a game RetroAchievements does not
+  recognize says why instead (RT-1640 to RT-1646, issue 1172).
 - **Check:** `tests/test_achievements_ui.py` (`DetailsTests`), `tests/test_achievements_badges.py`.
 
 ### RT-1317 — Offline, the library keeps the last answer
@@ -22671,7 +22964,8 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   2. Turn on the "With achievements" chip.
   3. Settings ▸ "Accounts" ▸ RetroAchievements.
 - **Expected:** 1: the covers carry the trophy pill; the game's line under its title ends with
-  "N/M achievements". 2: only games with achievements remain. 3: "Progress in the library" says
+  "N/M achievements", then "~5 h to beat" when the desktop's Game details already fetched that
+  game's time to beat (RT-1648). 2: only games with achievements remain. 3: "Progress in the library" says
   "On" (or, without a key, "Add a Web API key in Settings → Accounts on the desktop").
 - **Check:** `tests/test_bigpicture_games.py` (`test_the_achievements_chip`), `tests/test_bigpicture_details.py` (`test_the_achievements_line`), `tests/test_bigpicture_settings.py` (`test_the_library_progress_row`).
 
@@ -22682,8 +22976,139 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Steps:**
   1. Preferences ▸ System ▸ RetroAchievements ▸ "Sign Out".
 - **Expected:** Pills, menus, column and section disappear; `~/.openemux/achievements.json` keeps no
-  progress (only the consoles' game lists) and `cheevos.config` no key.
+  progress (only the consoles' game lists, the games' supported versions and median times, and the
+  games picked with "Find the Game…"; issue 1172) and `cheevos.config` no key.
 - **Check:** `tests/test_achievements_ui.py` (`test_signing_in_refreshes_and_signing_out_forgets`), `tests/test_achievements_cache.py` (`test_clear_progress_keeps_the_index`).
+
+### RT-1640 — A console RetroAchievements does not support says so
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a game on a console RetroAchievements has no hashing for (e.g. a
+  GameCube disc).
+- **Steps:**
+  1. Open the game's details.
+- **Expected:** The "Achievements" section says "RetroAchievements doesn't support this console.",
+  with no refresh button. It never says "RetroAchievements has no achievements for this game."
+- **Check:** `tests/test_achievements_ui.py` (`test_a_console_retroachievements_does_not_support`,
+  `DumpCheckTests.test_status_follows_the_cases`).
+
+### RT-1641 — A game not checked yet says "Checking", then the answer
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a ROM added since the last achievements refresh.
+- **Steps:**
+  1. Open the new game's details at once.
+  2. Wait for the background refresh to end.
+- **Expected:** 1: the section says "Checking with RetroAchievements…". 2: without reopening, it
+  shows the game's achievements, or why it has none (RT-1642 to RT-1645). Only one library
+  refresh is started for it. When that refresh could not check it (offline, or the file cannot be
+  read), the section says "This game couldn't be checked with RetroAchievements. Refresh to try
+  again." with a refresh button instead of "Checking…" for good; reopening the details does not
+  start another library refresh, and the refresh button does.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_checking_asks_the_library_once_and_redraws`,
+  `DumpCheckTests.test_a_game_that_could_not_be_checked`).
+
+### RT-1642 — A version RetroAchievements does not support lists the versions it does
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a dump of a game with achievements whose hash RetroAchievements does
+  not know, named like the game (e.g. "Sonic the Hedgehog (Japan) (Rev 1).md").
+- **Steps:**
+  1. Open its details.
+  2. Click "Patch" on a version that has one.
+  3. Press the section's refresh button.
+- **Expected:** 1: the section says "This version of Sonic the Hedgehog has no achievements.
+  RetroAchievements supports these versions:", then one row per version with RetroAchievements'
+  file name, the one closest to the file first (same region, then most tags in common). A version
+  that needs a patch says "Needs RetroAchievements' patch" and has a "Patch" button. Under the
+  list, "Your file: <hash>" (selectable), then "Find the Game…" and "Not This Game". 2: the browser
+  opens the patch link; OpenEmux downloads and applies nothing. 3: a spinner turns while the list
+  is asked for again. Reopening the details within 7 days asks the network nothing. When
+  RetroAchievements lists no version at all, the section says "This version of <game> has no
+  achievements, and RetroAchievements lists no other version of it." with no empty list.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_a_version_retroachievements_does_not_support`),
+  `tests/test_achievements_match.py`, `tests/test_retroachievements_web.py` (`GameHashesTests`).
+
+### RT-1643 — Several games by one name: the user picks
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; an unrecognized file whose name matches two RetroAchievements games
+  of its console.
+- **Steps:**
+  1. Open its details.
+  2. Click one of the games listed.
+  3. Close and reopen the details.
+- **Expected:** 1: "This version has no achievements, and RetroAchievements has more than one game
+  by this name. Which one is it?" and one row per game. 2: the versions of that game appear, as in
+  RT-1642. 3: the pick is kept.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_several_games_by_one_name`).
+
+### RT-1644 — "Not This Game" and "Find the Game…"
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1642.
+- **Steps:**
+  1. Click "Not This Game".
+  2. Click "Find the Game…", type part of another game's title, and click it in the list.
+  3. Rename the ROM in the library, then reopen its details.
+- **Expected:** 1: the section says the file is not recognized (RT-1645) and offers only "Find the
+  Game…". 2: a "Find the Game" dialog opens with the file's name typed in its search; the list
+  follows what is typed ("No game with achievements by that name." when nothing matches);
+  picking one closes it and the section lists that game's versions. 3: the pick follows the
+  rename.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_not_this_game_then_find_it`,
+  `DumpCheckTests.test_the_find_dialog`), `tests/test_achievements_cache.py`
+  (`test_links_are_saved_and_follow_the_file`).
+
+### RT-1645 — A file RetroAchievements does not recognize at all
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a ROM on a supported console whose name matches no game with
+  achievements (e.g. a homebrew).
+- **Steps:**
+  1. Open its details.
+- **Expected:** "RetroAchievements doesn't recognize this file. The game may have no achievements,
+  or this version isn't supported.", then "Your file: <hash>" and "Find the Game…". No refresh
+  button.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_status_follows_the_cases`,
+  `DumpCheckTests.test_the_find_dialog`).
+
+### RT-1646 — The supported versions offline, with nothing cached
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** RT-1314; offline; an unrecognized file whose versions were never fetched.
+- **Steps:**
+  1. Open its details.
+  2. Reconnect and press the section's refresh button.
+- **Expected:** 1: the message of RT-1642, then "The supported versions couldn't be loaded." and
+  no list. 2: the versions appear.
+- **Check:** human only; `tests/test_achievements_ui.py` (`DumpCheckTests.test_versions_that_cannot_be_loaded`).
+
+### RT-1647 — A recognized game shows its time to beat
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a recognized game RetroAchievements has median times for.
+- **Steps:**
+  1. Open its details.
+  2. Hover the times line.
+  3. Click "See All (M)".
+- **Expected:** 1: under "N of M unlocked · X of Y points", one line like "Time to beat 5 h ·
+  Complete 19 h · Master 22 h" (hours rounded, "45 min" under an hour); a time RetroAchievements
+  does not have is left out, and the line is hidden when it has none. 2: "Medians of
+  RetroAchievements players." and, when known, "Beaten in hardcore in N h." 3: the same line under
+  the page's count.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_time_to_beat`,
+  `DumpCheckTests.test_no_times_no_row`), `tests/test_retroachievements_web.py` (`GameProgressionTests`).
+
+### RT-1648 — Big Picture shows the cached time to beat
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1647 done for a game.
+- **Steps:**
+  1. Enter Big Picture and open that game.
+- **Expected:** The game's line ends with "~5 h to beat". A game whose details never fetched a time
+  shows none; Big Picture never asks the network for it.
+- **Check:** `tests/test_bigpicture_details.py` (`test_the_time_to_beat_from_the_cache`).
 
 ## AI agents through MCP (issue 1031)
 
@@ -25510,10 +25935,13 @@ in "Settings" › "Cores".
 - **Steps:**
   1. Launch the arcade game.
   2. Press "Open Cores settings".
+  3. Choose "Play together" on the same game.
 - **Expected:** Nothing is downloaded. A dialog "FinalBurn Neo is needed" says that Arcade games
   play with FinalBurn Neo, that its license allows non-commercial use only and that it is chosen in
   "Settings" › "Cores". "Open Cores settings" opens Settings on the "Cores" page; "Cancel" closes it.
-- **Check:** `tests/test_game_session.py`, `tests/test_window_extra_cores.py`.
+  "Play together" shows the same dialog, never a "could not prepare" error.
+- **Check:** `tests/test_game_session.py`, `tests/test_window_extra_cores.py`,
+  `tests/test_netplay_ui.py`.
 
 ### RT-1616 — Importing an arcade set keeps it whole and keeps its name
 - **Area:** Arcade
@@ -25522,20 +25950,26 @@ in "Settings" › "Cores".
 - **Steps:**
   1. Import both files ("Add Games" or drag and drop).
 - **Expected:** Both land in `roms/ARCADE/` as `sf2.zip` and `neogeo.zip`, unextracted and
-  unrenamed, without asking which console. `sf2` shows in the Arcade library; `neogeo` does not (it is
+  unrenamed, without asking which console. `sf2` shows in the Arcade library (under its title, RT-1589); `neogeo` does not (it is
   a BIOS set, listed in the BIOS page instead). Importing a different `sf2.zip` again leaves the
   first one in place and the toast says one arcade set was left out because a file with the same name
-  is already there — never `sf2 (2).zip`.
+  is already there — never `sf2 (2).zip`. A broken zip imported alongside is counted in the same
+  toast as a file that could not be imported, whether or not anything else was imported.
 - **Check:** `tests/test_rom_importer.py` (`ArcadeImportTests`), `tests/test_scanner.py`
   (`ArcadeScanTests`), `tests/test_playlist_manager.py`, `tests/test_import_flow.py`.
 
 ### RT-1617 — A zip holding one console ROM still goes to that console
 - **Area:** Arcade
 - **Mode:** AUTO-SUITE
-- **Preconditions:** `tetris.zip` holding only `Tetris.gb` (`tetris` is also an arcade set name).
+- **Preconditions:** `tetris.zip` holding only `Tetris.gb` (`tetris` is also an arcade set name);
+  `contra.zip` holding `Contra (USA).nes`, `Contra (Japan).nes` and a `readme.txt`; a
+  `Super Mario World (USA).7z`.
 - **Steps:**
-  1. Import it.
-- **Expected:** It is handled as a Game Boy game, as before this change, not as an arcade set.
+  1. Import the three.
+- **Expected:** `tetris.zip` is handled as a Game Boy game and `contra.zip` as a NES game, as
+  before this change, not as arcade sets: a readme or a second regional dump beside the ROM does
+  not make a set. The `.7z`, whose name is no arcade set, is not recognised (as before), and does
+  not land in Arcade.
 - **Check:** `tests/test_rom_importer.py` (`ArcadeImportTests`).
 
 ### RT-1618 — An arcade game cannot be renamed
@@ -25544,10 +25978,11 @@ in "Settings" › "Cores".
 - **Preconditions:** An arcade set in the library.
 - **Steps:**
   1. Right-click it; open its details; open it in Big Picture's details.
-  2. Ask an AI agent over MCP to rename it.
+  2. Select it in the grid and press F2.
+  3. Ask an AI agent over MCP to rename it.
 - **Expected:** No "Rename" entry in the menu, no rename rows in the details, no rename button in
-  Big Picture. The agent gets an error saying an arcade set keeps its name. Other consoles' games
-  still offer "Rename".
+  Big Picture, and F2 opens nothing. The agent gets an error saying an arcade set keeps its name.
+  Other consoles' games still offer "Rename", and F2 still renames them.
 - **Check:** `tests/test_rom_actions.py` (`AnArcadeSetKeepsItsNameTests`), `tests/test_rom_context.py`,
   `tests/test_game_details.py`, `tests/test_bigpicture_details.py`, `tests/test_agent_actions.py`.
 
@@ -25629,3 +26064,46 @@ in "Settings" › "Cores".
 - **Expected:** 1 and 2 open the same screen, which works offline; with an empty library the Import
   tab does not show the row.
 - **Check:** `ListDetailTest`, `StringsCarryOverTest` (openemux-android).
+
+### RT-1589 — An arcade game shows under its title, and a typed title still wins
+- **Area:** Arcade
+- **Mode:** AUTO-UI
+- **Preconditions:** `roms/ARCADE/sf2.zip` and `roms/ARCADE/mygame.zip` (a name no list knows) in the library.
+- **Steps:**
+  1. Open the Arcade library.
+  2. Search "street fighter", then search "sf2".
+  3. Open "Game details" for Street Fighter II, set the Title to "SF2" and save.
+- **Expected:** The card reads "Street Fighter II: The World Warrior (World 910522)" and the game sorts
+  by that title; `mygame` shows as "mygame". Both searches find it. In "Game details" the Title row
+  starts with the set's title and the File row says `sf2`; saving without editing it stores no
+  title. After step 3 the card reads "SF2" and the file is still `sf2.zip`.
+- **Check:** `tests/test_grid_model.py` (`test_an_arcade_set_shows_its_title_and_is_found_by_its_name`),
+  `tests/test_library_view.py` (`test_an_arcade_set_sorts_by_its_title`), `tests/test_game_details.py`
+  (`test_an_arcade_set_shows_its_title_and_keeping_it_stores_none`), `tests/test_game_metadata.py`.
+
+### RT-1590 — "Sync covers" finds arcade covers by title, or the title screen
+- **Area:** Arcade
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `roms/ARCADE/sf2.zip` with no cover; network on.
+- **Steps:**
+  1. Run "Sync covers" for Arcade.
+- **Expected:** The cover is fetched from libretro's "FBNeo - Arcade Games" by the set's title: its
+  box art when there is one, else its title screen. It is saved as `roms/ARCADE/covers/sf2.png`
+  (the set's name, never the title, which can hold a `/`). Only the exact title is asked for: no
+  region variants, no ROM hashing. "Pick another match…" starts with the set's title in its search
+  field.
+- **Check:** `tests/test_cover_sync.py` (`ArcadeCoverTests`), `tests/test_artwork_dialogs.py`
+  (`test_an_arcade_set_is_searched_for_by_its_title`).
+
+### RT-1591 — ScreenScraper asks for an arcade set by its file name
+- **Area:** Arcade
+- **Mode:** MANUAL
+- **Preconditions:** A ScreenScraper account signed in under "Settings" ▸ "Library"; `roms/ARCADE/sf2.zip`.
+- **Steps:**
+  1. Run "Sync covers" with ScreenScraper as a source, or "Look up game info" on the game.
+  2. Read the app log.
+- **Expected:** The `screenscraper lookup` line has `systemeid=75` and `romnom=sf2.zip`, with no
+  `crc=` or `md5=`. The game's cover or info is found.
+- **Check:** `grep "screenscraper lookup: console=ARCADE" "$DEVBOX_HOME/.devbox/app.log"` shows `systemeid=75`
+  and `romnom=sf2.zip`; `tests/test_screenscraper_metadata.py`
+  (`test_an_arcade_set_is_asked_for_by_its_file_name`).

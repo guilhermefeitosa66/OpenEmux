@@ -70,6 +70,8 @@ from before the folder was renamed, written with the console id
 | `set_favorite` | Favorite or unfavorite |  |
 | `list_collections` | List collections | read-only |
 | `create_collection` | Create a collection |  |
+| `create_smart_collection` | Create a smart collection |  |
+| `set_smart_collection_rules` | Change a smart collection's rules |  |
 | `rename_collection` | Rename a collection |  |
 | `delete_collection` | Delete a collection | asks first |
 | `add_to_collection` | Add games to a collection |  |
@@ -80,6 +82,8 @@ from before the folder was renamed, written with the console id
 | `stop_game` | Stop the game |  |
 | `list_save_states` | List save states | read-only |
 | `delete_save_state` | Delete a save state | asks first |
+| `list_save_history` | List save history | read-only |
+| `restore_save_version` | Restore a save version | asks first |
 | `show_scope` | Show a part of the library |  |
 | `show_game_details` | Show a game's details |  |
 | `set_layout` | Change the layout |  |
@@ -114,6 +118,13 @@ from before the folder was renamed, written with the console id
 | `reset_input_profile` | Reset controls |  |
 | `get_settings` | Settings | read-only |
 | `set_settings` | Change settings |  |
+
+A **smart collection** (the app calls it a smart playlist) holds every game
+that matches its rules, such as `{"field": "play_count", "op": "is", "value": 0}`,
+and keeps itself up to date. `list_collections` gives each collection's `kind`
+(`list` or `smart`) and a smart one's rules; `list_games` with the scope
+`collection:<id>` lists the games that match now. Games cannot be added to or
+removed from a smart collection by hand: change its rules instead.
 
 "Asks first" tools cannot be undone from OpenEmux (deleting moves files to the
 trash, where the system allows it). They refuse to run unless the call carries

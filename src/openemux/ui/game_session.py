@@ -18,6 +18,7 @@ import logging
 import threading
 from pathlib import Path
 
+from openemux.core import save_history
 from openemux.core.extra_cores import is_extra_core
 from openemux.core.play_history import format_play_time
 from openemux.core.systems import (
@@ -89,6 +90,12 @@ class GameSession:
         self._stop_requested = False
         #: Set by Stop while a core is still downloading for the launch.
         self._cancel_event = None
+        #: Whether the running game is one side of a netplay session: its
+        #: save history copy says so (issue 1168).
+        self._session_netplay = False
+        #: Set while the after-session copy is being taken on its worker: a
+        #: restore then would be copied as the session's save (issue 1168).
+        self._copying_after = False
 
     # ----- launching ------------------------------------------------------
     def _error_text(self, message):
@@ -218,6 +225,7 @@ class GameSession:
         """
         self._launching = rom
         self._stop_requested = False
+        self._session_netplay = bool(kwargs.get("netplay_launch"))
         splash = self._splash()
         if splash is not None:
             if announce:
@@ -283,6 +291,13 @@ class GameSession:
                         ),
                     )
                 else:
+                    # The save as it is before this session: if the session
+                    # ruins it, this is the copy to go back to (issue 1168).
+                    # Optional: a copy that fails never stops the launch.
+                    try:
+                        self.copy_saves(rom, save_history.REASON_BEFORE_LAUNCH)
+                    except Exception:
+                        logger.exception("save history copy before launch failed")
                     result = runtime.launch(rom["path"], rom["console"], **kwargs)
             except Exception as exc:
                 # The worker is where an exception would go to die quietly;
@@ -537,6 +552,7 @@ class GameSession:
                 # The session's length goes on the game's play time (issue
                 # 910); a launch that died never ran, so it adds nothing.
                 self.win.play_history.record_play_time(rom["path"], result.get("ran_for"))
+                self._copy_saves_after(rom, result.get("ran_for"))
             if netplay is not None and netplay.on_game_ended(result):
                 # A session that ended on the other side: its own message,
                 # over the library, instead of "played for" (issue 1075).
@@ -569,6 +585,66 @@ class GameSession:
                     self._toast_now(self.win.t("toast.played", name=name, time=played), 4)
             if rom.get("path"):
                 self.win.on_game_ended(rom)
+        return True
+
+    # ----- save history (issue 1168) ------------------------------------------
+    def copy_saves(self, rom, reason, session_seconds=None):
+        """Copy the game's saves into its history now, if history is on.
+
+        On the calling thread: the launch worker, the after-session worker,
+        or the app's own exit, where no worker would survive. The copies
+        taken, possibly none (nothing changed, or no save yet).
+        """
+        if not rom.get("path") or not rom.get("console"):
+            return []
+        if not self.win.config_manager.get_save_history_enabled():
+            return []
+        return self.win.save_history.snapshot_rom(
+            rom["path"], rom["console"], reason, session_seconds=session_seconds
+        )
+
+    def _copy_saves_after(self, rom, ran_for):
+        """The copy after a session, on a worker; Game details follows it."""
+        reason = (
+            save_history.REASON_AFTER_NETPLAY if self._session_netplay
+            else save_history.REASON_AFTER_SESSION
+        )
+        self._session_netplay = False
+        self._copying_after = True
+
+        def _work():
+            try:
+                self.copy_saves(rom, reason, session_seconds=ran_for)
+            finally:
+                self._copying_after = False
+                # Restore is offered again, with the copy just taken listed.
+                GLib.idle_add(self.win.on_save_history_changed, rom)
+
+        _run_in_worker(_work)
+
+    def saves_busy(self):
+        """Whether a launch or the after-session copy is reading the saves now."""
+        return self._launching is not None or self._copying_after
+
+    def stop_for_exit(self):
+        """The app is closing: stop the game and keep its after-session copy.
+
+        No poll follows the app's own blocking stop, so the copy the poll
+        would have taken is taken here, on this thread, before the process
+        goes. Returns whether a game was running.
+        """
+        runtime = self.win.runtime_manager
+        if not runtime.is_running():
+            return False
+        rom = runtime.active_rom or {}
+        ran_for = runtime.active_seconds()
+        runtime.stop_active(block=True)
+        if not runtime.is_running():
+            reason = (
+                save_history.REASON_AFTER_NETPLAY if self._session_netplay
+                else save_history.REASON_AFTER_SESSION
+            )
+            self.copy_saves(rom, reason, session_seconds=ran_for)
         return True
 
     def _core_name(self, rom):

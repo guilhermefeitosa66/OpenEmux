@@ -1,5 +1,10 @@
 """The RetroAchievements Web API, for the library's progress (issue 1026).
 
+Issue 1172 adds two public calls for one game at a time: the versions
+RetroAchievements supports (``API_GetGameHashes``), so the details can say
+why a file has no achievements, and the median times to beat, complete and
+master (``API_GetGameProgression``).
+
 RetroAchievements documents its Web API (``/API/API_*.php``) for apps and
 front-ends, and sends emulators to rcheevos: so the library reads the user's
 progress here, while unlocking stays RetroArch's. The Web API authenticates
@@ -100,13 +105,14 @@ class WebApi:
             logger.warning("retroachievements web: %s failed: %s", endpoint, type(exc).__name__)
             raise WebApiError(type(exc).__name__) from None
 
-    # ----- the three calls the library makes --------------------------------
+    # ----- the calls the library makes ----------------------------------------
     def game_list(self, console_id):
-        """``({md5: game_id}, {game_id: achievement count})`` of a console's
-        games with achievements."""
+        """``({md5: game_id}, {game_id: achievement count}, {game_id: title})``
+        of a console's games with achievements."""
         payload = self.call("GetGameList", i=int(console_id), h=1, f=1)
         hashes = {}
         totals = {}
+        titles = {}
         if not isinstance(payload, list):
             raise WebApiError("Unexpected answer")
         for game in payload:
@@ -116,10 +122,71 @@ class WebApi:
             if not game_id:
                 continue
             totals[game_id] = _int(game.get("NumAchievements"))
+            title = game.get("Title")
+            if isinstance(title, str) and title.strip():
+                titles[game_id] = title.strip()
             for value in game.get("Hashes") or ():
                 if isinstance(value, str) and value:
                     hashes[value.lower()] = game_id
-        return hashes, totals
+        return hashes, totals, titles
+
+    def game_hashes(self, game_id):
+        """The versions of a game RetroAchievements supports (issue 1172).
+
+        A list of ``{"md5", "name", "labels", "patch_url"}``: the file name RA
+        gives each version (No-Intro or Redump style), its labels and the
+        link to the patch a version needs, or ``""``. Only an ``https`` link
+        is kept, since the details open it in the browser.
+        """
+        payload = self.call("GetGameHashes", i=int(game_id))
+        if not isinstance(payload, dict):
+            raise WebApiError("Unexpected answer")
+        rows = payload.get("Results")
+        if rows is None:
+            rows = payload.get("results")
+        if not isinstance(rows, list):
+            raise WebApiError("Unexpected answer")
+        versions = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            md5 = row.get("MD5", row.get("md5"))
+            name = row.get("Name", row.get("name"))
+            if not isinstance(md5, str) or not md5:
+                continue
+            labels = row.get("Labels", row.get("labels"))
+            patch = row.get("PatchUrl", row.get("patchUrl"))
+            versions.append(
+                {
+                    "md5": md5.lower(),
+                    "name": name.strip() if isinstance(name, str) else "",
+                    "labels": [str(v) for v in labels if isinstance(v, str)]
+                    if isinstance(labels, list)
+                    else [],
+                    "patch_url": patch if isinstance(patch, str) and patch.startswith("https://") else "",
+                }
+            )
+        return versions
+
+    def game_progression(self, game_id):
+        """A game's median times, in seconds, or None where RA has none
+        (issue 1172): ``{"beat", "beat_hardcore", "complete", "master"}``.
+
+        The docs do not give the unit; RAWeb's endpoint says seconds
+        ("median number of seconds required to beat the game").
+        """
+        payload = self.call("GetGameProgression", i=int(game_id))
+        if not isinstance(payload, dict):
+            raise WebApiError("Unexpected answer")
+        return {
+            key: _seconds(payload.get(field))
+            for key, field in (
+                ("beat", "MedianTimeToBeat"),
+                ("beat_hardcore", "MedianTimeToBeatHardcore"),
+                ("complete", "MedianTimeToComplete"),
+                ("master", "MedianTimeToMaster"),
+            )
+        }
 
     def completion_progress(self):
         """``{game_id: {...}}`` of every game the user has played."""
@@ -187,6 +254,18 @@ def _int(value):
         return int(value)
     except (TypeError, ValueError):
         return 0
+
+
+def _seconds(value):
+    """A positive number of seconds, or None."""
+    if isinstance(value, bool):
+        return None
+    try:
+        # A decimal string ("18000.5") is a time too.
+        number = round(float(value))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if number > 0 else None
 
 
 def _safe_badge_name(name):

@@ -215,8 +215,12 @@ class OpenEmuxApplication(Adw.Application):
         # library window already stops it; this covers every other way the
         # app can end (Ctrl+Q, a quit action, the session going away), where
         # nothing else is left running to notice the process.
+        game = getattr(self.main_window, "game", None)
         runtime = getattr(self.main_window, "runtime_manager", None)
-        if runtime is not None and runtime.is_running():
+        if game is not None:
+            # With the session's save history copy (issue 1168).
+            game.stop_for_exit()
+        elif runtime is not None and runtime.is_running():
             runtime.stop_active(block=True)
         # So does the AI agents' bridge (issue 1031): Ctrl+Q never emits the
         # window's close-request, which is where it stops otherwise.

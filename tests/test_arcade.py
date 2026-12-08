@@ -75,6 +75,23 @@ class TheShippedSetListTests(unittest.TestCase):
         self.assertEqual(arcade.parse_sets(text), {"sf2": "Street Fighter II"})
 
 
+class TheSetTitleTests(unittest.TestCase):
+    """The title the library shows for a set; the name stays the key (part 2)."""
+
+    def test_an_arcade_game_is_titled_from_the_list(self):
+        rom = {"name": "sf2", "path": "/roms/ARCADE/sf2.zip", "console": "ARCADE"}
+        self.assertEqual(arcade.set_title(rom), "Street Fighter II: The World Warrior (World 910522)")
+
+    def test_the_name_serves_when_there_is_no_path(self):
+        self.assertEqual(arcade.set_title({"name": "mslug", "console": "ARCADE"}), "Metal Slug - Super Vehicle-001")
+
+    def test_no_title_for_an_unknown_set_a_console_game_or_no_rom(self):
+        self.assertEqual(arcade.set_title({"name": "mine", "path": "/r/mine.zip", "console": "ARCADE"}), "")
+        self.assertEqual(arcade.set_title({"name": "sf2", "path": "/r/sf2.zip", "console": "SFC"}), "")
+        self.assertEqual(arcade.set_title(None), "")
+        self.assertEqual(arcade.set_title({"console": "ARCADE"}), "")
+
+
 class TheBuildToolTests(unittest.TestCase):
     """``tools/build_arcade_sets.py`` turns the libretro DAT into the shipped list."""
 

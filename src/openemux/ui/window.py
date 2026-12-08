@@ -60,8 +60,9 @@ from openemux.core.cover_sync import (
 )
 from openemux.core.collections import CollectionManager
 from openemux.core.playlist_manager import PlaylistManager
+from openemux.core.save_history import SaveHistory
 from openemux.core.paths import display_text, get_project_root, is_running_in_flatpak
-from openemux.core.rom_actions import RomActionError, delete_rom, rename_rom
+from openemux.core.rom_actions import RomActionError, can_rename, delete_rom, rename_rom
 from openemux.core.runtime_manager import RuntimeManager
 from openemux.core.theme import toggled_theme
 from openemux.core.update_checker import DEFAULT_DOWNLOAD_URL, check_for_update_async
@@ -104,7 +105,9 @@ from openemux.ui.library_achievements import LibraryAchievements
 from openemux.ui.library_metadata import LibraryMetadata
 from openemux.ui.library_pages import LibraryPages, is_mixed_scope
 from openemux.ui.retranslate import RetranslateRegistry
+from openemux.ui.save_history_ui import SaveHistoryActions
 from openemux.ui.scene_background import SceneBackground
+from openemux.ui.smart_playlists import SmartPlaylists
 from openemux.ui.theme_crossfade import ThemeCrossfade
 from openemux.ui.console_icons import console_icon
 from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
@@ -204,9 +207,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.roms_path = self.config_manager.get_roms_path()
         self.scanner = RomScanner(self.roms_path)
         self.playlist_manager = PlaylistManager(self.config_manager, self.scanner)
+        # Smart playlists (issue 1170): their games come from the library, so
+        # the window resolves them for the manager.
+        self.smart_playlists = SmartPlaylists(self)
         self.collection_manager = CollectionManager(
             self.config_manager.get_playlists_dir() / "collections",
             entries_loader=self.playlist_manager.entries_for_paths,
+            smart_resolver=self._resolve_smart_playlist,
         )
         self.current_console = None
         # Every content-stack page, its grid and its load state: one owner
@@ -222,6 +229,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         }
         self.connect("notify::is-active", self._on_active_changed)
         self.play_history = PlayHistory(self.config_manager.get_play_history_file())
+        # Copies of each game's save after every session (issue 1168).
+        self.save_history = SaveHistory(self.config_manager.get_save_history_dir())
+        self.save_history_actions = SaveHistoryActions(self)
         # What the user knows about each game, the Table's columns and the
         # ScreenScraper lookup (issues 1023 and 1024).
         self.metadata = LibraryMetadata(self)
@@ -2386,8 +2396,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         synchronous, since after this the app is on its way out and no worker
         would survive it.
         """
-        if self.runtime_manager.is_running():
-            self.runtime_manager.stop_active(block=True)
+        # The session's save history copy is taken on the way (issue 1168).
+        self.game.stop_for_exit()
         return False
 
     def set_input_capture_active(self, active):
@@ -2952,6 +2962,12 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         scope = collection_scope(slug)
         if self.pages.has(scope):
             self.pages.ensure_collection_loaded(slug)
+        # A smart playlist may have an "In playlist" rule (issue 1170).
+        self.smart_playlists.refresh()
+
+    def _resolve_smart_playlist(self, slug, definition):
+        """The games of a smart playlist now: the collection manager's resolver."""
+        return self.smart_playlists.resolve(slug, definition)
 
     def _maybe_show_bootstrap_warning(self):
         state = self.config_manager.get_bootstrap_state()
@@ -3310,6 +3326,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.collection_manager = CollectionManager(
             self.config_manager.get_playlists_dir() / "collections",
             entries_loader=self.playlist_manager.entries_for_paths,
+            smart_resolver=self._resolve_smart_playlist,
         )
         self._offer_covers_after_scan = True
         self._rescan_all_consoles(show_toast=False)
@@ -3768,6 +3785,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._refresh_captures()
         # What the session unlocked (issue 1026).
         self.achievements.on_game_ended(rom)
+        # Restore is possible again now that nothing runs (issue 1168).
+        self.on_save_history_changed(rom)
+        # Play counts, play time and last played feed smart playlists (issue 1170).
+        self.smart_playlists.refresh()
         # Big Picture's chips count states and plays, and Recent lists them.
         self._notify_big_picture_library()
 
@@ -3903,6 +3924,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # The first star puts the row in the sidebar, the last one takes it
         # out -- unless the user is standing on the page (issue #382).
         self.sidebar.sync_favorites_row()
+        # A smart playlist may ask for favorites (issue 1170).
+        self.smart_playlists.refresh()
         self._notify_big_picture_library()
 
     def _choose_cover_for_rom(self, rom, on_done=None, kind=COVER_ART):
@@ -3972,7 +3995,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _rename_rom_from_ui(self, rom, name=None, heading_key="dialog.rename.heading"):
         """Ask for a new file name and rename. ``name`` prefills the entry
         (Rename from Metadata, issue 1086: the name it built, to preview and
-        edit); the game's own name otherwise."""
+        edit); the game's own name otherwise. Nothing for a game whose file
+        keeps its name (an arcade set, issue 1142): F2 reaches here past the
+        menus that hide Rename."""
+        if not can_rename(rom):
+            return
         entry = Gtk.Entry()
         entry.set_text(display_text(rom["name"] if name is None else name))
         entry.set_activates_default(True)
@@ -4022,6 +4049,21 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.metadata.repath(old_path, new_path)
         self.config_manager.cheats.repath(old_path, new_path)
         self.achievements.repath(old_path, new_path)
+        try:
+            # The save history follows the game's saves (issue 1168).
+            self.save_history.move_rom(old_path, new_path, console)
+        except OSError as exc:
+            logger.warning("save history not moved: %s -> %s: %s", old_path, new_path, exc)
+
+    def on_save_history_changed(self, rom):
+        """A copy of ``rom``'s save was taken or restored: Game details follows."""
+        details = getattr(self, "game_details", None)
+        if details is not None and hasattr(details, "refresh_save_history"):
+            details.refresh_save_history(rom)
+        shell = getattr(self, "big_picture_shell", None)
+        if shell is not None and hasattr(shell, "refresh_save_history"):
+            shell.refresh_save_history(rom)
+        return False
 
     def _apply_rename(self, rom, new_name):
         """Rename ``rom`` and everything keyed on it; the renamed rom, or None

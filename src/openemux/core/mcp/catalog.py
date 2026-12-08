@@ -25,6 +25,8 @@ from openemux.core.library_view import (
     ZOOM_LEVELS,
 )
 from openemux.core.rom_importer import IMPORT_COPY, IMPORT_LINK
+from openemux.core.smart_collections import FIELDS as SMART_FIELDS
+from openemux.core.smart_collections import KIND_OPS, LIMIT_ORDERS, MATCHES, MAX_LIMIT, UNITS
 from openemux.core.systems import SYSTEM_IDS
 from openemux.core.theme import THEME_DARK, THEME_LIGHT
 from openemux.i18n import SUPPORTED_LOCALES
@@ -139,6 +141,58 @@ COLLECTION = {
     "description": "A collection id from list_collections.",
 }
 NAME = {"type": "string", "minLength": 1, "maxLength": 200}
+#: A smart collection's rules (issue 1170): the same definition its rules file holds.
+SMART_MATCH = {
+    "type": "string",
+    "enum": list(MATCHES),
+    "description": "\"all\": a game must meet every rule (the default); \"any\": one is enough.",
+}
+SMART_RULES = {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 50,
+    "items": {
+        "type": "object",
+        "properties": {
+            "field": {"type": "string", "enum": [field.id for field in SMART_FIELDS]},
+            "op": {
+                "type": "string",
+                "enum": sorted({op for ops in KIND_OPS.values() for op in ops}),
+            },
+            "value": {
+                "type": ["string", "number", "array"],
+                "description": (
+                    "Text for text fields; a number for numbers (play_time in minutes, "
+                    "achievement_progress in percent); [low, high] for between; a "
+                    "count for in_last/not_in_last (with unit); YYYY-MM-DD for "
+                    "before/after; a list of console ids, collection ids or core "
+                    "file names for any_of/none_of. Left out for empty, not_empty, "
+                    "never, yes and no."
+                ),
+            },
+            "unit": {"type": "string", "enum": list(UNITS)},
+        },
+        "required": ["field", "op"],
+        "additionalProperties": False,
+    },
+    "description": (
+        "Rules on what OpenEmux knows of each game. Fields: "
+        + ", ".join(f"{field.id} ({field.kind})" for field in SMART_FIELDS)
+        + ". Operators by kind: "
+        + "; ".join(f"{kind}: {', '.join(ops)}" for kind, ops in KIND_OPS.items())
+        + "."
+    ),
+}
+SMART_LIMIT = {
+    "type": "object",
+    "properties": {
+        "count": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
+        "by": {"type": "string", "enum": list(LIMIT_ORDERS)},
+    },
+    "required": ["count", "by"],
+    "additionalProperties": False,
+    "description": "Keep only the first count games that match, chosen by this order.",
+}
 FILE_PATH = {
     "type": "string",
     "minLength": 1,
@@ -275,7 +329,8 @@ TOOLS = (
     Tool(
         "list_collections",
         "List collections",
-        "The user's collections: id, name and number of games.",
+        "The user's collections: id, name, number of games and kind (\"list\", "
+        "games added by hand, or \"smart\", games that match rules, with the rules).",
     ),
     Tool(
         "create_collection",
@@ -284,6 +339,24 @@ TOOLS = (
         {"name": NAME, "games": GAMES},
         ("name",),
         area="collections",
+    ),
+    Tool(
+        "create_smart_collection",
+        "Create a smart collection",
+        "Create a smart collection: one that holds every game matching its rules "
+        "and keeps itself up to date. Returns its id.",
+        {"name": NAME, "rules": SMART_RULES, "match": SMART_MATCH, "limit": SMART_LIMIT},
+        ("name", "rules"),
+        area="collections",
+    ),
+    Tool(
+        "set_smart_collection_rules",
+        "Change a smart collection's rules",
+        "Replace a smart collection's rules, match and limit.",
+        {"collection": COLLECTION, "rules": SMART_RULES, "match": SMART_MATCH, "limit": SMART_LIMIT},
+        ("collection", "rules"),
+        area="collections",
+        idempotent=True,
     ),
     Tool(
         "rename_collection",
@@ -306,7 +379,7 @@ TOOLS = (
     Tool(
         "add_to_collection",
         "Add games to a collection",
-        "Add games to a collection.",
+        "Add games to a collection (not a smart one: change its rules instead).",
         {"collection": COLLECTION, "games": GAMES},
         ("collection", "games"),
         area="collections",
@@ -315,7 +388,7 @@ TOOLS = (
     Tool(
         "remove_from_collection",
         "Remove games from a collection",
-        "Take games out of a collection (they stay in the library).",
+        "Take games out of a collection (they stay in the library; not a smart one).",
         {"collection": COLLECTION, "games": GAMES},
         ("collection", "games"),
         area="collections",
@@ -378,6 +451,26 @@ TOOLS = (
         "Delete one save state of a game.",
         {"game": GAME, "state_slot": {"type": "integer", "minimum": -1, "maximum": 999}},
         ("game", "state_slot"),
+        area="play",
+        destructive=True,
+    ),
+    Tool(
+        "list_save_history",
+        "List save history",
+        "A game's in-game save versions, newest first (issue 1168): version id, when, "
+        "why it was kept, the session's length, size, and whether it is a memory card "
+        "every game of the console shares. Restore one with restore_save_version.",
+        {"game": GAME},
+        ("game",),
+    ),
+    Tool(
+        "restore_save_version",
+        "Restore a save version",
+        "Put a version from the game's save history back. The current save is kept "
+        "in the history first, so the restore can be undone the same way. Refused "
+        "while a game is running.",
+        {"game": GAME, "version": {"type": "string", "description": "From list_save_history."}},
+        ("game", "version"),
         area="play",
         destructive=True,
     ),

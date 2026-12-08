@@ -111,6 +111,24 @@ class ImportTests(unittest.TestCase):
             self.assertTrue((lib.states / "SFC" / "Game.state").exists())
             self.assertTrue((lib.roms / "SFC" / "Game.srm").exists())
 
+    def test_a_save_about_to_be_replaced_is_offered_to_the_history_first(self):
+        # Issue 1168: only battery saves that are there already, never states.
+        with TemporaryDirectory() as tmp_dir:
+            lib = _Library(tmp_dir)
+            backup = self._backup(lib)
+            (lib.roms / "SFC" / "Game.srm").write_bytes(b"played since")
+            (lib.states / "SFC" / "Game.state").write_bytes(b"played since")
+            seen = []
+
+            def hook(path, console):
+                seen.append((Path(path).name, console, Path(path).read_bytes()))
+
+            save_backup.import_saves(
+                backup, lib.states, lib.roms,
+                on_collision=save_backup.ON_COLLISION_OVERWRITE, before_overwrite=hook,
+            )
+            self.assertEqual(seen, [("Game.srm", "SFC", b"played since")])
+
     def test_skip_leaves_what_is_already_there(self):
         with TemporaryDirectory() as tmp_dir:
             lib = _Library(tmp_dir)
@@ -442,6 +460,13 @@ class RunningInTheBackgroundTests(unittest.TestCase):
             self._join_workers()
         self.assertEqual(done[0]["error"], "disk full")
 
+    def test_the_async_import_passes_the_history_hook_on(self):
+        with mock.patch.object(save_backup, "import_saves", return_value={}) as run:
+            hook = object()
+            save_backup.import_saves_async("/a.zip", "/s", "/r", on_done=None, before_overwrite=hook)
+            self._join_workers()
+        self.assertIs(run.call_args.kwargs["before_overwrite"], hook)
+
     def test_an_import_reports_its_result_back(self):
         with TemporaryDirectory() as tmp_dir:
             lib = _Library(tmp_dir)
@@ -530,7 +555,7 @@ class DreamcastTests(unittest.TestCase):
         roms = Path(root) / "roms"
         dc = roms / "DC"
         (dc / "bios" / "dc").mkdir(parents=True)
-        (dc / "Game.gdi").write_text("3\n1 0 4 2352 track01.bin 0\n")
+        (dc / "Game.gdi").write_text("2\n1 0 4 2352 track01.bin 0\n2 756 0 2352 track02.raw 0\n")
         (dc / "track01.bin").write_bytes(b"track")
         (dc / "track02.raw").write_bytes(b"audio")
         (dc / "Game.srm").write_bytes(b"battery")
@@ -547,6 +572,49 @@ class DreamcastTests(unittest.TestCase):
             roms = self._library(tmp_dir)
             self.assertFalse(save_backup.is_battery_save(roms / "DC" / "track01.bin", "DC"))
             self.assertFalse(save_backup.is_battery_save(roms / "DC" / "track02.raw", "DC"))
+
+    def test_a_track_extension_no_sheet_names_is_a_save(self):
+        # Flycast's per-game memory cards are Game.A1.bin beside the game.
+        with TemporaryDirectory() as tmp_dir:
+            roms = self._library(tmp_dir)
+            card = roms / "DC" / "Game.A1.bin"
+            card.write_bytes(b"card")
+            self.assertTrue(save_backup.is_battery_save(card, "DC"))
+            found = save_backup.collect_battery_saves(roms, ["DC"])
+            # By name: on MSYS2 a joined path and a listed one differ in their
+            # separators and do not compare equal.
+            self.assertIn(card.name, [path.name for path in found["DC"]])
+
+    def test_a_large_track_no_sheet_names_is_no_save(self):
+        # A track a delete left behind before issue 1141: hundreds of MB that
+        # must never go into a saves archive; and one that cannot be read.
+        with TemporaryDirectory() as tmp_dir:
+            roms = self._library(tmp_dir)
+            track = roms / "DC" / "track03.bin"
+            with track.open("wb") as handle:
+                handle.truncate(save_backup._MEMORY_CARD_MAX + 1)
+            self.assertFalse(save_backup.is_battery_save(track, "DC"))
+            card = roms / "DC" / "Game.A1.bin"
+            card.write_bytes(b"card")
+            with mock.patch.object(Path, "stat", side_effect=OSError("gone")), \
+                    mock.patch.object(Path, "is_file", return_value=True):
+                self.assertFalse(save_backup.is_battery_save(card, "DC", listed=set()))
+
+    def test_a_backup_cannot_write_bios_files_or_other_bios_folders(self):
+        with TemporaryDirectory() as tmp_dir:
+            roms = self._library(tmp_dir)
+            states = Path(tmp_dir) / "states"
+            for member in (
+                "saves/DC/bios/dc/dc_boot.bin",
+                "saves/DC/bios/other/x.bin",
+                "saves/PS/bios/x/scph5501.bin",
+            ):
+                with self.subTest(member=member):
+                    self.assertIsNone(save_backup._target_for(member, states, roms))
+            self.assertEqual(
+                save_backup._target_for("saves/DC/bios/dc/vmu_save_A2.bin", states, roms),
+                (roms / "DC" / "bios" / "dc" / "vmu_save_A2.bin").resolve(),
+            )
 
     def test_the_memory_cards_and_the_clock_are_saves_and_the_bios_is_not(self):
         with TemporaryDirectory() as tmp_dir:

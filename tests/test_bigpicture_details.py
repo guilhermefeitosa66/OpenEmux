@@ -274,6 +274,23 @@ class ThePage(_DetailsCase):
         self.assertTrue(page.meta_label.get_label().endswith(
             self.said("big_picture.details.achievements", unlocked=15, total=40)))
 
+    def test_the_time_to_beat_from_the_cache(self):
+        # Issue 1172: "~5 h to beat" when the details fetched it; never fetched here.
+        page = self.open()
+        achievements = self.win.achievements
+        time_line = self.said("big_picture.details.time_to_beat", time=self.said("achievements.time.hours", hours=5))
+        with mock.patch.object(achievements, "time_to_beat", return_value=17878):
+            page._sync_meta()
+            self.assertTrue(page.meta_label.get_label().endswith(time_line))
+            from openemux.ui.bigpicture import details as details_module
+
+            with mock.patch.object(details_module, "BIG_PICTURE_TIME_TO_BEAT", False):
+                page._sync_meta()
+            self.assertNotIn(time_line, page.meta_label.get_label())
+        with mock.patch.object(achievements, "time_to_beat", return_value=None):
+            page._sync_meta()
+        self.assertNotIn(time_line, page.meta_label.get_label())
+
 @needs_display
 class TheSettingsRows(_DetailsCase):
     def test_the_core_chooser_writes_the_per_game_core(self):
@@ -372,6 +389,16 @@ class TheSettingsRows(_DetailsCase):
 
 @needs_display
 class ThePlaylistsArtworkAndFileRows(_DetailsCase):
+    def test_a_smart_playlist_is_not_offered(self):
+        # Its games follow its rules (issue 1170): no row, no mark.
+        manager = self.win.collection_manager
+        manager.create_smart("All SNES", {"match": "all", "rules": [{"field": "console", "op": "any_of", "value": ["SFC"]}]})
+        slug = manager.create("RPGs")
+        page = self.open()
+        self.assertEqual(page.playlists_row.value_label.get_label(), "")
+        page.playlists_row.emit("clicked")
+        self.assertEqual(self.ids(), [slug, NEW_PLAYLIST])
+
     def test_the_playlists_chooser_toggles_membership_and_comes_back(self):
         manager = self.win.collection_manager
         slug = manager.create("RPGs")
@@ -576,6 +603,106 @@ class TheShoulders(_DetailsCase):
             self.assertFalse(self.page.step_section(1))
         page.rom = None
         self.assertFalse(self.page.step_section(1))
+
+
+@needs_display
+class TheSaveHistoryRow(_DetailsCase):
+    """Issue 1168: the game's save versions in a list, A asks, then restores."""
+
+    def setUp(self):
+        super().setUp()
+        from pathlib import Path
+
+        from openemux.core import save_history
+
+        self.save_history = save_history
+        self.save = Path(self.game["path"]).with_suffix(".srm")
+        self.set = save_history.game_save_set(self.game["path"], "SFC")
+
+    def keep(self, data):
+        self.save.write_bytes(data)
+        return self.win.save_history.snapshot(self.set, "after_session", session_seconds=60)
+
+    def test_the_row_says_when_the_newest_copy_was_taken(self):
+        detail = self.open()
+        self.assertEqual(
+            detail.save_history_row.value_label.get_label(),
+            self.said("big_picture.details.save_history.none"),
+        )
+        copy = self.keep(b"one")
+        self.win.on_save_history_changed(self.game)
+        self.assertEqual(
+            detail.save_history_row.value_label.get_label(),
+            details_module.save_history_ui.stamp(copy.created),
+        )
+
+    def test_a_refresh_before_any_game_is_shown_is_harmless(self):
+        GameDetail(self.shell).sync_save_history()
+
+    def test_no_copy_no_list(self):
+        detail = self.open()
+        self.assertFalse(detail._open_save_history())
+        self.assertEqual(self.choosers, [])
+        self.assertIn(self.said("details.save_history.none"), self.toasts)
+
+    def test_no_list_while_a_game_runs(self):
+        self.keep(b"one")
+        detail = self.open()
+        with mock.patch.object(self.win.runtime_manager, "is_running", return_value=True):
+            self.assertFalse(detail._open_save_history())
+        self.assertIn(self.said("save_history.running"), self.toasts)
+
+    def test_a_picked_copy_is_restored_after_the_question(self):
+        good = self.keep(b"good")
+        self.save.write_bytes(b"ruined")
+        detail = self.open()
+        detail.save_history_row.emit("clicked")
+        chooser = self.choosers[-1]
+        self.assertEqual(chooser["title"], self.said("save_history.page.title"))
+        self.assertEqual(chooser["lead"], self.said("big_picture.details.save_history.lead"))
+        self.assertEqual(len(chooser["options"]), 1)
+        with mock.patch.object(self.shell, "confirm") as confirm:
+            self.pick(self.ids()[0])
+        heading, body, label, on_confirm = confirm.call_args.args
+        self.assertEqual(heading, self.said("save_history.confirm.heading"))
+        self.assertEqual(label, self.said("save_history.restore"))
+        self.assertFalse(confirm.call_args.kwargs["destructive"])
+        on_confirm()
+        self.assertEqual(self.save.read_bytes(), b"good")
+        self.assertIn(
+            self.said("toast.save_history.restored", date=details_module.save_history_ui.stamp(good.created)),
+            self.toasts,
+        )
+
+    def test_a_shared_card_is_named_and_warned_about(self):
+        detail = self.open()
+        shared = self.save_history.SaveSet("GC", "shared", self.save.parent / "User" / "GC")
+        copy = self.save_history.SaveCopy(
+            id="c", path=self.save.parent / "c.zip", created=0.0, reason="after_session"
+        )
+        with mock.patch.object(self.win.save_history_actions, "sets", return_value=[(shared, [copy])]):
+            self.assertTrue(detail._open_save_history())
+        self.assertIn("GameCube", self.choosers[-1]["options"][0]["subtitle"])
+        with mock.patch.object(self.shell, "confirm") as confirm:
+            self.pick(self.ids()[0])
+        self.assertIn("GameCube", confirm.call_args.args[1])
+
+    def test_a_failed_restore_is_said(self):
+        copy = self.keep(b"one")
+        detail = self.open()
+        with mock.patch.object(self.win.runtime_manager, "is_running", return_value=True):
+            self.assertFalse(detail._restore_copy(self.set, copy))
+        self.assertIn(
+            self.said("toast.save_history.failed", error=self.said("save_history.running")), self.toasts
+        )
+
+    def test_the_shell_passes_a_change_on_only_once_the_page_exists(self):
+        self.shell._details = None
+        self.shell.refresh_save_history(self.game)
+        detail = self.open()
+        with mock.patch.object(detail, "sync_save_history") as sync:
+            self.shell.refresh_save_history(self.game)
+        sync.assert_called_once_with()
 
 
 if __name__ == "__main__":

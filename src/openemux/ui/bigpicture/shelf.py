@@ -18,8 +18,8 @@ from gi.repository import Gtk, Pango
 from openemux.core.big_picture_shelf import css_class, short_name
 from openemux.ui.bigpicture.banners import TaskBanners
 from openemux.ui.bigpicture.widgets import BigPage, PixelIcon, page_heading
-from openemux.ui.console_icons import console_texture, console_texture_1x
-from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID
+from openemux.ui.console_icons import console_texture, console_texture_1x, scope_icon_name
+from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, collection_slug
 
 #: Cards in a row, as on Android's landscape shelf.
 COLUMNS = 3
@@ -192,8 +192,9 @@ class ShelfPage(BigPage):
             card = ShelfCard(scope_id, t("big_picture.shelf.library"), name, count,
                              icon_name="starred-symbolic")
         elif kind == "collection":
+            smart = win.collection_manager.is_smart(collection_slug(scope_id))
             card = ShelfCard(scope_id, t("big_picture.shelf.playlist"), name, count,
-                             icon_name="user-bookmarks-symbolic")
+                             icon_name=scope_icon_name(scope_id, smart=smart))
         else:
             card = ShelfCard(scope_id, short_name(scope_id), name, count,
                              textures=(console_texture(scope_id), console_texture_1x(scope_id)),

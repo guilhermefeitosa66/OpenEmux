@@ -43,6 +43,7 @@ from openemux.core.game_metadata import (
     LOOKUP_NOT_FOUND,
     RATINGS,
     clean_value,
+    default_name,
     is_rom_hack,
 )
 from openemux.core.paths import display_text
@@ -205,6 +206,11 @@ class GameDetailsForm:
     def _file_name(self):
         return display_text(self.rom.get("name", ""))
 
+    def _default_title(self):
+        """What the Title row shows when the user gave none: the file's name,
+        or an arcade set's title (issue 1142)."""
+        return display_text(default_name(self.rom))
+
     def _build_title(self, current):
         """Title and Subtitle, with the lookup's button in the group's header
         (issue 1086): it takes no row, and is found without scrolling."""
@@ -216,7 +222,7 @@ class GameDetailsForm:
         group.set_header_suffix(self.lookup_button)
         row = Adw.EntryRow(title=self.t("metadata.field.title"))
         # The file's name until the user types another (issue 1082).
-        row.set_text(current.get("title") or self._file_name())
+        row.set_text(current.get("title") or self._default_title())
         row.connect("changed", lambda _r: self._form_changed())
         group.add(row)
         self.rows["title"] = row
@@ -508,7 +514,7 @@ class GameDetailsForm:
     def _put_value(self, field, value):
         """Show a stored value in its row (the title falls back to the file name)."""
         if field == "title":
-            self.rows["title"].set_text(value or self._file_name())
+            self.rows["title"].set_text(value or self._default_title())
         elif field == "rom_hack":
             self.set_hack(value == "1")
         elif field == "rating":
@@ -575,8 +581,8 @@ class GameDetailsForm:
     def metadata_values(self):
         """What the form holds now, by field key, as the store keeps it."""
         values = {field: row.get_text() for field, row in self.rows.items()}
-        if values["title"].strip() == self._file_name().strip():
-            # The file's own name is the default, not a title.
+        if values["title"].strip() == self._default_title().strip():
+            # The default name (the file's, or an arcade set's title) is not a title.
             values["title"] = ""
         values["rom_hack"] = "1" if self.is_hack() else ""
         if not self.is_hack():

@@ -393,7 +393,7 @@ what is longer, and only fills the fields it has empty for that game.
 | `size` | integer, required | Bytes, non-negative. |
 | `mtime` | number, required | Unix seconds. |
 | `sha256` | string, optional | Hex SHA-256 of the content; when present the receiver MUST verify it. |
-| `part` | object, optional | Groups the files of a multi-file unit: `{"unit": "<string>", "role": "cue" \| "bin" \| "m3u" \| "disc" \| "main"}`. |
+| `part` | object, optional | Groups the files of a multi-file unit: `{"unit": "<string>", "role": "cue" \| "bin" \| "m3u" \| "disc" \| "main"}`. A Dreamcast `.gdi` is sent as `main` with its tracks as `bin`. |
 | `state` | object, optional | For `kind: state`: `{"core", "core_version", "slot"}`, `slot` being `"auto"` or 0–9. |
 
 **Limits and rules.**

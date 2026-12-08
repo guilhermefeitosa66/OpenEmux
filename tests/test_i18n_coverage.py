@@ -29,6 +29,18 @@ DYNAMIC_PREFIXES = (
     # Why an old setup's game was not imported (issue 1173), built from the
     # matching's reason.
     "setup_import.reason.",
+    # Smart playlists (issue 1170): the editor walks every field, operator,
+    # unit, limit order, match and template of core.smart_collections.
+    "smart.field.",
+    "smart.op.",
+    "smart.unit.",
+    "smart.limit.last_played",
+    "smart.limit.play_count",
+    "smart.limit.rating",
+    "smart.limit.added",
+    "smart.limit.random",
+    "smart.match.",
+    "smart.template.",
     # Console folders (issue 1147): why a name is refused, why an empty
     # folder is kept, and the confirm button of a rename or a merge.
     "folders.invalid.",

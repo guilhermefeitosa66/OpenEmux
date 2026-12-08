@@ -124,6 +124,11 @@ class NetplayCoordinator:
         def _work():
             try:
                 state = self.win.prepare_console_core(console, rom_path=rom["path"])
+                if state == "opt_in":
+                    # Never fetched unasked (issue 1142): the same dialog as a
+                    # launch, saying where to get the core.
+                    self._idle(self._opt_in, rom)
+                    return
                 if state != "ready":
                     self._idle(self._prepare_failed, self.t(
                         "netplay.error.prepare_failed", console=get_system_display_name(console)
@@ -145,6 +150,10 @@ class NetplayCoordinator:
 
         self._worker(_work)
         return True
+
+    def _opt_in(self, rom):
+        self.preparing = False
+        self.win.game._ask_for_opt_in_core(rom)
 
     def _prepare_failed(self, body):
         self.preparing = False
