@@ -104,7 +104,7 @@ class DeletingADiscGameTests(unittest.TestCase):
             game = dc / "Game.gdi"
             game.write_text(
                 "4\n1 0 4 2352 track01.bin 0\n2 756 0 2352 track02.raw 0\n"
-                "3 900 4 2352 shared.bin 0\n4 999 4 2352 gone.bin 0\n"
+                "3 900 4 2352 shared.bin 0\n4 999 4 2352 gone.bin 0\n5 1000 4 2352 track01.bin 0\n"
             )
             (dc / "Other.gdi").write_text("1\n1 0 4 2352 shared.bin 0\n")
             (dc / "notes").mkdir()

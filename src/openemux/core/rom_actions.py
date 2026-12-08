@@ -22,7 +22,7 @@ from openemux.core.archives import (
     rename_archive_rom_entry,
 )
 from openemux.core.scraper import SUPPORTED_COVER_EXTS, rename_local_art
-from openemux.core.disc_sheets import folder_listed_files, is_sheet, listed_files, same_file_key
+from openemux.core.disc_sheets import folder_listed_files, is_sheet, listed_files, same_file_key, sheet_references
 from openemux.core.systems import get_supported_extensions
 
 logger = logging.getLogger(__name__)
@@ -97,11 +97,17 @@ def _own_tracks(sheet):
         if entry != sheet and is_sheet(entry) and entry.is_file()
     ]
     shared = listed_files(others)
+    seen = {same_file_key(sheet)}
     tracks = []
-    for key in sorted(listed_files([sheet])):
-        track = Path(key)
-        if key != same_file_key(sheet) and key not in shared and track.is_file():
-            tracks.append(track)
+    # The paths as the sheet spells them: a key is only for comparing, being
+    # lower-cased and re-separated on Windows.
+    for name in sheet_references(sheet) or ():
+        track = sheet.parent / name
+        key = same_file_key(track)
+        if key in seen or key in shared or not track.is_file():
+            continue
+        seen.add(key)
+        tracks.append(track)
     return tracks
 
 
