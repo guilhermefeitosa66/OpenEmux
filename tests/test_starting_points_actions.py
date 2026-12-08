@@ -116,7 +116,10 @@ class MenuTests(_ActionsCase):
         self.assertEqual([row[0] for row in rows], ["Final level"])
         with mock.patch.object(self.actions, "play") as play:
             rows[0][1]()
-        play.assert_called_once_with(self.game, point)
+        play.assert_called_once()
+        # By id: on Windows the folder read back is spelled with other separators.
+        game, played = play.call_args.args
+        self.assertEqual((game, played.id), (self.game, point.id))
         self.assertEqual(self.actions.list_for({}), [])
 
 
