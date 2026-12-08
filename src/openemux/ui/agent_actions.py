@@ -286,6 +286,9 @@ class AgentActions:
             # The name it is shown under (issue 1082): its metadata title, else the file's.
             "title": display_title(rom, self.win.metadata.store),
             "metadata": self.win.metadata.store.get(path),
+            # Where its details came from and the sources' own ids (issue 1217).
+            "metadata_sources": self.win.metadata.store.sources(path),
+            "metadata_ids": self.win.metadata.store.ids(path),
             "collections": collections,
             "last_played": history.last_played(path) or None,
             "play_count": history.play_count(path),
@@ -489,8 +492,8 @@ class AgentActions:
         reason = metadata_lookup.unavailable_reason(self.win.metadata._settings())
         if reason is not None:
             raise AgentError(
-                "Looking up details needs a ScreenScraper account, which the user "
-                f"sets in Settings > Library ({reason})."
+                "No game info source can run: the user turns them on in Settings > "
+                f"Library > Game info, and adds a ScreenScraper account in Settings > Accounts ({reason})."
             )
         if args.get("games"):
             roms = self.resolve_many(args["games"])

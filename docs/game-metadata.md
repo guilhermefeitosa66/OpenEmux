@@ -25,7 +25,12 @@ a value; a missing field means "empty". Nothing in it is required.
     "region": "USA, Europe",
     "version": "Rev 1",
     "product_code": "AGB-BPGE-USA",
-    "_lookup": {"status": "found", "by": "checksum", "at": "2026-12-01T20:00:00+00:00"}
+    "_lookup": {
+      "screenscraper": {"status": "found", "by": "checksum", "at": "2026-12-01T20:00:00+00:00"},
+      "libretro": {"status": "found", "by": "checksum", "at": "2026-12-01T20:00:00+00:00"}
+    },
+    "_ids": {"screenscraper": "19358"},
+    "_sources": {"developer": "screenscraper", "region": "screenscraper"}
   }
 }
 ```
@@ -75,10 +80,22 @@ by a lookup is the hack's: it goes into `hack_version`, never `version`.
 ScreenScraper's own hack flag, or a `(Hack)` / `[h]` tag in the file name, turns
 `rom_hack` on.
 
-`_lookup` is the app's own record of the last ScreenScraper lookup: `status`
-(`found`, `not_found` or `error`), `by` (`checksum` or `name`) and `at` (when).
-A game with a `_lookup` is not looked up again on its own; delete the key to
-have it asked again by the automatic pass.
+Three keys starting with `_` are the app's own records, never shown as fields:
+
+- `_lookup`: each source's last lookup, by source (`screenscraper`,
+  `libretro`): `status` (`found`, `not_found` or `error`), `by` (`id`,
+  `checksum` or `name`) and `at` (when). A game with a `_lookup` is not looked
+  up again on its own; delete the key to have it asked again by the automatic
+  pass. A file from 1.27 or earlier holds one flat record here; it is read as
+  ScreenScraper's.
+- `_ids`: the sources' own ids for the game. ScreenScraper's is kept when it
+  found the game by its checksum (never by name alone), and the next lookup asks
+  for that game directly, with no checksum and one request. An id
+  ScreenScraper no longer knows is dropped on its own. Delete it to have
+  the game searched again from scratch.
+- `_sources`: which source filled each field that still holds what it gave.
+  "Look Up Again" updates those fields without asking; a field you edit is
+  yours again and drops out of this list.
 
 `_status` is the app's record of who set the play status and when: `by`
 (`user`, `play` for the first session, or `retroachievements` for an award) and
@@ -97,12 +114,26 @@ overwritten, so a typo never costs you the rest.
   (rating, status and notes; the stars in Summary rate at once). The status is
   also in the right-click menu's "Status" submenu, for one game or a selection. Changes wait in the window until **Save**; leaving with unsaved
   changes asks first.
-- **ScreenScraper**, while it is on in Settings ▸ Library ▸ Artwork: games added to the
-  library are looked up on their own, by checksum first and then by name; the
-  View menu's "Look Up Game Info" asks for every game on the page. A lookup
-  only fills **empty** fields. "Look Up" (in the Title group's header of the
-  Game Info tab) fills empty fields
-  at once and asks before it replaces anything you typed.
+- **A lookup**, from the sources on in Settings ▸ Library ▸ Game info, asked
+  in that list's order; the first source with a value fills each field:
+  - **ScreenScraper** (online): by the game's ScreenScraper id when one is
+    kept, else by checksum, then by name. It needs ScreenScraper's developer
+    credential (built into official releases); your own account in Settings ▸
+    Accounts gives you your own quota. Until you change the list, it is on
+    when ScreenScraper is on for artwork.
+  - **Offline database (libretro)**: developer, publisher, genre, series,
+    players and release date for some 23,000 cartridge games, matched by the
+    file's CRC32 (for a `.zip`, the ROM inside). It ships with the app, so it
+    works with no network, no account and no quota. Headered files (iNES
+    `.nes`, copier-headered `.smc`) are not matched yet, and disc images
+    (`.chd`, `.cue`, `.iso`...) are never read for it.
+
+  Games added to the library are looked up on their own; the View menu's
+  "Look Up Game Info" asks for every game on the page. A lookup only fills
+  **empty** fields. "Look Up" (in the Title group's header of the Game Info
+  tab) fills empty fields at once, updates the ones a source filled before,
+  and asks before it replaces anything you typed. The line under it says what
+  each source found.
 - **Share**: a game sent to another desktop carries its metadata, which fills
   the receiver's empty fields.
 - **Import from another app** (Settings ▸ Library): the rating, developer,

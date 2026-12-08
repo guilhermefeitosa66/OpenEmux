@@ -102,6 +102,9 @@ STORE_FILENAMES = {
     # Theme backgrounds, dimmed and blurred for the screen (issue 1012):
     # rebuilt from the theme's own image whenever missing, so pruning is safe.
     "theme_backgrounds": "cache/theme-backgrounds",
+    # Wallpapers: the person's own picture behind a built-in or ready-made
+    # theme's library, one per theme id (issue 1235).
+    "wallpapers": "wallpapers",
     # Custom bezel images, one per console (issue #507).
     "bezels": "bezels",
     # Share nearby's device identity: id, key and certificate (issue #587).

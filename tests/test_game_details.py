@@ -22,7 +22,11 @@ if HAVE_DISPLAY:
     from openemux.ui import window as window_module
     from openemux.ui.game_details_form import _size_text
 
-ON = {"providers": [{"id": "screenscraper", "enabled": True}],
+#: ScreenScraper the only game info source on (issue 1217), as before there
+#: were sources; the offline database has tests of its own.
+SS_ONLY = [{"id": "screenscraper", "enabled": True}, {"id": "libretro", "enabled": False}]
+NO_SOURCE = [{"id": "screenscraper", "enabled": False}, {"id": "libretro", "enabled": False}]
+ON = {"providers": [{"id": "screenscraper", "enabled": True}], "metadata_sources": SS_ONLY,
       "screenscraper_devid": "dev", "screenscraper_devpassword": "pw"}
 
 
@@ -886,24 +890,32 @@ class TheLookupTests(_DetailsCase):
     def test_lookup_status_lines(self):
         # Issue 1086: a compact button in the Title group's header, "Look Up"
         # until the game was looked up; the outcome is the group's line.
+        # Issue 1217: one sentence per source, in the order of Settings.
+        ss = self.said("metadata.source.screenscraper")
         cases = [
-            (None, None, "metadata.lookup.run"),
-            ({"status": "found", "by": "checksum"}, "metadata.lookup.by_checksum", "metadata.lookup.again"),
-            ({"status": "found", "by": "name"}, "metadata.lookup.by_name", "metadata.lookup.again"),
-            ({"status": "not_found"}, "metadata.lookup.not_found", "metadata.lookup.again"),
-            ({"status": "error"}, "metadata.lookup.error", "metadata.lookup.again"),
+            (None, "", "metadata.lookup.run"),
+            ({"screenscraper": {"status": "found", "by": "checksum"}},
+             self.said("metadata.lookup.source.found", source=ss), "metadata.lookup.again"),
+            ({"screenscraper": {"status": "found", "by": "name"}},
+             self.said("metadata.lookup.source.by_name", source=ss), "metadata.lookup.again"),
+            # The offline database is off in these settings: its old answer
+            # is not shown (review of issue 1217).
+            ({"screenscraper": {"status": "not_found"}, "libretro": {"status": "found", "by": "checksum"}},
+             self.said("metadata.lookup.source.not_found", source=ss), "metadata.lookup.again"),
+            ({"screenscraper": {"status": "error"}, "other": {"status": "found"}},
+             self.said("metadata.lookup.source.error", source=ss), "metadata.lookup.again"),
         ]
         with self.settings(ON):
-            for record, key, label in cases:
+            for record, text, label in cases:
                 with mock.patch.object(self.store, "lookup", return_value=record):
                     dialog = self.dialog()
                 description = dialog.title_group.get_description()
-                self.assertEqual(description or "", self.said(key) if key else "", record)
+                self.assertEqual(description or "", text, record)
                 self.assertEqual(dialog.lookup_button.get_label(), self.said(label), record)
                 self.assertEqual(dialog.lookup_button.get_tooltip_text(), self.said("metadata.lookup.hint"))
                 self.assertTrue(dialog.lookup_button.get_sensitive())
                 self.assertTrue(dialog.lookup_button.is_ancestor(dialog.title_group))
-        with self.settings({"providers": []}):
+        with self.settings({"metadata_sources": NO_SOURCE}):
             dialog = self.dialog()
         self.assertEqual((dialog.title_group.get_description() or ""), self.said("metadata.lookup.off"))
         # Still clickable: the click goes to where it is fixed.
@@ -911,12 +923,12 @@ class TheLookupTests(_DetailsCase):
 
     def test_an_unavailable_lookup_opens_settings(self):
         prefs = Adw.Dialog()
-        with self.settings({"providers": []}):
+        with self.settings({"metadata_sources": NO_SOURCE}):
             dialog = self.dialog()
             with mock.patch.object(self.win, "_open_preferences", return_value=prefs) as open_prefs, \
                     mock.patch.object(dialog, "start_lookup") as start:
                 dialog.lookup_button.emit("clicked")
-        open_prefs.assert_called_once_with(place="artwork")
+        open_prefs.assert_called_once_with(place="game_info")
         start.assert_not_called()
         # Back from Settings, the row follows what changed there.
         with self.settings(ON):
@@ -924,12 +936,12 @@ class TheLookupTests(_DetailsCase):
         self.assertEqual((dialog.title_group.get_description() or ""), "")
         # Closed in the meantime: nothing to update.
         dialog._closed = True
-        with self.settings({"providers": []}):
+        with self.settings({"metadata_sources": NO_SOURCE}):
             prefs.emit("closed")
         self.assertEqual((dialog.title_group.get_description() or ""), "")
 
     def test_with_no_account_the_click_opens_the_account_and_big_picture_returns_nothing(self):
-        with self.settings({"providers": ON["providers"]}), mock.patch(
+        with self.settings({"metadata_sources": SS_ONLY}), mock.patch(
             "openemux.core.cover_sync.embedded_credentials.get_embedded_dev_credentials",
             return_value=("", ""),
         ):
@@ -940,9 +952,9 @@ class TheLookupTests(_DetailsCase):
         open_prefs.assert_called_once_with(place="screenscraper")
 
     def answer(self, fields):
-        return mock.patch.object(
-            metadata_lookup.screenscraper, "lookup_game_metadata",
-            return_value=(fields, "checksum", "ok"),
+        return mock.patch(
+            "openemux.core.screenscraper.lookup_game",
+            return_value=(fields, "checksum", "ok", ""),
         )
 
     def test_a_lookup_fills_empty_fields_without_asking(self):
@@ -959,7 +971,7 @@ class TheLookupTests(_DetailsCase):
         self.assertEqual(dialog.rows["title"].get_text(), self.rom["name"])
         # Nothing is kept until Save; the lookup's own record is.
         self.assertEqual(self.store.get(self.rom["path"]), {})
-        self.assertEqual(self.store.lookup(self.rom["path"])["status"], "found")
+        self.assertEqual(self.store.lookup(self.rom["path"])["screenscraper"]["status"], "found")
 
     def test_a_lookup_of_a_hack_fills_hack_version(self):
         # Issue 1086: with the switch on, the version found is the hack's.
@@ -1007,6 +1019,68 @@ class TheLookupTests(_DetailsCase):
             dialog.lookup_question.emit("response", "replace")
         self.assertEqual(dialog.rows["developer"].get_text(), "Square")
         self.assertEqual(dialog.rows["region"].get_text(), "USA")
+
+    def test_offline_only_lookup_fills_the_form(self):
+        # Issue 1217: ScreenScraper off, the offline database alone.
+        import tempfile
+        import zlib
+
+        from openemux.core import metadata_sources
+        from openemux.core.metadata_sources.libretro import LibretroSource
+
+        rom_file = Path(self.rom["path"])
+        rom_file.parent.mkdir(parents=True, exist_ok=True)
+        rom_file.write_bytes(b"homebrew")
+        crc = format(zlib.crc32(b"homebrew") & 0xFFFFFFFF, "08X")
+        with tempfile.TemporaryDirectory() as tmp:
+            facts = Path(tmp) / "game_facts.tsv"
+            facts.write_text(f"{self.rom['console']}\t{crc}\tHome\tBrew\tPuzzle\t\t2020\t\t1\n", encoding="utf-8")
+            offline = [{"id": "libretro", "enabled": True}, {"id": "screenscraper", "enabled": False}]
+            with self.settings({"metadata_sources": offline}), mock.patch.dict(
+                metadata_sources._instances, {"libretro": LibretroSource(facts)}
+            ), mock.patch("openemux.core.screenscraper.lookup_game") as online:
+                dialog = self.dialog(lookup_runner=inline)
+                dialog.start_lookup()
+                self.pump()
+        online.assert_not_called()
+        self.assertEqual(dialog.rows["developer"].get_text(), "Home")
+        self.assertEqual(dialog.rows["genre"].get_text(), "Puzzle")
+        self.assertEqual(dialog.rows["release_date"].get_text(), "2020")
+        self.assertEqual(
+            dialog.title_group.get_description(),
+            self.said("metadata.lookup.source.found", source=self.said("metadata.source.libretro")),
+        )
+
+    def test_a_source_value_is_updated_without_asking(self):
+        # Issue 1217: "Genre" holds what a source gave, "Developer" what the
+        # user typed: only the typed one is asked about.
+        path = self.rom["path"]
+        self.store.merge_lookup(
+            path, {"genre": "Puzzle"},
+            lookup={"sources": {"libretro": {"status": "found"}}, "fields": {"genre": "libretro"}},
+        )
+        fields = self.store.get(path)
+        fields["developer"] = "Mine"
+        self.store.set_fields(path, fields)
+        with self.settings(ON):
+            dialog = self.dialog(lookup_runner=inline)
+            with self.answer({"developer": "Square", "genre": "Action", "region": "USA"}):
+                dialog.start_lookup()
+                self.pump()
+            question = dialog.lookup_question
+            self.addCleanup(question.force_close)
+            self.assertEqual(question.get_body(), self.said("metadata.lookup.confirm.fields", count=1))
+            question.emit("response", "keep")
+            self.assertEqual(dialog.rows["developer"].get_text(), "Mine")
+            self.assertEqual(dialog.rows["genre"].get_text(), "Action")
+            dialog.save()
+        # What the lookup put in is ScreenScraper's; "Developer" stays the user's.
+        self.assertEqual(self.store.sources(path), {"genre": "screenscraper", "region": "screenscraper"})
+        self.assertEqual(self.store.value(path, "genre"), "Action")
+        # Edited and saved by hand, "Genre" is the user's from then on.
+        dialog.rows["genre"].set_text("Mine too")
+        dialog.save()
+        self.assertEqual(self.store.sources(path), {"region": "screenscraper"})
 
     def test_a_lookup_that_crashes_or_ends_after_closing(self):
         with self.settings(ON):

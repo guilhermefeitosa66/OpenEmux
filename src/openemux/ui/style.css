@@ -732,3 +732,10 @@ label.rating-stars {
   background-color: alpha(@accent_bg_color, 0.25);
   box-shadow: inset 0 0 0 3px @accent_bg_color;
 }
+
+/* The theme fade's overlay paints the window's color behind the window's
+   content, so the still it captures is opaque where a built-in theme leaves
+   the window showing through (issue 1234). Nothing changes on screen. */
+.theme-fade-host {
+    background-color: @window_bg_color;
+}
