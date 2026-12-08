@@ -23370,7 +23370,8 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
   1. Open any SNES game's details (Alt+Return on its card).
   2. Find "Cheats" under "Settings for this game" and activate it.
 - **Expected:** The row's subtitle reads "No cheats". The "Cheats" dialog opens with "No cheats",
-  "Add a code or import a .cht file.", and the buttons "Add cheat" and "Import…".
+  "Add a code or import a .cht file.", and the buttons "Add cheat", "Import…" and "Find codes…"
+  (issue 1214; the header has a matching search button).
 - **Check:** a `make devbox-shot WIN=1` of each step shows those texts; `tests/test_cheats_dialog.py`.
 
 ### RT-1343 — Add, edit, switch off, reorder and delete cheats
@@ -23455,6 +23456,117 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
 - **Expected:** After the rename the cheat is still there. After the delete, `cheats.json` has no
   entry for it.
 - **Check:** `tests/test_cheats_dialog.py` (`RenameAndDeleteTests`).
+
+### RT-2120 — Find codes asks before downloading libretro's cheat database
+- **Area:** Cheats
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on the synthetic library, with no `cheats.zip` in its runtime
+  dir (`$DEVBOX_HOME/.openemux/runtime/cheats.zip` absent).
+- **Steps:**
+  1. Open an SNES game's details, then "Cheats".
+  2. Press "Find codes…" (on the empty page, or the search button in the header).
+- **Expected:** A page "Codes for this game" opens over the list with "Codes from libretro",
+  "libretro's cheat database has codes for thousands of games. Download it once (about 40 MB) to
+  see the ones for this game." and a "Download" button. Nothing has been downloaded yet.
+- **Check:** a `make devbox-shot WIN=1` shows those texts; `ls $DEVBOX_HOME/.openemux/runtime`
+  has no `cheats.zip`; `tests/test_cheat_codes.py` (`DownloadTests`).
+
+### RT-2121 — Download, then the game's codes by device
+- **Area:** Cheats
+- **Mode:** MANUAL
+- **Preconditions:** Online; a game named the No-Intro way, e.g. `Super Mario World (USA).sfc`.
+- **Steps:**
+  1. In its Cheats, "Find codes…", "Download".
+  2. Open the "From" list.
+- **Expected:** A progress bar counts up to about 40 MB, then the page lists the game's raw codes:
+  the "From" row reads "Raw codes" with "Super Mario World (USA)" under "From", and its list also
+  offers "Game Genie". The runtime dir holds one `cheats.zip`, no unpacked folders. The page ends with
+  "Codes from libretro's cheat database (CC BY-SA 4.0)", a link to libretro-database.
+- **Check:** human only (downloads 40 MB); `tests/test_cheat_codes.py` (`FindingTests`),
+  `tests/test_cheat_database.py` (`DownloadTests`, `ReadingTests`).
+
+### RT-2122 — A renamed file is found by its title, closest region first
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The cheat database downloaded; an SNES file `smw.sfc` titled
+  "Super Mario World" in Game details.
+- **Steps:**
+  1. Open its Cheats, "Find codes…".
+- **Expected:** The page names a "Super Mario World (…)" file, the region first in the cover
+  sync's region priority (USA by default). A file whose name carries a region tag gets that
+  region's file first.
+- **Check:** `tests/test_cheat_database.py` (`MatchingTests`).
+
+### RT-2123 — Search all games, and the pick is remembered
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The cheat database downloaded; a game it finds nothing for, or the wrong one.
+- **Steps:**
+  1. "Find codes…" shows "No codes found"; press "Search all games…".
+  2. Type part of the title in "Search by title" and pick the game.
+  3. Go back, close the dialog, open "Find codes…" again.
+- **Expected:** Step 2 returns to "Codes for this game" with the picked game's codes. Step 3 opens
+  on the same game. `cheat_picks.json` has the game's path; a rename of the game carries it, a
+  delete drops it.
+- **Check:** `tests/test_cheat_codes.py` (`PickingTests`), `tests/test_cheats.py` (`PickTests`).
+
+### RT-2124 — Adding a code, headings, and codes too long to add
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Codes for this game" open on a file with codes.
+- **Steps:**
+  1. Type in "Search codes"; press a code's + button.
+  2. Go back to the list.
+  3. Open a Nintendo DS game's codes.
+- **Expected:** Step 1 filters by name (headings hide while searching); the + turns into a check,
+  "Added". Step 2 lists the code switched on, editable and exportable like a typed one. Step 3 shows
+  the file's group names as headings without a button, and a code longer than the store keeps reads
+  "Too long to add" instead of a button. A game holding 500 cheats says the list is full.
+- **Check:** `tests/test_cheat_codes.py` (`ListTests`), `tests/test_cheat_database.py`
+  (`ParsingTests`), `tests/test_cheats.py` (`FitsTests`).
+
+### RT-2125 — A console the database has no codes for
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The cheat database downloaded; a GameCube, Odyssey² or Vectrex game.
+- **Steps:**
+  1. Open its Cheats, "Find codes…".
+- **Expected:** "No codes found" with "libretro's cheat database has no codes for <console>.".
+- **Check:** `tests/test_cheat_codes.py` (`test_a_console_the_database_lacks`).
+
+### RT-2126 — Offline, with and without the database
+- **Area:** Cheats
+- **Mode:** MANUAL
+- **Preconditions:** Network off.
+- **Steps:**
+  1. Without `cheats.zip`: "Find codes…", "Download".
+  2. With `cheats.zip` already downloaded: "Find codes…".
+- **Expected:** Step 1 shows "Download failed" with the reason and "Try again"; the cheats list
+  still works. Step 2 shows the codes as usual.
+- **Check:** human only (needs the network off); `tests/test_cheat_codes.py`
+  (`test_a_failed_download_offers_a_retry`).
+
+### RT-2127 — Check for new codes on a month-old copy
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `cheats.zip` dated more than 30 days ago (`touch -d '40 days ago'`).
+- **Steps:**
+  1. "Find codes…"; press "Check for new codes".
+- **Expected:** The button shows only on a copy older than 30 days. If the buildbot's copy is newer
+  it downloads again; if not, "The codes are up to date" and the button goes away; offline, "Could
+  not check for new codes: …".
+- **Check:** `tests/test_cheat_codes.py` (`CheckForNewTests`), `tests/test_cheat_database.py`
+  (`test_newer_compares_the_servers_date`).
+
+### RT-2128 — Hardcore: codes can be added, the banner explains
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RetroAchievements hardcore in effect.
+- **Steps:**
+  1. Open a game's Cheats, "Find codes…", add a code.
+- **Expected:** The page shows the same banner as the list ("Hardcore mode is on, so cheats are not
+  applied…"); the code is added and waits until hardcore is off.
+- **Check:** `tests/test_cheat_codes.py` (`test_hardcore_shows_the_banner_here_too`).
 
 ### RT-1349 — A click opens the game's details; no click plays; Enter plays
 - **Area:** Library
