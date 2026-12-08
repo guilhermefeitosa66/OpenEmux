@@ -22,12 +22,14 @@ gi.require_version("Adw", "1")
 from gi.repository import GLib, Gtk, Pango
 
 from openemux.ui import steam_flow
-from openemux.core import cartridge_colors, cartridge_render, cover_cache, save_states
+from openemux.core import cartridge_colors, cartridge_render, cover_cache, save_history, save_states
 from openemux.core.rom_actions import can_rename
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.game_metadata import display_title
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, LABEL_ART, resolve_local_art
+from openemux.core.systems import get_system_display_name
+from openemux.ui import save_history_ui
 from openemux.ui.bigpicture.widgets import (
     ROW_ACTION,
     ROW_CHOICE,
@@ -39,8 +41,13 @@ from openemux.ui.bigpicture.widgets import (
     note,
     once,
 )
+from openemux.ui.library_achievements import duration_text
 
 logger = logging.getLogger(__name__)
+
+#: Whether the detail line shows the game's median time to beat when it is
+#: cached (issue 1172). Big Picture never fetches it itself.
+BIG_PICTURE_TIME_TO_BEAT = True
 
 #: The cover, at scale 1.0, in px: the pixbuf is decoded to fit twice this,
 #: so it stays sharp on any screen; the ``bp-details-cover`` rule sizes it
@@ -277,8 +284,13 @@ class GameDetail(Gtk.Box):
         self.steam_art_row = Row(
             t("steam.menu.artwork"), kind=ROW_ACTION, on_activate=self._open_steam_artwork
         )
+        # The in-game save's history (issue 1168): the copies in a list, A on
+        # one asks, then restores it.
+        self.save_history_row = Row(
+            t("details.save_history.row"), kind=ROW_ACTION, on_activate=self._open_save_history
+        )
         for row in (self.core_row, self.shader_row, self.color_row, self.playlists_row,
-                    self.steam_row, self.steam_art_row):
+                    self.save_history_row, self.steam_row, self.steam_art_row):
             rows.append(row)
         steam = steam_flow.flow_for(self.win)
         if steam is not None:
@@ -302,6 +314,7 @@ class GameDetail(Gtk.Box):
         self._sync_settings()
         self._sync_playlists()
         self._sync_steam()
+        self.sync_save_history()
         self._build_states()
         self._load_cover()
 
@@ -319,6 +332,7 @@ class GameDetail(Gtk.Box):
         self._read_states()
         self._sync_meta()
         self._sync_play_rows()
+        self.sync_save_history()
         self._build_states()
         if in_states:
             self.play_button.grab_focus()
@@ -342,6 +356,12 @@ class GameDetail(Gtk.Box):
         progress = achievements.progress_for(str(rom.get("path", ""))) if achievements is not None else None
         if progress is not None and progress.total:
             parts.append(t("big_picture.details.achievements", unlocked=progress.awarded, total=progress.total))
+        # Its median time to beat when the details already fetched it (issue
+        # 1172): read from the cache, never asked for from here.
+        if achievements is not None and BIG_PICTURE_TIME_TO_BEAT:
+            beat = duration_text(t, achievements.time_to_beat(str(rom.get("path", ""))))
+            if beat:
+                parts.append(t("big_picture.details.time_to_beat", time=beat))
         self.meta_label.set_label(" · ".join(part for part in parts if part))
         favorite = win._is_favorite_rom(rom)
         self.favorite_button.set_icon_name("starred-symbolic" if favorite else "non-starred-symbolic")
@@ -449,6 +469,73 @@ class GameDetail(Gtk.Box):
             if manager.contains(collection["slug"], self.rom["path"])
         ]
         self.playlists_row.set_value(", ".join(names))
+
+    # -- the save history (issue 1168) -------------------------------------------------
+    def sync_save_history(self):
+        """The row's value: when the newest copy was taken, or that there is none."""
+        if self.rom is None:
+            return
+        newest = self.win.save_history_actions.newest(self.rom)
+        self.save_history_row.set_value(
+            save_history_ui.stamp(newest.created) if newest is not None
+            else self.t("big_picture.details.save_history.none")
+        )
+
+    def _open_save_history(self):
+        """Every copy of the game's saves, newest first, in one list."""
+        t, actions = self.t, self.win.save_history_actions
+        if not actions.can_restore():
+            self.win._toast(t("save_history.running"), timeout=4)
+            return False
+        self._history_choices = {}
+        options = []
+        for save_set, copies in actions.sets(self.rom):
+            for copy in copies:
+                option_id = f"{save_set.key}/{copy.id}"
+                self._history_choices[option_id] = (save_set, copy)
+                subtitle = save_history_ui.describe(t, copy)
+                if save_set.kind == save_history.KIND_SHARED:
+                    subtitle = f"{save_history_ui.set_title(t, save_set)} · {subtitle}"
+                options.append({
+                    "id": option_id,
+                    "label": save_history_ui.stamp(copy.created),
+                    "subtitle": subtitle,
+                })
+        if not options:
+            self.win._toast(t("details.save_history.none"), timeout=4)
+            return False
+        title = t("save_history.page.title")
+        self.shell.open_chooser(
+            title, options, None, self._pick_save_copy, crumbs=self._crumbs(title),
+            lead=t("big_picture.details.save_history.lead"),
+        )
+        return True
+
+    def _pick_save_copy(self, option_id):
+        """Ask before a restore: a pad has no undo for a slip."""
+        save_set, copy = self._history_choices[option_id]
+        if save_set.kind == save_history.KIND_SHARED:
+            body = self.t(
+                "save_history.confirm.body_shared",
+                date=save_history_ui.stamp(copy.created),
+                console=get_system_display_name(save_set.console),
+            )
+        else:
+            body = self.t("save_history.confirm.body", date=save_history_ui.stamp(copy.created))
+        return self.shell.confirm(
+            self.t("save_history.confirm.heading"), body, self.t("save_history.restore"),
+            lambda: self._restore_copy(save_set, copy), destructive=False,
+        )
+
+    def _restore_copy(self, save_set, copy):
+        outcome = self.win.save_history_actions.restore(self.rom, save_set, copy.id)
+        if "error" in outcome:
+            self.win._toast(self.t("toast.save_history.failed", error=outcome["error"]), timeout=6)
+            return False
+        self.win._toast(
+            self.t("toast.save_history.restored", date=save_history_ui.stamp(copy.created)), timeout=5
+        )
+        return True
 
     # -- the cover --------------------------------------------------------------------
     def _load_cover(self):

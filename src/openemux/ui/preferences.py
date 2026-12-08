@@ -25,6 +25,7 @@ from openemux.core import (
     retroachievements,
     rom_importer,
     save_backup,
+    save_history,
     steam_shortcuts,
     steamgriddb,
 )
@@ -2784,6 +2785,17 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         page.add(welcome_group)
 
         saves_group = Adw.PreferencesGroup(title=self.t("prefs.group.saves"))
+        # A copy of each game's in-game save after every session (issue 1168).
+        self._save_history_row = Adw.SwitchRow(
+            title=self.t("settings.system.saves.history.title"),
+            subtitle=self.t("settings.system.saves.history.subtitle", count=save_history.DEFAULT_KEEP),
+        )
+        self._save_history_row.add_prefix(
+            Gtk.Image.new_from_icon_name("document-open-recent-symbolic")
+        )
+        self._save_history_row.set_active(self.config.get_save_history_enabled())
+        self._save_history_row.connect("notify::active", self._on_save_history_changed)
+        saves_group.add(self._save_history_row)
         export_row = Adw.ActionRow(
             title=self.t("settings.system.saves.export.title"),
             subtitle=self.t("settings.system.saves.export.subtitle"),
@@ -3193,6 +3205,10 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         filters.append(zip_filter)
         return filters, zip_filter
 
+    def _on_save_history_changed(self, row, *_a):
+        # Off stops new copies; the ones already kept stay restorable.
+        self.config.set_save_history_enabled(row.get_active())
+
     def _on_export_saves(self, _row):
         dialog = Gtk.FileDialog()
         dialog.set_title(self.t("saves.export.dialog.title"))
@@ -3246,11 +3262,16 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             return  # dismissed
         if source is None or not source.get_path():
             return
+        hook = None
+        if self.config.get_save_history_enabled():
+            # Every save the import replaces is kept in its history first (issue 1168).
+            hook = save_history.before_overwrite_hook(self.win.save_history)
         save_backup.import_saves_async(
             source.get_path(),
             self.config.get_states_dir(),
             self.config.get_roms_path(),
             on_done=lambda outcome: GLib.idle_add(self._on_import_done, outcome),
+            before_overwrite=hook,
         )
 
     def _on_import_done(self, outcome):

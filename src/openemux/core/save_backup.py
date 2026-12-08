@@ -232,8 +232,12 @@ def read_manifest(src_zip):
 
 
 def import_saves(src_zip, states_dir, roms_dir, on_collision=ON_COLLISION_NEWEST,
-                 on_progress=None):
+                 on_progress=None, before_overwrite=None):
     """Restore an archive written by :func:`export_saves`.
+
+    ``before_overwrite(path, console)`` is called before a battery save that
+    is already there is replaced: the save history's chance to keep a copy
+    of it (issue 1168).
 
     Returns ``{"restored": n, "skipped": n, "errors": [...], "manifest": {...}}``.
     Never overwrites a newer file unless asked to: the default keeps whichever
@@ -265,6 +269,8 @@ def import_saves(src_zip, states_dir, roms_dir, on_collision=ON_COLLISION_NEWEST
                     result["skipped"] += 1
                     _emit(on_progress, index, total, target)
                     continue
+                if before_overwrite is not None and target.exists() and info.filename.startswith(f"{SAVES_PREFIX}/"):
+                    before_overwrite(target, Path(info.filename).parts[1])
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(info) as source, open(target, "wb") as handle:
                     shutil.copyfileobj(source, handle)
@@ -369,7 +375,8 @@ def export_saves_async(dest_zip, states_dir, roms_dir, on_done, consoles=None,
 
 
 def import_saves_async(src_zip, states_dir, roms_dir, on_done,
-                       on_collision=ON_COLLISION_NEWEST, on_progress=None):
+                       on_collision=ON_COLLISION_NEWEST, on_progress=None,
+                       before_overwrite=None):
     """Run :func:`import_saves` on a background thread."""
 
     def _worker():
@@ -377,6 +384,7 @@ def import_saves_async(src_zip, states_dir, roms_dir, on_done,
             result = import_saves(
                 src_zip, states_dir, roms_dir,
                 on_collision=on_collision, on_progress=on_progress,
+                before_overwrite=before_overwrite,
             )
         except (OSError, zipfile.BadZipFile) as exc:
             logger.warning("save_backup import failed: path=%s error=%s", src_zip, exc)

@@ -100,26 +100,90 @@ class CallTests(unittest.TestCase):
     def test_the_real_opener_is_urllib(self):
         api = WebApi("player", KEY, sleep=lambda _s: None)
         with mock.patch("urllib.request.urlopen", return_value=_Response(b"[]")) as urlopen:
-            self.assertEqual(api.game_list(1), ({}, {}))
+            self.assertEqual(api.game_list(1), ({}, {}, {}))
         self.assertEqual(urlopen.call_args.kwargs["timeout"], web.REQUEST_TIMEOUT_SECONDS)
 
 
 class GameListTests(unittest.TestCase):
     def test_hashes_and_totals(self):
         api, _net = _api({"GetGameList": [
-            {"ID": 10, "NumAchievements": 40, "Hashes": ["ABCDEF", "", 3]},
-            {"ID": "11", "NumAchievements": "x", "Hashes": ["123"]},
+            {"ID": 10, "Title": " Sonic ", "NumAchievements": 40, "Hashes": ["ABCDEF", "", 3]},
+            {"ID": "11", "Title": "", "NumAchievements": "x", "Hashes": ["123"]},
             {"ID": 0, "Hashes": ["ignored"]},
             "junk",
         ]})
-        hashes, totals = api.game_list(7)
+        hashes, totals, titles = api.game_list(7)
         self.assertEqual(hashes, {"abcdef": 10, "123": 11})
         self.assertEqual(totals, {10: 40, 11: 0})
+        # Issue 1172: the titles are kept, for the dump check.
+        self.assertEqual(titles, {10: "Sonic"})
 
     def test_an_unexpected_answer(self):
         api, _net = _api({"GetGameList": {"error": "nope"}})
         with self.assertRaises(WebApiError):
             api.game_list(7)
+
+
+class GameHashesTests(unittest.TestCase):
+    """Issue 1172: the versions RetroAchievements supports."""
+
+    def test_the_versions_with_their_patches(self):
+        api, net = _api({"GetGameHashes": {"Results": [
+            {"MD5": "1B1D", "Name": " Sonic (USA, Europe) (Ru).md ", "Labels": ["nointro", "rapatches", 3],
+             "PatchUrl": "https://github.com/RetroAchievements/RAPatches/raw/main/MD/1.zip"},
+            {"MD5": "1BC6", "Name": "Sonic (USA, Europe).md", "Labels": None, "PatchUrl": None},
+            {"MD5": "aa", "Name": None, "Labels": [], "PatchUrl": "http://insecure.example/x.zip"},
+            {"MD5": "", "Name": "no hash"},
+            "junk",
+        ]}})
+        versions = api.game_hashes(1)
+        self.assertIn("API_GetGameHashes.php?", net.requests[0].full_url)
+        self.assertIn("i=1", net.requests[0].full_url)
+        self.assertEqual(versions, [
+            {"md5": "1b1d", "name": "Sonic (USA, Europe) (Ru).md", "labels": ["nointro", "rapatches"],
+             "patch_url": "https://github.com/RetroAchievements/RAPatches/raw/main/MD/1.zip"},
+            {"md5": "1bc6", "name": "Sonic (USA, Europe).md", "labels": [], "patch_url": ""},
+            # Only an https link is opened.
+            {"md5": "aa", "name": "", "labels": [], "patch_url": ""},
+        ])
+
+    def test_the_camel_case_answer(self):
+        api, _net = _api({"GetGameHashes": {"results": [
+            {"md5": "CC", "name": "Game.md", "labels": ["redump"], "patchUrl": None},
+        ]}})
+        self.assertEqual(api.game_hashes(2), [{"md5": "cc", "name": "Game.md", "labels": ["redump"], "patch_url": ""}])
+
+    def test_an_unexpected_answer(self):
+        for answer in ([], {"Results": "nope"}, {}):
+            api, _net = _api({"GetGameHashes": answer})
+            with self.assertRaises(WebApiError):
+                api.game_hashes(1)
+
+
+class GameProgressionTests(unittest.TestCase):
+    """Issue 1172: the median times, in seconds."""
+
+    def test_the_medians(self):
+        api, net = _api({"GetGameProgression": {
+            "ID": 228, "MedianTimeToBeat": 17878, "MedianTimeToBeatHardcore": "19224",
+            "MedianTimeToComplete": None, "MedianTimeToMaster": 0,
+        }})
+        self.assertEqual(api.game_progression(228), {
+            "beat": 17878, "beat_hardcore": 19224, "complete": None, "master": None,
+        })
+        self.assertIn("API_GetGameProgression.php?", net.requests[0].full_url)
+        self.assertIn("i=228", net.requests[0].full_url)
+
+    def test_odd_values_are_none(self):
+        api, _net = _api({"GetGameProgression": {"MedianTimeToBeat": True, "MedianTimeToMaster": "x"}})
+        self.assertEqual(api.game_progression(1), {
+            "beat": None, "beat_hardcore": None, "complete": None, "master": None,
+        })
+
+    def test_an_unexpected_answer(self):
+        api, _net = _api({"GetGameProgression": []})
+        with self.assertRaises(WebApiError):
+            api.game_progression(1)
 
 
 class CompletionTests(unittest.TestCase):

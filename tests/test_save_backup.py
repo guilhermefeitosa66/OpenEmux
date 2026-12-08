@@ -111,6 +111,24 @@ class ImportTests(unittest.TestCase):
             self.assertTrue((lib.states / "SFC" / "Game.state").exists())
             self.assertTrue((lib.roms / "SFC" / "Game.srm").exists())
 
+    def test_a_save_about_to_be_replaced_is_offered_to_the_history_first(self):
+        # Issue 1168: only battery saves that are there already, never states.
+        with TemporaryDirectory() as tmp_dir:
+            lib = _Library(tmp_dir)
+            backup = self._backup(lib)
+            (lib.roms / "SFC" / "Game.srm").write_bytes(b"played since")
+            (lib.states / "SFC" / "Game.state").write_bytes(b"played since")
+            seen = []
+
+            def hook(path, console):
+                seen.append((Path(path).name, console, Path(path).read_bytes()))
+
+            save_backup.import_saves(
+                backup, lib.states, lib.roms,
+                on_collision=save_backup.ON_COLLISION_OVERWRITE, before_overwrite=hook,
+            )
+            self.assertEqual(seen, [("Game.srm", "SFC", b"played since")])
+
     def test_skip_leaves_what_is_already_there(self):
         with TemporaryDirectory() as tmp_dir:
             lib = _Library(tmp_dir)
@@ -441,6 +459,13 @@ class RunningInTheBackgroundTests(unittest.TestCase):
             )
             self._join_workers()
         self.assertEqual(done[0]["error"], "disk full")
+
+    def test_the_async_import_passes_the_history_hook_on(self):
+        with mock.patch.object(save_backup, "import_saves", return_value={}) as run:
+            hook = object()
+            save_backup.import_saves_async("/a.zip", "/s", "/r", on_done=None, before_overwrite=hook)
+            self._join_workers()
+        self.assertIs(run.call_args.kwargs["before_overwrite"], hook)
 
     def test_an_import_reports_its_result_back(self):
         with TemporaryDirectory() as tmp_dir:

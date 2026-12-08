@@ -12,10 +12,16 @@ One JSON file, ``~/.openemux/achievements.json``:
 * ``games`` -- the user's progress per game, from
   ``API_GetUserCompletionProgress``;
 * ``details`` -- one game's achievement list with the user's unlocks, from
-  ``API_GetGameInfoAndUserProgress``, fetched when its details are opened.
+  ``API_GetGameInfoAndUserProgress``, fetched when its details are opened;
+* ``versions`` -- per game, the versions RetroAchievements supports, from
+  ``API_GetGameHashes`` (issue 1172);
+* ``times`` -- per game, the median times to beat, complete and master, from
+  ``API_GetGameProgression`` (issue 1172);
+* ``links`` -- per ROM the user said is a given game ("Find the game..."),
+  that game's id, or 0 for "not this game" (issue 1172).
 
 ``games`` and ``details`` are the account's: :meth:`clear_progress` drops them
-on sign-out. Safe from two threads: the refresh writes while the UI reads.
+on sign-out. The rest is public data, or the user's own choice, and stays. Safe from two threads: the refresh writes while the UI reads.
 
 Widget-free, one test file: the repo's core-module convention.
 """
@@ -34,6 +40,19 @@ logger = logging.getLogger(__name__)
 
 #: A game's progress as the library shows it.
 Progress = namedtuple("Progress", "game_id total awarded awarded_hardcore")
+
+#: What the cache knows of a ROM (issue 1172): ``state`` is one of the
+#: ``PENDING``, ``UNKNOWN`` and ``KNOWN`` below; ``game_id`` is set when
+#: known; ``md5`` is the file's hash ("" when it could not be taken);
+#: ``console_id`` is RetroAchievements' console.
+Lookup = namedtuple("Lookup", "state game_id md5 console_id")
+
+#: Not hashed yet, or the console's game list not fetched yet.
+PENDING = "pending"
+#: Hashed, and RetroAchievements has no game with that hash.
+UNKNOWN = "unknown"
+#: A game RetroAchievements knows.
+KNOWN = "known"
 
 
 def _dict(value):
@@ -62,6 +81,13 @@ class AchievementsCache:
         self._index = {str(k): v for k, v in _dict(data.get("index")).items() if isinstance(v, dict)}
         self._games = {str(k): v for k, v in _dict(data.get("games")).items() if isinstance(v, dict)}
         self._details = {str(k): v for k, v in _dict(data.get("details")).items() if isinstance(v, dict)}
+        self._versions = {str(k): v for k, v in _dict(data.get("versions")).items() if isinstance(v, dict)}
+        self._times = {str(k): v for k, v in _dict(data.get("times")).items() if isinstance(v, dict)}
+        self._links = {
+            from_stored_path(str(path)): int(value)
+            for path, value in _dict(data.get("links")).items()
+            if _is_number(value) and value >= 0
+        }
         self._progress_at = float(data.get("progress_at") or 0) if _is_number(data.get("progress_at")) else 0.0
         #: Bumped on every change, so a page can tell it must redraw.
         self.revision = 0
@@ -95,6 +121,9 @@ class AchievementsCache:
                     "index": dict(self._index),
                     "games": dict(self._games),
                     "details": dict(self._details),
+                    "versions": dict(self._versions),
+                    "times": dict(self._times),
+                    "links": with_stored_keys(dict(self._links)),
                     "progress_at": self._progress_at,
                 }
                 self._dirty = False
@@ -141,16 +170,18 @@ class AchievementsCache:
     def index_age(self, console_id, now):
         with self._lock:
             entry = self._index.get(str(console_id))
-            if not entry or not _is_number(entry.get("fetched_at")):
+            # A list kept before the titles were (issue 1172) is fetched again.
+            if not entry or not _is_number(entry.get("fetched_at")) or "titles" not in entry:
                 return None
             return now - entry["fetched_at"]
 
-    def set_index(self, console_id, hashes, totals, now):
+    def set_index(self, console_id, hashes, totals, now, titles=None):
         with self._lock:
             self._index[str(console_id)] = {
                 "fetched_at": now,
                 "hashes": {str(k): int(v) for k, v in hashes.items()},
                 "totals": {str(k): int(v) for k, v in totals.items()},
+                "titles": {str(k): str(v) for k, v in (titles or {}).items()},
             }
             # Written as it arrives: a console's list is slow to fetch, rare
             # (kept for days), and lost with the app closed mid-refresh.
@@ -158,15 +189,33 @@ class AchievementsCache:
 
     def game_id_for(self, rom_path):
         """The RetroAchievements game a ROM is, or None (unknown or no set)."""
+        return self.lookup(rom_path).game_id
+
+    def lookup(self, rom_path):
+        """The :data:`Lookup` of a ROM: known, unknown, or not checked yet."""
         with self._lock:
             entry = self._roms.get(str(rom_path))
-            if not entry or not entry.get("hash"):
-                return None
+            if not entry:
+                return Lookup(PENDING, None, "", None)
+            console = _as_int(entry.get("console")) or None
             index = self._index.get(str(entry.get("console")))
             if not index:
-                return None
-            game_id = _dict(index.get("hashes")).get(entry["hash"])
-            return int(game_id) if game_id else None
+                return Lookup(PENDING, None, "", console)
+            md5 = entry.get("hash") or ""
+            game_id = _dict(index.get("hashes")).get(md5) if md5 else None
+            if game_id:
+                return Lookup(KNOWN, int(game_id), md5, console)
+            return Lookup(UNKNOWN, None, md5, console)
+
+    def titles(self, console_id):
+        """``{game_id: title}`` of a console's games with achievements."""
+        with self._lock:
+            index = self._index.get(str(console_id)) or {}
+            return {
+                int(k): v
+                for k, v in _dict(index.get("titles")).items()
+                if str(k).isdigit() and isinstance(v, str)
+            }
 
     def _catalog_total(self, console_key, game_id):
         index = self._index.get(console_key) or {}
@@ -241,6 +290,55 @@ class AchievementsCache:
             }
             self._changed(save=False)
 
+    # -- public data per game (issue 1172) ---------------------------------------
+    def versions(self, game_id):
+        """``(versions, fetched_at)`` of a game, or None when never fetched."""
+        with self._lock:
+            entry = self._versions.get(str(game_id))
+            if entry is None:
+                return None
+            rows = [dict(row) for row in entry.get("rows") or () if isinstance(row, dict)]
+            return rows, _number(entry.get("fetched_at"))
+
+    def set_versions(self, game_id, rows, now):
+        with self._lock:
+            self._versions[str(game_id)] = {"fetched_at": now, "rows": [dict(row) for row in rows]}
+            self._changed(save=False)
+
+    def times(self, game_id):
+        """``(times, fetched_at)`` of a game, or None when never fetched."""
+        with self._lock:
+            entry = self._times.get(str(game_id))
+            if entry is None:
+                return None
+            times = {
+                key: value if _is_number(value) and value > 0 else None
+                for key, value in _dict(entry.get("times")).items()
+            }
+            return times, _number(entry.get("fetched_at"))
+
+    def set_times(self, game_id, times, now):
+        with self._lock:
+            self._times[str(game_id)] = {"fetched_at": now, "times": dict(times)}
+            self._changed(save=False)
+
+    # -- the user's own word on a ROM (issue 1172) ---------------------------------
+    def link_for(self, rom_path):
+        """The game the user said a ROM is, 0 for "not this game", or None."""
+        with self._lock:
+            return self._links.get(str(rom_path))
+
+    def set_link(self, rom_path, game_id):
+        with self._lock:
+            self._links[str(rom_path)] = max(0, int(game_id))
+            self._changed()
+
+    def clear_link(self, rom_path):
+        with self._lock:
+            if self._links.pop(str(rom_path), None) is None:
+                return
+            self._changed()
+
     def clear_progress(self):
         """Forget the account's data (sign-out); the public index stays."""
         with self._lock:
@@ -255,20 +353,30 @@ class AchievementsCache:
     def repath(self, old_path, new_path):
         with self._lock:
             entry = self._roms.pop(str(old_path), None)
-            if entry is None:
+            link = self._links.pop(str(old_path), None)
+            if entry is None and link is None:
                 return
-            self._roms[str(new_path)] = entry
+            if entry is not None:
+                self._roms[str(new_path)] = entry
+            if link is not None:
+                self._links[str(new_path)] = link
             self._changed()
 
     def forget(self, rom_path):
         with self._lock:
-            if self._roms.pop(str(rom_path), None) is None:
+            entry = self._roms.pop(str(rom_path), None)
+            link = self._links.pop(str(rom_path), None)
+            if entry is None and link is None:
                 return
             self._changed()
 
 
 def _is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _number(value):
+    return value if _is_number(value) else 0
 
 
 def _as_int(value):

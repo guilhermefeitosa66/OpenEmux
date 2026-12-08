@@ -48,6 +48,8 @@ STORE_FILENAMES = {
     "input": "input",
     "runtime": "runtime",
     "states": "states",
+    # Copies of each game's in-game save, one folder per game (issue 1168).
+    "save_history": "save-history",
     # Screenshots taken in game (issue 1133), one folder per console.
     "screenshots": "screenshots",
     "bios": "bios",

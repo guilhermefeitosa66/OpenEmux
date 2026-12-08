@@ -5485,6 +5485,124 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Restore:** `cp $SCRATCH/play_history.bak ~/.openemux/play_history.json && rm -f
   ~/.openemux/play_history.json.broken-*` with the app closed.
 
+### RT-1920 — A session that changed the save leaves a copy in "Save history"
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** A cartridge game that writes an in-game save (`.srm` beside the ROM), and
+  "Preferences" → "System" → "Keep a history of in-game saves" on (the default).
+- **Steps:**
+  1. Play the game, save in the game, and quit RetroArch.
+  2. Open the game's details. Look at the "In-game save" group on "Summary".
+  3. Click "Save history".
+  4. Play again without saving, quit, and reopen "Save history".
+- **Expected:** Step 2 shows "Last copy:" with the time of the session's end. Step 3 lists a copy
+  "After playing <time>" with its size, and an older "Before playing" copy when the save existed
+  before the launch. Step 4 adds no copy (issue 1168).
+- **Check:** suite files `tests/test_save_history.py`, `tests/test_game_session.py`
+  (`SaveHistoryTests`); the human confirms the rows and the session length.
+
+### RT-1921 — Restore asks first, keeps the current save, and can be undone
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with at least two copies in "Save history", nothing running.
+- **Steps:**
+  1. In the game's details, open "Save history" and click "Restore" on the older copy.
+  2. Read the question, click "Cancel". Then click "Restore" again and confirm.
+  3. Click "Undo" on the toast.
+- **Expected:** Cancel changes nothing. Confirming puts the older save back, adds a "Before a
+  restore" copy of the save it replaced, and shows "Save from <date> restored" with "Undo". Undo
+  puts the replaced save back.
+- **Check:** suite file `tests/test_save_history_ui.py` (`RestoringTests`).
+
+### RT-1922 — Nothing is restored while a game is running
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** A game with a copy in "Save history".
+- **Steps:**
+  1. Start any game, then open this game's details and "Save history".
+  2. In Big Picture, open the game's page and press A on "Save history".
+- **Expected:** The page says "Close the game to restore a save" and every "Restore" button is
+  greyed out. Big Picture shows the same sentence as a toast and opens no list. An AI agent's
+  `restore_save_version` is refused with "stop_game first".
+- **Check:** suite files `tests/test_save_history_ui.py`, `tests/test_bigpicture_details.py`
+  (`TheSaveHistoryRow`), `tests/test_agent_actions.py` (`SaveHistoryToolTests`); the human
+  confirms with a real game running.
+
+### RT-1923 — Big Picture lists the copies and restores one with a gamepad
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** Big Picture open, a gamepad, a game with copies in its save history.
+- **Steps:**
+  1. Open the game's page. Move to the "Save history" row: its value is the newest copy's date.
+  2. Press A. Pick a copy with A.
+  3. On the question, press A on "Restore".
+- **Expected:** Step 2 lists every copy (date, reason and size; a shared memory card says so).
+  The question names the copy's date, with "Cancel" focused. Step 3 restores it and toasts "Save
+  from <date> restored".
+- **Check:** suite file `tests/test_bigpicture_details.py` (`TheSaveHistoryRow`); the human
+  confirms with the pad.
+
+### RT-1924 — The history keeps the last 10 copies of a game
+- **Area:** Data safety
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Change one game's save twelve times, keeping a copy after each.
+- **Expected:** Ten copies remain, the newest ten.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "import pathlib, tempfile; from openemux.core import save_history as h; d = pathlib.Path(tempfile.mkdtemp(dir='$SCRATCH')); rom = d / 'G.sfc'; rom.write_bytes(b'r'); s = h.game_save_set(rom, 'SFC'); hist = h.SaveHistory(d / 'h'); [((d / 'G.srm').write_bytes(bytes([i])), hist.snapshot(s, 'after_session')) for i in range(12)]; assert len(hist.copies(s)) == h.DEFAULT_KEEP == 10; print('RT-1924 OK')"`
+
+### RT-1925 — A renamed game keeps its save history
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with copies in its save history.
+- **Steps:**
+  1. Rename the game from its details.
+  2. Open "Save history" again.
+- **Expected:** The same copies are listed, and a restore writes the save under the new name.
+- **Check:** suite files `tests/test_save_history.py` (`MoveTests`), `tests/test_save_history_ui.py`
+  (`TheWindowTests`).
+
+### RT-1926 — "Import saves" keeps each save it replaces in the history first
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A save backup file, and a game whose current save differs from the backup's.
+- **Steps:**
+  1. "Settings" → "System" → "Import saves", and pick the file.
+  2. Open the game's "Save history".
+- **Expected:** A "Before an import" copy holds the save the import replaced.
+- **Check:** suite files `tests/test_save_backup.py`, `tests/test_save_history.py`
+  (`BeforeOverwriteHookTests`), `tests/test_preferences.py`.
+
+### RT-1927 — Turning save history off stops new copies and keeps the old ones
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with copies in its save history.
+- **Steps:**
+  1. "Settings" → "System": turn off "Keep a history of in-game saves".
+  2. Play the game and change its save.
+  3. Open "Save history".
+- **Expected:** No new copy. The old copies are still listed and can be restored. A game with no
+  copy says "Save history is off in Settings → System".
+- **Check:** suite files `tests/test_game_session.py` (`SaveHistoryTests`),
+  `tests/test_save_history_ui.py` (`TheSummaryRowTests`), `tests/test_config_save_history.py`.
+- **Restore:** Turn the switch back on.
+
+### RT-1928 — A GameCube memory card has a history of its own, with a warning on restore
+- **Area:** Data safety
+- **Mode:** MANUAL
+- **Preconditions:** Two GameCube games that save to the memory card (Dolphin keeps it under
+  `User/GC` in the GameCube folder).
+- **Steps:**
+  1. Play one game, save in it, quit.
+  2. Open the other game's "Save history".
+  3. Click "Restore" on a "Memory card shared by every GameCube game" copy.
+- **Expected:** Step 2 lists the memory card copies under "Memory card shared by every GameCube
+  game", separately from that game's own saves. Step 3's question says the card is replaced for
+  every GameCube game.
+- **Check:** suite file `tests/test_save_history.py`; the human confirms the folder Dolphin
+  really writes.
+
+
 ## Disk housekeeping
 
 ### RT-170 — Per-launch runtime files are pruned at startup
@@ -22720,8 +22838,9 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   same summary and bar, then one row per achievement with its badge, title, description,
   "N points" ("· Hardcore" when unlocked in hardcore) and the unlock date or "Locked"; locked
   badges are dimmed. 4: the spinner turns there too and the list redraws; back returns to the
-  details, on the "Summary" tab. A game without a set says "RetroAchievements has no achievements for this game." and
-  has no "See All".
+  details, on the "Summary" tab. A recognized game whose set is empty says "RetroAchievements has
+  no achievements for this game." and has no "See All"; a game RetroAchievements does not
+  recognize says why instead (RT-1640 to RT-1646, issue 1172).
 - **Check:** `tests/test_achievements_ui.py` (`DetailsTests`), `tests/test_achievements_badges.py`.
 
 ### RT-1317 — Offline, the library keeps the last answer
@@ -22778,7 +22897,8 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   2. Turn on the "With achievements" chip.
   3. Settings ▸ "Accounts" ▸ RetroAchievements.
 - **Expected:** 1: the covers carry the trophy pill; the game's line under its title ends with
-  "N/M achievements". 2: only games with achievements remain. 3: "Progress in the library" says
+  "N/M achievements", then "~5 h to beat" when the desktop's Game details already fetched that
+  game's time to beat (RT-1648). 2: only games with achievements remain. 3: "Progress in the library" says
   "On" (or, without a key, "Add a Web API key in Settings → Accounts on the desktop").
 - **Check:** `tests/test_bigpicture_games.py` (`test_the_achievements_chip`), `tests/test_bigpicture_details.py` (`test_the_achievements_line`), `tests/test_bigpicture_settings.py` (`test_the_library_progress_row`).
 
@@ -22789,8 +22909,133 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Steps:**
   1. Preferences ▸ System ▸ RetroAchievements ▸ "Sign Out".
 - **Expected:** Pills, menus, column and section disappear; `~/.openemux/achievements.json` keeps no
-  progress (only the consoles' game lists) and `cheevos.config` no key.
+  progress (only the consoles' game lists, the games' supported versions and median times, and the
+  games picked with "Find the Game…"; issue 1172) and `cheevos.config` no key.
 - **Check:** `tests/test_achievements_ui.py` (`test_signing_in_refreshes_and_signing_out_forgets`), `tests/test_achievements_cache.py` (`test_clear_progress_keeps_the_index`).
+
+### RT-1640 — A console RetroAchievements does not support says so
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a game on a console RetroAchievements has no hashing for (e.g. a
+  GameCube disc).
+- **Steps:**
+  1. Open the game's details.
+- **Expected:** The "Achievements" section says "RetroAchievements doesn't support this console.",
+  with no refresh button. It never says "RetroAchievements has no achievements for this game."
+- **Check:** `tests/test_achievements_ui.py` (`test_a_console_retroachievements_does_not_support`,
+  `DumpCheckTests.test_status_follows_the_cases`).
+
+### RT-1641 — A game not checked yet says "Checking", then the answer
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a ROM added since the last achievements refresh.
+- **Steps:**
+  1. Open the new game's details at once.
+  2. Wait for the background refresh to end.
+- **Expected:** 1: the section says "Checking with RetroAchievements…". 2: without reopening, it
+  shows the game's achievements, or why it has none (RT-1642 to RT-1645). Only one library
+  refresh is started for it.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_checking_asks_the_library_once_and_redraws`).
+
+### RT-1642 — A version RetroAchievements does not support lists the versions it does
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a dump of a game with achievements whose hash RetroAchievements does
+  not know, named like the game (e.g. "Sonic the Hedgehog (Japan) (Rev 1).md").
+- **Steps:**
+  1. Open its details.
+  2. Click "Patch" on a version that has one.
+  3. Press the section's refresh button.
+- **Expected:** 1: the section says "This version of Sonic the Hedgehog has no achievements.
+  RetroAchievements supports these versions:", then one row per version with RetroAchievements'
+  file name, the one closest to the file first (same region, then most tags in common). A version
+  that needs a patch says "Needs RetroAchievements' patch" and has a "Patch" button. Under the
+  list, "Your file: <hash>" (selectable), then "Find the Game…" and "Not This Game". 2: the browser
+  opens the patch link; OpenEmux downloads and applies nothing. 3: a spinner turns while the list
+  is asked for again. Reopening the details within 7 days asks the network nothing.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_a_version_retroachievements_does_not_support`),
+  `tests/test_achievements_match.py`, `tests/test_retroachievements_web.py` (`GameHashesTests`).
+
+### RT-1643 — Several games by one name: the user picks
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; an unrecognized file whose name matches two RetroAchievements games
+  of its console.
+- **Steps:**
+  1. Open its details.
+  2. Click one of the games listed.
+  3. Close and reopen the details.
+- **Expected:** 1: "This version has no achievements, and RetroAchievements has more than one game
+  by this name. Which one is it?" and one row per game. 2: the versions of that game appear, as in
+  RT-1642. 3: the pick is kept.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_several_games_by_one_name`).
+
+### RT-1644 — "Not This Game" and "Find the Game…"
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1642.
+- **Steps:**
+  1. Click "Not This Game".
+  2. Click "Find the Game…", type part of another game's title, and click it in the list.
+  3. Rename the ROM in the library, then reopen its details.
+- **Expected:** 1: the section says the file is not recognized (RT-1645) and offers only "Find the
+  Game…". 2: a "Find the Game" dialog opens with the file's name typed in its search; the list
+  follows what is typed ("No game with achievements by that name." when nothing matches);
+  picking one closes it and the section lists that game's versions. 3: the pick follows the
+  rename.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_not_this_game_then_find_it`,
+  `DumpCheckTests.test_the_find_dialog`), `tests/test_achievements_cache.py`
+  (`test_links_are_saved_and_follow_the_file`).
+
+### RT-1645 — A file RetroAchievements does not recognize at all
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a ROM on a supported console whose name matches no game with
+  achievements (e.g. a homebrew).
+- **Steps:**
+  1. Open its details.
+- **Expected:** "RetroAchievements doesn't recognize this file. The game may have no achievements,
+  or this version isn't supported.", then "Your file: <hash>" and "Find the Game…". No refresh
+  button.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_status_follows_the_cases`,
+  `DumpCheckTests.test_the_find_dialog`).
+
+### RT-1646 — The supported versions offline, with nothing cached
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** RT-1314; offline; an unrecognized file whose versions were never fetched.
+- **Steps:**
+  1. Open its details.
+  2. Reconnect and press the section's refresh button.
+- **Expected:** 1: the message of RT-1642, then "The supported versions couldn't be loaded." and
+  no list. 2: the versions appear.
+- **Check:** human only; `tests/test_achievements_ui.py` (`DumpCheckTests.test_versions_that_cannot_be_loaded`).
+
+### RT-1647 — A recognized game shows its time to beat
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a recognized game RetroAchievements has median times for.
+- **Steps:**
+  1. Open its details.
+  2. Hover the times line.
+  3. Click "See All (M)".
+- **Expected:** 1: under "N of M unlocked · X of Y points", one line like "Time to beat 5 h ·
+  Complete 19 h · Master 22 h" (hours rounded, "45 min" under an hour); a time RetroAchievements
+  does not have is left out, and the line is hidden when it has none. 2: "Medians of
+  RetroAchievements players." and, when known, "Beaten in hardcore in N h." 3: the same line under
+  the page's count.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_time_to_beat`,
+  `DumpCheckTests.test_no_times_no_row`), `tests/test_retroachievements_web.py` (`GameProgressionTests`).
+
+### RT-1648 — Big Picture shows the cached time to beat
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1647 done for a game.
+- **Steps:**
+  1. Enter Big Picture and open that game.
+- **Expected:** The game's line ends with "~5 h to beat". A game whose details never fetched a time
+  shows none; Big Picture never asks the network for it.
+- **Check:** `tests/test_bigpicture_details.py` (`test_the_time_to_beat_from_the_cache`).
 
 ## AI agents through MCP (issue 1031)
 
