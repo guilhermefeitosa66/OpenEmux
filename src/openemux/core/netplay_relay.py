@@ -130,8 +130,10 @@ class RelaySession:
     """The host's session on a relay, open while it waits for and plays with a joiner.
 
     ``on_link(sock)`` gets each joiner the relay announces, already linked
-    (``relay_link``), from the session's thread; it owns the socket. A
-    joiner whose link fails is logged and skipped. ``on_closed(reason)`` is
+    (``relay_link``), from the session's thread; it owns the socket and
+    should hand it off quickly, since the relay's pings go unanswered while
+    it runs. A joiner whose link fails, or that ``on_link`` raises on, is
+    logged and skipped. ``on_closed(reason)`` is
     called once when the relay drops the session, not after ``close()``.
     """
 
@@ -216,7 +218,11 @@ class RelaySession:
         except (RelayError, ValueError) as exc:
             logger.info("netplay relay: a joiner could not be linked: %s", exc)
             return
-        self.on_link(sock)
+        try:
+            self.on_link(sock)
+        except Exception:
+            logger.exception("netplay relay: a linked joiner could not be handed over")
+            sock.close()
 
 
 # -- the two-way copy ------------------------------------------------------------------
@@ -242,7 +248,13 @@ class Bridge:
         self._thread.start()
 
     def stop(self):
+        """End the copy; a send blocked on a side that stopped reading ends too."""
         self._stopped.set()
+        for sock in (self.a, self.b):
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
 
     def join(self, timeout=None):
         if self._thread is not None:
