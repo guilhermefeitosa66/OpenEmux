@@ -135,7 +135,7 @@ class LookbookImagesTests(unittest.TestCase):
         images = sorted((DESIGN / "img").rglob("*.*"))
         self.assertTrue(images)
         for image in images:
-            with self.subTest(image=str(image.relative_to(DESIGN))):
+            with self.subTest(image=image.relative_to(DESIGN).as_posix()):
                 self.assertEqual(image.suffix, ".webp")
                 self.assertEqual(_webp_bitstream(image.read_bytes()), b"VP8L")
 
@@ -147,7 +147,7 @@ class LookbookImagesTests(unittest.TestCase):
                     used.add(target)
         for image in sorted((DESIGN / "img").rglob("*.webp")):
             with self.subTest(image=image.name):
-                self.assertIn(str(image.relative_to(DESIGN)), used)
+                self.assertIn(image.relative_to(DESIGN).as_posix(), used)
 
 
 class GapIndexTests(unittest.TestCase):
