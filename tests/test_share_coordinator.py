@@ -295,6 +295,13 @@ class SendTests(WindowCase):
         game = got[0].manifest["games"][0]
         self.assertNotIn("sha256", game["items"][0])
 
+    def test_a_dreamcast_card_store_is_handed_to_the_manifest(self):
+        # Issue 1213: the store's lookup, or nothing without a real store.
+        cards = self.share.config.vmu_cards
+        self.assertEqual(self.share._save_cards(), cards.card_paths)
+        with mock.patch.object(self.share.config, "vmu_cards", None):
+            self.assertIsNone(self.share._save_cards())
+
     def test_a_failed_inventory_hands_back_none(self):
         got = []
         with mock.patch.object(coordinator_module, "build_manifest", side_effect=OSError("gone")):

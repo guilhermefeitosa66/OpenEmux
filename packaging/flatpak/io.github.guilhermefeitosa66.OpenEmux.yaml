@@ -89,6 +89,10 @@ finish-args:
   # it: Flatpak blacklists ~/.var/app from other apps' sandboxes, so without
   # this explicit grant no core is ever found (issue #179).
   - --filesystem=~/.var/app/org.libretro.RetroArch:ro
+  # "Add to Steam" for the Steam Flatpak (issue 1164): its shortcuts.vdf and
+  # grid images live under ~/.var/app, which --filesystem=home does not cover.
+  # Read-write, and only Steam's own data folder.
+  - --filesystem=~/.var/app/com.valvesoftware.Steam/.local/share/Steam
   # Launch the RetroArch Flatpak on the host via flatpak-spawn -- see the note
   # above
   - --talk-name=org.freedesktop.Flatpak

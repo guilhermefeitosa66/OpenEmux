@@ -538,14 +538,14 @@ class LibraryMetadata:
         """
         if not self.suggestions_on():
             return []
-        changed = []
+        suggestions = {}
         for path in paths:
             award = award_for(path)
             status = play_status.award_status(award[0]) if award else ""
-            if status and self.store.suggest_status(
-                path, status, play_status.BY_ACHIEVEMENTS, award[1]
-            ):
-                changed.append(str(path))
+            if status:
+                suggestions[str(path)] = (status, play_status.BY_ACHIEVEMENTS, award[1])
+        # One write for the whole library, not one per game.
+        changed = self.store.suggest_statuses(suggestions) if suggestions else []
         if changed:
             self.status_changed(changed)
         return changed
@@ -554,6 +554,9 @@ class LibraryMetadata:
         """Statuses changed: the cards, the Table, the sort and Big Picture follow."""
         self.refresh_paths(paths)
         self.win._notify_big_picture_library()
+        # An open Game details window on one of them shows the new status.
+        for path in paths:
+            self.win.refresh_game_details(path)
 
     # ----- path changes -----------------------------------------------------
     def repath(self, old_path, new_path):

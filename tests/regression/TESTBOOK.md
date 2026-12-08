@@ -4057,6 +4057,203 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   artifact was only discovered on release day, with the release already under way (issue #241).
 - **Check:** suite file `tests/test_ci_workflows.py`.
 
+### RT-2140 — "Make starting point…" pins a save state under its game with a name
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a save state in slot 3, nothing running.
+- **Steps:**
+  1. Open the game's details. On the slot 3 row, click the "⋯" button and choose "Make starting
+     point…".
+  2. Read the dialog: the name is filled in ("Slot 3, <date> <time>") and selected. Type
+     `Final level` and click "Make".
+  3. Do the same from the "Save States" page, on the same state's tile menu.
+- **Expected:** Step 2 shows a "Starting point “Final level” made" toast, and a "Starting points"
+  group appears above "Save states" with a "Final level" row: the state's screenshot, the date, a
+  "Play" button and a "⋯" menu. Step 3 adds a second row. A game with no starting point shows no
+  such group (issue 1215).
+- **Check:** suite files `tests/test_starting_points.py`, `tests/test_starting_points_actions.py`,
+  `tests/test_game_details.py` (`StartingPointsGroupTests`), `tests/test_captures_page.py`.
+
+### RT-2141 — A starting point doesn't change when its slot does
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A starting point made from slot 3 (RT-2140).
+- **Steps:**
+  1. Play the game, save to slot 3 somewhere else (or delete the slot 3 state from the "Save States"
+     page), and quit.
+  2. Play the starting point.
+- **Expected:** The game starts at the moment the starting point was made, not at the new slot 3
+  state. The starting point's files live in `~/.openemux/starting-points/<CONSOLE>/<id>/`, apart from
+  the states folder (issue 1215).
+- **Check:** suite file `tests/test_starting_points.py` (`StoreTests`).
+
+### RT-2142 — Playing a starting point starts straight in that moment
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A starting point of a cartridge game (RT-2140), the bundled RetroArch.
+- **Steps:**
+  1. Click "Play" on the starting point's row in Game details.
+  2. Watch the first seconds of the game.
+  3. Open the newest `~/.openemux/runtime/retroarch_<console>_*.log`.
+- **Expected:** The game opens directly at the saved moment, with no title screen first. A
+  "Starting “<name>”…" toast shows. The log has `Loading entry state from "...state0.entry"
+  succeeded.`, and the `.cmd` file next to it ends with `--entryslot 0 <rom path>`. Once the game is
+  up, the `.state0.entry` file is gone from the states folder (issue 1215).
+- **Check:** suite files `tests/test_game_session.py` (`StartingPointLaunchTests`),
+  `tests/test_entry_launch.py` (`EntryLaunchTests`); the human confirms the first frame.
+
+### RT-2143 — A starting point never touches the game's own saves
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A cartridge game with a battery save (`.srm` beside the ROM), "Resume where I
+  left off" on, an automatic state, and a starting point made from a different moment.
+- **Steps:**
+  1. Note the `.srm` file's checksum (`sha256sum`), the `.state.auto` file's time and the slot 0
+     state's (`<game>.state`) checksum, made beforehand with a quick save.
+  2. Play the starting point, save inside the game, press the quick-save hotkey (F2), and quit
+     RetroArch.
+  3. Compare the checksum and the time again. Open "Save history" in the game's details.
+  4. Click "Play" (not the starting point).
+- **Expected:** Step 2 ends with the toast "Progress saved in game during a starting point isn't
+  kept. Your own save is unchanged." Step 3: the `.srm` checksum, the `.state.auto` time and the
+  slot 0 state's checksum are unchanged (the session's quick save went to its sandbox), and "Save
+  history" has no new copy. Step 4 resumes the user's own game, not the
+  starting point's moment (issue 1215).
+- **Check:** suite files `tests/test_starting_points.py` (`SandboxTests`),
+  `tests/test_game_session.py` (`StartingPointLaunchTests`); the human confirms the checksums.
+
+### RT-2144 — Rename and delete a starting point
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A starting point (RT-2140).
+- **Steps:**
+  1. In Game details, open the starting point's "⋯" menu, choose "Rename…", type `Boss rush`,
+     click "Rename".
+  2. Open the menu again, choose "Delete", read the question, click "Delete".
+- **Expected:** Step 1 renames the row. Step 2 asks "Delete “Boss rush”?" and says the save state
+  it was made from is not touched; confirming moves the starting point's folder to the trash and
+  removes the row (the group goes when it was the last one) (issue 1215).
+- **Check:** suite files `tests/test_starting_points_actions.py`, `tests/test_game_details.py`
+  (`StartingPointsGroupTests`).
+
+### RT-2145 — "Play from" in the right-click menu
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with two starting points, and one without any.
+- **Steps:** Right-click each game's card.
+- **Expected:** The first game's menu has a "Play from" submenu above "Load state", listing both
+  starting points by name; choosing one plays it. The other game's menu has no "Play from"
+  (issue 1215).
+- **Check:** suite file `tests/test_rom_context.py` (`PlayFromSubmenuTests`).
+
+### RT-2146 — Big Picture shows starting points as tiles
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a starting point; Big Picture open.
+- **Steps:** Open the game's details page in Big Picture. Move down to the "Starting points" row and
+  press A on the tile.
+- **Expected:** A "Starting points" row of tiles (screenshot, name, date) sits above "Save states";
+  A plays the starting point. A game without starting points shows no such row (issue 1215).
+- **Check:** suite file `tests/test_bigpicture_details.py` (`StartingPointTilesTests`).
+
+### RT-2147 — "Starting point" in the Big Picture pause menu
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** Big Picture, a game running on a core with save states, hardcore off.
+- **Steps:**
+  1. Open the pause menu and choose the "Starting point" tile.
+  2. Read the note under the tiles. Quit the game and open its details.
+- **Expected:** The note says "Saving a starting point…", then "Saved as “Saved <date> <time>”.
+  Rename it in the game's details." The details page shows the new starting point, and no slot 101
+  state is left in the states folder. With hardcore on, the tile is greyed out (issue 1215).
+- **Check:** suite files `tests/test_starting_points_actions.py` (`SaveRunningTests`),
+  `tests/test_bigpicture_pause.py` (`StartingPointTileTests`); the human confirms the tile in a real
+  session.
+
+### RT-2148 — A starting point made with another core asks which core plays it
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A starting point made with one core; then the game's core changed to another
+  in Game details → "Core".
+- **Steps:** Click "Play" on the starting point.
+- **Expected:** A dialog "Made With Another Core" names both cores, with "Cancel", "Play Anyway" and
+  "Use <first core>". "Use …" plays this session with the core that made it, and the game's core
+  setting stays as it is. When that core is no longer installed, only "Play Anyway" is offered
+  (issue 1215).
+- **Check:** suite files `tests/test_starting_points_actions.py` (`PlayTests`),
+  `tests/test_entry_launch.py` (`EntryLaunchTests`).
+
+### RT-2149 — With hardcore on, a launch into a state asks first
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RetroAchievements signed in with hardcore on; a game with a save state and a
+  starting point.
+- **Steps:**
+  1. Click "Play" on the starting point.
+  2. Click "Cancel". Then choose "Load state" → a slot from the right-click menu.
+  3. Choose "Play in Softcore".
+- **Expected:** Steps 1 and 2 ask "Play Without Hardcore?", saying hardcore doesn't allow save
+  states. "Cancel" launches nothing. "Play in Softcore" launches with
+  `cheevos_hardcore_mode_enable = "false"` in that launch's runtime `.cfg` only; the setting itself
+  stays on (issue 1215).
+- **Check:** suite files `tests/test_game_session.py` (`HardcoreConfirmTests`),
+  `tests/test_entry_launch.py` (`EntryLaunchTests`).
+
+### RT-2150 — "Load state" launches load before the first frame
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A game with a state in slot 2, the bundled RetroArch.
+- **Steps:**
+  1. Right-click the game, choose "Load state" → "Slot 2". Open the newest runtime `.cmd`
+     and `.log` files. Quit.
+  2. Turn "Resume where I left off" off, right-click the game and choose "Load state" →
+     "Automatic".
+- **Expected:** Step 1: the game opens at the slot 2 state without first showing its title screen.
+  The `.cmd` file has `--entryslot 2`, and the log says the entry state from `...state2` loaded.
+  No `LOAD_STATE_SLOT` command follows four seconds later, and a quick save (F2) in that game lands
+  on slot 2. Step 2: the game opens at its automatic state even with resume off, and its `.cmd`
+  has no `--entryslot` (issue 1215).
+- **Check:** suite file `tests/test_game_session.py` (`LaunchingIntoAStateTests`); the human confirms the
+  first frame.
+
+### RT-2151 — A starting point that can't be loaded says so
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A starting point whose state file was replaced with garbage bytes.
+- **Steps:** Play the starting point.
+- **Expected:** The game starts from the beginning, and a toast says "The starting point couldn't
+  be loaded, so the game started from the beginning. Your saves weren't touched.", with "Show log"
+  (issue 1215).
+- **Check:** suite files `tests/test_game_session.py` (`StartingPointLaunchTests`),
+  `tests/test_starting_points.py` (`EntryResultTests`).
+
+### RT-2152 — Starting points follow a renamed game and go with a deleted one
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a starting point.
+- **Steps:**
+  1. Rename the game from its context menu.
+  2. Open its details.
+  3. Delete the game.
+- **Expected:** Step 2 still lists the starting point. After step 3 the game's starting points
+  folder is gone from `~/.openemux/starting-points/`, and is in the trash with the game, so
+  restoring both brings it back (issue 1215).
+- **Check:** suite files `tests/test_starting_points.py` (`StoreTests`),
+  `tests/test_starting_points_actions.py` (`WindowTests`).
+
+### RT-2153 — Agents list, make, rename, delete and play starting points
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The MCP server enabled ("Preferences" → "AI agents").
+- **Steps:** Through an MCP client, call `list_save_states`, `create_starting_point` with a slot and a
+  name, `list_starting_points`, `rename_starting_point`, `launch_game` with `starting_point`, and
+  `delete_starting_point` with `confirm`.
+- **Expected:** Each tool does what the app's own menus do. `launch_game` with a starting point or a
+  slot is refused while hardcore is on, unless `without_hardcore` is passed. `docs/MCP.md` lists the
+  four new tools (issue 1215).
+- **Check:** suite files `tests/test_agent_actions.py` (`StartingPointToolTests`),
+  `tests/test_mcp_catalog.py`.
+
 ## Input
 
 ### RT-070 — Input profiles on disk are valid
@@ -4973,10 +5170,12 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** a Dreamcast game that has saved to its memory card once.
 - **Steps:**
   1. "Settings" → "System" → "Export saves", then open the archive.
-  2. Delete `DC/bios/dc/vmu_save_A1.bin` from a throwaway library and import the archive.
-- **Expected:** The four shared memory cards (`vmu_save_A1.bin` …) and `dc_nvmem.bin` (the
-  console's clock and settings) are in the archive under `saves/DC/bios/dc/`; the BIOS is not.
-  The import puts the card back where it was, and the game finds its save (issue 1141).
+  2. Delete the game's card (`DC/<product id>.A1.bin`, beside the game) and
+     `DC/bios/dc/vmu_save_A1.bin` from a throwaway library, and import the archive.
+- **Expected:** The game's own card (`saves/DC/<product id>.A1.bin`, issue 1213), the shared
+  memory cards (`vmu_save_A1.bin` …) and `dc_nvmem.bin` (the console's clock and settings, under
+  `saves/DC/bios/dc/`) are in the archive; the BIOS is not. The import puts each card back where it
+  was, and the game finds its save (issue 1141).
 - **Check:** suite file `tests/test_save_backup.py` (`DreamcastTests`). The game session is for the
   human.
 
@@ -5002,6 +5201,72 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   print('RT-1609 OK')"
   ```
 - **Restore:** set it back to "On (faster)".
+### RT-2100 — Each Dreamcast game saves to a memory card of its own
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** a throwaway library with two Dreamcast games (any formats: `.chd`, `.gdi`,
+  `.cdi`) that have never been played, and no `DC/bios/dc/vmu_save_A1.bin`.
+- **Steps:**
+  1. Launch the first game, save in it, quit.
+  2. Launch the second game, open its save/load screen, then save in it and quit.
+  3. Launch the first game again and load.
+- **Expected:** After step 1 a card named after the disc's product id (`T-8101N.A1.bin`; after the
+  ROM file for a disc that has none) is beside the first game. In step 2 the second game finds no
+  save of the first game on its card, and its own card appears beside it. Step 3 loads the first
+  game's save. RetroArch's "Quick Menu" → "Core Options" → "Per-Game VMUs" reads "VMU A1" (issue
+  1213).
+- **Check:** the game sessions are for the human. The option and the card learning are in suite
+  files `tests/test_core_options.py` (`DreamcastPerGameCardTests`), `tests/test_retroarch_launcher.py`
+  (`test_every_dreamcast_launch_asks_for_a_card_per_game`), `tests/test_dreamcast_vmu.py` and
+  `tests/test_runtime_manager.py` (`ADreamcastGamesOwnCardTests`). Flycast's naming was read from its
+  source (`shell/libretro/oslib.cpp`, `getVmuPath`), not seen in a real run.
+
+### RT-2101 — Saves on the shared card carry over to each game's first launch
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** a throwaway library where a Dreamcast game saved before issue 1213, so
+  `DC/bios/dc/vmu_save_A1.bin` holds its save, and no card beside the game.
+- **Steps:**
+  1. Note `sha256sum DC/bios/dc/vmu_save_A1.bin`.
+  2. Launch the game and load.
+  3. Quit, clear the game's save from inside the game, quit, and launch it again.
+- **Expected:** Step 2 loads the old save: the shared card was copied beside the game and became its
+  card (`<product id>.A1.bin`); no `<ROM name>.A1.bin` is left beside it. The shared card's checksum
+  is unchanged. After step 3 the save stays gone: the shared card is copied once per game.
+- **Check:** the game session is for the human; suite file `tests/test_dreamcast_vmu.py`
+  (`PrepareTest`, `SettleTest`).
+
+### RT-2102 — Both discs of a multi-disc Dreamcast game use one card
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** a two-disc Dreamcast game in a throwaway library, each disc a game of its own
+  (or one `.m3u`), and a save on the shared card from before issue 1213.
+- **Steps:**
+  1. Play disc 1 up to its end-of-disc save and quit.
+  2. Launch disc 2.
+- **Expected:** Disc 2 finds disc 1's save. Beside the discs there is one `<product id>.A1.bin` and
+  no `<ROM name>.A1.bin` copy (the copy made for disc 2 was not needed and was removed), whether or
+  not disc 2 saved anything.
+- **Check:** the game session is for the human; suite file `tests/test_dreamcast_vmu.py`
+  (`test_an_unused_copy_is_removed_when_the_game_had_its_own_card`,
+  `test_a_copy_nothing_wrote_is_removed_and_offered_again`).
+
+### RT-2103 — A Dreamcast game's card is in its save history and goes with Share Nearby
+- **Area:** Dreamcast
+- **Mode:** AUTO-SUITE
+- **Preconditions:** save history on; a Dreamcast game that has saved once in a session.
+- **Steps:**
+  1. Open the game's "Game details" → "Save history".
+  2. Restore an older copy.
+  3. Send the game to another device with "Share Nearby" and launch it there.
+- **Expected:** The history lists copies of the game's card; restoring one changes only that card,
+  never another game's. The other device receives the card beside the game under its product-id
+  name, and the game finds its save there (issue 1213).
+- **Check:** suite files `tests/test_save_history.py` (`DreamcastCardTests`),
+  `tests/test_share_manifest.py` (`test_a_dreamcast_games_card_goes_with_it`),
+  `tests/test_share_placement.py` (`DreamcastCardTests`), `tests/test_share_receive.py`
+  (`DreamcastCardReceiveTests`). The two-device session is for the human.
+
 ### RT-1610 — A core with only optional BIOS files is pointed at the console's BIOS folder
 - **Area:** BIOS
 - **Mode:** AUTO-SUITE
@@ -6227,6 +6492,276 @@ up its own setup in a temporary folder; none reads the real home.
   landed in the wrong place. The default is now `struct.calcsize("l") * 8`.
 - **Check:** suite file `tests/test_robustness_gaps.py` (`BitmapWordSizeTests`).
 
+
+## Add to Steam
+
+Linux only. Every scenario that writes to Steam is `MANUAL` and runs on a throwaway Steam account,
+or on a copy of `~/.local/share/Steam/userdata/<id>/config` set aside first and put back after.
+The logic behind them is unit-tested against temporary `shortcuts.vdf` and grid folders, never the
+real ones (issue 1164).
+
+### RT-1620 — "Add to Steam" on one game puts a working shortcut in Steam
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** Linux, Steam installed and signed in, closed. A game in the library with a
+  cover. No SteamGridDB key.
+- **Steps:**
+  1. Right-click the game, open "Steam", choose "Add to Steam".
+  2. Start Steam and open its library. Start the game from there.
+  3. Quit the game.
+- **Expected:** 1: a toast says "Added to Steam: 1". 2: the game is in Steam's library under its
+  OpenEmux title, with the OpenEmux cover as its portrait, in a collection named "OpenEmux". It
+  starts in RetroArch with no OpenEmux window on screen. 3: OpenEmux quits with the game, and the
+  play time shows in OpenEmux's library at the next start.
+- **Check:** human only. The writing is covered by `tests/test_steam_shortcuts.py`
+  (`WritingTests`) and `tests/test_steam_flow.py`
+  (`test_a_game_goes_to_steam_with_its_cover`); the start by `tests/test_app_play.py` and
+  `tests/test_game_session_play.py`.
+- **Restore:** "Remove from Steam" in the same menu (RT-1621).
+
+### RT-1621 — "Remove from Steam" takes the shortcut and its images away
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** RT-1620 done, Steam closed.
+- **Steps:**
+  1. Right-click the same game. Under "Steam", the entry now reads "Remove from Steam". Choose it.
+  2. Start Steam.
+- **Expected:** 1: a toast says "Removed from Steam: 1". 2: the game is gone from Steam's library,
+  and the grid folder (`userdata/<id>/config/grid/`) has no file left named after its id.
+- **Check:** human only; `tests/test_steam_shortcuts.py`
+  (`test_removing_takes_the_shortcut_and_its_art`), `tests/test_steam_ui.py`
+  (`test_one_game_adds_then_removes_and_opens_the_picker`).
+
+### RT-1622 — A console, a collection or a selection goes to Steam in one step
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a Steam folder with one account.
+- **Steps:**
+  1. Right-click a console in the sidebar: "Add N Games to Steam" adds all its games ("Add to
+     Steam" when it has only one).
+  2. Right-click a collection: the same entry adds its games. An empty collection has no entry.
+  3. Select two games and right-click one: "Add 2 Games to Steam"; once both are in Steam,
+     "Remove 2 Games from Steam".
+- **Expected:** as in the steps; one toast per write, counting the games.
+- **Check:** `tests/test_steam_ui.py` (`SidebarMenuTests`, `test_a_selection_acts_on_every_game`).
+
+### RT-1623 — Without Steam, no Steam entries
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** no Steam folder (native or Flatpak) in the home.
+- **Steps:**
+  1. Right-click a game, then a console. Open a game in Big Picture and in "Game details".
+  2. Open "Settings" → "Accounts".
+- **Expected:** 1: no "Steam" submenu, no "Add … to Steam" entry, no Steam row. 2: the Steam group
+  says "Steam was not found on this computer." On Windows and macOS neither group is shown at all.
+- **Check:** `tests/test_steam_ui.py` (`test_no_steam_no_submenu`,
+  `test_without_steam_the_group_says_so`), `tests/test_steam_flow.py`
+  (`test_only_where_it_is_supported`).
+
+### RT-1624 — "Add OpenEmux to Steam" opens Big Picture from Steam
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** Steam installed and closed.
+- **Steps:**
+  1. "Settings" → "Accounts" → "Add OpenEmux to Steam" → "Add".
+  2. Start Steam, start OpenEmux from its library.
+  3. Back in "Settings", the row reads "OpenEmux is in Steam"; press "Remove".
+- **Expected:** 1: "OpenEmux added to Steam". 2: OpenEmux opens straight into Big Picture.
+  3: "OpenEmux removed from Steam", and the entry leaves Steam's library.
+- **Check:** human only; `tests/test_steam_flow.py` (`test_openemux_itself_opens_big_picture`),
+  `tests/test_steam_ui.py` (`test_openemux_itself_and_the_update_are_buttons`).
+
+### RT-1625 — With Steam running, OpenEmux asks before closing it and never kills it
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** Steam running. A game not yet in Steam.
+- **Steps:**
+  1. Choose "Add to Steam" on the game.
+  2. Press "Cancel" in the "Steam Is Open" dialog.
+  3. Choose "Add to Steam" again and press "Close Steam".
+- **Expected:** 2: nothing is written, Steam keeps running. 3: Steam shuts down cleanly, the
+  shortcut is written, and Steam starts again on its own with the game in its library. A Steam
+  that does not close within 20 s is left running, and a toast says "Steam did not close".
+- **Check:** human only; `tests/test_steam_flow.py` (`SteamRunningTests`),
+  `tests/test_steam_shortcuts.py` (`test_shutdown_gives_up_and_never_kills`).
+- **Restore:** RT-1621.
+
+### RT-1626 — A shortcut the user made by hand is left as it was
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a `shortcuts.vdf` with a shortcut OpenEmux did not make.
+- **Steps:**
+  1. Add a game to Steam, update, then remove it.
+- **Expected:** the other shortcut stays byte for byte; each write keeps the previous file as
+  `shortcuts.vdf.backup`. The user's own switches on an OpenEmux shortcut (hidden, overlay off,
+  extra tags) survive an update.
+- **Check:** `tests/test_steam_shortcuts.py` (`test_the_users_own_shortcut_is_left_byte_for_byte`,
+  `test_every_write_keeps_a_backup_of_the_file_before`, `test_an_update_keeps_the_users_switches`),
+  `tests/test_steam_vdf.py`.
+
+### RT-1627 — Renamed, moved and deleted games follow on "Update Steam shortcuts"
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** two games in Steam.
+- **Steps:**
+  1. Rename one game's file in OpenEmux; delete the other.
+  2. "Settings" → "Accounts" → "Update Steam shortcuts" → "Update".
+- **Expected:** the renamed game's shortcut points at the new file and keeps its images under its
+  new id; the deleted game's shortcut and images are gone. A game the user removed from Steam
+  itself is not put back. The same update points every shortcut at a moved AppImage.
+- **Check:** `tests/test_steam_flow.py` (`KeepingInStepTests`), `tests/test_steam_shortcuts.py`
+  (`test_a_renamed_game_moves_its_shortcut_and_art_to_the_new_id`,
+  `test_a_shortcut_removed_in_steam_is_not_put_back_by_an_update`,
+  `test_the_host_command_per_package`).
+
+### RT-1628 — A Flatpak Steam gets a shortcut through flatpak-spawn, and the user is told the one step
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** Steam installed only as the Flatpak `com.valvesoftware.Steam`, closed.
+- **Steps:**
+  1. Add a game to Steam.
+  2. Run the command the "One Step for Flatpak Steam" dialog shows, in a terminal.
+  3. Start the game from Steam.
+- **Expected:** 1: the dialog shows a `flatpak override --user --talk-name=org.freedesktop.Flatpak
+  com.valvesoftware.Steam` command in a monospace box, one argument per line with no flag split
+  across lines; "Copy Command" puts it on the clipboard as one line. 3: the game starts.
+- **Check:** human only; `tests/test_steam_flow.py` (`FlatpakSteamTests`),
+  `tests/test_steam_shortcuts.py` (`test_a_flatpak_steam_reaches_the_host_through_flatpak_spawn`).
+- **Restore:** RT-1621; `flatpak override --user --reset com.valvesoftware.Steam` if the override
+  was not there before.
+
+### RT-1629 — With two Steam accounts, the shortcut goes to the one chosen in Settings
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a Steam folder with two accounts.
+- **Steps:**
+  1. "Settings" → "Accounts" → "Steam account": pick the second account.
+  2. Add a game to Steam.
+  3. Pick the first account again, and add a game there too.
+  4. Pick the second account again and press "Update Steam shortcuts".
+- **Expected:** the dropdown names both accounts (last signed-in first); the shortcut lands in the
+  chosen account's `shortcuts.vdf`, and the choice is remembered. Each account keeps its own
+  shortcuts: after a switch, the menus and "Add OpenEmux to Steam" say what is in the account now
+  chosen, and the update leaves the other account's shortcuts in place (still OpenEmux's to update
+  or remove once that account is chosen again).
+- **Check:** `tests/test_steam_ui.py` (`test_with_two_accounts_a_dropdown_picks_one`),
+  `tests/test_steam_flow.py` (`test_the_chosen_account_wins`,
+  `test_each_account_keeps_its_own_shortcuts`), `tests/test_steam_shortcuts.py` (`AccountTests`,
+  `test_each_account_keeps_its_own_shortcuts`).
+
+### RT-1630 — `openemux --play` with OpenEmux already open says so and starts nothing
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** OpenEmux open.
+- **Steps:**
+  1. In a terminal, run `openemux --play <path to a game in the library>`.
+- **Expected:** the command prints "OpenEmux is already open. Close it to play from Steam." and
+  exits 1; the open window comes forward with the same message as a toast. A file that is not in
+  the library opens the library with "… is not in the library".
+- **Check:** `tests/test_app_play.py`, `tests/test_game_session_play.py`
+  (`test_a_file_not_in_the_library_is_said_on_the_library`).
+
+### RT-1631 — A SteamGridDB key is checked before it is saved
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. "Settings" → "Accounts" → "SteamGridDB" → "API key": paste a key and press Enter.
+  2. Paste a wrong key; then try with the network down.
+  3. Clear the field and press Enter.
+- **Expected:** 1: "SteamGridDB key saved". 2: "SteamGridDB refused that key…" and "SteamGridDB
+  could not be reached…"; the saved key is unchanged. 3: the key is removed. The key lives in
+  `~/.openemux/steamgriddb.config`, readable by the owner only.
+- **Check:** `tests/test_steam_ui.py` (`test_a_good_key_is_saved_a_wrong_one_refused`),
+  `tests/test_steamgriddb.py` (`test_the_key_is_kept_owner_only`).
+
+### RT-1632 — With a key, a game goes to Steam with its banner, logo and icon
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** a SteamGridDB key of the tester's own; a game with a release year; Steam
+  closed.
+- **Steps:**
+  1. Add the game to Steam. Start Steam and open the game's page.
+- **Expected:** the game has a wide capsule, a banner behind its page, a logo over it and an icon,
+  all from SteamGridDB; the portrait is the OpenEmux cover when the game has one. The images are
+  kept in `<console folder>/steam/`, so a second add does not download them again.
+- **Check:** human only; `tests/test_steam_flow.py` (`test_a_matched_game_gets_every_slot`,
+  `test_with_a_cover_the_portrait_is_the_cover`), `tests/test_steamgriddb.py`
+  (`FetchArtTests`).
+- **Restore:** RT-1621.
+
+### RT-1633 — Without a key, Steam gets the cover only and SteamGridDB is never asked
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** no SteamGridDB key.
+- **Steps:**
+  1. Add a game to Steam.
+- **Expected:** the shortcut is written with the cover as portrait and nothing else; no request
+  leaves for SteamGridDB.
+- **Check:** `tests/test_steam_flow.py` (`test_a_game_goes_to_steam_with_its_cover`),
+  `tests/test_steamgriddb.py` (`test_no_key_never_reaches_the_network`).
+
+### RT-1634 — A shared name is matched by its year, and not guessed without one
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; SteamGridDB has two games of the same name, different years.
+- **Steps:**
+  1. Add the game with a release date to Steam; then one without.
+- **Expected:** with a year, the images are the matching year's. Without one, no images are
+  fetched, and the toast says to choose them with "Steam Artwork…"; an update does not search
+  again.
+- **Check:** `tests/test_steamgriddb.py` (`test_a_year_tells_a_shared_name_apart`),
+  `tests/test_steam_flow.py` (`test_no_match_is_said_and_not_searched_again_on_an_update`).
+
+### RT-1635 — "Steam Artwork…" picks each image by hand
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key.
+- **Steps:**
+  1. Right-click a game → "Steam" → "Steam Artwork…" (also in Big Picture and "Game details" →
+     "Artwork").
+  2. Pick the right game in the results, then one image per row ("Portrait", "Wide", "Banner",
+     "Logo", "Icon"), or "Use OpenEmux cover" for the portrait. Press "Save".
+- **Expected:** with a year, the matching game is chosen already. The choice is remembered and
+  used by later adds and updates; a game already in Steam gets the new images at once. Without a
+  year and with several games of that name, the line under the search says "Pick the game to see
+  its images." Escape closes the picker, from the search field too. Without a key the dialog says
+  "No SteamGridDB Key", shows no "Save", and "Open Settings" goes to "Accounts".
+- **Check:** `tests/test_steam_artwork_dialog.py`, `tests/test_steam_flow.py`
+  (`test_the_picker_opens_and_a_save_writes_a_game_in_steam`,
+  `test_a_portrait_picked_in_the_picker_beats_the_cover`).
+
+### RT-1636 — Offline, the shortcut is still added
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; SteamGridDB unreachable.
+- **Steps:**
+  1. Add a game to Steam.
+- **Expected:** the shortcut is written with the cover; the toast says "Steam artwork skipped:
+  SteamGridDB could not be reached". A refused key gives "… SteamGridDB refused the key".
+- **Check:** `tests/test_steam_flow.py` (`test_offline_the_shortcut_is_still_added`,
+  `test_a_refused_key_is_said`).
+
+### RT-1637 — An update with nothing changed asks SteamGridDB nothing
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; games in Steam with their images kept.
+- **Steps:**
+  1. Press "Update Steam shortcuts" twice.
+- **Expected:** the second update makes no request to SteamGridDB and rewrites no image.
+- **Check:** `tests/test_steam_flow.py` (`test_a_second_update_with_nothing_changed_asks_nothing`),
+  `tests/test_steamgriddb.py` (`test_with_everything_kept_nothing_is_asked`).
+
+### RT-1929 — Games that share a title get a Steam shortcut each
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** two games with the same title on different consoles, and two with the same
+  title on one console (region variants).
+- **Steps:**
+  1. Select all four and "Add to Steam".
+- **Expected:** four shortcuts, each with artwork of its own. The ones on different consoles are
+  named "<title> (<console>)"; the ones on the same console also carry their file name.
+- **Check:** `tests/test_steam_flow.py` (`test_games_that_share_a_title_get_shortcuts_of_their_own`).
 
 ## Windows platform
 
@@ -23452,7 +23987,8 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
   1. Open any SNES game's details (Alt+Return on its card).
   2. Find "Cheats" under "Settings for this game" and activate it.
 - **Expected:** The row's subtitle reads "No cheats". The "Cheats" dialog opens with "No cheats",
-  "Add a code or import a .cht file.", and the buttons "Add cheat" and "Import…".
+  "Add a code or import a .cht file.", and the buttons "Add cheat", "Import…" and "Find codes…"
+  (issue 1214; the header has a matching search button).
 - **Check:** a `make devbox-shot WIN=1` of each step shows those texts; `tests/test_cheats_dialog.py`.
 
 ### RT-1343 — Add, edit, switch off, reorder and delete cheats
@@ -23537,6 +24073,117 @@ real ROM and a valid code, so those scenarios are `MANUAL`.
 - **Expected:** After the rename the cheat is still there. After the delete, `cheats.json` has no
   entry for it.
 - **Check:** `tests/test_cheats_dialog.py` (`RenameAndDeleteTests`).
+
+### RT-2120 — Find codes asks before downloading libretro's cheat database
+- **Area:** Cheats
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on the synthetic library, with no `cheats.zip` in its runtime
+  dir (`$DEVBOX_HOME/.openemux/runtime/cheats.zip` absent).
+- **Steps:**
+  1. Open an SNES game's details, then "Cheats".
+  2. Press "Find codes…" (on the empty page, or the search button in the header).
+- **Expected:** A page "Codes for this game" opens over the list with "Codes from libretro",
+  "libretro's cheat database has codes for thousands of games. Download it once (about 40 MB) to
+  see the ones for this game." and a "Download" button. Nothing has been downloaded yet.
+- **Check:** a `make devbox-shot WIN=1` shows those texts; `ls $DEVBOX_HOME/.openemux/runtime`
+  has no `cheats.zip`; `tests/test_cheat_codes.py` (`DownloadTests`).
+
+### RT-2121 — Download, then the game's codes by device
+- **Area:** Cheats
+- **Mode:** MANUAL
+- **Preconditions:** Online; a game named the No-Intro way, e.g. `Super Mario World (USA).sfc`.
+- **Steps:**
+  1. In its Cheats, "Find codes…", "Download".
+  2. Open the "From" list.
+- **Expected:** A progress bar counts up to about 40 MB, then the page lists the game's raw codes:
+  the "From" row reads "Raw codes" with "Super Mario World (USA)" under "From", and its list also
+  offers "Game Genie". The runtime dir holds one `cheats.zip`, no unpacked folders. The page ends with
+  "Codes from libretro's cheat database (CC BY-SA 4.0)", a link to libretro-database.
+- **Check:** human only (downloads 40 MB); `tests/test_cheat_codes.py` (`FindingTests`),
+  `tests/test_cheat_database.py` (`DownloadTests`, `ReadingTests`).
+
+### RT-2122 — A renamed file is found by its title, closest region first
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The cheat database downloaded; an SNES file `smw.sfc` titled
+  "Super Mario World" in Game details.
+- **Steps:**
+  1. Open its Cheats, "Find codes…".
+- **Expected:** The page names a "Super Mario World (…)" file, the region first in the cover
+  sync's region priority (USA by default). A file whose name carries a region tag gets that
+  region's file first.
+- **Check:** `tests/test_cheat_database.py` (`MatchingTests`).
+
+### RT-2123 — Search all games, and the pick is remembered
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The cheat database downloaded; a game it finds nothing for, or the wrong one.
+- **Steps:**
+  1. "Find codes…" shows "No codes found"; press "Search all games…".
+  2. Type part of the title in "Search by title" and pick the game.
+  3. Go back, close the dialog, open "Find codes…" again.
+- **Expected:** Step 2 returns to "Codes for this game" with the picked game's codes. Step 3 opens
+  on the same game. `cheat_picks.json` has the game's path; a rename of the game carries it, a
+  delete drops it.
+- **Check:** `tests/test_cheat_codes.py` (`PickingTests`), `tests/test_cheats.py` (`PickTests`).
+
+### RT-2124 — Adding a code, headings, and codes too long to add
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Codes for this game" open on a file with codes.
+- **Steps:**
+  1. Type in "Search codes"; press a code's + button.
+  2. Go back to the list.
+  3. Open a Nintendo DS game's codes.
+- **Expected:** Step 1 filters by name (headings hide while searching); the + turns into a check,
+  "Added". Step 2 lists the code switched on, editable and exportable like a typed one. Step 3 shows
+  the file's group names as headings without a button, and a code longer than the store keeps reads
+  "Too long to add" instead of a button. A game holding 500 cheats says the list is full.
+- **Check:** `tests/test_cheat_codes.py` (`ListTests`), `tests/test_cheat_database.py`
+  (`ParsingTests`), `tests/test_cheats.py` (`FitsTests`).
+
+### RT-2125 — A console the database has no codes for
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The cheat database downloaded; a GameCube, Odyssey² or Vectrex game.
+- **Steps:**
+  1. Open its Cheats, "Find codes…".
+- **Expected:** "No codes found" with "libretro's cheat database has no codes for <console>.".
+- **Check:** `tests/test_cheat_codes.py` (`test_a_console_the_database_lacks`).
+
+### RT-2126 — Offline, with and without the database
+- **Area:** Cheats
+- **Mode:** MANUAL
+- **Preconditions:** Network off.
+- **Steps:**
+  1. Without `cheats.zip`: "Find codes…", "Download".
+  2. With `cheats.zip` already downloaded: "Find codes…".
+- **Expected:** Step 1 shows "Download failed" with the reason and "Try again"; the cheats list
+  still works. Step 2 shows the codes as usual.
+- **Check:** human only (needs the network off); `tests/test_cheat_codes.py`
+  (`test_a_failed_download_offers_a_retry`).
+
+### RT-2127 — Check for new codes on a month-old copy
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `cheats.zip` dated more than 30 days ago (`touch -d '40 days ago'`).
+- **Steps:**
+  1. "Find codes…"; press "Check for new codes".
+- **Expected:** The button shows only on a copy older than 30 days. If the buildbot's copy is newer
+  it downloads again; if not, "The codes are up to date" and the button goes away; offline, "Could
+  not check for new codes: …".
+- **Check:** `tests/test_cheat_codes.py` (`CheckForNewTests`), `tests/test_cheat_database.py`
+  (`test_newer_compares_the_servers_date`).
+
+### RT-2128 — Hardcore: codes can be added, the banner explains
+- **Area:** Cheats
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RetroAchievements hardcore in effect.
+- **Steps:**
+  1. Open a game's Cheats, "Find codes…", add a code.
+- **Expected:** The page shows the same banner as the list ("Hardcore mode is on, so cheats are not
+  applied…"); the code is added and waits until hardcore is off.
+- **Check:** `tests/test_cheat_codes.py` (`test_hardcore_shows_the_banner_here_too`).
 
 ### RT-1349 — A click opens the game's details; no click plays; Enter plays
 - **Area:** Library
@@ -26338,7 +26985,7 @@ downloads ROMs or patches.
   2. Pick "Beaten".
   3. Right-click it again, open "Status" and pick "No status".
 - **Expected:** 1: the submenu lists "No status" (checked), "Want to play", "Playing", "Beaten",
-  "Completed", "Mastered", "Dropped". 2: the card shows a green tick badge at the bottom left; its
+  "Completed", "Mastered", "Dropped". 2: the card shows a green flag badge at the bottom left; its
   tooltip says "Beaten". 3: the badge goes.
 - **Check:** screenshot after step 2 shows the badge on the card; after step 3 it is gone.
 - **Restore:** step 3 puts the game back as it was.

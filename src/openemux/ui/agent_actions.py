@@ -511,11 +511,27 @@ class AgentActions:
         if self.win.runtime_manager.is_running():
             raise AgentError("A game is already running. stop_game first.")
         slot = args.get("state_slot")
-        if slot is not None:
+        point_id = args.get("starting_point")
+        if (slot is not None or point_id) and self.win.game.hardcore_in_effect() and not args.get("without_hardcore"):
+            raise AgentError(
+                "Hardcore achievements are on, and they refuse save states. "
+                "Pass without_hardcore to play this once in softcore."
+            )
+        hardcore_off = bool(args.get("without_hardcore")) and self.win.game.hardcore_in_effect()
+        if point_id:
+            point = self._starting_point(rom, point_id)
+            # The core that made it, when it is still installed (issue 1215).
+            launcher = self.win.runtime_manager.retroarch_launcher
+            core = point.core if point.core and launcher.resolve_core_file(point.core) else None
+            self.win.game.launch_starting_point(rom, point, core_filename=core, hardcore_off=hardcore_off)
+        elif slot is not None:
             states = {state.slot for state in self._state_objects(rom)}
             if slot not in states:
                 raise AgentError(f"{rom['name']} has no save state in slot {slot}.")
-            self.win.launch_rom_at_state(rom, slot)
+            if hardcore_off:
+                self.win.launch_rom_at_state(rom, slot, hardcore_off=True)
+            else:
+                self.win.launch_rom_at_state(rom, slot)
         else:
             self.win.game.launch(rom, resume=not args.get("fresh", False))
         return {"launching": self.game_id(rom)}
@@ -549,6 +565,52 @@ class AgentActions:
                     grid.refresh_rom_play_state(rom)
                 return {"deleted": args["state_slot"]}
         raise AgentError(f"{rom['name']} has no save state in slot {args['state_slot']}.")
+
+    # ----- starting points (issue 1215) -------------------------------------------
+    def _starting_point(self, rom, point_id):
+        for point in self.win.starting_points.list_for(rom["path"], rom["console"]):
+            if point.id == point_id:
+                return point
+        raise AgentError(f"{rom['name']} has no starting point {point_id!r}; list_starting_points has the ids.")
+
+    @staticmethod
+    def _point(point):
+        return {
+            "id": point.id,
+            "name": point.name,
+            "created": point.created,
+            "core": point.core,
+            "core_version": point.core_version,
+        }
+
+    def tool_list_starting_points(self, args):
+        rom = self.resolve(args["game"])
+        return {"starting_points": [self._point(point) for point in self.win.starting_points.list_for(rom["path"], rom["console"])]}
+
+    def tool_create_starting_point(self, args):
+        rom = self.resolve(args["game"])
+        for state in self._state_objects(rom):
+            if state.slot == args["state_slot"]:
+                point = self.win.starting_point_actions.create(rom, state, args["name"])
+                if point is None:
+                    raise AgentError("OpenEmux could not make that starting point.")
+                return {"starting_point": self._point(point)}
+        raise AgentError(f"{rom['name']} has no save state in slot {args['state_slot']}.")
+
+    def tool_rename_starting_point(self, args):
+        rom = self.resolve(args["game"])
+        point = self._starting_point(rom, args["starting_point"])
+        renamed = self.win.starting_point_actions.rename(rom, point, args["name"])
+        if renamed is None:
+            raise AgentError("A starting point needs a name.")
+        return {"starting_point": self._point(renamed)}
+
+    def tool_delete_starting_point(self, args):
+        rom = self.resolve(args["game"])
+        point = self._starting_point(rom, args["starting_point"])
+        if not self.win.starting_point_actions.delete(rom, point):
+            raise AgentError("OpenEmux could not delete that starting point.")
+        return {"deleted": point.id}
 
     def tool_list_save_history(self, args):
         rom = self.resolve(args["game"])

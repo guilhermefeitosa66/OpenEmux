@@ -54,6 +54,7 @@ from openemux.core.cores import CoreConfigStore
 from openemux.core.cartridge_colors import CartridgeColorStore
 from openemux.core.cheats import CheatStore
 from openemux.core.core_options import CoreOptionsStore
+from openemux.core.dreamcast_vmu import VmuCardStore
 from openemux.core.retroachievements import AchievementsStore
 from openemux.core.retroarch_log import clamp_volume_db
 from openemux.core.session_store import SessionStore
@@ -209,6 +210,9 @@ UPDATER_DEFAULTS = {
     # RetroArch's fonts and icons; only the subset the notifications and the
     # menus read is kept (issue 1108).
     "assets_url": "https://buildbot.libretro.com/assets/frontend/assets.zip",
+    # libretro's cheat database, fetched only when the Cheats dialog's "Find
+    # codes" page is asked to (issue 1214).
+    "cheats_url": "https://buildbot.libretro.com/assets/frontend/cheats.zip",
     "request_timeout_sec": 30,
     "retries": 3,
     "parallel_downloads": 8,
@@ -642,7 +646,10 @@ class ConfigManager:
         # it holds a token, and config.yaml is not a credential store.
         self.achievements = AchievementsStore(self.store_path("achievements"))
         # Each game's cheats (issue 1042), applied by the launcher.
-        self.cheats = CheatStore(self.store_path("cheats"))
+        self.cheats = CheatStore(self.store_path("cheats"), self.store_path("cheat_picks"))
+        # Which memory card is each Dreamcast game's (issue 1213), learned
+        # by the runtime around each session.
+        self.vmu_cards = VmuCardStore(self.store_path("vmu_cards"))
         # Which view the library was left on (issue #383). Its own file: it is
         # rewritten on every navigation, and config.yaml holds the settings.
         self.session = SessionStore(self.store_path("session"))
@@ -1751,6 +1758,10 @@ class ConfigManager:
 
     def get_console_screenshots_dir(self, console):
         return self.get_screenshots_dir() / resolve_system_id(console)
+
+    def get_starting_points_dir(self):
+        """Where starting points live (issue 1215), beside the config."""
+        return self.store_path("starting_points")
 
     def get_network_cmd_port(self):
         """The pinned UDP command port (Windows), or 0 for a free one per launch."""

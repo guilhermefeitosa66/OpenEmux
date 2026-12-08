@@ -241,15 +241,15 @@ flowboxchild:focus-visible {
     color: @accent_color;
 }
 
-/* Stamped on a card whose ROM has no artwork (issue #127). Muted rather than
-   alarming: a missing cover is a gap to fill, not an error. The filled disc
-   is the .artwork-check idiom, so it reads on a light cover and a dark one. */
 /* A ROM patch whose base ROM is not in the library (issue 1169). */
 .patch-base-missing .rom-art,
 .patch-base-missing .rom-title {
     opacity: 0.45;
 }
 
+/* Stamped on a card whose ROM has no artwork (issue #127). Muted rather than
+   alarming: a missing cover is a gap to fill, not an error. The filled disc
+   is the .artwork-check idiom, so it reads on a light cover and a dark one. */
 .artwork-missing-badge {
     background-color: alpha(@window_bg_color, 0.85);
     color: @warning_color;
@@ -720,4 +720,15 @@ button.rating-star-on {
 
 label.rating-stars {
     font-size: 1.2em;
+}
+
+/* "Steam Artwork…": the image picked in each row is outlined in the accent
+   colour, the others sit flat (issue 1164). */
+.steam-art-choice {
+  padding: 4px;
+  border-radius: 10px;
+}
+.steam-art-choice:checked {
+  background-color: alpha(@accent_bg_color, 0.25);
+  box-shadow: inset 0 0 0 3px @accent_bg_color;
 }

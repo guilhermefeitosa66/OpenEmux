@@ -52,6 +52,13 @@ class ManagerLibraryHooksTests(unittest.TestCase):
     def test_game_info_without_a_store_is_dropped(self):
         self.assertIsNone(self.hooks.set_game_info(self.path, {"developer": "Square"}))
 
+    def test_a_received_card_is_linked(self):
+        cards = mock.Mock()
+        hooks = ManagerLibraryHooks(self.playlists, self.config, save_cards=cards)
+        hooks.link_save_card(Path("/roms/DC/Taxi.chd"), Path("/roms/DC/MK-51035.A1.bin"))
+        cards.link.assert_called_once_with("/roms/DC/Taxi.chd", Path("/roms/DC/MK-51035.A1.bin"))
+        self.hooks.link_save_card(self.path, Path("/roms/x.A1.bin"))  # no store: nothing
+
 
 if __name__ == "__main__":
     unittest.main()

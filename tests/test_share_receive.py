@@ -3,6 +3,7 @@ import io
 import os
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from openemux.core.save_backup import is_battery_save
@@ -41,6 +42,9 @@ class RecordingHooks(LibraryHooks):
 
     def set_game_info(self, rom_path, info):
         self.calls.append(("info", rom_path.name, info))
+
+    def link_save_card(self, rom_path, card_path):
+        self.calls.append(("card", rom_path.name, card_path.name))
 
 
 class Body:
@@ -232,9 +236,26 @@ class MetadataTests(ReceiveTestCase):
         self.assertIsNone(hooks.set_core("x", "core"))
         self.assertIsNone(hooks.set_shader("x", "SFC", "crt"))
         self.assertIsNone(hooks.set_game_info("x", {"developer": "Square"}))
+        self.assertIsNone(hooks.link_save_card("x", Path("y.A1.bin")))
         plan = plan_receive(manifest(game([])), roms_dir=self.lib.roms, states_dir=self.lib.states,
                             catalog=self.catalog)
         self.assertIsInstance(IncomingTransfer("o", plan, catalog=self.catalog).hooks, LibraryHooks)
+
+
+class DreamcastCardReceiveTests(ReceiveTestCase):
+    """Issue 1213: the library learns which received card is the game's."""
+
+    def test_a_received_card_is_linked_to_its_game(self):
+        m = manifest(game([
+            item("r", "rom", "Crazy Taxi.chd", b"disc"),
+            item("v", "battery_save", "MK-51035.A1.bin", b"card"),
+            item("w", "battery_save", "Crazy Taxi.srm", b"other"),
+        ], console="DC", title="Crazy Taxi"))
+        transfer = self.transfer(m)
+        for item_id, data in (("r", b"disc"), ("v", b"card"), ("w", b"other")):
+            self.put(transfer, item_id, data)
+        self.assertEqual(self.done[0]["status"], "done")
+        self.assertEqual(self.hooks.calls, [("card", "Crazy Taxi.chd", "MK-51035.A1.bin")])
 
 
 class RefusedUploadTests(ReceiveTestCase):

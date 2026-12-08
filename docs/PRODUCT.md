@@ -53,11 +53,12 @@ already have RetroArch, and OpenEmux never stands between them and it.
   The network is used for things the user can see and trace back to an action
   or a setting: downloading cores and shaders (libretro Buildbot; the optional
   PokeDaisy cores from the project's own `openemux-cores` releases, only when
-  the user picks one), cover art
+  the user picks one; libretro's cheat database, only when the user presses
+  Download in a game's Cheats), cover art
   (libretro thumbnails, the project's artwork mirror, ScreenScraper), the
   update check, and the optional services a user signs into themselves
-  (ScreenScraper, RetroAchievements). The library, the config and the play
-  history stay on the machine.
+  (ScreenScraper, RetroAchievements, SteamGridDB for Steam artwork). The
+  library, the config and the play history stay on the machine.
 - **RetroArch/libretro is the only emulation backend.** OpenEmux launches
   RetroArch (bundled or the system's) with a libretro core. Plans for embedded
   cores were evaluated and dropped; optimizing how RetroArch is used is the

@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 from openemux.core import retroarch_command
+from openemux.core.dreamcast_vmu import VmuCardStore
 from openemux.core.hw_driver import HwDriverMemory
 from openemux.core.retroarch_command import StdinCommandClient
 from openemux.core.runtime_manager import (
@@ -1027,6 +1028,69 @@ class ARelaunchThatCannotStartTests(unittest.TestCase):
 
             with self.assertLogs("openemux.core.runtime_manager", level="WARNING"):
                 self.assertFalse(manager._retry_unpacked(log_path))
+
+
+class _DreamcastConfig(_DummyConfig):
+    """A config with the Dreamcast card store (issue 1213)."""
+
+    def __init__(self, base_dir):
+        super().__init__(base_dir)
+        self.vmu_cards = VmuCardStore(Path(base_dir) / "vmu_cards.json")
+
+    def get_console_bios_dir(self, console):
+        return self.base_dir / "roms" / str(console) / "bios"
+
+
+class ADreamcastGamesOwnCardTests(unittest.TestCase):
+    """Issue 1213: the runtime copies the shared card in and learns the game's."""
+
+    def setUp(self):
+        self._dir = TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.base = Path(self._dir.name)
+        self.config = _DreamcastConfig(self.base)
+        self.manager = RuntimeManager(self.base, self.config, sleep=_RecordingSleep())
+        self.games = self.base / "roms" / "DC"
+        self.games.mkdir(parents=True)
+        self.rom = self.games / "Crazy Taxi.chd"
+        self.rom.write_bytes(b"disc")
+        self.shared = self.games / "bios" / "dc" / "vmu_save_A1.bin"
+        self.shared.parent.mkdir(parents=True)
+        self.shared.write_bytes(b"\x07" * 1024)
+
+    def _flycast_launch(self, *args, **kwargs):
+        # What Flycast does at load: the legacy card becomes the id's.
+        legacy = self.games / "Crazy Taxi.A1.bin"
+        (self.games / "MK-51035.A1.bin").write_bytes(legacy.read_bytes())
+        legacy.unlink()
+        return _FakeProcess(), None
+
+    def test_a_session_carries_the_shared_saves_and_learns_the_card(self):
+        self.manager.retroarch_launcher.launch_process = self._flycast_launch
+        with mock.patch("openemux.core.runtime_manager.window_title.start"):
+            ok, error = self.manager.launch(str(self.rom), "DC")
+        self.assertTrue(ok, error)
+        self.manager.active_process.exit_code = 0
+        self.manager.poll_active()
+        self.assertEqual(self.config.vmu_cards.card_name(self.rom), "MK-51035.A1.bin")
+        self.assertEqual((self.games / "MK-51035.A1.bin").read_bytes(), b"\x07" * 1024)
+        self.assertIsNone(self.manager._vmu_session)
+
+    def test_a_launch_that_never_starts_takes_its_copy_back(self):
+        self.manager.retroarch_launcher.launch_process = lambda *a, **k: (None, "no core")
+        ok, _error = self.manager.launch(str(self.rom), "DC")
+        self.assertFalse(ok)
+        self.assertFalse((self.games / "Crazy Taxi.A1.bin").exists())
+        self.assertFalse(self.config.vmu_cards.seeded(self.rom))
+
+    def test_other_consoles_and_configs_without_the_store_are_left_alone(self):
+        self.assertIsNone(self.manager._prepare_vmu(str(self.rom), "PS"))
+        self.assertIsNone(self.manager._prepare_vmu("", "DC"))
+        plain, _config = _manager(self.base)
+        self.assertIsNone(plain._prepare_vmu(str(self.rom), "DC"))
+        plain._vmu_session = object()
+        plain._settle_vmu()
+        self.assertIsNone(plain._vmu_session)
 
 
 class TheSaveStateHotkeysTests(unittest.TestCase):
