@@ -21,6 +21,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import GLib, Gtk, Pango
 
+from openemux.ui import steam_flow
 from openemux.core import cartridge_colors, cartridge_render, cover_cache, play_status, save_history, save_states
 from openemux.core.rom_actions import can_rename
 from openemux.core.collections import KIND_SMART
@@ -292,14 +293,22 @@ class GameDetail(Gtk.Box):
         self.playlists_row = Row(
             t("details.group.collections"), kind=ROW_ACTION, on_activate=self._open_playlists_chooser
         )
+        # Steam (issue 1164): add the game to Steam's library, or take it out.
+        self.steam_row = Row(t("steam.menu.add"), kind=ROW_ACTION, on_activate=self._toggle_steam)
+        self.steam_art_row = Row(
+            t("steam.menu.artwork"), kind=ROW_ACTION, on_activate=self._open_steam_artwork
+        )
         # The in-game save's history (issue 1168): the copies in a list, A on
         # one asks, then restores it.
         self.save_history_row = Row(
             t("details.save_history.row"), kind=ROW_ACTION, on_activate=self._open_save_history
         )
         for row in (self.status_row, self.core_row, self.shader_row, self.color_row, self.playlists_row,
-                    self.save_history_row):
+                    self.save_history_row, self.steam_row, self.steam_art_row):
             rows.append(row)
+        steam = steam_flow.flow_for(self.win)
+        if steam is not None:
+            steam.listeners.append(self._on_steam_changed)
         info.append(rows)
         self.path_note = note("")
         self.path_note.set_margin_top(8)
@@ -318,6 +327,7 @@ class GameDetail(Gtk.Box):
         self._sync_play_rows()
         self._sync_settings()
         self._sync_playlists()
+        self._sync_steam()
         self.sync_save_history()
         self._build_states()
         self.build_starting_points()
@@ -449,6 +459,29 @@ class GameDetail(Gtk.Box):
     def _color_label(self, color_id):
         key = cartridge_colors.color_name_key(color_id)
         return self.t(key) if key else str(color_id).replace("-", " ").title()
+
+    def _sync_steam(self):
+        flow = steam_flow.flow_for(self.win)
+        available = flow is not None and flow.available()
+        self.steam_row.set_visible(available)
+        self.steam_art_row.set_visible(available)
+        if available:
+            added = flow.is_added(self.rom)
+            self.steam_row.title_label.set_label(self.t("steam.menu.remove" if added else "steam.menu.add"))
+
+    def _on_steam_changed(self):
+        if self.rom is not None:
+            self._sync_steam()
+
+    def _toggle_steam(self):
+        flow = self.win.steam
+        if flow.is_added(self.rom):
+            flow.remove_roms([self.rom])
+        else:
+            flow.add_roms([self.rom])
+
+    def _open_steam_artwork(self):
+        self.win.steam.open_artwork(self.rom)
 
     def _sync_playlists(self):
         manager = self.win.collection_manager

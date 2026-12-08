@@ -99,6 +99,7 @@ from openemux.core.gamepad_backend import make_navigator
 from openemux.ui.cartridge_color_dialog import open_cartridge_color_dialog
 from openemux.ui.grid import RomGrid
 from openemux.ui.game_session import GameSession
+from openemux.ui.steam_flow import SteamFlow
 from openemux.ui.console_folders import ConsoleFolderActions
 from openemux.ui.import_flow import ImportFlow
 from openemux.ui.open_files import OpenFilesFlow
@@ -323,6 +324,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Launch, the relaunch dance and the runtime poll: one collaborator,
         # because they only make sense together (issue #237).
         self.game = GameSession(self)
+        # Games in Steam's library, for the Steam Deck's Game Mode (issue 1164).
+        self.steam = SteamFlow(self)
         # Covers downloaded by a running sync, waiting for a batched reveal
         # (issue #187): flushed by size, by time, or when the sync moves on
         # to another console.
@@ -4082,6 +4085,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.metadata.repath(old_path, new_path)
         self.config_manager.cheats.repath(old_path, new_path)
         self.achievements.repath(old_path, new_path)
+        # Its Steam shortcut follows on the next write (issue 1164).
+        self.steam.store.repath(old_path, new_path)
         # Starting points belong to their game (issue 1215).
         self.starting_points.repath(old_path, new_path)
         self.config_manager.vmu_cards.repath(old_path, new_path)

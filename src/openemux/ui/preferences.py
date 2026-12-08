@@ -18,6 +18,7 @@ from threading import Thread
 
 from gi.repository import Adw, Gio, Gtk, Gdk, GLib, Pango
 
+from openemux.ui import steam_flow
 from openemux.core import (
     bezels,
     core_options,
@@ -25,6 +26,8 @@ from openemux.core import (
     rom_importer,
     save_backup,
     save_history,
+    steam_shortcuts,
+    steamgriddb,
 )
 from openemux.core.embedded_credentials import has_embedded_dev_credentials
 from openemux.core.paths import is_running_in_flatpak
@@ -90,6 +93,11 @@ logger = logging.getLogger(__name__)
 
 #: Where a RetroAchievements user finds their Web API key (issue 1026).
 KEYS_URL = "https://retroachievements.org/controlpanel.php"
+
+
+def _steam_worker(target):
+    """Run ``target`` on a daemon thread; the seam the tests replace (issue 1164)."""
+    Thread(target=target, daemon=True).start()
 
 #: The pages, in sidebar order: name, title key, icon. Each one is an empty
 #: shell until it is first shown (issue 1047): building all seven up front
@@ -2919,7 +2927,125 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         page.add(self._achievements_group)
         self._achievements_rows = []
         self._refresh_achievements()
+        if steam_shortcuts.SUPPORTED and steam_flow.flow_for(self.win) is not None:
+            page.add(self._build_steamgriddb_group())
+            self._steam_group = Adw.PreferencesGroup(
+                title=self.t("prefs.group.steam"),
+                description=self.t("prefs.group.steam.description"),
+            )
+            self._steam_rows = []
+            page.add(self._steam_group)
+            self._refresh_steam()
+            self.win.steam.listeners.append(self._refresh_steam)
+            self.win.steam.toaster = self._toast
+            self.connect("closed", lambda *_a: self._forget_steam_listener())
         return page
+
+    # ----- Steam and SteamGridDB (issue 1164) ----------------------------------
+    def _forget_steam_listener(self):
+        if self._refresh_steam in self.win.steam.listeners:
+            self.win.steam.listeners.remove(self._refresh_steam)
+        if getattr(self.win.steam.toaster, "__self__", None) is self:
+            self.win.steam.toaster = None
+
+    def _build_steamgriddb_group(self):
+        group = Adw.PreferencesGroup(
+            title=self.t("prefs.group.steamgriddb"),
+            description=self.t("prefs.group.steamgriddb.description"),
+        )
+        self._sgdb_key_row = Adw.PasswordEntryRow(title=self.t("settings.steamgriddb.key"))
+        self._sgdb_key_row.set_text(self.win.steam.keys.get())
+        self._sgdb_key_row.set_show_apply_button(True)
+        self._sgdb_key_row.connect("apply", self._on_sgdb_key_applied)
+        group.add(self._sgdb_key_row)
+        hint = Adw.ActionRow(title=self.t("settings.steamgriddb.hint"))
+        hint.set_title_lines(0)
+        link = Gtk.LinkButton.new_with_label(steamgriddb.KEY_PAGE_URL, self.t("settings.steamgriddb.link"))
+        link.set_valign(Gtk.Align.CENTER)
+        hint.add_suffix(link)
+        group.add(hint)
+        return group
+
+    def _on_sgdb_key_applied(self, row):
+        key = row.get_text().strip()
+        if not key:
+            self.win.steam.keys.set("")
+            self._toast(self.t("toast.steamgriddb.key_removed"))
+            return
+        row.set_sensitive(False)
+
+        def _worker():
+            try:
+                steamgriddb.Client(key).check_key()
+            except steamgriddb.AuthError:
+                GLib.idle_add(self._on_sgdb_key_checked, key, "toast.steamgriddb.key_refused")
+                return
+            except steamgriddb.SgdbError:
+                GLib.idle_add(self._on_sgdb_key_checked, key, "toast.steamgriddb.unreachable")
+                return
+            GLib.idle_add(self._on_sgdb_key_checked, key, None)
+
+        _steam_worker(_worker)
+
+    def _on_sgdb_key_checked(self, key, error):
+        self._sgdb_key_row.set_sensitive(True)
+        if error is not None:
+            self._toast(self.t(error), timeout=6)
+            return False
+        self.win.steam.keys.set(key)
+        self._toast(self.t("toast.steamgriddb.key_saved"))
+        return False
+
+    def _refresh_steam(self):
+        """The Steam group for what is on this machine: the account, OpenEmux itself, an update."""
+        for row in self._steam_rows:
+            self._steam_group.remove(row)
+        self._steam_rows = []
+        flow = self.win.steam
+
+        def add(row):
+            self._steam_group.add(row)
+            self._steam_rows.append(row)
+
+        targets = flow.targets()
+        if not targets:
+            missing = Adw.ActionRow(title=self.t("settings.steam.not_found"))
+            missing.set_title_lines(0)
+            add(missing)
+            return
+        if len(targets) > 1:
+            model = Gtk.StringList.new([t.label for t in targets])
+            self._steam_account_row = Adw.ComboRow(title=self.t("settings.steam.account"), model=model)
+            current = flow.target()
+            self._steam_account_row.set_selected(targets.index(current) if current in targets else 0)
+            self._steam_account_row.connect(
+                "notify::selected",
+                lambda row, *_a: flow.set_account(targets[row.get_selected()].account.id),
+            )
+            add(self._steam_account_row)
+
+        added = flow.app_added()
+        self._steam_app_row = Adw.ActionRow(
+            title=self.t("settings.steam.app.remove" if added else "settings.steam.app.add"),
+            subtitle=self.t("settings.steam.app.subtitle"),
+        )
+        app_button = Gtk.Button(
+            label=self.t("settings.steam.app.remove_button" if added else "settings.steam.app.add_button")
+        )
+        app_button.set_valign(Gtk.Align.CENTER)
+        app_button.connect("clicked", lambda _b: flow.remove_app() if added else flow.add_app())
+        self._steam_app_row.add_suffix(app_button)
+        add(self._steam_app_row)
+
+        self._steam_update_row = Adw.ActionRow(
+            title=self.t("settings.steam.update"),
+            subtitle=self.t("settings.steam.update.subtitle"),
+        )
+        update_button = Gtk.Button(label=self.t("settings.steam.update.button"))
+        update_button.set_valign(Gtk.Align.CENTER)
+        update_button.connect("clicked", lambda _b: flow.update())
+        self._steam_update_row.add_suffix(update_button)
+        add(self._steam_update_row)
 
     def set_core_job_running(self, running):
         """Show the Verify cores row busy, or ready, for the window's repair.

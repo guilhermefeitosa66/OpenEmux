@@ -12,6 +12,7 @@ caller asking for the application object is asking for. Reach it through
 
 import logging
 import os
+import sys
 import traceback
 from threading import Thread
 
@@ -64,7 +65,18 @@ class OpenEmuxApplication(Adw.Application):
             "big-picture", 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
             "Open in Big Picture, the couch layout for a TV and a controller", None,
         )
+        # `openemux --play <rom>`: start one library game and quit when it
+        # ends, the command a Steam shortcut runs (issue 1164).
+        self.add_main_option(
+            "play", 0, GLib.OptionFlags.NONE, GLib.OptionArg.FILENAME,
+            "Start a game of the library, and quit when it ends", "ROM",
+        )
         self.start_big_picture = False
+        #: The ROM ``--play`` named, until the main window takes it.
+        self.play_path = None
+        play_blocked = gi.repository.Gio.SimpleAction.new("play-blocked", None)
+        play_blocked.connect("activate", self._on_play_blocked)
+        self.add_action(play_blocked)
         self.config_manager = ConfigManager()
         self._bootstrap_running = False
         self._bootstrap_window = None
@@ -90,7 +102,39 @@ class OpenEmuxApplication(Adw.Application):
         # -1 carries on to activation; the option is remembered for the window.
         if options.contains("big-picture"):
             self.start_big_picture = True
+        if options.contains("play"):
+            raw = options.lookup_value("play", GLib.VariantType.new("ay")).get_bytestring()
+            self.play_path = os.path.abspath(os.fsdecode(raw))
+            return self._claim_play()
         return -1
+
+    #: What ``--play`` prints when another OpenEmux already runs.
+    PLAY_BLOCKED_MESSAGE = "OpenEmux is already open. Close it to play from Steam."
+
+    def _claim_play(self):
+        """``--play`` needs this process to be the one OpenEmux (issue 1164).
+
+        A second ``openemux`` hands its arguments to the running one and exits
+        at once, and Steam would take that exit for the game's end. So with
+        OpenEmux already open, the open one says so and this one stops.
+        """
+        try:
+            self.register(None)
+        except GLib.Error as exc:
+            logging.getLogger(__name__).warning("--play: could not register: %s", exc)
+            return -1
+        if not self.get_is_remote():
+            return -1
+        self.activate_action("play-blocked", None)
+        print(self.PLAY_BLOCKED_MESSAGE, file=sys.stderr)
+        return 1
+
+    def _on_play_blocked(self, _action, _param):
+        """A ``--play`` that could not run: say why, on the open window."""
+        if self.main_window is None:
+            return
+        self.main_window.present()
+        self.main_window._toast(self.main_window.t("play.already_open"), timeout=8)
 
     def do_activate(self):
         # Register the vendored symbolic icons before any window exists, so
@@ -236,6 +280,11 @@ class OpenEmuxApplication(Adw.Application):
         cover_cache.shutdown_pool()
         # A debounced setting save still waiting (issue 905).
         self.config_manager.flush()
+        # A `--play` that never showed a window never tried the renderer
+        # either: its probe proves nothing, and left behind it would put the
+        # next start on Cairo for good (issue 1164).
+        if self.main_window is not None and not self.main_window.get_realized():
+            clear_renderer_probe(None)
         # One line for the performance checks: a grouped page on a big
         # library used to build a card per game of every console within
         # thirty rows of its anchor (issue 899). Here rather than on the
@@ -314,11 +363,23 @@ class OpenEmuxApplication(Adw.Application):
             return
         self.config_manager.ensure_rom_directories()
         self.main_window = OpenEmuxWindow(application=self)
+        if self.play_path is not None:
+            # The game takes the screen; the library shows only when there is
+            # something to say (issue 1164).
+            path, self.play_path = self.play_path, None
+            self.main_window.connect("map", self._settle_probe_on_map)
+            self.main_window.game.play_and_quit(path)
+            return
         self.main_window.present()
         self._settle_renderer_probe(self.main_window)
         self.main_window.maybe_show_welcome()
         self.main_window.maybe_report_recovered_state()
         self._deliver_opened_files()
+
+    def _settle_probe_on_map(self, window):
+        """A ``--play`` window shown after all: the renderer probe settles as usual."""
+        window.disconnect_by_func(self._settle_probe_on_map)
+        self._settle_renderer_probe(window)
 
     #: How long after a window is presented the renderer counts as working.
     #: A renderer that crashes does so at realization or on the first frame,
