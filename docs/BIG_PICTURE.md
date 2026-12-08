@@ -94,8 +94,9 @@ the theme.
 - **The detail pane** (`ui/bigpicture/details.py`): expand, favorite and
   share; the art with "Search artwork…"; the title with its pencil; "Console
   · Core · played"; Play (Continue with an automatic state); the save states;
-  Core, Shader (with a DEFAULT tag for the console's value), cartridge color
-  and playlists. Expanded, it is a page and LB/RB walk the games.
+  Core, Shader (with a DEFAULT tag for the console's value), cartridge color,
+  playlists and "Save history" (the in-game save's copies; A on one asks,
+  then restores it). Expanded, it is a page and LB/RB walk the games.
 - **Recent**: the last 12 games played, with their last state's screenshot.
 - **Import**: Choose files, Choose a whole folder (both open the pad file
   browser: folders first, A enters or marks, X marks, Y imports, B goes up),

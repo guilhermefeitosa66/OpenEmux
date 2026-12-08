@@ -80,6 +80,8 @@ from before the folder was renamed, written with the console id
 | `stop_game` | Stop the game |  |
 | `list_save_states` | List save states | read-only |
 | `delete_save_state` | Delete a save state | asks first |
+| `list_save_history` | List save history | read-only |
+| `restore_save_version` | Restore a save version | asks first |
 | `show_scope` | Show a part of the library |  |
 | `show_game_details` | Show a game's details |  |
 | `set_layout` | Change the layout |  |

@@ -473,6 +473,10 @@ DEFAULT_CONFIG = {
     # AI agents driving the app through openemux-mcp (issue 1031). Off until
     # the user turns it on in Settings > AI Agents: offline-first and private.
     "ai_agents": {"enabled": False},
+    # Automatic save history (issue 1168): copies of each game's in-game save
+    # after every session that changed it. On by default -- a lost save is
+    # the worst thing that can happen to a player, and copies are small.
+    "save_history": {"enabled": True},
     "updates": {
         "check_on_startup": True,
         "api_url": DEFAULT_UPDATE_API_URL,
@@ -1204,6 +1208,23 @@ class ConfigManager:
         """Whether Settings > AI Agents lets openemux-mcp drive the app."""
         section = self.config.get("ai_agents")
         return isinstance(section, dict) and section.get("enabled") is True
+
+    def get_save_history_enabled(self):
+        """Whether a copy of each game's save is kept after a session (issue 1168)."""
+        section = self.config.get("save_history")
+        return not isinstance(section, dict) or section.get("enabled") is not False
+
+    def set_save_history_enabled(self, enabled):
+        section = self.config.get("save_history")
+        if not isinstance(section, dict):
+            section = self.config["save_history"] = {}
+        section["enabled"] = bool(enabled)
+        self.save_config()
+        return section["enabled"]
+
+    def get_save_history_dir(self):
+        """Where the save history's copies live (issue 1168), beside the config."""
+        return self.store_path("save_history")
 
     def set_ai_agents_enabled(self, enabled):
         section = self.config.get("ai_agents")
