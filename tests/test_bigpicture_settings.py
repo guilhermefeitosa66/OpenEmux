@@ -511,6 +511,26 @@ class TheLibrarySection(SettingsCase):
             next(e for e in self.config.get_artwork_providers() if e["id"] == "screenscraper")["enabled"]
         )
 
+    def test_the_game_info_sources_reorder_and_toggle(self):
+        # Issue 1217: the same list as the desktop's Settings > Library > "Game info".
+        page = self.open_settings("game_info")
+        section = page.sections["game_info"]
+        ids = [entry["id"] for entry in self.config.get_metadata_sources()]
+        row = section.rows[f"game_info:{ids[0]}"]
+        self.assertEqual(row.kind, ROW_SWITCH)
+        self.assertTrue(row.title_label.get_label().startswith("1. "))
+        self.assertTrue(row.step(1))
+        self.pump()
+        self.assertEqual([e["id"] for e in self.config.get_metadata_sources()], [ids[1], ids[0]])
+        self.assertIs(self.focus_widget(), section.rows[f"game_info:{ids[0]}"])
+        # The last one cannot go further down.
+        section.rows[f"game_info:{ids[0]}"].step(1)
+        self.pump()
+        self.assertEqual([e["id"] for e in self.config.get_metadata_sources()], [ids[1], ids[0]])
+        section.rows[f"game_info:{ids[0]}"].emit("clicked")
+        moved = next(e for e in self.config.get_metadata_sources() if e["id"] == ids[0])
+        self.assertFalse(moved["enabled"])
+
     def test_the_screenscraper_account_is_typed_on_the_keyboard(self):
         page = self.open_settings("screenscraper")
         rows = page.sections["screenscraper"].rows

@@ -1590,7 +1590,7 @@ class RomItem(Gtk.Box):
         """The play status badge (issue 1171): only for the statuses in
         :data:`play_status.BADGED`, and never on a Table row."""
         status = self._status_now()
-        self._shown_status = status
+        before, self._shown_status = self._shown_status, status
         shown = not self.compact and status in play_status.BADGED
         self.status_badge.set_visible(shown)
         for name in play_status.STATUSES:
@@ -1602,6 +1602,9 @@ class RomItem(Gtk.Box):
             self.status_badge.set_tooltip_text(name)
             self.status_badge.update_property([Gtk.AccessibleProperty.LABEL], [name])
         self._place_status_badge()
+        if status != before:
+            # The screen reader says the status too: keep it current.
+            self._sync_accessible_description()
 
     def _place_status_badge(self):
         """Beside the resume badge when it shows, in the corner otherwise."""

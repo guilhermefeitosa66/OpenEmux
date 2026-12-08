@@ -21,6 +21,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import GLib, Gtk, Pango
 
+from openemux.ui import steam_flow
 from openemux.core import cartridge_colors, cartridge_render, cover_cache, play_status, save_history, save_states
 from openemux.core.rom_actions import can_rename
 from openemux.core.collections import KIND_SMART
@@ -180,6 +181,7 @@ class GameDetail(Gtk.Box):
         self._states = []
         self._cover_job = 0
         self.state_tiles = []
+        self.starting_point_tiles = []
         self.add_css_class("bp-detail")
 
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -256,6 +258,16 @@ class GameDetail(Gtk.Box):
         )
         info.append(self.fresh_row)
 
+        # The game's starting points (issue 1215), before its states, only
+        # when it has some.
+        self.points_title = Gtk.Label(label=t("details.group.starting_points"), xalign=0.0)
+        self.points_title.add_css_class("bp-section-title")
+        self.points_title.set_margin_top(14)
+        info.append(self.points_title)
+        self.points_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.points_scroller = bp_scroller(self.points_box, horizontal=True)
+        info.append(self.points_scroller)
+
         states_title = Gtk.Label(label=t("big_picture.pane.states"), xalign=0.0)
         states_title.add_css_class("bp-section-title")
         states_title.set_margin_top(14)
@@ -281,14 +293,22 @@ class GameDetail(Gtk.Box):
         self.playlists_row = Row(
             t("details.group.collections"), kind=ROW_ACTION, on_activate=self._open_playlists_chooser
         )
+        # Steam (issue 1164): add the game to Steam's library, or take it out.
+        self.steam_row = Row(t("steam.menu.add"), kind=ROW_ACTION, on_activate=self._toggle_steam)
+        self.steam_art_row = Row(
+            t("steam.menu.artwork"), kind=ROW_ACTION, on_activate=self._open_steam_artwork
+        )
         # The in-game save's history (issue 1168): the copies in a list, A on
         # one asks, then restores it.
         self.save_history_row = Row(
             t("details.save_history.row"), kind=ROW_ACTION, on_activate=self._open_save_history
         )
         for row in (self.status_row, self.core_row, self.shader_row, self.color_row, self.playlists_row,
-                    self.save_history_row):
+                    self.save_history_row, self.steam_row, self.steam_art_row):
             rows.append(row)
+        steam = steam_flow.flow_for(self.win)
+        if steam is not None:
+            steam.listeners.append(self._on_steam_changed)
         info.append(rows)
         self.path_note = note("")
         self.path_note.set_margin_top(8)
@@ -307,8 +327,10 @@ class GameDetail(Gtk.Box):
         self._sync_play_rows()
         self._sync_settings()
         self._sync_playlists()
+        self._sync_steam()
         self.sync_save_history()
         self._build_states()
+        self.build_starting_points()
         self._load_cover()
 
     def refresh(self):
@@ -321,12 +343,15 @@ class GameDetail(Gtk.Box):
         if self.rom is None:
             return False
         focus = self.win.get_focus()
-        in_states = focus is not None and focus.is_ancestor(self.states_box)
+        in_states = focus is not None and (
+            focus.is_ancestor(self.states_box) or focus.is_ancestor(self.points_box)
+        )
         self._read_states()
         self._sync_meta()
         self._sync_play_rows()
         self.sync_save_history()
         self._build_states()
+        self.build_starting_points()
         if in_states:
             self.play_button.grab_focus()
         return True
@@ -434,6 +459,29 @@ class GameDetail(Gtk.Box):
     def _color_label(self, color_id):
         key = cartridge_colors.color_name_key(color_id)
         return self.t(key) if key else str(color_id).replace("-", " ").title()
+
+    def _sync_steam(self):
+        flow = steam_flow.flow_for(self.win)
+        available = flow is not None and flow.available()
+        self.steam_row.set_visible(available)
+        self.steam_art_row.set_visible(available)
+        if available:
+            added = flow.is_added(self.rom)
+            self.steam_row.title_label.set_label(self.t("steam.menu.remove" if added else "steam.menu.add"))
+
+    def _on_steam_changed(self):
+        if self.rom is not None:
+            self._sync_steam()
+
+    def _toggle_steam(self):
+        flow = self.win.steam
+        if flow.is_added(self.rom):
+            flow.remove_roms([self.rom])
+        else:
+            flow.add_roms([self.rom])
+
+    def _open_steam_artwork(self):
+        self.win.steam.open_artwork(self.rom)
 
     def _sync_playlists(self):
         manager = self.win.collection_manager
@@ -574,6 +622,28 @@ class GameDetail(Gtk.Box):
         self.states_scroller.set_visible(bool(self.state_tiles))
         self.states_empty.set_visible(not self.state_tiles)
 
+    def build_starting_points(self):
+        """The game's starting points in a row (issue 1215); A plays one."""
+        child = self.points_box.get_first_child()
+        while child is not None:
+            following = child.get_next_sibling()
+            self.points_box.remove(child)
+            child = following
+        self.starting_point_tiles = []
+        size = int(STATE_THUMBNAIL * self.shell.scale())
+        for point in self.win.starting_point_actions.list_for(self.rom):
+            tile = StateTile(
+                point.name, stamp(point.created), thumbnail=point.thumbnail, size=size,
+                icon_name="starred-symbolic",
+                on_activate=lambda p=point: self.win.starting_point_actions.play(self.rom, p),
+            )
+            tile.point = point
+            self.points_box.append(tile)
+            self.starting_point_tiles.append(tile)
+        shown = bool(self.starting_point_tiles)
+        self.points_title.set_visible(shown)
+        self.points_scroller.set_visible(shown)
+
     # -- playing ---------------------------------------------------------------------------
     def _on_play(self):
         self.win.on_launch_game(self.rom)
@@ -606,6 +676,7 @@ class GameDetail(Gtk.Box):
         t = self.t
         options = [
             {"id": "share", "label": t("big_picture.options.share")},
+            {"id": "share_saves", "label": t("big_picture.options.share_saves")},
             *([{"id": "rename", "label": t("context.rename")}] if can_rename(self.rom) else []),
             {"id": "artwork", "label": t("details.group.artwork")},
             {"id": "core", "label": t("context.core")},
@@ -621,6 +692,7 @@ class GameDetail(Gtk.Box):
     def _pick_option(self, option):
         handlers = {
             "share": self._on_share,
+            "share_saves": self._on_share_saves,
             "rename": self._on_rename,
             "artwork": self._open_artwork_chooser,
             "core": self._open_core_chooser,
@@ -855,6 +927,9 @@ class GameDetail(Gtk.Box):
 
     def _on_share(self):
         self.win.share_roms([self.rom])
+
+    def _on_share_saves(self):
+        self.win.share_roms([self.rom], saves_only=True)
 
     def _on_delete(self):
         # The window asks first; the grid and this page's game go together.

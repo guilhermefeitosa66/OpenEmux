@@ -49,7 +49,7 @@ from openemux.core.library_view import (
     zoom_step,
 )
 from openemux.core.platform import IS_MACOS, IS_WINDOWS
-from openemux.core import save_states
+from openemux.core import file_trash, save_states
 from openemux.core.play_history import PlayHistory, format_play_time
 from openemux.core import artwork_sources, cartridge_render
 from openemux.core.config import COVER_ART_TYPE_CARTRIDGE_LABEL
@@ -59,8 +59,10 @@ from openemux.core.cover_sync import (
     sync_artwork_async,
 )
 from openemux.core.collections import CollectionManager
+from openemux.core.game_data import library_game_data
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.save_history import SaveHistory
+from openemux.core.starting_points import StartingPointStore
 from openemux.core.paths import display_text, get_project_root, is_running_in_flatpak
 from openemux.core.rom_actions import RomActionError, can_rename, delete_rom, rename_rom
 from openemux.core.runtime_manager import RuntimeManager
@@ -98,12 +100,14 @@ from openemux.core.gamepad_backend import make_navigator
 from openemux.ui.cartridge_color_dialog import open_cartridge_color_dialog
 from openemux.ui.grid import RomGrid
 from openemux.ui.game_session import GameSession
+from openemux.ui.steam_flow import SteamFlow
 from openemux.ui.console_folders import ConsoleFolderActions
 from openemux.ui.import_flow import ImportFlow
 from openemux.ui.open_files import OpenFilesFlow
 from openemux.ui.log_panel import BugReportDialog, LogPanel
 from openemux.ui.library_achievements import LibraryAchievements
 from openemux.ui.library_metadata import LibraryMetadata
+from openemux.ui.library_relink import LibraryRelink
 from openemux.ui.library_pages import LibraryPages, is_mixed_scope
 from openemux.ui.retranslate import RetranslateRegistry
 from openemux.ui.save_history_ui import SaveHistoryActions
@@ -113,6 +117,7 @@ from openemux.ui.theme_crossfade import ThemeCrossfade
 from openemux.ui.console_icons import console_icon
 from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
 from openemux.ui.captures import SUBTITLE_KEYS as CAPTURE_SUBTITLE_KEYS, CaptureActions, CapturesPage
+from openemux.ui.starting_points import StartingPointActions
 from openemux.ui.console_sidebar import ConsoleSidebar
 from openemux.core.captures import KIND_SCREENSHOTS, KIND_STATES, any_present as captures_present
 from openemux.core.game_metadata import display_title
@@ -240,6 +245,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             cards=getattr(self.config_manager, "vmu_cards", None),
         )
         self.save_history_actions = SaveHistoryActions(self)
+        # Save states pinned under their game with a name (issue 1215).
+        self.starting_points = StartingPointStore(self.config_manager.get_starting_points_dir())
+        self.starting_point_actions = StartingPointActions(self)
         # What the user knows about each game, the Table's columns and the
         # ScreenScraper lookup (issues 1023 and 1024).
         self.metadata = LibraryMetadata(self)
@@ -248,6 +256,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.game_details = None
         # RetroAchievements in the library (issue 1026).
         self.achievements = LibraryAchievements(self)
+        # Games moved in the file manager keep their data (issue 1209).
+        self.relink = LibraryRelink(self)
         self.visible_consoles = []
         # The queued "remember this view" idle, so a sweep through the sidebar
         # is one write and not one per row (issue #383).
@@ -318,6 +328,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Launch, the relaunch dance and the runtime poll: one collaborator,
         # because they only make sense together (issue #237).
         self.game = GameSession(self)
+        # Games in Steam's library, for the Steam Deck's Game Mode (issue 1164).
+        self.steam = SteamFlow(self)
         # Covers downloaded by a running sync, waiting for a batched reveal
         # (issue #187): flushed by size, by time, or when the sync moves on
         # to another console.
@@ -2899,10 +2911,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self._share_coordinator = ShareCoordinator(self)
         return self._share_coordinator
 
-    def share_roms(self, roms):
+    def share_roms(self, roms, saves_only=False):
+        """Share nearby ``roms``; ``saves_only`` sends their saves alone (issue 1222)."""
         roms = list(roms)
         if roms:
-            self.share.open_send(roms)
+            self.share.open_send(roms, saves_only=saves_only)
 
     def receive_games(self):
         self.share.open_receive()
@@ -3834,14 +3847,23 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if details is not None and hasattr(details, "refresh_captures"):
             details.refresh_captures()
 
+    def on_starting_points_changed(self, rom=None):
+        """A starting point was made, renamed or deleted (issue 1215)."""
+        details = getattr(self, "game_details", None)
+        if details is not None and hasattr(details, "refresh_starting_points"):
+            details.refresh_starting_points()
+        shell = getattr(self, "big_picture_shell", None)
+        if shell is not None and hasattr(shell, "refresh_starting_points"):
+            shell.refresh_starting_points(rom)
+
     def _on_active_changed(self, *_args):
         """Back in the window: a capture page shows what was saved meanwhile."""
         if self.is_active():
             self._refresh_captures()
 
-    def launch_rom_at_state(self, rom, slot):
+    def launch_rom_at_state(self, rom, slot, hardcore_off=None):
         """Launch ``rom`` and load the state parked on ``slot`` (issue #180)."""
-        self.game.launch_at_state(rom, slot)
+        self.game.launch_at_state(rom, slot, hardcore_off=hardcore_off)
 
     def open_game_details(self, rom, tab="summary"):
         """The game details dialog (issue 913): from the menu, Alt+Return or the pad's X.
@@ -4046,35 +4068,35 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         GLib.idle_add(_focus_entry)
 
+    @property
+    def game_data(self):
+        """Every store keyed by ROM path, as the window holds them now (issue 1209).
+
+        Built on each use: a new ROM folder replaces the playlist and
+        collection managers.
+        """
+        return library_game_data(
+            self.playlist_manager,
+            self.play_history,
+            self.config_manager,
+            self.collection_manager,
+            self.metadata,
+            self.achievements,
+            self.save_history,
+            self.patch_bases,
+            self.steam.store,
+            self.starting_points,
+            # A deleted game's starting points go to the trash, like the game.
+            file_trash.move_to_trash,
+        )
+
     def repath_rom_everywhere(self, console, old_path, new_path):
         """Point every store keyed by ROM path at the ROM's new path.
 
         After a ROM rename, and for each game a console-folder rename or
         merge moved (issue 1147).
         """
-        # The ROM patches paired with this ROM keep it as their base, picked
-        # now, since the name they were matched by is changing (issue 1169).
-        paired = [
-            rom["path"] for rom in self.playlist_manager.load_playlist(console)
-            if (rom.get("patch") or {}).get("base") == str(old_path)
-        ]
-        self.patch_bases.follow_base(old_path, new_path, paired)
-        self.playlist_manager.repath_rom(console, old_path, new_path)
-        self.play_history.repath(old_path, new_path)
-        self.config_manager.repath_rom_shader(old_path, new_path)
-        self.config_manager.repath_rom_core(old_path, new_path)
-        self.config_manager.repath_rom_cartridge_color(old_path, new_path)
-        self.collection_manager.repath_rom(old_path, new_path)
-        self.metadata.repath(old_path, new_path)
-        self.config_manager.cheats.repath(old_path, new_path)
-        self.achievements.repath(old_path, new_path)
-        self.config_manager.vmu_cards.repath(old_path, new_path)
-        self.patch_bases.rename(old_path, new_path)
-        try:
-            # The save history follows the game's saves (issue 1168).
-            self.save_history.move_rom(old_path, new_path, console)
-        except OSError as exc:
-            logger.warning("save history not moved: %s -> %s: %s", old_path, new_path, exc)
+        self.game_data.repath(console, old_path, new_path)
 
     def on_save_history_changed(self, rom):
         """A copy of ``rom``'s save was taken or restored: Game details follows."""
@@ -4138,17 +4160,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 logger.warning("rom delete failed: rom=%s error=%s", rom.get("name"), exc)
                 self._toast(self.t("toast.rom.delete_failed", name=rom["name"]), timeout=6)
                 continue
-            self.playlist_manager.forget_rom(rom["console"], rom["path"])
-            self.play_history.forget(rom["path"])
+            self.game_data.forget(rom["console"], rom["path"])
             self.sidebar.sync_recent_row()
-            self.config_manager.forget_rom_shader(rom["path"])
-            self.config_manager.forget_rom_core(rom["path"])
-            self.config_manager.forget_rom_cartridge_color(rom["path"])
-            self.collection_manager.forget_rom(rom["path"])
-            self.metadata.forget(rom["path"])
-            self.config_manager.cheats.forget(rom["path"])
-            self.achievements.forget(rom["path"])
-            self.config_manager.vmu_cards.forget(rom["path"])
             deleted += 1
 
         if deleted:
@@ -4204,6 +4217,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         origin_view = self.content_stack.get_visible_child_name()
         self._scan_running = True
         task_id = self.tasks.begin("scan", self.t("status.scan.starting"), total=1)
+        known = self.relink.known_paths()
 
         def _worker():
             summary = {"console": console, "roms": 0}
@@ -4211,6 +4225,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 summary["roms"] = len(
                     self.playlist_manager.scan_and_rebuild_playlist(console)
                 )
+                summary["relink"] = self.relink.plan(known)
             except Exception as exc:
                 # _on_rescan_*_done_ui is what clears _scan_running. A worker
                 # that dies without reaching it leaves the flag set for the
@@ -4244,11 +4259,14 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 self.t("status.scan.progress", current=evt.get("current", 0), total=evt.get("total", 0)),
             )
 
+        known = self.relink.known_paths()
+
         def _worker():
             try:
                 summary = self.playlist_manager.scan_and_rebuild_all_playlists(
                     on_progress=_on_progress, only_changed=only_changed
                 )
+                summary["relink"] = self.relink.plan(known)
             except Exception as exc:
                 logger.exception("rescan crashed")
                 summary = {
@@ -4330,6 +4348,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def _on_rescan_single_done_ui(self, task_id, summary, show_toast, origin_view):
         self._scan_running = False
+        # Before the library is drawn again, so a moved game shows its data.
+        self.relink.apply(summary.get("relink"))
         # Games that just arrived get their metadata looked up (issue 1024).
         GLib.idle_add(self._lookup_new_games)
         # After this handler, so its own toast lands first and the queued run
@@ -4351,6 +4371,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def _on_rescan_all_done_ui(self, task_id, summary, show_toast, origin_view):
         self._scan_running = False
+        self.relink.apply(summary.get("relink"))
         GLib.idle_add(self._lookup_new_games)
         GLib.idle_add(self._run_pending_rescan)
         self.tasks.finish(task_id)

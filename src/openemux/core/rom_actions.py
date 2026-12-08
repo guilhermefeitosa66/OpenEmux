@@ -136,7 +136,7 @@ def _is_plain_name(name):
         and not Path(name).is_absolute() and ":" not in name
 
 
-def _rename_sibling_saves(old_path, new_path, console):
+def _rename_sibling_saves(old_path, new_path, console, folder=None):
     """Carry the battery saves and other core companions along (#134).
 
     RetroArch's default ``savefile_directory`` puts the in-game save --
@@ -146,13 +146,17 @@ def _rename_sibling_saves(old_path, new_path, console):
     safer than a fixed extension list. Another ROM sharing the stem
     (``Game.sfc`` next to ``Game.smc``) is its own game and stays put, and
     an existing target is never overwritten.
+
+    ``folder`` is where the saves are, the old path's own by default; a game
+    renamed in the file manager has them beside its new path (issue 1209).
     """
+    folder = old_path.parent if folder is None else folder
     # Disc tracks are content too: a .gdi names its tracks by file name, so
     # renaming them along with the sheet would break the game. A file of a
     # track extension no sheet names is a save (a Flycast memory card the disc
     # had no product id for, so it is named Game.A1.bin; issue 1213).
     rom_extensions = set(get_supported_extensions(console))
-    listed = folder_listed_files(old_path.parent)
+    listed = folder_listed_files(folder)
     art_extensions = {f".{ext.lower().lstrip('.')}" for ext in SUPPORTED_COVER_EXTS}
     # A ROM patch's saves carry its whole file name (issue 1169), so a ROM
     # rename leaves a patch beside it and the patch's saves alone.
@@ -160,7 +164,7 @@ def _rename_sibling_saves(old_path, new_path, console):
     new_stem = rom_patches.save_stem(new_path)
     prefix = f"{old_stem}."
     moved = 0
-    for sibling in sorted(old_path.parent.iterdir()):
+    for sibling in sorted(folder.iterdir()):
         if not sibling.is_file() or sibling == old_path or sibling == new_path:
             continue
         if not sibling.name.startswith(prefix) or rom_patches.is_patch(sibling):
@@ -191,6 +195,52 @@ def _rename_sibling_saves(old_path, new_path, console):
             "rom_actions sibling saves renamed: old=%s new=%s files=%d",
             old_stem, new_stem, moved,
         )
+    return moved
+
+
+def follow_moved_rom(
+    roms_dir, move, cache_dir=None, states_dir=None, screenshots_dir=None
+):
+    """What a rename in the app carries along, for a game renamed outside it.
+
+    ``move`` is a :class:`openemux.core.game_relink.Move` (issue 1209). Within
+    one console only: the save states, screenshots and artwork live in the
+    console's own folders. When the file's name changed, its states and
+    screenshots take the new name, and so do the battery saves beside it --
+    unless another game still answers to the old name there, and never over
+    a save the new name already has. When the display name changed, the
+    artwork follows, never over art the new name already has. Returns how
+    many battery saves were renamed.
+    """
+    if move.old_console != move.new_console:
+        logger.info("rom_actions moved across consoles, companions stay: %s", move.new_path)
+        return 0
+    console = move.new_console
+    old_path, new_path = Path(move.old_path), Path(move.new_path)
+    moved = 0
+    if old_path.stem != new_path.stem:
+        rom_extensions = {ext.lower() for ext in get_supported_extensions(console)}
+        folder = new_path.parent
+        try:
+            namesakes = [
+                sibling
+                for sibling in folder.iterdir()
+                if sibling.stem == old_path.stem and sibling.suffix.lower() in rom_extensions
+            ]
+            if not namesakes:
+                moved = _rename_sibling_saves(old_path, new_path, console, folder=folder)
+        except OSError as exc:
+            logger.warning("rom_actions moved saves not followed: %s: %s", new_path, exc)
+        if states_dir is not None:
+            save_states.rename_states(states_dir, old_path.stem, new_path.stem)
+        if screenshots_dir is not None:
+            screenshots.rename_screenshots(screenshots_dir, old_path.stem, new_path.stem)
+    if move.old_name and move.new_name and move.old_name != move.new_name:
+        # Never over art the new name already has: unlike a rename in the
+        # app, the new name was a game of its own in the last scan.
+        rename_local_art(roms_dir, console, move.old_name, move.new_name, overwrite=False)
+        artwork_sources.rename(roms_dir, console, move.old_name, move.new_name, overwrite=False)
+        cartridge_render.drop_cached(console, move.old_name, cache_dir)
     return moved
 
 

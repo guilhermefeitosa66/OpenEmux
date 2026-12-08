@@ -24,6 +24,7 @@ from openemux.core import retroarch_command, retroarch_launcher, video_driver
 from openemux.core.retroarch_launcher import RetroArchLauncher
 from openemux.core.platform import cfg_path
 from tests.test_retroarch_launcher import _DummyConfig
+from tests.test_gc_ipl import NTSC_1_0, forged_dump
 
 from tests.platform_marks import pin_not_macos
 
@@ -232,6 +233,97 @@ class TheBiosPieceTests(unittest.TestCase):
         # top of the folder, and keeps its Sys data there (issue 1156).
         launcher, _config = _launcher()
         self.assertEqual(launcher._bios_overrides("GC", "dolphin_libretro.so"), {})
+
+
+class TheGameCubeIplPieceTests(unittest.TestCase):
+    """An imported IPL.bin reaches Dolphin (issue 1163)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.launcher, self.config = _launcher(tmp.name)
+        self.user_cfg = Path(tmp.name) / "retroarch" / "retroarch.cfg"
+        patcher = patch.object(RetroArchLauncher, "_user_retroarch_cfg", return_value=self.user_cfg)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.sys_gc = self.user_cfg.parent / "system" / "dolphin-emu" / "Sys" / "GC"
+        bios = self.config.get_console_bios_dir("GC")
+        bios.mkdir(parents=True)
+        (bios / "IPL.bin").write_bytes(forged_dump(NTSC_1_0))
+
+    def options(self, console="GC", core="dolphin_libretro.so", netplay=None):
+        return self.launcher._gc_ipl_options(console, core, ["/usr/bin/retroarch"], netplay)
+
+    def test_dolphin_gets_the_ipl_in_its_sys_folder_and_the_skip_off(self):
+        with self.assertLogs("openemux.core.gc_ipl", "INFO"):
+            self.assertEqual(self.options(), {"dolphin_skip_gc_bios": "disabled"})
+        self.assertTrue((self.sys_gc / "USA" / "IPL.bin").is_file())
+        self.assertTrue((self.sys_gc / "JAP" / "IPL.bin").is_file())
+
+    def test_nothing_for_another_console_core_or_netplay(self):
+        for kwargs in ({"console": "WII"}, {"core": "other_libretro.so"}, {"netplay": object()}):
+            with self.subTest(**{key: str(value) for key, value in kwargs.items()}):
+                self.assertEqual(self.options(**kwargs), {})
+        self.assertFalse(self.sys_gc.exists())
+
+    def test_the_skip_reaches_the_core_options_file(self):
+        with self.assertLogs("openemux.core.gc_ipl", "INFO"):
+            path = self.launcher._write_runtime_override(
+                "GC", core_filename="dolphin_libretro.so", rom_path="/games/GC/Game (USA).rvz",
+            )
+        text = Path(path).read_text(encoding="utf-8")
+        options = Path(self.launcher.last_runtime_overrides["core_options_path"].strip('"'))
+        self.assertIn('dolphin_skip_gc_bios = "disabled"', options.read_text(encoding="utf-8"))
+        # Dolphin's system folder is still RetroArch's own.
+        self.assertNotIn("system_directory", text)
+
+    def test_with_no_ipl_no_core_options_file_is_written(self):
+        (self.config.get_console_bios_dir("GC") / "IPL.bin").unlink()
+        with self.assertLogs("openemux.core.gc_ipl", "INFO"):
+            path = self.launcher._write_runtime_override("GC", core_filename="dolphin_libretro.so")
+        self.assertNotIn("core_options_path", Path(path).read_text(encoding="utf-8"))
+        self.assertFalse(self.sys_gc.exists())
+
+
+class TheRetroArchSystemFolderTests(unittest.TestCase):
+    """Where the launched RetroArch's system folder is (issue 1163)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.launcher, self.config = _launcher(tmp.name)
+        self.user_cfg = Path(tmp.name) / "support" / "config" / "retroarch.cfg"
+        self.user_cfg.parent.mkdir(parents=True)
+        patcher = patch.object(RetroArchLauncher, "_user_retroarch_cfg", return_value=self.user_cfg)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def system_dir(self, value=None, prefix=("/opt/ra/retroarch",)):
+        if value is not None:
+            self.user_cfg.write_text(f'system_directory = "{value}"\n', encoding="utf-8")
+        return self.launcher._retroarch_system_dir(list(prefix))
+
+    def test_no_setting_is_the_folder_beside_the_config(self):
+        self.assertEqual(self.system_dir(), self.user_cfg.parent / "system")
+
+    def test_default_is_the_same(self):
+        self.assertEqual(self.system_dir("default"), self.user_cfg.parent / "system")
+
+    def test_on_macos_system_sits_beside_config(self):
+        with patch.object(retroarch_launcher, "IS_MACOS", True):
+            self.assertEqual(self.system_dir(), self.user_cfg.parent.parent / "system")
+
+    def test_a_set_folder_is_used(self):
+        self.assertEqual(self.system_dir("/data/bios"), Path("/data/bios"))
+
+    def test_the_home_folder_is_expanded(self):
+        self.assertEqual(self.system_dir("~/ra/system"), Path.home() / "ra" / "system")
+
+    def test_a_folder_relative_to_the_executable(self):
+        self.assertEqual(self.system_dir(":/system"), Path("/opt/ra/system"))
+
+    def test_with_no_executable_a_relative_folder_is_taken_as_written(self):
+        self.assertEqual(self.system_dir(":/system", prefix=()), Path(":/system"))
 
 
 class TheInputPieceTests(unittest.TestCase):

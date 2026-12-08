@@ -51,12 +51,19 @@ class _Runtime:
 
         self.stopped = 0
         self.checked_bios = None
+        #: What RetroArch said about the entry state (issue 1215).
+        self.entry_result = None
+        self.launch_kwargs = []
 
-    def launch(self, path, console, state_slot=None, resume=True, check_bios=True, **_kwargs):
+    def launch(self, path, console, state_slot=None, resume=True, check_bios=True, **kwargs):
         self.launched.append((path, console, state_slot))
+        self.launch_kwargs.append(kwargs)
         self.resumed = resume
         self.checked_bios = check_bios
         return self.launch_result
+
+    def entry_state_result(self):
+        return self.entry_result
 
     def stop_active(self, block=False):
         self.stopped += 1
@@ -522,13 +529,13 @@ class LaunchingAtASaveStateTests(_SessionCase):
         )
         self.runtime.running = True
         self.timers.drain()
-        self.assertEqual(self.runtime.load_state_calls, 1)
+        self.assertEqual(self.runtime.loaded_slots, [3])
 
     def test_a_game_that_never_came_up_is_sent_no_state(self):
         self.session.launch_at_state(self.rom(), 3)
         self.runtime.running = False
         self.timers.drain()
-        self.assertEqual(self.runtime.load_state_calls, 0)
+        self.assertEqual(self.runtime.loaded_slots, [])
 
     def test_a_refused_launch_says_why_and_loads_nothing(self):
         self.runtime.launch_result = (False, "toast.launch_busy")
@@ -927,3 +934,217 @@ class SaveHistoryTests(_SessionCase):
     def test_nothing_running_nothing_to_stop(self):
         self.assertFalse(self.session.stop_for_exit())
         self.assertEqual(self.runtime.stopped, 0)
+
+
+@needs_display
+class LaunchingIntoAStateTests(_SessionCase):
+    """``--entryslot`` and its fallback (issue 1215)."""
+
+    def test_the_launch_asks_retroarch_to_load_the_slot_itself(self):
+        self.session.launch_at_state(self.rom(), 3)
+        entry = self.runtime.launch_kwargs[0]["entry"]
+        self.assertEqual((entry.slot, entry.state, entry.sandbox, entry.hardcore_off), (3, None, None, False))
+
+    def test_no_load_state_once_retroarch_has_loaded_it(self):
+        self.session.launch_at_state(self.rom(), 3)
+        self.runtime.running = True
+        self.runtime.entry_result = session_module.starting_points.ENTRY_LOADED
+        self.timers.drain()
+        self.assertEqual(self.runtime.loaded_slots, [])
+
+    def test_the_automatic_state_is_loaded_even_with_resume_off(self):
+        self.session.launch_at_state(self.rom(), -1)
+        self.assertEqual(self.runtime.launched[0][2], None)
+        entry = self.runtime.launch_kwargs[0]["entry"]
+        self.assertEqual(entry.slot, -1)
+        self.assertFalse(entry.uses_entry_slot)
+        self.assertTrue(self.runtime.resumed)
+        # No slot to name in a LOAD_STATE fallback.
+        self.runtime.running = True
+        self.timers.drain()
+        self.assertEqual(self.runtime.loaded_slots, [])
+
+    def test_the_automatic_state_asks_about_hardcore_too(self):
+        with mock.patch.object(self.session, "confirm_hardcore_off") as ask:
+            self.session.launch_at_state(self.rom(), -1)
+        ask.assert_called_once()
+
+    def test_a_launch_started_while_hardcore_was_asked_wins(self):
+        self.session._launching = self.rom()
+        self.session._launch_at_state(self.rom(), 3, True)
+        self.assertEqual(self.runtime.launched, [])
+
+    def test_an_answer_given_up_front_asks_nothing(self):
+        with mock.patch.object(self.session, "confirm_hardcore_off") as ask:
+            self.session.launch_at_state(self.rom(), 2, hardcore_off=True)
+        ask.assert_not_called()
+        self.assertTrue(self.runtime.launch_kwargs[0]["entry"].hardcore_off)
+
+    def test_nothing_while_another_launch_is_starting(self):
+        self.session._launching = self.rom()
+        self.session.launch_at_state(self.rom(), 3)
+        self.assertEqual(self.runtime.launched, [])
+
+
+@needs_display
+class HardcoreConfirmTests(_SessionCase):
+    def _hardcore(self, on=True):
+        patcher = mock.patch.object(session_module.retroachievements, "hardcore_in_effect", return_value=on)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_without_hardcore_it_goes_ahead_at_once(self):
+        self._hardcore(False)
+        answers = []
+        self.assertIsNone(self.session.confirm_hardcore_off(answers.append))
+        self.assertEqual(answers, [False])
+
+    def test_with_hardcore_it_asks_and_softcore_is_the_answer(self):
+        self._hardcore()
+        with self.caught_dialog() as caught:
+            self.session.launch_at_state(self.rom(), 3)
+        self.assertEqual(self.runtime.launched, [])
+        dialog = caught[0]
+        self.assertEqual(dialog.get_heading(), self.said("starting_points.hardcore.heading"))
+        dialog.emit("response", "play")
+        self.assertTrue(self.runtime.launch_kwargs[0]["entry"].hardcore_off)
+
+    def test_cancel_launches_nothing(self):
+        self._hardcore()
+        with self.caught_dialog() as caught:
+            self.session.launch_at_state(self.rom(), 3)
+        caught[0].emit("response", "cancel")
+        self.assertEqual(self.runtime.launched, [])
+
+
+@needs_display
+class StartingPointLaunchTests(_SessionCase):
+    def setUp(self):
+        super().setUp()
+        self.game = self.rom()
+        rom_path = Path(self.game["path"])
+        self.save = rom_path.with_suffix(".srm")
+        self.save.write_bytes(b"real save")
+        state = self.tmp / "made.state"
+        state.write_bytes(b"the state")
+        self.point = self.win.starting_points.create(self.game["path"], "SFC", state, "Final level")
+        # The entry file is staged in the sandbox's own states folder.
+        self.states = (
+            Path(self.config.get_runtime_dir()) / "starting-point-saves"
+            / session_module.starting_points.SANDBOX_STATES
+        )
+        self.entry_file = session_module.starting_points.entry_state_path(self.states, self.game["path"], 0)
+
+    def _play(self, **kwargs):
+        with mock.patch.object(self.session, "copy_saves") as copies:
+            self.assertTrue(self.session.launch_starting_point(self.game, self.point, **kwargs))
+        copies.assert_not_called()
+        return self.runtime.launch_kwargs[-1]
+
+    def _end(self, ran_for=60.0):
+        self.runtime.running = False
+        self.runtime.poll_result = {"rom": self.game, "exit_code": 0, "ran_for": ran_for}
+        with mock.patch.object(self.session, "_copy_saves_after") as after:
+            self.session.poll()
+        return after
+
+    def test_it_launches_in_the_state_with_the_saves_in_a_sandbox(self):
+        kwargs = self._play(core_filename="bsnes_libretro.so", hardcore_off=True)
+        entry = kwargs["entry"]
+        self.assertFalse(self.runtime.resumed)
+        self.assertEqual(entry.state, self.point.state_path)
+        self.assertEqual(entry.core_filename, "bsnes_libretro.so")
+        self.assertTrue(entry.hardcore_off)
+        self.assertEqual((entry.sandbox / self.save.name).read_bytes(), b"real save")
+        self.assertNotIn("sandbox", kwargs)
+        self.assertIn(self.said("starting_points.toast.launching", name="Final level"), self.toasts)
+        self.assertIsNotNone(self.session._starting_point)
+
+    def test_a_load_that_failed_is_said_and_the_entry_file_goes(self):
+        self._play()
+        self.entry_file.parent.mkdir(parents=True, exist_ok=True)
+        self.entry_file.write_bytes(b"staged")
+        self.runtime.running = True
+        self.timers.step()  # no verdict yet
+        self.runtime.entry_result = session_module.starting_points.ENTRY_FAILED
+        self.timers.drain()
+        self.assertIn(self.said("starting_points.toast.load_failed"), self.toasts)
+        self.assertFalse(self.entry_file.exists())
+
+    def test_a_load_that_worked_says_nothing_more(self):
+        self._play()
+        self.runtime.running = True
+        self.runtime.entry_result = session_module.starting_points.ENTRY_LOADED
+        before = list(self.toasts)
+        self.timers.drain()
+        self.assertEqual(self.toasts, before)
+
+    def test_no_verdict_at_all_stops_looking(self):
+        self._play()
+        self.runtime.running = True
+        self.timers.drain()
+        self.assertEqual(self.timers.pending, [])
+
+    def test_a_game_already_gone_stops_looking(self):
+        self._play()
+        self.runtime.running = False
+        self.timers.drain()
+        self.assertEqual(self.timers.pending, [])
+
+    def test_the_end_drops_the_sandbox_and_says_a_save_was_not_kept(self):
+        entry = self._play()["entry"]
+        (entry.sandbox / self.save.name).write_bytes(b"session save")
+        after = self._end()
+        after.assert_not_called()
+        self.assertFalse(entry.sandbox.exists())
+        self.assertEqual(self.save.read_bytes(), b"real save")
+        self.assertIn(self.said("starting_points.toast.save_discarded"), self.toasts)
+        self.assertIsNone(self.session._starting_point)
+        self.assertEqual(self.win.play_history.play_seconds(self.game["path"]), 60.0)
+
+    def test_an_end_with_no_save_says_nothing_about_it(self):
+        self._play()
+        self._end()
+        self.assertNotIn(self.said("starting_points.toast.save_discarded"), self.toasts)
+
+    def test_an_ordinary_game_still_gets_its_copy(self):
+        after = self._end()
+        after.assert_called_once()
+
+    def test_a_launch_that_failed_drops_the_sandbox(self):
+        self.runtime.launch_result = (False, "toast.launch_busy")
+        entry = self._play()["entry"]
+        self.assertFalse(entry.sandbox.exists())
+        self.assertIn(self.said("toast.launch_busy"), self.toasts)
+        self.assertIsNone(self.session._starting_point)
+
+    def test_a_launch_cancelled_says_nothing(self):
+        self.runtime.launch_result = (False, None)
+        self._play()
+        self.assertEqual(self.toasts, [])
+
+    def test_nothing_while_another_launch_is_starting(self):
+        self.session._launching = self.game
+        self.assertFalse(self.session.launch_starting_point(self.game, self.point))
+
+    def test_no_relaunch_or_input_apply_during_a_starting_point(self):
+        self._play()
+        self.runtime.running = True
+        self.assertFalse(self.session.relaunch())
+        self.assertFalse(self.session.apply_input_changes())
+
+    def test_closing_the_app_drops_the_sandbox_and_copies_nothing(self):
+        entry = self._play()["entry"]
+        self.runtime.running = True
+        self.runtime.active_rom = self.game
+        self.runtime.active_seconds = lambda: 5.0
+        with mock.patch.object(self.session, "copy_saves") as copies:
+            self.assertTrue(self.session.stop_for_exit())
+        copies.assert_not_called()
+        self.assertFalse(entry.sandbox.exists())
+
+    def test_an_entry_file_that_will_not_go_is_logged(self):
+        self._play()
+        with mock.patch.object(Path, "unlink", side_effect=OSError("busy")), \
+                self.assertLogs("openemux.ui.game_session", "WARNING"):
+            self.session._clear_entry_file(self.session._starting_point)

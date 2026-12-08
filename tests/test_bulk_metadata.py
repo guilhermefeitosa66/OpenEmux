@@ -166,8 +166,24 @@ class ApplyTests(BulkEditTestCase):
                         {A: {"status": "not_found"}, C: {"status": "found", "by": "checksum"}})
         self.assertIsNone(self.store.lookup(C))
         self.assertEqual(set(edit.apply()), {C})
-        self.assertEqual(self.store.lookup(C)["status"], "found")
-        self.assertEqual(self.store.lookup(A)["status"], "not_found")
+        self.assertEqual(self.store.lookup(C)["screenscraper"]["status"], "found")
+        self.assertEqual(self.store.lookup(A)["screenscraper"]["status"], "not_found")
+
+    def test_fields_from_the_lookup_are_the_sources(self):
+        # Issue 1217: what the lookup layer gave is the source's; the form's
+        # and the file name's are the user's.
+        edit = self.edit(A, C)
+        edit.set_field("publisher", "Typed")
+        edit.set_lookup(
+            {C: {"genre": "Shooter", "publisher": "Konami"}, A: {"genre": "Run and gun"}},
+            {C: {"sources": {"libretro": {"status": "found"}}, "fields": {"genre": "libretro", "publisher": "libretro"}},
+             A: {"sources": {}, "fields": {}}},
+        )
+        edit.apply()
+        self.assertEqual(self.store.sources(C), {"genre": "libretro"})
+        self.assertEqual(self.store.value(C, "publisher"), "Typed")
+        # A field the record names no source for stays unmarked.
+        self.assertEqual(self.store.sources(A), {})
 
 
 if __name__ == "__main__":

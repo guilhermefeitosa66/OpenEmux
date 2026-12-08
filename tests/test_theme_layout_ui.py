@@ -469,6 +469,39 @@ class BigPictureThemeTests(BigPictureCase):
         picture.unlink()
         self.assertNotIn("background", self.shell.theme_args())
 
+    def test_a_built_in_with_a_wallpaper_gives_only_the_picture(self):
+        # Issue 1235: Dark with a wallpaper is still Dark to Big Picture.
+        base_scale = self.shell.scale()
+        theming.paint("dark", {"font_scale": 1.3}, stock=True)
+        self.assertEqual(self.shell.theme_args(), {})
+        picture = self.tmp / "w.png"
+        picture.write_bytes(b"png")
+        theming._paint.backgrounds = {"library": {"uri": "file:///w.png", "fit": "cover",
+                                                  "path": picture}}
+        self.assertEqual(self.shell.theme_args(),
+                         {"background": {"uri": "file:///w.png", "fit": "cover"}})
+        self.assertEqual(self.shell.scale(), base_scale)
+
+    def test_light_with_a_wallpaper_leaves_the_picture_out_of_big_picture(self):
+        # Light's wallpaper is faded toward a near-white surface for dark
+        # text; Big Picture stays dark with light text, so it shows none.
+        base_scale = self.shell.scale()
+        theming.paint("light", {"font_scale": 1.3}, stock=True)
+        picture = self.tmp / "w.png"
+        picture.write_bytes(b"png")
+        theming._paint.backgrounds = {"library": {"uri": "file:///w.png", "fit": "cover",
+                                                  "path": picture}}
+        self.assertEqual(self.shell.theme_args(), {})
+        self.assertEqual(self.shell.scale(), base_scale)
+
+    def test_entering_with_a_built_in_wallpaper_stays_dark(self):
+        self.win.toggle_big_picture()
+        theming.paint("light", {}, stock=True)
+        manager = Adw.StyleManager.get_default()
+        self.win.toggle_big_picture()
+        self.assertEqual(manager.get_color_scheme(), Adw.ColorScheme.FORCE_DARK)
+        self.win.toggle_big_picture()
+
     def test_entering_with_a_light_theme_is_light_and_leaving_gives_back(self):
         self.win.toggle_big_picture()
         theming.paint("light", {"card_bg": "#ffffff"})

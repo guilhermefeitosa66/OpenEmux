@@ -21,7 +21,7 @@ import threading
 
 from gi.repository import Adw, GdkPixbuf, Gio, GLib, Gtk, Pango
 
-from openemux.core import ready_themes, theme_archive
+from openemux.core import ready_themes, theme_archive, theme_images, wallpapers
 from openemux.core.custom_themes import MAX_NAME_LENGTH, Theme
 from openemux.core.theme import READY_MADE, SLOTS, THEME_DARK, THEME_LIGHT, THEME_SYSTEM, THEMES
 from openemux.ui import theming
@@ -532,6 +532,20 @@ class ThemePicker:
         except OSError as exc:
             self._failed(exc)
             return None
+        # A ready-made theme's wallpaper becomes the copy's own picture
+        # (issue 1235): the copy is the way to edit and share it.
+        wallpaper = self.config.wallpaper(source.id) if wallpapers.holds_override(source.id) else None
+        if wallpaper is not None:
+            try:
+                copy = wallpapers.copy_into(self.store, copy, *wallpaper)
+            except (OSError, theme_images.ThemeImageError) as exc:
+                # The toast says Duplicate failed: no half-made copy stays.
+                try:
+                    self.store.delete(copy.id)
+                except OSError:
+                    logger.warning("Could not remove the failed copy %s", copy.id)
+                self._failed(exc)
+                return None
         self._select_and_apply(copy.id)
         return copy
 

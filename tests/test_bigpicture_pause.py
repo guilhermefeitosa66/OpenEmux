@@ -512,3 +512,39 @@ class ThePauseMenuDuringASession(BigPictureCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@needs_display
+class StartingPointTileTests(ThePauseMenu):
+    """"Starting point" saves the moment under the game (issue 1215)."""
+
+    def test_the_tile_saves_and_the_note_says_how_it_went(self):
+        menu = self.open()
+        self.assertTrue(menu.point_tile.get_sensitive())
+        answers = []
+        with mock.patch.object(
+            self.win.starting_point_actions, "save_running",
+            side_effect=lambda rom, done: answers.append(done) or True,
+        ) as save:
+            menu.point_tile.emit("clicked")
+        self.assertEqual(save.call_args.args[0], menu.rom)
+        self.assertEqual(menu.note_label.get_label(), self.said("big_picture.pause.starting_point.saving"))
+        point = mock.Mock()
+        point.name = "Saved now"
+        answers[0](point)
+        self.assertEqual(menu.note_label.get_label(), self.said("big_picture.pause.starting_point.saved", name="Saved now"))
+        answers[0](None)
+        self.assertEqual(menu.note_label.get_label(), self.said("big_picture.pause.starting_point.failed", name=""))
+        menu.close_menu()
+        answers[0](point)  # the menu went meanwhile: nothing to say
+
+    def test_no_game_no_save(self):
+        menu = self.open()
+        menu.rom = None
+        self.assertFalse(menu._on_starting_point())
+
+    def test_hardcore_greys_it_out(self):
+        menu = self.open()
+        menu.session.hardcore = True
+        menu._sync()
+        self.assertFalse(menu.point_tile.get_sensitive())

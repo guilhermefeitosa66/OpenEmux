@@ -12,6 +12,7 @@ incoming offer would do, and ``accept()`` answers it and receives the files.
 """
 
 import threading
+from pathlib import Path
 
 from openemux.core.cores import CoreCatalog
 from openemux.core.paths import get_project_root
@@ -21,6 +22,8 @@ from openemux.core.share.identity import load_or_create
 from openemux.core.share.placement import plan_receive
 from openemux.core.share.protocol import ErrorCode, ShareError
 from openemux.core.share.receive import IncomingTransfer
+from openemux.core.share.save_sync import FILE_NAME as SYNC_FILE_NAME
+from openemux.core.share.save_sync import SyncStore
 from openemux.core.share.send import OutgoingTransfer
 from openemux.core.share.session import ShareClient, ShareServer
 
@@ -28,9 +31,13 @@ from openemux.core.share.session import ShareClient, ShareServer
 class ShareService:
     def __init__(self, config, share_dir=None, on_offer=None, on_cancel=None,
                  on_peers_changed=None, server_factory=ShareServer,
-                 discovery_factory=Discovery, client_factory=ShareClient, catalog=None):
+                 discovery_factory=Discovery, client_factory=ShareClient, catalog=None, history=None):
         self.config = config
         self.share_dir = share_dir if share_dir is not None else config.store_path("share")
+        #: Issue 1222: the saves this device last agreed on with each peer,
+        #: and the save history a replaced save is copied into first.
+        self.sync = SyncStore(Path(self.share_dir) / SYNC_FILE_NAME)
+        self.history = history
         self.on_offer = on_offer
         self.on_cancel = on_cancel
         self.on_peers_changed = on_peers_changed
@@ -120,7 +127,8 @@ class ShareService:
         if self.identity is None:
             raise ShareError(ErrorCode.UNAVAILABLE, "sharing is stopped")
         client = self.client_factory(peer.addresses[0], peer.port, peer.fp)
-        transfer = OutgoingTransfer(client, self.identity.sender(), built, **callbacks)
+        transfer = OutgoingTransfer(client, self.identity.sender(), built, sync=self.sync, peer_id=peer.id,
+                                    **callbacks)
         transfer.start()
         return transfer
 
@@ -128,8 +136,12 @@ class ShareService:
         """What accepting ``offer`` (an ``IncomingOffer``) would do; nothing is written.
 
         ``kwargs`` go to :func:`placement.plan_receive` -- ``policies``,
-        ``overrides`` and ``unchecked`` from the user's choices.
+        ``overrides``, ``unchecked`` and ``choices`` from the user's choices,
+        ``running`` from the app. The sync record and the sender are this
+        service's.
         """
+        kwargs.setdefault("sync", self.sync)
+        kwargs.setdefault("peer_id", offer.sender.get("id"))
         kwargs.setdefault("roms_dir", self.config.get_roms_path())
         kwargs.setdefault("states_dir", self.config.get_states_dir())
         kwargs.setdefault("catalog", self.catalog)
@@ -145,6 +157,9 @@ class ShareService:
         """
         if self.server is None:
             raise ShareError(ErrorCode.UNAVAILABLE, "sharing is stopped")
+        if plan.undecided():
+            # A save conflict nobody answered: nothing may be replaced by default.
+            raise ShareError(ErrorCode.BAD_REQUEST, "a save conflict has no answer")
         checks = plan.space_check()
         if not plan.ok_to_accept(checks):
             short = [check for check in checks if not check["ok"]]
@@ -156,6 +171,8 @@ class ShareService:
             if on_done is not None:
                 on_done(result)
 
+        kwargs.setdefault("history", self.history)
+        kwargs.setdefault("sync", self.sync)
         transfer = IncomingTransfer(
             offer_id, plan, catalog=self.catalog, hooks=hooks, on_done=done,
             on_abort=self._aborted_here, **kwargs,

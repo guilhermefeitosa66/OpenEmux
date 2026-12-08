@@ -50,6 +50,13 @@ class SettingTheStatusTests(_StatusCase):
         self.win.set_play_status([self.sfc], "")
         self.assertEqual(self.status(self.sfc), "")
 
+    def test_an_open_details_window_follows(self):
+        with mock.patch.object(self.win, "refresh_game_details") as details:
+            self.win.set_play_status([self.sfc, self.sfc2], "dropped")
+        self.assertEqual(
+            sorted(c.args[0] for c in details.call_args_list), sorted([self.sfc["path"], self.sfc2["path"]])
+        )
+
     def test_a_page_sorted_by_status_is_sorted_again(self):
         self.win._apply_sort_order(SORT_STATUS)
         with mock.patch.object(self.win, "_reload_current_page") as reload:
@@ -139,6 +146,10 @@ class CardTests(_StatusCase):
         self.win.set_play_status([self.sfc], "mastered")
         self.assertTrue(card.status_badge.has_css_class("status-mastered"))
         self.assertFalse(card.status_badge.has_css_class("status-playing"))
+        # The screen reader hears the new status without a rebind.
+        with mock.patch.object(card, "update_property") as said:
+            self.win.set_play_status([self.sfc], "dropped")
+        self.assertIn(self.said("play_status.dropped"), said.call_args_list[-1].args[1][0])
         # Want to play has no badge, so a backlog does not crowd the shelf.
         self.win.set_play_status([self.sfc], "want_to_play")
         self.assertFalse(card.status_badge.get_visible())
@@ -216,6 +227,8 @@ class GameDetailsTests(_StatusCase):
                 row.get_title(), self.said("details.status.offer", status=self.said("play_status.completed"))
             )
             self.assertEqual(row.get_subtitle(), "05/04/2026")
+            # The icon is the offered status's, not always the trophy.
+            self.assertEqual(row.icon.get_icon_name(), "emblem-ok-symbolic")
             row.use_button.emit("clicked")
             self.assertEqual(dialog.status_row.status, "completed")
             self.assertFalse(row.get_visible())

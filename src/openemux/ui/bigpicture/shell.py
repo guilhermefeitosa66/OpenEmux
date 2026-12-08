@@ -24,7 +24,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from openemux.core.custom_themes import KEYS_BY_NAME
-from openemux.core.theme import THEME_LIGHT
+from openemux.core.theme import THEME_DARK, THEME_LIGHT
 from openemux.ui import theming
 from openemux.ui.bigpicture import theme
 from openemux.ui.bigpicture.osk import MODE_SEARCH, OnScreenKeyboard
@@ -275,7 +275,10 @@ class BigPictureShell(Gtk.Box):
             # The desktop's custom stylesheet is off while Big Picture paints
             # itself -- from the same theme (issue 1012), in its base.
             theming.set_suspended(True)
-            base = theming.current_paint().base
+            paint = theming.current_paint()
+            # Built-in Light or Dark with a wallpaper (issue 1235) is still
+            # the built-in: Big Picture keeps its own dark look for it.
+            base = None if paint.stock else paint.base
             style.set_color_scheme(
                 Adw.ColorScheme.FORCE_LIGHT if base == THEME_LIGHT else Adw.ColorScheme.FORCE_DARK
             )
@@ -295,7 +298,7 @@ class BigPictureShell(Gtk.Box):
         text_size = self.win.config_manager.get_big_picture_settings()["text_size"]
         scale = theme.scale_for(height, text_size)
         paint = theming.current_paint()
-        if paint.base is None:
+        if paint.base is None or paint.stock:
             return scale
         # A custom theme's text size only ever makes Big Picture bigger.
         factor = theme.font_scale_factor(paint.effective("font_scale"))
@@ -304,11 +307,21 @@ class BigPictureShell(Gtk.Box):
     def theme_args(self):
         """Big Picture's palette, font and background from the theme on screen.
 
-        Empty under System, Light and Dark: Big Picture stays as it was.
+        Empty under System, Light and Dark: Big Picture stays as it was,
+        but for the person's wallpaper over one of them (issue 1235).
         """
         paint = theming.current_paint()
         if paint.base is None:
             return {}
+        if paint.stock:
+            # A built-in theme with a wallpaper: only the picture follows,
+            # and only over Dark. Big Picture is always dark for a built-in,
+            # and Light's picture is faded toward a near-white surface for
+            # dark text: under Big Picture's light text it would not read.
+            if paint.base != THEME_DARK:
+                return {}
+            background = self._background_args(paint)
+            return {"background": background} if background is not None else {}
         values = {key: paint.effective(key) for key in KEYS_BY_NAME}
         args = {
             "palette": theme.palette_for(values, paint.base),
@@ -316,11 +329,18 @@ class BigPictureShell(Gtk.Box):
         }
         if "console_list_bg" in paint.values:
             args["console_list"] = paint.values["console_list_bg"]
+        background = self._background_args(paint)
+        if background is not None:
+            args["background"] = background
+        return args
+
+    @staticmethod
+    def _background_args(paint):
         library = paint.backgrounds.get("library")
         # A cache file pruned since it was painted is left out, not shown broken.
         if library is not None and Path(library["path"]).is_file():
-            args["background"] = {"uri": library["uri"], "fit": library["fit"]}
-        return args
+            return {"uri": library["uri"], "fit": library["fit"]}
+        return None
 
     def _on_theme_painted(self):
         if self._active:
@@ -725,6 +745,11 @@ class BigPictureShell(Gtk.Box):
         return []
 
     # -- the pages ------------------------------------------------------------------------
+    def refresh_starting_points(self, _rom=None):
+        """A starting point was made, renamed or deleted (issue 1215)."""
+        if self._details is not None and self._details.detail.rom is not None:
+            self._details.detail.build_starting_points()
+
     def refresh_save_history(self, _rom=None):
         """A save history copy was taken or restored (issue 1168)."""
         if self._details is not None:

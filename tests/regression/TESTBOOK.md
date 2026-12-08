@@ -2160,8 +2160,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
      times.
   2. Close the app, mount the drive, and start the app again.
 - **Expected:** The favorites on that drive are all back once it is mounted. Visiting the page
-  without the drive never removes them: the page's own cleanup only drops a path whose console
-  folder is present and whose file is not — a deleted ROM, not an unplugged disk (issue #210).
+  without the drive never removes them: visiting it cleans nothing up at all, and the cleanup after
+  each scan only drops a path whose console folder is present and whose file is not — a deleted
+  ROM, not an unplugged disk (issues #210, 1209).
 - **Check:** suite file `tests/test_playlist_manager.py`
   (`UnreachableFavoritesTests`).
 
@@ -2171,11 +2172,14 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** A favorite whose ROM sits in a console folder that is present.
 - **Steps:**
   1. Delete the ROM file from outside the app.
-  2. Open "Favorites".
-- **Expected:** The favorite is dropped from `FAVORITES.list` — the folder proves the storage is
-  mounted, so the file really is gone. The counterpart to RT-044: the cleanup still cleans up.
+  2. Click "Refresh" (or start the app again), then open "Favorites".
+- **Expected:** The favorite is dropped from `FAVORITES.list` once the scan is over — the folder
+  proves the storage is mounted, so the file really is gone. The counterpart to RT-044: the cleanup
+  still cleans up. It runs after the scan, not when "Favorites" opens, so a favorite renamed in the
+  file manager is found again first (RT-2066).
 - **Check:** suite file `tests/test_playlist_manager.py`
-  (`test_a_rom_deleted_from_a_mounted_drive_is_pruned`).
+  (`test_a_rom_deleted_from_a_mounted_drive_is_pruned`) and `tests/test_library_relink.py`
+  (`test_a_deleted_favorite_is_pruned_after_the_scan`).
 
 ### RT-041 — A collection lists its games
 - **Area:** Favorites
@@ -4057,6 +4061,203 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   artifact was only discovered on release day, with the release already under way (issue #241).
 - **Check:** suite file `tests/test_ci_workflows.py`.
 
+### RT-2140 — "Make starting point…" pins a save state under its game with a name
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a save state in slot 3, nothing running.
+- **Steps:**
+  1. Open the game's details. On the slot 3 row, click the "⋯" button and choose "Make starting
+     point…".
+  2. Read the dialog: the name is filled in ("Slot 3, <date> <time>") and selected. Type
+     `Final level` and click "Make".
+  3. Do the same from the "Save States" page, on the same state's tile menu.
+- **Expected:** Step 2 shows a "Starting point “Final level” made" toast, and a "Starting points"
+  group appears above "Save states" with a "Final level" row: the state's screenshot, the date, a
+  "Play" button and a "⋯" menu. Step 3 adds a second row. A game with no starting point shows no
+  such group (issue 1215).
+- **Check:** suite files `tests/test_starting_points.py`, `tests/test_starting_points_actions.py`,
+  `tests/test_game_details.py` (`StartingPointsGroupTests`), `tests/test_captures_page.py`.
+
+### RT-2141 — A starting point doesn't change when its slot does
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A starting point made from slot 3 (RT-2140).
+- **Steps:**
+  1. Play the game, save to slot 3 somewhere else (or delete the slot 3 state from the "Save States"
+     page), and quit.
+  2. Play the starting point.
+- **Expected:** The game starts at the moment the starting point was made, not at the new slot 3
+  state. The starting point's files live in `~/.openemux/starting-points/<CONSOLE>/<id>/`, apart from
+  the states folder (issue 1215).
+- **Check:** suite file `tests/test_starting_points.py` (`StoreTests`).
+
+### RT-2142 — Playing a starting point starts straight in that moment
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A starting point of a cartridge game (RT-2140), the bundled RetroArch.
+- **Steps:**
+  1. Click "Play" on the starting point's row in Game details.
+  2. Watch the first seconds of the game.
+  3. Open the newest `~/.openemux/runtime/retroarch_<console>_*.log`.
+- **Expected:** The game opens directly at the saved moment, with no title screen first. A
+  "Starting “<name>”…" toast shows. The log has `Loading entry state from "...state0.entry"
+  succeeded.`, and the `.cmd` file next to it ends with `--entryslot 0 <rom path>`. Once the game is
+  up, the `.state0.entry` file is gone from the states folder (issue 1215).
+- **Check:** suite files `tests/test_game_session.py` (`StartingPointLaunchTests`),
+  `tests/test_entry_launch.py` (`EntryLaunchTests`); the human confirms the first frame.
+
+### RT-2143 — A starting point never touches the game's own saves
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A cartridge game with a battery save (`.srm` beside the ROM), "Resume where I
+  left off" on, an automatic state, and a starting point made from a different moment.
+- **Steps:**
+  1. Note the `.srm` file's checksum (`sha256sum`), the `.state.auto` file's time and the slot 0
+     state's (`<game>.state`) checksum, made beforehand with a quick save.
+  2. Play the starting point, save inside the game, press the quick-save hotkey (F2), and quit
+     RetroArch.
+  3. Compare the checksum and the time again. Open "Save history" in the game's details.
+  4. Click "Play" (not the starting point).
+- **Expected:** Step 2 ends with the toast "Progress saved in game during a starting point isn't
+  kept. Your own save is unchanged." Step 3: the `.srm` checksum, the `.state.auto` time and the
+  slot 0 state's checksum are unchanged (the session's quick save went to its sandbox), and "Save
+  history" has no new copy. Step 4 resumes the user's own game, not the
+  starting point's moment (issue 1215).
+- **Check:** suite files `tests/test_starting_points.py` (`SandboxTests`),
+  `tests/test_game_session.py` (`StartingPointLaunchTests`); the human confirms the checksums.
+
+### RT-2144 — Rename and delete a starting point
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A starting point (RT-2140).
+- **Steps:**
+  1. In Game details, open the starting point's "⋯" menu, choose "Rename…", type `Boss rush`,
+     click "Rename".
+  2. Open the menu again, choose "Delete", read the question, click "Delete".
+- **Expected:** Step 1 renames the row. Step 2 asks "Delete “Boss rush”?" and says the save state
+  it was made from is not touched; confirming moves the starting point's folder to the trash and
+  removes the row (the group goes when it was the last one) (issue 1215).
+- **Check:** suite files `tests/test_starting_points_actions.py`, `tests/test_game_details.py`
+  (`StartingPointsGroupTests`).
+
+### RT-2145 — "Play from" in the right-click menu
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with two starting points, and one without any.
+- **Steps:** Right-click each game's card.
+- **Expected:** The first game's menu has a "Play from" submenu above "Load state", listing both
+  starting points by name; choosing one plays it. The other game's menu has no "Play from"
+  (issue 1215).
+- **Check:** suite file `tests/test_rom_context.py` (`PlayFromSubmenuTests`).
+
+### RT-2146 — Big Picture shows starting points as tiles
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a starting point; Big Picture open.
+- **Steps:** Open the game's details page in Big Picture. Move down to the "Starting points" row and
+  press A on the tile.
+- **Expected:** A "Starting points" row of tiles (screenshot, name, date) sits above "Save states";
+  A plays the starting point. A game without starting points shows no such row (issue 1215).
+- **Check:** suite file `tests/test_bigpicture_details.py` (`StartingPointTilesTests`).
+
+### RT-2147 — "Starting point" in the Big Picture pause menu
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** Big Picture, a game running on a core with save states, hardcore off.
+- **Steps:**
+  1. Open the pause menu and choose the "Starting point" tile.
+  2. Read the note under the tiles. Quit the game and open its details.
+- **Expected:** The note says "Saving a starting point…", then "Saved as “Saved <date> <time>”.
+  Rename it in the game's details." The details page shows the new starting point, and no slot 101
+  state is left in the states folder. With hardcore on, the tile is greyed out (issue 1215).
+- **Check:** suite files `tests/test_starting_points_actions.py` (`SaveRunningTests`),
+  `tests/test_bigpicture_pause.py` (`StartingPointTileTests`); the human confirms the tile in a real
+  session.
+
+### RT-2148 — A starting point made with another core asks which core plays it
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A starting point made with one core; then the game's core changed to another
+  in Game details → "Core".
+- **Steps:** Click "Play" on the starting point.
+- **Expected:** A dialog "Made With Another Core" names both cores, with "Cancel", "Play Anyway" and
+  "Use <first core>". "Use …" plays this session with the core that made it, and the game's core
+  setting stays as it is. When that core is no longer installed, only "Play Anyway" is offered
+  (issue 1215).
+- **Check:** suite files `tests/test_starting_points_actions.py` (`PlayTests`),
+  `tests/test_entry_launch.py` (`EntryLaunchTests`).
+
+### RT-2149 — With hardcore on, a launch into a state asks first
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RetroAchievements signed in with hardcore on; a game with a save state and a
+  starting point.
+- **Steps:**
+  1. Click "Play" on the starting point.
+  2. Click "Cancel". Then choose "Load state" → a slot from the right-click menu.
+  3. Choose "Play in Softcore".
+- **Expected:** Steps 1 and 2 ask "Play Without Hardcore?", saying hardcore doesn't allow save
+  states. "Cancel" launches nothing. "Play in Softcore" launches with
+  `cheevos_hardcore_mode_enable = "false"` in that launch's runtime `.cfg` only; the setting itself
+  stays on (issue 1215).
+- **Check:** suite files `tests/test_game_session.py` (`HardcoreConfirmTests`),
+  `tests/test_entry_launch.py` (`EntryLaunchTests`).
+
+### RT-2150 — "Load state" launches load before the first frame
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A game with a state in slot 2, the bundled RetroArch.
+- **Steps:**
+  1. Right-click the game, choose "Load state" → "Slot 2". Open the newest runtime `.cmd`
+     and `.log` files. Quit.
+  2. Turn "Resume where I left off" off, right-click the game and choose "Load state" →
+     "Automatic".
+- **Expected:** Step 1: the game opens at the slot 2 state without first showing its title screen.
+  The `.cmd` file has `--entryslot 2`, and the log says the entry state from `...state2` loaded.
+  No `LOAD_STATE_SLOT` command follows four seconds later, and a quick save (F2) in that game lands
+  on slot 2. Step 2: the game opens at its automatic state even with resume off, and its `.cmd`
+  has no `--entryslot` (issue 1215).
+- **Check:** suite file `tests/test_game_session.py` (`LaunchingIntoAStateTests`); the human confirms the
+  first frame.
+
+### RT-2151 — A starting point that can't be loaded says so
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A starting point whose state file was replaced with garbage bytes.
+- **Steps:** Play the starting point.
+- **Expected:** The game starts from the beginning, and a toast says "The starting point couldn't
+  be loaded, so the game started from the beginning. Your saves weren't touched.", with "Show log"
+  (issue 1215).
+- **Check:** suite files `tests/test_game_session.py` (`StartingPointLaunchTests`),
+  `tests/test_starting_points.py` (`EntryResultTests`).
+
+### RT-2152 — Starting points follow a renamed game and go with a deleted one
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a starting point.
+- **Steps:**
+  1. Rename the game from its context menu.
+  2. Open its details.
+  3. Delete the game.
+- **Expected:** Step 2 still lists the starting point. After step 3 the game's starting points
+  folder is gone from `~/.openemux/starting-points/`, and is in the trash with the game, so
+  restoring both brings it back (issue 1215).
+- **Check:** suite files `tests/test_starting_points.py` (`StoreTests`),
+  `tests/test_starting_points_actions.py` (`WindowTests`).
+
+### RT-2153 — Agents list, make, rename, delete and play starting points
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The MCP server enabled ("Preferences" → "AI agents").
+- **Steps:** Through an MCP client, call `list_save_states`, `create_starting_point` with a slot and a
+  name, `list_starting_points`, `rename_starting_point`, `launch_game` with `starting_point`, and
+  `delete_starting_point` with `confirm`.
+- **Expected:** Each tool does what the app's own menus do. `launch_game` with a starting point or a
+  slot is refused while hardcore is on, unless `without_hardcore` is passed. `docs/MCP.md` lists the
+  four new tools (issue 1215).
+- **Check:** suite files `tests/test_agent_actions.py` (`StartingPointToolTests`),
+  `tests/test_mcp_catalog.py`.
+
 ## Input
 
 ### RT-070 — Input profiles on disk are valid
@@ -5080,10 +5281,54 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** DS, Master System and Game Gear launches set `system_directory` to that console's
   BIOS folder, as a PlayStation launch does, though none of their files is required. Dolphin's
   launch sets no `system_directory`: it reads `IPL.bin` from `dolphin-emu/Sys/GC/<region>/`, not
-  from the top of the folder, and keeps its `Sys` data there. A Master System launch with a core
+  from the top of the folder, and keeps its `Sys` data there (an imported IPL is copied there
+  instead: RT-1829, RT-1830). A Master System launch with a core
   the file is not for (Genesis Plus GX) sets none either.
 - **Check:** suite files `tests/test_runtime_override_pieces.py` (`TheBiosPieceTests`) and
   `tests/test_bios_catalog.py` (`WhichCoresReadTheBiosFolderTests`).
+
+### RT-1829 — An imported GameCube IPL plays the boot animation
+- **Area:** BIOS
+- **Mode:** MANUAL
+- **Preconditions:** Dolphin installed as the GameCube core; a real GameCube `IPL.bin` dump (NTSC
+  or PAL) and two GameCube games, one of the dump's region (USA or Japan for NTSC, Europe for PAL)
+  and one of another region. No `IPL.bin` under RetroArch's
+  `system/dolphin-emu/Sys/GC/<USA|EUR|JAP>/` (`~/.config/retroarch/system/` unless `retroarch.cfg`
+  sets `system_directory`).
+- **Steps:**
+  1. With no `IPL.bin` imported, start the game of the dump's region; quit it.
+  2. Preferences → BIOS → GameCube: import `IPL.bin`. Start the same game again.
+  3. Quit, then start the game of the other region.
+  4. Delete the imported `IPL.bin` (or replace it with a dump of the other region) and start the
+     first game again.
+- **Expected:** 1: the game starts directly, with no GameCube boot animation, and nothing is written
+  under `dolphin-emu/Sys/GC/`. 2: the GameCube boot animation plays, then the game starts, its saves
+  and settings as before. 3: the game starts directly, as in step 1, with no crash or error. 4: the
+  game starts directly, and the copies from step 2 are gone (with a dump of the other region, the
+  game of that region is now the one that plays the animation).
+- **Check:** after step 2, the app's log has `launch: GameCube IPL (CRC32 …) in …/dolphin-emu/Sys/GC
+  for …` naming the dump's region folders (`JAP, USA` for NTSC, `EUR` for PAL), those folders hold
+  `IPL.bin` and `Sys/GC/.openemux-ipl` lists them, and the launch's
+  `~/.openemux/runtime/coreopts_gc_*.cfg` has `dolphin_skip_gc_bios = "disabled"`; RetroArch's log
+  has `Booting GC IPL: …/Sys/GC/<region>/IPL.bin`. After step 1 the app's log says
+  `no GameCube IPL imported`.
+
+### RT-1830 — The GameCube IPL copies follow the imported dump
+- **Area:** BIOS
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a GameCube game with Dolphin with each known IPL dump imported,
+  with none, with an unknown dump, with an `IPL.bin` already put in a region folder by hand, after
+  replacing and after deleting the dump, twice in a row, and in netplay.
+- **Expected:** Each known dump is copied to the region folders it serves under RetroArch's
+  `system/dolphin-emu/Sys/GC/` (NTSC to `USA` and `JAP`, MPAL to `USA`, PAL to `EUR`), and the
+  launch's core options turn `dolphin_skip_gc_bios` off. With no dump, or an unknown one, nothing is
+  written and no core-options file is added. An `IPL.bin` put there by hand, and Dolphin's other
+  `Sys` files, are never touched. A replaced or deleted dump takes its old copies with it; a second
+  launch writes nothing again. `system_directory` is still not set for Dolphin. No IPL in netplay.
+  A copy that cannot be written leaves the launch as before.
+- **Check:** suite files `tests/test_gc_ipl.py` and `tests/test_runtime_override_pieces.py`
+  (`TheGameCubeIplPieceTests`, `TheRetroArchSystemFolderTests`).
 
 ### RT-1611 — The Master System boot screen plays with an imported `bios.sms`
 - **Area:** BIOS
@@ -5692,6 +5937,156 @@ up its own setup in a temporary folder; none reads the real home.
   toast counts match.
 - **Restore:** The throwaway copies taken in Preconditions.
 
+## Moved games
+
+A game renamed or moved in the file manager keeps its play time, favorite, rating, notes,
+collections, cheats and per-game settings: after a scan it is recognized by its contents and
+everything follows it, as after a rename in the app (issue 1209). Only games holding the user's own
+data are fingerprinted, and only a certain match moves anything.
+
+### RT-2060 — A game renamed in the file manager keeps its play time and favorite
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A favorite game with some play time, and one scan since it got them (every
+  start scans).
+- **Steps:**
+  1. Close nothing. In the file manager, rename the game's file (keep the extension).
+  2. Click "Refresh".
+- **Expected:** The game shows under its new name with the same play time, still a favorite, still
+  in its collections, with its rating, notes, cheats, core, shader and cartridge color. The old
+  name is not listed anywhere.
+- **Check:** suite files `tests/test_library_relink.py`
+  (`test_a_renamed_game_keeps_its_play_time_favorite_and_save`), `tests/test_game_data.py`
+  (`test_a_rename_carries_everything`).
+
+### RT-2061 — A game moved into a sub-folder keeps its data
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** As RT-2060.
+- **Steps:**
+  1. In the file manager, make a folder inside the console's folder and move the game into it.
+  2. Click "Refresh".
+- **Expected:** As RT-2060: the game keeps everything at its new place.
+- **Check:** suite file `tests/test_library_relink.py`
+  (`test_a_renamed_game_keeps_its_play_time_favorite_and_save` moves it into `RPG/`).
+
+### RT-2062 — A game copied to another disk and deleted from the first keeps its data
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** As RT-2060, with a second disk inside the ROM folder (or the ROM folder moved
+  to a new disk).
+- **Steps:**
+  1. Copy the game to the other disk, then delete the original.
+  2. Click "Refresh".
+- **Expected:** The copy is recognized by its contents (same size, same first and last 64 KB) and
+  takes the game's data. Holds for a cartridge, a zipped game, a `.chd` and an arcade set alike.
+- **Check:** suite file `tests/test_game_relink.py` (`FindMovesTests`, `TheQuickHashTests`,
+  `PlanRelinkTests`).
+
+### RT-2063 — A game moved into another console's folder appears there with its data
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A Game Boy Color game with play time sitting in the Game Boy folder.
+- **Steps:**
+  1. Move it to the Game Boy Color folder in the file manager.
+  2. Click "Refresh".
+- **Expected:** It shows under Game Boy Color with its play time. Its save states and screenshots,
+  which live in the old console's folders, stay where they are.
+- **Check:** suite files `tests/test_game_relink.py`
+  (`test_a_game_moved_to_another_console_folder_takes_that_console`), `tests/test_rom_actions.py`
+  (`test_a_game_moved_to_another_console_takes_nothing_along`).
+
+### RT-2064 — An unplugged drive loses nothing and moves nothing
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Games with play time on a USB drive, and the same games copied on the
+  internal disk with no data of their own.
+- **Steps:**
+  1. Unplug the drive and start the app.
+  2. Plug it back in and click "Refresh".
+- **Expected:** With the drive out, its games are only unreachable: their data stays on their
+  paths and nothing is moved to the internal copies. Back in, they are as before.
+- **Check:** suite file `tests/test_game_relink.py` (`GoneTests`).
+
+### RT-2065 — A game that now exists twice is left alone
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A favorite game with play time.
+- **Steps:**
+  1. Copy its file to two other folders, then delete the original.
+  2. Click "Refresh".
+- **Expected:** Neither copy takes the data, no toast says a game moved, the log says which paths
+  matched, and the favorite is not pruned. When one of the two is the original file renamed (same
+  disk), that one takes the data.
+- **Check:** suite files `tests/test_game_relink.py` (`test_two_copies_leave_the_game_alone`,
+  `test_of_two_copies_the_one_that_kept_the_inode_is_the_moved_one`),
+  `tests/test_playlist_manager.py` (`test_a_favorite_that_moved_to_two_places_is_not_pruned`).
+
+### RT-2066 — Opening "Favorites" never deletes a favorite renamed outside the app
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A favorite game; the app open.
+- **Steps:**
+  1. Rename the favorite's file in the file manager.
+  2. Open "Favorites" (the game is not listed yet), then click "Refresh".
+- **Expected:** After the refresh the game is listed in "Favorites" under its new name.
+- **Check:** suite files `tests/test_library_pages.py` (`test_opening_favorites_never_prunes_them`),
+  `tests/test_library_relink.py` (`test_a_renamed_game_keeps_its_play_time_favorite_and_save`).
+
+### RT-2067 — After an outside rename the save, states and screenshots take the new name
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a battery save beside it, a save state and a screenshot.
+- **Steps:**
+  1. Rename the game's file (not the save) in the file manager.
+  2. Click "Refresh", then start the game.
+- **Expected:** The game starts with its save. The `.srm` beside it, its states and screenshots now
+  carry the new name. A save already present under the new name is never overwritten, and a save
+  another game in the folder still answers to stays where it is.
+- **Check:** suite file `tests/test_rom_actions.py` (`AGameRenamedInTheFileManagerTests`).
+
+### RT-2068 — A disc game is recognized by its tracks, not its sheet
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A `.cue` + `.bin` game (or an `.m3u` multi-disc game) with play time.
+- **Steps:**
+  1. Rename the sheet and its tracks in the file manager, fixing the names inside the sheet.
+  2. Click "Refresh".
+- **Expected:** The game keeps its play time: the first track's bytes did not change.
+- **Check:** suite file `tests/test_game_relink.py` (`WhatIdentifiesAFileTests`,
+  `test_a_sheet_is_read_whatever_its_size_but_only_when_a_sheet_is_gone`).
+
+### RT-2069 — Only games with the user's data are fingerprinted, and a scan where nothing moved reads nothing
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Start the app on a library where only some games were played, starred, rated or collected.
+  2. Read `~/.openemux/rom_fingerprints.json`.
+- **Expected:** It lists only those games. A game with only looked-up details is not in it. When
+  nothing moved, a scan opens no ROM file and shows no toast.
+- **Check:** suite files `tests/test_game_data.py`
+  (`test_looked_up_fields_alone_do_not_make_a_game_worth_following`), `tests/test_game_relink.py`
+  (`test_known_games_on_disk_are_fingerprinted_and_kept`,
+  `test_nothing_gone_or_nothing_new_reads_nothing`), `tests/test_library_relink.py`
+  (`test_nothing_moved_says_nothing`).
+
+### RT-2070 — A toast says the moved games kept their data
+- **Area:** Moved games
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox created (`make devbox-up`), its synthetic library seeded, the app
+  started once and closed again (`make devbox-app`, then `./devbox/devbox.sh app stop`).
+- **Steps:**
+  1. Star a game: start the app, select the first SNES game, press `Ctrl+D`, close the app.
+  2. Rename that game's file under `$DEVBOX_HOME/games/roms/SFC/` (add " (USA)" before the
+     extension).
+  3. Start the app again and wait for the start-up scan; capture
+     (`make devbox-shot OUT=$SCRATCH/RT-2070.png WIN=1`).
+- **Expected:** A toast reads "A moved game kept its play time and settings", and the game shows
+  under its new name with its star.
+- **Check:** the screenshot shows the toast and the starred game under its new name.
+- **Restore:** rename the file back, start the app again (the same toast appears), unstar the game.
+
 ## Data safety
 
 ### RT-160 — An interrupted save never damages the file it was replacing
@@ -6295,6 +6690,276 @@ up its own setup in a temporary folder; none reads the real home.
   landed in the wrong place. The default is now `struct.calcsize("l") * 8`.
 - **Check:** suite file `tests/test_robustness_gaps.py` (`BitmapWordSizeTests`).
 
+
+## Add to Steam
+
+Linux only. Every scenario that writes to Steam is `MANUAL` and runs on a throwaway Steam account,
+or on a copy of `~/.local/share/Steam/userdata/<id>/config` set aside first and put back after.
+The logic behind them is unit-tested against temporary `shortcuts.vdf` and grid folders, never the
+real ones (issue 1164).
+
+### RT-1620 — "Add to Steam" on one game puts a working shortcut in Steam
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** Linux, Steam installed and signed in, closed. A game in the library with a
+  cover. No SteamGridDB key.
+- **Steps:**
+  1. Right-click the game, open "Steam", choose "Add to Steam".
+  2. Start Steam and open its library. Start the game from there.
+  3. Quit the game.
+- **Expected:** 1: a toast says "Added to Steam: 1". 2: the game is in Steam's library under its
+  OpenEmux title, with the OpenEmux cover as its portrait, in a collection named "OpenEmux". It
+  starts in RetroArch with no OpenEmux window on screen. 3: OpenEmux quits with the game, and the
+  play time shows in OpenEmux's library at the next start.
+- **Check:** human only. The writing is covered by `tests/test_steam_shortcuts.py`
+  (`WritingTests`) and `tests/test_steam_flow.py`
+  (`test_a_game_goes_to_steam_with_its_cover`); the start by `tests/test_app_play.py` and
+  `tests/test_game_session_play.py`.
+- **Restore:** "Remove from Steam" in the same menu (RT-1621).
+
+### RT-1621 — "Remove from Steam" takes the shortcut and its images away
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** RT-1620 done, Steam closed.
+- **Steps:**
+  1. Right-click the same game. Under "Steam", the entry now reads "Remove from Steam". Choose it.
+  2. Start Steam.
+- **Expected:** 1: a toast says "Removed from Steam: 1". 2: the game is gone from Steam's library,
+  and the grid folder (`userdata/<id>/config/grid/`) has no file left named after its id.
+- **Check:** human only; `tests/test_steam_shortcuts.py`
+  (`test_removing_takes_the_shortcut_and_its_art`), `tests/test_steam_ui.py`
+  (`test_one_game_adds_then_removes_and_opens_the_picker`).
+
+### RT-1622 — A console, a collection or a selection goes to Steam in one step
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a Steam folder with one account.
+- **Steps:**
+  1. Right-click a console in the sidebar: "Add N Games to Steam" adds all its games ("Add to
+     Steam" when it has only one).
+  2. Right-click a collection: the same entry adds its games. An empty collection has no entry.
+  3. Select two games and right-click one: "Add 2 Games to Steam"; once both are in Steam,
+     "Remove 2 Games from Steam".
+- **Expected:** as in the steps; one toast per write, counting the games.
+- **Check:** `tests/test_steam_ui.py` (`SidebarMenuTests`, `test_a_selection_acts_on_every_game`).
+
+### RT-1623 — Without Steam, no Steam entries
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** no Steam folder (native or Flatpak) in the home.
+- **Steps:**
+  1. Right-click a game, then a console. Open a game in Big Picture and in "Game details".
+  2. Open "Settings" → "Accounts".
+- **Expected:** 1: no "Steam" submenu, no "Add … to Steam" entry, no Steam row. 2: the Steam group
+  says "Steam was not found on this computer." On Windows and macOS neither group is shown at all.
+- **Check:** `tests/test_steam_ui.py` (`test_no_steam_no_submenu`,
+  `test_without_steam_the_group_says_so`), `tests/test_steam_flow.py`
+  (`test_only_where_it_is_supported`).
+
+### RT-1624 — "Add OpenEmux to Steam" opens Big Picture from Steam
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** Steam installed and closed.
+- **Steps:**
+  1. "Settings" → "Accounts" → "Add OpenEmux to Steam" → "Add".
+  2. Start Steam, start OpenEmux from its library.
+  3. Back in "Settings", the row reads "OpenEmux is in Steam"; press "Remove".
+- **Expected:** 1: "OpenEmux added to Steam". 2: OpenEmux opens straight into Big Picture.
+  3: "OpenEmux removed from Steam", and the entry leaves Steam's library.
+- **Check:** human only; `tests/test_steam_flow.py` (`test_openemux_itself_opens_big_picture`),
+  `tests/test_steam_ui.py` (`test_openemux_itself_and_the_update_are_buttons`).
+
+### RT-1625 — With Steam running, OpenEmux asks before closing it and never kills it
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** Steam running. A game not yet in Steam.
+- **Steps:**
+  1. Choose "Add to Steam" on the game.
+  2. Press "Cancel" in the "Steam Is Open" dialog.
+  3. Choose "Add to Steam" again and press "Close Steam".
+- **Expected:** 2: nothing is written, Steam keeps running. 3: Steam shuts down cleanly, the
+  shortcut is written, and Steam starts again on its own with the game in its library. A Steam
+  that does not close within 20 s is left running, and a toast says "Steam did not close".
+- **Check:** human only; `tests/test_steam_flow.py` (`SteamRunningTests`),
+  `tests/test_steam_shortcuts.py` (`test_shutdown_gives_up_and_never_kills`).
+- **Restore:** RT-1621.
+
+### RT-1626 — A shortcut the user made by hand is left as it was
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a `shortcuts.vdf` with a shortcut OpenEmux did not make.
+- **Steps:**
+  1. Add a game to Steam, update, then remove it.
+- **Expected:** the other shortcut stays byte for byte; each write keeps the previous file as
+  `shortcuts.vdf.backup`. The user's own switches on an OpenEmux shortcut (hidden, overlay off,
+  extra tags) survive an update.
+- **Check:** `tests/test_steam_shortcuts.py` (`test_the_users_own_shortcut_is_left_byte_for_byte`,
+  `test_every_write_keeps_a_backup_of_the_file_before`, `test_an_update_keeps_the_users_switches`),
+  `tests/test_steam_vdf.py`.
+
+### RT-1627 — Renamed, moved and deleted games follow on "Update Steam shortcuts"
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** two games in Steam.
+- **Steps:**
+  1. Rename one game's file in OpenEmux; delete the other.
+  2. "Settings" → "Accounts" → "Update Steam shortcuts" → "Update".
+- **Expected:** the renamed game's shortcut points at the new file and keeps its images under its
+  new id; the deleted game's shortcut and images are gone. A game the user removed from Steam
+  itself is not put back. The same update points every shortcut at a moved AppImage.
+- **Check:** `tests/test_steam_flow.py` (`KeepingInStepTests`), `tests/test_steam_shortcuts.py`
+  (`test_a_renamed_game_moves_its_shortcut_and_art_to_the_new_id`,
+  `test_a_shortcut_removed_in_steam_is_not_put_back_by_an_update`,
+  `test_the_host_command_per_package`).
+
+### RT-1628 — A Flatpak Steam gets a shortcut through flatpak-spawn, and the user is told the one step
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** Steam installed only as the Flatpak `com.valvesoftware.Steam`, closed.
+- **Steps:**
+  1. Add a game to Steam.
+  2. Run the command the "One Step for Flatpak Steam" dialog shows, in a terminal.
+  3. Start the game from Steam.
+- **Expected:** 1: the dialog shows a `flatpak override --user --talk-name=org.freedesktop.Flatpak
+  com.valvesoftware.Steam` command in a monospace box, one argument per line with no flag split
+  across lines; "Copy Command" puts it on the clipboard as one line. 3: the game starts.
+- **Check:** human only; `tests/test_steam_flow.py` (`FlatpakSteamTests`),
+  `tests/test_steam_shortcuts.py` (`test_a_flatpak_steam_reaches_the_host_through_flatpak_spawn`).
+- **Restore:** RT-1621; `flatpak override --user --reset com.valvesoftware.Steam` if the override
+  was not there before.
+
+### RT-1629 — With two Steam accounts, the shortcut goes to the one chosen in Settings
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a Steam folder with two accounts.
+- **Steps:**
+  1. "Settings" → "Accounts" → "Steam account": pick the second account.
+  2. Add a game to Steam.
+  3. Pick the first account again, and add a game there too.
+  4. Pick the second account again and press "Update Steam shortcuts".
+- **Expected:** the dropdown names both accounts (last signed-in first); the shortcut lands in the
+  chosen account's `shortcuts.vdf`, and the choice is remembered. Each account keeps its own
+  shortcuts: after a switch, the menus and "Add OpenEmux to Steam" say what is in the account now
+  chosen, and the update leaves the other account's shortcuts in place (still OpenEmux's to update
+  or remove once that account is chosen again).
+- **Check:** `tests/test_steam_ui.py` (`test_with_two_accounts_a_dropdown_picks_one`),
+  `tests/test_steam_flow.py` (`test_the_chosen_account_wins`,
+  `test_each_account_keeps_its_own_shortcuts`), `tests/test_steam_shortcuts.py` (`AccountTests`,
+  `test_each_account_keeps_its_own_shortcuts`).
+
+### RT-1630 — `openemux --play` with OpenEmux already open says so and starts nothing
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** OpenEmux open.
+- **Steps:**
+  1. In a terminal, run `openemux --play <path to a game in the library>`.
+- **Expected:** the command prints "OpenEmux is already open. Close it to play from Steam." and
+  exits 1; the open window comes forward with the same message as a toast. A file that is not in
+  the library opens the library with "… is not in the library".
+- **Check:** `tests/test_app_play.py`, `tests/test_game_session_play.py`
+  (`test_a_file_not_in_the_library_is_said_on_the_library`).
+
+### RT-1631 — A SteamGridDB key is checked before it is saved
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. "Settings" → "Accounts" → "SteamGridDB" → "API key": paste a key and press Enter.
+  2. Paste a wrong key; then try with the network down.
+  3. Clear the field and press Enter.
+- **Expected:** 1: "SteamGridDB key saved". 2: "SteamGridDB refused that key…" and "SteamGridDB
+  could not be reached…"; the saved key is unchanged. 3: the key is removed. The key lives in
+  `~/.openemux/steamgriddb.config`, readable by the owner only.
+- **Check:** `tests/test_steam_ui.py` (`test_a_good_key_is_saved_a_wrong_one_refused`),
+  `tests/test_steamgriddb.py` (`test_the_key_is_kept_owner_only`).
+
+### RT-1632 — With a key, a game goes to Steam with its banner, logo and icon
+- **Area:** Add to Steam
+- **Mode:** MANUAL
+- **Preconditions:** a SteamGridDB key of the tester's own; a game with a release year; Steam
+  closed.
+- **Steps:**
+  1. Add the game to Steam. Start Steam and open the game's page.
+- **Expected:** the game has a wide capsule, a banner behind its page, a logo over it and an icon,
+  all from SteamGridDB; the portrait is the OpenEmux cover when the game has one. The images are
+  kept in `<console folder>/steam/`, so a second add does not download them again.
+- **Check:** human only; `tests/test_steam_flow.py` (`test_a_matched_game_gets_every_slot`,
+  `test_with_a_cover_the_portrait_is_the_cover`), `tests/test_steamgriddb.py`
+  (`FetchArtTests`).
+- **Restore:** RT-1621.
+
+### RT-1633 — Without a key, Steam gets the cover only and SteamGridDB is never asked
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** no SteamGridDB key.
+- **Steps:**
+  1. Add a game to Steam.
+- **Expected:** the shortcut is written with the cover as portrait and nothing else; no request
+  leaves for SteamGridDB.
+- **Check:** `tests/test_steam_flow.py` (`test_a_game_goes_to_steam_with_its_cover`),
+  `tests/test_steamgriddb.py` (`test_no_key_never_reaches_the_network`).
+
+### RT-1634 — A shared name is matched by its year, and not guessed without one
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; SteamGridDB has two games of the same name, different years.
+- **Steps:**
+  1. Add the game with a release date to Steam; then one without.
+- **Expected:** with a year, the images are the matching year's. Without one, no images are
+  fetched, and the toast says to choose them with "Steam Artwork…"; an update does not search
+  again.
+- **Check:** `tests/test_steamgriddb.py` (`test_a_year_tells_a_shared_name_apart`),
+  `tests/test_steam_flow.py` (`test_no_match_is_said_and_not_searched_again_on_an_update`).
+
+### RT-1635 — "Steam Artwork…" picks each image by hand
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key.
+- **Steps:**
+  1. Right-click a game → "Steam" → "Steam Artwork…" (also in Big Picture and "Game details" →
+     "Artwork").
+  2. Pick the right game in the results, then one image per row ("Portrait", "Wide", "Banner",
+     "Logo", "Icon"), or "Use OpenEmux cover" for the portrait. Press "Save".
+- **Expected:** with a year, the matching game is chosen already. The choice is remembered and
+  used by later adds and updates; a game already in Steam gets the new images at once. Without a
+  year and with several games of that name, the line under the search says "Pick the game to see
+  its images." Escape closes the picker, from the search field too. Without a key the dialog says
+  "No SteamGridDB Key", shows no "Save", and "Open Settings" goes to "Accounts".
+- **Check:** `tests/test_steam_artwork_dialog.py`, `tests/test_steam_flow.py`
+  (`test_the_picker_opens_and_a_save_writes_a_game_in_steam`,
+  `test_a_portrait_picked_in_the_picker_beats_the_cover`).
+
+### RT-1636 — Offline, the shortcut is still added
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; SteamGridDB unreachable.
+- **Steps:**
+  1. Add a game to Steam.
+- **Expected:** the shortcut is written with the cover; the toast says "Steam artwork skipped:
+  SteamGridDB could not be reached". A refused key gives "… SteamGridDB refused the key".
+- **Check:** `tests/test_steam_flow.py` (`test_offline_the_shortcut_is_still_added`,
+  `test_a_refused_key_is_said`).
+
+### RT-1637 — An update with nothing changed asks SteamGridDB nothing
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; games in Steam with their images kept.
+- **Steps:**
+  1. Press "Update Steam shortcuts" twice.
+- **Expected:** the second update makes no request to SteamGridDB and rewrites no image.
+- **Check:** `tests/test_steam_flow.py` (`test_a_second_update_with_nothing_changed_asks_nothing`),
+  `tests/test_steamgriddb.py` (`test_with_everything_kept_nothing_is_asked`).
+
+### RT-1929 — Games that share a title get a Steam shortcut each
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** two games with the same title on different consoles, and two with the same
+  title on one console (region variants).
+- **Steps:**
+  1. Select all four and "Add to Steam".
+- **Expected:** four shortcuts, each with artwork of its own. The ones on different consoles are
+  named "<title> (<console>)"; the ones on the same console also carry their file name.
+- **Check:** `tests/test_steam_flow.py` (`test_games_that_share_a_title_get_shortcuts_of_their_own`).
 
 ## Windows platform
 
@@ -10963,19 +11628,6 @@ stands in for the other device; multicast may not cross the container.
 - **Check:** `tests/test_share_offer.py` (`NotReceivedTests`); on two real machines the same flow
   is `MANUAL`.
 
-### RT-516 — Conflicts: "Keep Newest" never replaces a newer local save
-- **Area:** Share nearby (desktop)
-- **Mode:** MANUAL
-- **Preconditions:** Machines A and B both have the same game; B's battery save is newer than A's.
-- **Steps:**
-  1. On A, send the game to B.
-  2. On B, press "Review 1 Conflict" in "Incoming Games".
-  3. Leave "Keep Newest" and accept.
-- **Expected:** The "Already in Your Library" page lists the save with both dates ("Yours: … ·
-  Incoming: …"). After the transfer, B's save is unchanged (same date and content).
-- **Check:** human only. The choices and the plan they produce are in `tests/test_share_offer.py`
-  (`ConflictsAndSpaceTests`).
-
 ### RT-517 — Not enough disk space blocks "Accept"
 - **Area:** Share nearby (desktop)
 - **Mode:** AUTO-SUITE
@@ -11125,6 +11777,184 @@ stands in for the other device; multicast may not cross the container.
   validates with nothing rejected.
 - **Check:** `tests/test_share_manifest.py` (`ValidateTests`, `SharedVectorTests`),
   `tests/test_share_placement.py` (`GameLevelTests.test_unsupported_console`).
+
+### RT-2180 — "Send Saves Nearby…" sends a game's battery save alone
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL (pipeline variant by address)
+- **Preconditions:** Two desktop machines (or two instances, RT-2191) with the same SFC game; the
+  game has a battery save on A only.
+- **Steps:**
+  1. On A, right-click the game and choose "Send Saves Nearby…".
+  2. Look at the dialog's title and open "What to Send".
+  3. Choose B and accept on B.
+- **Expected:** 1–2: the dialog is titled "Send Saves Nearby"; "What to Send" lists the game with
+  only "Battery Save" (ticked) and "Save States" (unticked). 3: B's offer shows only the save, and
+  after accepting B has the `.srm` beside its own copy of the ROM, under that copy's file name even
+  when it is named differently. No ROM, cover or label is sent.
+- **Check:** human only; `sha256sum` of B's `.srm` equals A's. The logic is in
+  `tests/test_share_manifest.py` (`SavesOnlyBuildTests`) and `tests/test_share_placement.py`
+  (`SavesOnlyTests`).
+
+### RT-2181 — Every entry point offers the saves alone
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. Right-click a game, then select two games and right-click one of them.
+  2. Right-click a console in the sidebar.
+  3. In Big Picture, open a game's options.
+- **Expected:** 1: "Send Saves Nearby…", then "Send Saves of 2 Games Nearby…". 2: "Send All Saves
+  Nearby…". 3: an option to send the saves. Each opens "Send Saves Nearby" for those games.
+- **Check:** `tests/test_share_entry_points.py`
+  (`test_the_game_menu_sends_the_saves_of_one_game_or_the_selection`,
+  `test_the_console_menu_sends_all_its_saves`), `tests/test_bigpicture_details.py`
+  (`test_options_delete_focus_and_the_hints`).
+
+### RT-2182 — Unticking only "Game" in "What to Send" sends the saves alone
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a battery save.
+- **Steps:**
+  1. "Share Nearby…" on the game, "What to Send", untick "Game" only.
+  2. Untick the game's own check box.
+- **Expected:** 1: the game's row says "… · Saves only" and the save stays ticked. 2: everything of
+  the game is unticked, its save too; ticking the save again sends it alone.
+- **Check:** `tests/test_share_dialog.py` (`SavesOnlyTests`,
+  `WhatToSendTests.test_the_parent_toggles_the_whole_game`).
+
+### RT-2183 — A game with no save, or not on the receiver, is named and skipped
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. "Send Saves Nearby…" on two games, one with a save and one without.
+  2. Send the saves of a game the receiver does not have.
+- **Expected:** 1: "What to Send" lists the game without a save as "No save to send", unticked and
+  greyed out. 2: the receiver skips it as a missing game and the sender's result lists it.
+- **Check:** `tests/test_share_dialog.py` (`SavesOnlyTests`), `tests/test_share_placement.py`
+  (`SavesOnlyTests.test_no_copy_here`), `tests/test_share_report.py` (`SaveOutcomeReportTests`).
+
+### RT-2184 — A received save the receiver has not played since replaces it, into save history
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL (pipeline variant by address)
+- **Preconditions:** A and B have the same game and save after sending it A → B once (RT-2180).
+- **Steps:**
+  1. Play on A and save in the game. Send its saves to B again.
+  2. On B, open the game's details › "Save History".
+- **Expected:** 1: B's offer asks nothing about the save; after accepting, B's save is A's new one
+  and the result says "1 save replaced; the old one is in save history". 2: the newest copy is
+  labelled "Before receiving from <A's name>" and holds B's previous save.
+- **Check:** human only; `sha256sum` of B's `.srm`. The logic is in
+  `tests/test_share_placement.py` (`SaveTests`) and `tests/test_share_receive.py`
+  (`SaveHistoryTests`).
+
+### RT-2185 — A save played on the receiver since is kept, without a question
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A and B agreed on the save (sent once); B played since, A did not.
+- **Steps:**
+  1. Send the game's saves from A to B again.
+- **Expected:** B keeps its save and asks nothing; the save is skipped as newer on B, and both
+  results say B kept its own.
+- **Check:** `tests/test_share_placement.py`
+  (`SaveTests.test_a_save_the_sender_did_not_change_is_skipped`), `tests/test_share_transfer.py`
+  (`LoopbackTransferTests.test_a_multi_file_game_arrives_complete`).
+
+### RT-2186 — A save both computers changed waits for the user: Keep Mine, Take Theirs, Keep Both
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-UI
+- **Preconditions:** Two instances (RT-2191) with the same game and different saves that were never
+  sent between them.
+- **Steps:**
+  1. Send the game's saves from A to B.
+  2. On B, look at "Incoming Games", then open "1 Save Needs Your Decision".
+  3. Choose "Keep Mine" and accept; repeat the send with "Take Theirs", then with "Keep Both".
+- **Expected:** 2: "Accept" is disabled and the note "Choose what to keep for every save before
+  accepting." shows; the "Save Conflicts" page shows "This computer" with B's date, A's name with
+  A's date, and "Keep Mine · Take Theirs · Keep Both" with none chosen. A date alone never decides.
+  3: Keep Mine leaves B's save and puts A's into save history ("Received from A, not used"); Take
+  Theirs puts A's in place and B's into history; Keep Both loads the one saved last and keeps the
+  other in history. Choosing enables "Accept".
+- **Check:** `make devbox-shot` of the "Save Conflicts" page; `sha256sum` of B's `.srm` after each
+  accept. The suite covers it in `tests/test_share_offer.py` (`SaveConflictTests`) and
+  `tests/test_share_receive.py` (`SaveHistoryTests`).
+
+### RT-2187 — "Undo" on the result puts the replaced saves back
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2186, after accepting with "Take Theirs".
+- **Steps:**
+  1. On B's result page, press "Undo".
+- **Expected:** A toast says "The replaced saves are back."; B's `.srm` is its own again and the
+  button is disabled. While a game runs, the undo is refused with the save history's message.
+- **Check:** `sha256sum` of B's `.srm` before the send and after "Undo" are equal. Suite:
+  `tests/test_share_offer.py` (`UndoTests`), `tests/test_share_coordinator.py`
+  (`test_undo_puts_back_every_replaced_save`).
+
+### RT-2188 — A received state never replaces one here
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The receiver has slot 1 of the game; the sender a different slot 1.
+- **Steps:**
+  1. Send the game with its states.
+- **Expected:** The receiver's slot 1 is unchanged; the received state lands in the first free slot.
+  The same state already there, in any slot (sending the same states twice), is skipped as
+  identical, so repeated sends never fill the free slots. With saves alone, when the receiver's
+  copy of the game is another version (matched by name only), its states are skipped as
+  incompatible.
+- **Check:** `tests/test_share_placement.py` (`StateTests`,
+  `SavesOnlyTests.test_the_states_of_another_version_of_the_game_are_not_placed`), `tests/test_share_transfer.py`
+  (`LoopbackTransferTests.test_a_multi_file_game_arrives_complete`).
+
+### RT-2189 — The saves of a running game are left alone on both sides
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game running.
+- **Steps:**
+  1. Send that game's saves while it runs.
+  2. Receive saves for a game that is running here.
+- **Expected:** 1: the game is listed as not sent because it is running. 2: its saves and states
+  are skipped as running; the rest of the offer arrives.
+- **Check:** `tests/test_share_coordinator.py`
+  (`test_the_saves_of_a_game_running_here_are_held_back`,
+  `test_a_running_game_sent_as_its_saves_alone_is_left_out_with_why`),
+  `tests/test_share_placement.py` (`RunningGameTests`).
+
+### RT-2190 — An app that predates save sync is sent no saves
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A receiver whose `/info` has no `save_sync` (the Android app today, or an older
+  desktop build).
+- **Steps:**
+  1. Send it a game with a battery save, and the saves alone of another.
+- **Expected:** The game arrives without its save; the saves-only game is not offered; the result
+  lists both as needing an update on the other device. Nothing else changes for that receiver.
+- **Check:** `tests/test_share_send.py` (`SaveSyncTests`).
+
+### RT-2191 — Two instances on one machine send saves end to end
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL
+- **Preconditions:** Two throwaway homes, each with its own `HOME`, private X display (Xvfb) and
+  session bus (`dbus-run-session`), and the same SFC game in each library.
+- **Steps:**
+  1. Start an instance in each; on A, "Send Saves Nearby…" › "Connect by Address" with B's address
+     and port from B's "Connect by Address" page.
+  2. Go through RT-2186 and RT-2187 between them.
+- **Expected:** As RT-2186 and RT-2187; nothing is written outside the two homes.
+- **Check:** human only (or a script driving both displays); remove both homes afterwards.
+
+### RT-2192 — macOS asks for local network access with a reason, and finds devices
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL
+- **Preconditions:** A Mac with the `.dmg` build, another device with Share Nearby open on the same
+  network.
+- **Steps:**
+  1. Open "Share Nearby…" for the first time.
+  2. Allow the prompt, then wait for the other device.
+- **Expected:** 1: macOS asks for local network access and shows OpenEmux's reason (finding and
+  sending games to devices on this network). 2: the device is listed. The app's `Info.plist` has
+  `NSLocalNetworkUsageDescription` and `NSBonjourServices` with `_openemux._tcp`.
+- **Check:** human only; `plutil -p OpenEmux.app/Contents/Info.plist | grep -A2 -E "NSLocalNetwork|NSBonjour"`.
 
 ## Android — Share nearby
 
@@ -11697,22 +12527,6 @@ NAT, so discovery itself is checked only on hardware.
   states folder and loads into the game; the incompatible one is not there at all.
 - **Check:** human only; list the receiver's `states/GBA/` folder (`adb shell ls …` or
   `ls ~/.openemux/states/GBA/`) and compare with the sender's.
-
-### RT-556 — "Keep Newest" keeps the newer save, whichever device has it
-- **Area:** Share nearby — cross-device
-- **Mode:** MANUAL (pipeline variant by address)
-- **Preconditions:** The SFC game on both devices (after RT-552); play it on the receiver and save
-  in the game, so the receiver's `.srm` is newer than the sender's.
-- **Steps:**
-  1. Note the receiver's save hash. Send the game from the other device.
-  2. On the receiver, open "Review 1 Conflict", leave "Keep Newest" and accept.
-  3. Now save in the game on the sender, so the sender's save is the newer one, and send again with
-     "Keep Newest".
-  4. Do steps 1 to 3 once with the phone receiving and once with the computer receiving.
-- **Expected:** "Already in Your Library" lists the battery save with both dates, the receiver's
-  marked newer in step 2 and the incoming one in step 3, and "Keep Newest" is already chosen. After
-  step 2 the receiver's save is unchanged (same hash). After step 3 it is the sender's.
-- **Check:** human only; `sha256sum` of the receiver's `.srm` before and after each transfer.
 
 ### RT-557 — Cancelling on the sender stops a transfer between a computer and a phone
 - **Area:** Share nearby — cross-device
@@ -16781,6 +17595,39 @@ under `/sdcard/Android/data/$PKG/files/`. The scan rules are unit-tested in `Lib
 
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
 the date.
+
+### RT-516 — Conflicts: "Keep Newest" never replaces a newer local save
+- **Retired:** 2026-12-08 (issue 1222, save sync).
+- **Reason:** A battery save is no longer placed by its date: it is compared by content with the last version both devices agreed on, and a save both changed waits for the user on "Save Conflicts"; see RT-2184 to RT-2186.
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL
+- **Preconditions:** Machines A and B both have the same game; B's battery save is newer than A's.
+- **Steps:**
+  1. On A, send the game to B.
+  2. On B, press "Review 1 Conflict" in "Incoming Games".
+  3. Leave "Keep Newest" and accept.
+- **Expected:** The "Already in Your Library" page lists the save with both dates ("Yours: … ·
+  Incoming: …"). After the transfer, B's save is unchanged (same date and content).
+- **Check:** human only. The choices and the plan they produce are in `tests/test_share_offer.py`
+  (`ConflictsAndSpaceTests`).
+
+### RT-556 — "Keep Newest" keeps the newer save, whichever device has it
+- **Retired:** 2026-12-08 (issue 1222, save sync).
+- **Reason:** On the desktop a battery save is no longer placed by its date (issue 1222): see RT-2184 to RT-2186. The Android app has no save sync yet, so the desktop sends it no saves (RT-2190).
+- **Area:** Share nearby — cross-device
+- **Mode:** MANUAL (pipeline variant by address)
+- **Preconditions:** The SFC game on both devices (after RT-552); play it on the receiver and save
+  in the game, so the receiver's `.srm` is newer than the sender's.
+- **Steps:**
+  1. Note the receiver's save hash. Send the game from the other device.
+  2. On the receiver, open "Review 1 Conflict", leave "Keep Newest" and accept.
+  3. Now save in the game on the sender, so the sender's save is the newer one, and send again with
+     "Keep Newest".
+  4. Do steps 1 to 3 once with the phone receiving and once with the computer receiving.
+- **Expected:** "Already in Your Library" lists the battery save with both dates, the receiver's
+  marked newer in step 2 and the incoming one in step 3, and "Keep Newest" is already chosen. After
+  step 2 the receiver's save is unchanged (same hash). After step 3 it is the sender's.
+- **Check:** human only; `sha256sum` of the receiver's `.srm` before and after each transfer.
 
 ### RT-1291 — The Metadata sheet saves a game's fields
 - **Retired:** 2026-12-07 (issue 1146, Game details in tabs).
@@ -22017,6 +22864,25 @@ import replaced. Save states are not part of it. The runner has no Android devic
   was on screen, and the last theme picked stays.
 - **Check:** human only (`tests/test_theme_crossfade.py` holds the logic).
 - **Restore:** animations back on; pick the theme that was in use.
+### RT-2240 — Leaving the built-in Light or Dark theme fades the whole window at once
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** built-in "Dark" in use, the desktop's animations on, a console with games
+  selected.
+- **Steps:**
+  1. Click the header's light/dark button, watching the library area between the cards and the
+     header bar.
+  2. Click it again.
+  3. "Settings" ▸ "System" ▸ "Interface": click "Rosé Pine Dawn", watching the library behind the
+     dialog; then click "Dark" again.
+- **Expected:** 1–3: the whole window (sidebar, cards, the gaps between them and the header bar)
+  goes from the old colors to the new ones together in about a quarter of a second. No part takes
+  the new background on the first frame, and the old theme's text never sits on the new background
+  (issue 1234).
+- **Check:** human only (`tests/test_theme_crossfade.py`
+  `test_the_still_is_opaque_under_the_built_in_themes` checks that the captured still has no
+  see-through pixels under Light, Dark and System).
+- **Restore:** pick the theme that was in use.
 ### RT-1278 — Big Picture's console list follows the theme
 - **Area:** Custom themes, Big Picture
 - **Mode:** MANUAL
@@ -22105,6 +22971,170 @@ import replaced. Save states are not part of it. The runner has no Android devic
   the Play pill and the bar follow. 4: the dialog is left out, as before.
 - **Check:** suite files `tests/test_theme_preview.py` and `tests/test_theme_editor.py`
   (`test_the_preview_follows_the_librarys_view`).
+
+### RT-2260 — "Wallpaper" puts your own picture behind built-in Light
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** "Light" picked; a PNG, JPEG or WebP picture of your own on disk.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": look at the "Wallpaper" row above "Background picture".
+  2. Click "Choose…" and pick the picture.
+  3. Close Settings.
+- **Expected:** 1: the row's subtitle is "For Light"; no thumbnail, no reset button and no
+  "Transparency" row. 2: the picture appears behind the library at once (with a fade), the
+  thumbnail shows it, a reset button appears beside "Choose…" and a "Transparency" row under it.
+  The colors stay Light's own. 3: the library keeps the picture.
+- **Check:** human only (`tests/test_wallpaper_rows.py`, `BuiltInTests`, holds the logic).
+- **Restore:** "Wallpaper" ▸ reset ("Use the theme's picture").
+
+### RT-2261 — A ready-made theme's picture is swapped, and the theme is not changed
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** "Dracula" picked; a picture of your own on disk.
+- **Steps:**
+  1. Look at the "Wallpaper" row's thumbnail.
+  2. "Choose…" your picture; then click "Nord"; then "Dracula" again.
+  3. Click the reset button ("Use the theme's picture").
+- **Expected:** 1: it shows Dracula's own moon picture. 2: Dracula shows your picture; Nord shows
+  its own; back on Dracula, your picture again, with the transparency you left it at. 3: Dracula's
+  moon scene comes back, drawn live as before; the "Transparency" row goes away.
+- **Check:** human only (`tests/test_wallpaper_rows.py`, `ReadyMadeTests`;
+  `tests/test_wallpaper_theming.py`).
+
+### RT-2262 — System mode keeps a wallpaper per slot and shows the right one on a flip
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** "System" picked, "Light theme" "Nord Light", "Dark theme" "Dracula"; two
+  different pictures on disk.
+- **Steps:**
+  1. With the desktop in light mode, choose the first picture in "Wallpaper".
+  2. Switch the desktop to dark mode; choose the second picture.
+  3. Switch the desktop back to light, then to dark again.
+- **Expected:** 1: the subtitle reads "For Nord Light (light mode)"; the first picture shows. 2:
+  the subtitle reads "For Dracula (dark mode)"; the second picture shows. 3: each mode shows its
+  own picture, with its own transparency.
+- **Check:** human only (`tests/test_wallpaper_theming.py`, `test_system_lays_each_slots_own_wallpaper`).
+- **Restore:** reset both wallpapers.
+
+### RT-2263 — "Transparency" fades your picture as you drag and is kept per theme
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a wallpaper set on "Dark".
+- **Steps:**
+  1. Drag "Transparency" to 0%, then to 80%, letting go each time.
+  2. Click "Light", then "Dark" again.
+  3. Quit OpenEmux and start it again.
+- **Expected:** 1: a quarter of a second after the slider stops, the picture shows fully at 0%
+  and is barely there at 80%, with no flash in between. 2–3: "Dark" still shows it at 80%, and the
+  slider says 80%.
+- **Check:** human only (`tests/test_wallpaper_rows.py`,
+  `test_transparency_is_kept_per_theme_and_painted_live`, `test_a_drag_renders_once_it_rests`;
+  `tests/test_wallpapers.py`, `ConfigTests`).
+- **Restore:** reset the wallpaper.
+
+### RT-2264 — A new wallpaper starts readable, and going below that warns
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the suite.
+- **Expected:** a new wallpaper's transparency starts at the lowest 5% step where the theme's main
+  text reaches 4.5:1 over the picture's average color (a white picture on a dark theme starts high,
+  a dark one at 0%); below that step the "Transparency" row shows a warning icon and "Text may be
+  hard to read over this picture", at or above it the plain subtitle; the slider is never blocked.
+- **Check:** suite files `tests/test_wallpapers.py` (`DimTests`) and `tests/test_wallpaper_rows.py`
+  (`test_transparency_is_kept_per_theme_and_painted_live`,
+  `test_the_readable_dim_is_measured_off_the_main_thread_once`).
+
+### RT-2265 — "Picture strength" and the "Background picture" switch still apply over a wallpaper
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a wallpaper set on "Dark" at 30% "Transparency".
+- **Steps:**
+  1. Set "Picture strength" to 50%.
+  2. Turn "Background picture" off.
+  3. With it off, "Choose…" another picture in "Wallpaper".
+- **Expected:** 1: the picture fades further (it shows at about a third). 2: no picture at all.
+  3: the switch turns itself back on and the new picture shows.
+- **Check:** human only (`tests/test_wallpaper_rows.py`,
+  `test_choosing_paints_it_at_its_readable_dim_and_turns_pictures_on`).
+- **Restore:** "Picture strength" 100%; reset the wallpaper.
+
+### RT-2266 — A file that is not a usable picture is refused
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the suite.
+- **Expected:** a text file renamed to `.png`, a corrupt picture, or one over 40 MB or 8192 px on a
+  side gets the toast "This picture can't be used as a wallpaper"; nothing is written and what was
+  on screen stays.
+- **Check:** suite files `tests/test_wallpapers.py`
+  (`test_a_file_that_is_not_a_picture_is_refused_and_nothing_written`) and
+  `tests/test_wallpaper_rows.py` (`test_a_refused_picture_gets_a_toast_and_changes_nothing`).
+
+### RT-2267 — Moving or deleting the original picture changes nothing
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a throwaway copy of a picture, chosen as the "Light" wallpaper.
+- **Steps:**
+  1. Delete the throwaway copy in the file manager.
+  2. Quit OpenEmux and start it again.
+- **Expected:** the wallpaper still shows; it lives in OpenEmux's own `wallpapers` folder
+  (`~/.openemux/wallpapers/light.png`).
+- **Check:** human only (`tests/test_wallpapers.py`, `test_store_picture_copies_and_measures`).
+- **Restore:** reset the wallpaper.
+
+### RT-2268 — Reset removes the picture and its file, and a new one starts fresh
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the suite.
+- **Expected:** reset on a built-in or ready-made theme deletes its file in `wallpapers` and its
+  transparency, paints the theme's own picture again (none on Light and Dark) and hides
+  "Transparency"; a picture chosen after that starts at its own readable transparency.
+- **Check:** suite files `tests/test_wallpaper_rows.py` (`test_reset_brings_back_the_built_in`)
+  and `tests/test_wallpapers.py` (`test_clearing_forgets_the_entry_and_the_file`).
+
+### RT-2269 — On a theme of your own, the picture goes into the theme
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a theme of your own with no picture, picked.
+- **Steps:**
+  1. "Wallpaper" ▸ "Choose…" a picture; drag "Transparency" to 25%.
+  2. Click the theme's edit (pencil) button and open "Backgrounds".
+  3. Cancel the editor; click the reset button (its tooltip says "Remove picture").
+- **Expected:** 2: the editor's library picture is the one you chose, its dim 25%. 3: the theme
+  has no picture again, in Settings and in the editor.
+- **Check:** human only (`tests/test_wallpaper_rows.py`, `OwnThemeTests`).
+
+### RT-2270 — Duplicate makes a ready-made theme's wallpaper the copy's own picture
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a wallpaper set on "Dracula" at 25% "Transparency".
+- **Steps:**
+  1. "⋮" ▸ "Duplicate".
+  2. Edit the copy and open "Backgrounds"; cancel.
+  3. Pick "Dracula" again; "⋮" ▸ "Export…" and open the file's `theme.yaml`.
+- **Expected:** 1: "Dracula (copy)" is picked and shows your picture. 2: its library picture is
+  yours, dim 25%, fit "Cover". 3: Dracula's export has no wallpaper: the shipped picture only.
+- **Check:** human only (`tests/test_theme_picker.py`,
+  `test_duplicating_a_ready_made_theme_carries_its_wallpaper`).
+- **Restore:** delete "Dracula (copy)"; reset Dracula's wallpaper.
+
+### RT-2271 — Big Picture shows the wallpaper and keeps its own look on Light and Dark
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a wallpaper set on "Light".
+- **Steps:**
+  1. Open Big Picture; leave it.
+  2. Pick "Dracula" with a wallpaper; open Big Picture again.
+- **Expected:** 1: Big Picture shows the picture behind its content and otherwise looks as it
+  always does on Light (its own dark palette). 2: Dracula's palette with your picture.
+- **Check:** human only (`tests/test_theme_layout_ui.py`,
+  `test_a_built_in_with_a_wallpaper_gives_only_the_picture`).
+- **Restore:** reset both wallpapers.
 
 ## Android — Themes
 
@@ -22509,8 +23539,9 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   2. Open the game's "Game details…" ▸ "Game Info".
 - **Expected:** 1: the banner shows "Looking up game info" with a count and "Cancel"; at the end a
   toast says how many games got info. 2: publisher, release date, genre, players, region... are
-  filled; "Developer" is still "Mine"; the lookup row says "Found by checksum." (or "Found by
-  name: check it is the right game.").
+  filled; "Developer" is still "Mine"; the lookup row says "ScreenScraper: found." (or
+  "ScreenScraper: found by name, check it is the right game."), followed by the offline
+  database's line (RT-2160).
 - **Check:** human only (network); `tests/test_metadata_lookup.py`, `tests/test_screenscraper_metadata.py`.
 
 ### RT-1285 — "Look Up Again" asks before replacing a value in the form, then replaces
@@ -22526,17 +23557,18 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   title is never set by a lookup (RT-1406).
 - **Check:** human only; `tests/test_game_details.py` (`test_a_lookup_asks_before_replacing_what_was_typed`).
 
-### RT-1286 — No ScreenScraper, no request
+### RT-1286 — No source on, no lookup
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
-- **Preconditions:** ScreenScraper turned off in Settings → Library → Artwork.
+- **Preconditions:** Both sources turned off in Settings → Library → "Game info".
 - **Steps:**
   1. View mode menu ▸ "Look Up Game Info"; open a game's "Game details…" ▸ "Game Info".
   2. Add a new ROM and rescan.
-- **Expected:** 1: a toast and the "Game Info" tab's "Title" group say "ScreenScraper is off in
-  Settings → Library → Artwork."; the toast has a "Settings" button, and the "Look Up" button stays
-  clickable (RT-1468 says where both lead). On a build from source with no account the text is
-  "ScreenScraper needs an account: add yours in Settings → Accounts." 2: nothing is looked up.
+- **Expected:** 1: a toast and the "Game Info" tab's "Title" group say "Every game info source is
+  off in Settings → Library → Game info."; the toast has a "Settings" button, and the "Look Up"
+  button stays clickable (RT-1468 says where both lead). With only ScreenScraper on, on a build
+  from source with no account, the text is "ScreenScraper needs an account: add yours in
+  Settings → Accounts." 2: nothing is looked up.
 - **Check:** `tests/test_metadata_ui.py` (`test_unavailable_lookups_say_why`, `test_lookup_status_lines`).
 
 ### RT-1287 — Games added after the update are looked up on their own
@@ -22657,15 +23689,95 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Steps:**
   1. "Edit" ▸ "Look Up".
   2. When it ends, read the list; click "Apply" and confirm.
-  3. Turn ScreenScraper off in Settings → Library → Artwork; open "Edit" again.
+  3. Turn both sources off in Settings → Library → "Game info"; open "Edit" again.
 - **Expected:** 1: the button turns into "Stop", the row counts "Looking up… 1 of 2" and the task
   banner shows the lookup. 2: "Found 2 of 2 games."; the list offers only the empty fields of each
   game, "Developer" of the first stays "Mine"; after Apply they are in the Table. 3: the row says
-  "ScreenScraper is off in Settings → Library → Artwork."; "Look Up" stays clickable and opens
-  Settings at "Library" → "Artwork" instead of looking anything up.
+  "Every game info source is off in Settings → Library → Game info."; "Look Up" stays clickable and
+  opens Settings at "Library" → "Game info" instead of looking anything up.
 - **Check:** human only; `tests/test_bulk_metadata_ui.py` (`LookupTests`) and
   `tests/test_metadata_lookup.py` (`FetchManyTests`) cover it without the network.
-- **Restore:** Undo from the toast; turn ScreenScraper back on.
+- **Restore:** Undo from the toast; turn both sources back on.
+
+### RT-2160 — Look Up works offline, from the offline database
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with its seeded library; ScreenScraper turned off in Settings →
+  Library → "Game info" ("Offline database (libretro)" left on); a cartridge ROM whose CRC32 is in
+  `src/openemux/data/game_facts.tsv` (in the devbox: a copy of a homebrew or test ROM; the seeded
+  placeholders are not in it), its "Developer" empty.
+- **Steps:**
+  1. Open the game's "Game details…" ▸ "Game Info" and click "Look Up".
+  2. Capture the window (`make devbox-shot OUT=$SCRATCH/RT-2160.png WIN=1`); click "Cancel".
+- **Expected:** "Developer", "Publisher", "Genre" (and "Series", "Players", "Release date" when the
+  database has them) fill in at once; the line under "Title" says "Offline database (libretro):
+  found." and nothing about ScreenScraper; no request leaves the machine. A game not in the file
+  says "Offline database (libretro): not found." and nothing changes.
+- **Check:** the screenshot shows the filled rows and that line; `tests/test_metadata_sources.py`,
+  `tests/test_game_details.py` (`test_offline_only_lookup_fills_the_form`).
+- **Restore:** "Cancel" leaves the game unchanged; turn ScreenScraper back on.
+
+### RT-2161 — Settings → Library → Game info orders the sources
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** A fresh devbox (`make devbox-app`), or a config from 1.27 with ScreenScraper on
+  for artwork.
+- **Steps:**
+  1. Open Settings ▸ "Library" and scroll to "Game info"; capture it.
+  2. Move "Offline database (libretro)" above "ScreenScraper" with its "Move" menu; reopen Settings.
+- **Expected:** 1: the group lists "ScreenScraper" then "Offline database (libretro)", each with a
+  switch, both on; the description says the topmost source fills a field first. A config from
+  1.27 that had ScreenScraper off for artwork shows it off here too. 2: the new order is kept.
+- **Check:** the screenshot; `tests/test_preferences.py` (`GameInfoSourcesTests`),
+  `tests/test_config_accessors.py` (`MetadataSourcesTests`).
+- **Restore:** Move "ScreenScraper" back to the top.
+
+### RT-2162 — The first source with a value fills each field
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Both sources on; a game ScreenScraper knows without a genre, which the
+  offline database has.
+- **Steps:**
+  1. "Look Up Game Info" on its page; open its details ▸ "Game Info".
+- **Expected:** The fields ScreenScraper knows are ScreenScraper's; "Genre" comes from the offline
+  database; the line under "Title" names both sources. With the offline database first, the
+  fields it has are its own and ScreenScraper fills only the rest.
+- **Check:** `tests/test_metadata_lookup.py` (`SourceOrderTests`).
+
+### RT-2163 — ScreenScraper's id is kept and used again
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game ScreenScraper found by checksum.
+- **Steps:**
+  1. Open `~/.openemux/game_metadata.json`; read the game's entry.
+  2. Rename the file in the app; click "Look Up Again" in its details.
+- **Expected:** 1: the entry has `"_ids": {"screenscraper": "<id>"}` and `_lookup` per source. A
+  game found by name alone has no `_ids`. 2: the id follows the rename, and the new lookup asks
+  ScreenScraper with `gameid=<id>` and no checksum (one request, in the log).
+- **Check:** `tests/test_metadata_lookup.py` (`StoredIdTests`), `tests/test_screenscraper_metadata.py`
+  (`GameIdTests`), `tests/test_game_metadata.py` (`SourceRecordTests`).
+
+### RT-2164 — A field a source filled is updated without asking; a typed one is asked about
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game whose "Genre" a lookup filled and whose "Developer" the user typed.
+- **Steps:**
+  1. In its details ▸ "Game Info", click "Look Up Again" while a source has other values for both.
+- **Expected:** "Replace what you typed?" counts only "Developer"; "Keep mine" still updates
+  "Genre". After the user edits "Genre" and saves, it is theirs and the next lookup asks about it.
+- **Check:** `tests/test_game_details.py` (`test_a_source_value_is_updated_without_asking`),
+  `tests/test_game_metadata.py` (`SourceRecordTests`).
+
+### RT-2165 — A lookup with ScreenScraper out of quota goes on offline
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Both sources on; ScreenScraper answering HTTP 430.
+- **Steps:**
+  1. "Look Up Game Info" on a page of games the offline database knows.
+- **Expected:** Every game is still looked up in the offline database; the end toast says "Game
+  info filled in for N of M games, K from the offline database only", and the quota toast follows.
+  With ScreenScraper the only source on, the run stops at the quota as before.
+- **Check:** `tests/test_metadata_lookup.py` (`RunTests`), `tests/test_metadata_ui.py`.
 
 ## Android — Game metadata and the Table view
 
@@ -22922,8 +24034,8 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Steps:**
   1. Browse the library in every view; open the view mode menu and "Sort by"; open a game's details.
 - **Expected:** No trophy on any cover, no "Achievement progress" in "Sort by", no "Only with
-  achievements", no "Achievements" column in "Columns", no "Achievements" section in the details.
-  No request goes to retroachievements.org.
+  achievements", no "Achievements" column in "Columns"; the details' "Achievements" section is only the line asking
+  to sign in (RT-2220). No request goes to retroachievements.org.
 - **Check:** `tests/test_achievements_ui.py` (`test_off_until_signed_in_with_a_key`, `test_signed_out_no_pill`, `test_no_section_while_off`, `test_filter_and_sort_only_while_on`).
 
 ### RT-1314 — The Web API key turns the library's achievements on
@@ -22939,6 +24051,81 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   `unlocked/total` top-right on the cover, and a thin bar at the cover's bottom edge when something is
   unlocked. Clearing the key and pressing Enter says "Web API key removed" and takes it all away.
 - **Check:** human only; `tests/test_achievements_ui.py` (`test_signing_in_refreshes_and_signing_out_forgets`), `tests/test_preferences.py` (`test_the_web_api_key_row`).
+
+### RT-2220 — Signed out, Game details says achievements need an account and a key
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Not signed in to RetroAchievements.
+- **Steps:**
+  1. Open "Game details…" on any game; look at "Summary" under the screenshots.
+  2. Press "Set Up…".
+- **Expected:** 1: an "Achievements" section with one line, "Sign in to RetroAchievements and enter
+  your Web API key to show your achievements here.", and a "Set Up…" button; no progress, no badges,
+  no request to retroachievements.org. 2: Settings opens on "Accounts" with the focus in the
+  RetroAchievements "Username" field.
+- **Check:** suite file `tests/test_achievements_ui.py` (`SetupHintTests`:
+  `test_signed_out_it_asks_for_the_account_and_the_key`, `test_the_button_opens_settings_at_the_key`),
+  `tests/test_game_details.py` (`test_the_save_states_follow_the_hero`).
+
+### RT-2221 — Signed in without a Web API key, Game details asks for the key
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Signed in to RetroAchievements, the "Web API key" field empty.
+- **Steps:**
+  1. Open "Game details…" on any game.
+  2. Press "Set Up…" in the "Achievements" section.
+- **Expected:** 1: the section's line reads "Enter your RetroAchievements Web API key to show your
+  achievements here." 2: Settings opens on "Accounts" with the focus in "Web API key".
+- **Check:** suite file `tests/test_achievements_ui.py` (`SetupHintTests`:
+  `test_signed_in_without_a_key_it_asks_for_the_key`, `test_the_button_opens_settings_at_the_key`),
+  `tests/test_preferences.py`
+  (`test_the_focus_row_is_the_username_signed_out_and_the_key_signed_in`).
+
+### RT-2222 — Back from Settings with a key, the real section replaces the line
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2221, with a valid Web API key at hand.
+- **Steps:**
+  1. Open "Game details…" on a game with achievements; press "Set Up…".
+  2. Paste the key into "Web API key", press Enter, close Settings.
+- **Expected:** Without closing Game details, the line is gone and the "Achievements" section in its
+  place shows the progress and badges, as RT-1316 describes. Closing Settings without a key leaves
+  the line, updated to what is still missing.
+- **Check:** human only; `tests/test_achievements_ui.py` (`SetupHintTests`:
+  `test_back_with_a_key_the_section_takes_its_place`,
+  `test_signed_in_with_a_key_the_section_as_before`).
+
+### RT-2223 — A key typed in Settings is kept when the field loses the focus
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements, the "Web API key" field empty.
+- **Steps:**
+  1. Settings ▸ Accounts: paste a key into "Web API key" without pressing Enter or the check mark.
+  2. Press Tab, or click another row.
+  3. Type a few more characters into the field, then switch to another application (Alt+Tab)
+     and back.
+  4. Click "Sign out".
+- **Expected:** 2: a toast says "Web API key saved" and the library starts checking achievements.
+  Leaving the field again without changing it says nothing more. 3: nothing is saved and no
+  toast appears while the field keeps the focus. 4: only "Signed out" is said; the edited key is
+  not saved on the way out.
+- **Check:** human only; `tests/test_preferences.py`
+  (`test_the_key_is_kept_when_the_field_loses_the_focus`,
+  `test_the_key_waits_while_the_window_is_inactive`,
+  `test_signing_out_does_not_take_the_focus_from_the_key`).
+
+### RT-2224 — A key typed in Settings is kept when Settings closes
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements, the "Web API key" field empty.
+- **Steps:**
+  1. Settings ▸ Accounts: paste a key into "Web API key"; close Settings with Escape or its close
+     button, without pressing Enter or the check mark.
+  2. Open Settings ▸ Accounts again.
+- **Expected:** 1: the main window shows the toast "Web API key saved". 2: the field holds the key.
+- **Check:** human only; `tests/test_preferences.py` (`test_the_key_is_kept_when_settings_closes`,
+  `test_the_key_toast_follows_where_the_focus_went`,
+  `test_closing_with_no_key_field_saves_nothing`).
 
 ### RT-1315 — Games are identified the way RetroAchievements does
 - **Area:** RetroAchievements library
@@ -25225,19 +26412,19 @@ fixes it.
 ### RT-1468 — A lookup that cannot run opens Settings where it is fixed
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
-- **Preconditions:** ScreenScraper turned off in Settings → Library → Artwork.
+- **Preconditions:** Both sources turned off in Settings → Library → "Game info".
 - **Steps:**
   1. Open a game's "Game details…" ▸ "Game Info"; read the lookup row, click "Look Up Again".
-  2. Close Settings; turn ScreenScraper on in Settings → Library → Artwork with no account on a
-     build from source without developer credentials; repeat step 1.
+  2. Close Settings; turn only ScreenScraper on in Settings → Library → "Game info", with no
+     account, on a build from source without developer credentials; repeat step 1.
   3. Select two games, "Edit" ▸ "Look Up"; and View mode menu ▸ "Look Up Game Info", then the
      toast's "Settings" button.
-- **Expected:** 1: the row says "ScreenScraper is off in Settings → Library → Artwork."; the button is
-  clickable and opens Settings on "Library" with the focus on "Sync Covers" in "Artwork"; nothing
-  is looked up. Closing Settings with ScreenScraper turned on updates the row. 2: the row says
+- **Expected:** 1: the row says "Every game info source is off in Settings → Library → Game info.";
+  the button is clickable and opens Settings on "Library" with the focus on the first row of
+  "Game info"; nothing is looked up. Closing Settings with a source turned on updates the row. 2: the row says
   "ScreenScraper needs an account: add yours in Settings → Accounts."; the click opens "Accounts"
   with the focus in "ScreenScraper username". 3: the bulk editor's "Look Up" and the toast's
-  "Settings" lead to the same places. In Big Picture the same calls open the "Artwork" or
+  "Settings" lead to the same places. In Big Picture the same calls open the "Game info" or
   "ScreenScraper" entry of its Settings.
 - **Check:** suite files `tests/test_game_details.py` (`test_an_unavailable_lookup_opens_settings`),
   `tests/test_bulk_metadata_ui.py` (`test_an_unavailable_lookup_opens_settings`),
@@ -26535,7 +27722,7 @@ downloads ROMs or patches.
   2. Pick "Beaten".
   3. Right-click it again, open "Status" and pick "No status".
 - **Expected:** 1: the submenu lists "No status" (checked), "Want to play", "Playing", "Beaten",
-  "Completed", "Mastered", "Dropped". 2: the card shows a green tick badge at the bottom left; its
+  "Completed", "Mastered", "Dropped". 2: the card shows a green flag badge at the bottom left; its
   tooltip says "Beaten". 3: the badge goes.
 - **Check:** screenshot after step 2 shows the badge on the card; after step 3 it is gone.
 - **Restore:** step 3 puts the game back as it was.

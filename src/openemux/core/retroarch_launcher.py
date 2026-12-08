@@ -6,13 +6,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 import logging
 
-from openemux.core import bezels, cheats, core_options, hw_driver, overlay_bar, retroachievements
+from openemux.core import bezels, cheats, core_options, gc_ipl, hw_driver, overlay_bar, retroachievements
 from openemux.core import rom_patches
 from openemux.core.appimage_env import host_env
 from openemux.core.arcade import is_arcade
 from openemux.core.audio_driver import resolve_audio_driver
 from openemux.core.bios_catalog import core_reads_bios_folder
-from openemux.core.bios_manager import find_missing_required_for_core
+from openemux.core.bios_manager import find_missing_required_for_core, get_console_bios_dir
 from openemux.core.cores import CoreCatalog, core_search_dirs
 from openemux.core import input_baseline, input_tuning
 from openemux.core.input_actions import (
@@ -532,7 +532,7 @@ class RetroArchLauncher:
             overlay_cfg = Path(overlay_dir) / name
         return overlay_bar.write_netplay_overlay(overlay_cfg, client=netplay.is_client)
 
-    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None, patch_save_dir=None):
+    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None, patch_save_dir=None, entry=None):
         """Assemble this launch's ``--appendconfig`` file and return its path.
 
         Seven concerns, one file. They used to be one 170-line function whose
@@ -578,6 +578,11 @@ class RetroArchLauncher:
         overrides.update(
             self._savestate_overrides(states_dir, state_slot, auto_resume=auto_resume, resume=resume)
         )
+        if entry is not None:
+            if rom_path:
+                # A starting point's states go to its sandbox (issue 1215).
+                entry.stage(entry.states_dir(states_dir), rom_path)
+            overrides.update(entry.overrides())
         overrides.update(self._screenshot_overrides(shots_dir))
         if patch_save_dir is not None:
             overrides.update(self._patch_save_overrides(patch_save_dir))
@@ -609,7 +614,8 @@ class RetroArchLauncher:
         # --appendconfig cannot carry them (issue #296). What it can carry is
         # the path RetroArch reads them from.
         options_path = self._write_core_options(
-            console, core_filename, runtime_dir, timestamp
+            console, core_filename, runtime_dir, timestamp,
+            extra=self._gc_ipl_options(console, core_filename, launch_prefix, netplay),
         )
         if options_path:
             overrides["core_options_path"] = f'"{cfg_path(options_path)}"'
@@ -617,6 +623,10 @@ class RetroArchLauncher:
             # file on; otherwise it reads its own per-core .opt and ignores
             # ours (issue #1134). Ours already carries that .opt's values.
             overrides["global_core_options"] = '"true"'
+        if entry is not None and entry.hardcore_off:
+            # The user agreed to play this starting point without hardcore:
+            # RetroArch refuses every state in hardcore (issue 1215).
+            overrides[retroachievements.CHEEVOS_HARDCORE_KEY] = '"false"'
         if netplay is not None:
             # Last, so nothing above can undo a session's privacy settings
             # or give back an action that breaks it (issue 1075).
@@ -1187,12 +1197,47 @@ class RetroArchLauncher:
             overrides["input_driver"] = '"x"'
         return overrides
 
-    def _write_core_options(self, console, core_filename, runtime_dir, timestamp):
+    def _gc_ipl_options(self, console, core_filename, launch_prefix, netplay):
+        """The core options that boot an imported GameCube IPL (issue 1163).
+
+        Only for Dolphin, and not in netplay: the two sides would boot
+        differently. ``gc_ipl`` copies the dump where Dolphin looks for it, in
+        RetroArch's system folder, and says whether one is in place.
+        """
+        if resolve_system_id(console) != "GC" or netplay is not None:
+            return {}
+        if not gc_ipl.is_dolphin(core_filename):
+            return {}
+        bios_dir = get_console_bios_dir(self.config_manager, console)
+        return gc_ipl.launch_options(bios_dir, self._retroarch_system_dir(launch_prefix))
+
+    def _retroarch_system_dir(self, launch_prefix):
+        """The system folder the launched RetroArch hands its cores.
+
+        Its ``system_directory`` from the user's ``retroarch.cfg`` when set
+        (``~`` is the home folder; a leading ``:`` is the folder of the
+        executable, as in the Windows portable build), otherwise RetroArch's
+        own default: ``system`` beside the config folder.
+        """
+        extra_flags = list(getattr(self.config_manager, "get_retroarch_extra_flags", lambda: [])() or [])
+        user_cfg = self._user_retroarch_cfg(launch_prefix, extra_flags)
+        value = self._user_cfg_values(user_cfg).get("system_directory", "")
+        if value and value != "default":
+            if value.startswith(":") and launch_prefix:
+                return Path(launch_prefix[0]).parent / value[1:].lstrip("/\\")
+            return Path(value).expanduser()
+        # macOS keeps retroarch.cfg in config/ under the support folder, and
+        # system/ beside config/.
+        base = user_cfg.parent.parent if IS_MACOS else user_cfg.parent
+        return base / "system"
+
+    def _write_core_options(self, console, core_filename, runtime_dir, timestamp, extra=None):
         """This launch's core-options file, or ``None`` when there is nothing to say.
 
         Written only when the user actually chose something, or OpenEmux sets
         an option itself (``core_options.fixed_options``: Flycast's per-game
-        memory card, issue 1213): pointing RetroArch at our file replaces the
+        memory card, issue 1213; ``extra``: what this launch needs, the
+        GameCube IPL, issue 1163): pointing RetroArch at our file replaces the
         one it would have read, and doing that for a console nobody configured
         would quietly drop whatever they set inside RetroArch itself. What
         they set there is carried over anyway -- ours go on top of it, not
@@ -1205,7 +1250,7 @@ class RetroArchLauncher:
             store.get_for_console(resolve_system_id(console), core_filename)
             if store is not None else {}
         )
-        chosen = {**chosen, **core_options.fixed_options(core_filename, console)}
+        chosen = {**chosen, **core_options.fixed_options(core_filename, console), **(extra or {})}
         if not chosen:
             return None
         inherited = self._inherited_core_options(core_filename)
@@ -1257,7 +1302,7 @@ class RetroArchLauncher:
     def launch_process(
         self, rom_path, console, state_slot=None, network_cmd_port=None,
         force_extract=False, resume=True,
-        check_bios=True, netplay=None, patch=None,
+        check_bios=True, netplay=None, patch=None, entry=None,
     ):
         """Start the game, or say why it could not start.
 
@@ -1279,7 +1324,7 @@ class RetroArchLauncher:
         try:
             return self._launch_process(
                 rom_path, console, state_slot, network_cmd_port, force_extract, resume,
-                check_bios=check_bios, netplay=netplay, patch=patch,
+                check_bios=check_bios, netplay=netplay, patch=patch, entry=entry,
             )
         except Exception as exc:
             logger.exception("retroarch launch failed before starting the process")
@@ -1288,10 +1333,13 @@ class RetroArchLauncher:
     def _launch_process(
         self, rom_path, console, state_slot=None, network_cmd_port=None,
         force_extract=False, resume=True,
-        check_bios=True, netplay=None, patch=None,
+        check_bios=True, netplay=None, patch=None, entry=None,
     ):
         """``netplay`` is one side of a two-player session (issue 1075): the
-        session's core, settings and bar, and RetroArch's host/connect flags."""
+        session's core, settings and bar, and RetroArch's host/connect flags.
+
+        ``entry`` (an :class:`EntryLaunch`) starts the game in a save state,
+        loaded by RetroArch before the first frame (issue 1215)."""
         system_id = resolve_system_id(console)
         launch_prefix, prefix_error = self._launch_prefix(force_extract=force_extract)
         if prefix_error:
@@ -1302,6 +1350,12 @@ class RetroArchLauncher:
             core_path = self._resolve_core_name(netplay.core_filename)
             if not core_path:
                 return None, f"The core {netplay.core_filename} is not installed."
+        elif entry is not None and entry.core_filename:
+            # A starting point made with another core, which the user chose
+            # to play it with this once (issue 1215).
+            core_path = self._resolve_core_name(entry.core_filename)
+            if not core_path:
+                return None, f"The core {entry.core_filename} is not installed."
         else:
             core_path = self._find_core_path(system_id, rom_path=rom_path)
         if not core_path:
@@ -1419,6 +1473,7 @@ class RetroArchLauncher:
             netplay=netplay,
             launch_prefix=launch_prefix,
             patch_save_dir=patch_save_dir,
+            entry=entry,
         )
         cmd.extend(["--appendconfig", runtime_override])
         cmd.extend(patch_args)
@@ -1441,6 +1496,8 @@ class RetroArchLauncher:
         cmd.extend(extra_flags)
         if netplay is not None:
             cmd.extend(netplay.cli_args())
+        if entry is not None and entry.uses_entry_slot:
+            cmd.extend(["--entryslot", str(int(entry.slot))])
         cmd.append(content_path)
 
         log_handle = None
