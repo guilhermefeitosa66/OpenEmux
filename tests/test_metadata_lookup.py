@@ -230,6 +230,26 @@ class StoredIdTests(SourcesTestCase):
         self.assertEqual(self.store.ids(renamed["path"]), {SOURCE_SCREENSCRAPER: "42"})
         self.assertEqual(self.store.lookup(renamed["path"])[SOURCE_SCREENSCRAPER]["by"], "id")
 
+    def test_a_stale_id_is_dropped(self):
+        # Review of issue 1217: an id ScreenScraper no longer knows is not
+        # sent again on every lookup.
+        path = rom("Game")["path"]
+        self.store.merge_lookup(path, {}, lookup={"sources": {}, "ids": {SOURCE_SCREENSCRAPER: "42"}})
+        with self.screenscraper(({"developer": "A"}, "name", "ok", "99")):
+            metadata_lookup.lookup_one(rom("Game"), self.store, SS_ONLY)
+        self.assertEqual(self.store.ids(path), {})
+        self.assertEqual(self.store.value(path, "developer"), "A")
+
+    def test_a_stale_id_dropped_on_not_found_and_kept_on_error(self):
+        path = rom("Game")["path"]
+        self.store.merge_lookup(path, {}, lookup={"sources": {}, "ids": {SOURCE_SCREENSCRAPER: "42"}})
+        with self.screenscraper(({}, None, screenscraper.STATUS_QUOTA)):
+            metadata_lookup.lookup_one(rom("Game"), self.store, SS_ONLY)
+        self.assertEqual(self.store.ids(path), {SOURCE_SCREENSCRAPER: "42"})
+        with self.screenscraper(({}, None, screenscraper.STATUS_NOT_FOUND)):
+            metadata_lookup.lookup_one(rom("Game"), self.store, SS_ONLY)
+        self.assertEqual(self.store.ids(path), {})
+
     def test_fetch_many_reads_the_ids_from_the_store(self):
         self.store.merge_lookup(rom("A")["path"], {}, lookup={"sources": {}, "ids": {SOURCE_SCREENSCRAPER: "7"}})
         with self.screenscraper(({}, None, "not_found")) as call:
@@ -312,6 +332,21 @@ class RunTests(SourcesTestCase):
         self.assertEqual((summary["done"], summary["filled"], summary["offline"]), (2, 2, 2))
         self.assertEqual(summary["problem"], screenscraper.PROBLEM_QUOTA)
         self.assertEqual(self.store.value(rom("B")["path"], "genre"), "Racing")
+
+    def test_after_the_quota_closes_screenscraper_is_not_asked_nor_recorded(self):
+        # Review of issue 1217: a game ScreenScraper was never asked about
+        # keeps no ScreenScraper record, so a later pass still asks it.
+        self.offline.answers = {"A": {"genre": "Puzzle"}, "B": {"genre": "Racing"}}
+
+        def answer(*args, quota=None, **kwargs):
+            quota.note_status(430)
+            return {}, None, screenscraper.STATUS_QUOTA, ""
+
+        with self.screenscraper(side_effect=answer) as call:
+            metadata_lookup.run_lookup([rom("A"), rom("B")], self.store, ON)
+        self.assertEqual(call.call_count, 1)
+        self.assertIn(SOURCE_SCREENSCRAPER, self.store.lookup(rom("A")["path"]))
+        self.assertEqual(list(self.store.lookup(rom("B")["path"])), [SOURCE_LIBRETRO])
 
     def test_worst_problem_of_no_runs(self):
         self.assertIsNone(metadata_lookup.worst_problem(None))

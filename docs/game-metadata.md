@@ -90,7 +90,8 @@ Three keys starting with `_` are the app's own records, never shown as fields:
   ScreenScraper's.
 - `_ids`: the sources' own ids for the game. ScreenScraper's is kept when it
   found the game by its checksum (never by name alone), and the next lookup asks
-  for that game directly, with no checksum and one request. Delete it to have
+  for that game directly, with no checksum and one request. An id
+  ScreenScraper no longer knows is dropped on its own. Delete it to have
   the game searched again from scratch.
 - `_sources`: which source filled each field that still holds what it gave.
   "Look Up Again" updates those fields without asking; a field you edit is
@@ -124,7 +125,8 @@ overwritten, so a typo never costs you the rest.
     players and release date for some 23,000 cartridge games, matched by the
     file's CRC32 (for a `.zip`, the ROM inside). It ships with the app, so it
     works with no network, no account and no quota. Headered files (iNES
-    `.nes`, copier-headered `.smc`) are not matched yet.
+    `.nes`, copier-headered `.smc`) are not matched yet, and disc images
+    (`.chd`, `.cue`, `.iso`...) are never read for it.
 
   Games added to the library are looked up on their own; the View menu's
   "Look Up Game Info" asks for every game on the page. A lookup only fills

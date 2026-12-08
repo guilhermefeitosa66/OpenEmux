@@ -892,16 +892,16 @@ class TheLookupTests(_DetailsCase):
         # until the game was looked up; the outcome is the group's line.
         # Issue 1217: one sentence per source, in the order of Settings.
         ss = self.said("metadata.source.screenscraper")
-        offline = self.said("metadata.source.libretro")
         cases = [
             (None, "", "metadata.lookup.run"),
             ({"screenscraper": {"status": "found", "by": "checksum"}},
              self.said("metadata.lookup.source.found", source=ss), "metadata.lookup.again"),
             ({"screenscraper": {"status": "found", "by": "name"}},
              self.said("metadata.lookup.source.by_name", source=ss), "metadata.lookup.again"),
+            # The offline database is off in these settings: its old answer
+            # is not shown (review of issue 1217).
             ({"screenscraper": {"status": "not_found"}, "libretro": {"status": "found", "by": "checksum"}},
-             self.said("metadata.lookup.source.not_found", source=ss) + " "
-             + self.said("metadata.lookup.source.found", source=offline), "metadata.lookup.again"),
+             self.said("metadata.lookup.source.not_found", source=ss), "metadata.lookup.again"),
             ({"screenscraper": {"status": "error"}, "other": {"status": "found"}},
              self.said("metadata.lookup.source.error", source=ss), "metadata.lookup.again"),
         ]

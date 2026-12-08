@@ -32,6 +32,13 @@ FACTS_FILE = Path(__file__).resolve().parent.parent.parent / "data" / "game_fact
 #: The file's columns after the console and the CRC.
 COLUMNS = ("developer", "publisher", "genre", "franchise", "releaseyear", "releasemonth", "maxusers")
 
+#: Disc images and their sheets are never hashed: a .chd or .iso is
+#: gigabytes to read, and its checksum (or a sheet's) is not a track CRC the
+#: database lists, so it could only ever come back "not found".
+DISC_EXTENSIONS = frozenset(
+    (".chd", ".cue", ".gdi", ".cdi", ".iso", ".m3u", ".ccd", ".pbp", ".cso", ".rvz", ".gcm", ".ciso")
+)
+
 
 def facts_fields(row):
     """Our metadata fields from one line's columns (``{column: value}``)."""
@@ -110,7 +117,7 @@ class LibretroSource:
     def lookup(self, game, ids, run, settings=None, opener=None):
         console = resolve_system_id(game.console)
         games = self.table().get(console)
-        if not games or not game.path or is_arcade(console):
+        if not games or not game.path or is_arcade(console) or Path(game.path).suffix.lower() in DISC_EXTENSIONS:
             return Answer({}, {}, None, LOOKUP_NOT_FOUND)
         crc = rom_identity(game.path, get_supported_extensions(console)).crc32
         fields = games.get((crc or "").upper())
