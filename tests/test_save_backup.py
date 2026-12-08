@@ -520,3 +520,61 @@ class ShouldReplaceTests(unittest.TestCase):
             save_backup.SHARE_COLLISION_POLICIES,
             save_backup.COLLISION_POLICIES + (save_backup.ON_COLLISION_KEEP_BOTH,),
         )
+
+
+class DreamcastTests(unittest.TestCase):
+    """Issue 1141: a .gdi's tracks are content, and Flycast's memory cards
+    live beside its BIOS, in ``DC/bios/dc/``."""
+
+    def _library(self, root):
+        roms = Path(root) / "roms"
+        dc = roms / "DC"
+        (dc / "bios" / "dc").mkdir(parents=True)
+        (dc / "Game.gdi").write_text("3\n1 0 4 2352 track01.bin 0\n")
+        (dc / "track01.bin").write_bytes(b"track")
+        (dc / "track02.raw").write_bytes(b"audio")
+        (dc / "Game.srm").write_bytes(b"battery")
+        system = dc / "bios" / "dc"
+        (system / "dc_boot.bin").write_bytes(b"bios")
+        (system / "vmu_save_A1.bin").write_bytes(b"card")
+        (system / "dc_nvmem.bin").write_bytes(b"clock")
+        (system / ".hidden").write_bytes(b"not ours")
+        (system / "subfolder").mkdir()
+        return roms
+
+    def test_track_files_are_not_saves(self):
+        with TemporaryDirectory() as tmp_dir:
+            roms = self._library(tmp_dir)
+            self.assertFalse(save_backup.is_battery_save(roms / "DC" / "track01.bin", "DC"))
+            self.assertFalse(save_backup.is_battery_save(roms / "DC" / "track02.raw", "DC"))
+
+    def test_the_memory_cards_and_the_clock_are_saves_and_the_bios_is_not(self):
+        with TemporaryDirectory() as tmp_dir:
+            roms = self._library(tmp_dir)
+            found = save_backup.collect_battery_saves(roms, ["DC"])
+            names = [p.relative_to(roms / "DC").as_posix() for p in found["DC"]]
+            self.assertEqual(names, ["Game.srm", "bios/dc/dc_nvmem.bin", "bios/dc/vmu_save_A1.bin"])
+
+    def test_no_bios_folder_means_only_the_saves_beside_the_roms(self):
+        with TemporaryDirectory() as tmp_dir:
+            dc = Path(tmp_dir) / "roms" / "DC"
+            dc.mkdir(parents=True)
+            (dc / "Game.srm").write_bytes(b"battery")
+            found = save_backup.collect_battery_saves(dc.parent, ["DC"])
+            self.assertEqual([p.name for p in found["DC"]], ["Game.srm"])
+
+    def test_a_memory_card_comes_back_to_where_it_was(self):
+        with TemporaryDirectory() as tmp_dir:
+            roms = self._library(tmp_dir)
+            states = Path(tmp_dir) / "states"
+            dest = Path(tmp_dir) / "backup.zip"
+            save_backup.export_saves(dest, states, roms, consoles=["DC"])
+            with zipfile.ZipFile(dest) as archive:
+                self.assertIn("saves/DC/bios/dc/vmu_save_A1.bin", archive.namelist())
+                self.assertNotIn("saves/DC/bios/dc/dc_boot.bin", archive.namelist())
+            card = roms / "DC" / "bios" / "dc" / "vmu_save_A1.bin"
+            card.unlink()
+
+            save_backup.import_saves(dest, states, roms)
+
+            self.assertEqual(card.read_bytes(), b"card")

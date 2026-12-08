@@ -29,6 +29,7 @@ from openemux.core.systems import (
     get_system,
     get_system_display_name,
     get_thumbnail_system,
+    get_track_extensions,
     is_opt_in_core,
     opt_in_core_filenames,
     opt_in_core_name,
@@ -60,7 +61,7 @@ class ResolveSystemIdTests(unittest.TestCase):
     def test_an_unknown_value_comes_back_upper_cased_rather_than_dropped(self):
         # Deliberate: a console the table does not know still keys a folder
         # consistently, instead of collapsing to None and losing the ROMs.
-        self.assertEqual(resolve_system_id("dreamcast"), "DREAMCAST")
+        self.assertEqual(resolve_system_id("jaguar"), "JAGUAR")
 
     def test_every_alias_in_the_table_resolves_to_a_real_system(self):
         for alias, system_id in ALIAS_TO_ID.items():
@@ -83,12 +84,12 @@ class AccessorTests(unittest.TestCase):
     def test_an_unknown_console_gets_answers_it_can_live_with(self):
         # Every one of these is read straight into the UI or a path, so None
         # would be a crash and an empty list is the honest answer.
-        self.assertIsNone(get_system("DREAMCAST"))
-        self.assertEqual(get_system_display_name("dreamcast"), "DREAMCAST")
-        self.assertEqual(get_supported_extensions("DREAMCAST"), [])
-        self.assertEqual(get_runtime_core_candidates("DREAMCAST"), [])
-        self.assertIsNone(get_thumbnail_system("DREAMCAST"))
-        self.assertEqual(get_icon_name("DREAMCAST"), DEFAULT_ICON)
+        self.assertIsNone(get_system("JAGUAR"))
+        self.assertEqual(get_system_display_name("jaguar"), "JAGUAR")
+        self.assertEqual(get_supported_extensions("JAGUAR"), [])
+        self.assertEqual(get_runtime_core_candidates("JAGUAR"), [])
+        self.assertIsNone(get_thumbnail_system("JAGUAR"))
+        self.assertEqual(get_icon_name("JAGUAR"), DEFAULT_ICON)
 
     def test_a_console_on_the_list_answers_from_its_own_entry(self):
         # Every console currently names the same generic icon, so this asserts
@@ -327,3 +328,27 @@ class TheOptInCoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DreamcastTests(unittest.TestCase):
+    """Issue 1141: the Dreamcast, played with Flycast."""
+
+    def test_the_entry(self):
+        self.assertEqual(resolve_system_id("dreamcast"), "DC")
+        self.assertEqual(get_system_display_name("DC"), "Sega Dreamcast")
+        self.assertEqual(get_supported_extensions("DC"), [".chd", ".gdi", ".cdi", ".cue", ".m3u"])
+        self.assertEqual(get_thumbnail_system("DC"), "Sega - Dreamcast")
+        self.assertEqual(get_runtime_core_candidates("DC"), [normalize_core_filename("flycast_libretro.so")])
+        self.assertIn(normalize_core_filename("flycast_libretro.so"), curated_core_filenames())
+
+    def test_a_gdis_tracks_are_the_dreamcasts_track_files(self):
+        self.assertEqual(get_track_extensions("DC"), [".bin", ".raw"])
+
+    def test_other_consoles_and_unknown_ones_have_no_track_files(self):
+        self.assertEqual(get_track_extensions("PS"), [])
+        self.assertEqual(get_track_extensions("JAGUAR"), [])
+
+    def test_track_files_are_never_a_dreamcast_extension(self):
+        # A track listed as an extension would show as a game of its own and
+        # make every .bin a Dreamcast candidate on import.
+        self.assertFalse(set(get_track_extensions("DC")) & set(get_supported_extensions("DC")))

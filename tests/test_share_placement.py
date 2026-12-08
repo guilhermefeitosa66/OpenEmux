@@ -491,6 +491,12 @@ class BiosTests(PlacementTestCase):
         self.assertEqual(plan.to_send()[-1].item_id, "b")
         self.assertEqual(placement.DEFAULT_POLICIES["bios"], "skip")
 
+    def test_a_dreamcast_bios_goes_to_flycasts_subfolder(self):
+        # Issue 1141: Flycast reads <system>/dc/dc_boot.bin.
+        m = manifest(game([item("r", "rom", "Game.chd", b"rom"), item("b", "bios", "dc_boot.bin", b"bios")],
+                          console="DC"))
+        self.assertEqual(self.target(self.plan(m), "b"), "roms/DC/bios/dc/dc_boot.bin")
+
     def test_a_name_the_console_does_not_expect_is_refused(self):
         for name in ("notes.txt", "bios7.bin"):
             plan = self.plan(self.ps(item("b", "bios", name, b"bios")))

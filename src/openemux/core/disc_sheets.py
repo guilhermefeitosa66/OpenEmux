@@ -1,0 +1,102 @@
+"""Reading the sheets that tie a disc game's files together.
+
+A ``.cue`` lists the track files of one disc, a ``.gdi`` does the same for a
+Dreamcast disc, and an ``.m3u`` lists the discs of a multi-disc game. The
+library scan hides the tracks a sheet lists, the share feature sends them with
+their sheet and the importer keeps them in the sheet's console, so all three
+read sheets through here (issue #1155).
+"""
+
+import os
+import re
+
+#: One field of a ``.gdi`` line: a quoted name, or a run of non-blanks. Not
+#: shell rules: an unquoted ``Tom's.raw`` is a plain name, not an open quote.
+GDI_FIELD_RE = re.compile(r'"([^"]*)"|(\S+)')
+
+#: A cue sheet's ``FILE "name" BINARY`` line; the name may be unquoted.
+CUE_FILE_RE = re.compile(r'^\s*FILE\s+(?:"([^"]+)"|([^\s]+))', re.IGNORECASE)
+
+
+def _read_lines(path):
+    """The sheet's lines, or ``None`` when it cannot be read."""
+    try:
+        return path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return None
+
+
+def cue_references(cue_path):
+    """The file names a cue sheet lists, in order, or ``None`` when unreadable."""
+    lines = _read_lines(cue_path)
+    if lines is None:
+        return None
+    names = []
+    for line in lines:
+        match = CUE_FILE_RE.match(line)
+        if match:
+            name = (match.group(1) or match.group(2) or "").strip()
+            if name:
+                names.append(name)
+    return names
+
+
+def gdi_references(gdi_path):
+    """The track files a ``.gdi`` lists, or ``None`` when unreadable.
+
+    The first line is the track count; each following line is
+    ``number lba type sector-size file offset``, with the file name quoted
+    when it holds spaces.
+    """
+    lines = _read_lines(gdi_path)
+    if lines is None:
+        return None
+    names = []
+    for line in lines[1:]:
+        fields = [quoted or bare for quoted, bare in GDI_FIELD_RE.findall(line)]
+        if len(fields) >= 6:
+            names.append(fields[4])
+    return names
+
+
+def m3u_entries(m3u_path):
+    """The discs an ``.m3u`` lists, or ``None`` when unreadable."""
+    lines = _read_lines(m3u_path)
+    if lines is None:
+        return None
+    return [line.strip() for line in lines if line.strip() and not line.strip().startswith("#")]
+
+
+_READERS = {
+    ".cue": cue_references,
+    ".gdi": gdi_references,
+    ".m3u": m3u_entries,
+}
+
+#: Extensions of the files that list other files of the same game.
+SHEET_EXTENSIONS = tuple(_READERS)
+
+
+def is_sheet(path):
+    return path.suffix.lower() in _READERS
+
+
+def sheet_references(sheet_path):
+    """The names ``sheet_path`` lists, as written in it, or ``None``.
+
+    ``None`` when the sheet cannot be read or is not a sheet at all. The names
+    are relative to the sheet's folder.
+    """
+    reader = _READERS.get(sheet_path.suffix.lower())
+    if reader is None:
+        return None
+    return reader(sheet_path)
+
+
+def same_file_key(path):
+    """One spelling for a path, so a sheet's entry matches the file it names.
+
+    Normalised, not resolved: resolve() stats every segment, and a sheet and
+    its tracks are usually reached by the same walk (issue 901).
+    """
+    return os.path.normcase(os.path.normpath(os.fspath(path)))

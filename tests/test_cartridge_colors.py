@@ -196,7 +196,7 @@ class WhatTheStoreRefusesToKeepTests(unittest.TestCase):
         with TemporaryDirectory() as tmp_dir:
             store = self._store(tmp_dir)
             store.config_file.write_text(
-                "console_defaults:\n  DREAMCAST: red\n  SFC: red\n", encoding="utf-8"
+                "console_defaults:\n  JAGUAR: red\n  SFC: red\n", encoding="utf-8"
             )
             self.assertEqual(
                 store.load()["console_defaults"], {"SFC": "red"}
@@ -213,7 +213,7 @@ class WhatTheStoreRefusesToKeepTests(unittest.TestCase):
     def test_a_colour_for_a_console_that_does_not_exist_is_not_stored(self):
         with TemporaryDirectory() as tmp_dir:
             store = self._store(tmp_dir)
-            store.set_console_color("DREAMCAST", "red")
+            store.set_console_color("JAGUAR", "red")
             self.assertEqual(store.load()["console_defaults"], {})
 
     def test_setting_a_console_back_to_the_default_forgets_it(self):

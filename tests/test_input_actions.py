@@ -440,6 +440,8 @@ class EveryButtonACoreReadsHasItsActionTests(unittest.TestCase):
         "PS": {"a", "b", "x", "y", "l1", "r1", "l2", "r2"},
         "SATURN": {"a", "b", "x", "y", "l1", "r1", "l2", "r2"},
         "GC": {"a", "b", "x", "y", "l1", "r1", "l2", "r2"},
+        # Issue 1141: Flycast's pad has no shoulder buttons, triggers on L2/R2.
+        "DC": {"a", "b", "x", "y", "l2", "r2"},
         "VB": {"a", "b", "l1", "r1", "l2", "l3", "r2", "r3"},
         "VECTREX": {"a", "b", "x", "y"},
         "FDS": {"a", "b", "l1"},
@@ -612,7 +614,7 @@ class KeyboardAnalogStickTests(unittest.TestCase):
     """
 
     def test_the_rows_appear_only_where_a_stick_exists(self):
-        for console in ("N64", "PS", "PSP", "GC", "SATURN"):
+        for console in ("N64", "PS", "PSP", "GC", "SATURN", "DC"):
             actions = get_actions_for_console(console)
             for action in ("l_up", "l_down", "l_left", "l_right"):
                 self.assertIn(action, actions, console)

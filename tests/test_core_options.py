@@ -230,6 +230,35 @@ GAMBATTE = "gambatte_libretro.so"
 COLORS = "gambatte_gb_colorization"
 
 
+FLYCAST = "flycast_libretro.so"
+THREADED = "reicast_threaded_rendering"
+
+
+class DreamcastThreadedRenderingTests(unittest.TestCase):
+    """Issue 1141: Flycast's threaded rendering, a per-console choice."""
+
+    def test_the_dreamcast_offers_on_and_off_with_on_by_default(self):
+        [option] = core_options.options_for_core(FLYCAST, "DC")
+        self.assertEqual(option.key, THREADED)
+        self.assertEqual(option.values, ["enabled", "disabled"])
+        self.assertEqual(option.default, "enabled")
+
+    def test_turning_it_off_is_written_and_leaving_it_on_is_not(self):
+        self.assertEqual(core_options.sanitize(FLYCAST, {THREADED: "disabled"}, "DC"), {THREADED: "disabled"})
+        self.assertEqual(core_options.sanitize(FLYCAST, {THREADED: "enabled"}, "DC"), {})
+
+    def test_the_option_prefix_finds_flycasts_options_file(self):
+        self.assertEqual(core_options.option_prefix(FLYCAST), THREADED)
+
+    def test_the_value_labels_are_translated(self):
+        [option] = core_options.options_for_core(FLYCAST, "DC")
+        said = [core_options.value_label(v, option, lambda key: f"t:{key}") for v in option.values]
+        self.assertEqual(said, [
+            "t:core_options.threaded_rendering.on",
+            "t:core_options.threaded_rendering.off",
+        ])
+
+
 class GameBoyColorsTests(unittest.TestCase):
     """Issue #1134: Gambatte's colorization, for original Game Boy games only."""
 

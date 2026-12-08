@@ -155,6 +155,15 @@ class ImportingIntoAConsoleTests(_Case):
         self.assertTrue(any(e["present"] for e in status["required"]))
 
 
+class TheDreamcastSubfolderTests(_Case):
+    """Issue 1141: Flycast reads <system>/dc/dc_boot.bin."""
+
+    def test_the_bios_lands_in_the_subfolder(self):
+        summary = import_bios_files([self.file("DC_BOOT.BIN", b"dc")], self.config, "DC")
+        self.assertEqual([item["name"] for item in summary["imported"]], ["dc_boot.bin"])
+        self.assertEqual((self.bios_dir("DC") / "dc" / "dc_boot.bin").read_bytes(), b"dc")
+
+
 class TheAsyncWrapperTests(_Case):
     def test_it_hands_the_summary_to_on_done(self):
         done = threading.Event()

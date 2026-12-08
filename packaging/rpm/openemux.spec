@@ -193,6 +193,9 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Mon Dec 07 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.27.1-1
+- Android hotfix: the app no longer closes on start after a Dreamcast or Arcade game is imported
+
 * Mon Dec 07 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.27.0-1
 - Save States and Screenshots pages
 - Five new ready-made themes with light variants, sharp backgrounds at any size and a fade between themes

@@ -23,6 +23,7 @@ MANIFEST
 
 # Coverage reports (make coverage)
 .coverage
+.coverage.*
 htmlcov/
 
 # Virtual Environments

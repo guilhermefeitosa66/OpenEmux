@@ -12,6 +12,7 @@ here is imported by the app, and nothing here ships in a package.
 | `gen_retroarch_input_defaults.py` | Regenerate RetroArch's default input table every launch starts from (issue #759), after a RetroArch bump | see the script's docstring |
 | `gen_cartridge_colors.py` | Generate the per-colour copies of every cartridge frame | see below |
 | `import_cartridge_frames.py` | Put the Android relief cartridge frames into the desktop SVGs | see below |
+| `draw_dreamcast_icon.py` | Draw the Dreamcast console icon, 16 px and 32 px (issue 1141; OpenEmu has none) | in the script |
 | `export_controller_art.py` | Export the Android bundled skins' controller art for the desktop input page (issue 814) | see below |
 | `selection_input_harness.py` | Drive the real grid with synthesized input on a nested X server | see below |
 | `grid_virtualization_probe.py` | Assert the grid still builds only a screenful of cards | see below |
