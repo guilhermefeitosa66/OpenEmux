@@ -70,6 +70,16 @@ class PlayAndQuitTests(base._SessionCase):
         self.assertIn(self.said("toast.launch_busy"), self.toasts)
         self.quit.assert_not_called()
 
+    def test_a_core_downloaded_only_on_purpose_asks_on_the_library_and_stays_open(self):
+        self.core_state = "opt_in"
+        with mock.patch("openemux.ui.game_session.get_opt_in_core_candidates", return_value=["fbneo"]), \
+                mock.patch("openemux.ui.game_session.opt_in_core_name", return_value="FinalBurn Neo"), \
+                self.caught_dialog() as dialogs:
+            self.session.play_and_quit(self.rom()["path"])
+        self.assertEqual(len(dialogs), 1)
+        self.present.assert_called_once()
+        self.quit.assert_not_called()
+
     def test_stop_before_the_game_is_up_quits(self):
         self.core_state = "cancelled"
         self.session.play_and_quit(self.rom()["path"])

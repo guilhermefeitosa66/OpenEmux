@@ -81,7 +81,8 @@ GROUPS = (
     # Every sign-in under one heading, as on the desktop's Accounts page.
     ("big_picture.settings.group.accounts", (("achievements", "big_picture.settings.achievements"),
                                              ("screenscraper", "big_picture.settings.screenscraper"))),
-    ("big_picture.settings.group.artwork", (("artwork", "prefs.group.artwork_providers"),)),
+    ("big_picture.settings.group.artwork", (("artwork", "prefs.group.artwork_providers"),
+                                            ("game_info", "prefs.group.game_info"))),
     ("big_picture.settings.group.consoles", (("consoles", None),)),
     ("big_picture.settings.group.share", (("share", "prefs.share.device_name"),)),
     ("big_picture.settings.group.general", (("roms", "big_picture.settings.roms"),
@@ -411,6 +412,47 @@ class LibrarySection(Section):
         self.provider_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         providers.append(self.provider_box)
         self._build_provider_rows()
+
+    # -- the game info sources (issue 1217) --------------------------------------
+    def _build_game_info(self):
+        t = self.t
+        group = self.group(t("prefs.group.game_info"), t("prefs.game_info.description"))
+        group.append(note(t("big_picture.settings.reorder_hint")))
+        self.game_info_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        group.append(self.game_info_box)
+        self._build_game_info_rows()
+
+    def _build_game_info_rows(self):
+        t = self.t
+        clear_children(self.game_info_box)
+        self.forget("game_info:")
+        for index, entry in enumerate(self.config.get_metadata_sources()):
+            source_id = entry["id"]
+            row = OrderedRow(
+                f"{index + 1}. {t(f'metadata.source.{source_id}')}",
+                t(f"prefs.game_info.{source_id}.subtitle"),
+                kind=ROW_SWITCH, active=bool(entry["enabled"]),
+                on_activate=lambda active, sid=source_id: self._set_game_info_enabled(sid, active),
+                on_move=lambda delta, index=index: self._move_game_info(index, delta),
+            )
+            self.add(f"game_info:{source_id}", row, self.game_info_box)
+
+    def _move_game_info(self, index, delta):
+        sources = self.config.get_metadata_sources()
+        moved = sources[index]["id"]
+        other = index + delta
+        if 0 <= other < len(sources):
+            sources[index], sources[other] = sources[other], sources[index]
+            self.config.set_metadata_sources(sources)
+        self._build_game_info_rows()
+        self.page.focus_later(self.rows[f"game_info:{moved}"])
+
+    def _set_game_info_enabled(self, source_id, enabled):
+        sources = self.config.get_metadata_sources()
+        for entry in sources:
+            if entry["id"] == source_id:
+                entry["enabled"] = bool(enabled)
+        self.config.set_metadata_sources(sources)
 
     # -- the folder and the import mode -----------------------------------------
     def _import_mode(self):
@@ -1429,6 +1471,13 @@ class ArtworkSection(LibrarySection):
         self._build_artwork()
 
 
+class GameInfoSection(LibrarySection):
+    name = "game_info"
+
+    def _build(self):
+        self._build_game_info()
+
+
 class ScreenScraperSection(LibrarySection):
     name = "screenscraper"
 
@@ -1611,7 +1660,7 @@ class SettingsPage(BigPage):
         self.body.append(self.stack)
         self.sections = {}
         for section_class in (BiosSection, ThemeSection, LanguageSection, AchievementsSection,
-                              ScreenScraperSection, ArtworkSection, ShareSection, RomsSection, ControllersSection, UpdatesSection, SystemSection,
+                              ScreenScraperSection, ArtworkSection, GameInfoSection, ShareSection, RomsSection, ControllersSection, UpdatesSection, SystemSection,
                               AboutSection):
             section = section_class(self)
             self.sections[section.name] = section
@@ -1912,7 +1961,7 @@ class SettingsPage(BigPage):
 __all__ = [
     "SettingsPage", "Section", "LibrarySection", "BiosSection", "BiosConsolePage", "VideoSection",
     "CoresSection", "SystemSection", "UnavailableSection", "OrderedRow", "GROUPS", "SECTION_NAMES",
-    "ConsoleSection", "RomsSection", "ArtworkSection", "ScreenScraperSection", "ThemeSection", "LanguageSection",
+    "ConsoleSection", "RomsSection", "ArtworkSection", "GameInfoSection", "ScreenScraperSection", "ThemeSection", "LanguageSection",
     "AchievementsSection", "ShareSection", "ControllersSection", "UpdatesSection", "AboutSection",
     "console_title", "bios_import_summary", "bios_rejection_reason",
 ]

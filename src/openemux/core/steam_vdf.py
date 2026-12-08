@@ -95,14 +95,23 @@ def loads(data):
     return nodes
 
 
+def _cstring(text):
+    """``text`` as a NUL-terminated string; a NUL inside would end it early."""
+    data = text.encode("utf-8", "surrogateescape")
+    if b"\x00" in data:
+        # Written as is, the rest would be read as nodes of their own.
+        raise VdfError("a string holds a NUL")
+    return data + b"\x00"
+
+
 def _write_map(nodes, out):
     for node in nodes:
         out.append(bytes([node.kind]))
-        out.append(node.key.encode("utf-8", "surrogateescape") + b"\x00")
+        out.append(_cstring(node.key))
         if node.kind == MAP:
             _write_map(node.value, out)
         elif node.kind == STRING:
-            out.append(node.value.encode("utf-8", "surrogateescape") + b"\x00")
+            out.append(_cstring(node.value))
         else:
             out.append(struct.pack(_FIXED[node.kind], node.value))
     out.append(bytes([END]))

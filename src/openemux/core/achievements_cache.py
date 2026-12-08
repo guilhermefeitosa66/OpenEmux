@@ -307,8 +307,10 @@ class AchievementsCache:
         with self._lock:
             self._details[str(game_id)] = {**detail, "fetched_at": now}
             # The game's row follows, so the card agrees with the dialog. An
-            # award the answer did not carry stays what the library knew.
-            award = _award(detail) or _award(self._games.get(str(game_id)) or {})
+            # answer that carries the award decides it (empty: none any more,
+            # a reset progress); one without it keeps what the library knew.
+            source = detail if "award" in detail else self._games.get(str(game_id)) or {}
+            award = _award(source)
             self._games[str(game_id)] = {
                 "total": _as_int(detail.get("total")),
                 "awarded": _as_int(detail.get("awarded")),

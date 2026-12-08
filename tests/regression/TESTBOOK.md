@@ -5281,10 +5281,54 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** DS, Master System and Game Gear launches set `system_directory` to that console's
   BIOS folder, as a PlayStation launch does, though none of their files is required. Dolphin's
   launch sets no `system_directory`: it reads `IPL.bin` from `dolphin-emu/Sys/GC/<region>/`, not
-  from the top of the folder, and keeps its `Sys` data there. A Master System launch with a core
+  from the top of the folder, and keeps its `Sys` data there (an imported IPL is copied there
+  instead: RT-1829, RT-1830). A Master System launch with a core
   the file is not for (Genesis Plus GX) sets none either.
 - **Check:** suite files `tests/test_runtime_override_pieces.py` (`TheBiosPieceTests`) and
   `tests/test_bios_catalog.py` (`WhichCoresReadTheBiosFolderTests`).
+
+### RT-1829 — An imported GameCube IPL plays the boot animation
+- **Area:** BIOS
+- **Mode:** MANUAL
+- **Preconditions:** Dolphin installed as the GameCube core; a real GameCube `IPL.bin` dump (NTSC
+  or PAL) and two GameCube games, one of the dump's region (USA or Japan for NTSC, Europe for PAL)
+  and one of another region. No `IPL.bin` under RetroArch's
+  `system/dolphin-emu/Sys/GC/<USA|EUR|JAP>/` (`~/.config/retroarch/system/` unless `retroarch.cfg`
+  sets `system_directory`).
+- **Steps:**
+  1. With no `IPL.bin` imported, start the game of the dump's region; quit it.
+  2. Preferences → BIOS → GameCube: import `IPL.bin`. Start the same game again.
+  3. Quit, then start the game of the other region.
+  4. Delete the imported `IPL.bin` (or replace it with a dump of the other region) and start the
+     first game again.
+- **Expected:** 1: the game starts directly, with no GameCube boot animation, and nothing is written
+  under `dolphin-emu/Sys/GC/`. 2: the GameCube boot animation plays, then the game starts, its saves
+  and settings as before. 3: the game starts directly, as in step 1, with no crash or error. 4: the
+  game starts directly, and the copies from step 2 are gone (with a dump of the other region, the
+  game of that region is now the one that plays the animation).
+- **Check:** after step 2, the app's log has `launch: GameCube IPL (CRC32 …) in …/dolphin-emu/Sys/GC
+  for …` naming the dump's region folders (`JAP, USA` for NTSC, `EUR` for PAL), those folders hold
+  `IPL.bin` and `Sys/GC/.openemux-ipl` lists them, and the launch's
+  `~/.openemux/runtime/coreopts_gc_*.cfg` has `dolphin_skip_gc_bios = "disabled"`; RetroArch's log
+  has `Booting GC IPL: …/Sys/GC/<region>/IPL.bin`. After step 1 the app's log says
+  `no GameCube IPL imported`.
+
+### RT-1830 — The GameCube IPL copies follow the imported dump
+- **Area:** BIOS
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a GameCube game with Dolphin with each known IPL dump imported,
+  with none, with an unknown dump, with an `IPL.bin` already put in a region folder by hand, after
+  replacing and after deleting the dump, twice in a row, and in netplay.
+- **Expected:** Each known dump is copied to the region folders it serves under RetroArch's
+  `system/dolphin-emu/Sys/GC/` (NTSC to `USA` and `JAP`, MPAL to `USA`, PAL to `EUR`), and the
+  launch's core options turn `dolphin_skip_gc_bios` off. With no dump, or an unknown one, nothing is
+  written and no core-options file is added. An `IPL.bin` put there by hand, and Dolphin's other
+  `Sys` files, are never touched. A replaced or deleted dump takes its old copies with it; a second
+  launch writes nothing again. `system_directory` is still not set for Dolphin. No IPL in netplay.
+  A copy that cannot be written leaves the launch as before.
+- **Check:** suite files `tests/test_gc_ipl.py` and `tests/test_runtime_override_pieces.py`
+  (`TheGameCubeIplPieceTests`, `TheRetroArchSystemFolderTests`).
 
 ### RT-1611 — The Master System boot screen plays with an imported `bios.sms`
 - **Area:** BIOS
@@ -6791,11 +6835,17 @@ real ones (issue 1164).
 - **Steps:**
   1. "Settings" → "Accounts" → "Steam account": pick the second account.
   2. Add a game to Steam.
+  3. Pick the first account again, and add a game there too.
+  4. Pick the second account again and press "Update Steam shortcuts".
 - **Expected:** the dropdown names both accounts (last signed-in first); the shortcut lands in the
-  chosen account's `shortcuts.vdf`, and the choice is remembered.
+  chosen account's `shortcuts.vdf`, and the choice is remembered. Each account keeps its own
+  shortcuts: after a switch, the menus and "Add OpenEmux to Steam" say what is in the account now
+  chosen, and the update leaves the other account's shortcuts in place (still OpenEmux's to update
+  or remove once that account is chosen again).
 - **Check:** `tests/test_steam_ui.py` (`test_with_two_accounts_a_dropdown_picks_one`),
-  `tests/test_steam_flow.py` (`test_the_chosen_account_wins`), `tests/test_steam_shortcuts.py`
-  (`AccountTests`).
+  `tests/test_steam_flow.py` (`test_the_chosen_account_wins`,
+  `test_each_account_keeps_its_own_shortcuts`), `tests/test_steam_shortcuts.py` (`AccountTests`,
+  `test_each_account_keeps_its_own_shortcuts`).
 
 ### RT-1630 — `openemux --play` with OpenEmux already open says so and starts nothing
 - **Area:** Add to Steam
@@ -6899,6 +6949,17 @@ real ones (issue 1164).
 - **Expected:** the second update makes no request to SteamGridDB and rewrites no image.
 - **Check:** `tests/test_steam_flow.py` (`test_a_second_update_with_nothing_changed_asks_nothing`),
   `tests/test_steamgriddb.py` (`test_with_everything_kept_nothing_is_asked`).
+
+### RT-1929 — Games that share a title get a Steam shortcut each
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** two games with the same title on different consoles, and two with the same
+  title on one console (region variants).
+- **Steps:**
+  1. Select all four and "Add to Steam".
+- **Expected:** four shortcuts, each with artwork of its own. The ones on different consoles are
+  named "<title> (<console>)"; the ones on the same console also carry their file name.
+- **Check:** `tests/test_steam_flow.py` (`test_games_that_share_a_title_get_shortcuts_of_their_own`).
 
 ## Windows platform
 
@@ -22621,6 +22682,25 @@ import replaced. Save states are not part of it. The runner has no Android devic
   was on screen, and the last theme picked stays.
 - **Check:** human only (`tests/test_theme_crossfade.py` holds the logic).
 - **Restore:** animations back on; pick the theme that was in use.
+### RT-2240 — Leaving the built-in Light or Dark theme fades the whole window at once
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** built-in "Dark" in use, the desktop's animations on, a console with games
+  selected.
+- **Steps:**
+  1. Click the header's light/dark button, watching the library area between the cards and the
+     header bar.
+  2. Click it again.
+  3. "Settings" ▸ "System" ▸ "Interface": click "Rosé Pine Dawn", watching the library behind the
+     dialog; then click "Dark" again.
+- **Expected:** 1–3: the whole window (sidebar, cards, the gaps between them and the header bar)
+  goes from the old colors to the new ones together in about a quarter of a second. No part takes
+  the new background on the first frame, and the old theme's text never sits on the new background
+  (issue 1234).
+- **Check:** human only (`tests/test_theme_crossfade.py`
+  `test_the_still_is_opaque_under_the_built_in_themes` checks that the captured still has no
+  see-through pixels under Light, Dark and System).
+- **Restore:** pick the theme that was in use.
 ### RT-1278 — Big Picture's console list follows the theme
 - **Area:** Custom themes, Big Picture
 - **Mode:** MANUAL
@@ -22709,6 +22789,170 @@ import replaced. Save states are not part of it. The runner has no Android devic
   the Play pill and the bar follow. 4: the dialog is left out, as before.
 - **Check:** suite files `tests/test_theme_preview.py` and `tests/test_theme_editor.py`
   (`test_the_preview_follows_the_librarys_view`).
+
+### RT-2260 — "Wallpaper" puts your own picture behind built-in Light
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** "Light" picked; a PNG, JPEG or WebP picture of your own on disk.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": look at the "Wallpaper" row above "Background picture".
+  2. Click "Choose…" and pick the picture.
+  3. Close Settings.
+- **Expected:** 1: the row's subtitle is "For Light"; no thumbnail, no reset button and no
+  "Transparency" row. 2: the picture appears behind the library at once (with a fade), the
+  thumbnail shows it, a reset button appears beside "Choose…" and a "Transparency" row under it.
+  The colors stay Light's own. 3: the library keeps the picture.
+- **Check:** human only (`tests/test_wallpaper_rows.py`, `BuiltInTests`, holds the logic).
+- **Restore:** "Wallpaper" ▸ reset ("Use the theme's picture").
+
+### RT-2261 — A ready-made theme's picture is swapped, and the theme is not changed
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** "Dracula" picked; a picture of your own on disk.
+- **Steps:**
+  1. Look at the "Wallpaper" row's thumbnail.
+  2. "Choose…" your picture; then click "Nord"; then "Dracula" again.
+  3. Click the reset button ("Use the theme's picture").
+- **Expected:** 1: it shows Dracula's own moon picture. 2: Dracula shows your picture; Nord shows
+  its own; back on Dracula, your picture again, with the transparency you left it at. 3: Dracula's
+  moon scene comes back, drawn live as before; the "Transparency" row goes away.
+- **Check:** human only (`tests/test_wallpaper_rows.py`, `ReadyMadeTests`;
+  `tests/test_wallpaper_theming.py`).
+
+### RT-2262 — System mode keeps a wallpaper per slot and shows the right one on a flip
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** "System" picked, "Light theme" "Nord Light", "Dark theme" "Dracula"; two
+  different pictures on disk.
+- **Steps:**
+  1. With the desktop in light mode, choose the first picture in "Wallpaper".
+  2. Switch the desktop to dark mode; choose the second picture.
+  3. Switch the desktop back to light, then to dark again.
+- **Expected:** 1: the subtitle reads "For Nord Light (light mode)"; the first picture shows. 2:
+  the subtitle reads "For Dracula (dark mode)"; the second picture shows. 3: each mode shows its
+  own picture, with its own transparency.
+- **Check:** human only (`tests/test_wallpaper_theming.py`, `test_system_lays_each_slots_own_wallpaper`).
+- **Restore:** reset both wallpapers.
+
+### RT-2263 — "Transparency" fades your picture as you drag and is kept per theme
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a wallpaper set on "Dark".
+- **Steps:**
+  1. Drag "Transparency" to 0%, then to 80%, letting go each time.
+  2. Click "Light", then "Dark" again.
+  3. Quit OpenEmux and start it again.
+- **Expected:** 1: a quarter of a second after the slider stops, the picture shows fully at 0%
+  and is barely there at 80%, with no flash in between. 2–3: "Dark" still shows it at 80%, and the
+  slider says 80%.
+- **Check:** human only (`tests/test_wallpaper_rows.py`,
+  `test_transparency_is_kept_per_theme_and_painted_live`, `test_a_drag_renders_once_it_rests`;
+  `tests/test_wallpapers.py`, `ConfigTests`).
+- **Restore:** reset the wallpaper.
+
+### RT-2264 — A new wallpaper starts readable, and going below that warns
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the suite.
+- **Expected:** a new wallpaper's transparency starts at the lowest 5% step where the theme's main
+  text reaches 4.5:1 over the picture's average color (a white picture on a dark theme starts high,
+  a dark one at 0%); below that step the "Transparency" row shows a warning icon and "Text may be
+  hard to read over this picture", at or above it the plain subtitle; the slider is never blocked.
+- **Check:** suite files `tests/test_wallpapers.py` (`DimTests`) and `tests/test_wallpaper_rows.py`
+  (`test_transparency_is_kept_per_theme_and_painted_live`,
+  `test_the_readable_dim_is_measured_off_the_main_thread_once`).
+
+### RT-2265 — "Picture strength" and the "Background picture" switch still apply over a wallpaper
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a wallpaper set on "Dark" at 30% "Transparency".
+- **Steps:**
+  1. Set "Picture strength" to 50%.
+  2. Turn "Background picture" off.
+  3. With it off, "Choose…" another picture in "Wallpaper".
+- **Expected:** 1: the picture fades further (it shows at about a third). 2: no picture at all.
+  3: the switch turns itself back on and the new picture shows.
+- **Check:** human only (`tests/test_wallpaper_rows.py`,
+  `test_choosing_paints_it_at_its_readable_dim_and_turns_pictures_on`).
+- **Restore:** "Picture strength" 100%; reset the wallpaper.
+
+### RT-2266 — A file that is not a usable picture is refused
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the suite.
+- **Expected:** a text file renamed to `.png`, a corrupt picture, or one over 40 MB or 8192 px on a
+  side gets the toast "This picture can't be used as a wallpaper"; nothing is written and what was
+  on screen stays.
+- **Check:** suite files `tests/test_wallpapers.py`
+  (`test_a_file_that_is_not_a_picture_is_refused_and_nothing_written`) and
+  `tests/test_wallpaper_rows.py` (`test_a_refused_picture_gets_a_toast_and_changes_nothing`).
+
+### RT-2267 — Moving or deleting the original picture changes nothing
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a throwaway copy of a picture, chosen as the "Light" wallpaper.
+- **Steps:**
+  1. Delete the throwaway copy in the file manager.
+  2. Quit OpenEmux and start it again.
+- **Expected:** the wallpaper still shows; it lives in OpenEmux's own `wallpapers` folder
+  (`~/.openemux/wallpapers/light.png`).
+- **Check:** human only (`tests/test_wallpapers.py`, `test_store_picture_copies_and_measures`).
+- **Restore:** reset the wallpaper.
+
+### RT-2268 — Reset removes the picture and its file, and a new one starts fresh
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the suite.
+- **Expected:** reset on a built-in or ready-made theme deletes its file in `wallpapers` and its
+  transparency, paints the theme's own picture again (none on Light and Dark) and hides
+  "Transparency"; a picture chosen after that starts at its own readable transparency.
+- **Check:** suite files `tests/test_wallpaper_rows.py` (`test_reset_brings_back_the_built_in`)
+  and `tests/test_wallpapers.py` (`test_clearing_forgets_the_entry_and_the_file`).
+
+### RT-2269 — On a theme of your own, the picture goes into the theme
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a theme of your own with no picture, picked.
+- **Steps:**
+  1. "Wallpaper" ▸ "Choose…" a picture; drag "Transparency" to 25%.
+  2. Click the theme's edit (pencil) button and open "Backgrounds".
+  3. Cancel the editor; click the reset button (its tooltip says "Remove picture").
+- **Expected:** 2: the editor's library picture is the one you chose, its dim 25%. 3: the theme
+  has no picture again, in Settings and in the editor.
+- **Check:** human only (`tests/test_wallpaper_rows.py`, `OwnThemeTests`).
+
+### RT-2270 — Duplicate makes a ready-made theme's wallpaper the copy's own picture
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a wallpaper set on "Dracula" at 25% "Transparency".
+- **Steps:**
+  1. "⋮" ▸ "Duplicate".
+  2. Edit the copy and open "Backgrounds"; cancel.
+  3. Pick "Dracula" again; "⋮" ▸ "Export…" and open the file's `theme.yaml`.
+- **Expected:** 1: "Dracula (copy)" is picked and shows your picture. 2: its library picture is
+  yours, dim 25%, fit "Cover". 3: Dracula's export has no wallpaper: the shipped picture only.
+- **Check:** human only (`tests/test_theme_picker.py`,
+  `test_duplicating_a_ready_made_theme_carries_its_wallpaper`).
+- **Restore:** delete "Dracula (copy)"; reset Dracula's wallpaper.
+
+### RT-2271 — Big Picture shows the wallpaper and keeps its own look on Light and Dark
+- **Area:** Custom themes (wallpaper, issue 1235)
+- **Mode:** MANUAL
+- **Preconditions:** a wallpaper set on "Light".
+- **Steps:**
+  1. Open Big Picture; leave it.
+  2. Pick "Dracula" with a wallpaper; open Big Picture again.
+- **Expected:** 1: Big Picture shows the picture behind its content and otherwise looks as it
+  always does on Light (its own dark palette). 2: Dracula's palette with your picture.
+- **Check:** human only (`tests/test_theme_layout_ui.py`,
+  `test_a_built_in_with_a_wallpaper_gives_only_the_picture`).
+- **Restore:** reset both wallpapers.
 
 ## Android — Themes
 
@@ -23113,8 +23357,9 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   2. Open the game's "Game details…" ▸ "Game Info".
 - **Expected:** 1: the banner shows "Looking up game info" with a count and "Cancel"; at the end a
   toast says how many games got info. 2: publisher, release date, genre, players, region... are
-  filled; "Developer" is still "Mine"; the lookup row says "Found by checksum." (or "Found by
-  name: check it is the right game.").
+  filled; "Developer" is still "Mine"; the lookup row says "ScreenScraper: found." (or
+  "ScreenScraper: found by name, check it is the right game."), followed by the offline
+  database's line (RT-2160).
 - **Check:** human only (network); `tests/test_metadata_lookup.py`, `tests/test_screenscraper_metadata.py`.
 
 ### RT-1285 — "Look Up Again" asks before replacing a value in the form, then replaces
@@ -23130,17 +23375,18 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   title is never set by a lookup (RT-1406).
 - **Check:** human only; `tests/test_game_details.py` (`test_a_lookup_asks_before_replacing_what_was_typed`).
 
-### RT-1286 — No ScreenScraper, no request
+### RT-1286 — No source on, no lookup
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
-- **Preconditions:** ScreenScraper turned off in Settings → Library → Artwork.
+- **Preconditions:** Both sources turned off in Settings → Library → "Game info".
 - **Steps:**
   1. View mode menu ▸ "Look Up Game Info"; open a game's "Game details…" ▸ "Game Info".
   2. Add a new ROM and rescan.
-- **Expected:** 1: a toast and the "Game Info" tab's "Title" group say "ScreenScraper is off in
-  Settings → Library → Artwork."; the toast has a "Settings" button, and the "Look Up" button stays
-  clickable (RT-1468 says where both lead). On a build from source with no account the text is
-  "ScreenScraper needs an account: add yours in Settings → Accounts." 2: nothing is looked up.
+- **Expected:** 1: a toast and the "Game Info" tab's "Title" group say "Every game info source is
+  off in Settings → Library → Game info."; the toast has a "Settings" button, and the "Look Up"
+  button stays clickable (RT-1468 says where both lead). With only ScreenScraper on, on a build
+  from source with no account, the text is "ScreenScraper needs an account: add yours in
+  Settings → Accounts." 2: nothing is looked up.
 - **Check:** `tests/test_metadata_ui.py` (`test_unavailable_lookups_say_why`, `test_lookup_status_lines`).
 
 ### RT-1287 — Games added after the update are looked up on their own
@@ -23261,15 +23507,95 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Steps:**
   1. "Edit" ▸ "Look Up".
   2. When it ends, read the list; click "Apply" and confirm.
-  3. Turn ScreenScraper off in Settings → Library → Artwork; open "Edit" again.
+  3. Turn both sources off in Settings → Library → "Game info"; open "Edit" again.
 - **Expected:** 1: the button turns into "Stop", the row counts "Looking up… 1 of 2" and the task
   banner shows the lookup. 2: "Found 2 of 2 games."; the list offers only the empty fields of each
   game, "Developer" of the first stays "Mine"; after Apply they are in the Table. 3: the row says
-  "ScreenScraper is off in Settings → Library → Artwork."; "Look Up" stays clickable and opens
-  Settings at "Library" → "Artwork" instead of looking anything up.
+  "Every game info source is off in Settings → Library → Game info."; "Look Up" stays clickable and
+  opens Settings at "Library" → "Game info" instead of looking anything up.
 - **Check:** human only; `tests/test_bulk_metadata_ui.py` (`LookupTests`) and
   `tests/test_metadata_lookup.py` (`FetchManyTests`) cover it without the network.
-- **Restore:** Undo from the toast; turn ScreenScraper back on.
+- **Restore:** Undo from the toast; turn both sources back on.
+
+### RT-2160 — Look Up works offline, from the offline database
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with its seeded library; ScreenScraper turned off in Settings →
+  Library → "Game info" ("Offline database (libretro)" left on); a cartridge ROM whose CRC32 is in
+  `src/openemux/data/game_facts.tsv` (in the devbox: a copy of a homebrew or test ROM; the seeded
+  placeholders are not in it), its "Developer" empty.
+- **Steps:**
+  1. Open the game's "Game details…" ▸ "Game Info" and click "Look Up".
+  2. Capture the window (`make devbox-shot OUT=$SCRATCH/RT-2160.png WIN=1`); click "Cancel".
+- **Expected:** "Developer", "Publisher", "Genre" (and "Series", "Players", "Release date" when the
+  database has them) fill in at once; the line under "Title" says "Offline database (libretro):
+  found." and nothing about ScreenScraper; no request leaves the machine. A game not in the file
+  says "Offline database (libretro): not found." and nothing changes.
+- **Check:** the screenshot shows the filled rows and that line; `tests/test_metadata_sources.py`,
+  `tests/test_game_details.py` (`test_offline_only_lookup_fills_the_form`).
+- **Restore:** "Cancel" leaves the game unchanged; turn ScreenScraper back on.
+
+### RT-2161 — Settings → Library → Game info orders the sources
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** A fresh devbox (`make devbox-app`), or a config from 1.27 with ScreenScraper on
+  for artwork.
+- **Steps:**
+  1. Open Settings ▸ "Library" and scroll to "Game info"; capture it.
+  2. Move "Offline database (libretro)" above "ScreenScraper" with its "Move" menu; reopen Settings.
+- **Expected:** 1: the group lists "ScreenScraper" then "Offline database (libretro)", each with a
+  switch, both on; the description says the topmost source fills a field first. A config from
+  1.27 that had ScreenScraper off for artwork shows it off here too. 2: the new order is kept.
+- **Check:** the screenshot; `tests/test_preferences.py` (`GameInfoSourcesTests`),
+  `tests/test_config_accessors.py` (`MetadataSourcesTests`).
+- **Restore:** Move "ScreenScraper" back to the top.
+
+### RT-2162 — The first source with a value fills each field
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Both sources on; a game ScreenScraper knows without a genre, which the
+  offline database has.
+- **Steps:**
+  1. "Look Up Game Info" on its page; open its details ▸ "Game Info".
+- **Expected:** The fields ScreenScraper knows are ScreenScraper's; "Genre" comes from the offline
+  database; the line under "Title" names both sources. With the offline database first, the
+  fields it has are its own and ScreenScraper fills only the rest.
+- **Check:** `tests/test_metadata_lookup.py` (`SourceOrderTests`).
+
+### RT-2163 — ScreenScraper's id is kept and used again
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game ScreenScraper found by checksum.
+- **Steps:**
+  1. Open `~/.openemux/game_metadata.json`; read the game's entry.
+  2. Rename the file in the app; click "Look Up Again" in its details.
+- **Expected:** 1: the entry has `"_ids": {"screenscraper": "<id>"}` and `_lookup` per source. A
+  game found by name alone has no `_ids`. 2: the id follows the rename, and the new lookup asks
+  ScreenScraper with `gameid=<id>` and no checksum (one request, in the log).
+- **Check:** `tests/test_metadata_lookup.py` (`StoredIdTests`), `tests/test_screenscraper_metadata.py`
+  (`GameIdTests`), `tests/test_game_metadata.py` (`SourceRecordTests`).
+
+### RT-2164 — A field a source filled is updated without asking; a typed one is asked about
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game whose "Genre" a lookup filled and whose "Developer" the user typed.
+- **Steps:**
+  1. In its details ▸ "Game Info", click "Look Up Again" while a source has other values for both.
+- **Expected:** "Replace what you typed?" counts only "Developer"; "Keep mine" still updates
+  "Genre". After the user edits "Genre" and saves, it is theirs and the next lookup asks about it.
+- **Check:** `tests/test_game_details.py` (`test_a_source_value_is_updated_without_asking`),
+  `tests/test_game_metadata.py` (`SourceRecordTests`).
+
+### RT-2165 — A lookup with ScreenScraper out of quota goes on offline
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Both sources on; ScreenScraper answering HTTP 430.
+- **Steps:**
+  1. "Look Up Game Info" on a page of games the offline database knows.
+- **Expected:** Every game is still looked up in the offline database; the end toast says "Game
+  info filled in for N of M games, K from the offline database only", and the quota toast follows.
+  With ScreenScraper the only source on, the run stops at the quota as before.
+- **Check:** `tests/test_metadata_lookup.py` (`RunTests`), `tests/test_metadata_ui.py`.
 
 ## Android — Game metadata and the Table view
 
@@ -25829,19 +26155,19 @@ fixes it.
 ### RT-1468 — A lookup that cannot run opens Settings where it is fixed
 - **Area:** Game metadata
 - **Mode:** AUTO-SUITE
-- **Preconditions:** ScreenScraper turned off in Settings → Library → Artwork.
+- **Preconditions:** Both sources turned off in Settings → Library → "Game info".
 - **Steps:**
   1. Open a game's "Game details…" ▸ "Game Info"; read the lookup row, click "Look Up Again".
-  2. Close Settings; turn ScreenScraper on in Settings → Library → Artwork with no account on a
-     build from source without developer credentials; repeat step 1.
+  2. Close Settings; turn only ScreenScraper on in Settings → Library → "Game info", with no
+     account, on a build from source without developer credentials; repeat step 1.
   3. Select two games, "Edit" ▸ "Look Up"; and View mode menu ▸ "Look Up Game Info", then the
      toast's "Settings" button.
-- **Expected:** 1: the row says "ScreenScraper is off in Settings → Library → Artwork."; the button is
-  clickable and opens Settings on "Library" with the focus on "Sync Covers" in "Artwork"; nothing
-  is looked up. Closing Settings with ScreenScraper turned on updates the row. 2: the row says
+- **Expected:** 1: the row says "Every game info source is off in Settings → Library → Game info.";
+  the button is clickable and opens Settings on "Library" with the focus on the first row of
+  "Game info"; nothing is looked up. Closing Settings with a source turned on updates the row. 2: the row says
   "ScreenScraper needs an account: add yours in Settings → Accounts."; the click opens "Accounts"
   with the focus in "ScreenScraper username". 3: the bulk editor's "Look Up" and the toast's
-  "Settings" lead to the same places. In Big Picture the same calls open the "Artwork" or
+  "Settings" lead to the same places. In Big Picture the same calls open the "Game info" or
   "ScreenScraper" entry of its Settings.
 - **Check:** suite files `tests/test_game_details.py` (`test_an_unavailable_lookup_opens_settings`),
   `tests/test_bulk_metadata_ui.py` (`test_an_unavailable_lookup_opens_settings`),
@@ -27040,7 +27366,7 @@ downloads ROMs or patches.
   2. Pick "Beaten".
   3. Right-click it again, open "Status" and pick "No status".
 - **Expected:** 1: the submenu lists "No status" (checked), "Want to play", "Playing", "Beaten",
-  "Completed", "Mastered", "Dropped". 2: the card shows a green tick badge at the bottom left; its
+  "Completed", "Mastered", "Dropped". 2: the card shows a green flag badge at the bottom left; its
   tooltip says "Beaten". 3: the badge goes.
 - **Check:** screenshot after step 2 shows the badge on the card; after step 3 it is gone.
 - **Restore:** step 3 puts the game back as it was.

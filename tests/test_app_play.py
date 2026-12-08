@@ -89,19 +89,28 @@ class ThePlayOptionTests(unittest.TestCase):
         window.game.play_and_quit.assert_called_once_with("/roms/SFC/Game.sfc")
         window.present.assert_not_called()
         self.assertIsNone(self.app.play_path)
+        self.assertTrue(self.app._play_hidden)
         handler = window.connect.call_args[0][1]
         with mock.patch.object(self.app, "_settle_renderer_probe") as settle:
             handler(window)
         window.disconnect_by_func.assert_called_once_with(self.app._settle_probe_on_map)
         settle.assert_called_once_with(window)
+        self.assertFalse(self.app._play_hidden)
 
-    def test_a_play_that_never_showed_a_window_drops_the_renderer_probe(self):
+    def _shutdown(self):
         self.app.main_window = mock.Mock(runtime_manager=None, agents=None)
-        self.app.main_window.get_realized.return_value = False
         with mock.patch.object(Adw.Application, "do_shutdown"), \
                 mock.patch.object(app_module, "clear_renderer_probe") as clear:
             self.app.do_shutdown()
-        clear.assert_called_once_with(None)
+        return clear
+
+    def test_a_play_that_never_showed_a_window_drops_the_renderer_probe(self):
+        self.app._play_hidden = True
+        self._shutdown().assert_called_once_with(None)
+
+    def test_a_normal_session_keeps_the_renderer_probe(self):
+        # Its window is unrealized by now too: only the flag tells them apart.
+        self._shutdown().assert_not_called()
 
 
 if __name__ == "__main__":

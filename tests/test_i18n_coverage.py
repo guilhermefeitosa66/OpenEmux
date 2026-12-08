@@ -26,6 +26,9 @@ SOURCE_ROOTS = ("src/openemux", "tools", "scripts", "tests")
 #: -- the console list, the action list, the theme names -- so a key under one
 #: of these prefixes is reachable even though no literal spells it out.
 DYNAMIC_PREFIXES = (
+    # Each game info source's subtitle in Settings (issue 1217), built from
+    # its id.
+    "prefs.game_info.",
     # Why an old setup's game was not imported (issue 1173), built from the
     # matching's reason.
     "setup_import.reason.",

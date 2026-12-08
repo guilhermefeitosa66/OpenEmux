@@ -69,6 +69,7 @@ from openemux.ui.console_folders import ConsoleFoldersGroup
 from openemux.ui.reorderable_rows import RowReorderer, install_autoscroll
 from openemux.ui import theming
 from openemux.ui.theme_picker import ThemePicker
+from openemux.ui.wallpaper_rows import WallpaperRows
 from openemux.ui.console_icons import console_icon
 from openemux.ui.controller_drawing import ControllerDrawing
 from openemux.ui.portable_import_dialog import PortableImportGroup
@@ -120,6 +121,7 @@ PAGES = (
 #: the widget on it that takes the focus (which scrolls it into view).
 PLACES = {
     "artwork": ("library", "_sync_covers_row"),
+    "game_info": ("library", "_game_info_focus_row"),
     "screenscraper": ("accounts", "_ss_user_row"),
     "achievements": ("accounts", "_achievements_focus_row"),
     "hardcore": ("accounts", "_cheevos_hardcore_row"),
@@ -187,6 +189,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         # Filled once the shells exist; the page signals can fire before.
         self._pages = {}
         self._built = set()
+        # Built with the System page (issue 1235).
+        self.wallpaper_rows = None
         self._background_source = 0
 
         self._key_controller = Gtk.EventControllerKey()
@@ -316,6 +320,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
     # ----- shared helpers -------------------------------------------------
     def _on_closed(self):
+        if self.wallpaper_rows is not None:
+            self.wallpaper_rows.close()
         self._stop_background_build()
         self._stop_gamepad_reader()
         self._stop_held_reader()
@@ -402,6 +408,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
 
         page.add(self._build_console_order_group())
         page.add(self._build_artwork_providers_group())
+        page.add(self._build_game_info_group())
 
         maint_group = Adw.PreferencesGroup(title=self.t("prefs.group.maintenance"))
         scan_row = Adw.ActionRow(
@@ -422,6 +429,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._library_autoscroll = install_autoscroll(page)
         self._console_reorderer.autoscroll = self._library_autoscroll
         self._provider_reorderer.autoscroll = self._library_autoscroll
+        self._game_info_reorderer.autoscroll = self._library_autoscroll
         return page
 
     def _build_library_layout_rows(self, group):
@@ -647,6 +655,68 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._mutate_providers(_mutate)
         if hasattr(self, "_ss_user_row"):
             self._update_screenscraper_rows_visibility()
+
+    # ----- Game info sources (issue 1217) ---------------------------------
+    def _build_game_info_group(self):
+        """Where "Look Up" gets game info from: the sources in order, each
+        with a switch, like the artwork providers above. The first source
+        with a value fills each empty field."""
+        self._game_info_group = Adw.PreferencesGroup(
+            title=self.t("prefs.group.game_info"),
+            description=self.t("prefs.game_info.description"),
+        )
+        self._game_info_reorderer = RowReorderer(
+            self.t,
+            "game-info",
+            lambda: [entry["id"] for entry in self.config.get_metadata_sources()],
+            self._apply_game_info_order,
+        )
+        self._game_info_rows = []
+        self._rebuild_game_info_rows()
+        return self._game_info_group
+
+    def _rebuild_game_info_rows(self):
+        for row in self._game_info_rows:
+            self._game_info_group.remove(row)
+        self._game_info_rows = []
+        self._game_info_reorderer.reset()
+        sources = self.config.get_metadata_sources()
+        for index, entry in enumerate(sources):
+            row = self._make_game_info_row(entry, index, len(sources))
+            self._game_info_group.add(row)
+            self._game_info_rows.append(row)
+        #: Where "Look Up" sends the user when every source is off.
+        self._game_info_focus_row = self._game_info_rows[0]
+
+    def _make_game_info_row(self, entry, index, count):
+        source_id = entry["id"]
+        row = Adw.ActionRow(
+            title=self.t(f"metadata.source.{source_id}"),
+            subtitle=self.t(f"prefs.game_info.{source_id}.subtitle"),
+        )
+        switch = Gtk.Switch(active=bool(entry["enabled"]))
+        switch.set_valign(Gtk.Align.CENTER)
+        switch.update_property([Gtk.AccessibleProperty.LABEL], [self.t(f"metadata.source.{source_id}")])
+        switch.connect(
+            "notify::active",
+            lambda sw, _p, sid=source_id: self._set_game_info_enabled(sid, sw.get_active()),
+        )
+        row.add_suffix(switch)
+        self._game_info_reorderer.install(row, source_id, index, count)
+        return row
+
+    def _apply_game_info_order(self, order, _moved):
+        """Store the sources in ``order``, each keeping its switch."""
+        by_id = {entry["id"]: entry for entry in self.config.get_metadata_sources()}
+        self.config.set_metadata_sources([by_id[sid] for sid in order if sid in by_id])
+        self._rebuild_game_info_rows()
+
+    def _set_game_info_enabled(self, source_id, enabled):
+        sources = self.config.get_metadata_sources()
+        for entry in sources:
+            if entry["id"] == source_id:
+                entry["enabled"] = bool(enabled)
+        self.config.set_metadata_sources(sources)
 
     def _build_share_group(self):
         """The name Share nearby announces this device by (issue #589)."""
@@ -2669,6 +2739,12 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         interface_group.add(self.theme_picker.new_row)
         interface_group.add(self.theme_picker.import_row)
 
+        # The person's own picture behind the theme on screen (issue 1235),
+        # first: its own transparency reads before the global fade below.
+        self.wallpaper_rows = WallpaperRows(self)
+        interface_group.add(self.wallpaper_rows.row)
+        interface_group.add(self.wallpaper_rows.transparency_row)
+
         # Over every theme, ready-made and the person's own: no picture, or a
         # fainter one than the theme sets (never a stronger one, so the
         # theme's text stays as readable as its contrast check says).
@@ -3020,21 +3096,18 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             self._steam_account_row.set_selected(targets.index(current) if current in targets else 0)
             self._steam_account_row.connect(
                 "notify::selected",
-                lambda row, *_a: flow.set_account(targets[row.get_selected()].account.id),
+                lambda row, *_a: self._on_steam_account_chosen(targets[row.get_selected()]),
             )
             add(self._steam_account_row)
 
-        added = flow.app_added()
-        self._steam_app_row = Adw.ActionRow(
-            title=self.t("settings.steam.app.remove" if added else "settings.steam.app.add"),
-            subtitle=self.t("settings.steam.app.subtitle"),
+        self._steam_app_row = Adw.ActionRow(subtitle=self.t("settings.steam.app.subtitle"))
+        self._steam_app_button = Gtk.Button()
+        self._steam_app_button.set_valign(Gtk.Align.CENTER)
+        self._steam_app_button.connect(
+            "clicked", lambda _b: flow.remove_app() if flow.app_added() else flow.add_app()
         )
-        app_button = Gtk.Button(
-            label=self.t("settings.steam.app.remove_button" if added else "settings.steam.app.add_button")
-        )
-        app_button.set_valign(Gtk.Align.CENTER)
-        app_button.connect("clicked", lambda _b: flow.remove_app() if added else flow.add_app())
-        self._steam_app_row.add_suffix(app_button)
+        self._steam_app_row.add_suffix(self._steam_app_button)
+        self._sync_steam_app_row()
         add(self._steam_app_row)
 
         self._steam_update_row = Adw.ActionRow(
@@ -3046,6 +3119,22 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         update_button.connect("clicked", lambda _b: flow.update())
         self._steam_update_row.add_suffix(update_button)
         add(self._steam_update_row)
+
+    def _on_steam_account_chosen(self, target):
+        """Another account: its own shortcuts, so "Add OpenEmux" says what is true there.
+
+        Only the app row changes: rebuilding the combo from its own handler
+        loops on GTK 4.22.
+        """
+        self.win.steam.set_account(target.account.id)
+        self._sync_steam_app_row()
+
+    def _sync_steam_app_row(self):
+        added = self.win.steam.app_added()
+        self._steam_app_row.set_title(self.t("settings.steam.app.remove" if added else "settings.steam.app.add"))
+        self._steam_app_button.set_label(
+            self.t("settings.steam.app.remove_button" if added else "settings.steam.app.add_button")
+        )
 
     def set_core_job_running(self, running):
         """Show the Verify cores row busy, or ready, for the window's repair.

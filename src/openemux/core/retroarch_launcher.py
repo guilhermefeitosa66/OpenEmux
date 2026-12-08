@@ -6,12 +6,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 import logging
 
-from openemux.core import bezels, cheats, core_options, hw_driver, overlay_bar, retroachievements
+from openemux.core import bezels, cheats, core_options, gc_ipl, hw_driver, overlay_bar, retroachievements
 from openemux.core import rom_patches
 from openemux.core.appimage_env import host_env
 from openemux.core.audio_driver import resolve_audio_driver
 from openemux.core.bios_catalog import core_reads_bios_folder
-from openemux.core.bios_manager import find_missing_required_for_core
+from openemux.core.bios_manager import find_missing_required_for_core, get_console_bios_dir
 from openemux.core.cores import CoreCatalog, core_search_dirs
 from openemux.core import input_baseline, input_tuning
 from openemux.core.input_actions import (
@@ -590,7 +590,8 @@ class RetroArchLauncher:
         # --appendconfig cannot carry them (issue #296). What it can carry is
         # the path RetroArch reads them from.
         options_path = self._write_core_options(
-            console, core_filename, runtime_dir, timestamp
+            console, core_filename, runtime_dir, timestamp,
+            extra=self._gc_ipl_options(console, core_filename, launch_prefix, netplay),
         )
         if options_path:
             overrides["core_options_path"] = f'"{cfg_path(options_path)}"'
@@ -1172,12 +1173,47 @@ class RetroArchLauncher:
             overrides["input_driver"] = '"x"'
         return overrides
 
-    def _write_core_options(self, console, core_filename, runtime_dir, timestamp):
+    def _gc_ipl_options(self, console, core_filename, launch_prefix, netplay):
+        """The core options that boot an imported GameCube IPL (issue 1163).
+
+        Only for Dolphin, and not in netplay: the two sides would boot
+        differently. ``gc_ipl`` copies the dump where Dolphin looks for it, in
+        RetroArch's system folder, and says whether one is in place.
+        """
+        if resolve_system_id(console) != "GC" or netplay is not None:
+            return {}
+        if not gc_ipl.is_dolphin(core_filename):
+            return {}
+        bios_dir = get_console_bios_dir(self.config_manager, console)
+        return gc_ipl.launch_options(bios_dir, self._retroarch_system_dir(launch_prefix))
+
+    def _retroarch_system_dir(self, launch_prefix):
+        """The system folder the launched RetroArch hands its cores.
+
+        Its ``system_directory`` from the user's ``retroarch.cfg`` when set
+        (``~`` is the home folder; a leading ``:`` is the folder of the
+        executable, as in the Windows portable build), otherwise RetroArch's
+        own default: ``system`` beside the config folder.
+        """
+        extra_flags = list(getattr(self.config_manager, "get_retroarch_extra_flags", lambda: [])() or [])
+        user_cfg = self._user_retroarch_cfg(launch_prefix, extra_flags)
+        value = self._user_cfg_values(user_cfg).get("system_directory", "")
+        if value and value != "default":
+            if value.startswith(":") and launch_prefix:
+                return Path(launch_prefix[0]).parent / value[1:].lstrip("/\\")
+            return Path(value).expanduser()
+        # macOS keeps retroarch.cfg in config/ under the support folder, and
+        # system/ beside config/.
+        base = user_cfg.parent.parent if IS_MACOS else user_cfg.parent
+        return base / "system"
+
+    def _write_core_options(self, console, core_filename, runtime_dir, timestamp, extra=None):
         """This launch's core-options file, or ``None`` when there is nothing to say.
 
         Written only when the user actually chose something, or OpenEmux sets
         an option itself (``core_options.fixed_options``: Flycast's per-game
-        memory card, issue 1213): pointing RetroArch at our file replaces the
+        memory card, issue 1213; ``extra``: what this launch needs, the
+        GameCube IPL, issue 1163): pointing RetroArch at our file replaces the
         one it would have read, and doing that for a console nobody configured
         would quietly drop whatever they set inside RetroArch itself. What
         they set there is carried over anyway -- ours go on top of it, not
@@ -1190,7 +1226,7 @@ class RetroArchLauncher:
             store.get_for_console(resolve_system_id(console), core_filename)
             if store is not None else {}
         )
-        chosen = {**chosen, **core_options.fixed_options(core_filename, console)}
+        chosen = {**chosen, **core_options.fixed_options(core_filename, console), **(extra or {})}
         if not chosen:
             return None
         inherited = self._inherited_core_options(core_filename)

@@ -1,61 +1,84 @@
-"""Filling in game metadata from ScreenScraper (issue 1024).
+"""Filling in game metadata from its sources (issues 1024 and 1217).
 
-Pure orchestration, no GTK: which games to ask about, one request at a time
-through the same throttle and quota latch the cover sync uses, and what to
-keep from each answer. The window runs :func:`run_lookup` in a thread with
-the task banner on top.
+Pure orchestration, no GTK: which games to ask about, which sources to ask
+(``core/metadata_sources/``, in the user's order), and what to keep from each
+answer. The window runs :func:`run_lookup` in a thread with the task banner
+on top.
 
-ScreenScraper is the only source in this round, and it only runs while the
-user has it on as an artwork provider: no new account, no new host. What it
-answers fills *empty* fields only; a value the user typed survives unless
-they ask to look a game up again and confirm.
+The sources are asked in the order of Settings ▸ Library ▸ Game info, and the
+first one with a value fills each field: ScreenScraper, then the offline
+database, by default. What they answer fills *empty* fields only; a value
+the user typed survives unless they ask to look a game up again and confirm.
+ScreenScraper's quota is spent through the same throttle and latch the cover
+sync uses.
 """
 
 import logging
 from datetime import datetime, timezone
 
-from openemux.core import rom_naming, screenscraper
-from openemux.core.cover_sync import screenscraper_credentials
+from openemux.core import metadata_sources, rom_naming
 from openemux.core.game_metadata import (
-    LOOKUP_ERROR,
     LOOKUP_FOUND,
-    LOOKUP_NOT_FOUND,
     is_rom_hack,
     route_hack_version,
+)
+from openemux.core.metadata_sources import (
+    SOURCE_SCREENSCRAPER,
+    UNAVAILABLE_NO_ACCOUNT,
+    UNAVAILABLE_NO_DATA,
+    UNAVAILABLE_OFF,
+    GameQuery,
 )
 
 logger = logging.getLogger(__name__)
 
-PROVIDER_ID = "screenscraper"
+PROVIDER_ID = SOURCE_SCREENSCRAPER
 
 
-def provider_enabled(sync_settings):
-    """Whether the user has ScreenScraper on as an artwork provider."""
-    for entry in (sync_settings or {}).get("providers") or ():
-        if entry.get("id") == PROVIDER_ID:
-            return bool(entry.get("enabled", True))
-    return False
+def usable_sources(settings):
+    """The sources a lookup asks now, in order: on, and able to run."""
+    sources = []
+    for source_id in metadata_sources.enabled_ids(settings):
+        source = metadata_sources.get_source(source_id)
+        if source.unavailable(settings or {}) is None:
+            sources.append(source)
+    return sources
 
 
-#: Why a lookup cannot run, for the message the user sees.
-UNAVAILABLE_OFF = "off"
-UNAVAILABLE_NO_ACCOUNT = "no_account"
+def unavailable_reason(settings):
+    """None when a lookup can run; else why not, for the message the user sees.
 
-
-def unavailable_reason(sync_settings):
-    """None when a lookup can run; else ``UNAVAILABLE_OFF`` (the user turned
-    ScreenScraper off) or ``UNAVAILABLE_NO_ACCOUNT`` (no developer credential:
-    a build from source without one, and no account of the user's own)."""
-    if not provider_enabled(sync_settings):
+    ``UNAVAILABLE_OFF``: every source is off. ``UNAVAILABLE_NO_ACCOUNT``:
+    ScreenScraper is the only one on and has no developer credential (a build
+    from source without one). ``UNAVAILABLE_NO_DATA``: only the offline
+    database is on, and its file is missing.
+    """
+    enabled = metadata_sources.enabled_ids(settings)
+    if not enabled:
         return UNAVAILABLE_OFF
-    if not screenscraper_credentials(sync_settings).is_usable():
-        return UNAVAILABLE_NO_ACCOUNT
+    reasons = [metadata_sources.get_source(source_id).unavailable(settings or {}) for source_id in enabled]
+    if None in reasons:
+        return None
+    return UNAVAILABLE_NO_ACCOUNT if UNAVAILABLE_NO_ACCOUNT in reasons else UNAVAILABLE_NO_DATA
+
+
+def lookup_available(settings):
+    """At least one source is on and able to run."""
+    return unavailable_reason(settings) is None
+
+
+def new_runs(settings):
+    """One run's state per source (ScreenScraper's quota latch)."""
+    return {source.id: source.new_run() for source in usable_sources(settings)}
+
+
+def worst_problem(runs):
+    """What went wrong in a run, for the banner: ScreenScraper's problem."""
+    for source_id, run in (runs or {}).items():
+        problem = metadata_sources.get_source(source_id).problem(run)
+        if problem:
+            return problem
     return None
-
-
-def lookup_available(sync_settings):
-    """On, and with the developer credential every request needs."""
-    return unavailable_reason(sync_settings) is None
 
 
 def pending_automatic(roms, store, since, known=None):
@@ -85,128 +108,175 @@ def _now():
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 
-def fetch_fields(rom, sync_settings, quota=None, opener=None, hack=False):
-    """Ask ScreenScraper about one game without writing anything.
+def fetch_fields(rom, settings, quota=None, opener=None, hack=False, ids=None, runs=None):
+    """Ask every usable source about one game without writing anything.
 
-    Returns ``(fields, record)``: the fields it knows (never the title) and
-    the lookup record to keep (``status``, ``by``, ``at``). For a ROM hack
-    (``hack``, ScreenScraper's own flag or a hack tag in the file name) the
-    version found is the hack's and comes back as ``hack_version`` (issue
-    1086). A ROM patch (issue 1169) is a hack, looked up by name: its own
-    file's checksum identifies nothing.
+    Returns ``(fields, record)``: the fields found, first source first (never
+    the title), and the record to keep -- ``{"sources": {source id: {status,
+    by, at}}, "ids": {source id: id}, "fields": {field: source id}}``.
+    ``ids`` are the game's known source ids (ScreenScraper is asked by its id
+    when it has one); ``runs`` the run's state per source (:func:`new_runs`),
+    ``quota`` ScreenScraper's alone, as before there were sources. For a ROM
+    hack (``hack``, ScreenScraper's own flag or a hack tag in the file name)
+    the version found is the hack's and comes back as ``hack_version``
+    (issue 1086). A ROM patch (issue 1169) is a hack, looked up by name: its
+    own file's checksum identifies nothing, so no source is given its path.
     """
     patch = bool(rom.get("patch"))
     hack = hack or patch
-    fields, by, status = screenscraper.lookup_game_metadata(
-        screenscraper_credentials(sync_settings or {}),
-        rom["console"],
-        rom.get("name") or "",
-        rom_path=None if patch else rom.get("path"),
-        region_priority=(sync_settings or {}).get("region_priority"),
-        opener=opener,
-        quota=quota,
-    )
-    if by:
-        record = {"status": LOOKUP_FOUND, "by": by, "at": _now()}
-    elif status == screenscraper.STATUS_NOT_FOUND:
-        record = {"status": LOOKUP_NOT_FOUND, "at": _now()}
-    else:
-        record = {"status": LOOKUP_ERROR, "at": _now()}
-    fields = {key: value for key, value in fields.items() if key != "title"}
-    if by and (patch or rom_naming.has_hack_tag(rom.get("name") or "")):
+    runs = dict(runs) if runs is not None else {}
+    if quota is not None:
+        runs[SOURCE_SCREENSCRAPER] = quota
+    game = GameQuery(rom["console"], rom.get("name") or "", None if patch else rom.get("path"))
+    fields, by_field, outcomes, found_ids = {}, {}, {}, {}
+    for source in usable_sources(settings):
+        if source.id not in runs:
+            runs[source.id] = source.new_run()
+        answer = source.lookup(game, ids or {}, runs[source.id], settings=settings or {}, opener=opener)
+        outcome = {"status": answer.status, "at": _now()}
+        if answer.by:
+            outcome["by"] = answer.by
+        outcomes[source.id] = outcome
+        found_ids.update(answer.ids)
+        for field, value in answer.fields.items():
+            if field != "title" and value and field not in fields:
+                fields[field] = value
+                by_field[field] = source.id
+    if outcomes.get(SOURCE_SCREENSCRAPER, {}).get("by") and (patch or rom_naming.has_hack_tag(rom.get("name") or "")):
         fields["rom_hack"] = "1"
-    return route_hack_version(fields, hack), record
+        by_field["rom_hack"] = SOURCE_SCREENSCRAPER
+    routed = route_hack_version(fields, hack)
+    if "version" in by_field and "version" not in routed:
+        by_field.setdefault("hack_version", by_field.pop("version"))
+    record = {"sources": outcomes, "ids": found_ids, "fields": {f: by_field[f] for f in routed if f in by_field}}
+    return routed, record
 
 
-def lookup_one(rom, store, sync_settings, overwrite=False, quota=None, opener=None):
+def lookup_one(rom, store, settings, overwrite=False, quota=None, opener=None, runs=None):
     """Look one game up and fold the answer in. Returns ``(changed, record)``.
 
-    ``changed`` is the list of fields written; ``record`` the lookup record
-    kept on the game (``status``, ``by``, ``at``). A request that never got
-    an answer (quota, network, refusal) is recorded as an error, so the
-    automatic pass does not ask again; "Look up game info" does.
+    ``changed`` is the list of fields written; ``record`` what
+    :func:`fetch_fields` returned to keep. A source that never answered
+    (quota, network, refusal) is recorded as an error, so the automatic pass
+    does not ask again; "Look up game info" does.
     """
+    path = rom["path"]
     fields, record = fetch_fields(
-        rom, sync_settings, quota=quota, opener=opener, hack=is_rom_hack(store.get(rom["path"]))
+        rom,
+        settings,
+        quota=quota,
+        opener=opener,
+        hack=is_rom_hack(store.get(path)),
+        ids=store.ids(path),
+        runs=runs,
     )
-    changed = store.merge_lookup(rom["path"], fields, lookup=record, overwrite=overwrite)
+    changed = store.merge_lookup(path, fields, lookup=record, overwrite=overwrite)
     return changed, record
 
 
-def fetch_many(roms, sync_settings, should_cancel=None, progress=None, opener=None):
+def _count(summary, record, changed):
+    """Add one game's outcome to a run's summary."""
+    summary["done"] += 1
+    found = [
+        source
+        for source, outcome in (record.get("sources") or {}).items()
+        if outcome.get("status") == LOOKUP_FOUND
+    ]
+    if found:
+        summary["found"] += 1
+    if changed:
+        summary["filled"] += 1
+        if found and SOURCE_SCREENSCRAPER not in found:
+            # Filled with no help from ScreenScraper: off, out of quota,
+            # unreachable or not knowing the game.
+            summary["offline"] += 1
+
+
+def _new_summary(total):
+    return {"done": 0, "total": total, "found": 0, "filled": 0, "offline": 0, "cancelled": False}
+
+
+def fetch_many(roms, settings, should_cancel=None, progress=None, opener=None, store=None):
     """Ask about every game of ``roms`` for the bulk editor (issue 1029).
 
     Unlike :func:`run_lookup`, nothing is written: the answers come back for
     the editor to preview and keep on Apply. Returns ``(fields_by_path,
     records_by_path, summary)``; the summary is :func:`run_lookup`'s, with
-    ``filled`` the number of games with something to offer.
+    ``filled`` the number of games with something to offer. ``store`` gives
+    each game's known source ids.
     """
-    run = screenscraper.ScreenScraperRun()
+    runs = new_runs(settings)
     total = len(roms)
     found = {}
     records = {}
-    summary = {"done": 0, "total": total, "found": 0, "filled": 0, "cancelled": False}
+    summary = _new_summary(total)
     for rom in roms:
         if should_cancel and should_cancel():
             summary["cancelled"] = True
             break
-        if run.closed:
+        if _quota_closed(runs):
             break
-        fields, record = fetch_fields(rom, sync_settings, quota=run, opener=opener)
-        records[str(rom["path"])] = record
-        summary["done"] += 1
-        if record["status"] == LOOKUP_FOUND:
-            summary["found"] += 1
+        path = rom["path"]
+        ids = store.ids(path) if store is not None else {}
+        fields, record = fetch_fields(rom, settings, opener=opener, ids=ids, runs=runs)
+        records[str(path)] = record
         if fields:
-            found[str(rom["path"])] = fields
-            summary["filled"] += 1
+            found[str(path)] = fields
+        _count(summary, record, fields)
         if progress:
             progress(summary["done"], total)
-    summary["problem"] = run.worst_problem(labels=True)
+    summary["problem"] = worst_problem(runs)
     logger.info(
-        "bulk metadata lookup: done=%d total=%d found=%d cancelled=%s problem=%s",
+        "bulk metadata lookup: done=%d total=%d found=%d offline=%d cancelled=%s problem=%s",
         summary["done"],
         total,
         summary["found"],
+        summary["offline"],
         summary["cancelled"],
         summary["problem"],
     )
     return found, records, summary
 
 
-def run_lookup(roms, store, sync_settings, should_cancel=None, progress=None, opener=None):
+def _quota_closed(runs):
+    """Whether the run should stop: ScreenScraper's quota ran out and it was
+    the only source asked."""
+    run = runs.get(SOURCE_SCREENSCRAPER)
+    return run is not None and run.closed and len(runs) == 1
+
+
+def run_lookup(roms, store, settings, should_cancel=None, progress=None, opener=None):
     """Look every game of ``roms`` up, in order. Returns a summary dict.
 
     ``progress(done, total)`` is called after each game; ``should_cancel()``
-    is checked before each one. The run stops early when the quota latch
-    closes. The summary: ``done``, ``total``, ``found``, ``filled`` (games
-    with at least one field written), ``cancelled`` and ``problem`` (a
-    ``screenscraper.PROBLEM_*`` or None).
+    is checked before each one. The run stops early when ScreenScraper's
+    quota latch closes and no other source is on; with the offline database
+    on it goes on without ScreenScraper. The summary: ``done``, ``total``,
+    ``found``, ``filled`` (games with at least one field written),
+    ``offline`` (games filled without ScreenScraper's help), ``cancelled``
+    and ``problem`` (a ``screenscraper.PROBLEM_*`` or None).
     """
-    run = screenscraper.ScreenScraperRun()
+    runs = new_runs(settings)
     total = len(roms)
-    summary = {"done": 0, "total": total, "found": 0, "filled": 0, "cancelled": False}
+    summary = _new_summary(total)
     for rom in roms:
         if should_cancel and should_cancel():
             summary["cancelled"] = True
             break
-        if run.closed:
+        if _quota_closed(runs):
             break
-        changed, record = lookup_one(rom, store, sync_settings, quota=run, opener=opener)
-        summary["done"] += 1
-        if record["status"] == LOOKUP_FOUND:
-            summary["found"] += 1
-        if changed:
-            summary["filled"] += 1
+        changed, record = lookup_one(rom, store, settings, opener=opener, runs=runs)
+        _count(summary, record, changed)
         if progress:
             progress(summary["done"], total)
-    summary["problem"] = run.worst_problem(labels=True)
+    summary["problem"] = worst_problem(runs)
     logger.info(
-        "metadata lookup: done=%d total=%d found=%d filled=%d cancelled=%s problem=%s",
+        "metadata lookup: done=%d total=%d found=%d filled=%d offline=%d cancelled=%s problem=%s",
         summary["done"],
         total,
         summary["found"],
         summary["filled"],
+        summary["offline"],
         summary["cancelled"],
         summary["problem"],
     )

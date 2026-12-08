@@ -21,6 +21,7 @@ if HAVE_DISPLAY:
     from openemux.core import steam_vdf
     from openemux.core import steamgriddb as sgdb
     from openemux.ui import steam_flow as flow_module
+    from openemux.core.systems import get_system_display_name
     from openemux.ui.steam_flow import Target, convert_for_steam
 
 FAKE_KEY = "test-key-not-real"
@@ -191,6 +192,19 @@ class KeepingInStepTests(_FlowCase):
         self.assertEqual(self.names(), [renamed["name"]])
         self.assertTrue(self.flow.is_added(renamed))
 
+    def test_games_that_share_a_title_get_shortcuts_of_their_own(self):
+        # Steam's id is the command plus the name: one name would be one shortcut.
+        roms = [self.rom(), self.rom(index=1), self.rom("FC")]
+        with mock.patch.object(self.win.game_metadata, "title", return_value="Metroid"):
+            self.flow.add_roms(roms)
+        sfc, fc = get_system_display_name("SFC"), get_system_display_name("FC")
+        self.assertEqual(self.names(), [
+            f"Metroid ({sfc}) ({Path(roms[0]['path']).name})",
+            f"Metroid ({sfc}) ({Path(roms[1]['path']).name})",
+            f"Metroid ({fc})",
+        ])
+        self.assertEqual(len({steam_vdf.get(e, "appid") for e in self.entries()}), 3)
+
     def test_a_deleted_game_is_removed_on_the_next_write(self):
         rom = self.rom()
         self.flow.add_roms([rom, self.rom(index=1)])
@@ -271,6 +285,21 @@ class AccountTests(_FlowCase):
         self.assertEqual(self.flow.target().account.id, "77")
         self.flow.set_account("gone")
         self.assertEqual(self.flow.target().account.id, "42")
+
+    @steam_linux_only
+    def test_each_account_keeps_its_own_shortcuts(self):
+        (self.steam_root / "userdata" / "77" / "config").mkdir(parents=True)
+        rom = self.rom()
+        self.flow.add_roms([rom])
+        self.assertEqual(self.flow.store.account(), "42")  # the first write pins it
+        self.flow.set_account("77")
+        self.assertFalse(self.flow.is_added(rom))
+        self.flow.update()
+        self.assertEqual(len(self.entries()), 1)  # 42's shortcut stays, still ours
+        self.flow.set_account("42")
+        self.assertTrue(self.flow.is_added(rom))
+        self.flow.remove_roms([rom])
+        self.assertEqual(self.entries(), [])
 
     def test_only_where_it_is_supported(self):
         with mock.patch.object(flow_module.steam, "SUPPORTED", False):

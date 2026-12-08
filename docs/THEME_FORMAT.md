@@ -199,7 +199,10 @@ sharp and uncropped from a laptop to a 5120 × 1440 ultrawide; the
 1600 × 1000 PNG is what shows until the scene is drawn, if the SVG cannot
 be drawn, and in Big Picture. A ready-made id is reserved: a
 user theme never takes it. "Duplicate" makes an editable copy; exporting one
-writes an ordinary theme file.
+writes an ordinary theme file. A wallpaper the person set over a ready-made
+theme in Settings (issue 1235) is not part of the theme: Export writes the
+theme as shipped, and "Duplicate" makes the wallpaper the copy's own
+`library_image`.
 
 The values (a blank cell is the base's default):
 

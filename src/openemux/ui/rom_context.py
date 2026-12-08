@@ -157,7 +157,8 @@ class RomContextMenuServices:
             return None
         t = self.win.t
         targets = self.win._target_roms_for(rom)
-        added = all(flow.is_added(r) for r in targets)
+        owned = flow.store.owned()  # read once, not once per selected game
+        added = all(r.get("path") in owned for r in targets)
         if len(targets) > 1:
             label = t("steam.menu.remove_many" if added else "steam.menu.add_many", count=len(targets))
         else:

@@ -9,9 +9,13 @@ The file is the user's own local game database, documented in
 field is optional and a missing one means "empty"; nothing here is required
 for a game to show up.
 
-ScreenScraper fills it in (``core/metadata_lookup.py``), but only where the
-user left a field empty: a value they typed is never overwritten unless they
-ask for it ("Look up again", after confirming).
+A lookup fills it in (``core/metadata_lookup.py``, from the sources of
+``core/metadata_sources/``), but only where the user left a field empty: a
+value they typed is never overwritten unless they ask for it ("Look up
+again", after confirming). Beside the fields, each entry keeps what the app
+itself learned (issue 1217): ``_lookup``, each source's last answer;
+``_ids``, the sources' own ids for the game; ``_sources``, which source
+filled each field that still holds its value.
 
 Deliberately tolerant, like the other side stores: a file that cannot be read
 is kept aside and the library opens with no metadata rather than an error.
@@ -117,15 +121,29 @@ RATINGS = ("1", "2", "3", "4", "5")
 #: words the user reads.
 UNSEARCHED_FIELDS = ("rating", "rom_hack", "status")
 
-#: Where each lookup's outcome is recorded, beside the fields.
+#: Where each lookup's outcome is recorded, beside the fields:
+#: ``{source id: {"status", "by", "at"}}`` (issue 1217). A record from
+#: before then is one source's, flat, and was ScreenScraper's.
 LOOKUP_KEY = "_lookup"
+#: The sources' own ids for the game, ``{source id: id}`` (issue 1217).
+IDS_KEY = "_ids"
+#: Which source filled each field still holding its value, ``{field: source
+#: id}`` (issue 1217). A field the user edits is theirs again.
+SOURCES_KEY = "_sources"
+#: The app's own records, kept apart from the fields.
+PRIVATE_KEYS = (LOOKUP_KEY, IDS_KEY, SOURCES_KEY)
+#: The source of a flat record from before issue 1217.
+LEGACY_LOOKUP_SOURCE = "screenscraper"
 LOOKUP_FOUND = "found"
 LOOKUP_NOT_FOUND = "not_found"
 LOOKUP_ERROR = "error"
 LOOKUP_STATUSES = (LOOKUP_FOUND, LOOKUP_NOT_FOUND, LOOKUP_ERROR)
+LOOKUP_BY_ID = "id"
 LOOKUP_BY_CHECKSUM = "checksum"
 LOOKUP_BY_NAME = "name"
-LOOKUP_BY = (LOOKUP_BY_CHECKSUM, LOOKUP_BY_NAME)
+LOOKUP_BY = (LOOKUP_BY_ID, LOOKUP_BY_CHECKSUM, LOOKUP_BY_NAME)
+#: A source id or a source's id for a game: short plain text.
+MAX_ID_LENGTH = 64
 
 #: Who set the play status and when (issue 1171), beside the fields:
 #: ``{"by": "user" | "play" | "retroachievements", "at": "2026-12-07"}``. A
@@ -230,7 +248,8 @@ def rating_stars(rating):
     return "★" * filled + "☆" * (len(RATINGS) - filled)
 
 
-def _clean_lookup(value):
+def _clean_record(value):
+    """One source's lookup record (``status``, ``by``, ``at``), or None."""
     if not isinstance(value, dict) or value.get("status") not in LOOKUP_STATUSES:
         return None
     lookup = {"status": value["status"]}
@@ -239,6 +258,100 @@ def _clean_lookup(value):
     if isinstance(value.get("at"), str):
         lookup["at"] = value["at"][:40]
     return lookup
+
+
+def _clean_key(value):
+    text = str(value).strip() if isinstance(value, (str, int)) else ""
+    return text if text and len(text) <= MAX_ID_LENGTH and "\n" not in text else ""
+
+
+def _clean_lookup(value):
+    """``{source id: record}`` from a stored ``_lookup``, or None.
+
+    A flat record from before issue 1217 is ScreenScraper's.
+    """
+    if not isinstance(value, dict):
+        return None
+    if "status" in value:
+        record = _clean_record(value)
+        return {LEGACY_LOOKUP_SOURCE: record} if record else None
+    lookups = {}
+    for source, record in value.items():
+        source, record = _clean_key(source), _clean_record(record)
+        if source and record:
+            lookups[source] = record
+    return lookups or None
+
+
+def _clean_ids(value):
+    """``{source id: id}`` from a stored ``_ids``, or None."""
+    if not isinstance(value, dict):
+        return None
+    ids = {}
+    for source, game_id in value.items():
+        source, game_id = _clean_key(source), _clean_key(game_id)
+        if source and game_id:
+            ids[source] = game_id
+    return ids or None
+
+
+def _clean_sources(value, entry):
+    """``{field: source id}`` for the fields ``entry`` holds, or None."""
+    if not isinstance(value, dict):
+        return None
+    sources = {}
+    for field, source in value.items():
+        source = _clean_key(source)
+        if field in FIELDS and entry.get(field) and source:
+            sources[field] = source
+    return sources or None
+
+
+def _private(entry):
+    """The app's own records of an entry (``_lookup``, ``_ids``, ``_sources``)."""
+    return {key: entry[key] for key in PRIVATE_KEYS if key in entry}
+
+
+def _set_private(entry, key, value):
+    if value:
+        entry[key] = value
+    else:
+        entry.pop(key, None)
+
+
+def _drop_sources(entry, fields):
+    """The user changed ``fields``: they are no source's any more."""
+    sources = dict(entry.get(SOURCES_KEY) or {})
+    for field in fields:
+        sources.pop(field, None)
+    _set_private(entry, SOURCES_KEY, sources)
+
+
+def _fold_record(entry, record, changed):
+    """Keep a lookup's ``record`` on ``entry``: each source's outcome, the ids
+    it found, and the source of each field in ``changed``.
+
+    ``record`` is ``{"sources": {source: {status, by, at}}, "ids": {...},
+    "fields": {field: source}}`` (:func:`metadata_lookup.fetch_fields`). A
+    flat one-source record (``status``, ``by``, ``at``) is ScreenScraper's.
+    Returns whether anything was kept.
+    """
+    if not isinstance(record, dict):
+        return False
+    lookups = _clean_lookup(record.get("sources") if "sources" in record else record)
+    if lookups:
+        entry[LOOKUP_KEY] = {**(entry.get(LOOKUP_KEY) or {}), **lookups}
+    ids = _clean_ids(record.get("ids"))
+    if ids:
+        entry[IDS_KEY] = {**(entry.get(IDS_KEY) or {}), **ids}
+    by_field = record.get("fields") if isinstance(record.get("fields"), dict) else {}
+    sources = dict(entry.get(SOURCES_KEY) or {})
+    for field in changed:
+        source = _clean_key(by_field.get(field, ""))
+        if source:
+            sources[field] = source
+    _set_private(entry, SOURCES_KEY, _clean_sources(sources, entry))
+    return bool(lookups or ids)
 
 
 def _clean_status_record(value):
@@ -296,9 +409,9 @@ class MetadataStore:
             if not isinstance(raw, dict):
                 continue
             entry = clean_fields(raw)
-            lookup = _clean_lookup(raw.get(LOOKUP_KEY))
-            if lookup:
-                entry[LOOKUP_KEY] = lookup
+            _set_private(entry, LOOKUP_KEY, _clean_lookup(raw.get(LOOKUP_KEY)))
+            _set_private(entry, IDS_KEY, _clean_ids(raw.get(IDS_KEY)))
+            _set_private(entry, SOURCES_KEY, _clean_sources(raw.get(SOURCES_KEY), entry))
             record = _clean_status_record(raw.get(STATUS_KEY))
             if record and entry.get("status"):
                 entry[STATUS_KEY] = record
@@ -320,7 +433,7 @@ class MetadataStore:
 
     # -- queries -----------------------------------------------------------
     def get(self, rom_path):
-        """The fields of a game (a copy, without the lookup and status records)."""
+        """The fields of a game (a copy, without the app's own records)."""
         with self._lock:
             entry = self._entries.get(str(rom_path)) or {}
             return {k: v for k, v in entry.items() if k in FIELDS}
@@ -335,11 +448,24 @@ class MetadataStore:
         return self.value(rom_path, "title")
 
     def lookup(self, rom_path):
-        """The last lookup's record (``status``, ``by``, ``at``), or None."""
+        """Each source's last lookup, ``{source id: {status, by, at}}``, or
+        None for a game never looked up."""
         with self._lock:
             entry = self._entries.get(str(rom_path))
             record = entry.get(LOOKUP_KEY) if entry else None
-            return dict(record) if record else None
+            return {source: dict(value) for source, value in record.items()} if record else None
+
+    def ids(self, rom_path):
+        """The sources' own ids for a game, ``{source id: id}``."""
+        with self._lock:
+            entry = self._entries.get(str(rom_path))
+            return dict(entry.get(IDS_KEY) or {}) if entry else {}
+
+    def sources(self, rom_path):
+        """Which source filled each field still holding its value."""
+        with self._lock:
+            entry = self._entries.get(str(rom_path))
+            return dict(entry.get(SOURCES_KEY) or {}) if entry else {}
 
     def status_record(self, rom_path):
         """Who set the game's status and when (``by``, ``at``), or None."""
@@ -371,16 +497,16 @@ class MetadataStore:
     def set_fields(self, rom_path, fields):
         """Replace a game's fields with ``fields`` (what the dialog saves).
 
-        The lookup record is kept; a field left empty is removed.
+        The app's own records are kept; a field left empty is removed, and a
+        field whose value changes is no source's any more.
         """
         key = str(rom_path)
         cleaned = clean_fields(fields)
         with self._lock:
             self._gone.discard(key)
             old = self._entries.get(key) or {}
-            lookup = old.get(LOOKUP_KEY)
-            if lookup:
-                cleaned[LOOKUP_KEY] = lookup
+            cleaned.update(_private(old))
+            _drop_sources(cleaned, [f for f in FIELDS if old.get(f, "") != cleaned.get(f, "")])
             if STATUS_KEY in old:
                 cleaned[STATUS_KEY] = old[STATUS_KEY]
             _follow_status(cleaned, old.get("status", ""), self._user_record())
@@ -400,18 +526,37 @@ class MetadataStore:
         with self._lock:
             self._gone.difference_update(str(path) for path in paths)
 
-    def update_many(self, changes_by_path, lookups=None):
+    def mark_sources(self, rom_path, sources):
+        """Say which source gave each field of ``sources`` (``{field: source
+        id}``): the details' lookup, kept once the user saves it. Only fields
+        the game holds are marked."""
+        key = str(rom_path)
+        with self._lock:
+            entry = self._entries.get(key)
+            if not entry or key in self._gone:
+                return
+            merged = {**(entry.get(SOURCES_KEY) or {}), **(sources or {})}
+            cleaned = _clean_sources(merged, entry)
+            if cleaned == entry.get(SOURCES_KEY):
+                return
+            _set_private(entry, SOURCES_KEY, cleaned)
+            self._changed()
+
+    def update_many(self, changes_by_path, lookups=None, sources=None):
         """Change some fields of many games in one save (the bulk editor).
 
         ``changes_by_path`` is ``{path: {field: value}}``: only those fields
         are touched, over what each game holds *now* (an empty value removes
         the field), so a value written meanwhile by a lookup or the one-game
         dialog survives. ``lookups`` is ``{path: record}``, lookup records to
-        keep. A game renamed or deleted since is skipped. One write and one
+        keep. ``sources`` is ``{path: {field: source id}}``, the fields whose
+        new value a lookup gave; any other field that changes is the user's.
+        A game renamed or deleted since is skipped. One write and one
         revision for the whole batch; returns the paths whose fields changed.
         """
         written = []
         lookups = lookups or {}
+        sources = sources or {}
         dirty = False
         with self._lock:
             for path in set(changes_by_path) | set(lookups):
@@ -420,23 +565,28 @@ class MetadataStore:
                     continue
                 entry = dict(self._entries.get(key) or {})
                 old_status = entry.get("status", "")
-                changed = False
+                changed = []
                 for field, value in (changes_by_path.get(path) or {}).items():
                     if field not in FIELDS:
                         continue
                     value = clean_value(field, value)
                     if entry.get(field, "") == value:
                         continue
-                    changed = True
+                    changed.append(field)
                     if value:
                         entry[field] = value
                     else:
                         entry.pop(field, None)
                 _follow_status(entry, old_status, self._user_record())
-                record = _clean_lookup(lookups.get(path))
-                if record:
-                    entry[LOOKUP_KEY] = record
-                if not changed and not record:
+                given = sources.get(path) or {}
+                _drop_sources(entry, [field for field in changed if field not in given])
+                record = dict(lookups[path]) if isinstance(lookups.get(path), dict) else None
+                if record is not None and "sources" in record:
+                    record["fields"] = given
+                else:
+                    record = {"sources": record, "fields": given}
+                kept = _fold_record(entry, record, [field for field in changed if field in given])
+                if not changed and not kept:
                     continue
                 if entry:
                     self._entries[key] = entry
@@ -457,7 +607,6 @@ class MetadataStore:
         """
         key = str(rom_path)
         incoming = clean_fields(fields)
-        record = _clean_lookup(lookup)
         with self._lock:
             if key in self._gone:
                 return []
@@ -472,9 +621,8 @@ class MetadataStore:
                 entry[field] = incoming[field]
             # A status from Share nearby was the sender's choice: kept as one.
             _follow_status(entry, old_status, self._user_record())
-            if record:
-                entry[LOOKUP_KEY] = record
-            if not changed and not record:
+            kept = _fold_record(entry, lookup, changed)
+            if not changed and not kept:
                 return []
             self._entries[key] = entry
             self._changed()
@@ -503,25 +651,38 @@ class MetadataStore:
         None). Only an empty or suggested status is replaced, and only by a
         later one: :func:`openemux.core.play_status.may_suggest`.
         """
-        key = str(rom_path)
-        status = play_status.clean(status)
+        return bool(self.suggest_statuses({rom_path: (status, by, at)}))
+
+    def suggest_statuses(self, suggestions):
+        """:meth:`suggest_status` for many games, written once.
+
+        ``suggestions`` maps a path to ``(status, by, at)``. Returns the
+        paths whose status changed. A first RetroAchievements sync can bring
+        an award for hundreds of games: one save, not one per game.
+        """
+        changed = []
         with self._lock:
-            if key in self._gone:
-                return False
-            entry = dict(self._entries.get(key) or {})
-            current = entry.get("status", "")
-            by_now = (entry.get(STATUS_KEY) or {}).get("by")
-            if not play_status.may_suggest(current, by_now, status):
-                return False
-            record = self._user_record()
-            record["by"] = by
-            if isinstance(at, str) and at:
-                record["at"] = at[:40]
-            entry["status"] = status
-            entry[STATUS_KEY] = record
-            self._entries[key] = entry
-            self._changed()
-        return True
+            for rom_path, (status, by, at) in suggestions.items():
+                key = str(rom_path)
+                status = play_status.clean(status)
+                if key in self._gone:
+                    continue
+                entry = dict(self._entries.get(key) or {})
+                current = entry.get("status", "")
+                by_now = (entry.get(STATUS_KEY) or {}).get("by")
+                if not play_status.may_suggest(current, by_now, status):
+                    continue
+                record = self._user_record()
+                record["by"] = by
+                if isinstance(at, str) and at:
+                    record["at"] = at[:40]
+                entry["status"] = status
+                entry[STATUS_KEY] = record
+                self._entries[key] = entry
+                changed.append(key)
+            if changed:
+                self._changed()
+        return changed
 
     def is_gone(self, rom_path):
         """Whether the game at ``rom_path`` was renamed or deleted since."""

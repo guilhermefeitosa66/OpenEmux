@@ -74,6 +74,8 @@ class OpenEmuxApplication(Adw.Application):
         self.start_big_picture = False
         #: The ROM ``--play`` named, until the main window takes it.
         self.play_path = None
+        #: A ``--play`` window not shown yet: its renderer probe proves nothing.
+        self._play_hidden = False
         play_blocked = gi.repository.Gio.SimpleAction.new("play-blocked", None)
         play_blocked.connect("activate", self._on_play_blocked)
         self.add_action(play_blocked)
@@ -252,6 +254,7 @@ class OpenEmuxApplication(Adw.Application):
         theming.set_cache_dir(self.config_manager.store_path("theme_backgrounds"))
         ui = self.config_manager.get_ui_settings()
         theming.set_background_picture(ui["background_picture"], ui["background_strength"])
+        theming.set_wallpapers(self.config_manager.wallpaper)
         theming.apply_settings(self.config_manager)
 
     def do_shutdown(self):
@@ -283,7 +286,9 @@ class OpenEmuxApplication(Adw.Application):
         # A `--play` that never showed a window never tried the renderer
         # either: its probe proves nothing, and left behind it would put the
         # next start on Cairo for good (issue 1164).
-        if self.main_window is not None and not self.main_window.get_realized():
+        # A flag rather than get_realized(): every closed window is unrealized
+        # by now, and a normal session must keep the probe.
+        if self._play_hidden:
             clear_renderer_probe(None)
         # One line for the performance checks: a grouped page on a big
         # library used to build a card per game of every console within
@@ -367,6 +372,7 @@ class OpenEmuxApplication(Adw.Application):
             # The game takes the screen; the library shows only when there is
             # something to say (issue 1164).
             path, self.play_path = self.play_path, None
+            self._play_hidden = True
             self.main_window.connect("map", self._settle_probe_on_map)
             self.main_window.game.play_and_quit(path)
             return
@@ -379,6 +385,7 @@ class OpenEmuxApplication(Adw.Application):
     def _settle_probe_on_map(self, window):
         """A ``--play`` window shown after all: the renderer probe settles as usual."""
         window.disconnect_by_func(self._settle_probe_on_map)
+        self._play_hidden = False
         self._settle_renderer_probe(window)
 
     #: How long after a window is presented the renderer counts as working.
