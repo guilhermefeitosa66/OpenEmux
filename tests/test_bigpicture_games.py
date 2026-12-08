@@ -161,6 +161,24 @@ class TheGamesPage(BigPictureCase):
         self.assertEqual(games.active_facets, frozenset())
         self.assertIsNone(self.shell.facet_filter())
 
+    def test_the_playing_chip(self):
+        # Issue 1171: the games whose status is Playing.
+        games = self.open("SFC")
+        rom = self.rom("SFC")
+        self.win.set_play_status([rom], "playing")
+        self.pump()
+        games.sync()
+        chip = games.facet_chips[library_facets.PLAYING]
+        self.assertEqual(
+            chip.get_label(),
+            self.said("big_picture.facet.count", name=self.said("big_picture.facet.playing"), count=1),
+        )
+        chip.emit("clicked")
+        self.pump()
+        _key, predicate = games.facet_filter()
+        self.assertTrue(predicate(rom))
+        self.assertFalse(predicate(self.rom("SFC", 1)))
+
     def test_the_facts_without_a_grid(self):
         games = self.open("SFC")
         with mock.patch.object(self.win.pages, "grid_for", return_value=None):

@@ -292,6 +292,27 @@ class ThePage(_DetailsCase):
         self.assertNotIn(time_line, page.meta_label.get_label())
 
 @needs_display
+class TheStatusRow(_DetailsCase):
+    """The play status, chosen with the pad (issue 1171)."""
+
+    def test_the_chooser_sets_the_status_and_the_line_says_it(self):
+        page = self.open()
+        self.assertEqual(page.status_row.value_label.get_label(), self.said("play_status.none"))
+        page.status_row.emit("clicked")
+        self.assertEqual(self.ids(), ["", "want_to_play", "playing", "beaten", "completed", "mastered", "dropped"])
+        self.assertEqual(self.choosers[-1]["current"], "")
+        self.assertEqual(self.choosers[-1]["crumbs"], [self.game["name"], self.said("context.status")])
+        self.pick("beaten")
+        self.assertEqual(self.win.game_metadata.value(self.game["path"], "status"), "beaten")
+        self.assertEqual(page.status_row.value_label.get_label(), self.said("play_status.beaten"))
+        self.assertIn(self.said("play_status.beaten"), page.meta_label.get_label())
+        # The current option handed back is not a change.
+        with mock.patch.object(self.win.metadata, "set_status") as set_status:
+            self.pick("beaten")
+        set_status.assert_not_called()
+
+
+@needs_display
 class TheSettingsRows(_DetailsCase):
     def test_the_core_chooser_writes_the_per_game_core(self):
         page = self.open()
