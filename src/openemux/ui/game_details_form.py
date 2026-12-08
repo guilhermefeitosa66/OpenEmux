@@ -195,7 +195,8 @@ class StatusOfferRow(Adw.ActionRow):
         super().__init__()
         self.t = t
         self.suggested = ""
-        self.add_prefix(Gtk.Image.new_from_icon_name(play_status.ICONS[play_status.MASTERED]))
+        self.icon = Gtk.Image.new_from_icon_name(play_status.ICONS[play_status.MASTERED])
+        self.add_prefix(self.icon)
         self.use_button = Gtk.Button(label=t("details.status.use"))
         self.use_button.set_valign(Gtk.Align.CENTER)
         self.use_button.connect("clicked", lambda _b: on_use(self.suggested))
@@ -208,6 +209,7 @@ class StatusOfferRow(Adw.ActionRow):
         self.set_visible(bool(suggested))
         if not suggested:
             return
+        self.icon.set_from_icon_name(play_status.ICONS[suggested])
         status = self.t(play_status.label_key(suggested))
         self.set_title(self.t("details.status.offer", status=status))
         self.set_subtitle(status_date(date))

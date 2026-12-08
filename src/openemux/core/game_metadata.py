@@ -488,25 +488,38 @@ class MetadataStore:
         None). Only an empty or suggested status is replaced, and only by a
         later one: :func:`openemux.core.play_status.may_suggest`.
         """
-        key = str(rom_path)
-        status = play_status.clean(status)
+        return bool(self.suggest_statuses({rom_path: (status, by, at)}))
+
+    def suggest_statuses(self, suggestions):
+        """:meth:`suggest_status` for many games, written once.
+
+        ``suggestions`` maps a path to ``(status, by, at)``. Returns the
+        paths whose status changed. A first RetroAchievements sync can bring
+        an award for hundreds of games: one save, not one per game.
+        """
+        changed = []
         with self._lock:
-            if key in self._gone:
-                return False
-            entry = dict(self._entries.get(key) or {})
-            current = entry.get("status", "")
-            by_now = (entry.get(STATUS_KEY) or {}).get("by")
-            if not play_status.may_suggest(current, by_now, status):
-                return False
-            record = self._user_record()
-            record["by"] = by
-            if isinstance(at, str) and at:
-                record["at"] = at[:40]
-            entry["status"] = status
-            entry[STATUS_KEY] = record
-            self._entries[key] = entry
-            self._changed()
-        return True
+            for rom_path, (status, by, at) in suggestions.items():
+                key = str(rom_path)
+                status = play_status.clean(status)
+                if key in self._gone:
+                    continue
+                entry = dict(self._entries.get(key) or {})
+                current = entry.get("status", "")
+                by_now = (entry.get(STATUS_KEY) or {}).get("by")
+                if not play_status.may_suggest(current, by_now, status):
+                    continue
+                record = self._user_record()
+                record["by"] = by
+                if isinstance(at, str) and at:
+                    record["at"] = at[:40]
+                entry["status"] = status
+                entry[STATUS_KEY] = record
+                self._entries[key] = entry
+                changed.append(key)
+            if changed:
+                self._changed()
+        return changed
 
     def is_gone(self, rom_path):
         """Whether the game at ``rom_path`` was renamed or deleted since."""
