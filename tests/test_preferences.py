@@ -368,13 +368,13 @@ class GameInfoSourcesTests(_PreferencesCase):
     def test_moving_a_source_reorders_the_list(self):
         before = self._ids()
         self.prefs._game_info_reorderer.move(before[1], "up")
-        self.assertEqual(self._ids(), [before[1], before[0]])
+        self.assertEqual(self._ids(), [before[1], before[0], *before[2:]])
         self.assertEqual(len(self.prefs._game_info_rows), len(before))
 
     def test_a_switch_turns_a_source_off_and_keeps_it_on_a_move(self):
-        first, second = self._ids()
+        first, second, *rest = self._ids()
         self.prefs._set_game_info_enabled(second, False)
-        self.prefs._apply_game_info_order([second, first], second)
+        self.prefs._apply_game_info_order([second, first, *rest], second)
         self.assertEqual(self.config.get_metadata_sources()[0], {"id": second, "enabled": False})
         switch = next(w for w in _walk(self.prefs._game_info_rows[0]) if isinstance(w, Gtk.Switch))
         self.assertFalse(switch.get_active())
@@ -382,9 +382,9 @@ class GameInfoSourcesTests(_PreferencesCase):
         self.assertTrue(self.config.get_metadata_sources()[0]["enabled"])
 
     def test_an_order_missing_a_source_keeps_it(self):
-        first, second = self._ids()
+        first, second, third = self._ids()
         self.prefs._apply_game_info_order([second], second)
-        self.assertEqual(self._ids(), [second, first])
+        self.assertEqual(self._ids(), [second, first, third])
 
 
 class TheArtworkProviderRowsTests(_PreferencesCase):

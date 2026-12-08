@@ -27,6 +27,7 @@ from openemux.core.metadata_sources import (
     UNAVAILABLE_NO_ACCOUNT,
     UNAVAILABLE_NO_DATA,
     UNAVAILABLE_OFF,
+    UNAVAILABLE_SIGNED_OUT,
     GameQuery,
 )
 
@@ -50,8 +51,10 @@ def unavailable_reason(settings):
 
     ``UNAVAILABLE_OFF``: every source is off. ``UNAVAILABLE_NO_ACCOUNT``:
     ScreenScraper is the only one on and has no developer credential (a build
-    from source without one). ``UNAVAILABLE_NO_DATA``: only the offline
-    database is on, and its file is missing.
+    from source without one). ``UNAVAILABLE_SIGNED_OUT``: RetroAchievements
+    is on but nobody is signed in. ``UNAVAILABLE_NO_DATA``: only the offline
+    database is on, and its file is missing. With several sources on and
+    none able to run, the first of those reasons wins.
     """
     enabled = metadata_sources.enabled_ids(settings)
     if not enabled:
@@ -59,7 +62,10 @@ def unavailable_reason(settings):
     reasons = [metadata_sources.get_source(source_id).unavailable(settings or {}) for source_id in enabled]
     if None in reasons:
         return None
-    return UNAVAILABLE_NO_ACCOUNT if UNAVAILABLE_NO_ACCOUNT in reasons else UNAVAILABLE_NO_DATA
+    for reason in (UNAVAILABLE_NO_ACCOUNT, UNAVAILABLE_SIGNED_OUT):
+        if reason in reasons:
+            return reason
+    return UNAVAILABLE_NO_DATA
 
 
 def lookup_available(settings):
@@ -135,6 +141,10 @@ def fetch_fields(rom, settings, quota=None, opener=None, hack=False, ids=None, r
         if getattr(runs[source.id], "closed", False):
             # Out of quota earlier in this run: not asked, so nothing is
             # recorded and the game stays a candidate for a later pass.
+            continue
+        if all(field in fields for field in source.fields):
+            # Everything it could give, a source above already gave: asking
+            # would only spend a request (RetroAchievements, issue 1217).
             continue
         answer = source.lookup(game, ids or {}, runs[source.id], settings=settings or {}, opener=opener)
         outcome = {"status": answer.status, "at": _now()}

@@ -23389,8 +23389,8 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
 - **Steps:**
   1. Open Settings ▸ "Library" and scroll to "Game info"; capture it.
   2. Move "Offline database (libretro)" above "ScreenScraper" with its "Move" menu; reopen Settings.
-- **Expected:** 1: the group lists "ScreenScraper" then "Offline database (libretro)", each with a
-  switch, both on; the description says the topmost source fills a field first. A config from
+- **Expected:** 1: the group lists "ScreenScraper", "Offline database (libretro)" and
+  "RetroAchievements" (issue 1217, phase 3), each with a switch, all on; the description says the topmost source fills a field first. A config from
   1.27 that had ScreenScraper off for artwork shows it off here too. 2: the new order is kept.
 - **Check:** the screenshot; `tests/test_preferences.py` (`GameInfoSourcesTests`),
   `tests/test_config_accessors.py` (`MetadataSourcesTests`).
@@ -23442,6 +23442,72 @@ openemux-android: `UserThemeTest`, `ThemeYamlTest`, `ThemeStoreTest`, `ResolvedT
   info filled in for N of M games, K from the offline database only", and the quota toast follows.
   With ScreenScraper the only source on, the run stops at the quota as before.
 - **Check:** `tests/test_metadata_lookup.py` (`RunTests`), `tests/test_metadata_ui.py`.
+
+### RT-2300 — RetroAchievements fills what the other sources left empty
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Signed in to RetroAchievements with a Web API key; a game the achievements
+  library recognized (by its file, or picked with "Find the game…"); ScreenScraper and the offline
+  database on above "RetroAchievements", neither knowing its publisher or release date.
+- **Steps:**
+  1. Open its "Game details…" ▸ "Game Info" and click "Look Up".
+- **Expected:** "Publisher" and "Release date" fill in from RetroAchievements (the date as precise
+  as RetroAchievements has it: day, month or year); the fields the sources above knew keep their
+  values; the line under "Title" names "RetroAchievements: found." after the others. A game the
+  achievements library did not recognize is "RetroAchievements: not found.", without a request.
+- **Check:** `tests/test_metadata_lookup.py` (`RetroAchievementsLookupTests`),
+  `tests/test_metadata_sources.py` (`RetroAchievementsSourceTests`, `RetroAchievementsFieldsTests`).
+
+### RT-2301 — One RetroAchievements request per game, kept for a week
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** As RT-2300.
+- **Steps:**
+  1. Look the game up twice in a row; then again with the network off.
+- **Expected:** The first lookup makes one `API_GetGame` request; the second makes none and gives
+  the same values; offline, the kept copy still fills the fields. After a week the next lookup asks
+  again, and an answer that fails keeps the older copy.
+- **Check:** `tests/test_metadata_sources.py` (`test_found_by_the_files_hash_one_request_then_cached`,
+  `test_an_old_copy_is_asked_again_and_kept_when_that_fails`), `tests/test_achievements_cache.py`
+  (`test_facts_are_kept_and_survive_a_reload`), `tests/test_retroachievements_web.py` (`GameFactsTests`).
+
+### RT-2302 — Signed out, RetroAchievements is skipped; alone, it asks to sign in
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox (`make devbox-app`), not signed in to RetroAchievements.
+- **Steps:**
+  1. "Look Up" a game with the default sources.
+  2. In Settings → Library → "Game info" turn off "ScreenScraper" and "Offline database
+     (libretro)"; "Look Up Game Info" from the View menu; click the toast's button.
+- **Expected:** 1: the lookup runs as before and the line under "Title" says nothing about
+  RetroAchievements. 2: a toast says to sign in to RetroAchievements in Settings → Accounts (or turn
+  on another source); its button opens Settings on the RetroAchievements account.
+- **Check:** `tests/test_metadata_ui.py` (`test_signed_out_of_retroachievements_opens_the_accounts`),
+  `tests/test_metadata_lookup.py` (`RetroAchievementsGateTests`).
+- **Restore:** Turn both sources back on.
+
+### RT-2303 — A field a source filled names it in its tooltip
+- **Area:** Game metadata
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2160.
+- **Steps:**
+  1. "Look Up" the game, hover "Genre"; click "Save" and hover it again.
+  2. Type something else in "Genre" and hover it.
+- **Expected:** 1: the tooltip reads "Genre: Puzzle · from the offline database" (or "from
+  ScreenScraper" / "from RetroAchievements"), before and after saving. 2: no tooltip: the value is
+  the user's. A field the user typed, or an empty one, never has one.
+- **Check:** `tests/test_game_details.py` (`test_a_field_a_source_filled_says_which_in_its_tooltip`).
+- **Restore:** "Revert", or put the old value back.
+
+### RT-2304 — A source with nothing left to give is not asked
+- **Area:** Game metadata
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game ScreenScraper knows fully (developer, publisher, genre, release date).
+- **Steps:**
+  1. Look it up with every source on, signed in to RetroAchievements.
+- **Expected:** RetroAchievements (and the offline database, if ScreenScraper gave all its fields
+  too) is not asked: no request, and the line under "Title" does not name it.
+- **Check:** `tests/test_metadata_lookup.py` (`test_a_source_with_nothing_left_to_give_is_not_asked`).
 
 ## Android — Game metadata and the Table view
 
