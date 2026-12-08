@@ -275,9 +275,15 @@ class ImportFlow:
             if kept:
                 # An arcade set cannot be imported under another name (issue 1142).
                 message = f"{message} — {self.win.t('import.kept', count=kept)}"
-            timeout = 6 if extracted or kept else 5
+            if unknown or errors:
+                # The files that failed beside the ones imported are said too.
+                message = f"{message} — {self.win.t('import.failed', unknown=unknown + errors)}"
+            timeout = 6 if extracted or kept or unknown or errors else 5
         elif kept:
             message = self.win.t("import.kept", count=kept)
+            if unknown or errors:
+                # The files that failed beside the sets left out are said too.
+                message = f"{message} — {self.win.t('import.failed', unknown=unknown + errors)}"
             timeout = 6
         elif unknown or errors:
             message = self.win.t("import.failed", unknown=unknown + errors)

@@ -807,6 +807,34 @@ class ArcadeImportTests(unittest.TestCase):
 
     def test_a_7z_is_arcade(self):
         self.assertEqual(detect_console("mslug.7z"), ["ARCADE"])
+        self.assertEqual(detect_console("neogeo.7z"), ["ARCADE"])
+
+    def test_a_7z_of_no_known_set_stays_unknown(self):
+        self.assertEqual(detect_console("Super Mario World (USA).7z"), [])
+
+    def test_a_console_rom_zipped_with_a_readme_or_two_regions_is_that_consoles(self):
+        # "tetris" and "contra" are arcade sets too.
+        self.assertEqual(detect_console(self._zip("tetris.zip", {"Tetris.gb": b"gb", "Tetris.nfo": b"i", ".DS_Store": b"mac"})), ["GB"])
+        self.assertEqual(
+            detect_console(self._zip("contra.zip", {"Contra (USA).nes": b"u", "Contra (Japan).nes": b"j"})),
+            ["FC"],
+        )
+
+    def test_a_set_whose_chip_wears_a_console_extension_stays_arcade(self):
+        # Unclaimed chips beside it: a set, not a Game Boy game with notes.
+        self.assertEqual(
+            detect_console(self._zip("tetris.zip", {"t.p1": b"p", "t.m1": b"m", "t.gb": b"gb", "readme.txt": b"r"})),
+            ["ARCADE"],
+        )
+
+    def test_finder_leftovers_beside_the_rom_do_not_count(self):
+        self.assertEqual(
+            detect_console(self._zip("tetris.zip", {"Tetris.gb": b"gb", "__MACOSX/._Tetris.gb": b"mac"})),
+            ["GB"],
+        )
+
+    def test_roms_of_two_consoles_in_a_set_name_stay_arcade(self):
+        self.assertEqual(detect_console(self._zip("tetris.zip", {"t.gb": b"gb", "t.nes": b"nes"})), ["ARCADE"])
 
     def test_it_is_copied_as_it_is_never_extracted(self):
         sf2 = self._zip("sf2.zip", {"sf2_09.bin": b"a", "sf2_18.11c": b"b"})

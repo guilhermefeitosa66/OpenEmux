@@ -72,7 +72,13 @@ def detect_console(path):
     if suffix in ARCHIVE_EXTENSIONS:
         return _detect_console_from_archive(path)
 
-    return list(EXTENSION_TO_SYSTEMS.get(suffix, []))
+    candidates = list(EXTENSION_TO_SYSTEMS.get(suffix, []))
+    # Only Arcade takes a .7z, and only as a set it knows: any other 7z (a
+    # console game packed by its owner) stays unknown, as it was before
+    # Arcade existed (issue 1142).
+    if candidates == [ARCADE] and not (is_known_set(path) or is_bios_set(path)):
+        return []
+    return candidates
 
 
 def _detect_console_from_archive(path):
@@ -80,9 +86,10 @@ def _detect_console_from_archive(path):
 
     An arcade set (issue 1142) is a zip named after the set, holding chip
     dumps whose ``.bin`` and ``.rom`` names would point at a dozen consoles:
-    a zip whose name is a known set, or a BIOS set, is Arcade. Unless it holds
-    exactly one file a console claims by its own extension -- ``tetris`` is
-    an arcade set and also what a zipped Game Boy ``tetris.gb`` is called.
+    a zip whose name is a known set, or a BIOS set, is Arcade. Unless every
+    ROM in it belongs to one console by its own extension, beside nothing but
+    documents (see :func:`_one_console_rom`) -- ``tetris`` is an arcade set
+    and also what a zipped Game Boy ``tetris.gb`` is called.
     """
     try:
         with zipfile.ZipFile(path) as archive:
@@ -104,12 +111,40 @@ def _detect_console_from_archive(path):
     return candidates
 
 
+# What travels beside a ROM in a zip without being one: notes, checksums,
+# scans of the box.
+_DOCUMENT_SUFFIXES = frozenset({
+    ".txt", ".nfo", ".diz", ".md", ".pdf", ".doc", ".rtf", ".htm", ".html", ".url",
+    ".sfv", ".md5", ".sha1", ".crc",
+    ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp",
+})
+
+
 def _one_console_rom(names):
-    """Whether a zip's entries are a single ROM one console claims by extension."""
-    files = [name for name in names if not Path(name).name.startswith((".", "__MACOSX"))]
-    if len(files) != 1:
-        return False
-    owners = [c for c in EXTENSION_TO_SYSTEMS.get(Path(files[0]).suffix.lower(), []) if c != ARCADE]
+    """Whether a zip's ROMs all belong to one console, by their own extension.
+
+    A readme, an ``.nfo`` or a picture beside the ROM does not make a set,
+    and two regional dumps of one game (``Contra (USA).nes``,
+    ``Contra (Japan).nes``) are still that console's. An arcade set's chips
+    (``.bin``, ``.rom``, ``.p1``, ``.11c``) are claimed by many consoles or by
+    none: any entry that is neither a document nor one console's ROM keeps the
+    zip a set, even when one of its chips happens to wear a console's
+    extension (``.int``, ``.ws``).
+    """
+    owners = set()
+    for name in names:
+        entry = Path(name)
+        if entry.name.startswith(".") or "__MACOSX" in entry.parts:
+            continue
+        suffix = entry.suffix.lower()
+        if suffix in _DOCUMENT_SUFFIXES:
+            continue
+        claimed = [c for c in EXTENSION_TO_SYSTEMS.get(suffix, []) if c != ARCADE]
+        if not claimed:
+            return False
+        if len(claimed) != 1:
+            return False
+        owners.add(claimed[0])
     return len(owners) == 1
 
 
@@ -344,11 +379,23 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
     total = len(files)
 
     def console_for(path):
-        console = forced_console or _arcade_set(path) or overrides.get(path.suffix.lower())
-        if not console:
+        if forced_console:
+            return forced_console
+        suffix = path.suffix.lower()
+        # An archive is opened once: what it holds decides both whether it is
+        # an arcade set and, with no answer for its extension, its console.
+        candidates = detect_console(path) if suffix in ARCHIVE_EXTENSIONS else None
+        # An arcade set wins over the "which console?" answer for its
+        # extension: that answer is for the zips holding a console ROM, and
+        # would otherwise carry every set in the same import along.
+        if candidates == [ARCADE]:
+            return ARCADE
+        console = overrides.get(suffix)
+        if console:
+            return console
+        if candidates is None:
             candidates = detect_console(path)
-            console = candidates[0] if candidates else None
-        return console
+        return candidates[0] if candidates else None
 
     # "extracted" lists the archives that had to be unpacked because the target
     # console's core cannot read a ROM out of a zip; the UI surfaces this so the
@@ -472,18 +519,6 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
         len(result["errors"]),
     )
     return result
-
-
-def _arcade_set(source):
-    """``ARCADE`` for a zip that is an arcade set, else None.
-
-    Decided per file, ahead of the per-extension answer the "which console?"
-    dialog gives for ``.zip``: that answer is for the zips that hold a console
-    ROM, and would otherwise send every arcade set in the same import along.
-    """
-    if source.suffix.lower() in ARCHIVE_EXTENSIONS and detect_console(source) == [ARCADE]:
-        return ARCADE
-    return None
 
 
 def _emit(on_progress, current, total, source, console, status):

@@ -25623,10 +25623,13 @@ in "Settings" › "Cores".
 - **Steps:**
   1. Launch the arcade game.
   2. Press "Open Cores settings".
+  3. Choose "Play together" on the same game.
 - **Expected:** Nothing is downloaded. A dialog "FinalBurn Neo is needed" says that Arcade games
   play with FinalBurn Neo, that its license allows non-commercial use only and that it is chosen in
   "Settings" › "Cores". "Open Cores settings" opens Settings on the "Cores" page; "Cancel" closes it.
-- **Check:** `tests/test_game_session.py`, `tests/test_window_extra_cores.py`.
+  "Play together" shows the same dialog, never a "could not prepare" error.
+- **Check:** `tests/test_game_session.py`, `tests/test_window_extra_cores.py`,
+  `tests/test_netplay_ui.py`.
 
 ### RT-1616 — Importing an arcade set keeps it whole and keeps its name
 - **Area:** Arcade
@@ -25638,17 +25641,23 @@ in "Settings" › "Cores".
   unrenamed, without asking which console. `sf2` shows in the Arcade library; `neogeo` does not (it is
   a BIOS set, listed in the BIOS page instead). Importing a different `sf2.zip` again leaves the
   first one in place and the toast says one arcade set was left out because a file with the same name
-  is already there — never `sf2 (2).zip`.
+  is already there — never `sf2 (2).zip`. A broken zip imported alongside is counted in the same
+  toast as a file that could not be imported, whether or not anything else was imported.
 - **Check:** `tests/test_rom_importer.py` (`ArcadeImportTests`), `tests/test_scanner.py`
   (`ArcadeScanTests`), `tests/test_playlist_manager.py`, `tests/test_import_flow.py`.
 
 ### RT-1617 — A zip holding one console ROM still goes to that console
 - **Area:** Arcade
 - **Mode:** AUTO-SUITE
-- **Preconditions:** `tetris.zip` holding only `Tetris.gb` (`tetris` is also an arcade set name).
+- **Preconditions:** `tetris.zip` holding only `Tetris.gb` (`tetris` is also an arcade set name);
+  `contra.zip` holding `Contra (USA).nes`, `Contra (Japan).nes` and a `readme.txt`; a
+  `Super Mario World (USA).7z`.
 - **Steps:**
-  1. Import it.
-- **Expected:** It is handled as a Game Boy game, as before this change, not as an arcade set.
+  1. Import the three.
+- **Expected:** `tetris.zip` is handled as a Game Boy game and `contra.zip` as a NES game, as
+  before this change, not as arcade sets: a readme or a second regional dump beside the ROM does
+  not make a set. The `.7z`, whose name is no arcade set, is not recognised (as before), and does
+  not land in Arcade.
 - **Check:** `tests/test_rom_importer.py` (`ArcadeImportTests`).
 
 ### RT-1618 — An arcade game cannot be renamed
@@ -25657,10 +25666,11 @@ in "Settings" › "Cores".
 - **Preconditions:** An arcade set in the library.
 - **Steps:**
   1. Right-click it; open its details; open it in Big Picture's details.
-  2. Ask an AI agent over MCP to rename it.
+  2. Select it in the grid and press F2.
+  3. Ask an AI agent over MCP to rename it.
 - **Expected:** No "Rename" entry in the menu, no rename rows in the details, no rename button in
-  Big Picture. The agent gets an error saying an arcade set keeps its name. Other consoles' games
-  still offer "Rename".
+  Big Picture, and F2 opens nothing. The agent gets an error saying an arcade set keeps its name.
+  Other consoles' games still offer "Rename", and F2 still renames them.
 - **Check:** `tests/test_rom_actions.py` (`AnArcadeSetKeepsItsNameTests`), `tests/test_rom_context.py`,
   `tests/test_game_details.py`, `tests/test_bigpicture_details.py`, `tests/test_agent_actions.py`.
 
