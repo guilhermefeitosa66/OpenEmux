@@ -118,6 +118,21 @@ class DisplayTitleTests(unittest.TestCase):
         # The file's name, the key of everything else, never changes with it.
         self.assertEqual(self.rom["name"], "Pokemon LeafGreen (USA) (Rev 1)")
 
+    def test_an_arcade_set_shows_its_title_until_one_is_stored(self):
+        # Issue 1142: the set's title from the shipped list is the default name.
+        rom = {"name": "sf2", "path": "/roms/ARCADE/sf2.zip", "console": "ARCADE"}
+        title = "Street Fighter II: The World Warrior (World 910522)"
+        self.assertEqual(game_metadata.default_name(rom), title)
+        self.assertEqual(game_metadata.display_title(rom), title)
+        self.assertEqual(game_metadata.display_title(rom, self.store), title)
+        self.store.set_fields(rom["path"], {"title": "SF2"})
+        self.assertEqual(game_metadata.display_title(rom, self.store), "SF2")
+        self.assertEqual(rom["name"], "sf2")
+
+    def test_the_default_name_of_a_console_game_or_no_rom(self):
+        self.assertEqual(game_metadata.default_name(self.rom), self.rom["name"])
+        self.assertEqual(game_metadata.default_name(None), "")
+
     def test_without_a_store_or_a_rom(self):
         self.assertEqual(game_metadata.display_title(self.rom), self.rom["name"])
         self.assertEqual(game_metadata.display_title(None, self.store), "")

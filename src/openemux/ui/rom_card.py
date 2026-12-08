@@ -32,7 +32,7 @@ from openemux.core.library_view import (
     scale_length,
 )
 from openemux.core.library_search import fold, matches
-from openemux.core.game_metadata import rating_stars
+from openemux.core.game_metadata import default_name, rating_stars
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, LABEL_ART, is_label_art, resolve_local_art
 from openemux.core.systems import get_system_display_name
@@ -128,8 +128,9 @@ class RomEntry(GObject.Object):
         self.path = str(rom.get("path", ""))
         # Escaped where GTK can see it: rom["name"] keeps the filesystem's own
         # bytes for the lookups that need them (issue #214). A title the user
-        # typed (issue 1082) is shown instead; the name stays the key.
-        self.display_name = display_text(title or rom.get("name", ""))
+        # typed (issue 1082) is shown instead, else an arcade set's title
+        # (issue 1142); the name stays the key.
+        self.display_name = display_text(title or default_name(rom))
         # Folded once here, so a keystroke compares against it directly
         # (issue 906): lowercase, accents stripped.
         # The game's metadata joins it (issue 1023), so "Nintendo" or "Rev 1"

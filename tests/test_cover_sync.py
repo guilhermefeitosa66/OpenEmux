@@ -2003,3 +2003,59 @@ class ProvenanceTests(unittest.TestCase):
             ):
                 summary = self._sync(tmp_dir)
         self.assertEqual((summary["downloaded"], summary["errors"]), (1, 0))
+
+
+class ArcadeCoverTests(unittest.TestCase):
+    """Arcade covers (issue 1142): looked up by the set's title, box art then
+    the title screen, saved under the set's name."""
+
+    TITLE = "Street Fighter II: The World Warrior (World 910522)"
+    ROM = {"name": "sf2", "path": "/roms/ARCADE/sf2.zip", "console": "ARCADE"}
+
+    def test_libretro_offers_the_box_art_then_the_title_screen(self):
+        urls = _libretro_candidates("ARCADE", self.TITLE, {}, names=[self.TITLE])
+        self.assertEqual(len(urls), 2)
+        self.assertIn("/FBNeo%20-%20Arcade%20Games/Named_Boxarts/", urls[0])
+        self.assertIn("/FBNeo%20-%20Arcade%20Games/Named_Titles/", urls[1])
+        # The thumbnail's own name: ':' becomes '_'.
+        self.assertIn("Street%20Fighter%20II_%20The%20World", urls[0])
+
+    def test_only_the_exact_title_is_asked_for_no_hash_no_variants(self):
+        with patch("openemux.core.cover_sync._resolve_hash_stem") as hash_stem:
+            triples = list(cover_sync._staged_cover_candidates(
+                "ARCADE", self.TITLE, {}, rom_path=self.ROM["path"]
+            ))
+        hash_stem.assert_not_called()
+        self.assertEqual({stage for _p, stage, _u in triples}, {"exact"})
+        libretro = [url for provider, _s, url in triples if provider == "libretro"]
+        self.assertEqual(len(libretro), 2)
+
+    def test_the_lookup_uses_the_title_and_the_file_the_set_name(self):
+        with TemporaryDirectory() as tmp_dir:
+            roms_dir = Path(tmp_dir)
+            with (
+                patch("openemux.core.cover_sync._staged_cover_candidates",
+                      return_value=[("libretro", "exact", "https://cdn.example/a.png")]) as staged,
+                patch("openemux.core.cover_sync._download_cover",
+                      side_effect=lambda url, dest: dest) as download,
+            ):
+                result = cover_sync._process_rom(
+                    "ARCADE", dict(self.ROM), roms_dir, "covers", "boxart", {},
+                    None, False, None, cover_sync._HostGates(),
+                )
+        self.assertEqual(result["status"], "downloaded")
+        self.assertEqual(staged.call_args.args[1], self.TITLE)
+        self.assertEqual(download.call_args.args[1].name, "sf2.png")
+
+    def test_a_miss_does_not_fall_back_to_the_name_index(self):
+        with TemporaryDirectory() as tmp_dir:
+            with (
+                patch("openemux.core.cover_sync._staged_cover_candidates", return_value=[]),
+                patch("openemux.core.cover_sync._fts_stage_candidates") as fts,
+            ):
+                result = cover_sync._process_rom(
+                    "ARCADE", dict(self.ROM), Path(tmp_dir), "covers", "boxart", {},
+                    None, False, None, cover_sync._HostGates(),
+                )
+        self.assertEqual(result["status"], "missed")
+        fts.assert_not_called()

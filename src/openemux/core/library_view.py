@@ -8,7 +8,7 @@ each mode implies.
 
 import math
 
-from openemux.core.game_metadata import TABLE_FIELDS
+from openemux.core.game_metadata import TABLE_FIELDS, default_name
 from openemux.core.library_search import fold
 
 #: Full box art on a card, laid out on a grid.
@@ -244,9 +244,10 @@ def normalize_table_widths(value):
 
 
 def _title(rom, metadata=None):
-    """A game's sort key by name: its display title (issue 1082), else the file's."""
+    """A game's sort key by name: its display title (issue 1082), else its
+    default name (an arcade set's title, issue 1142)."""
     title = metadata(rom.get("path", ""), "title") if metadata is not None else ""
-    return (title or rom.get("name") or "").casefold()
+    return (title or default_name(rom) or "").casefold()
 
 
 def sort_roms(roms, order, file_stat=None, last_played=None, metadata=None, achievements=None):

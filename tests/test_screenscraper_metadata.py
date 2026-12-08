@@ -166,6 +166,24 @@ class FetchTests(unittest.TestCase):
         self.assertIn("romnom=Game.gba", urls[0])
         self.assertIn("crc=", urls[1])
 
+    def test_an_arcade_set_is_asked_for_by_its_file_name(self):
+        # Issue 1142: under ScreenScraper's arcade system, never by checksum.
+        urls = []
+
+        def opener(url, timeout=None):
+            urls.append(url)
+            return _Response({})
+
+        with TemporaryDirectory() as tmp:
+            rom = Path(tmp) / "sf2.zip"
+            rom.write_bytes(b"not read")
+            fetch_game(creds(), "ARCADE", "Street Fighter II", rom_path=str(rom), opener=opener)
+        self.assertEqual(screenscraper.get_screenscraper_system_id("ARCADE"), 75)
+        self.assertIn("systemeid=75", urls[0])
+        self.assertIn("romnom=sf2.zip", urls[0])
+        self.assertNotIn("crc=", urls[0])
+        self.assertNotIn("md5=", urls[0])
+
     def test_by_name_a_zip_is_named_after_the_rom_inside(self):
         import zipfile
 
