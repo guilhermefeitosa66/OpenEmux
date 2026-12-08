@@ -725,6 +725,11 @@ class BigPictureShell(Gtk.Box):
         return []
 
     # -- the pages ------------------------------------------------------------------------
+    def refresh_starting_points(self, _rom=None):
+        """A starting point was made, renamed or deleted (issue 1215)."""
+        if self._details is not None and self._details.detail.rom is not None:
+            self._details.detail.build_starting_points()
+
     def refresh_save_history(self, _rom=None):
         """A save history copy was taken or restored (issue 1168)."""
         if self._details is not None:

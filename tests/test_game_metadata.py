@@ -434,6 +434,25 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(store.value(ROM, "status"), "dropped")
         self.assertEqual(store.revision, revision)
 
+    def test_many_suggestions_are_written_once(self):
+        store = self.store()
+        store.set_fields("/mine", {"status": "dropped"})
+        store.forget("/gone")
+        revision = store.revision
+        changed = store.suggest_statuses({
+            ROM: ("beaten", "retroachievements", "2026-03-03"),
+            "/b": ("mastered", "retroachievements", ""),
+            "/mine": ("mastered", "retroachievements", ""),
+            "/gone": ("playing", "play", None),
+        })
+        self.assertEqual(changed, [ROM, "/b"])
+        self.assertEqual(store.revision, revision + 1)
+        self.assertEqual(store.status_record("/b"), {"by": "retroachievements", "at": "2026-12-07"})
+        self.assertEqual(json.loads(self.path.read_text())["/b"]["status"], "mastered")
+        # Nothing to change: nothing written.
+        self.assertEqual(store.suggest_statuses({"/mine": ("beaten", "play", None)}), [])
+        self.assertEqual(store.revision, revision + 1)
+
     def test_no_suggestion_for_a_game_gone_since(self):
         store = self.store()
         store.forget(ROM)

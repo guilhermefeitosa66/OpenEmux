@@ -85,6 +85,9 @@ class CacheTests(unittest.TestCase):
         self.cache.save()
         again = AchievementsCache(self.file)
         self.assertEqual(again.award_for("/roms/a.nes"), ("completed", ""))
+        # An answer that carries no award any more (a reset progress) clears it.
+        self.cache.set_details(10, {"total": 24, "awarded": 0, "award": ""}, now=90)
+        self.assertIsNone(self.cache.award_for("/roms/a.nes"))
 
     def test_a_row_without_a_date_reads_empty(self):
         self.known()

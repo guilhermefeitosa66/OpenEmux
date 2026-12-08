@@ -33,6 +33,7 @@ EXPECTED_FINISH_ARGS = [
     "--share=network",
     "--filesystem=home",
     "--filesystem=~/.var/app/org.libretro.RetroArch:ro",
+    "--filesystem=~/.var/app/com.valvesoftware.Steam/.local/share/Steam",
     "--talk-name=org.freedesktop.Flatpak",
 ]
 
