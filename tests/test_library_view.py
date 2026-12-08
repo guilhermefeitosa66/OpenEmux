@@ -423,8 +423,10 @@ class TableColumnTests(unittest.TestCase):
         from openemux.core.library_view import TABLE_COLUMN_CHARS, normalize_table_columns
         from openemux.core.game_metadata import TABLE_FIELDS
 
-        self.assertEqual(set(TABLE_COLUMN_CHARS), set(TABLE_FIELDS) | {"achievements"})
+        self.assertEqual(set(TABLE_COLUMN_CHARS), set(TABLE_FIELDS) | {"achievements", "dump"})
         self.assertEqual(normalize_table_columns(("achievements", "region")), ["region", "achievements"])
+        # The dump check's column (issue 1211) comes last.
+        self.assertEqual(normalize_table_columns(("dump", "achievements")), ["achievements", "dump"])
         self.assertEqual(normalize_table_columns(("region", "version", "x", 3)), ["version", "region"])
         self.assertEqual(normalize_table_columns(None), [])
 

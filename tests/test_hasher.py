@@ -164,5 +164,144 @@ class RomIdentityTests(unittest.TestCase):
             self.assertEqual(entry_mock.call_count, 2)
 
 
+
+def _crc(data):
+    return format(zlib.crc32(data) & 0xFFFFFFFF, "08X")
+
+
+def _sha1(data):
+    return hashlib.sha1(data).hexdigest().upper()
+
+
+class Sha1Tests(unittest.TestCase):
+    """SHA-1 from the same single read (issue 1211)."""
+
+    def setUp(self):
+        hasher.forget_rom_digests()
+        self.addCleanup(hasher.forget_rom_digests)
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+    def test_a_plain_file(self):
+        rom = self.tmp / "game.gb"
+        rom.write_bytes(b"cartridge" * 50)
+        self.assertEqual(hasher.rom_sha1(rom), _sha1(b"cartridge" * 50))
+
+    def test_a_zipped_rom_is_the_rom_inside(self):
+        archive = self.tmp / "game.zip"
+        with zipfile.ZipFile(archive, "w") as handle:
+            handle.writestr("Game.gb", b"inside" * 30)
+        self.assertEqual(hasher.rom_sha1(archive, [".gb"]), _sha1(b"inside" * 30))
+        with patch.object(hasher, "ARCHIVE_MD5_CAP_BYTES", 4):
+            self.assertIsNone(hasher.rom_sha1(archive, [".gb"]))
+        with patch.object(hasher.zipfile.ZipFile, "open", side_effect=zipfile.BadZipFile("bad")):
+            self.assertIsNone(hasher.rom_sha1(archive, [".gb"]))
+
+    def test_an_archive_without_a_rom_is_hashed_as_a_file(self):
+        archive = self.tmp / "game.zip"
+        with zipfile.ZipFile(archive, "w") as handle:
+            handle.writestr("readme.txt", b"x")
+        self.assertEqual(hasher.rom_sha1(archive, [".gb"]), _sha1(archive.read_bytes()))
+
+    def test_a_missing_file_is_none(self):
+        self.assertIsNone(hasher.rom_sha1(self.tmp / "gone.gb"))
+
+
+class DumpHashesTests(unittest.TestCase):
+    """What a dump list compares: the data without its header (issue 1211)."""
+
+    BODY = bytes(range(256)) * 64
+
+    def setUp(self):
+        hasher.forget_rom_digests()
+        self.addCleanup(hasher.forget_rom_digests)
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+
+    def _file(self, name, data):
+        path = self.tmp / name
+        path.write_bytes(data)
+        return path
+
+    def test_a_headerless_file_is_itself(self):
+        rom = self._file("game.gb", self.BODY)
+        self.assertEqual(
+            hasher.dump_hashes(rom, "GB"),
+            [hasher.DumpHashes(len(self.BODY), _crc(self.BODY), _sha1(self.BODY), 0)],
+        )
+
+    def test_a_headered_file_gives_its_body_then_the_whole(self):
+        for system, header, name in (
+            ("FC", b"NES\x1a" + bytes(12), "game.nes"),
+            ("LYNX", b"LYNX" + bytes(60), "game.lnx"),
+            ("A7800", b"\x01ATARI7800" + bytes(118), "game.a78"),
+            ("SFC", bytes(512), "game.smc"),
+        ):
+            with self.subTest(system=system):
+                whole = header + self.BODY
+                rom = self._file(name, whole)
+                self.assertEqual(
+                    hasher.dump_hashes(rom, system),
+                    [
+                        hasher.DumpHashes(len(self.BODY), _crc(self.BODY), _sha1(self.BODY), len(header)),
+                        hasher.DumpHashes(len(whole), _crc(whole), _sha1(whole), 0),
+                    ],
+                )
+
+    def test_a_byte_swapped_n64_image_is_hashed_big_endian(self):
+        big = b"\x80\x37\x12\x40" + bytes(range(256)) * 300
+        swapped = bytearray(big)
+        swapped[0::2], swapped[1::2] = big[1::2], big[0::2]
+        rom = self._file("game.v64", bytes(swapped))
+        self.assertEqual(
+            hasher.dump_hashes(rom, "N64"),
+            [hasher.DumpHashes(len(big), _crc(big), _sha1(big), 0)],
+        )
+
+    def test_a_zipped_rom_is_the_rom_inside_without_its_header(self):
+        archive = self.tmp / "game.zip"
+        with zipfile.ZipFile(archive, "w") as handle:
+            handle.writestr("Game.nes", b"NES\x1a" + bytes(12) + self.BODY)
+        found = hasher.dump_hashes(archive, "FC", [".nes"])
+        self.assertEqual(found[0], hasher.DumpHashes(len(self.BODY), _crc(self.BODY), _sha1(self.BODY), 16))
+
+    def test_a_big_zipped_rom_is_its_directory_crc_unread(self):
+        archive = self.tmp / "game.zip"
+        with zipfile.ZipFile(archive, "w") as handle:
+            handle.writestr("Game.gba", self.BODY)
+        with patch.object(hasher, "ARCHIVE_MD5_CAP_BYTES", 4), patch.object(
+            hasher.zipfile.ZipFile, "open", side_effect=AssertionError("read")
+        ):
+            found = hasher.dump_hashes(archive, "GBA", [".gba"])
+        self.assertEqual(found, [hasher.DumpHashes(len(self.BODY), _crc(self.BODY), None, 0)])
+
+    def test_nothing_readable_is_an_empty_list(self):
+        self.assertEqual(hasher.dump_hashes(self.tmp / "gone.gb", "GB"), [])
+        archive = self.tmp / "empty.zip"
+        with zipfile.ZipFile(archive, "w") as handle:
+            handle.writestr("readme.txt", b"x")
+        self.assertEqual(hasher.dump_hashes(archive, "GB", [".gb"]), [])
+        broken = self.tmp / "broken.zip"
+        with zipfile.ZipFile(broken, "w") as handle:
+            handle.writestr("Game.gb", b"x")
+        with patch.object(hasher.zipfile.ZipFile, "open", side_effect=zipfile.BadZipFile("bad")):
+            self.assertEqual(hasher.dump_hashes(broken, "GB", [".gb"]), [])
+        rom = self._file("locked.gb", b"x")
+        with patch("builtins.open", side_effect=PermissionError("no")):
+            self.assertEqual(hasher.dump_hashes(rom, "GB"), [])
+
+    def test_read_once_until_the_file_changes(self):
+        rom = self._file("game.gb", self.BODY)
+        with patch.object(hasher, "_stream_dump_hashes", wraps=hasher._stream_dump_hashes) as read:
+            hasher.dump_hashes(rom, "GB")
+            hasher.dump_hashes(rom, "GB")
+            self.assertEqual(read.call_count, 1)
+            rom.write_bytes(self.BODY + b"!")
+            hasher.dump_hashes(rom, "GB")
+            self.assertEqual(read.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
