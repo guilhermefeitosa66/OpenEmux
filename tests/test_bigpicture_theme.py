@@ -20,12 +20,14 @@ from openemux.ui.bigpicture import theme
 #: must stay byte for byte what it was. Re-frozen since only for the rules
 #: issues 1141 and 1142 added (the Dreamcast's and the Arcade's shelf card
 #: colours) and for the icon sizes of issue 1259 (one block of rules added,
-#: and the pause tiles sharing one icon size), and nothing else.
+#: and the pause tiles sharing one icon size) and for the two netplay page
+#: rules of issue 1258 (``.bp-netplay-field``, ``.bp-netplay-notice``), and
+#: nothing else.
 FROZEN = {
-    0.6: "20b5da08a88f0c890a030941159c2f14fb345cbceaa94a45b7a9110359b643d7",
-    1.0: "04abeef5d170ed6be9899853cfb42200bc1858e852917aa1bad7b005ee7c882f",
-    1.333: "bf9007921c971f3d22adf45a0df7ff629929c86eaf5377d0de203c684118b1be",
-    2.2: "4f57661cd932ea078792135173f248796c95c24aef38e22fb358402f0af56e68",
+    0.6: "2f5ba6bdec5ed6a4fc5938ec27d732851e33bc59444b73ac2b1f517cd664eb74",
+    1.0: "e30d85a7d251c307391f4edcc5e60ee3f9be4f5852b9172355fb0abda2b5bc2a",
+    1.333: "9701eb8d2fe1179810dde2a695a88345da2863f8f6957e8fa0ff54fc0345c59b",
+    2.2: "bb0f8665bb51ded6c5f8c794e2938460a37451f5492832f43b7172e5864e9d84",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST
