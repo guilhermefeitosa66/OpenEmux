@@ -194,25 +194,23 @@ class MainTests(unittest.TestCase):
         self.assertIn("for GB-red.svg", err)
         self.assertEqual((self.assets / "GB.svg").read_bytes(), gb_before)
 
-    def test_the_clear_shells_are_left_to_make_clear_frames(self):
-        # They are see-through (issue 1236) and made here, not by the generator.
-        shutil.copy(ASSETS / "GB-clear.svg", self.assets / "GB-clear.svg")
-        before = (self.assets / "GB-clear.svg").read_bytes()
+    def test_the_generators_clear_shells_are_not_imported(self):
+        # The app draws clear as a see-through shell of its own (issue 1236).
         (self.src / "cart_gb_clear.webp").write_bytes(vp8l(GB_W, GB_H))
         code, out, _err = self.run_tool()
         self.assertEqual(code, 0)
         self.assertIn("2 frames imported", out)
-        self.assertEqual((self.assets / "GB-clear.svg").read_bytes(), before)
+        self.assertFalse((self.assets / "GB-clear.svg").exists())
 
-    def test_a_clear_shell_with_no_webp_is_not_an_error(self):
-        shutil.copy(ASSETS / "GB-clear.svg", self.assets / "GB-clear.svg")
+    def test_a_stray_clear_shell_is_not_an_error(self):
+        shutil.copy(ASSETS / "GB-white.svg", self.assets / "GB-clear.svg")
         code, _out, _err = self.run_tool()
         self.assertEqual(code, 0)
 
-    def test_made_here_reads_the_colour_from_the_name(self):
-        self.assertTrue(tool.made_here("GB-clear.svg"))
-        self.assertFalse(tool.made_here("GB-red.svg"))
-        self.assertFalse(tool.made_here("GB.svg"))
+    def test_not_shipped_reads_the_colour_from_the_name(self):
+        self.assertTrue(tool.not_shipped("GB-clear.svg"))
+        self.assertFalse(tool.not_shipped("GB-red.svg"))
+        self.assertFalse(tool.not_shipped("GB.svg"))
 
     def test_nothing_is_written_when_one_frame_fails(self):
         (self.src / "cart_gb_red.webp").write_bytes(vp8l(800, 800))
@@ -229,8 +227,9 @@ class ShippedFramesTests(unittest.TestCase):
     def test_every_relief_frame_is_a_clean_import(self):
         relief = [
             p for p in ASSETS.glob("*.svg")
-            if "data:image/webp" in p.read_text() and not tool.made_here(p.name)
+            if "data:image/webp" in p.read_text()
         ]
+        # Twelve each: the default shell and eleven colours ("clear" is drawn).
         self.assertEqual(len(relief), 23 * 12)
         for path in relief:
             text = path.read_text()

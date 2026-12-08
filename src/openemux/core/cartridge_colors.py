@@ -14,6 +14,7 @@ rename follows the ROM, delete forgets it.
 
 import colorsys
 import copy
+import math
 import re
 import secrets
 import time
@@ -54,7 +55,7 @@ CARTRIDGE_COLOR_TABLE = [
     ("purple", "cartridge_color.purple", "#7A4FA3"),
     ("pink", "cartridge_color.pink", "#BE5289"),
     ("gold", "cartridge_color.gold", "#C6A02E"),
-    ("clear", "cartridge_color.clear", "#B9C0C7"),
+    ("clear", "cartridge_color.clear", "#B9C0C76B"),
 ]
 
 _TABLE_INDEX = {entry[0]: position for position, entry in enumerate(CARTRIDGE_COLOR_TABLE)}
@@ -66,9 +67,18 @@ UNKNOWN_SWATCH = "#9A9996"
 #: A color picked freely (issue 983) is stored as its own lowercase hex,
 #: ``#rrggbb``, in the same maps as the named ids. No named id starts with
 #: ``#``, so the two can never be mistaken for each other.
+#:
+#: A color can carry an opacity too (issue 1236): ``#rrggbbaa``, with ``aa``
+#: below ``ff``, is a see-through shell in that color, the plastic ``aa/255``
+#: opaque on its flat faces. A fully opaque color is always stored as plain
+#: ``#rrggbb``, so one color never has two ids.
 CUSTOM_COLOR_KEY = "cartridge_color.custom"
-_CUSTOM_RE = re.compile(r"^#[0-9a-f]{6}$")
-_HEX_INPUT_RE = re.compile(r"^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+_CUSTOM_RE = re.compile(r"^#[0-9a-f]{6}(?:[0-9a-f]{2})?$")
+_HEX_INPUT_RE = re.compile(r"^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+
+#: The least opacity a see-through shell can have: below it the plastic is
+#: gone and only the board and the outline are left.
+MIN_OPACITY = 0.15
 
 #: The palettes of the Custom Color dialog (issue 983). "shell" is the named
 #: shells above; the presets are the Android skin editor's (``SkinPalettes``
@@ -119,15 +129,50 @@ def normalize_color_id(color_id):
 
 
 def is_custom_color(color_id):
-    """True for a freely picked color, stored as ``#rrggbb``."""
-    return bool(_CUSTOM_RE.match(normalize_color_id(color_id)))
+    """True for a freely picked color, stored as ``#rrggbb`` or ``#rrggbbaa``."""
+    value = normalize_color_id(color_id)
+    if not _CUSTOM_RE.match(value):
+        return False
+    # An opaque color is #rrggbb; #rrggbbff would be a second id for it.
+    return len(value) == 7 or value[7:] != "ff"
 
 
-def parse_hex(text):
+def color_opacity(color_id):
+    """How opaque a color's shell is, 0-1: below 1 for a see-through one."""
+    value = normalize_color_id(color_id)
+    if is_custom_color(value) and len(value) == 9:
+        return int(value[7:], 16) / 255
+    return 1.0
+
+
+def opaque_hex(color_id):
+    """A custom color without its opacity, ``#rrggbb``."""
+    return normalize_color_id(color_id)[:7]
+
+
+def with_opacity(color_hex, opacity):
+    """``color_hex`` at ``opacity`` (0-1) as a stored id.
+
+    Fully opaque gives plain ``#rrggbb``; anything less is kept to at least
+    `MIN_OPACITY`, so a shell is never so thin that only its board is left.
+    """
+    base = parse_hex(color_hex, opacity=True)
+    if base is None:
+        raise ValueError(f"not a hex color: {color_hex!r}")
+    base = base[:7]
+    level = round(min(1.0, max(0.0, float(opacity))) * 255)
+    if level >= 255:
+        return base
+    return f"{base}{max(level, math.ceil(MIN_OPACITY * 255)):02x}"
+
+
+def parse_hex(text, opacity=False):
     """A typed color as a stored custom id (``#rrggbb``), or ``None``.
 
     Takes what a person types into a hex field: with or without the ``#``,
-    either case, and the three-digit shorthand.
+    either case, and the three-digit shorthand. With ``opacity`` -- for a
+    cartridge color, never a theme's -- also two more digits for the opacity
+    (``#rrggbbaa``; ``ff`` is dropped, see `with_opacity`).
     """
     match = _HEX_INPUT_RE.match((text or "").strip())
     if not match:
@@ -135,12 +180,16 @@ def parse_hex(text):
     digits = match.group(1).lower()
     if len(digits) == 3:
         digits = "".join(ch * 2 for ch in digits)
+    if len(digits) == 8:
+        if not opacity:
+            return None
+        return with_opacity(f"#{digits[:6]}", int(digits[6:], 16) / 255)
     return f"#{digits}"
 
 
 def hex_to_rgb(color_hex):
-    """``#rrggbb`` as three 0-255 ints."""
-    value = parse_hex(color_hex)
+    """``#rrggbb`` as three 0-255 ints; an opacity, if any, is left out."""
+    value = parse_hex(color_hex, opacity=True)
     if value is None:
         raise ValueError(f"not a hex color: {color_hex!r}")
     return tuple(int(value[i:i + 2], 16) for i in (1, 3, 5))
@@ -211,7 +260,9 @@ def builtin_palette_colors(palette_id):
     """The colors of "shell" or a preset as stored ids, or ``None``."""
     if palette_id == SHELL_PALETTE_ID:
         return [
-            parse_hex(entry[2]) for entry in CARTRIDGE_COLOR_TABLE if entry[0] != DEFAULT_COLOR_ID
+            parse_hex(entry[2], opacity=True)
+            for entry in CARTRIDGE_COLOR_TABLE
+            if entry[0] != DEFAULT_COLOR_ID
         ]
     colors = _PRESETS_BY_ID.get(palette_id)
     return [parse_hex(color) for color in colors] if colors else None

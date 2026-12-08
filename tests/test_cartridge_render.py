@@ -1,3 +1,4 @@
+import os
 import threading
 import unittest
 import unittest.mock
@@ -626,7 +627,7 @@ class EveryShippedFrameTests(unittest.TestCase):
 
     def test_every_shell_of_every_console_loads(self):
         for console in CARTRIDGE_CONSOLES:
-            for color in cartridge_render.frame_colors_for(console):
+            for color in _shipped_colors(console):
                 path = cartridge_render.frame_asset_for(console, color=color)
                 with self.subTest(frame=path.name):
                     frame = CartridgeFrame(path)
@@ -761,15 +762,21 @@ class SeeThroughShellTests(unittest.TestCase):
             worker.join()
         self.assertNotIn("#solid", calls)
 
-    def test_every_clear_shell_is_see_through_and_the_others_are_not(self):
+    def test_no_shipped_frame_is_see_through(self):
+        # See-through shells are generated (a color with an opacity); every
+        # shipped frame draws as it always has.
         for console in CARTRIDGE_CONSOLES:
-            for color in cartridge_render.frame_colors_for(console):
+            for color in _shipped_colors(console):
                 path = cartridge_render.frame_asset_for(console, color=color)
                 with self.subTest(frame=path.name):
+                    self.assertIsNone(CartridgeFrame(path).silhouette_id)
+
+    def test_a_see_through_color_makes_a_see_through_shell(self):
+        with TemporaryDirectory() as tmp:
+            for console in ("GBA", "SFC", "N64"):
+                with self.subTest(console=console):
+                    path = cartridge_render.custom_frame_for(console, "#b9c0c76b", frames_dir=tmp)
                     frame = CartridgeFrame(path)
-                    if color != "clear":
-                        self.assertIsNone(frame.silhouette_id)
-                        continue
                     self.assertEqual(frame.silhouette_id, cartridge_render.SILHOUETTE_MARKER)
                     w, h = frame.size_for_width(200)
                     box, _mask, art = frame._rasterized(w, h)
@@ -782,11 +789,16 @@ class SeeThroughShellTests(unittest.TestCase):
                         if not (bx - 2 <= x < bx + bw + 2 and by - 2 <= y < by + bh + 2)
                     ]
                     solid = [a for a, s in body if s >= 250]
-                    # Inside the outline most of the plastic is see-through ...
+                    # Inside the outline much of the plastic is see-through ...
                     clear = sum(1 for a in solid if a < 200)
-                    self.assertGreater(clear / len(solid), 0.3)
+                    self.assertGreater(clear / len(solid), 0.2)
                     # ... and none of it is missing.
-                    self.assertGreater(min(solid), 90)
+                    self.assertGreater(min(solid), 0.4 * 255 * 0.42)
+
+
+def _shipped_colors(console):
+    """A console's shell colors that are files (clear is generated)."""
+    return [c for c in cartridge_render.frame_colors_for(console) if c != cartridge_render.CLEAR_COLOR_ID]
 
 
 #: The frames redone with relief by the Android generator and imported by
@@ -803,9 +815,8 @@ class ReliefFrameTests(unittest.TestCase):
 
     def test_relief_frames_embed_webp_and_the_others_png(self):
         for console in CARTRIDGE_CONSOLES:
-            for color in cartridge_render.frame_colors_for(console):
-                # The clear shells are made by tools/make_clear_frames.py, as WebP.
-                expected = "webp" if console in RELIEF_CONSOLES or color == "clear" else "png"
+            for color in _shipped_colors(console):
+                expected = "webp" if console in RELIEF_CONSOLES else "png"
                 path = cartridge_render.frame_asset_for(console, color=color)
                 with self.subTest(frame=path.name):
                     self.assertIn(f'xlink:href="data:image/{expected};base64,', path.read_text())
@@ -816,7 +827,7 @@ class ReliefFrameTests(unittest.TestCase):
         # is: the cartridge would be a bare sticker. Outside the label window
         # only the shell can be opaque, so count there.
         for console in RELIEF_CONSOLES:
-            for color in cartridge_render.frame_colors_for(console):
+            for color in _shipped_colors(console):
                 with self.subTest(console=console, color=color):
                     frame = CartridgeFrame(cartridge_render.frame_asset_for(console, color=color))
                     surface = frame.render(None, width=200)
@@ -832,10 +843,7 @@ class ReliefFrameTests(unittest.TestCase):
                         for x in range(0, w, 4)
                         if not (bx <= x < bx + bw and by <= y < by + bh)
                     ]
-                    # A clear shell is see-through by design (issue 1236):
-                    # there the plastic only has to be there.
-                    least = 90 if color == "clear" else 255
-                    opaque = sum(1 for a in outside if a >= least)
+                    opaque = sum(1 for a in outside if a >= 255)
                     self.assertGreater(opaque / len(outside), 0.3)
 
 
@@ -979,3 +987,165 @@ class WhatRenderReturnsTests(unittest.TestCase):
             self.assertIsNotNone(out)
             self.assertTrue(out.exists(), f"render_cartridge returned a missing file: {out}")
             self.assertGreater(out.stat().st_size, 0)
+
+
+#: Layers over a 100x60 frame: a blue board on the left half, the right half
+#: fully clear, an outline over everything.
+LAYERS_SVG = """<?xml version="1.0"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60" viewBox="0 0 100 60">
+  <rect id="board" x="0" y="0" width="50" height="60" fill="#0000ff"/>
+  <rect id="clearness" x="50" y="0" width="50" height="60" fill="#000000"/>
+  <rect id="shell-silhouette" x="0" y="0" width="100" height="60" fill="#000000"/>
+</svg>
+"""
+
+
+def _solid(width, height, rgb):
+    import cairo
+
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+    cr = cairo.Context(surface)
+    cr.set_source_rgb(*rgb)
+    cr.paint()
+    surface.flush()
+    return surface
+
+
+@unittest.skipUnless(rsvg_available(), "librsvg typelib (gir1.2-rsvg-2.0) not installed")
+class SeeThroughColorTests(unittest.TestCase):
+    """A color with an opacity draws a see-through shell (issue 1236)."""
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = Path(self._tmp.name)
+        self.layers_path = self.dir / "layers.svg"
+        self.layers_path.write_text(LAYERS_SVG)
+
+    def test_the_layers_are_read_once_per_size(self):
+        layers = cartridge_render.SeeThroughLayers(self.layers_path)
+        board, clear = layers.rasters(100, 60)
+        self.assertIs(layers.rasters(100, 60)[0], board)
+        self.assertEqual(_pixel(board, 10, 10)[3], 255)
+        self.assertEqual(_pixel(board, 75, 10)[3], 0)
+        self.assertEqual(_pixel(clear, 75, 30)[3], 255)
+        self.assertEqual(_pixel(clear, 25, 30)[3], 0)
+        # Another size replaces the cached one.
+        self.assertIsNot(layers.rasters(50, 30)[0], board)
+        self.assertEqual(layers.silhouette(100, 60).get_width(), 100)
+
+    def test_layers_missing_one_are_refused(self):
+        bad = self.dir / "bad.svg"
+        bad.write_text(LAYERS_SVG.replace('id="clearness"', 'id="other"'))
+        with self.assertRaises(CartridgeFrameError):
+            cartridge_render.SeeThroughLayers(bad)
+        with unittest.mock.patch.object(cartridge_render, "Rsvg", None):
+            with self.assertRaises(CartridgeFrameError):
+                cartridge_render.SeeThroughLayers(self.layers_path)
+
+    def test_loading_keeps_the_layers_and_remembers_a_bad_file(self):
+        first = cartridge_render.load_see_through_layers(self.layers_path)
+        self.assertIs(cartridge_render.load_see_through_layers(self.layers_path), first)
+        self.assertIsNone(cartridge_render.load_see_through_layers(self.dir / "missing.svg"))
+        bad = self.dir / "bad.svg"
+        bad.write_text(LAYERS_SVG.replace('id="board"', 'id="other"'))
+        with self.assertLogs(cartridge_render.logger, "WARNING"):
+            self.assertIsNone(cartridge_render.load_see_through_layers(bad))
+        self.assertIsNone(cartridge_render.load_see_through_layers(bad))
+
+    def test_the_shell_fades_where_it_is_clear_and_the_board_shows(self):
+        layers = cartridge_render.SeeThroughLayers(self.layers_path)
+        shell = _solid(100, 60, (1, 0, 0))
+        out = cartridge_render.apply_see_through(shell, layers.rasters(100, 60), 0.4)
+        # Left: not clear, so the shell as it was, over the board.
+        b, g, r, a = _pixel(out, 25, 30)
+        self.assertEqual((r, a), (255, 255))
+        # Right: clear, so 40% of the shell and nothing under it.
+        b, g, r, a = _pixel(out, 75, 30)
+        self.assertAlmostEqual(a, 0.4 * 255, delta=2)
+        self.assertEqual(b, 0)
+
+    def test_a_board_shows_through_a_clear_shell(self):
+        clear_board = self.dir / "clear-board.svg"
+        clear_board.write_text(LAYERS_SVG.replace('x="50" y="0" width="50"', 'x="0" y="0" width="100"'))
+        layers = cartridge_render.SeeThroughLayers(clear_board)
+        out = cartridge_render.apply_see_through(_solid(100, 60, (1, 0, 0)), layers.rasters(100, 60), 0.5)
+        b, g, r, a = _pixel(out, 25, 30)
+        self.assertEqual(a, 255)
+        self.assertGreater(b, 100)
+        self.assertGreater(r, 100)
+
+    def _assets(self):
+        """GB's default, black and white shells and its see-through layers."""
+        assets = self.dir / "assets"
+        (assets / cartridge_render.SEE_THROUGH_SUBDIR).mkdir(parents=True)
+        for name in ("GB.svg", "GB-black.svg", "GB-white.svg"):
+            (assets / name).write_bytes((FRAME.parent / name).read_bytes())
+        (assets / cartridge_render.SEE_THROUGH_SUBDIR / "GB.svg").write_bytes(
+            (FRAME.parent / cartridge_render.SEE_THROUGH_SUBDIR / "GB.svg").read_bytes()
+        )
+        return assets
+
+    def test_clear_is_offered_only_where_a_see_through_shell_can_be_made(self):
+        self.assertIn("clear", cartridge_render.frame_colors_for("GB", self._assets()))
+        no_layers = self.dir / "no-layers"
+        no_layers.mkdir()
+        (no_layers / "GB.svg").write_bytes(FRAME.read_bytes())
+        self.assertNotIn("clear", cartridge_render.frame_colors_for("GB", no_layers))
+        self.assertFalse(cartridge_render.supports_see_through("GB", no_layers))
+
+    def test_a_see_through_color_is_worn_only_where_it_can_be_made(self):
+        assets = self._assets()
+        self.assertTrue(cartridge_render.can_wear("GB", "#3167b080", assets))
+        self.assertTrue(cartridge_render.can_wear("GB", "clear", assets))
+        bare = self.dir / "bare"
+        bare.mkdir()
+        for name in ("GB.svg", "GB-black.svg", "GB-white.svg"):
+            (bare / name).write_bytes((FRAME.parent / name).read_bytes())
+        self.assertTrue(cartridge_render.can_wear("GB", "#3167b0", bare))
+        self.assertFalse(cartridge_render.can_wear("GB", "#3167b080", bare))
+        self.assertIsNone(cartridge_render.custom_frame_for("GB", "#3167b080", bare, frames_dir=self.dir))
+
+    def test_clear_stands_for_its_see_through_color(self):
+        assets = self._assets()
+        with unittest.mock.patch.object(cartridge_render, "request_custom_frame") as request:
+            path = cartridge_render.frame_asset_for("GB", assets, color="clear")
+        # Not made yet: asked for, and the console's own shell meanwhile.
+        self.assertEqual(path, assets / "GB.svg")
+        self.assertEqual(request.call_args.args[1], "#b9c0c76b")
+
+    def test_a_see_through_shell_carries_its_outline_and_is_remade_for_new_layers(self):
+        assets = self._assets()
+        frames = self.dir / "frames"
+        path = cartridge_render.custom_frame_for("GB", "#3167b080", assets, frames_dir=frames)
+        self.assertTrue(path.name.startswith("GB-3167b080."))
+        frame = CartridgeFrame(path)
+        self.assertEqual(frame.silhouette_id, cartridge_render.SILHOUETTE_MARKER)
+        # Newer layers make the shell stale; the main thread's ask then gets nothing.
+        layers = assets / cartridge_render.SEE_THROUGH_SUBDIR / "GB.svg"
+        stamp = path.stat().st_mtime_ns + 10_000_000_000
+        os.utime(layers, ns=(stamp, stamp))
+        self.assertIsNone(
+            cartridge_render.custom_frame_for("GB", "#3167b080", assets, frames_dir=frames, generate=False)
+        )
+
+    def test_unusable_layers_fail_the_shell(self):
+        assets = self._assets()
+        (assets / cartridge_render.SEE_THROUGH_SUBDIR / "GB.svg").write_text(
+            LAYERS_SVG.replace('id="board"', 'id="other"')
+        )
+        with self.assertLogs(cartridge_render.logger, "WARNING"):
+            self.assertIsNone(
+                cartridge_render.custom_frame_for("GB", "#3167b080", assets, frames_dir=self.dir / "f")
+            )
+
+    def test_the_preview_is_made_see_through_like_the_shell(self):
+        composite = _solid(*CartridgeFrame(FRAME).composite_size(80), (1, 0, 0))
+        same = cartridge_render.see_through_preview(composite, "GB", "#3167b0", 80)
+        self.assertIs(same, composite)
+        self.assertIs(cartridge_render.see_through_preview(composite, "NOPE", "#3167b080", 80), composite)
+        out = cartridge_render.see_through_preview(composite, "GB", "#3167b040", 80)
+        self.assertIsNot(out, composite)
+        self.assertEqual(out.get_width(), composite.get_width())
+        with unittest.mock.patch.object(cartridge_render, "load_see_through_layers", return_value=None):
+            self.assertIs(cartridge_render.see_through_preview(composite, "GB", "#3167b040", 80), composite)

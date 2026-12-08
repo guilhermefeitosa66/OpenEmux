@@ -938,6 +938,7 @@ TRANSLATIONS = {
     "cartridge_color.dialog.title": "தனிப்பயன் நிறம்",
     "cartridge_color.dialog.apply": "பயன்படுத்து",
     "cartridge_color.dialog.hue": "சாயல்",
+    "cartridge_color.dialog.opacity": "ஒளிபுகாமை",
     "cartridge_color.dialog.hex": "ஹெக்ஸ்",
     "cartridge_color.dialog.plane": "செறிவு மற்றும் ஒளிர்வு",
     "cartridge_color.dialog.tooltip": "தனிப்பயன் நிறத்தைத் தேர்ந்தெடு",

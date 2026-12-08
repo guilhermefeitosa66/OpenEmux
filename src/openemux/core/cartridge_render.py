@@ -12,12 +12,13 @@ z-order, and the art must be transparent over it. The compositor draws the
 cover into the marker's shape and then paints the frame (with the marker
 removed) on top, so the art's own window is what reveals the cover.
 
-A see-through shell (the "Clear" frames, issue 1236) carries a second marker,
-``shell-silhouette``: the shell's solid outline, which the art's own alpha no
-longer is. The shadow is cast from it and cut out under it, so the plastic
-shows what is behind the card and not the cartridge's own shadow. It is
-removed from the art like the label marker, and a frame without one is drawn
-exactly as before.
+A see-through shell (a color with an opacity, issue 1236) carries a second
+marker, ``shell-silhouette``: the shell's solid outline, which the art's own
+alpha no longer is. The shadow is cast from it and cut out under it, so the
+plastic shows what is behind the card and not the cartridge's own shadow. It
+is removed from the art like the label marker, and a frame without one is
+drawn exactly as before. Such shells are generated like the custom colors,
+from the console's see-through layers (`apply_see_through`).
 
 Widget-free on purpose: Rsvg/GdkPixbuf/cairo are drawing libraries, not GTK,
 so this stays in core/ and is testable without a display.
@@ -42,10 +43,13 @@ from gi.repository import Gio, GLib, GdkPixbuf
 
 from openemux.core.atomic_write import atomic_write_bytes
 from openemux.core.cartridge_colors import (
+    color_opacity,
     color_swatch,
     hex_to_rgb,
     is_custom_color,
     normalize_color_id,
+    opaque_hex,
+    parse_hex,
 )
 from openemux.core.paths import store_path
 
@@ -112,6 +116,20 @@ _MIX_LUT_MIN_PIXELS = 65536
 # post-import label sync) asks here instead of keeping a second list.
 CARTRIDGE_ASSETS_DIR = Path(__file__).resolve().parent.parent / "ui" / "assets" / "images" / "cartridges"
 
+#: Each console's see-through layers, ``<dir>/see-through/<CONSOLE>.svg``
+#: (made by tools/make_see_through_layers.py from the white shell): three
+#: images over the frame's viewBox, by id -- the circuit board seen through
+#: the plastic, the ``clearness`` (how much of the shell a fully clear one
+#: lets through: the flat faces, not the outline or the ridges) and the
+#: solid outline (`SILHOUETTE_MARKER`).
+SEE_THROUGH_SUBDIR = "see-through"
+BOARD_LAYER = "board"
+CLEARNESS_LAYER = "clearness"
+
+#: The named color drawn as a see-through shell rather than read from a
+#: ``<CONSOLE>-clear.svg``: the smoke tint at its swatch's opacity.
+CLEAR_COLOR_ID = "clear"
+
 
 class CartridgeFrameError(RuntimeError):
     """The frame SVG cannot be used as a cartridge frame."""
@@ -138,6 +156,7 @@ def frame_asset_for(console, assets_dir=None, color=None) -> Path | None:
     Rendering paths use `cartridge_frame(...)`, which does check.
     """
     directory = Path(assets_dir) if assets_dir is not None else CARTRIDGE_ASSETS_DIR
+    color = _as_custom(color)
     if color and is_custom_color(color):
         # Never made here: this runs on the main thread when a card binds,
         # and a shell takes a good part of a second. A missing or stale one
@@ -186,12 +205,21 @@ def frame_colors_for(console, assets_dir=None) -> list[str]:
     if not (directory / f"{console}.svg").is_file():
         return []
     prefix = f"{console}-"
-    variants = sorted(
+    variants = {
         path.stem[len(prefix):]
         for path in directory.glob(f"{prefix}*.svg")
         if path.is_file() and path.stem[len(prefix):]
-    )
-    return [DEFAULT_FRAME_COLOR] + variants
+    }
+    if _has_see_through_sources(console, directory):
+        variants.add(CLEAR_COLOR_ID)
+    return [DEFAULT_FRAME_COLOR] + sorted(variants)
+
+
+def _as_custom(color):
+    """The named "clear" as the see-through color it is drawn in; others as they are."""
+    if color and normalize_color_id(color) == CLEAR_COLOR_ID:
+        return parse_hex(color_swatch(CLEAR_COLOR_ID), opacity=True)
+    return color
 
 
 def cartridge_frame(console, assets_dir=None, color=None) -> Path | None:
@@ -277,12 +305,20 @@ def _shell_raster(path, width, height):
     return surface
 
 
-def _custom_frame_svg(source_path, png_bytes):
+def _png_bytes(surface):
+    out = io.BytesIO()
+    surface.write_to_png(out)
+    return out.getvalue()
+
+
+def _custom_frame_svg(source_path, png_bytes, silhouette_png=None):
     """The source frame's document with its art swapped for ``png_bytes``.
 
     Only the label marker is kept, with every group on the way to it (their
     transforms place it); the raster goes on top of it, over the whole
-    viewBox, as the authoring convention wants (marker below the art).
+    viewBox, as the authoring convention wants (marker below the art). A
+    see-through shell's ``silhouette_png`` goes in as its `SILHOUETTE_MARKER`,
+    under the art too.
     """
     _register_namespaces()
     root = ET.fromstring(Path(source_path).read_bytes())  # nosec B314
@@ -301,16 +337,25 @@ def _custom_frame_svg(source_path, png_bytes):
     box = (root.get("viewBox") or "").replace(",", " ").split()
     if len(box) != 4:
         box = ["0", "0", _svg_length(root.get("width")), _svg_length(root.get("height"))]
-    image = ET.SubElement(root, f"{{{SVG_NS}}}image")
-    image.set("x", box[0])
-    image.set("y", box[1])
-    image.set("width", box[2])
-    image.set("height", box[3])
-    image.set("preserveAspectRatio", "none")
-    image.set(
-        "{http://www.w3.org/1999/xlink}href",
-        "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii"),
-    )
+
+    def add_image(data, marker=None):
+        image = ET.SubElement(root, f"{{{SVG_NS}}}image")
+        if marker is not None:
+            image.set("id", marker)
+            image.set(f"{{{INKSCAPE_NS}}}label", marker)
+        image.set("x", box[0])
+        image.set("y", box[1])
+        image.set("width", box[2])
+        image.set("height", box[3])
+        image.set("preserveAspectRatio", "none")
+        image.set(
+            "{http://www.w3.org/1999/xlink}href",
+            "data:image/png;base64," + base64.b64encode(data).decode("ascii"),
+        )
+
+    if silhouette_png is not None:
+        add_image(silhouette_png, SILHOUETTE_MARKER)
+    add_image(png_bytes)
     return ET.tostring(root, encoding="utf-8", xml_declaration=True)
 
 
@@ -350,6 +395,25 @@ def supports_custom_color(console, assets_dir=None) -> bool:
     return rsvg_available() and custom_frame_sources(console, assets_dir) is not None
 
 
+def see_through_layers_path(console, assets_dir=None) -> Path:
+    """Where a console's see-through layers live (they may not exist)."""
+    directory = Path(assets_dir) if assets_dir is not None else CARTRIDGE_ASSETS_DIR
+    return directory / SEE_THROUGH_SUBDIR / f"{console}.svg"
+
+
+def _has_see_through_sources(console, directory):
+    return (
+        custom_frame_sources(console, directory) is not None
+        and see_through_layers_path(console, directory).is_file()
+    )
+
+
+def supports_see_through(console, assets_dir=None) -> bool:
+    """Whether a see-through shell (a color with an opacity) can be made here."""
+    directory = Path(assets_dir) if assets_dir is not None else CARTRIDGE_ASSETS_DIR
+    return rsvg_available() and _has_see_through_sources(console, directory)
+
+
 def can_wear(console, color_id, assets_dir=None) -> bool:
     """Whether a game on ``console`` can wear ``color_id`` (issue 1087).
 
@@ -360,6 +424,8 @@ def can_wear(console, color_id, assets_dir=None) -> bool:
     if color_id is None:
         return True
     if is_custom_color(color_id):
+        if color_opacity(color_id) < 1:
+            return supports_see_through(console, assets_dir)
         return supports_custom_color(console, assets_dir)
     return normalize_color_id(color_id) in frame_colors_for(console, assets_dir)
 
@@ -381,10 +447,17 @@ def custom_frame_for(
     sources = custom_frame_sources(console, assets_dir)
     if sources is None:
         return None
+    opacity = color_opacity(color_hex)
+    layers_path = None
+    if opacity < 1:
+        layers_path = see_through_layers_path(console, assets_dir)
+        if not layers_path.is_file():
+            return None
     target = custom_frame_path(console, color_hex, frames_dir)
     with _custom_lock(target):
         try:
-            newest = max(source.stat().st_mtime_ns for source in sources)
+            inputs = sources + ([layers_path] if layers_path is not None else [])
+            newest = max(source.stat().st_mtime_ns for source in inputs)
             if target.is_file() and target.stat().st_mtime_ns >= newest:
                 return target
             if not generate:
@@ -400,11 +473,18 @@ def custom_frame_for(
             mixed = mix_shell(
                 _shell_raster(sources[0], out_w, out_h),
                 _shell_raster(sources[1], out_w, out_h),
-                color_hex,
+                opaque_hex(color_hex),
             )
-            png = io.BytesIO()
-            mixed.write_to_png(png)
-            atomic_write_bytes(target, _custom_frame_svg(sources[0], png.getvalue()))
+            silhouette_png = None
+            if layers_path is not None:
+                layers = load_see_through_layers(layers_path)
+                if layers is None:
+                    raise CartridgeFrameError(f"{layers_path.name}: unusable see-through layers")
+                mixed = apply_see_through(mixed, layers.rasters(out_w, out_h), opacity)
+                silhouette_png = _png_bytes(layers.silhouette(out_w, out_h))
+            atomic_write_bytes(
+                target, _custom_frame_svg(sources[0], _png_bytes(mixed), silhouette_png)
+            )
         except (CartridgeFrameError, GLib.Error, ET.ParseError, OSError, ValueError) as exc:
             logger.warning("cartridge: custom shell %s %s failed: %s", console, color_hex, exc)
             return None
@@ -478,6 +558,131 @@ def custom_preview_sources(cover_path, console, rom_name, width, scale=1, cache_
             return None
         surfaces.append(cairo.ImageSurface.create_from_png(str(path)))
     return tuple(surfaces)
+
+
+# ------------------------------------------------------------ see-through
+#
+# A color with an opacity (issue 1236) is the same shell, mixed like any
+# custom color, then made see-through with the console's layers: the board
+# goes underneath, and the shell is faded where its ``clearness`` says --
+# the flat faces down to the color's opacity, the outline and the ridges
+# hardly at all, which is what keeps a clear shell readable. The label window
+# is never in the clearness, so the cover's window and its lip stay as they
+# are.
+
+
+class SeeThroughLayers:
+    """One console's see-through layers, rasterized once per size."""
+
+    def __init__(self, path):
+        if Rsvg is None:
+            raise CartridgeFrameError("librsvg typelib (gir1.2-rsvg-2.0) is not installed")
+        self.path = Path(path)
+        self._handle = Rsvg.Handle.new_from_data(self.path.read_bytes())
+        for layer in (BOARD_LAYER, CLEARNESS_LAYER, SILHOUETTE_MARKER):
+            if not self._handle.has_sub(f"#{layer}"):
+                raise CartridgeFrameError(f"{self.path.name} has no '{layer}' layer")
+        # librsvg handles are not thread-safe (see CartridgeFrame).
+        self._lock = threading.Lock()
+        self._cache = {}
+
+    def _layer(self, layer, width, height):
+        key = (layer, width, height)
+        with self._lock:
+            cached = self._cache.get(key)
+            if cached is not None:
+                return cached
+            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+            self._handle.render_layer(
+                cairo.Context(surface), f"#{layer}", CartridgeFrame._viewport(width, height)
+            )
+            surface.flush()
+            # The latest size of each layer is enough: a shell is made at one
+            # size, a preview at another.
+            self._cache = {k: v for k, v in self._cache.items() if k[0] != layer}
+            self._cache[key] = surface
+            return surface
+
+    def rasters(self, width, height):
+        """(board, clearness) at this size, for `apply_see_through`."""
+        return self._layer(BOARD_LAYER, width, height), self._layer(CLEARNESS_LAYER, width, height)
+
+    def silhouette(self, width, height):
+        return self._layer(SILHOUETTE_MARKER, width, height)
+
+
+_LAYERS = {}
+_LAYERS_LOCK = threading.Lock()
+
+
+def load_see_through_layers(path) -> SeeThroughLayers | None:
+    """A console's layers, parsed once and kept; None when they cannot be used."""
+    path = Path(path)
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return None
+    with _LAYERS_LOCK:
+        cached = _LAYERS.get(str(path))
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        try:
+            layers = SeeThroughLayers(path)
+        except (CartridgeFrameError, GLib.Error) as exc:
+            logger.warning("cartridge: unusable see-through layers %s: %s", path, exc)
+            layers = None
+        _LAYERS[str(path)] = (key, layers)
+        return layers
+
+
+def apply_see_through(shell, rasters, opacity, x=0, y=0):
+    """``shell`` made see-through at ``opacity``, the board underneath.
+
+    ``rasters`` are the layers (`SeeThroughLayers.rasters`) at the size of
+    the shell, drawn at ``x``, ``y`` on it: a composite has the shell inside
+    its shadow margin. Every pixel the clearness leaves out (the window, the
+    outline, the shadow) keeps the shell's own. A new surface.
+    """
+    board, clearness = rasters
+    width, height = shell.get_width(), shell.get_height()
+    # How much of each pixel stays: 1 - (1 - opacity) * clearness.
+    keep = cairo.ImageSurface(cairo.FORMAT_A8, width, height)
+    cr = cairo.Context(keep)
+    cr.set_source_rgba(0, 0, 0, 1)
+    cr.paint()
+    cr.set_operator(cairo.OPERATOR_DEST_OUT)
+    cr.set_source_surface(clearness, x, y)
+    cr.paint_with_alpha(1 - min(1.0, max(0.0, opacity)))
+    keep.flush()
+    out = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+    cr = cairo.Context(out)
+    cr.set_source_surface(board, x, y)
+    cr.paint()
+    cr.set_source_surface(shell, 0, 0)
+    cr.mask_surface(keep, 0, 0)
+    out.flush()
+    return out
+
+
+def see_through_preview(composite, console, color_id, width, scale=1, assets_dir=None):
+    """A composite of `custom_preview_sources` made see-through like ``color_id``.
+
+    What the Custom Color dialog shows while the opacity is below full: the
+    mixed composite with the layers laid over its cartridge, so a drag of the
+    slider costs a few cairo operations, not a shell. The composite as it was
+    for an opaque color or a console with no layers.
+    """
+    opacity = color_opacity(color_id)
+    if opacity >= 1 or not supports_see_through(console, assets_dir):
+        return composite
+    layers = load_see_through_layers(see_through_layers_path(console, assets_dir))
+    sources = custom_frame_sources(console, assets_dir)
+    frame = load_frame(sources[0])
+    if layers is None or frame is None:
+        return composite
+    out_w, out_h = frame.size_for_width(int(round(width * scale)))
+    pad = shadow_pad(scale)
+    return apply_see_through(composite, layers.rasters(out_w, out_h), opacity, pad, pad)
 
 
 def _register_namespaces():

@@ -153,6 +153,37 @@ class PreviewTests(_DialogCase):
             self.assertEqual((texture.get_width(), texture.get_height()), (3, 2))
 
 
+
+@needs_display
+class SeeThroughTests(_DialogCase):
+    """A color below full opacity is a see-through shell (issue 1236)."""
+
+    def test_the_opacity_slider_makes_the_color_see_through(self):
+        dialog = self.dialog()
+        self.assertTrue(self.pump_until(lambda: dialog.preview.get_paintable() is not None))
+        solid = dialog.preview.get_paintable()
+        dialog.picker.opacity_scale.set_value(40)
+        self.pump()
+        self.assertEqual(cartridge_colors.color_opacity(dialog.color), 102 / 255)
+        self.assertIsNot(dialog.preview.get_paintable(), solid)
+        with mock.patch.object(dialog_module.cartridge_render, "custom_frame_for") as make, \
+                mock.patch.object(self.win, "set_rom_cartridge_color") as set_color, \
+                mock.patch.object(dialog, "close"):
+            dialog.apply_button.emit("clicked")
+            self.pump()
+        make.assert_called_once_with("SFC", dialog.color)
+        set_color.assert_called_once_with(self.game, dialog.color)
+
+    def test_clear_opens_on_its_see_through_color(self):
+        self.config.set_rom_cartridge_color(self.game["path"], "SFC", "clear")
+        dialog = self.dialog()
+        self.assertEqual(dialog.color, "#b9c0c76b")
+
+    def test_no_slider_where_no_see_through_shell_can_be_made(self):
+        with mock.patch.object(dialog_module.cartridge_render, "supports_see_through", return_value=False):
+            dialog = self.dialog()
+        self.assertIsNone(dialog.picker.opacity_scale)
+
 @needs_display
 class NarrowWindowTests(_DialogCase):
     """QA round 2, BUG-1: in a narrow window the preview shrank to nothing."""

@@ -936,6 +936,7 @@ TRANSLATIONS = {
     "cartridge_color.dialog.title": "カスタムカラー",
     "cartridge_color.dialog.apply": "適用",
     "cartridge_color.dialog.hue": "色相",
+    "cartridge_color.dialog.opacity": "不透明度",
     "cartridge_color.dialog.hex": "16進",
     "cartridge_color.dialog.plane": "彩度と明るさ",
     "cartridge_color.dialog.tooltip": "カスタムカラーを選択",
