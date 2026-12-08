@@ -282,6 +282,40 @@ class DuplicateRenameDeleteTests(_PickerCase):
         self.store.delete("night")
         self.assertIsNone(picker.duplicate())
 
+    def test_duplicating_a_ready_made_theme_carries_its_wallpaper(self):
+        # Issue 1235: the copy is how a wallpaper becomes editable and shareable.
+        from openemux.core import wallpapers
+        from tests.test_theme_images_store import write_png
+
+        folder = self.config.store_path("wallpapers")
+        folder.mkdir(parents=True)
+        write_png(folder / "dracula.png")
+        self.config.set_wallpaper_dim("dracula", 25)
+        picker = self.picker()
+        self.select(picker, "dracula")
+        copy = picker.duplicate()
+        self.assertEqual(copy.values["library_image"], wallpapers.THEME_PICTURE)
+        self.assertEqual(copy.values["library_image_fit"], "cover")
+        self.assertEqual(wallpapers.theme_dim(copy), 25)
+        self.assertIsNotNone(copy.image_path("library"))
+        # The ready-made theme keeps its wallpaper.
+        self.assertIsNotNone(self.config.wallpaper("dracula"))
+
+    def test_a_wallpaper_that_cannot_be_copied_gets_a_toast(self):
+        from openemux.core import theme_images, wallpapers
+
+        folder = self.config.store_path("wallpapers")
+        folder.mkdir(parents=True)
+        (folder / "nord.png").write_bytes(b"x")
+        self.config.set_wallpaper_dim("nord", 25)
+        picker = self.picker()
+        self.select(picker, "nord")
+        with mock.patch.object(wallpapers, "copy_into",
+                               side_effect=theme_images.ThemeImageError("bad")), \
+                self.assertLogs("openemux.ui.theme_picker", level="WARNING"):
+            self.assertIsNone(picker.duplicate())
+        self.assertEqual(self.prefs.toasts, ["theme.custom.failed"])
+
     def test_rename(self):
         picker = self.picker()
         self.select(picker, "night")

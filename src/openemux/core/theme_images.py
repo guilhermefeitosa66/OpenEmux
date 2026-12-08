@@ -110,18 +110,23 @@ def _check(path):
     return width, height
 
 
-def import_image(source, destination):
+def import_image(source, destination, max_side=None):
     """Check ``source`` and write it to ``destination`` as a PNG.
+
+    ``max_side`` is the stored copy's long side at most: by default a
+    theme's :data:`MAX_SIDE`, more for a picture that never leaves the
+    machine (a wallpaper, issue 1235).
 
     Raises :class:`ThemeImageError` (nothing written) when it is not a
     picture a theme can use.
     """
     width, height = _check(source)
+    max_side = MAX_SIDE if max_side is None else max_side
     destination = Path(destination)
     temp = destination.with_name(f".{destination.name}.tmp")
     try:
-        if max(width, height) > MAX_SIDE:
-            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(source), MAX_SIDE, MAX_SIDE, True)
+        if max(width, height) > max_side:
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(source), max_side, max_side, True)
         else:
             pixbuf = GdkPixbuf.Pixbuf.new_from_file(str(source))
         pixbuf = pixbuf.apply_embedded_orientation() or pixbuf

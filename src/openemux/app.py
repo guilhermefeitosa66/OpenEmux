@@ -208,6 +208,7 @@ class OpenEmuxApplication(Adw.Application):
         theming.set_cache_dir(self.config_manager.store_path("theme_backgrounds"))
         ui = self.config_manager.get_ui_settings()
         theming.set_background_picture(ui["background_picture"], ui["background_strength"])
+        theming.set_wallpapers(self.config_manager.wallpaper)
         theming.apply_settings(self.config_manager)
 
     def do_shutdown(self):

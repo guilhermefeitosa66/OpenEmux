@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 from openemux.i18n import detect_system_locale, normalize_locale
-from openemux.core import bezels
+from openemux.core import bezels, wallpapers
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.platform import (
     BUILDBOT_ARCH,
@@ -1169,6 +1169,58 @@ class ConfigManager:
         ui["background_strength"] = normalize_background_strength(strength)
         self.save_config_soon()
         return ui["background_strength"]
+
+    # -- Wallpapers (issue 1235) ----------------------------------------------
+    # A built-in or ready-made theme's own picture, swapped for the person's:
+    # the file is ``store_path("wallpapers")/<id>.png`` (core.wallpapers), the
+    # transparency ``ui.wallpapers: {id: {"dim": percent}}``. An entry is only
+    # a wallpaper while its file is there.
+
+    def _wallpaper_entries(self):
+        raw = self.config.get("ui", {}).get("wallpapers")
+        entries = {}
+        if not isinstance(raw, dict):
+            return entries
+        for theme_id, entry in raw.items():
+            if not wallpapers.holds_override(theme_id) or not isinstance(entry, dict):
+                continue
+            dim = wallpapers.snap_dim(entry.get("dim"))
+            if dim is not None:
+                entries[theme_id] = dim
+        return entries
+
+    def wallpaper(self, theme_id):
+        """(picture path, dim percent) of ``theme_id``'s wallpaper, or None."""
+        dim = self._wallpaper_entries().get(theme_id)
+        if dim is None:
+            return None
+        path = wallpapers.picture_path(self.store_path("wallpapers"), theme_id)
+        return (path, dim) if path.is_file() else None
+
+    def set_wallpaper_dim(self, theme_id, dim):
+        """Note ``theme_id``'s wallpaper at ``dim`` percent; the dim kept."""
+        if not wallpapers.holds_override(theme_id):
+            raise ValueError(f"no wallpaper for {theme_id!r}")
+        dim = wallpapers.snap_dim(dim, wallpapers.base_dim(THEME_DARK))
+        ui = self.config.setdefault("ui", {})
+        entries = {key: {"dim": value} for key, value in self._wallpaper_entries().items()}
+        entries[theme_id] = {"dim": dim}
+        ui["wallpapers"] = entries
+        self.save_config_soon()
+        return dim
+
+    def clear_wallpaper(self, theme_id):
+        """Forget ``theme_id``'s wallpaper: its entry and its file."""
+        ui = self.config.setdefault("ui", {})
+        entries = {key: {"dim": value} for key, value in self._wallpaper_entries().items()
+                   if key != theme_id}
+        if entries:
+            ui["wallpapers"] = entries
+        else:
+            ui.pop("wallpapers", None)
+        if wallpapers.holds_override(theme_id):
+            wallpapers.remove_picture(self.store_path("wallpapers"), theme_id)
+        self.save_config_soon()
 
     def set_theme(self, theme):
         ui = self.config.setdefault("ui", {})
