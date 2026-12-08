@@ -443,6 +443,20 @@ class FetchManyTests(SourcesTestCase):
         self.assertEqual(found, {rom("A")["path"]: {"genre": "Puzzle"}})
         self.assertEqual(summary["offline"], 1)
 
+    def test_only_the_offline_database_alone_counts_as_offline(self):
+        # Issue 1217: a game RetroAchievements filled, online, is not one
+        # "from the offline database only".
+        def counted(*sources):
+            summary = metadata_lookup._new_summary(1)
+            record = {"sources": {source: {"status": "found"} for source in sources}}
+            metadata_lookup._count(summary, record, ["genre"])
+            return summary["offline"]
+
+        self.assertEqual(counted(SOURCE_LIBRETRO), 1)
+        self.assertEqual(counted(SOURCE_RETROACHIEVEMENTS), 0)
+        self.assertEqual(counted(SOURCE_LIBRETRO, SOURCE_RETROACHIEVEMENTS), 0)
+        self.assertEqual(counted(SOURCE_SCREENSCRAPER, SOURCE_LIBRETRO), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
