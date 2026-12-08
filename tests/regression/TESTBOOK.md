@@ -26903,7 +26903,7 @@ downloads ROMs or patches.
   2. Pick "Beaten".
   3. Right-click it again, open "Status" and pick "No status".
 - **Expected:** 1: the submenu lists "No status" (checked), "Want to play", "Playing", "Beaten",
-  "Completed", "Mastered", "Dropped". 2: the card shows a green tick badge at the bottom left; its
+  "Completed", "Mastered", "Dropped". 2: the card shows a green flag badge at the bottom left; its
   tooltip says "Beaten". 3: the badge goes.
 - **Check:** screenshot after step 2 shows the badge on the card; after step 3 it is gone.
 - **Restore:** step 3 puts the game back as it was.
