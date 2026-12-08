@@ -67,6 +67,18 @@ class SaveSetTests(unittest.TestCase):
             self.assertEqual(fx.set.name, "Game")
             self.assertTrue(fx.set.key.startswith("SFC/Game-"))
 
+    def test_a_longer_stem_beside_the_game_keeps_its_own_saves(self):
+        # Game.Two.srm belongs to Game.Two.sfc, never to Game's set: a
+        # restore of Game's copy would otherwise write over it.
+        with TemporaryDirectory() as tmp:
+            fx = _Fixture(tmp)
+            fx.srm.write_bytes(b"mine")
+            (fx.roms / "Game.Two.sfc").write_bytes(b"rom")
+            (fx.roms / "Game.Two.srm").write_bytes(b"theirs")
+            self.assertEqual(sorted(fx.set.files()), [".srm"])
+            two = save_history.game_save_set(fx.roms / "Game.Two.sfc", "SFC")
+            self.assertEqual(sorted(two.files()), [".srm"])
+
     def test_a_missing_folder_has_no_files(self):
         save_set = SaveSet("SFC", KIND_GAME, Path("/nonexistent/folder"), "Game")
         self.assertEqual(save_set.files(), {})
@@ -90,6 +102,8 @@ class SaveSetTests(unittest.TestCase):
             card_dir.mkdir(parents=True)
             (card_dir / "01-GAME.gci").write_bytes(b"card")
             (gc / "User" / "GC" / "USA" / "IPL.bin").write_bytes(b"bios")
+            for system_file in ("dsp_rom.bin", "dsp_coef.bin", "font_western.bin"):
+                (gc / "User" / "GC" / system_file).write_bytes(b"system")
             (gc / "User" / "GC" / ".lock").write_bytes(b"")
             sets = save_history.save_sets_for_rom(gc / "Game.rvz", "GC")
             self.assertEqual([s.kind for s in sets], [KIND_GAME, KIND_SHARED])
@@ -219,6 +233,35 @@ class RestoreTests(unittest.TestCase):
             # Undo is restoring the backup.
             fx.history.restore(fx.set, backup.id)
             self.assertEqual(fx.srm.read_bytes(), b"ruined")
+
+    def test_restoring_the_oldest_of_a_full_set_keeps_it(self):
+        # The backup the restore takes prunes the set back to keep; the copy
+        # being put back is not the one that goes.
+        with TemporaryDirectory() as tmp:
+            fx = _Fixture(tmp)
+            fx.history.keep = 3
+            for index in range(3):
+                fx.srm.write_bytes(f"v{index}".encode())
+                fx.history.snapshot(fx.set, REASON_AFTER_SESSION)
+            oldest = fx.history.copies(fx.set)[-1]
+            fx.srm.write_bytes(b"current")
+            outcome = fx.history.restore(fx.set, oldest.id)
+            self.assertEqual(fx.srm.read_bytes(), b"v0")
+            ids = [copy.id for copy in fx.history.copies(fx.set)]
+            self.assertEqual(len(ids), 3)
+            self.assertIn(oldest.id, ids)
+            self.assertIn(outcome["backup"].id, ids)
+
+    def test_the_cap_skips_a_protected_copy(self):
+        with TemporaryDirectory() as tmp:
+            fx = _Fixture(tmp)
+            for index in range(3):
+                fx.srm.write_bytes(os.urandom(2048) + bytes([index]))
+                fx.history.snapshot(fx.set, REASON_AFTER_SESSION)
+            oldest = fx.history.copies(fx.set)[-1]
+            fx.history.total_cap = 1
+            self.assertEqual(fx.history.prune(protect=(oldest.path,)), 1)
+            self.assertIn(oldest.id, [copy.id for copy in fx.history.copies(fx.set)])
 
     def test_restoring_over_an_unchanged_save_needs_no_backup(self):
         with TemporaryDirectory() as tmp:

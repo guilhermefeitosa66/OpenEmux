@@ -492,9 +492,9 @@ class AgentActions:
 
     def tool_restore_save_version(self, args):
         rom = self.resolve(args["game"])
-        if self.win.runtime_manager.is_running():
-            raise AgentError("A game is running: stop_game first, or the restore would be overwritten.")
         actions = self.win.save_history_actions
+        if not actions.can_restore():
+            raise AgentError("A game is running: stop_game first, or the restore would be overwritten.")
         for save_set, copies in actions.sets(rom):
             if any(copy.id == args["version"] for copy in copies):
                 outcome = actions.restore(rom, save_set, args["version"])

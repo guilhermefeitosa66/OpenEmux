@@ -33,6 +33,7 @@ import os
 import re
 import shutil
 import socket
+import threading
 import time
 import uuid
 import zipfile
@@ -86,8 +87,11 @@ KIND_SHARED = "shared"
 #: Issue 1168, open question 1.
 SHARED_SAVE_DIRS = {"GC": ("User/GC",)}
 #: Files under a shared folder that are not saves: Dolphin reads the IPL
-#: (the GameCube BIOS) from there too.
-SHARED_SKIP_NAMES = frozenset({"ipl.bin"})
+#: (the GameCube BIOS), the DSP dumps and the system fonts from there too.
+SHARED_SKIP_NAMES = frozenset({
+    "ipl.bin", "dsp_rom.bin", "dsp_coef.bin",
+    "font_western.bin", "font_japanese.bin", "font_ansi.bin", "font_sjis.bin",
+})
 
 _HASH_CHUNK = 1024 * 1024
 _SLUG_UNSAFE = re.compile(r"[^A-Za-z0-9._ -]+")
@@ -148,8 +152,17 @@ class SaveSet:
             return found
         prefix = f"{self.stem}."
         roms = {ext.lower() for ext in get_supported_extensions(self.console)}
+        # Another game whose stem starts with this one's (``Game.Two`` beside
+        # ``Game``): its saves are its own, the rule save_set_for_file follows.
+        longer = [
+            path.stem for path in siblings
+            if path.suffix.lower() in roms and len(path.stem) > len(self.stem)
+            and path.stem.startswith(prefix)
+        ]
         for path in siblings:
             if not path.name.startswith(prefix) or path.suffix.lower() in roms:
+                continue
+            if any(path.name.startswith(f"{stem}.") for stem in longer):
                 continue
             if path.suffix.lower() in (".cue", ".m3u"):
                 continue
@@ -291,6 +304,10 @@ class SaveHistory:
         self.total_cap = int(total_cap)
         self._clock = clock
         self.device = device if device is not None else socket.gethostname()
+        # Copies are taken on the launch and after-session workers, the import
+        # worker and the main thread: one at a time, or two would both miss
+        # the other's copy and prune the same files.
+        self._lock = threading.RLock()
 
     # -- reading -------------------------------------------------------------
     def set_dir(self, save_set):
@@ -318,7 +335,8 @@ class SaveHistory:
         return None
 
     # -- writing -------------------------------------------------------------
-    def snapshot(self, save_set, reason, label="", session_seconds=None, force=False):
+    def snapshot(self, save_set, reason, label="", session_seconds=None, force=False,
+                 protect=()):
         """Copy the set's files now; the new :class:`SaveCopy`, or ``None``.
 
         ``None`` when the set has no files, or when they are exactly what the
@@ -329,6 +347,10 @@ class SaveHistory:
         """
         if reason not in REASONS:
             raise ValueError(f"unknown save history reason: {reason}")
+        with self._lock:
+            return self._snapshot(save_set, reason, label, session_seconds, force, protect)
+
+    def _snapshot(self, save_set, reason, label, session_seconds, force, protect):
         files = save_set.files()
         entries = describe_files(files)
         if not entries:
@@ -370,7 +392,7 @@ class SaveHistory:
             "save_history copy: set=%s reason=%s files=%d path=%s",
             save_set.key, reason, len(entries), path,
         )
-        self.prune(save_set)
+        self.prune(save_set, protect=protect)
         return read_copy(path)
 
     def _write_set_file(self, save_set):
@@ -408,6 +430,10 @@ class SaveHistory:
         Raises ``KeyError`` for an unknown copy and ``ValueError`` for one
         whose files cannot go back.
         """
+        with self._lock:
+            return self._restore(save_set, copy_id)
+
+    def _restore(self, save_set, copy_id):
         copy = self.find(save_set, copy_id)
         if copy is None:
             raise KeyError(copy_id)
@@ -419,7 +445,9 @@ class SaveHistory:
             ]
             if not members or any(target is None for _info, target in members):
                 raise ValueError(f"copy {copy_id} cannot be restored into {save_set.key}")
-            backup = self.snapshot(save_set, REASON_BEFORE_RESTORE)
+            # The copy being restored is never the one the backup prunes: the
+            # player may want to go back to it after trying another.
+            backup = self.snapshot(save_set, REASON_BEFORE_RESTORE, protect=(copy.path,))
             for info, target in members:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with archive.open(info) as source:
@@ -429,6 +457,10 @@ class SaveHistory:
 
     def move(self, old_set, new_set):
         """Carry a set's history to its new key (a renamed game). True if moved."""
+        with self._lock:
+            return self._move(old_set, new_set)
+
+    def _move(self, old_set, new_set):
         source = self.set_dir(old_set)
         target = self.set_dir(new_set)
         if source == target or not source.is_dir():
@@ -448,16 +480,26 @@ class SaveHistory:
         return self.move(game_save_set(old_path, console), game_save_set(new_path, console))
 
     # -- housekeeping --------------------------------------------------------
-    def prune(self, save_set=None):
+    def prune(self, save_set=None, protect=()):
         """Keep :attr:`keep` copies of ``save_set``, then the total under the cap.
 
         The cap never takes a set's newest copy: the one that matters most
-        is the one most recently right. Returns the number of copies removed.
+        is the one most recently right. Nor does anything take a path in
+        ``protect`` (the copy a restore is putting back). Returns the number
+        of copies removed.
         """
+        with self._lock:
+            return self._prune(save_set, set(protect))
+
+    def _prune(self, save_set, protect):
         removed = 0
         if save_set is not None:
-            for copy in self.copies(save_set)[self.keep:]:
-                removed += _remove(copy.path)
+            copies = self.copies(save_set)
+            excess = len(copies) - self.keep
+            if excess > 0:
+                oldest_first = [copy for copy in reversed(copies) if copy.path not in protect]
+                for copy in oldest_first[:excess]:
+                    removed += _remove(copy.path)
         if self.total_cap <= 0:
             return removed
         every = self._all_copy_files()
@@ -471,7 +513,7 @@ class SaveHistory:
         for folder, path, size in sorted(every, key=lambda item: item[1].name):
             if total <= self.total_cap:
                 break
-            if newest_of[folder] == path:
+            if newest_of[folder] == path or path in protect:
                 continue
             if _remove(path):
                 removed += 1
