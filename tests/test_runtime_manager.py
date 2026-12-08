@@ -583,6 +583,41 @@ class StartupFailureTests(unittest.TestCase):
         self.assertEqual(result["exit_code"], 1)
         self.assertIn("libfuse2", result["failure_reason"])
 
+    def test_an_arcade_set_finalburn_neo_could_not_run_comes_back_with_the_result(self):
+        # Issue 1142: the core keeps running over its own error screen, so
+        # the game ends like any other; the log tells the two apart.
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text("[libretro INFO] [FBNeo] Running v1.0.0.03\n", encoding="utf-8")
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+            manager.active_rom = {"path": "/roms/ARCADE/mygame.zip", "console": "ARCADE"}
+            clock.advance(20.0)
+            proc.exit_code = 0
+            with self.assertLogs("openemux.core.runtime_manager", "WARNING"):
+                result = manager.poll_active()
+        self.assertEqual(result["arcade_problem"].kind, "unknown")
+
+    def test_an_arcade_game_that_ran_and_a_console_game_carry_no_arcade_problem(self):
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text(
+                "[libretro INFO] [FBNeo] Running v1.0.0.03\n[libretro INFO] [FBNeo] Romset name: sf2\n",
+                encoding="utf-8",
+            )
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+            manager.active_rom = {"path": "/roms/ARCADE/sf2.zip", "console": "ARCADE"}
+            clock.advance(20.0)
+            proc.exit_code = 0
+            arcade = manager.poll_active()
+            manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+            clock.advance(20.0)
+            proc.exit_code = 0
+            console = manager.poll_active()
+        self.assertNotIn("arcade_problem", arcade)
+        self.assertNotIn("arcade_problem", console)
+
     def test_the_driver_a_core_switched_to_is_remembered_for_its_next_launch(self):
         # Issue #471: the next launch starts RetroArch on it, so presets in
         # the matching format load and nothing switches mid-launch.
