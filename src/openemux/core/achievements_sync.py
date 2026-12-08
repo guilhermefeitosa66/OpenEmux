@@ -3,7 +3,9 @@
 :func:`run_refresh` brings :class:`~openemux.core.achievements_cache.AchievementsCache`
 up to date for a list of ROMs: it hashes what is new, fetches the game list of
 each console the library holds when its copy is old, and then the user's
-progress. :func:`refresh_game` fetches one game's achievement list.
+progress. :func:`refresh_game` fetches one game's achievement list, and
+:func:`refresh_versions` and :func:`refresh_times` the versions it supports
+and its median times (issue 1172).
 
 Everything here runs on a worker thread and only ever talks to the network
 through :class:`~openemux.core.retroachievements_web.WebApi`, which spaces the
@@ -25,6 +27,10 @@ logger = logging.getLogger(__name__)
 #: How long a console's game list is trusted. It changes when a set is
 #: published, which is rare next to how often the app starts.
 INDEX_TTL_SECONDS = 7 * 24 * 3600
+
+#: How long a game's supported versions and median times are trusted
+#: (issue 1172): public data that changes about as often as the game list.
+PUBLIC_TTL_SECONDS = 7 * 24 * 3600
 
 #: How long the user's progress is trusted before a start-up refresh asks
 #: again. A manual refresh and the end of a game session do not wait for it.
@@ -103,10 +109,10 @@ def _run_refresh(cache, client, roms, cancel, progress, force, now):
             age = cache.index_age(console_id, now())
             if age is not None and 0 <= age < INDEX_TTL_SECONDS:
                 continue
-            hashes, totals = client.game_list(console_id)
+            hashes, totals, titles = client.game_list(console_id)
             if cancel is not None and cancel.is_set():
                 return CANCELLED, None
-            cache.set_index(console_id, hashes, totals, now())
+            cache.set_index(console_id, hashes, totals, now(), titles=titles)
         age = cache.progress_age(now())
         if force or age is None or not 0 <= age < PROGRESS_TTL_SECONDS:
             games = client.completion_progress()
@@ -136,6 +142,33 @@ def refresh_game(cache, client, game_id, now=time.time, cancel=None):
     cache.set_details(game_id, detail, now())
     cache.save_if_dirty()
     return True, None
+
+
+def is_fresh(entry, now, ttl=PUBLIC_TTL_SECONDS):
+    """Whether a ``(value, fetched_at)`` copy from the cache is recent."""
+    return entry is not None and 0 <= now - entry[1] < ttl
+
+
+def _refresh_public(fetch, store, what, game_id, now, cancel):
+    try:
+        value = fetch(game_id)
+    except WebApiError as exc:
+        logger.info("%s of game %s not refreshed: %s", what, game_id, exc)
+        return False, exc
+    if cancel is not None and cancel.is_set():
+        return False, None
+    store(game_id, value, now())
+    return True, None
+
+
+def refresh_versions(cache, client, game_id, now=time.time, cancel=None):
+    """Fetch the versions of a game RetroAchievements supports. ``(ok, error)``."""
+    return _refresh_public(client.game_hashes, cache.set_versions, "versions", game_id, now, cancel)
+
+
+def refresh_times(cache, client, game_id, now=time.time, cancel=None):
+    """Fetch a game's median times to beat, complete and master. ``(ok, error)``."""
+    return _refresh_public(client.game_progression, cache.set_times, "times", game_id, now, cancel)
 
 
 def points(detail):

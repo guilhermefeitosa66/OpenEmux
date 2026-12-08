@@ -274,6 +274,23 @@ class ThePage(_DetailsCase):
         self.assertTrue(page.meta_label.get_label().endswith(
             self.said("big_picture.details.achievements", unlocked=15, total=40)))
 
+    def test_the_time_to_beat_from_the_cache(self):
+        # Issue 1172: "~5 h to beat" when the details fetched it; never fetched here.
+        page = self.open()
+        achievements = self.win.achievements
+        time_line = self.said("big_picture.details.time_to_beat", time=self.said("achievements.time.hours", hours=5))
+        with mock.patch.object(achievements, "time_to_beat", return_value=17878):
+            page._sync_meta()
+            self.assertTrue(page.meta_label.get_label().endswith(time_line))
+            from openemux.ui.bigpicture import details as details_module
+
+            with mock.patch.object(details_module, "BIG_PICTURE_TIME_TO_BEAT", False):
+                page._sync_meta()
+            self.assertNotIn(time_line, page.meta_label.get_label())
+        with mock.patch.object(achievements, "time_to_beat", return_value=None):
+            page._sync_meta()
+        self.assertNotIn(time_line, page.meta_label.get_label())
+
 @needs_display
 class TheSettingsRows(_DetailsCase):
     def test_the_core_chooser_writes_the_per_game_core(self):

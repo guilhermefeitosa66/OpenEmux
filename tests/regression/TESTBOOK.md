@@ -22585,8 +22585,9 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   same summary and bar, then one row per achievement with its badge, title, description,
   "N points" ("· Hardcore" when unlocked in hardcore) and the unlock date or "Locked"; locked
   badges are dimmed. 4: the spinner turns there too and the list redraws; back returns to the
-  details, on the "Summary" tab. A game without a set says "RetroAchievements has no achievements for this game." and
-  has no "See All".
+  details, on the "Summary" tab. A recognized game whose set is empty says "RetroAchievements has
+  no achievements for this game." and has no "See All"; a game RetroAchievements does not
+  recognize says why instead (RT-1640 to RT-1646, issue 1172).
 - **Check:** `tests/test_achievements_ui.py` (`DetailsTests`), `tests/test_achievements_badges.py`.
 
 ### RT-1317 — Offline, the library keeps the last answer
@@ -22643,7 +22644,8 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   2. Turn on the "With achievements" chip.
   3. Settings ▸ "Accounts" ▸ RetroAchievements.
 - **Expected:** 1: the covers carry the trophy pill; the game's line under its title ends with
-  "N/M achievements". 2: only games with achievements remain. 3: "Progress in the library" says
+  "N/M achievements", then "~5 h to beat" when the desktop's Game details already fetched that
+  game's time to beat (RT-1648). 2: only games with achievements remain. 3: "Progress in the library" says
   "On" (or, without a key, "Add a Web API key in Settings → Accounts on the desktop").
 - **Check:** `tests/test_bigpicture_games.py` (`test_the_achievements_chip`), `tests/test_bigpicture_details.py` (`test_the_achievements_line`), `tests/test_bigpicture_settings.py` (`test_the_library_progress_row`).
 
@@ -22654,8 +22656,133 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Steps:**
   1. Preferences ▸ System ▸ RetroAchievements ▸ "Sign Out".
 - **Expected:** Pills, menus, column and section disappear; `~/.openemux/achievements.json` keeps no
-  progress (only the consoles' game lists) and `cheevos.config` no key.
+  progress (only the consoles' game lists, the games' supported versions and median times, and the
+  games picked with "Find the Game…"; issue 1172) and `cheevos.config` no key.
 - **Check:** `tests/test_achievements_ui.py` (`test_signing_in_refreshes_and_signing_out_forgets`), `tests/test_achievements_cache.py` (`test_clear_progress_keeps_the_index`).
+
+### RT-1640 — A console RetroAchievements does not support says so
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a game on a console RetroAchievements has no hashing for (e.g. a
+  GameCube disc).
+- **Steps:**
+  1. Open the game's details.
+- **Expected:** The "Achievements" section says "RetroAchievements doesn't support this console.",
+  with no refresh button. It never says "RetroAchievements has no achievements for this game."
+- **Check:** `tests/test_achievements_ui.py` (`test_a_console_retroachievements_does_not_support`,
+  `DumpCheckTests.test_status_follows_the_cases`).
+
+### RT-1641 — A game not checked yet says "Checking", then the answer
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a ROM added since the last achievements refresh.
+- **Steps:**
+  1. Open the new game's details at once.
+  2. Wait for the background refresh to end.
+- **Expected:** 1: the section says "Checking with RetroAchievements…". 2: without reopening, it
+  shows the game's achievements, or why it has none (RT-1642 to RT-1645). Only one library
+  refresh is started for it.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_checking_asks_the_library_once_and_redraws`).
+
+### RT-1642 — A version RetroAchievements does not support lists the versions it does
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a dump of a game with achievements whose hash RetroAchievements does
+  not know, named like the game (e.g. "Sonic the Hedgehog (Japan) (Rev 1).md").
+- **Steps:**
+  1. Open its details.
+  2. Click "Patch" on a version that has one.
+  3. Press the section's refresh button.
+- **Expected:** 1: the section says "This version of Sonic the Hedgehog has no achievements.
+  RetroAchievements supports these versions:", then one row per version with RetroAchievements'
+  file name, the one closest to the file first (same region, then most tags in common). A version
+  that needs a patch says "Needs RetroAchievements' patch" and has a "Patch" button. Under the
+  list, "Your file: <hash>" (selectable), then "Find the Game…" and "Not This Game". 2: the browser
+  opens the patch link; OpenEmux downloads and applies nothing. 3: a spinner turns while the list
+  is asked for again. Reopening the details within 7 days asks the network nothing.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_a_version_retroachievements_does_not_support`),
+  `tests/test_achievements_match.py`, `tests/test_retroachievements_web.py` (`GameHashesTests`).
+
+### RT-1643 — Several games by one name: the user picks
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; an unrecognized file whose name matches two RetroAchievements games
+  of its console.
+- **Steps:**
+  1. Open its details.
+  2. Click one of the games listed.
+  3. Close and reopen the details.
+- **Expected:** 1: "This version has no achievements, and RetroAchievements has more than one game
+  by this name. Which one is it?" and one row per game. 2: the versions of that game appear, as in
+  RT-1642. 3: the pick is kept.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_several_games_by_one_name`).
+
+### RT-1644 — "Not This Game" and "Find the Game…"
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1642.
+- **Steps:**
+  1. Click "Not This Game".
+  2. Click "Find the Game…", type part of another game's title, and click it in the list.
+  3. Rename the ROM in the library, then reopen its details.
+- **Expected:** 1: the section says the file is not recognized (RT-1645) and offers only "Find the
+  Game…". 2: a "Find the Game" dialog opens with the file's name typed in its search; the list
+  follows what is typed ("No game with achievements by that name." when nothing matches);
+  picking one closes it and the section lists that game's versions. 3: the pick follows the
+  rename.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_not_this_game_then_find_it`,
+  `DumpCheckTests.test_the_find_dialog`), `tests/test_achievements_cache.py`
+  (`test_links_are_saved_and_follow_the_file`).
+
+### RT-1645 — A file RetroAchievements does not recognize at all
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a ROM on a supported console whose name matches no game with
+  achievements (e.g. a homebrew).
+- **Steps:**
+  1. Open its details.
+- **Expected:** "RetroAchievements doesn't recognize this file. The game may have no achievements,
+  or this version isn't supported.", then "Your file: <hash>" and "Find the Game…". No refresh
+  button.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_status_follows_the_cases`,
+  `DumpCheckTests.test_the_find_dialog`).
+
+### RT-1646 — The supported versions offline, with nothing cached
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** RT-1314; offline; an unrecognized file whose versions were never fetched.
+- **Steps:**
+  1. Open its details.
+  2. Reconnect and press the section's refresh button.
+- **Expected:** 1: the message of RT-1642, then "The supported versions couldn't be loaded." and
+  no list. 2: the versions appear.
+- **Check:** human only; `tests/test_achievements_ui.py` (`DumpCheckTests.test_versions_that_cannot_be_loaded`).
+
+### RT-1647 — A recognized game shows its time to beat
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1314; a recognized game RetroAchievements has median times for.
+- **Steps:**
+  1. Open its details.
+  2. Hover the times line.
+  3. Click "See All (M)".
+- **Expected:** 1: under "N of M unlocked · X of Y points", one line like "Time to beat 5 h ·
+  Complete 19 h · Master 22 h" (hours rounded, "45 min" under an hour); a time RetroAchievements
+  does not have is left out, and the line is hidden when it has none. 2: "Medians of
+  RetroAchievements players." and, when known, "Beaten in hardcore in N h." 3: the same line under
+  the page's count.
+- **Check:** `tests/test_achievements_ui.py` (`DumpCheckTests.test_time_to_beat`,
+  `DumpCheckTests.test_no_times_no_row`), `tests/test_retroachievements_web.py` (`GameProgressionTests`).
+
+### RT-1648 — Big Picture shows the cached time to beat
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1647 done for a game.
+- **Steps:**
+  1. Enter Big Picture and open that game.
+- **Expected:** The game's line ends with "~5 h to beat". A game whose details never fetched a time
+  shows none; Big Picture never asks the network for it.
+- **Check:** `tests/test_bigpicture_details.py` (`test_the_time_to_beat_from_the_cache`).
 
 ## AI agents through MCP (issue 1031)
 
