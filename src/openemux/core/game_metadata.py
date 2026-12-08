@@ -24,9 +24,11 @@ is kept aside and the library opens with no metadata rather than an error.
 import json
 import logging
 import threading
+import time
 from pathlib import Path
 
 from openemux.core.arcade import set_title
+from openemux.core import play_status
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.library_search import fold
 from openemux.core.paths import from_stored_path, store_path, with_stored_keys
@@ -41,6 +43,8 @@ logger = logging.getLogger(__name__)
 #: user's own score, ``"1"`` to ``"5"``. ``rom_hack`` is ``"1"`` for a game the
 #: user marked as a ROM hack (issue 1086): the switch of the details' ROM hack
 #: row, which also decides where a version read from the file name goes.
+#: ``status`` is the play status (issue 1171), one of
+#: :data:`openemux.core.play_status.STATUSES`.
 GROUP_TITLE = "title"
 GROUP_GAME = "game"
 GROUP_RELEASE = "release"
@@ -67,6 +71,7 @@ FIELD_GROUPS = (
     ("base_game", GROUP_HACK),
     ("base_rom_version", GROUP_HACK),
     ("rating", GROUP_PERSONAL),
+    ("status", GROUP_PERSONAL),
     ("notes", GROUP_PERSONAL),
 )
 
@@ -86,6 +91,7 @@ HACK_FIELDS = tuple(
 #: when issue 1086 regrouped the fields of the details.
 TABLE_FIELDS = (
     "rating",
+    "status",
     "subtitle",
     "genre",
     "series",
@@ -111,8 +117,9 @@ BULK_FIELDS = TABLE_FIELDS
 RATINGS = ("1", "2", "3", "4", "5")
 
 #: Fields left out of the search text: a rating of "4" would match every
-#: game whose name has a 4 in it.
-UNSEARCHED_FIELDS = ("rating", "rom_hack")
+#: game whose name has a 4 in it, and a status is stored as an id, not the
+#: words the user reads.
+UNSEARCHED_FIELDS = ("rating", "rom_hack", "status")
 
 #: Where each lookup's outcome is recorded, beside the fields:
 #: ``{source id: {"status", "by", "at"}}`` (issue 1217). A record from
@@ -138,6 +145,11 @@ LOOKUP_BY = (LOOKUP_BY_ID, LOOKUP_BY_CHECKSUM, LOOKUP_BY_NAME)
 #: A source id or a source's id for a game: short plain text.
 MAX_ID_LENGTH = 64
 
+#: Who set the play status and when (issue 1171), beside the fields:
+#: ``{"by": "user" | "play" | "retroachievements", "at": "2026-12-07"}``. A
+#: suggestion may only replace a status that was itself suggested.
+STATUS_KEY = "_status"
+
 #: A field is a line of text; the notes may be a few paragraphs. The caps keep
 #: a hand-edited or shared file from growing without bound (a Share manifest
 #: is limited to 1 MB).
@@ -161,6 +173,8 @@ def clean_value(field, value):
         return text if text in RATINGS else ""
     if field == "rom_hack":
         return "1" if text.lower() in ("1", "true", "yes") else ""
+    if field == "status":
+        return play_status.clean(text)
     limit = MAX_NOTES_LENGTH if field == "notes" else MAX_FIELD_LENGTH
     return text[:limit]
 
@@ -340,12 +354,35 @@ def _fold_record(entry, record, changed):
     return bool(lookups or ids)
 
 
+def _clean_status_record(value):
+    if not isinstance(value, dict) or value.get("by") not in play_status.SOURCES:
+        return None
+    record = {"by": value["by"]}
+    if isinstance(value.get("at"), str):
+        record["at"] = value["at"][:40]
+    return record
+
+
+def _follow_status(entry, old_status, record):
+    """Keep ``entry``'s status record in step with its status.
+
+    ``old_status`` is the status before the change. An unchanged status keeps
+    its record, a new one gets ``record``, and no status has no record.
+    """
+    status = entry.get("status", "")
+    if not status:
+        entry.pop(STATUS_KEY, None)
+    elif status != old_status:
+        entry[STATUS_KEY] = record
+
+
 class MetadataStore:
     """Per-game metadata, persisted as JSON. Safe to use from two threads:
     the lookup writes from a worker while the UI reads."""
 
-    def __init__(self, metadata_file=DEFAULT_METADATA_FILE):
+    def __init__(self, metadata_file=DEFAULT_METADATA_FILE, clock=time.time):
         self.metadata_file = Path(metadata_file)
+        self._clock = clock
         self._lock = threading.RLock()
         self._entries = self._load()
         #: Paths renamed or deleted while the app runs: a lookup that started
@@ -375,6 +412,9 @@ class MetadataStore:
             _set_private(entry, LOOKUP_KEY, _clean_lookup(raw.get(LOOKUP_KEY)))
             _set_private(entry, IDS_KEY, _clean_ids(raw.get(IDS_KEY)))
             _set_private(entry, SOURCES_KEY, _clean_sources(raw.get(SOURCES_KEY), entry))
+            record = _clean_status_record(raw.get(STATUS_KEY))
+            if record and entry.get("status"):
+                entry[STATUS_KEY] = record
             if entry:
                 entries[from_stored_path(str(path))] = entry
         return entries
@@ -396,7 +436,7 @@ class MetadataStore:
         """The fields of a game (a copy, without the app's own records)."""
         with self._lock:
             entry = self._entries.get(str(rom_path)) or {}
-            return {k: v for k, v in entry.items() if k not in PRIVATE_KEYS}
+            return {k: v for k, v in entry.items() if k in FIELDS}
 
     def value(self, rom_path, field):
         with self._lock:
@@ -426,6 +466,16 @@ class MetadataStore:
         with self._lock:
             entry = self._entries.get(str(rom_path))
             return dict(entry.get(SOURCES_KEY) or {}) if entry else {}
+
+    def status_record(self, rom_path):
+        """Who set the game's status and when (``by``, ``at``), or None."""
+        with self._lock:
+            entry = self._entries.get(str(rom_path))
+            record = entry.get(STATUS_KEY) if entry else None
+            return dict(record) if record else None
+
+    def _user_record(self):
+        return {"by": play_status.BY_USER, "at": time.strftime("%Y-%m-%d", time.localtime(self._clock()))}
 
     def search_text(self, rom_path):
         """Every value of a game folded for search, one space apart."""
@@ -457,6 +507,9 @@ class MetadataStore:
             old = self._entries.get(key) or {}
             cleaned.update(_private(old))
             _drop_sources(cleaned, [f for f in FIELDS if old.get(f, "") != cleaned.get(f, "")])
+            if STATUS_KEY in old:
+                cleaned[STATUS_KEY] = old[STATUS_KEY]
+            _follow_status(cleaned, old.get("status", ""), self._user_record())
             if cleaned:
                 self._entries[key] = cleaned
             elif self._entries.pop(key, None) is None:
@@ -511,6 +564,7 @@ class MetadataStore:
                 if key in self._gone:
                     continue
                 entry = dict(self._entries.get(key) or {})
+                old_status = entry.get("status", "")
                 changed = []
                 for field, value in (changes_by_path.get(path) or {}).items():
                     if field not in FIELDS:
@@ -523,6 +577,7 @@ class MetadataStore:
                         entry[field] = value
                     else:
                         entry.pop(field, None)
+                _follow_status(entry, old_status, self._user_record())
                 given = sources.get(path) or {}
                 _drop_sources(entry, [field for field in changed if field not in given])
                 record = dict(lookups[path]) if isinstance(lookups.get(path), dict) else None
@@ -561,14 +616,45 @@ class MetadataStore:
                 for field, value in incoming.items()
                 if entry.get(field) != value and (overwrite or not entry.get(field))
             ]
+            old_status = entry.get("status", "")
             for field in changed:
                 entry[field] = incoming[field]
+            # A status from Share nearby was the sender's choice: kept as one.
+            _follow_status(entry, old_status, self._user_record())
             kept = _fold_record(entry, lookup, changed)
             if not changed and not kept:
                 return []
             self._entries[key] = entry
             self._changed()
         return changed
+
+    def suggest_status(self, rom_path, status, by, at=None):
+        """Set a status the app suggests (issue 1171); returns whether it did.
+
+        ``by`` is :data:`~openemux.core.play_status.BY_PLAY` or
+        ``BY_ACHIEVEMENTS`` and ``at`` the date it stands for (today when
+        None). Only an empty or suggested status is replaced, and only by a
+        later one: :func:`openemux.core.play_status.may_suggest`.
+        """
+        key = str(rom_path)
+        status = play_status.clean(status)
+        with self._lock:
+            if key in self._gone:
+                return False
+            entry = dict(self._entries.get(key) or {})
+            current = entry.get("status", "")
+            by_now = (entry.get(STATUS_KEY) or {}).get("by")
+            if not play_status.may_suggest(current, by_now, status):
+                return False
+            record = self._user_record()
+            record["by"] = by
+            if isinstance(at, str) and at:
+                record["at"] = at[:40]
+            entry["status"] = status
+            entry[STATUS_KEY] = record
+            self._entries[key] = entry
+            self._changed()
+        return True
 
     def is_gone(self, rom_path):
         """Whether the game at ``rom_path`` was renamed or deleted since."""

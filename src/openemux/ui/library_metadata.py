@@ -16,7 +16,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Graphene", "1.0")
 from gi.repository import Adw, Gio, GLib, Graphene, Gtk, Pango
 
-from openemux.core import bulk_metadata, bulk_settings, metadata_lookup, metadata_sources
+from openemux.core import bulk_metadata, bulk_settings, metadata_lookup, metadata_sources, play_status
 from openemux.core.game_metadata import (
     LOOKUP_BY_NAME,
     LOOKUP_ERROR,
@@ -29,6 +29,7 @@ from openemux.core.library_view import (
     ACHIEVEMENTS_COLUMN,
     SORT_NAME_ASC,
     SORT_NAME_DESC,
+    SORT_STATUS,
     TABLE_ART_CARTRIDGE,
     TABLE_ART_COVER,
     TABLE_ART_NONE,
@@ -498,11 +499,61 @@ class LibraryMetadata:
             title = self.store.title(path)
             for grid in grids:
                 grid.refresh_rom_metadata(str(path), text, title)
-        if retitled or parse_metadata_sort(self.win._sort_order):
+        order = self.win._sort_order
+        if retitled or order == SORT_STATUS or parse_metadata_sort(order):
             self.win._reload_current_page()
         else:
             # Genre, players, rating... are what smart playlists ask (issue 1170).
             self.win.smart_playlists.refresh()
+
+    # ----- the play status (issue 1171) ------------------------------------
+    def set_status(self, roms, status):
+        """The status chosen from a menu, for one game or many; returns the
+        paths changed. "" clears it. One write, like the bulk editor."""
+        status = play_status.clean(status)
+        changed = self.store.update_many(
+            {str(rom.get("path", "")): {"status": status} for rom in roms}
+        )
+        if changed:
+            self.status_changed(changed)
+        return changed
+
+    def suggestions_on(self):
+        return self.win.config_manager.get_play_status_suggestions()
+
+    def suggest_playing(self, rom, seconds):
+        """A session ended: a game with no status that ran long enough is Playing."""
+        path = str(rom.get("path", ""))
+        if not path or not self.suggestions_on() or not play_status.session_counts(seconds):
+            return False
+        if not self.store.suggest_status(path, play_status.PLAYING, play_status.BY_PLAY):
+            return False
+        self.status_changed([path])
+        return True
+
+    def apply_awards(self, paths, award_for):
+        """RetroAchievements answered: each game's award may set its status.
+
+        ``award_for(path)`` is ``(kind, date)`` or None. Returns the paths changed.
+        """
+        if not self.suggestions_on():
+            return []
+        changed = []
+        for path in paths:
+            award = award_for(path)
+            status = play_status.award_status(award[0]) if award else ""
+            if status and self.store.suggest_status(
+                path, status, play_status.BY_ACHIEVEMENTS, award[1]
+            ):
+                changed.append(str(path))
+        if changed:
+            self.status_changed(changed)
+        return changed
+
+    def status_changed(self, paths):
+        """Statuses changed: the cards, the Table, the sort and Big Picture follow."""
+        self.refresh_paths(paths)
+        self.win._notify_big_picture_library()
 
     # ----- path changes -----------------------------------------------------
     def repath(self, old_path, new_path):

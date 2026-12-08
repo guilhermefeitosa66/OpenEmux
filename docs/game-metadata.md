@@ -55,6 +55,7 @@ a value; a missing field means "empty". Nothing in it is required.
 | `base_game` | Base game | ROM hacks |
 | `base_rom_version` | Base ROM version | ROM hacks |
 | `rating` | Rating | `1` to `5` (stars); anything else is dropped |
+| `status` | Status | The play status: `want_to_play`, `playing`, `beaten`, `completed`, `mastered` or `dropped`; anything else is dropped |
 | `notes` | Notes | Free text, up to 4000 characters |
 
 Every other value is text of up to 512 characters. The **title** is the name
@@ -95,6 +96,12 @@ Three keys starting with `_` are the app's own records, never shown as fields:
   "Look Up Again" updates those fields without asking; a field you edit is
   yours again and drops out of this list.
 
+`_status` is the app's record of who set the play status and when: `by`
+(`user`, `play` for the first session, or `retroachievements` for an award) and
+`at` (the date). A status you chose (`user`) is never changed by the app; one it
+suggested is replaced by a later suggestion (Playing, then Beaten, Completed,
+Mastered). Clearing the status removes the record.
+
 Unknown keys are dropped when the file is read, and a file that is not valid
 JSON is moved aside (with a timestamp in its name) instead of being
 overwritten, so a typo never costs you the rest.
@@ -103,7 +110,8 @@ overwritten, so a typo never costs you the rest.
 
 - **You**: right-click a game ▸ "Game details…", on the Game Info tab (the
   ROM hack fields are behind its "ROM hack" switch) and the Personal tab
-  (rating and notes; the stars in Summary rate at once). Changes wait in the window until **Save**; leaving with unsaved
+  (rating, status and notes; the stars in Summary rate at once). The status is
+  also in the right-click menu's "Status" submenu, for one game or a selection. Changes wait in the window until **Save**; leaving with unsaved
   changes asks first.
 - **A lookup**, from the sources on in Settings ▸ Library ▸ Game info, asked
   in that list's order; the first source with a value fills each field:
@@ -129,13 +137,19 @@ overwritten, so a typo never costs you the rest.
 - **Import from another app** (Settings ▸ Library): the rating, developer,
   publisher, genre, players and release date an old ES-DE setup knows fill
   empty fields only. See `docs/setup-import.md`.
+- **Play status suggestions** (Settings ▸ Library ▸ Games, on by default): a
+  game with no status becomes **Playing** after its first session of a minute or
+  more, and a RetroAchievements award sets **Beaten** (a beaten award, casual or
+  hardcore), **Completed** (every achievement, casual) or **Mastered** (every
+  achievement, hardcore). A suggestion never replaces a status you chose: Game
+  details offers the award instead, with "Use it".
 
 ## Editing many games at once
 
 Select several games (Ctrl+click, or Shift+click a range; the Table view is the
 handy place) and click **Edit Metadata** in the selection bar, or "Edit metadata of N games…" on
 one of them. The bulk editor shows every field but the title and the notes (the
-rating is a choice of stars):
+rating is a choice of stars, the status a list):
 
 - a value all the selected games share is shown as it is;
 - one they disagree on reads **Multiple values** and is left alone unless you

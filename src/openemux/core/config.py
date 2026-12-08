@@ -461,6 +461,9 @@ DEFAULT_CONFIG = {
         # Saving Game details renames the file after the metadata (issue
         # 1086): the title, region and versions, No-Intro style.
         "rename_on_save": True,
+        # The first session and RetroAchievements awards set a game's play
+        # status when the user has not chosen one (issue 1171).
+        "play_status_suggestions": True,
         # The couch layout: whether OpenEmux opens in it, and how big its
         # text is drawn, as a percentage of the design's.
         "big_picture": {"start": False, "text_size": 100},
@@ -1591,6 +1594,17 @@ class ConfigManager:
         ui["rename_on_save"] = bool(enabled)
         self.save_config()
         return ui["rename_on_save"]
+
+    def get_play_status_suggestions(self):
+        """Whether the first session and RetroAchievements awards may set a
+        game's play status (issue 1171). Never one the user chose."""
+        return bool(self.config.get("ui", {}).get("play_status_suggestions", True))
+
+    def set_play_status_suggestions(self, enabled):
+        ui = self.config.setdefault("ui", {})
+        ui["play_status_suggestions"] = bool(enabled)
+        self.save_config()
+        return ui["play_status_suggestions"]
 
     def get_swap_confirm_cancel(self):
         return bool(self.config.get("ui", {}).get("swap_confirm_cancel", False))

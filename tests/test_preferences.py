@@ -2703,6 +2703,17 @@ class TheSystemPageTests(_PreferencesCase):
         prefs = _built_preferences(self.win)
         self.assertFalse(prefs._click_opens_details_row.get_active())
 
+    def test_the_status_suggestions_switch_is_stored(self):
+        # Issue 1171: on by default, in the Games group.
+        row = self.prefs._status_suggestions_row
+        games = self.prefs._click_opens_details_row.get_ancestor(Adw.PreferencesGroup)
+        self.assertIs(row.get_ancestor(Adw.PreferencesGroup), games)
+        self.assertTrue(row.get_active())
+        row.set_active(False)
+        self.assertFalse(self.config.get_play_status_suggestions())
+        prefs = _built_preferences(self.win)
+        self.assertFalse(prefs._status_suggestions_row.get_active())
+
     def test_the_start_fullscreen_switch_is_stored(self):
         # Issue #505: windowed by default, read again at the next launch.
         self.assertFalse(self.prefs._start_fullscreen_row.get_active())

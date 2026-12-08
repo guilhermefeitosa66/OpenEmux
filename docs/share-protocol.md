@@ -378,7 +378,10 @@ peer that predates it ignores the unknown key). What the user knows about the
 game, as `docs/game-metadata.md` describes it: an object of string fields, every
 one optional -- `subtitle`, `genre`, `series`, `players`, `version`, `region`,
 `languages`, `developer`, `publisher`, `release_date`, `product_code`,
-`base_game`, `hack_author`, `hack_version`, `base_rom_version`, `notes`. A
+`base_game`, `hack_author`, `hack_version`, `base_rom_version`, `rating`,
+`status`, `notes`. `status` is the play status, one of `want_to_play`,
+`playing`, `beaten`, `completed`, `mastered`, `dropped`; any other value is
+ignored. A
 sender only sends fields that have a value. Each is at most 512 characters
 (`notes` 4000); a receiver ignores unknown keys and non-string values, trims
 what is longer, and only fills the fields it has empty for that game.
