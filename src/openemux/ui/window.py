@@ -60,6 +60,7 @@ from openemux.core.cover_sync import (
 )
 from openemux.core.collections import CollectionManager
 from openemux.core.playlist_manager import PlaylistManager
+from openemux.core.save_history import SaveHistory
 from openemux.core.paths import display_text, get_project_root, is_running_in_flatpak
 from openemux.core.rom_actions import RomActionError, delete_rom, rename_rom
 from openemux.core.runtime_manager import RuntimeManager
@@ -104,6 +105,7 @@ from openemux.ui.library_achievements import LibraryAchievements
 from openemux.ui.library_metadata import LibraryMetadata
 from openemux.ui.library_pages import LibraryPages, is_mixed_scope
 from openemux.ui.retranslate import RetranslateRegistry
+from openemux.ui.save_history_ui import SaveHistoryActions
 from openemux.ui.scene_background import SceneBackground
 from openemux.ui.smart_playlists import SmartPlaylists
 from openemux.ui.theme_crossfade import ThemeCrossfade
@@ -227,6 +229,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         }
         self.connect("notify::is-active", self._on_active_changed)
         self.play_history = PlayHistory(self.config_manager.get_play_history_file())
+        # Copies of each game's save after every session (issue 1168).
+        self.save_history = SaveHistory(self.config_manager.get_save_history_dir())
+        self.save_history_actions = SaveHistoryActions(self)
         # What the user knows about each game, the Table's columns and the
         # ScreenScraper lookup (issues 1023 and 1024).
         self.metadata = LibraryMetadata(self)
@@ -2391,8 +2396,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         synchronous, since after this the app is on its way out and no worker
         would survive it.
         """
-        if self.runtime_manager.is_running():
-            self.runtime_manager.stop_active(block=True)
+        # The session's save history copy is taken on the way (issue 1168).
+        self.game.stop_for_exit()
         return False
 
     def set_input_capture_active(self, active):
@@ -3780,6 +3785,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._refresh_captures()
         # What the session unlocked (issue 1026).
         self.achievements.on_game_ended(rom)
+        # Restore is possible again now that nothing runs (issue 1168).
+        self.on_save_history_changed(rom)
         # Play counts, play time and last played feed smart playlists (issue 1170).
         self.smart_playlists.refresh()
         # Big Picture's chips count states and plays, and Recent lists them.
@@ -4038,6 +4045,21 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.metadata.repath(old_path, new_path)
         self.config_manager.cheats.repath(old_path, new_path)
         self.achievements.repath(old_path, new_path)
+        try:
+            # The save history follows the game's saves (issue 1168).
+            self.save_history.move_rom(old_path, new_path, console)
+        except OSError as exc:
+            logger.warning("save history not moved: %s -> %s: %s", old_path, new_path, exc)
+
+    def on_save_history_changed(self, rom):
+        """A copy of ``rom``'s save was taken or restored: Game details follows."""
+        details = getattr(self, "game_details", None)
+        if details is not None and hasattr(details, "refresh_save_history"):
+            details.refresh_save_history(rom)
+        shell = getattr(self, "big_picture_shell", None)
+        if shell is not None and hasattr(shell, "refresh_save_history"):
+            shell.refresh_save_history(rom)
+        return False
 
     def _apply_rename(self, rom, new_name):
         """Rename ``rom`` and everything keyed on it; the renamed rom, or None

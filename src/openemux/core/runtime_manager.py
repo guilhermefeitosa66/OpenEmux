@@ -176,6 +176,12 @@ class RuntimeManager:
         proc = self.active_process
         return bool(proc and proc.poll() is None)
 
+    def active_seconds(self):
+        """How long the running game has been up, in seconds (0 with none)."""
+        if self._launched_at is None:
+            return 0.0
+        return max(0.0, self._clock() - self._launched_at)
+
     def stop_active(self, block=False):
         """Quit the running game, escalating until the process is really gone.
 

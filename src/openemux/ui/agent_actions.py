@@ -19,7 +19,7 @@ import re
 from pathlib import Path, PurePosixPath
 
 from openemux import __version__
-from openemux.core import save_states, smart_collections
+from openemux.core import save_history, save_states, smart_collections
 from openemux.core.bezels import CUSTOM
 from openemux.core.bios_manager import scan_all_bios_status, scan_console_bios_status
 from openemux.core.cartridge_colors import CARTRIDGE_COLOR_TABLE, parse_hex
@@ -519,6 +519,38 @@ class AgentActions:
                     grid.refresh_rom_play_state(rom)
                 return {"deleted": args["state_slot"]}
         raise AgentError(f"{rom['name']} has no save state in slot {args['state_slot']}.")
+
+    def tool_list_save_history(self, args):
+        rom = self.resolve(args["game"])
+        versions = [
+            {
+                "version": copy.id,
+                "saved": copy.created,
+                "reason": copy.reason,
+                "label": copy.label,
+                "session_seconds": copy.session_seconds,
+                "size": copy.files_size,
+                "shared": save_set.kind == save_history.KIND_SHARED,
+            }
+            for save_set, copies in self.win.save_history_actions.sets(rom)
+            for copy in copies
+        ]
+        versions.sort(key=lambda version: version["saved"], reverse=True)
+        return {"enabled": self.config.get_save_history_enabled(), "versions": versions}
+
+    def tool_restore_save_version(self, args):
+        rom = self.resolve(args["game"])
+        if self.win.runtime_manager.is_running():
+            raise AgentError("A game is running: stop_game first, or the restore would be overwritten.")
+        actions = self.win.save_history_actions
+        for save_set, copies in actions.sets(rom):
+            if any(copy.id == args["version"] for copy in copies):
+                outcome = actions.restore(rom, save_set, args["version"])
+                if "error" in outcome:
+                    raise AgentError(f"OpenEmux could not restore that version: {outcome['error']}")
+                backup = outcome["backup"]
+                return {"restored": args["version"], "backup": backup.id if backup is not None else None}
+        raise AgentError(f"{rom['name']} has no saved version {args['version']}.")
 
     # ----- view --------------------------------------------------------------------
     def tool_show_scope(self, args):

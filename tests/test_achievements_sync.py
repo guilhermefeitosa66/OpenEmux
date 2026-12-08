@@ -16,6 +16,9 @@ from openemux.core.retroachievements_web import WebApiError
 
 class FakeClient:
     def __init__(self, hashes=None, totals=None, games=None, detail=None, error=None):
+        self.titles = {}
+        self.versions = []
+        self.times = {}
         self.hashes = hashes or {}
         self.totals = totals or {}
         self.games = games or {}
@@ -27,7 +30,19 @@ class FakeClient:
         self.calls.append(("list", console_id))
         if self.error:
             raise self.error
-        return self.hashes, self.totals
+        return self.hashes, self.totals, self.titles
+
+    def game_hashes(self, game_id):
+        self.calls.append(("versions", game_id))
+        if self.error:
+            raise self.error
+        return self.versions
+
+    def game_progression(self, game_id):
+        self.calls.append(("times", game_id))
+        if self.error:
+            raise self.error
+        return self.times
 
     def completion_progress(self):
         self.calls.append(("progress",))
@@ -182,6 +197,45 @@ class GameTests(Base):
         error = WebApiError("down")
         with self.assertLogs("openemux.core.achievements_sync", "INFO"):
             self.assertEqual(sync.refresh_game(self.cache, FakeClient(error=error), 5), (False, error))
+
+
+class PublicDataTests(Base):
+    """Issue 1172: a game's supported versions and median times."""
+
+    def test_the_titles_go_into_the_index(self):
+        client = FakeClient({self.md5: 5}, {5: 30}, {})
+        client.titles = {5: "Chrono"}
+        sync.run_refresh(self.cache, client, self.roms, now=lambda: 1000.0)
+        self.assertEqual(self.cache.titles(5), {5: "Chrono"})
+
+    def test_versions_and_times(self):
+        client = FakeClient()
+        client.versions = [{"md5": "aa", "name": "A (USA).gba", "labels": [], "patch_url": ""}]
+        client.times = {"beat": 3600, "beat_hardcore": None, "complete": None, "master": None}
+        self.assertEqual(sync.refresh_versions(self.cache, client, 5, now=lambda: 9.0), (True, None))
+        self.assertEqual(sync.refresh_times(self.cache, client, 5, now=lambda: 9.0), (True, None))
+        self.assertEqual(client.calls, [("versions", 5), ("times", 5)])
+        self.assertEqual(self.cache.versions(5), (client.versions, 9.0))
+        self.assertEqual(self.cache.times(5), (client.times, 9.0))
+
+    def test_a_failure_keeps_what_was_there(self):
+        error = WebApiError("down")
+        with self.assertLogs("openemux.core.achievements_sync", "INFO"):
+            self.assertEqual(sync.refresh_versions(self.cache, FakeClient(error=error), 5), (False, error))
+        self.assertIsNone(self.cache.versions(5))
+
+    def test_an_answer_after_a_cancel_is_dropped(self):
+        cancel = threading.Event()
+        cancel.set()
+        self.assertEqual(sync.refresh_times(self.cache, FakeClient(), 5, cancel=cancel), (False, None))
+        self.assertIsNone(self.cache.times(5))
+
+    def test_is_fresh(self):
+        self.assertFalse(sync.is_fresh(None, 10))
+        self.assertTrue(sync.is_fresh(([], 5.0), 10))
+        self.assertFalse(sync.is_fresh(([], 5.0), 5.0 + sync.PUBLIC_TTL_SECONDS))
+        # A clock that went back is not trusted.
+        self.assertFalse(sync.is_fresh(([], 50.0), 10))
 
 
 class HelperTests(Base):

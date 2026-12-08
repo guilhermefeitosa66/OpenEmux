@@ -725,6 +725,11 @@ class BigPictureShell(Gtk.Box):
         return []
 
     # -- the pages ------------------------------------------------------------------------
+    def refresh_save_history(self, _rom=None):
+        """A save history copy was taken or restored (issue 1168)."""
+        if self._details is not None:
+            self._details.detail.sync_save_history()
+
     def details_page(self):
         """The one details page, made the first time a game needs it."""
         from openemux.ui.bigpicture.details import GameDetailsPage
