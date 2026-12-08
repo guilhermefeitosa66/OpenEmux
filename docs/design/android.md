@@ -303,6 +303,7 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 **States:** states still being listed: the play row keeps its height and shows nothing (never Play then Continue); hardcore on: no Continue, a toast when a state is tapped; focus: Play takes focus first.
 ![Game details, Summary, phone portrait](img/android/detail-phone.webp)
 ![Game details on a phone held sideways](img/android/detail-landscape.webp)
+![StateTile, one save state slot (no thumbnail in the preview)](img/android/state-tile.webp)
 
 > **Gap A-07.** The glow behind the cartridge on Summary is a literal `#7C3AED` (`Glow`, `ui/DetailScreen.kt:603`), not `Oe.Accent`, so a user or ready-made theme with another accent still shows a violet halo. **Recommended:** draw it from `Oe.Accent` (or the theme's accent token) at the same alpha.
 
@@ -331,6 +332,7 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 - Theme sheet: System / Light / Dark `RadioCard`s, System mode's light and dark slots, ready-made themes, the user's themes with the editor.
 ![Settings list on a phone](img/android/settings-phone.webp)
 ![Theme sheet](img/android/settings-theme-sheet.webp)
+![SectionHeader, the title over a group of settings](img/android/section-header.webp)
 
 ---
 

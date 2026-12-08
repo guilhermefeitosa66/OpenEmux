@@ -25,7 +25,7 @@ make lookbook && xdg-open build/lookbook/index.html   # browse the result, light
 make devbox-down               # when done
 ```
 
-An image that changed and the change did not mean to touch is a regression finding. An image the change meant to move is compared, old against new, with the checklist in step 3 (GitHub shows both side by side in the pull request once the new images are committed). A new component with no scene or preview is a "new component" finding (step 4): the pull request adds the scene (`tools/lookbook_scenes.py`) or the preview test (`openemux-android`, `src/test/java/com/openemux/mobile/ui/lookbook/`).
+An image that changed and the change did not mean to touch is a regression finding. An image the change meant to move is compared, old against new, with the checklist in step 3 (GitHub shows both side by side in the pull request once the new images are committed). A new component with no scene or preview is a "new component" finding (step 4): the pull request adds the scene (`tools/lookbook_scenes.py`) or the preview test (`openemux-android`, `src/lookbook/`, built with `-Plookbook`).
 
 **Then what the gallery cannot reach.** States that need a running game, a second device or a flow through several screens are looked at in the running app:
 

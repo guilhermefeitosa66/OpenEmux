@@ -149,9 +149,11 @@ class LookbookImagesTests(unittest.TestCase):
                     used.add(target)
         for image in sorted((DESIGN / "img").rglob("*.webp")):
             name = image.relative_to(DESIGN).as_posix()
-            base = re.sub(r"^(.*/[^./]+)\..+\.webp$", r"\1.webp", name)
+            stem = name[: -len(".webp")]
+            linked = any(stem == u[: -len(".webp")] or stem.startswith(u[: -len(".webp")] + ".")
+                         for u in used if u.endswith(".webp"))
             with self.subTest(image=name):
-                self.assertTrue(name in used or base in used, f"{name} is on no page")
+                self.assertTrue(linked, f"{name} is on no page")
 
     def test_gallery_manifest_lists_every_image(self):
         """``img/gallery.json`` says what made each image (issue 1246)."""

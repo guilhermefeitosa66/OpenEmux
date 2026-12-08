@@ -41,7 +41,7 @@ docstring, issue 957).
 | Accent | The desktop's accent (`@accent_bg_color`) | Purple `#7C3AED` (`theme.py:140`) | Purple `#7C3AED` (`FocusTones.Accent`, `Theme.kt:126`) |
 | Custom themes | `.openemux-theme` (`docs/THEME_FORMAT.md`) | Mapped from the same theme (`palette_for`, `theme.py:336`) | Same file format (`OeToken`, `android:java/.../data/theme/ResolvedTheme.kt:6`) |
 
-![The desktop library in the dark and light built-in themes, side by side](img/foundations/theme-dark-light.webp)
+![The desktop library in the built-in dark theme; its light variant is beside it in the HTML lookbook (`make lookbook`), and in `theme-dark-light.light.webp`](img/foundations/theme-dark-light.webp)
 
 ### Adwaita named colors used in `style.css`
 

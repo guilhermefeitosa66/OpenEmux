@@ -1,0 +1,2039 @@
+{
+ "images": {
+  "android/back-link.light.webp": {
+   "component": "BackLink",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/back-link.webp": {
+   "component": "BackLink",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/card.landscape.light.webp": {
+   "component": "Card",
+   "generator": "compose",
+   "layout": "landscape",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/card.landscape.webp": {
+   "component": "Card",
+   "generator": "compose",
+   "layout": "landscape",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/card.light.webp": {
+   "component": "Card",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/card.tablet.light.webp": {
+   "component": "Card",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/card.tablet.webp": {
+   "component": "Card",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/card.webp": {
+   "component": "Card",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/compact-shelf-card.light.webp": {
+   "component": "CompactShelfCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/compact-shelf-card.pad.light.webp": {
+   "component": "CompactShelfCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/compact-shelf-card.pad.webp": {
+   "component": "CompactShelfCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/compact-shelf-card.webp": {
+   "component": "CompactShelfCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/confirm-remove.webp": {
+   "generator": "capture",
+   "reason": "Robolectric draws dialog windows edge to edge; the emulator draws the real width (emulator capture)",
+   "surface": "android"
+  },
+  "android/console-badge.light.webp": {
+   "component": "ConsoleBadge",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/AppNav.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/console-badge.webp": {
+   "component": "ConsoleBadge",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/AppNav.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/cover-art.light.webp": {
+   "component": "CoverArt",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/cover-art.webp": {
+   "component": "CoverArt",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/detail-landscape.webp": {
+   "generator": "capture",
+   "reason": "the details screen reads the game's data, saves and captures from the app (emulator capture)",
+   "surface": "android"
+  },
+  "android/detail-phone.webp": {
+   "generator": "capture",
+   "reason": "the details screen reads the game's data, saves and captures from the app (emulator capture)",
+   "surface": "android"
+  },
+  "android/empty-state.landscape.light.webp": {
+   "component": "EmptyState",
+   "generator": "compose",
+   "layout": "landscape",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/empty-state.landscape.webp": {
+   "component": "EmptyState",
+   "generator": "compose",
+   "layout": "landscape",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/empty-state.light.webp": {
+   "component": "EmptyState",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/empty-state.no-action.light.webp": {
+   "component": "EmptyState",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "no-action",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/empty-state.no-action.webp": {
+   "component": "EmptyState",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "no-action",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/empty-state.tablet.light.webp": {
+   "component": "EmptyState",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/empty-state.tablet.webp": {
+   "component": "EmptyState",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/empty-state.webp": {
+   "component": "EmptyState",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/flag-chips.light.webp": {
+   "component": "FlagChips",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/flag-chips.on.light.webp": {
+   "component": "FlagChips",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "on",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/flag-chips.on.tablet.light.webp": {
+   "component": "FlagChips",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "on",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/flag-chips.on.tablet.webp": {
+   "component": "FlagChips",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "on",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/flag-chips.on.webp": {
+   "component": "FlagChips",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "on",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/flag-chips.pad.light.webp": {
+   "component": "FlagChips",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/flag-chips.pad.webp": {
+   "component": "FlagChips",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/flag-chips.webp": {
+   "component": "FlagChips",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/hint-bar.light.webp": {
+   "component": "HintBar",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Gamepad.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/hint-bar.tablet.light.webp": {
+   "component": "HintBar",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Gamepad.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/hint-bar.tablet.webp": {
+   "component": "HintBar",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Gamepad.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/hint-bar.webp": {
+   "component": "HintBar",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Gamepad.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/import-result.webp": {
+   "generator": "capture",
+   "reason": "the import result follows a real import (emulator capture)",
+   "surface": "android"
+  },
+  "android/join-problem.webp": {
+   "generator": "capture",
+   "reason": "the netplay join screen follows a failed connection (emulator capture)",
+   "surface": "android"
+  },
+  "android/launch-missing-bios.webp": {
+   "generator": "capture",
+   "reason": "the launch screen follows a game started without its BIOS (emulator capture)",
+   "surface": "android"
+  },
+  "android/library-carts.webp": {
+   "generator": "capture",
+   "reason": "a full library screen needs the app's state (LocalActions) (emulator capture)",
+   "surface": "android"
+  },
+  "android/library-covers.webp": {
+   "generator": "capture",
+   "reason": "a full library screen needs the app's state (LocalActions) (emulator capture)",
+   "surface": "android"
+  },
+  "android/library-landscape.webp": {
+   "generator": "capture",
+   "reason": "a full library screen needs the app's state (LocalActions) (emulator capture)",
+   "surface": "android"
+  },
+  "android/library-list.webp": {
+   "generator": "capture",
+   "reason": "a full library screen needs the app's state (LocalActions) (emulator capture)",
+   "surface": "android"
+  },
+  "android/library-search-empty.webp": {
+   "generator": "capture",
+   "reason": "a full library screen needs the app's state (LocalActions) (emulator capture)",
+   "surface": "android"
+  },
+  "android/library-selection.webp": {
+   "generator": "capture",
+   "reason": "a full library screen needs the app's state (LocalActions) (emulator capture)",
+   "surface": "android"
+  },
+  "android/list-row.disabled.light.webp": {
+   "component": "ListRow",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "disabled",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/list-row.disabled.webp": {
+   "component": "ListRow",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "disabled",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/list-row.light.webp": {
+   "component": "ListRow",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/list-row.pad.light.webp": {
+   "component": "ListRow",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/list-row.pad.webp": {
+   "component": "ListRow",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/list-row.selected.landscape.light.webp": {
+   "component": "ListRow",
+   "generator": "compose",
+   "layout": "landscape",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "selected",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/list-row.selected.landscape.webp": {
+   "component": "ListRow",
+   "generator": "compose",
+   "layout": "landscape",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "selected",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/list-row.selected.light.webp": {
+   "component": "ListRow",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "selected",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/list-row.selected.tablet.light.webp": {
+   "component": "ListRow",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "selected",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/list-row.selected.tablet.webp": {
+   "component": "ListRow",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "selected",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/list-row.selected.webp": {
+   "component": "ListRow",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "selected",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/list-row.webp": {
+   "component": "ListRow",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/pane-placeholder.tablet.light.webp": {
+   "component": "PanePlaceholder",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/ListDetailScaffold.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/pane-placeholder.tablet.webp": {
+   "component": "PanePlaceholder",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/ListDetailScaffold.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/primary-button.disabled.light.webp": {
+   "component": "PrimaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "disabled",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/primary-button.disabled.webp": {
+   "component": "PrimaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "disabled",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/primary-button.light.webp": {
+   "component": "PrimaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/primary-button.pad.light.webp": {
+   "component": "PrimaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/primary-button.pad.webp": {
+   "component": "PrimaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/primary-button.webp": {
+   "component": "PrimaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/radio-card.light.webp": {
+   "component": "RadioCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/radio-card.pad.light.webp": {
+   "component": "RadioCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/radio-card.pad.webp": {
+   "component": "RadioCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/radio-card.webp": {
+   "component": "RadioCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/recent.webp": {
+   "generator": "capture",
+   "reason": "the Recent screen reads the play history from the app (emulator capture)",
+   "surface": "android"
+  },
+  "android/round-icon-button.light.webp": {
+   "component": "RoundIconButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/round-icon-button.pad.light.webp": {
+   "component": "RoundIconButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/round-icon-button.pad.webp": {
+   "component": "RoundIconButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/round-icon-button.webp": {
+   "component": "RoundIconButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/search-field.filled.light.webp": {
+   "component": "SearchField",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "filled",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/search-field.filled.webp": {
+   "component": "SearchField",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "filled",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/search-field.light.webp": {
+   "component": "SearchField",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/search-field.webp": {
+   "component": "SearchField",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/secondary-button.busy.light.webp": {
+   "component": "SecondaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "busy",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/secondary-button.busy.webp": {
+   "component": "SecondaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "busy",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/secondary-button.compact.light.webp": {
+   "component": "SecondaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "compact",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/secondary-button.compact.webp": {
+   "component": "SecondaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "compact",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/secondary-button.disabled.light.webp": {
+   "component": "SecondaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "disabled",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/secondary-button.disabled.webp": {
+   "component": "SecondaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "disabled",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/secondary-button.light.webp": {
+   "component": "SecondaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/secondary-button.pad.light.webp": {
+   "component": "SecondaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/secondary-button.pad.webp": {
+   "component": "SecondaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/secondary-button.webp": {
+   "component": "SecondaryButton",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/section-header.light.webp": {
+   "component": "SectionHeader",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/SettingsScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/section-header.webp": {
+   "component": "SectionHeader",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/SettingsScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/selection-bar.all.light.webp": {
+   "component": "SelectionBar",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "all",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/selection-bar.all.webp": {
+   "component": "SelectionBar",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "all",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/selection-bar.landscape.light.webp": {
+   "component": "SelectionBar",
+   "generator": "compose",
+   "layout": "landscape",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/selection-bar.landscape.webp": {
+   "component": "SelectionBar",
+   "generator": "compose",
+   "layout": "landscape",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/selection-bar.light.webp": {
+   "component": "SelectionBar",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/selection-bar.tablet.light.webp": {
+   "component": "SelectionBar",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/selection-bar.tablet.webp": {
+   "component": "SelectionBar",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/selection-bar.webp": {
+   "component": "SelectionBar",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/setting-tile.light.webp": {
+   "component": "SettingTile",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/setting-tile.pad.light.webp": {
+   "component": "SettingTile",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/setting-tile.pad.webp": {
+   "component": "SettingTile",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/setting-tile.webp": {
+   "component": "SettingTile",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/settings-phone.webp": {
+   "generator": "capture",
+   "reason": "the settings screen reads the app's settings (emulator capture)",
+   "surface": "android"
+  },
+  "android/settings-theme-sheet.webp": {
+   "generator": "capture",
+   "reason": "the theme sheet over the settings screen reads the app's settings (emulator capture)",
+   "surface": "android"
+  },
+  "android/share-devices.webp": {
+   "generator": "capture",
+   "reason": "Share nearby lists devices found on the network (emulator capture)",
+   "surface": "android"
+  },
+  "android/sheet.light.webp": {
+   "component": "OeSheet",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/PadWindows.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/sheet.webp": {
+   "component": "OeSheet",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/PadWindows.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/shelf-card.light.webp": {
+   "component": "ShelfCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/shelf-card.pad.light.webp": {
+   "component": "ShelfCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/shelf-card.pad.webp": {
+   "component": "ShelfCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/shelf-card.tablet.light.webp": {
+   "component": "ShelfCard",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/shelf-card.tablet.webp": {
+   "component": "ShelfCard",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/shelf-card.webp": {
+   "component": "ShelfCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/shelf-empty.webp": {
+   "generator": "capture",
+   "reason": "the empty shelf screen needs the app's state (LocalActions) (emulator capture)",
+   "surface": "android"
+  },
+  "android/shelf-pad-focus.webp": {
+   "generator": "capture",
+   "reason": "the shelf with the library's data needs the app's state (LocalActions) (emulator capture)",
+   "surface": "android"
+  },
+  "android/shelf-phone-light.webp": {
+   "generator": "capture",
+   "reason": "the shelf with the library's data needs the app's state (LocalActions) (emulator capture)",
+   "surface": "android"
+  },
+  "android/shelf-phone.webp": {
+   "generator": "capture",
+   "reason": "the shelf with the library's data needs the app's state (LocalActions) (emulator capture)",
+   "surface": "android"
+  },
+  "android/state-tile.light.webp": {
+   "component": "StateTile",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/StateTile.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/state-tile.pad.light.webp": {
+   "component": "StateTile",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/StateTile.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/state-tile.pad.webp": {
+   "component": "StateTile",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/StateTile.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/state-tile.webp": {
+   "component": "StateTile",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/StateTile.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/switch-row.disabled.light.webp": {
+   "component": "SwitchRow",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "disabled",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/switch-row.disabled.webp": {
+   "component": "SwitchRow",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "disabled",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/switch-row.light.webp": {
+   "component": "SwitchRow",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/switch-row.pad.light.webp": {
+   "component": "SwitchRow",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/switch-row.pad.webp": {
+   "component": "SwitchRow",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/switch-row.webp": {
+   "component": "SwitchRow",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/tablet-library-pane.webp": {
+   "generator": "capture",
+   "reason": "the two-pane tablet layout with a picked game needs the app's state (emulator capture)",
+   "surface": "android"
+  },
+  "android/tag.light.webp": {
+   "component": "Tag",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/tag.webp": {
+   "component": "Tag",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/text-field.error.light.webp": {
+   "component": "OeTextField",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "error",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/text-field.error.webp": {
+   "component": "OeTextField",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "error",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/text-field.focused.light.webp": {
+   "component": "OeTextField",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "focused",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/text-field.focused.webp": {
+   "component": "OeTextField",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "focused",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/text-field.light.webp": {
+   "component": "OeTextField",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/text-field.password.light.webp": {
+   "component": "OeTextField",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "password",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/text-field.password.webp": {
+   "component": "OeTextField",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "password",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/text-field.read-only.light.webp": {
+   "component": "OeTextField",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "read-only",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/text-field.read-only.webp": {
+   "component": "OeTextField",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "read-only",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/text-field.webp": {
+   "component": "OeTextField",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/toast-pill.light.webp": {
+   "component": "Modifier.toastPill",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/ArtworkSync.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/toast-pill.webp": {
+   "component": "Modifier.toastPill",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/ArtworkSync.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/view-toggle.covers.light.webp": {
+   "component": "ViewToggle",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "covers",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/view-toggle.covers.webp": {
+   "component": "ViewToggle",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "covers",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/view-toggle.light.webp": {
+   "component": "ViewToggle",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/view-toggle.list.light.webp": {
+   "component": "ViewToggle",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "list",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/view-toggle.list.webp": {
+   "component": "ViewToggle",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "list",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/view-toggle.pad.light.webp": {
+   "component": "ViewToggle",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/view-toggle.pad.webp": {
+   "component": "ViewToggle",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/view-toggle.webp": {
+   "component": "ViewToggle",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/LibraryScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "big-picture/chooser.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/chooser",
+   "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/confirm-dialog.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/confirm-dialog",
+   "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/details-rows.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/details-rows",
+   "state": "row focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/details.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/details",
+   "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/file-browser.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/file-browser",
+   "state": "marked",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/games-cartridges.gruvbox-light.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/games-cartridges",
+   "state": "gamepad",
+   "surface": "big-picture",
+   "theme": "gruvbox-light"
+  },
+  "big-picture/games-cartridges.nord.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/games-cartridges",
+   "state": "gamepad",
+   "surface": "big-picture",
+   "theme": "nord"
+  },
+  "big-picture/games-cartridges.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/games-cartridges",
+   "state": "gamepad",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/games-chips.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/games-chips",
+   "state": "chip focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/games-covers.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/games-covers",
+   "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/games-list.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/games-list",
+   "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/games-selection.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/games-selection",
+   "state": "selection",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/import.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/import",
+   "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/osk-search.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/osk-search",
+   "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/rail-desktop.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/rail-desktop",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/recent-empty.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/recent-empty",
+   "state": "empty",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/settings-input-capture.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/settings-input-capture",
+   "state": "capture",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/settings-input.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/settings-input",
+   "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/settings.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/settings",
+   "state": "row focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/shelf-banner.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/shelf-banner",
+   "state": "task",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/shelf.gruvbox-light.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/shelf",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "gruvbox-light"
+  },
+  "big-picture/shelf.nord.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/shelf",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "nord"
+  },
+  "big-picture/shelf.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/shelf",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/splash-error.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/splash-error",
+   "state": "error",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/text-entry.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/text-entry",
+   "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "desktop/alert-delete.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/alert-delete",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/alert-delete.webp": {
+   "generator": "gallery",
+   "scene": "desktop/alert-delete",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/all-grouped.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/all-grouped",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/all-grouped.webp": {
+   "generator": "gallery",
+   "scene": "desktop/all-grouped",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/bios-banner.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/bios-banner",
+   "state": "warning",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/bios-banner.webp": {
+   "generator": "gallery",
+   "scene": "desktop/bios-banner",
+   "state": "warning",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/card-badges.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/card-badges",
+   "state": "badges",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/card-badges.webp": {
+   "generator": "gallery",
+   "scene": "desktop/card-badges",
+   "state": "badges",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/cartridge-color.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-color",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/cartridge-color.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-color",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/cartridge-grid.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/cartridge-grid.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/context-menu.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/context-menu",
+   "state": "open",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/context-menu.webp": {
+   "generator": "gallery",
+   "scene": "desktop/context-menu",
+   "state": "open",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/cover-grid-hover.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cover-grid-hover",
+   "state": "hover",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/cover-grid-hover.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cover-grid-hover",
+   "state": "hover",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/details-artwork.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-artwork",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/details-artwork.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-artwork",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/details-summary.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-summary",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/details-summary.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-summary",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/drop-import.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/drop-import",
+   "state": "drop",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/drop-import.webp": {
+   "generator": "gallery",
+   "scene": "desktop/drop-import",
+   "state": "drop",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/empty-library.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/empty-library",
+   "state": "empty",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/empty-library.webp": {
+   "generator": "gallery",
+   "scene": "desktop/empty-library",
+   "state": "empty",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/first-boot.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/first-boot",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/first-boot.webp": {
+   "generator": "gallery",
+   "scene": "desktop/first-boot",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/log-panel.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/log-panel",
+   "state": "open",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/log-panel.webp": {
+   "generator": "gallery",
+   "scene": "desktop/log-panel",
+   "state": "open",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/prefs-input.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-input.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/prefs-library.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-library",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-library.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-library",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/primary-menu.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/primary-menu",
+   "state": "open",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/primary-menu.webp": {
+   "generator": "gallery",
+   "scene": "desktop/primary-menu",
+   "state": "open",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/search-no-match.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/search-no-match",
+   "state": "empty",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/search-no-match.webp": {
+   "generator": "gallery",
+   "scene": "desktop/search-no-match",
+   "state": "empty",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/selection.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/selection",
+   "state": "selection",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/selection.webp": {
+   "generator": "gallery",
+   "scene": "desktop/selection",
+   "state": "selection",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/share.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/share",
+   "state": "nothing found",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/share.webp": {
+   "generator": "gallery",
+   "scene": "desktop/share",
+   "state": "nothing found",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/shortcuts.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/shortcuts",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/shortcuts.webp": {
+   "generator": "gallery",
+   "scene": "desktop/shortcuts",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/table-view.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/table-view",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/table-view.webp": {
+   "generator": "gallery",
+   "scene": "desktop/table-view",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/task-banner.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/task-banner",
+   "state": "progress",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/task-banner.webp": {
+   "generator": "gallery",
+   "scene": "desktop/task-banner",
+   "state": "progress",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/theme-editor.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/theme-editor",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/theme-editor.webp": {
+   "generator": "gallery",
+   "scene": "desktop/theme-editor",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/theme-picker.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/theme-picker",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/theme-picker.nord.webp": {
+   "generator": "gallery",
+   "scene": "desktop/theme-picker",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "nord"
+  },
+  "desktop/theme-picker.webp": {
+   "generator": "gallery",
+   "scene": "desktop/theme-picker",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/tip-bar-keynav.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/tip-bar-keynav",
+   "state": "keyboard focus",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/tip-bar-keynav.webp": {
+   "generator": "gallery",
+   "scene": "desktop/tip-bar-keynav",
+   "state": "keyboard focus",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/toast.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/toast",
+   "state": "toast",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/toast.webp": {
+   "generator": "gallery",
+   "scene": "desktop/toast",
+   "state": "toast",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/view-mode-menu.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/view-mode-menu",
+   "state": "open",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/view-mode-menu.webp": {
+   "generator": "gallery",
+   "scene": "desktop/view-mode-menu",
+   "state": "open",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/wallpaper-rows.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/wallpaper-rows",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/wallpaper-rows.webp": {
+   "generator": "gallery",
+   "scene": "desktop/wallpaper-rows",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/welcome.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/welcome",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/welcome.webp": {
+   "generator": "gallery",
+   "scene": "desktop/welcome",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/window-narrow.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/window-narrow",
+   "state": "narrow",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/window-narrow.webp": {
+   "generator": "gallery",
+   "scene": "desktop/window-narrow",
+   "state": "narrow",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/window-overview.gruvbox-light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/window-overview",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "gruvbox-light"
+  },
+  "desktop/window-overview.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/window-overview",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/window-overview.nord.webp": {
+   "generator": "gallery",
+   "scene": "desktop/window-overview",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "nord"
+  },
+  "desktop/window-overview.webp": {
+   "generator": "gallery",
+   "scene": "desktop/window-overview",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "foundations/big-picture-text-150.webp": {
+   "generator": "gallery",
+   "scene": "foundations/big-picture-text-150",
+   "state": "text 150%",
+   "surface": "foundations",
+   "theme": "dark"
+  },
+  "foundations/focus-fill-big-picture.webp": {
+   "generator": "gallery",
+   "scene": "foundations/focus-fill-big-picture",
+   "state": "gamepad focus",
+   "surface": "foundations",
+   "theme": "dark"
+  },
+  "foundations/focus-ring-desktop.webp": {
+   "generator": "gallery",
+   "scene": "foundations/focus-ring-desktop",
+   "state": "keyboard focus",
+   "surface": "foundations",
+   "theme": "dark"
+  },
+  "foundations/narrow-360.webp": {
+   "generator": "gallery",
+   "scene": "foundations/narrow-360",
+   "state": "narrow",
+   "surface": "foundations",
+   "theme": "dark"
+  },
+  "foundations/theme-dark-light.light.webp": {
+   "generator": "gallery",
+   "scene": "foundations/theme-dark-light",
+   "state": "default",
+   "surface": "foundations",
+   "theme": "light"
+  },
+  "foundations/theme-dark-light.webp": {
+   "generator": "gallery",
+   "scene": "foundations/theme-dark-light",
+   "state": "default",
+   "surface": "foundations",
+   "theme": "dark"
+  },
+  "patterns/bp-confirm.webp": {
+   "generator": "gallery",
+   "scene": "patterns/bp-confirm",
+   "state": "default",
+   "surface": "patterns",
+   "theme": "dark"
+  },
+  "patterns/bp-task-banner.webp": {
+   "generator": "gallery",
+   "scene": "patterns/bp-task-banner",
+   "state": "task",
+   "surface": "patterns",
+   "theme": "dark"
+  },
+  "patterns/delete-confirm.webp": {
+   "generator": "gallery",
+   "scene": "patterns/delete-confirm",
+   "state": "default",
+   "surface": "patterns",
+   "theme": "dark"
+  },
+  "patterns/search-no-result.webp": {
+   "generator": "gallery",
+   "scene": "patterns/search-no-result",
+   "state": "empty",
+   "surface": "patterns",
+   "theme": "dark"
+  },
+  "patterns/selection-bar.webp": {
+   "generator": "gallery",
+   "scene": "patterns/selection-bar",
+   "state": "selection",
+   "surface": "patterns",
+   "theme": "dark"
+  },
+  "patterns/task-banner-cancel.webp": {
+   "generator": "gallery",
+   "scene": "patterns/task-banner-cancel",
+   "state": "progress",
+   "surface": "patterns",
+   "theme": "dark"
+  },
+  "patterns/undo-toast.webp": {
+   "generator": "gallery",
+   "scene": "patterns/undo-toast",
+   "state": "toast",
+   "surface": "patterns",
+   "theme": "dark"
+  },
+  "patterns/welcome-tour.webp": {
+   "generator": "gallery",
+   "scene": "patterns/welcome-tour",
+   "state": "default",
+   "surface": "patterns",
+   "theme": "dark"
+  }
+ }
+}

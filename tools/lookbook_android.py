@@ -6,7 +6,7 @@
     python3 tools/lookbook_android.py --no-build   # copy what the last run left
 
 The Android app's components are rendered on the JVM by Robolectric and
-Roborazzi, no emulator (``src/test/java/com/openemux/mobile/ui/lookbook/`` in
+Roborazzi, no emulator (``src/lookbook/`` in
 ``openemux-android``). The test run leaves PNGs and a ``manifest.json`` in
 ``pkg/android/openemux/build/outputs/lookbook/``; this copies each PNG here as
 lossless WebP under its slug and records it in ``docs/design/img/gallery.json``
@@ -39,7 +39,7 @@ SKIP = {"confirm-dialog": "Robolectric draws dialog windows at the full screen w
 
 
 def gradle_command():
-    return ["./gradlew", "--no-daemon", "testDebugUnitTest", "--tests", TESTS]
+    return ["./gradlew", "--no-daemon", "-Plookbook", "testDebugUnitTest", "--tests", TESTS]
 
 
 def build(android, run=subprocess.run):

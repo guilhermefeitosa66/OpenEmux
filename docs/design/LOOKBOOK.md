@@ -86,7 +86,7 @@ Every component or pattern entry has the same shape, so a reader (or an agent) f
 
 A gap also goes in [gaps.md](gaps.md) under its page, with the next free ID.
 
-The picture is **generated, not taken by hand**: a new desktop or Big Picture component gets a scene in `tools/lookbook_scenes.py` (its slug is the image path, `desktop/<slug>`), a new Android component a preview test in `openemux-android` (`src/test/java/com/openemux/mobile/ui/lookbook/`). Then `make lookbook-shots ONLY='desktop/<slug>'` or `make lookbook-android` writes the image, its light variant and its other states, and the entry links the base image. A hand capture is the exception, for a state no gallery can reach; `gallery.json` marks it `capture` and the entry says why.
+The picture is **generated, not taken by hand**: a new desktop or Big Picture component gets a scene in `tools/lookbook_scenes.py` (its slug is the image path, `desktop/<slug>`), a new Android component a preview test in `openemux-android` (`src/lookbook/`, built with `-Plookbook`). Then `make lookbook-shots ONLY='desktop/<slug>'` or `make lookbook-android` writes the image, its light variant and its other states, and the entry links the base image. A hand capture is the exception, for a state no gallery can reach; `gallery.json` marks it `capture` and the entry says why.
 
 ## Browsing it
 
