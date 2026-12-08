@@ -134,7 +134,10 @@ class ConsoleSidebar:
         import_button.connect("clicked", lambda _b: self.win.imports.open_picker())
         footer_box.append(import_button)
 
-        self.new_collection_button = Gtk.Button()
+        # A split button: the main part makes a hand-made playlist, as it
+        # always did; the arrow offers a smart one (issue 1170), so the
+        # footer stays two buttons wide.
+        self.new_collection_button = Adw.SplitButton()
         new_collection_content = Adw.ButtonContent(icon_name="list-add-symbolic")
         self.win._translatable(
             lambda: new_collection_content.set_label(t("collections.new"))
@@ -143,6 +146,21 @@ class ConsoleSidebar:
         self.new_collection_button.add_css_class("flat")
         self.new_collection_button.connect(
             "clicked", lambda _b: self.win._prompt_new_collection()
+        )
+        self.new_smart_button = Gtk.Button()
+        self.win._translatable(lambda: self.new_smart_button.set_label(t("smart.new")))
+        self.new_smart_button.add_css_class("flat")
+        smart_popover = Gtk.Popover()
+        smart_popover.set_child(self.new_smart_button)
+        self.new_smart_button.connect(
+            "clicked",
+            lambda _b: (smart_popover.popdown(), self.win.smart_playlists.open_editor()),
+        )
+        self.new_collection_button.set_popover(smart_popover)
+        # The button sits at the bottom of the sidebar: open upwards.
+        self.new_collection_button.set_direction(Gtk.ArrowType.UP)
+        self.win._translatable(
+            lambda: self.new_collection_button.set_dropdown_tooltip(t("smart.new"))
         )
         footer_box.append(self.new_collection_button)
 
@@ -312,7 +330,7 @@ class ConsoleSidebar:
         box.set_margin_start(16)
         box.set_margin_end(16)
 
-        box.append(console_icon(console_id))
+        box.append(console_icon(console_id, smart=self._is_smart(console_id)))
 
         name = Gtk.Label(label=self.label_for(console_id))
         name.set_halign(Gtk.Align.START)
@@ -678,20 +696,39 @@ class ConsoleSidebar:
             "applications-games-symbolic",
         )
 
+    def _is_smart(self, scope):
+        """Whether ``scope`` is a smart playlist (issue 1170)."""
+        return is_collection_scope(scope) and self.win.collection_manager.is_smart(
+            collection_slug(scope)
+        )
+
     def _show_collection_menu(self, row, scope, x, y):
         t = self.win.t
         slug = collection_slug(scope)
-        entries = [
-            (
-                t("collections.rename"),
-                (lambda s=slug: self.win._prompt_rename_collection(s)),
-                "document-edit-symbolic",
-            ),
-        ]
+        entries = []
+        smart = self._is_smart(scope)
+        if smart:
+            # The rules first: they are what a smart playlist is (issue 1170).
+            entries.append((
+                t("smart.edit"),
+                (lambda s=slug: self.win.smart_playlists.open_editor(s)),
+                "document-properties-symbolic",
+            ))
+        entries.append((
+            t("collections.rename"),
+            (lambda s=slug: self.win._prompt_rename_collection(s)),
+            "document-edit-symbolic",
+        ))
+        if smart:
+            entries.append((
+                t("smart.convert"),
+                (lambda s=slug: self.win.smart_playlists.confirm_convert(s)),
+                "view-list-symbolic",
+            ))
         steam_entry = self._steam_entry(self.win.collection_manager.load_entries(slug))
         if steam_entry is not None:
             entries.append(steam_entry)
-        popover = build_context_popover(entries + [
+        entries += [
             SEPARATOR,
             self._layout_submenu(scope),
             SEPARATOR,
@@ -700,8 +737,8 @@ class ConsoleSidebar:
                 (lambda s=slug: self.win._confirm_delete_collection(s)),
                 "user-trash-symbolic",
             ),
-        ])
-        self._present(popover, row, x, y)
+        ]
+        self._present(build_context_popover(entries), row, x, y)
 
     def _present(self, popover, row, x, y):
         popover.set_parent(row)

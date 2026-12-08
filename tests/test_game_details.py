@@ -624,6 +624,16 @@ class TheGameInfoTests(_DetailsCase):
             dialog.save()  # nothing edited since: nothing written
         refresh.assert_called_once_with(self.rom, retitled=False)
 
+    def test_an_arcade_set_shows_its_title_and_keeping_it_stores_none(self):
+        # Issue 1142: the set's title is the default, not a title of the user's.
+        rom = {"name": "sf2", "path": str(self.home.roms / "ARCADE" / "sf2.zip"), "console": "ARCADE"}
+        dialog = self.dialog(rom=rom)
+        title = "Street Fighter II: The World Warrior (World 910522)"
+        self.assertEqual(dialog.rows["title"].get_text(), title)
+        self.assertEqual(dialog.metadata_values()["title"], "")
+        dialog.rows["title"].set_text("SF2")
+        self.assertEqual(dialog.metadata_values()["title"], "SF2")
+
     def test_a_save_that_keeps_the_title_is_no_retitle(self):
         dialog = self.dialog()
         dialog.rows["region"].set_text("Japan")
@@ -1067,6 +1077,14 @@ class TheFileNameFromMetadataTests(_DetailsCase):
         dialog = dialogs[0]
         self.assertEqual(dialog.get_heading(), self.said("details.rename_metadata.heading"))
         self.assertEqual(dialog.get_extra_child().get_text(), "Chrono (Japan)")
+
+    def test_an_arcade_game_gets_no_rename_dialog(self):
+        # Issue 1142: F2 reaches the dialog past the menus that hide Rename.
+        dialogs = []
+        rom = dict(self.rom, console="ARCADE", name="sf2")
+        with mock.patch.object(window_module.Adw.AlertDialog, "present", lambda d, _p: dialogs.append(d)):
+            self.win._rename_rom_from_ui(rom)
+        self.assertEqual(dialogs, [])
 
     def test_the_setting_row(self):
         dialog = self.dialog(tab="file")

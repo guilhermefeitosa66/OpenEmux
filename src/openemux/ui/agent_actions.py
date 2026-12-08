@@ -19,10 +19,11 @@ import re
 from pathlib import Path, PurePosixPath
 
 from openemux import __version__
-from openemux.core import save_history, save_states
+from openemux.core import save_history, save_states, smart_collections
 from openemux.core.bezels import CUSTOM
 from openemux.core.bios_manager import scan_all_bios_status, scan_console_bios_status
 from openemux.core.cartridge_colors import CARTRIDGE_COLOR_TABLE, parse_hex
+from openemux.core.collections import KIND_SMART
 from openemux.core.config import ARTWORK_PROVIDER_IDS
 from openemux.core.core_options import options_for_core
 from openemux.core.cover_sync import (
@@ -343,17 +344,73 @@ class AgentActions:
 
     def tool_list_collections(self, _args):
         manager = self.win.collection_manager
-        return {
-            "collections": [
-                {"id": entry["slug"], "name": entry["name"], "games": len(manager.paths(entry["slug"]))}
-                for entry in manager.list_collections()
-            ]
-        }
+        collections = []
+        for entry in manager.list_collections():
+            item = {
+                "id": entry["slug"],
+                "name": entry["name"],
+                "games": len(manager.paths(entry["slug"])),
+                "kind": entry["kind"],
+            }
+            if entry["kind"] == KIND_SMART:
+                item["rules"] = manager.rules(entry["slug"])
+            collections.append(item)
+        return {"collections": collections}
 
     def _collection(self, slug):
         if self.win.collection_manager.get_name(slug) is None:
             raise AgentError(f"No collection {slug!r}. Use list_collections.")
         return slug
+
+    def _hand_made(self, slug):
+        """``slug``, refusing a smart collection: nothing is added to it by hand."""
+        slug = self._collection(slug)
+        if self.win.collection_manager.is_smart(slug):
+            raise AgentError(
+                f"{slug!r} is a smart collection: its games follow its rules. "
+                "Change them with set_smart_collection_rules."
+            )
+        return slug
+
+    @staticmethod
+    def _smart_definition(args):
+        """The definition an agent asked for, refusing a rule that cannot work."""
+        definition = {"match": args.get("match", smart_collections.MATCH_ALL), "rules": args["rules"]}
+        if "limit" in args:
+            definition["limit"] = args["limit"]
+        for index, rule in enumerate(args["rules"]):
+            status = smart_collections.rule_status(rule)
+            if status == "unknown":
+                ops = ", ".join(smart_collections.field_ops(rule["field"]))
+                raise AgentError(f"rules[{index}]: {rule['field']} takes these operators: {ops}.")
+            if status == "incomplete":
+                raise AgentError(f"rules[{index}]: the value does not fit {rule['op']}.")
+            if rule["field"] == "console":
+                unknown = [
+                    value for value in smart_collections.clean_rule(rule)["value"]
+                    if value not in SYSTEM_IDS
+                ]
+                if unknown:
+                    raise AgentError(
+                        f"rules[{index}]: no console {', '.join(unknown)}. Use list_consoles."
+                    )
+        return smart_collections.parse_definition(definition)
+
+    def tool_create_smart_collection(self, args):
+        definition = self._smart_definition(args)
+        try:
+            slug = self.win.smart_playlists.create(args["name"].strip(), definition, select=False)
+        except ValueError as exc:
+            raise AgentError(f"Could not create it: {exc}") from exc
+        return {"id": slug, "games": len(self.win.collection_manager.paths(slug))}
+
+    def tool_set_smart_collection_rules(self, args):
+        slug = self._collection(args["collection"])
+        if not self.win.collection_manager.is_smart(slug):
+            raise AgentError(f"{slug!r} is not a smart collection.")
+        definition = self._smart_definition(args)
+        self.win.smart_playlists.update(slug, self.win.collection_manager.get_name(slug), definition)
+        return {"id": slug, "games": len(self.win.collection_manager.paths(slug))}
 
     def tool_create_collection(self, args):
         roms = self.resolve_many(args["games"]) if args.get("games") else []
@@ -380,14 +437,14 @@ class AgentActions:
         return {"deleted": slug}
 
     def tool_add_to_collection(self, args):
-        slug = self._collection(args["collection"])
+        slug = self._hand_made(args["collection"])
         roms = self.resolve_many(args["games"])
         added = self.win.collection_manager.add(slug, [rom["path"] for rom in roms])
         self.win._after_collection_changed(slug)
         return {"added": added}
 
     def tool_remove_from_collection(self, args):
-        slug = self._collection(args["collection"])
+        slug = self._hand_made(args["collection"])
         roms = self.resolve_many(args["games"])
         self.win.collection_manager.remove(slug, [rom["path"] for rom in roms])
         self.win._after_collection_changed(slug)
@@ -492,9 +549,9 @@ class AgentActions:
 
     def tool_restore_save_version(self, args):
         rom = self.resolve(args["game"])
-        if self.win.runtime_manager.is_running():
-            raise AgentError("A game is running: stop_game first, or the restore would be overwritten.")
         actions = self.win.save_history_actions
+        if not actions.can_restore():
+            raise AgentError("A game is running: stop_game first, or the restore would be overwritten.")
         for save_set, copies in actions.sets(rom):
             if any(copy.id == args["version"] for copy in copies):
                 outcome = actions.restore(rom, save_set, args["version"])

@@ -19,7 +19,8 @@ from openemux.core.rom_actions import can_rename
 from openemux.core.scraper import COVER_ART, LABEL_ART
 from openemux.ui.context_menu import SEPARATOR, Submenu
 from openemux.ui.icons import SHARE_ICON
-from openemux.ui.scopes import is_collection_scope
+from openemux.core.collections import KIND_SMART
+from openemux.ui.scopes import collection_slug, is_collection_scope
 
 
 #: The selected games wear different shell colors: no row is checked.
@@ -174,7 +175,8 @@ class RomContextMenuServices:
     def _add_to_collection_submenu(self, rom):
         cm = self.win.collection_manager
         t = self.win.t
-        collections = cm.list_collections()
+        # A smart playlist takes no game by hand (issue 1170).
+        collections = [c for c in cm.list_collections() if c.get("kind") != KIND_SMART]
         entries = []
         for collection in collections:
             in_it = cm.contains(collection["slug"], rom.get("path", ""))
@@ -196,7 +198,11 @@ class RomContextMenuServices:
 
     def _remove_from_collection_entry(self, rom):
         # Only while viewing a collection: removing here never touches the file.
-        if not is_collection_scope(self.win.current_console):
+        scope = self.win.current_console
+        if not is_collection_scope(scope):
+            return None
+        if self.win.collection_manager.is_smart(collection_slug(scope)):
+            # Its games follow its rules: there is nothing to remove by hand.
             return None
         return (
             self.win.t("context.remove_from_collection"),

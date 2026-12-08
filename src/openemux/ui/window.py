@@ -62,7 +62,7 @@ from openemux.core.collections import CollectionManager
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.save_history import SaveHistory
 from openemux.core.paths import display_text, get_project_root, is_running_in_flatpak
-from openemux.core.rom_actions import RomActionError, delete_rom, rename_rom
+from openemux.core.rom_actions import RomActionError, can_rename, delete_rom, rename_rom
 from openemux.core.runtime_manager import RuntimeManager
 from openemux.core.theme import toggled_theme
 from openemux.core.update_checker import DEFAULT_DOWNLOAD_URL, check_for_update_async
@@ -108,12 +108,14 @@ from openemux.ui.library_pages import LibraryPages, is_mixed_scope
 from openemux.ui.retranslate import RetranslateRegistry
 from openemux.ui.save_history_ui import SaveHistoryActions
 from openemux.ui.scene_background import SceneBackground
+from openemux.ui.smart_playlists import SmartPlaylists
 from openemux.ui.theme_crossfade import ThemeCrossfade
 from openemux.ui.console_icons import console_icon
 from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
 from openemux.ui.captures import SUBTITLE_KEYS as CAPTURE_SUBTITLE_KEYS, CaptureActions, CapturesPage
 from openemux.ui.console_sidebar import ConsoleSidebar
 from openemux.core.captures import KIND_SCREENSHOTS, KIND_STATES, any_present as captures_present
+from openemux.core.game_metadata import display_title
 from openemux.ui.file_dialogs import image_filters
 # Re-exported: `from openemux.ui.window import FAVORITES_ID` is what the tests
 # and the test book already say, and the vocabulary is shared, not the
@@ -207,9 +209,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.roms_path = self.config_manager.get_roms_path()
         self.scanner = RomScanner(self.roms_path)
         self.playlist_manager = PlaylistManager(self.config_manager, self.scanner)
+        # Smart playlists (issue 1170): their games come from the library, so
+        # the window resolves them for the manager.
+        self.smart_playlists = SmartPlaylists(self)
         self.collection_manager = CollectionManager(
             self.config_manager.get_playlists_dir() / "collections",
             entries_loader=self.playlist_manager.entries_for_paths,
+            smart_resolver=self._resolve_smart_playlist,
         )
         self.current_console = None
         # Every content-stack page, its grid and its load state: one owner
@@ -2960,6 +2966,12 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         scope = collection_scope(slug)
         if self.pages.has(scope):
             self.pages.ensure_collection_loaded(slug)
+        # A smart playlist may have an "In playlist" rule (issue 1170).
+        self.smart_playlists.refresh()
+
+    def _resolve_smart_playlist(self, slug, definition):
+        """The games of a smart playlist now: the collection manager's resolver."""
+        return self.smart_playlists.resolve(slug, definition)
 
     def _maybe_show_bootstrap_warning(self):
         state = self.config_manager.get_bootstrap_state()
@@ -3318,6 +3330,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.collection_manager = CollectionManager(
             self.config_manager.get_playlists_dir() / "collections",
             entries_loader=self.playlist_manager.entries_for_paths,
+            smart_resolver=self._resolve_smart_playlist,
         )
         self._offer_covers_after_scan = True
         self._rescan_all_consoles(show_toast=False)
@@ -3778,6 +3791,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.achievements.on_game_ended(rom)
         # Restore is possible again now that nothing runs (issue 1168).
         self.on_save_history_changed(rom)
+        # Play counts, play time and last played feed smart playlists (issue 1170).
+        self.smart_playlists.refresh()
         # Big Picture's chips count states and plays, and Recent lists them.
         self._notify_big_picture_library()
 
@@ -3913,6 +3928,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # The first star puts the row in the sidebar, the last one takes it
         # out -- unless the user is standing on the page (issue #382).
         self.sidebar.sync_favorites_row()
+        # A smart playlist may ask for favorites (issue 1170).
+        self.smart_playlists.refresh()
         self._notify_big_picture_library()
 
     def _choose_cover_for_rom(self, rom, on_done=None, kind=COVER_ART):
@@ -3963,7 +3980,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             notify(self.t("artwork.toast.save_failed"))
             return False
         updated_key = "toast.label.updated" if kind == LABEL_ART else "toast.cover.updated"
-        notify(self.t(updated_key, name=rom["name"]))
+        notify(self.t(updated_key, name=display_title(rom, self.game_metadata)))
         if callable(on_done):
             on_done()
         return True
@@ -3973,7 +3990,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if removed:
             artwork_sources.forget(Path(self.roms_path), rom["console"], kind, rom["name"])
             removed_key = "toast.label.removed" if kind == LABEL_ART else "toast.cover.removed"
-            toast = Adw.Toast(title=self.t(removed_key, name=rom["name"]))
+            toast = Adw.Toast(title=self.t(removed_key, name=display_title(rom, self.game_metadata)))
             toast.set_timeout(3)
             self.add_toast(toast)
             if callable(on_done):
@@ -3982,7 +3999,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _rename_rom_from_ui(self, rom, name=None, heading_key="dialog.rename.heading"):
         """Ask for a new file name and rename. ``name`` prefills the entry
         (Rename from Metadata, issue 1086: the name it built, to preview and
-        edit); the game's own name otherwise."""
+        edit); the game's own name otherwise. Nothing for a game whose file
+        keeps its name (an arcade set, issue 1142): F2 reaches here past the
+        menus that hide Rename."""
+        if not can_rename(rom):
+            return
         entry = Gtk.Entry()
         entry.set_text(display_text(rom["name"] if name is None else name))
         entry.set_activates_default(True)

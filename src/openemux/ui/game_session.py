@@ -93,6 +93,9 @@ class GameSession:
         #: Whether the running game is one side of a netplay session: its
         #: save history copy says so (issue 1168).
         self._session_netplay = False
+        #: Set while the after-session copy is being taken on its worker: a
+        #: restore then would be copied as the session's save (issue 1168).
+        self._copying_after = False
         #: ``--play`` (issue 1164): the app quits when this game ends, so the
         #: Steam shortcut that started it sees the game end.
         self._quit_when_over = False
@@ -333,7 +336,11 @@ class GameSession:
                 else:
                     # The save as it is before this session: if the session
                     # ruins it, this is the copy to go back to (issue 1168).
-                    self.copy_saves(rom, save_history.REASON_BEFORE_LAUNCH)
+                    # Optional: a copy that fails never stops the launch.
+                    try:
+                        self.copy_saves(rom, save_history.REASON_BEFORE_LAUNCH)
+                    except Exception:
+                        logger.exception("save history copy before launch failed")
                     result = runtime.launch(rom["path"], rom["console"], **kwargs)
             except Exception as exc:
                 # The worker is where an exception would go to die quietly;
@@ -653,12 +660,21 @@ class GameSession:
             else save_history.REASON_AFTER_SESSION
         )
         self._session_netplay = False
+        self._copying_after = True
 
         def _work():
-            if self.copy_saves(rom, reason, session_seconds=ran_for):
+            try:
+                self.copy_saves(rom, reason, session_seconds=ran_for)
+            finally:
+                self._copying_after = False
+                # Restore is offered again, with the copy just taken listed.
                 GLib.idle_add(self.win.on_save_history_changed, rom)
 
         _run_in_worker(_work)
+
+    def saves_busy(self):
+        """Whether a launch or the after-session copy is reading the saves now."""
+        return self._launching is not None or self._copying_after
 
     def stop_for_exit(self):
         """The app is closing: stop the game and keep its after-session copy.

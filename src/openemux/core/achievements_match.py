@@ -200,6 +200,8 @@ def time_parts(seconds):
         return None
     if seconds <= 0:
         return None
-    if seconds >= 3600:
+    minutes = max(1, int(seconds / 60 + 0.5))
+    # Rounded to minutes first: 59 min 50 s is "1 h", never "60 min".
+    if minutes >= 60:
         return "hours", int(seconds / 3600 + 0.5)
-    return "minutes", max(1, int(seconds / 60 + 0.5))
+    return "minutes", minutes

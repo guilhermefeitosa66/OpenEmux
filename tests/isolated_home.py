@@ -56,6 +56,14 @@ class IsolatedHome:
             patcher = mock.patch.object(config_module, name, self.root / subdir)
             patcher.start()
             self._patchers.append(patcher)
+        # The old RetroArch or ES-DE setup the welcome tour and the import
+        # look for (issue 1173): under the throwaway home, never the real one.
+        from openemux.core.setup_import import sources
+
+        for name, value in (("default_home", self.root / "home"), ("default_env", {})):
+            patcher = mock.patch.object(sources, name, return_value=value)
+            patcher.start()
+            self._patchers.append(patcher)
 
         # Steam is looked for in a home of its own here (issue 1164): a
         # window test must never find, let alone write, the developer's Steam.

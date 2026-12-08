@@ -37,6 +37,7 @@ import urllib.parse
 from pathlib import Path
 
 from openemux.core import archives
+from openemux.core.arcade import is_arcade
 from openemux.core.hasher import rom_digests, rom_identity
 from openemux.core.systems import get_supported_extensions, resolve_system_id
 
@@ -121,6 +122,9 @@ SYSTEM_ID_MAP = {
     "SG1000": 109,
     "PCECD": 114,
     "INTV": 115,
+    # ScreenScraper's arcade system ("Mame"), where FinalBurn Neo sets are
+    # found by their file name (issue 1142).
+    "ARCADE": 75,
 }
 
 # ScreenScraper media `type` names, in preference order per OpenEmux art kind.
@@ -561,7 +565,11 @@ def fetch_game(
         return None, STATUS_NOT_FOUND
 
     query = {"rom_name": rom_name}
-    if rom_path and not by_checksum and not archives.is_archive(Path(rom_path)):
+    if rom_path and is_arcade(resolve_system_id(console)):
+        # An arcade set is known by its file name (issue 1142): the zip's
+        # checksum matches nothing, and opening it would read megabytes for it.
+        query = {"rom_name": Path(rom_path).name}
+    elif rom_path and not by_checksum and not archives.is_archive(Path(rom_path)):
         # By name only: a plain file's name is all it needs, and reading a
         # disc image again just to throw the checksums away is minutes of I/O.
         query = {"rom_name": Path(rom_path).name}
@@ -785,7 +793,10 @@ def lookup_game_metadata(
     ``"name"`` for whichever answered, None when neither did; ``status`` is
     the last request's ``STATUS_*``.
     """
-    attempts = (("checksum", True), ("name", False)) if rom_path else (("name", False),)
+    # An arcade set is asked for by its file name alone (fetch_game sends no
+    # checksum for one), so a second, identical try would only spend quota.
+    by_checksum_first = rom_path and not is_arcade(resolve_system_id(console))
+    attempts = (("checksum", True), ("name", False)) if by_checksum_first else (("name", False),)
     status = STATUS_NOT_FOUND
     for by, by_checksum in attempts:
         payload, status = fetch_game(

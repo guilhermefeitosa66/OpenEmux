@@ -35,7 +35,8 @@ from openemux.core.library_view import (
 from openemux.core.paths import display_text
 from openemux.core.play_history import RECENT_LIMIT
 from openemux.core.systems import get_system_display_name
-from openemux.ui.console_icons import console_icon
+from openemux.core.game_metadata import display_title
+from openemux.ui.console_icons import PLAYLIST_ICON, SMART_PLAYLIST_ICON, console_icon
 from openemux.ui.card_layout import FixedWidthCell
 from openemux.ui.grid import GRID_MARGIN, LIST_MARGIN, RomGrid
 from openemux.ui.grid_group import GridGroup, GridSection
@@ -573,7 +574,9 @@ class LibraryPages:
         # The title column is as wide as the page's longest title, bounded
         # (issue 1039), so the columns sit right after the names.
         # Measured on the text the rows show, not the raw names.
-        self._title_chars = table_title_chars(display_text(rom.get("name", "")) for rom in roms)
+        self._title_chars = table_title_chars(
+            display_text(display_title(rom, win.game_metadata)) for rom in roms
+        )
         # Whatever the page showed before is let go of explicitly, textures
         # and entries included, rather than left for the garbage collector
         # to find the cycle (issue 900).
@@ -819,8 +822,23 @@ class LibraryPages:
                 description=t("empty.all_indexed"),
             )
         if is_collection_scope(console):
+            slug = collection_slug(console)
+            if self.win.collection_manager.is_smart(slug):
+                # Nothing matches the rules (issue 1170): the way out is them.
+                status = Adw.StatusPage(
+                    icon_name=SMART_PLAYLIST_ICON,
+                    title=t("smart.empty.title"),
+                    description=t("smart.empty.body"),
+                )
+                button = Gtk.Button(label=t("smart.empty.edit"))
+                button.add_css_class("pill")
+                button.add_css_class("suggested-action")
+                button.set_halign(Gtk.Align.CENTER)
+                button.connect("clicked", lambda _b: self.win.smart_playlists.open_editor(slug))
+                status.set_child(button)
+                return status
             return Adw.StatusPage(
-                icon_name="user-bookmarks-symbolic",
+                icon_name=PLAYLIST_ICON,
                 title=t("collections.empty.title"),
                 description=t("collections.empty.body"),
             )

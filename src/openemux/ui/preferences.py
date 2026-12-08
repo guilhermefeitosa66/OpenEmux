@@ -72,6 +72,7 @@ from openemux.ui.theme_picker import ThemePicker
 from openemux.ui.console_icons import console_icon
 from openemux.ui.controller_drawing import ControllerDrawing
 from openemux.ui.portable_import_dialog import PortableImportGroup
+from openemux.ui.setup_import_dialog import SetupImportGroup
 from openemux.core.systems import (
     SYSTEM_IDS,
     get_system_display_name,
@@ -401,6 +402,9 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         scan_row.connect("activated", lambda _r: self.win._show_scan_roms_dialog())
         maint_group.add(scan_row)
         page.add(maint_group)
+        # Play time, favorites and ratings from RetroArch or ES-DE (issue 1173).
+        self._setup_import_group = SetupImportGroup(self.win, self._toast)
+        page.add(self._setup_import_group)
         page.add(self._build_share_group())
         # Dragging a console past the rows the page shows (issue 1048).
         self._library_autoscroll = install_autoscroll(page)

@@ -102,9 +102,12 @@ class SaveHistoryActions:
         """No restore while a game runs: RetroArch would write over it on exit.
 
         Any game, not only this one: a memory card is shared by every game
-        of its console.
+        of its console. Nor while a launch or the after-session copy is
+        reading the saves: the restored files would be copied as theirs.
         """
-        return not self.win.runtime_manager.is_running()
+        if self.win.runtime_manager.is_running():
+            return False
+        return not self.win.game.saves_busy()
 
     def restore(self, rom, save_set, copy_id):
         """Put a copy back; the outcome, or ``{"error": message}``.

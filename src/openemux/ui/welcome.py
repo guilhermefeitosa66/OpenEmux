@@ -19,6 +19,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
+from openemux.core.setup_import import sources  # noqa: E402
 from openemux.i18n import LANGUAGE_META, SUPPORTED_LOCALES, normalize_locale  # noqa: E402
 from openemux.ui.image_files import picture_for_file  # noqa: E402
 
@@ -36,6 +37,20 @@ SLIDES = [
     ("shortcuts", "preferences-desktop-keyboard-symbolic", "shortcuts.png"),
     ("gamepad", "input-gaming-symbolic", "gamepad.png"),
 ]
+
+#: Shown after "import" only when an old RetroArch or ES-DE setup is found
+#: (issue 1173): "Bring over what you had", with a button into the import.
+OLD_SETUP_SLIDE = ("oldsetup", "document-open-recent-symbolic", None)
+
+
+def slides_for(old_setups):
+    """The tour's slides: :data:`SLIDES`, with the old-setup one when there
+    is something to bring over."""
+    if not old_setups:
+        return list(SLIDES)
+    at = [slide[0] for slide in SLIDES].index("import") + 1
+    return [*SLIDES[:at], OLD_SETUP_SLIDE, *SLIDES[at:]]
+
 
 _IMAGE_DIR = Path(__file__).parent / "assets" / "images" / "welcome"
 
@@ -58,6 +73,8 @@ class WelcomeAssistant(Adw.Dialog):
         self._retranslate = []
         self._slideshows = {}
         self._slideshow_timer = None
+        self.old_setups = sources.find_setups()
+        self.slides = slides_for(self.old_setups)
 
         self.set_title(self.t("welcome.title"))
         self.set_content_width(900)
@@ -78,7 +95,7 @@ class WelcomeAssistant(Adw.Dialog):
         self.carousel.set_hexpand(True)
         self.carousel.set_vexpand(True)
         self.carousel.set_allow_scroll_wheel(True)
-        for slide_id, _icon, image in SLIDES:
+        for slide_id, _icon, image in self.slides:
             self.carousel.append(self._build_slide(slide_id, image))
         self.carousel.connect("page-changed", self._on_page_changed)
         content.append(self.carousel)
@@ -107,7 +124,7 @@ class WelcomeAssistant(Adw.Dialog):
         self.topics = Gtk.ListBox()
         self.topics.add_css_class("navigation-sidebar")
         self.topics.set_selection_mode(Gtk.SelectionMode.SINGLE)
-        for slide_id, icon, _image in SLIDES:
+        for slide_id, icon, _image in self.slides:
             row = Gtk.ListBoxRow()
             box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
             box.set_margin_top(10)
@@ -145,7 +162,7 @@ class WelcomeAssistant(Adw.Dialog):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
         box.set_valign(Gtk.Align.CENTER)
 
-        frames = (image,) if isinstance(image, str) else tuple(image)
+        frames = (image,) if isinstance(image, str) else tuple(image or ())
         pictures = [self._picture(name) for name in frames]
         pictures = [p for p in pictures if p is not None]
         if len(pictures) == 1:
@@ -161,6 +178,12 @@ class WelcomeAssistant(Adw.Dialog):
             stack.set_visible_child_name("0")
             self._slideshows[slide_id] = (stack, len(pictures))
             box.append(stack)
+        elif slide_id == OLD_SETUP_SLIDE[0]:
+            # No illustration for this one: its own icon, large, stands in.
+            self.old_setup_icon = Gtk.Image.new_from_icon_name(OLD_SETUP_SLIDE[1])
+            self.old_setup_icon.set_pixel_size(128)
+            self.old_setup_icon.add_css_class("dim-label")
+            box.append(self.old_setup_icon)
 
         heading = Gtk.Label()
         heading.add_css_class("title-1")
@@ -180,10 +203,30 @@ class WelcomeAssistant(Adw.Dialog):
 
         if slide_id == "welcome":
             box.append(self._build_language_row())
+        if slide_id == OLD_SETUP_SLIDE[0]:
+            box.append(self._build_old_setup_button())
 
         clamp.set_child(box)
         scroller.set_child(clamp)
         return scroller
+
+    def _build_old_setup_button(self):
+        button = Gtk.Button()
+        self._translatable(lambda: button.set_label(self.t("welcome.oldsetup.button")))
+        button.add_css_class("pill")
+        button.add_css_class("suggested-action")
+        button.set_halign(Gtk.Align.CENTER)
+        button.connect("clicked", lambda _b: self.open_old_setup_import())
+        self.old_setup_button = button
+        return button
+
+    def open_old_setup_import(self):
+        """The import dialog, on top of the tour, with the setups found."""
+        from openemux.ui.setup_import_dialog import SetupImportDialog
+
+        dialog = SetupImportDialog(self.win, setups=self.old_setups)
+        dialog.present(self.win)
+        return dialog
 
     def _picture(self, name):
         path = _IMAGE_DIR / name
@@ -306,7 +349,7 @@ class WelcomeAssistant(Adw.Dialog):
         return int(round(self.carousel.get_position()))
 
     def _select_index(self, index):
-        index = max(0, min(index, len(SLIDES) - 1))
+        index = max(0, min(index, len(self.slides) - 1))
         self._syncing = True
         self.carousel.scroll_to(self.carousel.get_nth_page(index), True)
         self.topics.select_row(self.topics.get_row_at_index(index))
@@ -318,20 +361,20 @@ class WelcomeAssistant(Adw.Dialog):
 
     def _on_next(self, _button):
         index = self._current_index()
-        if index >= len(SLIDES) - 1:
+        if index >= len(self.slides) - 1:
             self.close()
         else:
             self._select_index(index + 1)
 
     def _update_controls(self, index):
         self.back_button.set_sensitive(index > 0)
-        last = index >= len(SLIDES) - 1
+        last = index >= len(self.slides) - 1
         self.next_button.set_label(
             self.t("welcome.finish") if last else self.t("welcome.next")
         )
         # Every path that moves between slides ends here, so this is the one
         # place that has to know which slide is on screen.
-        self._start_slideshow(SLIDES[max(0, min(index, len(SLIDES) - 1))][0])
+        self._start_slideshow(self.slides[max(0, min(index, len(self.slides) - 1))][0])
 
     def _on_page_changed(self, _carousel, index):
         if self._syncing:

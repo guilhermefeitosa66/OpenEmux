@@ -9,7 +9,7 @@ from openemux.core.archives import (
     archive_rom_name,
     loads_archives_natively,
 )
-from openemux.core.disc_sheets import cue_references, same_file_key
+from openemux.core.disc_sheets import is_sheet, listed_files, same_file_key
 from openemux.core.systems import get_supported_extensions, resolve_system_id
 
 logger = logging.getLogger(__name__)
@@ -70,14 +70,16 @@ class RomScanner:
         # sheets are collected on the way and read afterwards, so the
         # tracks they reference can be dropped from what was found.
         found = []
-        cue_files = []
+        sheet_files = []
         for file, info in self._walk(folders):
             if info is None:
                 # A link pointing nowhere, or a file that vanished mid-scan.
                 continue
             suffix = file.suffix.lower()
-            if suffix == ".cue":
-                cue_files.append(file)
+            # A .cue always lists tracks; a .gdi or .m3u only counts where the
+            # console takes it as a game, or a stray one would hide its discs.
+            if suffix == ".cue" or (is_sheet(file) and suffix in extensions):
+                sheet_files.append(file)
 
             if suffix in ARCHIVE_EXTENSIONS and suffix not in extensions:
                 if not allow_archives:
@@ -103,7 +105,7 @@ class RomScanner:
                 logger.debug("scan_roms found rom: console=%s rom=%s path=%s", system_id, file.stem, file)
                 found.append(self._rom(file.stem, file, system_id, info))
 
-        referenced = self._cue_referenced_tracks(cue_files)
+        referenced = listed_files(sheet_files)
         roms = []
         for rom in found:
             path = Path(rom["path"])
@@ -146,14 +148,3 @@ class RomScanner:
             "size": int(info.st_size),
             "added": float(info.st_ctime),
         }
-
-    @staticmethod
-    def _cue_referenced_tracks(cue_files):
-        # Every file a sheet lists, not only .bin: an .iso or .img track is
-        # part of its sheet's game too, and listing it alone would show the
-        # game twice (issue 1155).
-        referenced = set()
-        for cue_file in cue_files:
-            for name in cue_references(cue_file) or ():
-                referenced.add(same_file_key(cue_file.parent / name))
-        return referenced

@@ -22,6 +22,7 @@ from gi.repository import Gdk, GLib, Gio, Gtk
 
 from openemux.core import cartridge_render
 from openemux.core.library_search import parse_query, refinement
+from openemux.core.game_metadata import default_name
 from openemux.core.paths import display_text
 from openemux.core.library_view import (
     ACHIEVEMENTS_COLUMN,
@@ -966,15 +967,15 @@ class RomGrid(Gtk.GridView):
     def refresh_rom_metadata(self, path, search_text, title=None):
         """A game's metadata changed (issue 1023): its search text and cells.
 
-        ``title`` is its display title now (issue 1082; empty: the file
-        name), or None to leave the name alone. Re-runs the filter only when
+        ``title`` is its display title now (issue 1082; empty: its default
+        name, the file's or an arcade set's title), or None to leave the name alone. Re-runs the filter only when
         a query is in, since that is the only thing the text decides.
         """
         entry = self._by_path.get(str(path))
         if entry is None:
             return False
         if title is not None:
-            entry.display_name = display_text(title or entry.rom.get("name", ""))
+            entry.display_name = display_text(title or default_name(entry.rom))
         entry.search_name = search_name_for(entry.display_name, entry.rom, search_text)
         card = self._bound.get(entry)
         if card is not None:

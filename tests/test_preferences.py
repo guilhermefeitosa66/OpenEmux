@@ -547,6 +547,7 @@ class TheLibraryPageLayoutTests(_PreferencesCase):
                 "prefs.group.console_order",
                 "prefs.group.artwork",
                 "prefs.group.maintenance",
+                "setup_import.group",
                 "prefs.group.share",
             ],
         )

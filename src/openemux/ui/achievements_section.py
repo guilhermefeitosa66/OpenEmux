@@ -289,6 +289,9 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
     def draw_status(self):
         """Draw what the game has, or why it has nothing (issue 1172)."""
         status = self.status = self.win.achievements.status(self.rom)
+        # A view drawn anew owns no fetch yet: one left from the view before
+        # (another game picked) must not keep the spinner turning.
+        self._sync_busy(False)
         if status is None:
             # Signed out while the dialog was open.
             self.game_id = None
@@ -307,7 +310,9 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
             self._fetch_times()
             return
         self.game_id = None
-        self.refresh_button.set_visible(kind == library.MISMATCH and status.game_id is not None)
+        self.refresh_button.set_visible(
+            (kind == library.MISMATCH and status.game_id is not None) or kind == library.CHECK_FAILED
+        )
         if kind == library.UNSUPPORTED:
             self._message(self.t("achievements.details.unsupported"))
         elif kind == library.CHECKING:
@@ -315,13 +320,15 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
             if not self._kicked and not self.win.achievements.running:
                 self._kicked = True
                 self.win.achievements.start_refresh()
+        elif kind == library.CHECK_FAILED:
+            self._message(self.t("achievements.details.check_failed"))
         elif kind == library.MISMATCH:
             self._show_mismatch(status)
         else:
             self._show_unrecognized(status)
 
     def _on_library_refreshed(self):
-        if self.status is not None and self.status.kind == library.CHECKING:
+        if self.status is not None and self.status.kind in (library.CHECKING, library.CHECK_FAILED):
             self.draw_status()
 
     # ----- an unrecognized file (issue 1172) ------------------------------------
@@ -406,8 +413,13 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
                     self.version_rows.append(row)
                 if versions:
                     self.content.append(rows)
+                else:
+                    # No list to introduce.
+                    self.mismatch_label.set_label(
+                        self.t("achievements.details.mismatch_no_versions", title=status.games[0][1])
+                    )
             if fetch and self.win.achievements.refresh_public(
-                "versions", status.game_id, on_done=self._on_versions
+                "versions", status.game_id, on_done=self._versions_callback(status.game_id)
             ):
                 self._sync_busy(True)
         line = self._hash_line(status)
@@ -431,11 +443,16 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
             row.patch_button = button
         return row
 
-    def _on_versions(self, ok):
-        self._sync_busy(False)
+    def _versions_callback(self, game_id):
+        return lambda ok: self._on_versions(ok, game_id)
+
+    def _on_versions(self, ok, game_id):
         status = self.status
-        if status is None or status.kind != library.MISMATCH or status.game_id is None:
+        if status is None or status.kind != library.MISMATCH or status.game_id != game_id:
+            # An answer for a game the view moved on from: the view's own
+            # fetch, if any, still runs and still owns the spinner.
             return
+        self._sync_busy(False)
         if self.win.achievements.versions_for(status.game_id) is not None:
             # Redrawn from the cache, without asking again: the answer just came.
             self._show_mismatch(status, fetch=False)
@@ -564,9 +581,13 @@ class AchievementsSection(_Badges, Adw.PreferencesGroup):
         """Ask RetroAchievements for the game's list again; for a version it
         does not support, for the versions it does (issue 1172)."""
         status = self.status
+        if status is not None and status.kind == library.CHECK_FAILED:
+            started = self.win.achievements.start_refresh(force=True)
+            self.draw_status()
+            return started
         if status is not None and status.kind == library.MISMATCH and status.game_id is not None:
             started = self.win.achievements.refresh_public(
-                "versions", status.game_id, on_done=self._on_versions, force=True
+                "versions", status.game_id, on_done=self._versions_callback(status.game_id), force=True
             )
             if started:
                 self._sync_busy(True)

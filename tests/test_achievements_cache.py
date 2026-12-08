@@ -217,6 +217,11 @@ class DumpCheckCacheTests(unittest.TestCase):
         self.assertEqual(self.cache.lookup("/roms/b.nes"), Lookup(UNKNOWN, None, "bb", 7))
         self.assertEqual(self.cache.lookup("/roms/c.nes"), Lookup(UNKNOWN, None, "", 7))
         self.assertEqual(self.cache.game_id_for("/roms/a.nes"), 10)
+        # A list kept before the titles were still knows its games, but an
+        # unknown file waits for the list fetched again (issue 1172 review).
+        del self.cache._index["7"]["titles"]
+        self.assertEqual(self.cache.lookup("/roms/a.nes"), Lookup(KNOWN, 10, "aa", 7))
+        self.assertEqual(self.cache.lookup("/roms/b.nes"), Lookup(PENDING, None, "bb", 7))
 
     def test_titles_and_a_list_kept_without_them(self):
         self.assertEqual(self.cache.titles(7), {})
@@ -260,6 +265,9 @@ class DumpCheckCacheTests(unittest.TestCase):
         self.assertEqual(self.cache.link_for("/roms/a.nes"), 10)
         # Anything below one is "not this game".
         self.assertEqual(self.cache.link_for("/roms/b.nes"), 0)
+        # Not written at once: the caller saves off the main thread.
+        self.assertIsNone(AchievementsCache(self.file).link_for("/roms/a.nes"))
+        self.cache.save_if_dirty()
         again = AchievementsCache(self.file)
         self.assertEqual(again.link_for("/roms/a.nes"), 10)
         again.repath("/roms/a.nes", "/roms/z.nes")

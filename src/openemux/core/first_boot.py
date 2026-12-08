@@ -360,7 +360,7 @@ class FirstBootBootstrapper:
         candidates = get_downloadable_core_candidates(console)
         if not candidates:
             # Only an opt-in core runs it (issue 1142): the user fetches that
-            # one on purpose, and an empty ``only`` would mean "every core".
+            # one on purpose, so there is nothing to download here.
             return "failed"
         summary = self.updater.download_all(
             on_progress=on_progress,
