@@ -480,7 +480,10 @@ class StartingPointsGroupTests(_DetailsCase):
         with mock.patch.object(self.win.starting_point_actions, "play") as play, \
                 mock.patch.object(dialog, "force_close") as close:
             rows[0].play.emit("clicked")
-        play.assert_called_once_with(self.rom, first)
+        play.assert_called_once()
+        # By id: on Windows the folder read back is spelled with other separators.
+        rom, point = play.call_args.args
+        self.assertEqual((rom, point.id), (self.rom, first.id))
         close.assert_called_once()
 
     def test_the_more_button_opens_the_menu_without_play(self):
