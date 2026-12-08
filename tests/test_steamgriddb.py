@@ -15,6 +15,7 @@ from unittest import mock
 
 from openemux.core import steamgriddb as sgdb
 from openemux.core.steamgriddb import AuthError, Client, Image, KeyStore, Result, Unavailable
+from tests.platform_marks import posix_only
 
 FAKE_KEY = "test-key-not-real"
 
@@ -61,13 +62,17 @@ class KeyStoreTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.store = KeyStore(self.tmp / "steamgriddb.config")
 
-    def test_the_key_is_kept_owner_only(self):
+    def test_the_key_is_kept_and_cleared(self):
         self.assertEqual(self.store.get(), "")
         self.assertEqual(self.store.set(f"  {FAKE_KEY} "), FAKE_KEY)
         self.assertEqual(KeyStore(self.store.path).get(), FAKE_KEY)
-        self.assertEqual(stat.S_IMODE(self.store.path.stat().st_mode), 0o600)
         self.store.set("")
         self.assertEqual(self.store.get(), "")
+
+    @posix_only("the 0o600 permission bits")
+    def test_the_key_is_kept_owner_only(self):
+        self.store.set(FAKE_KEY)
+        self.assertEqual(stat.S_IMODE(self.store.path.stat().st_mode), 0o600)
 
     def test_a_damaged_file_is_kept_aside(self):
         for text in ("[]", "{bad"):

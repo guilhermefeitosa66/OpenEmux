@@ -563,7 +563,9 @@ class SteamLibrary:
         stem = self.grid_dir / f"{unsigned(appid)}{ART_SUFFIXES[slot]}"
         written = Path(self.convert(Path(source), stem))
         for path in self.art_files(appid):
-            if path.stem == stem.name and path != written:
+            # By name: on MSYS2 a listed path and a joined one differ in their
+            # separators, and the file just written would count as the old one.
+            if path.stem == stem.name and path.name != written.name:
                 path.unlink()
         return written
 

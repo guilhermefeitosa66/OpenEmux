@@ -4,6 +4,7 @@ A real `OpenEmuxApplication` over a throwaway home, never registered on the
 session bus except where a test asks, and then only with a mock.
 """
 
+import os
 import unittest
 from unittest import mock
 
@@ -46,13 +47,15 @@ class ThePlayOptionTests(unittest.TestCase):
         with mock.patch.object(self.app, "register"), \
                 mock.patch.object(self.app, "get_is_remote", return_value=False):
             self.assertEqual(self.app.do_handle_local_options(self.play()), -1)
-        self.assertEqual(self.app.play_path, "/roms/SFC/Game.sfc")
+        # Absolute already, so kept as it is (on Windows it gains the drive).
+        self.assertEqual(self.app.play_path, os.path.abspath("/roms/SFC/Game.sfc"))
 
     def test_a_relative_path_is_made_absolute(self):
         with mock.patch.object(self.app, "register"), \
                 mock.patch.object(self.app, "get_is_remote", return_value=False):
             self.app.do_handle_local_options(self.play("Game.sfc"))
-        self.assertTrue(self.app.play_path.startswith("/"))
+        self.assertTrue(os.path.isabs(self.app.play_path))
+        self.assertEqual(os.path.basename(self.app.play_path), "Game.sfc")
 
     def test_with_openemux_already_open_the_open_one_says_so_and_this_one_stops(self):
         with mock.patch.object(self.app, "register"), \

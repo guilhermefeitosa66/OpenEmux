@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.gtk_display import HAVE_DISPLAY, needs_display
+from tests.platform_marks import linux_only
 from tests.window_harness import WindowCase
 
 if HAVE_DISPLAY:
@@ -23,6 +24,11 @@ if HAVE_DISPLAY:
     from openemux.ui.steam_flow import Target, convert_for_steam
 
 FAKE_KEY = "test-key-not-real"
+
+steam_linux_only = linux_only(
+    "Add to Steam (steam_shortcuts.SUPPORTED): elsewhere there is no Steam to find or close, "
+    "so the entries and the group are never built"
+)
 
 
 def _png():
@@ -99,6 +105,7 @@ class _FlowCase(WindowCase):
 
 @needs_display
 class AddingAndRemovingTests(_FlowCase):
+    @steam_linux_only
     def test_a_game_goes_to_steam_with_its_cover(self):
         rom = self.rom()
         self.add_cover(rom)
@@ -114,6 +121,7 @@ class AddingAndRemovingTests(_FlowCase):
         self.assertIn(self.said("steam.toast.added", count=1), self.toasts)
         self.assertEqual(heard, [True])
 
+    @steam_linux_only
     def test_the_menu_item_removes_when_every_game_is_in(self):
         roms = [self.rom(), self.rom(index=1)]
         self.flow.toggle_roms(roms)
@@ -122,6 +130,7 @@ class AddingAndRemovingTests(_FlowCase):
         self.assertEqual(self.entries(), [])
         self.assertIn(self.said("steam.toast.removed", count=2), self.toasts)
 
+    @steam_linux_only
     def test_with_settings_open_the_message_lands_there(self):
         heard = []
         self.flow.toaster = lambda text, timeout=3: heard.append(text)
@@ -145,6 +154,7 @@ class AddingAndRemovingTests(_FlowCase):
         self.flow.add_roms([self.rom()])
         self.assertEqual(self.toasts, [self.said("steam.toast.busy")])
 
+    @steam_linux_only
     def test_a_write_that_fails_says_why(self):
         (self.config_dir / "shortcuts.vdf").write_bytes(b"\x00s\x00\x09")
         with self.assertLogs("openemux.ui.steam_flow", "ERROR"):
@@ -152,6 +162,7 @@ class AddingAndRemovingTests(_FlowCase):
         self.assertTrue(self.toasts[0].startswith(self.said("steam.toast.failed", error="")[:10]))
         self.assertFalse(self.flow.busy)
 
+    @steam_linux_only
     def test_openemux_itself_opens_big_picture(self):
         self.flow.add_app()
         (entry,) = self.entries()
@@ -170,6 +181,7 @@ class AddingAndRemovingTests(_FlowCase):
 
 
 @needs_display
+@steam_linux_only
 class KeepingInStepTests(_FlowCase):
     def test_a_renamed_game_follows_on_the_next_write(self):
         rom = self.rom()
@@ -189,6 +201,7 @@ class KeepingInStepTests(_FlowCase):
 
 
 @needs_display
+@steam_linux_only
 class SteamRunningTests(_FlowCase):
     def setUp(self):
         super().setUp()
@@ -216,6 +229,7 @@ class SteamRunningTests(_FlowCase):
 
 
 @needs_display
+@steam_linux_only
 class FlatpakSteamTests(_FlowCase):
     def setUp(self):
         super().setUp()
@@ -249,6 +263,7 @@ class FlatpakSteamTests(_FlowCase):
 
 @needs_display
 class AccountTests(_FlowCase):
+    @steam_linux_only
     def test_the_chosen_account_wins(self):
         (self.steam_root / "userdata" / "77" / "config").mkdir(parents=True)
         self.assertEqual([t.account.id for t in self.flow.targets()], ["42", "77"])
@@ -262,6 +277,7 @@ class AccountTests(_FlowCase):
             self.assertEqual(self.flow.targets(), [])
         self.assertEqual(Target(steam.SteamInstall("/s"), steam.Account("1", "Me")).label, "Me")
 
+    @steam_linux_only
     def test_a_given_home_is_used_instead_of_the_default(self):
         flow = flow_module.SteamFlow(self.win, home=self.home.steam_home, in_flatpak=False, kind="system")
         self.assertEqual(len(flow.targets()), 1)
@@ -270,6 +286,7 @@ class AccountTests(_FlowCase):
 
 
 @needs_display
+@steam_linux_only
 class SteamGridDBTests(_FlowCase):
     def setUp(self):
         super().setUp()

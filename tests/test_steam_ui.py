@@ -11,6 +11,7 @@ from tests import test_bigpicture_details as bp_base
 from tests import test_console_sidebar as sidebar_base
 from tests import test_game_details as details_base
 from tests.gtk_display import HAVE_DISPLAY, needs_display
+from tests.platform_marks import linux_only
 from tests.window_harness import WindowCase
 
 if HAVE_DISPLAY:
@@ -23,6 +24,11 @@ if HAVE_DISPLAY:
     from openemux.ui.rom_context import RomContextMenuServices
 
 FAKE_KEY = "test-key-not-real"
+
+steam_linux_only = linux_only(
+    "Add to Steam (steam_shortcuts.SUPPORTED): elsewhere there is no Steam to find or close, "
+    "so the entries and the group are never built"
+)
 
 
 def make_steam(case, accounts=("42",)):
@@ -49,6 +55,7 @@ class RomMenuTests(WindowCase):
         make_steam(self)
         self.assertIsNone(RomContextMenuServices(self.win)._steam_submenu({"console": "SFC"}))
 
+    @steam_linux_only
     def test_one_game_adds_then_removes_and_opens_the_picker(self):
         make_steam(self)
         rom = self.rom()
@@ -63,6 +70,7 @@ class RomMenuTests(WindowCase):
         self.win.steam.store.set_owned({rom["path"]: 1})
         self.assertEqual(self.submenu(rom).entries[0][0], self.said("steam.menu.remove"))
 
+    @steam_linux_only
     def test_a_selection_acts_on_every_game(self):
         make_steam(self)
         roms = [self.rom(), self.rom(index=1)]
@@ -74,6 +82,7 @@ class RomMenuTests(WindowCase):
 
 
 @needs_display
+@steam_linux_only
 class SidebarMenuTests(sidebar_base._SidebarCase):
     def entries(self, console="SFC"):
         caught = []
@@ -112,6 +121,7 @@ class SidebarMenuTests(sidebar_base._SidebarCase):
 
 
 @needs_display
+@steam_linux_only
 class PreferencesTests(WindowCase):
     def prefs(self):
         dialog = OpenEmuxPreferences(self.win)
@@ -209,6 +219,7 @@ def _descendants(widget):
 
 
 @needs_display
+@steam_linux_only
 class BigPictureTests(bp_base._DetailsCase):
     def test_the_row_adds_and_removes(self):
         detail = self.open()
@@ -235,6 +246,7 @@ class BigPictureTests(bp_base._DetailsCase):
 
 
 @needs_display
+@steam_linux_only
 class GameDetailsTests(details_base._DetailsCase):
     def test_the_artwork_tab_opens_the_picker(self):
         self.assertFalse(hasattr(self.dialog(tab="artwork"), "steam_art_row"))
