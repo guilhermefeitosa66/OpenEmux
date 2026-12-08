@@ -527,7 +527,7 @@ class CheckOverRelayTests(unittest.TestCase):
             with self.subTest(started=started, stopped=stopped):
                 hosts = []
                 server = CheckServer(OFFER, "K7MQ2P", lambda status, nick: None,
-                                     lambda nick: hosts.append(nick) or 55435)
+                                     lambda nick, hosts=hosts: hosts.append(nick) or 55435)
                 server.started = started
                 if stopped:
                     server.stop()
