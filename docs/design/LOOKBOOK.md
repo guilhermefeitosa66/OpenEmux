@@ -1,0 +1,73 @@
+# OpenEmux lookbook
+
+This is how OpenEmux looks and behaves, with pictures, on each of its surfaces: the desktop app, its Big Picture mode and the Android app. It is a snapshot of the design system as the code has it today, plus the standard for the patterns the app does not have yet but will need. Read it before building any UI, and point to it in review.
+
+The code wins. Every value here cites the file it comes from; when the two disagree, the page is out of date, and the pull request that notices fixes it. Where the app breaks its own rule, the page says so next to the rule (a **Gap**) instead of pretending otherwise.
+
+## The rules
+
+1. **Stock components first.** On the desktop, a stock libadwaita widget or style class before custom code or CSS ([GNOME HIG](https://developer.gnome.org/hig/)). On Android, the app's own composables (`PrimaryButton`, `OeTextField`, `EmptyState`...) before a new one, and Material 3 behind them. In Big Picture, the widgets in `src/openemux/ui/bigpicture/`. A new component is the last resort.
+2. **Theme roles, never hard-coded colors.** Adwaita's named colors on the desktop, the `Oe` palette on Android, the Big Picture palette in Big Picture. Light, dark, the accent color and user themes must all keep working. The few deliberate exceptions are listed in [foundations.md](foundations.md#1-color-roles); a new one needs the same kind of reason.
+3. **Existing tokens for size, space, shape, type and motion.** Use the values in [foundations.md](foundations.md); do not add a new font size for emphasis (use a style class), a new radius or a new spacing step.
+4. **One right way to tell the user something.** Toast, banner or alert dialog, chosen by the situation ([patterns.md](patterns.md#telling-the-user-something)).
+5. **Without a mouse.** Every action reachable by keyboard and gamepad, with a visible focus; every icon-only control with a tooltip and an accessible label.
+6. **Every width and orientation.** Desktop down to 360 px wide; Android phone portrait and landscape, tablet, the gamepad layout.
+7. **Every surface the feature reaches.** A desktop feature says what it does in Big Picture and, if the Android app has it, on Android, even when the answer is "not shown there".
+8. **Plain words.** Sentence case, literal names, a real ellipsis "…" on items that open a dialog, every string translated in all eight locales ([foundations.md](foundations.md#8-writing)).
+9. **The lookbook moves with the code.** A pull request that adds a component or pattern adds its entry and a screenshot here; one that changes a component updates its entry; one that fixes a gap deletes it.
+
+## Pages
+
+| Page | What it covers |
+|---|---|
+| [foundations.md](foundations.md) | Shared tokens per surface: color roles, spacing, radii, type, elevation, motion; iconography; writing; accessibility; breakpoints; right-to-left. |
+| [desktop.md](desktop.md) | The libadwaita app: window structure, library views, cards, menus, game details, dialogs, settings, themes, onboarding, empty states. |
+| [big-picture.md](big-picture.md) | The TV-distance, gamepad-first mode: navigation model, sizes, focus, every page and component, and its relation to the Android gamepad layout. |
+| [android.md](android.md) | The Compose app: theme, navigation, window sizes, components, library, settings, share, netplay, pause sheet, gamepad layout, touch targets. |
+| [patterns.md](patterns.md) | Interaction patterns per surface: loading, errors, offline, confirmation, undo, wizards, forms, search, onboarding, badges, long lists, drag and drop, selection, tablets, RTL, reduced motion. Patterns with no instance yet are marked "standard, no instance yet". |
+| [gaps.md](gaps.md) | Every gap found, grouped by theme, with the recommended fix. |
+| [UX_REVIEW.md](UX_REVIEW.md) | How to review a UI change against this lookbook, by hand or with an agent. |
+
+Background that these pages do not repeat: [PRODUCT.md](../PRODUCT.md) (vision, principles, non-goals), [BIG_PICTURE.md](../BIG_PICTURE.md) (why Big Picture is built the way it is), [THEME_FORMAT.md](../THEME_FORMAT.md) (the theme file every surface reads).
+
+## Which one do I use?
+
+The common needs, per surface. Each name links to its entry.
+
+| Need | Desktop | Big Picture | Android |
+|---|---|---|---|
+| Say something happened | `Adw.Toast` ([patterns](patterns.md#telling-the-user-something)) | [Toast](big-picture.md#toast) | toast pill ([android](android.md#sheets-dialogs-toasts-and-banners)) |
+| Something is running or still true | `Adw.Banner` / task banner ([patterns](patterns.md#long-running-background-tasks)) | [Task banner](big-picture.md#task-banner) | [Banners and pills](android.md#banners-and-pills-on-the-shelf) |
+| Ask before destroying | `Adw.AlertDialog` with a destructive response ([patterns](patterns.md#destructive-confirmation)) | [Confirmation dialog](big-picture.md#confirmation-dialog) | `OeConfirmDialog` ([android](android.md#sheets-dialogs-toasts-and-banners)) |
+| Nothing to show | `Adw.StatusPage` with the action that fixes it ([desktop](desktop.md#empty-states)) | [Empty state](big-picture.md#empty-state) | `EmptyState` ([android](android.md#empty-loading-and-error-states)) |
+| Loading | spinner or progress ([patterns](patterns.md#loading)) | [Cover sync page](big-picture.md#cover-sync-page-tasks), [patterns](patterns.md#loading) | [patterns](patterns.md#loading) |
+| A setting | a stock row in an existing `Adw.PreferencesGroup` ([desktop](desktop.md#settings)) | [Settings](big-picture.md#settings) | [Settings](android.md#settings) |
+| A list of games | [Library](desktop.md#library) | [Components](big-picture.md#components) | [Library](android.md#library) |
+
+When the table and a page disagree, the page has the detail.
+
+## Writing an entry
+
+Every component or pattern entry has the same shape, so a reader (or an agent) finds the same things in the same place:
+
+```markdown
+### <Name>
+**For:** what it is for. **Use when / not when:** ...
+**Built from:** widget or composable, CSS classes, `path/to/file.py` (class or function).
+**States:** default, hover, focus (keyboard / gamepad), disabled, loading, error, empty: the ones that apply.
+![<alt text>](img/<surface>/<slug>.webp)
+> **Gap <ID>.** What breaks the rule today. **Recommended:** the fix.
+```
+
+A gap also goes in [gaps.md](gaps.md) under its page, with the next free ID.
+
+## Screenshots
+
+- **Fictional content only**: the demo library (`tools/demo_library.py --configure`), never a real library, no accounts signed in.
+- **English locale, dark theme**, unless the entry is about the light theme or a locale.
+- **Desktop and Big Picture in your own devbox** (`make devbox-up`, `make devbox-shot`), never on your screen; **Android in an emulator** (the pipeline's `emulator-lock.sh` for agents).
+- **TrueColor, lossless**: WebP lossless (`cwebp -lossless`), never PNG8 or a reduced palette. Desktop at 1x and at most 1280 px wide; Big Picture at 1280 × 720; Android phone portrait at 540 px wide.
+- **The window itself**: no fake title bar, frame or device chrome added around a capture.
+- Files go in `docs/design/img/<surface>/<slug>.webp`, named after what they show.
+
+Some entries have no screenshot because the state needs something a capture environment does not have (a running game, a second device on the network); the entry says so.
