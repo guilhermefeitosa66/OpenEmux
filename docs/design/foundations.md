@@ -218,6 +218,8 @@ across `android:java/com/openemux/mobile`:
 > `.netplay-notice`, `.log-panel`) and 14 and 5 also appear. No surface shares a step: the desktop's 4/6/8,
 > Big Picture's 16-based fractions and Android's 20/10/12 are three scales. **Recommended:** document
 > the steps actually in use (add 10) and, for new work, a shared 4-based step list per surface.
+>
+> **Status:** `PRODUCT.md` no longer lists spacing steps (issue 1246 moved the values here); the three unrelated scales remain.
 
 ---
 
@@ -285,6 +287,8 @@ plus nine inline offsets (`title - 6`, `row_subtitle + 2`, `row_subtitle - 4`...
 > **Gap F-07.** `docs/PRODUCT.md` says the only custom desktop font sizes are "0.8–0.95em", but
 > `style.css` also has `14px`, `1.2em` and `1.5em`, and mixes `rem` and `em` for the same kind of label.
 > **Recommended:** list these three as exceptions (or move them to classes) and use one unit.
+>
+> **Status:** `PRODUCT.md` no longer states the band (issue 1246 moved the values here); the outliers and the rem/em mix remain.
 
 > **Gap F-08.** Android sets `fontSize = N.sp` inline 270 times (14 sp 57, 12 sp 47, 22 sp 41, 13 sp 41...),
 > bypassing `Type` with sizes it does not define (14, 22, 17, 20). **Recommended:** add the sizes that
@@ -442,6 +446,8 @@ its label from the parent's `semantics`.
 > but the desktop has 61 accessible labels in 18 files (`theme_picker.py`, `preferences.py`,
 > `wallpaper_rows.py`, `reorderable_rows.py`, `netplay_dialogs.py`...). **Recommended:** update the
 > baseline in `PRODUCT.md` to what exists.
+>
+> **Status:** resolved in issue 1246: `PRODUCT.md` keeps only the principle (tooltip and accessible label on every icon-only control) and the baseline is documented in [9. Accessibility](#9-accessibility).
 
 > **Gap F-15.** Focus looks different by surface: a ring on the desktop (also when driven by a gamepad),
 > a fill on Big Picture and Android (issue 951). `PRODUCT.md` documents only the ring, and the Big
@@ -470,6 +476,8 @@ its label from the parent's `semantics`.
 > breakpoints of their own (500, 720, 720 and 760 sp, one of them rewritten in px at run time).
 > **Recommended:** list them in `PRODUCT.md`'s "Adaptive layout", as its last paragraph asks of a new
 > breakpoint.
+>
+> **Status:** resolved for the docs in issue 1246 (`PRODUCT.md` no longer counts breakpoints); the dialog breakpoints themselves are D-13.
 
 ---
 

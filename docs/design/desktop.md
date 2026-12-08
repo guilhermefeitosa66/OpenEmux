@@ -359,6 +359,8 @@ The order from `PRODUCT.md`: a row in an existing group before a new group, a ne
 5. If other parts of the app send the user to it, add it to `PLACES`.
 
 > **Gap D-16.** `PRODUCT.md` no longer matches the code: it lists the pages as "ROMs, BIOS, Input, Video/Shaders, System" (there are eight: Library, BIOS, Input, Video, Cores, System, Accounts, AI Agents), and it says "the app sets no explicit accessible names" while `src/openemux/ui/` has 98 `update_property` / `AccessibleProperty` calls (cards, badges, buttons, issue 915). `preferences.py` also still says "building all seven up front". **Recommended:** update `PRODUCT.md` (and the comment) to the current pages and accessibility baseline.
+>
+> **Status:** the `PRODUCT.md` part is resolved in issue 1246 (its design section now keeps only principles and points here); the stale comment in `preferences.py` remains.
 
 ---
 
