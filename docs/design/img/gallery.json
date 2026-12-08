@@ -72,6 +72,16 @@
    "surface": "android",
    "theme": "dark"
   },
+  "android/cheat-codes-download.webp": {
+   "generator": "capture",
+   "reason": "Needs the app running with seeded data (a starting point, a state, the downloaded cheat database, a signed-in account); captured on the pipeline emulator with synthetic files (issue 1261)",
+   "surface": "android"
+  },
+  "android/cheat-codes-none.webp": {
+   "generator": "capture",
+   "reason": "Needs the app running with seeded data (a starting point, a state, the downloaded cheat database, a signed-in account); captured on the pipeline emulator with synthetic files (issue 1261)",
+   "surface": "android"
+  },
   "android/compact-shelf-card.light.webp": {
    "component": "CompactShelfCard",
    "generator": "compose",
@@ -157,6 +167,11 @@
   "android/detail-phone.webp": {
    "generator": "capture",
    "reason": "the details screen reads the game's data, saves and captures from the app (emulator capture)",
+   "surface": "android"
+  },
+  "android/detail-starting-points.webp": {
+   "generator": "capture",
+   "reason": "Needs the app running with seeded data (a starting point, a state, the downloaded cheat database, a signed-in account); captured on the pipeline emulator with synthetic files (issue 1261)",
    "surface": "android"
   },
   "android/empty-state.landscape.light.webp": {
@@ -1000,6 +1015,11 @@
    "reason": "the shelf with the library's data needs the app's state (LocalActions) (emulator capture)",
    "surface": "android"
   },
+  "android/starting-point-sheet.webp": {
+   "generator": "capture",
+   "reason": "Needs the app running with seeded data (a starting point, a state, the downloaded cheat database, a signed-in account); captured on the pipeline emulator with synthetic files (issue 1261)",
+   "surface": "android"
+  },
   "android/state-tile.light.webp": {
    "component": "StateTile",
    "generator": "compose",
@@ -1202,6 +1222,11 @@
    "state": "default",
    "surface": "android",
    "theme": "dark"
+  },
+  "android/theme-wallpaper.webp": {
+   "generator": "capture",
+   "reason": "Needs the app running with seeded data (a starting point, a state, the downloaded cheat database, a signed-in account); captured on the pipeline emulator with synthetic files (issue 1261)",
+   "surface": "android"
   },
   "android/toast-pill.light.webp": {
    "component": "Modifier.toastPill",

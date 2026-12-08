@@ -28235,3 +28235,160 @@ Never download from Dat-o-Matic or Redump to run them.
 - **Expected:** Both runs write the same `identity.db.zip`; cue and gdi entries are left out; a DAT
   of an unknown console is skipped with a warning; an empty folder writes nothing.
 - **Check:** suite file `tests/test_generate_identity_db.py`.
+
+## Android — Starting points, codes from libretro, wallpaper and the Web API key hint (issue 1261)
+
+The Android counterpart of desktop issues 1215, 1214, 1235 and 1227, plus the theme-fade check of
+issue 1234 ([openemux-android](https://github.com/guilhermefeitosa66/openemux-android)). The runner has
+no Android device, so these are `MANUAL`: a person runs them on a phone or the pipeline emulator.
+Paths are under `/sdcard/Android/data/com.openemux.mobile/files/`.
+
+### RT-2420 — Android: a save state is pinned as a named starting point
+- **Area:** Android — Starting points
+- **Mode:** MANUAL
+- **Preconditions:** A game with a numbered save state (slot 1).
+- **Steps:**
+  1. Open the game; on the state's tile tap ⋯ → "Make starting point…".
+  2. Change the name to "Boss" and tap "Make".
+- **Expected:** 1: the "Make a Starting Point" sheet shows "Pin this save state under its game with a
+  name. Playing it never changes your own saves." and the name "Slot 1, <date>". 2: a toast says the
+  starting point was made; a "Starting points" section ("Named ways into the game. Playing one never
+  changes your saves.") shows "Boss" with the state's picture, above the save states.
+- **Check:** `adb shell ls starting-points/<console>/` lists one folder with `meta.json`, `state` and
+  `screenshot.png`; `StartingPointsTest` (openemux-android).
+
+### RT-2421 — Android: a starting point is renamed and deleted, its state untouched
+- **Area:** Android — Starting points
+- **Mode:** MANUAL
+- **Preconditions:** RT-2420's "Boss".
+- **Steps:**
+  1. ⋯ on "Boss" → "Rename…" → "Final boss" → save.
+  2. ⋯ → "Delete" → confirm.
+- **Expected:** 1: the tile reads "Final boss". 2: the dialog asks "Delete “Final boss”?"; the section
+  disappears; slot 1 is still in the save states.
+- **Check:** `StartingPointsTest` (openemux-android).
+
+### RT-2422 — Android: playing a starting point never changes the game's saves
+- **Area:** Android — Starting points
+- **Mode:** MANUAL
+- **Preconditions:** A game with a battery save and an auto state, and a starting point made from a
+  later state; their checksums noted:
+  `adb shell sha256sum saves/<console>/<game>.srm states/<console>/<game>.state.auto`.
+- **Steps:**
+  1. Tap the starting point.
+  2. Play a little, save in game (the game's own save), quit.
+  3. Check the checksums again.
+- **Expected:** 1: the game opens at the starting point's moment, not at the title screen's start.
+  2: on return, a toast says "Progress saved in game during a starting point isn't kept. Your own save
+  is unchanged." 3: both checksums are the same as before; no new copy in the game's save history.
+- **Check:** human only; `PointKeysTest`, `StartingPointsTest` (`PointSandbox`) in openemux-android.
+
+### RT-2423 — Android: hardcore asks before playing a starting point in softcore
+- **Area:** Android — Starting points
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements with hardcore on; a starting point.
+- **Steps:**
+  1. Tap the starting point; tap "Cancel".
+  2. Tap it again; tap "Play in Softcore".
+  3. Quit; open Settings → Accounts → RetroAchievements.
+- **Expected:** 1: "Play Without Hardcore?" explains hardcore doesn't allow save states; nothing starts.
+  2: the game opens at the starting point. 3: hardcore is still on.
+- **Check:** human only; `PointKeysTest` (openemux-android).
+
+### RT-2424 — Android: a starting point is made from the pause sheet
+- **Area:** Android — Starting points
+- **Mode:** MANUAL
+- **Preconditions:** A game in play with a saved state; hardcore off.
+- **Steps:**
+  1. Open the pause sheet → the state's options → "Make starting point".
+  2. Quit and open the game's page.
+- **Expected:** 1: a toast "Saved as “Slot N, <date>”. Rename it in the game's details." 2: the pin is
+  in "Starting points". With hardcore on (or in a game together) the option is not offered.
+- **Check:** human only.
+
+### RT-2425 — Android: starting points follow a renamed game and go with a deleted one
+- **Area:** Android — Starting points
+- **Mode:** MANUAL
+- **Preconditions:** A game with a starting point.
+- **Steps:**
+  1. Rename the game from its page.
+  2. Delete the game.
+- **Expected:** 1: the starting point is still listed under the renamed game. 2: its folder under
+  `starting-points/<console>/` is gone.
+- **Check:** `StartingPointsTest` (`repath`, `forget`) in openemux-android.
+
+### RT-2426 — Android: "Find codes" asks before downloading libretro's cheat database
+- **Area:** Android — Cheats
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install (no `cheats.zip` in the app's internal files), network on.
+- **Steps:**
+  1. A game's page → "Cheats" → "Find codes…".
+  2. Tap "Download".
+- **Expected:** 1: "Codes from libretro" says the database is downloaded once, about 40 MB; nothing
+  downloads before the tap; the line "Codes from libretro's cheat database (CC BY-SA 4.0)" is at the
+  bottom. 2: progress, then the game's codes, or "No codes found" with "Search all games…".
+- **Check:** `CheatDatabaseTest` (download, refused file, cancel) in openemux-android.
+
+### RT-2427 — Android: a game's codes are listed by device and added switched on
+- **Area:** Android — Cheats
+- **Mode:** MANUAL
+- **Preconditions:** RT-2426 done; a SNES or GBA game whose file is named as in No-Intro.
+- **Steps:**
+  1. "Find codes…": pick another device in "From"; type a word in the search.
+  2. Tap + on a code; go back to the cheats list.
+- **Expected:** 1: each file of the game shows (Game Genie, Action Replay… or "Raw codes"), with
+  section headings; the search narrows the list. 2: the button turns to a check; the cheats list has the
+  code, switched on. A code too long to store says "Too long to add".
+- **Check:** `CheatDatabaseTest`, `CheatCodesViewTest` in openemux-android.
+
+### RT-2428 — Android: a renamed game is found by title, the pick remembered, offline too
+- **Area:** Android — Cheats
+- **Mode:** MANUAL
+- **Preconditions:** RT-2426 done; a game file renamed to something the database has no file for.
+- **Steps:**
+  1. "Find codes…" → "Search all games…" → type its title → pick it.
+  2. Turn on airplane mode; leave and open "Find codes…" again.
+- **Expected:** 1: "No codes found" first; after the pick, its codes. 2: the same codes, without
+  network.
+- **Check:** `CheatPicksTest`, `CheatDatabaseTest` (matching) in openemux-android.
+
+### RT-2429 — Android: your own picture as the wallpaper, on any theme
+- **Area:** Android — Theme
+- **Mode:** MANUAL
+- **Preconditions:** A picture in the phone's gallery.
+- **Steps:**
+  1. Settings → Theme → "Light" → Background → "Wallpaper" → "Choose…" → the picture.
+  2. Move "Transparency"; turn the phone sideways.
+  3. Tap "Use the theme's picture".
+  4. Repeat 1 on "Dark", on a ready-made theme and on a theme of your own; open the ready-made theme's
+     preview.
+  5. System mode: set a different wallpaper with the phone in light and in dark mode.
+- **Expected:** 1: the library shows the picture. 2: the library's color lies more or less over it, in
+  portrait and landscape; below the readable value a warning shows. 3: the theme's own background is
+  back. 4: works on each; the ready-made theme itself is unchanged; on your own theme the reset reads
+  "Remove picture". 5: each mode keeps its own wallpaper ("For … (light mode)" / "(dark mode)").
+- **Check:** `WallpapersTest`, `ActiveThemeShownTest` in openemux-android.
+
+### RT-2430 — Android: signed in without a Web API key, the game's page says so
+- **Area:** Android — RetroAchievements
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements, no Web API key.
+- **Steps:**
+  1. Open a game's page.
+  2. Tap "Set Up…"; type (or paste) a key and press Back without "Save".
+  3. Sign out; open a game's page.
+- **Expected:** 1: "Enter your RetroAchievements Web API key to show your achievements here." with
+  "Set Up…". 2: Accounts opens; after Back the key is saved ("Key saved" when Accounts is reopened)
+  and the game's page shows its achievements section. 3: no hint.
+- **Check:** `WebApiKeyHintTest` (openemux-android).
+
+### RT-2431 — Android: the theme fades as a whole, the Theme sheet included
+- **Area:** Android — Theme
+- **Mode:** MANUAL
+- **Preconditions:** Animations on (Developer options: animator duration scale 1x).
+- **Steps:**
+  1. Settings → Theme → "Dark", then "Light", watching the sheet.
+  2. "System", then switch the phone between dark and light mode.
+- **Expected:** 1 and 2: the whole screen, the Theme sheet included, fades to the new theme; no part
+  of it jumps first.
+- **Check:** human only; record with `adb shell screenrecord` and step through the frames.

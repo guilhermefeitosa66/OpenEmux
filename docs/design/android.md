@@ -133,6 +133,7 @@ No `MaterialTheme.shapes`: every surface clips its own `RoundedCornerShape`, mos
 | `rom/{key}` | `DetailScreen` | A game tile |
 | `artwork/{key}?tab=` | `ArtworkScreen` | Details, Artwork row |
 | `cheats/{key}` | `CheatsScreen` | Details, Cheats row |
+| `cheats/{key}/codes` | `CheatCodesScreen` | Cheats: search button, "Find codes…", pad Y |
 | `recent` | `RecentScreen` | Recent tab |
 | `import` | `ImportScreen` | Import tab |
 | `settings`, `settings/{console}`, `bios?console=`, `accounts`, `backup`, `carry_over`, `captures/states`, `captures/screenshots`, `controllers`, `about`, `about/licenses`, `about/license/{id}`, `artwork-providers`, `theme-edit?...` | Settings and its items | Settings tab (on a phone each item is a screen; on a wide window a pane) |
@@ -305,6 +306,22 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 ![Game details on a phone held sideways](img/android/detail-landscape.webp)
 ![StateTile, one save state slot (no thumbnail in the preview)](img/android/state-tile.webp)
 
+### Starting points (issue 1261)
+**For:** named copies of save states, a way into the game that never touches its saves. **Use when:** the game has at least one; nothing is shown otherwise.
+**Built from:** `StartingPointsSection` (`ui/StartingPointsUi.kt`): a `Section` title, a `Small` description, a row of tiles shaped like `StateTile` (3:2 picture on black, 10dp radius, the ⋯ button at the top right) with the name under it. Tap plays; ⋯ (or a long press) offers Play, Rename… and Delete (an `OeConfirmDialog`). Placed after achievements, before the save states.
+- A state's ⋯ menu (`StateOptionsMenu`, the states sheet, Captures) gains "Make starting point…", which opens an `OeSheet` (`PinStateSheet`): `Title`, `Small` lead, an `OeTextField` with the default name ("Slot N, date"), Cancel and Make. The in-game pause sheet's state options pin with the default name and a toast (no keyboard there).
+- Hardcore on: playing one asks with an `OeConfirmDialog` whose confirm ("Play in Softcore") is in `AccentText`, not `Danger` (`confirmColor`).
+![Starting points above the save states, with the missing Web API key hint](img/android/detail-starting-points.webp)
+![Make a Starting Point sheet](img/android/starting-point-sheet.webp)
+
+### Codes for this game (issue 1261)
+**For:** codes from libretro's cheat database for the game. **Built from:** `CheatCodesScreen` (`ui/CheatCodesScreen.kt`): `Display` title, the game's name, then one of: a `Card` asking before the download (size stated, primary "Download"), progress with Cancel, failed with "Try again", "No codes found" / console not in the database (`EmptyState`, "Search all games…"), or the codes: a "From" picker (`PadMenu`, each file by cheat device or "Raw codes"), the code-format hint, a search `OeTextField`, `SectionCaps` headings, rows of name + monospace codes with a 40dp +/✓ round button ("Too long to add" when it can't be stored), "Search all games…" and, after 30 days, "Check for new codes". The source line "Codes from libretro's cheat database (CC BY-SA 4.0)" is always at the bottom, linked. `HardcoreBanner` shows in hardcore.
+![Codes for this game, before the download](img/android/cheat-codes-download.webp)
+![No codes found for a game](img/android/cheat-codes-none.webp)
+
+### Achievements setup hint (issue 1261)
+Signed in to RetroAchievements without a Web API key, the achievements slot shows `AchievementsSetupCard` (`ui/AchievementsViews.kt`): the Trophy header of `AchievementsSection`, one `Small` line, and a compact 40dp `SecondaryButton` "Set Up…" that opens Accounts. Signed out: nothing. Visible in the starting points capture above.
+
 > **Gap A-07.** The glow behind the cartridge on Summary is a literal `#7C3AED` (`Glow`, `ui/DetailScreen.kt:603`), not `Oe.Accent`, so a user or ready-made theme with another accent still shows a violet halo. **Recommended:** draw it from `Oe.Accent` (or the theme's accent token) at the same alpha.
 
 ---
@@ -329,9 +346,11 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 
 **For:** app and console settings. **Built from:** `SettingsScreen` and `SettingsList` (`ui/SettingsScreens.kt:111`, `:187`): `Display` title; a BIOS tile (20dp radius, a 48dp status badge `OkBg`/`WarnBg`, "N consoles missing" or "All ready", a 34dp accent "Import" pill); then sections with a `SectionHeader` (`SectionCaps`, uppercased, optional trailing `Caption` in `Faint`) over a `Card`: Appearance (Theme, Language), Accounts (RetroAchievements, ScreenScraper, each with a 40dp `AccentTint` icon badge), Artwork (providers), Consoles (one row per console, its icon, "core · shader"), Share nearby (device name), General (ROM folder, Controllers, Download all emulators, Save states, Screenshots, Backup, Carry over, update check switch, About).
 - Phone: Theme and Language open sheets; every other item is a screen of its own. `splitSettings`: the list beside a pane (`SettingsPane`, 28dp side padding, content max 680dp), the picked row in `AccentTint`.
-- Theme sheet: System / Light / Dark `RadioCard`s, System mode's light and dark slots, ready-made themes, the user's themes with the editor.
+- Theme sheet: System / Light / Dark `RadioCard`s, System mode's light and dark slots, the Background card, ready-made themes, the user's themes with the editor.
+- Wallpaper (issue 1261, `ui/theme/WallpaperRows.kt`): the first row of the Background card: a 56dp thumbnail (an image icon on `Control` when none), "Wallpaper" with "For {theme}" (and "(light mode)"/"(dark mode)" in System), a reset `RoundIconButton` while one is set ("Use the theme's picture", or "Remove picture" on the user's own theme), and a "Choose…" pill opening the system picker. While a wallpaper is set, a "Transparency" `ThemeSlider` (0–90 %, step 5) follows, with a `WarnText` line below the readable value.
 ![Settings list on a phone](img/android/settings-phone.webp)
 ![Theme sheet](img/android/settings-theme-sheet.webp)
+![Theme sheet with the Wallpaper row](img/android/theme-wallpaper.webp)
 ![SectionHeader, the title over a group of settings](img/android/section-header.webp)
 
 ---
