@@ -611,6 +611,31 @@ class LoadStateSubmenuTests(unittest.TestCase):
             self.assertEqual(window.calls, [("launch_rom_at_state", (ROM, 3), {})])
 
 
+class PlayFromSubmenuTests(unittest.TestCase):
+    """Issue 1215: "Play from" lists the game's starting points, first of the play rows."""
+
+    class _Points:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def play_from_entries(self, rom):
+            return self.rows
+
+    def test_no_starting_points_no_submenu(self):
+        window = _Window()
+        self.assertIsNone(_by_title(RomContextMenuServices(window).build_submenus(ROM), "context.play_from"))
+        window.starting_point_actions = self._Points([])
+        self.assertIsNone(_by_title(RomContextMenuServices(window).build_submenus(ROM), "context.play_from"))
+
+    def test_one_row_per_point_before_load_state(self):
+        window = _Window()
+        window.starting_point_actions = self._Points([("Final level", lambda: None, None)])
+        entries = RomContextMenuServices(window).build_submenus(ROM)
+        submenu = _by_title(entries, "context.play_from")
+        self.assertEqual([row[0] for row in submenu.entries], ["Final level"])
+        self.assertLess(entries.index(submenu), entries.index(_by_title(entries, "context.load_state")))
+
+
 class TheDetailsRowTests(unittest.TestCase):
     """Issue 913: the first row of the menu opens the game details."""
 

@@ -3122,7 +3122,7 @@ class TheGameAndInputHandoffTests(WindowCase):
         rom = self.rom()
         with mock.patch.object(self.win.game, "launch_at_state") as launch:
             self.win.launch_rom_at_state(rom, 3)
-        launch.assert_called_once_with(rom, 3)
+        launch.assert_called_once_with(rom, 3, hardcore_off=None)
 
     def test_applying_a_remap_mid_game_goes_through_the_session(self):
         with mock.patch.object(
