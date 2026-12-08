@@ -131,6 +131,27 @@ class CrossfadeTests(WindowCase):
         with mock.patch.object(theme_crossfade.Gtk.Snapshot, "to_node", return_value=None):
             self.assertNotIsInstance(self.fade._capture(), Gdk.Texture)
 
+    def test_the_still_is_opaque_under_the_built_in_themes(self):
+        # Light and Dark leave the library area and the header bar
+        # see-through; the overlay's background fills them (issue 1234).
+        self.assertTrue(self.overlay.has_css_class("theme-fade-host"))
+        self.addCleanup(theming.apply_theme, theming.applied_theme())
+        self.show()
+        self.pump_until(lambda: self.overlay.get_width() > 0)
+        for theme in ("light", "dark", "system"):
+            with self.subTest(theme=theme):
+                theming.apply_theme(theme)
+                self.pump_until(lambda: False, 0.3)  # drawn in the new theme
+                image = self.fade._capture()
+                downloader = Gdk.TextureDownloader.new(image)
+                downloader.set_format(Gdk.MemoryFormat.R8G8B8A8)
+                data, stride = downloader.download_bytes()
+                data = data.get_data()
+                width = image.get_width()
+                alpha = [data[row * stride + 3:row * stride + width * 4:4]
+                         for row in range(image.get_height())]
+                self.assertEqual(min(min(row) for row in alpha), 255)
+
     def test_animations_off_just_changes(self):
         self.show()
         self.pump_until(lambda: self.overlay.get_width() > 0)
