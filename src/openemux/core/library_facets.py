@@ -14,6 +14,7 @@ states are found with one directory listing per console
 Pure and widget-free: one test file, the repo's core-module convention.
 """
 
+from openemux.core import play_status
 from openemux.core.save_states import rom_state_stem, stems_with_states
 
 FAVORITES = "favorites"
@@ -23,9 +24,11 @@ NEVER_PLAYED = "never_played"
 #: Games RetroAchievements has a set for (issue 1026). Its chip shows only
 #: while the library shows achievements.
 HAS_ACHIEVEMENTS = "has_achievements"
+#: Games whose play status is Playing (issue 1171).
+PLAYING = "playing"
 
 #: The chips, in the order the page shows them (Android's, then ours).
-FACETS = (FAVORITES, HAS_STATE, MISSING_ARTWORK, NEVER_PLAYED, HAS_ACHIEVEMENTS)
+FACETS = (FAVORITES, HAS_STATE, MISSING_ARTWORK, NEVER_PLAYED, PLAYING, HAS_ACHIEVEMENTS)
 
 
 class RomFacts:
@@ -35,13 +38,17 @@ class RomFacts:
     console's states directory. ``has_artwork(rom)``: whether the game has
     the art the page shows. ``last_played(path)``: epoch seconds, 0 when
     never played. ``has_achievements(path)``: whether RetroAchievements has a
-    set for the game (none given: no game has). The states are listed lazily,
-    once per console.
+    set for the game (none given: no game has). ``status(path)``: the game's
+    play status (issue 1171; none given: no game has one). The states are
+    listed lazily, once per console.
     """
 
-    def __init__(self, favorites, states_dir_for, has_artwork, last_played, has_achievements=None):
+    def __init__(
+        self, favorites, states_dir_for, has_artwork, last_played, has_achievements=None, status=None
+    ):
         self.favorites = frozenset(str(path) for path in favorites or ())
         self._has_achievements = has_achievements or (lambda _path: False)
+        self._status = status or (lambda _path: "")
         self._states_dir_for = states_dir_for
         self._has_artwork = has_artwork
         self._last_played = last_played
@@ -66,6 +73,8 @@ class RomFacts:
             return not self._last_played(path)
         if facet == HAS_ACHIEVEMENTS:
             return bool(self._has_achievements(path))
+        if facet == PLAYING:
+            return self._status(path) == play_status.PLAYING
         return False
 
 
@@ -104,6 +113,7 @@ __all__ = [
     "HAS_STATE",
     "MISSING_ARTWORK",
     "NEVER_PLAYED",
+    "PLAYING",
     "RomFacts",
     "facet_counts",
     "matches",

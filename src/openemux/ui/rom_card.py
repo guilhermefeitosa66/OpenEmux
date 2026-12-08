@@ -18,7 +18,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, GObject, Gio, Gtk, Pango
 
-from openemux.core import cartridge_render, cover_cache, rom_patches
+from openemux.core import cartridge_render, cover_cache, play_status, rom_patches
 from openemux.core.library_view import (
     TABLE_ART_NONE,
     TABLE_BADGES_WIDTH,
@@ -587,6 +587,21 @@ class RomItem(Gtk.Box):
             self.resume_badge.set_margin_bottom(6)
             self.resume_badge.set_margin_start(6)
             self._art_host.add_overlay(self.resume_badge)
+
+        # The play status (issue 1171): bottom-left, beside the resume badge
+        # when that one shows. Grid cards only; the Table has a column.
+        self.status_badge = Gtk.Image()
+        self.status_badge.add_css_class("status-badge")
+        self.status_badge.set_accessible_role(Gtk.AccessibleRole.IMG)
+        self.status_badge.set_visible(False)
+        self.status_badge.set_halign(Gtk.Align.START)
+        self.status_badge.set_valign(Gtk.Align.END)
+        self.status_badge.set_can_target(False)
+        self._shown_status = ""
+        if not compact:
+            self.status_badge.set_margin_bottom(6)
+            self.status_badge.set_margin_start(6)
+            self._art_host.add_overlay(self.status_badge)
 
         # RetroAchievements (issue 1026): unlocked/total top-right, where the
         # menu button only shows on hover (style.css hides the pill then),
@@ -1495,6 +1510,8 @@ class RomItem(Gtk.Box):
             parts.append(self.t("rom.artwork.missing"))
         if self.resume_badge.get_visible():
             parts.append(self.t("card.resume.tooltip"))
+        if self._shown_status:
+            parts.append(self.t(play_status.label_key(self._shown_status)))
         caption = self.ctx.play_caption(rom) if self.ctx.play_caption else None
         if caption:
             parts.append(caption)
@@ -1538,13 +1555,20 @@ class RomItem(Gtk.Box):
         self.name_label.set_tooltip_text(full_name)
 
     def sync_columns(self):
-        """Fill the Table cells from the game's metadata (issue 1023)."""
+        """Fill the Table cells from the game's metadata (issue 1023), and
+        the play status badge (issue 1171)."""
         rom = self.rom
-        if rom is None or not self.column_labels:
+        if rom is None:
+            return
+        self.sync_status()
+        if not self.column_labels:
             return
         lookup = self.ctx.metadata_value
         for field, label in self.column_labels:
             value = lookup(str(rom.get("path", "")), field) if lookup else ""
+            if field == "status":
+                # The status's name, not the id the store keeps.
+                value = self.t(play_status.label_key(value)) if value else ""
             if field == "rating":
                 # Stars on screen, words for the screen reader (issue 1082).
                 spoken = self.t("details.rating.value", value=value) if value else ""
@@ -1554,6 +1578,36 @@ class RomItem(Gtk.Box):
                 continue
             label.set_label(value)
             label.set_tooltip_text(value or None)
+
+    def _status_now(self):
+        lookup = self.ctx.metadata_value
+        rom = self.rom
+        if lookup is None or rom is None:
+            return ""
+        return play_status.clean(lookup(str(rom.get("path", "")), "status"))
+
+    def sync_status(self):
+        """The play status badge (issue 1171): only for the statuses in
+        :data:`play_status.BADGED`, and never on a Table row."""
+        status = self._status_now()
+        self._shown_status = status
+        shown = not self.compact and status in play_status.BADGED
+        self.status_badge.set_visible(shown)
+        for name in play_status.STATUSES:
+            self.status_badge.remove_css_class(f"status-{name}")
+        if shown:
+            name = self.t(play_status.label_key(status))
+            self.status_badge.set_from_icon_name(play_status.ICONS[status])
+            self.status_badge.add_css_class(f"status-{status}")
+            self.status_badge.set_tooltip_text(name)
+            self.status_badge.update_property([Gtk.AccessibleProperty.LABEL], [name])
+        self._place_status_badge()
+
+    def _place_status_badge(self):
+        """Beside the resume badge when it shows, in the corner otherwise."""
+        if self.compact:
+            return
+        self.status_badge.set_margin_start(34 if self.resume_badge.get_visible() else 6)
 
     def _achievements_progress(self):
         rom = self.rom
@@ -1598,6 +1652,7 @@ class RomItem(Gtk.Box):
         self.resume_badge.set_visible(
             bool(self.ctx.has_auto_state and self.ctx.has_auto_state(rom))
         )
+        self._place_status_badge()
 
     def supports_label(self):
         """Whether this ROM's console has a cartridge to put a sticker on.

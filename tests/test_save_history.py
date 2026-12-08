@@ -16,6 +16,7 @@ from unittest import mock
 
 from openemux.core import save_history
 from openemux.core.save_history import (
+    COPY_SUFFIX,
     KIND_GAME,
     KIND_SHARED,
     REASON_AFTER_SESSION,
@@ -478,7 +479,16 @@ class PruneTests(unittest.TestCase):
             fx = _Fixture(tmp)
             fx.srm.write_bytes(b"a")
             fx.history.snapshot(fx.set, REASON_AFTER_SESSION)
-            with mock.patch.object(Path, "stat", side_effect=OSError("gone")):
+            real_stat = Path.stat
+
+            def stat(path, *args, **kwargs):
+                # Only the copies vanish: on Python 3.12 Path.is_dir() goes
+                # through Path.stat() too, and the root must still be there.
+                if path.name.endswith(COPY_SUFFIX):
+                    raise OSError("gone")
+                return real_stat(path, *args, **kwargs)
+
+            with mock.patch.object(Path, "stat", autospec=True, side_effect=stat):
                 self.assertEqual(fx.history._all_copy_files(), [])
 
 

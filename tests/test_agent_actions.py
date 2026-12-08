@@ -307,6 +307,13 @@ class MetadataTests(_AgentCase):
         )
         self.assertIn("not a known argument", self.refused("set_metadata", games=[self.CT], fields={"x": "y"}))
 
+    def test_the_play_status(self):
+        # Issue 1171: set like any field, and the user's from then on.
+        self.ok("set_metadata", games=[self.CT], fields={"status": "playing"})
+        self.assertEqual(self.ok("get_game", game=self.CT)["metadata"], {"status": "playing"})
+        self.assertEqual(self.win.metadata.store.status_record(self.rom(self.CT)["path"])["by"], "user")
+        self.assertIn("must be one of", self.refused("set_metadata", games=[self.CT], fields={"status": "won"}))
+
     def test_a_display_title_and_a_rating(self):
         # Issue 1082: the title is the name shown, apart from the file's.
         self.assertEqual(self.ok("get_game", game=self.CT)["title"], "Chrono Trigger")
