@@ -303,7 +303,7 @@ icons:
 lookbook:
 	$(PYTHON) tools/lookbook_html.py $(OUT)
 
-LOOKBOOK_GALLERY = ./devbox/devbox.sh exec bash -c '. /openemux/devkit/lib.sh && cd "$(CURDIR)" && \
+LOOKBOOK_GALLERY = ./devbox/devbox.sh x start >/dev/null && ./devbox/devbox.sh exec bash -c '. /openemux/devkit/lib.sh && cd "$(CURDIR)" && \
 	dbus-run-session -- /usr/bin/python3 tools/lookbook_gallery.py $(foreach g,$(ONLY),--only "$(g)") $(1)'
 
 lookbook-shots:
@@ -313,7 +313,8 @@ lookbook-check:
 	@$(call LOOKBOOK_GALLERY,--check)
 
 lookbook-android:
-	$(PYTHON) tools/lookbook_android.py $(if $(ANDROID),--repo $(ANDROID),)
+	/usr/bin/python3 tools/lookbook_android.py --build-only $(if $(ANDROID),--repo $(ANDROID),)
+	./devbox/devbox.sh exec /usr/bin/python3 "$(CURDIR)/tools/lookbook_android.py" --no-build $(if $(ANDROID),--repo $(abspath $(ANDROID)),)
 
 # -f rather than -x: the vendored Windows build is a .exe, and MSYS2 does not
 # report the executable bit for it the way Linux does for an ELF.

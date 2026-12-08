@@ -40,6 +40,8 @@ class Context:
         self.actions = AgentActions(win)
         #: The widget to capture instead of the whole window (a scene may set it).
         self.subject = None
+        #: Another top-level window to capture instead (shortcuts, first boot).
+        self.capture_window = None
         #: Extra seconds to wait before the capture (covers drawn on a thread...).
         self.settle = 0.0
         self.cleanups = []
@@ -57,10 +59,39 @@ class Context:
             self.actions.tool_set_layout(dict(layout))
         self.pump(0.3)
 
+    def grid(self, scope):
+        """The scope's grid, once a card is laid out."""
+        grid = self.win.pages.grid_for(scope)
+        for _ in range(100):
+            entries = grid.entries()
+            if entries and grid.card_for(entries[0]) is not None:
+                break
+            self.pump(0.05)
+        return grid
+
+    def card(self, scope, index=0):
+        grid = self.grid(scope)
+        return grid.card_for(grid.entries()[index])
+
+    def dialog_cleanup(self):
+        """Close whatever dialog the scene opened, without its response."""
+        def close():
+            dialog = self.win.get_visible_dialog()
+            while dialog is not None:
+                dialog.force_close()
+                self.pump(0.05)
+                dialog = self.win.get_visible_dialog()
+        self.cleanups.append(close)
+
     def big_picture(self):
         """Big Picture on, with no slide between pages; returns the shell."""
         if not self.win.big_picture:
-            self.win.toggle_big_picture()
+            # The "Big Picture on" toast would sit over every picture.
+            self.win._toast_sink = []
+            try:
+                self.win.toggle_big_picture()
+            finally:
+                self.win._toast_sink = None
         shell = self.win.big_picture_shell
         shell.nav.set_animate_transitions(False)
         self.pump(0.5)
@@ -73,6 +104,30 @@ class Context:
         if widget is not None:
             widget.grab_focus()
         self.pump(0.2)
+
+    def patch(self, *args, **kwargs):
+        """``mock.patch(...)`` for this scene only."""
+        patcher = mock.patch(*args, **kwargs)
+        mocked = patcher.start()
+        self.cleanups.append(patcher.stop)
+        return mocked
+
+    def patch_object(self, target, name, **kwargs):
+        patcher = mock.patch.object(target, name, **kwargs)
+        mocked = patcher.start()
+        self.cleanups.append(patcher.stop)
+        return mocked
+
+    def keyboard_hints(self):
+        """Hint bars back to keyboard glyphs after pad actions."""
+        self.win.navigation._set_source("keyboard")
+        self.win.navigation.refresh_hints(force=True)
+        self.pump(0.2)
+
+    def pad(self, *actions):
+        for action in actions:
+            self.win.navigation.on_gamepad_action(action)
+            self.pump(0.15)
 
     def hover(self, widget):
         from gi.repository import Gtk
@@ -201,7 +256,7 @@ class Stage:
             self.pump(1.0)
             scene.setup(ctx)
             self.pump(0.6 + scene.settle + ctx.settle)
-            self.capture(win, ctx.subject, target, scene.crop)
+            self.capture(ctx.capture_window or win, ctx.subject, target, scene.crop)
         finally:
             for cleanup in reversed(ctx.cleanups):
                 try:

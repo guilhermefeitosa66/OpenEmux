@@ -41,6 +41,7 @@ import fnmatch
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -113,6 +114,8 @@ def parse_args(argv):
     parser.add_argument("--check", action="store_true",
                         help="render to a temporary folder and list the images that differ from the committed ones")
     parser.add_argument("--list", action="store_true", help="list the scenes and exit")
+    parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--job", action="append", default=[], help=argparse.SUPPRESS)
     return parser.parse_args(argv)
 
 
@@ -137,15 +140,15 @@ def main(argv=None):
     sys.path.insert(0, str(REPO / "src"))
     sys.path.insert(0, str(REPO / "tools"))
     sys.path.insert(0, str(REPO))
+    import lookbook_scenes
+
     if args.list:
-        import lookbook_scenes
         for scene in lookbook_scenes.SCENES:
             print(f"{scene.slug:40} {','.join(scene.themes)}  {scene.state}")
         return 0
     require_private_display()
-    import lookbook_scenes
-    from lookbook_stage import Stage
-
+    if args.worker:
+        return work(lookbook_scenes, args)
     scenes = select(lookbook_scenes.SCENES, args.only)
     if not scenes:
         raise SystemExit("lookbook_gallery: no scene matches " + " ".join(args.only))
@@ -153,24 +156,12 @@ def main(argv=None):
     manifest = load_manifest(out / "gallery.json") if not args.check else {"images": {}}
     if not args.check and out != IMG and MANIFEST.exists() and not (out / "gallery.json").exists():
         manifest = load_manifest(MANIFEST)
-    stage = Stage()
-    failures = []
+    jobs = [(scene, theme) for scene in scenes
+            for theme in (args.themes.split(",") if args.themes else scene.themes)]
     started = time.monotonic()
-    try:
-        for scene in scenes:
-            themes = args.themes.split(",") if args.themes else scene.themes
-            for theme in themes:
-                target = out / variant_name(scene.slug, theme)
-                try:
-                    stage.render(scene, theme, target)
-                except Exception as error:  # noqa: BLE001 - report and go on with the rest
-                    failures.append((scene.slug, theme, error))
-                    print(f"FAIL {scene.slug} [{theme}]: {error!r}", flush=True)
-                    continue
-                record(manifest, scene.slug, theme, scene)
-                print(f"ok   {target.relative_to(out)}", flush=True)
-    finally:
-        stage.close()
+    done, failures = run_jobs(jobs, out)
+    for scene, theme in done:
+        record(manifest, scene.slug, theme, scene)
     if args.check:
         changed = compare(out, manifest)
         shutil.rmtree(out, ignore_errors=True)
@@ -181,6 +172,65 @@ def main(argv=None):
     write_manifest(manifest, out / "gallery.json")
     print(f"{len(scenes)} scene(s) in {time.monotonic() - started:.0f} s; {len(failures)} failed")
     return 1 if failures else 0
+
+
+def job_id(scene, theme):
+    return f"{scene.slug}@{theme}"
+
+
+def run_jobs(jobs, out, spawn=subprocess.Popen):
+    """Render ``jobs`` in a worker process; one that dies is restarted after the job it died on.
+
+    GTK can take the whole process down (a segfault in a widget the scene left
+    behind), and nothing in that process can report it. The parent keeps the
+    list: what the worker printed ``ok`` for is done, the job it was on when
+    it died is a failure, and a new worker takes the rest.
+    """
+    by_id = {job_id(scene, theme): (scene, theme) for scene, theme in jobs}
+    pending = [job_id(scene, theme) for scene, theme in jobs]
+    done, failures = [], []
+    while pending:
+        command = [sys.executable, str(Path(__file__).resolve()), "--worker", "--out", str(out)]
+        for ident in pending:
+            command += ["--job", ident]
+        worker = spawn(command, stdout=subprocess.PIPE, text=True)
+        for line in worker.stdout:
+            print(line, end="", flush=True)
+            words = line.split()
+            status, ident = (words + ["", ""])[:2]
+            if ident in by_id and ident in pending:
+                pending.remove(ident)
+                (done if status == "ok" else failures).append(by_id[ident])
+        worker.wait()
+        if pending and worker.returncode != 0:
+            crashed = pending.pop(0)
+            failures.append(by_id[crashed])
+            print(f"FAIL {crashed}: the worker died (exit {worker.returncode})", flush=True)
+        elif pending:
+            break
+    return done, failures
+
+
+def work(lookbook_scenes, args):
+    """The worker: render each ``--job`` and print ``ok <job>`` / ``fail <job>``."""
+    from lookbook_stage import Stage
+
+    scenes = {scene.slug: scene for scene in lookbook_scenes.SCENES}
+    stage = Stage()
+    try:
+        for ident in args.job:
+            slug, _, theme = ident.rpartition("@")
+            scene = scenes[slug]
+            target = args.out / variant_name(slug, theme)
+            try:
+                stage.render(scene, theme, target)
+            except Exception as error:  # noqa: BLE001 - report and go on with the rest
+                print(f"fail {ident} {error!r}", flush=True)
+                continue
+            print(f"ok {ident}", flush=True)
+    finally:
+        stage.close()
+    return 0
 
 
 def compare(rendered, manifest):

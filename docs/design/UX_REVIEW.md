@@ -14,15 +14,28 @@ Run it on any pull request or branch that changes what a user sees: `src/openemu
 
 Never on your own screen and never on a real library.
 
+**Start from the gallery.** The lookbook's images are generated from the real components (`tools/lookbook_gallery.py` for the desktop and Big Picture, the Compose previews for Android), so the first comparison is mechanical:
+
+```bash
+make devbox-up
+make lookbook-check            # renders every scene of the branch; lists the images that differ from docs/design/img
+make lookbook-shots ONLY='desktop/<slug>*'   # rewrite the ones the change is meant to move, then look at the git diff
+make lookbook-android          # Android: the Compose previews of ../openemux-android (or ANDROID=<worktree>)
+make lookbook && xdg-open build/lookbook/index.html   # browse the result, light and dark, with every variant
+make devbox-down               # when done
+```
+
+An image that changed and the change did not mean to touch is a regression finding. An image the change meant to move is compared, old against new, with the checklist in step 3 (GitHub shows both side by side in the pull request once the new images are committed). A new component with no scene or preview is a "new component" finding (step 4): the pull request adds the scene (`tools/lookbook_scenes.py`) or the preview test (`openemux-android`, `src/test/java/com/openemux/mobile/ui/lookbook/`).
+
+**Then what the gallery cannot reach.** States that need a running game, a second device or a flow through several screens are looked at in the running app:
+
 - **Desktop and Big Picture**, in your own devbox, from the checkout under review:
   ```bash
-  make devbox-up
   ./devbox/devbox.sh exec env DEVBOX_REPO="$PWD" sh -c '/usr/bin/python3 tools/demo_library.py "$HOME/games/demo" --configure'   # the box's home, not yours
   make devbox-app
   make devbox-shot OUT=/tmp/review/<name>.png WIN=1     # each state you need
   make devbox-xdo CMD='key 95'                          # Big Picture (F11, by keycode)
   make devbox-res RES=360x800                           # narrow
-  make devbox-down                                      # when done
   ```
   Driving the devbox: send F11 by keycode (`make devbox-xdo CMD='key 95'`), wait 1 to 3 s after a key before capturing (the screen redraws late), and resize the window itself after `devbox-res` (`xdotool windowsize`), since the screen change does not resize an open window. Point the library at a folder outside your home when a capture shows its path, and give the device a name (Settings, Share nearby) so the host's name stays out of the pictures.
 
@@ -49,7 +62,7 @@ Go through the checklist for each captured screen. Every "no" is a finding.
 | Writing | Sentence case, literal names, "…" on items that open a dialog, every new string in all eight locales and translated? |
 | Surfaces | Big Picture (and Android) behavior defined, even if "not shown there"? Something shown in Big Picture can also be changed there, or the entry says why not? |
 | Motion | Animations respect the reduced-motion setting ([patterns.md](patterns.md#reduced-motion))? |
-| Lookbook | New components or patterns added to the lookbook with an entry and a screenshot? Changed ones updated? A gap the change fixes deleted from its page and [gaps.md](gaps.md)? |
+| Lookbook | New components or patterns added to the lookbook with an entry and a gallery scene or Compose preview (not a hand capture)? Changed ones updated, their images regenerated (`make lookbook-shots`, `make lookbook-android`)? A gap the change fixes deleted from its page and [gaps.md](gaps.md)? |
 
 ## 4. Report
 

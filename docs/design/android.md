@@ -189,6 +189,7 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 ### Tablet list | detail
 **Built from:** `ListDetailScaffold` (`ui/ListDetailScaffold.kt:67`): fixed width on one side, the rest on the other, a 1dp `Surface2` divider. Empty detail: `PanePlaceholder` (64dp `Surface` badge, icon 28dp `Muted`, `Small` text). In the library a tap picks (accent ring and tint, `pickedRing`), a second tap opens the game full screen.
 ![Wide tablet: library grid with the picked game's detail pane](img/android/tablet-library-pane.webp)
+![PanePlaceholder, the empty detail pane on a tablet](img/android/pane-placeholder.tablet.webp)
 
 ---
 
@@ -198,31 +199,44 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 **For:** the main action of a page or sheet (Play, Import, Join). **Use when:** one per view. **Not when:** a secondary or destructive action.
 **Built from:** `PrimaryButton` (`ui/Components.kt:399`): 52dp tall (54 in sheets and Import), 16dp radius (themed), `Accent` fill, `Type.Button` label, optional 18dp icon (Play filled) 8dp before it.
 **States:** focus (gamepad): fill goes to `AccentFocus #5B21B6`; disabled: `Surface2` fill, not clickable.
+![PrimaryButton, generated from the Compose component (states and light theme in the HTML lookbook)](img/android/primary-button.webp)
 
 > **Gap A-05.** A disabled `PrimaryButton` swaps its fill to `Surface2` but keeps the `OnAccent` (white) label (`ui/Components.kt:399-415`): white on `#EFEEF4` in the light theme is about 1.1:1 and the label disappears (Join with empty fields, `ui/JoinScreen.kt:240`). `SecondaryButton` instead dims the whole control to `DISABLED_ALPHA` 0.45. **Recommended:** the same disabled treatment for both: keep the accent fill at 0.45 alpha, or switch the label to `Muted`.
 
 ### SecondaryButton
 **For:** the other actions beside a primary (Restart, Cancel, Choose a folder). **Built from:** `SecondaryButton` (`ui/Components.kt:424`): 52dp (compact 40dp, label 14sp, 14dp side padding), 16dp radius (compact 14dp), `Surface2` fill, `Button` style in `Text` at 15sp, icon 18dp (compact 16dp).
 **States:** busy: icon replaced by an 18dp spinner, press ignored but still focusable (issue 668); disabled: 0.45 alpha; focus: `AccentSoft` fill.
+![SecondaryButton (busy, disabled and compact in the HTML lookbook)](img/android/secondary-button.webp)
 
 ### RoundIconButton and BackLink
 **For:** icon-only actions (search, favorite, share, back, selection actions). **Built from:** `RoundIconButton` (`ui/Components.kt:370`): a 48dp circle (`MinTouchTarget`), `Control` fill, 20dp icon. `padFocus = false` makes it touch only (the back arrow, search, favorite and share on details: their pad buttons already do it, issue 701). `BackLink` (`:387`): chevron + parent's name in `BodyMedium Muted`, min 44dp tall, touch only.
+![RoundIconButton](img/android/round-icon-button.webp)
+![BackLink](img/android/back-link.webp)
 
 ### Card, ListRow, SwitchRow, SettingTile
 **For:** grouped settings and option lists. **Built from:** `Card` (`ui/Components.kt:480`): full width, `Surface`, 18dp radius, theme edge. `ListRow` (`:486`): min 50dp (60dp for two-line rows), padding 14 x 6dp, 10dp gaps, `Body` label, `Small` subtitle, trailing value in `Muted` 14sp, a 16dp chevron when clickable, 1dp `Divider` between rows; selected (the item shown in a pane): `AccentTint` fill and SemiBold label. `SwitchRow` (`:527`): min 64dp, the whole row toggles; Material `Switch` with `Accent` track, `OnAccent` thumb, unchecked `Raised` track and `Chevron` thumb. `SettingTile` (`:464`): 58dp min, 14dp radius, `Caption` name over `Section` value (detail settings in tabletop).
 **States:** focus: `AccentSoft` fill, no ring; disabled: 0.45 alpha.
+![Card with rows](img/android/card.webp)
+![ListRow](img/android/list-row.webp)
+![SwitchRow](img/android/switch-row.webp)
+![SettingTile](img/android/setting-tile.webp)
 
 ### RadioCard
 **For:** one choice among few (theme, button labels, controller layout). **Built from:** `RadioCard` (`ui/Components.kt:691`): 16dp radius, 1.5dp `Border` outline, 22dp radio ring (selected: `AccentBright` ring + 10dp dot, `AccentTint` fill and `AccentBright` outline), `Section` title, optional `Tag` badge, `Small` description.
+![RadioCard](img/android/radio-card.webp)
 
 ### OeTextField
 **For:** one-line or multi-line input (addresses, codes, credentials, notes). **Built from:** `OeTextField` / `OeFieldFrame` (`ui/Components.kt:565`): `Caption` label 6dp above, min 52dp, 14dp radius, `Surface` fill, 1.5dp outline `Border`, `AccentBright` when focused, `Danger` on error; cursor `AccentText`; optional clear (X) and reveal (eye) buttons at 48dp. Up/Down on a pad leave the field (`leaveFieldVertically`).
+![OeTextField (focused, error, password and read-only in the HTML lookbook)](img/android/text-field.webp)
 
 ### Chips: console filter and facets
 **For:** choosing the library's scope and narrowing it. **Built from:** `ConsoleChips` and `FlagChips` (`ui/LibraryScreens.kt:1958`, `:2218`) in a sideways `FocusRow`: the drawn pill is 36dp (40dp in the gamepad layout), the hit area 48dp (`ChipHit`), 18dp radius. Console chip: active `Text` fill with `Bg` label, else `Surface` with 1dp `Border`; a console glyph or star before the name. Facet chip: "Name · count", on: `AccentSoft` / `AccentOnSoft`. A "Clear" text link follows when any facet is on. Console chips are touch only; the pad steps them with L1/R1, and in the gamepad layout a `FilterPager` (one console at a time, the shoulder names shown) replaces them.
+![FlagChips](img/android/flag-chips.webp)
 
 ### Tag and ConsoleBadge
 `Tag` (`ui/Components.kt:683`): one line, 7dp radius, padding 7 x 2dp, `Type.Tag`, colors from the caller (the "Default" tag: `Surface2` / `Muted`). `ConsoleBadge` (`ui/AppNav.kt`): 8dp radius outline in `Border`, `Tag` in `Muted`.
+![Tag](img/android/tag.webp)
+![ConsoleBadge](img/android/console-badge.webp)
 
 ---
 
@@ -241,6 +255,8 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 **For:** one console (or All / Favorites). **Built from:** `ShelfCard` / `CompactShelfCard` (`ui/LibraryScreens.kt:490`, `:722`). Height at least 104dp (phone) or 148dp (tablet), radius 22dp (phone) / 24dp (tablet). Background: the console's `shelfColor` under white in dark; in light a pastel of the same hue (lightness 0.84) under ink of that hue (lightness 0.22), `Console.shelf()` (`data/Console.kt:384`). A user theme's `CONSOLE_LIST` color replaces them all. Contents: pixel icon 64dp in a 76dp box (tablet 96 in 112), short code (`Tag` 12sp at 72% alpha), name (`Title` 20sp, tablet 24sp, 2 lines), count (`Small` at 78%). On a one-column phone All and Favorites share a row as `CompactShelfCard`s (22dp radius, 30dp icon, name 18sp).
 **States:** focus: scale 1.02 and a 6dp `AccentSoft` plate behind it (`FocusMat`).
 ![Shelf with the gamepad layout on: focus plate and hint bar](img/android/shelf-pad-focus.webp)
+![ShelfCard](img/android/shelf-card.webp)
+![CompactShelfCard](img/android/compact-shelf-card.webp)
 
 ### Games page
 **For:** the games of one scope (a console, All, Favorites) or a search. **Built from:** `LibraryScreen` (`ui/LibraryScreens.kt:753`), a `LazyVerticalStaggeredGrid`. Header: `BackLink` "Shelf", search and sort buttons (and Fields in list view), eyebrow ("ALL CONSOLES", "FAVORITES" or "CODE · core") over a `Display` title through `FitText`, the count, the artwork sync pill, console chips, facet chips, then the sort's section name with the size button (phone portrait) and the `ViewToggle`. "All" and Favorites group games under console headers in the user's order.
@@ -252,6 +268,7 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 ![Games of one console, cartridge view](img/android/library-carts.webp)
 ![All games, covers view, chips and facet chips](img/android/library-covers.webp)
 ![List view](img/android/library-list.webp)
+![ViewToggle](img/android/view-toggle.webp)
 
 ### Game tile
 **For:** one game in the grid. **Built from:** `GameTile` (`ui/LibraryScreens.kt:1399`). Badges (`TileBadges`): favorite (24dp `Bg` at 85% disc with a 13dp star) top start, play status top end, RetroAchievements pill and bar along the bottom.
@@ -259,14 +276,17 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 
 ### Cartridge and box art
 **For:** a game's look everywhere (tiles, continue cards, launch overlay, details). **Built from:** `Cartridge` (`ui/Components.kt:273`): the label art cropped into the frame's label window on a `#DEDBD4` label, the console's frame on top, in the game's cartridge color (custom colors mixed off the main thread, issue 1146). No label: the title in Space Grotesk Bold 11sp `#28282E` on the label. Consoles without a frame (discs, Atari...) show box art (`CoverArt`, `:874`): its own aspect, or cropped to the console's cover aspect in grids; until loaded, the title on `Surface`.
+![CoverArt with no artwork yet (placeholder)](img/android/cover-art.webp)
 
 ### Selection mode
 **For:** acting on several games (issue 585). **Built from:** long press a tile (or Start on a pad); `SelectionBar` (`ui/LibraryScreens.kt:1530`) over the header: `Surface`, 56dp (52dp short), close X, "N selected" (`Section` 17sp), "Select all" pill (40dp, 20dp radius, `Control`), then Share (`AccentSoft`), Cartridge color, Play status, Remove (`DangerBg` / `Danger`). Under 460dp wide the actions go to a second row. Removal asks through `OeConfirmDialog`.
 ![Selection mode with three games picked](img/android/library-selection.webp)
+![SelectionBar](img/android/selection-bar.webp)
 
 ### Search
 **For:** finding a game across the title and every metadata field (issue 1028). **Built from:** the search button (touch) or Select (pad) toggles `SearchField` (`ui/LibraryScreens.kt:2308`): 44dp, 14dp radius, `Surface`, 1dp `Border`, 18dp search icon, placeholder in `Faint`. The shelf's search opens `library/SEARCH` with the field focused. No results: `EmptyList` ("No results for ..."), with a "Clear" button when facets are on.
 ![Search with no results](img/android/library-search-empty.webp)
+![SearchField](img/android/search-field.webp)
 
 > **Gap A-06.** The library's `SearchField` is a separate field with its own look (44dp, 1dp outline, no label, no clear button, `ui/LibraryScreens.kt:2308`), while every other input is `OeTextField` (52dp, 1.5dp outline that turns `AccentBright` on focus, a clear button). It shows no focus state and is below the 48dp minimum. **Recommended:** build it on `OeFieldFrame` (with `onClear`), or document it as the one search-field variant with a focus outline and 48dp height.
 
@@ -347,6 +367,7 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 
 ### OeSheet
 **For:** every bottom sheet. **Built from:** `OeSheet` (`ui/PadWindows.kt:33`): Material `ModalBottomSheet`, `Sheet` container, always fully expanded (`skipPartiallyExpanded`), content scrolls with focus margins, its own pad scope (focus lands inside on open and returns to the opener on close), `SheetBarIcons()` sets the system bar icons to the app's theme. Content convention: 20dp side padding, 28dp bottom, `Title` 22sp heading, `Small` lead, a `Card` of `ListRow`s or full-width buttons 12dp apart.
+![OeSheet](img/android/sheet.webp)
 
 ### OeConfirmDialog
 **For:** confirming a destructive action. **Built from:** `OeConfirmDialog` (`ui/PadWindows.kt:63`): Material `AlertDialog` on `Sheet`, `Title` 20sp, `Small` body, confirm `TextButton` in `Danger` (`Section`), dismiss in `Text`; the pad lands on dismiss first. Over the library, `ModalPadButtons()` swallows X, Y, L1/R1, Select and Start so they cannot reach the list behind.
@@ -354,6 +375,7 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 
 ### Toasts and pills
 Two kinds coexist: the app's own `toastPill` (`ui/ArtworkSync.kt:240`: 48dp, 14dp radius, `Divider` fill, 24dp black shadow at 45%, 18dp icon, `Body` 14sp) for "Labels ready" (3 s) and the transfer chip, and Android system `Toast.makeText` for everything else (34 calls, e.g. "no Wi-Fi", state deleted, offer expired). No Material `Snackbar` is used.
+![The toast pill](img/android/toast-pill.webp)
 
 > **Gap A-09.** Transient messages use two systems: the themed `toastPill` and 34 plain system `Toast`s, which ignore the app's theme, fonts and the gamepad layout and cannot carry an action. **Recommended:** one in-app message host (the `toastPill` with an optional action) for all transient feedback, or a documented split (system `Toast` only where no app window is in front).
 
@@ -375,6 +397,7 @@ Two kinds coexist: the app's own `toastPill` (`ui/ArtworkSync.kt:240`: 48dp, 14d
 | Launch problem | `LaunchProblemSheet` (`:715`): missing BIOS (Import BIOS / Play anyway), failed (message, "Show details" monospace 11sp on `Surface2`, max 220dp), ended on its own (Try again), patch without base, together ended | Sheet |
 | Uncaught error | `AppErrorSheet` (`:771`): title, body, details, "Back to the library" | Sheet |
 | Inline errors | `OeTextField` `Danger` outline, `ErrorLine` in `Danger` (live region), `DangerBg` cards | Join, accounts |
+![EmptyState](img/android/empty-state.webp)
 
 ![Empty shelf on a fresh install](img/android/shelf-empty.webp)
 ![Missing BIOS sheet at launch](img/android/launch-missing-bios.webp)
@@ -397,6 +420,7 @@ Two kinds coexist: the app's own `toastPill` (`ui/ArtworkSync.kt:240`: 48dp, 14d
 
 ### Hint bar
 **For:** naming what the buttons do. **Built from:** `HintBar` (`ui/Gamepad.kt:687`): 40dp (`HintBarHeight`), `Bg` at 94% (opaque on the tab bar), a 1dp `Surface2` divider, centered, items 14dp apart; each a `PadBadge` (22dp tall, 11dp radius, `Raised`; the confirm position filled `AccentBright` with white) and a `Caption` 12sp label in `Muted`. Faces follow the pad in use (Xbox, PlayStation glyphs drawn on a canvas, Nintendo, or forced by "Button labels"), the confirm position stays in the accent whatever its letter. Too many hints shrink together (`shrinkToFit`). Fades in 120 ms.
+![HintBar](img/android/hint-bar.webp)
 
 ### TV and landscape
 The app is listed on the Android TV launcher (issue 926). A TV-sized window has a non-compact width, so it gets the tablet rail with the logo; there is no TV-specific code path beyond the window rules and the gamepad layout.

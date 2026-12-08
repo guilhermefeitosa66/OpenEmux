@@ -196,6 +196,8 @@ comments stripped):
 | padding | 7 | 4 | 9 | 1 | 9 | 6 | 7 | 4 | 2 |
 | margin | 2 | 1 | 2 | | 1 | | | | |
 
+<!-- lookbook:scale spacing Desktop 2 4 5 6 8 10 12 14 -->
+
 Theme density rescales five of them (`_shape_rules`, `ui/theme_css.py:148`): `.rom-card` 8, `.rom-row`
 6×10, sidebar row 6 top and bottom, boxed-list row min-height 50, header bar min-height 47, each times
 compact 0.85 / default 1 / comfortable 1.15 and `density_fine`.
@@ -206,12 +208,16 @@ whole px (`px()`). Spacing comes from `gap` 16 and its derivations in the styles
 10, `focus_mat` 9, and the TV safe area `safe_x` 96 / `safe_y` 54 (the page pads half of `safe_x` on
 each side).
 
+<!-- lookbook:scale spacing "Big Picture (1080p)" 4 5 9 10 16 20 24 32 -->
+
 **Android**, dp values in `padding(...)`, `Arrangement.spacedBy(...)` and `Spacer(Modifier.height/width(...))`
 across `android:java/com/openemux/mobile`:
 
 | dp | 20 | 10 | 12 | 8 | 6 | 14 | 4 | 16 | 28 | 18 | 2 | 24 | 3 | 5 | 22 | 32 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | uses | 233 | 176 | 175 | 170 | 130 | 121 | 109 | 84 | 61 | 38 | 35 | 28 | 18 | 11 | 9 | 8 |
+
+<!-- lookbook:scale spacing Android 2 4 6 8 10 12 14 16 20 24 28 32 -->
 
 > **Gap F-05.** Desktop padding was documented as "mostly 4, 6, 8 and 12 px", but 10 px is as
 > common as 8 (7 uses: `.rom-row`, `.context-menu-item`, `.log-notice`, `.log-view`, `.agent-setup-text`,
@@ -234,6 +240,10 @@ across `android:java/com/openemux/mobile`:
 Desktop counts: 8 px ×11, 999px ×6, 6 px ×4, 10 px ×3, 12 px ×2, 0 ×2, 5, 9, 13 and 9999 px ×1 each.
 Android `RoundedCornerShape` counts (themed and plain together): 14 dp 44, 16 dp 40, 12 dp 42, 10 dp 30,
 18 dp 21, 8 dp 18, 20 dp 17, 6 dp 14, 24 dp 4.
+
+<!-- lookbook:scale radius Desktop 5 6 8 10 12 -->
+<!-- lookbook:scale radius "Big Picture (1080p)" 8 10 12 18 24 -->
+<!-- lookbook:scale radius Android 6 8 10 12 14 16 18 20 24 -->
 
 > **Gap F-06.** The desktop writes a pill radius two ways (`999px` six times, `9999px` once in
 > `button.controller-target.round`). **Recommended:** one value (`999px`, the common one).
@@ -265,6 +275,8 @@ Android `RoundedCornerShape` counts (themed and plain together): 14 dp 44, 16 dp
 `shelf_count` 19, `row_subtitle` 18, `hint_key` 18, `tile_count` 18, `shelf_eyebrow` 16, `rail_label` 15;
 plus nine inline offsets (`title - 6`, `row_subtitle + 2`, `row_subtitle - 4`...). Weights 500, 600, 700.
 
+<!-- lookbook:scale type "Big Picture (1080p)" 15 16 18 20 22 24 26 28 32 36 40 58 -->
+
 **Android** `object Type` (`Theme.kt:154`):
 
 | Style | Family, weight | Size / line | Uses |
@@ -279,6 +291,8 @@ plus nine inline offsets (`title - 6`, `row_subtitle + 2`, `row_subtitle - 4`...
 | `Caption` | Inter Medium, muted | 12 | 52 |
 | `Button` | Inter SemiBold, on-accent | 16 | 16 |
 | `Tag` | Inter Bold, +0.4 | 11 | 18 |
+
+<!-- lookbook:scale type Android 11 12 13 15 16 24 32 -->
 
 `MaterialTheme.typography` is never read.
 
