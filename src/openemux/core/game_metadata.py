@@ -341,9 +341,16 @@ def _fold_record(entry, record, changed):
     lookups = _clean_lookup(record.get("sources") if "sources" in record else record)
     if lookups:
         entry[LOOKUP_KEY] = {**(entry.get(LOOKUP_KEY) or {}), **lookups}
-    ids = _clean_ids(record.get("ids"))
+    raw_ids = record.get("ids") if isinstance(record.get("ids"), dict) else {}
+    ids = _clean_ids(raw_ids)
     if ids:
         entry[IDS_KEY] = {**(entry.get(IDS_KEY) or {}), **ids}
+    # An empty id is a source saying the one kept is stale: it is dropped.
+    stale = [_clean_key(source) for source, game_id in raw_ids.items() if game_id == ""]
+    kept_ids = dict(entry.get(IDS_KEY) or {})
+    dropped = [source for source in stale if kept_ids.pop(source, None) is not None]
+    if dropped:
+        _set_private(entry, IDS_KEY, kept_ids)
     by_field = record.get("fields") if isinstance(record.get("fields"), dict) else {}
     sources = dict(entry.get(SOURCES_KEY) or {})
     for field in changed:
@@ -351,7 +358,7 @@ def _fold_record(entry, record, changed):
         if source:
             sources[field] = source
     _set_private(entry, SOURCES_KEY, _clean_sources(sources, entry))
-    return bool(lookups or ids)
+    return bool(lookups or ids or dropped)
 
 
 def _clean_status_record(value):

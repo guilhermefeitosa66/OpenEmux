@@ -392,6 +392,16 @@ class SourceRecordTests(unittest.TestCase):
         self.assertEqual(again.ids(ROM), {"screenscraper": "42"})
         self.assertEqual(again.sources(ROM), self.store.sources(ROM))
 
+    def test_an_empty_id_drops_the_kept_one(self):
+        # Review of issue 1217: a source saying its kept id is stale.
+        self.store.merge_lookup(ROM, {"developer": "A"}, lookup=self.RECORD)
+        self.assertEqual(self.store.merge_lookup(ROM, {}, lookup={"sources": {}, "ids": {"screenscraper": ""}}), [])
+        self.assertEqual(self.store.ids(ROM), {})
+        # Nothing kept to drop: nothing written.
+        before = self.store.revision
+        self.store.merge_lookup(ROM, {}, lookup={"sources": {}, "ids": {"screenscraper": ""}})
+        self.assertEqual(self.store.revision, before)
+
     def test_a_later_lookup_merges_per_source(self):
         self.store.merge_lookup(ROM, {"developer": "A"}, lookup=self.RECORD)
         self.store.merge_lookup(ROM, {}, lookup={"sources": {"libretro": {"status": "not_found"}}})

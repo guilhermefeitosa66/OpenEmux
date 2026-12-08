@@ -82,10 +82,10 @@ def lookup_outcome(t, records, settings):
     """What the last lookup of a game found, source by source, in the order
     of Settings (issue 1217): "ScreenScraper: found by checksum. Offline
     database (libretro): not found." "" for a game never looked up."""
-    order = metadata_sources.enabled_ids(settings)
-    order += [source_id for source_id in metadata_sources.SOURCE_IDS if source_id not in order]
+    # Only the sources on now: an old answer from one turned off since would
+    # read as if it had just been asked.
     parts = []
-    for source_id in order:
+    for source_id in metadata_sources.enabled_ids(settings):
         record = (records or {}).get(source_id)
         if not record:
             continue

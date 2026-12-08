@@ -63,9 +63,14 @@ class ScreenScraperSource:
             quota=run,
             game_id=(ids or {}).get(self.id),
         )
+        # A kept id that ScreenScraper no longer knows (the entry was merged
+        # or removed) answered "not found" before the checksum or the name
+        # was tried: it is dropped (an empty id), or every later lookup would
+        # spend a request on it.
+        stale = {self.id: ""} if (ids or {}).get(self.id) and by != "id" else {}
         if by:
-            found_ids = {self.id: game_id} if game_id and by in _SURE else {}
+            found_ids = {self.id: game_id} if game_id and by in _SURE else stale
             return Answer(fields, found_ids, by, LOOKUP_FOUND)
         if status == screenscraper.STATUS_NOT_FOUND:
-            return Answer({}, {}, None, LOOKUP_NOT_FOUND)
+            return Answer({}, stale, None, LOOKUP_NOT_FOUND)
         return Answer({}, {}, None, LOOKUP_ERROR)

@@ -118,6 +118,19 @@ class ScreenScraperSourceTests(unittest.TestCase):
         answer, _call = self.ask(({}, "checksum", "ok", ""))
         self.assertEqual(answer.ids, {})
 
+    def test_a_kept_id_that_did_not_answer_is_stale(self):
+        # Review of issue 1217: an empty id tells the store to drop it.
+        known = {SOURCE_SCREENSCRAPER: "42"}
+        answer, _call = self.ask(({"developer": "Square"}, "name", "ok", "7"), ids=known)
+        self.assertEqual(answer.ids, {SOURCE_SCREENSCRAPER: ""})
+        answer, _call = self.ask(({}, None, screenscraper.STATUS_NOT_FOUND, ""), ids=known)
+        self.assertEqual(answer.ids, {SOURCE_SCREENSCRAPER: ""})
+        answer, _call = self.ask(({"developer": "Square"}, "checksum", "ok", "7"), ids=known)
+        self.assertEqual(answer.ids, {SOURCE_SCREENSCRAPER: "7"})
+        # No answer at all says nothing about the id.
+        answer, _call = self.ask(({}, None, screenscraper.STATUS_QUOTA, ""), ids=known)
+        self.assertEqual(answer.ids, {})
+
     def test_not_found_and_errors(self):
         answer, _call = self.ask(({}, None, screenscraper.STATUS_NOT_FOUND, ""))
         self.assertEqual(answer, ({}, {}, None, "not_found"))
@@ -199,6 +212,16 @@ class LibretroSourceTests(unittest.TestCase):
             GameQuery("GB", "Gone", str(self.dir / "gone.gb")),
         ):
             self.assertEqual(self.source.lookup(game, {}, None).status, "not_found", game)
+
+    def test_a_disc_image_is_never_read(self):
+        # Review of issue 1217: a multi-gigabyte .chd is not hashed for a
+        # CRC the database could never list.
+        disc = self.dir / "Game.CHD"
+        disc.write_bytes(b"a game boy rom")
+        with patch("openemux.core.metadata_sources.libretro.rom_identity") as identity:
+            answer = self.source.lookup(GameQuery("GB", "Game", str(disc)), {}, None)
+        identity.assert_not_called()
+        self.assertEqual(answer.status, "not_found")
 
     def test_a_missing_file(self):
         source = LibretroSource(self.dir / "missing.tsv")

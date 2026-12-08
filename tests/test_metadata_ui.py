@@ -676,6 +676,9 @@ class LookupSentenceTests(unittest.TestCase):
         }
         settings = {"metadata_sources": [{"id": "libretro", "enabled": True},
                                          {"id": "screenscraper", "enabled": False}]}
+        # A source turned off since is not named (review of issue 1217).
+        self.assertNotIn("metadata.lookup.source.by_name", outcome(self.t, records, settings))
+        settings["metadata_sources"][1]["enabled"] = True
         text = outcome(self.t, records, settings)
         self.assertLess(text.index("metadata.lookup.source.found"), text.index("metadata.lookup.source.by_name"))
         self.assertIn("metadata.lookup.source.not_found", outcome(self.t, {"libretro": {"status": "not_found"}}, None))
