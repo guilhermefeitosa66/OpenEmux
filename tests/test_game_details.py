@@ -265,6 +265,48 @@ class TheSummaryTests(_DetailsCase):
         launch.assert_called_once_with(self.rom)
         close.assert_called_once()
 
+    def test_play_together_is_shown_where_the_context_menu_offers_it(self):
+        """Issue 1258: the pill follows the context menu's own rule."""
+        dialog = self.dialog()
+        self.assertTrue(self.win.can_play_together(self.rom))
+        self.assertTrue(dialog.play_together_button.get_visible())
+        content = dialog.play_together_button.get_child()
+        self.assertEqual(content.get_label(), self.said("netplay.menu.play_together"))
+        self.assertEqual(content.get_icon_name(), "system-users-symbolic")
+        with mock.patch.object(self.win, "can_play_together", return_value=False):
+            dialog.refresh_hero()
+        self.assertFalse(dialog.play_together_button.get_visible())
+
+    def test_play_together_opens_host_and_join(self):
+        dialog = self.dialog()
+        with mock.patch.object(game_details_module, "show_menu") as shown:
+            dialog.play_together_button.emit("clicked")
+        button, entries = shown.call_args.args
+        self.assertIs(button, dialog.play_together_button)
+        self.assertEqual(
+            [entry[0] for entry in entries], [self.said("netplay.menu.host"), self.said("netplay.menu.join_game")]
+        )
+        with mock.patch.object(self.win, "play_together") as host, \
+                mock.patch.object(self.win, "join_game") as join, \
+                mock.patch.object(dialog, "force_close") as close:
+            entries[0][1]()
+            host.assert_called_once_with(self.rom)
+            entries[1][1]()
+            join.assert_called_once_with(self.rom)
+        self.assertEqual(close.call_count, 2)
+
+    def test_play_together_asks_first_about_an_unsaved_edit(self):
+        dialog = self.dialog()
+        with mock.patch.object(dialog, "is_dirty", return_value=True), \
+                mock.patch.object(self.win, "play_together") as host, \
+                mock.patch.object(Adw.AlertDialog, "present"):
+            dialog.play_together_entries()[0][1]()
+            host.assert_not_called()
+            self.assertIsNotNone(dialog.leave_question)
+            with mock.patch.object(dialog, "force_close"):
+                dialog.leave_question.emit("response", "discard")
+        host.assert_called_once_with(self.rom)
+
     def test_the_favorite_button_toggles_and_relabels(self):
         dialog = self.dialog()
         content = dialog.favorite_content

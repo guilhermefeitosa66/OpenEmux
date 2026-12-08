@@ -255,6 +255,13 @@ class GameDetail(Gtk.Box):
             kind=ROW_ACTION, on_activate=self._on_start_fresh,
         )
         info.append(self.fresh_row)
+        # Playing together from here as on Android (issue 1258): a chooser
+        # with the context menu's Host and Join, on the games it offers them.
+        self.play_together_row = Row(
+            t("netplay.menu.play_together"), t("netplay.details.subtitle"),
+            kind=ROW_ACTION, on_activate=self._open_play_together, icon_name="system-users-symbolic",
+        )
+        info.append(self.play_together_row)
 
         # The game's starting points (issue 1215), before its states, only
         # when it has some.
@@ -404,6 +411,7 @@ class GameDetail(Gtk.Box):
         resuming = self.win.has_auto_state(self.rom)
         self.play_label.set_label(t("big_picture.details.continue") if resuming else t("details.play"))
         self.fresh_row.set_visible(resuming)
+        self.play_together_row.set_visible(self.win.can_play_together(self.rom))
 
     def _sync_settings(self):
         """The three per-game settings, each saying where its value comes from."""
@@ -648,6 +656,26 @@ class GameDetail(Gtk.Box):
 
     def _on_start_fresh(self):
         self.win.game.launch(self.rom, resume=False)
+
+    def _open_play_together(self):
+        t = self.t
+        options = [
+            {"id": "host", "label": t("netplay.menu.host"), "subtitle": t("netplay.choose.host.subtitle")},
+            {"id": "join", "label": t("netplay.menu.join_game"), "subtitle": t("netplay.choose.join.subtitle")},
+        ]
+        self.shell.open_chooser(
+            t("netplay.menu.play_together"), options, None, self._pick_play_together,
+            crumbs=self._crumbs(t("netplay.menu.play_together")), lead=t("netplay.choose.lead"),
+        )
+
+    def _pick_play_together(self, option):
+        """Host or join through the window, as the context menu does.
+
+        The chooser pops itself first; the host's or the joiner's page opens
+        over the details, not under the closing chooser.
+        """
+        start = self.win.play_together if option == "host" else self.win.join_game
+        GLib.idle_add(once(start, self.rom))
 
     # -- favourite ------------------------------------------------------------------------
     def _toggle_favorite(self):

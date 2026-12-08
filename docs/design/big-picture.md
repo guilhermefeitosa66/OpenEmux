@@ -17,7 +17,7 @@ Gap IDs on this page use the prefix `BP-`.
   - [Shell](#shell) · [Rail](#rail) · [Page frame and breadcrumb](#page-frame-and-breadcrumb) · [Hint bar](#hint-bar)
   - [Row](#row) · [Tile](#tile) · [Chip](#chip) · [Segments (view switch)](#segments-view-switch) · [Buttons](#buttons) · [Task banner](#task-banner) · [Empty state](#empty-state)
   - [Shelf and shelf card](#shelf-and-shelf-card) · [Games page](#games-page) · [Game details](#game-details) · [Recent](#recent)
-  - [Chooser](#chooser) · [Text entry](#text-entry) · [On-screen keyboard](#on-screen-keyboard) · [File browser](#file-browser) · [Import page](#import-page)
+  - [Chooser](#chooser) · [Play together pages](#play-together-pages) · [Text entry](#text-entry) · [On-screen keyboard](#on-screen-keyboard) · [File browser](#file-browser) · [Import page](#import-page)
   - [Settings](#settings) · [Input settings](#input-settings) · [Cover sync page (tasks)](#cover-sync-page-tasks) · [Confirmation dialog](#confirmation-dialog) · [Toast](#toast)
   - [Launch splash](#launch-splash) · [Pause menu](#pause-menu)
 - [Relation to the Android gamepad layout](#relation-to-the-android-gamepad-layout)
@@ -265,7 +265,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 
 ### Game details
 **For:** one game on the whole screen: art, title, Play, starting points, save states, per-game settings. **Use when / not when:** A on a game in the grid or in Recent; LB/RB walk the neighbouring games.
-**Built from:** `GameDetailsPage` / `GameDetail` (`details.py`): crumb "Console › Title"; top bar with "‹ Back to the list", favorite and share icon buttons; two columns 48 apart: `.bp-details-side` (min 520) with `CoverFrame` (`.bp-details-cover` 480 × 600, radius 18, `surface2`) and a `.bp-pill-button` "Search artwork…"; info column with `.bp-pane-title` (two lines) and a rename icon button, `.bp-pane-meta` "Console · Core · played", `.bp-play`, a "Start fresh" row, starting points and save states as horizontal rows of `StateTile` (`.bp-state`), then Rows: Status, Core, Shader, Cartridge color, Playlists, Save history, Steam rows, and the file path as a `.bp-note`.
+**Built from:** `GameDetailsPage` / `GameDetail` (`details.py`): crumb "Console › Title"; top bar with "‹ Back to the list", favorite and share icon buttons; two columns 48 apart: `.bp-details-side` (min 520) with `CoverFrame` (`.bp-details-cover` 480 × 600, radius 18, `surface2`) and a `.bp-pill-button` "Search artwork…"; info column with `.bp-pane-title` (two lines) and a rename icon button, `.bp-pane-meta` "Console · Core · played", `.bp-play`, a "Start fresh" row, a "Play together" row (issue 1258: two-people icon, only where the context menu offers it; A opens a [Chooser](#chooser) with Host and Join, then the [Play together pages](#play-together-pages)), starting points and save states as horizontal rows of `StateTile` (`.bp-state`), then Rows: Status, Core, Shader, Cartridge color, Playlists, Save history, Steam rows, and the file path as a `.bp-note`.
 **States:** Play or Continue (when an automatic state exists); favorite on (`.bp-on`, star color); no states (`.bp-pane-meta` empty line); no cover (placeholder icon `.bp-cover-placeholder`, 96 px at 1080p, `dim-label`). Hints: Play/Continue, Favorite, Share, Back, "Previous / next game".
 ![Details page, Play focused](img/big-picture/details.webp)
 > **Gap BP-03.** Two sources for one size: the state tile's picture is sized from `STATE_THUMBNAIL` = 72 × scale in Python (`details.py`) while the stylesheet asks `.bp-state picture` for 120 px min height and `.bp-state` for 160 wide (`state_thumb`); `SIZES["state_tile"]` = 150 is defined and never used; `COVER_SIZE` repeats `cover_w`/`cover_h`; the splash's `ART_SIZE` (420 × 420) sits next to `splash_art_h` = 400. **Recommended:** read every size from `theme.SIZES` through `theme.px()` and delete the unused key.
@@ -279,6 +279,13 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 **Built from:** `ChooserPage` / `OptionRow` (`chooser.py`): optional lead `body()`, then rows `.bp-row` with a radio mark (`●` current, `○` other) as `.bp-row-title`; spacing 12.
 **States:** current option `.bp-current` (`accent_soft`) and focused on open; focus `focus_fill` / `focus_selected`. Hints: Pick, Keep current.
 ![Core chooser](img/big-picture/chooser.webp)
+
+### Play together pages
+**For:** hosting and joining a game on the same network with the pad (issue 1258): the desktop's Host and Join dialogs ask for text a pad cannot type. **Use when / not when:** whenever the coordinator (`netplay_coordinator.py`) starts a session in Big Picture; the alerts (errors, the other player left) stay `Adw.AlertDialog`s, drawn big like the [Confirmation dialog](#confirmation-dialog).
+**Built from:** `NetplayHostPage` / `NetplayJoinPage` (`netplay_pages.py`), `BigPage`s with the dialogs' interface (`present`, `close`, `finish`, `show_*`). Host: crumb "Game › Play together", `.bp-note` "Game · Console", centred `body()` instruction, the address(es) and the code in `.bp-panel .bp-netplay-field` boxes with `.bp-pane-title` values (code `monospace`, `K7P-4QX`), a spinner with its status, the ports `.bp-note`, and a "Cancel" `Row`. Join: crumb "Game › Join someone's game", Address and Code as `ROW_TEXT` rows that open the [Text entry](#text-entry) (the code masked to its alphabet and dash), a primary "Join" `Row`, sensitive only with both values whole.
+**States:** waiting, joiner failed (`.bp-netplay-notice`, `danger`), starting (host); filled, checking (rows insensitive, Join hidden, spinner, a "Cancel" row with the focus), error (notice, focus back on Join) (join). B, Cancel, or the mode ending all cancel once; `finish()` leaves without a cancel. Hints: A and B Cancel (host, the pad rests on "Cancel"); Change (Join on the Join row), Cancel (join), A and B Cancel while checking.
+![The host's page: address, code and the wait](img/big-picture/netplay-host.webp)
+![The joiner's page after a wrong code](img/big-picture/netplay-join.webp)
 
 ### Text entry
 **For:** editing one text value (device name, a login) with the pad. **Built from:** `TextEntryPage` (`chooser.py`) with an `OnScreenKeyboard` in `MODE_TEXT`, max length 64 (`MAX_TEXT_LENGTH`), optional password mask. Hints: Type, Backspace (X), Space (Y), Done (Menu), Back.

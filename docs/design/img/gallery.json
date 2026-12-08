@@ -1409,6 +1409,20 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/netplay-host.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/netplay-host",
+   "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/netplay-join.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/netplay-join",
+   "state": "error",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/osk-search.webp": {
    "generator": "gallery",
    "scene": "big-picture/osk-search",
@@ -1616,6 +1630,20 @@
    "generator": "gallery",
    "scene": "desktop/details-artwork",
    "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/details-play-together.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-play-together",
+   "state": "menu open",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/details-play-together.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-play-together",
+   "state": "menu open",
    "surface": "desktop",
    "theme": "dark"
   },

@@ -172,6 +172,36 @@ class ThePage(_DetailsCase):
             page.fresh_row.emit("clicked")
         launch.assert_called_once_with(self.game, resume=False)
 
+    def test_play_together_follows_the_context_menus_rule(self):
+        """Issue 1258: the row where the context menu offers it, hidden elsewhere."""
+        page = self.open()
+        self.assertTrue(page.play_together_row.get_visible())
+        self.assertEqual(page.play_together_row.title_label.get_label(), self.said("netplay.menu.play_together"))
+        with mock.patch.object(self.win, "can_play_together", return_value=False):
+            page.load(self.game)
+        self.assertFalse(page.play_together_row.get_visible())
+
+    def test_play_together_chooses_host_or_join(self):
+        page = self.open()
+        page.play_together_row.emit("clicked")
+        chooser = self.choosers[-1]
+        self.assertEqual(chooser["title"], self.said("netplay.menu.play_together"))
+        self.assertEqual(chooser["lead"], self.said("netplay.choose.lead"))
+        self.assertEqual(chooser["crumbs"][-1], self.said("netplay.menu.play_together"))
+        self.assertIsNone(chooser["current"])
+        self.assertEqual(self.ids(), ["host", "join"])
+        self.assertEqual(
+            [option["subtitle"] for option in chooser["options"]],
+            [self.said("netplay.choose.host.subtitle"), self.said("netplay.choose.join.subtitle")],
+        )
+        with mock.patch.object(self.win, "play_together") as host, \
+                mock.patch.object(self.win, "join_game") as join:
+            self.pick("host")
+            host.assert_called_once_with(self.game)
+            join.assert_not_called()
+            self.pick("join")
+            join.assert_called_once_with(self.game)
+
     def test_the_cover_loads_in_the_background_or_a_placeholder_stands_in(self):
         page = self.open(self.rom("FC"))
         self.assertTrue(page.cover.placeholder.get_visible())
