@@ -25259,10 +25259,15 @@ in "Settings" › "Cores".
 ### RT-1617 — A zip holding one console ROM still goes to that console
 - **Area:** Arcade
 - **Mode:** AUTO-SUITE
-- **Preconditions:** `tetris.zip` holding only `Tetris.gb` (`tetris` is also an arcade set name).
+- **Preconditions:** `tetris.zip` holding only `Tetris.gb` (`tetris` is also an arcade set name);
+  `contra.zip` holding `Contra (USA).nes`, `Contra (Japan).nes` and a `readme.txt`; a
+  `Super Mario World (USA).7z`.
 - **Steps:**
-  1. Import it.
-- **Expected:** It is handled as a Game Boy game, as before this change, not as an arcade set.
+  1. Import the three.
+- **Expected:** `tetris.zip` is handled as a Game Boy game and `contra.zip` as a NES game, as
+  before this change, not as arcade sets: a readme or a second regional dump beside the ROM does
+  not make a set. The `.7z`, whose name is no arcade set, is not recognised (as before), and does
+  not land in Arcade.
 - **Check:** `tests/test_rom_importer.py` (`ArcadeImportTests`).
 
 ### RT-1618 — An arcade game cannot be renamed

@@ -72,7 +72,13 @@ def detect_console(path):
     if suffix in ARCHIVE_EXTENSIONS:
         return _detect_console_from_archive(path)
 
-    return list(EXTENSION_TO_SYSTEMS.get(suffix, []))
+    candidates = list(EXTENSION_TO_SYSTEMS.get(suffix, []))
+    # Only Arcade takes a .7z, and only as a set it knows: any other 7z (a
+    # console game packed by its owner) stays unknown, as it was before
+    # Arcade existed (issue 1142).
+    if candidates == [ARCADE] and not (is_known_set(path) or is_bios_set(path)):
+        return []
+    return candidates
 
 
 def _detect_console_from_archive(path):
@@ -105,11 +111,24 @@ def _detect_console_from_archive(path):
 
 
 def _one_console_rom(names):
-    """Whether a zip's entries are a single ROM one console claims by extension."""
-    files = [name for name in names if not Path(name).name.startswith((".", "__MACOSX"))]
-    if len(files) != 1:
-        return False
-    owners = [c for c in EXTENSION_TO_SYSTEMS.get(Path(files[0]).suffix.lower(), []) if c != ARCADE]
+    """Whether a zip's ROMs all belong to one console, by their own extension.
+
+    Only the entries some console claims count: a readme or an ``.nfo`` beside
+    the ROM does not make a set, and two regional dumps of one game
+    (``Contra (USA).nes``, ``Contra (Japan).nes``) are still that console's.
+    An arcade set's chips (``.bin``, ``.rom``, ``.11c``) are claimed by many
+    consoles or by none, so a set never passes.
+    """
+    owners = set()
+    for name in names:
+        if Path(name).name.startswith((".", "__MACOSX")):
+            continue
+        claimed = [c for c in EXTENSION_TO_SYSTEMS.get(Path(name).suffix.lower(), []) if c != ARCADE]
+        if not claimed:
+            continue
+        if len(claimed) != 1:
+            return False
+        owners.add(claimed[0])
     return len(owners) == 1
 
 
