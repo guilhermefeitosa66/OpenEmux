@@ -556,7 +556,9 @@ class DreamcastTests(unittest.TestCase):
             card.write_bytes(b"card")
             self.assertTrue(save_backup.is_battery_save(card, "DC"))
             found = save_backup.collect_battery_saves(roms, ["DC"])
-            self.assertIn(card, found["DC"])
+            # By name: on MSYS2 a joined path and a listed one differ in their
+            # separators and do not compare equal.
+            self.assertIn(card.name, [path.name for path in found["DC"]])
 
     def test_a_backup_cannot_write_bios_files_or_other_bios_folders(self):
         with TemporaryDirectory() as tmp_dir:
