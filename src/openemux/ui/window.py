@@ -113,6 +113,7 @@ from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
 from openemux.ui.captures import SUBTITLE_KEYS as CAPTURE_SUBTITLE_KEYS, CaptureActions, CapturesPage
 from openemux.ui.console_sidebar import ConsoleSidebar
 from openemux.core.captures import KIND_SCREENSHOTS, KIND_STATES, any_present as captures_present
+from openemux.core.game_metadata import display_title
 from openemux.ui.file_dialogs import image_filters
 # Re-exported: `from openemux.ui.window import FAVORITES_ID` is what the tests
 # and the test book already say, and the vocabulary is shared, not the
@@ -3960,7 +3961,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             notify(self.t("artwork.toast.save_failed"))
             return False
         updated_key = "toast.label.updated" if kind == LABEL_ART else "toast.cover.updated"
-        notify(self.t(updated_key, name=rom["name"]))
+        notify(self.t(updated_key, name=display_title(rom, self.game_metadata)))
         if callable(on_done):
             on_done()
         return True
@@ -3970,7 +3971,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if removed:
             artwork_sources.forget(Path(self.roms_path), rom["console"], kind, rom["name"])
             removed_key = "toast.label.removed" if kind == LABEL_ART else "toast.cover.removed"
-            toast = Adw.Toast(title=self.t(removed_key, name=rom["name"]))
+            toast = Adw.Toast(title=self.t(removed_key, name=display_title(rom, self.game_metadata)))
             toast.set_timeout(3)
             self.add_toast(toast)
             if callable(on_done):

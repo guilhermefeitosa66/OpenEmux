@@ -35,6 +35,7 @@ from openemux.core.library_view import (
 from openemux.core.paths import display_text
 from openemux.core.play_history import RECENT_LIMIT
 from openemux.core.systems import get_system_display_name
+from openemux.core.game_metadata import display_title
 from openemux.ui.console_icons import console_icon
 from openemux.ui.card_layout import FixedWidthCell
 from openemux.ui.grid import GRID_MARGIN, LIST_MARGIN, RomGrid
@@ -573,7 +574,9 @@ class LibraryPages:
         # The title column is as wide as the page's longest title, bounded
         # (issue 1039), so the columns sit right after the names.
         # Measured on the text the rows show, not the raw names.
-        self._title_chars = table_title_chars(display_text(rom.get("name", "")) for rom in roms)
+        self._title_chars = table_title_chars(
+            display_text(display_title(rom, win.game_metadata)) for rom in roms
+        )
         # Whatever the page showed before is let go of explicitly, textures
         # and entries included, rather than left for the garbage collector
         # to find the cycle (issue 900).

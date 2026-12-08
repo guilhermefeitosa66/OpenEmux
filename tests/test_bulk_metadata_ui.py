@@ -1,6 +1,7 @@
 """The bulk metadata editor in the window (issue 1029)."""
 
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from tests.gtk_display import HAVE_DISPLAY, needs_display
@@ -390,6 +391,15 @@ class GameSettingsTests(_BulkCase):
 
     def subtitle(self, dialog, rom):
         return dialog.game_rows[str(rom["path"])].get_subtitle()
+
+    def test_an_arcade_game_is_listed_under_its_title(self):
+        # Issue 1142: the row reads like the card, never the set name.
+        sf2 = dict(self.a, console="ARCADE", name="sf2", path=str(Path(self.a["path"]).with_name("sf2.zip")))
+        dialog = self.dialog([sf2, self.b])
+        self.assertEqual(
+            dialog.game_rows[str(sf2["path"])].get_title(),
+            "Street Fighter II: The World Warrior (World 910522)",
+        )
 
     def test_the_rows_and_what_they_start_on(self):
         self.config.set_rom_cartridge_color(self.a["path"], "SFC", "black")
