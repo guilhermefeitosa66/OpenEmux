@@ -20,7 +20,8 @@ logger = logging.getLogger(__name__)
 #: by opening the zip), the size and the time the file appeared -- plus the
 #: directory fingerprint the scan saw, so a load is a parse and a start-up
 #: rescan can tell an unchanged console from a changed one without walking it.
-META_VERSION = 1
+#: 2: ROM patches are listed (issue 1169); an older index is rescanned once.
+META_VERSION = 2
 
 #: How long the favorites parse is trusted before the file is stat-ed again
 #: for a change made outside the app. The manager's own writes drop the
@@ -168,6 +169,9 @@ class PlaylistManager:
         """
         meta = self._read_meta(console)
         if not meta or "dirs" not in meta:
+            return False
+        if meta.get("version", 0) != META_VERSION:
+            # Written by an older scan that left out what this one lists.
             return False
         return meta["dirs"] == self.scanner.fingerprint(console)
 

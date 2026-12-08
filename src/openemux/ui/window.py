@@ -4048,6 +4048,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         After a ROM rename, and for each game a console-folder rename or
         merge moved (issue 1147).
         """
+        # The ROM patches paired with this ROM keep it as their base, picked
+        # now, since the name they were matched by is changing (issue 1169).
+        paired = [
+            rom["path"] for rom in self.playlist_manager.load_playlist(console)
+            if (rom.get("patch") or {}).get("base") == str(old_path)
+        ]
+        self.patch_bases.follow_base(old_path, new_path, paired)
         self.playlist_manager.repath_rom(console, old_path, new_path)
         self.play_history.repath(old_path, new_path)
         self.config_manager.repath_rom_shader(old_path, new_path)
