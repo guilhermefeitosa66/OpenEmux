@@ -598,6 +598,26 @@ class StartupFailureTests(unittest.TestCase):
                 result = manager.poll_active()
         self.assertEqual(result["arcade_problem"].kind, "unknown")
 
+    def test_an_arcade_set_that_ended_retroarch_at_once_says_why_not_the_generic_line(self):
+        # A set the core refused can also end RetroArch straight away; what
+        # FinalBurn Neo logged wins over the last error line of the tail.
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text(
+                "[libretro INFO] [FBNeo] Running v1.0.0.03\n"
+                "[ERROR] [Content] Failed to load content.\n",
+                encoding="utf-8",
+            )
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+            manager.active_rom = {"path": "/roms/ARCADE/mygame.zip", "console": "ARCADE"}
+            clock.advance(0.4)
+            proc.exit_code = 1
+            with self.assertLogs("openemux.core.runtime_manager", "WARNING"):
+                result = manager.poll_active()
+        self.assertEqual(result["arcade_problem"].kind, "unknown")
+        self.assertNotIn("failure_reason", result)
+
     def test_an_arcade_game_that_ran_and_a_console_game_carry_no_arcade_problem(self):
         with TemporaryDirectory() as tmp_dir:
             log_path = Path(tmp_dir) / "launch.log"

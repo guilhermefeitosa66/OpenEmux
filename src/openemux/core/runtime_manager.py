@@ -501,8 +501,10 @@ class RuntimeManager:
                 reason,
                 log_path,
             )
-        if not result.get("failure_reason"):
-            self._read_arcade_problem(result)
+        # Read even for a launch that died at once: a set the core refused
+        # can end RetroArch straight away too, and FinalBurn Neo's own account
+        # says more than the last generic error line does.
+        self._read_arcade_problem(result)
         return result
 
     @staticmethod
@@ -526,6 +528,8 @@ class RuntimeManager:
                 rom.get("path"),
             )
             result["arcade_problem"] = problem
+            # The core's reason wins over the generic line read from the tail.
+            result.pop("failure_reason", None)
 
     def _vmu_cards(self):
         """The Dreamcast card store, or ``None`` (a stand-in config in tests)."""
