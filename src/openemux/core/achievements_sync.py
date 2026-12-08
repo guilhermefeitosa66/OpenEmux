@@ -76,12 +76,23 @@ def hash_roms(cache, roms, cancel=None, progress=None):
             continue
         path = str(rom.get("path") or "")
         stamp = _stamp(path)
+        # A ROM patch is hashed as the patched game (issue 1169), so its
+        # stamp is the patch's and its base ROM's together.
+        patch = rom.get("patch") if isinstance(rom.get("patch"), dict) else None
+        base = (patch.get("base") or None) if patch else None
+        if patch and base is None:
+            continue
+        if base is not None:
+            base_stamp = _stamp(base)
+            stamp = None if stamp is None or base_stamp is None else stamp + base_stamp
         if stamp is None:
             continue
         consoles.add(console_id)
         known, _value = cache.hash_for(path, stamp)
         if not known:
-            cache.remember_hash(path, console_id, stamp, cheevos_hash.game_hash(path, system))
+            cache.remember_hash(
+                path, console_id, stamp, cheevos_hash.game_hash(path, system, patch_base=base)
+            )
     return consoles
 
 

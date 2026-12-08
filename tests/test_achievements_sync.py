@@ -267,3 +267,26 @@ class HelperTests(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RomPatchHashingTests(Base):
+    """A ROM patch is hashed with its base, and only with one (issue 1169)."""
+
+    def test_a_patch_is_hashed_as_the_patched_game(self):
+        hack = self.root / "Hack.ips"
+        hack.write_bytes(b"PATCH" + b"\0\0\0\0\1Z" + b"EOF")
+        roms = [
+            {"path": str(hack), "console": "GBA", "patch": {"format": "ips", "base": str(self.rom)}},
+            {"path": str(hack), "console": "GBA", "patch": {"format": "ips", "base": ""}},
+        ]
+        consoles = sync.hash_roms(self.cache, roms)
+        self.assertEqual(consoles, {5})
+        known, value = self.cache.hash_for(str(hack), sync._stamp(str(hack)) + sync._stamp(str(self.rom)))
+        self.assertTrue(known)
+        self.assertEqual(value, hashlib.md5(b"Zame").hexdigest())
+
+    def test_a_missing_base_skips_the_patch(self):
+        hack = self.root / "Hack.ips"
+        hack.write_bytes(b"PATCHEOF")
+        roms = [{"path": str(hack), "console": "GBA", "patch": {"format": "ips", "base": str(self.root / "gone.gba")}}]
+        self.assertEqual(sync.hash_roms(self.cache, roms), set())

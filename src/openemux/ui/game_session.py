@@ -298,7 +298,9 @@ class GameSession:
                         self.copy_saves(rom, save_history.REASON_BEFORE_LAUNCH)
                     except Exception:
                         logger.exception("save history copy before launch failed")
-                    result = runtime.launch(rom["path"], rom["console"], **kwargs)
+                    # A ROM patch plays its base ROM (issue 1169).
+                    patch = {"patch": rom["patch"]} if rom.get("patch") else {}
+                    result = runtime.launch(rom["path"], rom["console"], **kwargs, **patch)
             except Exception as exc:
                 # The worker is where an exception would go to die quietly;
                 # it comes back as the message the user sees (issue #226).

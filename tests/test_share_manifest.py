@@ -252,6 +252,14 @@ class BuildTests(ManifestTestCase):
             SkipReason.UNSUPPORTED_CONSOLE, SkipReason.UNIT_INCOMPLETE, SkipReason.INVALID_ITEM,
         ])
 
+    def test_a_rom_patch_is_left_out(self):
+        rom = self.lib.rom("SFC", "Game.sfc")
+        patch = self.lib.rom("SFC", "Game (Hack).bps")
+        patch["patch"] = {"format": "bps", "base": rom["path"], "base_name": "Game.sfc"}
+        built = self.build([rom, patch])
+        self.assertEqual(len(built.manifest["games"]), 1)
+        self.assertEqual(built.excluded, [{"rom": patch, "reason": SkipReason.ROM_PATCH}])
+
     def test_a_file_vanishing_while_building(self):
         rom = self.lib.rom("SFC", "Game.sfc")
         with mock.patch.object(manifest_module, "battery_saves", side_effect=OSError("gone")):

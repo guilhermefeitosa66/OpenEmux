@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
+from openemux.core import rom_patches
 from openemux.core.atomic_write import atomic_write_bytes, atomic_write_stream, atomic_write_text
 from openemux.core.save_backup import is_battery_save
 from openemux.core.systems import get_supported_extensions, resolve_system_id
@@ -166,6 +167,9 @@ class SaveSet:
                 continue
             if path.suffix.lower() in (".cue", ".m3u"):
                 continue
+            if rom_patches.names_a_patch_save(path.name[len(self.stem):]):
+                # ``Game.bps.srm``: the patch beside the ROM's (issue 1169).
+                continue
             if is_battery_save(path, self.console):
                 found[path.name[len(self.stem):]] = path
         return found
@@ -200,9 +204,10 @@ class SaveSet:
 
 
 def game_save_set(rom_path, console):
-    """The set of a game's own saves: beside the ROM, under its stem."""
+    """The set of a game's own saves: beside the ROM, under its stem -- a ROM
+    patch's whole file name (issue 1169)."""
     rom_path = Path(rom_path)
-    return SaveSet(resolve_system_id(console), KIND_GAME, rom_path.parent, rom_path.stem)
+    return SaveSet(resolve_system_id(console), KIND_GAME, rom_path.parent, rom_patches.save_stem(rom_path))
 
 
 def shared_save_sets(rom_path, console):
@@ -236,10 +241,13 @@ def save_set_for_file(path, console):
     except OSError:
         return None
     for sibling in siblings:
-        if sibling == path or sibling.suffix.lower() not in roms:
+        is_patch = rom_patches.is_patch(sibling)
+        if sibling == path or not (is_patch or sibling.suffix.lower() in roms):
             continue
-        if path.name.startswith(f"{sibling.stem}.") and (best is None or len(sibling.stem) > len(best)):
-            best = sibling.stem
+        # A ROM patch's saves carry its whole name (issue 1169).
+        stem = sibling.name if is_patch else sibling.stem
+        if path.name.startswith(f"{stem}.") and (best is None or len(stem) > len(best)):
+            best = stem
     if best is None:
         return None
     return SaveSet(console, KIND_GAME, path.parent, best)

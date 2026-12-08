@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import Thread
 
-from openemux.core import library_layout
+from openemux.core import library_layout, rom_patches
 from openemux.core.bios_catalog import bios_system_subdir
 from openemux.core.bios_importer import console_bios_names
 from openemux.core.disc_sheets import folder_listed_files, same_file_key
@@ -81,7 +81,8 @@ def is_battery_save(path, console, listed=None):
     suffix = path.suffix.lower()
     if not suffix:
         return False
-    if suffix in _ART_SUFFIXES:
+    if suffix in _ART_SUFFIXES or suffix in rom_patches.FORMATS:
+        # A ROM patch is a game (issue 1169), not a save.
         return False
     if suffix in set(get_supported_extensions(console)):
         return False
