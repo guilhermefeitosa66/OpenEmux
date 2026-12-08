@@ -344,6 +344,10 @@ def build_manifest(roms, *, roms_dir, states_dir, catalog, resolve_core, config,
         if console not in SYSTEM_IDS:
             built.excluded.append({"rom": rom, "reason": SkipReason.UNSUPPORTED_CONSOLE})
             continue
+        if rom.get("patch"):
+            # Patched games are not shared yet (issue 1169).
+            built.excluded.append({"rom": rom, "reason": SkipReason.ROM_PATCH})
+            continue
         unit = collect_unit(rom)
         if unit is None:
             built.excluded.append({"rom": rom, "reason": SkipReason.UNIT_INCOMPLETE})

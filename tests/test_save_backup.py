@@ -649,3 +649,14 @@ class DreamcastTests(unittest.TestCase):
             save_backup.import_saves(dest, states, roms)
 
             self.assertEqual(card.read_bytes(), b"card")
+
+
+class RomPatchIsNotASaveTests(unittest.TestCase):
+    def test_a_patch_beside_the_roms_is_a_game(self):
+        # Issue 1169: a .bps is content; its own save is a save.
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            (folder / "Hack.bps").write_bytes(b"p")
+            (folder / "Hack.bps.srm").write_bytes(b"s")
+            self.assertFalse(save_backup.is_battery_save(folder / "Hack.bps", "SFC"))
+            self.assertTrue(save_backup.is_battery_save(folder / "Hack.bps.srm", "SFC"))

@@ -16,6 +16,8 @@ import logging
 import re
 from pathlib import Path
 
+from openemux.core.rom_patches import save_stem
+
 logger = logging.getLogger(__name__)
 
 _STATE_SUFFIX_RE = re.compile(r"^\.state(\d*)$")
@@ -36,8 +38,13 @@ class SaveState:
 
 
 def rom_state_stem(rom_path):
-    """The basename RetroArch keys a ROM's states on: the content file stem."""
-    return Path(rom_path).stem
+    """The basename RetroArch keys a ROM's states on: the content file stem.
+
+    A ROM patch's is its whole file name (issue 1169): it is launched
+    through a file named that way, so its states never mix with its base
+    ROM's (see :func:`openemux.core.rom_patches.save_stem`).
+    """
+    return save_stem(rom_path)
 
 
 def _slot_for(path):

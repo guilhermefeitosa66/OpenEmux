@@ -21,7 +21,7 @@ import zipfile
 from functools import lru_cache
 from pathlib import Path
 
-from openemux.core import archives
+from openemux.core import archives, rom_patches
 
 logger = logging.getLogger(__name__)
 
@@ -148,19 +148,45 @@ def is_supported(system_id):
     return system_id in PLAIN_SYSTEMS or system_id in _CARTRIDGE_RULES or system_id in DISC_SYSTEMS
 
 
-def game_hash(path, system_id):
+def game_hash(path, system_id, patch_base=None):
     """The RetroAchievements hash of a ROM, lowercase hex, or ``None``.
 
     Never raises. Memoized on the file's ``(mtime, size)``, so a library is
     read once and a ROM that changed on disk is read again.
+
+    ``patch_base`` makes ``path`` a ROM patch (issue 1169): the hash is the
+    patched game's, the bytes RetroArch hashes after patching in memory.
+    RetroAchievements lists many hacks under their own hash. ``None`` for a
+    disc and for a patch OpenEmux cannot apply itself (``.xdelta``).
     """
     if not is_supported(system_id):
         return None
     try:
         stat = Path(path).stat()
+        if patch_base is not None:
+            if system_id in DISC_SYSTEMS:
+                return None
+            base = Path(patch_base).stat()
+            return _cached_patch_hash(
+                str(path), str(patch_base), system_id,
+                (stat.st_mtime_ns, stat.st_size, base.st_mtime_ns, base.st_size),
+            )
     except OSError:
         return None
     return _cached_hash(str(path), system_id, stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=1024)
+def _cached_patch_hash(path, base, system_id, _stamps):
+    try:
+        # Capped like a plain cartridge, before the base ROM is read.
+        data = rom_patches.patched_bytes(
+            path, base, _system_extensions(system_id), max_bytes=CARTRIDGE_CAP_BYTES
+        )
+    except rom_patches.PatchError as exc:
+        logger.debug("cheevos hash of patch unavailable: path=%s error=%s", path, exc.key)
+        return None
+    return _hash_cartridge(data, system_id)
 
 
 @lru_cache(maxsize=4096)
@@ -174,6 +200,12 @@ def _cached_hash(path, system_id, _mtime, _size):
         return None
     if data is None:
         return None
+    return _hash_cartridge(data, system_id)
+
+
+def _hash_cartridge(data, system_id):
+    if len(data) > CARTRIDGE_CAP_BYTES:
+        return None
     rule = _CARTRIDGE_RULES.get(system_id)
     if rule is not None:
         data = rule(data)
@@ -185,6 +217,7 @@ def _cached_hash(path, system_id, _mtime, _size):
 def forget():
     """Drop the memo. For tests."""
     _cached_hash.cache_clear()
+    _cached_patch_hash.cache_clear()
 
 
 def _system_extensions(system_id):

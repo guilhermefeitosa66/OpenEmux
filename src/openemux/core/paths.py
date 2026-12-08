@@ -74,6 +74,11 @@ STORE_FILENAMES = {
     "cheats": "cheats.json",
     # Which memory card in its folder is each Dreamcast game's (issue 1213).
     "vmu_cards": "vmu_cards.json",
+    # The game in libretro's cheat database the user picked by hand for a
+    # ROM the automatic match got wrong (issue 1214).
+    "cheat_picks": "cheat_picks.json",
+    # The base ROM the user picked for each ROM patch (issue 1169).
+    "rom_patch_bases": "rom_patch_bases.json",
     # Where the library was left (issue #383). Its own file because it is
     # written on every view change; config.yaml is not.
     "session": "session.json",

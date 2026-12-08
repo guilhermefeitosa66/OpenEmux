@@ -64,7 +64,7 @@ SPACE_MARGIN = 64 * 1024 * 1024
 ROM_KEYED_YAML = ("cores", "shaders", "cartridge_colors")
 
 #: The JSON stores keyed by ROM path at the top level.
-ROM_KEYED_JSON = ("game_metadata", "cheats")
+ROM_KEYED_JSON = ("game_metadata", "cheats", "cheat_picks")
 
 #: First-boot steps an import owes again: they set up the profile's RetroArch.
 REOPENED_BOOTSTRAP_STEPS = ("retroarch_environment", "retroarch_download_all_cores")

@@ -414,3 +414,41 @@ class WhatTheWalkSkipsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RomPatchEntriesTests(unittest.TestCase):
+    """A patch file is a game of its own, paired with its base ROM (issue 1169)."""
+
+    def test_a_patch_is_an_entry_with_its_base(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            folder = base / "SFC"
+            folder.mkdir()
+            (folder / "Chrono Trigger (USA).sfc").write_bytes(b"rom")
+            (folder / "Chrono Trigger (Retranslation).bps").write_bytes(b"not read")
+            (folder / "Lonely Hack.ips").write_bytes(b"PATCHEOF")
+            roms = RomScanner(base).scan_console("SFC")
+        by_name = {rom["name"]: rom for rom in roms}
+        self.assertEqual(sorted(by_name), ["Chrono Trigger (Retranslation)", "Chrono Trigger (USA)", "Lonely Hack"])
+        self.assertNotIn("patch", by_name["Chrono Trigger (USA)"])
+        self.assertEqual(
+            by_name["Chrono Trigger (Retranslation)"]["patch"],
+            {"format": "bps", "base": str(folder / "Chrono Trigger (USA).sfc"), "base_name": "Chrono Trigger (USA)"},
+        )
+        self.assertEqual(by_name["Lonely Hack"]["patch"]["base"], "")
+
+    def test_the_users_pick_wins(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            folder = base / "SFC"
+            folder.mkdir()
+            (folder / "Game.sfc").write_bytes(b"rom")
+            (folder / "Other.sfc").write_bytes(b"rom2")
+            (folder / "Game.ips").write_bytes(b"PATCHEOF")
+            picks = mock.Mock()
+            picks.get.return_value = {"base": str(folder / "Other.sfc")}
+            roms = RomScanner(base, patch_bases=picks).scan_console("SFC")
+        hack = next(rom for rom in roms if rom.get("patch"))
+        self.assertEqual(hack["name"], "Game (IPS)")
+        self.assertEqual(hack["patch"]["base"], str(folder / "Other.sfc"))
+        picks.get.assert_called_once_with(str(folder / "Game.ips"))

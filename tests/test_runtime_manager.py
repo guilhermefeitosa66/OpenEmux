@@ -1145,3 +1145,58 @@ class ASharedCoreCatalogTests(unittest.TestCase):
         with TemporaryDirectory() as tmp_dir:
             manager, _config = _manager(tmp_dir)
         self.assertIsNotNone(manager.retroarch_launcher.core_catalog)
+
+
+class RomPatchSessionTests(unittest.TestCase):
+    """A ROM patch's base travels with every launch of it (issue 1169)."""
+
+    PATCH = {"format": "bps", "base": "/roms/SFC/Game.sfc", "base_name": "Game"}
+
+    def _manager(self, tmp_dir, clock):
+        manager = RuntimeManager(tmp_dir, _DummyConfig(tmp_dir), sleep=_RecordingSleep(), clock=clock)
+        manager.retroarch_launcher.launches_an_appimage = lambda: True
+        calls = []
+
+        def _launch(rom_path, console, **kwargs):
+            calls.append((rom_path, kwargs.get("patch"), kwargs.get("force_extract")))
+            proc = _FakeProcess()
+            proc._openemux_log_path = str(Path(tmp_dir) / "launch.log")
+            return proc, None
+
+        manager.retroarch_launcher.launch_process = _launch
+        return manager, calls
+
+    def test_the_patch_reaches_the_launcher_the_retry_and_a_relaunch(self):
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager, calls = self._manager(tmp_dir, clock)
+            (Path(tmp_dir) / "launch.log").write_text("dlopen(): error loading libfuse.so.2\n", encoding="utf-8")
+            manager.launch("/roms/SFC/Hack.bps", "SFC", patch=self.PATCH)
+            self.assertEqual(manager.active_rom["patch"], self.PATCH)
+            clock.advance(0.4)
+            manager.active_process.exit_code = 1
+            manager.poll_active()
+            manager.relaunch_rom(dict(manager.active_rom))
+        self.assertEqual(calls[0], ("/roms/SFC/Hack.bps", self.PATCH, False))
+        self.assertEqual(calls[1], ("/roms/SFC/Hack.bps", self.PATCH, True))
+
+    def test_a_rom_launches_without_one(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager, calls = self._manager(tmp_dir, _Clock())
+            manager.launch("/roms/SFC/Game.sfc", "SFC")
+            self.assertNotIn("patch", manager.active_rom)
+        self.assertEqual(calls, [("/roms/SFC/Game.sfc", None, False)])
+
+    def test_the_end_of_a_patched_game_clears_its_launch_files(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager, _calls = self._manager(tmp_dir, _Clock())
+            folder = Path(tmp_dir) / "runtime" / "patched"
+            folder.mkdir(parents=True)
+            (folder / "Hack.bps.sfc").write_bytes(b"x")
+            manager.launch("/roms/SFC/Hack.bps", "SFC", patch=self.PATCH)
+            manager._clear_active()
+            self.assertEqual(list(folder.iterdir()), [])
+            (folder / "Other.bps.sfc").write_bytes(b"x")
+            manager.launch("/roms/SFC/Game.sfc", "SFC")
+            manager._clear_active()
+            self.assertEqual([path.name for path in folder.iterdir()], ["Other.bps.sfc"])

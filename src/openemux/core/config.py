@@ -209,6 +209,9 @@ UPDATER_DEFAULTS = {
     # RetroArch's fonts and icons; only the subset the notifications and the
     # menus read is kept (issue 1108).
     "assets_url": "https://buildbot.libretro.com/assets/frontend/assets.zip",
+    # libretro's cheat database, fetched only when the Cheats dialog's "Find
+    # codes" page is asked to (issue 1214).
+    "cheats_url": "https://buildbot.libretro.com/assets/frontend/cheats.zip",
     "request_timeout_sec": 30,
     "retries": 3,
     "parallel_downloads": 8,
@@ -642,7 +645,7 @@ class ConfigManager:
         # it holds a token, and config.yaml is not a credential store.
         self.achievements = AchievementsStore(self.store_path("achievements"))
         # Each game's cheats (issue 1042), applied by the launcher.
-        self.cheats = CheatStore(self.store_path("cheats"))
+        self.cheats = CheatStore(self.store_path("cheats"), self.store_path("cheat_picks"))
         # Which memory card is each Dreamcast game's (issue 1213), learned
         # by the runtime around each session.
         self.vmu_cards = VmuCardStore(self.store_path("vmu_cards"))

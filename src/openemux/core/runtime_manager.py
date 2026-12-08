@@ -2,7 +2,7 @@ import logging
 import threading
 import time
 
-from openemux.core import dreamcast_vmu, hw_driver, netplay, retroarch_log, save_states, window_title
+from openemux.core import dreamcast_vmu, hw_driver, netplay, retroarch_log, rom_patches, save_states, window_title
 from openemux.core.retroarch_command import (
     RetroArchCommandClient,
     StdinCommandClient,
@@ -80,9 +80,11 @@ class RuntimeManager:
 
     def launch(
         self, rom_path, console, state_slot=None, force_extract=False, resume=True,
-        check_bios=True, netplay_launch=None,
+        check_bios=True, netplay_launch=None, patch=None,
     ):
         """Start a game. ``force_extract`` is the FUSE retry, not a user option.
+
+        ``patch`` is a ROM patch's ``rom["patch"]`` (issue 1169).
 
         Runs on whatever thread calls it and touches no GTK: the window's
         session calls it from a worker, so the click handler returns at once
@@ -114,6 +116,8 @@ class RuntimeManager:
             # the launcher exactly as before (issue 1075).
             session = {"netplay": netplay_launch} if netplay_launch is not None else {}
             vmu_session = self._prepare_vmu(rom_path, system_id)
+            if patch is not None:
+                session["patch"] = patch
             proc, error_msg = self.retroarch_launcher.launch_process(
                 rom_path, system_id, state_slot=state_slot, network_cmd_port=port,
                 force_extract=force_extract, resume=resume,
@@ -132,6 +136,8 @@ class RuntimeManager:
             )
             self.active_process = proc
             self.active_rom = {"path": rom_path, "console": system_id}
+            if patch is not None:
+                self.active_rom["patch"] = patch
             # RetroArch's own window is what the user sees: name the game in
             # its title instead of the core's version hash (issue #469).
             window_title.start(
@@ -146,6 +152,7 @@ class RuntimeManager:
                 "state_slot": state_slot,
                 "check_bios": check_bios,
                 "netplay_launch": netplay_launch,
+                "patch": patch,
             }
             self._fuse_retry_done = force_extract
             self._launched_at = self._clock()
@@ -381,6 +388,8 @@ class RuntimeManager:
         """
         if not rom:
             return False, "No game to relaunch."
+        if rom.get("patch"):
+            return self.launch(rom.get("path"), rom.get("console"), patch=rom["patch"])
         return self.launch(rom.get("path"), rom.get("console"))
 
     def relaunch_active(self):
@@ -550,6 +559,7 @@ class RuntimeManager:
             force_extract=True,
             check_bios=request.get("check_bios", True),
             **({"netplay_launch": request["netplay_launch"]} if request.get("netplay_launch") else {}),
+            **({"patch": request["patch"]} if request.get("patch") else {}),
         )
         if not started:
             logger.warning("unpacked retry did not start: %s", error)
@@ -581,6 +591,9 @@ class RuntimeManager:
             except Exception:
                 pass
             self._command_client_cache = None
+        if (self.active_rom or {}).get("patch"):
+            # The patched copy or link of the game that ended (issue 1169).
+            rom_patches.clear_launch_dir(self.config_manager.get_runtime_dir())
         self.active_process = None
         self.active_rom = None
         self.active_netplay = None

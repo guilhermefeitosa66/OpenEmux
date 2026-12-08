@@ -468,3 +468,38 @@ class TheSaveFilesThatTravelWithARenameTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RomPatchRenameTests(unittest.TestCase):
+    """Saves follow the game they belong to (issue 1169)."""
+
+    def _folder(self, tmp):
+        roms_dir = Path(tmp) / "roms"
+        folder = roms_dir / "SFC"
+        folder.mkdir(parents=True)
+        for name in ("Game.sfc", "Game.srm", "Game.ips", "Game.ips.srm", "Game.bps.srm"):
+            (folder / name).write_bytes(b"x")
+        return roms_dir, folder
+
+    def test_renaming_a_rom_leaves_a_patch_and_the_patch_s_saves(self):
+        with TemporaryDirectory() as tmp:
+            roms_dir, folder = self._folder(tmp)
+            rom = {"name": "Game", "path": str(folder / "Game.sfc"), "console": "SFC"}
+            rename_rom(roms_dir, rom, "New")
+            names = sorted(path.name for path in folder.iterdir())
+        self.assertEqual(names, ["Game.bps.srm", "Game.ips", "Game.ips.srm", "New.sfc", "New.srm"])
+
+    def test_renaming_a_patch_takes_its_saves_and_states(self):
+        with TemporaryDirectory() as tmp:
+            roms_dir, folder = self._folder(tmp)
+            states = Path(tmp) / "states"
+            states.mkdir()
+            (states / "Game.ips.state1").write_bytes(b"s")
+            (states / "Game.state1").write_bytes(b"s")
+            rom = {"name": "Game (IPS)", "path": str(folder / "Game.ips"), "console": "SFC"}
+            renamed = rename_rom(roms_dir, rom, "Hack", states_dir=states)
+            names = sorted(path.name for path in folder.iterdir())
+            state_names = sorted(path.name for path in states.iterdir())
+        self.assertEqual(renamed["path"], str(folder / "Hack.ips"))
+        self.assertEqual(names, ["Game.bps.srm", "Game.sfc", "Game.srm", "Hack.ips", "Hack.ips.srm"])
+        self.assertEqual(state_names, ["Game.state1", "Hack.ips.state1"])

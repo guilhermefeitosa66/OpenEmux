@@ -74,6 +74,7 @@ from openemux.core.scraper import (
     remove_local_art,
     save_local_art,
 )
+from openemux.core.rom_patches import PatchBaseStore
 from openemux.core.scanner import RomScanner
 from openemux.core.shaders import ShaderCatalog
 from openemux.core.state_recovery import quarantined_files, reset_quarantine_log
@@ -206,7 +207,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.load_css()
 
         self.roms_path = self.config_manager.get_roms_path()
-        self.scanner = RomScanner(self.roms_path)
+        #: The base ROMs picked by hand for ROM patches (issue 1169).
+        self.patch_bases = PatchBaseStore(self.config_manager.store_path("rom_patch_bases"))
+        self.scanner = RomScanner(self.roms_path, patch_bases=self.patch_bases)
         self.playlist_manager = PlaylistManager(self.config_manager, self.scanner)
         # Smart playlists (issue 1170): their games come from the library, so
         # the window resolves them for the manager.
@@ -3325,7 +3328,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # handler down mid-way (issue #234).
         unwritable = self.config_manager.ensure_rom_directories()
         self.roms_path = self.config_manager.get_roms_path()
-        self.scanner = RomScanner(self.roms_path)
+        self.scanner = RomScanner(self.roms_path, patch_bases=self.patch_bases)
         self.playlist_manager = PlaylistManager(self.config_manager, self.scanner)
         # Rebind the collection loader to the fresh playlist manager.
         self.collection_manager = CollectionManager(
@@ -4049,6 +4052,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         After a ROM rename, and for each game a console-folder rename or
         merge moved (issue 1147).
         """
+        # The ROM patches paired with this ROM keep it as their base, picked
+        # now, since the name they were matched by is changing (issue 1169).
+        paired = [
+            rom["path"] for rom in self.playlist_manager.load_playlist(console)
+            if (rom.get("patch") or {}).get("base") == str(old_path)
+        ]
+        self.patch_bases.follow_base(old_path, new_path, paired)
         self.playlist_manager.repath_rom(console, old_path, new_path)
         self.play_history.repath(old_path, new_path)
         self.config_manager.repath_rom_shader(old_path, new_path)
@@ -4059,6 +4069,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.config_manager.cheats.repath(old_path, new_path)
         self.achievements.repath(old_path, new_path)
         self.config_manager.vmu_cards.repath(old_path, new_path)
+        self.patch_bases.rename(old_path, new_path)
         try:
             # The save history follows the game's saves (issue 1168).
             self.save_history.move_rom(old_path, new_path, console)

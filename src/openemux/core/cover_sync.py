@@ -929,10 +929,12 @@ def _process_rom(console, rom, roms_dir_path, art_dir, art_kind, sync_settings,
     # The console's primary folder (issue 1147); written into, it is made.
     target = scraper_art_dir(roms_dir_path, console, art_dir) / f"{name}.png"
     # An arcade game is looked up by its set's title, saved under its set
-    # name (issue 1142).
+    # name (issue 1142). A ROM patch's own file identifies nothing: its name
+    # is looked up, and then its base game's cover is the fallback (issue 1169).
     lookup_name = set_title(rom) or name
+    patch = rom.get("patch") if isinstance(rom.get("patch"), dict) else {}
     candidates = _staged_cover_candidates(
-        console, lookup_name, sync_settings, rom_path=rom.get("path"),
+        console, lookup_name, sync_settings, rom_path=None if patch else rom.get("path"),
         provider_rotation=rotation, gates=gates, quota=quota,
     )
     # Recorded as they are consumed rather than counted up front: the ladder
@@ -988,6 +990,14 @@ def _process_rom(console, rom, roms_dir_path, art_dir, art_kind, sync_settings,
         )
         if extra:
             stage, cancelled = _try_candidates(extra)
+
+    if stage is None and not cancelled and patch.get("base_name"):
+        stage, cancelled = _try_candidates(
+            _staged_cover_candidates(
+                console, patch["base_name"], sync_settings, rom_path=patch.get("base") or None,
+                provider_rotation=rotation, gates=gates, quota=quota,
+            )
+        )
 
     if stage is not None:
         return {"status": "downloaded", "console": console, "rom_name": name,
