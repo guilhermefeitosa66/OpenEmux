@@ -217,7 +217,17 @@ Then asked for RetroAchievements in the library itself, the way Steam shows achi
 unlocked count and a progress bar on every game that has achievements, lists them in the game's
 details, and adds a filter, a sort and a Table column for them. The Android app followed:
 [#1041](https://github.com/guilhermefeitosa66/OpenEmux/issues/1041) brings the same progress to
-its library tiles, the game page and the Table view, read with the user's Web API key.
+its library tiles, the game page and the Table view, read with the user's Web API key. Then
+proposed telling the user why a game has no achievements, and how long it takes to beat
+([#1172](https://github.com/guilhermefeitosa66/OpenEmux/issues/1172)); on Android
+([#1178](https://github.com/guilhermefeitosa66/OpenEmux/issues/1178)) the game page now says when a
+dump is not a version RetroAchievements supports, lists the supported ones with their patch links,
+and shows RetroAchievements' median time to beat, complete and master.
+Then proposed a play status per game (Playing, Beaten, Completed, Dropped...)
+([#1171](https://github.com/guilhermefeitosa66/OpenEmux/issues/1171)); the Android app has it too
+([#1177](https://github.com/guilhermefeitosa66/OpenEmux/issues/1177)): set from the game's Personal
+tab or the library, shown on the tiles, sorted and filtered by, and filled in by RetroAchievements
+awards without ever replacing the player's own choice.
 
 Reported, with a screen recording, that the submenus of a game's right-click menu ("Load state",
 "Core") flickered open and closed on a KDE Plasma Wayland session
@@ -295,6 +305,11 @@ Asked for "System" to follow the desktop with themes of their choosing rather th
 and Dark ([#1117](https://github.com/guilhermefeitosa66/OpenEmux/issues/1117)): under "System",
 a "Light theme" and a "Dark theme" pick which theme the desktop's light and dark styles show, and
 the app switches between them live.
+
+Found that an imported GameCube `IPL.bin` never reached Dolphin, which looks for it in a folder
+per region, and traced where with strace (issue 1163). The Android app had the same gap (issue
+1174): it now copies the dump into the folder of its own region, told from its checksum, and turns
+off Dolphin's "Skip GameCube BIOS", so a game of that region plays the GameCube boot animation.
 
 Researched and proposed arcade games with FinalBurn Neo
 ([#1142](https://github.com/guilhermefeitosa66/OpenEmux/issues/1142)): an "Arcade" system whose ROM

@@ -17,13 +17,14 @@ from openemux.core.custom_themes import THEME_KEYS
 from openemux.ui.bigpicture import theme
 
 #: ``stylesheet(scale)`` before issue 1012, frozen: a sheet with no theme
-#: must stay byte for byte what it was.
-# Updated for issue 1142: the Arcade shelf color is the one added rule.
+#: must stay byte for byte what it was. Re-frozen since only for the rules
+#: issues 1141 and 1142 added (the Dreamcast's and the Arcade's shelf card
+#: colours) and nothing else.
 FROZEN = {
-    0.6: "58d7585ae4242e0d00492b927fe633bbd4f85a80180af935286175627204baa4",
-    1.0: "36899c618d9126474c66aed189b6923d426e69a9aa98aa2958b1c266ecf1b749",
-    1.333: "f048bca2452f54dbd8ab12aefc1f68c2771ee77af8380a210cca31062711dcf6",
-    2.2: "1c5490c2631b993556dfd35a7114fa214f2419099c5dc88e667b52d242def66c",
+    0.6: "7da7aa6c0683dcf9c6508cb029799a1b82ca1a59bef22702a4675cac266f0e06",
+    1.0: "f89a2d7db7c83615e755e65e65bb82dd73e75246a93741d03605868e644dfe92",
+    1.333: "f2361e493126c42314717ac0274558a2c9fa8db79ebc51817b24a5034bef7d20",
+    2.2: "f62b65d35b865e70ce9c4c219134e818b5fce6cf9bab7cb044ce02699a47f0a6",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST

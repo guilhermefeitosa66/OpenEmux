@@ -123,7 +123,7 @@ ANALOG_STICK_DIRECTION_ACTIONS = ["l_up", "l_down", "l_left", "l_right"]
 
 #: Consoles whose core actually reads an analog stick. Elsewhere the rows
 #: would be a dead end: the core has no analog input for them to reach.
-ANALOG_STICK_CONSOLES = {"N64", "PS", "PSP", "GC", "SATURN"}
+ANALOG_STICK_CONSOLES = {"N64", "PS", "PSP", "GC", "SATURN", "DC"}
 
 #: The right stick, the same way (issue 816). Never auto-filled: see
 #: OPTIONAL_ACTIONS.
@@ -208,6 +208,9 @@ CONSOLE_GAMEPLAY_ACTIONS = {
     "SFC": GAMEPLAY_ACTIONS_4BTN_SHOULDER,
     # Beetle Saturn has the pad's L and R on L2 and R2 (C and Z take R and L).
     "SATURN": GAMEPLAY_ACTIONS_4BTN_TRIGGERS,
+    # Flycast: the Dreamcast pad has no shoulder buttons; its two analog
+    # triggers are on L2 and R2.
+    "DC": _gameplay("a", "b", "x", "y", "l2", "r2"),
     "PS": GAMEPLAY_ACTIONS_4BTN_TRIGGERS,
     # Dolphin: Z on R, the analog L and R on L2 and R2.
     "GC": GAMEPLAY_ACTIONS_4BTN_TRIGGERS,

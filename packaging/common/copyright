@@ -20,6 +20,15 @@ Comment: Console icons imported from https://github.com/OpenEmu/OpenEmu at
  terms. Provenance, the naming convention and the full notice are recorded in
  src/openemux/ui/assets/icons/ATTRIBUTION.md, which ships with them.
 
+Files: src/openemux/ui/assets/icons/systems/dreamcast__dreamcast_library.png
+ src/openemux/ui/assets/icons/systems/dreamcast__dreamcast_library@2x.png
+Copyright: 2024-2026 Guilherme Feitoza de Sousa Lima
+License: MIT
+Comment: The Dreamcast icon (issues 1141 and 1194), OpenEmux's own drawing in
+ the style of OpenEmu's: OpenEmu has none (its dc_library.png is its arcade
+ placeholder). Drawn by tools/draw_console_icons.py, the same art as the
+ Android app's console_dc.png.
+
 Files: src/openemux/ui/assets/icons/symbolic/*
 Copyright: GNOME adwaita-icon-theme contributors
 License: LGPL-3 or CC-BY-SA-3.0

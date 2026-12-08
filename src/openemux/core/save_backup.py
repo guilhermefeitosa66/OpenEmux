@@ -25,8 +25,15 @@ from pathlib import Path
 from threading import Thread
 
 from openemux.core import library_layout
+from openemux.core.bios_catalog import bios_system_subdir
+from openemux.core.bios_importer import console_bios_names
 from openemux.core.scraper import SUPPORTED_COVER_EXTS
-from openemux.core.systems import SYSTEM_IDS, get_supported_extensions, resolve_system_id
+from openemux.core.systems import (
+    SYSTEM_IDS,
+    get_supported_extensions,
+    get_track_extensions,
+    resolve_system_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,9 +59,10 @@ _ART_SUFFIXES = {f".{ext.lower().lstrip('.')}" for ext in SUPPORTED_COVER_EXTS}
 def is_battery_save(path, console):
     """Is this file in a console's ROM folder a core's save rather than content?
 
-    Neither a ROM (any extension the console's cores load) nor artwork. A
-    directory is never one; neither is a dotfile, which is somebody else's
-    bookkeeping.
+    Neither a ROM (any extension the console's cores load), nor a disc track
+    a ROM's sheet names (a Dreamcast ``.gdi``'s ``.bin`` and ``.raw``), nor
+    artwork. A directory is never one; neither is a dotfile, which is
+    somebody else's bookkeeping.
     """
     path = Path(path)
     if not path.is_file() or path.name.startswith("."):
@@ -64,12 +72,17 @@ def is_battery_save(path, console):
         return False
     if suffix in _ART_SUFFIXES:
         return False
-    rom_suffixes = {ext.lower() for ext in get_supported_extensions(console)}
-    return suffix not in rom_suffixes
+    content_suffixes = set(get_supported_extensions(console)) | set(get_track_extensions(console))
+    return suffix not in content_suffixes
 
 
 def collect_battery_saves(roms_dir, consoles=None):
-    """``{console: [paths]}`` for the battery saves sitting beside the ROMs."""
+    """``{console: [paths]}`` for the battery saves sitting beside the ROMs.
+
+    Plus what a core keeps in the subfolder of its BIOS folder it reads
+    (Flycast's ``bios/dc/``: the shared memory cards and the console's clock
+    and settings), the BIOS itself left out.
+    """
     roms_dir = Path(roms_dir)
     found = {}
     for console in _consoles_to_scan(consoles):
@@ -79,10 +92,26 @@ def collect_battery_saves(roms_dir, consoles=None):
             for console_dir in library_layout.console_dirs(roms_dir, console)
             for path in console_dir.iterdir()
             if is_battery_save(path, console)
-        )
+        ) + _core_system_files(roms_dir, console)
         if saves:
             found[console] = saves
     return found
+
+
+def _core_system_files(roms_dir, console):
+    """The files a core keeps beside its BIOS, in ``<console>/bios/<subdir>/``."""
+    subdir = bios_system_subdir(console)
+    if not subdir:
+        return []
+    directory = library_layout.bios_dir(roms_dir, console) / subdir
+    if not directory.is_dir():
+        return []
+    bios_names = {name.lower() for name in console_bios_names(console)}
+    return sorted(
+        path
+        for path in directory.iterdir()
+        if path.is_file() and not path.name.startswith(".") and path.name.lower() not in bios_names
+    )
 
 
 def collect_save_states(states_dir, consoles=None):
@@ -143,11 +172,19 @@ def export_saves(dest_zip, states_dir, roms_dir, consoles=None, on_progress=None
                     _emit(on_progress, written, total, path)
             for console, paths in sorted(saves.items()):
                 primary = library_layout.console_dir(roms_dir, console)
+                bios = library_layout.bios_dir(roms_dir, console)
                 for path in paths:
-                    # A save from another folder of the console keeps that
-                    # folder's name, so two folders' "Mario.srm" never
-                    # collide and each goes back beside its game.
-                    name = path.name if path.parent == primary else f"{path.parent.name}/{path.name}"
+                    if path.is_relative_to(bios):
+                        # A core's file beside its BIOS (Flycast's memory
+                        # cards in bios/dc/) goes back beside the BIOS.
+                        name = f"bios/{path.relative_to(bios).as_posix()}"
+                    elif path.parent == primary:
+                        name = path.name
+                    else:
+                        # A save from another folder of the console keeps that
+                        # folder's name, so two folders' "Mario.srm" never
+                        # collide and each goes back beside its game.
+                        name = f"{path.parent.name}/{path.name}"
                     archive.write(path, f"{SAVES_PREFIX}/{console}/{name}")
                     written += 1
                     _emit(on_progress, written, total, path)
@@ -267,7 +304,12 @@ def _target_for(member_name, states_dir, roms_dir):
         # whatever it is called here, unless the save came from another
         # folder of the console that this library has too (issue 1147).
         base = library_layout.console_dir(roms_dir, canonical)
-        if len(rest) == 2:
+        if len(rest) > 2 and rest[0] == "bios":
+            # A core's file kept beside its BIOS (bios/dc/vmu_save_A1.bin):
+            # back to the console's BIOS folder, wherever that is.
+            base = library_layout.bios_dir(roms_dir, canonical)
+            rest = rest[1:]
+        elif len(rest) == 2:
             if library_layout.layout_for(roms_dir).console_of_name(rest[0]) == canonical:
                 base = Path(roms_dir) / rest[0]
             rest = rest[1:]

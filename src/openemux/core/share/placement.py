@@ -30,6 +30,7 @@ from pathlib import Path
 from openemux.core import library_layout
 from openemux.core.arcade import is_arcade
 from openemux.core.archives import ARCHIVE_EXTENSIONS
+from openemux.core.bios_catalog import bios_files_dir
 from openemux.core.bios_importer import canonical_bios_names
 from openemux.core.save_backup import (
     ON_COLLISION_KEEP_BOTH,
@@ -508,7 +509,7 @@ class _Planner:
         canonical = canonical_bios_names(console).get(item["name"].lower())
         if canonical is None:
             return self.skip(plan, item, SkipReason.INVALID_ITEM)
-        base = library_layout.bios_dir(self.roms_dir, console)
+        base = bios_files_dir(library_layout.bios_dir(self.roms_dir, console), console)
         target = base / canonical
         if target in self.taken or ("sha256" in item and _same_content(target, item)):
             # The same BIOS is already there (or already coming): nothing to

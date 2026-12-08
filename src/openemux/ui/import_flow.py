@@ -252,9 +252,10 @@ class ImportFlow:
         errors = len(summary["errors"])
         extracted = len(summary.get("extracted", []))
         kept = len(summary.get("kept", []))
+        missing = len(summary.get("missing_tracks", []))
         logger.info(
-            "rom import done: imported=%d extracted=%d skipped=%d unknown=%d errors=%d kept=%d",
-            imported, extracted, skipped, unknown, errors, kept,
+            "rom import done: imported=%d extracted=%d skipped=%d unknown=%d errors=%d kept=%d missing_tracks=%d",
+            imported, extracted, skipped, unknown, errors, kept, missing,
         )
 
         if imported:
@@ -274,11 +275,21 @@ class ImportFlow:
             if kept:
                 # An arcade set cannot be imported under another name (issue 1142).
                 message = f"{message} — {self.win.t('import.kept', count=kept)}"
-            self.win._toast(message, timeout=6 if extracted or kept else 5)
+            timeout = 6 if extracted or kept else 5
         elif kept:
-            self.win._toast(self.win.t("import.kept", count=kept), timeout=6)
+            message = self.win.t("import.kept", count=kept)
+            timeout = 6
         elif unknown or errors:
-            self.win._toast(self.win.t("import.failed", unknown=unknown + errors), timeout=5)
+            message = self.win.t("import.failed", unknown=unknown + errors)
+            timeout = 5
         else:
-            self.win._toast(self.win.t("import.nothing_new"), timeout=4)
+            message = self.win.t("import.nothing_new")
+            timeout = 4
+        if missing:
+            # A disc sheet came without some of its tracks: the game will not
+            # start until they are there, whatever else the import did
+            # (issue 1155).
+            message = f"{message} — {self.win.t('import.missing_tracks', count=missing)}"
+            timeout = 6
+        self.win._toast(message, timeout=timeout)
         return False

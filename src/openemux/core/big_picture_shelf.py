@@ -40,6 +40,9 @@ SHELF_COLORS = {
     "MD": "#26262E",
     "SMS": "#2E4A6B",
     "SATURN": "#3A3A4A",
+    # Not in Console.kt: the Android app has no Dreamcast. A dark take on the
+    # orange of its swirl, light enough under white text.
+    "DC": "#8A4A1E",
     "PS": "#4A4A5A",
     "PSP": "#26262E",
     "SFC": "#4A4757",
@@ -82,6 +85,7 @@ SHORT_NAMES = {
     "MD": "MD",
     "SMS": "SMS",
     "SATURN": "SATURN",
+    "DC": "DC",
     "PS": "PS1",
     "PSP": "PSP",
     "SFC": "SNES",

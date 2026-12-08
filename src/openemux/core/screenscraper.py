@@ -105,6 +105,7 @@ SYSTEM_ID_MAP = {
     "MCD": 20,
     "GG": 21,
     "SATURN": 22,
+    "DC": 23,
     "NGP": 25,
     "A2600": 26,
     "LYNX": 28,

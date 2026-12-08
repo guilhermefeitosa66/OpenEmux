@@ -66,6 +66,8 @@ CONSOLE_ICON_FILES = {
     "MD": "genesis__megadrive_library@2x.png",
     "SMS": "segamastersystem__sms_library@2x.png",
     "SATURN": "saturn__saturn_library@2x.png",
+    # OpenEmux's own drawing: OpenEmu has no Dreamcast icon (see ATTRIBUTION.md).
+    "DC": "dreamcast__dreamcast_library@2x.png",
     "PS": "playstation__psx_library@2x.png",
     "PSP": "psp__psp_library@2x.png",
     "SFC": "supernes__snes_usa_library@2x.png",

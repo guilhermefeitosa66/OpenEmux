@@ -186,7 +186,7 @@ class WhatTheStoreRefusesToKeepTests(unittest.TestCase):
         return ShaderConfigStore(config_file=Path(tmp_dir) / "shaders.config")
 
     def test_a_console_that_does_not_exist_has_no_shader_of_its_own(self):
-        self.assertEqual(resolve_default_shader_id("DREAMCAST"), DISABLED_SHADER_ID)
+        self.assertEqual(resolve_default_shader_id("JAGUAR"), DISABLED_SHADER_ID)
 
     def test_a_file_that_is_not_a_mapping_is_set_aside(self):
         with TemporaryDirectory() as tmp_dir:
@@ -201,7 +201,7 @@ class WhatTheStoreRefusesToKeepTests(unittest.TestCase):
         with TemporaryDirectory() as tmp_dir:
             store = self._store(tmp_dir)
             store.config_file.write_text(
-                "console_overrides:\n  DREAMCAST: crt\n  FC: crt\n", encoding="utf-8"
+                "console_overrides:\n  JAGUAR: crt\n  FC: crt\n", encoding="utf-8"
             )
             self.assertEqual(store.load()["console_overrides"], {"FC": "crt"})
 
@@ -216,7 +216,7 @@ class WhatTheStoreRefusesToKeepTests(unittest.TestCase):
     def test_setting_a_shader_on_a_console_that_does_not_exist_stores_nothing(self):
         with TemporaryDirectory() as tmp_dir:
             store = self._store(tmp_dir)
-            store.set_console_shader("DREAMCAST", "crt")
+            store.set_console_shader("JAGUAR", "crt")
             self.assertEqual(store.load()["console_overrides"], {})
 
     def test_a_console_set_back_to_its_default_is_not_written_out(self):
