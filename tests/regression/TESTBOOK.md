@@ -2197,8 +2197,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
      times.
   2. Close the app, mount the drive, and start the app again.
 - **Expected:** The favorites on that drive are all back once it is mounted. Visiting the page
-  without the drive never removes them: the page's own cleanup only drops a path whose console
-  folder is present and whose file is not — a deleted ROM, not an unplugged disk (issue #210).
+  without the drive never removes them: visiting it cleans nothing up at all, and the cleanup after
+  each scan only drops a path whose console folder is present and whose file is not — a deleted
+  ROM, not an unplugged disk (issues #210, 1209).
 - **Check:** suite file `tests/test_playlist_manager.py`
   (`UnreachableFavoritesTests`).
 
@@ -2208,11 +2209,14 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Preconditions:** A favorite whose ROM sits in a console folder that is present.
 - **Steps:**
   1. Delete the ROM file from outside the app.
-  2. Open "Favorites".
-- **Expected:** The favorite is dropped from `FAVORITES.list` — the folder proves the storage is
-  mounted, so the file really is gone. The counterpart to RT-044: the cleanup still cleans up.
+  2. Click "Refresh" (or start the app again), then open "Favorites".
+- **Expected:** The favorite is dropped from `FAVORITES.list` once the scan is over — the folder
+  proves the storage is mounted, so the file really is gone. The counterpart to RT-044: the cleanup
+  still cleans up. It runs after the scan, not when "Favorites" opens, so a favorite renamed in the
+  file manager is found again first (RT-2066).
 - **Check:** suite file `tests/test_playlist_manager.py`
-  (`test_a_rom_deleted_from_a_mounted_drive_is_pruned`).
+  (`test_a_rom_deleted_from_a_mounted_drive_is_pruned`) and `tests/test_library_relink.py`
+  (`test_a_deleted_favorite_is_pruned_after_the_scan`).
 
 ### RT-041 — A collection lists its games
 - **Area:** Favorites
@@ -5969,6 +5973,156 @@ up its own setup in a temporary folder; none reads the real home.
 - **Check:** suite file `tests/test_save_backup.py`; the human confirms the game resumes and the
   toast counts match.
 - **Restore:** The throwaway copies taken in Preconditions.
+
+## Moved games
+
+A game renamed or moved in the file manager keeps its play time, favorite, rating, notes,
+collections, cheats and per-game settings: after a scan it is recognized by its contents and
+everything follows it, as after a rename in the app (issue 1209). Only games holding the user's own
+data are fingerprinted, and only a certain match moves anything.
+
+### RT-2060 — A game renamed in the file manager keeps its play time and favorite
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A favorite game with some play time, and one scan since it got them (every
+  start scans).
+- **Steps:**
+  1. Close nothing. In the file manager, rename the game's file (keep the extension).
+  2. Click "Refresh".
+- **Expected:** The game shows under its new name with the same play time, still a favorite, still
+  in its collections, with its rating, notes, cheats, core, shader and cartridge color. The old
+  name is not listed anywhere.
+- **Check:** suite files `tests/test_library_relink.py`
+  (`test_a_renamed_game_keeps_its_play_time_favorite_and_save`), `tests/test_game_data.py`
+  (`test_a_rename_carries_everything`).
+
+### RT-2061 — A game moved into a sub-folder keeps its data
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** As RT-2060.
+- **Steps:**
+  1. In the file manager, make a folder inside the console's folder and move the game into it.
+  2. Click "Refresh".
+- **Expected:** As RT-2060: the game keeps everything at its new place.
+- **Check:** suite file `tests/test_library_relink.py`
+  (`test_a_renamed_game_keeps_its_play_time_favorite_and_save` moves it into `RPG/`).
+
+### RT-2062 — A game copied to another disk and deleted from the first keeps its data
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** As RT-2060, with a second disk inside the ROM folder (or the ROM folder moved
+  to a new disk).
+- **Steps:**
+  1. Copy the game to the other disk, then delete the original.
+  2. Click "Refresh".
+- **Expected:** The copy is recognized by its contents (same size, same first and last 64 KB) and
+  takes the game's data. Holds for a cartridge, a zipped game, a `.chd` and an arcade set alike.
+- **Check:** suite file `tests/test_game_relink.py` (`FindMovesTests`, `TheQuickHashTests`,
+  `PlanRelinkTests`).
+
+### RT-2063 — A game moved into another console's folder appears there with its data
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A Game Boy Color game with play time sitting in the Game Boy folder.
+- **Steps:**
+  1. Move it to the Game Boy Color folder in the file manager.
+  2. Click "Refresh".
+- **Expected:** It shows under Game Boy Color with its play time. Its save states and screenshots,
+  which live in the old console's folders, stay where they are.
+- **Check:** suite files `tests/test_game_relink.py`
+  (`test_a_game_moved_to_another_console_folder_takes_that_console`), `tests/test_rom_actions.py`
+  (`test_a_game_moved_to_another_console_takes_nothing_along`).
+
+### RT-2064 — An unplugged drive loses nothing and moves nothing
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Games with play time on a USB drive, and the same games copied on the
+  internal disk with no data of their own.
+- **Steps:**
+  1. Unplug the drive and start the app.
+  2. Plug it back in and click "Refresh".
+- **Expected:** With the drive out, its games are only unreachable: their data stays on their
+  paths and nothing is moved to the internal copies. Back in, they are as before.
+- **Check:** suite file `tests/test_game_relink.py` (`GoneTests`).
+
+### RT-2065 — A game that now exists twice is left alone
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A favorite game with play time.
+- **Steps:**
+  1. Copy its file to two other folders, then delete the original.
+  2. Click "Refresh".
+- **Expected:** Neither copy takes the data, no toast says a game moved, the log says which paths
+  matched, and the favorite is not pruned. When one of the two is the original file renamed (same
+  disk), that one takes the data.
+- **Check:** suite files `tests/test_game_relink.py` (`test_two_copies_leave_the_game_alone`,
+  `test_of_two_copies_the_one_that_kept_the_inode_is_the_moved_one`),
+  `tests/test_playlist_manager.py` (`test_a_favorite_that_moved_to_two_places_is_not_pruned`).
+
+### RT-2066 — Opening "Favorites" never deletes a favorite renamed outside the app
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A favorite game; the app open.
+- **Steps:**
+  1. Rename the favorite's file in the file manager.
+  2. Open "Favorites" (the game is not listed yet), then click "Refresh".
+- **Expected:** After the refresh the game is listed in "Favorites" under its new name.
+- **Check:** suite files `tests/test_library_pages.py` (`test_opening_favorites_never_prunes_them`),
+  `tests/test_library_relink.py` (`test_a_renamed_game_keeps_its_play_time_favorite_and_save`).
+
+### RT-2067 — After an outside rename the save, states and screenshots take the new name
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a battery save beside it, a save state and a screenshot.
+- **Steps:**
+  1. Rename the game's file (not the save) in the file manager.
+  2. Click "Refresh", then start the game.
+- **Expected:** The game starts with its save. The `.srm` beside it, its states and screenshots now
+  carry the new name. A save already present under the new name is never overwritten, and a save
+  another game in the folder still answers to stays where it is.
+- **Check:** suite file `tests/test_rom_actions.py` (`AGameRenamedInTheFileManagerTests`).
+
+### RT-2068 — A disc game is recognized by its tracks, not its sheet
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A `.cue` + `.bin` game (or an `.m3u` multi-disc game) with play time.
+- **Steps:**
+  1. Rename the sheet and its tracks in the file manager, fixing the names inside the sheet.
+  2. Click "Refresh".
+- **Expected:** The game keeps its play time: the first track's bytes did not change.
+- **Check:** suite file `tests/test_game_relink.py` (`WhatIdentifiesAFileTests`,
+  `test_a_sheet_is_read_whatever_its_size_but_only_when_a_sheet_is_gone`).
+
+### RT-2069 — Only games with the user's data are fingerprinted, and a scan where nothing moved reads nothing
+- **Area:** Moved games
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Start the app on a library where only some games were played, starred, rated or collected.
+  2. Read `~/.openemux/rom_fingerprints.json`.
+- **Expected:** It lists only those games. A game with only looked-up details is not in it. When
+  nothing moved, a scan opens no ROM file and shows no toast.
+- **Check:** suite files `tests/test_game_data.py`
+  (`test_looked_up_fields_alone_do_not_make_a_game_worth_following`), `tests/test_game_relink.py`
+  (`test_known_games_on_disk_are_fingerprinted_and_kept`,
+  `test_nothing_gone_or_nothing_new_reads_nothing`), `tests/test_library_relink.py`
+  (`test_nothing_moved_says_nothing`).
+
+### RT-2070 — A toast says the moved games kept their data
+- **Area:** Moved games
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox created (`make devbox-up`), its synthetic library seeded, the app
+  started once and closed again (`make devbox-app`, then `./devbox/devbox.sh app stop`).
+- **Steps:**
+  1. Star a game: start the app, select the first SNES game, press `Ctrl+D`, close the app.
+  2. Rename that game's file under `$DEVBOX_HOME/games/roms/SFC/` (add " (USA)" before the
+     extension).
+  3. Start the app again and wait for the start-up scan; capture
+     (`make devbox-shot OUT=$SCRATCH/RT-2070.png WIN=1`).
+- **Expected:** A toast reads "A moved game kept its play time and settings", and the game shows
+  under its new name with its star.
+- **Check:** the screenshot shows the toast and the starred game under its new name.
+- **Restore:** rename the file back, start the app again (the same toast appears), unstar the game.
 
 ## Data safety
 
@@ -11511,19 +11665,6 @@ stands in for the other device; multicast may not cross the container.
 - **Check:** `tests/test_share_offer.py` (`NotReceivedTests`); on two real machines the same flow
   is `MANUAL`.
 
-### RT-516 — Conflicts: "Keep Newest" never replaces a newer local save
-- **Area:** Share nearby (desktop)
-- **Mode:** MANUAL
-- **Preconditions:** Machines A and B both have the same game; B's battery save is newer than A's.
-- **Steps:**
-  1. On A, send the game to B.
-  2. On B, press "Review 1 Conflict" in "Incoming Games".
-  3. Leave "Keep Newest" and accept.
-- **Expected:** The "Already in Your Library" page lists the save with both dates ("Yours: … ·
-  Incoming: …"). After the transfer, B's save is unchanged (same date and content).
-- **Check:** human only. The choices and the plan they produce are in `tests/test_share_offer.py`
-  (`ConflictsAndSpaceTests`).
-
 ### RT-517 — Not enough disk space blocks "Accept"
 - **Area:** Share nearby (desktop)
 - **Mode:** AUTO-SUITE
@@ -11673,6 +11814,184 @@ stands in for the other device; multicast may not cross the container.
   validates with nothing rejected.
 - **Check:** `tests/test_share_manifest.py` (`ValidateTests`, `SharedVectorTests`),
   `tests/test_share_placement.py` (`GameLevelTests.test_unsupported_console`).
+
+### RT-2180 — "Send Saves Nearby…" sends a game's battery save alone
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL (pipeline variant by address)
+- **Preconditions:** Two desktop machines (or two instances, RT-2191) with the same SFC game; the
+  game has a battery save on A only.
+- **Steps:**
+  1. On A, right-click the game and choose "Send Saves Nearby…".
+  2. Look at the dialog's title and open "What to Send".
+  3. Choose B and accept on B.
+- **Expected:** 1–2: the dialog is titled "Send Saves Nearby"; "What to Send" lists the game with
+  only "Battery Save" (ticked) and "Save States" (unticked). 3: B's offer shows only the save, and
+  after accepting B has the `.srm` beside its own copy of the ROM, under that copy's file name even
+  when it is named differently. No ROM, cover or label is sent.
+- **Check:** human only; `sha256sum` of B's `.srm` equals A's. The logic is in
+  `tests/test_share_manifest.py` (`SavesOnlyBuildTests`) and `tests/test_share_placement.py`
+  (`SavesOnlyTests`).
+
+### RT-2181 — Every entry point offers the saves alone
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. Right-click a game, then select two games and right-click one of them.
+  2. Right-click a console in the sidebar.
+  3. In Big Picture, open a game's options.
+- **Expected:** 1: "Send Saves Nearby…", then "Send Saves of 2 Games Nearby…". 2: "Send All Saves
+  Nearby…". 3: an option to send the saves. Each opens "Send Saves Nearby" for those games.
+- **Check:** `tests/test_share_entry_points.py`
+  (`test_the_game_menu_sends_the_saves_of_one_game_or_the_selection`,
+  `test_the_console_menu_sends_all_its_saves`), `tests/test_bigpicture_details.py`
+  (`test_options_delete_focus_and_the_hints`).
+
+### RT-2182 — Unticking only "Game" in "What to Send" sends the saves alone
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a battery save.
+- **Steps:**
+  1. "Share Nearby…" on the game, "What to Send", untick "Game" only.
+  2. Untick the game's own check box.
+- **Expected:** 1: the game's row says "… · Saves only" and the save stays ticked. 2: everything of
+  the game is unticked, its save too; ticking the save again sends it alone.
+- **Check:** `tests/test_share_dialog.py` (`SavesOnlyTests`,
+  `WhatToSendTests.test_the_parent_toggles_the_whole_game`).
+
+### RT-2183 — A game with no save, or not on the receiver, is named and skipped
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. "Send Saves Nearby…" on two games, one with a save and one without.
+  2. Send the saves of a game the receiver does not have.
+- **Expected:** 1: "What to Send" lists the game without a save as "No save to send", unticked and
+  greyed out. 2: the receiver skips it as a missing game and the sender's result lists it.
+- **Check:** `tests/test_share_dialog.py` (`SavesOnlyTests`), `tests/test_share_placement.py`
+  (`SavesOnlyTests.test_no_copy_here`), `tests/test_share_report.py` (`SaveOutcomeReportTests`).
+
+### RT-2184 — A received save the receiver has not played since replaces it, into save history
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL (pipeline variant by address)
+- **Preconditions:** A and B have the same game and save after sending it A → B once (RT-2180).
+- **Steps:**
+  1. Play on A and save in the game. Send its saves to B again.
+  2. On B, open the game's details › "Save History".
+- **Expected:** 1: B's offer asks nothing about the save; after accepting, B's save is A's new one
+  and the result says "1 save replaced; the old one is in save history". 2: the newest copy is
+  labelled "Before receiving from <A's name>" and holds B's previous save.
+- **Check:** human only; `sha256sum` of B's `.srm`. The logic is in
+  `tests/test_share_placement.py` (`SaveTests`) and `tests/test_share_receive.py`
+  (`SaveHistoryTests`).
+
+### RT-2185 — A save played on the receiver since is kept, without a question
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A and B agreed on the save (sent once); B played since, A did not.
+- **Steps:**
+  1. Send the game's saves from A to B again.
+- **Expected:** B keeps its save and asks nothing; the save is skipped as newer on B, and both
+  results say B kept its own.
+- **Check:** `tests/test_share_placement.py`
+  (`SaveTests.test_a_save_the_sender_did_not_change_is_skipped`), `tests/test_share_transfer.py`
+  (`LoopbackTransferTests.test_a_multi_file_game_arrives_complete`).
+
+### RT-2186 — A save both computers changed waits for the user: Keep Mine, Take Theirs, Keep Both
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-UI
+- **Preconditions:** Two instances (RT-2191) with the same game and different saves that were never
+  sent between them.
+- **Steps:**
+  1. Send the game's saves from A to B.
+  2. On B, look at "Incoming Games", then open "1 Save Needs Your Decision".
+  3. Choose "Keep Mine" and accept; repeat the send with "Take Theirs", then with "Keep Both".
+- **Expected:** 2: "Accept" is disabled and the note "Choose what to keep for every save before
+  accepting." shows; the "Save Conflicts" page shows "This computer" with B's date, A's name with
+  A's date, and "Keep Mine · Take Theirs · Keep Both" with none chosen. A date alone never decides.
+  3: Keep Mine leaves B's save and puts A's into save history ("Received from A, not used"); Take
+  Theirs puts A's in place and B's into history; Keep Both loads the one saved last and keeps the
+  other in history. Choosing enables "Accept".
+- **Check:** `make devbox-shot` of the "Save Conflicts" page; `sha256sum` of B's `.srm` after each
+  accept. The suite covers it in `tests/test_share_offer.py` (`SaveConflictTests`) and
+  `tests/test_share_receive.py` (`SaveHistoryTests`).
+
+### RT-2187 — "Undo" on the result puts the replaced saves back
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2186, after accepting with "Take Theirs".
+- **Steps:**
+  1. On B's result page, press "Undo".
+- **Expected:** A toast says "The replaced saves are back."; B's `.srm` is its own again and the
+  button is disabled. While a game runs, the undo is refused with the save history's message.
+- **Check:** `sha256sum` of B's `.srm` before the send and after "Undo" are equal. Suite:
+  `tests/test_share_offer.py` (`UndoTests`), `tests/test_share_coordinator.py`
+  (`test_undo_puts_back_every_replaced_save`).
+
+### RT-2188 — A received state never replaces one here
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The receiver has slot 1 of the game; the sender a different slot 1.
+- **Steps:**
+  1. Send the game with its states.
+- **Expected:** The receiver's slot 1 is unchanged; the received state lands in the first free slot.
+  The same state already there, in any slot (sending the same states twice), is skipped as
+  identical, so repeated sends never fill the free slots. With saves alone, when the receiver's
+  copy of the game is another version (matched by name only), its states are skipped as
+  incompatible.
+- **Check:** `tests/test_share_placement.py` (`StateTests`,
+  `SavesOnlyTests.test_the_states_of_another_version_of_the_game_are_not_placed`), `tests/test_share_transfer.py`
+  (`LoopbackTransferTests.test_a_multi_file_game_arrives_complete`).
+
+### RT-2189 — The saves of a running game are left alone on both sides
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game running.
+- **Steps:**
+  1. Send that game's saves while it runs.
+  2. Receive saves for a game that is running here.
+- **Expected:** 1: the game is listed as not sent because it is running. 2: its saves and states
+  are skipped as running; the rest of the offer arrives.
+- **Check:** `tests/test_share_coordinator.py`
+  (`test_the_saves_of_a_game_running_here_are_held_back`,
+  `test_a_running_game_sent_as_its_saves_alone_is_left_out_with_why`),
+  `tests/test_share_placement.py` (`RunningGameTests`).
+
+### RT-2190 — An app that predates save sync is sent no saves
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A receiver whose `/info` has no `save_sync` (the Android app today, or an older
+  desktop build).
+- **Steps:**
+  1. Send it a game with a battery save, and the saves alone of another.
+- **Expected:** The game arrives without its save; the saves-only game is not offered; the result
+  lists both as needing an update on the other device. Nothing else changes for that receiver.
+- **Check:** `tests/test_share_send.py` (`SaveSyncTests`).
+
+### RT-2191 — Two instances on one machine send saves end to end
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL
+- **Preconditions:** Two throwaway homes, each with its own `HOME`, private X display (Xvfb) and
+  session bus (`dbus-run-session`), and the same SFC game in each library.
+- **Steps:**
+  1. Start an instance in each; on A, "Send Saves Nearby…" › "Connect by Address" with B's address
+     and port from B's "Connect by Address" page.
+  2. Go through RT-2186 and RT-2187 between them.
+- **Expected:** As RT-2186 and RT-2187; nothing is written outside the two homes.
+- **Check:** human only (or a script driving both displays); remove both homes afterwards.
+
+### RT-2192 — macOS asks for local network access with a reason, and finds devices
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL
+- **Preconditions:** A Mac with the `.dmg` build, another device with Share Nearby open on the same
+  network.
+- **Steps:**
+  1. Open "Share Nearby…" for the first time.
+  2. Allow the prompt, then wait for the other device.
+- **Expected:** 1: macOS asks for local network access and shows OpenEmux's reason (finding and
+  sending games to devices on this network). 2: the device is listed. The app's `Info.plist` has
+  `NSLocalNetworkUsageDescription` and `NSBonjourServices` with `_openemux._tcp`.
+- **Check:** human only; `plutil -p OpenEmux.app/Contents/Info.plist | grep -A2 -E "NSLocalNetwork|NSBonjour"`.
 
 ## Android — Share nearby
 
@@ -12245,22 +12564,6 @@ NAT, so discovery itself is checked only on hardware.
   states folder and loads into the game; the incompatible one is not there at all.
 - **Check:** human only; list the receiver's `states/GBA/` folder (`adb shell ls …` or
   `ls ~/.openemux/states/GBA/`) and compare with the sender's.
-
-### RT-556 — "Keep Newest" keeps the newer save, whichever device has it
-- **Area:** Share nearby — cross-device
-- **Mode:** MANUAL (pipeline variant by address)
-- **Preconditions:** The SFC game on both devices (after RT-552); play it on the receiver and save
-  in the game, so the receiver's `.srm` is newer than the sender's.
-- **Steps:**
-  1. Note the receiver's save hash. Send the game from the other device.
-  2. On the receiver, open "Review 1 Conflict", leave "Keep Newest" and accept.
-  3. Now save in the game on the sender, so the sender's save is the newer one, and send again with
-     "Keep Newest".
-  4. Do steps 1 to 3 once with the phone receiving and once with the computer receiving.
-- **Expected:** "Already in Your Library" lists the battery save with both dates, the receiver's
-  marked newer in step 2 and the incoming one in step 3, and "Keep Newest" is already chosen. After
-  step 2 the receiver's save is unchanged (same hash). After step 3 it is the sender's.
-- **Check:** human only; `sha256sum` of the receiver's `.srm` before and after each transfer.
 
 ### RT-557 — Cancelling on the sender stops a transfer between a computer and a phone
 - **Area:** Share nearby — cross-device
@@ -17329,6 +17632,39 @@ under `/sdcard/Android/data/$PKG/files/`. The scan rules are unit-tested in `Lib
 
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
 the date.
+
+### RT-516 — Conflicts: "Keep Newest" never replaces a newer local save
+- **Retired:** 2026-12-08 (issue 1222, save sync).
+- **Reason:** A battery save is no longer placed by its date: it is compared by content with the last version both devices agreed on, and a save both changed waits for the user on "Save Conflicts"; see RT-2184 to RT-2186.
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL
+- **Preconditions:** Machines A and B both have the same game; B's battery save is newer than A's.
+- **Steps:**
+  1. On A, send the game to B.
+  2. On B, press "Review 1 Conflict" in "Incoming Games".
+  3. Leave "Keep Newest" and accept.
+- **Expected:** The "Already in Your Library" page lists the save with both dates ("Yours: … ·
+  Incoming: …"). After the transfer, B's save is unchanged (same date and content).
+- **Check:** human only. The choices and the plan they produce are in `tests/test_share_offer.py`
+  (`ConflictsAndSpaceTests`).
+
+### RT-556 — "Keep Newest" keeps the newer save, whichever device has it
+- **Retired:** 2026-12-08 (issue 1222, save sync).
+- **Reason:** On the desktop a battery save is no longer placed by its date (issue 1222): see RT-2184 to RT-2186. The Android app has no save sync yet, so the desktop sends it no saves (RT-2190).
+- **Area:** Share nearby — cross-device
+- **Mode:** MANUAL (pipeline variant by address)
+- **Preconditions:** The SFC game on both devices (after RT-552); play it on the receiver and save
+  in the game, so the receiver's `.srm` is newer than the sender's.
+- **Steps:**
+  1. Note the receiver's save hash. Send the game from the other device.
+  2. On the receiver, open "Review 1 Conflict", leave "Keep Newest" and accept.
+  3. Now save in the game on the sender, so the sender's save is the newer one, and send again with
+     "Keep Newest".
+  4. Do steps 1 to 3 once with the phone receiving and once with the computer receiving.
+- **Expected:** "Already in Your Library" lists the battery save with both dates, the receiver's
+  marked newer in step 2 and the incoming one in step 3, and "Keep Newest" is already chosen. After
+  step 2 the receiver's save is unchanged (same hash). After step 3 it is the sender's.
+- **Check:** human only; `sha256sum` of the receiver's `.srm` before and after each transfer.
 
 ### RT-1291 — The Metadata sheet saves a game's fields
 - **Retired:** 2026-12-07 (issue 1146, Game details in tabs).
@@ -23735,8 +24071,8 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
 - **Steps:**
   1. Browse the library in every view; open the view mode menu and "Sort by"; open a game's details.
 - **Expected:** No trophy on any cover, no "Achievement progress" in "Sort by", no "Only with
-  achievements", no "Achievements" column in "Columns", no "Achievements" section in the details.
-  No request goes to retroachievements.org.
+  achievements", no "Achievements" column in "Columns"; the details' "Achievements" section is only the line asking
+  to sign in (RT-2220). No request goes to retroachievements.org.
 - **Check:** `tests/test_achievements_ui.py` (`test_off_until_signed_in_with_a_key`, `test_signed_out_no_pill`, `test_no_section_while_off`, `test_filter_and_sort_only_while_on`).
 
 ### RT-1314 — The Web API key turns the library's achievements on
@@ -23752,6 +24088,81 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   `unlocked/total` top-right on the cover, and a thin bar at the cover's bottom edge when something is
   unlocked. Clearing the key and pressing Enter says "Web API key removed" and takes it all away.
 - **Check:** human only; `tests/test_achievements_ui.py` (`test_signing_in_refreshes_and_signing_out_forgets`), `tests/test_preferences.py` (`test_the_web_api_key_row`).
+
+### RT-2220 — Signed out, Game details says achievements need an account and a key
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Not signed in to RetroAchievements.
+- **Steps:**
+  1. Open "Game details…" on any game; look at "Summary" under the screenshots.
+  2. Press "Set Up…".
+- **Expected:** 1: an "Achievements" section with one line, "Sign in to RetroAchievements and enter
+  your Web API key to show your achievements here.", and a "Set Up…" button; no progress, no badges,
+  no request to retroachievements.org. 2: Settings opens on "Accounts" with the focus in the
+  RetroAchievements "Username" field.
+- **Check:** suite file `tests/test_achievements_ui.py` (`SetupHintTests`:
+  `test_signed_out_it_asks_for_the_account_and_the_key`, `test_the_button_opens_settings_at_the_key`),
+  `tests/test_game_details.py` (`test_the_save_states_follow_the_hero`).
+
+### RT-2221 — Signed in without a Web API key, Game details asks for the key
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Signed in to RetroAchievements, the "Web API key" field empty.
+- **Steps:**
+  1. Open "Game details…" on any game.
+  2. Press "Set Up…" in the "Achievements" section.
+- **Expected:** 1: the section's line reads "Enter your RetroAchievements Web API key to show your
+  achievements here." 2: Settings opens on "Accounts" with the focus in "Web API key".
+- **Check:** suite file `tests/test_achievements_ui.py` (`SetupHintTests`:
+  `test_signed_in_without_a_key_it_asks_for_the_key`, `test_the_button_opens_settings_at_the_key`),
+  `tests/test_preferences.py`
+  (`test_the_focus_row_is_the_username_signed_out_and_the_key_signed_in`).
+
+### RT-2222 — Back from Settings with a key, the real section replaces the line
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2221, with a valid Web API key at hand.
+- **Steps:**
+  1. Open "Game details…" on a game with achievements; press "Set Up…".
+  2. Paste the key into "Web API key", press Enter, close Settings.
+- **Expected:** Without closing Game details, the line is gone and the "Achievements" section in its
+  place shows the progress and badges, as RT-1316 describes. Closing Settings without a key leaves
+  the line, updated to what is still missing.
+- **Check:** human only; `tests/test_achievements_ui.py` (`SetupHintTests`:
+  `test_back_with_a_key_the_section_takes_its_place`,
+  `test_signed_in_with_a_key_the_section_as_before`).
+
+### RT-2223 — A key typed in Settings is kept when the field loses the focus
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements, the "Web API key" field empty.
+- **Steps:**
+  1. Settings ▸ Accounts: paste a key into "Web API key" without pressing Enter or the check mark.
+  2. Press Tab, or click another row.
+  3. Type a few more characters into the field, then switch to another application (Alt+Tab)
+     and back.
+  4. Click "Sign out".
+- **Expected:** 2: a toast says "Web API key saved" and the library starts checking achievements.
+  Leaving the field again without changing it says nothing more. 3: nothing is saved and no
+  toast appears while the field keeps the focus. 4: only "Signed out" is said; the edited key is
+  not saved on the way out.
+- **Check:** human only; `tests/test_preferences.py`
+  (`test_the_key_is_kept_when_the_field_loses_the_focus`,
+  `test_the_key_waits_while_the_window_is_inactive`,
+  `test_signing_out_does_not_take_the_focus_from_the_key`).
+
+### RT-2224 — A key typed in Settings is kept when Settings closes
+- **Area:** RetroAchievements library
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements, the "Web API key" field empty.
+- **Steps:**
+  1. Settings ▸ Accounts: paste a key into "Web API key"; close Settings with Escape or its close
+     button, without pressing Enter or the check mark.
+  2. Open Settings ▸ Accounts again.
+- **Expected:** 1: the main window shows the toast "Web API key saved". 2: the field holds the key.
+- **Check:** human only; `tests/test_preferences.py` (`test_the_key_is_kept_when_settings_closes`,
+  `test_the_key_toast_follows_where_the_focus_went`,
+  `test_closing_with_no_key_field_saves_nothing`).
 
 ### RT-1315 — Games are identified the way RetroAchievements does
 - **Area:** RetroAchievements library

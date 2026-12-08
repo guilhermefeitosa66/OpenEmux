@@ -616,6 +616,7 @@ class ConsoleSidebar:
         console_roms = roms_for_console(self.win.playlist_manager, console_id)
         if console_roms:
             entries.append((t("share.menu.console"), "sidebar.share", SHARE_ICON))
+            entries.append((t("share.menu.saves_console"), "sidebar.share-saves", SHARE_ICON))
             steam_entry = self._steam_entry(console_roms)
             if steam_entry is not None:
                 entries.append(steam_entry)
@@ -912,6 +913,7 @@ class ConsoleSidebar:
             ("import", self._act_import),
             ("sync-covers", self._act_sync_covers),
             ("share", self._act_share),
+            ("share-saves", self._act_share_saves),
             ("controller", self._act_controller),
             ("open-folder", self._act_open_folder),
             ("move-up", self._act_move_up),
@@ -947,6 +949,11 @@ class ConsoleSidebar:
         console = self._menu_console
         logger.info("sidebar context action: share console=%s", console)
         self.win.share_roms(roms_for_console(self.win.playlist_manager, console))
+
+    def _act_share_saves(self, _action, _param):
+        console = self._menu_console
+        logger.info("sidebar context action: share saves console=%s", console)
+        self.win.share_roms(roms_for_console(self.win.playlist_manager, console), saves_only=True)
 
     def _act_controller(self, _action, _param):
         console = self._menu_console

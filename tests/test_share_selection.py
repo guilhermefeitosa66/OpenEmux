@@ -30,6 +30,21 @@ class SelectionTests(unittest.TestCase):
             playlists=FakePlaylists(favorites),
         )
 
+    def test_a_game_key_without_the_built_keys_is_its_first_source(self):
+        built = self.build([self.full])
+        game = built.manifest["games"][0]
+        built.keys = {}
+        self.assertEqual(selection.game_key(built, game), self.full["path"])
+
+    def test_a_saves_only_game_with_every_save_unticked_is_dropped(self):
+        built = build_manifest(
+            [self.full, self.bare], roms_dir=self.lib.roms, states_dir=self.lib.states, catalog=self.catalog,
+            resolve_core=lambda console, path: None, config=FakeConfig(), saves_only=[self.full["path"]],
+        )
+        unchecked = {(self.full["path"], selection.BATTERY), (self.full["path"], selection.STATES)}
+        kept = selection.apply_selection(built, unchecked)
+        self.assertEqual([g["title"] for g in kept.manifest["games"]], ["Bare"])
+
     def test_roms_for_console_reads_the_playlist(self):
         playlists = mock.Mock()
         playlists.load_playlist.return_value = iter([self.full])
@@ -66,20 +81,54 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual((summary["games"], summary["files"]), (2, 5))
         self.assertEqual(summary["size"], sum(i["size"] for g in picked.manifest["games"] for i in g["items"]))
 
-    def test_unchecking_the_game_leaves_the_whole_game_out(self):
+    def whole(self, rom):
+        return {(rom["path"], category) for category in selection.CATEGORIES}
+
+    def test_unchecking_every_group_leaves_the_whole_game_out(self):
         built = self.build([self.full, self.bare])
-        picked = selection.apply_selection(built, {(self.full["path"], "game")})
+        picked = selection.apply_selection(built, self.whole(self.full))
         self.assertEqual([g["title"] for g in picked.manifest["games"]], ["Bare"])
         self.assertEqual(selection.summarize(selection.apply_selection(built, set()))["games"], 2)
+        # A game with no save goes out whole when its game group is unchecked.
+        picked = selection.apply_selection(built, {(self.bare["path"], "game")})
+        self.assertEqual([g["title"] for g in picked.manifest["games"]], ["Full"])
+
+    def test_unchecking_the_game_alone_sends_its_saves(self):
+        """Issue 1222: the battery save and states go without the ROM, art or details."""
+        built = self.build([self.full, self.bare], favorites=[self.full["path"]])
+        unchecked = {(self.full["path"], "game")}
+        self.assertEqual(selection.saves_only_keys(built, unchecked), {self.full["path"]})
+        picked = selection.apply_selection(built, unchecked)
+        full = picked.manifest["games"][0]
+        self.assertEqual(sorted({i["kind"] for i in full["items"]}), ["battery_save", "state"])
+        self.assertNotIn("metadata", full)
+        self.assertEqual(selection.game_key(picked, full), self.full["path"])
+        self.assertEqual(set(picked.saves), {i["id"] for i in full["items"] if i["kind"] == "battery_save"})
+        # States unchecked too: the battery save alone.
+        unchecked.add((self.full["path"], "states"))
+        full = selection.apply_selection(built, unchecked).manifest["games"][0]
+        self.assertEqual({i["kind"] for i in full["items"]}, {"battery_save"})
+        self.assertEqual(selection.saves_only_keys(built, {(self.bare["path"], "game")}), set())
+
+    def test_a_saves_only_build_keeps_its_match(self):
+        roms = [self.full, self.bare]
+        built = build_manifest(
+            [self.full], roms_dir=self.lib.roms, states_dir=self.lib.states, catalog=self.catalog,
+            resolve_core=lambda console, path: None, config=FakeConfig(), saves_only=[self.full["path"]],
+        )
+        game = built.manifest["games"][0]
+        self.assertIn("match", game)
+        picked = selection.apply_selection(built, {(self.full["path"], "game")})
+        self.assertEqual(picked.manifest["games"][0]["match"], game["match"])
+        self.assertEqual(selection.kept_roms(self.build(roms), roms, {(self.full["path"], "game")}), roms)
 
     def test_kept_roms_drops_the_unchecked_games_and_the_excluded(self):
         roms = [self.odd, self.full, self.bare]
         built = self.build(roms)
         self.assertEqual(selection.kept_roms(built, roms, set()), [self.full, self.bare])
-        self.assertEqual(selection.kept_roms(built, roms, {(self.full["path"], "game")}), [self.bare])
+        self.assertEqual(selection.kept_roms(built, roms, self.whole(self.full)), [self.bare])
         # A group unchecked keeps its game: apply_selection drops the group.
         self.assertEqual(selection.kept_roms(built, roms, {(self.bare["path"], "states")}), [self.full, self.bare])
-
 
 
 class BiosSelectionTests(unittest.TestCase):

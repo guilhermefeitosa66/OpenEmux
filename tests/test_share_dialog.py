@@ -140,6 +140,66 @@ class TheRootTests(_DialogCase):
 
 
 @needs_display
+class SavesOnlyTests(_DialogCase):
+    """Issue 1222: "Send Saves Nearby" sends the battery saves alone."""
+
+    def setUp(self):
+        super().setUp()
+        sfc = self.home.console_dir("SFC")
+        (sfc / "Chrono Trigger.srm").write_bytes(b"save")
+        state_dir = Path(self.config.get_states_dir()) / "SFC"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        (state_dir / "Chrono Trigger.state1").write_bytes(b"s1")
+        self.key = self.rom()["path"]
+
+    def open_saves(self):
+        dialog = self.share.open_send([self.rom(), self.rom("FC", 0)], saves_only=True)
+        self.addCleanup(lambda: dialog.emit("closed"))
+        dialog._push_what()
+        return dialog
+
+    def test_only_the_saves_are_offered_and_the_battery_save_is_on(self):
+        dialog = self.open_saves()
+        self.assertEqual(dialog.get_title(), "Send Saves Nearby")
+        parent, children = dialog._game_checks[self.key]
+        self.assertEqual(list(children), ["battery", "states"])
+        self.assertTrue(children["battery"][1].get_active())
+        self.assertFalse(children["states"][1].get_active())
+        self.assertTrue(parent.get_inconsistent())
+        self.assertIn("No save to send", texts(dialog.what_page))
+        self.assertNotIn(self.rom("FC", 0)["path"], dialog._game_checks)
+
+    def test_the_send_offers_the_saves_alone(self):
+        dialog = self.open_saves()
+        self.peers(peer("Phone"))
+        dialog._peer_rows[0].emit("activated")
+        _peer, built, _callbacks = self.service.sent
+        [game] = built.manifest["games"]
+        self.assertEqual([i["kind"] for i in game["items"]], ["battery_save"])
+        self.assertEqual(game["match"]["name"], "Chrono Trigger.sfc")
+
+    def test_the_parent_toggles_the_saves_and_never_the_game(self):
+        dialog = self.open_saves()
+        parent, children = dialog._game_checks[self.key]
+        parent.set_active(False)
+        self.assertFalse(children["battery"][1].get_active())
+        parent.set_active(True)
+        self.assertTrue(children["states"][1].get_active())
+        self.assertIn((self.key, "game"), dialog.unchecked)
+
+    def test_in_the_full_dialog_unticking_the_game_alone_sends_its_saves(self):
+        dialog = self.open()
+        dialog._push_what()
+        parent, children = dialog._game_checks[self.key]
+        row, _game = dialog._game_rows[self.key]
+        children["game"][1].set_active(False)
+        self.assertTrue(row.get_subtitle().endswith(" · Saves only"))
+        self.assertTrue(parent.get_active())
+        children["game"][1].set_active(True)
+        self.assertFalse(row.get_subtitle().endswith(" · Saves only"))
+
+
+@needs_display
 class WhatToSendTests(_DialogCase):
     def setUp(self):
         super().setUp()
@@ -178,7 +238,9 @@ class WhatToSendTests(_DialogCase):
         parent, children = self.dialog._game_checks[self.key]
         parent.set_active(False)
         self.assertIn((self.key, "game"), self.dialog.unchecked)
-        self.assertFalse(children["battery"][0].get_sensitive())
+        # The whole game is out, its save too; the save stays a choice of its own.
+        self.assertFalse(children["battery"][1].get_active())
+        self.assertTrue(children["battery"][0].get_sensitive())
         self.assertTrue(children["game"][0].get_sensitive())
         parent.set_active(True)
         self.assertEqual(self.dialog.unchecked, set())

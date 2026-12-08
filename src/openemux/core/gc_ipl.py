@@ -137,7 +137,10 @@ def target(system_dir, folder):
 def _recorded(record):
     if not record.is_file():
         return set()
-    return {line.strip() for line in record.read_text(encoding="utf-8").splitlines()} & set(FOLDERS)
+    # errors="replace": a damaged record is read as far as it goes, never
+    # raised out of a launch (UnicodeDecodeError is not an OSError).
+    text = record.read_text(encoding="utf-8", errors="replace")
+    return {line.strip() for line in text.splitlines()} & set(FOLDERS)
 
 
 def _copy_if_changed(source, crc, size, dest):
@@ -167,10 +170,21 @@ def sync(bios_dir, system_dir):
     wanted = KNOWN.get(crc, frozenset())
     record = gc_sys_dir(system_dir) / RECORD_NAME
     ours = _recorded(record)
+    by_hand = {
+        folder for folder in FOLDERS
+        if folder not in ours
+        and (target(system_dir, folder).exists() or target(system_dir, folder).is_symlink())
+    }
+    claimed = ours | (set(wanted) - by_hand)
+    if claimed != ours:
+        # Recorded before copying: a copy written and then lost from the
+        # record would pass for one put there by hand, and stay for good.
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text("".join(f"{f}\n" for f in FOLDERS if f in claimed), encoding="utf-8")
     written = []
     for folder in FOLDERS:
         dest = target(system_dir, folder)
-        if folder not in ours and (dest.exists() or dest.is_symlink()):
+        if folder in by_hand:
             # Put there by hand: Dolphin boots that one.
             continue
         if folder in wanted:

@@ -22,6 +22,7 @@ from pathlib import Path
 from openemux.core.atomic_write import atomic_write_bytes, atomic_write_text
 from openemux.core.share.protocol import (
     DEFAULT_PLATFORM,
+    FEATURES,
     PROTOCOL_MIN_VERSION,
     PROTOCOL_VERSION,
     is_hex,
@@ -66,6 +67,7 @@ class DeviceIdentity:
             "pf": self.platform,
             "v": PROTOCOL_VERSION,
             "vmin": PROTOCOL_MIN_VERSION,
+            "features": list(FEATURES),
         }
 
     def sender(self):

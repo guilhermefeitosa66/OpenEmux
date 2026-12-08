@@ -140,12 +140,13 @@ def forget(roms_dir, console, kind, rom_name):
     _apply(path, _drop)
 
 
-def rename(roms_dir, console, old_name, new_name):
+def rename(roms_dir, console, old_name, new_name, overwrite=True):
     """Carry the records over to a renamed ROM, for every kind.
 
     Mirrors :func:`openemux.core.scraper.rename_local_art`, which moves the
     files themselves; ``file`` follows the new name, ``mtime_ns`` survives
-    because a rename does not touch it.
+    because a rename does not touch it. With ``overwrite`` False, a record
+    the new name already has is kept (issue 1209).
     """
     for kind in (COVER_ART, LABEL_ART):
         path = sources_path(roms_dir, console, kind)
@@ -153,6 +154,8 @@ def rename(roms_dir, console, old_name, new_name):
             continue
 
         def _move(entries):
+            if not overwrite and new_name in entries:
+                return False
             entry = entries.pop(old_name, None)
             if entry is None:
                 return False

@@ -473,6 +473,10 @@ class CoreConfigStore:
             overrides.pop(key, None)
         return self.save(data)
 
+    def rom_override_paths(self):
+        """Every game with its own override (issue 1209)."""
+        return list(self.load().get("rom_overrides", {}))
+
     def repath_rom(self, old_path, new_path):
         data = self.load()
         overrides = data.get("rom_overrides", {})

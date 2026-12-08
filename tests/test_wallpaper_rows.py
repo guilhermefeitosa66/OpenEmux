@@ -196,6 +196,21 @@ class BuiltInTests(_RowsCase):
         self.assertEqual(self.config.wallpaper("light")[1], 15)
         self.assertFalse(rows._transparency_source)
 
+    def test_a_waiting_move_stays_with_its_theme_when_the_screen_changes(self):
+        self.use("light")
+        rows = self.rows()
+        self.choose(rows)
+        self.use("dark")
+        self.choose(rows)
+        dark_dim = self.config.wallpaper("dark")[1]
+        self.use("light")
+        rows.transparency_scale.set_value(10)
+        # The theme on screen changes before the slider rests.
+        self.use("dark")
+        rows.close()
+        self.assertEqual(self.config.wallpaper("light")[1], 10)
+        self.assertEqual(self.config.wallpaper("dark")[1], dark_dim)
+
     def test_reset_brings_back_the_built_in(self):
         self.use("light")
         rows = self.rows()
