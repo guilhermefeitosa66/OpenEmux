@@ -119,12 +119,15 @@ def fetch_fields(rom, settings, quota=None, opener=None, hack=False, ids=None, r
     ``quota`` ScreenScraper's alone, as before there were sources. For a ROM
     hack (``hack``, ScreenScraper's own flag or a hack tag in the file name)
     the version found is the hack's and comes back as ``hack_version``
-    (issue 1086).
+    (issue 1086). A ROM patch (issue 1169) is a hack, looked up by name: its
+    own file's checksum identifies nothing, so no source is given its path.
     """
+    patch = bool(rom.get("patch"))
+    hack = hack or patch
     runs = dict(runs) if runs is not None else {}
     if quota is not None:
         runs[SOURCE_SCREENSCRAPER] = quota
-    game = GameQuery(rom["console"], rom.get("name") or "", rom.get("path"))
+    game = GameQuery(rom["console"], rom.get("name") or "", None if patch else rom.get("path"))
     fields, by_field, outcomes, found_ids = {}, {}, {}, {}
     for source in usable_sources(settings):
         if source.id not in runs:
@@ -139,7 +142,7 @@ def fetch_fields(rom, settings, quota=None, opener=None, hack=False, ids=None, r
             if field != "title" and value and field not in fields:
                 fields[field] = value
                 by_field[field] = source.id
-    if outcomes.get(SOURCE_SCREENSCRAPER, {}).get("by") and rom_naming.has_hack_tag(rom.get("name") or ""):
+    if outcomes.get(SOURCE_SCREENSCRAPER, {}).get("by") and (patch or rom_naming.has_hack_tag(rom.get("name") or "")):
         fields["rom_hack"] = "1"
         by_field["rom_hack"] = SOURCE_SCREENSCRAPER
     routed = route_hack_version(fields, hack)

@@ -26190,6 +26190,143 @@ in "Settings" › "Cores".
   and `romnom=sf2.zip`; `tests/test_screenscraper_metadata.py`
   (`test_an_arcade_set_is_asked_for_by_its_file_name`).
 
+---
+
+## ROM patches (issue 1169)
+
+Fixtures for these scenarios are made up: any small file renamed to the console's extension is a
+"ROM", and a patch is built for it with a tool such as Floating IPS or `beat`. OpenEmux never
+downloads ROMs or patches.
+
+### RT-1940 — A patch file in a console folder is a game of its own
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `Chrono Trigger.sfc` in the Super Nintendo folder.
+- **Steps:**
+  1. Put `Chrono Trigger (Translation).bps` made for that ROM in the same folder.
+  2. Rescan the library.
+- **Expected:** The grid shows both games: "Chrono Trigger" and "Chrono Trigger (Translation)".
+  A patch named exactly like the ROM (`Chrono Trigger.ips`) shows as "Chrono Trigger (IPS)". The
+  patch's entry finds its ROM by checksum when the patch records one (BPS, UPS), else by name.
+- **Check:** suite files `tests/test_scanner.py` (`RomPatchEntriesTests`), `tests/test_rom_patches.py`
+  (`test_find_base_order`, `test_by_checksum_only_the_right_size_is_hashed`, `test_by_name`,
+  `test_a_patch_named_like_a_rom_gets_the_format_in_its_name`).
+
+### RT-1941 — Launching a patch plays the patched game
+- **Area:** ROM patches
+- **Mode:** MANUAL
+- **Preconditions:** RT-1940's two entries; a real ROM of the user's own and a patch made for it.
+- **Steps:**
+  1. Open "Chrono Trigger (Translation)".
+  2. Quit, then open "Chrono Trigger".
+- **Expected:** 1: the game runs with the patch applied (the translated title screen). 2: the
+  original runs unpatched, even though a patch sits beside it. The ROM file on disk is unchanged
+  after both (same checksum as before).
+- **Check:** human only (needs a real game). Command line and files:
+  `tests/test_retroarch_launcher.py` (`RomPatchLaunchTests`), `tests/test_rom_patches.py`
+  (`test_a_memory_core_gets_a_link_named_after_the_patch_and_its_flag`,
+  `test_a_full_path_core_gets_a_patched_copy`).
+
+### RT-1942 — A patched game keeps its own saves and states
+- **Area:** ROM patches
+- **Mode:** MANUAL
+- **Preconditions:** RT-1941.
+- **Steps:**
+  1. Play the patched game, save in-game and make a save state; quit.
+  2. Play the original and look at its saves and states.
+  3. Rename the patch from the game's details.
+- **Expected:** 2: the original has none of the patched game's saves or states; its own are
+  untouched. The patched game's battery save is `Chrono Trigger (Translation).bps.srm` beside the
+  patch. 3: the save and the states follow the rename. Renaming the original leaves the patch and
+  its saves alone. Each game's save history (Game details) holds only its own save's copies.
+- **Check:** human only (needs a real game). Logic: `tests/test_save_states.py`
+  (`RomPatchStemTests`), `tests/test_rom_actions.py` (`RomPatchRenameTests`),
+  `tests/test_save_backup.py` (`RomPatchIsNotASaveTests`), `tests/test_save_history.py`
+  (`RomPatchSaveSetTests`).
+
+### RT-1943 — A patch whose ROM is missing is dimmed and says what it needs
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a `.bps` patch in a console folder and no ROM it was made for.
+- **Steps:**
+  1. Look at its card in the grid; hover it.
+  2. Open it.
+  3. Open its details, "File" page.
+- **Expected:** 1: the cover and the title are dimmed; the tooltip adds "Base ROM missing". 2: an
+  error says "This patch's base ROM isn't in the library.", and nothing starts. 3: "Status" reads that the base ROM is
+  missing, with the size and CRC32 of the ROM it needs.
+- **Check:** suite files `tests/test_rom_card_widget.py` (`test_a_patch_with_no_base_is_dimmed`),
+  `tests/test_retroarch_launcher.py` (`test_a_patch_that_cannot_be_played_says_why`),
+  `tests/test_game_details.py` (`test_the_patch_status_names_what_it_needs`).
+
+### RT-1944 — The Base ROM row picks the ROM by hand
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a patch whose name matches no ROM, and an IPS patch (no checksum) beside two
+  ROMs.
+- **Steps:**
+  1. Open the patch's details, "File" page, "Base ROM".
+  2. Pick a ROM from the list; then pick "Automatic".
+- **Expected:** 2: "Status" changes to "Plays" and the picked ROM's name, and the card stops
+  being dimmed; "Automatic" goes back to the checksum and name matching. The pick survives a
+  restart and a rename of the ROM. Typing in the list's search finds a ROM by any part of its
+  name ("kart" finds "Super Mario Kart"). A wrong ROM picked for a BPS or UPS patch is named in
+  "Status" ("Not the ROM this patch was made for", with the size and CRC32 it needs) and refused at
+  launch ("This patch was made for another version of the game.").
+- **Check:** suite files `tests/test_game_details.py` (`test_the_base_rom_row_picks_and_rescans`,
+  `test_the_patch_status_names_what_it_needs`), `tests/test_rom_patches.py`
+  (`test_whether_a_rom_fits_the_patch`, `test_a_pick_is_kept_with_its_checksum_and_follows_a_rename`),
+  `tests/test_scanner.py` (`test_the_users_pick_wins`).
+
+### RT-1945 — Importing a patch puts it beside its ROM
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** `Chrono Trigger.sfc` in the library.
+- **Steps:**
+  1. Drop `Chrono Trigger (Translation).bps` on the window.
+  2. Drop a zip that holds a ROM and a patch for it.
+  3. Drop an `.ips` patch whose name matches no game.
+- **Expected:** 1: the patch lands in the Super Nintendo folder, without a console question.
+  2: both land in the ROM's console folder. 3: OpenEmux asks which console it is for.
+- **Check:** suite file `tests/test_rom_importer.py` (`RomPatchImportTests`).
+
+### RT-1946 — Share nearby leaves patches out
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a console with a ROM and a patch for it.
+- **Steps:** Send the console to another computer with Share nearby.
+- **Expected:** The ROM is sent; the patch is listed among the games left out, with the reason
+  "Can't be sent yet: patched games aren't shared".
+- **Check:** suite file `tests/test_share_manifest.py` (`test_a_rom_patch_is_left_out`).
+
+### RT-1947 — A patched game earns the patched game's achievements
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a RetroAchievements account; a patch for a cartridge game.
+- **Steps:** Open the achievements of the patched game.
+- **Expected:** The game is identified by the hash of the patched ROM, so a hack with its own
+  achievement set shows that set, and the original shows its own. A patch for a disc game, or one
+  whose ROM is missing, shows no achievements.
+- **Check:** suite files `tests/test_cheevos_hash.py` (`RomPatchHashTests`),
+  `tests/test_achievements_sync.py` (`RomPatchHashingTests`).
+
+### RT-1948 — A base ROM with a copier header is patched without it
+- **Area:** ROM patches
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a made-up SNES ROM of 1024 bytes, the same ROM with 512 bytes put in front
+  (`Game.smc`, 1536 bytes), and a BPS and an IPS patch made for the 1024-byte ROM, all in the SNES
+  folder (the 1024-byte ROM removed after making the patches).
+- **Steps:**
+  1. Rescan; open the BPS patch's details, "File" page.
+  2. Do the same for the IPS patch; rename a copy of it to `Hack (Headered).ips` and open that.
+  3. Launch the BPS patch with Snes9x.
+- **Expected:** 1: the BPS patch is paired with `Game.smc`, and "Status" says "Plays Game", then
+  "The base ROM has a 512-byte copier header; OpenEmux removes it when patching". 2: the IPS patch
+  says the same; `Hack (Headered).ips` says only "Plays Game". 3: the game starts patched; the
+  launch hands RetroArch a patched copy without the header and no `--bps` flag.
+- **Check:** suite files `tests/test_rom_patches.py` (`CopierHeaderTests`),
+  `tests/test_game_details.py` (`test_the_patch_status_names_what_it_needs`).
+
 ## Play status (issue 1171)
 
 ### RT-1980 — A game's play status is set from the right-click menu

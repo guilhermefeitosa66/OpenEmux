@@ -45,6 +45,7 @@ from openemux.core.library_view import (
 )
 from openemux.core.mcp.launch import package_kind
 from openemux.core.mcp.theme_reference import agent_keys
+from openemux.core import rom_patches
 from openemux.core.rom_importer import collect_ambiguous_extensions
 from openemux.core.scraper import COVER_ART, LABEL_ART, SUPPORTED_COVER_EXTS
 from openemux.core.systems import SYSTEM_IDS, get_system_display_name, resolve_system_id
@@ -146,6 +147,21 @@ class AgentActions:
             "name": rom["name"],
             "console": rom["console"],
             "favorite": self.win.playlist_manager.is_favorite(rom["path"]),
+            **self._patch_summary(rom),
+        }
+
+    def _patch_summary(self, rom):
+        """A ROM patch's base and status (issue 1169); nothing for a ROM."""
+        status = rom_patches.patch_status(rom)
+        if status is None:
+            return {}
+        base = rom["patch"].get("base") or ""
+        return {
+            "patch": {
+                "format": rom["patch"].get("format"),
+                "status": status,
+                "base": self.game_id({"path": base}) if base else None,
+            }
         }
 
     # ----- scopes --------------------------------------------------------------
@@ -302,7 +318,9 @@ class AgentActions:
             raise AgentError(f"Not found: {', '.join(missing)}")
         console = args.get("console")
         if console is None:
-            ambiguous = collect_ambiguous_extensions(paths)
+            ambiguous = collect_ambiguous_extensions(
+                paths, library=self.win.playlist_manager.load_playlist
+            )
             if ambiguous:
                 names = ", ".join(sorted(ambiguous))
                 raise AgentError(

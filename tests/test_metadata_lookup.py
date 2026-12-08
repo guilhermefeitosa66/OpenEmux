@@ -193,6 +193,18 @@ class LookupOneTests(SourcesTestCase):
             failed, _ = metadata_lookup.fetch_fields(rom("Game (Hack)"), SS_ONLY)
         self.assertEqual(failed, {})
 
+    def test_a_rom_patch_is_a_hack_looked_up_by_name(self):
+        # Issue 1169: the patch file's own checksum identifies nothing.
+        patched = dict(rom("Game (Translation)"), path="/roms/GBA/Game (Translation).ips",
+                       patch={"format": "ips", "base": "/roms/GBA/Game.gba"})
+        self.offline.lookup = lambda game, *a, **k: self.offline.asked.append(game.path) or Answer({}, {}, None, "not_found")
+        with self.screenscraper(({"version": "1.2"}, "name", "ok")) as lookup:
+            fields, _ = metadata_lookup.fetch_fields(patched, ON)
+        self.assertIsNone(lookup.call_args.kwargs["rom_path"])
+        # The offline database, which only matches by checksum, gets no file either.
+        self.assertEqual(self.offline.asked, [None])
+        self.assertEqual(fields, {"hack_version": "1.2", "rom_hack": "1"})
+
     def test_overwrite_is_passed_on(self):
         self.store.set_fields(rom("Game")["path"], {"developer": "Mine"})
         (changed, _record), _ = self.lookup(({"developer": "Square"}, "name", "ok"), overwrite=True)
