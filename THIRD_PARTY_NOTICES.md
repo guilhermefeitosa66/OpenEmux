@@ -54,6 +54,23 @@ The pictures of every ready-made theme are OpenEmux's own (see
 - **How OpenEmux uses it:** OpenEmux does not link the libretro API directly;
   RetroArch does. Listed for completeness.
 
+## libretro-database data
+
+- **License:** Creative Commons Attribution-ShareAlike 4.0 International
+  (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+- **Source:** https://github.com/libretro/libretro-database
+- **What OpenEmux ships from it, adapted:**
+  - `src/openemux/data/game_facts.tsv`, the offline game info database: per
+    console and CRC32, the developer, publisher, genre, franchise, release
+    year and month and number of players from `metadat/` (issue 1217). Built
+    by `tools/build_game_facts.py`.
+  - `src/openemux/data/arcade_sets.tsv`: arcade set names and titles from
+    `metadat/fbneo-split/FBNeo - Arcade Games.dat` (issue 1142). Built by
+    `tools/build_arcade_sets.py`.
+- **Obligation:** attribution, and these two files stay under CC BY-SA 4.0
+  (each says so in its header), not OpenEmux's MIT license. They are separate
+  data files read at runtime, not part of OpenEmux's code.
+
 ## libretro cores
 
 - **License:** varies per core (GPLv2, GPLv3, and others; a few carry

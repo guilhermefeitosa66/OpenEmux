@@ -353,6 +353,40 @@ class TheConsoleOrderRowsTests(_PreferencesCase):
 
 
 @needs_display
+class GameInfoSourcesTests(_PreferencesCase):
+    """Settings > Library > "Game info" (issue 1217): the sources in order,
+    each with a switch."""
+
+    def _ids(self):
+        return [entry["id"] for entry in self.config.get_metadata_sources()]
+
+    def test_every_source_gets_a_row(self):
+        self.assertEqual(len(self.prefs._game_info_rows), len(self.config.get_metadata_sources()))
+        self.assertIs(self.prefs._game_info_focus_row, self.prefs._game_info_rows[0])
+        self.assertIs(self.prefs._game_info_reorderer.autoscroll, self.prefs._library_autoscroll)
+
+    def test_moving_a_source_reorders_the_list(self):
+        before = self._ids()
+        self.prefs._game_info_reorderer.move(before[1], "up")
+        self.assertEqual(self._ids(), [before[1], before[0]])
+        self.assertEqual(len(self.prefs._game_info_rows), len(before))
+
+    def test_a_switch_turns_a_source_off_and_keeps_it_on_a_move(self):
+        first, second = self._ids()
+        self.prefs._set_game_info_enabled(second, False)
+        self.prefs._apply_game_info_order([second, first], second)
+        self.assertEqual(self.config.get_metadata_sources()[0], {"id": second, "enabled": False})
+        switch = next(w for w in _walk(self.prefs._game_info_rows[0]) if isinstance(w, Gtk.Switch))
+        self.assertFalse(switch.get_active())
+        switch.set_active(True)
+        self.assertTrue(self.config.get_metadata_sources()[0]["enabled"])
+
+    def test_an_order_missing_a_source_keeps_it(self):
+        first, second = self._ids()
+        self.prefs._apply_game_info_order([second], second)
+        self.assertEqual(self._ids(), [second, first])
+
+
 class TheArtworkProviderRowsTests(_PreferencesCase):
     def test_every_configured_provider_gets_a_row(self):
         self.assertEqual(
@@ -546,6 +580,7 @@ class TheLibraryPageLayoutTests(_PreferencesCase):
                 "prefs.group.games",
                 "prefs.group.console_order",
                 "prefs.group.artwork",
+                "prefs.group.game_info",
                 "prefs.group.maintenance",
                 "setup_import.group",
                 "prefs.group.share",

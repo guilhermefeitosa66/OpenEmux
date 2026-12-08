@@ -376,7 +376,7 @@ class BulkMetadataDialog(Adw.Dialog):
             self._sync_lookup_status()
 
     def start_lookup(self):
-        """Ask ScreenScraper about every selected game, off the UI thread.
+        """Ask the game info sources about every selected game, off the UI thread.
 
         The answers fill each game's empty fields in the preview; they are
         written with the rest on Apply. The window's lookup and this one
@@ -414,6 +414,7 @@ class BulkMetadataDialog(Adw.Dialog):
             found, records, summary = metadata_lookup.fetch_many(
                 self.roms,
                 settings,
+                store=self.edit.store,
                 should_cancel=cancel.is_set,
                 progress=lambda done, total: GLib.idle_add(self._show_progress, done, total),
             )
