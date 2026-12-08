@@ -36,6 +36,7 @@ from openemux.ui.bigpicture.widgets import (
     ROW_CHOICE,
     BigPage,
     Row,
+    button_content,
     icon_button,
     make_badge,
     bp_scroller,
@@ -93,7 +94,7 @@ class CoverFrame(Gtk.Overlay):
         spacer.add_css_class("bp-details-cover")
         self.set_child(spacer)
         self.placeholder = Gtk.Image.new_from_icon_name("image-x-generic-symbolic")
-        self.placeholder.set_pixel_size(96)
+        self.placeholder.add_css_class("bp-cover-placeholder")
         self.placeholder.add_css_class("dim-label")
         self.placeholder.set_halign(Gtk.Align.CENTER)
         self.placeholder.set_valign(Gtk.Align.CENTER)
@@ -215,10 +216,9 @@ class GameDetail(Gtk.Box):
         self.artwork_button = Gtk.Button()
         self.artwork_button.add_css_class("bp-pill-button")
         self.artwork_button.set_halign(Gtk.Align.CENTER)
-        art_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        art_box.append(Gtk.Image.new_from_icon_name("system-search-symbolic"))
-        art_box.append(Gtk.Label(label=t("big_picture.pane.search_artwork")))
-        self.artwork_button.set_child(art_box)
+        self.artwork_button.set_child(
+            button_content("system-search-symbolic", t("big_picture.pane.search_artwork"))
+        )
         self.artwork_button.connect("clicked", lambda _b: self._open_artwork_chooser())
         art.append(self.artwork_button)
 
@@ -242,11 +242,9 @@ class GameDetail(Gtk.Box):
 
         self.play_button = Gtk.Button()
         self.play_button.add_css_class("bp-play")
-        play_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        play_box.set_halign(Gtk.Align.CENTER)
-        play_box.append(Gtk.Image.new_from_icon_name("media-playback-start-symbolic"))
         self.play_label = Gtk.Label(label=t("details.play"))
-        play_box.append(self.play_label)
+        play_box = button_content("media-playback-start-symbolic", self.play_label)
+        play_box.set_halign(Gtk.Align.CENTER)
         self.play_button.set_child(play_box)
         self.play_button.connect("clicked", lambda _b: self._on_play())
         self.play_button.set_margin_top(8)
