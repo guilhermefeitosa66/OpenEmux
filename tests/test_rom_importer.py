@@ -747,7 +747,7 @@ class DiscSheetImportTests(unittest.TestCase):
         with zipfile.ZipFile(src, "w") as archive:
             archive.writestr("Disc (Track 1).bin", b"track-data")
             archive.writestr("Disc.cue", b'FILE "Disc (Track 1).bin" BINARY\n')
-        self.assertEqual(detect_console(src), ["PS", "SATURN", "MCD", "PCECD"])
+        self.assertEqual(detect_console(src), ["PS", "SATURN", "MCD", "PCECD", "DC"])
         import_roms([str(src)], self.roms)
         self.assertEqual(self._names("PS"), ["Disc (Track 1).bin", "Disc.cue"])
         self.assertFalse((self.roms / "MD").exists())
