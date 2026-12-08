@@ -118,7 +118,8 @@ SIZES = {
     "search_w": 510,
     "chip": 22,
     "chip_h": 56,
-    # The console chips' icon (issue 962): the 32-px pixel art at 1x, a glyph.
+    # The console chips' icon (issue 962): at 1080p the 16-px pixel art at 2x,
+    # with its soft grid (issue 1257), or a glyph.
     "chip_icon": 32,
     "chip_glyph": 24,
     "chip_icon_gap": 10,

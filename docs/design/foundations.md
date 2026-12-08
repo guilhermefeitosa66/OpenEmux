@@ -357,7 +357,7 @@ by design (Android's issue 1146 names the desktop's).
 | | Desktop | Big Picture | Android |
 |---|---|---|---|
 | Control icons | Symbolic (`*-symbolic`) from the icon theme, with 84 bundled fallbacks | Same symbolic icons | 40 stroke paths on a 24-unit grid in `object Icons` (`android:java/.../ui/Components.kt:113`), drawn by `Icon(path, color, size = 20.dp, stroke = 2f)` |
-| Console icons | OpenEmu's art, 64 PNGs (1x and @2x) | Same art as pixel art at whole multiples (`pick_pixel_art`) | `console_<id>.png` in `res/drawable-nodpi` |
+| Console icons | OpenEmu's art, 64 PNGs (1x and @2x) | Same art as pixel art at whole multiples (`pick_pixel_art`), with the soft pixel grid from 2 screen pixels per art pixel (`ConsolePixelArt`, issue 1257; the 16 px rows stay plain) | `console_<id>.png` in `res/drawable-nodpi` |
 | Cartridges | 24 consoles × 13 SVGs (312) | Same | `cart_<console>_<color>.webp` in `res/drawable-nodpi` |
 | Themed | `icon_scale` (16 px × scale), `icon_color` on header, Table header and sidebar icons | not themed | `iconScale` on every icon, `Oe.IconTint` on plain ones |
 

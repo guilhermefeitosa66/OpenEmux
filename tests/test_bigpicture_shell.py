@@ -326,8 +326,9 @@ class TheShelf(BigPictureCase):
                 mock.patch.object(sfc.art, "get_height", return_value=size * 2 + 8):
             sfc.art.do_snapshot(snapshot)
         node = snapshot.to_node()
-        self.assertIsInstance(node, Gsk.TextureScaleNode)
-        self.assertEqual(node.get_filter(), Gsk.ScalingFilter.NEAREST)
+        # The art blown up 2x with its soft grid, drawn pixel for pixel (issue 1257).
+        self.assertIsInstance(node, Gsk.TextureNode)
+        self.assertEqual(node.get_texture().get_width(), size * 2)
         bounds = node.get_bounds()
         self.assertEqual((bounds.get_x(), bounds.get_width()), (4, size * 2))
         # The library cards keep a symbolic icon, centred in the art box.
