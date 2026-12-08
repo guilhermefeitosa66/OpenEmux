@@ -228,6 +228,17 @@ Then proposed a play status per game (Playing, Beaten, Completed, Dropped...)
 ([#1177](https://github.com/guilhermefeitosa66/OpenEmux/issues/1177)): set from the game's Personal
 tab or the library, shown on the tiles, sorted and filtered by, and filled in by RetroAchievements
 awards without ever replacing the player's own choice.
+Then proposed playing ROM hacks and translations straight from their patch files
+([#1168](https://github.com/guilhermefeitosa66/OpenEmux/issues/1168)) and a history of each game's
+save ([#1169](https://github.com/guilhermefeitosa66/OpenEmux/issues/1169)); on Android
+([#1175](https://github.com/guilhermefeitosa66/OpenEmux/issues/1175)) a `.ips`, `.bps`, `.ups` or
+`.xdelta` file is a game of its own, paired with its base ROM and played with saves of its own, and
+the last ten versions of every battery save are kept and can be restored from the game's page.
+Then proposed bringing over play time, favorites and ratings from RetroArch and ES-DE
+([#1173](https://github.com/guilhermefeitosa66/OpenEmux/issues/1173)); on Android
+([#1179](https://github.com/guilhermefeitosa66/OpenEmux/issues/1179)) Settings → "Bring over what you
+had" reads a RetroArch or ES-DE folder, previews what it would fill for the games already in the
+library, fills only what is empty, and can be undone.
 
 Reported, with a screen recording, that the submenus of a game's right-click menu ("Load state",
 "Core") flickered open and closed on a KDE Plasma Wayland session
