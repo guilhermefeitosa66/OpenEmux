@@ -94,6 +94,7 @@ _EXCLUDED = {
     SkipReason.UNIT_INCOMPLETE: "share.excluded.unit_incomplete",
     SkipReason.UNSUPPORTED_CONSOLE: "share.excluded.unsupported_console",
     SkipReason.TOO_MANY_ITEMS: "share.excluded.too_many_items",
+    SkipReason.ROM_PATCH: "share.excluded.rom_patch",
 }
 
 _KINDS = {

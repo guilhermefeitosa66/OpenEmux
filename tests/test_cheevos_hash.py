@@ -356,3 +356,26 @@ class DiscTests(_Dir, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RomPatchHashTests(_Dir, unittest.TestCase):
+    """A ROM patch is identified as the patched game (issue 1169)."""
+
+    def test_the_hash_is_the_patched_bytes(self):
+        base = self.write("Game.gba", b"ABCDEFGH")
+        hack = self.write("Hack.ips", b"PATCH" + b"\0\0\0\0\1Z" + b"EOF")
+        self.assertEqual(game_hash(hack, "GBA", patch_base=base), md5(b"ZBCDEFGH"))
+
+    def test_what_cannot_be_hashed(self):
+        base = self.write("Game.gba", b"ABCDEFGH")
+        broken = self.write("Broken.ips", b"nope")
+        self.assertIsNone(game_hash(broken, "GBA", patch_base=base))
+        self.assertIsNone(game_hash(broken, "GBA", patch_base=self.root / "gone.gba"))
+        self.assertIsNone(game_hash(broken, "PS", patch_base=base))
+        self.assertIsNone(game_hash(broken, "NOPE", patch_base=base))
+
+    def test_too_big_a_result_is_not_hashed(self):
+        base = self.write("Game.gba", b"ABCDEFGH")
+        hack = self.write("Hack.ips", b"PATCHEOF")
+        with mock.patch.object(cheevos_hash, "CARTRIDGE_CAP_BYTES", 4):
+            self.assertIsNone(game_hash(hack, "GBA", patch_base=base))

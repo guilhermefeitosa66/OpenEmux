@@ -947,3 +947,68 @@ class UnreachableFavoritesTests(unittest.TestCase):
 
             self.assertEqual(removed, 0)
             self.assertEqual(self._favorites(manager), [str(path)])
+
+
+class RomPatchIndexTests(unittest.TestCase):
+    """A ROM patch keeps its base through the index (issue 1169)."""
+
+    def _manager(self, base):
+        roms_dir = base / "roms"
+        (roms_dir / "SFC").mkdir(parents=True, exist_ok=True)
+        return PlaylistManager(
+            _DummyConfig(base / "playlists", roms_path=roms_dir), RomScanner(roms_dir)
+        )
+
+    def _library(self, base):
+        manager = self._manager(base)
+        folder = base / "roms" / "SFC"
+        game = folder / "Game.sfc"
+        game.write_bytes(b"rom")
+        hack = folder / "Game (Hack).ips"
+        hack.write_bytes(b"PATCHEOF")
+        manager.scan_and_rebuild_playlist("SFC")
+        return manager, game, hack
+
+    def test_a_load_and_a_favorite_carry_the_patch(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager, game, hack = self._library(Path(tmp_dir))
+            loaded = {entry["path"]: entry for entry in manager.load_playlist("SFC")}
+            favorites = manager.entries_for_paths([str(hack), str(game)])
+        expected = {"format": "ips", "base": str(game), "base_name": "Game"}
+        self.assertEqual(loaded[str(hack)]["patch"], expected)
+        self.assertNotIn("patch", loaded[str(game)])
+        self.assertEqual([entry.get("patch") for entry in favorites], [None, expected])
+
+    def test_a_patch_the_index_does_not_know_waits_for_a_scan(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            manager = self._manager(base)
+            hack = base / "roms" / "SFC" / "Hack.bps"
+            hack.write_bytes(b"x")
+            (base / "playlists").mkdir()
+            manager.get_playlist_path("SFC").write_text(f"{hack}\n", encoding="utf-8")
+            entries = manager.load_playlist("SFC")
+            favorites = manager.entries_for_paths([str(hack)])
+        self.assertEqual(entries[0]["patch"], {"format": "bps", "base": "", "base_name": ""})
+        self.assertEqual(favorites[0]["patch"]["format"], "bps")
+
+    def test_a_renamed_or_removed_base_is_followed(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager, game, hack = self._library(Path(tmp_dir))
+            renamed = game.with_name("Renamed.sfc")
+            manager.repath_rom("SFC", game, renamed)
+            moved = manager._read_meta("SFC")["roms"][str(hack)]["patch"]
+            manager.forget_rom("SFC", renamed)
+            gone = manager._read_meta("SFC")["roms"][str(hack)]["patch"]
+        self.assertEqual(moved, {"format": "ips", "base": str(renamed), "base_name": "Renamed"})
+        self.assertEqual(gone, {"format": "ips", "base": "", "base_name": ""})
+
+    def test_a_record_that_is_not_an_object_is_skipped(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager, game, _hack = self._library(Path(tmp_dir))
+            meta = manager._read_meta("SFC")
+            meta["roms"]["/nope"] = "junk"
+            manager.get_meta_path("SFC").write_text(__import__("json").dumps(meta), encoding="utf-8")
+            manager._names_cache = None
+            self.assertNotIn("/nope", manager._known_meta("SFC"))
+            self.assertIn(str(game), manager._known_meta("SFC"))

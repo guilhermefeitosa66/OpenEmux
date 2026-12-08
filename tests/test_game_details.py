@@ -1081,6 +1081,84 @@ class TheFileTabTests(_DetailsCase):
 
 
 @needs_display
+class TheRomPatchTests(_DetailsCase):
+    """A ROM patch's details (issue 1169)."""
+
+    def patch_rom(self, name="Hack.ips", data=b"PATCH\x00\x00\x00\x00\x01TEOF", base=""):
+        path = Path(self.rom["path"]).with_name(name)
+        path.write_bytes(data)
+        return {"name": Path(name).stem, "path": str(path), "console": "SFC",
+                "patch": {"format": Path(name).suffix[1:], "base": base, "base_name": ""}}
+
+    def test_a_patch_is_a_hack_of_its_base_game(self):
+        rom = self.patch_rom(base=self.rom["path"])
+        dialog = self.dialog(rom=rom)
+        self.assertTrue(dialog.is_hack())
+        self.assertEqual(dialog.rows["base_game"].get_text(), "Chrono Trigger")
+        self.assertFalse(dialog.is_dirty())
+        # The base game's stored title wins over its file name.
+        self.store.set_fields(self.rom["path"], {"title": "Chrono"})
+        dialog.revert()
+        self.assertEqual(dialog.rows["base_game"].get_text(), "Chrono")
+        # What the user saved is kept as it is.
+        self.store.set_fields(rom["path"], {"rom_hack": "1", "base_game": "Mine"})
+        dialog.reload()
+        self.assertEqual(dialog.rows["base_game"].get_text(), "Mine")
+        dialog.rows["title"].set_text("edited")
+        dialog._merge_outside_edit()
+        self.assertEqual(dialog.rows["base_game"].get_text(), "Mine")
+        # With no base ROM there is no base game to suggest.
+        self.assertEqual(self.dialog(rom=self.patch_rom("Other.ips")).rows["base_game"].get_text(), "")
+
+    def test_the_patch_status_names_what_it_needs(self):
+        import zlib
+
+        from tests.test_rom_patches import bps
+
+        dialog = self.dialog(tab="file", rom=self.patch_rom())
+        self.assertEqual(dialog.patch_status_row.get_subtitle(), self.said("patch.status.missing"))
+        made_for = bps(b"0123456789", b"9123456789", [("tr", b"9"), ("sr", 9)])
+        dialog = self.dialog(tab="file", rom=self.patch_rom("Other.bps", made_for))
+        crc = "{:08X}".format(zlib.crc32(b"0123456789"))
+        self.assertEqual(dialog.patch_status_row.get_subtitle(),
+                         self.said("patch.status.missing_crc", crc=crc, size=_size_text(10)))
+        ready = self.dialog(tab="file", rom=self.patch_rom(base=self.rom["path"]))
+        self.assertEqual(ready.patch_status_row.get_subtitle(),
+                         self.said("patch.status.ready", name="Chrono Trigger"))
+        # Picked by hand, and not the ROM the .bps was made for.
+        wrong = self.dialog(tab="file", rom=self.patch_rom("Other.bps", made_for, base=self.rom["path"]))
+        self.assertEqual(wrong.patch_status_row.get_subtitle(),
+                         self.said("patch.status.wrong_base", crc=crc, size=_size_text(10)))
+        # A base ROM with a copier header: the status says it is removed.
+        headered = Path(self.rom["path"]).with_name("Headered.smc")
+        headered.write_bytes(bytes(512) + b"G" * 1024)
+        stripped = self.dialog(tab="file", rom=self.patch_rom(base=str(headered)))
+        self.assertEqual(stripped.patch_status_row.get_subtitle(),
+                         self.said("patch.status.ready", name="Headered")
+                         + "\n" + self.said("patch.status.header"))
+        # A ROM has no such group.
+        self.assertFalse(hasattr(self.dialog(tab="file"), "base_row"))
+
+    def test_the_base_rom_row_picks_and_rescans(self):
+        rom = self.patch_rom()
+        dialog = self.dialog(tab="file", rom=rom)
+        names = [dialog.base_row.get_model().get_string(i) for i in range(dialog.base_row.get_model().get_n_items())]
+        self.assertEqual(names, [self.said("patch.base.automatic"), "Chrono Trigger", "Super Metroid"])
+        self.assertEqual(dialog.base_row.get_selected(), 0)
+        self.assertEqual(dialog.base_row.get_search_match_mode(), Gtk.StringFilterMatchMode.SUBSTRING)
+        with mock.patch.object(self.win, "_rescan_single_console") as rescan:
+            dialog.base_row.set_selected(2)
+            self.assertEqual(rom["patch"]["base"], self.win.playlist_manager.load_playlist("SFC")[1]["path"])
+            self.assertEqual(dialog.patch_status_row.get_subtitle(),
+                             self.said("patch.status.ready", name="Super Metroid"))
+            rescan.assert_called_with("SFC")
+            self.assertEqual(self.dialog(tab="file", rom=self.patch_rom()).base_row.get_selected(), 2)
+            dialog.base_row.set_selected(0)
+        self.assertEqual(rom["patch"]["base"], "")
+        self.assertIsNone(self.win.patch_bases.get(rom["path"]))
+
+
+@needs_display
 class TheFileNameFromMetadataTests(_DetailsCase):
     """Rename from Metadata and Rename the file when saving (issue 1086)."""
 

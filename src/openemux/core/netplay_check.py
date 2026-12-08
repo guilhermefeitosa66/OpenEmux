@@ -156,6 +156,8 @@ class CheckServer:
         self._stopped = threading.Event()
         self.failed_proofs = 0
         self.started = False
+        #: One joiner at a time, whichever way it came in.
+        self._serving = threading.Lock()
 
     def start(self):
         """Open the port; raises ``OSError`` when it is taken."""
@@ -194,9 +196,13 @@ class CheckServer:
         The listener hands each accepted connection here; a relay link
         (issue 1210) is handed in the same way by whoever holds it, from any
         thread, the wrong-code count shared with the listener's joiners.
+        Joiners are served one at a time; once the game has started, or the
+        server was stopped, a connection is closed without an answer.
         Returns whether the host's game has started.
         """
-        with conn:
+        with conn, self._serving:
+            if self.started or self._stopped.is_set():
+                return self.started
             conn.settimeout(IO_TIMEOUT)
             try:
                 self.handle(_Line(conn))

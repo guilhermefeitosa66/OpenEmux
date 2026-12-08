@@ -74,6 +74,8 @@ STORE_FILENAMES = {
     "game_metadata": "game_metadata.json",
     # Each game's cheats (issue 1042): name, codes and on/off, in order.
     "cheats": "cheats.json",
+    # The base ROM the user picked for each ROM patch (issue 1169).
+    "rom_patch_bases": "rom_patch_bases.json",
     # Where the library was left (issue #383). Its own file because it is
     # written on every view change; config.yaml is not.
     "session": "session.json",

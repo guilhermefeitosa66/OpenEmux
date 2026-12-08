@@ -287,6 +287,14 @@ class LaunchTests(unittest.TestCase):
         written = database / "Snes9x" / "Super Game (USA).cht"
         self.assertEqual(read_cht(written), ([make_cheat("a", "1")], 0))
 
+    def test_a_rom_patch_s_cheats_go_under_its_launch_name(self):
+        # A patched game is launched as "Hack.bps.sfc" (issue 1169).
+        hack = "/roms/SFC/Hack.bps"
+        self.store.set(hack, [make_cheat("a", "1")])
+        self.launch(rom_path=hack)
+        written = self.runtime / "cheats_sfc_20261202120000" / "Snes9x" / "Hack.bps.cht"
+        self.assertTrue(written.exists())
+
     def test_hardcore_leaves_them_out(self):
         self.store.set(self.rom, [make_cheat("a", "1")])
         with self.assertLogs("openemux.core.cheats", "INFO"):

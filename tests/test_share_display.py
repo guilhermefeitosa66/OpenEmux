@@ -73,6 +73,7 @@ class WordsTests(unittest.TestCase):
                          "share.excluded.unsupported_console")
         self.assertEqual(display.excluded_reason_key(SkipReason.INVALID_ITEM), "share.excluded.invalid_item")
         self.assertEqual(display.excluded_reason_key(None), "share.excluded.invalid_item")
+        self.assertEqual(display.excluded_reason_key(SkipReason.ROM_PATCH), "share.excluded.rom_patch")
 
     def test_item_kinds(self):
         self.assertEqual(display.item_kind_label("rom", t), "Game")

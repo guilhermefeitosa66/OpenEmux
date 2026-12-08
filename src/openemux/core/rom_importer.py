@@ -8,8 +8,9 @@ import hashlib
 import logging
 import os
 import shutil
+import tempfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from threading import Thread
 
 from openemux.core.archives import (
@@ -18,7 +19,7 @@ from openemux.core.archives import (
     is_archive,
     loads_archives_natively,
 )
-from openemux.core import library_layout
+from openemux.core import library_layout, rom_patches
 from openemux.core.arcade import ARCADE, is_arcade, is_bios_set, is_known_set
 from openemux.core.dir_walk import walk_files
 from openemux.core.disc_sheets import is_sheet, same_file_key, sheet_references
@@ -56,8 +57,14 @@ def _build_extension_map():
 
 EXTENSION_TO_SYSTEMS = _build_extension_map()
 
-# Extensions the file chooser should offer, archives included.
-IMPORTABLE_EXTENSIONS = sorted(set(EXTENSION_TO_SYSTEMS) | set(ARCHIVE_EXTENSIONS))
+# Extensions the file chooser should offer, archives and ROM patches
+# (issue 1169) included.
+IMPORTABLE_EXTENSIONS = sorted(
+    set(EXTENSION_TO_SYSTEMS) | set(ARCHIVE_EXTENSIONS) | set(rom_patches.PATCH_EXTENSIONS)
+)
+
+#: Every ROM extension, for reading the ROM inside a zip of any console.
+_ROM_EXTENSIONS = tuple(EXTENSION_TO_SYSTEMS)
 
 
 def detect_console(path):
@@ -150,7 +157,11 @@ def _one_console_rom(names):
 
 def _is_importable(path):
     suffix = path.suffix.lower()
-    return suffix in EXTENSION_TO_SYSTEMS or suffix in ARCHIVE_EXTENSIONS
+    return (
+        suffix in EXTENSION_TO_SYSTEMS
+        or suffix in ARCHIVE_EXTENSIONS
+        or suffix in rom_patches.FORMATS
+    )
 
 
 def _is_importable_sheet(path):
@@ -376,7 +387,19 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
 
     plan = _ImportPlan(paths)
     files = plan.files
-    total = len(files)
+    # ROM patches (issue 1169) go where their base ROM goes, so the ROMs
+    # are placed first; a zip's patches are taken out of it to be placed.
+    staging = tempfile.TemporaryDirectory(prefix="openemux-import-")
+    archive_patches = []
+    for source in [path for path in files if is_archive(path) and plan.sheet_of(path) is None]:
+        found = _archive_patches(source, Path(staging.name))
+        archive_patches.extend(found)
+        if found and not detect_console(source):
+            files.remove(source)
+    roms = [path for path in files if not rom_patches.is_patch(path)]
+    patches = [path for path in files if rom_patches.is_patch(path)] + archive_patches
+    total = len(roms) + len(patches)
+    placed = []
 
     def console_for(path):
         if forced_console:
@@ -419,7 +442,7 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
     # would point at the other file), so the sheet and every track of its
     # game are refused before anything is written.
     clashes = {}
-    for source in files:
+    for source in roms:
         sheet = plan.sheet_of(source)
         console = console_for(sheet) if sheet is not None else None
         if console is None:
@@ -428,23 +451,7 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
         if _clashes(source, dest):
             clashes.setdefault(same_file_key(sheet), f"a different file named {dest.name} is already in {dest.parent}")
 
-    for index, source in enumerate(files, start=1):
-        sheet = plan.sheet_of(source)
-        console = console_for(sheet or source)
-
-        clash = clashes.get(same_file_key(sheet or source))
-        if clash is not None:
-            logger.warning("rom_import: not importing %s: %s", source, clash)
-            result["errors"].append({"path": str(source), "error": clash})
-            _emit(on_progress, index, total, source, console, "error")
-            continue
-
-        if not console:
-            logger.info("rom_import: unknown console for %s", source)
-            result["unknown"].append(str(source))
-            _emit(on_progress, index, total, source, console, "unknown")
-            continue
-
+    def _place(index, source, console, sheet, mode):
         try:
             # The console's primary folder, made now if this is its first
             # game (issue 1147): whatever the user named it.
@@ -463,7 +470,7 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
                     logger.info("rom_import: nothing extracted from %s", source)
                     result["unknown"].append(str(source))
                     _emit(on_progress, index, total, source, console, "unknown")
-                    continue
+                    return
                 if mode == IMPORT_MOVE:
                     source.unlink(missing_ok=True)
                 for path in extracted:
@@ -471,20 +478,20 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
                 result["extracted"].append(str(source))
                 logger.info("rom_import: extracted %s -> %s (%d files)", source, target_dir, len(extracted))
                 _emit(on_progress, index, total, source, console, "imported")
-                continue
+                return
 
             dest = target_dir / plan.destination(source)
 
             if dest.exists() and dest.resolve() == source.resolve():
                 result["skipped"].append(str(dest))
                 _emit(on_progress, index, total, source, console, "skipped")
-                continue
+                return
 
             if dest.exists() and _same_contents(source, dest):
                 logger.info("rom_import: already imported %s", dest)
                 result["skipped"].append(str(dest))
                 _emit(on_progress, index, total, source, console, "skipped")
-                continue
+                return
 
             if dest.exists() and is_arcade(console):
                 # FinalBurn Neo opens a set by its exact name: "sf2 (2).zip"
@@ -492,7 +499,7 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
                 logger.info("rom_import: arcade set kept out, name taken: %s", dest)
                 result["kept"].append(str(source))
                 _emit(on_progress, index, total, source, console, "kept")
-                continue
+                return
 
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest = _unique_destination(dest)
@@ -509,6 +516,44 @@ def import_roms(paths, roms_dir, on_progress=None, move=False, console_overrides
             logger.warning("rom_import: failed to import %s: %s", source, exc)
             result["errors"].append({"path": str(source), "error": str(exc)})
             _emit(on_progress, index, total, source, console, "error")
+
+    try:
+        for index, source in enumerate(roms, start=1):
+            sheet = plan.sheet_of(source)
+            console = console_for(sheet or source)
+
+            clash = clashes.get(same_file_key(sheet or source))
+            if clash is not None:
+                logger.warning("rom_import: not importing %s: %s", source, clash)
+                result["errors"].append({"path": str(source), "error": clash})
+                _emit(on_progress, index, total, source, console, "error")
+                continue
+
+            if not console:
+                logger.info("rom_import: unknown console for %s", source)
+                result["unknown"].append(str(source))
+                _emit(on_progress, index, total, source, console, "unknown")
+                continue
+            placed.append((source, console))
+            _place(index, source, console, sheet, mode)
+
+        placer = _PatchPlacer(roms_dir, placed)
+        for index, source in enumerate(patches, start=len(roms) + 1):
+            console = (
+                forced_console
+                or placer.console_for(source)
+                or overrides.get(source.suffix.lower())
+            )
+            if not console:
+                logger.info("rom_import: no base ROM or console for patch %s", source)
+                result["unknown"].append(str(source))
+                _emit(on_progress, index, total, source, console, "unknown")
+                continue
+            # A patch taken out of a zip lives in a folder about to go.
+            from_archive = source in archive_patches
+            _place(index, source, console, None, IMPORT_COPY if from_archive else mode)
+    finally:
+        staging.cleanup()
 
     logger.info(
         "rom_import finished: imported=%d extracted=%d skipped=%d unknown=%d errors=%d",
@@ -536,24 +581,116 @@ def _emit(on_progress, current, total, source, console, status):
     )
 
 
-def collect_ambiguous_extensions(paths):
+def collect_ambiguous_extensions(paths, roms_dir=None, library=None):
     """Return ``{extension: [candidate ids]}`` for files needing disambiguation.
 
     The tracks a sheet in the same import lists are left out: they follow the
     sheet's console, so asking about them would only invite a split.
+
+    A ROM patch (issue 1169) goes with its base ROM, in this import or in the
+    library -- ``library(console)`` giving its games, or a scan of
+    ``roms_dir``; one whose base is in neither can belong to any console, so
+    it is asked about.
     """
     ambiguous = {}
     plan = _ImportPlan(paths)
+    placed = []
     for source in plan.files:
-        if plan.sheet_of(source) is not None:
-            continue
-        suffix = source.suffix.lower()
-        if suffix in ambiguous:
+        if rom_patches.is_patch(source) or plan.sheet_of(source) is not None:
             continue
         candidates = detect_console(source)
-        if len(candidates) > 1:
+        if candidates:
+            placed.append((source, candidates[0]))
+        suffix = source.suffix.lower()
+        if suffix not in ambiguous and len(candidates) > 1:
             ambiguous[suffix] = candidates
+    placer = _PatchPlacer(roms_dir, placed, library)
+    for source in plan.files:
+        suffix = source.suffix.lower()
+        if rom_patches.is_patch(source) and suffix not in ambiguous:
+            if placer.console_for(source) is None:
+                ambiguous[suffix] = list(SYSTEM_IDS)
     return ambiguous
+
+
+def _archive_patches(archive_path, dest_dir):
+    """The ROM patches inside a zip, written to ``dest_dir`` (issue 1169)."""
+    written = []
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            for info in archive.infolist():
+                name = PurePosixPath(info.filename).name
+                if info.is_dir() or name.startswith(".") or not rom_patches.is_patch(name):
+                    continue
+                target = _unique_destination(dest_dir / name)
+                with archive.open(info) as source, open(target, "wb") as handle:
+                    shutil.copyfileobj(source, handle)
+                written.append(target)
+    except (zipfile.BadZipFile, OSError) as exc:
+        logger.warning("rom_import: patches not read from %s: %s", archive_path, exc)
+    return written
+
+
+class _PatchPlacer:
+    """Which console a ROM patch goes to: its base ROM's (issue 1169).
+
+    The base is looked for among the ROMs of the same import first, then in
+    the library: by the checksum a ``.bps``/``.ups`` carries, else by name
+    when only one console has a game of that name.
+    """
+
+    def __init__(self, roms_dir, placed, library=None):
+        self.roms_dir = Path(roms_dir) if roms_dir is not None else None
+        self.placed = placed
+        #: ``library(console)`` -> the console's games, from the playlist
+        #: index, where the caller has it (the window); else a scan.
+        self.library = library
+        self._library = None
+
+    def console_for(self, patch):
+        imported = [
+            {"name": Path(source).stem, "path": str(source), "size": _size(source), "console": console}
+            for source, console in self.placed
+        ]
+        base = rom_patches.find_base(patch, imported, None, _ROM_EXTENSIONS)
+        if base is not None:
+            return base["console"]
+        library = self._library_roms()
+        requirement = rom_patches.source_requirement(patch)
+        if requirement is not None:
+            for console, roms in library.items():
+                extensions = get_supported_extensions(console)
+                if rom_patches.match_by_checksum(requirement, roms, extensions):
+                    return console
+        named = [
+            console for console, roms in library.items()
+            if rom_patches.match_by_name(Path(patch).stem, roms)
+        ]
+        return named[0] if len(named) == 1 else None
+
+    def _library_roms(self):
+        if self._library is None:
+            self._library = {}
+            source = self.library
+            if source is None and self.roms_dir is not None:
+                # Imported here: the scanner reaches this module through the
+                # library layout's console detection.
+                from openemux.core.scanner import RomScanner
+
+                source = RomScanner(self.roms_dir).scan_console
+            if source is not None:
+                for console in SYSTEM_IDS:
+                    roms = [rom for rom in source(console) if "patch" not in rom]
+                    if roms:
+                        self._library[console] = roms
+        return self._library
+
+
+def _size(path):
+    try:
+        return Path(path).stat().st_size
+    except OSError:
+        return None
 
 
 def import_roms_async(paths, roms_dir, on_done, on_progress=None, move=False,
