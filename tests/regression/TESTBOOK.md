@@ -27840,6 +27840,8 @@ downloads ROMs or patches.
   `tests/test_mcp_catalog.py` (`test_the_play_status_takes_its_ids_only`),
   `tests/test_game_metadata.py` (`test_a_shared_status_fills_an_empty_one_as_the_user_s`).
 
+## Big Picture icon sizes (issue 1259)
+
 ### RT-2272 — Big Picture's button and row icons grow with their labels
 - **Area:** Big Picture
 - **Mode:** AUTO-UI
@@ -27863,6 +27865,8 @@ downloads ROMs or patches.
 - **Check:** suite files `tests/test_bigpicture_theme.py` (`IconProportionTest`),
   `tests/test_bigpicture_widgets.py` (`IconSizeTests`); screenshots of the Shelf and a game's
   details at both resolutions (`make devbox-shot`) show the icons in proportion to their text.
+- **Restore:** set "Text size" back to 100% and the screen back to 1920x1080
+  (`make devbox-res RES=1920x1080`).
 
 ## Dump identification (issue 1211)
 

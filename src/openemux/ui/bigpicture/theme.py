@@ -1310,7 +1310,8 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     min-width: {s('pause_tile_w')}px;
     min-height: {s('pause_tile_h')}px;
 }}
-.bp-pause-window .bp-tile image {{
+.bp-pause-window .bp-tile image,
+.bp-pause-window .bp-tile.bp-wide image.bp-badge {{
     -gtk-icon-size: {s('pause_icon')}px;
 }}
 .bp-pause-window .bp-tile.bp-primary {{

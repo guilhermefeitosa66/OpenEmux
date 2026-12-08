@@ -47,6 +47,8 @@ class FormatRow(Gtk.Box):
             icon.set_size_request(40, 40)
         else:
             icon = Gtk.Image.new_from_icon_name("input-gaming-symbolic")
+            # As big as the pixel art of the rows around it (Gap BP-02).
+            icon.set_pixel_size(40)
         icon.set_valign(Gtk.Align.CENTER)
         self.append(icon)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)

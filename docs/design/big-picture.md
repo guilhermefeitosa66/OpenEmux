@@ -116,6 +116,7 @@ Values at scale 1.0 (1080p), from `theme.py` `SIZES`. At 720p everything is ×0.
 | Round icon | `round_icon`, `segment_icon` | 28 | `.bp-icon-button > image`, `.bp-segment > image` |
 | Badge icon | `badge // 2`, `wide_badge - 4` | 36 | `image.bp-badge` |
 | Cover placeholder | `cover_placeholder` | 96 | `.bp-cover-placeholder` |
+| Focus mat | `focus_mat` | 9 | plate around art items, scroller gutter |
 
 **Icon sizes are derived, never typed (issue 1259).** Every icon beside a label (or alone in a round button) is its label's size, or its button's, times Android's proportion from `Components.kt`, so it grows with the window and with "Text size" exactly as its text does. The ratios are constants in `theme.py`, and `icon_for(base, ratio)` turns them into tokens that `px()` rounds once at the scale in use:
 
@@ -127,7 +128,6 @@ Values at scale 1.0 (1080p), from `theme.py` `SIZES`. At 720p everything is ×0.
 | Icon alone in a round button | `RoundIconButton`: 20 dp in a 48 dp circle | `ICON_RATIO_ROUND` 20/48 | `icon_button` 66, `segment` 66 |
 
 A new icon+label button builds its content with `button_content(icon_name, label)` (`widgets.py`), never a `Gtk.Box` with a `spacing` and never `set_pixel_size()`: the class carries the size and the gap.
-| Focus mat | `focus_mat` | 9 | plate around art items, scroller gutter |
 
 Not every size follows the scale: see [Gap BP-02](#gaps).
 

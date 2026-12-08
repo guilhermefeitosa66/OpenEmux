@@ -20,12 +20,12 @@ from openemux.ui.bigpicture import theme
 #: must stay byte for byte what it was. Re-frozen since only for the rules
 #: issues 1141 and 1142 added (the Dreamcast's and the Arcade's shelf card
 #: colours) and for the icon sizes of issue 1259 (one block of rules added,
-#: the rest unchanged), and nothing else.
+#: and the pause tiles sharing one icon size), and nothing else.
 FROZEN = {
-    0.6: "cde248b259a7134a4edf1ad1f49f0832dca4b62c3d0cf3cd243ccd79dc76b7e0",
-    1.0: "b21a1480d996273c59af5352ffce360f1db1f46be21c970a4130d076c46a46c2",
-    1.333: "80985ba2b9671baeb139d0ca8cdd55750ca2b9890e8b426b602f38d86e058615",
-    2.2: "fb321fd1a86233bc1981fd16dc15f7f4b2f7b49758544b04f5c9c86e9e58c05c",
+    0.6: "20b5da08a88f0c890a030941159c2f14fb345cbceaa94a45b7a9110359b643d7",
+    1.0: "04abeef5d170ed6be9899853cfb42200bc1858e852917aa1bad7b005ee7c882f",
+    1.333: "bf9007921c971f3d22adf45a0df7ff629929c86eaf5377d0de203c684118b1be",
+    2.2: "4f57661cd932ea078792135173f248796c95c24aef38e22fb358402f0af56e68",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST
@@ -385,6 +385,14 @@ class IconProportionTest(unittest.TestCase):
         self.assertIn("-gtk-icon-size: 76px;",
                       self.rule(css, ".big-picture .bp-tile.bp-wide image.bp-badge"))
         self.assertIn("-gtk-icon-size: 192px;", self.rule(css, ".big-picture .bp-cover-placeholder"))
+
+    def test_every_pause_tile_icon_is_one_size(self):
+        # The wide tiles (Continue, Restart, Save, Load) and the square ones
+        # alike: the pause menu's own token, not the wide badge's.
+        css = theme.stylesheet(1.0)
+        rule = self.rule(css, ".bp-pause-window .bp-tile.bp-wide image.bp-badge")
+        self.assertIn(f"-gtk-icon-size: {theme.px('pause_icon', 1.0)}px;", rule)
+        self.assertIn(".bp-pause-window .bp-tile image,\n", css)
 
 
 class GeneratedCssTest(unittest.TestCase):
