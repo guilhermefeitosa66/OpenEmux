@@ -249,6 +249,12 @@ class SaveSyncTests(unittest.TestCase):
                                                  {"item_id": "o", "reason": "peer_outdated"}])
         self.assertEqual(result["sent"], ["r"])
 
+    def test_a_receiver_without_saves_only_gets_the_saves_of_the_games_it_is_sent(self):
+        answer = {"status": "accepted", "items": [{"id": "r", "action": "send"}]}
+        OutgoingTransfer(self.client([answer], features=("save_sync",)), {}, self.built, poll_interval=0).run()
+        [manifest] = self.offered
+        self.assertEqual([[i["id"] for i in g["items"]] for g in manifest["games"]], [["r", "s"]])
+
     def test_nothing_left_to_offer_ends_at_once(self):
         self.built.manifest["games"] = self.built.manifest["games"][1:]
         client = self.client([], features=())

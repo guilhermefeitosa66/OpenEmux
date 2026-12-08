@@ -14,6 +14,7 @@ import time
 
 from openemux.core.share.protocol import (
     FEATURE_SAVE_SYNC,
+    FEATURE_SAVES_ONLY,
     KIND_BATTERY_SAVE,
     OUTCOMES,
     ErrorCode,
@@ -124,16 +125,24 @@ class OutgoingTransfer:
     def _offerable(self, info):
         """The manifest this receiver may be offered; records what it may not."""
         manifest = self.built.manifest
-        if FEATURE_SAVE_SYNC in info.get("features", ()):
+        features = info.get("features", ())
+        save_sync = FEATURE_SAVE_SYNC in features
+        if save_sync and FEATURE_SAVES_ONLY in features:
             return manifest
         games = []
         for game in manifest["games"]:
+            # A saves-only game needs both: the receiver finds the game by
+            # ``match`` and compares its saves by content.
             saves_only = "match" in game
             kept = copy.deepcopy(game)
-            kept["items"] = [] if saves_only else [i for i in game["items"] if i["kind"] != KIND_BATTERY_SAVE]
+
+            def held(item):
+                return saves_only or (not save_sync and item["kind"] == KIND_BATTERY_SAVE)
+
+            kept["items"] = [item for item in game["items"] if not held(item)]
             self._outdated += [
                 {"item_id": item["id"], "reason": SkipReason.PEER_OUTDATED}
-                for item in game["items"] if saves_only or item["kind"] == KIND_BATTERY_SAVE
+                for item in game["items"] if held(item)
             ]
             if kept["items"]:
                 games.append(kept)

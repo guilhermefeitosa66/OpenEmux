@@ -409,6 +409,9 @@ class _Planner:
                 self.skip(plan, item, SkipReason.GAME_RUNNING)
             elif item["kind"] == KIND_BATTERY_SAVE:
                 self.plan_save(plan, console, item, stem, rom_dir, final_stem)
+            elif item["kind"] == KIND_STATE and plan.rom_mismatch:
+                # Another version of the game here: its states would not load.
+                self.skip(plan, item, SkipReason.INCOMPATIBLE_STATE)
             elif item["kind"] == KIND_STATE:
                 self.plan_state(plan, console, item, final_stem)
             else:
@@ -656,8 +659,11 @@ class _Planner:
             return self.send(plan, item, target, console_states)
         # A state never replaces one here (issue 1222): save history keeps
         # in-game saves only, so a replaced state could not come back.
-        same = existing is not None and item.get("sha256") and _hash_or_none(existing) == item["sha256"]
-        if same:
+        # The same state in any slot here (an earlier send put it in a free
+        # one) is skipped too, or every send would fill another slot.
+        here = set(local_slots.values())
+        here.update(path for path in (existing, _auto_state(console_states, final_stem)) if path is not None)
+        if item.get("sha256") and any(_hash_or_none(path) == item["sha256"] for path in sorted(here)):
             return self.skip(plan, item, SkipReason.IDENTICAL)
         for free in STATE_KEEP_BOTH_SLOTS:
             candidate = console_states / _state_name(final_stem, free)

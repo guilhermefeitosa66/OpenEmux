@@ -583,6 +583,23 @@ class ReceiveTests(WindowCase):
             self.share._refresh_library(ReceivePlan([]))
         single.assert_not_called()
 
+    def test_a_saves_only_game_is_looked_for_once_per_offer(self):
+        found = []
+
+        def find(roms_dir, console, match):
+            found.append((console, match["name"]))
+            return None
+
+        match = {"name": "Game.sfc", "size": 3, "sha256": "a" * 64}
+        with mock.patch.object(coordinator_module, "find_local_rom", side_effect=find):
+            for _ in range(2):
+                self.share._find_rom(self.offer)("SFC", match)
+                self.share._find_rom(self.offer)("SFC", {**match, "name": "Other.sfc"})
+            self.assertEqual(found, [("SFC", "Game.sfc"), ("SFC", "Other.sfc")])
+            other = mock.Mock(offer_id="another")
+            self.share._find_rom(other)("SFC", match)
+        self.assertEqual(len(found), 3)
+
     def test_plans_and_counts(self):
         self.assertEqual(len(self.share.probe(self.offer).decisions()), 1)
         self.assertEqual(self.share.result_counts({}), "")

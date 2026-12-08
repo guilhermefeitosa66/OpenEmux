@@ -30,7 +30,7 @@ from openemux.core.share.identity import default_device_name
 from openemux.core.dreamcast_vmu import VmuCardStore
 from openemux.core.share.library_hooks import ManagerLibraryHooks
 from openemux.core.share.manifest import build_manifest, save_sync_keys
-from openemux.core.share.placement import ACTION_SEND
+from openemux.core.share.placement import ACTION_SEND, find_local_rom
 from openemux.core.share.protocol import KIND_BATTERY_SAVE, KIND_STATE, ErrorCode, ShareError, SkipReason
 from openemux.core.share.report import send_report
 from openemux.core.share.selection import apply_selection
@@ -427,11 +427,33 @@ class ShareCoordinator:
         """What accepting ``offer`` would do, with the user's per-item choices
         and answers to save conflicts (issue 1222)."""
         return self.service.prepare_receive(
-            offer, overrides=dict(overrides or {}), choices=dict(choices or {}), running=self._running())
+            offer, overrides=dict(overrides or {}), choices=dict(choices or {}), running=self._running(),
+            find_rom=self._find_rom(offer))
 
     def probe(self, offer):
         """The plan that names every file a conflict would replace."""
-        return self.service.prepare_receive(offer, policies=PROBE_POLICIES, running=self._running())
+        return self.service.prepare_receive(offer, policies=PROBE_POLICIES, running=self._running(),
+                                            find_rom=self._find_rom(offer))
+
+    def _find_rom(self, offer):
+        """``placement.find_local_rom`` for ``offer``'s saves-only games, remembered.
+
+        Finding one hashes every ROM of its size in the console's folders:
+        done once per game of the offer, not on every replan (issue 1222).
+        """
+        offer_id, found = getattr(self, "_rom_matches", (None, None))
+        if offer_id != offer.offer_id:
+            found = {}
+            self._rom_matches = (offer.offer_id, found)
+        roms_dir = self.config.get_roms_path()
+
+        def find(console, match):
+            key = (console, match["name"], match["size"], match["sha256"])
+            if key not in found:
+                found[key] = find_local_rom(roms_dir, console, match)
+            return found[key]
+
+        return find
 
     def _running(self):
         """The ROM of the game running here, as a set; empty when none is.

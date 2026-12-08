@@ -11744,8 +11744,12 @@ stands in for the other device; multicast may not cross the container.
 - **Steps:**
   1. Send the game with its states.
 - **Expected:** The receiver's slot 1 is unchanged; the received state lands in the first free slot.
-  The same state already there is skipped as identical.
-- **Check:** `tests/test_share_placement.py` (`StateTests`), `tests/test_share_transfer.py`
+  The same state already there, in any slot (sending the same states twice), is skipped as
+  identical, so repeated sends never fill the free slots. With saves alone, when the receiver's
+  copy of the game is another version (matched by name only), its states are skipped as
+  incompatible.
+- **Check:** `tests/test_share_placement.py` (`StateTests`,
+  `SavesOnlyTests.test_the_states_of_another_version_of_the_game_are_not_placed`), `tests/test_share_transfer.py`
   (`LoopbackTransferTests.test_a_multi_file_game_arrives_complete`).
 
 ### RT-2189 — The saves of a running game are left alone on both sides

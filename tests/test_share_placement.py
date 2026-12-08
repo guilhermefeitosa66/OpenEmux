@@ -421,6 +421,11 @@ class SavesOnlyTests(PlacementTestCase):
         plan = self.plan(self.saves_only(self.state_item()))
         self.assertEqual(self.target(plan, "t"), "states/SFC/Game.state1")
 
+    def test_the_states_of_another_version_of_the_game_are_not_placed(self):
+        self.lib.file("roms/SFC/Game.sfc", b"another version")
+        plan = self.plan(self.saves_only(self.state_item()))
+        self.assertEqual(self.answers(plan)["t"], "incompatible_state")
+
     def test_a_rom_item_or_art_in_a_saves_only_game_is_refused(self):
         self.lib.file("roms/SFC/Game.sfc", b"rom")
         plan = self.plan(self.saves_only(item("s", "battery_save", "Game.srm"),
@@ -504,6 +509,15 @@ class StateTests(PlacementTestCase):
         plan = self.plan(self.sfc(self.state(mtime=9999999999)))
         d = self.decisions(plan)["t"]
         self.assertEqual((self.target(plan, "t"), d.replaces), ("states/SFC/Game.state2", None))
+
+    def test_the_same_state_in_another_slot_is_not_placed_again(self):
+        # An earlier send put it in a free slot: sending it again adds nothing.
+        self.lib.file("states/SFC/Game.state1", b"mine", mtime=1)
+        self.lib.file("states/SFC/Game.state2", b"new", mtime=1)
+        self.assertEqual(self.answers(self.plan(self.sfc(self.state())))["t"], "identical")
+        self.lib.file("states/SFC/Game.state.auto", b"auto", mtime=1)
+        plan = self.plan(self.sfc(item("t", "state", "Game.state1", b"auto", state={**SNES9X, "slot": 1})))
+        self.assertEqual(self.answers(plan)["t"], "identical")
 
     def test_a_local_state_in_a_per_core_folder(self):
         self.lib.file("states/SFC/Snes9x/Game.state1", b"mine", mtime=100)
