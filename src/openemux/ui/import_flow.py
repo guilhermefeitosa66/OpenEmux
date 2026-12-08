@@ -183,7 +183,11 @@ class ImportFlow:
             self._run(paths, {}, forced_console=forced_console)
             return
 
-        ambiguous = collect_ambiguous_extensions(paths)
+        # A ROM patch whose base ROM is already in the library goes with it
+        # (issue 1169): the index answers without a walk.
+        ambiguous = collect_ambiguous_extensions(
+            paths, library=self.win.playlist_manager.load_playlist
+        )
         self._resolve_ambiguous_then_run(paths, list(ambiguous.items()), {})
 
     def _resolve_ambiguous_then_run(self, paths, pending, overrides):

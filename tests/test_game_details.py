@@ -286,13 +286,16 @@ class TheSectionOrderTests(_DetailsCase):
     def test_the_save_states_follow_the_hero(self):
         dialog = self.dialog()
         children = _children(dialog.body)
-        self.assertIs(children[1], dialog.states_group)
+        # The starting points above the states (issue 1215), hidden with none.
+        self.assertIs(children[1], dialog.starting_points_group)
+        self.assertFalse(dialog.starting_points_group.get_visible())
+        self.assertIs(children[2], dialog.states_group)
         # The in-game save's history under the states (issue 1168), then
         # the screenshots (issue 1133).
-        self.assertIs(children[2], dialog.save_history_group)
-        self.assertIs(children[3], dialog.screenshots_group)
+        self.assertIs(children[3], dialog.save_history_group)
+        self.assertIs(children[4], dialog.screenshots_group)
         self.assertIsNone(dialog.achievements_group)
-        self.assertIs(children[4], dialog.settings_group)
+        self.assertIs(children[5], dialog.settings_group)
         self.assertIs(children[-1], dialog.collections_group)
 
     def test_the_achievements_come_after_the_save_states(self):
@@ -301,7 +304,7 @@ class TheSectionOrderTests(_DetailsCase):
             dialog = self.dialog()
         children = _children(dialog.body)
         self.assertEqual(
-            children[1:6],
+            children[2:7],
             [dialog.states_group, dialog.save_history_group, dialog.screenshots_group,
              dialog.achievements_group, dialog.settings_group],
         )
@@ -448,6 +451,62 @@ class TheSaveStatesTests(_DetailsCase):
 
 
 @needs_display
+class StartingPointsGroupTests(_DetailsCase):
+    """Issue 1215: the game's starting points, above its save states."""
+
+    def _point(self, name="Final level", thumbnail=True):
+        source = self.tmp / f"{len(name)}.state"
+        source.write_bytes(b"state")
+        picture = None
+        if thumbnail:
+            picture = _png(self.tmp / f"{len(name)}.png")
+        return self.win.starting_points.create(self.rom["path"], self.rom["console"], source, name, thumbnail=picture)
+
+    def test_none_hides_the_group(self):
+        dialog = self.dialog()
+        self.assertFalse(dialog.starting_points_group.get_visible())
+        self.assertEqual(dialog.starting_point_rows, [])
+
+    def test_a_row_per_point_and_play_leaves_then_plays(self):
+        first = self._point("<b>Final</b> level")
+        self._point("Boss rush", thumbnail=False)
+        dialog = self.dialog()
+        self.assertTrue(dialog.starting_points_group.get_visible())
+        rows = dialog.starting_point_rows
+        self.assertEqual([row.point.name for row in rows], ["<b>Final</b> level", "Boss rush"])
+        self.assertEqual(rows[0].get_title(), "&lt;b&gt;Final&lt;/b&gt; level")
+        self.assertEqual(len([p for p in _descendants(rows[0]) if isinstance(p, Gtk.Picture)]), 1)
+        self.assertFalse([p for p in _descendants(rows[1]) if isinstance(p, Gtk.Picture)])
+        with mock.patch.object(self.win.starting_point_actions, "play") as play, \
+                mock.patch.object(dialog, "force_close") as close:
+            rows[0].play.emit("clicked")
+        play.assert_called_once()
+        # By id: on Windows the folder read back is spelled with other separators.
+        rom, point = play.call_args.args
+        self.assertEqual((rom, point.id), (self.rom, first.id))
+        close.assert_called_once()
+
+    def test_the_more_button_opens_the_menu_without_play(self):
+        self._point()
+        dialog = self.dialog()
+        with mock.patch.object(game_details_module, "show_menu") as shown:
+            dialog.starting_point_rows[0].more.emit("clicked")
+        labels = [entry[0] for entry in shown.call_args.args[1] if entry is not None]
+        self.assertNotIn(self.said("starting_points.play"), labels)
+        self.assertIn(self.said("starting_points.rename"), labels)
+
+    def test_refresh_reads_them_again_in_place(self):
+        dialog = self.dialog()
+        old = dialog.starting_points_group
+        self._point()
+        dialog.refresh_starting_points()
+        self.assertIsNot(dialog.starting_points_group, old)
+        self.assertIs(dialog.starting_points_group.get_parent(), dialog.body)
+        self.assertIs(dialog.starting_points_group.get_next_sibling(), dialog.states_group)
+        self.assertEqual(len(dialog.starting_point_rows), 1)
+
+
+@needs_display
 class TheCaptureActionsTests(_DetailsCase):
     """Issue 1133: a state's menu, the folder buttons and the screenshots."""
 
@@ -491,7 +550,10 @@ class TheCaptureActionsTests(_DetailsCase):
         dialog = self.dialog()
         entries = self._menu(dialog.state_rows[0].more)
         labels = [entry[0] for entry in entries if entry is not None]
-        self.assertEqual(labels, [self.win.t("captures.reveal"), self.win.t("captures.delete")])
+        self.assertEqual(
+            labels,
+            [self.win.t("starting_points.make"), self.win.t("captures.reveal"), self.win.t("captures.delete")],
+        )
 
     def test_screenshots_show_the_newest_and_see_all_lists_them_all(self):
         for index in range(4):
@@ -1016,6 +1078,84 @@ class TheFileTabTests(_DetailsCase):
         delete.assert_called_once_with([self.rom])
         self.assertEqual(close.call_count, 2)
         self.assertTrue(dialog.delete_row.has_css_class("error"))
+
+
+@needs_display
+class TheRomPatchTests(_DetailsCase):
+    """A ROM patch's details (issue 1169)."""
+
+    def patch_rom(self, name="Hack.ips", data=b"PATCH\x00\x00\x00\x00\x01TEOF", base=""):
+        path = Path(self.rom["path"]).with_name(name)
+        path.write_bytes(data)
+        return {"name": Path(name).stem, "path": str(path), "console": "SFC",
+                "patch": {"format": Path(name).suffix[1:], "base": base, "base_name": ""}}
+
+    def test_a_patch_is_a_hack_of_its_base_game(self):
+        rom = self.patch_rom(base=self.rom["path"])
+        dialog = self.dialog(rom=rom)
+        self.assertTrue(dialog.is_hack())
+        self.assertEqual(dialog.rows["base_game"].get_text(), "Chrono Trigger")
+        self.assertFalse(dialog.is_dirty())
+        # The base game's stored title wins over its file name.
+        self.store.set_fields(self.rom["path"], {"title": "Chrono"})
+        dialog.revert()
+        self.assertEqual(dialog.rows["base_game"].get_text(), "Chrono")
+        # What the user saved is kept as it is.
+        self.store.set_fields(rom["path"], {"rom_hack": "1", "base_game": "Mine"})
+        dialog.reload()
+        self.assertEqual(dialog.rows["base_game"].get_text(), "Mine")
+        dialog.rows["title"].set_text("edited")
+        dialog._merge_outside_edit()
+        self.assertEqual(dialog.rows["base_game"].get_text(), "Mine")
+        # With no base ROM there is no base game to suggest.
+        self.assertEqual(self.dialog(rom=self.patch_rom("Other.ips")).rows["base_game"].get_text(), "")
+
+    def test_the_patch_status_names_what_it_needs(self):
+        import zlib
+
+        from tests.test_rom_patches import bps
+
+        dialog = self.dialog(tab="file", rom=self.patch_rom())
+        self.assertEqual(dialog.patch_status_row.get_subtitle(), self.said("patch.status.missing"))
+        made_for = bps(b"0123456789", b"9123456789", [("tr", b"9"), ("sr", 9)])
+        dialog = self.dialog(tab="file", rom=self.patch_rom("Other.bps", made_for))
+        crc = "{:08X}".format(zlib.crc32(b"0123456789"))
+        self.assertEqual(dialog.patch_status_row.get_subtitle(),
+                         self.said("patch.status.missing_crc", crc=crc, size=_size_text(10)))
+        ready = self.dialog(tab="file", rom=self.patch_rom(base=self.rom["path"]))
+        self.assertEqual(ready.patch_status_row.get_subtitle(),
+                         self.said("patch.status.ready", name="Chrono Trigger"))
+        # Picked by hand, and not the ROM the .bps was made for.
+        wrong = self.dialog(tab="file", rom=self.patch_rom("Other.bps", made_for, base=self.rom["path"]))
+        self.assertEqual(wrong.patch_status_row.get_subtitle(),
+                         self.said("patch.status.wrong_base", crc=crc, size=_size_text(10)))
+        # A base ROM with a copier header: the status says it is removed.
+        headered = Path(self.rom["path"]).with_name("Headered.smc")
+        headered.write_bytes(bytes(512) + b"G" * 1024)
+        stripped = self.dialog(tab="file", rom=self.patch_rom(base=str(headered)))
+        self.assertEqual(stripped.patch_status_row.get_subtitle(),
+                         self.said("patch.status.ready", name="Headered")
+                         + "\n" + self.said("patch.status.header"))
+        # A ROM has no such group.
+        self.assertFalse(hasattr(self.dialog(tab="file"), "base_row"))
+
+    def test_the_base_rom_row_picks_and_rescans(self):
+        rom = self.patch_rom()
+        dialog = self.dialog(tab="file", rom=rom)
+        names = [dialog.base_row.get_model().get_string(i) for i in range(dialog.base_row.get_model().get_n_items())]
+        self.assertEqual(names, [self.said("patch.base.automatic"), "Chrono Trigger", "Super Metroid"])
+        self.assertEqual(dialog.base_row.get_selected(), 0)
+        self.assertEqual(dialog.base_row.get_search_match_mode(), Gtk.StringFilterMatchMode.SUBSTRING)
+        with mock.patch.object(self.win, "_rescan_single_console") as rescan:
+            dialog.base_row.set_selected(2)
+            self.assertEqual(rom["patch"]["base"], self.win.playlist_manager.load_playlist("SFC")[1]["path"])
+            self.assertEqual(dialog.patch_status_row.get_subtitle(),
+                             self.said("patch.status.ready", name="Super Metroid"))
+            rescan.assert_called_with("SFC")
+            self.assertEqual(self.dialog(tab="file", rom=self.patch_rom()).base_row.get_selected(), 2)
+            dialog.base_row.set_selected(0)
+        self.assertEqual(rom["patch"]["base"], "")
+        self.assertIsNone(self.win.patch_bases.get(rom["path"]))
 
 
 @needs_display

@@ -18,7 +18,7 @@ import logging
 import threading
 from pathlib import Path
 
-from openemux.core import save_history
+from openemux.core import retroachievements, save_history, save_states, starting_points
 from openemux.core.extra_cores import is_extra_core
 from openemux.core.play_history import format_play_time
 from openemux.core.systems import (
@@ -57,10 +57,16 @@ SNAPSHOT_MAX_POLLS = 25
 RESUME_LOAD_DELAY_S = 4
 RESUME_DISCARD_DELAY_S = 10
 
-#: How long a launch-and-load-state waits before sending LOAD_STATE. RetroArch
-#: has no launch-and-load flag to pass, so the state goes out as a command once
-#: the game has had a moment to boot.
+#: How long a launch into a save state waits for RetroArch's verdict on it
+#: before falling back to a LOAD_STATE command: ``--entryslot`` loads the
+#: state before the first frame, but a RetroArch older than 1.10 ignores the
+#: flag and never says anything (issue 1215).
 STATE_LOAD_DELAY_S = 4
+
+#: A starting point's verdict is looked for once a second, this many times:
+#: a game that boots slowly still gets its "couldn't be loaded" toast.
+ENTRY_CHECK_INTERVAL_S = 1
+ENTRY_CHECK_MAX = 15
 
 
 def _run_in_worker(target):
@@ -99,6 +105,9 @@ class GameSession:
         #: ``--play`` (issue 1164): the app quits when this game ends, so the
         #: Steam shortcut that started it sees the game end.
         self._quit_when_over = False
+        #: The running starting point's session (issue 1215): its save
+        #: sandbox and the entry file staged for it, or None.
+        self._starting_point = None
 
     # ----- `openemux --play` ------------------------------------------------
     def play_and_quit(self, path):
@@ -269,6 +278,8 @@ class GameSession:
         self._launching = rom
         self._stop_requested = False
         self._session_netplay = bool(kwargs.get("netplay_launch"))
+        kwargs = dict(kwargs)
+        sandbox = kwargs.pop("sandbox", None)
         splash = self._splash()
         if splash is not None:
             if announce:
@@ -333,6 +344,12 @@ class GameSession:
                             console=get_system_display_name(rom["console"]),
                         ),
                     )
+                elif sandbox is not None:
+                    # A starting point (issue 1215): the real saves are only
+                    # read, copied into the session's sandbox, so there is
+                    # nothing for the history to protect.
+                    sandbox.prepare(rom["path"], rom["console"])
+                    result = runtime.launch(rom["path"], rom["console"], **kwargs)
                 else:
                     # The save as it is before this session: if the session
                     # ruins it, this is the copy to go back to (issue 1168).
@@ -341,7 +358,9 @@ class GameSession:
                         self.copy_saves(rom, save_history.REASON_BEFORE_LAUNCH)
                     except Exception:
                         logger.exception("save history copy before launch failed")
-                    result = runtime.launch(rom["path"], rom["console"], **kwargs)
+                    # A ROM patch plays its base ROM (issue 1169).
+                    patch = {"patch": rom["patch"]} if rom.get("patch") else {}
+                    result = runtime.launch(rom["path"], rom["console"], **kwargs, **patch)
             except Exception as exc:
                 # The worker is where an exception would go to die quietly;
                 # it comes back as the message the user sees (issue #226).
@@ -447,28 +466,169 @@ class GameSession:
         key, kwargs = notice
         self._toast_now(self.win.t(key, **kwargs), 6)
 
-    def launch_at_state(self, rom, slot):
-        """Launch a ROM parked on ``slot`` and load that state once it is up.
+    def launch_at_state(self, rom, slot, hardcore_off=None):
+        """Launch a ROM straight into the state parked on ``slot``.
 
-        RetroArch has no launch-and-load flag OpenEmux could pass, so this is
-        best effort: the slot is seeded via the runtime override, and the
-        LOAD_STATE command goes out after the game had a moment to
-        boot. If the game is slower than that, the state is one hotkey away
-        on the already-selected slot.
+        ``--entryslot`` makes RetroArch load it before the first frame (issue
+        1215). A RetroArch too old to know the flag says nothing about it, and
+        then the old way still works: LOAD_STATE once the game had a moment
+        to boot, on the slot the launch already selected.
+
+        RetroArch refuses every state in RetroAchievements hardcore, so the
+        user is asked first whether to play this once without it, unless
+        ``hardcore_off`` says (an agent, which can't answer a dialog). The
+        automatic state is loaded by RetroArch's own auto-load, turned on for
+        this launch whatever "Resume where I left off" says.
         """
         if self._launching is not None:
             return
+        if hardcore_off is not None:
+            self._launch_at_state(rom, slot, hardcore_off)
+        else:
+            self.confirm_hardcore_off(lambda choice: self._launch_at_state(rom, slot, choice))
+
+    def _launch_at_state(self, rom, slot, hardcore_off):
+        if self._launching is not None:
+            # Another launch started while the hardcore question was open.
+            return
+        self.win.config_manager.flush()
+        entry = starting_points.EntryLaunch(slot=slot, hardcore_off=hardcore_off)
+        if slot == save_states.AUTO_SLOT:
+            # The automatic state: RetroArch loads it itself, resume on or
+            # off; there is no slot to name in a fallback.
+            self._start(rom, {"resume": True, "entry": entry})
+            return
 
         def _load_when_up():
-            if self.win.runtime_manager.is_running():
-                self.win.runtime_manager.load_state()
+            runtime = self.win.runtime_manager
+            # RetroArch 1.22 ignores a seeded state_slot, so the fallback
+            # names the slot rather than loading "the current" one.
+            if runtime.is_running() and runtime.entry_state_result() is None:
+                runtime.load_state_slot(slot)
             return False
 
         def _started():
             self.win._toast(self.win.t("states.toast.launching", name=rom["name"], slot=slot))
             GLib.timeout_add_seconds(STATE_LOAD_DELAY_S, _load_when_up)
 
-        self._start(rom, {"state_slot": slot}, on_started=_started, announce=False)
+        self._start(rom, {"state_slot": slot, "entry": entry}, on_started=_started, announce=False)
+
+    def hardcore_in_effect(self):
+        """Will the next launch run in RetroAchievements hardcore?"""
+        store = getattr(self.win.config_manager, "achievements", None)
+        return retroachievements.hardcore_in_effect(store)
+
+    def confirm_hardcore_off(self, proceed):
+        """``proceed(hardcore_off)`` now, or after asking to drop hardcore once.
+
+        Hardcore refuses save states, so a launch into one would silently
+        start from the beginning (issue 1215). Returns the dialog, or None
+        when nothing needed asking.
+        """
+        if not self.hardcore_in_effect():
+            proceed(False)
+            return None
+        t = self.win.t
+        dialog = Adw.AlertDialog(
+            heading=t("starting_points.hardcore.heading"),
+            body=t("starting_points.hardcore.body"),
+        )
+        dialog.add_response("cancel", t("dialog.cancel"))
+        dialog.add_response("play", t("starting_points.hardcore.play"))
+        dialog.set_response_appearance("play", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("play")
+        dialog.set_close_response("cancel")
+
+        def _on_response(_dialog, response):
+            if response == "play":
+                proceed(True)
+
+        dialog.connect("response", _on_response)
+        dialog.present(self.win)
+        return dialog
+
+    def launch_starting_point(self, rom, point, core_filename=None, hardcore_off=False):
+        """Play ``point``: in its state, with the game's saves in a sandbox (issue 1215).
+
+        The caller has asked what needed asking (a different core, hardcore).
+        Nothing of this session reaches the game's real progress: the battery
+        save is a copy RetroArch writes to a throwaway folder, the automatic
+        state is neither loaded nor saved, and the save history takes no copy.
+        """
+        if self._launching is not None:
+            return False
+        self.win.config_manager.flush()
+        runtime_dir = Path(self.win.config_manager.get_runtime_dir())
+        sandbox = starting_points.SaveSandbox(runtime_dir / "starting-point-saves")
+        entry = starting_points.EntryLaunch(
+            slot=0,
+            state=point.state_path,
+            sandbox=sandbox.directory,
+            hardcore_off=hardcore_off,
+            core_filename=core_filename,
+        )
+        session = {"rom": dict(rom), "point": point, "sandbox": sandbox, "entry": entry}
+
+        def _started():
+            self._starting_point = session
+            self.win._toast(self.win.t("starting_points.toast.launching", name=point.name))
+            self._watch_entry(session, ENTRY_CHECK_MAX)
+
+        def _failed(message):
+            sandbox.discard()
+            self._clear_entry_file(session)
+            if message:
+                self._toast_now(message, 5)
+
+        self._start(
+            rom,
+            {"resume": False, "entry": entry, "sandbox": sandbox},
+            on_started=_started,
+            on_failed=_failed,
+            announce=False,
+        )
+        return True
+
+    def _watch_entry(self, session, remaining):
+        """Say so when RetroArch could not load the starting point."""
+
+        def _check():
+            runtime = self.win.runtime_manager
+            if self._starting_point is not session or not runtime.is_running():
+                return False
+            result = runtime.entry_state_result()
+            if result is None:
+                left[0] -= 1
+                return left[0] > 0
+            # Loaded or not, the staged copy has done its job.
+            self._clear_entry_file(session)
+            if result == starting_points.ENTRY_FAILED:
+                self._toast_now(self.win.t("starting_points.toast.load_failed"), 8, show_log=True)
+            return False
+
+        left = [remaining]
+        GLib.timeout_add_seconds(ENTRY_CHECK_INTERVAL_S, _check)
+
+    def _clear_entry_file(self, session):
+        rom = session["rom"]
+        entry = session["entry"]
+        states_dir = entry.states_dir(self.win.config_manager.get_console_states_dir(rom["console"]))
+        path = starting_points.entry_state_path(states_dir, rom["path"], entry.slot)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("starting point: entry file not removed: %s: %s", path, exc)
+
+    def _end_starting_point(self):
+        """The starting point's game is over: drop its sandbox. Returns the session or None."""
+        session = self._starting_point
+        if session is None:
+            return None
+        self._starting_point = None
+        session["changed"] = session["sandbox"].changed()
+        session["sandbox"].discard()
+        self._clear_entry_file(session)
+        return session
 
     def relaunch(self, resume_marker=None):
         """Stop the running game and start the same ROM again.
@@ -488,6 +648,10 @@ class GameSession:
             # A relaunch would come back without the session, alone (issue
             # 1075): the change waits for the next game instead.
             logger.info("relaunch skipped: a session is running")
+            return False
+        if self._starting_point is not None:
+            # A relaunch would come back on the real saves (issue 1215).
+            logger.info("relaunch skipped: a starting point is running")
             return False
         rom, error_msg = runtime.relaunch_active()
         if rom is None:
@@ -546,6 +710,9 @@ class GameSession:
         if not runtime.is_running() or getattr(runtime, "active_netplay", None) is not None:
             # Applied by a relaunch, which a session cannot survive (issue 1075).
             return False
+        if self._starting_point is not None:
+            # Nor a starting point's sandbox (issue 1215).
+            return False
         marker = runtime.snapshot_active()
         if marker is None:
             self.win._toast(self.win.t("toast.input_apply.no_state"), timeout=5)
@@ -591,11 +758,16 @@ class GameSession:
             if self._launch_task is not None:
                 self.win.tasks.finish(self._launch_task)
                 self._launch_task = None
+            point_session = self._end_starting_point()
             if rom.get("path") and not reason:
                 # The session's length goes on the game's play time (issue
                 # 910); a launch that died never ran, so it adds nothing.
                 self.win.play_history.record_play_time(rom["path"], result.get("ran_for"))
-                self._copy_saves_after(rom, result.get("ran_for"))
+                if point_session is None:
+                    self._copy_saves_after(rom, result.get("ran_for"))
+                elif point_session["changed"]:
+                    # Saved in game during a starting point: not kept (issue 1215).
+                    self._toast_now(self.win.t("starting_points.toast.save_discarded"), 8)
                 # The first real session makes a game with no status Playing (issue 1171).
                 self.win.metadata.suggest_playing(rom, result.get("ran_for"))
             if netplay is not None and netplay.on_game_ended(result):
@@ -691,6 +863,9 @@ class GameSession:
         rom = runtime.active_rom or {}
         ran_for = runtime.active_seconds()
         runtime.stop_active(block=True)
+        if self._end_starting_point() is not None:
+            # Nothing of a starting point's session is a save to keep (issue 1215).
+            return True
         if not runtime.is_running():
             reason = (
                 save_history.REASON_AFTER_NETPLAY if self._session_netplay

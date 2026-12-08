@@ -64,6 +64,24 @@ The pictures of every ready-made theme are OpenEmux's own (see
   configuration directory. OpenEmux does not redistribute cores in this
   repository. Each core is governed by its individual license.
 
+## libretro-database (cheat codes and arcade set names)
+
+- **License:** Creative Commons Attribution-ShareAlike 4.0 International
+  (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+- **Copyright:** The libretro team and contributors
+- **Source:** https://github.com/libretro/libretro-database
+- **How OpenEmux uses it:**
+  - **Cheat codes** (issue 1214): the Cheats dialog's "Find codes…" page
+    offers the codes of the database's `cht/` folder. The database is
+    **downloaded at runtime**, only when the user presses its Download
+    button, from the RetroArch Buildbot
+    (https://buildbot.libretro.com/assets/frontend/cheats.zip), and kept as
+    that zip in OpenEmux's runtime directory. OpenEmux does not redistribute
+    it. The page names the source and the licence.
+  - **Arcade set names** (issue 1142): `src/openemux/data/arcade_sets.tsv` is
+    built from the database by `tools/build_arcade_sets.py` and shipped under
+    CC BY-SA 4.0, credited in the file's header.
+
 ## PokeDaisy libretro cores (optional)
 
 - **Attribution:** Based on PokeDaisy by Lidor Itzhari - https://github.com/lidor30/pokedaisy

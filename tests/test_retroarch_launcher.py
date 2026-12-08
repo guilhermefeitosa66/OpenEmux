@@ -1525,6 +1525,35 @@ class CoreOptionsOverrideTests(unittest.TestCase):
             lines = Path(override).read_text(encoding="utf-8").splitlines()
         self.assertFalse(any(line.startswith("core_options_path") for line in lines))
 
+    def _dreamcast_options(self, base, chosen=None):
+        flycast = f"flycast_libretro{CORE_SUFFIX}"
+        cfg = _DummyConfig(base, base / "retroarch", base / flycast)
+        if chosen is not None:
+            cfg.core_options = CoreOptionsStore(base / "core_options.config")
+            for key, value in chosen.items():
+                cfg.core_options.set_for_console("DC", flycast, key, value)
+        launcher = RetroArchLauncher(base, cfg)
+        override = launcher._write_runtime_override("DC", core_filename=flycast)
+        lines = Path(override).read_text(encoding="utf-8").splitlines()
+        named = [line for line in lines if line.startswith("core_options_path")]
+        self.assertEqual(len(named), 1, lines)
+        self.assertIn('global_core_options = "true"', lines)
+        return Path(named[0].split("=", 1)[1].strip().strip('"')).read_text(encoding="utf-8")
+
+    def test_every_dreamcast_launch_asks_for_a_card_per_game(self):
+        # Issue 1213: with nothing chosen, and with no options store at all.
+        with TemporaryDirectory() as tmp_dir:
+            written = self._dreamcast_options(Path(tmp_dir))
+        self.assertIn('reicast_per_content_vmus = "VMU A1"', written)
+
+    def test_the_card_per_game_goes_with_the_players_own_choices(self):
+        with TemporaryDirectory() as tmp_dir:
+            written = self._dreamcast_options(
+                Path(tmp_dir), {"reicast_threaded_rendering": "disabled"}
+            )
+        self.assertIn('reicast_per_content_vmus = "VMU A1"', written)
+        self.assertIn('reicast_threaded_rendering = "disabled"', written)
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -2468,3 +2497,64 @@ class RetroArchsAssetsTests(_ResolutionCase):
             self.launcher._launch_process("/roms/GBA/a.gba", "GBA")
         _close_log(popen.return_value)
         self.assertIn("assets_directory", self.launcher.last_runtime_overrides)
+
+
+class RomPatchLaunchTests(unittest.TestCase):
+    """A ROM patch plays its base ROM, patched as it loads (issue 1169)."""
+
+    def _launch(self, base, rom_path, console="SFC", **kwargs):
+        binary = base / "retroarch"
+        core = base / f"snes9x_libretro{CORE_SUFFIX}"
+        binary.write_text("", encoding="utf-8")
+        core.write_text("", encoding="utf-8")
+        core.with_suffix(".info").write_text('needs_fullpath = "false"\n', encoding="utf-8")
+        launcher = RetroArchLauncher(base, _DummyConfig(base, binary, core))
+        with patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen_mock:
+            popen_mock.return_value = Mock()
+            proc, error = launcher.launch_process(rom_path, console, **kwargs)
+            _close_log(proc)
+        cmd = popen_mock.call_args[0][0] if popen_mock.call_args else None
+        cfgs = list((base / "runtime").glob("runtime_sfc_*.cfg"))
+        return proc, error, cmd, cfgs[0].read_text(encoding="utf-8") if cfgs else ""
+
+    def test_a_patch_is_handed_over_with_its_flag_and_its_own_save_folder(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            roms = base / "roms" / "SFC"
+            roms.mkdir(parents=True)
+            game = roms / "Game.sfc"
+            game.write_bytes(b"rom")
+            hack = roms / "Hack.bps"
+            hack.write_bytes(b"patch")
+            proc, error, cmd, cfg = self._launch(
+                base, str(hack), patch={"format": "bps", "base": str(game)}
+            )
+        self.assertIsNone(error)
+        self.assertIsNotNone(proc)
+        self.assertEqual(cmd[-1], str(base / "runtime" / "patched" / "Hack.bps.sfc"))
+        index = cmd.index("--bps")
+        self.assertEqual(cmd[index + 1], str(hack))
+        self.assertNotIn("--no-patch", cmd)
+        self.assertIn(f'savefile_directory = "{roms}"', cfg)
+        self.assertIn('sort_savefiles_enable = "false"', cfg)
+
+    def test_a_patch_that_cannot_be_played_says_why(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            proc, error, cmd, _cfg = self._launch(
+                base, str(base / "Hack.bps"), patch={"format": "bps", "base": ""}
+            )
+        self.assertIsNone(proc)
+        self.assertIsNone(cmd)
+        self.assertEqual(error, "patch.error.base_missing")
+
+    def test_a_rom_never_takes_a_same_name_patch(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            proc, error, cmd, cfg = self._launch(base, "/tmp/Game.sfc")
+            self.assertIn("--no-patch", cmd)
+            self.assertEqual(cmd[-1], "/tmp/Game.sfc")
+            self.assertNotIn("savefile_directory", cfg)
+            with patch.object(retroarch_launcher.rom_patches, "BLOCK_SAME_NAME_PATCH", False):
+                _proc, _error, cmd, _cfg = self._launch(base, "/tmp/Game.sfc")
+        self.assertNotIn("--no-patch", cmd)

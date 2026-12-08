@@ -88,6 +88,9 @@ class SkipReason:
     INVALID_ITEM = "invalid_item"
     UNIT_INCOMPLETE = "unit_incomplete"
     TOO_MANY_ITEMS = "too_many_items"
+    #: A ROM patch (issue 1169): sending one would need its base ROM sent
+    #: with it, which the protocol has no item for yet. Sender-side only.
+    ROM_PATCH = "rom_patch"
 
 
 #: Item kinds and multi-file roles (spec section 10).

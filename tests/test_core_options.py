@@ -259,6 +259,28 @@ class DreamcastThreadedRenderingTests(unittest.TestCase):
         ])
 
 
+class DreamcastPerGameCardTests(unittest.TestCase):
+    """Issue 1213: every Dreamcast launch asks Flycast for a card per game."""
+
+    def test_flycast_on_the_dreamcast_always_gets_a_card_per_game(self):
+        expected = {"reicast_per_content_vmus": "VMU A1"}
+        self.assertEqual(core_options.fixed_options(FLYCAST, "DC"), expected)
+        self.assertEqual(core_options.fixed_options(FLYCAST, "dreamcast"), expected)
+
+    def test_other_consoles_and_cores_get_nothing(self):
+        self.assertEqual(core_options.fixed_options(FLYCAST, "NAOMI"), {})
+        self.assertEqual(core_options.fixed_options("snes9x_libretro.so", "SFC"), {})
+        self.assertEqual(core_options.fixed_options(None, "DC"), {})
+
+    def test_it_is_not_a_choice_the_user_sees(self):
+        keys = [option.key for option in core_options.options_for_core(FLYCAST, "DC")]
+        self.assertNotIn("reicast_per_content_vmus", keys)
+
+    def test_a_copy_is_returned(self):
+        core_options.fixed_options(FLYCAST, "DC")["reicast_per_content_vmus"] = "disabled"
+        self.assertEqual(core_options.fixed_options(FLYCAST, "DC")["reicast_per_content_vmus"], "VMU A1")
+
+
 class GameBoyColorsTests(unittest.TestCase):
     """Issue #1134: Gambatte's colorization, for original Game Boy games only."""
 

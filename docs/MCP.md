@@ -55,6 +55,13 @@ uses (`snes`, `Super Nintendo`) or one the user chose in Settings. An id kept
 from before the folder was renamed, written with the console id
 (`SFC/Chrono Trigger.sfc`), still finds the game in any folder of that console.
 
+A ROM patch in a console folder (`.ips`, `.bps`, `.ups`, `.xdelta`) is a game
+of its own, with the patch file's id: `snes/Chrono Trigger (Translation).bps`.
+Its summary carries a `patch` object: `format`, `status` (`ready` or
+`base_missing`) and `base`, the id of the ROM it plays (or `null` when that
+ROM is not in the library). Launching it plays the patched game; the ROM's own
+file is never changed.
+
 ## Tools
 
 | Tool | What it does | Notes |
@@ -82,6 +89,10 @@ from before the folder was renamed, written with the console id
 | `stop_game` | Stop the game |  |
 | `list_save_states` | List save states | read-only |
 | `delete_save_state` | Delete a save state | asks first |
+| `list_starting_points` | List starting points | read-only |
+| `create_starting_point` | Make a starting point |  |
+| `rename_starting_point` | Rename a starting point |  |
+| `delete_starting_point` | Delete a starting point | asks first |
 | `list_save_history` | List save history | read-only |
 | `restore_save_version` | Restore a save version | asks first |
 | `show_scope` | Show a part of the library |  |

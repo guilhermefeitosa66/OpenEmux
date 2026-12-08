@@ -53,7 +53,8 @@ already have RetroArch, and OpenEmux never stands between them and it.
   The network is used for things the user can see and trace back to an action
   or a setting: downloading cores and shaders (libretro Buildbot; the optional
   PokeDaisy cores from the project's own `openemux-cores` releases, only when
-  the user picks one), cover art
+  the user picks one; libretro's cheat database, only when the user presses
+  Download in a game's Cheats), cover art
   (libretro thumbnails, the project's artwork mirror, ScreenScraper), the
   update check, and the optional services a user signs into themselves
   (ScreenScraper, RetroAchievements, SteamGridDB for Steam artwork). The

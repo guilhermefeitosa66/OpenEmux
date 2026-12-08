@@ -2,7 +2,7 @@ import logging
 import threading
 import time
 
-from openemux.core import hw_driver, netplay, retroarch_log, save_states, window_title
+from openemux.core import dreamcast_vmu, hw_driver, netplay, retroarch_log, rom_patches, save_states, starting_points, window_title
 from openemux.core.retroarch_command import (
     RetroArchCommandClient,
     StdinCommandClient,
@@ -74,12 +74,20 @@ class RuntimeManager:
         #: its log for the other player joining and leaving (issue 1075).
         self.active_netplay = None
         self._netplay_watcher = None
+        #: How the running game was started in a save state, or None: a
+        #: starting point's session keeps its saves in a sandbox (issue 1215).
+        self.active_entry = None
+        #: A Dreamcast game's memory card as the launch found it, settled
+        #: when the game ends (issue 1213).
+        self._vmu_session = None
 
     def launch(
         self, rom_path, console, state_slot=None, force_extract=False, resume=True,
-        check_bios=True, netplay_launch=None,
+        check_bios=True, netplay_launch=None, patch=None, entry=None,
     ):
         """Start a game. ``force_extract`` is the FUSE retry, not a user option.
+
+        ``patch`` is a ROM patch's ``rom["patch"]`` (issue 1169).
 
         Runs on whatever thread calls it and touches no GTK: the window's
         session calls it from a worker, so the click handler returns at once
@@ -110,13 +118,22 @@ class RuntimeManager:
             # Only a session passes ``netplay``, so an ordinary launch calls
             # the launcher exactly as before (issue 1075).
             session = {"netplay": netplay_launch} if netplay_launch is not None else {}
+            if entry is not None:
+                # Only a launch into a save state passes it (issue 1215).
+                session["entry"] = entry
+            vmu_session = self._prepare_vmu(rom_path, system_id)
+            if patch is not None:
+                session["patch"] = patch
             proc, error_msg = self.retroarch_launcher.launch_process(
                 rom_path, system_id, state_slot=state_slot, network_cmd_port=port,
                 force_extract=force_extract, resume=resume,
                 check_bios=check_bios, **session,
             )
             if not proc:
+                if vmu_session is not None:
+                    self._vmu_cards().abandon(vmu_session)
                 return False, error_msg
+            self._vmu_session = vmu_session
             # A launch that started but has something to say. Not an error --
             # the game is up -- so it cannot travel in the error slot; the UI
             # reads it after a successful launch (issue #366).
@@ -125,6 +142,8 @@ class RuntimeManager:
             )
             self.active_process = proc
             self.active_rom = {"path": rom_path, "console": system_id}
+            if patch is not None:
+                self.active_rom["patch"] = patch
             # RetroArch's own window is what the user sees: name the game in
             # its title instead of the core's version hash (issue #469).
             window_title.start(
@@ -139,11 +158,14 @@ class RuntimeManager:
                 "state_slot": state_slot,
                 "check_bios": check_bios,
                 "netplay_launch": netplay_launch,
+                "entry": entry,
+                "patch": patch,
             }
             self._fuse_retry_done = force_extract
             self._launched_at = self._clock()
             self._network_cmd_port = port
             self.active_netplay = netplay_launch
+            self.active_entry = entry
             self._netplay_watcher = (
                 netplay.NetplayLogWatcher(
                     getattr(proc, "_openemux_log_path", None), netplay_launch.role, netplay_launch.peer_nick
@@ -314,6 +336,9 @@ class RuntimeManager:
             return None
         rom = dict(self.active_rom or {})
         states_dir = self.config_manager.get_console_states_dir(rom.get("console"))
+        if self.active_entry is not None:
+            # A starting point saves into its sandbox (issue 1215).
+            states_dir = self.active_entry.states_dir(states_dir)
         existing = self._scratch_state(states_dir, rom.get("path"), slot)
         if not self.send_command(f"SAVE_STATE_SLOT {int(slot)}"):
             return None
@@ -374,6 +399,8 @@ class RuntimeManager:
         """
         if not rom:
             return False, "No game to relaunch."
+        if rom.get("patch"):
+            return self.launch(rom.get("path"), rom.get("console"), patch=rom["patch"])
         return self.launch(rom.get("path"), rom.get("console"))
 
     def relaunch_active(self):
@@ -399,6 +426,18 @@ class RuntimeManager:
         return rom, None
 
     # -- save states (issue #73) -------------------------------------------
+    def entry_state_result(self):
+        """What RetroArch said about the running game's entry state (issue 1215).
+
+        ``starting_points.ENTRY_LOADED`` / ``ENTRY_FAILED``, or ``None``
+        while its log has no verdict -- or never will, on a RetroArch too old
+        to know ``--entryslot``.
+        """
+        proc = self.active_process
+        if proc is None:
+            return None
+        return starting_points.read_entry_state_result(getattr(proc, "_openemux_log_path", None))
+
     def load_state(self):
         """Load the active slot's state -- used right after a launch seeded
         with state_slot ("load this save" from the context menu). In-game
@@ -463,6 +502,26 @@ class RuntimeManager:
             )
         return result
 
+    def _vmu_cards(self):
+        """The Dreamcast card store, or ``None`` (a stand-in config in tests)."""
+        cards = getattr(self.config_manager, "vmu_cards", None)
+        return cards if isinstance(cards, dreamcast_vmu.VmuCardStore) else None
+
+    def _prepare_vmu(self, rom_path, system_id):
+        """Before a Dreamcast launch: note its cards, copy the shared one in
+        if the game is owed it (issue 1213). ``None`` for any other console."""
+        cards = self._vmu_cards()
+        if system_id != dreamcast_vmu.CONSOLE or cards is None or not rom_path:
+            return None
+        return cards.prepare(rom_path, self.config_manager.get_console_bios_dir(system_id))
+
+    def _settle_vmu(self):
+        """The game ended: learn which card was its own (issue 1213)."""
+        session, self._vmu_session = self._vmu_session, None
+        cards = self._vmu_cards()
+        if session is not None and cards is not None:
+            cards.settle(session)
+
     def _remember_finished(self, proc):
         """Carry what a finished launch's log says to the next launch, once.
 
@@ -474,6 +533,7 @@ class RuntimeManager:
         if proc is None or getattr(proc, "_openemux_finished_remembered", False):
             return
         proc._openemux_finished_remembered = True
+        self._settle_vmu()
         log_path = getattr(proc, "_openemux_log_path", None)
         hw_driver.HwDriverMemory(self.config_manager.get_runtime_dir()).remember_from_log(
             getattr(proc, "_openemux_core_path", None), log_path
@@ -522,6 +582,8 @@ class RuntimeManager:
             force_extract=True,
             check_bios=request.get("check_bios", True),
             **({"netplay_launch": request["netplay_launch"]} if request.get("netplay_launch") else {}),
+            **({"entry": request["entry"]} if request.get("entry") is not None else {}),
+            **({"patch": request["patch"]} if request.get("patch") else {}),
         )
         if not started:
             logger.warning("unpacked retry did not start: %s", error)
@@ -553,7 +615,11 @@ class RuntimeManager:
             except Exception:
                 pass
             self._command_client_cache = None
+        if (self.active_rom or {}).get("patch"):
+            # The patched copy or link of the game that ended (issue 1169).
+            rom_patches.clear_launch_dir(self.config_manager.get_runtime_dir())
         self.active_process = None
         self.active_rom = None
         self.active_netplay = None
+        self.active_entry = None
         self._netplay_watcher = None

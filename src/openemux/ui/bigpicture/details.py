@@ -181,6 +181,7 @@ class GameDetail(Gtk.Box):
         self._states = []
         self._cover_job = 0
         self.state_tiles = []
+        self.starting_point_tiles = []
         self.add_css_class("bp-detail")
 
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -257,6 +258,16 @@ class GameDetail(Gtk.Box):
         )
         info.append(self.fresh_row)
 
+        # The game's starting points (issue 1215), before its states, only
+        # when it has some.
+        self.points_title = Gtk.Label(label=t("details.group.starting_points"), xalign=0.0)
+        self.points_title.add_css_class("bp-section-title")
+        self.points_title.set_margin_top(14)
+        info.append(self.points_title)
+        self.points_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.points_scroller = bp_scroller(self.points_box, horizontal=True)
+        info.append(self.points_scroller)
+
         states_title = Gtk.Label(label=t("big_picture.pane.states"), xalign=0.0)
         states_title.add_css_class("bp-section-title")
         states_title.set_margin_top(14)
@@ -319,6 +330,7 @@ class GameDetail(Gtk.Box):
         self._sync_steam()
         self.sync_save_history()
         self._build_states()
+        self.build_starting_points()
         self._load_cover()
 
     def refresh(self):
@@ -331,12 +343,15 @@ class GameDetail(Gtk.Box):
         if self.rom is None:
             return False
         focus = self.win.get_focus()
-        in_states = focus is not None and focus.is_ancestor(self.states_box)
+        in_states = focus is not None and (
+            focus.is_ancestor(self.states_box) or focus.is_ancestor(self.points_box)
+        )
         self._read_states()
         self._sync_meta()
         self._sync_play_rows()
         self.sync_save_history()
         self._build_states()
+        self.build_starting_points()
         if in_states:
             self.play_button.grab_focus()
         return True
@@ -606,6 +621,28 @@ class GameDetail(Gtk.Box):
             self.state_tiles.append(tile)
         self.states_scroller.set_visible(bool(self.state_tiles))
         self.states_empty.set_visible(not self.state_tiles)
+
+    def build_starting_points(self):
+        """The game's starting points in a row (issue 1215); A plays one."""
+        child = self.points_box.get_first_child()
+        while child is not None:
+            following = child.get_next_sibling()
+            self.points_box.remove(child)
+            child = following
+        self.starting_point_tiles = []
+        size = int(STATE_THUMBNAIL * self.shell.scale())
+        for point in self.win.starting_point_actions.list_for(self.rom):
+            tile = StateTile(
+                point.name, stamp(point.created), thumbnail=point.thumbnail, size=size,
+                icon_name="starred-symbolic",
+                on_activate=lambda p=point: self.win.starting_point_actions.play(self.rom, p),
+            )
+            tile.point = point
+            self.points_box.append(tile)
+            self.starting_point_tiles.append(tile)
+        shown = bool(self.starting_point_tiles)
+        self.points_title.set_visible(shown)
+        self.points_scroller.set_visible(shown)
 
     # -- playing ---------------------------------------------------------------------------
     def _on_play(self):

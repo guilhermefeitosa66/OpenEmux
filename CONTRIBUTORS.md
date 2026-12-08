@@ -343,6 +343,10 @@ by their common names or by the files inside, created only when something goes i
 be renamed, merged and cleaned up from Settings. On Android the library no longer fills a fresh
 install with empty folders for all 33 consoles (issue 1152).
 
+Asked in the same issue whether OpenEmux could play RetroArch netplay online, which led to
+the work on playing together over the internet through a relay
+([#1210](https://github.com/guilhermefeitosa66/OpenEmux/issues/1210)).
+
 ## How contributions are credited
 
 - **Reporting an issue counts.** If your report or suggestion leads to a change,

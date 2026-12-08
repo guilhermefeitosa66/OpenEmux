@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import Thread
 
-from openemux.core import library_layout
+from openemux.core import library_layout, rom_patches
 from openemux.core.bios_catalog import bios_system_subdir
 from openemux.core.bios_importer import console_bios_names
 from openemux.core.disc_sheets import folder_listed_files, same_file_key
@@ -68,7 +68,8 @@ def is_battery_save(path, console, listed=None):
     Neither a ROM (any extension the console's cores load), nor a disc track
     a sheet beside it names (a Dreamcast ``.gdi``'s ``.bin`` and ``.raw``),
     nor artwork. A small file with a track extension a sheet does not name is
-    a save: Flycast's per-game memory cards are ``Game.A1.bin``, 128 KiB. A
+    a save: a Dreamcast game's memory card is ``T-8101N.A1.bin``, 128 KiB,
+    named after the disc's product id (issue 1213). A
     large one is a track whose sheet is gone (one a delete left behind before
     issue 1141), never something to put in a saves archive. ``listed`` is what the folder's
     sheets name (:func:`folder_listed_files`), for a caller asking about many
@@ -81,7 +82,8 @@ def is_battery_save(path, console, listed=None):
     suffix = path.suffix.lower()
     if not suffix:
         return False
-    if suffix in _ART_SUFFIXES:
+    if suffix in _ART_SUFFIXES or suffix in rom_patches.FORMATS:
+        # A ROM patch is a game (issue 1169), not a save.
         return False
     if suffix in set(get_supported_extensions(console)):
         return False

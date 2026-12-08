@@ -14,7 +14,7 @@ UI already owns, and it is called right after these.
 import logging
 from pathlib import Path
 
-from openemux.core import artwork_sources, cartridge_render, save_states, screenshots
+from openemux.core import artwork_sources, cartridge_render, rom_patches, save_states, screenshots
 from openemux.core.arcade import is_arcade
 from openemux.core.file_trash import move_to_trash
 from openemux.core.archives import (
@@ -149,22 +149,30 @@ def _rename_sibling_saves(old_path, new_path, console):
     """
     # Disc tracks are content too: a .gdi names its tracks by file name, so
     # renaming them along with the sheet would break the game. A file of a
-    # track extension no sheet names is a save (Flycast's Game.A1.bin).
+    # track extension no sheet names is a save (a Flycast memory card the disc
+    # had no product id for, so it is named Game.A1.bin; issue 1213).
     rom_extensions = set(get_supported_extensions(console))
     listed = folder_listed_files(old_path.parent)
     art_extensions = {f".{ext.lower().lstrip('.')}" for ext in SUPPORTED_COVER_EXTS}
-    prefix = f"{old_path.stem}."
+    # A ROM patch's saves carry its whole file name (issue 1169), so a ROM
+    # rename leaves a patch beside it and the patch's saves alone.
+    old_stem = rom_patches.save_stem(old_path)
+    new_stem = rom_patches.save_stem(new_path)
+    prefix = f"{old_stem}."
     moved = 0
     for sibling in sorted(old_path.parent.iterdir()):
         if not sibling.is_file() or sibling == old_path or sibling == new_path:
             continue
-        if not sibling.name.startswith(prefix):
+        if not sibling.name.startswith(prefix) or rom_patches.is_patch(sibling):
             continue
         suffix = sibling.suffix.lower()
         if suffix in rom_extensions or suffix in art_extensions or same_file_key(sibling) in listed:
             continue
-        remainder = sibling.name[len(old_path.stem):]
-        target = new_path.with_name(f"{new_path.stem}{remainder}")
+        remainder = sibling.name[len(old_stem):]
+        if rom_patches.names_a_patch_save(remainder):
+            # ``Game.bps.srm``: the save of the patch beside the ROM.
+            continue
+        target = new_path.with_name(f"{new_stem}{remainder}")
         if target.exists():
             logger.warning(
                 "rom_actions sibling save skipped, target exists: %s -> %s",
@@ -181,7 +189,7 @@ def _rename_sibling_saves(old_path, new_path, console):
     if moved:
         logger.info(
             "rom_actions sibling saves renamed: old=%s new=%s files=%d",
-            old_path.stem, new_path.stem, moved,
+            old_stem, new_stem, moved,
         )
     return moved
 
@@ -240,10 +248,14 @@ def rename_rom(roms_dir, rom, new_name, cache_dir=None, states_dir=None, screens
         if states_dir is not None:
             # States are keyed on the content file stem (#73), so they move
             # with the file, not with the display name.
-            save_states.rename_states(states_dir, old_path.stem, new_path.stem)
+            save_states.rename_states(
+                states_dir, save_states.rom_state_stem(old_path), save_states.rom_state_stem(new_path)
+            )
         if screenshots_dir is not None:
             # Screenshots carry the same stem in their names (issue 1133).
-            screenshots.rename_screenshots(screenshots_dir, old_path.stem, new_path.stem)
+            screenshots.rename_screenshots(
+                screenshots_dir, save_states.rom_state_stem(old_path), save_states.rom_state_stem(new_path)
+            )
 
     if display_name != old_name:
         rename_local_art(roms_dir, console, old_name, display_name)

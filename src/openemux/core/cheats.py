@@ -33,8 +33,9 @@ import threading
 from pathlib import Path
 
 from openemux.core.atomic_write import atomic_write_text
-from openemux.core.paths import from_stored_path, store_path, with_stored_keys
+from openemux.core.paths import STORE_FILENAMES, from_stored_path, store_path, with_stored_keys
 from openemux.core.platform import cfg_path
+from openemux.core.rom_patches import save_stem
 from openemux.core.state_recovery import quarantine_state_file
 from openemux.core.systems import resolve_system_id
 
@@ -43,9 +44,12 @@ logger = logging.getLogger(__name__)
 DEFAULT_CHEATS_FILE = store_path("cheats")
 
 #: Caps that keep a hand-edited or imported file from growing without bound.
+#: The code caps fit 99.98% of libretro's cheat database (issue 1214): its
+#: PSP codes are CWCheat lines in one string and its DS codes run long, and a
+#: code cut short is a broken code, so what would not fit is never added.
 MAX_NAME_LENGTH = 200
-MAX_CODE_LENGTH = 200
-MAX_CODES_PER_CHEAT = 64
+MAX_CODE_LENGTH = 1000
+MAX_CODES_PER_CHEAT = 256
 MAX_CHEATS_PER_GAME = 500
 
 #: How RetroArch's ``.cht`` joins the codes of one cheat; the cores split on it.
@@ -72,7 +76,7 @@ CODE_FORMATS = {
     "SMS": _SEGA_FORMATS,
     "GG": _SEGA_FORMATS,
     "SG1000": _SEGA_FORMATS,
-    "PS": ("GameShark",),
+    "PS": ("GameShark", "Game Buster", "Xploder"),
     "SATURN": ("Action Replay",),
     "N64": ("GameShark",),
     "NDS": ("Action Replay",),
@@ -112,6 +116,24 @@ def _clean_text(value, limit):
     text = value if isinstance(value, str) else ("" if value is None else str(value))
     text = " ".join(text.replace('"', "'").split())
     return text[:limit]
+
+
+def fits(codes_text):
+    """Whether every code of ``codes_text`` survives the caps uncut.
+
+    ``codes_text`` is a ``.cht`` code value (``+``-joined) or the editor's
+    text. A cheat that does not fit would be stored cut short, which breaks
+    it: the database page offers it as "too long" instead (issue 1214).
+    """
+    if not isinstance(codes_text, str):
+        return False
+    codes = [
+        " ".join(code.replace('"', "'").split())
+        for line in codes_text.replace("\r", "\n").split("\n")
+        for code in line.split(CODE_SEPARATOR)
+    ]
+    codes = [code for code in codes if code]
+    return 0 < len(codes) <= MAX_CODES_PER_CHEAT and all(len(code) <= MAX_CODE_LENGTH for code in codes)
 
 
 def make_cheat(name, codes, enabled=True):
@@ -243,23 +265,43 @@ def write_cht(path, cheats):
 class CheatStore:
     """Every game's cheats, persisted as JSON. Safe to use from two threads."""
 
-    def __init__(self, cheats_file=DEFAULT_CHEATS_FILE):
+    def __init__(self, cheats_file=DEFAULT_CHEATS_FILE, picks_file=None):
         self.cheats_file = Path(cheats_file)
+        # Beside the cheats unless told otherwise, so a store pointed at a
+        # temporary directory keeps both there.
+        self.picks_file = (
+            Path(picks_file) if picks_file is not None
+            else self.cheats_file.with_name(STORE_FILENAMES["cheat_picks"])
+        )
         self._lock = threading.RLock()
         self._entries = self._load()
+        self._picks = self._load_picks()
 
-    def _load(self):
+    @staticmethod
+    def _read_object(path):
+        """A JSON object file's contents; ``{}`` when missing or unreadable."""
         try:
-            with open(self.cheats_file, "r", encoding="utf-8") as handle:
+            with open(path, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
             if not isinstance(data, dict):
                 raise ValueError(f"not an object: {type(data).__name__}")
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as exc:
-            # The only copy of what the user typed: keep it aside.
-            quarantine_state_file(self.cheats_file, exc)
+            # The only copy of what the user chose: keep it aside.
+            quarantine_state_file(path, exc)
             return {}
+        return data
+
+    def _load_picks(self):
+        return {
+            from_stored_path(str(path)): name.strip()
+            for path, name in self._read_object(self.picks_file).items()
+            if isinstance(name, str) and name.strip()
+        }
+
+    def _load(self):
+        data = self._read_object(self.cheats_file)
         entries = {}
         for path, raw in data.items():
             cheats = clean_cheats(raw)
@@ -275,6 +317,32 @@ class CheatStore:
                 atomic_write_text(self.cheats_file, text)
             except OSError as exc:
                 logger.warning("cheats not saved: %s", exc)
+
+    def _save_picks(self):
+        with self._lock:
+            text = json.dumps(with_stored_keys(self._picks), indent=2, sort_keys=True)
+            try:
+                atomic_write_text(self.picks_file, text)
+            except OSError as exc:
+                logger.warning("cheat database picks not saved: %s", exc)
+
+    def pick(self, rom_path):
+        """The cheat database game picked by hand for a ROM, or None."""
+        with self._lock:
+            return self._picks.get(str(rom_path))
+
+    def set_pick(self, rom_path, game):
+        """Remember ``game`` for a ROM; a falsy ``game`` forgets the pick."""
+        key = str(rom_path)
+        game = game.strip() if isinstance(game, str) else ""
+        with self._lock:
+            if game:
+                if self._picks.get(key) == game:
+                    return
+                self._picks[key] = game
+            elif self._picks.pop(key, None) is None:
+                return
+        self._save_picks()
 
     def get(self, rom_path):
         """A game's cheats, in order (copies: editing them changes nothing)."""
@@ -304,20 +372,28 @@ class CheatStore:
         self.save()
 
     def repath(self, old_path, new_path):
-        """Follow a renamed ROM, so its cheats are not orphaned."""
+        """Follow a renamed ROM, so its cheats and pick are not orphaned."""
         with self._lock:
             entry = self._entries.pop(str(old_path), None)
-            if entry is None:
-                return
-            self._entries[str(new_path)] = entry
-        self.save()
+            if entry is not None:
+                self._entries[str(new_path)] = entry
+            picked = self._picks.pop(str(old_path), None)
+            if picked is not None:
+                self._picks[str(new_path)] = picked
+        if entry is not None:
+            self.save()
+        if picked is not None:
+            self._save_picks()
 
     def forget(self, rom_path):
-        """Drop a game's cheats (the file was deleted)."""
+        """Drop a game's cheats and pick (the file was deleted)."""
         with self._lock:
-            if self._entries.pop(str(rom_path), None) is None:
-                return
-        self.save()
+            entry = self._entries.pop(str(rom_path), None)
+            picked = self._picks.pop(str(rom_path), None)
+        if entry is not None:
+            self.save()
+        if picked is not None:
+            self._save_picks()
 
 
 # ----- the launch ------------------------------------------------------------
@@ -348,7 +424,8 @@ def launch_overrides(store, rom_path, console, core_name, runtime_dir, timestamp
     system = (resolve_system_id(console) or "game").lower()
     database = Path(runtime_dir) / f"cheats_{system}_{timestamp}"
     # RetroArch's content basename: the launched file's name, no extension.
-    path = database / core_name / f"{Path(rom_path).stem}.cht"
+    # A ROM patch is launched under its whole file name (issue 1169).
+    path = database / core_name / f"{save_stem(rom_path)}.cht"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(format_cht(cheats), encoding="utf-8")

@@ -112,6 +112,9 @@ class RomContextMenuServices:
         # while filing a game away is housekeeping. The add/remove collection
         # pair stays adjacent -- they are two halves of the same thing.
         entries = []
+        play_from = self._play_from_submenu(rom)
+        if play_from is not None:
+            entries.append(play_from)
         load_state = self._load_state_submenu(rom)
         if load_state is not None:
             entries.append(load_state)
@@ -369,6 +372,14 @@ class RomContextMenuServices:
         else:
             label = t("context.cartridge_color")
         return Submenu(label, entries, "color-select-symbolic")
+
+    def _play_from_submenu(self, rom):
+        """The game's starting points, one row each (issue 1215); None without any."""
+        entries_for = getattr(getattr(self.win, "starting_point_actions", None), "play_from_entries", None)
+        rows = entries_for(rom) if callable(entries_for) else []
+        if not rows:
+            return None
+        return Submenu(self.win.t("context.play_from"), rows, "starred-symbolic")
 
     def _load_state_submenu(self, rom):
         """Pick a save-state slot to launch this ROM from (issue #73 redo).

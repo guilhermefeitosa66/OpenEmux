@@ -49,7 +49,7 @@ from openemux.core.library_view import (
     zoom_step,
 )
 from openemux.core.platform import IS_MACOS, IS_WINDOWS
-from openemux.core import save_states
+from openemux.core import file_trash, save_states
 from openemux.core.play_history import PlayHistory, format_play_time
 from openemux.core import artwork_sources, cartridge_render
 from openemux.core.config import COVER_ART_TYPE_CARTRIDGE_LABEL
@@ -61,6 +61,7 @@ from openemux.core.cover_sync import (
 from openemux.core.collections import CollectionManager
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.save_history import SaveHistory
+from openemux.core.starting_points import StartingPointStore
 from openemux.core.paths import display_text, get_project_root, is_running_in_flatpak
 from openemux.core.rom_actions import RomActionError, can_rename, delete_rom, rename_rom
 from openemux.core.runtime_manager import RuntimeManager
@@ -74,6 +75,7 @@ from openemux.core.scraper import (
     remove_local_art,
     save_local_art,
 )
+from openemux.core.rom_patches import PatchBaseStore
 from openemux.core.scanner import RomScanner
 from openemux.core.shaders import ShaderCatalog
 from openemux.core.state_recovery import quarantined_files, reset_quarantine_log
@@ -113,6 +115,7 @@ from openemux.ui.theme_crossfade import ThemeCrossfade
 from openemux.ui.console_icons import console_icon
 from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
 from openemux.ui.captures import SUBTITLE_KEYS as CAPTURE_SUBTITLE_KEYS, CaptureActions, CapturesPage
+from openemux.ui.starting_points import StartingPointActions
 from openemux.ui.console_sidebar import ConsoleSidebar
 from openemux.core.captures import KIND_SCREENSHOTS, KIND_STATES, any_present as captures_present
 from openemux.core.game_metadata import display_title
@@ -207,7 +210,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.load_css()
 
         self.roms_path = self.config_manager.get_roms_path()
-        self.scanner = RomScanner(self.roms_path)
+        #: The base ROMs picked by hand for ROM patches (issue 1169).
+        self.patch_bases = PatchBaseStore(self.config_manager.store_path("rom_patch_bases"))
+        self.scanner = RomScanner(self.roms_path, patch_bases=self.patch_bases)
         self.playlist_manager = PlaylistManager(self.config_manager, self.scanner)
         # Smart playlists (issue 1170): their games come from the library, so
         # the window resolves them for the manager.
@@ -232,8 +237,15 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.connect("notify::is-active", self._on_active_changed)
         self.play_history = PlayHistory(self.config_manager.get_play_history_file())
         # Copies of each game's save after every session (issue 1168).
-        self.save_history = SaveHistory(self.config_manager.get_save_history_dir())
+        self.save_history = SaveHistory(
+            self.config_manager.get_save_history_dir(),
+            # A Dreamcast game's memory card is in its set (issue 1213).
+            cards=getattr(self.config_manager, "vmu_cards", None),
+        )
         self.save_history_actions = SaveHistoryActions(self)
+        # Save states pinned under their game with a name (issue 1215).
+        self.starting_points = StartingPointStore(self.config_manager.get_starting_points_dir())
+        self.starting_point_actions = StartingPointActions(self)
         # What the user knows about each game, the Table's columns and the
         # ScreenScraper lookup (issues 1023 and 1024).
         self.metadata = LibraryMetadata(self)
@@ -3324,7 +3336,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # handler down mid-way (issue #234).
         unwritable = self.config_manager.ensure_rom_directories()
         self.roms_path = self.config_manager.get_roms_path()
-        self.scanner = RomScanner(self.roms_path)
+        self.scanner = RomScanner(self.roms_path, patch_bases=self.patch_bases)
         self.playlist_manager = PlaylistManager(self.config_manager, self.scanner)
         # Rebind the collection loader to the fresh playlist manager.
         self.collection_manager = CollectionManager(
@@ -3830,14 +3842,23 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if details is not None and hasattr(details, "refresh_captures"):
             details.refresh_captures()
 
+    def on_starting_points_changed(self, rom=None):
+        """A starting point was made, renamed or deleted (issue 1215)."""
+        details = getattr(self, "game_details", None)
+        if details is not None and hasattr(details, "refresh_starting_points"):
+            details.refresh_starting_points()
+        shell = getattr(self, "big_picture_shell", None)
+        if shell is not None and hasattr(shell, "refresh_starting_points"):
+            shell.refresh_starting_points(rom)
+
     def _on_active_changed(self, *_args):
         """Back in the window: a capture page shows what was saved meanwhile."""
         if self.is_active():
             self._refresh_captures()
 
-    def launch_rom_at_state(self, rom, slot):
+    def launch_rom_at_state(self, rom, slot, hardcore_off=None):
         """Launch ``rom`` and load the state parked on ``slot`` (issue #180)."""
-        self.game.launch_at_state(rom, slot)
+        self.game.launch_at_state(rom, slot, hardcore_off=hardcore_off)
 
     def open_game_details(self, rom, tab="summary"):
         """The game details dialog (issue 913): from the menu, Alt+Return or the pad's X.
@@ -4048,6 +4069,13 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         After a ROM rename, and for each game a console-folder rename or
         merge moved (issue 1147).
         """
+        # The ROM patches paired with this ROM keep it as their base, picked
+        # now, since the name they were matched by is changing (issue 1169).
+        paired = [
+            rom["path"] for rom in self.playlist_manager.load_playlist(console)
+            if (rom.get("patch") or {}).get("base") == str(old_path)
+        ]
+        self.patch_bases.follow_base(old_path, new_path, paired)
         self.playlist_manager.repath_rom(console, old_path, new_path)
         self.play_history.repath(old_path, new_path)
         self.config_manager.repath_rom_shader(old_path, new_path)
@@ -4059,6 +4087,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.achievements.repath(old_path, new_path)
         # Its Steam shortcut follows on the next write (issue 1164).
         self.steam.store.repath(old_path, new_path)
+        # Starting points belong to their game (issue 1215).
+        self.starting_points.repath(old_path, new_path)
+        self.config_manager.vmu_cards.repath(old_path, new_path)
+        self.patch_bases.rename(old_path, new_path)
         try:
             # The save history follows the game's saves (issue 1168).
             self.save_history.move_rom(old_path, new_path, console)
@@ -4137,6 +4169,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.metadata.forget(rom["path"])
             self.config_manager.cheats.forget(rom["path"])
             self.achievements.forget(rom["path"])
+            # To the trash, like the game itself (issue 1215).
+            self.starting_points.forget(rom["path"], remove=file_trash.move_to_trash)
+            self.config_manager.vmu_cards.forget(rom["path"])
             deleted += 1
 
         if deleted:

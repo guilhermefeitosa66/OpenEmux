@@ -6,6 +6,7 @@ the confirm rule and the window's own methods are all in the loop. Only what
 would leave the process (a game, a download, a lookup) is stubbed.
 """
 
+import shutil
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -94,6 +95,20 @@ class GameIdTests(_AgentCase):
         self.assertIsNone(self.actions._resolve_by_console_id("SFC/Other.sfc", library))
         with self.assertRaises(AgentError):
             self.actions.resolve("GBA/Nope.gba")
+
+
+class RomPatchSummaryTests(_AgentCase):
+    def test_a_patch_names_its_format_status_and_base(self):
+        # Issue 1169: an agent sees which game a patch plays.
+        base = self.rom(self.CT)["path"]
+        patch = {"name": "Hack", "console": "SFC", "path": "/elsewhere/Hack.bps",
+                 "patch": {"format": "bps", "base": base}}
+        self.assertEqual(self.actions.summary(patch)["patch"],
+                         {"format": "bps", "status": "ready", "base": self.CT})
+        patch["patch"] = {"format": "ips", "base": ""}
+        self.assertEqual(self.actions.summary(patch)["patch"],
+                         {"format": "ips", "status": "base_missing", "base": None})
+        self.assertNotIn("patch", self.actions.summary(self.rom(self.CT)))
 
 
 class StatusTests(_AgentCase):
@@ -370,6 +385,79 @@ class PlayTests(_AgentCase):
         self.assertIn("no save state", self.refused("delete_save_state", game=self.CT, state_slot=2, confirm=True))
         delete.return_value = False
         self.assertIn("could not delete", self.refused("delete_save_state", game=self.CT, state_slot=1, confirm=True))
+
+
+class StartingPointToolTests(_AgentCase):
+    """Issue 1215: an agent lists, makes, renames, deletes and plays starting points."""
+
+    def setUp(self):
+        super().setUp()
+        self.patch(self.win.runtime_manager, "is_running", return_value=False)
+        self.hardcore = self.patch(self.win.game, "hardcore_in_effect", return_value=False)
+        self.launch_point = self.patch(self.win.game, "launch_starting_point")
+        self.at_state = self.patch(self.win, "launch_rom_at_state")
+        self.launcher = self.win.runtime_manager.retroarch_launcher
+        self.patch(self.launcher, "resolve_core_path", return_value="/cores/snes9x_libretro.so")
+        source = self.tmp / "slot1.state"
+        source.write_bytes(b"state")
+        self.patch(actions_module.save_states, "list_states", return_value=[
+            SimpleNamespace(slot=1, mtime=100.0, path=source, thumbnail=None)
+        ])
+
+    def _make(self, name="Final level"):
+        return self.ok("create_starting_point", game=self.CT, state_slot=1, name=name)["starting_point"]
+
+    def test_make_list_rename_delete(self):
+        made = self._make()
+        self.assertEqual(made["name"], "Final level")
+        self.assertEqual(made["core"], "snes9x_libretro.so")
+        listed = self.ok("list_starting_points", game=self.CT)["starting_points"]
+        self.assertEqual([p["id"] for p in listed], [made["id"]])
+        renamed = self.ok("rename_starting_point", game=self.CT, starting_point=made["id"], name="Boss rush")
+        self.assertEqual(renamed["starting_point"]["name"], "Boss rush")
+        self.assertIn("needs a name", self.refused(
+            "rename_starting_point", game=self.CT, starting_point=made["id"], name="  "))
+        self.assertIn("confirm", self.refused("delete_starting_point", game=self.CT, starting_point=made["id"]))
+        with mock.patch("openemux.ui.starting_points.file_trash.move_to_trash", return_value=False):
+            self.assertIn("could not delete", self.refused(
+                "delete_starting_point", game=self.CT, starting_point=made["id"], confirm=True))
+        with mock.patch("openemux.ui.starting_points.file_trash.move_to_trash", side_effect=lambda path: shutil.rmtree(path) or True):
+            self.assertEqual(
+                self.ok("delete_starting_point", game=self.CT, starting_point=made["id"], confirm=True),
+                {"deleted": made["id"]},
+            )
+        self.assertEqual(self.ok("list_starting_points", game=self.CT), {"starting_points": []})
+        self.assertIn("list_starting_points has the ids", self.refused(
+            "rename_starting_point", game=self.CT, starting_point="nope", name="x"))
+
+    def test_making_one_from_an_empty_slot_or_failing(self):
+        self.assertIn("no save state in slot 2", self.refused(
+            "create_starting_point", game=self.CT, state_slot=2, name="x"))
+        self.patch(self.win.starting_point_actions, "create", return_value=None)
+        self.assertIn("could not make", self.refused("create_starting_point", game=self.CT, state_slot=1, name="x"))
+
+    def test_launching_one_uses_the_core_that_made_it_when_installed(self):
+        made = self._make()
+        resolve = self.patch(self.launcher, "resolve_core_file", return_value="/cores/snes9x_libretro.so")
+        self.assertEqual(self.ok("launch_game", game=self.CT, starting_point=made["id"]), {"launching": self.CT})
+        rom = self.rom(self.CT)
+        point = self.launch_point.call_args.args[1]
+        self.assertEqual(point.id, made["id"])
+        self.assertEqual(self.launch_point.call_args.kwargs, {"core_filename": "snes9x_libretro.so", "hardcore_off": False})
+        resolve.return_value = None
+        self.ok("launch_game", game=self.CT, starting_point=made["id"])
+        self.assertIsNone(self.launch_point.call_args.kwargs["core_filename"])
+        self.assertEqual(self.launch_point.call_args.args[0]["path"], rom["path"])
+
+    def test_hardcore_refuses_unless_told_to_play_softcore(self):
+        made = self._make()
+        self.hardcore.return_value = True
+        self.assertIn("without_hardcore", self.refused("launch_game", game=self.CT, starting_point=made["id"]))
+        self.assertIn("without_hardcore", self.refused("launch_game", game=self.CT, state_slot=1))
+        self.ok("launch_game", game=self.CT, starting_point=made["id"], without_hardcore=True)
+        self.assertTrue(self.launch_point.call_args.kwargs["hardcore_off"])
+        self.ok("launch_game", game=self.CT, state_slot=1, without_hardcore=True)
+        self.at_state.assert_called_once_with(self.rom(self.CT), 1, hardcore_off=True)
 
 
 class SaveHistoryToolTests(_AgentCase):
