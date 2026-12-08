@@ -118,6 +118,19 @@
   </keywords>
 
   <releases>
+    <release version="1.27.3" date="2026-12-08">
+      <description>
+        <p>Sega Dreamcast and Arcade, a save history for every game, and console folders that follow your library.</p>
+        <ul>
+          <li>Sega Dreamcast, played with Flycast</li>
+          <li>Arcade: FinalBurn Neo ROM sets, with their titles and covers</li>
+          <li>The last versions of every game's save, restored from Game details</li>
+          <li>RetroAchievements says why a game has no achievements, and shows its time to beat</li>
+          <li>Console folders are recognized by name, created only when needed, and renamed in Settings</li>
+          <li>Disc games import whole, and optional BIOS files reach the core</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.27.1" date="2026-12-07">
       <description>
         <p>A fix for the Android app. The desktop app is unchanged.</p>
