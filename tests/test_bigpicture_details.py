@@ -707,3 +707,53 @@ class TheSaveHistoryRow(_DetailsCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@needs_display
+class StartingPointTilesTests(_DetailsCase):
+    """A game's starting points, a row of tiles above its states (issue 1215)."""
+
+    def _point(self, name="Final level"):
+        state = self.state(3, thumbnail=True)
+        return self.win.starting_points.create(
+            self.game["path"], "SFC", state, name, thumbnail=state.with_name(state.name + ".png")
+        )
+
+    def test_none_no_row(self):
+        detail = self.open()
+        self.assertEqual(detail.starting_point_tiles, [])
+        self.assertFalse(detail.points_scroller.get_visible())
+        self.assertFalse(detail.points_title.get_visible())
+
+    def test_a_tile_per_point_and_a_plays_it(self):
+        point = self._point()
+        detail = self.open()
+        self.assertTrue(detail.points_scroller.get_visible())
+        self.assertEqual([tile.point.id for tile in detail.starting_point_tiles], [point.id])
+        self.assertEqual(detail.starting_point_tiles[0].name_label.get_label(), "Final level")
+        with mock.patch.object(self.win.starting_point_actions, "play") as play:
+            detail.starting_point_tiles[0].emit("clicked")
+        play.assert_called_once()
+        self.assertEqual(play.call_args.args[1].id, point.id)
+
+    def test_a_point_made_later_shows_once_the_window_says_so(self):
+        detail = self.open()
+        self._point()
+        self.win.on_starting_points_changed(self.game)
+        self.assertEqual(len(detail.starting_point_tiles), 1)
+
+    def test_a_focused_point_tile_hands_the_focus_to_play_after_a_game(self):
+        self.show()
+        self._point()
+        detail = self.open()
+        detail.starting_point_tiles[0].grab_focus()
+        self.pump()
+        detail.refresh()
+        self.pump()
+        self.assertIs(self.focus_widget(), detail.play_button)
+
+    def test_the_shell_with_no_game_shown_does_nothing(self):
+        self.shell.refresh_starting_points()
+        self.open()
+        self.page.detail.rom = None
+        self.shell.refresh_starting_points()

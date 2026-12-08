@@ -503,7 +503,7 @@ class RetroArchLauncher:
             overlay_cfg = Path(overlay_dir) / name
         return overlay_bar.write_netplay_overlay(overlay_cfg, client=netplay.is_client)
 
-    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None):
+    def _write_runtime_override(self, console, core_filename=None, shader_path=None, shader_enabled=False, state_slot=None, network_cmd_port=None, shader_dir=None, video_driver=None, overlay_dir=overlay_bar.OVERLAY_DIR, overlay_cfg=None, resume=True, rom_path=None, netplay=None, launch_prefix=None, entry=None):
         """Assemble this launch's ``--appendconfig`` file and return its path.
 
         Seven concerns, one file. They used to be one 170-line function whose
@@ -549,6 +549,10 @@ class RetroArchLauncher:
         overrides.update(
             self._savestate_overrides(states_dir, state_slot, auto_resume=auto_resume, resume=resume)
         )
+        if entry is not None:
+            if rom_path:
+                entry.stage(states_dir, rom_path)
+            overrides.update(entry.overrides())
         overrides.update(self._screenshot_overrides(shots_dir))
         overrides.update(self._window_overrides())
         overrides.update(self._launch_mode_overrides())
@@ -585,6 +589,10 @@ class RetroArchLauncher:
             # file on; otherwise it reads its own per-core .opt and ignores
             # ours (issue #1134). Ours already carries that .opt's values.
             overrides["global_core_options"] = '"true"'
+        if entry is not None and entry.hardcore_off:
+            # The user agreed to play this starting point without hardcore:
+            # RetroArch refuses every state in hardcore (issue 1215).
+            overrides[retroachievements.CHEEVOS_HARDCORE_KEY] = '"false"'
         if netplay is not None:
             # Last, so nothing above can undo a session's privacy settings
             # or give back an action that breaks it (issue 1075).
@@ -1203,7 +1211,7 @@ class RetroArchLauncher:
     def launch_process(
         self, rom_path, console, state_slot=None, network_cmd_port=None,
         force_extract=False, resume=True,
-        check_bios=True, netplay=None,
+        check_bios=True, netplay=None, entry=None,
     ):
         """Start the game, or say why it could not start.
 
@@ -1222,7 +1230,7 @@ class RetroArchLauncher:
         try:
             return self._launch_process(
                 rom_path, console, state_slot, network_cmd_port, force_extract, resume,
-                check_bios=check_bios, netplay=netplay,
+                check_bios=check_bios, netplay=netplay, entry=entry,
             )
         except Exception as exc:
             logger.exception("retroarch launch failed before starting the process")
@@ -1231,10 +1239,13 @@ class RetroArchLauncher:
     def _launch_process(
         self, rom_path, console, state_slot=None, network_cmd_port=None,
         force_extract=False, resume=True,
-        check_bios=True, netplay=None,
+        check_bios=True, netplay=None, entry=None,
     ):
         """``netplay`` is one side of a two-player session (issue 1075): the
-        session's core, settings and bar, and RetroArch's host/connect flags."""
+        session's core, settings and bar, and RetroArch's host/connect flags.
+
+        ``entry`` (an :class:`EntryLaunch`) starts the game in a save state,
+        loaded by RetroArch before the first frame (issue 1215)."""
         system_id = resolve_system_id(console)
         launch_prefix, prefix_error = self._launch_prefix(force_extract=force_extract)
         if prefix_error:
@@ -1245,6 +1256,12 @@ class RetroArchLauncher:
             core_path = self._resolve_core_name(netplay.core_filename)
             if not core_path:
                 return None, f"The core {netplay.core_filename} is not installed."
+        elif entry is not None and entry.core_filename:
+            # A starting point made with another core, which the user chose
+            # to play it with this once (issue 1215).
+            core_path = self._resolve_core_name(entry.core_filename)
+            if not core_path:
+                return None, f"The core {entry.core_filename} is not installed."
         else:
             core_path = self._find_core_path(system_id, rom_path=rom_path)
         if not core_path:
@@ -1344,6 +1361,7 @@ class RetroArchLauncher:
             rom_path=rom_path,
             netplay=netplay,
             launch_prefix=launch_prefix,
+            entry=entry,
         )
         cmd.extend(["--appendconfig", runtime_override])
         if shader_path:
@@ -1365,6 +1383,8 @@ class RetroArchLauncher:
         cmd.extend(extra_flags)
         if netplay is not None:
             cmd.extend(netplay.cli_args())
+        if entry is not None:
+            cmd.extend(["--entryslot", str(int(entry.slot))])
         cmd.append(rom_path)
 
         log_handle = None

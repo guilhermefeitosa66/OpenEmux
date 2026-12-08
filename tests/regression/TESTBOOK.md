@@ -4057,6 +4057,195 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   artifact was only discovered on release day, with the release already under way (issue #241).
 - **Check:** suite file `tests/test_ci_workflows.py`.
 
+### RT-2140 — "Make starting point…" pins a save state under its game with a name
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a save state in slot 3, nothing running.
+- **Steps:**
+  1. Open the game's details. On the slot 3 row, click the "⋯" button and choose "Make starting
+     point…".
+  2. Read the dialog: the name is filled in ("Slot 3, <date> <time>") and selected. Type
+     `Final level` and click "Make".
+  3. Do the same from the "Save States" page, on the same state's tile menu.
+- **Expected:** Step 2 shows a "Starting point “Final level” made" toast, and a "Starting points"
+  group appears above "Save states" with a "Final level" row: the state's screenshot, the date, a
+  "Play" button and a "⋯" menu. Step 3 adds a second row. A game with no starting point shows no
+  such group (issue 1215).
+- **Check:** suite files `tests/test_starting_points.py`, `tests/test_starting_points_actions.py`,
+  `tests/test_game_details.py` (`StartingPointsGroupTests`), `tests/test_captures_page.py`.
+
+### RT-2141 — A starting point doesn't change when its slot does
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A starting point made from slot 3 (RT-2140).
+- **Steps:**
+  1. Play the game, save to slot 3 somewhere else (or delete the slot 3 state from the "Save States"
+     page), and quit.
+  2. Play the starting point.
+- **Expected:** The game starts at the moment the starting point was made, not at the new slot 3
+  state. The starting point's files live in `~/.openemux/starting-points/<CONSOLE>/<id>/`, apart from
+  the states folder (issue 1215).
+- **Check:** suite file `tests/test_starting_points.py` (`StoreTests`).
+
+### RT-2142 — Playing a starting point starts straight in that moment
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A starting point of a cartridge game (RT-2140), the bundled RetroArch.
+- **Steps:**
+  1. Click "Play" on the starting point's row in Game details.
+  2. Watch the first seconds of the game.
+  3. Open the newest `~/.openemux/runtime/retroarch_<console>_*.log`.
+- **Expected:** The game opens directly at the saved moment, with no title screen first. A
+  "Starting “<name>”…" toast shows. The log has `Loading entry state from "...state0.entry"
+  succeeded.`, and the `.cmd` file next to it ends with `--entryslot 0 <rom path>`. Once the game is
+  up, the `.state0.entry` file is gone from the states folder (issue 1215).
+- **Check:** suite files `tests/test_game_session.py` (`StartingPointLaunchTests`),
+  `tests/test_entry_launch.py` (`EntryLaunchTests`); the human confirms the first frame.
+
+### RT-2143 — A starting point never touches the game's own saves
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A cartridge game with a battery save (`.srm` beside the ROM), "Resume where I
+  left off" on, an automatic state, and a starting point made from a different moment.
+- **Steps:**
+  1. Note the `.srm` file's checksum (`sha256sum`) and the `.state.auto` file's time.
+  2. Play the starting point, save inside the game, and quit RetroArch.
+  3. Compare the checksum and the time again. Open "Save history" in the game's details.
+  4. Click "Play" (not the starting point).
+- **Expected:** Step 2 ends with the toast "Progress saved in game during a starting point isn't
+  kept. Your own save is unchanged." Step 3: the `.srm` checksum and the `.state.auto` time are
+  unchanged, and "Save history" has no new copy. Step 4 resumes the user's own game, not the
+  starting point's moment (issue 1215).
+- **Check:** suite files `tests/test_starting_points.py` (`SandboxTests`),
+  `tests/test_game_session.py` (`StartingPointLaunchTests`); the human confirms the checksums.
+
+### RT-2144 — Rename and delete a starting point
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A starting point (RT-2140).
+- **Steps:**
+  1. In Game details, open the starting point's "⋯" menu, choose "Rename…", type `Boss rush`,
+     click "Rename".
+  2. Open the menu again, choose "Delete", read the question, click "Delete".
+- **Expected:** Step 1 renames the row. Step 2 asks "Delete “Boss rush”?" and says the save state
+  it was made from is not touched; confirming moves the starting point's folder to the trash and
+  removes the row (the group goes when it was the last one) (issue 1215).
+- **Check:** suite files `tests/test_starting_points_actions.py`, `tests/test_game_details.py`
+  (`StartingPointsGroupTests`).
+
+### RT-2145 — "Play from" in the right-click menu
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with two starting points, and one without any.
+- **Steps:** Right-click each game's card.
+- **Expected:** The first game's menu has a "Play from" submenu above "Load state", listing both
+  starting points by name; choosing one plays it. The other game's menu has no "Play from"
+  (issue 1215).
+- **Check:** suite file `tests/test_rom_context.py` (`PlayFromSubmenuTests`).
+
+### RT-2146 — Big Picture shows starting points as tiles
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a starting point; Big Picture open.
+- **Steps:** Open the game's details page in Big Picture. Move down to the "Starting points" row and
+  press A on the tile.
+- **Expected:** A "Starting points" row of tiles (screenshot, name, date) sits above "Save states";
+  A plays the starting point. A game without starting points shows no such row (issue 1215).
+- **Check:** suite file `tests/test_bigpicture_details.py` (`StartingPointTilesTests`).
+
+### RT-2147 — "Starting point" in the Big Picture pause menu
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** Big Picture, a game running on a core with save states, hardcore off.
+- **Steps:**
+  1. Open the pause menu and choose the "Starting point" tile.
+  2. Read the note under the tiles. Quit the game and open its details.
+- **Expected:** The note says "Saving a starting point…", then "Saved as “Saved <date> <time>”.
+  Rename it in the game's details." The details page shows the new starting point, and no slot 101
+  state is left in the states folder. With hardcore on, the tile is greyed out (issue 1215).
+- **Check:** suite files `tests/test_starting_points_actions.py` (`SaveRunningTests`),
+  `tests/test_bigpicture_pause.py` (`StartingPointTileTests`); the human confirms the tile in a real
+  session.
+
+### RT-2148 — A starting point made with another core asks which core plays it
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A starting point made with one core; then the game's core changed to another
+  in Game details → "Core".
+- **Steps:** Click "Play" on the starting point.
+- **Expected:** A dialog "Made With Another Core" names both cores, with "Cancel", "Play Anyway" and
+  "Use <first core>". "Use …" plays this session with the core that made it, and the game's core
+  setting stays as it is. When that core is no longer installed, only "Play Anyway" is offered
+  (issue 1215).
+- **Check:** suite files `tests/test_starting_points_actions.py` (`PlayTests`),
+  `tests/test_entry_launch.py` (`EntryLaunchTests`).
+
+### RT-2149 — With hardcore on, a launch into a state asks first
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RetroAchievements signed in with hardcore on; a game with a save state and a
+  starting point.
+- **Steps:**
+  1. Click "Play" on the starting point.
+  2. Click "Cancel". Then choose "Load state" → a slot from the right-click menu.
+  3. Choose "Play in Softcore".
+- **Expected:** Steps 1 and 2 ask "Play Without Hardcore?", saying hardcore doesn't allow save
+  states. "Cancel" launches nothing. "Play in Softcore" launches with
+  `cheevos_hardcore_mode_enable = "false"` in that launch's runtime `.cfg` only; the setting itself
+  stays on (issue 1215).
+- **Check:** suite files `tests/test_game_session.py` (`HardcoreConfirmTests`),
+  `tests/test_entry_launch.py` (`EntryLaunchTests`).
+
+### RT-2150 — "Load state" launches load before the first frame
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A game with a state in slot 2, the bundled RetroArch.
+- **Steps:** Right-click the game, choose "Load state" → "Slot 2". Open the newest runtime `.cmd`
+  and `.log` files.
+- **Expected:** The game opens at the slot 2 state without first showing its title screen. The
+  `.cmd` file has `--entryslot 2`, and the log says the entry state from `...state2` loaded. No
+  `LOAD_STATE_SLOT` command follows four seconds later, and a quick save (F2) in that game lands
+  on slot 2 (issue 1215).
+- **Check:** suite file `tests/test_game_session.py` (`LaunchingIntoAStateTests`); the human confirms the
+  first frame.
+
+### RT-2151 — A starting point that can't be loaded says so
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A starting point whose state file was replaced with garbage bytes.
+- **Steps:** Play the starting point.
+- **Expected:** The game starts from the beginning, and a toast says "The starting point couldn't
+  be loaded, so the game started from the beginning. Your saves weren't touched.", with "Show log"
+  (issue 1215).
+- **Check:** suite files `tests/test_game_session.py` (`StartingPointLaunchTests`),
+  `tests/test_starting_points.py` (`EntryResultTests`).
+
+### RT-2152 — Starting points follow a renamed game and go with a deleted one
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A game with a starting point.
+- **Steps:**
+  1. Rename the game from its context menu.
+  2. Open its details.
+  3. Delete the game.
+- **Expected:** Step 2 still lists the starting point. After step 3 the game's starting points
+  folder is gone (issue 1215).
+- **Check:** suite files `tests/test_starting_points.py` (`StoreTests`),
+  `tests/test_starting_points_actions.py` (`WindowTests`).
+
+### RT-2153 — Agents list, make, rename, delete and play starting points
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The MCP server enabled ("Preferences" → "AI agents").
+- **Steps:** Through an MCP client, call `list_save_states`, `create_starting_point` with a slot and a
+  name, `list_starting_points`, `rename_starting_point`, `launch_game` with `starting_point`, and
+  `delete_starting_point` with `confirm`.
+- **Expected:** Each tool does what the app's own menus do. `launch_game` with a starting point or a
+  slot is refused while hardcore is on, unless `without_hardcore` is passed. `docs/MCP.md` lists the
+  four new tools (issue 1215).
+- **Check:** suite files `tests/test_agent_actions.py` (`StartingPointToolTests`),
+  `tests/test_mcp_catalog.py`.
+
 ## Input
 
 ### RT-070 — Input profiles on disk are valid

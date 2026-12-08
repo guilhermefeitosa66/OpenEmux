@@ -52,6 +52,8 @@ STORE_FILENAMES = {
     "save_history": "save-history",
     # Screenshots taken in game (issue 1133), one folder per console.
     "screenshots": "screenshots",
+    # Save states pinned under their game with a name (issue 1215).
+    "starting_points": "starting-points",
     "bios": "bios",
     "shaders": "shaders.config",
     "cores": "cores.config",

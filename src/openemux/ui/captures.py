@@ -207,6 +207,13 @@ class CaptureActions:
             entries.append((self.t("captures.play_from_here"), lambda: self.play_state(rom, state), "media-playback-start-symbolic"))
         if rom is not None and with_details:
             entries.append((self.t("captures.details"), lambda: self.win.open_game_details(rom), "view-reveal-symbolic"))
+        if rom is not None:
+            # Pin it under the game with a name (issue 1215).
+            entries.append((
+                self.t("starting_points.make"),
+                lambda: self.win.starting_point_actions.ask_create(rom, state, parent),
+                "starred-symbolic",
+            ))
         entries.append((self.t("captures.reveal"), lambda: self.reveal([state.path]), "folder-open-symbolic"))
         entries.append(SEPARATOR)
         entries.append((self.t("captures.delete"), lambda: self.confirm_delete(KIND_STATES, state, rom, on_deleted, parent), "user-trash-symbolic"))

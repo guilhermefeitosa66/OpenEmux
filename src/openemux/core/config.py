@@ -1711,6 +1711,10 @@ class ConfigManager:
     def get_console_screenshots_dir(self, console):
         return self.get_screenshots_dir() / resolve_system_id(console)
 
+    def get_starting_points_dir(self):
+        """Where starting points live (issue 1215), beside the config."""
+        return self.store_path("starting_points")
+
     def get_network_cmd_port(self):
         """The pinned UDP command port (Windows), or 0 for a free one per launch."""
         try:

@@ -110,8 +110,15 @@ class TheStatesPageTests(_CapturesCase):
         entries = self.menu_of(page.tiles[0])
         self.assertEqual(
             _labels(entries),
-            [self.said(k) for k in ("captures.play_from_here", "captures.details", "captures.reveal", "captures.delete")],
+            [self.said(k) for k in (
+                "captures.play_from_here", "captures.details", "starting_points.make", "captures.reveal", "captures.delete",
+            )],
         )
+        # "Make starting point…" asks for a name (issue 1215).
+        with mock.patch.object(self.win.starting_point_actions, "ask_create") as ask:
+            _run(entries, self.said("starting_points.make"))
+        ask.assert_called_once()
+        self.assertEqual(ask.call_args.args[:2], (page.shown[0].rom, page.shown[0].items[0]))
         with mock.patch.object(self.win, "launch_rom_at_state") as launch:
             _run(entries, self.said("captures.play_from_here"))
         launch.assert_called_once_with(page.shown[0].rom, 3)

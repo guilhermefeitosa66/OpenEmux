@@ -82,6 +82,10 @@ from before the folder was renamed, written with the console id
 | `stop_game` | Stop the game |  |
 | `list_save_states` | List save states | read-only |
 | `delete_save_state` | Delete a save state | asks first |
+| `list_starting_points` | List starting points | read-only |
+| `create_starting_point` | Make a starting point |  |
+| `rename_starting_point` | Rename a starting point |  |
+| `delete_starting_point` | Delete a starting point | asks first |
 | `list_save_history` | List save history | read-only |
 | `restore_save_version` | Restore a save version | asks first |
 | `show_scope` | Show a part of the library |  |

@@ -421,11 +421,16 @@ TOOLS = (
         "Play a game",
         "Start a game. By default it resumes where it was left when Settings "
         "says so; fresh starts from the beginning; state_slot loads that save "
-        "state (see list_save_states). Downloads a missing core first.",
+        "state (see list_save_states); starting_point plays one of the game's "
+        "starting points (see list_starting_points) without touching its saves. "
+        "Save states need hardcore achievements off: with hardcore on, pass "
+        "without_hardcore to play this once in softcore. Downloads a missing core first.",
         {
             "game": GAME,
             "fresh": {"type": "boolean"},
             "state_slot": {"type": "integer", "minimum": -1, "maximum": 999},
+            "starting_point": {"type": "string"},
+            "without_hardcore": {"type": "boolean"},
         },
         ("game",),
         area="play",
@@ -451,6 +456,52 @@ TOOLS = (
         "Delete one save state of a game.",
         {"game": GAME, "state_slot": {"type": "integer", "minimum": -1, "maximum": 999}},
         ("game", "state_slot"),
+        area="play",
+        destructive=True,
+    ),
+    Tool(
+        "list_starting_points",
+        "List starting points",
+        "A game's starting points (issue 1215): save states pinned under the game "
+        "with a name. Each has an id, a name, when it was made and the core that "
+        "made it. Play one with launch_game's starting_point.",
+        {"game": GAME},
+        ("game",),
+    ),
+    Tool(
+        "create_starting_point",
+        "Make a starting point",
+        "Pin one of the game's save states (see list_save_states) as a starting "
+        "point with a name. The state is copied: saving over the slot later "
+        "doesn't change it.",
+        {
+            "game": GAME,
+            "state_slot": {"type": "integer", "minimum": -1, "maximum": 999},
+            "name": {"type": "string", "minLength": 1, "maxLength": 80},
+        },
+        ("game", "state_slot", "name"),
+        area="play",
+    ),
+    Tool(
+        "rename_starting_point",
+        "Rename a starting point",
+        "Give one of the game's starting points a new name.",
+        {
+            "game": GAME,
+            "starting_point": {"type": "string"},
+            "name": {"type": "string", "minLength": 1, "maxLength": 80},
+        },
+        ("game", "starting_point", "name"),
+        area="play",
+        idempotent=True,
+    ),
+    Tool(
+        "delete_starting_point",
+        "Delete a starting point",
+        "Delete one of the game's starting points (to the trash). The save state "
+        "it was made from, if still there, is not touched.",
+        {"game": GAME, "starting_point": {"type": "string"}},
+        ("game", "starting_point"),
         area="play",
         destructive=True,
     ),
