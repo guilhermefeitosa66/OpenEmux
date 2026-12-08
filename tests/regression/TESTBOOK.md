@@ -4736,7 +4736,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   assert get_runtime_core_candidates('DC')[0] in curated_core_filenames()
   assert CONSOLE_ICON_FILES['DC'] == 'dreamcast__dreamcast_library@2x.png'
   print('RT-1604 OK')"
-  .venv/bin/python -m unittest tests.test_draw_console_icons
+  .venv/bin/python -c 'import PIL' && .venv/bin/python -m unittest tests.test_draw_console_icons
   ```
 
 ### RT-1605 — A .gdi game is one entry; its tracks are neither games nor saves

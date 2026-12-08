@@ -17,13 +17,13 @@ pixel, so it does not blur away).
 
 Only the consoles ``CONSOLE_ICON_FILES`` (``src/openemux/ui/console_icons.py``)
 names are written, so the tool never adds a file the UI cannot ask for; the
-others are reported as skipped.
+others are reported as skipped. It exits 1 when it wrote nothing.
 
-    python3 tools/draw_console_icons.py [output dir]
+    .venv/bin/python tools/draw_console_icons.py [output dir]
 
 Needs Pillow, which only the development tools use.
 """
-import re
+import ast
 import sys
 from pathlib import Path
 
@@ -222,16 +222,21 @@ ICONS = {
 
 
 def wanted_files(source=CONSOLE_ICONS):
-    """The icon files ``CONSOLE_ICON_FILES`` names, read as text (no GTK)."""
-    text = Path(source).read_text(encoding="utf-8")
-    block = text.split("CONSOLE_ICON_FILES = {", 1)[1].split("}", 1)[0]
-    return set(re.findall(r'"([^"]+\.png)"', block))
+    """The icon files ``CONSOLE_ICON_FILES`` names, parsed (no GTK import)."""
+    tree = ast.parse(Path(source).read_text(encoding="utf-8"))
+    for node in tree.body:
+        target = node.target if isinstance(node, ast.AnnAssign) else (
+            node.targets[0] if isinstance(node, ast.Assign) else None)
+        if isinstance(target, ast.Name) and target.id == "CONSOLE_ICON_FILES":
+            return set(ast.literal_eval(node.value).values())
+    raise SystemExit(f"{source}: no CONSOLE_ICON_FILES")
 
 
 def main(argv=None, source=CONSOLE_ICONS):
     argv = sys.argv if argv is None else argv
     out = Path(argv[1]) if len(argv) > 1 else SYSTEMS
     wanted = wanted_files(source)
+    written = 0
     for console, (slug, draw, draw_16) in ICONS.items():
         if f"{slug}@2x.png" not in wanted:
             print(f"skipped {console}: CONSOLE_ICON_FILES does not name {slug}@2x.png")
@@ -239,7 +244,8 @@ def main(argv=None, source=CONSOLE_ICONS):
         outline(draw()).save(out / f"{slug}@2x.png", optimize=True)
         outline(draw_16()).save(out / f"{slug}.png", optimize=True)
         print(f"wrote {console}: {slug}@2x.png, {slug}.png")
-    return 0
+        written += 1
+    return 0 if written else 1
 
 
 if __name__ == "__main__":

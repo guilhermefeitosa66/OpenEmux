@@ -82,15 +82,20 @@ class DrawConsoleIconsTests(unittest.TestCase):
         source = self.out / "console_icons.py"
         source.write_text('CONSOLE_ICON_FILES = {\n    "GB": "gameboy__gameboy_library@2x.png",\n}\n')
         status, printed = run(self.tool, self.out, source=source)
-        self.assertEqual(status, 0)
+        self.assertEqual(status, 1)  # nothing written is a failed run
         self.assertEqual(sorted(p.name for p in self.out.glob("*.png")), [])
         self.assertIn("skipped DC", printed)
         self.assertIn("skipped ARCADE", printed)
 
     def test_the_arcade_is_written_once_the_ui_names_it(self):
         source = self.out / "console_icons.py"
-        source.write_text(f'CONSOLE_ICON_FILES = {{\n    "ARCADE": "{_ARCADE}@2x.png",\n}}\n')
-        _, printed = run(self.tool, self.out, source=source)
+        source.write_text(
+            "CONSOLE_ICON_FILES: dict[str, str] = {\n"
+            "    # a comment with a } and an old_name@2x.png\n"
+            f'    "ARCADE": "{_ARCADE}@2x.png",\n}}\n'
+        )
+        status, printed = run(self.tool, self.out, source=source)
+        self.assertEqual(status, 0)
         self.assertIn("wrote ARCADE", printed)
         self.assertIn("skipped DC", printed)
         self.assertEqual(pixels(self.out / f"{_ARCADE}@2x.png")[0], (32, 32))
@@ -116,6 +121,12 @@ class DrawConsoleIconsTests(unittest.TestCase):
         with Image.open(self.out / f"{_DREAMCAST}.png") as image:
             found = colours(image)
         self.assertIn(self.tool.SWIRL_COLORS["O"], found)
+
+    def test_a_source_without_the_table_is_an_error(self):
+        source = self.out / "console_icons.py"
+        source.write_text("OTHER = {}\n")
+        with self.assertRaises(SystemExit):
+            run(self.tool, self.out, source=source)
 
     def test_it_writes_into_the_assets_by_default(self):
         self.assertEqual(self.tool.SYSTEMS, _SYSTEMS)
