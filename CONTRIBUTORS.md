@@ -217,7 +217,12 @@ Then asked for RetroAchievements in the library itself, the way Steam shows achi
 unlocked count and a progress bar on every game that has achievements, lists them in the game's
 details, and adds a filter, a sort and a Table column for them. The Android app followed:
 [#1041](https://github.com/guilhermefeitosa66/OpenEmux/issues/1041) brings the same progress to
-its library tiles, the game page and the Table view, read with the user's Web API key.
+its library tiles, the game page and the Table view, read with the user's Web API key. Then
+proposed telling the user why a game has no achievements, and how long it takes to beat
+([#1172](https://github.com/guilhermefeitosa66/OpenEmux/issues/1172)); on Android
+([#1178](https://github.com/guilhermefeitosa66/OpenEmux/issues/1178)) the game page now says when a
+dump is not a version RetroAchievements supports, lists the supported ones with their patch links,
+and shows RetroAchievements' median time to beat, complete and master.
 
 Reported, with a screen recording, that the submenus of a game's right-click menu ("Load state",
 "Core") flickered open and closed on a KDE Plasma Wayland session
