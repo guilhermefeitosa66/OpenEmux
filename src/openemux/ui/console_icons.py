@@ -33,7 +33,11 @@ logger = logging.getLogger(__name__)
 CONSOLE_ICON_SIZE = 16
 
 #: From this many physical pixels per art pixel up, the art gets the soft grid.
-SOFT_GRID_FROM = 4
+#: Android's ``PixelGrid.kt`` says 4, where its 64 dp shelf icon is 5x to 7x;
+#: the desktop's slots are 1x to 4x (Big Picture's shelf at 2x on a 1080p
+#: screen, its chips at 1x), so at 4 its grid never showed (issue 1257). Where both
+#: apps grid an icon they draw it the same: same seam, same shade.
+SOFT_GRID_FROM = 2
 #: A seam's colour: its pixel's, this much as bright (same alpha).
 SOFT_GRID_SHADE = 0.8
 
@@ -192,7 +196,7 @@ def pixel_icon_geometry(width, height, native, scale=1):
     return x / scale, y / scale, size / scale, nearest
 
 
-def pick_pixel_art(width, height, natives, scale=1):
+def pick_pixel_art(width, height, natives, scale=1, grid=False):
     """Which of the art's sizes fills the slot crisply: ``(index, x, y, size, nearest)``.
 
     The one drawn biggest at a whole multiple wins, the more detailed one on a
@@ -200,13 +204,21 @@ def pick_pixel_art(width, height, natives, scale=1):
     one would have to shrink, and blur), at a 48-px slot the 16-px art at 3x.
     Only a slot smaller than every size falls back to the smooth filter, with
     the biggest art.
+
+    ``grid``: on a tie, the art drawn big enough for the soft grid wins over
+    a more detailed one that is not -- in Big Picture's 32-px chip, the 16-px
+    art at 2x with its grid rather than the 32-px art at 1x (issue 1257).
     """
+    def rank(native, size):
+        gridded = grid and round(size * max(1, scale) / native) >= SOFT_GRID_FROM
+        return size, gridded, native
+
     best = None
     for index, native in enumerate(natives):
         x, y, size, nearest = pixel_icon_geometry(width, height, native, scale)
         if not nearest:
             continue
-        if best is None or (size, native) > (best[3], natives[best[0]]):
+        if best is None or rank(native, size) > rank(natives[best[0]], best[3]):
             best = (index, x, y, size, nearest)
     if best is None:
         index = max(range(len(natives)), key=natives.__getitem__)
@@ -276,14 +288,18 @@ class ConsolePixelArt(Gtk.Widget):
     the art big and smears it small. This draws it itself, picking among
     ``textures`` (the same art at several sizes) with ``pick_pixel_art`` in
     physical pixels, nearest-neighbour, and from ``SOFT_GRID_FROM`` pixels per
-    art pixel up with the soft grid (issue 966). The slot's size is the
+    art pixel up with the soft grid (issues 966, 1257). The slot's size is the
     caller's (``set_size_request`` or the stylesheet).
+
+    ``grid``: prefer the art that carries the grid on a tie (``pick_pixel_art``),
+    for Big Picture's icons; the 16-px rows keep the more detailed art.
     """
 
-    def __init__(self, textures):
+    def __init__(self, textures, grid=False):
         super().__init__()
         # A size the console does not ship (``None``) is left out.
         self.textures = [texture for texture in textures if texture is not None]
+        self.grid = grid
         self.set_valign(Gtk.Align.CENTER)
 
     def _device_scale(self):
@@ -299,7 +315,7 @@ class ConsolePixelArt(Gtk.Widget):
             return
         scale = max(1, self._device_scale())
         natives = [max(texture.get_width(), texture.get_height()) for texture in self.textures]
-        index, x, y, size, nearest = pick_pixel_art(self.get_width(), self.get_height(), natives, scale)
+        index, x, y, size, nearest = pick_pixel_art(self.get_width(), self.get_height(), natives, scale, self.grid)
         if size <= 0:
             return
         texture = self.textures[index]

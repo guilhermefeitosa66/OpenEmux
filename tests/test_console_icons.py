@@ -150,12 +150,28 @@ class ThePixelArtGeometryTests(unittest.TestCase):
     def test_a_scale_below_one_counts_as_one(self):
         self.assertEqual(console_icons.pixel_icon_geometry(40, 40, 32, 0), (4, 4, 32, True))
 
+    def test_big_picture_prefers_the_art_that_carries_the_grid_on_a_tie(self):
+        # A 32-px chip at scale 1: the 16-px art at 2x (gridded) over the
+        # 32-px art at 1x, which cannot carry a grid (issue 1257).
+        self.assertEqual(console_icons.pick_pixel_art(32, 32, [32, 16], 1, grid=True), (1, 0, 0, 32, True))
+        # Without the opt-in (the 16-px rows), the more detailed art, as before.
+        self.assertEqual(console_icons.pick_pixel_art(32, 32, [32, 16], 1), (0, 0, 0, 32, True))
+        # Both carry it (the shelf's 76-px box): the more detailed one still wins.
+        self.assertEqual(console_icons.pick_pixel_art(76, 76, [32, 16], 1, grid=True), (0, 6, 6, 64, True))
+        # Scale 2: the 32-px art at 2x is already gridded.
+        self.assertEqual(console_icons.pick_pixel_art(32, 32, [32, 16], 2, grid=True), (0, 0.0, 0.0, 32.0, True))
+        # A bigger drawing still beats a gridded one.
+        self.assertEqual(console_icons.pick_pixel_art(40, 40, [32, 16], 1, grid=True), (1, 4, 4, 32, True))
+        self.assertEqual(console_icons.pick_pixel_art(48, 48, [32, 16], 1, grid=True), (1, 0, 0, 48, True))
+
     def test_a_fractional_scale_counts_its_real_physical_pixels(self):
         # 16 logical at 1.25 = 20 physical: the 32-px art would have to shrink,
         # so the 16-px art at 1x, 2 physical pixels in.
         self.assertEqual(console_icons.pick_pixel_art(16, 16, [32, 16], 1.25), (1, 1.6, 1.6, 12.8, True))
 
     def test_the_seam_is_an_eighth_of_the_cell_and_never_nothing(self):
+        self.assertEqual(console_icons.soft_grid_seam(2), 1)
+        self.assertEqual(console_icons.soft_grid_seam(3), 1)
         self.assertEqual(console_icons.soft_grid_seam(4), 1)
         self.assertEqual(console_icons.soft_grid_seam(8), 1)
         self.assertEqual(console_icons.soft_grid_seam(12), 2)
@@ -193,6 +209,12 @@ class TheSoftGridTests(unittest.TestCase):
             for y in range(4):
                 self.assertEqual(at(x, y), (0, 0, 0, 0))
 
+    def test_at_2x_three_of_the_four_pixels_are_the_seam(self):
+        at = _pixels(console_icons.soft_grid_texture(self.art, 2))
+        self.assertEqual(at(0, 0), (200, 100, 50, 255))
+        self.assertEqual([at(1, 0), at(0, 1), at(1, 1)], [(160, 80, 40, 255)] * 3)
+        self.assertEqual(at(2, 0), (0, 0, 0, 0))
+
     def test_a_wider_cell_gets_a_wider_seam(self):
         at = _pixels(console_icons.soft_grid_texture(self.art, 12))
         self.assertEqual(at(9, 0), (200, 100, 50, 255))
@@ -215,7 +237,7 @@ class TheSoftGridTests(unittest.TestCase):
 
 @needs_display
 class TheRendererTests(unittest.TestCase):
-    """``ConsolePixelArt`` draws crisp, with the grid from 4x up."""
+    """``ConsolePixelArt`` draws crisp, with the grid from 2x up (issue 1257)."""
 
     def setUp(self):
         self.addCleanup(console_icons._GRIDDED.clear)
@@ -235,14 +257,31 @@ class TheRendererTests(unittest.TestCase):
     def test_a_missing_size_is_left_out(self):
         self.assertEqual(console_icons.ConsolePixelArt([self.big, None]).textures, [self.big])
 
-    def test_below_4x_it_is_plain_nearest_neighbour(self):
+    def test_at_1x_it_is_plain_nearest_neighbour(self):
         art = console_icons.ConsolePixelArt([self.big, self.small])
         node, grid = self._draw(art, 16, 16)
         self.assertEqual(node.get_bounds().get_width(), 16)
         grid.assert_not_called()
-        node, grid = self._draw(art, 96, 96)  # the 32-px art at 3x
-        self.assertEqual(node.get_bounds().get_width(), 96)
+        node, grid = self._draw(art, 32, 32)  # a chip's slot, the detailed art
+        self.assertEqual(node.get_bounds().get_width(), 32)
         grid.assert_not_called()
+
+    def test_from_2x_it_draws_the_soft_grid(self):
+        art = console_icons.ConsolePixelArt([self.big, self.small])
+        node, grid = self._draw(art, 76, 76)  # the shelf's box at 1080p: 2x, centred
+        grid.assert_called_once_with(self.big, 2)
+        bounds = node.get_bounds()
+        self.assertEqual((bounds.get_x(), bounds.get_width()), (6, 64))
+        _node, grid = self._draw(art, 96, 96)  # 3x
+        grid.assert_called_once_with(self.big, 3)
+
+    def test_big_picture_s_chip_draws_the_small_art_gridded(self):
+        art = console_icons.ConsolePixelArt([self.big, self.small], grid=True)
+        node, grid = self._draw(art, 32, 32)
+        grid.assert_called_once_with(self.small, 2)
+        self.assertEqual(node.get_bounds().get_width(), 32)
+        _node, grid = self._draw(art, 32, 32, scale=2)
+        grid.assert_called_once_with(self.big, 2)
 
     def test_from_4x_it_draws_the_soft_grid_1_to_1(self):
         art = console_icons.ConsolePixelArt([self.big, self.small])
@@ -290,6 +329,7 @@ class TheRowIconTests(unittest.TestCase):
     def test_a_console_with_art_gets_the_renderer_at_16_px(self):
         icon = console_icons.console_icon("GB")
         self.assertIsInstance(icon, console_icons.ConsolePixelArt)
+        self.assertFalse(icon.grid)  # the rows keep the detailed art (issue 1257)
         self.assertEqual(icon.get_size_request(), (16, 16))
         self.assertEqual(sorted(t.get_width() for t in icon.textures), [16, 32])
 

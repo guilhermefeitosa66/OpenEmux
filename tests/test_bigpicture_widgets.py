@@ -236,6 +236,7 @@ class TheAndroidPiecesTests(unittest.TestCase):
     def test_a_pixel_icon_draws_its_texture(self):
         icon = PixelIcon([self._texture()])
         self.assertTrue(icon.has_css_class("bp-chip-art"))
+        self.assertTrue(icon.grid)  # prefers the art that carries the grid (issue 1257)
         snapshot = Gtk.Snapshot()
         with mock.patch.object(icon, "get_width", return_value=32), \
                 mock.patch.object(icon, "get_height", return_value=32):

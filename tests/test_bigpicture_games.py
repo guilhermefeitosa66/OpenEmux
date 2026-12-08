@@ -550,6 +550,15 @@ class TheImportTab(BigPictureCase):
         self.assertEqual(page.hints(self.win.navigation.glyphs(), self.win.t)[2][1],
                          self.said("big_picture.hints.tabs"))
 
+    def test_a_console_s_icon_prefers_the_soft_grid(self):
+        from openemux.ui.bigpicture import import_page
+        from openemux.ui.console_icons import ConsolePixelArt
+
+        row = import_page.FormatRow({"id": "SFC", "display_name": "Super Nintendo", "extensions": ["sfc"]})
+        icon = row.get_first_child()
+        self.assertIsInstance(icon, ConsolePixelArt)
+        self.assertTrue(icon.grid)  # issue 1257
+
     def test_a_console_without_an_icon_gets_the_generic_one(self):
         from openemux.ui.bigpicture import import_page
 
