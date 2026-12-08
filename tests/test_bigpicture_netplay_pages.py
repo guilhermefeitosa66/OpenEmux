@@ -67,7 +67,11 @@ class HostPageTests(_PagesCase):
         self.assertEqual(page.status.get_label(), self.said("netplay.host.waiting"))
         self.assertFalse(page.notice.get_visible())
         self.assertIs(self.focus_widget(), page.cancel_row)
-        self.assertEqual(page.hints(self.glyphs(), self.win.t), [(self.glyphs()["back"], self.said("netplay.cancel"))])
+        g = self.glyphs()
+        self.assertEqual(
+            page.hints(g, self.win.t),
+            [(g["confirm"], self.said("netplay.cancel")), (g["back"], self.said("netplay.cancel"))],
+        )
 
     def test_no_address_says_so(self):
         page = self.host(())
@@ -164,8 +168,28 @@ class JoinPageTests(_PagesCase):
         self.assertTrue(page.join_row.get_sensitive())
         self.assertTrue(page.focus_default())
         self.assertIs(self.focus_widget(), page.join_row)
+        g = self.glyphs()
+        # On Join, A joins, and the bar says so.
+        self.assertEqual(
+            page.hints(g, self.win.t),
+            [(g["confirm"], self.said("netplay.join.join")), (g["back"], self.said("netplay.cancel"))],
+        )
         page.join_row.emit("clicked")
         self.assertEqual(self.joins, [("192.168.1.20", "K7P4QX")])
+
+    def test_the_cancel_row_while_checking(self):
+        page = self.join("192.168.1.20")
+        self.assertFalse(page.cancel_row.get_visible())
+        page._set_code("K7P4QX")
+        page.show_checking()
+        self.assertIs(self.focus_widget(), page.cancel_row)
+        page.cancel_row.emit("clicked")
+        self.pump()
+        self.assertIs(self.visible_page(), self.page_shown)
+        self.assertEqual(self.cancelled, [True])
+        # Gone, the page no longer listens to the window's focus.
+        self.assertIsNone(page._focus_watch)
+        page._closed()
 
     def test_join_waits_for_an_address_and_a_whole_code(self):
         page = self.join("192.168.1.20")
@@ -185,9 +209,14 @@ class JoinPageTests(_PagesCase):
         self.assertEqual(page.status.get_label(), self.said("netplay.join.checking"))
         self.assertFalse(page.join_row.get_visible())
         self.assertFalse(page.address_row.get_sensitive())
-        self.assertFalse(page.focus_default())
+        self.assertTrue(page.cancel_row.get_visible())
+        self.assertIs(self.focus_widget(), page.cancel_row)
+        self.assertTrue(page.focus_default())
         g = self.glyphs()
-        self.assertEqual(page.hints(g, self.win.t), [(g["back"], self.said("netplay.cancel"))])
+        self.assertEqual(
+            page.hints(g, self.win.t),
+            [(g["confirm"], self.said("netplay.cancel")), (g["back"], self.said("netplay.cancel"))],
+        )
         page.show_checking("starting")
         self.assertEqual(page.status.get_label(), "starting")
         page.show_error("wrong code")

@@ -189,7 +189,8 @@ class NetplayHostPage(_NetplayPage):
         return self.cancel_row.grab_focus()
 
     def hints(self, g, t):
-        return [(g["back"], t("netplay.cancel"))]
+        # The pad rests on "Cancel", so A cancels here as much as B does.
+        return [(g["confirm"], t("netplay.cancel")), (g["back"], t("netplay.cancel"))]
 
 
 class NetplayJoinPage(_NetplayPage):
@@ -219,8 +220,24 @@ class NetplayJoinPage(_NetplayPage):
         self.status_row, self.spinner, self.status = _status()
         self.status_row.set_visible(False)
         column.append(self.status_row)
+        # While checking, the rows above are hidden or insensitive: the pad
+        # rests here instead of falling out of the page onto the rail.
+        self.cancel_row = Row(t("netplay.cancel"), kind=ROW_ACTION, on_activate=self.close)
+        self.cancel_row.set_visible(False)
+        column.append(self.cancel_row)
         self.body.append(self.scrolled(column))
+        # A on Join joins, A elsewhere changes a value: redraw on the way in and out.
+        self._focus_watch = self.shell.win.connect("notify::focus-widget", self._refresh_hints)
         self._sync()
+
+    def _refresh_hints(self, *_args):
+        self.shell.win.navigation.refresh_hints(force=True)
+
+    def _closed(self):
+        if self._focus_watch is not None:
+            self.shell.win.disconnect(self._focus_watch)
+            self._focus_watch = None
+        super()._closed()
 
     def values(self):
         return self.address.strip(), netplay.normalize_code(self.code)
@@ -234,6 +251,7 @@ class NetplayJoinPage(_NetplayPage):
         self.join_row.set_visible(not self.busy)
         for row in (self.address_row, self.code_row):
             row.set_sensitive(not self.busy)
+        self.cancel_row.set_visible(self.busy)
 
     # -- typing with the on-screen keyboard ------------------------------------
     def _crumbs(self, key):
@@ -276,6 +294,7 @@ class NetplayJoinPage(_NetplayPage):
         self.status_row.set_visible(True)
         self.spinner.start()
         self._sync()
+        self.focus_default()
 
     def show_error(self, text):
         """The check failed: say why, keep what was typed, Join works again."""
@@ -288,9 +307,9 @@ class NetplayJoinPage(_NetplayPage):
         self.focus_default()
 
     def focus_default(self):
-        """The first thing still missing, else Join; while checking, nothing moves."""
+        """The first thing still missing, else Join; while checking, Cancel."""
         if self.busy:
-            return False
+            return self.cancel_row.grab_focus()
         address, code = self.values()
         if not address:
             return self.address_row.grab_focus()
@@ -300,8 +319,10 @@ class NetplayJoinPage(_NetplayPage):
 
     def hints(self, g, t):
         if self.busy:
-            return [(g["back"], t("netplay.cancel"))]
-        return [(g["confirm"], t("big_picture.hints.change")), (g["back"], t("netplay.cancel"))]
+            return [(g["confirm"], t("netplay.cancel")), (g["back"], t("netplay.cancel"))]
+        on_join = self.shell.win.get_focus() is self.join_row
+        confirm = t("netplay.join.join") if on_join else t("big_picture.hints.change")
+        return [(g["confirm"], confirm), (g["back"], t("netplay.cancel"))]
 
 
 __all__ = ["NetplayHostPage", "NetplayJoinPage"]

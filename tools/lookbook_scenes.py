@@ -265,6 +265,16 @@ scene("desktop/details-summary", settle=1.0)(_details("summary"))
 scene("desktop/details-artwork", settle=1.0)(_details("artwork"))
 
 
+@scene("desktop/details-play-together", state="menu open", settle=1.0)
+def details_play_together(ctx):
+    ctx.show("SFC", view_mode="cover")
+    ctx.win.open_game_details(ctx.game("SFC", 0), tab="summary")
+    ctx.pump(0.5)
+    details = ctx.win.get_visible_dialog()
+    details._on_play_together(details.play_together_button)
+    ctx.dialog_cleanup()
+
+
 def _alert_delete(ctx):
     ctx.show("SFC", view_mode="cover")
     ctx.win._confirm_delete_roms([ctx.game("SFC", 0)])
@@ -500,6 +510,33 @@ def bp_chooser(ctx):
     shell.open_details(ctx.game("GBA", 0))
     ctx.pump(0.5)
     shell._details.detail._open_core_chooser()
+
+
+@scene("big-picture/netplay-host", **BP, settle=0.5)
+def bp_netplay_host(ctx):
+    shell = ctx.big_picture()
+    rom = ctx.game("SFC", 0)
+    shell.open_details(rom)
+    ctx.pump(0.5)
+    page = shell.netplay_host_page(
+        ctx.win.t, rom.get("name", ""), "Super Nintendo", ["192.168.1.20"], "K7P4QX", lambda: None,
+    )
+    page.present(ctx.win)
+
+
+@scene("big-picture/netplay-join", state="error", **BP, settle=0.5)
+def bp_netplay_join(ctx):
+    shell = ctx.big_picture()
+    rom = ctx.game("SFC", 0)
+    shell.open_details(rom)
+    ctx.pump(0.5)
+    page = shell.netplay_join_page(
+        ctx.win.t, lambda *_a: None, address="192.168.1.20",
+        game=rom.get("name", ""), console="Super Nintendo",
+    )
+    page.present(ctx.win)
+    page._set_code("K7P4QX")
+    page.show_error(ctx.win.t("netplay.error.wrong_code"))
 
 
 @scene("big-picture/text-entry", **BP)

@@ -25832,7 +25832,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Check:** `tests/test_netplay_check.py` (`test_started_from_another_game`), `tests/test_netplay_ui.py`
   (`test_joining_from_another_game_names_the_hosts`).
 
-### RT-2272 — Game details offers "Play together" where the context menu does
+### RT-2432 — Game details offers "Play together" where the context menu does
 - **Area:** Playing together
 - **Mode:** AUTO-SUITE
 - **Preconditions:** The library has a Super Nintendo game (a console that plays together).
@@ -25853,7 +25853,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `test_play_together_opens_host_and_join`, `test_play_together_asks_first_about_an_unsaved_edit`);
   the busy rule is `tests/test_netplay_ui.py` (`test_busy_brings_the_open_dialog_back_or_says_so`).
 
-### RT-2273 — Big Picture: "Play together" on a game's page, chosen with the pad
+### RT-2433 — Big Picture: "Play together" on a game's page, chosen with the pad
 - **Area:** Playing together
 - **Mode:** AUTO-SUITE
 - **Preconditions:** Big Picture on; a Super Nintendo game's page open.
@@ -25868,7 +25868,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Check:** suite file `tests/test_bigpicture_details.py`
   (`test_play_together_follows_the_context_menus_rule`, `test_play_together_chooses_host_or_join`).
 
-### RT-2274 — Big Picture hosts on a page: the address and the code, B cancels
+### RT-2434 — Big Picture hosts on a page: the address and the code, B cancels
 - **Area:** Playing together
 - **Mode:** AUTO-SUITE
 - **Preconditions:** Big Picture on; "Play together" › "Host a game" picked on a Super Nintendo game.
@@ -25882,7 +25882,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   working). Leaving Big Picture with the page open cancels too.
 - **Check:** suite file `tests/test_bigpicture_netplay_pages.py` (`HostPageTests`).
 
-### RT-2275 — Big Picture joins on a page: address and code typed with the pad
+### RT-2435 — Big Picture joins on a page: address and code typed with the pad
 - **Area:** Playing together
 - **Mode:** AUTO-SUITE
 - **Preconditions:** Big Picture on; "Play together" › "Join someone's game" picked on a game; no
@@ -25894,7 +25894,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   4. Press B.
 - **Expected:** 1–2: back on the page, the rows show what was typed; the code reads in capitals
   with its dash (`K7P-4QX`), and "Join" becomes available only once both are complete. 3: "Checking
-  the game…" with a spinner, then the error in the page; what was typed stays and the focus is back
+  the game…" with a spinner and the focus on a "Cancel" row (the hint bar says A and B "Cancel"; on
+  "Join" itself A reads "Join"), then the error in the page; what was typed stays and the focus is back
   on "Join". 4: the page closes and nothing starts. The address comes filled in with the last host
   reached, and the pad starts on "Code" then.
 - **Check:** suite file `tests/test_bigpicture_netplay_pages.py` (`JoinPageTests`,
