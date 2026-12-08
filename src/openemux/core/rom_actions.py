@@ -93,12 +93,15 @@ def _own_tracks(sheet):
     """
     if not is_sheet(sheet) or sheet.suffix.lower() == ".m3u":
         return []
+    own = same_file_key(sheet)
+    # By key: on MSYS2 the listed entry and the game's own path differ in
+    # their separators, and the sheet would count as one of the others.
     others = [
         entry for entry in sheet.parent.iterdir()
-        if entry != sheet and is_sheet(entry) and entry.is_file()
+        if same_file_key(entry) != own and is_sheet(entry) and entry.is_file()
     ]
     shared = listed_files(others)
-    seen = {same_file_key(sheet)}
+    seen = {own}
     tracks = []
     # The paths as the sheet spells them: a key is only for comparing, being
     # lower-cased and re-separated on Windows.
