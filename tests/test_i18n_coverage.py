@@ -26,6 +26,9 @@ SOURCE_ROOTS = ("src/openemux", "tools", "scripts", "tests")
 #: -- the console list, the action list, the theme names -- so a key under one
 #: of these prefixes is reachable even though no literal spells it out.
 DYNAMIC_PREFIXES = (
+    # Why an old setup's game was not imported (issue 1173), built from the
+    # matching's reason.
+    "setup_import.reason.",
     # Smart playlists (issue 1170): the editor walks every field, operator,
     # unit, limit order, match and template of core.smart_collections.
     "smart.field.",

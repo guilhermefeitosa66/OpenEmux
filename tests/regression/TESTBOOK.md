@@ -5310,7 +5310,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   1. Open "Main Menu" → "Welcome".
   2. Advance with "Next" through every slide to "Get started"; watch the `views` slideshow cycle.
 - **Expected:** Every slide shows its illustration and text; the slideshow cycles; "Get started"
-  closes the dialog.
+  closes the dialog. The "Bring over what you had" slide, shown only when an old RetroArch or
+  ES-DE setup is found (RT-2028), has a large icon in place of an illustration, text and a button.
 - **Check:** One screenshot per slide; no missing-image placeholder.
 
 ### RT-121 — Arrow keys do not flip slides under the open language list
@@ -5329,6 +5330,151 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   including with the dropdown merely focused.
 - **Check:** screenshots of the page dots before and after step 3 (identical) and after step 4
   (moved); suite file `tests/test_welcome_keys.py`.
+
+## Import from another app
+
+Play time, favorites, ratings, game info and covers from an old RetroArch or ES-DE setup, for the
+games already in the library (issue 1173). The old setup is only ever read. Every probe below makes
+up its own setup in a temporary folder; none reads the real home.
+
+### RT-2020 — Settings has "Import from another app"
+- **Area:** Import from another app
+- **Mode:** AUTO-UI
+- **Preconditions:** App running in the devbox.
+- **Steps:**
+  1. Open "Settings" → "Library" and scroll to the "Another app" group.
+- **Expected:** A row "Import from another app" with the subtitle "Play time, favorites and ratings
+  from RetroArch or ES-DE" and an "Import…" button. No "Undo the last import" row (nothing was
+  imported yet).
+- **Check:** screenshot of the group; suite file `tests/test_setup_import_dialog.py`
+  (`SettingsGroupTests`).
+
+### RT-2021 — RetroArch and ES-DE are found in their usual places
+- **Area:** Import from another app
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. With RetroArch's `~/.config/retroarch/playlists` and ES-DE's `~/ES-DE/gamelists` present, open
+     "Import…".
+- **Expected:** Both are listed under "Found on this computer", RetroArch first.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "import tempfile, pathlib; from openemux.core.setup_import import sources; h = pathlib.Path(tempfile.mkdtemp()); (h/'.config/retroarch/playlists').mkdir(parents=True); (h/'ES-DE/gamelists').mkdir(parents=True); kinds = [s.kind for s in sources.find_setups(home=h, env={}, macos=False)]; assert kinds == ['retroarch', 'esde'], kinds; print('RT-2021 OK')"`
+
+### RT-2022 — The preview counts each kind and writes nothing
+- **Area:** Import from another app
+- **Mode:** AUTO-SUITE
+- **Preconditions:** An old setup with play time for one library game, a favorite, a rating and a
+  cover for another, and two games not in the library.
+- **Steps:**
+  1. "Import…" → "Look for games".
+- **Expected:** "4 games found, 2 in your library". Under "What to bring over", "Play time and play
+  count", "Favorites", "Ratings and game info" and "Covers" each say "1 game" and are on. "2 not
+  imported" opens the list. Play history, favorites and metadata are unchanged until "Import".
+- **Check:** suite file `tests/test_setup_import_dialog.py`
+  (`PreviewTests.test_the_preview_counts_each_kind_and_writes_nothing`).
+
+### RT-2023 — A game that matches nothing is listed, never imported
+- **Area:** Import from another app
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Import from a setup whose only game is not in the library.
+  2. Open "1 not imported".
+- **Expected:** The game is listed with "Not in your library"; nothing is written for it, and no
+  game appears in the library.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "import tempfile, pathlib; from openemux.core.setup_import import plan; from openemux.core.setup_import.model import Entry; from openemux.core.play_history import PlayHistory; from openemux.core.game_metadata import MetadataStore; d = pathlib.Path(tempfile.mkdtemp()); g = {'path': str(d/'roms/SFC/A.sfc'), 'console': 'SFC', 'name': 'A'}; p = plan.build_plan([Entry('esde', 'Ghost', 'Ghost.sfc', consoles=('SFC',), play_seconds=60)], [g], d/'roms', PlayHistory(d/'h.json'), MetadataStore(d/'m.json'), set(), lambda g: False); assert p.changes == [] and [(e.label, r) for e, r in p.unmatched] == [('Ghost.sfc', 'not_found')]; print('RT-2023 OK')"`
+
+### RT-2024 — Play time takes the larger value, never the sum
+- **Area:** Import from another app
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. A game has 2 h of play time in OpenEmux; the old setup has 1 h for it. Import.
+  2. Another game has 1 h in OpenEmux and 3 h in the old setup. Import.
+- **Expected:** The first keeps 2 h; the second becomes 3 h. RetroArch logs play time by default and
+  OpenEmux launches it with the user's own `retroarch.cfg`, so adding would count the same sessions
+  twice.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "import tempfile, pathlib; from openemux.core.setup_import import plan; from openemux.core.setup_import.model import Entry; from openemux.core.play_history import PlayHistory; from openemux.core.game_metadata import MetadataStore; d = pathlib.Path(tempfile.mkdtemp()); a = {'path': str(d/'roms/SFC/A.sfc'), 'console': 'SFC', 'name': 'A'}; b = {'path': str(d/'roms/SFC/B.sfc'), 'console': 'SFC', 'name': 'B'}; h = PlayHistory(d/'h.json'); h.update_many({a['path']: {'play_seconds': 7200}, b['path']: {'play_seconds': 3600}}); p = plan.build_plan([Entry('retroarch', 'A', 'A', consoles=('SFC',), play_seconds=3600), Entry('retroarch', 'B', 'B', consoles=('SFC',), play_seconds=10800)], [a, b], d/'roms', h, MetadataStore(d/'m.json'), set(), lambda g: False); plan.apply_plan(p, plan.KINDS, h, MetadataStore(d/'m.json'), None, d/'roms'); assert (h.play_seconds(a['path']), h.play_seconds(b['path'])) == (7200, 10800); print('RT-2024 OK')"`
+
+### RT-2025 — A rating typed by hand survives the import
+- **Area:** Import from another app
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A library game rated 2 stars by hand; the old ES-DE setup rates it 5 stars and
+  names its developer.
+- **Steps:**
+  1. Import with "Ratings and game info" on.
+- **Expected:** The game keeps 2 stars; its empty "Developer" is filled in.
+- **Check:** suite file `tests/test_setup_import_dialog.py`
+  (`ApplyAndUndoTests.test_a_rating_typed_by_hand_survives_the_import`).
+
+### RT-2026 — Importing twice changes nothing the second time
+- **Area:** Import from another app
+- **Mode:** AUTO-SUITE
+- **Preconditions:** One import already done from the same setup.
+- **Steps:**
+  1. "Import…" → "Look for games" again.
+- **Expected:** Every kind says "0 games" and "Import" is greyed out; play time is not counted twice.
+- **Check:** suite file `tests/test_setup_import_dialog.py`
+  (`ApplyAndUndoTests.test_running_it_twice_changes_nothing_the_second_time`).
+
+### RT-2027 — "Undo import" puts everything back
+- **Area:** Import from another app
+- **Mode:** AUTO-SUITE
+- **Preconditions:** An import that brought play time, a favorite, a rating and a cover.
+- **Steps:**
+  1. On the result page, press "Undo import". (Or later: "Settings" → "Library" → "Undo the last
+     import" → "Undo".)
+- **Expected:** Play time, the favorite and the rating are back to what they were, and only the
+  cover the import copied is deleted. A value changed since the import (a game played again) keeps
+  its newer value. The "Undo the last import" row disappears.
+- **Check:** suite files `tests/test_setup_import_dialog.py`
+  (`ApplyAndUndoTests`, `SettingsGroupTests`) and `tests/test_setup_import.py`
+  (`PlanTests.test_apply_writes_each_kind_and_undo_reverts_it`).
+
+### RT-2028 — The tour offers the import only when an old setup is found
+- **Area:** Import from another app
+- **Mode:** AUTO-UI
+- **Preconditions:** App running in the devbox. Its home is throwaway: create an empty ES-DE folder
+  in it, `mkdir -p "$DEVBOX_HOME/ES-DE/gamelists"`.
+- **Steps:**
+  1. Open "Main Menu" → "Welcome" and go to the slide after "Import your ROMs".
+  2. Press "Bring over what you had…".
+  3. Close both dialogs, `rm -r "$DEVBOX_HOME/ES-DE"`, and open "Welcome" again.
+- **Expected:** Step 1 shows "Bring over what you had" with its button; step 2 opens "Import from
+  another app" listing "ES-DE". In step 3 the slide after "Import your ROMs" is "Make it your own":
+  no old-setup slide.
+- **Check:** screenshots of steps 1, 2 and 3; suite file `tests/test_setup_import_dialog.py`
+  (`WelcomeSlideTests`).
+- **Restore:** `rm -r "$DEVBOX_HOME/ES-DE"` (step 3 does it).
+
+### RT-2029 — A folder picked by hand
+- **Area:** Import from another app
+- **Mode:** MANUAL
+- **Preconditions:** A copy of a RetroArch or ES-DE folder somewhere OpenEmux does not look (an
+  external drive, a backup).
+- **Steps:**
+  1. "Import…" → "Choose a folder…" and pick that folder.
+  2. Pick a folder with nothing of RetroArch's or ES-DE's in it.
+- **Expected:** Step 1 adds a "RetroArch" or "ES-DE" row with that path, switched on. Step 2 shows
+  "No RetroArch or ES-DE data in that folder" and adds nothing.
+- **Check:** human only; the logic is in `tests/test_setup_import_dialog.py`
+  (`SourcesPageTests.test_a_folder_picked_by_hand`).
+
+### RT-2030 — An imported cover shows at once, and the list names consoles
+- **Area:** Import from another app
+- **Mode:** AUTO-SUITE
+- **Preconditions:** An old ES-DE setup with a cover for a library game that has none, and a game
+  on "snes" that is not in the library.
+- **Steps:**
+  1. "Import…" → "Look for games"; open "1 not imported".
+  2. Go back, "Import", then look at the game's card without restarting.
+  3. "Undo import".
+- **Expected:** 1: the game is listed as "Super Nintendo · Not in your library", the console's
+  name rather than ES-DE's folder name. 2: the card shows the copied cover straight away. 3: the
+  card is back to the placeholder. In Settings, "Undo the last import" says "Imported on" and a
+  date written as year-month-day.
+- **Check:** suite file `tests/test_setup_import_dialog.py`
+  (`ApplyAndUndoTests.test_import_writes_refreshes_and_undo_puts_it_back`,
+  `PreviewTests.test_the_not_imported_list_and_saving_it`, `LabelTests`).
 
 ## Help
 
