@@ -8,6 +8,10 @@ groups are keyed by the game's main file (the ROM, or its cue or m3u), which
 stays the same when the manifest is built again for the real send, unlike the
 positional item ids.
 
+A game whose "Game" group is unchecked while its battery save or states stay
+checked goes as its saves alone (issue 1222): no ROM, art, BIOS or details,
+and a ``match`` the receiver finds its own copy of the game by.
+
 BIOS files belong to a console, not a game: the first game of each console
 carries them (issue 677). Their group is keyed by the console instead, so
 unchecking it holds for the console whichever game carries the files, and a
@@ -37,6 +41,8 @@ BIOS = "bios"
 DETAILS = "details"
 #: The groups in the order the page lists them.
 CATEGORIES = (GAME, BATTERY, STATES, COVER, LABEL, BIOS, DETAILS)
+#: What a saves-only game carries.
+SAVE_CATEGORIES = (BATTERY, STATES)
 _CATEGORY_OF = {
     KIND_ROM: GAME,
     KIND_BATTERY_SAVE: BATTERY,
@@ -54,7 +60,29 @@ def roms_for_console(playlists, console):
 
 def game_key(built, game):
     """The main file a manifest game was built from."""
+    keys = getattr(built, "keys", None) or {}
+    if game["id"] in keys:
+        return keys[game["id"]]
     return str(built.sources[game["items"][0]["id"]])
+
+
+def is_saves_only(key, categories, unchecked):
+    """Whether a game with these groups goes as its saves alone."""
+    return (key, GAME) in unchecked and any(
+        category in categories and (key, category) not in unchecked for category in SAVE_CATEGORIES
+    )
+
+
+def saves_only_keys(built, unchecked):
+    """The games of ``built`` (an inventory) that go as their saves alone."""
+    unchecked = set(unchecked)
+    keys = set()
+    for game in built.manifest["games"]:
+        key = game_key(built, game)
+        categories = {_CATEGORY_OF[item["kind"]] for item in game["items"]}
+        if is_saves_only(key, categories, unchecked):
+            keys.add(key)
+    return keys
 
 
 def bios_key(console):
@@ -115,9 +143,9 @@ def apply_selection(built, unchecked):
     """A copy of ``built`` without what ``unchecked`` names.
 
     ``unchecked`` holds ``(game key, category)`` pairs. Unchecking ``game``
-    leaves the whole game out -- a game travels with its ROM, which is what
-    the receiver places everything else next to -- and ``details`` drops the
-    game's metadata. The BIOS of a game left out go with the next kept game of
+    leaves the whole game out, unless its battery save or states stay
+    checked: then they alone go (issue 1222). ``details`` drops the game's
+    metadata. The BIOS of a game left out go with the next kept game of
     its console. Totals are counted again.
     """
     unchecked = set(unchecked)
@@ -127,16 +155,27 @@ def apply_selection(built, unchecked):
     orphans = {}
     for game in built.manifest["games"]:
         key = game_key(built, game)
-        if (key, GAME) in unchecked:
+        categories = {_CATEGORY_OF[item["kind"]] for item in game["items"]}
+        saves_only = "match" in game or is_saves_only(key, categories, unchecked)
+        if (key, GAME) in unchecked and not saves_only:
             orphans.setdefault(game["console"], []).extend(
                 item for item in game["items"] if item["kind"] == KIND_BIOS
             )
             continue
         kept = copy.deepcopy(game)
-        kept["items"] += copy.deepcopy(orphans.pop(game["console"], []))
+        if saves_only:
+            orphans.setdefault(game["console"], []).extend(
+                item for item in game["items"] if item["kind"] == KIND_BIOS
+            )
+            kept["items"] = [item for item in kept["items"] if _CATEGORY_OF[item["kind"]] in SAVE_CATEGORIES]
+            kept.pop("metadata", None)
+        else:
+            kept["items"] += copy.deepcopy(orphans.pop(game["console"], []))
         kept["items"] = [
             item for item in kept["items"] if not _unchecked_item(key, game["console"], item, unchecked)
         ]
+        if not kept["items"]:
+            continue
         if (key, DETAILS) in unchecked:
             kept.pop("metadata", None)
         for item in kept["items"]:
@@ -144,7 +183,10 @@ def apply_selection(built, unchecked):
             manifest["total_size"] += item["size"]
             manifest["file_count"] += 1
         manifest["games"].append(kept)
-    return BuiltManifest(manifest, sources, list(built.excluded))
+    selected = BuiltManifest(manifest, sources, list(built.excluded))
+    selected.keys = dict(getattr(built, "keys", None) or {})
+    selected.saves = {k: v for k, v in (getattr(built, "saves", None) or {}).items() if k in sources}
+    return selected
 
 
 def kept_roms(built, roms, unchecked):
@@ -158,9 +200,10 @@ def kept_roms(built, roms, unchecked):
     left_out = {id(entry["rom"]) for entry in built.excluded}
     included = [rom for rom in roms if id(rom) not in left_out]
     unchecked = set(unchecked)
+    saves_only = saves_only_keys(built, unchecked)
     return [
         rom for rom, game in zip(included, built.manifest["games"])
-        if (game_key(built, game), GAME) not in unchecked
+        if (game_key(built, game), GAME) not in unchecked or game_key(built, game) in saves_only
     ]
 
 

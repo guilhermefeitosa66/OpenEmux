@@ -30,8 +30,9 @@ def _buttons(widget):
 
 @needs_display
 class EntryPointTests(WindowCase):
-    def share_entry(self, rom):
-        return RomContextMenuServices(self.win).build_submenus(rom)[-1]
+    def share_entry(self, rom, saves=False):
+        entries = RomContextMenuServices(self.win).build_submenus(rom)
+        return entries[-1] if saves else entries[-2]
 
     def test_the_game_menu_shares_one_game_or_the_selection(self):
         rom, other = self.rom("SFC", 0), self.rom("SFC", 1)
@@ -46,6 +47,20 @@ class EntryPointTests(WindowCase):
         with mock.patch.object(self.win, "share_roms") as share:
             callback()
         share.assert_called_once_with([rom, other])
+
+    def test_the_game_menu_sends_the_saves_of_one_game_or_the_selection(self):
+        rom, other = self.rom("SFC", 0), self.rom("SFC", 1)
+        label, callback, icon = self.share_entry(rom, saves=True)
+        self.assertEqual((label, icon), ("Send Saves Nearby…", SHARE_ICON))
+        with mock.patch.object(self.win, "share_roms") as share:
+            callback()
+        share.assert_called_once_with([rom], saves_only=True)
+        self.win._on_selection_changed([rom, other])
+        label, callback, _icon = self.share_entry(rom, saves=True)
+        self.assertEqual(label, "Send Saves of 2 Games Nearby…")
+        with mock.patch.object(self.win, "share_roms") as share:
+            callback()
+        share.assert_called_once_with([rom, other], saves_only=True)
 
     def test_the_selection_bar_button(self):
         rom = self.rom()
@@ -66,7 +81,9 @@ class EntryPointTests(WindowCase):
         self.win.share_roms([])
         coordinator.open_send.assert_not_called()
         self.win.share_roms(iter([self.rom()]))
-        coordinator.open_send.assert_called_once_with([self.rom()])
+        coordinator.open_send.assert_called_once_with([self.rom()], saves_only=False)
+        self.win.share_roms([self.rom()], saves_only=True)
+        coordinator.open_send.assert_called_with([self.rom()], saves_only=True)
 
     def menu_actions(self, model):
         actions = []
@@ -111,6 +128,14 @@ class EntryPointTests(WindowCase):
         with mock.patch.object(self.win, "share_roms") as share:
             self.win.sidebar._act_share(None, None)
         self.assertEqual([r["name"] for r in share.call_args.args[0]], ["Chrono Trigger", "Super Metroid"])
+
+    def test_the_console_menu_sends_all_its_saves(self):
+        entries = {label: (action, icon) for label, action, icon in self.sidebar_entries("SFC")}
+        self.assertEqual(entries["Send All Saves Nearby…"], ("sidebar.share-saves", SHARE_ICON))
+        with mock.patch.object(self.win, "share_roms") as share:
+            self.win.sidebar._act_share_saves(None, None)
+        self.assertEqual([r["name"] for r in share.call_args.args[0]], ["Chrono Trigger", "Super Metroid"])
+        self.assertEqual(share.call_args.kwargs, {"saves_only": True})
 
     def test_a_console_with_no_games_offers_no_share(self):
         with mock.patch.object(sidebar_module, "roms_for_console", return_value=[]):

@@ -141,6 +141,7 @@ class RomContextMenuServices:
         if remove is not None:
             entries.append(remove)
         entries.append(self._share_entry(rom))
+        entries.append(self._send_saves_entry(rom))
         steam = self._steam_submenu(rom)
         if steam is not None:
             entries.append(steam)
@@ -180,6 +181,15 @@ class RomContextMenuServices:
         else:
             text = self.win.t("share.menu.single")
         return (text, (lambda r=targets: self.win.share_roms(r)), SHARE_ICON)
+
+    def _send_saves_entry(self, rom):
+        # The saves alone (issue 1222); the dialog says when a game has none.
+        targets = self.win._target_roms_for(rom)
+        if len(targets) > 1:
+            text = self.win.t("share.menu.saves_many", count=len(targets))
+        else:
+            text = self.win.t("share.menu.saves_single")
+        return (text, (lambda r=targets: self.win.share_roms(r, saves_only=True)), SHARE_ICON)
 
     def _add_to_collection_submenu(self, rom):
         cm = self.win.collection_manager

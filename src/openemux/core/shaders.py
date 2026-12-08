@@ -226,6 +226,10 @@ class ShaderConfigStore:
             overrides[key] = value
         return self.save(data)
 
+    def rom_override_paths(self):
+        """Every game with its own override (issue 1209)."""
+        return list(self.load().get("rom_overrides", {}))
+
     def repath_rom(self, old_path, new_path):
         """Follow a renamed ROM so its override is not orphaned."""
         data = self.load()

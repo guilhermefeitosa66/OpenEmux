@@ -154,12 +154,12 @@ class ServiceFacadeTests(unittest.TestCase):
             def __init__(self, host, port, fp):
                 clients.append((host, port, fp))
 
-            def offer(self, sender, manifest):
+            def info(self):
                 raise ShareError(ErrorCode.UNREACHABLE)
 
         done = threading.Event()
         service = self.make(client_factory=Client)
-        peer = SimpleNamespace(addresses=("10.0.0.2",), port=53319, fp="ab" * 32)
+        peer = SimpleNamespace(id="cd" * 16, addresses=("10.0.0.2",), port=53319, fp="ab" * 32)
         built = BuiltManifest({"games": [], "total_size": 0, "file_count": 0})
         with self.assertLogs(send_module.logger, "WARNING"):
             transfer = service.send(peer, built, on_done=lambda result: done.set())
@@ -244,7 +244,7 @@ class LoopbackTransferTests(unittest.TestCase):
             accepted.set()
 
         threading.Thread(target=accept_when_offered, daemon=True).start()
-        peer = SimpleNamespace(addresses=("127.0.0.1",), port=b.service.server.port,
+        peer = SimpleNamespace(id=b.service.identity.id, addresses=("127.0.0.1",), port=b.service.server.port,
                                fp=b.service.identity.fingerprint)
         a.service.send(peer, built, on_done=sent.append)
         wait_for(lambda: sent and (received or sent[0]["status"] != "done"), timeout=30)
@@ -285,18 +285,22 @@ class LoopbackTransferTests(unittest.TestCase):
             self.assertEqual(self.digest(b.root / there), self.digest(a.root / here), there)
         self.assertEqual(os.stat(b.root / "roms/PS/Quest/Quest.srm").st_mtime, 1700000500)
 
-        # Again: the ROMs are already there, and the saves follow their dates.
+        # Again: the ROMs are already there. The save follows what the two last
+        # agreed on (this side played since), and a state never replaces one.
         self.write(b, "roms/PS/Quest/Quest.srm", b"played more here", mtime=1800000000)
         self.write(a, "states/PS/Quest.state1", b"newer state there", mtime=1800000000)
         built, sent, received = self.run_transfer(roms)
         reasons = {self.name_of(built, k): v for k, v in self.answers[1].items()}
         self.assertEqual(reasons["Quest.cue"], "exists_skip")
         self.assertEqual(reasons["Plain.sfc"], "exists_skip")
-        self.assertEqual(reasons["Quest.srm"], "exists_skip")
+        self.assertEqual(reasons["Quest.srm"], "receiver_newer")
         self.assertEqual(reasons["Quest.state1"], "send")
-        self.assertEqual(received["replaced"], [str(b.root / "states/PS/Quest.state1")])
+        self.assertEqual(received["replaced"], [])
         self.assertEqual((b.root / "roms/PS/Quest/Quest.srm").read_bytes(), b"played more here")
-        self.assertEqual((b.root / "states/PS/Quest.state1").read_bytes(), b"newer state there")
+        self.assertEqual((b.root / "states/PS/Quest.state1").read_bytes(), b"compatible state")
+        landed = [p for p in (b.root / "states/PS").glob("Quest.state*")
+                  if p.read_bytes() == b"newer state there"]
+        self.assertEqual([p.name for p in landed], ["Quest.state3"])  # the first free slot
 
 
 if __name__ == "__main__":

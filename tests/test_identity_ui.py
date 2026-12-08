@@ -228,6 +228,19 @@ class ThePassTests(_IdentityCase):
         self.library.forget(moved)
         self.assertEqual(self.library.cell_text(moved), "")
 
+    def test_the_window_moves_and_drops_the_checksums_with_the_game(self):
+        # Through the window's one list of per-game stores (issue 1209).
+        self.run_pass()
+        moved = self.metroid["path"] + ".moved"
+        with mock.patch.object(self.library, "repath") as repath, \
+                mock.patch.object(self.library, "forget") as forget:
+            data = self.win.game_data
+            store = next(store for store in data.stores if store.name == "identity")
+            store.repath(self.metroid["console"], self.metroid["path"], moved)
+            store.forget(self.metroid["console"], moved)
+        repath.assert_called_once_with(self.metroid["path"], moved)
+        forget.assert_called_once_with(moved)
+
     def test_the_default_runner_starts_a_thread(self):
         fresh = LibraryIdentity(self.win, identifier=self.library.identifier)
         with mock.patch.object(module.threading, "Thread") as thread:

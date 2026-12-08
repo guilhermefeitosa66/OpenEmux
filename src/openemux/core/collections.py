@@ -400,6 +400,13 @@ class CollectionManager:
             self._write_paths(slug, kept)
         return removed
 
+    def all_paths(self):
+        """Every game in any collection, smart playlists aside (issue 1209)."""
+        paths = set()
+        for slug in self.list_slugs(KIND_LIST):
+            paths.update(self._list_paths(slug))
+        return paths
+
     def repath_rom(self, old_path, new_path):
         """Follow a renamed ROM across every collection."""
         old_line = str(Path(old_path))

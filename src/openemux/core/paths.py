@@ -78,6 +78,9 @@ STORE_FILENAMES = {
     "game_metadata": "game_metadata.json",
     # Each game's cheats (issue 1042): name, codes and on/off, in order.
     "cheats": "cheats.json",
+    # The fingerprint of every game holding the user's data (issue 1209):
+    # how a game moved in the file manager is found again after a scan.
+    "rom_fingerprints": "rom_fingerprints.json",
     # Which memory card in its folder is each Dreamcast game's (issue 1213).
     "vmu_cards": "vmu_cards.json",
     # The game in libretro's cheat database the user picked by hand for a

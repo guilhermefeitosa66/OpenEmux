@@ -302,7 +302,7 @@ class TheWindowTests(_SavesCase):
 
     def test_a_rename_the_history_cannot_follow_is_logged(self):
         with mock.patch.object(self.history, "move_rom", side_effect=OSError("read-only")):
-            with self.assertLogs("openemux.ui.window", "WARNING"):
+            with self.assertLogs("openemux.core.game_data", "WARNING"):
                 self.win.repath_rom_everywhere("SFC", self.rom["path"], "/elsewhere/X.sfc")
 
 

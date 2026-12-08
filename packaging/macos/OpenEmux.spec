@@ -104,5 +104,13 @@ app = BUNDLE(
         "LSApplicationCategoryType": "public.app-category.games",
         "NSHighResolutionCapable": True,
         "NSHumanReadableCopyright": "MIT License",
+        # Share Nearby (issue 1222): macOS 15 asks before an app talks to the
+        # local network, shows this reason, and lets Bonjour browse only the
+        # service types listed here.
+        "NSLocalNetworkUsageDescription": (
+            "OpenEmux finds other devices on this network and sends them games and saves "
+            "when you use Share Nearby."
+        ),
+        "NSBonjourServices": ["_openemux._tcp"],
     },
 )
