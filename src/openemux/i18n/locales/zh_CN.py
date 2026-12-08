@@ -951,6 +951,7 @@ TRANSLATIONS = {
     "cartridge_color.dialog.title": "自定义颜色",
     "cartridge_color.dialog.apply": "应用",
     "cartridge_color.dialog.hue": "色相",
+    "cartridge_color.dialog.opacity": "不透明度",
     "cartridge_color.dialog.hex": "十六进制",
     "cartridge_color.dialog.plane": "饱和度和亮度",
     "cartridge_color.dialog.tooltip": "选择自定义颜色",

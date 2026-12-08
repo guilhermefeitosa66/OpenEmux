@@ -951,6 +951,7 @@ TRANSLATIONS = {
     "cartridge_color.dialog.title": "Eigene Farbe",
     "cartridge_color.dialog.apply": "Anwenden",
     "cartridge_color.dialog.hue": "Farbton",
+    "cartridge_color.dialog.opacity": "Deckkraft",
     "cartridge_color.dialog.hex": "Hex",
     "cartridge_color.dialog.plane": "Sättigung und Helligkeit",
     "cartridge_color.dialog.tooltip": "Eigene Farbe wählen",

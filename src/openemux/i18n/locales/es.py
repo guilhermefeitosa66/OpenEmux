@@ -951,6 +951,7 @@ TRANSLATIONS = {
     "cartridge_color.dialog.title": "Color personalizado",
     "cartridge_color.dialog.apply": "Aplicar",
     "cartridge_color.dialog.hue": "Tono",
+    "cartridge_color.dialog.opacity": "Opacidad",
     "cartridge_color.dialog.hex": "Hex",
     "cartridge_color.dialog.plane": "Saturación y brillo",
     "cartridge_color.dialog.tooltip": "Elegir un color personalizado",

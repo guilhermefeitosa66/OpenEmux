@@ -28,7 +28,8 @@ class EntryRow(Gtk.Button):
         super().__init__()
         self.entry = entry
         self.add_css_class("bp-row")
-        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        box.add_css_class("bp-row-content")
         box.set_valign(Gtk.Align.CENTER)
         box.append(Gtk.Image.new_from_icon_name("folder-symbolic" if entry.is_dir else "text-x-generic-symbolic"))
         name = Gtk.Label(label=entry.name, xalign=0.0)
@@ -37,6 +38,7 @@ class EntryRow(Gtk.Button):
         name.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
         box.append(name)
         self.mark = Gtk.Image.new_from_icon_name("object-select-symbolic")
+        self.mark.add_css_class("bp-row-trailing")
         self.mark.set_visible(False)
         box.append(self.mark)
         if entry.is_dir:

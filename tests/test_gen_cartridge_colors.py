@@ -47,10 +47,12 @@ class ReliefFrameTests(unittest.TestCase):
 
     def test_a_hand_drawn_frame_still_gets_its_filter_copies(self):
         out = self.run_tool("SFC")
-        self.assertIn("12 files written", out)
+        self.assertIn("11 files written", out)
         red = (self.assets / "SFC-red.svg").read_text()
         self.assertIn('id="colorize-red"', red)
         self.assertEqual(red, (ASSETS / "SFC-red.svg").read_text())
+        # Clear is drawn in the app as a see-through shell, never a file.
+        self.assertFalse((self.assets / "SFC-clear.svg").exists())
 
 
 if __name__ == "__main__":

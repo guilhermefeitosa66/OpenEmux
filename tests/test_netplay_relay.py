@@ -190,9 +190,11 @@ class SessionTests(unittest.TestCase):
         session = RelaySession(relay.address, _on_link)
         self.addCleanup(session.close)
         session_id = session.open()
-        first = relay_join(relay.address, session_id)
-        self.addCleanup(first.close)
+        # Capture from before the join: the session can link the joiner, log
+        # the failed hand-over and close it before relay_join() even returns.
         with self.assertLogs("openemux.core.netplay_relay", "ERROR"):
+            first = relay_join(relay.address, session_id)
+            self.addCleanup(first.close)
             self.assertIsNone(links.get(timeout=3))
             self.assertEqual(_recv_exact(first, 1), b"", "the joiner's link is closed")
         second = relay_join(relay.address, session_id)

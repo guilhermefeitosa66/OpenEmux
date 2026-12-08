@@ -405,3 +405,51 @@ class SavedColorsAndPalettesTests(unittest.TestCase):
         self.assertEqual(store.saved_colors(), [])
         self.assertEqual(store.user_palettes(), [])
         self.assertTrue(self.path.exists())
+
+
+class OpacityTests(unittest.TestCase):
+    """A color with an opacity is a see-through shell (issue 1236)."""
+
+    def test_an_opacity_is_two_more_digits_below_ff(self):
+        self.assertTrue(cartridge_colors.is_custom_color("#3167b080"))
+        self.assertTrue(cartridge_colors.is_custom_color("#3167b0"))
+        # Fully opaque has one id only: the six-digit one.
+        self.assertFalse(cartridge_colors.is_custom_color("#3167b0ff"))
+        self.assertFalse(cartridge_colors.is_custom_color("#3167b0f"))
+
+    def test_the_opacity_of_a_color(self):
+        self.assertAlmostEqual(cartridge_colors.color_opacity("#3167b080"), 128 / 255)
+        self.assertEqual(cartridge_colors.color_opacity("#3167b0"), 1.0)
+        self.assertEqual(cartridge_colors.color_opacity("red"), 1.0)
+        self.assertEqual(cartridge_colors.opaque_hex("#3167b080"), "#3167b0")
+
+    def test_with_opacity_keeps_a_shell_from_vanishing(self):
+        self.assertEqual(cartridge_colors.with_opacity("#3167B0", 1.0), "#3167b0")
+        self.assertEqual(cartridge_colors.with_opacity("#3167b080", 0.5), "#3167b080")
+        self.assertEqual(cartridge_colors.with_opacity("#3167b0", 0.0), "#3167b027")
+        self.assertEqual(cartridge_colors.with_opacity("#3167b0", 2), "#3167b0")
+        with self.assertRaises(ValueError):
+            cartridge_colors.with_opacity("nope", 0.5)
+
+    def test_a_typed_opacity_is_parsed(self):
+        self.assertEqual(cartridge_colors.parse_hex("3167B080", opacity=True), "#3167b080")
+        self.assertEqual(cartridge_colors.parse_hex("#3167b0ff", opacity=True), "#3167b0")
+        self.assertEqual(cartridge_colors.parse_hex("#3167b001", opacity=True), "#3167b027")
+        # Only a cartridge color has an opacity: a theme's never does.
+        self.assertIsNone(cartridge_colors.parse_hex("#3167b080"))
+        self.assertEqual(cartridge_colors.hex_to_rgb("#3167b080"), (0x31, 0x67, 0xB0))
+
+    def test_clear_is_the_smoke_tint_see_through(self):
+        swatch = cartridge_colors.parse_hex(cartridge_colors.color_swatch("clear"), opacity=True)
+        self.assertLess(cartridge_colors.color_opacity(swatch), 0.5)
+        shell = cartridge_colors.builtin_palette_colors(cartridge_colors.SHELL_PALETTE_ID)
+        self.assertIn(swatch, shell)
+
+    def test_a_see_through_color_is_stored_like_any_other(self):
+        with TemporaryDirectory() as tmp:
+            store = CartridgeColorStore(Path(tmp) / "colors.config")
+            store.set_rom_color(ROM, "SFC", "#3167b080")
+            store.remember_color("#3167b080")
+            fresh = CartridgeColorStore(Path(tmp) / "colors.config")
+            self.assertEqual(fresh.get_effective_color(ROM, "SFC"), "#3167b080")
+            self.assertEqual(fresh.saved_colors(), ["#3167b080"])
