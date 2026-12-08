@@ -60,6 +60,7 @@ UNAVAILABLE_KEYS = {
     metadata_lookup.UNAVAILABLE_OFF: "metadata.lookup.off",
     metadata_lookup.UNAVAILABLE_NO_ACCOUNT: "metadata.lookup.no_account",
     metadata_lookup.UNAVAILABLE_NO_DATA: "metadata.lookup.no_data",
+    metadata_lookup.UNAVAILABLE_SIGNED_OUT: "metadata.lookup.signed_out",
 }
 
 #: Where Settings opens to fix each reason (``preferences.PLACES``): the
@@ -68,6 +69,7 @@ UNAVAILABLE_PLACES = {
     metadata_lookup.UNAVAILABLE_OFF: "game_info",
     metadata_lookup.UNAVAILABLE_NO_ACCOUNT: "screenscraper",
     metadata_lookup.UNAVAILABLE_NO_DATA: "game_info",
+    metadata_lookup.UNAVAILABLE_SIGNED_OUT: "achievements",
 }
 
 

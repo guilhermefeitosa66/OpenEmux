@@ -10,23 +10,28 @@ from openemux.core import metadata_lookup, metadata_sources, screenscraper
 from openemux.core.game_metadata import MetadataStore
 from openemux.core.metadata_sources import (
     SOURCE_LIBRETRO,
+    SOURCE_RETROACHIEVEMENTS,
     SOURCE_SCREENSCRAPER,
     UNAVAILABLE_NO_ACCOUNT,
     UNAVAILABLE_NO_DATA,
     UNAVAILABLE_OFF,
+    UNAVAILABLE_SIGNED_OUT,
     Answer,
 )
+from openemux.core.metadata_sources.retroachievements import RetroAchievementsSource
+from tests.test_metadata_sources import SONIC, _Cache, _Client, _Library
 from openemux.core.metadata_sources.screenscraper import ScreenScraperSource
 
 CREDENTIALS = {"screenscraper_devid": "dev", "screenscraper_devpassword": "pw", "region_priority": ["USA"]}
 
 
 def settings(*order, off=()):
-    """Settings with the sources in ``order``, those in ``off`` switched off."""
-    return {
-        **CREDENTIALS,
-        "metadata_sources": [{"id": source_id, "enabled": source_id not in off} for source_id in order],
-    }
+    """Settings with the sources in ``order``, those in ``off`` switched off.
+    RetroAchievements is off unless named (its own tests turn it on)."""
+    entries = [{"id": source_id, "enabled": source_id not in off} for source_id in order]
+    if SOURCE_RETROACHIEVEMENTS not in order:
+        entries.append({"id": SOURCE_RETROACHIEVEMENTS, "enabled": False})
+    return {**CREDENTIALS, "metadata_sources": entries}
 
 
 ON = settings(SOURCE_SCREENSCRAPER, SOURCE_LIBRETRO)
@@ -123,6 +128,40 @@ class GateTests(SourcesTestCase):
         self.assertEqual([s.id for s in metadata_lookup.usable_sources(ON)], [SOURCE_SCREENSCRAPER])
 
 
+class RetroAchievementsGateTests(SourcesTestCase):
+    """Issue 1217, phase 3: RetroAchievements needs someone signed in."""
+
+    def test_signed_out_is_said_when_nothing_else_can_run(self):
+        ra_only = settings(SOURCE_RETROACHIEVEMENTS, SOURCE_SCREENSCRAPER, SOURCE_LIBRETRO,
+                           off=(SOURCE_SCREENSCRAPER, SOURCE_LIBRETRO))
+        with patch.dict(metadata_sources._instances, {SOURCE_RETROACHIEVEMENTS: RetroAchievementsSource()}):
+            self.assertEqual(metadata_lookup.unavailable_reason(ra_only), UNAVAILABLE_SIGNED_OUT)
+            # With the offline database missing as well, signing in is the fix.
+            self.offline.missing = True
+            ra_and_offline = settings(SOURCE_RETROACHIEVEMENTS, SOURCE_LIBRETRO, SOURCE_SCREENSCRAPER,
+                                      off=(SOURCE_SCREENSCRAPER,))
+            self.assertEqual(metadata_lookup.unavailable_reason(ra_and_offline), UNAVAILABLE_SIGNED_OUT)
+
+
+class RetroAchievementsLookupTests(SourcesTestCase):
+    def test_it_fills_what_the_sources_above_left_empty(self):
+        library = _Library(cache=_Cache(hashes={rom("Game")["path"]: 5}))
+        source = RetroAchievementsSource()
+        source.attach(library)
+        client = _Client(SONIC)
+        every = settings(SOURCE_SCREENSCRAPER, SOURCE_LIBRETRO, SOURCE_RETROACHIEVEMENTS)
+        self.offline.answers = {"Game": {"genre": "Action"}}
+        with patch.dict(metadata_sources._instances, {SOURCE_RETROACHIEVEMENTS: source}), \
+                patch.object(RetroAchievementsSource, "new_run", return_value=client), \
+                self.screenscraper(({"developer": "Sega AM7"}, "checksum", "ok")):
+            fields, record = metadata_lookup.fetch_fields(rom("Game"), every)
+        self.assertEqual(fields, {"developer": "Sega AM7", "genre": "Action", "publisher": "Sega",
+                                  "release_date": "1991-06-23"})
+        self.assertEqual(record["fields"]["publisher"], SOURCE_RETROACHIEVEMENTS)
+        self.assertEqual(record["sources"][SOURCE_RETROACHIEVEMENTS]["by"], "checksum")
+        self.assertEqual(client.asked, [5])
+
+
 class PendingTests(SourcesTestCase):
     def test_only_new_games_never_looked_up(self):
         old, new, done = rom("Old", 10.0), rom("New", 200.0), rom("Done", 300.0)
@@ -192,6 +231,17 @@ class LookupOneTests(SourcesTestCase):
         with self.screenscraper(({}, None, "error")):
             failed, _ = metadata_lookup.fetch_fields(rom("Game (Hack)"), SS_ONLY)
         self.assertEqual(failed, {})
+
+    def test_a_source_with_nothing_left_to_give_is_not_asked(self):
+        # Issue 1217: everything the offline database knows, ScreenScraper gave.
+        with self.screenscraper(({"developer": "Square", "genre": "RPG"}, "checksum", "ok")):
+            fields, record = metadata_lookup.fetch_fields(rom("Game"), ON)
+        self.assertEqual(self.offline.asked, [])
+        self.assertNotIn(SOURCE_LIBRETRO, record["sources"])
+        self.assertEqual(fields, {"developer": "Square", "genre": "RPG"})
+        with self.screenscraper(({"developer": "Square"}, "checksum", "ok")):
+            metadata_lookup.fetch_fields(rom("Game"), ON)
+        self.assertEqual(self.offline.asked, ["Game"])
 
     def test_a_rom_patch_is_a_hack_looked_up_by_name(self):
         # Issue 1169: the patch file's own checksum identifies nothing.

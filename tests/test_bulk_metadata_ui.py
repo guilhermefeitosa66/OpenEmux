@@ -20,8 +20,10 @@ if HAVE_DISPLAY:
 
 #: ScreenScraper the only game info source on (issue 1217), as before there
 #: were sources; the offline database has tests of its own.
-SS_ONLY = [{"id": "screenscraper", "enabled": True}, {"id": "libretro", "enabled": False}]
-NO_SOURCE = [{"id": "screenscraper", "enabled": False}, {"id": "libretro", "enabled": False}]
+SS_ONLY = [{"id": "screenscraper", "enabled": True}, {"id": "libretro", "enabled": False},
+           {"id": "retroachievements", "enabled": False}]
+NO_SOURCE = [{"id": "screenscraper", "enabled": False}, {"id": "libretro", "enabled": False},
+             {"id": "retroachievements", "enabled": False}]
 ON = {"providers": [{"id": "screenscraper", "enabled": True}], "metadata_sources": SS_ONLY,
       "screenscraper_devid": "dev", "screenscraper_devpassword": "pw"}
 

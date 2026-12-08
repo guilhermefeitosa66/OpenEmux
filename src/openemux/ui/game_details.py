@@ -251,6 +251,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
 
     def _sync_dirty(self):
         self._sync_rename_preview()
+        self.sync_source_tooltips()
         dirty = self.is_dirty()
         self.save_bar.set_revealed(dirty)
         # libadwaita asks through close-attempt only while this is False.

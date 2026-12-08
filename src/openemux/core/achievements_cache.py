@@ -85,6 +85,7 @@ class AchievementsCache:
         self._details = {str(k): v for k, v in _dict(data.get("details")).items() if isinstance(v, dict)}
         self._versions = {str(k): v for k, v in _dict(data.get("versions")).items() if isinstance(v, dict)}
         self._times = {str(k): v for k, v in _dict(data.get("times")).items() if isinstance(v, dict)}
+        self._facts = {str(k): v for k, v in _dict(data.get("facts")).items() if isinstance(v, dict)}
         self._links = {
             from_stored_path(str(path)): int(value)
             for path, value in _dict(data.get("links")).items()
@@ -125,6 +126,7 @@ class AchievementsCache:
                     "details": dict(self._details),
                     "versions": dict(self._versions),
                     "times": dict(self._times),
+                    "facts": dict(self._facts),
                     "links": with_stored_keys(dict(self._links)),
                     "progress_at": self._progress_at,
                 }
@@ -349,6 +351,21 @@ class AchievementsCache:
     def set_times(self, game_id, times, now):
         with self._lock:
             self._times[str(game_id)] = {"fetched_at": now, "times": dict(times)}
+            self._changed(save=False)
+
+    def facts(self, game_id):
+        """``(facts, fetched_at)`` of a game's summary (issue 1217), or None
+        when never fetched: :meth:`WebApi.game_facts`'s answer."""
+        with self._lock:
+            entry = self._facts.get(str(game_id))
+            if entry is None:
+                return None
+            facts = {key: value for key, value in _dict(entry.get("facts")).items() if isinstance(value, str)}
+            return facts, _number(entry.get("fetched_at"))
+
+    def set_facts(self, game_id, facts, now):
+        with self._lock:
+            self._facts[str(game_id)] = {"fetched_at": now, "facts": dict(facts)}
             self._changed(save=False)
 
     # -- the user's own word on a ROM (issue 1172) ---------------------------------
