@@ -179,7 +179,10 @@ def game_hash(path, system_id, patch_base=None):
 @lru_cache(maxsize=1024)
 def _cached_patch_hash(path, base, system_id, _stamps):
     try:
-        data = rom_patches.patched_bytes(path, base, _system_extensions(system_id))
+        # Capped like a plain cartridge, before the base ROM is read.
+        data = rom_patches.patched_bytes(
+            path, base, _system_extensions(system_id), max_bytes=CARTRIDGE_CAP_BYTES
+        )
     except rom_patches.PatchError as exc:
         logger.debug("cheevos hash of patch unavailable: path=%s error=%s", path, exc.key)
         return None

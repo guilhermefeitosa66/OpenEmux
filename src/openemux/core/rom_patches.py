@@ -268,13 +268,29 @@ def apply_patch(source, patch, fmt):
     ``.bps`` and ``.ups`` check that ``source`` is the ROM they were made for
     (:data:`ERROR_WRONG_BASE`) and that the result is what they promise.
     """
-    if fmt == "ips":
-        return _apply_ips(source, patch)
-    if fmt == "bps":
-        return _apply_bps(source, patch)
-    if fmt == "ups":
-        return _apply_ups(source, patch)
-    raise PatchError(ERROR_NEEDS_SOFT_PATCH, f"{fmt} is applied by RetroArch only")
+    appliers = {"ips": _apply_ips, "bps": _apply_bps, "ups": _apply_ups}
+    if fmt not in appliers:
+        raise PatchError(ERROR_NEEDS_SOFT_PATCH, f"{fmt} is applied by RetroArch only")
+    try:
+        return appliers[fmt](source, patch)
+    except PatchError:
+        raise
+    except (IndexError, ValueError, OverflowError, MemoryError) as exc:
+        # A patch file is untrusted input: whatever slipped past the checks
+        # below is still a broken patch, never a crash of the caller.
+        raise PatchError(ERROR_PATCH_UNREADABLE, str(exc)) from exc
+
+
+def _check_target_size(size):
+    """A BPS/UPS header names the size of its result: never trusted past
+    :data:`MAX_PATCHED_COPY_BYTES`, so a crafted header cannot make the
+    app allocate gigabytes."""
+    if size > MAX_PATCHED_COPY_BYTES:
+        raise PatchError(ERROR_TOO_LARGE, "patched result too large")
+
+
+def _broken(detail):
+    return PatchError(ERROR_PATCH_UNREADABLE, detail)
 
 
 def _apply_ips(source, patch):
@@ -323,6 +339,7 @@ def _apply_bps(source, patch):
     if len(source) != source_size or _crc(source) != source_crc:
         raise PatchError(ERROR_WRONG_BASE, "base ROM does not match")
     target_size, pos = _varint(patch, pos)
+    _check_target_size(target_size)
     metadata_size, pos = _varint(patch, pos)
     pos += metadata_size
     end = len(patch) - 12
@@ -333,9 +350,15 @@ def _apply_bps(source, patch):
         command, length = data & 3, (data >> 2) + 1
         if out_pos + length > target_size:
             raise PatchError(ERROR_PATCH_UNREADABLE, "BPS writes past the end")
+        # Every read is checked to stay inside what it reads from: a slice
+        # past the end would quietly shrink ``out``, a negative index wrap.
         if command == 0:  # source read
+            if out_pos + length > len(source):
+                raise _broken("BPS reads past the base ROM")
             out[out_pos:out_pos + length] = source[out_pos:out_pos + length]
         elif command == 1:  # target read
+            if pos + length > end:
+                raise _broken("BPS data runs past the end")
             out[out_pos:out_pos + length] = patch[pos:pos + length]
             pos += length
         else:
@@ -343,10 +366,14 @@ def _apply_bps(source, patch):
             step = -(delta >> 1) if delta & 1 else delta >> 1
             if command == 2:  # source copy
                 source_rel += step
+                if source_rel < 0 or source_rel + length > len(source):
+                    raise _broken("BPS copies from outside the base ROM")
                 out[out_pos:out_pos + length] = source[source_rel:source_rel + length]
                 source_rel += length
             else:  # target copy: may overlap what it is writing, byte by byte
                 target_rel += step
+                if target_rel < 0 or target_rel >= out_pos:
+                    raise _broken("BPS copies from what is not written yet")
                 for index in range(length):
                     out[out_pos + index] = out[target_rel + index]
                 target_rel += length
@@ -366,6 +393,7 @@ def _apply_ups(source, patch):
     if len(source) != source_size or _crc(source) != source_crc:
         raise PatchError(ERROR_WRONG_BASE, "base ROM does not match")
     target_size, pos = _varint(patch, pos)
+    _check_target_size(target_size)
     out = bytearray(target_size)
     out[:min(len(source), target_size)] = source[:target_size]
     end = len(patch) - 12
@@ -389,9 +417,13 @@ def _apply_ups(source, patch):
     return bytes(out)
 
 
-def read_base_bytes(base_path, extensions=()):
+def read_base_bytes(base_path, extensions=(), max_bytes=None):
     """``(bytes, suffix)`` of a base ROM: the file's, or the ROM entry's of a
-    ``.zip``. Raises :class:`PatchError` for what cannot be patched by copy."""
+    ``.zip``. Raises :class:`PatchError` for what cannot be patched by copy,
+    a ROM over ``max_bytes`` (default :data:`MAX_PATCHED_COPY_BYTES`)
+    included, checked before it is read."""
+    if max_bytes is None:
+        max_bytes = MAX_PATCHED_COPY_BYTES
     base = Path(base_path)
     if base.suffix.lower() in UNPATCHABLE_BASE_EXTENSIONS:
         raise PatchError(ERROR_DISC)
@@ -400,23 +432,26 @@ def read_base_bytes(base_path, extensions=()):
             info = archives.archive_rom_entry(base, extensions)
             if info is None:
                 raise PatchError(ERROR_BASE_MISSING, "no ROM in the archive")
-            if info.file_size > MAX_PATCHED_COPY_BYTES:
+            if info.file_size > max_bytes:
                 raise PatchError(ERROR_TOO_LARGE)
             with zipfile.ZipFile(base) as archive:
                 return archive.read(info), Path(info.filename).suffix
-        if base.stat().st_size > MAX_PATCHED_COPY_BYTES:
+        if base.stat().st_size > max_bytes:
             raise PatchError(ERROR_TOO_LARGE)
         return base.read_bytes(), base.suffix
     except (OSError, zipfile.BadZipFile) as exc:
         raise PatchError(ERROR_BASE_MISSING, str(exc)) from exc
 
 
-def patched_bytes(patch_path, base_path, extensions=()):
-    """The base ROM's bytes with the patch applied. Raises :class:`PatchError`."""
+def patched_bytes(patch_path, base_path, extensions=(), max_bytes=None):
+    """The base ROM's bytes with the patch applied. Raises :class:`PatchError`.
+
+    ``max_bytes`` caps the base ROM read for it (see :func:`read_base_bytes`).
+    """
     fmt = patch_format(patch_path)
     if fmt not in APPLIED_FORMATS:
         raise PatchError(ERROR_NEEDS_SOFT_PATCH)
-    data, suffix = read_base_bytes(base_path, extensions)
+    data, suffix = read_base_bytes(base_path, extensions, max_bytes)
     try:
         patch = Path(patch_path).read_bytes()
     except OSError as exc:
@@ -642,6 +677,27 @@ class PatchBaseStore:
         }
         self._save()
 
+    def follow_base(self, old_base, new_base, patch_paths=()):
+        """Follow a base ROM renamed or moved in the app.
+
+        Every pick of ``old_base`` moves to ``new_base``; each patch of
+        ``patch_paths`` (the ones paired with it automatically) gets it as a
+        pick, since the name it was matched by is gone and an IPS has no
+        checksum to find the ROM again.
+        """
+        old_base, new_base = str(old_base), str(new_base)
+        changed = False
+        for entry in self._entries.values():
+            if entry.get("base") == old_base:
+                entry["base"] = new_base
+                changed = True
+        for patch_path in patch_paths:
+            if str(patch_path) not in self._entries:
+                self._entries[str(patch_path)] = {"base": new_base}
+                changed = True
+        if changed:
+            self._save()
+
     def rename(self, old_path, new_path):
         """Follow a patch renamed in the app."""
         entry = self._entries.pop(str(old_path), None)
@@ -734,6 +790,11 @@ def plan_launch(patch_path, base_path, core_path, runtime_dir, extensions=()):
     folder.mkdir(parents=True, exist_ok=True)
     stem = save_stem(patch)
     if core_loads_from_memory(core_path) and not strips_header(patch, base, extensions):
+        # RetroArch skips a BPS/UPS made for another ROM and starts the plain
+        # game, under the patch's saves: refused here instead, as the copy
+        # path refuses it.
+        if not fits_base(patch, base, extensions):
+            raise PatchError(ERROR_WRONG_BASE)
         content = folder / f"{stem}{base.suffix}"
         try:
             _link_or_copy(base, content)

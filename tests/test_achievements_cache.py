@@ -38,10 +38,12 @@ class CacheTests(unittest.TestCase):
         self.assertEqual(self.cache.hash_for("/roms/b.nes", (1, 2)), (True, None))
 
     def test_a_patch_stamp_covers_the_patch_and_its_base(self):
-        self.cache.remember_hash("/roms/h.bps", 7, (1, 2, 3, 4), "bb")
-        self.assertEqual(self.cache.hash_for("/roms/h.bps", (1, 2, 3, 4)), (True, "bb"))
-        self.assertEqual(self.cache.hash_for("/roms/h.bps", (1, 2, 3, 5)), (False, None))
-        self.assertEqual(self.cache.hash_for("/roms/h.bps", (1, 2, 3)), (False, None))
+        self.cache.remember_hash("/roms/h.bps", 7, (1, 2, 3, 4, "/roms/a.sfc"), "bb")
+        self.assertEqual(self.cache.hash_for("/roms/h.bps", (1, 2, 3, 4, "/roms/a.sfc")), (True, "bb"))
+        self.assertEqual(self.cache.hash_for("/roms/h.bps", (1, 2, 3, 5, "/roms/a.sfc")), (False, None))
+        # Another base of the same size and mtime is another game.
+        self.assertEqual(self.cache.hash_for("/roms/h.bps", (1, 2, 3, 4, "/roms/b.sfc")), (False, None))
+        self.assertEqual(self.cache.hash_for("/roms/h.bps", (1, 2, 3, 4)), (False, None))
 
     def test_a_game_with_a_set_and_no_progress_shows_zero(self):
         self.known()

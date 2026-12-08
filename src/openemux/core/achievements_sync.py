@@ -84,7 +84,9 @@ def hash_roms(cache, roms, cancel=None, progress=None):
             continue
         if base is not None:
             base_stamp = _stamp(base)
-            stamp = None if stamp is None or base_stamp is None else stamp + base_stamp
+            # The base's path too: another base of the same size and mtime
+            # is another game.
+            stamp = None if stamp is None or base_stamp is None else stamp + base_stamp + [str(base)]
         if stamp is None:
             continue
         consoles.add(console_id)

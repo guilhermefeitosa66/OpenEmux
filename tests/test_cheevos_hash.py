@@ -379,3 +379,7 @@ class RomPatchHashTests(_Dir, unittest.TestCase):
         hack = self.write("Hack.ips", b"PATCHEOF")
         with mock.patch.object(cheevos_hash, "CARTRIDGE_CAP_BYTES", 4):
             self.assertIsNone(game_hash(hack, "GBA", patch_base=base))
+        # Under the cap, the base is read; a patch growing it past is refused.
+        grows = self.write("Grows.ips", b"PATCH" + b"\0\0\x0f\0\1Z" + b"EOF")
+        with mock.patch.object(cheevos_hash, "CARTRIDGE_CAP_BYTES", 12):
+            self.assertIsNone(game_hash(grows, "GBA", patch_base=base))

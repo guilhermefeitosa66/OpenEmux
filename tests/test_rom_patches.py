@@ -200,6 +200,51 @@ class BpsTests(unittest.TestCase):
             self.assertEqual(raised.exception.key, rom_patches.ERROR_PATCH_UNREADABLE)
 
 
+class UntrustedPatchTests(unittest.TestCase):
+    """A patch file is untrusted input: whatever it claims, applying it ends
+    in the patched bytes or a :class:`PatchError`, nothing else."""
+
+    def assertBroken(self, data, fmt, key=rom_patches.ERROR_PATCH_UNREADABLE):
+        with self.assertRaises(PatchError) as raised:
+            rom_patches.apply_patch(SOURCE, data, fmt)
+        self.assertEqual(raised.exception.key, key)
+
+    def test_a_result_larger_than_the_cap_is_never_allocated(self):
+        huge = rom_patches.MAX_PATCHED_COPY_BYTES + 1
+        bps_body = b"BPS1" + enc(len(SOURCE)) + enc(huge) + enc(0)
+        ups_body = b"UPS1" + enc(len(SOURCE)) + enc(huge)
+        with patch.object(rom_patches, "bytearray", create=True, side_effect=AssertionError):
+            self.assertBroken(with_footer(bps_body, SOURCE, b""), "bps", rom_patches.ERROR_TOO_LARGE)
+            self.assertBroken(with_footer(ups_body, SOURCE, b""), "ups", rom_patches.ERROR_TOO_LARGE)
+
+    def test_bps_reads_outside_what_it_reads_from_are_refused(self):
+        def raw(*commands, size=16):
+            body = b"BPS1" + enc(len(SOURCE)) + enc(size) + enc(0) + b"".join(commands)
+            return with_footer(body, SOURCE, b"")
+
+        cases = {
+            # source read of 12 bytes from an 8-byte ROM
+            "source read": raw(enc((11 << 2) | 0)),
+            # target read of 4 bytes with 1 left
+            "target read": raw(enc((3 << 2) | 1) + b"x"),
+            # source copy from offset -1
+            "source copy back": raw(enc((0 << 2) | 2) + enc((1 << 1) | 1)),
+            # source copy from offset 7, 2 bytes long
+            "source copy past": raw(enc((1 << 2) | 2) + enc(7 << 1)),
+            # target copy of what is not written yet
+            "target copy ahead": raw(enc((0 << 2) | 3) + enc(0)),
+            "target copy back": raw(enc((0 << 2) | 1) + b"A" + enc((0 << 2) | 3) + enc((1 << 1) | 1)),
+        }
+        for label, data in cases.items():
+            with self.subTest(label=label):
+                self.assertBroken(data, "bps")
+
+    def test_anything_unforeseen_is_still_a_broken_patch(self):
+        for error in (IndexError("x"), ValueError("x"), OverflowError("x"), MemoryError()):
+            with self.subTest(error=error), patch.object(rom_patches, "_apply_ips", side_effect=error):
+                self.assertBroken(b"PATCHEOF", "ips")
+
+
 class UpsTests(unittest.TestCase):
     def test_hunks_are_xored_in(self):
         for target in (b"AXCDEYGH", b"AXC", b"ABCDEFGHIJ"):
@@ -275,6 +320,18 @@ class BaseBytesTests(unittest.TestCase):
                 with self.subTest(path=path.name), self.assertRaises(PatchError) as raised:
                     rom_patches.read_base_bytes(path, (".sfc",))
                 self.assertEqual(raised.exception.key, rom_patches.ERROR_TOO_LARGE)
+
+    def test_a_base_over_the_callers_cap_is_not_read(self):
+        rom_path = self.tmp / "Cap.sfc"
+        rom_path.write_bytes(SOURCE)
+        with patch.object(Path, "read_bytes", side_effect=AssertionError):
+            with self.assertRaises(PatchError) as raised:
+                rom_patches.read_base_bytes(rom_path, max_bytes=4)
+        self.assertEqual(raised.exception.key, rom_patches.ERROR_TOO_LARGE)
+        zipped = self._zip("Cap.zip", {"Cap.sfc": SOURCE})
+        with self.assertRaises(PatchError) as raised:
+            rom_patches.read_base_bytes(zipped, (".sfc",), max_bytes=4)
+        self.assertEqual(raised.exception.key, rom_patches.ERROR_TOO_LARGE)
 
     def test_patched_bytes(self):
         base = self.tmp / "Game.sfc"
@@ -438,6 +495,19 @@ class PatchBaseStoreTests(unittest.TestCase):
             store.set("/r/Hack.bps", "/r/Game.sfc")
         self.assertEqual(store.get("/r/Hack.bps")["base"], "/r/Game.sfc")
 
+    def test_picks_follow_a_renamed_base_and_automatic_pairs_become_picks(self):
+        store = PatchBaseStore(self.file)
+        store._entries["/r/Picked.ips"] = {"base": "/r/Game.sfc", "size": 8, "crc32": "X"}
+        store._entries["/r/Other.ips"] = {"base": "/r/Else.sfc"}
+        store.follow_base("/r/Game.sfc", "/r/Renamed.sfc", ["/r/Auto.ips", "/r/Picked.ips"])
+        again = PatchBaseStore(self.file)
+        self.assertEqual(again.get("/r/Picked.ips"), {"base": "/r/Renamed.sfc", "size": 8, "crc32": "X"})
+        self.assertEqual(again.get("/r/Auto.ips"), {"base": "/r/Renamed.sfc"})
+        self.assertEqual(again.get("/r/Other.ips"), {"base": "/r/Else.sfc"})
+        with patch.object(PatchBaseStore, "_save") as save:
+            again.follow_base("/r/Nothing.sfc", "/r/New.sfc", ["/r/Auto.ips"])
+        save.assert_not_called()
+
     def test_the_default_file_is_the_apps_store(self):
         with patch.object(rom_patches, "store_path", return_value=self.file) as store_path:
             store = PatchBaseStore()
@@ -485,6 +555,18 @@ class LaunchTests(unittest.TestCase):
         self.assertEqual(plan.args, ["--ips", str(self.hack)])
         self.assertEqual(plan.save_dir, self.roms)
         self.assertEqual(sorted(path.name for path in stale.iterdir()), ["Hack.ips.sfc"])
+
+    def test_a_memory_core_refuses_a_bps_made_for_another_rom(self):
+        # RetroArch would skip the patch and start the plain game.
+        self._info('needs_fullpath = "false"\n')
+        hack = self.roms / "Hack.bps"
+        hack.write_bytes(bps(b"other ROM", b"AB", [("tr", b"AB")]))
+        with self.assertRaises(PatchError) as raised:
+            rom_patches.plan_launch(hack, self.base, self.core, self.runtime)
+        self.assertEqual(raised.exception.key, rom_patches.ERROR_WRONG_BASE)
+        hack.write_bytes(bps(SOURCE, b"AB", [("sr", 2)]))
+        plan = rom_patches.plan_launch(hack, self.base, self.core, self.runtime)
+        self.assertEqual(plan.args, ["--bps", str(hack)])
 
     def test_a_link_that_cannot_be_made_is_a_copy(self):
         self._info('needs_fullpath = "false"\n')

@@ -977,6 +977,28 @@ class RomPatchImportTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (self.roms / "SFC").iterdir()),
                          ["Zelda Hack.bps", "Zelda.sfc"])
 
+    def test_a_patch_entry_that_would_leave_the_staging_folder_is_refused(self):
+        # A backslash or a drive is a path on Windows: zip-slip there.
+        from openemux.core import rom_importer
+
+        archive = self.src / "Evil.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("a\\..\\..\\Evil.ips", self._ips())
+            zf.writestr("C:Evil.ips", self._ips())
+            zf.writestr("Fine.ips", self._ips())
+        staging = self.root / "staging"
+        staging.mkdir()
+        written = rom_importer._archive_patches(archive, staging)
+        # zipfile on Windows (MSYS2 included) reads a backslash as a
+        # separator, so there that entry is only its base name, written
+        # inside the staging folder: asked of zipfile, not of the platform.
+        with zipfile.ZipFile(archive) as zf:
+            backslash_kept = any("\\" in name for name in zf.namelist())
+        expected = ["Fine.ips"] if backslash_kept else ["Evil.ips", "Fine.ips"]
+        self.assertEqual(sorted(path.name for path in written), expected)
+        self.assertTrue(all(path.parent == staging for path in written))
+        self.assertEqual(sorted(path.name for path in staging.iterdir()), expected)
+
     def test_an_unreadable_zip_has_no_patches(self):
         from openemux.core import rom_importer
 
