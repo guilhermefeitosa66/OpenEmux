@@ -29,7 +29,9 @@ class LibraryRelink:
         matches nor fingerprints, rather than forgetting every fingerprint.
         """
         try:
-            return self.win.game_data.known_paths()
+            # Strict: one unreadable store would otherwise drop the
+            # fingerprints of every game only it holds data for.
+            return self.win.game_data.known_paths(strict=True)
         except Exception:
             logger.exception("relink: the stores could not be read")
             return None
@@ -55,6 +57,15 @@ class LibraryRelink:
         """
         if plan is None:
             return 0
+        try:
+            return self._apply(plan)
+        except Exception:
+            # Run from the scan's done handler: an error here must not keep
+            # the scan's task from finishing.
+            logger.exception("relink: applying the moves failed")
+            return 0
+
+    def _apply(self, plan):
         win = self.win
         moves = list(plan.moves)
         config = win.config_manager

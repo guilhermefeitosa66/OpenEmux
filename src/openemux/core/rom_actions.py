@@ -209,7 +209,8 @@ def follow_moved_rom(
     screenshots take the new name, and so do the battery saves beside it --
     unless another game still answers to the old name there, and never over
     a save the new name already has. When the display name changed, the
-    artwork follows. Returns how many battery saves were renamed.
+    artwork follows, never over art the new name already has. Returns how
+    many battery saves were renamed.
     """
     if move.old_console != move.new_console:
         logger.info("rom_actions moved across consoles, companions stay: %s", move.new_path)
@@ -235,8 +236,10 @@ def follow_moved_rom(
         if screenshots_dir is not None:
             screenshots.rename_screenshots(screenshots_dir, old_path.stem, new_path.stem)
     if move.old_name and move.new_name and move.old_name != move.new_name:
-        rename_local_art(roms_dir, console, move.old_name, move.new_name)
-        artwork_sources.rename(roms_dir, console, move.old_name, move.new_name)
+        # Never over art the new name already has: unlike a rename in the
+        # app, the new name was a game of its own in the last scan.
+        rename_local_art(roms_dir, console, move.old_name, move.new_name, overwrite=False)
+        artwork_sources.rename(roms_dir, console, move.old_name, move.new_name, overwrite=False)
         cartridge_render.drop_cached(console, move.old_name, cache_dir)
     return moved
 
