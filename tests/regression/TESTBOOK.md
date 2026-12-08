@@ -25184,6 +25184,133 @@ fixes it.
   Dropped (a received status only fills an empty one).
 - **Check:** `GameInfoTest` (openemux-android): `fillEmpty` keeps the receiver's status.
 
+### RT-1820 — A patch file is a game of its console on Android, paired with its base ROM
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** a ROM of a cartridge console (e.g. `Game.nes` in `roms/FC/`) and an IPS patch
+  named after the hack beside it (e.g. `Game (Hack).ips`); a `.bps` made for that ROM, with any name.
+- **Steps:**
+  1. Open the app (or "Refresh" the library) and open the console.
+  2. Open the patch's game page.
+  3. Put an `.ips` in `roms/ARCADE/` and refresh.
+- **Expected:** 1: the ROM and each patch are separate games of the console. 2: a "Patch" card
+  shows "IPS patch", "Base ROM" with the ROM's title and file name, and "Change base ROM"; the BPS
+  finds its ROM by checksum whatever its name. 3: the arcade folder lists no patch.
+- **Check:** human only; `LibraryPatchesTest`, `RomPatchesTest` (`pairPatchBase`) in
+  openemux-android.
+
+### RT-1821 — A patch plays with saves and states of its own, and the ROM stays untouched
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1820's ROM and patch; the ROM's SHA-256 noted
+  (`adb shell sha256sum <rom>`).
+- **Steps:**
+  1. Play the patch, save in game (a battery save) and make a state, then quit.
+  2. Play the ROM itself.
+  3. Check the ROM's SHA-256 again.
+- **Expected:** 1: the hack runs; the log has `[ENV] Patch: "…/Game (Hack).ips"`; the save is
+  `saves/FC/Game (Hack).srm` and the state is the hack's. 2: the original game runs, without the
+  hack's save or state. 3: the hash is unchanged.
+- **Check:** human only; `adb logcat -d | grep "ENV] Patch"`; `RomPatchesTest`
+  (`patchedContent`) in openemux-android.
+
+### RT-1822 — A patch whose base ROM is missing is dimmed and asks for one
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** a patch with no ROM it can pair with (a lone `.bps`, or RT-1820's patch with the
+  ROM moved away); another game of the same console.
+- **Steps:**
+  1. Look at the patch in the library.
+  2. Tap "Play" on its game page.
+  3. Choose the other game as its base ROM, then play.
+  4. Restart the app.
+- **Expected:** 1: its tile is half see-through. 2: a sheet explains the base ROM is missing and
+  lists the console's games to choose from; for a BPS/UPS, the card shows the CRC32 the base must
+  have. 3: the tile is no longer dimmed and the game plays (a BPS checks the checksum and refuses a
+  wrong ROM). 4: the choice is kept.
+- **Check:** human only; `LibraryPatchesTest` (`aPatchWithNoBaseIsMarkedUntilOneIsPicked`) in
+  openemux-android.
+
+### RT-1823 — A patch on a core that loads from the file gets the patched copy, or a clear refusal
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** an IPS or BPS patch for a console whose core reads the game from its file
+  (`needs_fullpath`, e.g. a Nintendo DS or N64 core); an `.xdelta` for such a console too, if at hand.
+- **Steps:**
+  1. Play the IPS/BPS patch.
+  2. Play the `.xdelta`.
+- **Expected:** 1: the patched game plays (the app writes the patched copy to
+  `files/launch/current/patched/`). 2: a sheet "Can't play this patch" names the core; nothing
+  launches.
+- **Check:** human only; `RomPatchesTest` (`patchLaunch`, `needsFullPath`) in openemux-android.
+
+### RT-1824 — A patch named exactly like its ROM shares the ROM's saves (known limitation)
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** `Game.ips` beside `Game.sfc`.
+- **Steps:**
+  1. Play the patch and save in game; then play the ROM.
+- **Expected:** 1: both entries use `saves/SFC/Game.srm` and the same states. This is expected:
+  rename the patch (e.g. `Game (Hack).ips`) to keep them apart.
+- **Check:** human only.
+
+### RT-1825 — Patches stay out of Share nearby, achievements and label lookup
+- **Area:** ROM hacks (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1820's patch; RetroAchievements set up (RT-1333), if at hand; a second phone
+  for Share nearby, if at hand.
+- **Steps:**
+  1. Open the patch's game page.
+  2. Select the patch and its ROM and send them with Share nearby.
+- **Expected:** 1: no achievements card or badge and no label search for the patch. 2: the ROM is
+  offered; the patch is listed as skipped with "Patched games can't be shared yet".
+- **Check:** human only; `ManifestBuilderTest` (patch entry), `ShareFormatTest` in openemux-android.
+
+### RT-1826 — Android keeps a history of each game's battery save
+- **Area:** Save history (Android)
+- **Mode:** MANUAL
+- **Preconditions:** a game with a battery save (e.g. Pokémon, Zelda).
+- **Steps:**
+  1. Play it, save in game, and go back to the app. Repeat once.
+  2. Play it again without saving, and go back.
+  3. On the game page ("File" tab), "Save history".
+- **Expected:** 1–3: the history lists one copy per session that changed the save, newest first,
+  each with date, "After playing <time>" and size; the session that changed nothing adds none. At
+  most 10 copies are kept; the oldest go first.
+- **Check:** human only; `adb shell run-as com.openemux.mobile ls files/save-history/<console>/<stem>`;
+  `SaveHistoryTest` in openemux-android.
+
+### RT-1827 — Restoring a copy from the history can itself be undone
+- **Area:** Save history (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-1826 done (two copies or more).
+- **Steps:**
+  1. In "Save history", tap an older copy and confirm "Restore".
+  2. Play the game.
+  3. Open "Save history" again.
+- **Expected:** 1: "Save restored". 2: the game loads the older progress. 3: a
+  new copy "Before restoring a copy" holds the save that was replaced, and restoring it brings it
+  back. While the game is running, restore is refused.
+- **Check:** human only; `SaveHistoryTest` (`restore`) in openemux-android.
+
+### RT-1828 — Anything that overwrites a save keeps the old one in the history first
+- **Area:** Save history (Android)
+- **Mode:** MANUAL
+- **Preconditions:** a game with a battery save; a save file for it to import; a backup; a second
+  phone for Share nearby, if at hand.
+- **Steps:**
+  1. Import a save for the game ("Import game save" on its "File" tab).
+  2. Use "Restore previous save".
+  3. Receive the game's save over Share nearby, replacing the current one.
+  4. Restore a backup.
+  5. Replace the save file by hand with the app closed, then play.
+  6. Rename the game.
+- **Expected:** after each of 1–5, "Save history" has a copy with the matching reason ("Before
+  importing a save", "Before restoring the previous save", "Before receiving a save", "Before
+  restoring a backup", "Before playing") holding the save as it was. 6: the history follows the new name.
+- **Check:** human only; `SaveHistoryTest`, `IncomingTransferTest`, `RomRenameTest` in
+  openemux-android.
+
 ## Arcade games with FinalBurn Neo (issue 1142)
 
 One "Arcade" system for FinalBurn Neo ROM sets. A set is a zip FinalBurn Neo opens by its exact
