@@ -94,13 +94,14 @@ class GameData:
 
 def library_game_data(
     playlists, play_history, config, collections, metadata, achievements, save_history,
-    patch_bases,
+    patch_bases, steam_store, starting_points, trash,
 ):
     """The stores of a library, in the order a rename has always moved them.
 
     ``metadata`` and ``achievements`` are anything with ``repath(old, new)``
     and ``forget(path)`` (the window wraps both stores to refresh its own
     caches); ``metadata.store`` is the :class:`MetadataStore` underneath.
+    ``trash`` removes a deleted game's starting points (the app's trash).
     """
 
     def _no_console(method):
@@ -181,6 +182,15 @@ def library_game_data(
                 "achievements",
                 _no_console(achievements.repath),
                 _no_console(achievements.forget),
+            ),
+            # Its Steam shortcut follows on the next write (issue 1164).
+            PathStore("steam", _no_console(steam_store.repath)),
+            # Starting points belong to their game (issue 1215).
+            PathStore(
+                "starting_points",
+                _no_console(starting_points.repath),
+                lambda _console, path: starting_points.forget(path, remove=trash),
+                lambda: [point.rom_path for point in starting_points.list_all()],
             ),
             # Which memory card is each Dreamcast game's (issue 1213).
             PathStore(

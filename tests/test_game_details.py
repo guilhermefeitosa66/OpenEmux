@@ -286,13 +286,16 @@ class TheSectionOrderTests(_DetailsCase):
     def test_the_save_states_follow_the_hero(self):
         dialog = self.dialog()
         children = _children(dialog.body)
-        self.assertIs(children[1], dialog.states_group)
+        # The starting points above the states (issue 1215), hidden with none.
+        self.assertIs(children[1], dialog.starting_points_group)
+        self.assertFalse(dialog.starting_points_group.get_visible())
+        self.assertIs(children[2], dialog.states_group)
         # The in-game save's history under the states (issue 1168), then
         # the screenshots (issue 1133).
-        self.assertIs(children[2], dialog.save_history_group)
-        self.assertIs(children[3], dialog.screenshots_group)
+        self.assertIs(children[3], dialog.save_history_group)
+        self.assertIs(children[4], dialog.screenshots_group)
         self.assertIsNone(dialog.achievements_group)
-        self.assertIs(children[4], dialog.settings_group)
+        self.assertIs(children[5], dialog.settings_group)
         self.assertIs(children[-1], dialog.collections_group)
 
     def test_the_achievements_come_after_the_save_states(self):
@@ -301,7 +304,7 @@ class TheSectionOrderTests(_DetailsCase):
             dialog = self.dialog()
         children = _children(dialog.body)
         self.assertEqual(
-            children[1:6],
+            children[2:7],
             [dialog.states_group, dialog.save_history_group, dialog.screenshots_group,
              dialog.achievements_group, dialog.settings_group],
         )
@@ -448,6 +451,62 @@ class TheSaveStatesTests(_DetailsCase):
 
 
 @needs_display
+class StartingPointsGroupTests(_DetailsCase):
+    """Issue 1215: the game's starting points, above its save states."""
+
+    def _point(self, name="Final level", thumbnail=True):
+        source = self.tmp / f"{len(name)}.state"
+        source.write_bytes(b"state")
+        picture = None
+        if thumbnail:
+            picture = _png(self.tmp / f"{len(name)}.png")
+        return self.win.starting_points.create(self.rom["path"], self.rom["console"], source, name, thumbnail=picture)
+
+    def test_none_hides_the_group(self):
+        dialog = self.dialog()
+        self.assertFalse(dialog.starting_points_group.get_visible())
+        self.assertEqual(dialog.starting_point_rows, [])
+
+    def test_a_row_per_point_and_play_leaves_then_plays(self):
+        first = self._point("<b>Final</b> level")
+        self._point("Boss rush", thumbnail=False)
+        dialog = self.dialog()
+        self.assertTrue(dialog.starting_points_group.get_visible())
+        rows = dialog.starting_point_rows
+        self.assertEqual([row.point.name for row in rows], ["<b>Final</b> level", "Boss rush"])
+        self.assertEqual(rows[0].get_title(), "&lt;b&gt;Final&lt;/b&gt; level")
+        self.assertEqual(len([p for p in _descendants(rows[0]) if isinstance(p, Gtk.Picture)]), 1)
+        self.assertFalse([p for p in _descendants(rows[1]) if isinstance(p, Gtk.Picture)])
+        with mock.patch.object(self.win.starting_point_actions, "play") as play, \
+                mock.patch.object(dialog, "force_close") as close:
+            rows[0].play.emit("clicked")
+        play.assert_called_once()
+        # By id: on Windows the folder read back is spelled with other separators.
+        rom, point = play.call_args.args
+        self.assertEqual((rom, point.id), (self.rom, first.id))
+        close.assert_called_once()
+
+    def test_the_more_button_opens_the_menu_without_play(self):
+        self._point()
+        dialog = self.dialog()
+        with mock.patch.object(game_details_module, "show_menu") as shown:
+            dialog.starting_point_rows[0].more.emit("clicked")
+        labels = [entry[0] for entry in shown.call_args.args[1] if entry is not None]
+        self.assertNotIn(self.said("starting_points.play"), labels)
+        self.assertIn(self.said("starting_points.rename"), labels)
+
+    def test_refresh_reads_them_again_in_place(self):
+        dialog = self.dialog()
+        old = dialog.starting_points_group
+        self._point()
+        dialog.refresh_starting_points()
+        self.assertIsNot(dialog.starting_points_group, old)
+        self.assertIs(dialog.starting_points_group.get_parent(), dialog.body)
+        self.assertIs(dialog.starting_points_group.get_next_sibling(), dialog.states_group)
+        self.assertEqual(len(dialog.starting_point_rows), 1)
+
+
+@needs_display
 class TheCaptureActionsTests(_DetailsCase):
     """Issue 1133: a state's menu, the folder buttons and the screenshots."""
 
@@ -491,7 +550,10 @@ class TheCaptureActionsTests(_DetailsCase):
         dialog = self.dialog()
         entries = self._menu(dialog.state_rows[0].more)
         labels = [entry[0] for entry in entries if entry is not None]
-        self.assertEqual(labels, [self.win.t("captures.reveal"), self.win.t("captures.delete")])
+        self.assertEqual(
+            labels,
+            [self.win.t("starting_points.make"), self.win.t("captures.reveal"), self.win.t("captures.delete")],
+        )
 
     def test_screenshots_show_the_newest_and_see_all_lists_them_all(self):
         for index in range(4):

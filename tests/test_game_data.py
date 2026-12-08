@@ -1,3 +1,4 @@
+import shutil
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,6 +12,8 @@ from openemux.core.play_history import PlayHistory
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.rom_patches import PatchBaseStore
 from openemux.core.scanner import RomScanner
+from openemux.core.starting_points import StartingPointStore
+from openemux.core.steam_shortcuts import SteamStore
 
 
 class _Metadata:
@@ -96,15 +99,27 @@ class TheLibraryStoresTests(unittest.TestCase):
         self.achievements = mock.Mock()
         self.save_history = mock.Mock()
         self.patch_bases = PatchBaseStore(base / "rom_patch_bases.json")
+        self.steam = SteamStore(base / "steam.json")
+        self.starting_points = StartingPointStore(base / "starting-points")
+        self.state = base / "game.state"
+        self.state.write_bytes(b"state")
+        self.trashed = []
         self.data = library_game_data(
             self.playlists, self.history, self.config, self.collections,
             self.metadata, self.achievements, self.save_history, self.patch_bases,
+            self.steam, self.starting_points, self._trash,
         )
         self.old = str(self.roms / "SFC" / "Old.sfc")
         self.new = str(self.roms / "SFC" / "New.sfc")
 
     def tearDown(self):
         self._tmp.cleanup()
+
+    def _trash(self, folder):
+        # Stands in for the app's trash: never the user's real one.
+        self.trashed.append(folder)
+        shutil.rmtree(folder)
+        return True
 
     def _fill(self, path):
         self.playlists.toggle_favorite({"path": path})
@@ -117,6 +132,8 @@ class TheLibraryStoresTests(unittest.TestCase):
         self.metadata.store.set_fields(path, {"rating": "5", "notes": "great"})
         self.config.cheats.set(path, [{"name": "Lives", "codes": ["7E0DBE:09"], "enabled": True}])
         self.config.vmu_cards.link(path, "T-8101N.A1.bin")
+        self.steam.set_art_choice(path, {"game": 1})
+        self.starting_points.create(path, "SFC", self.state, "Boss")
 
     def test_every_store_with_user_data_knows_the_game(self):
         self._fill(self.old)
@@ -131,6 +148,8 @@ class TheLibraryStoresTests(unittest.TestCase):
         self.data.repath("SFC", self.old, self.new)
         self.assertEqual(self.data.known_paths(), {self.new})
         self.assertEqual(self.config.vmu_cards.card_name(self.new), "T-8101N.A1.bin")
+        self.assertEqual(self.steam.art_choice(self.new), {"game": 1})
+        self.assertEqual([p.rom_path for p in self.starting_points.list_all()], [self.new])
         self.achievements.repath.assert_called_once_with(self.old, self.new)
         self.save_history.move_rom.assert_called_once_with(self.old, self.new, "SFC")
 
@@ -163,6 +182,7 @@ class TheLibraryStoresTests(unittest.TestCase):
         self.data.forget("SFC", self.old)
         self.assertEqual(self.data.known_paths(), set())
         self.achievements.forget.assert_called_once_with(self.old)
+        self.assertEqual(len(self.trashed), 1)
         self.save_history.assert_not_called()
         self.assertFalse(self.save_history.method_calls)
 

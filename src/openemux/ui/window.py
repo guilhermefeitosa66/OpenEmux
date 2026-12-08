@@ -49,7 +49,7 @@ from openemux.core.library_view import (
     zoom_step,
 )
 from openemux.core.platform import IS_MACOS, IS_WINDOWS
-from openemux.core import save_states
+from openemux.core import file_trash, save_states
 from openemux.core.play_history import PlayHistory, format_play_time
 from openemux.core import artwork_sources, cartridge_render
 from openemux.core.config import COVER_ART_TYPE_CARTRIDGE_LABEL
@@ -62,6 +62,7 @@ from openemux.core.collections import CollectionManager
 from openemux.core.game_data import library_game_data
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.save_history import SaveHistory
+from openemux.core.starting_points import StartingPointStore
 from openemux.core.paths import display_text, get_project_root, is_running_in_flatpak
 from openemux.core.rom_actions import RomActionError, can_rename, delete_rom, rename_rom
 from openemux.core.runtime_manager import RuntimeManager
@@ -99,6 +100,7 @@ from openemux.core.gamepad_backend import make_navigator
 from openemux.ui.cartridge_color_dialog import open_cartridge_color_dialog
 from openemux.ui.grid import RomGrid
 from openemux.ui.game_session import GameSession
+from openemux.ui.steam_flow import SteamFlow
 from openemux.ui.console_folders import ConsoleFolderActions
 from openemux.ui.import_flow import ImportFlow
 from openemux.ui.open_files import OpenFilesFlow
@@ -115,6 +117,7 @@ from openemux.ui.theme_crossfade import ThemeCrossfade
 from openemux.ui.console_icons import console_icon
 from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
 from openemux.ui.captures import SUBTITLE_KEYS as CAPTURE_SUBTITLE_KEYS, CaptureActions, CapturesPage
+from openemux.ui.starting_points import StartingPointActions
 from openemux.ui.console_sidebar import ConsoleSidebar
 from openemux.core.captures import KIND_SCREENSHOTS, KIND_STATES, any_present as captures_present
 from openemux.core.game_metadata import display_title
@@ -242,6 +245,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             cards=getattr(self.config_manager, "vmu_cards", None),
         )
         self.save_history_actions = SaveHistoryActions(self)
+        # Save states pinned under their game with a name (issue 1215).
+        self.starting_points = StartingPointStore(self.config_manager.get_starting_points_dir())
+        self.starting_point_actions = StartingPointActions(self)
         # What the user knows about each game, the Table's columns and the
         # ScreenScraper lookup (issues 1023 and 1024).
         self.metadata = LibraryMetadata(self)
@@ -322,6 +328,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Launch, the relaunch dance and the runtime poll: one collaborator,
         # because they only make sense together (issue #237).
         self.game = GameSession(self)
+        # Games in Steam's library, for the Steam Deck's Game Mode (issue 1164).
+        self.steam = SteamFlow(self)
         # Covers downloaded by a running sync, waiting for a batched reveal
         # (issue #187): flushed by size, by time, or when the sync moves on
         # to another console.
@@ -3838,14 +3846,23 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if details is not None and hasattr(details, "refresh_captures"):
             details.refresh_captures()
 
+    def on_starting_points_changed(self, rom=None):
+        """A starting point was made, renamed or deleted (issue 1215)."""
+        details = getattr(self, "game_details", None)
+        if details is not None and hasattr(details, "refresh_starting_points"):
+            details.refresh_starting_points()
+        shell = getattr(self, "big_picture_shell", None)
+        if shell is not None and hasattr(shell, "refresh_starting_points"):
+            shell.refresh_starting_points(rom)
+
     def _on_active_changed(self, *_args):
         """Back in the window: a capture page shows what was saved meanwhile."""
         if self.is_active():
             self._refresh_captures()
 
-    def launch_rom_at_state(self, rom, slot):
+    def launch_rom_at_state(self, rom, slot, hardcore_off=None):
         """Launch ``rom`` and load the state parked on ``slot`` (issue #180)."""
-        self.game.launch_at_state(rom, slot)
+        self.game.launch_at_state(rom, slot, hardcore_off=hardcore_off)
 
     def open_game_details(self, rom, tab="summary"):
         """The game details dialog (issue 913): from the menu, Alt+Return or the pad's X.
@@ -4066,6 +4083,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.achievements,
             self.save_history,
             self.patch_bases,
+            self.steam.store,
+            self.starting_points,
+            # A deleted game's starting points go to the trash, like the game.
+            file_trash.move_to_trash,
         )
 
     def repath_rom_everywhere(self, console, old_path, new_path):

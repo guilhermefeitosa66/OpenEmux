@@ -31,7 +31,7 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
-from gi.repository import Adw, Gdk, Gtk, Pango
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
 from openemux.core import play_status, rom_naming, save_states, screenshots
 from openemux.core.rom_actions import can_rename
@@ -419,6 +419,10 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         body.set_margin_end(18)
         self.body = body
         body.append(self._build_hero())
+        # The game's starting points above its save states (issue 1215):
+        # named ways into the game, hidden while there are none.
+        self.starting_points_group = self._build_starting_points()
+        body.append(self.starting_points_group)
         # The save states right under Play: after it, they are what people
         # look for first (issue 1072).
         self.states_group = self._build_states()
@@ -777,6 +781,58 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         if not found and not self.win.has_auto_state(rom):
             group.add(Adw.ActionRow(title=self.t("details.states.empty")))
         return group
+
+    # ----- starting points (issue 1215) ---------------------------------------
+    def _build_starting_points(self):
+        group = Adw.PreferencesGroup(
+            title=self.t("details.group.starting_points"),
+            description=self.t("details.starting_points.description"),
+        )
+        actions = self.win.starting_point_actions
+        self.starting_points = actions.list_for(self.rom)
+        self.starting_point_rows = []
+        for point in self.starting_points:
+            row = Adw.ActionRow(title=GLib.markup_escape_text(point.name), subtitle=stamp(point.created))
+            if point.thumbnail is not None:
+                shot = picture_for_file(point.thumbnail)
+                shot.set_size_request(THUMBNAIL_SIZE, THUMBNAIL_SIZE)
+                shot.set_content_fit(Gtk.ContentFit.COVER)
+                row.add_prefix(shot)
+            else:
+                row.add_prefix(Gtk.Image.new_from_icon_name("starred-symbolic"))
+            play = Gtk.Button(label=self.t("starting_points.play"))
+            play.add_css_class("flat")
+            play.set_valign(Gtk.Align.CENTER)
+            play.connect("clicked", lambda _b, p=point: self._on_play_starting_point(p))
+            row.add_suffix(play)
+            more = Gtk.Button.new_from_icon_name("view-more-symbolic")
+            more.add_css_class("flat")
+            more.set_valign(Gtk.Align.CENTER)
+            more.set_tooltip_text(self.t("context.more_options"))
+            more.connect(
+                "clicked",
+                lambda button, p=point: show_menu(button, actions.entries(self.rom, p, with_play=False, parent=self)),
+            )
+            row.add_suffix(more)
+            row.play = play
+            row.more = more
+            row.point = point
+            row.set_activatable_widget(play)
+            group.add(row)
+            self.starting_point_rows.append(row)
+        group.set_visible(bool(self.starting_points))
+        return group
+
+    def _on_play_starting_point(self, point):
+        self.leave(lambda: self.win.starting_point_actions.play(self.rom, point))
+
+    def refresh_starting_points(self):
+        """A starting point was made, renamed or deleted: read them again."""
+        old = self.starting_points_group
+        new = self._build_starting_points()
+        self.body.insert_child_after(new, old)
+        self.body.remove(old)
+        self.starting_points_group = new
 
     def _on_load_state(self, slot):
         self.leave(lambda: self.win.launch_rom_at_state(self.rom, slot))
