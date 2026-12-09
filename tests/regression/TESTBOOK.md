@@ -28726,3 +28726,28 @@ committed.
 - **Check:** `RetroAchievementsSourceTest`, `AchievementsSyncTest` (openemux-android).
 - **Restore:** Sign back in; turn the sources back on.
 
+### RT-2454 — Android: the "Clear" cartridge is see-through
+- **Area:** Android — Desktop parity
+- **Mode:** MANUAL
+- **Preconditions:** A Game Boy, a Game Boy Advance, a Nintendo 64 and a Super Nintendo game, at
+  least one with a label; a picture in the phone's gallery.
+- **Steps:**
+  1. For each game: its page → "Artwork" → "Cartridge color" → "Clear". Open the library in the
+     cartridge view with the "Light" theme.
+  2. Switch to "Dark", then to your own picture (Settings → Theme → Background → "Wallpaper").
+  3. Set one of them back to "White", another to "Red", another to a free colour (`1E90FF`).
+  4. Long-press a Clear game to select it; with a gamepad, move the focus onto another one.
+  5. Open a Clear game's page (Summary).
+- **Expected:** 1: each shell is pale see-through plastic with the console's own circuit board inside;
+  ridges, grooves and the outline are nearly solid, so the shape reads; the label is opaque, with no
+  corner of it showing through the plastic. It matches the desktop's "Clear" (RT-2280). 2: the page
+  colour and then the picture show through the flat faces; no dark patch under the shell. 3: those
+  colours look as before (solid). 4: the selection and the focus ring read clearly around a Clear
+  cartridge. 5: the cartridge sits over the glow, which shows through; no shadow shows through.
+- **Check:** the art, in openemux-android:
+  ```bash
+  cd pkg/android/openemux && python3 tools/make-clear-frames.py --check
+  ```
+  prints "24 Clear shells are see-through, their labels solid" (exit 0). The look is human only, and
+  `img/android/cartridge.*.webp` in the lookbook.
+- **Restore:** "Use default" on each game; the theme back to what it was.

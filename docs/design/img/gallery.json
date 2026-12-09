@@ -72,6 +72,42 @@
    "surface": "android",
    "theme": "dark"
   },
+  "android/cartridge.clear-wallpaper.light.webp": {
+   "component": "Cartridge",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "clear-wallpaper",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/cartridge.clear-wallpaper.webp": {
+   "component": "Cartridge",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "clear-wallpaper",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/cartridge.light.webp": {
+   "component": "Cartridge",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/cartridge.webp": {
+   "component": "Cartridge",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
   "android/cheat-codes-download.webp": {
    "generator": "capture",
    "reason": "Needs the app running with seeded data (a starting point, a state, the downloaded cheat database, a signed-in account); captured on the pipeline emulator with synthetic files (issue 1261)",
