@@ -22696,13 +22696,63 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Steps:**
   1. "Settings" ▸ "System" ▸ "Interface": look at the cards under "Theme".
   2. Click "Light", then "Dark", then "System", then your own theme's card.
-  3. Delete your theme (its ⋮ menu ▸ "Delete").
+  3. Delete your theme: right-click its card ▸ "Delete…" ▸ "Delete".
 - **Expected:** 1: under "Themes", cards for "System" (split corner to corner, light over dark),
   "Light", "Dark" and the seven ready-made themes; then a separator, "Your Themes" and a card for
   your theme, drawn in its colors with its picture. 2: each click applies that theme at once and
   outlines its card. 3: the "Your Themes" part, separator included, is gone.
 - **Check:** suite file `tests/test_theme_picker_share.py` (`ReadyMadeTests`) for the cards and
   `tests/test_theme_layout_ui.py` for the drawing; a human look for the rest.
+
+### RT-2474 — Delete a theme you are not using, straight from its card
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** two themes of your own, "Night" (dark) and "Paper" (light), made with "New
+  Theme…"; "Night" in use.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": right-click the "Paper" card under "Your Themes".
+  2. Click "Delete…", then "Cancel".
+  3. Right-click the "Paper" card again ▸ "Delete…" ▸ "Delete".
+  4. Open the "Theme" list.
+- **Expected:** 1: a menu with "Duplicate", "Rename…", "Export…" and, under a separator,
+  "Delete…"; the app's look does not change. 2: a dialog "Delete “Paper”?" with "Cancel" and a
+  red "Delete"; after "Cancel" nothing changed. 3: the "Paper" card disappears at once; "Night"
+  stays applied and its card stays outlined. 4: "Night" is selected and "Paper" is not listed.
+- **Check:** suite file `tests/test_theme_picker.py` (`CardMenuTests`); a human look for the menu.
+
+### RT-2475 — Deleting the theme in use, or one of System's, from its card
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** the two themes of RT-2474 ("Night" dark, "Paper" light); "Theme" set to
+  "System" with "Dark theme" set to "Night".
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": right-click the "Night" card ▸ "Delete…" ▸ "Delete".
+  2. Click the "Paper" card (the app switches to it), then right-click it ▸ "Delete…" ▸ "Delete".
+- **Expected:** 1: the "Night" card disappears; "Theme" still shows "System"; "Dark theme" shows
+  "Dark" and "Night" is no longer in its list; with the desktop in dark mode the look repaints to
+  the plain Dark theme. No crash. 2: the app goes back to "System" (the "Light theme" and "Dark
+  theme" rows reappear and the "System" card is outlined), and the "Your Themes" part, separator
+  included, is gone. Nothing needed reopening Settings.
+- **Check:** suite file `tests/test_theme_picker.py` (`CardMenuTests`, `SlotTests`); a human look
+  for the repaint.
+- **Restore:** make the themes again if other scenarios need them.
+
+### RT-2476 — A theme card's menu by keyboard; ready-made cards cannot be deleted
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** one theme of your own, not in use.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": press Tab until your theme's card under "Your Themes" is
+     focused, then press the Menu key (or Shift+F10).
+  2. Press Escape. Right-click the "Nord" card.
+  3. Right-click the "System", "Light" and "Dark" cards.
+  4. On your card's menu, click "Rename…", type a new name, "Rename"; then its menu ▸ "Export…".
+- **Expected:** 1: the menu opens under the card; arrow keys move through it and Enter on "Delete…"
+  would open the confirmation. 2: the menu has only "Duplicate" and "Export…". 3: no menu opens.
+  4: the card and the "Theme" list show the new name while the theme in use stays the same; the
+  save dialog proposes the new name with the `.openemux-theme` extension.
+- **Check:** suite file `tests/test_theme_picker.py` (`CardMenuTests`); a human look for the
+  keyboard focus.
 
 ### RT-1480 — Nord: slate greys and frost blues, the sidebar in the normal text color
 - **Area:** Custom themes

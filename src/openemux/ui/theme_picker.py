@@ -10,6 +10,12 @@ Issue 1012: a theme travels as one ``.openemux-theme`` file
 Theme…" under "New Theme…" adds the file's theme and selects it. A file the
 app cannot use is refused whole, with a toast, and nothing is written.
 
+Issue 1300: a card under "Your Themes" opens the same actions as the menu
+(Duplicate, Rename…, Export…, Delete…) for its own theme, with a right click,
+a long press, the Menu key or Shift+F10, so a theme can be removed without
+switching the app to it first. A ready-made card offers Duplicate and
+Export…; System, Light and Dark have no menu.
+
 While "System" is picked, a "Light theme" and a "Dark theme" row sit under
 it: the theme shown while the desktop asks for light, and for dark. Each
 lists the built-in, ready-made and user themes of its own base only.
@@ -25,6 +31,8 @@ from openemux.core import ready_themes, theme_archive, theme_images, wallpapers
 from openemux.core.custom_themes import MAX_NAME_LENGTH, Theme
 from openemux.core.theme import READY_MADE, SLOTS, THEME_DARK, THEME_LIGHT, THEME_SYSTEM, THEMES
 from openemux.ui import theming
+from openemux.ui.captures import attach_menu
+from openemux.ui.context_menu import SEPARATOR
 from openemux.ui.theme_editor import open_theme_editor
 from openemux.ui.theme_preview import ThemeCard
 
@@ -260,8 +268,34 @@ class ThemePicker:
         button.set_tooltip_text(label)
         button.update_property([Gtk.AccessibleProperty.LABEL], [label])
         button.connect("clicked", lambda _b, theme_id=theme_id: self._select_and_apply(theme_id))
+        if theme_id not in THEMES:
+            attach_menu(button, lambda theme_id=theme_id: self._card_entries(theme_id))
         self.card_buttons[theme_id] = button
         return button
+
+    def _card_entries(self, theme_id):
+        """A card's menu: what the Theme row's menu offers, for this card's theme.
+
+        Built when the menu opens. A ready-made theme is read-only, so it
+        is only duplicated or exported (issue 1300).
+        """
+        t = self.t
+        entries = [
+            (t("theme.custom.duplicate"), lambda: self.duplicate(theme_id), "edit-copy-symbolic"),
+        ]
+        if theme_id not in READY_MADE:
+            entries.append(
+                (t("theme.custom.rename"), lambda: self.ask_rename(theme_id), "document-edit-symbolic")
+            )
+        entries.append(
+            (t("theme.custom.export"), lambda: self.ask_export(theme_id), "document-save-as-symbolic")
+        )
+        if theme_id not in READY_MADE:
+            entries.append(SEPARATOR)
+            entries.append(
+                (t("theme.custom.delete"), lambda: self.ask_delete(theme_id), "user-trash-symbolic")
+            )
+        return entries
 
     def sync_cards(self):
         current = self.selected_id()
@@ -446,8 +480,8 @@ class ThemePicker:
         root = self.prefs.get_root()
         return root if isinstance(root, Gtk.Window) else None
 
-    def ask_export(self):
-        theme = self.store.get(self.selected_id())
+    def ask_export(self, theme_id=None):
+        theme = self.store.get(theme_id or self.selected_id())
         if theme is None:
             self.reload()
             return None
@@ -521,8 +555,8 @@ class ThemePicker:
 
     # -- Duplicate / Rename / Delete -------------------------------------
 
-    def duplicate(self):
-        source = self.store.get(self.selected_id())
+    def duplicate(self, theme_id=None):
+        source = self.store.get(theme_id or self.selected_id())
         if source is None:
             self.reload()
             return None
@@ -549,8 +583,8 @@ class ThemePicker:
         self._select_and_apply(copy.id)
         return copy
 
-    def ask_rename(self):
-        theme = self.store.get(self.selected_id())
+    def ask_rename(self, theme_id=None):
+        theme = self.store.get(theme_id or self.selected_id())
         if theme is None:
             self.reload()
             return None
@@ -584,8 +618,9 @@ class ThemePicker:
             self._failed(exc)
         self.reload()
 
-    def ask_delete(self):
-        theme = self.store.get(self.selected_id())
+    def ask_delete(self, theme_id=None):
+        """Ask before deleting ``theme_id`` (the selected theme by default)."""
+        theme = self.store.get(theme_id or self.selected_id())
         if theme is None:
             self.reload()
             return None
