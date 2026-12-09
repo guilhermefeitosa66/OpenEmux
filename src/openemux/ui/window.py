@@ -3218,6 +3218,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _on_console_selected(self, _listbox, row):
         if not row:
             return
+        started = time.perf_counter()
         # A selection belongs to the page it was made on, so leaving drops it.
         self._clear_selection()
         self.current_console = row.id
@@ -3254,6 +3255,41 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.split_view.set_show_content(True)
         if self._big_picture:
             self.big_picture_shell.on_scope_changed(self.current_console)
+        self._log_switch_time(self.current_console, started)
+
+    def _log_switch_time(self, console, started):
+        """One log line per console switch (issue 1282): how long the handler
+        took, and how long until the frame showing the page was painted.
+
+        What tells a slow switch apart from a slow frame, or from something
+        else keeping the main loop busy, on a machine nobody can profile.
+        """
+        handler_ms = (time.perf_counter() - started) * 1000
+        clock = self.get_frame_clock()
+        if clock is None:
+            # Not on screen yet: there is no frame to wait for.
+            logger.info("ui console switch: console=%s handler_ms=%.1f", console, handler_ms)
+            return
+        # One pending measurement at a time: switches made while nothing is
+        # painted (a minimised window, a sweep through the sidebar) would
+        # otherwise all log on the next frame, the hidden time included.
+        self._drop_switch_paint_handler()
+
+        def painted(_clock):
+            self._drop_switch_paint_handler()
+            logger.info(
+                "ui console switch: console=%s handler_ms=%.1f painted_ms=%.1f",
+                console, handler_ms, (time.perf_counter() - started) * 1000,
+            )
+
+        self._switch_paint_handler = (clock, clock.connect("after-paint", painted))
+
+    def _drop_switch_paint_handler(self):
+        pending = getattr(self, "_switch_paint_handler", None)
+        self._switch_paint_handler = None
+        if pending is not None:
+            clock, handler = pending
+            clock.disconnect(handler)
 
     def _sync_favorites_row_idle(self):
         self.sidebar.sync_favorites_row()

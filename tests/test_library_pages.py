@@ -559,6 +559,101 @@ class LoadingAPageTests(WindowCase):
 
 
 @needs_display
+class ARevisitTests(WindowCase):
+    """Going back to a console already visited (issue 1282): the same page,
+    no card built again and the playlist not read from disk again."""
+
+    def setUp(self):
+        super().setUp()
+        self.pages = self.win.pages
+        import os
+        import time
+
+        old = time.time() - 60
+        manager = self.win.playlist_manager
+        for console in ("SFC", "FC"):
+            for path in (manager.get_playlist_path(console), manager.get_meta_path(console)):
+                os.utime(path, (old, old))
+
+    def _revisit_keeps_the_page(self, mode):
+        from openemux.core import playlist_manager as module
+
+        self.win._apply_view_mode(mode)
+        # Twice round: the first visit is built from the start-up scan, the
+        # second reads the playlist once; from then on nothing is read.
+        for console in ("SFC", "FC", "SFC", "FC"):
+            self.win.sidebar.select(console)
+            self.pump()
+        grid = self.pages.grid_for("SFC")
+        built = grid_module.cards_built()
+        with mock.patch.object(
+            module, "read_path_lines", wraps=module.read_path_lines
+        ) as reads, mock.patch.object(self.pages, "_build_grid") as build:
+            self.win.sidebar.select("SFC")
+            self.pump()
+        self.assertIs(self.pages.grid_for("SFC"), grid)
+        self.assertFalse(grid.is_dormant())
+        build.assert_not_called()
+        reads.assert_not_called()
+        self.assertEqual(grid_module.cards_built(), built)
+
+    def test_in_the_cartridge_view(self):
+        self._revisit_keeps_the_page(VIEW_MODE_CARTRIDGE)
+
+    def test_in_the_cover_view(self):
+        self._revisit_keeps_the_page(VIEW_MODE_COVER)
+
+    def test_in_the_table_view(self):
+        self._revisit_keeps_the_page(VIEW_MODE_LIST)
+
+    def test_each_switch_logs_its_time_once_the_page_is_painted(self):
+        # What the maintainer's log tells about a slow switch on a machine
+        # nobody can profile: the handler, and the frame that shows the page.
+        class Clock:
+            def __init__(self):
+                self.handlers = {}
+
+            def connect(self, signal, callback):
+                self.handlers[len(self.handlers) + 1] = (signal, callback)
+                return len(self.handlers)
+
+            def disconnect(self, handler):
+                del self.handlers[handler]
+
+            def paint(self):
+                for signal, callback in list(self.handlers.values()):
+                    callback(self)
+
+        clock = Clock()
+        with mock.patch.object(self.win, "get_frame_clock", return_value=clock), self.assertLogs(
+            "openemux.ui.window", level="INFO"
+        ) as logs:
+            # Two switches before any frame: only the last one is measured,
+            # or both would log the time nothing was painted.
+            self.win.sidebar.select("SFC")
+            self.win.sidebar.select("FC")
+            self.assertEqual([signal for signal, _ in clock.handlers.values()], ["after-paint"])
+            self.assertFalse(any("ui console switch:" in line for line in logs.output))
+            clock.paint()
+            clock.paint()
+        self.assertEqual(clock.handlers, {})
+        self.assertIsNone(self.win._switch_paint_handler)
+        lines = [line for line in logs.output if "ui console switch:" in line]
+        self.assertEqual(len(lines), 1)
+        self.assertIn("console=FC handler_ms=", lines[0])
+        self.assertIn("painted_ms=", lines[0])
+
+    def test_a_switch_before_any_frame_logs_the_handler_alone(self):
+        with mock.patch.object(self.win, "get_frame_clock", return_value=None), self.assertLogs(
+            "openemux.ui.window", level="INFO"
+        ) as logs:
+            self.win.sidebar.select("FC")
+        lines = [line for line in logs.output if "ui console switch:" in line]
+        self.assertEqual(len(lines), 1)
+        self.assertNotIn("painted_ms", lines[0])
+
+
+@needs_display
 class TheRecentPageTests(WindowCase):
     """Issue 942: the 12 latest games, in the library's own view mode."""
 

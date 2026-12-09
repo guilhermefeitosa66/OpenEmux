@@ -7,7 +7,9 @@ after it (issue 1050):
 
 * ``sync_ms``  -- the selection handler itself (what blocks the click);
 * ``paint_ms`` -- until the frame that shows the new page has been painted,
-  card binding and layout included.
+  card binding and layout included;
+* ``settle_ms`` -- until the main loop is idle again (a low-priority idle
+  runs): what the switch queued for later included.
 
 Every console is visited once (first visits), then once more (return visits),
 then the first console's metadata revision is bumped and it is visited again.
@@ -22,6 +24,8 @@ Environment:
 ``PROBE_PROFILE``   a path: cProfile of the switches, dumped there
 ``PROBE_PROFILE_KIND`` which switches it profiles: a prefix of their kind
                     (first, return, after-metadata; default: every one)
+``PROBE_CONSOLES``  visit only the first N consoles (default: every one);
+                    a few, to switch between pages kept within the card budget
 ``PROBE_RA``        1: simulate a RetroAchievements library (signed in, a fake
                     web API that answers slowly) and switch with a refresh in flight
 
@@ -52,6 +56,7 @@ ROUNDS = int(os.environ.get("PROBE_ROUNDS", "2"))
 PROFILE = os.environ.get("PROBE_PROFILE")
 PROFILE_KIND = os.environ.get("PROBE_PROFILE_KIND", "")
 RA = os.environ.get("PROBE_RA") == "1"
+CONSOLES = int(os.environ.get("PROBE_CONSOLES", "0"))
 
 
 def emit(**fields):
@@ -138,6 +143,8 @@ class Probe:
         if RA:
             simulate_achievements(win)
         consoles = [c for c in win.visible_consoles if win.pages.has(c)]
+        if CONSOLES:
+            consoles = consoles[:CONSOLES]
         emit(at="start", consoles=len(consoles), view=VIEW, rss_kb=rss_kb(), ra=RA)
         first = [("first", c) for c in consoles]
         rounds = [(f"return{r}", c) for r in range(1, ROUNDS + 1) for c in consoles]
@@ -167,10 +174,19 @@ class Probe:
             self.profiler.enable()
         self.win.sidebar.select(console)
         t_sync = time.perf_counter()
-        state = {"handler": None}
+        state = {"handler": None, "settled": None}
+
+        def settled():
+            # The main loop has nothing left to do at a higher priority: the
+            # idles the switch queued, the layout, the binding and the frame.
+            state["settled"] = time.perf_counter()
+            return GLib.SOURCE_REMOVE
 
         def painted(_clock):
             clock.disconnect(state["handler"])
+            # Queued after the frame: before it, the clock waiting for its
+            # tick leaves the loop idle and the switch would look settled.
+            GLib.idle_add(settled, priority=GLib.PRIORITY_LOW)
             t_paint = time.perf_counter()
             if profiling:
                 self.profiler.disable()
@@ -187,18 +203,29 @@ class Probe:
             }
             self.results.append(record)
             emit(**record)
-            GLib.timeout_add(500, self.next)
+            GLib.timeout_add(500, lambda: self.record_settle(record, t0, state))
 
         state["handler"] = clock.connect("after-paint", painted)
         self.win.queue_draw()
+        return GLib.SOURCE_REMOVE
+
+    def record_settle(self, record, t0, state):
+        """``settle_ms``: until the main loop was idle after the switch."""
+        if state["settled"] is None:
+            return GLib.SOURCE_CONTINUE
+        record["settle_ms"] = round((state["settled"] - t0) * 1000, 1)
+        emit(kind=record["kind"], console=record["console"], settle_ms=record["settle_ms"])
+        GLib.timeout_add(300, self.next)
         return GLib.SOURCE_REMOVE
 
     def finish(self):
         summary = {"at": "summary", "view": VIEW, "ra": RA, "rss_kb": rss_kb()}
         for kind in sorted({r["kind"] for r in self.results}):
             rows = [r for r in self.results if r["kind"] == kind]
-            for key in ("sync_ms", "paint_ms"):
-                values = [r[key] for r in rows]
+            for key in ("sync_ms", "paint_ms", "settle_ms"):
+                values = [r[key] for r in rows if key in r]
+                if not values:
+                    continue
                 summary[f"{kind}_{key}_median"] = round(statistics.median(values), 1)
                 summary[f"{kind}_{key}_max"] = max(values)
         emit(**summary)
