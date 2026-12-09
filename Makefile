@@ -284,7 +284,7 @@ game-facts:
 #   make identity-db DATS=/path/to/dats
 identity-db:
 	$(if $(DATS),,$(error DATS=<folder of DAT files> is required))
-	$(PYTHON) tools/generate_identity_db.py --dats $(DATS) --output src/openemux/data/identity.db.zip
+	$(PYTHON) tools/generate_identity_db.py --dats $(DATS) --every-console --output src/openemux/data/identity.db.zip
 
 # Browse the symbolic icons the UI may use (Adwaita only -- see the tool's
 # docstring for why the desktop's other themes are excluded).

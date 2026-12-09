@@ -152,6 +152,74 @@ class GenerateTests(unittest.TestCase):
         )
         self.assertIsNone(generate_identity_db.system_for("", known))
 
+    def test_the_variant_hasher_matches(self):
+        """Each console's DAT variant is the one whose checksums the app computes."""
+        known = generate_identity_db.system_ids()
+        system_for = generate_identity_db.system_for
+        expected = {
+            "Atari - Atari 2600": "A2600",
+            "Atari - Atari 5200": "A5200",
+            "Atari - Atari 7800 (BIN)": "A7800",
+            "Atari - Atari Lynx (LYX)": "LYNX",
+            "Nintendo - Family Computer Disk System (FDS)": "FDS",
+            "Nintendo - Nintendo Entertainment System (Headerless)": "FC",
+            "SNK - NeoGeo Pocket": "NGP",
+            "SNK - NeoGeo Pocket Color": "NGP",
+            "Nintendo - Nintendo 64 (BigEndian)": "N64",
+            "Nintendo - Nintendo DS (Decrypted)": "NDS",
+            "Magnavox - Odyssey 2": "O2",
+            "Sega - SG-1000 - SC-3000": "SG1000",
+            "NEC - PC Engine - TurboGrafx-16": "PCE",
+            "Sega - Mega CD & Sega CD": "MCD",
+            "NEC - PC Engine CD & TurboGrafx CD": "PCECD",
+            "Bandai - WonderSwan Color": "WS",
+        }
+        for name, system in expected.items():
+            with self.subTest(name=name):
+                self.assertEqual(system_for(name, known), system)
+        # The other variants would list every game twice, or not match at all.
+        for name in (
+            "Atari - Atari 7800 (A78)",
+            "Atari - Atari Lynx (LNX)",
+            "Atari - Atari Lynx (BLL)",
+            "Nintendo - Family Computer Disk System (QD)",
+            "Nintendo - Nintendo Entertainment System (Headered)",
+            "Nintendo - Nintendo 64 (ByteSwapped)",
+            "Nintendo - Nintendo DS (Encrypted)",
+            "Nintendo - Game Boy Advance (Video)",
+            "Non-Redump - Sony - PlayStation",
+        ):
+            with self.subTest(name=name):
+                self.assertIsNone(system_for(name, known))
+
+    def test_neutral_notes_are_dropped(self):
+        known = generate_identity_db.system_ids()
+        system_for = generate_identity_db.system_for
+        self.assertEqual(system_for("Nintendo - Game Boy (Parent-Clone)", known), "GB")
+        self.assertEqual(system_for("Nintendo - Game Boy (20261207-131801)", known), "GB")
+        self.assertEqual(system_for("Nintendo - Game Boy (Parent-Clone) (20261207)", known), "GB")
+        self.assertIsNone(system_for("Nintendo - Game Boy (Parent-Clone) (Video)", known))
+
+    def test_counts_every_console(self):
+        counts = generate_identity_db.per_system([("GB", "A", "No-Intro", [])] * 2)
+        self.assertEqual(counts["GB"], 2)
+        self.assertEqual(counts["N64"], 0)
+        self.assertNotIn("ARCADE", counts)
+
+    def test_every_console_refuses_a_gap(self):
+        out = self.tmp / "gap.zip"
+        with self.assertRaises(SystemExit) as caught:
+            generate_identity_db.build(self.dats, out, every_console=True)
+        self.assertIn("no dumps for", str(caught.exception))
+        self.assertFalse(out.exists())
+
+    def test_every_console_builds_when_all_have_dumps(self):
+        out = self.tmp / "full.zip"
+        full = {system: 1 for system in generate_identity_db.per_system([])}
+        with patch.object(generate_identity_db, "per_system", return_value=full):
+            self.assertGreater(generate_identity_db.build(self.dats, out, every_console=True), 0)
+        self.assertTrue(out.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

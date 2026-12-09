@@ -126,7 +126,9 @@ by `tools/generate_identity_db.py` from the DAT files of
 [No-Intro](https://datomatic.no-intro.org/) (cartridges) and
 [Redump](https://redump.info/) (discs). The list holds only names and
 checksums, never game data, and ships as `src/openemux/data/identity.db.zip`
-once it is built.
+in every package (built from the DATs of 2026-12-08: No-Intro's daily pack and
+Redump's datfiles for GameCube, Mega CD, Saturn, Dreamcast, PlayStation, PSP
+and PC Engine CD).
 
 - **No-Intro:** the data is published under Dat-o-Matic's
   [Data Usage License](https://datomatic.no-intro.org/terms.html) (2026-09-11),
