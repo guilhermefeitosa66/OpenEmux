@@ -512,6 +512,26 @@ def bp_chooser(ctx):
     shell._details.detail._open_core_chooser()
 
 
+@scene("big-picture/details-play-together", state="Play together focus", **BP, settle=1.0)
+def bp_details_play_together(ctx):
+    """A game that plays together: Play and Play together on one line (issue 1274)."""
+    shell = ctx.big_picture()
+    shell.open_details(ctx.game("SFC", 0))
+    ctx.pump(0.8)
+    detail = shell._details.detail
+    detail.play_together_button.grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/chooser-play-together", **BP, settle=0.5)
+def bp_chooser_play_together(ctx):
+    """Play together's Host / Join chooser, with its back link (issue 1274)."""
+    shell = ctx.big_picture()
+    shell.open_details(ctx.game("SFC", 0))
+    ctx.pump(0.5)
+    shell._details.detail._open_play_together()
+
+
 @scene("big-picture/netplay-host", **BP, settle=0.5)
 def bp_netplay_host(ctx):
     shell = ctx.big_picture()

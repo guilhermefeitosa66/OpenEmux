@@ -21,13 +21,14 @@ from openemux.ui.bigpicture import theme
 #: issues 1141 and 1142 added (the Dreamcast's and the Arcade's shelf card
 #: colours) and for the icon sizes of issue 1259 (one block of rules added,
 #: and the pause tiles sharing one icon size) and for the two netplay page
-#: rules of issue 1258 (``.bp-netplay-field``, ``.bp-netplay-notice``), and
-#: nothing else.
+#: rules of issue 1258 (``.bp-netplay-field``, ``.bp-netplay-notice``) and
+#: the Play pair's radius of issue 1274 (``.bp-play-line .bp-plain-button``),
+#: and nothing else.
 FROZEN = {
-    0.6: "2f5ba6bdec5ed6a4fc5938ec27d732851e33bc59444b73ac2b1f517cd664eb74",
-    1.0: "e30d85a7d251c307391f4edcc5e60ee3f9be4f5852b9172355fb0abda2b5bc2a",
-    1.333: "9701eb8d2fe1179810dde2a695a88345da2863f8f6957e8fa0ff54fc0345c59b",
-    2.2: "bb0f8665bb51ded6c5f8c794e2938460a37451f5492832f43b7172e5864e9d84",
+    0.6: "9a6940c056f821f76f7a906e77325ad3c41710a2fb8e8bebfcbc1c5dc714f1fd",
+    1.0: "873380c452b58794c9ad07b4befee34099910dcf2fc8f92a5c8860755a66dd36",
+    1.333: "57bcd6755bd91c098f98ebb0af7c47263a9ee5d883b24ac845f9fbdc8043107f",
+    2.2: "be006f4c2954e5ee575148236f6cdf264132681c4dbeacf22829051273bf27f8",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST
@@ -99,6 +100,15 @@ class UnchangedTest(unittest.TestCase):
         css = theme.stylesheet(1.0, palette={"bg": "#010203"})
         self.assertIn("background-color: #010203;", css)
         self.assertIn(theme.FOCUS_FILL, css)
+
+    def test_the_play_pair_shares_plays_corners(self):
+        """Issue 1274: the secondary beside Play has Play's radius."""
+        css = theme.stylesheet(1.0)
+        radius = f"border-radius: {theme.px('radius', 1.0) + 6}px;"
+        play = css[css.index(".big-picture .bp-play {"):]
+        self.assertIn(radius, play[:play.index("}")])
+        pair = css[css.index(".big-picture .bp-play-line .bp-plain-button {"):]
+        self.assertIn(radius, pair[:pair.index("}")])
 
     def test_the_shelf_colors_stay(self):
         palette = theme.palette_for(defaults("light"), "light")

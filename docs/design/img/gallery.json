@@ -1318,6 +1318,13 @@
    "surface": "android",
    "theme": "dark"
   },
+  "big-picture/chooser-play-together.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/chooser-play-together",
+   "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/chooser.webp": {
    "generator": "gallery",
    "scene": "big-picture/chooser",
@@ -1329,6 +1336,13 @@
    "generator": "gallery",
    "scene": "big-picture/confirm-dialog",
    "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/details-play-together.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/details-play-together",
+   "state": "Play together focus",
    "surface": "big-picture",
    "theme": "dark"
   },

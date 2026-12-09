@@ -1042,6 +1042,10 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     border: none;
     box-shadow: none;
 }}
+/* Play's secondary beside it (issue 1274): Play's corners, as it has Play's height. */
+.big-picture .bp-play-line .bp-plain-button {{
+    border-radius: {s('radius') + 6}px;
+}}
 .big-picture .bp-pill-button {{
     min-height: {s('chip_h')}px;
     border-radius: 999px;

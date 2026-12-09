@@ -400,6 +400,21 @@ def icon_button(icon_name, tooltip=None, on_click=None):
     return widget
 
 
+def back_link(label, on_click):
+    """"‹ Back to the game": the top-left link a page goes back with (issue 1274).
+
+    Clicked only: the pad has B for it, and a focusable link turns A into
+    "back" against the hint bar (the lookbook's Gap BP-07), so it stays out
+    of the focus chain, as Android's on-screen back arrows do.
+    """
+    widget = Gtk.Button(label=label)
+    widget.add_css_class("bp-back-link")
+    widget.set_focusable(False)
+    widget.set_halign(Gtk.Align.START)
+    widget.connect("clicked", lambda _b: on_click())
+    return widget
+
+
 class PixelIcon(ConsolePixelArt):
     """A console chip's icon (issue 962): the shared pixel-art renderer.
 
@@ -760,6 +775,12 @@ class BigPage(Adw.NavigationPage):
         self.body.set_vexpand(True)
         self.frame.append(self.body)
         self.set_child(self.frame)
+
+    def add_back_link(self, label, on_click):
+        """A back link at the top-left of the body (``back_link``); returns it."""
+        link = back_link(label, on_click)
+        self.body.prepend(link)
+        return link
 
     def set_crumbs(self, parts):
         child = self.crumb_host.get_first_child()
