@@ -29,6 +29,13 @@ META_VERSION = 2
 #: else, so a page of cards binds without one syscall per star (issue 907).
 FAVORITES_STAMP_TTL_S = 0.5
 
+#: A console's games are kept parsed while its ``.list`` and its index keep
+#: their stamps, so going back to a console reads nothing (issue 1282). A
+#: file written this recently is read again all the same: the file system's
+#: clock is coarse, and a second write within the same tick, same size and a
+#: recycled inode would keep the stamp (git's "racily clean" case).
+PLAYLIST_SETTLE_NS = 2_000_000_000
+
 
 class PlaylistManager:
     def __init__(self, config_manager, scanner):
@@ -44,6 +51,8 @@ class PlaylistManager:
         # toggle_favorite is a read-modify-write of one file; two of them at
         # once (a click while a rescan repaths) would lose one edit (#208).
         self._write_lock = threading.RLock()
+        #: ``{console: (stamps, entries)}``; see :data:`PLAYLIST_SETTLE_NS`.
+        self._loaded = {}
 
     def get_playlist_path(self, console):
         system_id = resolve_system_id(console)
@@ -79,6 +88,11 @@ class PlaylistManager:
         """
         system_id = resolve_system_id(console)
         playlist_path = self.get_playlist_path(console)
+        stamps = self._playlist_stamps(system_id)
+        cached = self._loaded.get(system_id)
+        if stamps is not None and cached is not None and cached[0] == stamps:
+            logger.debug("playlist load cached: console=%s total=%d", system_id, len(cached[1]))
+            return _copies(cached[1])
         try:
             lines = read_path_lines(playlist_path)
         except OSError:
@@ -102,7 +116,23 @@ class PlaylistManager:
 
         sorted_entries = sorted(entries, key=lambda x: x["name"])
         logger.info("playlist load finished: console=%s total=%d", system_id, len(sorted_entries))
+        if _settled(stamps):
+            self._loaded[system_id] = (stamps, _copies(sorted_entries))
+        else:
+            self._loaded.pop(system_id, None)
         return sorted_entries
+
+    def _playlist_stamps(self, console):
+        """``(mtime_ns, size, inode)`` of the console's list and index, or
+        None when either cannot be stat-ed (missing, unreadable)."""
+        stamps = []
+        for path in (self.get_playlist_path(console), self.get_meta_path(console)):
+            try:
+                stat = path.stat()
+            except OSError:
+                return None
+            stamps.append((stat.st_mtime_ns, stat.st_size, stat.st_ino))
+        return tuple(stamps)
 
     @staticmethod
     def _entry_from_meta(path_str, console, meta):
@@ -617,3 +647,23 @@ class PlaylistManager:
         folder = relative.parts[0]
         console = library_layout.layout_for(roms_base).console_of_name(folder)
         return console or library_layout.console_for_folder_name(folder)
+
+
+def _settled(stamps):
+    """Whether every file behind ``stamps`` was last written long enough ago
+    for its stamp to be trusted (:data:`PLAYLIST_SETTLE_NS`)."""
+    if stamps is None:
+        return False
+    newest = max(mtime for mtime, _size, _inode in stamps)
+    return newest < time.time_ns() - PLAYLIST_SETTLE_NS
+
+
+def _copies(entries):
+    """Entries a caller may edit without reaching the cached ones."""
+    copies = []
+    for entry in entries:
+        copy = dict(entry)
+        if isinstance(copy.get("patch"), dict):
+            copy["patch"] = dict(copy["patch"])
+        copies.append(copy)
+    return copies

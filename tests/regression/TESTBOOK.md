@@ -28751,3 +28751,26 @@ committed.
   prints "24 Clear shells are see-through, their labels solid" (exit 0). The look is human only, and
   `img/android/cartridge.*.webp` in the lookbook.
 - **Restore:** "Use default" on each game; the theme back to what it was.
+
+## Console switch speed (issue 1282)
+
+### RT-2460 — Going back to a console is immediate: same page, no card rebuilt, no playlist read
+- **Area:** Desktop — Library performance
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a library with at least two consoles, each opened once more than two seconds
+  after its last scan (a playlist written in the last two seconds is always read again).
+- **Steps:**
+  1. In the cartridge view, click a console in the sidebar, then another, then the first one
+     again, twice round.
+  2. The same in the cover view and in the Table view.
+  3. Add a game to the first console (drop it on its row), switch away and back.
+  4. Open the log panel after a few switches.
+- **Expected:** 1 and 2: the page that comes back is the one left, at the same scroll position;
+  no card is built again and the console's playlist is not read from the disk. 3: the new game is
+  listed (a written playlist is read again). 4: one line per switch,
+  `ui console switch: console=<ID> handler_ms=<n> painted_ms=<n>`: how long the click took and
+  how long until the page was painted.
+- **Check:** `tests/test_library_pages.py` (`ARevisitTests`), `tests/test_playlist_manager.py`
+  (`ACachedPlaylistTests`). Timing on a synthetic library: `PROBE_CONSOLES=4`
+  `tools/perf/console_switch_probe.sh` (see `tools/perf/README.md`): `return*_settle_ms` medians
+  no higher than on the previous release.
