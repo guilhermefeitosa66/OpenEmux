@@ -2162,6 +2162,7 @@ TRANSLATIONS = {
     "smart.field.has_achievements": "சாதனைகள் உள்ளன",
     "smart.field.achievement_progress": "சாதனைகள் (%)",
     "smart.field.core": "கோர்",
+    "smart.field.dump": "டம்ப்",
     "smart.op.contains": "கொண்டுள்ளது",
     "smart.op.not_contains": "கொண்டிருக்கவில்லை",
     "smart.op.is": "சமம்",

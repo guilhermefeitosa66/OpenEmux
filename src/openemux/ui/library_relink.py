@@ -11,6 +11,7 @@ the library is drawn again.
 import logging
 from pathlib import Path
 
+from openemux.core import rom_files
 from openemux.core.game_relink import FingerprintStore, plan_relink
 from openemux.core.rom_actions import follow_moved_rom
 
@@ -20,7 +21,7 @@ logger = logging.getLogger(__name__)
 class LibraryRelink:
     def __init__(self, win):
         self.win = win
-        self.store = FingerprintStore(win.config_manager.store_path("rom_fingerprints"))
+        self.store = FingerprintStore(rom_files.store_for(win.config_manager.store_path("rom_files")))
 
     def known_paths(self):
         """Main thread, before the scan: the games holding the user's data.

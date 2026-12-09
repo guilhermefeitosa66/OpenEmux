@@ -166,9 +166,10 @@ SMART_RULES = {
                     "Text for text fields; a number for numbers (play_time in minutes, "
                     "achievement_progress in percent); [low, high] for between; a "
                     "count for in_last/not_in_last (with unit); YYYY-MM-DD for "
-                    "before/after; a list of console ids, collection ids or core "
-                    "file names for any_of/none_of. Left out for empty, not_empty, "
-                    "never, yes and no."
+                    "before/after; a list of console ids, collection ids, core "
+                    "file names or dump answers (verified, unknown, not_checked) "
+                    "for any_of/none_of. Left out for empty, not_empty, never, "
+                    "yes and no."
                 ),
             },
             "unit": {"type": "string", "enum": list(UNITS)},

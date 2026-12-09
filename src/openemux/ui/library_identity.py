@@ -5,17 +5,19 @@ background pass after a scan that reads new and changed files and fills the
 empty Release fields of the verified ones, the Table's "Dump" cell, one
 game's answer for Game details, and following renames and deletions.
 
-Without a dump list (none ships yet) every answer is "Not checked", the pass
-reads nothing and the Dump column is not offered.
+Nothing here touches the list on the main thread (issue 1272): the pass
+extracts and opens it on a worker and matches every game there, and the
+main thread only reads the answers it left (``Identifier.known_answer``).
+Without a dump list every answer is "Not checked", the pass reads nothing and
+the Dump column is not offered.
 """
 
 import logging
 import threading
-import weakref
 
 from gi.repository import GLib
 
-from openemux.core import identity
+from openemux.core import identity, rom_files, smart_collections
 from openemux.core.game_metadata import is_rom_hack
 from openemux.core.library_view import DUMP_COLUMN, parse_metadata_sort
 from openemux.core.systems import get_supported_extensions
@@ -44,7 +46,7 @@ class LibraryIdentity:
             config = win.config_manager
             identifier = identity.Identifier(
                 identity.IdentityIndex(config.store_path("identity_index") / identity.DB_FILENAME),
-                identity.IdentityCache(config.store_path("rom_identity")),
+                identity.IdentityCache(rom_files.store_for(config.store_path("rom_files"))),
             )
             identity.reset_shared_identifier(identifier)
         self.identifier = identifier
@@ -54,8 +56,6 @@ class LibraryIdentity:
         )
         self._cancel = None
         self._again = False
-        #: Told when a pass ends: Game details waiting on "Checking..." redraws.
-        self._listeners = []
 
     @property
     def t(self):
@@ -67,15 +67,29 @@ class LibraryIdentity:
 
     # ----- what the library reads -----------------------------------------
     def available(self):
-        """Whether there is a dump list to compare with."""
-        return self.identifier.available()
+        """Whether a dump list was loaded. False until the first pass loaded
+        it, so asking never opens the list on the main thread."""
+        return bool(self.identifier.index.loaded_version())
 
     def status(self, rom):
-        """A game's :data:`identity.Identification` from what was read, or
-        None for a game not identified here (arcade). Reads nothing."""
-        return self.identifier.identify(
-            rom["path"], rom.get("console"), get_supported_extensions(rom.get("console")), read=False
-        )
+        """A game's :data:`identity.Identification` from what a pass
+        matched, :data:`identity.PENDING` when nothing was yet, or None for a
+        game not identified here (arcade). Reads nothing."""
+        console = rom.get("console")
+        if not self.identifier.applies_to(console):
+            return None
+        answer = self.identifier.known_answer(rom["path"], console)
+        if answer is None:
+            return identity.Identification(identity.PENDING, "", "", "", "", "", "")
+        return answer
+
+    def dump_status(self, path):
+        """The smart playlists' Dump value (issue 1272): ``verified``,
+        ``unknown`` or ``not_checked`` (a game not matched yet included)."""
+        answer = self.identifier.known_answer(path)
+        if answer is not None and answer.status in (identity.VERIFIED, identity.UNKNOWN):
+            return answer.status
+        return smart_collections.DUMP_NOT_CHECKED
 
     def check(self, rom, on_done):
         """Read one game now, on a worker; ``on_done(answer)`` on the main
@@ -104,7 +118,7 @@ class LibraryIdentity:
     def cell_text(self, path):
         """The Table's Dump cell: "Verified", "Not recognized" (or "ROM hack"
         for a game marked as one), "Not checked"; empty while unread."""
-        answer = self.identifier.cached_answer(path)
+        answer = self.identifier.known_answer(path)
         if answer is None:
             return ""
         if answer.status == identity.UNKNOWN and self.is_rom_hack(path):
@@ -112,34 +126,40 @@ class LibraryIdentity:
         key = CELL_KEYS.get(answer.status)
         return self.t(key) if key else ""
 
-    def add_listener(self, callback):
-        """``callback()`` after each pass, while its owner lives."""
-        self._listeners.append(weakref.WeakMethod(callback))
-
-    def _tell_listeners(self):
-        alive = []
-        for ref in self._listeners:
-            callback = ref()
-            if callback is not None:
-                alive.append(ref)
-                callback()
-        self._listeners = alive
-
     # ----- the pass -------------------------------------------------------
     def start_refresh(self):
         """Read the games no entry describes yet, in the background.
 
-        Asked again while one runs, it runs once more when that one ends.
-        Returns whether a pass started now.
+        A worker loads the list first (extracting it on the first start);
+        without one nothing else happens and no banner shows. Asked again
+        while one runs, it runs once more when that one ends. Returns whether
+        it started now.
         """
-        if not self.available():
-            return False
         if self.running:
             self._again = True
             return False
-        roms = [rom for rom in self.win._library_roms() if self.identifier.applies_to(rom.get("console"))]
         cancel = threading.Event()
         self._cancel = cancel
+
+        def load():
+            try:
+                loaded = bool(self.identifier.index.version())
+            except Exception:  # noqa: BLE001 - no list means "not checked"
+                logger.exception("identity list not loaded")
+                loaded = False
+            GLib.idle_add(self._on_loaded, cancel, loaded)
+
+        self._start_thread(load)
+        return True
+
+    def _on_loaded(self, cancel, loaded):
+        """The list is loaded, or there is none: the pass proper, or nothing."""
+        if not loaded:
+            if self._cancel is cancel:
+                self._cancel = None
+            self._again = False
+            return False
+        roms = [rom for rom in self.win._library_roms() if self.identifier.applies_to(rom.get("console"))]
         tasks = self.win.tasks
         label = self.t("identity.task.label")
         task_id = tasks.begin(TASK_KIND, label, len(roms), on_cancel=cancel.set)
@@ -158,7 +178,7 @@ class LibraryIdentity:
             GLib.idle_add(self._on_done, task_id, cancel, fills)
 
         self._start_thread(worker)
-        return True
+        return False
 
     def _run(self, roms, cancel, progress):
         """Read what needs reading; returns ``{path: fields}`` to fill."""
@@ -175,8 +195,11 @@ class LibraryIdentity:
                 if unsaved >= SAVE_EVERY:
                     identifier.cache.save()
                     unsaved = 0
+            # Matched here, on the worker, for every game: the main thread
+            # only reads these answers (issue 1272).
+            answer = identifier.cached_answer(path)
             if not identifier.is_filled(path):
-                fields = identity.metadata_fields(identifier.cached_answer(path))
+                fields = identity.metadata_fields(answer)
                 if fields:
                     fills[path] = fields
             progress(done, len(roms))
@@ -191,7 +214,6 @@ class LibraryIdentity:
         filled = self.fill_metadata(fills)
         logger.info("identity pass end: filled=%d", len(filled))
         self._redraw(bool(filled))
-        self._tell_listeners()
         again, self._again = self._again, False
         if again and not cancel.is_set():
             self.start_refresh()
@@ -229,6 +251,8 @@ class LibraryIdentity:
         column = parse_metadata_sort(self.win._sort_order)
         if metadata_changed or DUMP_COLUMN in columns or (column and column[0] == DUMP_COLUMN):
             self.win._reload_current_page()
+        # A smart playlist on screen may have a Dump rule (issue 1272).
+        self.win.smart_playlists.refresh()
 
     # ----- following the files --------------------------------------------
     def repath(self, old_path, new_path):

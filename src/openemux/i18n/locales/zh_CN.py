@@ -2156,6 +2156,7 @@ TRANSLATIONS = {
     "smart.field.has_achievements": "有成就",
     "smart.field.achievement_progress": "成就（%）",
     "smart.field.core": "核心",
+    "smart.field.dump": "转储",
     "smart.op.contains": "包含",
     "smart.op.not_contains": "不包含",
     "smart.op.is": "是",

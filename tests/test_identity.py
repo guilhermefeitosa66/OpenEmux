@@ -15,7 +15,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from openemux.core import hasher, identity
+from openemux.core import hasher, identity, rom_files
 
 
 def crc(data):
@@ -67,7 +67,9 @@ class _Case(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.db = build_index(self.tmp / "index" / "identity.db", [SMB, DISC])
         self.index = identity.IdentityIndex(self.db, shipped_zip=self.tmp / "none.zip")
-        self.cache = identity.IdentityCache(self.tmp / "rom_identity.json")
+        # A store of its own, never the shared one of the default path.
+        self.cache = identity.IdentityCache(rom_files.RomFileStore(self.tmp / "rom_files.json"))
+        self.addCleanup(rom_files.forget_stores)
         self.identifier = identity.Identifier(self.index, self.cache)
 
     def file(self, name, data):
@@ -188,32 +190,27 @@ class IndexTests(_Case):
 class CacheTests(_Case):
     def test_round_trip(self):
         self.cache.put("/roms/a.gb", {"stamp": "1:2", "kind": "none"})
-        again = identity.IdentityCache(self.cache.store_file)
+        again = identity.IdentityCache(rom_files.RomFileStore(self.cache.store_file))
         self.assertEqual(again.get("/roms/a.gb"), {"stamp": "1:2", "kind": "none"})
 
     def test_bad_entries_are_dropped(self):
         self.cache.store_file.write_text(json.dumps({
-            "/a": {"stamp": "1", "kind": "file", "hashes": []},
-            "/b": {"stamp": "1", "kind": "what"},
-            "/c": {"kind": "none"},
-            "/d": "text",
+            "/a": {"identity": {"stamp": "1", "kind": "file", "hashes": []}},
+            "/b": {"identity": {"stamp": "1", "kind": "what"}},
+            "/c": {"identity": {"kind": "none"}},
+            "/d": {"identity": "text"},
         }))
-        self.assertEqual(list(identity.IdentityCache(self.cache.store_file)._entries), ["/a"])
+        again = identity.IdentityCache(rom_files.RomFileStore(self.cache.store_file))
+        self.assertEqual([path for path in ("/a", "/b", "/c", "/d") if again.get(path)], ["/a"])
 
-    def test_a_corrupt_file_is_set_aside(self):
-        for text in ("{not json", "[1, 2]"):
-            with self.subTest(text=text):
-                self.cache.store_file.write_text(text)
-                with patch.object(identity, "quarantine_state_file") as quarantine:
-                    self.assertIsNone(identity.IdentityCache(self.cache.store_file).get("/a"))
-                quarantine.assert_called_once()
-
-    def test_the_default_place(self):
-        with patch.object(identity, "store_path", return_value=self.tmp / "default.json"):
-            self.assertEqual(identity.IdentityCache().store_file, self.tmp / "default.json")
+    def test_the_store_is_shared_by_path(self):
+        with patch.object(rom_files, "store_path", return_value=self.tmp / "default.json"):
+            cache = identity.IdentityCache()
+            self.assertEqual(cache.store_file, self.tmp / "default.json")
+            self.assertIs(identity.IdentityCache(self.tmp / "default.json").files, cache.files)
 
     def test_a_failed_save_is_not_fatal(self):
-        with patch.object(identity, "atomic_write_text", side_effect=OSError("full")):
+        with patch.object(rom_files, "atomic_write_text", side_effect=OSError("full")):
             self.cache.put("/a", {"stamp": "1", "kind": "none"})
         self.assertEqual(self.cache.get("/a")["kind"], "none")
 
@@ -380,7 +377,7 @@ class WhatIsReadTests(_Case):
         self.assertTrue(self.identifier.needs_reading(rom, "FC"))
         self.identifier.identify(rom, "FC")
         self.assertFalse(self.identifier.needs_reading(rom, "FC"))
-        fresh = identity.Identifier(self.index, identity.IdentityCache(self.cache.store_file))
+        fresh = identity.Identifier(self.index, identity.IdentityCache(rom_files.RomFileStore(self.cache.store_file)))
         with patch.object(identity, "read_entry", side_effect=AssertionError("read")):
             self.assertEqual(fresh.identify(rom, "FC").status, identity.VERIFIED)
         rom.write_bytes(BODY + b"!")
@@ -472,13 +469,71 @@ class MetadataFieldsTests(unittest.TestCase):
         self.assertEqual(identity.metadata_fields(None), {})
 
 
+class KnownAnswerTests(_Case):
+    """What the main thread may ask: no list opened, no file read (issue 1272)."""
+
+    def test_the_version_is_known_only_once_loaded(self):
+        self.assertIsNone(self.index.loaded_version())
+        self.assertEqual(self.index.version(), "v1")
+        self.assertEqual(self.index.loaded_version(), "v1")
+        self.index.reload()
+        self.assertIsNone(self.index.loaded_version())
+
+    def test_nothing_before_the_list_is_loaded(self):
+        rom = self.file("smb.nes", BODY)
+        self.cache.put(rom, {"stamp": identity._stamp(rom), "kind": "none", "system": "FC"})
+        self.assertIsNone(self.identifier.known_answer(rom, "FC"))
+
+    def test_the_answer_a_match_left(self):
+        rom = self.file("smb.nes", BODY)
+        self.assertEqual(self.identifier.identify(rom, "FC").status, identity.VERIFIED)
+        with patch.object(self.index, "query", side_effect=AssertionError("queried")), \
+                patch.object(identity, "read_entry", side_effect=AssertionError("read")):
+            self.assertEqual(self.identifier.known_answer(rom).name, SMB[1])
+            self.assertEqual(self.identifier.known_answer(rom, "FC").status, identity.VERIFIED)
+
+    def test_read_but_not_matched_since(self):
+        rom = self.file("smb.nes", BODY)
+        self.identifier.entry(rom, "FC")
+        self.assertIsNone(self.identifier.known_answer(rom))
+        self.index.version()
+        self.assertIsNone(self.identifier.known_answer(rom))
+        self.assertIsNone(self.identifier.known_answer(self.tmp / "never.nes", "FC"))
+
+    def test_not_identified_here(self):
+        self.index.version()
+        self.assertIsNone(self.identifier.known_answer(self.tmp / "game.zip", "MAME"))
+        self.assertIsNone(self.identifier.known_answer(self.tmp / "unknown.bin"))
+
+    def test_not_checked_without_a_list_or_for_a_compressed_image(self):
+        self.index.version()
+        self.assertEqual(self.identifier.known_answer(self.tmp / "game.chd", "PS").status, identity.NOT_CHECKED)
+        bare = identity.Identifier(identity.IdentityIndex(self.tmp / "no.db", self.tmp / "none.zip"), self.cache)
+        bare.index.version()
+        self.assertEqual(bare.known_answer(self.tmp / "smb.nes", "FC").status, identity.NOT_CHECKED)
+
+    def test_a_rename_keeps_the_answer(self):
+        rom = self.file("smb.nes", BODY)
+        self.identifier.identify(rom, "FC")
+        moved = self.tmp / "moved.nes"
+        rom.rename(moved)
+        self.identifier.repath(rom, moved)
+        self.assertEqual(self.identifier.known_answer(moved).status, identity.VERIFIED)
+        self.assertIsNone(self.identifier.known_answer(rom))
+        self.identifier.repath(self.tmp / "never.nes", self.tmp / "still-never.nes")
+        self.assertIsNone(self.identifier.known_answer(self.tmp / "still-never.nes"))
+
+
 class SharedTests(unittest.TestCase):
     def tearDown(self):
         identity.reset_shared_identifier()
+        rom_files.forget_stores()
 
     def test_one_shared_identifier(self):
         identity.reset_shared_identifier()
-        with patch.object(identity, "store_path", side_effect=lambda name: Path("/nonexistent") / name):
+        nowhere = lambda name: Path("/nonexistent") / name  # noqa: E731
+        with patch.object(identity, "store_path", side_effect=nowhere), \
+                patch.object(rom_files, "store_path", side_effect=nowhere):
             first = identity.shared_identifier()
         self.assertIs(identity.shared_identifier(), first)
         mine = identity.Identifier(first.index, first.cache)

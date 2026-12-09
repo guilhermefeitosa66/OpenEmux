@@ -135,7 +135,15 @@ FIELDS = (
     Field("has_achievements", BOOL, False, ACHIEVEMENTS),
     Field("achievement_progress", NUMBER, True, ACHIEVEMENTS),
     Field("core", CHOICE, False, None),
+    Field("dump", CHOICE, False, None),
 )
+
+#: The values of the "dump" field (issue 1272): the dump check's answer. A
+#: game not read yet, or with no list to compare with, is ``not_checked``.
+DUMP_VERIFIED = "verified"
+DUMP_UNKNOWN = "unknown"
+DUMP_NOT_CHECKED = "not_checked"
+DUMP_VALUES = (DUMP_VERIFIED, DUMP_UNKNOWN, DUMP_NOT_CHECKED)
 
 FIELDS_BY_ID = {field.id: field for field in FIELDS}
 
@@ -215,7 +223,9 @@ class SmartFacts:
     ``awarded_hardcore``, or None; None for the whole source while the library
     does not show achievements. ``core_for(path)``: the game's own core, ""
     for the console's. ``collections``: ``{slug: paths}`` of the hand-made
-    playlists. ``now``: epoch seconds the date rules count back from.
+    playlists. ``dump_status(path)``: the dump check's answer, one of
+    :data:`DUMP_VALUES` (all ``not_checked`` without it). ``now``: epoch
+    seconds the date rules count back from.
     """
 
     def __init__(
@@ -228,6 +238,7 @@ class SmartFacts:
         achievement_progress=None,
         core_for=None,
         collections=None,
+        dump_status=None,
         now=None,
     ):
         self.chips = RomFacts(
@@ -241,6 +252,7 @@ class SmartFacts:
         self.metadata = metadata
         self.achievement_progress = achievement_progress
         self.core_for = core_for or (lambda _path: "")
+        self.dump_status = dump_status or (lambda _path: DUMP_NOT_CHECKED)
         self.collections = {
             str(slug): frozenset(str(path) for path in paths)
             for slug, paths in (collections or {}).items()
@@ -334,6 +346,7 @@ _READERS = {
     "has_achievements": lambda _rom, path, facts: facts.achievement_progress(path) is not None,
     "achievement_progress": _read_progress,
     "core": lambda _rom, path, facts: str(facts.core_for(path) or ""),
+    "dump": lambda _rom, path, facts: str(facts.dump_status(path) or DUMP_NOT_CHECKED),
 }
 
 
@@ -369,6 +382,8 @@ def _clean_value(field, op, value, unit=None):
         if field.id == "console":
             # ROMs carry canonical ids: "SNES" or "snes" is "SFC" (issue 1170).
             values = list(dict.fromkeys(resolve_system_id(part) for part in values))
+        elif field.id == "dump":
+            values = [part for part in values if part in DUMP_VALUES]
         return values or None
     return None  # pragma: no cover - every kind is handled above
 

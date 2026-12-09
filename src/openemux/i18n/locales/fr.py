@@ -2156,6 +2156,7 @@ TRANSLATIONS = {
     "smart.field.has_achievements": "A des succès",
     "smart.field.achievement_progress": "Succès (%)",
     "smart.field.core": "Cœur",
+    "smart.field.dump": "Dump",
     "smart.op.contains": "contient",
     "smart.op.not_contains": "ne contient pas",
     "smart.op.is": "est",

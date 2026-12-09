@@ -28,17 +28,12 @@ Widget-free, one test file.
 """
 
 import hashlib
-import json
 import logging
 import os
-import threading
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from openemux.core import disc_sheets
-from openemux.core.atomic_write import atomic_write_text
-from openemux.core.paths import from_stored_path, store_path, to_stored_path
-from openemux.core.state_recovery import quarantine_state_file
+from openemux.core import disc_sheets, rom_files
 
 logger = logging.getLogger(__name__)
 
@@ -240,62 +235,49 @@ def find_moves(gone, candidates, fingerprint_of=fingerprint):
     return plan
 
 
-class FingerprintStore:
-    """``rom_fingerprints.json``: the fingerprint of every game worth following.
+def _fingerprint_from(value):
+    """The :class:`Fingerprint` a stored section holds, or None."""
+    try:
+        return Fingerprint(
+            dev=int(value["dev"]),
+            ino=int(value["ino"]),
+            size=int(value["size"]),
+            quick=str(value["quick"]),
+            stamp=str(value["stamp"]),
+            console=str(value.get("console") or ""),
+            name=str(value.get("name") or ""),
+        )
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return None
 
-    ``{path: {dev, ino, size, quick, stamp, console, name}}``, paths in stored
-    form. Tolerant like the other small stores: a file that does not parse is
-    quarantined and the store starts empty, which only means the next scan
-    fingerprints again.
+
+class FingerprintStore:
+    """The fingerprint of every game worth following: the ``fingerprint``
+    section of ``rom_files.json`` (:mod:`openemux.core.rom_files`, issue 1272).
+
+    ``{dev, ino, size, quick, stamp, console, name}`` per path. A value that
+    does not read as a fingerprint is skipped, which only means the next scan
+    fingerprints that game again. ``files`` is the store, or its file's path.
     """
 
-    def __init__(self, store_file=None):
-        self.store_file = Path(store_file) if store_file else store_path("rom_fingerprints")
-        self._lock = threading.Lock()
-        self._entries = self._load()
+    def __init__(self, files=None):
+        self.files = files if isinstance(files, rom_files.RomFileStore) else rom_files.store_for(files)
 
-    def _load(self):
-        try:
-            data = json.loads(self.store_file.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                raise ValueError("not an object")
-        except FileNotFoundError:
-            return {}
-        except (OSError, ValueError) as exc:
-            quarantine_state_file(self.store_file, exc)
-            return {}
-        entries = {}
-        for key, value in data.items():
-            try:
-                entries[from_stored_path(str(key))] = Fingerprint(
-                    dev=int(value["dev"]),
-                    ino=int(value["ino"]),
-                    size=int(value["size"]),
-                    quick=str(value["quick"]),
-                    stamp=str(value["stamp"]),
-                    console=str(value.get("console") or ""),
-                    name=str(value.get("name") or ""),
-                )
-            except (KeyError, TypeError, ValueError):
-                continue
-        return entries
-
-    def _save(self):
-        payload = {to_stored_path(path): asdict(entry) for path, entry in self._entries.items()}
-        try:
-            atomic_write_text(
-                self.store_file, json.dumps(payload, indent=1, sort_keys=True), durable=False
-            )
-        except OSError as exc:
-            logger.info("relink fingerprints not saved: %s", exc)
+    @property
+    def store_file(self):
+        return self.files.store_file
 
     def get(self, path):
-        with self._lock:
-            return self._entries.get(str(path))
+        value = self.files.get(path, rom_files.FINGERPRINT)
+        return _fingerprint_from(value) if value is not None else None
 
     def snapshot(self):
-        with self._lock:
-            return dict(self._entries)
+        found = {}
+        for path, value in self.files.section(rom_files.FINGERPRINT).items():
+            entry = _fingerprint_from(value)
+            if entry is not None:
+                found[path] = entry
+        return found
 
     def refresh(self, known, index):
         """Fingerprint every known game that is on disk; forget the unknown ones.
@@ -305,8 +287,7 @@ class FingerprintStore:
         keeps the fingerprint it had: that is what finds it again. Returns how
         many files were read.
         """
-        with self._lock:
-            entries = dict(self._entries)
+        entries = self.snapshot()
         updated = {path: entry for path, entry in entries.items() if path in known}
         read = 0
         for path in known:
@@ -322,24 +303,21 @@ class FingerprintStore:
             if previous is None or current.stamp != previous.stamp:
                 read += 1
             updated[path] = current
-        with self._lock:
-            changed = updated != self._entries
-            self._entries = updated
-            if changed:
-                self._save()
+        self.files.replace_section(
+            rom_files.FINGERPRINT, {path: asdict(entry) for path, entry in updated.items()}
+        )
         return read
 
     def move(self, old_path, new_path, console="", name=""):
         """Carry a moved game's fingerprint to its new path."""
-        with self._lock:
-            entry = self._entries.pop(str(old_path), None)
-            if entry is None:
-                return
-            self._entries[str(new_path)] = Fingerprint(
-                entry.dev, entry.ino, entry.size, entry.quick, entry.stamp,
-                console or entry.console, name or entry.name,
-            )
-            self._save()
+        entry = self.get(old_path)
+        if entry is None:
+            return
+        moved = Fingerprint(
+            entry.dev, entry.ino, entry.size, entry.quick, entry.stamp,
+            console or entry.console, name or entry.name,
+        )
+        self.files.move(old_path, new_path, rom_files.FINGERPRINT, asdict(moved))
 
 
 def plan_relink(store, known, index):
