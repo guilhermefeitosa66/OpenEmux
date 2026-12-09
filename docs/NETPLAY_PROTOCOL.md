@@ -57,7 +57,9 @@ and one connection (section 10).
 - The exchange does not depend on how the two ends got connected. Besides its
   listener, a host MAY run it over any connected byte stream, and a joiner
   likewise: a link through a relay for internet play (issue 1283) is one. The
-  messages, the order and the limits are the same.
+  messages, the order and the limits are the same. The Android app speaks the
+  relay too (issue 1278): its check runs over a relay link exactly as the
+  desktop's does, and its invites follow `tests/fixtures/netplay/invite_vectors.json`.
 
 ## 3. Versioning
 
