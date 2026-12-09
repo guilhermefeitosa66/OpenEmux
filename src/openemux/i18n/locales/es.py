@@ -1497,7 +1497,7 @@ TRANSLATIONS = {
     "big_picture.view.cover": "Carátulas",
     "big_picture.view.list": "Lista",
     "big_picture.details.back": "‹ Volver a la lista",
-    "big_picture.back_to_game": "‹ Volver al juego",
+    "big_picture.back_to_details": "‹ Volver a los detalles del juego",
     "big_picture.pane.search_artwork": "Buscar carátula…",
     "big_picture.pane.states": "Partidas guardadas",
     "big_picture.pane.states.empty": "Ninguna aún. Guarda desde el menú del juego.",

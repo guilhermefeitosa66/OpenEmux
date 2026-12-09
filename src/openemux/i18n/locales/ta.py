@@ -1503,7 +1503,7 @@ TRANSLATIONS = {
     "big_picture.view.cover": "அட்டைகள்",
     "big_picture.view.list": "பட்டியல்",
     "big_picture.details.back": "‹ பட்டியலுக்குத் திரும்பு",
-    "big_picture.back_to_game": "‹ விளையாட்டுக்குத் திரும்பு",
+    "big_picture.back_to_details": "‹ விளையாட்டு விவரங்களுக்குத் திரும்பு",
     "big_picture.pane.search_artwork": "படத்தைத் தேடு…",
     "big_picture.pane.states": "சேமிப்பு நிலைகள்",
     "big_picture.pane.states.empty": "இன்னும் இல்லை. விளையாட்டு மெனுவிலிருந்து சேமிக்கவும்.",

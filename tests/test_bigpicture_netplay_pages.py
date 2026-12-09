@@ -102,7 +102,7 @@ class HostPageTests(_PagesCase):
         """Issue 1274: the top-left link, clicked, is B; the pad never lands on it."""
         page = self.host()
         self.assertTrue(page.back_link.has_css_class("bp-back-link"))
-        self.assertEqual(page.back_link.get_label(), self.said("big_picture.back_to_game"))
+        self.assertEqual(page.back_link.get_label(), self.said("big_picture.back_to_details"))
         self.assertFalse(page.back_link.get_focusable())
         self.assertIs(page.back_link.get_parent(), page.body)
         self.assertIs(page.body.get_first_child(), page.back_link)
@@ -254,7 +254,7 @@ class JoinPageTests(_PagesCase):
     def test_the_back_link_cancels_like_b(self):
         page = self.join()
         self.assertFalse(page.back_link.get_focusable())
-        self.assertEqual(page.back_link.get_label(), self.said("big_picture.back_to_game"))
+        self.assertEqual(page.back_link.get_label(), self.said("big_picture.back_to_details"))
         page.back_link.emit("clicked")
         self.pump()
         self.assertIs(self.visible_page(), self.page_shown)

@@ -69,7 +69,7 @@ class _NetplayPage(BigPage):
         self._watch = None
         # The other pages' top-left way back (issue 1274), doing what B does:
         # off the page, and the coordinator told once.
-        self.back_link = self.add_back_link(self.t("big_picture.back_to_game"), self.close)
+        self.back_link = self.add_back_link(self.t("big_picture.back_to_details"), self.close)
 
     def present(self, _parent=None):
         """Show the page, or bring it back on top (the coordinator's ``busy``)."""

@@ -1503,7 +1503,7 @@ TRANSLATIONS = {
     "big_picture.view.cover": "Capas",
     "big_picture.view.list": "Lista",
     "big_picture.details.back": "‹ Voltar à lista",
-    "big_picture.back_to_game": "‹ Voltar ao jogo",
+    "big_picture.back_to_details": "‹ Voltar aos detalhes do jogo",
     "big_picture.pane.search_artwork": "Buscar arte…",
     "big_picture.pane.states": "Save states",
     "big_picture.pane.states.empty": "Nenhum ainda. Salve pelo menu do jogo.",

@@ -258,7 +258,13 @@ class GameDetail(Gtk.Box):
             button_content("system-users-symbolic", t("netplay.menu.play_together"))
         )
         self.play_together_button.connect("clicked", lambda _b: self._open_play_together())
+        # A opens the chooser here, not the game: the hint bar says so.
+        focus_watch = Gtk.EventControllerFocus()
+        focus_watch.connect("enter", self._refresh_hints)
+        focus_watch.connect("leave", self._refresh_hints)
+        self.play_together_button.add_controller(focus_watch)
         self.play_line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        self.play_line.add_css_class("bp-play-line")
         self.play_line.set_margin_top(8)
         self.play_line.set_halign(Gtk.Align.START)
         self.play_line.append(self.play_button)
@@ -418,7 +424,11 @@ class GameDetail(Gtk.Box):
         resuming = self.win.has_auto_state(self.rom)
         self.play_label.set_label(t("big_picture.details.continue") if resuming else t("details.play"))
         self.fresh_row.set_visible(resuming)
-        self.play_together_button.set_visible(self.win.can_play_together(self.rom))
+        together = self.win.can_play_together(self.rom)
+        if not together and self.win.get_focus() is self.play_together_button:
+            # LB/RB onto a game that cannot: the focus would vanish with the button.
+            self.play_button.grab_focus()
+        self.play_together_button.set_visible(together)
 
     def _sync_settings(self):
         """The three per-game settings, each saying where its value comes from."""
@@ -673,7 +683,7 @@ class GameDetail(Gtk.Box):
         self.shell.open_chooser(
             t("netplay.menu.play_together"), options, None, self._pick_play_together,
             crumbs=self._crumbs(t("netplay.menu.play_together")), lead=t("netplay.choose.lead"),
-            back=t("big_picture.back_to_game"),
+            back=t("big_picture.back_to_details"),
         )
 
     def _pick_play_together(self, option):
@@ -986,9 +996,20 @@ class GameDetail(Gtk.Box):
     def focus_default(self):
         return self.play_button.grab_focus()
 
+    def _refresh_hints(self, *_args):
+        self.win.navigation.refresh_hints(force=True)
+
     def hints(self, g, t):
-        """Android's detail: A Play, X Favorite, Y Share, B Back."""
-        play = t("big_picture.details.continue") if self.win.has_auto_state(self.rom) else t("details.play")
+        """Android's detail: A Play, X Favorite, Y Share, B Back.
+
+        On "Play together", A says so (issue 1274).
+        """
+        if self.win.get_focus() is self.play_together_button:
+            play = t("netplay.menu.play_together")
+        elif self.win.has_auto_state(self.rom):
+            play = t("big_picture.details.continue")
+        else:
+            play = t("details.play")
         return [
             (g["confirm"], play),
             (g["context"], t("hints.favorite")),

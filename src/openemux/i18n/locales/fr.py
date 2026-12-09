@@ -1497,7 +1497,7 @@ TRANSLATIONS = {
     "big_picture.view.cover": "Jaquettes",
     "big_picture.view.list": "Liste",
     "big_picture.details.back": "‹ Retour à la liste",
-    "big_picture.back_to_game": "‹ Retour au jeu",
+    "big_picture.back_to_details": "‹ Retour aux détails du jeu",
     "big_picture.pane.search_artwork": "Chercher une jaquette…",
     "big_picture.pane.states": "Sauvegardes d’état",
     "big_picture.pane.states.empty": "Aucune pour l’instant. Sauvegardez depuis le menu du jeu.",

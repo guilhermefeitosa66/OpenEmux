@@ -1497,7 +1497,7 @@ TRANSLATIONS = {
     "big_picture.view.cover": "Cover",
     "big_picture.view.list": "Liste",
     "big_picture.details.back": "‹ Zurück zur Liste",
-    "big_picture.back_to_game": "‹ Zurück zum Spiel",
+    "big_picture.back_to_details": "‹ Zurück zu den Spieldetails",
     "big_picture.pane.search_artwork": "Cover suchen…",
     "big_picture.pane.states": "Spielstände",
     "big_picture.pane.states.empty": "Noch keine. Speichere im Spielmenü.",

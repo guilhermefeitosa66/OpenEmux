@@ -207,12 +207,34 @@ class ThePage(_DetailsCase):
         self.assertTrue(page.play_line.child_focus(Gtk.DirectionType.LEFT))
         self.assertIs(self.focus_widget(), page.play_button)
 
+    def test_on_play_together_the_hint_says_so_and_a_game_without_it_keeps_the_focus(self):
+        """Issue 1274: A reads "Play together" there; LB/RB onto a game that
+        cannot play together puts the focus back on Play."""
+        self.show()
+        page = self.open()
+        g = self.win.navigation.glyphs()
+        self.pump()
+        page.play_button.grab_focus()
+        self.pump()
+        self.assertEqual(page.hints(g, self.win.t)[0], (g["confirm"], self.said("details.play")))
+        with mock.patch.object(self.win.navigation, "refresh_hints") as refresh:
+            page.play_together_button.grab_focus()
+            self.pump()
+        refresh.assert_any_call(force=True)
+        self.assertEqual(page.hints(g, self.win.t)[0], (g["confirm"], self.said("netplay.menu.play_together")))
+        with mock.patch.object(self.win, "can_play_together", return_value=False):
+            page.load(self.game)
+        self.pump()
+        self.assertFalse(page.play_together_button.get_visible())
+        self.assertIs(self.focus_widget(), page.play_button)
+        self.assertEqual(page.hints(g, self.win.t)[0], (g["confirm"], self.said("details.play")))
+
     def test_play_together_chooses_host_or_join(self):
         page = self.open()
         page.play_together_button.emit("clicked")
         chooser = self.choosers[-1]
         self.assertEqual(chooser["title"], self.said("netplay.menu.play_together"))
-        self.assertEqual(chooser["back"], self.said("big_picture.back_to_game"))
+        self.assertEqual(chooser["back"], self.said("big_picture.back_to_details"))
         self.assertEqual(chooser["lead"], self.said("netplay.choose.lead"))
         self.assertEqual(chooser["crumbs"][-1], self.said("netplay.menu.play_together"))
         self.assertIsNone(chooser["current"])

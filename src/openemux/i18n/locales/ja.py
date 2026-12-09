@@ -1497,7 +1497,7 @@ TRANSLATIONS = {
     "big_picture.view.cover": "カバー",
     "big_picture.view.list": "リスト",
     "big_picture.details.back": "‹ リストに戻る",
-    "big_picture.back_to_game": "‹ ゲームに戻る",
+    "big_picture.back_to_details": "‹ ゲームの詳細に戻る",
     "big_picture.pane.search_artwork": "アートを検索…",
     "big_picture.pane.states": "ステートセーブ",
     "big_picture.pane.states.empty": "まだありません。ゲーム中のメニューから保存できます。",

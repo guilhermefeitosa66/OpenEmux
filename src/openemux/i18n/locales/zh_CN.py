@@ -1497,7 +1497,7 @@ TRANSLATIONS = {
     "big_picture.view.cover": "封面",
     "big_picture.view.list": "列表",
     "big_picture.details.back": "‹ 返回列表",
-    "big_picture.back_to_game": "‹ 返回游戏",
+    "big_picture.back_to_details": "‹ 返回游戏详情",
     "big_picture.pane.search_artwork": "搜索封面…",
     "big_picture.pane.states": "即时存档",
     "big_picture.pane.states.empty": "还没有。可在游戏内菜单中保存。",

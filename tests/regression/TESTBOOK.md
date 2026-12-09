@@ -25860,7 +25860,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Steps:**
   1. Look at the line with "Play"; with the focus on "Play", press Right, then Left, then Right again.
   2. Press A on "Play together".
-  3. Press B. Open it again and click "‹ Back to the game" at the top-left.
+  3. Press B. Open it again and click "‹ Back to game details" at the top-left.
   4. Open it again and pick "Host a game"; then, from the page again, "Join someone's game".
 - **Expected:** 1: "Play together" is a button with a two-people icon beside "Play", on the same
   line; "Play" stays first, in the accent color, and "Play together" is the plain secondary button;
@@ -25882,8 +25882,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Steps:**
   1. Read the page.
   2. Press B.
-  3. Host again and click "‹ Back to the game" at the top-left.
-- **Expected:** 1: a full page (no dialog) with "‹ Back to the game" at the top-left, the game and console, "On the other device, open
+  3. Host again and click "‹ Back to game details" at the top-left.
+- **Expected:** 1: a full page (no dialog) with "‹ Back to game details" at the top-left, the game and console, "On the other device, open
   this same game, choose “Play together”, then “Join someone's game”, and type:", the address and
   the code (`K7P-4QX` form) in large panels, "Waiting for the other player…", the ports footnote and
   a "Cancel" row with the focus on it. 2 and 3: the page closes and hosting is cancelled (the code
@@ -25900,7 +25900,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   1. A on "Address": type an address on the on-screen keyboard, Done.
   2. A on "Code": type the code in small letters, Done.
   3. A on "Join" with a wrong code.
-  4. Press B. Open the page again and click "‹ Back to the game" at the top-left.
+  4. Press B. Open the page again and click "‹ Back to game details" at the top-left.
 - **Expected:** 1–2: back on the page, the rows show what was typed; the code reads in capitals
   with its dash (`K7P-4QX`), and "Join" becomes available only once both are complete. 3: "Checking
   the game…" with a spinner and the focus on a "Cancel" row (the hint bar says A and B "Cancel"; on
