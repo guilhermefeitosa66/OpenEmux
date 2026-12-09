@@ -52,6 +52,8 @@ src/openemux/
   core/     non-UI logic (config, scanner, launcher, cover sync, update check, …)
             core/share/ is Share nearby; its wire format is specified in
             docs/share-protocol.md, which the Android app is written against
+            core/netplay_check.py is Play together's check before RetroArch
+            connects; both apps follow docs/NETPLAY_PROTOCOL.md
   ui/       GTK4/Adwaita widgets (window, grid, preferences, …)
   i18n/     translations (tr(locale, key) + one Python module per locale)
 tests/      unittest suite — the core modules plus the UI logic that imports
@@ -66,7 +68,7 @@ packaging/
   windows/  MSYS2 bundle staging, the NSIS installer script, the package lock
   common/   shared by every format: install layout, launcher, desktop entry,
             AppStream metainfo, DEP-5 copyright
-docs/       this guide, PRODUCT.md, the share protocol, README and AppStream images
+docs/       this guide, PRODUCT.md, the share and netplay protocols, README and AppStream images
 ```
 
 See [`CLAUDE.md`](../CLAUDE.md) for a deeper tour of the module responsibilities

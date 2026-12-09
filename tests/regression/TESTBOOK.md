@@ -25913,6 +25913,26 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Check:** suite file `tests/test_bigpicture_netplay_pages.py` (`JoinPageTests`,
   `CoordinatorInBigPictureTests`).
 
+### RT-2455 — Another version of OpenEmux is told apart from a wrong code
+- **Area:** Playing together
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. A host on this build is joined by an app on another version of the check: a newer joiner
+     saying `{"error": "protocol"}`, and the Android app's check from before issue 1285
+     (`{"t": "hello", ...}`).
+  2. A joiner on this build reaches a host whose `hello` names another version.
+  3. Two apps on this build replay every transcript of `tests/fixtures/netplay/check_vectors.json`,
+     an Android host's offer (`snes9x_libretro_android.so`) included.
+- **Expected:** 1: the host's dialog shows "Someone tried to join with another version of OpenEmux.
+  Update OpenEmux on both devices." and keeps waiting; no wrong code is counted and no game
+  starts. 2: the joiner answers `{"error": "protocol", "protocol": 2}`, hangs up and shows "The other
+  computer answered something OpenEmux doesn't understand. Update OpenEmux on both computers."
+  3: every line, verdict and result matches the file; the Android core is judged as this
+  computer's Snes9x. Desktop to desktop is unchanged (`docs/NETPLAY_PROTOCOL.md`, protocol 2).
+- **Check:** `tests/test_netplay_vectors.py`, `tests/test_netplay_check.py` (`ServerSideTests`,
+  `JoinerSideTests`), `tests/test_netplay_ui.py` (`HostingTests`, `JoiningTests`).
+
 
 ## Game details (issue 1082)
 
