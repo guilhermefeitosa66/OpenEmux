@@ -118,6 +118,15 @@
   </keywords>
 
   <releases>
+    <release version="1.28.1" date="2026-12-09">
+      <description>
+        <p>A faster Steam artwork picker, and custom themes you can delete from their card.</p>
+        <ul>
+          <li>The Steam artwork picker shows each slot as soon as it loads and offers every image SteamGridDB has</li>
+          <li>Delete a custom theme straight from its card under Your Themes</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.28.0" date="2026-12-09">
       <description>
         <p>Play together over the internet, verified dumps, smart playlists and new ways into a game.</p>
