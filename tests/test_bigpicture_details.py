@@ -202,9 +202,10 @@ class ThePage(_DetailsCase):
         self.pump()
         page.play_button.grab_focus()
         self.pump()
-        self.assertTrue(page.play_line.child_focus(Gtk.DirectionType.RIGHT))
+        # Through the navigator, as the pad does.
+        self.press("right")
         self.assertIs(self.focus_widget(), page.play_together_button)
-        self.assertTrue(page.play_line.child_focus(Gtk.DirectionType.LEFT))
+        self.press("left")
         self.assertIs(self.focus_widget(), page.play_button)
 
     def test_on_play_together_the_hint_says_so_and_a_game_without_it_keeps_the_focus(self):
