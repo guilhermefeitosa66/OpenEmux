@@ -222,10 +222,11 @@ class IdentityIndex:
         """The version :meth:`version` read, or None when it was not read yet.
 
         Never extracts nor opens the list, so the main thread may ask
-        (issue 1272): the first :meth:`version` belongs on a worker.
+        (issue 1272): the first :meth:`version` belongs on a worker. Not
+        under the lock either, which :meth:`version` holds for as long as the
+        extraction takes: one attribute read needs none.
         """
-        with self._lock:
-            return self._version
+        return self._version
 
     def available(self):
         return bool(self.version())
@@ -322,11 +323,14 @@ class IdentityCache:
         self.files.put(path, rom_files.IDENTITY, entry, save=save)
 
     def mark_filled(self, path, save=True):
-        entry = self.get(path)
-        if entry is None:
-            return
-        entry["filled"] = True
-        self.files.put(path, rom_files.IDENTITY, entry, save=save)
+        def filled(entry):
+            if not isinstance(entry, dict) or entry.get("kind") not in KINDS or not isinstance(entry.get("stamp"), str):
+                return None
+            return {**entry, "filled": True}
+
+        # One step under the store's lock: a worker writing a newer entry in
+        # between is never overwritten by this older copy.
+        self.files.update(path, rom_files.IDENTITY, filled, save=save)
 
     def repath(self, old_path, new_path):
         self.files.move(old_path, new_path, rom_files.IDENTITY)

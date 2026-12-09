@@ -252,6 +252,15 @@ class FingerprintStoreTests(_Folder):
             self.assertIs(FingerprintStore(self.file).files, store.files)
         named.assert_called_once_with("rom_files")
 
+    def test_a_move_without_a_save_waits_for_one(self):
+        store = FingerprintStore(RomFileStore(self.file))
+        entry = {"dev": 1, "ino": 2, "size": 3, "quick": "q", "stamp": "s", "console": "SFC", "name": "G"}
+        store.files.put("/a.sfc", rom_files.FINGERPRINT, entry, save=False)
+        store.move("/a.sfc", "/b.sfc", save=False)
+        self.assertFalse(self.file.exists())
+        store.save()
+        self.assertEqual(json.loads(self.file.read_text())["/b.sfc"]["fingerprint"], entry)
+
     def test_a_broken_file_is_set_aside(self):
         self.file.write_text("{oops", encoding="utf-8")
         with self.assertLogs("openemux.core.state_recovery", "ERROR"):

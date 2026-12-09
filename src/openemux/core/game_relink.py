@@ -267,6 +267,9 @@ class FingerprintStore:
     def store_file(self):
         return self.files.store_file
 
+    def save(self):
+        self.files.save()
+
     def get(self, path):
         value = self.files.get(path, rom_files.FINGERPRINT)
         return _fingerprint_from(value) if value is not None else None
@@ -308,7 +311,7 @@ class FingerprintStore:
         )
         return read
 
-    def move(self, old_path, new_path, console="", name=""):
+    def move(self, old_path, new_path, console="", name="", save=True):
         """Carry a moved game's fingerprint to its new path."""
         entry = self.get(old_path)
         if entry is None:
@@ -317,7 +320,7 @@ class FingerprintStore:
             entry.dev, entry.ino, entry.size, entry.quick, entry.stamp,
             console or entry.console, name or entry.name,
         )
-        self.files.move(old_path, new_path, rom_files.FINGERPRINT, asdict(moved))
+        self.files.move(old_path, new_path, rom_files.FINGERPRINT, asdict(moved), save=save)
 
 
 def plan_relink(store, known, index):

@@ -159,6 +159,9 @@ class LibraryIdentity:
                 self._cancel = None
             self._again = False
             return False
+        # The Dump column the user turned on comes back now, not when the
+        # whole pass ends; its cells fill in when that pass is done.
+        self._redraw(False, playlists=False)
         roms = [rom for rom in self.win._library_roms() if self.identifier.applies_to(rom.get("console"))]
         tasks = self.win.tasks
         label = self.t("identity.task.label")
@@ -245,14 +248,15 @@ class LibraryIdentity:
             self.identifier.cache.save()
         return written
 
-    def _redraw(self, metadata_changed):
+    def _redraw(self, metadata_changed, playlists=True):
         """Redraw the page when it shows what the pass changed."""
         columns = self.win.metadata.columns_for(self.win._display_settings)
         column = parse_metadata_sort(self.win._sort_order)
         if metadata_changed or DUMP_COLUMN in columns or (column and column[0] == DUMP_COLUMN):
             self.win._reload_current_page()
         # A smart playlist on screen may have a Dump rule (issue 1272).
-        self.win.smart_playlists.refresh()
+        if playlists:
+            self.win.smart_playlists.refresh()
 
     # ----- following the files --------------------------------------------
     def repath(self, old_path, new_path):

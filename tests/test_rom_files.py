@@ -64,6 +64,35 @@ class SectionTests(_Folder):
         store.save()
         self.assertEqual(self.saved(), {})
 
+    def test_update_changes_a_section_in_one_step(self):
+        store = RomFileStore(self.file)
+        store.put("/a.sfc", IDENTITY, SUMS, save=False)
+        seen = []
+
+        def filled(value):
+            seen.append(value)
+            return {**value, "filled": True}
+
+        self.assertTrue(store.update("/a.sfc", IDENTITY, filled))
+        self.assertEqual(self.saved(), {"/a.sfc": {"identity": {**SUMS, "filled": True}}})
+        # The callable gets a copy, and None leaves the entry alone.
+        seen[0]["kind"] = "disc"
+        self.assertFalse(store.update("/a.sfc", IDENTITY, lambda value: None))
+        self.assertEqual(store.get("/a.sfc", IDENTITY), {**SUMS, "filled": True})
+        self.assertFalse(store.update("/b.sfc", IDENTITY, filled))
+        self.assertFalse(store.update("/a.sfc", FINGERPRINT, filled))
+        self.assertTrue(store.update("/a.sfc", IDENTITY, lambda value: SUMS, save=False))
+        self.assertEqual(self.saved(), {"/a.sfc": {"identity": {**SUMS, "filled": True}}})
+        self.assertEqual(store.get("/a.sfc", IDENTITY), SUMS)
+
+    def test_a_load_that_fails_is_tried_again_not_left_empty(self):
+        self.file.write_text(json.dumps({"/a.sfc": {"identity": SUMS}}), encoding="utf-8")
+        store = RomFileStore(self.file)
+        with mock.patch.object(store, "_load", side_effect=RuntimeError("bug")):
+            with self.assertRaises(RuntimeError):
+                store.get("/a.sfc", IDENTITY)
+        self.assertEqual(store.get("/a.sfc", IDENTITY), SUMS)
+
     def test_move_carries_one_section(self):
         store = RomFileStore(self.file)
         store.put("/a.sfc", IDENTITY, SUMS, save=False)
@@ -180,6 +209,24 @@ class MigrationTests(_Folder):
         self.assertTrue(prints_file.exists())
         self.assertEqual(RomFileStore(self.file).section(FINGERPRINT), {"/a.sfc": PRINT})
         self.assertFalse(prints_file.exists())
+
+    def test_an_old_file_that_cannot_be_removed_loses_nothing(self):
+        prints_file = self.legacy(FINGERPRINT, {"/a.sfc": PRINT})
+        store = RomFileStore(self.file)
+        real_unlink = Path.unlink
+
+        def locked(path, *args, **kwargs):
+            if path == prints_file:
+                raise PermissionError("locked")
+            return real_unlink(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "unlink", locked), self.assertLogs(rom_files.logger, "INFO") as logs:
+            self.assertEqual(store.section(FINGERPRINT), {"/a.sfc": PRINT})
+        self.assertIn("not removed", "\n".join(logs.output))
+        store.put("/b.sfc", IDENTITY, SUMS)
+        self.assertEqual(self.saved(), {"/a.sfc": {"fingerprint": PRINT}, "/b.sfc": {"identity": SUMS}})
+        # The new file wins from now on; the old one is never read again.
+        self.assertEqual(RomFileStore(self.file).section(FINGERPRINT), {"/a.sfc": PRINT})
 
     def test_an_existing_store_ignores_the_old_files(self):
         self.file.write_text(json.dumps({"/b.sfc": {"identity": SUMS}}), encoding="utf-8")

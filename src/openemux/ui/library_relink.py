@@ -72,7 +72,9 @@ class LibraryRelink:
         config = win.config_manager
         for move in moves:
             win.game_data.repath(move.new_console, move.old_path, move.new_path)
-            self.store.move(move.old_path, move.new_path, move.new_console, move.new_name)
+            # Saved once after the loop: the store holds the whole library's
+            # checksums too (issue 1272), so a save per game adds up.
+            self.store.move(move.old_path, move.new_path, move.new_console, move.new_name, save=False)
             try:
                 follow_moved_rom(
                     Path(win.roms_path),
@@ -83,6 +85,8 @@ class LibraryRelink:
             except OSError as exc:
                 logger.warning("relink: companions not followed: %s: %s", move.new_path, exc)
             logger.info("relink moved: old=%s new=%s", move.old_path, move.new_path)
+        if moves:
+            self.store.save()
         removed = win.playlist_manager.remove_missing_favorites(keep=plan.ambiguous)
         if removed or moves:
             win.sidebar.sync_favorites_row()

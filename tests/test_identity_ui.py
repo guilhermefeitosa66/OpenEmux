@@ -219,6 +219,21 @@ class ThePassTests(_IdentityCase):
                 self.library._redraw(False)
             self.assertEqual(reload.call_count, 3)
 
+    def test_the_dump_column_comes_back_when_the_list_loads(self):
+        # Not only when the whole pass ends (issue 1272 review).
+        workers = []
+        self.library._start_thread = workers.append
+        with mock.patch.object(self.win, "_reload_current_page") as reload, \
+                mock.patch.object(self.win.metadata, "columns_for", return_value=["region", DUMP_COLUMN]):
+            self.assertTrue(self.library.start_refresh())
+            workers.pop(0)()  # the list loads
+            self.pump()
+            self.assertTrue(self.library.available())
+            self.assertEqual(reload.call_count, 1)
+            self.assertEqual(len(workers), 1)  # the pass has not run yet
+            self.drain(workers)
+        self.assertEqual(reload.call_count, 2)
+
     def test_one_game_checked_on_demand(self):
         got = []
         self.library.check(self.metroid, got.append)

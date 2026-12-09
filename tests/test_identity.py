@@ -226,6 +226,11 @@ class CacheTests(_Case):
         self.cache.forget("/b")
         self.assertIsNone(self.cache.get("/b"))
 
+    def test_an_unusable_entry_is_not_marked(self):
+        self.cache.files.put("/a", rom_files.IDENTITY, {"stamp": "1", "kind": "bogus"})
+        self.cache.mark_filled("/a")
+        self.assertNotIn("filled", self.cache.files.get("/a", rom_files.IDENTITY))
+
     def test_marked_filled_without_a_save(self):
         self.cache.put("/a", {"stamp": "1", "kind": "none"}, save=False)
         self.cache.mark_filled("/a", save=False)
@@ -478,6 +483,12 @@ class KnownAnswerTests(_Case):
         self.assertEqual(self.index.loaded_version(), "v1")
         self.index.reload()
         self.assertIsNone(self.index.loaded_version())
+
+    def test_the_version_is_asked_without_waiting_for_an_extraction(self):
+        # version() holds the lock for as long as the extraction takes.
+        self.assertEqual(self.index.version(), "v1")
+        with self.index._lock:
+            self.assertEqual(self.index.loaded_version(), "v1")
 
     def test_nothing_before_the_list_is_loaded(self):
         rom = self.file("smb.nes", BODY)

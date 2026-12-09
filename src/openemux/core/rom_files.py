@@ -71,7 +71,13 @@ class RomFileStore:
         with self._lock:
             if self._loaded is None:
                 self._loaded = {}
-                self._loaded = self._load()
+                try:
+                    self._loaded = self._load()
+                except BaseException:
+                    # Never left as the empty placeholder: a later save
+                    # would write it over the real file.
+                    self._loaded = None
+                    raise
             return self._loaded
 
     def legacy_file(self, section):
@@ -114,7 +120,11 @@ class RomFileStore:
         # while it waits for this one.
         if self._write_text(self._payload(entries)):
             for legacy in moved:
-                legacy.unlink(missing_ok=True)
+                try:
+                    legacy.unlink(missing_ok=True)
+                except OSError as exc:
+                    # Harmless: this file is read from now on, never the old one.
+                    logger.info("old rom file not removed: %s: %s", legacy.name, exc)
             logger.info("rom files migrated: games=%d from=%s", len(entries), [p.name for p in moved])
         return entries
 
@@ -154,6 +164,22 @@ class RomFileStore:
             self._entries.setdefault(str(path), {})[section] = _copy(value)
         if save:
             self.save()
+
+    def update(self, path, section, change, save=True):
+        """Replace ``path``'s ``section`` with ``change(current)`` in one
+        step under the lock; ``change`` returning None leaves it as it is.
+        Returns whether it changed."""
+        with self._lock:
+            sections = self._entries.get(str(path))
+            if sections is None or section not in sections:
+                return False
+            value = change(_copy(sections[section]))
+            if value is None:
+                return False
+            sections[section] = _copy(value)
+        if save:
+            self.save()
+        return True
 
     def drop(self, path, section, save=True):
         """Forget ``path``'s ``section``; returns whether there was one."""
