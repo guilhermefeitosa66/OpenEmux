@@ -68,6 +68,8 @@ DYNAMIC_PREFIXES = (
     # Playing together: the check's outcome names its message (issue 1075).
     "netplay.error.",
     "netplay.host.joiner.",
+    # The relay's region, by the name in the invite (issue 1283).
+    "netplay.relay.region.",
     "settings.agents.package.",
     "cartridge_color.palette.",
     "artwork.provider.",

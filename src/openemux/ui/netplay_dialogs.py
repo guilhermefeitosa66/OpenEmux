@@ -370,8 +370,6 @@ class JoinDialog(Adw.Dialog):
                 self._masking = False
             self.address_row.set_text(text.strip())
             return
-        if self.invite_region is not None:
-            return
         masked = netplay.mask_code(text)
         if masked == text:
             return
