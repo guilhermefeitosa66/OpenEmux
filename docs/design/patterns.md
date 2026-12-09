@@ -89,6 +89,7 @@ Android uses the app's own components (`ui/Components.kt`, `ui/PadWindows.kt`) o
 **Built from:**
 - Desktop, page level: `Adw.StatusPage` with an icon, title and a `.pill.suggested-action` button (`cheat_codes._status_page`, `cheat_codes.py:59-68`; failed download page with `network-wireless-no-route-symbolic` and "Retry", lines 105-108).
 - Desktop, background: `Adw.Banner` with a "Retry" button (`assets_banner`, `window.py:1191-1197`).
+- Desktop, inline: a part of a dialog that failed while the rest works says so where it is, a `.dim-label` icon and sentence with a plain "Retry" `Gtk.Button` (not `.suggested-action`, which stays the dialog's own action): the strips of "Steam Artwork…" (`steam_artwork_dialog._Strip._error`, issue 1294).
 - Desktop, setup: an activatable `Adw.ActionRow` "retry" in Preferences (`preferences.py:2937-2945`).
 - Big Picture: a failed launch shows the reason on the splash with the log one button away and Close focused (`bigpicture/splash.py:111-121`), not a toast.
 - Android: `Notice(text, NoticeKind.DANGER)` with an assertive live region (`BackupScreen.kt:216-230`); the launch error screen "with a way on" (`AppNav.kt`, comment above line 690).

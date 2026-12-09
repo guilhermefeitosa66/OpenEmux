@@ -26,6 +26,8 @@ class _Client:
         self.images_error = None
         self.download_error = None
         self.empty = set()
+        #: Slots whose first page has nothing, with more after it.
+        self.empty_first = set()
         self.searches = []
         #: Pages each slot has; ``failing`` slots raise on their list.
         self.pages = 1
@@ -45,6 +47,8 @@ class _Client:
             raise self.failing[slot]
         if slot in self.empty:
             return [], False
+        if slot in self.empty_first and page == 0:
+            return [], True
         base = 10 + 2 * page
         return ([sgdb.Image(base, f"https://cdn/{slot}{base}.png", width=600, height=900),
                  sgdb.Image(base + 1, f"https://cdn/{slot}{base + 1}.png")],
@@ -72,6 +76,9 @@ class _DialogCase(WindowCase):
         patches = [
             mock.patch.object(dialog_module.sgdb, "Client", lambda key: self.client),
             mock.patch.object(dialog_module, "_run_in_worker", lambda target: target()),
+            # Inline too: on the real pool, the inline idle_add below would
+            # touch GTK from a thread and corrupt the heap now and then.
+            mock.patch.object(dialog_module, "_run_in_pool", lambda target: target()),
             mock.patch.object(dialog_module.GLib, "idle_add", lambda cb, *args: cb(*args)),
         ]
         for patcher in patches:
@@ -316,6 +323,23 @@ class PickerTests(_DialogCase):
         second.set_active(True)
         self.assertEqual(dialog.picked["hero"].id, 11)
 
+    def test_every_image_has_an_accessible_name(self):
+        # Even one with no size, which has no tooltip.
+        labels = []
+        real = dialog_module.Gtk.ToggleButton.update_property
+
+        def spy(button, props, values):
+            if props == [dialog_module.Gtk.AccessibleProperty.LABEL]:
+                labels.extend(values)
+            return real(button, props, values)
+
+        with mock.patch.object(dialog_module.Gtk.ToggleButton, "update_property", spy):
+            dialog = self.dialog()
+            dialog.pick_game(self.client.results[0])
+        hero = self.said("steam.art.slot.hero")
+        self.assertIn(f"{hero}, 600×900", labels)
+        self.assertIn(hero, labels)
+
     def test_a_failed_preview_with_a_size_names_it(self):
         dialog = self.dialog()
         dialog.pick_game(self.client.results[0])
@@ -391,6 +415,79 @@ class PickerTests(_DialogCase):
         strip.load_next()
         self.assertEqual(len(strip.buttons), 4)
 
+    def test_a_failed_row_keeps_its_retry_until_it_is_pressed(self):
+        # Scrolling, or a relayout, must not start the list again by itself.
+        self.client.failing = {"logo": sgdb.Unavailable("no")}
+        dialog = self.dialog()
+        dialog.pick_game(self.client.results[0])
+        strip = dialog.strips["logo"]
+        error = strip.tail
+        strip.scroller.get_hadjustment().configure(0, 0, 100, 1, 10, 100)
+        strip.load_next()
+        self.assertIs(strip.tail, error)
+        self.assertTrue(strip.failed)
+        self.client.failing = {}
+        strip.retry()
+        self.assertFalse(strip.failed)
+        self.assertEqual(dialog.picked["logo"].id, 10)
+
+    def test_a_remembered_image_on_a_later_page_is_kept(self):
+        # Saved from page 3: reopening must not swap it for the first image.
+        self.client.pages = 3
+        self.flow.store.set_art_choice(self.rom_["path"], {"game": 1, "images": {"hero": 14, "logo": 99}})
+        dialog = self.dialog()
+        self.assertEqual(dialog.game.id, 1)
+        self.assertEqual(dialog.picked["hero"].id, 14)
+        self.assertTrue(dialog.strips["hero"].buttons[4].get_active())
+        # Gone from SteamGridDB: every page looked at, then the first image.
+        self.assertEqual(dialog.picked["logo"].id, 10)
+        self.assertEqual(len(dialog.strips["logo"].buttons), 6)
+        # Nothing remembered: the first page is enough.
+        self.assertEqual(len(dialog.strips["icon"].buttons), 2)
+        self.assertTrue(dialog.save_button.get_sensitive())
+
+    def test_an_empty_first_page_with_more_goes_on_to_the_next(self):
+        self.client.pages = 2
+        self.client.empty_first = {"wide"}
+        dialog = self.dialog()
+        dialog.pick_game(self.client.results[0])
+        strip = dialog.strips["wide"]
+        self.assertEqual([b.choice.id for b in strip.buttons], [12, 13])
+        self.assertEqual(dialog.picked["wide"].id, 12)
+        self.assertNotIn(self.said("steam.art.slot_empty"),
+                         [w.get_text() for w in self.strip_items(dialog, "wide")
+                          if isinstance(w, dialog_module.Gtk.Label)])
+
+    def test_save_stays_off_while_it_saves(self):
+        dialog = self.dialog()
+        dialog.pick_game(self.client.results[0])
+        pending = []
+        with mock.patch.object(dialog_module, "_run_in_worker", pending.append):
+            dialog._on_save(None)
+        # A page arriving meanwhile does not turn it back on.
+        dialog._update_save()
+        self.assertFalse(dialog.save_button.get_sensitive())
+        with mock.patch.object(self.flow, "artwork_saved"):
+            pending.pop()()
+        self.assertFalse(dialog._saving)
+
+    def test_a_new_search_drops_the_rows_of_the_last_game(self):
+        dialog = self.dialog()
+        dialog.pick_game(self.client.results[0])
+        with mock.patch.object(dialog_module, "_run_in_worker", lambda target: None):
+            dialog.run_search("something else")
+        self.assertEqual(dialog.strips, {})
+        self.assertEqual(dialog.picked, {})
+        self.assertIsNone(dialog.slots_box.get_first_child())
+        self.assertFalse(dialog.hint.get_visible())
+        self.assertFalse(dialog.save_button.get_sensitive())
+
+    def test_new_results_forget_the_row_the_last_ones_were_to_reveal(self):
+        dialog = self.dialog()
+        dialog._reveal = object()
+        dialog._show_results(dialog._generation, "zzz", [])
+        self.assertIsNone(dialog._reveal)
+
     def test_bytes_that_are_not_an_image_show_nothing(self):
         self.assertIsNone(dialog_module._texture(None))
         self.assertIsNone(dialog_module._texture(b"nope"))
@@ -414,6 +511,19 @@ class WorkerSeamTests(unittest.TestCase):
         for event in done:
             self.assertTrue(event.wait(5))
         self.assertEqual(pool._started, 2)
+
+    def test_a_job_that_breaks_does_not_stop_the_pool(self):
+        pool = dialog_module._Pool(1)
+        done = threading.Event()
+
+        def broken():
+            raise RuntimeError("boom")
+
+        with self.assertLogs(dialog_module.logger, "ERROR"):
+            pool.submit(broken)
+            pool.submit(done.set)
+            self.assertTrue(done.wait(5))
+        self.assertEqual(pool._started, 1)
 
     def test_the_picker_queues_thumbnails_on_the_shared_pool(self):
         with mock.patch.object(dialog_module._THUMBS, "submit") as submit:

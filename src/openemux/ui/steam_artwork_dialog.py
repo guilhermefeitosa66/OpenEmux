@@ -79,7 +79,13 @@ class _Pool:
 
     def _loop(self):
         while True:
-            self._jobs.get()()
+            job = self._jobs.get()
+            # One job that breaks must not take its thread, and with it a
+            # share of every later thumbnail, down for the app's life.
+            try:
+                job()
+            except Exception:
+                logger.exception("A Steam artwork thumbnail job failed")
 
 
 _THUMBS = _Pool(THUMB_WORKERS)
@@ -124,6 +130,8 @@ class SteamArtworkDialog(Adw.Dialog):
         #: ``{slot: _Strip}`` for the game shown.
         self.strips = {}
         self._closed = False
+        #: A save in flight: Save stays off whatever page arrives meanwhile.
+        self._saving = False
 
         self.set_title(self.t("steam.art.title", name=rom["name"]))
         self.set_content_width(760)
@@ -222,6 +230,9 @@ class SteamArtworkDialog(Adw.Dialog):
     def run_search(self, term):
         self._generation += 1
         generation = self._generation
+        # The strips shown belong to the game of the last search: they would
+        # never finish loading now, so they go.
+        self._clear_slots()
         self._say("steam.art.searching")
 
         def _work():
@@ -242,6 +253,7 @@ class SteamArtworkDialog(Adw.Dialog):
     def _show_results(self, generation, term, results):
         if generation != self._generation:
             return GLib.SOURCE_REMOVE
+        self._reveal = None
         self._results = results
         self.results.remove_all()
         for result in results:
@@ -294,16 +306,10 @@ class SteamArtworkDialog(Adw.Dialog):
     # ----- choosing the images --------------------------------------------------
     def pick_game(self, result):
         self.game = result
-        self.picked = {}
-        self.save_button.set_sensitive(False)
         self._generation += 1
         generation = self._generation
         self._say("")
-        child = self.slots_box.get_first_child()
-        while child is not None:
-            following = child.get_next_sibling()
-            self.slots_box.remove(child)
-            child = following
+        self._clear_slots()
         same_game = self.choice.get("game") == result.id
         remembered = (self.choice.get("images") or {}) if same_game else {}
         self.strips = {}
@@ -315,9 +321,21 @@ class SteamArtworkDialog(Adw.Dialog):
         for strip in self.strips.values():
             strip.load_next()
 
+    def _clear_slots(self):
+        self.picked = {}
+        self.strips = {}
+        self.save_button.set_sensitive(False)
+        self.hint.set_visible(False)
+        child = self.slots_box.get_first_child()
+        while child is not None:
+            following = child.get_next_sibling()
+            self.slots_box.remove(child)
+            child = following
+
     def _update_save(self):
         """Save once every slot's list is in: a choice needs only the image's id."""
-        ready = bool(self.strips) and all(s.listed for s in self.strips.values())
+        ready = (not self._saving and bool(self.strips)
+                 and all(s.listed for s in self.strips.values()))
         self.save_button.set_sensitive(ready)
 
     def _on_toggled(self, button, slot):
@@ -326,6 +344,7 @@ class SteamArtworkDialog(Adw.Dialog):
 
     # ----- saving -----------------------------------------------------------------
     def _on_save(self, _button):
+        self._saving = True
         self.save_button.set_sensitive(False)
         self._say("steam.art.saving")
         game, picked = self.game, dict(self.picked)
@@ -350,11 +369,13 @@ class SteamArtworkDialog(Adw.Dialog):
         _run_in_worker(_work)
 
     def _save_failed(self, exc):
+        self._saving = False
         self.save_button.set_sensitive(True)
         self._say(self._error_key(exc) if isinstance(exc, sgdb.SgdbError) else "steam.art.save_failed")
         return GLib.SOURCE_REMOVE
 
     def _saved(self, choice):
+        self._saving = False
         self.flow.store.set_art_choice(self.rom["path"], choice)
         # Closed while it saved: the save still counts, there is just nothing to close.
         if not self._closed:
@@ -377,6 +398,8 @@ class _Strip:
         self.more = True
         self.listed = False
         self.loading = False
+        #: The list failed: no load starts by itself until Retry.
+        self.failed = False
         self.buttons = []
         #: The spinner or the error at the strip's end, while there is one.
         self.tail = None
@@ -411,7 +434,7 @@ class _Strip:
             self.load_next()
 
     def load_next(self):
-        if self.loading or not self.more or not self._current():
+        if self.loading or self.failed or not self.more or not self._current():
             return
         self.loading = True
         self._set_tail(self._spinner())
@@ -436,12 +459,30 @@ class _Strip:
         self._set_tail(None)
         for image in images:
             self._add_image(image)
-        first = not self.listed
-        self.listed = True
-        if first:
-            self._first_page_in()
+        if not self.listed:
+            if self._settled():
+                self.listed = True
+                self._first_page_in()
+            else:
+                # The remembered image, or the first image at all, is on a
+                # later page: fetch it before the row counts as listed, or a
+                # save would quietly swap the choice for the first image.
+                self.load_next()
         self.dialog._update_save()
         return GLib.SOURCE_REMOVE
+
+    def _remembered_button(self):
+        if self.remembered is None:
+            return None
+        return next((b for b in self.buttons if getattr(b.choice, "id", None) == self.remembered), None)
+
+    def _settled(self):
+        """Whether the pages in are enough to make the row's first choice."""
+        if not self.more:
+            return True
+        if self.remembered is not None:
+            return self._remembered_button() is not None
+        return bool(self.buttons)
 
     def _first_page_in(self):
         if not self.buttons:
@@ -449,10 +490,7 @@ class _Strip:
             empty.add_css_class("dim-label")
             self.strip.append(empty)
             return
-        initial = self.buttons[0]
-        for button in self.buttons:
-            if self.remembered is not None and getattr(button.choice, "id", None) == self.remembered:
-                initial = button
+        initial = self._remembered_button() or self.buttons[0]
         initial.set_active(True)
         self.dialog.picked[self.slot] = initial.choice
 
@@ -460,10 +498,12 @@ class _Strip:
         if not self._current():
             return GLib.SOURCE_REMOVE
         self.loading = False
+        self.failed = True
         self._set_tail(self._error(exc))
         return GLib.SOURCE_REMOVE
 
     def retry(self, _button=None):
+        self.failed = False
         self.load_next()
 
     def _set_tail(self, widget):
@@ -513,6 +553,11 @@ class _Strip:
         button = Gtk.ToggleButton()
         size = f"{image.width}×{image.height}" if image.width and image.height else None
         button.set_tooltip_text(size)
+        # A picture has no text of its own: a screen reader hears the slot,
+        # and the size when there is one, even with no tooltip.
+        slot_name = self.dialog.t(SLOT_LABELS[self.slot])
+        button.update_property([Gtk.AccessibleProperty.LABEL],
+                               [f"{slot_name}, {size}" if size else slot_name])
         button.choice = image
         width = THUMB_HEIGHT
         if image.width and image.height:
