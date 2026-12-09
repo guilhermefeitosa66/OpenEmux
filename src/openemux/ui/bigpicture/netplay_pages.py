@@ -6,9 +6,9 @@ on a television. In the mode the coordinator gets these two pages instead,
 with the dialogs' interface: ``present``, ``close``, ``finish`` and the
 ``show_*`` states. Nothing here does any work; the coordinator drives both.
 
-A page leaves the stack by B, by ``close`` or by the mode ending; any of
-those is the dialog's Cancel, and the coordinator hears it once. ``finish``
-takes the page away without it: the game is starting.
+A page leaves the stack by B, by its back link, by ``close`` or by the mode
+ending; any of those is the dialog's Cancel, and the coordinator hears it
+once. ``finish`` takes the page away without it: the game is starting.
 """
 
 import gi
@@ -67,6 +67,9 @@ class _NetplayPage(BigPage):
         self._on_cancel = on_cancel
         self._gone = False
         self._watch = None
+        # The other pages' top-left way back (issue 1274), doing what B does:
+        # off the page, and the coordinator told once.
+        self.back_link = self.add_back_link(self.t("big_picture.back_to_game"), self.close)
 
     def present(self, _parent=None):
         """Show the page, or bring it back on top (the coordinator's ``busy``)."""

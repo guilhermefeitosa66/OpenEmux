@@ -25858,15 +25858,22 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** AUTO-SUITE
 - **Preconditions:** Big Picture on; a Super Nintendo game's page open.
 - **Steps:**
-  1. Move to the "Play together" row under Play and press A.
-  2. Press B.
-  3. Open it again and pick "Host a game"; then, from the page again, "Join someone's game".
-- **Expected:** 1: a "Play together" page with the line "Two players on the same network, each with
-  this same game." and two rows, "Host a game" and "Join someone's game", each with its line. 2:
-  back on the game's page, nothing started. 3: hosting and joining start as from the context menu.
-  On a console that does not play together, the row is not there.
-- **Check:** suite file `tests/test_bigpicture_details.py`
-  (`test_play_together_follows_the_context_menus_rule`, `test_play_together_chooses_host_or_join`).
+  1. Look at the line with "Play"; with the focus on "Play", press Right, then Left, then Right again.
+  2. Press A on "Play together".
+  3. Press B. Open it again and click "‹ Back to the game" at the top-left.
+  4. Open it again and pick "Host a game"; then, from the page again, "Join someone's game".
+- **Expected:** 1: "Play together" is a button with a two-people icon beside "Play", on the same
+  line; "Play" stays first, in the accent color, and "Play together" is the plain secondary button;
+  Right and Left move the focus between the two. 2: a "Play together" page with "‹ Back to the
+  game" at the top-left, the line "Two players on the same network, each with this same game." and
+  two rows, "Host a game" and "Join someone's game", each with its line. 3: both times back on the
+  game's page, nothing started. 4: hosting and joining start as from the context menu. On a console
+  that does not play together, the button is not there and "Play" keeps its place.
+- **Check:** suite files `tests/test_bigpicture_details.py`
+  (`test_play_together_follows_the_context_menus_rule`,
+  `test_play_together_sits_beside_play_as_its_secondary_button`,
+  `test_play_together_chooses_host_or_join`) and `tests/test_bigpicture_chooser.py`
+  (`test_the_back_link_only_when_asked_and_it_does_what_b_does`).
 
 ### RT-2434 — Big Picture hosts on a page: the address and the code, B cancels
 - **Area:** Playing together
@@ -25875,11 +25882,13 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Steps:**
   1. Read the page.
   2. Press B.
-- **Expected:** 1: a full page (no dialog) with the game and console, "On the other device, open
+  3. Host again and click "‹ Back to the game" at the top-left.
+- **Expected:** 1: a full page (no dialog) with "‹ Back to the game" at the top-left, the game and console, "On the other device, open
   this same game, choose “Play together”, then “Join someone's game”, and type:", the address and
   the code (`K7P-4QX` form) in large panels, "Waiting for the other player…", the ports footnote and
-  a "Cancel" row with the focus on it. 2: the page closes and hosting is cancelled (the code stops
-  working). Leaving Big Picture with the page open cancels too.
+  a "Cancel" row with the focus on it. 2 and 3: the page closes and hosting is cancelled (the code
+  stops working). Leaving Big Picture with the page open cancels too. The pad never lands on the
+  back link.
 - **Check:** suite file `tests/test_bigpicture_netplay_pages.py` (`HostPageTests`).
 
 ### RT-2435 — Big Picture joins on a page: address and code typed with the pad
@@ -25891,12 +25900,12 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   1. A on "Address": type an address on the on-screen keyboard, Done.
   2. A on "Code": type the code in small letters, Done.
   3. A on "Join" with a wrong code.
-  4. Press B.
+  4. Press B. Open the page again and click "‹ Back to the game" at the top-left.
 - **Expected:** 1–2: back on the page, the rows show what was typed; the code reads in capitals
   with its dash (`K7P-4QX`), and "Join" becomes available only once both are complete. 3: "Checking
   the game…" with a spinner and the focus on a "Cancel" row (the hint bar says A and B "Cancel"; on
   "Join" itself A reads "Join"), then the error in the page; what was typed stays and the focus is back
-  on "Join". 4: the page closes and nothing starts. The address comes filled in with the last host
+  on "Join". 4: both times the page closes and nothing starts. The address comes filled in with the last host
   reached, and the pad starts on "Code" then.
 - **Check:** suite file `tests/test_bigpicture_netplay_pages.py` (`JoinPageTests`,
   `CoordinatorInBigPictureTests`).

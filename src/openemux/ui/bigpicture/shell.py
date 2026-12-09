@@ -817,17 +817,18 @@ class BigPictureShell(Gtk.Box):
         return True
 
     # -- the pieces every page borrows ---------------------------------------
-    def open_chooser(self, title, options, current, on_pick, crumbs=None, lead=None):
+    def open_chooser(self, title, options, current, on_pick, crumbs=None, lead=None, back=None):
         """A full-page list to pick one option from.
 
         ``options`` are ``{"id", "label", "subtitle"?}`` dicts; A on one
-        calls ``on_pick(id)`` and pops the page, B keeps ``current``.
+        calls ``on_pick(id)`` and pops the page, B keeps ``current``. With
+        ``back``, a back link so labelled does what B does.
         """
         from openemux.ui.bigpicture.chooser import ChooserPage
 
         if self._chooser is None:
             self._chooser = ChooserPage(self)
-        self._chooser.open(title, options, current, on_pick, crumbs=crumbs, lead=lead)
+        self._chooser.open(title, options, current, on_pick, crumbs=crumbs, lead=lead, back=back)
         self.push(self._chooser)
         return self._chooser
 

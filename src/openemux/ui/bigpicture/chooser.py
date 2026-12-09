@@ -92,17 +92,24 @@ class ChooserPage(BigPage):
         column.append(self.lead_label)
         column.append(self.list)
         self.body.append(scroll_to_focus(self.scrolled(column)))
+        # Shown only by the choosers that ask for it (issue 1274): the page
+        # is reused, so every ``open`` says.
+        self.back_link = self.add_back_link("", self._go_back)
+        self.back_link.set_visible(False)
         self.rows = []
         self.current = None
         self.on_pick = None
 
-    def open(self, title, options, current, on_pick, crumbs=None, lead=None):
+    def open(self, title, options, current, on_pick, crumbs=None, lead=None, back=None):
         """Show ``options`` (``{"id", "label", "subtitle"?}``), ``current`` marked.
 
         A on a row calls ``on_pick(id)`` and pops the page; B pops it and
-        calls nothing.
+        calls nothing, and so does the back link, shown with ``back`` as
+        its label.
         """
         self.set_title(title)
+        self.back_link.set_label(back or "")
+        self.back_link.set_visible(bool(back))
         self.set_crumbs(crumbs or [title])
         self.lead_label.set_label(lead or "")
         self.lead_label.set_visible(bool(lead))
@@ -116,6 +123,10 @@ class ChooserPage(BigPage):
             row.connect("clicked", self._on_row_clicked)
             self.list.append(row)
             self.rows.append(row)
+
+    def _go_back(self):
+        if self.shell.visible_page() is self:
+            self.shell.pop()
 
     def current_row(self):
         for row in self.rows:

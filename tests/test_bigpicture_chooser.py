@@ -71,6 +71,29 @@ class TheChooserPage(BigPictureCase):
         self.assertEqual(picked, [])
         self.assertIs(self.visible_page(), self.shell.shelf)
 
+    def test_the_back_link_only_when_asked_and_it_does_what_b_does(self):
+        """Issue 1274: Play together's chooser asks for one; the others do not."""
+        self.show()
+        picked = []
+        page = self.shell.open_chooser("Pick one", OPTIONS, "a", picked.append, back="‹ Back")
+        self.pump()
+        self.assertTrue(page.back_link.get_visible())
+        self.assertEqual(page.back_link.get_label(), "‹ Back")
+        self.assertFalse(page.back_link.get_focusable())
+        self.assertIs(self.focus_widget(), page.rows[0])
+        page.back_link.emit("clicked")
+        self.pump()
+        self.assertEqual(picked, [])
+        self.assertIs(self.visible_page(), self.shell.shelf)
+        # Off the stack already: a late click pops nothing more.
+        page.back_link.emit("clicked")
+        self.pump()
+        self.assertIs(self.visible_page(), self.shell.shelf)
+        # The page is reused: the next chooser without ``back`` has no link.
+        self.shell.open_chooser("Two", OPTIONS, "a", picked.append)
+        self.pump()
+        self.assertFalse(page.back_link.get_visible())
+
     def test_reopening_resets_the_list_and_an_unknown_current_lands_on_the_first_row(self):
         self.show()
         page = self.shell.open_chooser("One", OPTIONS, "c", lambda _id: None, lead="x")

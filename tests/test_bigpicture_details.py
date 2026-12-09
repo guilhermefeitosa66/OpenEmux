@@ -70,10 +70,10 @@ class _DetailsCase(BigPictureCase):
         submit.start()
         self.addCleanup(submit.stop)
 
-    def _capture_chooser(self, title, options, current, on_pick, crumbs=None, lead=None):
+    def _capture_chooser(self, title, options, current, on_pick, crumbs=None, lead=None, back=None):
         self.choosers.append(
             {"title": title, "options": options, "current": current, "on_pick": on_pick,
-             "crumbs": crumbs, "lead": lead}
+             "crumbs": crumbs, "lead": lead, "back": back}
         )
 
     def _capture_entry(self, title, initial, on_done, **kwargs):
@@ -173,19 +173,46 @@ class ThePage(_DetailsCase):
         launch.assert_called_once_with(self.game, resume=False)
 
     def test_play_together_follows_the_context_menus_rule(self):
-        """Issue 1258: the row where the context menu offers it, hidden elsewhere."""
+        """Issue 1258: the button where the context menu offers it, hidden elsewhere."""
         page = self.open()
-        self.assertTrue(page.play_together_row.get_visible())
-        self.assertEqual(page.play_together_row.title_label.get_label(), self.said("netplay.menu.play_together"))
+        self.assertTrue(page.play_together_button.get_visible())
         with mock.patch.object(self.win, "can_play_together", return_value=False):
             page.load(self.game)
-        self.assertFalse(page.play_together_row.get_visible())
+        self.assertFalse(page.play_together_button.get_visible())
+        # Play keeps its place, first on its line.
+        self.assertIs(page.play_line.get_first_child(), page.play_button)
+
+    def test_play_together_sits_beside_play_as_its_secondary_button(self):
+        """Issue 1274: one line, Play first and primary, Left and Right between them."""
+        self.show()
+        page = self.open()
+        self.assertIs(page.play_button.get_parent(), page.play_line)
+        self.assertIs(page.play_together_button.get_parent(), page.play_line)
+        self.assertEqual(page.play_line.get_orientation(), Gtk.Orientation.HORIZONTAL)
+        self.assertIs(page.play_line.get_first_child(), page.play_button)
+        self.assertIs(page.play_button.get_next_sibling(), page.play_together_button)
+        self.assertTrue(page.play_button.has_css_class("bp-play"))
+        self.assertFalse(page.play_together_button.has_css_class("bp-play"))
+        self.assertTrue(page.play_together_button.has_css_class("bp-plain-button"))
+        content = page.play_together_button.get_child()
+        self.assertEqual(content.get_first_child().get_icon_name(), "system-users-symbolic")
+        self.assertEqual(content.get_last_child().get_label(), self.said("netplay.menu.play_together"))
+        # The fresh start stays under the pair.
+        self.assertIs(page.play_line.get_next_sibling(), page.fresh_row)
+        self.pump()
+        page.play_button.grab_focus()
+        self.pump()
+        self.assertTrue(page.play_line.child_focus(Gtk.DirectionType.RIGHT))
+        self.assertIs(self.focus_widget(), page.play_together_button)
+        self.assertTrue(page.play_line.child_focus(Gtk.DirectionType.LEFT))
+        self.assertIs(self.focus_widget(), page.play_button)
 
     def test_play_together_chooses_host_or_join(self):
         page = self.open()
-        page.play_together_row.emit("clicked")
+        page.play_together_button.emit("clicked")
         chooser = self.choosers[-1]
         self.assertEqual(chooser["title"], self.said("netplay.menu.play_together"))
+        self.assertEqual(chooser["back"], self.said("big_picture.back_to_game"))
         self.assertEqual(chooser["lead"], self.said("netplay.choose.lead"))
         self.assertEqual(chooser["crumbs"][-1], self.said("netplay.menu.play_together"))
         self.assertIsNone(chooser["current"])
@@ -279,7 +306,7 @@ class ThePage(_DetailsCase):
         self.assertTrue(art.has_css_class("bp-details-side"))
         self.assertIs(page.artwork_button.get_parent(), art)
         self.assertTrue(info.get_hexpand())
-        for widget in (page.meta_label, page.play_button, page.fresh_row, page.path_note):
+        for widget in (page.meta_label, page.play_line, page.fresh_row, page.path_note):
             self.assertIs(widget.get_parent(), info)
         self.assertTrue(page.play_button.is_ancestor(info))
         self.assertTrue(page.title_label.is_ancestor(info))
