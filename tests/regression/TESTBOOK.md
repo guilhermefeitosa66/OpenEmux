@@ -7047,7 +7047,8 @@ real ones (issue 1164).
   key") with a "Retry" button; the other rows show their images and can be picked. "Save" stays
   unavailable until the failed row's list is in; after "Retry" succeeds the row fills and "Save"
   becomes available.
-- **Check:** `tests/test_steam_artwork_dialog.py` (`test_an_image_list_that_fails_says_so_with_a_retry`).
+- **Check:** `tests/test_steam_artwork_dialog.py` (`test_an_image_list_that_fails_says_so_with_a_retry`,
+  `test_a_failed_row_keeps_its_retry_until_it_is_pressed`).
 
 ### RT-2503 — Scrolling a row to its end loads more of SteamGridDB's images
 - **Area:** Add to Steam
@@ -7056,10 +7057,13 @@ real ones (issue 1164).
 - **Steps:**
   1. Open "Steam Artwork…", pick the game, and choose the second image of that row.
   2. Scroll the row (or move the focus along it) to its end.
+  3. Choose an image from the last images added, save, and open "Steam Artwork…" again.
 - **Expected:** a spinner appears as the row's last item and the next images are added after the
   ones shown; it repeats until SteamGridDB has no more. There is no "More" or page button. The
-  image chosen in step 1 stays chosen.
-- **Check:** `tests/test_steam_artwork_dialog.py` (`test_scrolling_to_the_end_loads_the_next_page_and_keeps_the_choice`),
+  image chosen in step 1 stays chosen. In step 3 the row loads as far as the saved image and shows
+  it chosen, never the first image in its place.
+- **Check:** `tests/test_steam_artwork_dialog.py` (`test_scrolling_to_the_end_loads_the_next_page_and_keeps_the_choice`,
+  `test_a_remembered_image_on_a_later_page_is_kept`),
   `tests/test_steamgriddb.py` (`test_a_page_of_images_says_whether_there_are_more`,
   `test_without_a_total_a_full_page_means_there_may_be_more`).
 
