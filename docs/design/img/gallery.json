@@ -1339,6 +1339,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/details-cover.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/details-cover",
+   "state": "opened from the cover view",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/details-play-together.webp": {
    "generator": "gallery",
    "scene": "big-picture/details-play-together",
@@ -1658,6 +1665,20 @@
    "generator": "gallery",
    "scene": "desktop/details-play-together",
    "state": "menu open",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/details-summary-cartridge.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-summary-cartridge",
+   "state": "opened from the cartridge view",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/details-summary-cartridge.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-summary-cartridge",
+   "state": "opened from the cartridge view",
    "surface": "desktop",
    "theme": "dark"
   },

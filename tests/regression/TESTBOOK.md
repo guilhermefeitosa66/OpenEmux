@@ -26143,6 +26143,39 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   details".
 - **Restore:** `set_metadata` with an empty `title` and `rating`.
 
+### RT-2436 — Game details shows the cartridge when opened from the cartridge view
+- **Area:** Game details
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Super Nintendo games, one with a cartridge label and a cover, one with no
+  label; a PlayStation game with a cover. The Super Nintendo game's "Cartridge color" set to "Black".
+- **Steps:**
+  1. Super Nintendo page in the "Cartridge Grid" view: open "Game details…" on the game with a label.
+  2. Close; switch the page to "Cover Grid", then to "Table", and open it again each time.
+  3. Back in "Cartridge Grid": open the game with no label, then the PlayStation game.
+  4. On the first game, from "Cartridge Grid": "Artwork" tab → "Cartridge color" → another color, then
+     back to "Summary"; then "Revert"; then "Artwork" → "Remove" the label.
+- **Expected:** 1: the Summary's image is the cartridge as on the shelf: the black shell with the
+  label, not the box. 2: the 3D box (the cover) in both. 3: the blank cartridge for the game with no
+  label; the box for the PlayStation game (no cartridge is drawn for it), or the placeholder when it
+  has no cover, never an empty frame. 4: the Summary's cartridge wears the color picked (before
+  Save), goes back to black on Revert, and turns blank when the label is removed.
+- **Check:** suite file `tests/test_game_details.py` (`TheHeroFollowsTheViewTests`); the rule is
+  `tests/test_cartridge_render.py` (`OneGamesCartridgeTests`).
+
+### RT-2437 — Big Picture: a game's page shows the cartridge from the cartridge view
+- **Area:** Game details
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on; the games of RT-2436.
+- **Steps:**
+  1. Games page in its cartridge view: open the Super Nintendo game with a label.
+  2. "Cartridge color" → another color.
+  3. Switch the games page to its cover view and open the same game.
+  4. Back in the cartridge view: the game with no label, then the PlayStation game.
+- **Expected:** 1: the page's image is the game's cartridge in its color, with the label. 2: the
+  image takes the new color at once. 3: the cover. 4: the blank cartridge; the PlayStation game's
+  cover (or the placeholder without one).
+- **Check:** suite file `tests/test_bigpicture_details.py` (`TheCartridgeView`).
+
 ## Cartridge colors in the menu and bulk game settings (issue 1087)
 
 ### RT-1410 — Every color in Game details' "Cartridge color" list carries its swatch
