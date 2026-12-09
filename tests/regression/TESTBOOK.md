@@ -28568,3 +28568,70 @@ Paths are under `/sdcard/Android/data/com.openemux.mobile/files/`.
 - **Expected:** 1 and 2: the whole screen, the Theme sheet included, fades to the new theme; no part
   of it jumps first.
 - **Check:** human only; record with `adb shell screenrecord` and step through the frames.
+
+## Android — Dump identification (issue 1279)
+
+The Android side of issue 1211: the APK carries the desktop's dump list and checks each game against
+it, offline. A known good dump needs a real No-Intro `.gb` the tester owns; nothing of it is
+committed.
+
+### RT-2443 — Android: a good dump is verified, its name shown and its empty fields filled
+- **Area:** Android — Dump identification
+- **Mode:** MANUAL
+- **Preconditions:** A No-Intro Game Boy dump you own, copied to `roms/GB/` of the app; its Region and
+  Version empty in Info.
+- **Steps:**
+  1. Open the app and wait for the library's pill ("Checking dumps · n of m") to go.
+  2. Open the game → "File".
+  3. Open "Info".
+- **Expected:** 2: "Dump" reads "Verified dump (No-Intro)" and "Identified as" the dump's proper name,
+  e.g. "Super Mario Land (World) (Rev 1)". 3: Region and Version hold the dump's region and revision.
+- **Check:** `adb logcat -s OpenEmuxDumps` shows `dump pass end: ... filled=1`; `IdentifierTest`,
+  `DumpPassTest` (openemux-android).
+
+### RT-2444 — Android: an unknown file is not recognized, a compressed image not checked, arcade not shown
+- **Area:** Android — Dump identification
+- **Mode:** MANUAL
+- **Preconditions:** A `.gb` of random bytes, a `.chd` (any) in `roms/PS/`, an arcade zip.
+- **Steps:**
+  1. Open each game → "File".
+- **Expected:** the random `.gb`: "Not recognized. This file is not in the No-Intro or Redump lists:
+  it may be a hack, a translation, a modified or bad dump, or a game the lists don't have." (for one
+  marked as a ROM hack: "ROM hack: not in the No-Intro or Redump lists, as expected"); the `.chd`:
+  "Not checked"; the arcade game: no "Dump" row.
+- **Check:** `IdentifierTest` (openemux-android).
+
+### RT-2445 — Android: files are read once, in the background, and Cancel stops the pass
+- **Area:** Android — Dump identification
+- **Mode:** MANUAL
+- **Preconditions:** A few large games (discs) never read before.
+- **Steps:**
+  1. Open the app; tap the library's pill "Checking dumps · n of m".
+  2. In the sheet, tap "Cancel" under "Dump check".
+  3. Close and open the app again; then once more.
+- **Expected:** 1: the sheet lists "Dump check" (No-Intro · Redump) with its progress and "Now:
+  <game>". 2: the pass stops. 3: the next start goes on with the games not read yet; the start after
+  that reads nothing and shows no pill.
+- **Check:** `adb logcat -s OpenEmuxDumps`: `reading=true` then `reading=false`; `DumpPassTest`.
+
+### RT-2446 — Android: a field the player typed is never overwritten, and an emptied one stays empty
+- **Area:** Android — Dump identification
+- **Mode:** MANUAL
+- **Preconditions:** The verified game of RT-2443, after its fields were filled.
+- **Steps:**
+  1. In Info, type "Brazil" as Region and empty Version; save.
+  2. Close and open the app; rename the game's file from "File" → "Rename…".
+- **Expected:** 1 and 2: Region stays "Brazil", Version stays empty; after the rename the game is
+  still "Verified dump (No-Intro)" without being read again.
+- **Check:** `DumpPassTest`, `IdentifierTest` (rename keeps the answer).
+
+### RT-2447 — Android: the dump check works offline and is credited
+- **Area:** Android — Dump identification
+- **Mode:** MANUAL
+- **Preconditions:** Airplane mode.
+- **Steps:**
+  1. Add a game, open it → "File".
+  2. Settings → About → licenses.
+- **Expected:** 1: the Dump row answers as with a network. 2: "No-Intro (cartridge dump list)" and
+  "Redump (disc dump list)" are listed.
+- **Check:** `DumpListTest` (the shipped list opens from the APK's assets).
