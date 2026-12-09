@@ -9,8 +9,8 @@ window.
 
 import unittest
 from unittest import mock
-from openemux.core.platform import CORE_SUFFIX
 
+from openemux.core.platform import CORE_SUFFIX
 from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import WindowCase
 

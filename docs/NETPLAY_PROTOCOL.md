@@ -67,11 +67,17 @@ The host's first line carries the protocol version, `PROTOCOL`, today **2**.
   `{"error": "protocol", "protocol": <its own version>}` and then MUST hang
   up, and shows "update both" (`protocol_error`).
 - A host that receives, instead of a proof, either
-  `{"error": "protocol", ...}` or a line with a `t` key (the first line of the
-  Android app's check before this protocol: `{"t": "hello", "v": 1, "n": ...}`)
-  MUST treat it as a joiner of another version: it reports
-  `protocol` (section 8) and hangs up, and it MUST NOT count it as a wrong
-  code.
+  `{"error": "protocol", ...}` or a line with `"t": "hello"` and a `v` field
+  (the first line of the Android app's check before this protocol:
+  `{"t": "hello", "v": 1, "n": ...}`) MUST treat it as a joiner of another
+  version: it hangs up and MUST NOT count it as a wrong code. It reports
+  `protocol` (section 8) **once** for as long as its screen is open: the
+  report comes before any proof, so anyone on the network could otherwise
+  repeat it. Any other line without a proof is a wrong code.
+- The other way round, a host running the Android app's earlier check waits
+  for the joiner to speak first and hangs up after 5 s of silence; the joiner
+  sees the hang-up before its own first read times out (10 s) and shows
+  `protocol_error`, never `unreachable`.
 - `PROTOCOL` goes up whenever a peer on the current version would misread a
   message: a field that changes meaning or type, a step added or removed, a
   new required field. Optional fields a receiver ignores, and messages only
@@ -109,13 +115,16 @@ with something that is not this protocol); a link through a relay MAY call it
 ## 5. The proof
 
 ```
-code  = the typed code, upper case, with spaces and dashes removed
+code  = the typed code with every whitespace character (Unicode's, tabs and
+        line breaks included) and every "-" removed, then upper-cased
 proof = lowercase hex of HMAC-SHA256(key = UTF-8 bytes of code,
                                      message = ASCII bytes of the nonce)
 ```
 
 The code is six characters of `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no `0`, `O`,
-`1`, `I`, `L`), shown as two groups of three (`K7M-Q2P`). The host compares the
+`1`, `I`, `L`), shown as two groups of three (`K7M-Q2P`). A code field SHOULD
+only let those characters in, so in practice the rule above only removes the
+dash and the spaces of a pasted code; the vectors include a tab and lower case. The host compares the
 proof in constant time. A wrong proof is answered with
 `{"error": "wrong_code"}`, before any word about the game, and counts one
 failure (section 9).

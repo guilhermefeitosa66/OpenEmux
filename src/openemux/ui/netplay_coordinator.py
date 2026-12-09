@@ -221,7 +221,7 @@ class NetplayCoordinator:
         return self.t(f"netplay.host.joiner.{status}", name=nick or "?", core=core)
 
     def _on_joiner(self, status, nick):
-        """From the check thread: a joiner got past the code."""
+        """From the check thread: a joiner got past the code, or (once) one of another version."""
         if status != netplay_check.READY:
             logger.info("netplay: a joiner failed the check: %s", status)
             self._idle(self._show_joiner_failed, status, nick)

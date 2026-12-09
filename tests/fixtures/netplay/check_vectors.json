@@ -43,6 +43,11 @@
       "code": "23456A",
       "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "proof": "332cc3762cd78157387f1967f5ae7c7854675a2ab3158cacfbb0d02ff1c7fb9d"
+    },
+    {
+      "code": "k7m\tq2p\n",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "proof": "b03a6dae183a0b2d4578d1639ed211c9593d96a6feb11d77d1bf3ef4ab9275c6"
     }
   ],
   "core_ids": [
