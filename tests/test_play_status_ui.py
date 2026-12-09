@@ -13,6 +13,8 @@ if HAVE_DISPLAY:
     from openemux.ui.bulk_metadata_dialog import BulkMetadataDialog
     from openemux.ui.game_details import GameDetailsDialog
     from tests.test_achievements_ui import _Case as _AchievementsCase
+else:  # pragma: no cover - every test here needs a display
+    _AchievementsCase = unittest.TestCase
 
 
 def idle(_target, *_args):
