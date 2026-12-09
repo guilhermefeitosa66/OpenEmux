@@ -604,21 +604,30 @@ class GameDetail(Gtk.Box):
 
         def _worker():
             pixbuf = None
+            # A label alone is no cover: where a cartridge was due, only the
+            # box art stands in for it (issue 457), as on the desktop.
+            kinds = (COVER_ART, LABEL_ART)
             if cartridge:
-                composite = self._render_cartridge(roms_dir, color, max(1, round(2 * scale)))
+                kinds = (COVER_ART,)
+                try:
+                    composite = self._render_cartridge(rom, roms_dir, color, max(1, round(2 * scale)))
+                except Exception:  # noqa: BLE001 - the cover still shows, never an empty frame
+                    logger.exception("cartridge for the details failed: rom=%s", rom.get("name"))
+                    composite = None
                 pixbuf = cover_cache.load_cover(str(composite)) if composite else None
             if pixbuf is None:
                 # No shell, or a render that failed: the cover, never an empty frame.
-                path = resolve_local_art(rom, roms_dir, kinds=(COVER_ART, LABEL_ART))
+                path = resolve_local_art(rom, roms_dir, kinds=kinds)
                 pixbuf = cover_cache.load_cover(str(path), width, height) if path else None
             GLib.idle_add(self._apply_cover, job, pixbuf)
 
         cover_cache.submit(_worker)
 
-    def _render_cartridge(self, roms_dir, color, scale):
-        """The game's cartridge composite at the cover's width: its label,
-        or the blank shell when it has none, as on the shelf."""
-        rom = self.rom
+    @staticmethod
+    def _render_cartridge(rom, roms_dir, color, scale):
+        """``rom``'s cartridge composite at the cover's width: its label, or
+        the blank shell when it has none, as on the shelf. Runs off the UI
+        thread, so it is handed the game rather than reading ``self.rom``."""
         label = find_local_art(Path(roms_dir), rom["console"], rom["name"], LABEL_ART)
         return cartridge_render.render_game_cartridge(
             label, rom["console"], rom["name"], color=color, width=COVER_SIZE[0], scale=scale

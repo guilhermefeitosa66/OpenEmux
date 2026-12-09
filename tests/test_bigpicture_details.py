@@ -427,6 +427,21 @@ class TheCartridgeView(_DetailsCase):
         self.assertEqual(page.cover.picture.get_paintable().get_height(),
                          page.cover.picture.get_paintable().get_width())
 
+    def test_a_render_that_raises_still_shows_the_cover(self):
+        self.cover(self.game)
+        with mock.patch.object(
+            details_module.cartridge_render, "render_game_cartridge", side_effect=RuntimeError("bad shell")
+        ), self.assertLogs(details_module.logger, "ERROR"):
+            page = self.open()
+        self.assertTrue(page.cover.picture.get_visible())
+
+    def test_a_failed_cartridge_never_falls_back_to_the_label_alone(self):
+        self.label(self.game)
+        with self.rendering(None):
+            page = self.open()
+        self.assertTrue(page.cover.placeholder.get_visible())
+        self.assertFalse(page.cover.picture.get_visible())
+
     def test_a_console_with_no_shell_shows_its_cover(self):
         rom = self.rom("FC")
         self.cover(rom)
