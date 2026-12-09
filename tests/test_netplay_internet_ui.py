@@ -345,6 +345,7 @@ class _InternetCase(_CoordinatorCase):
         return self.opened[-1][1]
 
 
+@needs_display
 class HostOverTheInternetTests(_InternetCase):
     def test_the_desktop_dialog_offers_the_mode(self):
         dialog = self._host()
@@ -619,6 +620,7 @@ OFFER = {
 }
 
 
+@needs_display
 class JoinOverTheInternetTests(_InternetCase):
     def setUp(self):
         super().setUp()
