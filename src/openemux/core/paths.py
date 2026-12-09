@@ -78,8 +78,11 @@ STORE_FILENAMES = {
     "game_metadata": "game_metadata.json",
     # Each game's cheats (issue 1042): name, codes and on/off, in order.
     "cheats": "cheats.json",
-    # The fingerprint of every game holding the user's data (issue 1209):
-    # how a game moved in the file manager is found again after a scan.
+    # What is known about each game's file (issue 1272): the dump check's
+    # checksums and, for the games holding the user's data, the fingerprint
+    # that finds one moved in the file manager (issue 1209).
+    "rom_files": "rom_files.json",
+    # The two stores rom_files.json replaced, read once to migrate them.
     "rom_fingerprints": "rom_fingerprints.json",
     # Which memory card in its folder is each Dreamcast game's (issue 1213).
     "vmu_cards": "vmu_cards.json",
@@ -95,8 +98,7 @@ STORE_FILENAMES = {
     # finishes one a crash interrupted, and what undoes one.
     "folder_ops": "folder-ops",
     "artwork_index": "artwork-index",
-    # The No-Intro / Redump dump list, extracted from the package, and each
-    # file's checksums against it (issue 1211).
+    # The No-Intro / Redump dump list, extracted from the package (issue 1211).
     "identity_index": "identity-index",
     "rom_identity": "rom_identity.json",
     "cartridge_cache": "cache/cartridges",

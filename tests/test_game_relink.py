@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
 
-from openemux.core import game_relink
+from openemux.core import game_relink, rom_files
 from openemux.core.game_relink import (
     QUICK_CHUNK,
     Fingerprint,
@@ -17,6 +17,7 @@ from openemux.core.game_relink import (
     plan_relink,
     quick_hash,
 )
+from openemux.core.rom_files import RomFileStore
 
 
 class _Folder(unittest.TestCase):
@@ -237,47 +238,66 @@ class FindMovesTests(unittest.TestCase):
 class FingerprintStoreTests(_Folder):
     def setUp(self):
         super().setUp()
-        self.file = self.root / "rom_fingerprints.json"
+        self.file = self.root / "rom_files.json"
+        self.addCleanup(rom_files.forget_stores)
 
     def test_an_absent_file_is_an_empty_store(self):
-        self.assertEqual(FingerprintStore(self.file).snapshot(), {})
+        self.assertEqual(FingerprintStore(RomFileStore(self.file)).snapshot(), {})
 
     def test_the_default_file_is_the_named_store(self):
-        with mock.patch.object(game_relink, "store_path", return_value=self.file) as named:
-            self.assertEqual(FingerprintStore().store_file, self.file)
-        named.assert_called_once_with("rom_fingerprints")
+        with mock.patch.object(rom_files, "store_path", return_value=self.file) as named:
+            store = FingerprintStore()
+            self.assertEqual(store.store_file, self.file)
+            # One store per file, shared with the dump check (issue 1272).
+            self.assertIs(FingerprintStore(self.file).files, store.files)
+        named.assert_called_once_with("rom_files")
+
+    def test_a_move_without_a_save_waits_for_one(self):
+        store = FingerprintStore(RomFileStore(self.file))
+        entry = {"dev": 1, "ino": 2, "size": 3, "quick": "q", "stamp": "s", "console": "SFC", "name": "G"}
+        store.files.put("/a.sfc", rom_files.FINGERPRINT, entry, save=False)
+        store.move("/a.sfc", "/b.sfc", save=False)
+        self.assertFalse(self.file.exists())
+        store.save()
+        self.assertEqual(json.loads(self.file.read_text())["/b.sfc"]["fingerprint"], entry)
 
     def test_a_broken_file_is_set_aside(self):
         self.file.write_text("{oops", encoding="utf-8")
         with self.assertLogs("openemux.core.state_recovery", "ERROR"):
-            self.assertEqual(FingerprintStore(self.file).snapshot(), {})
+            self.assertEqual(FingerprintStore(RomFileStore(self.file)).snapshot(), {})
         self.file.write_text("[]", encoding="utf-8")
         with self.assertLogs("openemux.core.state_recovery", "ERROR"):
-            self.assertEqual(FingerprintStore(self.file).snapshot(), {})
+            self.assertEqual(FingerprintStore(RomFileStore(self.file)).snapshot(), {})
 
     def test_an_entry_missing_a_field_is_dropped(self):
         self.file.write_text(
-            json.dumps({"/a.sfc": {"dev": 1}, "/b.sfc": {"dev": 1, "ino": 2, "size": 3, "quick": "q", "stamp": "s"}}),
+            json.dumps({
+                "/a.sfc": {"fingerprint": {"dev": 1}},
+                "/b.sfc": {"fingerprint": {"dev": 1, "ino": 2, "size": 3, "quick": "q", "stamp": "s"}},
+                "/c.sfc": {"fingerprint": "text"},
+            }),
             encoding="utf-8",
         )
-        store = FingerprintStore(self.file)
+        store = FingerprintStore(RomFileStore(self.file))
         self.assertIsNone(store.get("/a.sfc"))
+        self.assertIsNone(store.get("/c.sfc"))
         self.assertEqual(store.get("/b.sfc"), Fingerprint(1, 2, 3, "q", "s", "", ""))
+        self.assertEqual(list(store.snapshot()), ["/b.sfc"])
 
     def test_known_games_on_disk_are_fingerprinted_and_kept(self):
         rom = self.write("SFC/Game.sfc")
-        store = FingerprintStore(self.file)
+        store = FingerprintStore(RomFileStore(self.file))
         self.assertEqual(store.refresh({str(rom)}, {str(rom): ("SFC", "Game", 4)}), 1)
-        again = FingerprintStore(self.file)
+        again = FingerprintStore(RomFileStore(self.file))
         self.assertEqual(again.get(rom).name, "Game")
         # Nothing changed: nothing read, nothing written.
-        with mock.patch.object(game_relink, "atomic_write_text") as write:
+        with mock.patch.object(rom_files, "atomic_write_text") as write:
             self.assertEqual(again.refresh({str(rom)}, {str(rom): ("SFC", "Game", 4)}), 0)
         write.assert_not_called()
 
     def test_a_known_game_off_the_index_keeps_its_names(self):
         rom = self.write("SFC/Game.sfc")
-        store = FingerprintStore(self.file)
+        store = FingerprintStore(RomFileStore(self.file))
         store.refresh({str(rom)}, {str(rom): ("SFC", "Game", 4)})
         store.refresh({str(rom)}, {})
         self.assertEqual((store.get(rom).console, store.get(rom).name), ("SFC", "Game"))
@@ -288,7 +308,7 @@ class FingerprintStoreTests(_Folder):
     def test_a_gone_game_keeps_its_fingerprint_and_an_unknown_one_is_dropped(self):
         kept = self.write("SFC/Kept.sfc")
         dropped = self.write("SFC/Dropped.sfc")
-        store = FingerprintStore(self.file)
+        store = FingerprintStore(RomFileStore(self.file))
         store.refresh({str(kept), str(dropped)}, {})
         kept.unlink()
         store.refresh({str(kept)}, {})
@@ -297,24 +317,24 @@ class FingerprintStoreTests(_Folder):
 
     def test_an_unreadable_known_game_is_skipped(self):
         rom = self.write("SFC/Game.sfc")
-        store = FingerprintStore(self.file)
+        store = FingerprintStore(RomFileStore(self.file))
         with mock.patch.object(game_relink, "fingerprint", return_value=None):
             self.assertEqual(store.refresh({str(rom)}, {}), 0)
         self.assertIsNone(store.get(rom))
 
     def test_a_store_that_cannot_be_written_says_so(self):
         rom = self.write("SFC/Game.sfc")
-        store = FingerprintStore(self.file)
-        with mock.patch.object(game_relink, "atomic_write_text", side_effect=OSError("full")):
-            with self.assertLogs("openemux.core.game_relink", "INFO"):
+        store = FingerprintStore(RomFileStore(self.file))
+        with mock.patch.object(rom_files, "atomic_write_text", side_effect=OSError("full")):
+            with self.assertLogs("openemux.core.rom_files", "INFO"):
                 store.refresh({str(rom)}, {})
 
     def test_a_move_carries_the_fingerprint(self):
         rom = self.write("SFC/Game.sfc")
-        store = FingerprintStore(self.file)
+        store = FingerprintStore(RomFileStore(self.file))
         store.refresh({str(rom)}, {str(rom): ("SFC", "Game", 4)})
         store.move(rom, "/r/GBC/New.gbc", "GBC", "New")
-        moved = FingerprintStore(self.file).get("/r/GBC/New.gbc")
+        moved = FingerprintStore(RomFileStore(self.file)).get("/r/GBC/New.gbc")
         self.assertEqual((moved.console, moved.name), ("GBC", "New"))
         store.move("/r/GBC/New.gbc", "/r/x.gbc")
         self.assertEqual(store.get("/r/x.gbc").name, "New")

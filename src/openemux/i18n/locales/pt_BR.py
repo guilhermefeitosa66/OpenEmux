@@ -2162,6 +2162,7 @@ TRANSLATIONS = {
     "smart.field.has_achievements": "Tem conquistas",
     "smart.field.achievement_progress": "Conquistas (%)",
     "smart.field.core": "Core",
+    "smart.field.dump": "Dump",
     "smart.op.contains": "contém",
     "smart.op.not_contains": "não contém",
     "smart.op.is": "é",

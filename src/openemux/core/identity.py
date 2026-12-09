@@ -11,9 +11,10 @@ Three pieces:
   ``tools/generate_identity_db.py`` from the DAT files and shipped zipped in
   the package (``data/identity.db.zip``). Without it every game is
   :data:`NOT_CHECKED` and nothing else changes.
-* :class:`IdentityCache` -- ``rom_identity.json``: the checksums of each file,
-  read once and kept while the file's size and modification time stay the
-  same, so starts and rescans read nothing. Only checksums are kept, not the
+* :class:`IdentityCache` -- the checksums of each file, kept in
+  ``rom_files.json`` beside the issue 1209 fingerprints (issue 1272), read
+  once and kept while the file's size and modification time stay the same,
+  so starts and rescans read nothing. Only checksums are kept, not the
   answer: a newer list re-matches every game without reading a file again.
 * :class:`Identifier` -- reads what has to be read and matches it.
 
@@ -30,7 +31,6 @@ Nothing here renames a file. Widget-free, one test file: the repo's
 core-module convention.
 """
 
-import json
 import logging
 import shutil
 import sqlite3
@@ -40,11 +40,10 @@ import zipfile
 from collections import namedtuple
 from pathlib import Path
 
-from openemux.core import disc_sheets, hasher
+from openemux.core import disc_sheets, hasher, rom_files
 from openemux.core.arcade import is_arcade
 from openemux.core.atomic_write import atomic_write_text
-from openemux.core.paths import from_stored_path, store_path, to_stored_path
-from openemux.core.state_recovery import quarantine_state_file
+from openemux.core.paths import store_path
 
 logger = logging.getLogger(__name__)
 
@@ -219,6 +218,16 @@ class IdentityIndex:
             return ""
         return meta.get("version") or "unversioned"
 
+    def loaded_version(self):
+        """The version :meth:`version` read, or None when it was not read yet.
+
+        Never extracts nor opens the list, so the main thread may ask
+        (issue 1272): the first :meth:`version` belongs on a worker. Not
+        under the lock either, which :meth:`version` holds for as long as the
+        extraction takes: one attribute read needs none.
+        """
+        return self._version
+
     def available(self):
         return bool(self.version())
 
@@ -280,88 +289,54 @@ KINDS = ("file", "disc", "set", "none")
 
 
 class IdentityCache:
-    """``rom_identity.json``: each file's checksums, by path.
+    """Each file's checksums, by path: the ``identity`` section of
+    ``rom_files.json`` (:mod:`openemux.core.rom_files`).
 
-    ``{path: {stamp, kind, hashes|tracks|discs, filled}}``. ``stamp`` is the
-    size and modification time of the file and of every file its sheet
-    names: a changed one means a new read. ``filled`` says the metadata got
-    the identification's region, languages and revision once, so a field the
-    user empties is not filled again.
+    ``{stamp, kind, hashes|tracks|discs, filled, system}`` per path.
+    ``stamp`` is the size and modification time of the file and of every file
+    its sheet names: a changed one means a new read. ``filled`` says the
+    metadata got the identification's region, languages and revision once, so
+    a field the user empties is not filled again.
 
-    Kept apart from ``rom_fingerprints.json`` (issue 1209), which follows only
-    the games that have data worth keeping and drops every other path on each
-    refresh; this one covers the whole library. Tolerant like the other small
-    stores: a file that does not parse is quarantined and the next scan reads
-    again.
+    It shares the store with the fingerprints of issue 1209, which follow
+    only the games holding the user's data; this section covers the whole
+    library. ``files`` is that store, or the path of its file.
     """
 
-    def __init__(self, store_file=None):
-        self.store_file = Path(store_file) if store_file else store_path("rom_identity")
-        self._lock = threading.Lock()
-        self._save_lock = threading.Lock()
-        self._entries = self._load()
+    def __init__(self, files=None):
+        self.files = files if isinstance(files, rom_files.RomFileStore) else rom_files.store_for(files)
 
-    def _load(self):
-        try:
-            data = json.loads(self.store_file.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                raise ValueError("not an object")
-        except FileNotFoundError:
-            return {}
-        except (OSError, ValueError) as exc:
-            quarantine_state_file(self.store_file, exc)
-            return {}
-        return {
-            from_stored_path(str(key)): value
-            for key, value in data.items()
-            if isinstance(value, dict) and value.get("kind") in KINDS and isinstance(value.get("stamp"), str)
-        }
+    @property
+    def store_file(self):
+        return self.files.store_file
 
     def save(self):
-        # Snapshot and write under one lock of their own, so two threads
-        # saving at once (the cover sync's workers) can never land an older
-        # snapshot after a newer one and drop the entries in between.
-        with self._save_lock:
-            with self._lock:
-                payload = {to_stored_path(path): entry for path, entry in self._entries.items()}
-            try:
-                atomic_write_text(self.store_file, json.dumps(payload, sort_keys=True), durable=False)
-            except OSError as exc:
-                logger.info("rom identity not saved: %s", exc)
+        self.files.save()
 
     def get(self, path):
-        with self._lock:
-            entry = self._entries.get(str(path))
-            return dict(entry) if entry is not None else None
+        entry = self.files.get(path, rom_files.IDENTITY)
+        if not isinstance(entry, dict) or entry.get("kind") not in KINDS or not isinstance(entry.get("stamp"), str):
+            return None
+        return entry
 
     def put(self, path, entry, save=True):
-        with self._lock:
-            self._entries[str(path)] = dict(entry)
-        if save:
-            self.save()
+        self.files.put(path, rom_files.IDENTITY, entry, save=save)
 
     def mark_filled(self, path, save=True):
-        with self._lock:
-            entry = self._entries.get(str(path))
-            if entry is None:
-                return
-            entry["filled"] = True
-        if save:
-            self.save()
+        def filled(entry):
+            if not isinstance(entry, dict) or entry.get("kind") not in KINDS or not isinstance(entry.get("stamp"), str):
+                return None
+            return {**entry, "filled": True}
+
+        # One step under the store's lock: a worker writing a newer entry in
+        # between is never overwritten by this older copy.
+        self.files.update(path, rom_files.IDENTITY, filled, save=save)
 
     def repath(self, old_path, new_path):
-        with self._lock:
-            entry = self._entries.pop(str(old_path), None)
-            if entry is None:
-                return
-            self._entries[str(new_path)] = entry
-        self.save()
+        self.files.move(old_path, new_path, rom_files.IDENTITY)
 
     def forget(self, path):
-        with self._lock:
-            if self._entries.pop(str(path), None) is None:
-                return
-        self.save()
+        self.files.drop(path, rom_files.IDENTITY)
 
 
 # ----- reading and matching -------------------------------------------------
@@ -567,6 +542,31 @@ class Identifier:
             return _answer(NOT_CHECKED)
         return self._matched(path, entry["system"], entry, version)
 
+    def known_answer(self, path, system_id=None):
+        """The answer a pass already matched for ``path``, or None.
+
+        Reads no file and no list, so the main thread may ask (issue 1272):
+        None while the list is not loaded, for a console not identified here,
+        and for a game not read or not matched since it or the list changed.
+        :data:`NOT_CHECKED` without a list and for a compressed image.
+        ``system_id`` is the game's console, when the caller knows it.
+        """
+        version = self.index.loaded_version()
+        if version is None:
+            return None
+        entry = self.cache.get(path)
+        if not self.applies_to(system_id or (entry or {}).get("system")):
+            return None
+        if not version or is_compressed(path):
+            return _answer(NOT_CHECKED)
+        if entry is None:
+            return None
+        with self._lock:
+            known = self._answers.get(str(path))
+        if known is not None and known[:2] == (entry["stamp"], version):
+            return known[2]
+        return None
+
     def _matched(self, path, system_id, entry, version):
         """:func:`match_entry`, remembered while the file and the list stay."""
         key = str(path)
@@ -587,8 +587,11 @@ class Identifier:
         self.cache.mark_filled(path, save=save)
 
     def repath(self, old_path, new_path):
+        # A rename keeps the file's size and time, so its answer still holds.
         with self._lock:
-            self._answers.pop(str(old_path), None)
+            known = self._answers.pop(str(old_path), None)
+            if known is not None:
+                self._answers[str(new_path)] = known
         self.cache.repath(old_path, new_path)
 
     def forget(self, path):

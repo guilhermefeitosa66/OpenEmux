@@ -4,7 +4,6 @@ A tiny dump list is built from synthetic files for each test: nothing is
 downloaded, no real DAT is read, and the worker threads run inline.
 """
 
-import gc
 import unittest
 from unittest import mock
 
@@ -63,12 +62,25 @@ class _IdentityCase(WindowCase):
         self.pump()
         return started
 
+    def drain(self, workers):
+        """Run the queued workers, and what each queues, until none is left."""
+        ran = 0
+        while workers:
+            workers.pop(0)()
+            self.pump()
+            ran += 1
+        return ran
+
 
 @needs_display
 class WithoutAListTests(_IdentityCase):
     def test_nothing_is_checked_and_no_column_is_offered(self):
         self.assertFalse(self.library.available())
-        self.assertFalse(self.run_pass())
+        with mock.patch.object(self.win.tasks, "begin") as banner:
+            self.assertTrue(self.run_pass())
+        banner.assert_not_called()
+        self.assertFalse(self.library.running)
+        self.assertFalse(self.library.available())
         self.assertEqual(self.library.status(self.metroid).status, identity.NOT_CHECKED)
         self.assertEqual(self.library.cell_text(self.metroid["path"]), "")
         self.config.set_table_columns(["region", DUMP_COLUMN])
@@ -81,8 +93,15 @@ class WithoutAListTests(_IdentityCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"not a database")
         self.library.identifier.index.reload()
+        self.run_pass()
         self.assertFalse(self.library.available())
         self.assertEqual(self.library.status(self.metroid).status, identity.NOT_CHECKED)
+
+    def test_a_list_that_fails_to_load_is_no_list(self):
+        with mock.patch.object(self.library.identifier.index, "version", side_effect=RuntimeError("bug")):
+            with self.assertLogs(module.logger, "ERROR"):
+                self.run_pass()
+        self.assertFalse(self.library.running)
 
 
 @needs_display
@@ -92,10 +111,12 @@ class ThePassTests(_IdentityCase):
         self.install_list()
 
     def test_the_pass_reads_and_fills_the_empty_fields(self):
-        self.assertTrue(self.library.available())
+        # Not loaded until a pass loads it, on its worker (issue 1272).
+        self.assertFalse(self.library.available())
         self.assertEqual(self.library.status(self.metroid).status, identity.PENDING)
         self.assertTrue(self.run_pass())
         self.assertFalse(self.library.running)
+        self.assertTrue(self.library.available())
         self.assertEqual(self.library.cell_text(self.metroid["path"]), self.said("identity.cell.verified"))
         self.assertEqual(self.library.cell_text(self.chrono["path"]), self.said("identity.cell.unknown"))
         store = self.win.game_metadata
@@ -134,7 +155,7 @@ class ThePassTests(_IdentityCase):
 
     def test_every_cell(self):
         path = self.metroid["path"]
-        with mock.patch.object(self.library.identifier, "cached_answer") as cached:
+        with mock.patch.object(self.library.identifier, "known_answer") as cached:
             for status, key in (
                 (identity.NOT_CHECKED, "identity.cell.not_checked"),
                 (identity.VERIFIED, "identity.cell.verified"),
@@ -150,13 +171,9 @@ class ThePassTests(_IdentityCase):
         self.assertTrue(self.library.start_refresh())
         self.assertTrue(self.library.running)
         self.assertFalse(self.library.start_refresh())
-        workers.pop()()
-        self.pump()
-        self.assertEqual(len(workers), 1)
-        workers.pop()()
-        self.pump()
+        # Load and pass, then once more: load and pass again.
+        self.assertEqual(self.drain(workers), 4)
         self.assertFalse(self.library.running)
-        self.assertEqual(workers, [])
 
     def test_a_cancelled_pass_does_not_run_again(self):
         workers = []
@@ -164,9 +181,8 @@ class ThePassTests(_IdentityCase):
         self.library.start_refresh()
         self.library.start_refresh()
         self.library._cancel.set()
-        workers.pop()()
-        self.pump()
-        self.assertEqual(workers, [])
+        self.assertEqual(self.drain(workers), 2)
+        self.assertFalse(self.library.running)
         self.assertEqual(self.library.cell_text(self.metroid["path"]), "")
 
     def test_a_failing_pass_still_finishes(self):
@@ -183,6 +199,7 @@ class ThePassTests(_IdentityCase):
         self.assertGreaterEqual(save.call_count, 2)
 
     def test_the_page_redraws_only_when_it_shows_the_change(self):
+        self.run_pass()
         self.config.set_table_columns(["region", DUMP_COLUMN])
         self.assertIn(DUMP_COLUMN, self.win.metadata.columns_for({"view_mode": VIEW_MODE_LIST}))
         with mock.patch.object(self.win, "_reload_current_page") as reload, \
@@ -202,6 +219,21 @@ class ThePassTests(_IdentityCase):
                 self.library._redraw(False)
             self.assertEqual(reload.call_count, 3)
 
+    def test_the_dump_column_comes_back_when_the_list_loads(self):
+        # Not only when the whole pass ends (issue 1272 review).
+        workers = []
+        self.library._start_thread = workers.append
+        with mock.patch.object(self.win, "_reload_current_page") as reload, \
+                mock.patch.object(self.win.metadata, "columns_for", return_value=["region", DUMP_COLUMN]):
+            self.assertTrue(self.library.start_refresh())
+            workers.pop(0)()  # the list loads
+            self.pump()
+            self.assertTrue(self.library.available())
+            self.assertEqual(reload.call_count, 1)
+            self.assertEqual(len(workers), 1)  # the pass has not run yet
+            self.drain(workers)
+        self.assertEqual(reload.call_count, 2)
+
     def test_one_game_checked_on_demand(self):
         got = []
         self.library.check(self.metroid, got.append)
@@ -214,21 +246,37 @@ class ThePassTests(_IdentityCase):
                 self.pump()
         self.assertEqual(got[1].status, identity.NOT_CHECKED)
 
-    def test_listeners_hear_each_pass_while_they_live(self):
-        class Listener:
-            calls = 0
+    def test_a_smart_playlist_on_screen_follows_each_pass(self):
+        with mock.patch.object(self.win.smart_playlists, "refresh") as refresh:
+            self.run_pass()
+        refresh.assert_called_once_with()
 
-            def heard(self):
-                Listener.calls += 1
-
-        kept, dropped = Listener(), Listener()
-        self.library.add_listener(kept.heard)
-        self.library.add_listener(dropped.heard)
-        del dropped
-        gc.collect()
+    def test_the_main_thread_never_opens_the_list(self):
+        # After the pass, everything the window asks comes from its answers.
         self.run_pass()
-        self.assertEqual(Listener.calls, 1)
-        self.assertEqual(len(self.library._listeners), 1)
+        index = self.library.identifier.index
+        with mock.patch.object(index, "version", side_effect=AssertionError("loaded")), \
+                mock.patch.object(index, "query", side_effect=AssertionError("queried")), \
+                mock.patch.object(identity, "read_entry", side_effect=AssertionError("read")):
+            self.assertTrue(self.library.available())
+            self.assertEqual(self.library.status(self.metroid).status, identity.VERIFIED)
+            self.assertEqual(self.library.cell_text(self.chrono["path"]), self.said("identity.cell.unknown"))
+            self.assertEqual(self.library.dump_status(self.metroid["path"]), "verified")
+            self.assertEqual(self.library.dump_status(self.chrono["path"]), "unknown")
+            self.assertEqual(self.library.dump_status("/nowhere.nes"), "not_checked")
+
+    def test_a_game_changed_since_the_pass_waits_for_the_next(self):
+        self.run_pass()
+        with open(self.metroid["path"], "ab") as handle:
+            handle.write(b"!")
+        self.library.identifier.entry(self.metroid["path"], "FC")
+        self.assertEqual(self.library.status(self.metroid).status, identity.PENDING)
+        self.assertEqual(self.library.dump_status(self.metroid["path"]), "not_checked")
+
+    def test_a_compressed_image_is_not_checked_without_a_read(self):
+        self.run_pass()
+        chd = dict(self.metroid, path=self.metroid["path"] + ".chd")
+        self.assertEqual(self.library.status(chd).status, identity.NOT_CHECKED)
 
     def test_renames_and_deletions_are_followed(self):
         self.run_pass()
@@ -301,9 +349,17 @@ class GameDetailsTests(_IdentityCase):
         self.assertEqual(dialog.dump_row.get_subtitle(), self.said("identity.status.rom_hack"))
 
     def test_not_checked_without_a_list(self):
+        self.run_pass()
         dialog = self.dialog(self.metroid)
         self.assertEqual(dialog.dump_row.get_subtitle(), self.said("identity.status.not_checked"))
         self.assertFalse(dialog._start_identity_check())
+
+    def test_before_any_pass_the_details_ask_on_a_worker(self):
+        dialog = self.dialog(self.metroid, tab="summary")
+        self.assertEqual(dialog.dump_row.get_subtitle(), self.said("identity.status.checking"))
+        dialog.show_tab("file")
+        self.pump()
+        self.assertEqual(dialog.dump_row.get_subtitle(), self.said("identity.status.not_checked"))
 
     def test_an_unread_game_is_checked_when_the_file_tab_opens(self):
         self.install_list()

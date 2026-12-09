@@ -11,6 +11,7 @@ the library is drawn again.
 import logging
 from pathlib import Path
 
+from openemux.core import rom_files
 from openemux.core.game_relink import FingerprintStore, plan_relink
 from openemux.core.rom_actions import follow_moved_rom
 
@@ -20,7 +21,7 @@ logger = logging.getLogger(__name__)
 class LibraryRelink:
     def __init__(self, win):
         self.win = win
-        self.store = FingerprintStore(win.config_manager.store_path("rom_fingerprints"))
+        self.store = FingerprintStore(rom_files.store_for(win.config_manager.store_path("rom_files")))
 
     def known_paths(self):
         """Main thread, before the scan: the games holding the user's data.
@@ -71,7 +72,9 @@ class LibraryRelink:
         config = win.config_manager
         for move in moves:
             win.game_data.repath(move.new_console, move.old_path, move.new_path)
-            self.store.move(move.old_path, move.new_path, move.new_console, move.new_name)
+            # Saved once after the loop: the store holds the whole library's
+            # checksums too (issue 1272), so a save per game adds up.
+            self.store.move(move.old_path, move.new_path, move.new_console, move.new_name, save=False)
             try:
                 follow_moved_rom(
                     Path(win.roms_path),
@@ -82,6 +85,8 @@ class LibraryRelink:
             except OSError as exc:
                 logger.warning("relink: companions not followed: %s: %s", move.new_path, exc)
             logger.info("relink moved: old=%s new=%s", move.old_path, move.new_path)
+        if moves:
+            self.store.save()
         removed = win.playlist_manager.remove_missing_favorites(keep=plan.ambiguous)
         if removed or moves:
             win.sidebar.sync_favorites_row()

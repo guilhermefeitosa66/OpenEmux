@@ -94,6 +94,7 @@ class SmartCase(unittest.TestCase):
             achievement_progress=self.progress.get if achievements else None,
             core_for=lambda path: "snes9x_libretro.so" if path == HACK["path"] else "",
             collections={"best": [ZELDA["path"], MARIO["path"]], "other": [POKEMON["path"]]},
+            dump_status={ZELDA["path"]: "verified", HACK["path"]: "unknown", MARIO["path"]: None}.get,
             now=NOW,
         )
         options.update(overrides)
@@ -186,6 +187,18 @@ class YesNoAndChoiceRules(SmartCase):
         self.assertEqual(self.pick({"field": "collection", "op": "none_of", "value": ["best", "other"]}), ["Hack"])
         self.assertEqual(self.pick({"field": "core", "op": "any_of", "value": [""]}), ["Zelda", "Mario", "Pokemon"])
         self.assertEqual(self.pick({"field": "core", "op": "any_of", "value": ["snes9x_libretro.so"]}), ["Hack"])
+
+    def test_the_dump_check(self):
+        # Verified, not recognized, and not checked: no answer at all included.
+        self.assertEqual(self.pick({"field": "dump", "op": "any_of", "value": ["verified"]}), ["Zelda"])
+        self.assertEqual(self.pick({"field": "dump", "op": "any_of", "value": ["unknown"]}), ["Hack"])
+        self.assertEqual(self.pick({"field": "dump", "op": "any_of", "value": ["not_checked"]}), ["Mario", "Pokemon"])
+        self.assertEqual(self.pick({"field": "dump", "op": "none_of", "value": ["verified", "unknown"]}), ["Mario", "Pokemon"])
+
+    def test_a_dump_value_that_is_not_one_is_dropped(self):
+        rule = {"field": "dump", "op": "any_of", "value": ["verified", "great", 3]}
+        self.assertEqual(smart.clean_rule(rule)["value"], ["verified"])
+        self.assertIsNone(smart.clean_rule(dict(rule, value=["great"])))
 
     def test_a_console_alias_is_read_as_its_canonical_id(self):
         rule = {"field": "console", "op": "any_of", "value": ["snes", "SFC", "NES"]}
@@ -352,6 +365,7 @@ class FactsWithNothing(unittest.TestCase):
         self.assertTrue(smart.matches_rule(entry, {"field": "has_state", "op": "no"}, facts))
         self.assertTrue(smart.matches_rule(entry, {"field": "missing_artwork", "op": "no"}, facts))
         self.assertTrue(smart.matches_rule(entry, {"field": "core", "op": "any_of", "value": [""]}, facts))
+        self.assertTrue(smart.matches_rule(entry, {"field": "dump", "op": "any_of", "value": ["not_checked"]}, facts))
         self.assertFalse(smart.matches_rule(entry, {"field": "date_added", "op": "after", "value": "2000-01-01"}, facts))
         self.assertGreater(facts.now, 0)
 

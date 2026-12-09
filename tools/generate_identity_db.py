@@ -52,21 +52,45 @@ DEFAULT_OUTPUT = ROOT / "src" / "openemux" / "data" / "identity.db.zip"
 #: The zip's timestamp, fixed so a rebuild from the same DATs is the same file.
 ZIP_DATE = (2020, 1, 1, 0, 0, 0)
 
-#: DAT names that are not a console's libretro thumbnail name (which most are).
+#: DAT names that are not a console's libretro thumbnail name. No-Intro
+#: publishes some consoles in several variants; the one named here is the one
+#: whose checksums match how ``hasher`` reads a file: the data without its
+#: header (NES, Atari 7800, Lynx, FDS), a Nintendo 64 image in big-endian
+#: order, a DS cartridge decrypted. The other variants (``(Headered)``,
+#: ``(A78)``, ``(LNX)``, ``(ByteSwapped)``, ``(Encrypted)``...) are left out,
+#: or every game would be listed twice.
 SYSTEM_ALIASES = {
-    "Sega - Mega CD & Sega CD": "MCD",
+    "Atari - Atari 2600": "A2600",
+    "Atari - Atari 5200": "A5200",
+    "Atari - Atari 7800 (BIN)": "A7800",
+    "Atari - Atari Lynx (LYX)": "LYNX",
+    "Bandai - WonderSwan Color": "WS",
+    "Magnavox - Odyssey 2": "O2",
+    "NEC - PC Engine - TurboGrafx-16": "PCE",
     "NEC - PC Engine CD & TurboGrafx CD": "PCECD",
-    "Nintendo - Family Computer Disk System": "FDS",
+    "Nintendo - Family Computer Disk System (FDS)": "FDS",
+    "Nintendo - Nintendo 64 (BigEndian)": "N64",
+    "Nintendo - Nintendo DS (Decrypted)": "NDS",
+    "Nintendo - Nintendo Entertainment System (Headerless)": "FC",
+    "SNK - NeoGeo Pocket": "NGP",
+    "SNK - NeoGeo Pocket Color": "NGP",
+    "Sega - Mega CD & Sega CD": "MCD",
     "Sega - Mega Drive - Genesis": "MD",
+    "Sega - SG-1000 - SC-3000": "SG1000",
 }
+
+#: Notes a DAT name may carry after the console's name that do not change
+#: what is in it; any other note is a variant, which only an alias admits.
+NEUTRAL_NOTES = ("parent-clone",)
 
 #: A disc's sheet, which Redump lists beside the tracks: a user's sheet
 #: differs in spacing and naming, so only the tracks are compared.
 SHEET_SUFFIXES = (".cue", ".gdi")
 
-_TRAILING_PARENS = re.compile(r"(\s*\([^()]*\))+\s*$")
+_LAST_NOTE = re.compile(r"\s*\(([^()]*)\)\s*$")
 _LANGUAGES_TAG = re.compile(r"\(([A-Z][a-z](?:[,+][A-Z][a-z])*)\)")
 _TAG = re.compile(r"\(([^()]*)\)")
+_DATE_NOTE = re.compile(r"[0-9][0-9 :.-]*")
 
 
 def system_ids():
@@ -79,14 +103,22 @@ def system_ids():
 def system_for(dat_name, known):
     """The system id of a DAT's header name, or None.
 
-    No-Intro adds a format note (``(Headerless)``, ``(Parent-Clone)``) and
-    sometimes a date: those parts are dropped before the lookup.
+    An exact name (a thumbnail name or an alias), dropping trailing notes one
+    at a time while they are neutral: a ``(Parent-Clone)``
+    or a date. A format note (``(Headered)``, ``(ByteSwapped)``, ``(Video)``)
+    is a different variant of the console's list, and is skipped unless
+    :data:`SYSTEM_ALIASES` names it.
     """
     name = (dat_name or "").strip()
-    if name in known:
-        return known[name]
-    trimmed = _TRAILING_PARENS.sub("", name).strip()
-    return known.get(trimmed)
+    while name not in known:
+        last = _LAST_NOTE.search(name)
+        if last is None:
+            return None
+        note = last.group(1).strip().casefold()
+        if note not in NEUTRAL_NOTES and not _DATE_NOTE.fullmatch(note):
+            return None
+        name = name[: last.start()].strip()
+    return known[name]
 
 
 def source_for(header):
@@ -175,11 +207,34 @@ def collect(dats_dir):
     return dumps, sorted(labels)
 
 
-def build(dats_dir, output):
-    """Write the zipped list to ``output``; returns how many dumps it holds."""
+#: Consoles with a list of their own instead of these DATs.
+NOT_FROM_DATS = ("ARCADE",)
+
+
+def per_system(dumps):
+    """Dumps per console, every console OpenEmux has included (0 when none)."""
+    counts = {system["id"]: 0 for system in SYSTEMS if system["id"] not in NOT_FROM_DATS}
+    for system, _name, _source, _files in dumps:
+        counts[system] = counts.get(system, 0) + 1
+    return counts
+
+
+def build(dats_dir, output, every_console=False):
+    """Write the zipped list to ``output``; returns how many dumps it holds.
+
+    With ``every_console``, a console left with no dump (a DAT missing, or
+    named in a way :func:`system_for` does not know) stops the build before
+    anything is written.
+    """
     dumps, labels = collect(dats_dir)
     if not dumps:
         raise SystemExit(f"no dumps found in {dats_dir}: nothing written")
+    counts = per_system(dumps)
+    for system, count in sorted(counts.items()):
+        logger.info("%-7s %7d", system, count)
+    empty = sorted(system for system, count in counts.items() if not count)
+    if every_console and empty:
+        raise SystemExit(f"no dumps for {', '.join(empty)}: nothing written")
     digest = hashlib.sha256(repr(dumps).encode("utf-8")).hexdigest()[:16]
     output = Path(output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -218,9 +273,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dats", required=True, help="folder of Logiqx XML DAT files")
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT))
+    parser.add_argument(
+        "--every-console",
+        action="store_true",
+        help="fail when a console OpenEmux supports (arcade aside) gets no dump",
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    build(args.dats, args.output)
+    build(args.dats, args.output, every_console=args.every_console)
     return 0
 
 

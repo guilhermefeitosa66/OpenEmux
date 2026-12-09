@@ -65,8 +65,7 @@ def rom_sha1(rom_path, extensions=()):
         if info is not None:
             if info.file_size > ARCHIVE_MD5_CAP_BYTES:
                 return None
-            hashes = _archive_dump_hashes(path, info, None)
-            return hashes[-1].sha1 if hashes else None
+            return _archive_entry_digests(path, info)[1]
     try:
         return _all_digests(path)[2]
     except OSError as exc:
@@ -148,7 +147,7 @@ def _cached_archive_identity(path, _stamp, extensions):
         return None
     md5 = None
     if info.file_size <= ARCHIVE_MD5_CAP_BYTES:
-        md5 = _entry_md5(path, info)
+        md5 = _archive_entry_digests(path, info)[0]
     return RomIdentity(
         Path(info.filename).name,
         info.file_size,
@@ -157,16 +156,33 @@ def _cached_archive_identity(path, _stamp, extensions):
     )
 
 
-def _entry_md5(path, info, chunk_size=65536):
-    digest = hashlib.md5()  # nosec B324 - content fingerprint, not security
+def _archive_entry_digests(path, info):
+    """``(md5, sha1)`` of an archived ROM, from one decompression.
+
+    Game details shows both (issue 1272): asked one after the other, they
+    used to decompress the entry twice. Remembered while the archive is
+    unchanged; ``(None, None)`` when it cannot be read.
+    """
     try:
-        with zipfile.ZipFile(path) as archive, archive.open(info) as handle:
+        stat = Path(path).stat()
+    except OSError:
+        return None, None
+    return _cached_entry_digests(str(path), (stat.st_mtime_ns, stat.st_size), info.filename)
+
+
+@lru_cache(maxsize=1024)
+def _cached_entry_digests(path, _stamp, entry_name, chunk_size=65536):
+    md5 = hashlib.md5()  # nosec B324 - content fingerprint, not security
+    sha1 = hashlib.sha1(usedforsecurity=False)  # what dump lists compare
+    try:
+        with zipfile.ZipFile(path) as archive, archive.open(entry_name) as handle:
             while chunk := handle.read(chunk_size):
-                digest.update(chunk)
+                md5.update(chunk)
+                sha1.update(chunk)
     except Exception as exc:  # noqa: BLE001 - CRC and size still identify it
-        logger.debug("hasher archive md5 unavailable: path=%s error=%s", path, exc)
-        return None
-    return digest.hexdigest().upper()
+        logger.debug("hasher archive digests unavailable: path=%s error=%s", path, exc)
+        return None, None
+    return md5.hexdigest().upper(), sha1.hexdigest().upper()
 
 
 def dump_hashes(rom_path, system_id, extensions=()):
@@ -267,3 +283,4 @@ def forget_rom_digests():
     _cached_digests.cache_clear()
     _cached_archive_identity.cache_clear()
     _cached_dump_hashes.cache_clear()
+    _cached_entry_digests.cache_clear()

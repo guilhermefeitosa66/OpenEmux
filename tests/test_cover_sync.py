@@ -39,6 +39,30 @@ def _image_response(payload, content_type):
     return response
 
 
+_SANDBOX = None
+
+
+def setUpModule():
+    """The sync asks the shared dump check (issue 1211): give it a list and a
+    store of its own, so no test reads or writes the real profile's."""
+    global _SANDBOX
+    from openemux.core import identity, rom_files
+
+    _SANDBOX = TemporaryDirectory()
+    root = Path(_SANDBOX.name)
+    identity.reset_shared_identifier(identity.Identifier(
+        identity.IdentityIndex(root / "identity.db", shipped_zip=root / "none.zip"),
+        identity.IdentityCache(rom_files.RomFileStore(root / "rom_files.json")),
+    ))
+
+
+def tearDownModule():
+    from openemux.core import identity
+
+    identity.reset_shared_identifier()
+    _SANDBOX.cleanup()
+
+
 class CoverSyncTests(unittest.TestCase):
     def test_cover_name_normalization_basic(self):
         self.assertEqual(
@@ -1208,10 +1232,10 @@ class IdentifiedNameTests(unittest.TestCase):
         ])
         identifier = identity.Identifier(
             identity.IdentityIndex(db, shipped_zip=self.tmp / "none.zip"),
-            identity.IdentityCache(self.tmp / "rom_identity.json"),
+            identity.IdentityCache(self.tmp / "rom_files.json"),
         )
+        self.addCleanup(identity.reset_shared_identifier, identity.shared_identifier())
         identity.reset_shared_identifier(identifier)
-        self.addCleanup(identity.reset_shared_identifier)
         self.verified = self.tmp / "ct.sfc"
         self.verified.write_bytes(body)
         self.other = self.tmp / "other.sfc"

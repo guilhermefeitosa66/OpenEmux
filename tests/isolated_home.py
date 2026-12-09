@@ -74,6 +74,15 @@ class IsolatedHome:
         patcher.start()
         self._patchers.append(patcher)
 
+        # The dump list ships with the app (issue 1272), and every window's
+        # first scan would extract all of it into the throwaway home. A window
+        # test starts with no list; one that needs a list builds a small one.
+        patcher = mock.patch(
+            "openemux.core.identity.DEFAULT_SHIPPED_ZIP", self.root / "no-shipped-list.zip"
+        )
+        patcher.start()
+        self._patchers.append(patcher)
+
         self.roms.mkdir(parents=True, exist_ok=True)
         self.config = ConfigManager(self.root / "config.yaml")
         # The default config document was built at import time and carries the

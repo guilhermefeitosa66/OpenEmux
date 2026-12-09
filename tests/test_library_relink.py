@@ -68,6 +68,27 @@ class AGameMovedOnDiskTests(WindowCase):
         self.assertIsNotNone(self.win.relink.store.get(new))
         self.assertIsNone(self.win.relink.store.get(old))
 
+    def test_a_batch_of_moves_saves_the_store_once(self):
+        # The store holds every game's checksums too (issue 1272): one save
+        # for the batch, not one per moved game.
+        roms = [self.rom("SFC", 0), self.rom("SFC", 1)]
+        for rom in roms:  # only games with the user's data are followed
+            self.win.play_history.record_play_time(Path(rom["path"]), 60)
+        self.scan()
+        moved = Path(roms[0]["path"]).parent / "Moved"
+        moved.mkdir()
+        for rom in roms:
+            Path(rom["path"]).rename(moved / Path(rom["path"]).name)
+        store = self.win.relink.store
+        with mock.patch.object(store, "save", wraps=store.save) as save, \
+                mock.patch.object(store, "move", wraps=store.move) as move:
+            self.scan()
+        self.assertEqual(move.call_count, 2)
+        self.assertTrue(all(call.kwargs.get("save") is False for call in move.call_args_list))
+        save.assert_called_once_with()
+        for rom in roms:
+            self.assertIsNotNone(store.get(moved / Path(rom["path"]).name))
+
     def test_a_single_console_rescan_finds_it_too_and_counts_several(self):
         moved = []
         for index in (0, 1):

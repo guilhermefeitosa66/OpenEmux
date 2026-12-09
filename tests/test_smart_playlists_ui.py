@@ -86,6 +86,12 @@ class TheControllerTests(_SmartCase):
         self.assertEqual(facts.core_for(rom["path"]), "snes9x_libretro.so")
         self.assertEqual(facts.collections_of(rom["path"]), frozenset({hand_made}))
         self.assertTrue(smart.matches_rule(rom, {"field": "missing_artwork", "op": "yes"}, facts))
+        # The dump check's answer (issue 1272): none yet, so "not checked".
+        self.assertEqual(facts.dump_status(rom["path"]), "not_checked")
+        with mock.patch.object(self.win.identity, "dump_status", return_value="verified"):
+            self.assertTrue(smart.matches_rule(
+                rom, {"field": "dump", "op": "any_of", "value": ["verified"]}, self.smart.facts()
+            ))
 
     def test_the_choices(self):
         consoles = dict(self.smart.console_choices())
@@ -393,6 +399,19 @@ class TheRuleRowTests(_SmartCase):
         popover = row.value_widgets[0].get_popover()
         labels = [w.get_label() for w in _walk(popover) if isinstance(w, Gtk.Label)]
         self.assertIn(self.said("smart.choice.none"), labels)
+
+    def test_the_dump_choices(self):
+        self.assertEqual(
+            self.smart.dump_choices(),
+            [
+                ("verified", self.said("identity.cell.verified")),
+                ("unknown", self.said("identity.cell.unknown")),
+                ("not_checked", self.said("identity.cell.not_checked")),
+            ],
+        )
+        dialog, row = self.row("dump", "any_of")
+        self.assertIs(dialog.choices("dump"), dialog.choices("dump"))
+        self.assertEqual(list(row.checks), ["verified", "unknown", "not_checked"])
 
     def test_the_core_choices_are_cached(self):
         dialog, row = self.row("core", "any_of")

@@ -2156,6 +2156,7 @@ TRANSLATIONS = {
     "smart.field.has_achievements": "実績あり",
     "smart.field.achievement_progress": "実績（%）",
     "smart.field.core": "コア",
+    "smart.field.dump": "ダンプ",
     "smart.op.contains": "を含む",
     "smart.op.not_contains": "を含まない",
     "smart.op.is": "と一致",

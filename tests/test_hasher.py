@@ -195,8 +195,26 @@ class Sha1Tests(unittest.TestCase):
         self.assertEqual(hasher.rom_sha1(archive, [".gb"]), _sha1(b"inside" * 30))
         with patch.object(hasher, "ARCHIVE_MD5_CAP_BYTES", 4):
             self.assertIsNone(hasher.rom_sha1(archive, [".gb"]))
+        hasher.forget_rom_digests()
         with patch.object(hasher.zipfile.ZipFile, "open", side_effect=zipfile.BadZipFile("bad")):
             self.assertIsNone(hasher.rom_sha1(archive, [".gb"]))
+
+    def test_game_details_decompress_a_zipped_rom_once(self):
+        # CRC32, MD5 and SHA-1 of the ROM inside, from one read (issue 1272).
+        archive = self.tmp / "game.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as handle:
+            handle.writestr("Game.gb", b"inside" * 300)
+        hasher.forget_rom_digests()
+        with patch.object(hasher.zipfile.ZipFile, "open", autospec=True, side_effect=zipfile.ZipFile.open) as opened:
+            found = hasher.rom_identity(archive, [".gb"])
+            sha1 = hasher.rom_sha1(archive, [".gb"])
+        self.assertEqual(opened.call_count, 1)
+        self.assertEqual(found.md5, hashlib.md5(b"inside" * 300).hexdigest().upper())
+        self.assertEqual(sha1, _sha1(b"inside" * 300))
+
+    def test_an_archive_gone_before_its_entry_is_read(self):
+        info = zipfile.ZipInfo("Game.gb")
+        self.assertEqual(hasher._archive_entry_digests(self.tmp / "gone.zip", info), (None, None))
 
     def test_an_archive_without_a_rom_is_hashed_as_a_file(self):
         archive = self.tmp / "game.zip"

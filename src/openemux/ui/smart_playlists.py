@@ -71,6 +71,7 @@ class SmartPlaylists:
             achievement_progress=win.achievements.progress_for if self.achievements_on() else None,
             core_for=lambda path: win.config_manager.get_rom_core_override(path) or "",
             collections=collections,
+            dump_status=win.identity.dump_status,
         )
 
     def resolve(self, slug, definition, roms=None, facts=None):
@@ -96,6 +97,10 @@ class SmartPlaylists:
         config = self.win.config_manager
         cores = sorted({config.get_rom_core_override(rom.get("path", "")) or "" for rom in roms} - {""})
         return [("", self.win.t("smart.core.default"))] + [(core, Path(core).stem) for core in cores]
+
+    def dump_choices(self):
+        """The dump check's answers (issue 1272), as the Table's Dump cell says them."""
+        return [(value, self.win.t(f"identity.cell.{value}")) for value in smart.DUMP_VALUES]
 
     def genres(self, roms):
         return smart.genres(roms, self.win.game_metadata)
@@ -597,6 +602,8 @@ class SmartPlaylistDialog(Adw.Dialog):
                 self._choices[field_id] = self.controller.console_choices()
             elif field_id == "collection":
                 self._choices[field_id] = self.controller.collection_choices()
+            elif field_id == "dump":
+                self._choices[field_id] = self.controller.dump_choices()
             else:
                 self._choices[field_id] = self.controller.core_choices(self.roms)
         return self._choices[field_id]

@@ -144,6 +144,16 @@ overwritten, so a typo never costs you the rest.
   tab) fills empty fields at once, updates the ones a source filled before,
   and asks before it replaces anything you typed. The line under it says what
   each source found.
+- **The dump check** (issues 1211 and 1272): each game's checksums are compared
+  with the No-Intro (cartridges) and Redump (discs) lists. A verified dump
+  fills empty Region, Languages and Version once, from the dump's proper name.
+  The list ships inside the package, rebuilt with each release from DAT files
+  the maintainer downloads by hand (`make identity-db`); the app never asks the
+  network for it, whatever the update-check setting. The checksums are kept in
+  `rom_files.json`, beside the fingerprints that find a moved game again, and a
+  file is read again only when its size or modification time changes. Smart
+  playlists can filter on it (rule "Dump": Verified, Not recognized, Not
+  checked).
 - **Share**: a game sent to another desktop carries its metadata, which fills
   the receiver's empty fields.
 - **Import from another app** (Settings ▸ Library): the rating, developer,
