@@ -387,6 +387,7 @@ class GameInfoSourcesTests(_PreferencesCase):
         self.assertEqual(self._ids(), [second, first, third])
 
 
+@needs_display
 class TheArtworkProviderRowsTests(_PreferencesCase):
     def test_every_configured_provider_gets_a_row(self):
         self.assertEqual(
