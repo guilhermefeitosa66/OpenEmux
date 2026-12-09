@@ -193,6 +193,14 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Wed Dec 09 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.28.0-1
+- Play together over the internet, through libretro's relay, and between a computer and a phone
+- Each game checked against No-Intro and Redump, with a verified-dump mark
+- Smart playlists that fill themselves from rules, and a play status per game
+- ROM hacks from patch files, cheat codes from libretro's database, and starting points
+- Add games to Steam, and import play time, favorites and ratings from RetroArch and ES-DE
+- See-through cartridges and your own library wallpaper
+
 * Tue Dec 08 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.27.3-1
 - Sega Dreamcast, played with Flycast
 - Arcade: FinalBurn Neo ROM sets, with their titles and covers
