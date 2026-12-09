@@ -495,8 +495,10 @@ class SlotTests(_PickerCase):
 class CardMenuTests(_PickerCase):
     """The menu on a theme's card acts on that theme (issue 1300)."""
 
-    def menu_of(self, picker, theme_id, keyval=Gdk.KEY_Menu, state=0):
-        """Open a card's menu from the keyboard; the entries it would show."""
+    def menu_of(self, picker, theme_id, keyval=None, state=0):
+        """Open a card's menu from the keyboard (Menu by default); the entries it would show."""
+        if keyval is None:  # resolved here: Gdk is only imported with a display
+            keyval = Gdk.KEY_Menu
         button = picker.card_buttons[theme_id]
         keys = [c for c in button.observe_controllers() if isinstance(c, Gtk.EventControllerKey)]
         if not keys:
