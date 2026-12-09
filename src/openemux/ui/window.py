@@ -3270,16 +3270,26 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # Not on screen yet: there is no frame to wait for.
             logger.info("ui console switch: console=%s handler_ms=%.1f", console, handler_ms)
             return
-        handler = None
+        # One pending measurement at a time: switches made while nothing is
+        # painted (a minimised window, a sweep through the sidebar) would
+        # otherwise all log on the next frame, the hidden time included.
+        self._drop_switch_paint_handler()
 
         def painted(_clock):
-            clock.disconnect(handler)
+            self._drop_switch_paint_handler()
             logger.info(
                 "ui console switch: console=%s handler_ms=%.1f painted_ms=%.1f",
                 console, handler_ms, (time.perf_counter() - started) * 1000,
             )
 
-        handler = clock.connect("after-paint", painted)
+        self._switch_paint_handler = (clock, clock.connect("after-paint", painted))
+
+    def _drop_switch_paint_handler(self):
+        pending = getattr(self, "_switch_paint_handler", None)
+        self._switch_paint_handler = None
+        if pending is not None:
+            clock, handler = pending
+            clock.disconnect(handler)
 
     def _sync_favorites_row_idle(self):
         self.sidebar.sync_favorites_row()

@@ -1148,6 +1148,24 @@ class ACachedPlaylistTests(unittest.TestCase):
                 manager.load_playlist("SFC")
         reads.assert_called_once()
 
+    def test_a_line_the_index_does_not_know_is_not_cached(self):
+        # Its name comes from the file and the console's settings, which can
+        # change while the list and the index stay as they are.
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            manager = self._library(base, "A.sfc")
+            extra = base / "roms" / "SFC" / "B.sfc"
+            extra.write_bytes(b"rom")
+            with manager.get_playlist_path("SFC").open("a", encoding="utf-8") as handle:
+                handle.write(f"{extra}\n")
+            self._age(manager)
+            names = [entry["name"] for entry in manager.load_playlist("SFC")]
+            with self._reads() as reads:
+                manager.load_playlist("SFC")
+        self.assertEqual(names, ["A", "B"])
+        reads.assert_called_once()
+        self.assertNotIn("SFC", manager._loaded)
+
     def test_a_missing_playlist_is_still_empty(self):
         with TemporaryDirectory() as tmp_dir:
             manager = self._manager(Path(tmp_dir))

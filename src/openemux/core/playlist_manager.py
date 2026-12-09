@@ -103,9 +103,14 @@ class PlaylistManager:
         logger.info("playlist load started: console=%s path=%s", system_id, playlist_path)
         extensions = get_supported_extensions(system_id)
         known = self._read_meta(system_id).get("roms", {})
+        # Only what the index describes is kept parsed: a line it does not
+        # know is named from the file and the console's settings, which can
+        # change while the two files stay as they are.
+        cacheable = True
         for path_str in lines:
             meta = known.get(path_str)
             if meta is None:
+                cacheable = False
                 path = Path(path_str)
                 display_name = self._playlist_entry_name(path, system_id, extensions)
                 if display_name is None:
@@ -116,7 +121,7 @@ class PlaylistManager:
 
         sorted_entries = sorted(entries, key=lambda x: x["name"])
         logger.info("playlist load finished: console=%s total=%d", system_id, len(sorted_entries))
-        if _settled(stamps):
+        if cacheable and _settled(stamps):
             self._loaded[system_id] = (stamps, _copies(sorted_entries))
         else:
             self._loaded.pop(system_id, None)
@@ -651,7 +656,11 @@ class PlaylistManager:
 
 def _settled(stamps):
     """Whether every file behind ``stamps`` was last written long enough ago
-    for its stamp to be trusted (:data:`PLAYLIST_SETTLE_NS`)."""
+    for its stamp to be trusted (:data:`PLAYLIST_SETTLE_NS`).
+
+    Assumes the file system's clock and this one agree within the window: a
+    network home whose server runs seconds behind could make a fresh file
+    look settled. A file stamped in the future is never trusted."""
     if stamps is None:
         return False
     newest = max(mtime for mtime, _size, _inode in stamps)

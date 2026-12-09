@@ -182,10 +182,11 @@ class Probe:
             state["settled"] = time.perf_counter()
             return GLib.SOURCE_REMOVE
 
-        GLib.idle_add(settled, priority=GLib.PRIORITY_LOW)
-
         def painted(_clock):
             clock.disconnect(state["handler"])
+            # Queued after the frame: before it, the clock waiting for its
+            # tick leaves the loop idle and the switch would look settled.
+            GLib.idle_add(settled, priority=GLib.PRIORITY_LOW)
             t_paint = time.perf_counter()
             if profiling:
                 self.profiler.disable()

@@ -628,12 +628,16 @@ class ARevisitTests(WindowCase):
         with mock.patch.object(self.win, "get_frame_clock", return_value=clock), self.assertLogs(
             "openemux.ui.window", level="INFO"
         ) as logs:
+            # Two switches before any frame: only the last one is measured,
+            # or both would log the time nothing was painted.
+            self.win.sidebar.select("SFC")
             self.win.sidebar.select("FC")
             self.assertEqual([signal for signal, _ in clock.handlers.values()], ["after-paint"])
             self.assertFalse(any("ui console switch:" in line for line in logs.output))
             clock.paint()
             clock.paint()
         self.assertEqual(clock.handlers, {})
+        self.assertIsNone(self.win._switch_paint_handler)
         lines = [line for line in logs.output if "ui console switch:" in line]
         self.assertEqual(len(lines), 1)
         self.assertIn("console=FC handler_ms=", lines[0])
@@ -649,6 +653,7 @@ class ARevisitTests(WindowCase):
         self.assertNotIn("painted_ms", lines[0])
 
 
+@needs_display
 class TheRecentPageTests(WindowCase):
     """Issue 942: the 12 latest games, in the library's own view mode."""
 
