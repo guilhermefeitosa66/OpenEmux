@@ -17478,18 +17478,21 @@ openemux-android's `GameInfoTest`, `RomNamingTest`, `MetadataLookupTest`, `CartC
 ### RT-1549 — Look Up fills only the empty fields, never the title
 - **Area:** Android — Desktop parity
 - **Mode:** MANUAL
-- **Preconditions:** ScreenScraper on in "Settings" › "Artwork providers"; a well-known No-Intro ROM
+- **Preconditions:** ScreenScraper on in "Settings" › "Game info"; a well-known No-Intro ROM
   (a Game Boy Advance game); its "Developer" typed by hand as "Mine".
 - **Steps:**
-  1. In "Info", tap "Look Up".
+  1. In "Info", tap "Look Up"; tap "Keep mine".
   2. Tap "Revert".
-  3. Turn ScreenScraper off in "Artwork providers" and tap "Look Up" again.
-- **Expected:** 1: the button reads "Looking up…", then the empty fields (genre, publisher, release
-  date, region...) fill and the note says "Filled the empty fields from ScreenScraper. Save to keep
-  them."; "Developer" is still "Mine" and "Title" is untouched. 2: the form goes back to what was
-  saved. 3: nothing is asked of the network and the note says to turn on ScreenScraper.
-- **Check:** human only; `MetadataLookupTest`.
-- **Restore:** Turn ScreenScraper back on.
+  3. Turn every source off in "Settings" › "Game info" and look at "Info"; tap "Look Up".
+- **Expected:** 1: the button reads "Looking up…", then "Replace what you typed?" asks about 1 field;
+  after "Keep mine" the empty fields (genre, publisher, release date, region...) are filled, each with
+  "from ScreenScraper" (or "from the offline database") under it, and the line under the title says
+  "ScreenScraper: found."; "Developer" is still "Mine" and "Title" is untouched; the button now reads
+  "Look Up Again". 2: the form goes back to what was saved. 3: the line under the title says "Every
+  game info source is off in Settings › Game info."; the tap opens "Game info" and nothing is asked
+  of the network.
+- **Check:** human only; `MetadataLookupTest`, `GameDetailTabsTest` (openemux-android).
+- **Restore:** Turn the sources back on.
 
 ### RT-1550 — Rename from metadata, and the rename when saving
 - **Area:** Android — Desktop parity
@@ -28635,3 +28638,91 @@ committed.
 - **Expected:** 1: the Dump row answers as with a network. 2: "No-Intro (cartridge dump list)" and
   "Redump (disc dump list)" are listed.
 - **Check:** `DumpListTest` (the shipped list opens from the APK's assets).
+
+### RT-2448 — Android: with ScreenScraper off or offline, Look Up fills from the offline database
+- **Area:** Android — Game info
+- **Mode:** MANUAL
+- **Preconditions:** A cartridge game the offline database knows (a well-known No-Intro dump of a
+  Game Boy, NES or Mega Drive game, unzipped or zipped), its Info fields empty; airplane mode on.
+- **Steps:**
+  1. Open the game's "Info"; tap "Look Up"; then "Save".
+  2. Leave the game and open "Info" again.
+- **Expected:** 1: Developer, Publisher, Genre, Players and Release date (and Series when the
+  database has one) are filled, each with "from the offline database" under it; the lines under the
+  title read "ScreenScraper: no answer. Try again later." and "Offline database (libretro): found.".
+  2: the values are kept, still marked "from the offline database".
+- **Check:** `OfflineSourceTest`, `MetadataLookupTest` (openemux-android).
+
+### RT-2449 — Android: Look Up Again goes straight to the game ScreenScraper found
+- **Area:** Android — Game info
+- **Mode:** MANUAL
+- **Preconditions:** ScreenScraper reachable (the app's account or yours); a well-known No-Intro dump.
+- **Steps:**
+  1. "Info" → "Look Up"; "Save".
+  2. Tap "Look Up Again" with `adb logcat | grep -i screenscraper` running.
+- **Expected:** 1: "ScreenScraper: found."; the button reads "Look Up Again". 2: one request, by the
+  game's id (no checksum, no name); the line reads "ScreenScraper: found again by the id it gave last
+  time.".
+- **Check:** `ScreenScraperSourceTest` (openemux-android).
+
+### RT-2450 — Android: a match by name is flagged and keeps no id
+- **Area:** Android — Game info
+- **Mode:** MANUAL
+- **Preconditions:** ScreenScraper reachable; a game renamed so its file is not a known dump but its
+  name is (for example a trimmed or patched copy named after the game).
+- **Steps:**
+  1. "Info" → "Look Up".
+  2. "Look Up Again".
+- **Expected:** 1: "ScreenScraper: found by name, check it is the right game.". 2: the same line again
+  (the name is searched again, never asked for by an id).
+- **Check:** `ScreenScraperSourceTest` (openemux-android).
+
+### RT-2451 — Android: a value you typed is replaced only after you say so
+- **Area:** Android — Game info
+- **Mode:** MANUAL
+- **Preconditions:** A game the offline database knows; airplane mode on; its "Genre" typed by hand as
+  "Mine" and saved.
+- **Steps:**
+  1. "Info" → "Look Up" → "Keep mine".
+  2. "Look Up Again" → "Replace"; "Save".
+  3. Type over a field the lookup filled; "Save"; "Look Up Again".
+- **Expected:** 1: "Replace what you typed?" ("…for 1 field you filled in…"); "Genre" stays "Mine",
+  the empty fields are filled. 2: "Genre" now holds the database's genre, "from the offline database"
+  under it. 3: the edited field loses its "from…" line, and the lookup asks before replacing it.
+- **Check:** `GameDetailTabsTest.aLookupAsksOnlyAboutWhatThePlayerTyped`, `LookupRecordTest`
+  (openemux-android).
+
+### RT-2452 — Android: Settings › Game info orders and switches the sources
+- **Area:** Android — Game info
+- **Mode:** MANUAL
+- **Preconditions:** ScreenScraper reachable; a game both ScreenScraper and the offline database know,
+  its Info empty.
+- **Steps:**
+  1. Settings → "Game info": read the screen.
+  2. Move "Offline database (libretro)" up; in the game's "Info", "Look Up".
+  3. Turn every source off; back in "Info".
+  4. On a tablet (or the emulator's tablet size), open Settings.
+- **Expected:** 1: "Where Look Up gets a game's details from. The topmost source fills a field first;
+  the ones below fill what it leaves empty." and three rows, each with up/down and a switch:
+  "ScreenScraper" ("Online · matches by checksum, then by name"), "Offline database (libretro)"
+  ("Works offline · developer, publisher, genre, series, players and release date") and
+  "RetroAchievements" ("When signed in · developer, publisher, genre and release date of the games it
+  recognizes"). 2: the fields both know say "from the offline database"; the lines list the database
+  first. 3: "Every game info source is off in Settings › Game info."; "Look Up" opens Game info.
+  4: "Game info" opens in the right pane.
+- **Check:** `SourceSettingsTest`, `ListDetailTest` (openemux-android).
+
+### RT-2453 — Android: RetroAchievements gives game info for the games it recognizes
+- **Area:** Android — Game info
+- **Mode:** MANUAL
+- **Preconditions:** Signed in to RetroAchievements with a Web API key; a game the library shows
+  achievements for; ScreenScraper and the offline database off in Settings → "Game info".
+- **Steps:**
+  1. "Info" → "Look Up".
+  2. Sign out of RetroAchievements; back in "Info".
+- **Expected:** 1: Developer, Publisher, Genre and Release date filled, "from RetroAchievements";
+  "RetroAchievements: found.". 2: "Sign in to RetroAchievements in Settings › Accounts to get game
+  info from it, or turn on another source in Settings › Game info."; "Look Up" opens Accounts.
+- **Check:** `RetroAchievementsSourceTest`, `AchievementsSyncTest` (openemux-android).
+- **Restore:** Sign back in; turn the sources back on.
+
