@@ -1,0 +1,85 @@
+{
+  "about": "Invites of 'Play together over the internet' (issue 1283), format version 1: '1-<REGION>-<CODE>-<SESSION>'. The session id is 12 bytes in Crockford base32 (20 characters, I/L read as 1, O as 0), the code six characters of 23456789ABCDEFGHJKMNPQRSTUVWXYZ. Case, spaces and dashes do not matter. Regions: nyc, madrid, saopaulo, singapore. Every value here is synthetic. The Android app reads the same file.",
+  "valid": [
+    {
+      "invite": "1-MADRID-K7M-Q2P-0082-0C20-A1G7-104G-M2RC",
+      "region": "madrid",
+      "session_id": "0102030405060708090a0b0c",
+      "code": "K7MQ2P"
+    },
+    {
+      "invite": "1-NYC-ABC-DEF-1ZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ",
+      "region": "nyc",
+      "session_id": "ffffffffffffffffffffffff",
+      "code": "ABCDEF"
+    },
+    {
+      "invite": "1-SAOPAULO-234-56Z-0000-0000-0000-0000-0001",
+      "region": "saopaulo",
+      "session_id": "000000000000000000000001",
+      "code": "23456Z"
+    },
+    {
+      "invite": "1-SINGAPORE-HJK-MNP-0093-8NKR-KAYD-XW0J-6HB7",
+      "region": "singapore",
+      "session_id": "0123456789abcdef01234567",
+      "code": "HJKMNP"
+    },
+    {
+      "invite": "1 madrid k7m q2p 0082 0c20 a1g7 104g m2rc",
+      "region": "madrid",
+      "session_id": "0102030405060708090a0b0c",
+      "code": "K7MQ2P",
+      "note": "case, spaces and dashes do not matter"
+    },
+    {
+      "invite": "1-nyc-abc-def-izzz-zzzz-zzzz-zzzz-zzzz",
+      "region": "nyc",
+      "session_id": "ffffffffffffffffffffffff",
+      "code": "ABCDEF",
+      "note": "I and L in the session read as 1, O as 0"
+    }
+  ],
+  "invalid": [
+    {
+      "invite": "",
+      "reason": "invalid",
+      "note": "empty"
+    },
+    {
+      "invite": "192.168.1.20",
+      "reason": "invalid",
+      "note": "an address"
+    },
+    {
+      "invite": "2-MADRID-K7M-Q2P-0082-0C20-A1G7-104G-M2RC",
+      "reason": "version",
+      "note": "a newer format"
+    },
+    {
+      "invite": "1-MADRID-K7M-Q2P-0082-0C20-A1G7-104G-M2R",
+      "reason": "invalid",
+      "note": "one character short"
+    },
+    {
+      "invite": "1-PARIS-K7M-Q2P-0082-0C20-A1G7-104G-M2RC",
+      "reason": "invalid",
+      "note": "not one of the four regions"
+    },
+    {
+      "invite": "1-MADRID-K7M-Q2P-0000-0000-0000-0000-0000",
+      "reason": "invalid",
+      "note": "a session id of zeros"
+    },
+    {
+      "invite": "1-MADRID-K7M-Q2!-0082-0C20-A1G7-104G-M2RC",
+      "reason": "invalid",
+      "note": "a character outside the alphabets"
+    },
+    {
+      "invite": "1-MADRID-K7M-Q2P-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ",
+      "reason": "invalid",
+      "note": "a session id longer than 12 bytes"
+    }
+  ]
+}
