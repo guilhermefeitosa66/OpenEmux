@@ -14,6 +14,7 @@ from pathlib import Path
 from tests.fake_relay import FakeRelay
 
 from openemux.core import netplay_relay
+from openemux.core.netplay_check import READY, UNREACHABLE, CheckError, CheckServer, check_over
 from openemux.core.netplay_relay import (
     InviteError,
     LocalBridge,
@@ -349,6 +350,70 @@ class LocalBridgeTests(unittest.TestCase):
         self.assertEqual(len(made), 1)
         with self.assertRaises(queue.Empty):
             self.ended.get(timeout=0.3)
+
+
+class EndToEndTests(unittest.TestCase):
+    """Host and joiner through one fake relay, as the coordinator wires them.
+
+    The host: a ``RelaySession`` whose links go to a real ``CheckServer``
+    until the check passes, then the next one is bridged to a stand-in for
+    the host's RetroArch on loopback. The joiner: ``check_over`` on its own
+    link, then a ``LocalBridge`` its stand-in RetroArch connects to.
+    """
+
+    def test_a_game_over_the_relay(self):
+        relay = FakeRelay()
+        self.addCleanup(relay.close)
+        retroarch_host = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(retroarch_host.close)
+        offer = {
+            "game": {"title": "Super Game", "console": "SFC", "sha256": "ab" * 32, "size": 4},
+            "core": {"filename": "snes9x_libretro.so", "name": "Snes9x", "version": "1.62"},
+            "nick": "host-pc",
+        }
+        server = CheckServer(offer, "K7MQ2P", lambda status, nick: None, lambda nick: 55435)
+        bridges = []
+
+        def on_link(sock):
+            if not server.started:
+                threading.Thread(target=server.serve_connection, args=(sock,), daemon=True).start()
+            elif not bridges:
+                local = socket.create_connection(retroarch_host.getsockname()[:2], timeout=3)
+                bridges.append(netplay_relay.Bridge(sock, local))
+                bridges[0].start()
+            else:
+                sock.close()
+
+        session = RelaySession(relay.address, on_link)
+        self.addCleanup(session.close)
+        session.open()
+        invite = encode_invite("madrid", session.session_id, "K7MQ2P")
+        self.addCleanup(lambda: [bridge.stop() for bridge in bridges])
+
+        # The joiner, from the invite alone.
+        region, session_id, code = read_invite(invite)
+        self.assertEqual(region, "madrid")
+        joiner = netplay_relay.relay_join(relay.address, session_id)
+        got, _port = check_over(joiner, code, lambda _offer: READY, nick="joiner-pc", closed=UNREACHABLE)
+        self.assertEqual(got, offer)
+        local = LocalBridge(relay.address, session_id)
+        self.addCleanup(local.stop)
+        port = local.start()
+        retroarch_client = socket.create_connection(("127.0.0.1", port), timeout=3)
+        self.addCleanup(retroarch_client.close)
+        host_side, _ = retroarch_host.accept()
+        self.addCleanup(host_side.close)
+        retroarch_client.sendall(b"client header")
+        self.assertEqual(_recv_exact(host_side, 13), b"client header")
+        host_side.sendall(b"savestate")
+        self.assertEqual(_recv_exact(retroarch_client, 9), b"savestate")
+
+        # The invite works once: a second joiner is turned away.
+        late = netplay_relay.relay_join(relay.address, session_id)
+        self.addCleanup(late.close)
+        with self.assertRaises(CheckError) as caught:
+            check_over(late, code, lambda _offer: READY, closed=UNREACHABLE)
+        self.assertEqual(caught.exception.code, UNREACHABLE)
 
 
 if __name__ == "__main__":

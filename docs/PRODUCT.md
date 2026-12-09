@@ -56,8 +56,11 @@ already have RetroArch, and OpenEmux never stands between them and it.
   the user picks one; libretro's cheat database, only when the user presses
   Download in a game's Cheats), cover art
   (libretro thumbnails, the project's artwork mirror, ScreenScraper), the
-  update check, and the optional services a user signs into themselves
-  (ScreenScraper, RetroAchievements, SteamGridDB for Steam artwork). The
+  update check, the optional services a user signs into themselves
+  (ScreenScraper, RetroAchievements, SteamGridDB for Steam artwork), and
+  playing together over the internet, only after the user picks it and
+  accepts its warning (libretro's lobby, asked over plain HTTP which relay
+  to use, and libretro's relay servers, which carry the game). The
   library, the config and the play history stay on the machine.
 - **RetroArch/libretro is the only emulation backend.** OpenEmux launches
   RetroArch (bundled or the system's) with a libretro core. Plans for embedded
