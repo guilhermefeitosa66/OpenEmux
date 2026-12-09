@@ -278,8 +278,10 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 
 ### Artwork dialogs
 **For:** "Pick another match…" (search results by name and hash, one click to pick) and "Adjust…" (crop, flip, rotate, reset) from the Artwork tab; "Steam artwork…" (SteamGridDB images per Steam slot).
-**Built from:** `ArtworkMatchDialog` 820 × 620 and `ArtworkAdjustDialog` 780 × 620 (`src/openemux/ui/artwork_dialogs.py` lines 691, 719): results in a `Gtk.FlowBox`, the picked one stamped with `.artwork-check` (accent disc, padding 12 px, shadow). `SteamArtworkDialog` 760 × 640 (`steam_artwork_dialog.py`): strips of toggle images, the chosen one `.steam-art-choice:checked` (accent 0.25 fill, 3 px inset accent ring); no API key: `Adw.StatusPage` `image-x-generic-symbolic`.
-**States:** loading, results, picked, no results.
+**Built from:** `ArtworkMatchDialog` 820 × 620 and `ArtworkAdjustDialog` 780 × 620 (`src/openemux/ui/artwork_dialogs.py` lines 691, 719): results in a `Gtk.FlowBox`, the picked one stamped with `.artwork-check` (accent disc, padding 12 px, shadow). `SteamArtworkDialog` 760 × 640 (`steam_artwork_dialog.py`): strips of toggle images, the chosen one `.steam-art-choice:checked` (accent 0.25 fill, 3 px inset accent ring), under a `.dim-label` hint "Pick an image for each slot, or keep the first."; no API key: `Adw.StatusPage` `image-x-generic-symbolic`. Each strip loads on its own (issue 1294): a `Gtk.Spinner` as its last item while a page of its list loads, then one `.rom-cover-placeholder` box per image ("Skeleton or placeholder") until its thumbnail arrives; a thumbnail that failed is a `.dim-label` `image-missing-symbolic` with "No preview (W×H)" as its tooltip, and can still be chosen. A failed list is inline "Error with retry" at the strip's end (`network-wireless-no-route-symbolic`, the message, a "Retry" button); the other strips go on. Scrolling a strip to its end loads its next page (the "Pagination" standard of `patterns.md`). Save waits for every strip's first page, not for the thumbnails.
+**States:** searching, results, list loading, placeholders, loaded, no preview, list failed with Retry, loading more, picked, no results, nothing for a slot.
+
+![Steam artwork while it loads: thumbnails, placeholders, no preview, Retry and a spinner](img/desktop/steam-artwork.webp)
 
 ### Share Nearby
 **For:** sending games to another device on the network, and receiving them (issue 589).

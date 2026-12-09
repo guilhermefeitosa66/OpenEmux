@@ -3,6 +3,7 @@
 SteamGridDB is a fake client and every worker runs inline. No real key.
 """
 
+import threading
 import unittest
 from unittest import mock
 
@@ -26,6 +27,10 @@ class _Client:
         self.download_error = None
         self.empty = set()
         self.searches = []
+        #: Pages each slot has; ``failing`` slots raise on their list.
+        self.pages = 1
+        self.failing = {}
+        self.thumbs = []
 
     def search(self, term):
         self.searches.append(term)
@@ -33,16 +38,21 @@ class _Client:
             raise self.search_error
         return self.results
 
-    def images(self, slot, game_id):
+    def image_page(self, slot, game_id, page=0):
         if self.images_error:
             raise self.images_error
+        if slot in self.failing:
+            raise self.failing[slot]
         if slot in self.empty:
-            return []
-        return [sgdb.Image(10, f"https://cdn/{slot}10.png", width=600, height=900),
-                sgdb.Image(11, f"https://cdn/{slot}11.png")]
+            return [], False
+        base = 10 + 2 * page
+        return ([sgdb.Image(base, f"https://cdn/{slot}{base}.png", width=600, height=900),
+                 sgdb.Image(base + 1, f"https://cdn/{slot}{base + 1}.png")],
+                page + 1 < self.pages)
 
-    def fetch(self, url):
-        if "11" in url:
+    def thumbnail(self, image):
+        self.thumbs.append(image.thumb)
+        if image.id % 2:
             raise sgdb.Unavailable("gone")
         return PNG
 
@@ -76,6 +86,13 @@ class _DialogCase(WindowCase):
         # Never presented here, so nothing to close.
         dialog.close = mock.Mock()
         return dialog
+
+    def strip_items(self, dialog, slot):
+        out, child = [], dialog.strips[slot].strip.get_first_child()
+        while child is not None:
+            out.append(child)
+            child = child.get_next_sibling()
+        return out
 
     def rows(self, dialog):
         out, row = [], dialog.results.get_row_at_index(0)
@@ -139,7 +156,6 @@ class PickerTests(_DialogCase):
         dialog = self.dialog()
         old = dialog._generation - 1
         dialog._show_results(old, "x", [])
-        dialog._show_slots(old, {})
         dialog._show_error(old, sgdb.AuthError("x"))
         self.assertEqual(len(self.rows(dialog)), 2)
 
@@ -153,12 +169,25 @@ class PickerTests(_DialogCase):
         self.assertEqual(count, len(dialog_module.SLOT_ORDER))
         self.assertEqual(dialog.game.id, 2)
 
-    def test_an_image_list_that_fails_says_so(self):
+    def test_an_image_list_that_fails_says_so_with_a_retry(self):
+        # Only that slot: the others are shown and can be picked (issue 1294).
         dialog = self.dialog()
-        self.client.images_error = sgdb.Unavailable("no")
+        self.client.failing = {"logo": sgdb.Unavailable("no"), "icon": sgdb.AuthError("no")}
         dialog.pick_game(self.client.results[0])
-        self.assertEqual(dialog.status.get_text(), self.said("steam.art.unreachable"))
+        logo = dialog.strips["logo"]
+        self.assertEqual(logo.tail.get_first_child().get_next_sibling().get_text(),
+                         self.said("steam.art.unreachable"))
+        self.assertEqual(dialog.strips["icon"].tail.get_first_child().get_next_sibling().get_text(),
+                         self.said("steam.art.key_refused"))
+        self.assertIn("hero", dialog.picked)
+        self.assertNotIn("logo", dialog.picked)
         self.assertFalse(dialog.save_button.get_sensitive())
+        self.client.failing = {}
+        logo.tail.retry_button.emit("clicked")
+        dialog.strips["icon"].retry()
+        self.assertIsNone(logo.tail)
+        self.assertEqual(dialog.picked["logo"].id, 10)
+        self.assertTrue(dialog.save_button.get_sensitive())
 
     def test_a_slot_with_nothing_says_so_and_the_cover_is_offered(self):
         covers = self.home.console_dir("SFC") / "covers"
@@ -225,6 +254,102 @@ class PickerTests(_DialogCase):
         dialog._on_save(None)
         self.assertEqual(dialog.status.get_text(), self.said("steam.art.save_failed"))
 
+    def test_a_strip_shows_its_placeholders_before_the_thumbnails(self):
+        queued = []
+        with mock.patch.object(dialog_module, "_run_in_pool", queued.append):
+            dialog = self.dialog()
+            dialog.pick_game(self.client.results[0])
+        first, second = dialog.strips["hero"].buttons
+        self.assertEqual(first.get_child().get_visible_child_name(), "placeholder")
+        # Save needs only the lists, not the previews.
+        self.assertTrue(dialog.save_button.get_sensitive())
+        self.assertTrue(dialog.hint.get_visible())
+        self.assertEqual(self.client.thumbs, [])
+        for job in queued:
+            job()
+        self.assertEqual(first.get_child().get_visible_child_name(), "image")
+        self.assertEqual(first.get_tooltip_text(), "600×900")
+        self.assertEqual(second.get_child().get_visible_child_name(), "missing")
+        self.assertEqual(second.get_tooltip_text(), self.said("steam.art.no_preview"))
+        # A failed preview is still a choice.
+        second.set_active(True)
+        self.assertEqual(dialog.picked["hero"].id, 11)
+
+    def test_a_failed_preview_with_a_size_names_it(self):
+        dialog = self.dialog()
+        dialog.pick_game(self.client.results[0])
+        strip = dialog.strips["wide"]
+        button = strip.buttons[0]
+        strip._show_thumb(button, b"not an image")
+        self.assertEqual(button.get_child().get_visible_child_name(), "missing")
+        self.assertEqual(button.get_tooltip_text(), self.said("steam.art.no_preview_size", size="600×900"))
+
+    def test_the_old_games_thumbnails_never_reach_the_new_strips(self):
+        queued = []
+        with mock.patch.object(dialog_module, "_run_in_pool", queued.append):
+            dialog = self.dialog()
+            dialog.pick_game(self.client.results[0])
+            old = dialog.strips["hero"]
+            dialog.pick_game(self.client.results[1])
+        old_jobs, queued[:] = queued[:len(queued) // 2], []
+        for job in old_jobs:
+            job()
+        # Queued for the old game: skipped, nothing downloaded.
+        self.assertEqual(self.client.thumbs, [])
+        # An answer in flight for it is dropped.
+        old._show_thumb(old.buttons[0], PNG)
+        old._arrived([], False)
+        old._failed(sgdb.Unavailable("x"))
+        self.assertEqual(old.buttons[0].get_child().get_visible_child_name(), "placeholder")
+        self.assertIsNot(dialog.strips["hero"], old)
+        self.assertEqual(len(dialog.strips["hero"].buttons), 2)
+
+    def test_closing_the_picker_skips_what_is_still_queued(self):
+        queued = []
+        with mock.patch.object(dialog_module, "_run_in_pool", queued.append):
+            dialog = self.dialog()
+            dialog.pick_game(self.client.results[0])
+        dialog.emit("closed")
+        for job in queued:
+            job()
+        self.assertEqual(self.client.thumbs, [])
+
+    def test_a_spinner_ends_the_strip_while_its_page_loads(self):
+        pending = []
+        dialog = self.dialog()
+        with mock.patch.object(dialog_module, "_run_in_worker", pending.append):
+            dialog.pick_game(self.client.results[0])
+        strip = dialog.strips["logo"]
+        self.assertIsInstance(strip.tail, dialog_module.Gtk.Spinner)
+        self.assertEqual(self.strip_items(dialog, "logo"), [strip.tail])
+        self.assertFalse(dialog.save_button.get_sensitive())
+        strip.load_next()  # already loading: nothing more asked
+        self.assertEqual(len(pending), len(dialog_module.SLOT_ORDER))
+        for job in pending:
+            job()
+        self.assertIsNone(strip.tail)
+        self.assertTrue(dialog.save_button.get_sensitive())
+
+    def test_scrolling_to_the_end_loads_the_next_page_and_keeps_the_choice(self):
+        self.client.pages = 2
+        dialog = self.dialog()
+        dialog.pick_game(self.client.results[0])
+        strip = dialog.strips["hero"]
+        strip.buttons[1].set_active(True)
+        adjustment = strip.scroller.get_hadjustment()
+        # Not laid out yet, then far from the end: nothing asked.
+        adjustment.configure(0, 0, 0, 1, 10, 0)
+        adjustment.configure(0, 0, 2000, 1, 10, 500)
+        self.assertEqual(len(strip.buttons), 2)
+        adjustment.set_value(1500 - dialog_module.LOAD_MORE_MARGIN)
+        self.assertEqual([b.choice.id for b in strip.buttons], [10, 11, 12, 13])
+        self.assertEqual(dialog.picked["hero"].id, 11)
+        self.assertTrue(strip.buttons[1].get_active())
+        # The last page is in: the end asks for nothing more.
+        self.assertFalse(strip.more)
+        strip.load_next()
+        self.assertEqual(len(strip.buttons), 4)
+
     def test_bytes_that_are_not_an_image_show_nothing(self):
         self.assertIsNone(dialog_module._texture(None))
         self.assertIsNone(dialog_module._texture(b"nope"))
@@ -239,6 +364,20 @@ class WorkerSeamTests(unittest.TestCase):
         with mock.patch.object(dialog_module.threading, "Thread") as thread:
             dialog_module._run_in_worker(lambda: None)
         thread.return_value.start.assert_called_once()
+
+    def test_the_thumbnail_pool_runs_jobs_on_a_few_threads(self):
+        pool = dialog_module._Pool(2)
+        done = [threading.Event() for _ in range(3)]
+        for event in done:
+            pool.submit(event.set)
+        for event in done:
+            self.assertTrue(event.wait(5))
+        self.assertEqual(pool._started, 2)
+
+    def test_the_picker_queues_thumbnails_on_the_shared_pool(self):
+        with mock.patch.object(dialog_module._THUMBS, "submit") as submit:
+            dialog_module._run_in_pool(print)
+        submit.assert_called_once_with(print)
 
 
 if __name__ == "__main__":

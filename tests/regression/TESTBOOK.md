@@ -7007,6 +7007,74 @@ real ones (issue 1164).
   named "<title> (<console>)"; the ones on the same console also carry their file name.
 - **Check:** `tests/test_steam_flow.py` (`test_games_that_share_a_title_get_shortcuts_of_their_own`).
 
+### RT-2500 — "Steam Artwork…" shows each slot as soon as its list arrives
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; a game SteamGridDB knows.
+- **Steps:**
+  1. Open "Steam Artwork…" for the game and pick it in the results.
+- **Expected:** each row ("Portrait", "Wide", "Banner", "Logo", "Icon") ends in a spinner until
+  its list arrives, then shows one placeholder box per image; the boxes turn into thumbnails one
+  by one, several downloading at once. "Save" becomes available once every row's list is in,
+  before the thumbnails finish. Under the results, a line says "Pick an image for each slot, or
+  keep the first."
+- **Check:** `tests/test_steam_artwork_dialog.py` (`test_a_spinner_ends_the_strip_while_its_page_loads`,
+  `test_a_strip_shows_its_placeholders_before_the_thumbnails`,
+  `test_the_thumbnail_pool_runs_jobs_on_a_few_threads`).
+
+### RT-2501 — A thumbnail that fails says "No preview" and can still be chosen
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; a thumbnail that cannot be downloaded (or takes longer than 8 s).
+- **Steps:**
+  1. Open "Steam Artwork…" and pick the game.
+  2. Hover the image whose thumbnail failed, then click it and press "Save".
+- **Expected:** it shows a "missing image" icon instead of a blank button or an endless
+  placeholder; its tooltip says "No preview (<width>×<height>)" ("No preview" without a size).
+  It can be chosen like the others, and "Save" keeps the full image.
+- **Check:** `tests/test_steam_artwork_dialog.py` (`test_a_strip_shows_its_placeholders_before_the_thumbnails`,
+  `test_a_failed_preview_with_a_size_names_it`), `tests/test_steamgriddb.py`
+  (`test_a_thumbnail_gives_up_sooner_than_an_api_call`).
+
+### RT-2502 — A row whose list fails says so with "Retry"; the other rows still work
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; SteamGridDB failing for one slot's list only.
+- **Steps:**
+  1. Open "Steam Artwork…" and pick the game.
+  2. Press "Retry" at the end of the row that failed.
+- **Expected:** that row says "SteamGridDB could not be reached" (or "SteamGridDB refused the
+  key") with a "Retry" button; the other rows show their images and can be picked. "Save" stays
+  unavailable until the failed row's list is in; after "Retry" succeeds the row fills and "Save"
+  becomes available.
+- **Check:** `tests/test_steam_artwork_dialog.py` (`test_an_image_list_that_fails_says_so_with_a_retry`).
+
+### RT-2503 — Scrolling a row to its end loads more of SteamGridDB's images
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; a game with more than 12 images in one slot.
+- **Steps:**
+  1. Open "Steam Artwork…", pick the game, and choose the second image of that row.
+  2. Scroll the row (or move the focus along it) to its end.
+- **Expected:** a spinner appears as the row's last item and the next images are added after the
+  ones shown; it repeats until SteamGridDB has no more. There is no "More" or page button. The
+  image chosen in step 1 stays chosen.
+- **Check:** `tests/test_steam_artwork_dialog.py` (`test_scrolling_to_the_end_loads_the_next_page_and_keeps_the_choice`),
+  `tests/test_steamgriddb.py` (`test_a_page_of_images_says_whether_there_are_more`,
+  `test_without_a_total_a_full_page_means_there_may_be_more`).
+
+### RT-2504 — Picking another game stops loading the first one's images
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; a title SteamGridDB has several games for.
+- **Steps:**
+  1. Open "Steam Artwork…", pick one game, and while its thumbnails load pick another one (or
+     close the dialog).
+- **Expected:** the rows are rebuilt for the second game; no image of the first game appears in
+  them, and the first game's queued thumbnails are not downloaded.
+- **Check:** `tests/test_steam_artwork_dialog.py` (`test_the_old_games_thumbnails_never_reach_the_new_strips`,
+  `test_closing_the_picker_skips_what_is_still_queued`).
+
 ## Windows platform
 
 Scenarios for the Windows port (issue #118). The `AUTO-SUITE`/`AUTO-PROBE` ones run on any
