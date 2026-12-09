@@ -1845,6 +1845,7 @@ TRANSLATIONS = {
     "netplay.host.joiner.different_game": "{name} のゲームはバージョンが違います。2人ともまったく同じファイルが必要です。",
     "netplay.host.joiner.core_missing": "{name} はエミュレーター {core} を持っていません。",
     "netplay.host.joiner.core_version": "{name} の {core} はバージョンが違います。両方のコンピューターでエミュレーターを更新してください。",
+    "netplay.host.joiner.protocol": "別のバージョンの OpenEmux から参加しようとした人がいます。両方のデバイスで OpenEmux を更新してください。",
     "netplay.cancel": "キャンセル",
     "netplay.ok": "OK",
     "netplay.join.title": "誰かのゲームに参加",

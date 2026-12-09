@@ -79,17 +79,34 @@ def console_allowed(console):
     return resolve_system_id(console) in ALLOWED_CORES
 
 
+#: The Android app names a core's file ``<stem>_android.so``
+#: (``snes9x_libretro_android.so``); the stem is what both apps compare.
+ANDROID_CORE_SUFFIX = "_android"
+
+
+def core_id_stem(core_filename):
+    """The core's platform-neutral stem: ``snes9x_libretro`` for every OS's file.
+
+    The extension goes (``.so``, ``.dll``, ``.dylib``) and so does the Android
+    app's ``_android`` after ``_libretro`` (``docs/NETPLAY_PROTOCOL.md``).
+    """
+    stem = core_stem(Path(core_filename or "").name)
+    if stem.endswith("_libretro" + ANDROID_CORE_SUFFIX):
+        stem = stem[: -len(ANDROID_CORE_SUFFIX)]
+    return stem
+
+
 def core_allowed(console, core_filename):
     """Is ``core_filename`` one of the cores ``console`` may be played on?"""
     if not core_filename:
         return False
     stems = ALLOWED_CORES.get(resolve_system_id(console), ())
-    return core_stem(Path(core_filename).name) in stems
+    return core_id_stem(core_filename) in stems
 
 
 def local_core_filename(core_filename):
-    """The same core as this platform names its file: the host may run another OS."""
-    return f"{core_stem(Path(core_filename).name)}{CORE_SUFFIX}"
+    """The same core as this platform names its file: the host may run another OS, or Android."""
+    return f"{core_id_stem(core_filename)}{CORE_SUFFIX}"
 
 
 def allowed_core_names(console, display_name):

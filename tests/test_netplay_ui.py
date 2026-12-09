@@ -10,6 +10,7 @@ window.
 import unittest
 from unittest import mock
 
+from openemux.core.platform import CORE_SUFFIX
 from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import WindowCase
 
@@ -444,6 +445,15 @@ class HostingTests(_CoordinatorCase):
             [("show_joiner_failed", ("netplay.host.joiner.different_game(core=<snes9x_libretro.so>,name=Ana)",))],
         )
 
+    def test_a_joiner_on_another_version_is_told_to_update_both(self):
+        # Issue 1284: not a wrong code -- the code still works for an updated joiner.
+        self.coordinator.host(self.rom)
+        _FakeServer.instances[0].on_joiner(netplay_check.PROTOCOL_MISMATCH, "")
+        self.assertEqual(
+            self.hosts[0].calls,
+            [("show_joiner_failed", ("netplay.host.joiner.protocol(core=<snes9x_libretro.so>,name=?)",))],
+        )
+
     def test_a_ready_joiner_starts_the_host_game_and_gets_the_port(self):
         self.coordinator.host(self.rom)
         server = _FakeServer.instances[0]
@@ -707,7 +717,22 @@ class JoiningTests(_CoordinatorCase):
         dialog = self._join()
         self.assertEqual(
             dialog.calls[-1],
-            ("show_error", ("netplay.error.core_version(console=Super Nintendo,core=<snes9x_libretro.so>)",)),
+            ("show_error", (f"netplay.error.core_version(console=Super Nintendo,core=<snes9x_libretro{CORE_SUFFIX}>)",)),
+        )
+
+    def test_an_android_hosts_core_is_named_as_this_computer_names_it(self):
+        # Issue 1284: the Android app's file is the same core as ours.
+        core = dict(self.offer["core"], filename="snes9x_libretro_android.so", version="2.0")
+        self.check_result = dict(self.offer, core=core)
+        dialog = self._join()
+        self.assertEqual(
+            dialog.calls[-1],
+            ("show_error", (f"netplay.error.core_version(console=Super Nintendo,core=<snes9x_libretro{CORE_SUFFIX}>)",)),
+        )
+        self.coordinator._judged = {}
+        self.assertEqual(
+            self.coordinator.error_text(netplay_check.CORE_MISSING, "192.168.1.20"),
+            "netplay.error.core_missing(console=,core=)",
         )
 
     def test_a_console_outside_the_allowlist_is_never_searched(self):
