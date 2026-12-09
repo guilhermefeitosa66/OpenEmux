@@ -139,6 +139,7 @@ No `MaterialTheme.shapes`: every surface clips its own `RoundedCornerShape`, mos
 | `settings`, `settings/{console}`, `bios?console=`, `accounts`, `backup`, `carry_over`, `captures/states`, `captures/screenshots`, `controllers`, `about`, `about/licenses`, `about/license/{id}`, `artwork-providers`, `theme-edit?...` | Settings and its items | Settings tab (on a phone each item is a screen; on a wide window a pane) |
 | `share`, `share/receive`, `share/items`, `share/address?addr=` | Share nearby | A game's Share, the selection bar, Import's "Receive", an `openemux-share://` link |
 | `join/{key}` | `JoinScreen` | A game's Play together, Join |
+| `host-internet/{key}` | `HostInternetScreen` | A game's Play together, Host over the internet (issue 1278) |
 
 External entries (`AndroidManifest.xml`): the launcher, the Android TV launcher (`LEANBACK_LAUNCHER`, issue 926), `openemux-share://host:port#fp` links (fill Connect by Address only), and `ImportActivity` for "Open with" / "Share" of ROM files (it imports, never plays). Debug builds accept `adb shell am broadcast -a com.openemux.mobile.DEBUG_GAMEPAD --ez connected true|false` to fake a controller (`MainActivity.kt`, `registerDebugGamepad`).
 
@@ -370,8 +371,14 @@ Signed in to RetroAchievements without a Web API key, the achievements slot show
 
 ## Play together (netplay)
 
-**For:** two phones on one network playing one game (issue 1076). **Built from:** details' "Play together" (secondary with `Players` icon) opens `PlayTogetherSheet` (`ui/DetailScreen.kt:840`): Host or Join as two `ChoiceButton`s (18dp radius). Host checks for a local address (toast "no Wi-Fi" otherwise) and starts the game; the waiting panel in game (`game/NetplayPanel.kt`) shows the address and code in monospace Bold 26sp in a `Surface2` box. Join opens `JoinScreen` (`ui/JoinScreen.kt`): Address and Code `OeTextField`s (the code masked with a dash, `CodeDashTransformation`), a Join primary with a white spinner over it while checking, a found-game card (`Surface`, "same game" in `OkText`), or a problem card (`DangerBg`, title in `Danger`, live region). A session that ends shows `LaunchProblem.NetplayEnded` as a sheet.
+**For:** two devices playing one game, on one network (issue 1076) or over the internet (issue 1278). **Built from:** details' "Play together" (secondary with `Players` icon) opens `PlayTogetherSheet` (`ui/DetailScreen.kt`): "Host on this network", "Host over the internet" and "Join someone's game" as three `ChoiceButton`s (18dp radius). Host checks for a local address (toast "no Wi-Fi" otherwise) and starts the game; the waiting panel in game (`game/NetplayPanel.kt`) shows the address and code in monospace Bold 26sp in a `Surface2` box. Join opens `JoinScreen` (`ui/JoinScreen.kt`): Address and Code `OeTextField`s (the code masked with a dash, `CodeDashTransformation`), a Join primary with a white spinner over it while checking, a found-game card (`Surface`, "same game" in `OkText`), or a problem card (`DangerBg`, title in `Danger`, live region). A session that ends shows `LaunchProblem.NetplayEnded` as a sheet.
 ![Join screen with a problem card](img/android/join-problem.webp)
+
+**Over the internet** (issue 1278, the desktop's issue 1283): the sheet's third `ChoiceButton` (`Globe` icon) "Host over the internet" opens `HostInternetScreen` (`ui/HostInternetScreen.kt`), after `InternetWarningSheet` the first time on the device (an `OeSheet`: the desktop's warning text, "Play Over the Internet" primary, Cancel). The page: back link, the "Waiting for a player" `Tag`, a `Type.Title` heading, then `HostInternetBody`: a spinner with "Connecting to libretro's relay…"; the instruction, the invite in monospace Bold 20sp in a `Surface2` box (lines break only at its dashes), Copy (primary) and Share (secondary) side by side under the box, the relay footnote in `Muted`, "game · core" and the last joiner's line (the waiting panel's `joinerMessage`: `OkText` when ready, `Danger` otherwise); or the problem card (`DangerBg`) with "Try again". Cancel is a full-width secondary at the end. `JoinScreen` takes an invite in the same field ("Address or invite"): the Code field hides and a `Muted` line names the relay's region. While a session is up, a `dataSync` foreground service (`NetplayRelayService`) shows an ongoing notification.
+
+![Host over the internet: the invite](img/android/netplay-internet.webp)
+![The other player is ready](img/android/netplay-internet.ready.light.webp)
+![The relay could not be reached](img/android/netplay-internet.failed.webp)
 
 ---
 

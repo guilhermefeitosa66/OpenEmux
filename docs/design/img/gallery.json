@@ -543,6 +543,96 @@
    "surface": "android",
    "theme": "dark"
   },
+  "android/netplay-internet.connecting.light.webp": {
+   "component": "HostInternetBody",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/HostInternetScreen.kt",
+   "state": "connecting",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/netplay-internet.connecting.webp": {
+   "component": "HostInternetBody",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/HostInternetScreen.kt",
+   "state": "connecting",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/netplay-internet.failed.light.webp": {
+   "component": "HostInternetBody",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/HostInternetScreen.kt",
+   "state": "failed",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/netplay-internet.failed.webp": {
+   "component": "HostInternetBody",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/HostInternetScreen.kt",
+   "state": "failed",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/netplay-internet.light.webp": {
+   "component": "HostInternetBody",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/HostInternetScreen.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/netplay-internet.ready.light.webp": {
+   "component": "HostInternetBody",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/HostInternetScreen.kt",
+   "state": "ready",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/netplay-internet.ready.webp": {
+   "component": "HostInternetBody",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/HostInternetScreen.kt",
+   "state": "ready",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/netplay-internet.refused.light.webp": {
+   "component": "HostInternetBody",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/HostInternetScreen.kt",
+   "state": "refused",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/netplay-internet.refused.webp": {
+   "component": "HostInternetBody",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/HostInternetScreen.kt",
+   "state": "refused",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/netplay-internet.webp": {
+   "component": "HostInternetBody",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/HostInternetScreen.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
   "android/pane-placeholder.tablet.light.webp": {
    "component": "PanePlaceholder",
    "generator": "compose",

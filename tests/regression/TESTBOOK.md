@@ -25450,9 +25450,9 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Steps:**
   1. Open the NES game's page; open the GBA game's page.
   2. Open the page of the NES game whose core does not play together; press "Play together", then
-     "Host a game".
+     "Host on this network" (issue 1278; "Host a game" before it).
   3. Press "Use FCEUmm for this game" (or the core the sheet names).
-  4. Turn Wi-Fi off and press "Play together", then "Host a game".
+  4. Turn Wi-Fi off and press "Play together", then "Host on this network".
 - **Expected:** 1: the NES page has a full-width "Play together" button with a two-people icon under
   "Play"; the GBA page has none. 2: a sheet "Play together" says which cores play together on
   that console and which one the game uses now, with "Use … for this game" and "Not now". 3: the
@@ -25466,7 +25466,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Mode:** MANUAL
 - **Preconditions:** Phones A and B on the same Wi-Fi; the same NES game on both.
 - **Steps:**
-  1. On A, press "Play together" on the game's page, then "Host a game".
+  1. On A, press "Play together" on the game's page, then "Host on this network".
   2. On B, open the same game's page, press "Play together", then "Join someone's game"; type A's
      address and code (in lower case, without the dash), press "Join".
   3. Play a few seconds with a controller or the touch controls on each phone.
@@ -25579,7 +25579,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   3. Repeat 1 in landscape and on the tablet or the half-open foldable.
 - **Expected:** 1: "Play" (the accent button) is shown whole, with "Play together" right under it,
   a small gap between them; neither covers the other. 2: "Play" starts the game alone; "Play
-  together" opens the sheet with "Host a game" and "Join someone's game" (issue 1104). 3: the same stack on every
+  together" opens the sheet with "Host on this network", "Host over the internet" (issue 1278) and "Join someone's game" (issue 1104). 3: the same stack on every
   layout.
 - **Check:** human only; `PlayButtonsInstrumentedTest` in the Android repository (on a device:
   `./gradlew connectedDebugAndroidTest`).
@@ -25607,11 +25607,12 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Steps:**
   1. Look at the top of the Shelf, on a phone and on a tablet (or in landscape).
   2. On A, open the game's page and press "Play together".
-  3. Press "Cancel"; press "Play together" again, then "Host a game".
+  3. Press "Cancel"; press "Play together" again, then "Host on this network".
   4. On B, the same game's page: "Play together", then "Join someone's game".
 - **Expected:** 1: no two-people "Join a game" button anywhere in the library header. 2: a sheet
-  "Play together" ("Two phones on the same Wi-Fi, each with this same game.") with "Host a game"
-  (player 1), "Join someone's game" (player 2) and "Cancel". 3: the sheet closes, then A hosts as
+  "Play together" ("Two devices, each with this same game.", issue 1278) with "Host on this network"
+  (player 1, same Wi-Fi), "Host over the internet" (player 1, an invite by message, RT-2467),
+  "Join someone's game" (player 2) and "Cancel". 3: the sheet closes, then A hosts as
   in RT-1383 (the waiting panel; its text says to open this same game on the other phone, choose
   "Play together", then "Join someone's game"). 4: the screen "Join someone's game", its back link
   reading the game's title; back returns to the game's page.
@@ -25947,7 +25948,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Preconditions:** A phone on this build and a computer on this OpenEmux, on the same network,
   each with the same file of a Super Nintendo game and Snes9x of the same version.
 - **Steps:**
-  1. On the phone, open the game's page, "Play together" › "Host a game". On the computer, open
+  1. On the phone, open the game's page, "Play together" › "Host on this network". On the computer, open
      the same game's "Play together", join, and type the phone's address and code.
   2. Play a minute; quit on the computer.
   3. On the computer, host the game; on the phone, "Join someone's game" with the computer's
@@ -26004,6 +26005,127 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   judging case of `src/test/resources/netplay/check_vectors.json` (a copy of this repository's
   `tests/fixtures/netplay/check_vectors.json`) passes.
 - **Check:** `CheckVectorsTest` in `openemux-android`.
+
+## Android plays together over the internet (issue 1278)
+
+### RT-2467 — The phone hosts over the internet and gets an invite
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build with internet (Wi-Fi or mobile data), a NES game set to
+  FCEUmm. The warning of RT-2468 was already accepted on this phone.
+- **Steps:**
+  1. Open the game's page, press "Play together", then "Host over the internet".
+  2. Press "Copy", then paste into any text field of another app; come back to OpenEmux.
+  3. Press "Share", pick a messaging app, send the invite to yourself, come back.
+  4. Press "Cancel".
+- **Expected:** 1: a page "Send this invite to the other player" with a "Waiting for a player" tag:
+  "Connecting to libretro's relay…" with a spinner, then the instruction (open this same game,
+  "Play together", "Join someone's game", paste the invite), an "Invite" box with
+  "1-<REGION>-XXX-XXX-…" in monospace, breaking only at dashes, "Copy" and "Share", "Through
+  libretro's relay in <region>. Not encrypted.", "<game> · FCEUmm" and "Cancel". No Wi-Fi needed. 2:
+  a toast "Invite copied"; the pasted text is the invite, exactly. 3: the share sheet; back in
+  OpenEmux, the same invite is still up (a notification "Playing together over the internet" while
+  away). 4: back on the game's page; the notification is gone.
+- **Check:** human only; `InternetPlayTest`, `RelayLookupTest` and the lookbook's
+  `netplay-internet*` captures (`NetplayLookbookTest`) in `openemux-android`.
+
+### RT-2468 — The warning before the first game over the internet, once per phone
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install of this build (or the app's data cleared).
+- **Steps:**
+  1. A game's page: "Play together" › "Host over the internet".
+  2. Press "Cancel".
+  3. Again "Host over the internet", then "Play Over the Internet"; press "Cancel" on the page.
+  4. "Host over the internet" again; then, on the game's page, "Join someone's game" with an invite
+     (RT-2469 step 3).
+- **Expected:** 1: a sheet "Play over the internet?" saying the game goes through a relay run by
+  the libretro project, not by OpenEmux, that nothing is encrypted (inputs, game states, nicknames,
+  addresses), that it is a free service that may be slow or offline, and to play only with people
+  you trust; "Play Over the Internet" and "Cancel". 2: back on the game's page, nothing started.
+  3: the invite page (RT-2467). 4: no warning, neither to host nor to join.
+- **Check:** human only.
+
+### RT-2469 — A phone and a computer play together over the internet, either one hosting
+- **Area:** Play together (Android and desktop)
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build and a computer on this OpenEmux, on different networks
+  (the phone on mobile data is enough), each with the same file of a NES game and FCEUmm of the same
+  version; the warnings already accepted.
+- **Steps:**
+  1. The phone hosts over the internet (RT-2467) and sends the invite to the computer.
+  2. On the computer, the same game's "Play together" › "Join someone's game"; paste the invite.
+  3. Play a minute; quit on the computer.
+  4. The computer hosts over the internet (RT-2454); on the phone, "Join someone's game" and paste
+     its invite in "Address or invite".
+  5. Play a minute; quit on the phone.
+- **Expected:** 1-2: the phone's page says "Starting the game for you and *computer's name*…" and
+  its game starts as player 1; the computer's game starts connected as player 2. 3: the phone shows
+  "The other player left". 4: as soon as the invite is pasted, the "Code" field goes away and a
+  line says "Over the internet, through libretro's relay in <region>. Not encrypted."; "Join" shows
+  the host's game with "Same game, same emulator", then the phone's game starts as player 2. 5: the
+  computer says the other player left.
+- **Check:** human only; `InviteTest` (the desktop's `invite_vectors.json`), `CheckVectorsTest`.
+
+### RT-2470 — Two phones play together over the internet
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** Phones A and B on this build, on different networks (one on mobile data), the
+  same Super Nintendo game set to Snes9x on both.
+- **Steps:**
+  1. A hosts over the internet; send the invite to B by message.
+  2. On B, "Join someone's game", paste, "Join". Play a minute.
+  3. Quit on A.
+- **Expected:** 2: both games start and stay in step. 3: B shows "The other player left"; neither
+  phone keeps the "Playing together over the internet" notification afterwards.
+- **Check:** human only; `InternetPlayTest` (the whole flow on a relay on loopback).
+
+### RT-2471 — A used or cancelled invite, and a broken one, are refused with a clear message
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-2470's phones.
+- **Steps:**
+  1. A hosts over the internet; press "Cancel". On B, join with that invite.
+  2. A hosts again; B joins and plays; quit. On B, join again with the same invite.
+  3. On B, paste an invite with its last three characters cut.
+  4. On B, paste the invite with its first "1" changed to "2".
+  5. Turn off B's internet and join with a fresh invite.
+- **Expected:** no game starts in 1, 2, 3, 4 or 5. 1 and 2: "Invite no longer works" / "This
+  invite doesn't work anymore. Ask the other player for a new one." 3: "Incomplete invite". 4:
+  "Update OpenEmux" / "This invite comes from a newer OpenEmux…". 5: "Couldn't reach the relay".
+- **Check:** human only; `InviteTest`, `InternetPlayTest` (`a cancelled session's invite is used
+  up`), `JoinMessagesTest`.
+
+### RT-2472 — Over the internet, a wrong code, another game or another core is refused before the game
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-2470's phones.
+- **Steps:**
+  1. A hosts over the internet. On B, paste the invite with one letter of its code (the two groups
+     after the region) changed, and join.
+  2. Join with the real invite from a game B lacks; then from another dump of the game.
+  3. A computer with FCEUmm of another version than B's hosts a NES game over the internet; B joins
+     with its invite.
+- **Expected:** no game starts, and A keeps the same invite up. 1: B says "Wrong code". 2: B says
+  "You don't have this game", then "Another version of this game"; A's page says "*name* doesn't
+  have this game", then "*name* doesn't have the same version of this game". 3: B shows "Different
+  emulator version" with both versions; the computer says the phone has another version of FCEUmm.
+- **Check:** human only; `InternetPlayTest` (`a wrong code is refused through the relay…`, `the
+  joiner's refusal is told to the host`).
+
+### RT-2473 — The other player is ready while the host is in another app
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** RT-2470's phones; notifications allowed for OpenEmux on A.
+- **Steps:**
+  1. A hosts over the internet, shares the invite and stays in the messaging app.
+  2. B joins with it.
+  3. Within two minutes, tap A's notification.
+  4. Repeat 1 and 2, and leave A in the other app for more than two minutes.
+- **Expected:** 2: A gets a notification "*B's name* is ready to play" / "Return to OpenEmux to
+  start the game."; B shows "Starting the game…". 3: A's game starts, then B's. 4: B shows "The game
+  didn't start on the other side"; A's page, when it comes back, still shows the invite.
+- **Check:** human only; `InternetPlayTest` (`GameStart`).
 
 ## Playing together over the internet (issue 1283)
 
