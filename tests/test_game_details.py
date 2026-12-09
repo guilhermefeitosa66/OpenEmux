@@ -110,9 +110,12 @@ class _DetailsCase(WindowCase):
         # the tests of that turn it back on.
         self.win.config_manager.set_rename_on_save(False)
 
-    def dialog(self, tab="summary", lookup_runner=idle, render_runner=idle, rom=None):
+    def dialog(self, tab="summary", lookup_runner=idle, render_runner=idle, rom=None, view_mode="cover"):
+        # Opened from the cover view unless a test says otherwise: the hero
+        # then shows the box (issue 1275 has its own tests for the cartridge).
         dialog = GameDetailsDialog(
-            self.win, rom or self.rom, tab=tab, lookup_runner=lookup_runner, render_runner=render_runner
+            self.win, rom or self.rom, tab=tab, lookup_runner=lookup_runner, render_runner=render_runner,
+            view_mode=view_mode,
         )
         self.addCleanup(dialog.force_close)
         return dialog
@@ -129,6 +132,100 @@ class _DetailsCase(WindowCase):
     def covers_dir(self, kind=None):
         kind = kind or COVER_ART
         return self.home.console_dir(self.rom["console"]) / kind
+
+
+@needs_display
+class TheHeroFollowsTheViewTests(_DetailsCase):
+    """The Summary's image is the art of the view the game was opened from (issue 1275)."""
+
+    def rendering(self, result):
+        """The shell drawn and the render returning ``result``."""
+        return mock.patch.multiple(
+            art_module.cartridge_render,
+            cartridge_frame=mock.Mock(return_value="frame.svg"),
+            render_cartridge=mock.Mock(return_value=result),
+        )
+
+    def test_from_the_cartridge_view_the_hero_is_the_cartridge(self):
+        label = _png(self.covers_dir(LABEL_ART) / f"{self.rom['name']}.png")
+        _png(self.covers_dir() / f"{self.rom['name']}.png")
+        rendered = _png(self.tmp / "cartridge.png")
+        with self.shells(), self.rendering(rendered):
+            dialog = self.dialog(render_runner=inline, view_mode="cartridge")
+            self.pump()
+            render = art_module.cartridge_render.render_cartridge
+            self.assertEqual(render.call_args.args[0], label)
+        self.assertTrue(dialog.hero_cartridge)
+        self.assertEqual(dialog.box_stack.get_visible_child_name(), "cartridge")
+        self.assertIsInstance(dialog.box_cartridge.get_paintable(), Gdk.Texture)
+        # The box is never what shows, even with a cover on disk.
+        dialog.refresh_box()
+        self.assertEqual(dialog.box_stack.get_visible_child_name(), "cartridge")
+
+    def test_until_the_render_lands_the_cartridge_slot_waits_empty(self):
+        _png(self.covers_dir() / f"{self.rom['name']}.png")
+        with self.shells():
+            dialog = self.dialog(view_mode="cartridge")
+        self.assertEqual(dialog.box_stack.get_visible_child_name(), "cartridge")
+        self.assertIsNone(dialog.box_cartridge.get_paintable())
+
+    def test_a_color_staged_in_the_artwork_tab_redraws_the_hero(self):
+        first, second = _png(self.tmp / "one.png"), _png(self.tmp / "two.png")
+        with self.shells(), self.rendering(first):
+            dialog = self.dialog(render_runner=inline, view_mode="cartridge")
+            self.pump()
+            art_module.cartridge_render.render_cartridge.return_value = second
+            with mock.patch.object(dialog, "show_hero_cartridge", wraps=dialog.show_hero_cartridge) as hero:
+                dialog.color_row.set_selected(1)
+                self.pump()
+        hero.assert_called_once_with(second)
+        self.assertEqual(dialog.box_stack.get_visible_child_name(), "cartridge")
+
+    def test_a_render_that_fails_shows_the_box_or_the_placeholder(self):
+        with self.shells(), self.rendering(None):
+            dialog = self.dialog(render_runner=inline, view_mode="cartridge")
+            self.pump()
+        self.assertTrue(dialog.hero_cartridge_failed)
+        self.assertEqual(dialog.box_stack.get_visible_child_name(), "placeholder")
+        _png(self.covers_dir() / f"{self.rom['name']}.png")
+        dialog.refresh_box()
+        self.assertEqual(dialog.box_stack.get_visible_child_name(), "box")
+
+    def test_from_the_cover_and_table_views_the_hero_is_the_box(self):
+        _png(self.covers_dir() / f"{self.rom['name']}.png")
+        rendered = _png(self.tmp / "cartridge.png")
+        for mode in ("cover", "list"):
+            with self.subTest(mode=mode), self.shells(), self.rendering(rendered):
+                dialog = self.dialog(render_runner=inline, view_mode=mode)
+                self.pump()
+                self.assertFalse(dialog.hero_cartridge)
+                self.assertEqual(dialog.box_stack.get_visible_child_name(), "box")
+                # The Artwork tab's preview still renders; the hero ignores it.
+                self.assertIsInstance(dialog.cartridge_preview.get_paintable(), Gdk.Texture)
+                self.assertIsNone(dialog.box_cartridge.get_paintable())
+
+    def test_a_console_with_no_shell_shows_the_cover_from_the_cartridge_view(self):
+        with mock.patch.object(art_module.cartridge_render, "has_frame", return_value=False):
+            dialog = self.dialog(view_mode="cartridge")
+        self.assertFalse(dialog.hero_cartridge)
+        self.assertEqual(dialog.box_stack.get_visible_child_name(), "placeholder")
+
+    def test_without_a_view_mode_it_is_the_windows(self):
+        with self.shells(), mock.patch.object(
+            type(self.win), "_view_mode", new_callable=mock.PropertyMock, return_value="cartridge"
+        ):
+            self.assertTrue(self.dialog(view_mode=None).hero_cartridge)
+
+    def test_the_window_opens_it_with_the_view_in_sight(self):
+        for mode, expected in (("cartridge", True), ("cover", False), ("list", False)):
+            with self.subTest(mode=mode), self.shells(), mock.patch.object(
+                type(self.win), "_view_mode", new_callable=mock.PropertyMock, return_value=mode
+            ):
+                dialog = self.win.open_game_details(self.rom)
+                self.addCleanup(dialog.force_close)
+                self.assertIs(dialog.hero_cartridge, expected)
+                dialog.force_close()
+                self.pump()
 
 
 @needs_display

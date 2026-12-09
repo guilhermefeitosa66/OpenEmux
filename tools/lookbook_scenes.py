@@ -265,6 +265,14 @@ scene("desktop/details-summary", settle=1.0)(_details("summary"))
 scene("desktop/details-artwork", settle=1.0)(_details("artwork"))
 
 
+@scene("desktop/details-summary-cartridge", state="opened from the cartridge view", settle=1.5)
+def details_summary_cartridge(ctx):
+    # Issue 1275: from the shelf, the Summary shows the cartridge, not the box.
+    ctx.show("SFC", view_mode="cartridge")
+    ctx.win.open_game_details(ctx.game("SFC", 0), tab="summary")
+    ctx.dialog_cleanup()
+
+
 @scene("desktop/details-play-together", state="menu open", settle=1.0)
 def details_play_together(ctx):
     ctx.show("SFC", view_mode="cover")
@@ -491,6 +499,18 @@ def bp_games_selection(ctx):
 
 @scene("big-picture/details", **BP, settle=1.0)
 def bp_details(ctx):
+    # Big Picture's cartridge view (its default): the page shows the
+    # cartridge (issue 1275).
+    shell = ctx.big_picture()
+    shell.open_details(ctx.game("GBA", 0))
+
+
+@scene("big-picture/details-cover", state="opened from the cover view", **BP, settle=1.0)
+def bp_details_cover(ctx):
+    config = ctx.win.config_manager
+    before = config.get_big_picture_settings()["view_mode"]
+    config.set_big_picture_view_mode("cover")
+    ctx.cleanups.append(lambda: config.set_big_picture_view_mode(before))
     shell = ctx.big_picture()
     shell.open_details(ctx.game("GBA", 0))
 

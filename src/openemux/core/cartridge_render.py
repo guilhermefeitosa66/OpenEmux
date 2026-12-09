@@ -51,6 +51,7 @@ from openemux.core.cartridge_colors import (
     opaque_hex,
     parse_hex,
 )
+from openemux.core.library_view import renders_cartridge
 from openemux.core.paths import store_path
 
 try:
@@ -1232,3 +1233,27 @@ def render_cartridge(
         )
         return None
     return target
+
+
+def render_game_cartridge(label_path, console, rom_name, color=None, width=200, scale=1):
+    """One game's cartridge, as the shelf draws it: the path of the composite, or None.
+
+    The console's shell in ``color``, or its base shell when that color has
+    no file; ``label_path`` None draws the blank shell (issue 457: a cover is
+    never cropped into the sticker). None when the console has no usable
+    shell or the render fails: the caller shows the cover instead.
+    """
+    frame = cartridge_frame(console, color=color) or cartridge_frame(console)
+    if frame is None:
+        return None
+    return render_cartridge(label_path, frame, console, rom_name, width=width, scale=scale)
+
+
+def details_shows_cartridge(view_mode, console):
+    """Whether Game details opened from ``view_mode`` shows the cartridge (issue 1275).
+
+    The rule of the shelf: in the cartridge view, a console with a shell
+    drawn shows the cartridge; the cover and table views, and a console
+    with no shell, show the cover.
+    """
+    return renders_cartridge(view_mode) and has_frame(console)

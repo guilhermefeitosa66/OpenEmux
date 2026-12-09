@@ -1206,3 +1206,39 @@ class SeeThroughColorTests(unittest.TestCase):
         self.assertEqual(out.get_width(), composite.get_width())
         with unittest.mock.patch.object(cartridge_render, "load_see_through_layers", return_value=None):
             self.assertIs(cartridge_render.see_through_preview(composite, "GB", "#3167b040", 80), composite)
+
+
+class OneGamesCartridgeTests(unittest.TestCase):
+    """``render_game_cartridge`` and ``details_shows_cartridge`` (issue 1275)."""
+
+    def test_the_shell_in_the_color_renders_with_the_label(self):
+        with unittest.mock.patch.object(
+            cartridge_render, "cartridge_frame", return_value="red.svg"
+        ) as frame, unittest.mock.patch.object(
+            cartridge_render, "render_cartridge", return_value="out.png"
+        ) as render:
+            path = cartridge_render.render_game_cartridge("label.png", "SFC", "Game", color="red", width=90, scale=2)
+        self.assertEqual(path, "out.png")
+        frame.assert_called_once_with("SFC", color="red")
+        render.assert_called_once_with("label.png", "red.svg", "SFC", "Game", width=90, scale=2)
+
+    def test_a_color_with_no_shell_falls_back_to_the_base_shell(self):
+        with unittest.mock.patch.object(
+            cartridge_render, "cartridge_frame", side_effect=[None, "base.svg"]
+        ), unittest.mock.patch.object(cartridge_render, "render_cartridge", return_value="out.png") as render:
+            cartridge_render.render_game_cartridge(None, "SFC", "Game", color="teal")
+        self.assertEqual(render.call_args.args[:2], (None, "base.svg"))
+
+    def test_no_shell_renders_nothing(self):
+        with unittest.mock.patch.object(
+            cartridge_render, "cartridge_frame", return_value=None
+        ), unittest.mock.patch.object(cartridge_render, "render_cartridge") as render:
+            self.assertIsNone(cartridge_render.render_game_cartridge(None, "PS", "Game"))
+        render.assert_not_called()
+
+    def test_details_show_the_cartridge_only_from_the_cartridge_view_of_a_shell(self):
+        with unittest.mock.patch.object(cartridge_render, "has_frame", side_effect=lambda c: c == "SFC"):
+            self.assertTrue(cartridge_render.details_shows_cartridge("cartridge", "SFC"))
+            self.assertFalse(cartridge_render.details_shows_cartridge("cover", "SFC"))
+            self.assertFalse(cartridge_render.details_shows_cartridge("list", "SFC"))
+            self.assertFalse(cartridge_render.details_shows_cartridge("cartridge", "PS"))
