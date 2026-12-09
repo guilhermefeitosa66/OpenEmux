@@ -161,6 +161,24 @@ class TheGamesPage(BigPictureCase):
         self.assertEqual(games.active_facets, frozenset())
         self.assertIsNone(self.shell.facet_filter())
 
+    def test_the_playing_chip(self):
+        # Issue 1171: the games whose status is Playing.
+        games = self.open("SFC")
+        rom = self.rom("SFC")
+        self.win.set_play_status([rom], "playing")
+        self.pump()
+        games.sync()
+        chip = games.facet_chips[library_facets.PLAYING]
+        self.assertEqual(
+            chip.get_label(),
+            self.said("big_picture.facet.count", name=self.said("big_picture.facet.playing"), count=1),
+        )
+        chip.emit("clicked")
+        self.pump()
+        _key, predicate = games.facet_filter()
+        self.assertTrue(predicate(rom))
+        self.assertFalse(predicate(self.rom("SFC", 1)))
+
     def test_the_facts_without_a_grid(self):
         games = self.open("SFC")
         with mock.patch.object(self.win.pages, "grid_for", return_value=None):
@@ -287,7 +305,7 @@ class TheGamesPage(BigPictureCase):
         chooser = self.shell._chooser
         self.assertIs(self.visible_page(), chooser)
         self.assertEqual([row.option_id for row in chooser.rows],
-                         ["share", "rename", "artwork", "core", "playlists", "remove"])
+                         ["share", "share_saves", "rename", "artwork", "core", "playlists", "remove"])
         with mock.patch.object(self.win, "share_roms") as share:
             next(row for row in chooser.rows if row.option_id == "share").emit("clicked")
             self.pump()
@@ -531,6 +549,15 @@ class TheImportTab(BigPictureCase):
         begin.assert_called_once_with(["/x/a.sfc"], detect=True)
         self.assertEqual(page.hints(self.win.navigation.glyphs(), self.win.t)[2][1],
                          self.said("big_picture.hints.tabs"))
+
+    def test_a_console_s_icon_prefers_the_soft_grid(self):
+        from openemux.ui.bigpicture import import_page
+        from openemux.ui.console_icons import ConsolePixelArt
+
+        row = import_page.FormatRow({"id": "SFC", "display_name": "Super Nintendo", "extensions": ["sfc"]})
+        icon = row.get_first_child()
+        self.assertIsInstance(icon, ConsolePixelArt)
+        self.assertTrue(icon.grid)  # issue 1257
 
     def test_a_console_without_an_icon_gets_the_generic_one(self):
         from openemux.ui.bigpicture import import_page

@@ -41,7 +41,7 @@ from openemux.ui.bigpicture.widgets import (
     once,
 )
 from openemux.ui.console_icons import console_art_textures, scope_icon_name
-from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID
+from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, collection_slug, is_collection_scope
 
 #: The view switch: id, icon, the key of its tooltip and heading.
 VIEWS = (
@@ -57,6 +57,7 @@ FACET_KEYS = {
     library_facets.HAS_STATE: "big_picture.facet.has_state",
     library_facets.MISSING_ARTWORK: "big_picture.facet.missing_artwork",
     library_facets.NEVER_PLAYED: "big_picture.facet.never_played",
+    library_facets.PLAYING: "big_picture.facet.playing",
     library_facets.HAS_ACHIEVEMENTS: "big_picture.facet.has_achievements",
 }
 
@@ -228,7 +229,10 @@ class GamesPage(BigPage):
         All, Favorites and the playlists take their glyphs (the sidebar's); a
         console with no art, its symbolic icon (the sidebar's fallback).
         """
-        icon_name = scope_icon_name(scope_id)
+        smart = is_collection_scope(scope_id) and self.win.collection_manager.is_smart(
+            collection_slug(scope_id)
+        )
+        icon_name = scope_icon_name(scope_id, smart=smart)
         if icon_name is None:
             textures = console_art_textures(scope_id)
             if textures:
@@ -331,6 +335,7 @@ class GamesPage(BigPage):
                 lambda rom: win._has_local_cover(rom, kind),
                 win.play_history.last_played,
                 has_achievements=self._has_achievements(),
+                status=lambda path: win.game_metadata.value(path, "status"),
             )
             self._facts_scope = win.current_console
             self._facts_achievements = achievements_on

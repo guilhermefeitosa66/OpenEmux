@@ -33,7 +33,11 @@ logger = logging.getLogger(__name__)
 CONSOLE_ICON_SIZE = 16
 
 #: From this many physical pixels per art pixel up, the art gets the soft grid.
-SOFT_GRID_FROM = 4
+#: Android's ``PixelGrid.kt`` says 4, where its 64 dp shelf icon is 5x to 7x;
+#: the desktop's slots are 1x to 4x (Big Picture's shelf at 2x on a 1080p
+#: screen, its chips at 1x), so at 4 its grid never showed (issue 1257). Where both
+#: apps grid an icon they draw it the same: same seam, same shade.
+SOFT_GRID_FROM = 2
 #: A seam's colour: its pixel's, this much as bright (same alpha).
 SOFT_GRID_SHADE = 0.8
 
@@ -137,11 +141,17 @@ def console_texture_1x(console_id):
     return texture
 
 
-def scope_icon_name(scope_id):
+#: The glyph of a hand-made playlist, and of a smart one (issue 1170).
+PLAYLIST_ICON = "user-bookmarks-symbolic"
+SMART_PLAYLIST_ICON = "folder-saved-search-symbolic"
+
+
+def scope_icon_name(scope_id, smart=False):
     """The symbolic icon of a view that is not a console, or None for a console.
 
     All, Favorites, Recently played and the playlists: one glyph each, the
-    same in the sidebar and Big Picture's chips.
+    same in the sidebar and Big Picture's chips. ``smart``: the playlist is a
+    smart one (issue 1170), which the scope id alone does not say.
     """
     if scope_id == ALL_CONSOLES_ID:
         return "view-grid-symbolic"
@@ -154,7 +164,7 @@ def scope_icon_name(scope_id):
     if scope_id == SCREENSHOTS_ID:
         return "camera-photo-symbolic"
     if is_collection_scope(scope_id):
-        return "user-bookmarks-symbolic"
+        return SMART_PLAYLIST_ICON if smart else PLAYLIST_ICON
     return None
 
 
@@ -186,7 +196,7 @@ def pixel_icon_geometry(width, height, native, scale=1):
     return x / scale, y / scale, size / scale, nearest
 
 
-def pick_pixel_art(width, height, natives, scale=1):
+def pick_pixel_art(width, height, natives, scale=1, grid=False):
     """Which of the art's sizes fills the slot crisply: ``(index, x, y, size, nearest)``.
 
     The one drawn biggest at a whole multiple wins, the more detailed one on a
@@ -194,13 +204,21 @@ def pick_pixel_art(width, height, natives, scale=1):
     one would have to shrink, and blur), at a 48-px slot the 16-px art at 3x.
     Only a slot smaller than every size falls back to the smooth filter, with
     the biggest art.
+
+    ``grid``: on a tie, the art drawn big enough for the soft grid wins over
+    a more detailed one that is not -- in Big Picture's 32-px chip, the 16-px
+    art at 2x with its grid rather than the 32-px art at 1x (issue 1257).
     """
+    def rank(native, size):
+        gridded = grid and round(size * max(1, scale) / native) >= SOFT_GRID_FROM
+        return size, gridded, native
+
     best = None
     for index, native in enumerate(natives):
         x, y, size, nearest = pixel_icon_geometry(width, height, native, scale)
         if not nearest:
             continue
-        if best is None or (size, native) > (best[3], natives[best[0]]):
+        if best is None or rank(native, size) > rank(natives[best[0]], best[3]):
             best = (index, x, y, size, nearest)
     if best is None:
         index = max(range(len(natives)), key=natives.__getitem__)
@@ -220,16 +238,19 @@ _GRIDDED = {}
 _GRIDDED_PER_ART = 2
 
 
-def soft_grid_texture(texture, cell):
+def soft_grid_texture(texture, cell, grid=True):
     """``texture`` at ``cell`` physical pixels per art pixel, with the soft grid.
 
     Every opaque pixel gets a seam on its right and bottom edges
     (``soft_grid_seam``), in its own colour at ``SOFT_GRID_SHADE``, alpha kept;
     a transparent one gets nothing, so no grid shows on the background
     (issue 966, the POC's variant D). Drawn 1:1, nearest-neighbour.
+    ``grid=False``: the same blow-up with no seam, for an icon that stays
+    plain but must still be drawn one texture pixel per screen pixel.
     """
+    key = (cell, grid)
     cells = _GRIDDED.setdefault(texture, {})
-    gridded = cells.get(cell)
+    gridded = cells.get(key)
     if gridded is not None:
         return gridded
     width, height = texture.get_width(), texture.get_height()
@@ -237,7 +258,7 @@ def soft_grid_texture(texture, cell):
     downloader.set_format(Gdk.MemoryFormat.R8G8B8A8)
     data, stride = downloader.download_bytes()
     pixels = data.get_data()
-    seam = soft_grid_seam(cell)
+    seam = soft_grid_seam(cell) if grid else 0
     clear = bytes(4) * cell
     out = bytearray()
     for row in range(height):
@@ -259,7 +280,7 @@ def soft_grid_texture(texture, cell):
                                     GLib.Bytes.new(bytes(out)), side * 4)
     while len(cells) >= _GRIDDED_PER_ART:
         cells.pop(next(iter(cells)))
-    cells[cell] = gridded
+    cells[key] = gridded
     return gridded
 
 
@@ -269,15 +290,21 @@ class ConsolePixelArt(Gtk.Widget):
     ``Gtk.Image`` and ``Gtk.Picture`` scale with a linear filter, which blurs
     the art big and smears it small. This draws it itself, picking among
     ``textures`` (the same art at several sizes) with ``pick_pixel_art`` in
-    physical pixels, nearest-neighbour, and from ``SOFT_GRID_FROM`` pixels per
-    art pixel up with the soft grid (issue 966). The slot's size is the
+    physical pixels, one texture pixel per screen pixel, and from
+    ``SOFT_GRID_FROM`` pixels per art pixel up with the soft grid, blown up
+    nearest-neighbour (issues 966, 1257). The slot's size is the
     caller's (``set_size_request`` or the stylesheet).
+
+    ``grid``: the soft grid, from ``SOFT_GRID_FROM``, and the art that carries
+    it on a tie (``pick_pixel_art``), for Big Picture's icons. Without it (the
+    16-px rows) the icon stays plain at any scale and keeps the detailed art.
     """
 
-    def __init__(self, textures):
+    def __init__(self, textures, grid=False):
         super().__init__()
         # A size the console does not ship (``None``) is left out.
         self.textures = [texture for texture in textures if texture is not None]
+        self.grid = grid
         self.set_valign(Gtk.Align.CENTER)
 
     def _device_scale(self):
@@ -293,7 +320,7 @@ class ConsolePixelArt(Gtk.Widget):
             return
         scale = max(1, self._device_scale())
         natives = [max(texture.get_width(), texture.get_height()) for texture in self.textures]
-        index, x, y, size, nearest = pick_pixel_art(self.get_width(), self.get_height(), natives, scale)
+        index, x, y, size, nearest = pick_pixel_art(self.get_width(), self.get_height(), natives, scale, self.grid)
         if size <= 0:
             return
         texture = self.textures[index]
@@ -302,12 +329,23 @@ class ConsolePixelArt(Gtk.Widget):
             snapshot.append_scaled_texture(texture, Gsk.ScalingFilter.TRILINEAR, rect)
             return
         cell = round(size * scale / natives[index])
-        if cell >= SOFT_GRID_FROM:
-            texture = soft_grid_texture(texture, cell)
-        snapshot.append_scaled_texture(texture, Gsk.ScalingFilter.NEAREST, rect)
+        gridded = self.grid and cell >= SOFT_GRID_FROM
+        whole = scale == int(scale)
+        if gridded or (whole and cell > 1):
+            texture = soft_grid_texture(texture, cell, grid=gridded)
+        if whole:
+            # A texture of the physical size, drawn pixel for pixel:
+            # ``append_scaled_texture`` goes through an offscreen at the
+            # logical size, which blurred every icon at scale 2 (issue 1257).
+            snapshot.append_texture(texture, rect)
+        else:
+            # At 125 % or 150 % the widget's origin can fall between physical
+            # pixels, where ``append_texture`` would blend neighbours: the
+            # nearest-neighbour filter keeps the edges hard.
+            snapshot.append_scaled_texture(texture, Gsk.ScalingFilter.NEAREST, rect)
 
 
-def console_icon(console_id):
+def console_icon(console_id, smart=False):
     """A fresh icon for ``console_id``, or for one of the virtual views.
 
     A console with art gets a ``ConsolePixelArt`` at ``CONSOLE_ICON_SIZE``;
@@ -316,7 +354,7 @@ def console_icon(console_id):
     A widget cannot have two parents, so every caller gets its own -- only the
     texture behind it is shared.
     """
-    icon_name = scope_icon_name(console_id)
+    icon_name = scope_icon_name(console_id, smart=smart)
     if icon_name is not None:
         icon = Gtk.Image.new_from_icon_name(icon_name)
         if console_id == FAVORITES_ID:

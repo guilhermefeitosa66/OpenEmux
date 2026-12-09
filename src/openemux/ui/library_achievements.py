@@ -23,7 +23,7 @@ from pathlib import Path
 
 from gi.repository import GLib
 
-from openemux.core import achievements_match, achievements_sync, cheevos_hash
+from openemux.core import achievements_match, achievements_sync, cheevos_hash, metadata_sources
 from openemux.core.achievements_cache import KNOWN, PENDING, UNKNOWN, AchievementsCache
 from openemux.core.library_view import SORT_ACHIEVEMENTS, parse_metadata_sort
 from openemux.core.retroachievements_web import fetch_badge
@@ -82,6 +82,9 @@ class LibraryAchievements:
         self._refreshing = None
         #: ``(kind, game_id)`` fetches in flight, each with its callers.
         self._public = {}
+        # Game info from RetroAchievements (issue 1217) reads this account
+        # and cache.
+        metadata_sources.get_source(metadata_sources.SOURCE_RETROACHIEVEMENTS).attach(self)
 
     @property
     def t(self):
@@ -324,6 +327,8 @@ class LibraryAchievements:
             if outcome != achievements_sync.CANCELLED:
                 self._covered |= paths
         logger.info("achievements refresh end: %s", outcome)
+        if outcome == achievements_sync.DONE:
+            self._apply_awards(str(rom.get("path", "")) for rom in self.win._library_roms())
         self._redraw()
         self._refilter()
         self._tell_listeners()
@@ -375,7 +380,19 @@ class LibraryAchievements:
         self._start_thread(worker)
         return True
 
+    def _apply_awards(self, paths):
+        """An award RetroAchievements reported may set a game's play status
+        (issue 1171): Beaten, Completed or Mastered."""
+        if self._enabled:
+            self.win.metadata.apply_awards(list(paths), self.cache.award_for)
+
+    def award_for(self, path):
+        """``(kind, date)`` of the game's highest award, or None (issue 1171)."""
+        return self.cache.award_for(path) if self._enabled else None
+
     def _on_game_done(self, path, ok, on_done):
+        if ok:
+            self._apply_awards([path])
         for grid in self.win.pages.grids():
             grid.refresh_rom_achievements(path)
         self._refilter()

@@ -328,6 +328,16 @@ sets are imported whole and keep their names, BIOS sets recognized, set titles f
 libretro-database, and FinalBurn Neo offered for download in "Cores" with its non-commercial
 license said, never fetched by itself.
 
+Proposed smart playlists ([#1170](https://github.com/guilhermefeitosa66/OpenEmux/issues/1170)):
+a playlist defined by rules (console, genre, players, rating, play count, last played, date
+added, achievements...) that keeps itself up to date, edited in a rule editor with match all or
+any and a limit, started from ready-made ones such as "Never played" or a genre, shown in Big
+Picture and reachable by AI agents over MCP.
+Then proposed and designed playing together over the internet through libretro's relay
+([#1210](https://github.com/guilhermefeitosa66/OpenEmux/issues/1210)), and wrote its first part,
+the relay transport and the invite format; the host dialog's "Over the internet" and the invite a
+joiner pastes followed ([#1283](https://github.com/guilhermefeitosa66/OpenEmux/issues/1283)).
+
 ### laurorual ([@laurorual](https://github.com/laurorual))
 
 Moved a muOS library from an R36S handheld into OpenEmux and reported what got in the way
@@ -336,6 +346,11 @@ filled the ROMs folder with empty folders for every console. Console folders are
 by their common names or by the files inside, created only when something goes in them, and can
 be renamed, merged and cleaned up from Settings. On Android the library no longer fills a fresh
 install with empty folders for all 33 consoles (issue 1152).
+
+Asked in the same issue whether OpenEmux could play RetroArch netplay online, which led to
+the work on playing together over the internet through a relay
+([#1210](https://github.com/guilhermefeitosa66/OpenEmux/issues/1210),
+[#1283](https://github.com/guilhermefeitosa66/OpenEmux/issues/1283)).
 
 ## How contributions are credited
 

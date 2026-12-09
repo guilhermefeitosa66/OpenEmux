@@ -35,7 +35,8 @@ from openemux.core.library_view import (
 from openemux.core.paths import display_text
 from openemux.core.play_history import RECENT_LIMIT
 from openemux.core.systems import get_system_display_name
-from openemux.ui.console_icons import console_icon
+from openemux.core.game_metadata import display_title
+from openemux.ui.console_icons import PLAYLIST_ICON, SMART_PLAYLIST_ICON, console_icon
 from openemux.ui.card_layout import FixedWidthCell
 from openemux.ui.grid import GRID_MARGIN, LIST_MARGIN, RomGrid
 from openemux.ui.grid_group import GridGroup, GridSection
@@ -109,6 +110,14 @@ def _achievements_for(win):
     """The window's achievements for the cards (issue 1026), None when off."""
     achievements = getattr(win, "achievements", None)
     return achievements if achievements is not None and achievements.enabled() else None
+
+
+def _identity_for(win):
+    """The window's dump check for the Dump column (issue 1211), None when
+    there is no dump list."""
+    identity = getattr(win, "identity", None)
+    return identity if identity is not None and identity.available() else None
+
 
 class LibraryPages:
     """Owns the page, the grid and the load state of every scope.
@@ -447,10 +456,10 @@ class LibraryPages:
         if not self.has(FAVORITES_ID):
             return
         playlists = self.win.playlist_manager
-        if playlists.remove_missing_favorites():
-            # Pruning can empty the list, and an empty list has no sidebar
-            # row (issue #382).
-            self.win.sidebar.sync_favorites_row()
+        # Deleted favorites are pruned after each scan, once the games moved
+        # in the file manager are found again (issue 1209), not here: a
+        # renamed favorite looks deleted until then. A missing one is simply
+        # not listed.
         self.render(FAVORITES_ID, playlists.load_favorites_playlist())
         self.mark_loaded(FAVORITES_ID)
 
@@ -573,7 +582,9 @@ class LibraryPages:
         # The title column is as wide as the page's longest title, bounded
         # (issue 1039), so the columns sit right after the names.
         # Measured on the text the rows show, not the raw names.
-        self._title_chars = table_title_chars(display_text(rom.get("name", "")) for rom in roms)
+        self._title_chars = table_title_chars(
+            display_text(display_title(rom, win.game_metadata)) for rom in roms
+        )
         # Whatever the page showed before is let go of explicitly, textures
         # and entries included, rather than left for the garbage collector
         # to find the cycle (issue 900).
@@ -659,6 +670,7 @@ class LibraryPages:
             column_widths=win.metadata.widths,
             game_info=win.game_metadata,
             achievements=_achievements_for(win),
+            identity=_identity_for(win),
             # A click opens the game's details on the desktop (issue 1040);
             # Big Picture keeps its own, which the window routes. Not decided
             # here: a page survives a switch between the two layouts.
@@ -819,8 +831,23 @@ class LibraryPages:
                 description=t("empty.all_indexed"),
             )
         if is_collection_scope(console):
+            slug = collection_slug(console)
+            if self.win.collection_manager.is_smart(slug):
+                # Nothing matches the rules (issue 1170): the way out is them.
+                status = Adw.StatusPage(
+                    icon_name=SMART_PLAYLIST_ICON,
+                    title=t("smart.empty.title"),
+                    description=t("smart.empty.body"),
+                )
+                button = Gtk.Button(label=t("smart.empty.edit"))
+                button.add_css_class("pill")
+                button.add_css_class("suggested-action")
+                button.set_halign(Gtk.Align.CENTER)
+                button.connect("clicked", lambda _b: self.win.smart_playlists.open_editor(slug))
+                status.set_child(button)
+                return status
             return Adw.StatusPage(
-                icon_name="user-bookmarks-symbolic",
+                icon_name=PLAYLIST_ICON,
                 title=t("collections.empty.title"),
                 description=t("collections.empty.body"),
             )

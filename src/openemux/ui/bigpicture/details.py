@@ -14,6 +14,7 @@ shoulders do on the page.
 
 import logging
 from datetime import datetime
+from pathlib import Path
 
 import gi
 
@@ -21,12 +22,14 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import GLib, Gtk, Pango
 
-from openemux.core import cartridge_colors, cartridge_render, cover_cache, save_history, save_states
+from openemux.ui import steam_flow
+from openemux.core import cartridge_colors, cartridge_render, cover_cache, play_status, save_history, save_states
 from openemux.core.rom_actions import can_rename
+from openemux.core.collections import KIND_SMART
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.game_metadata import display_title
 from openemux.core.paths import display_text
-from openemux.core.scraper import COVER_ART, LABEL_ART, resolve_local_art
+from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art, resolve_local_art
 from openemux.core.systems import get_system_display_name
 from openemux.ui import save_history_ui
 from openemux.ui.bigpicture.widgets import (
@@ -34,6 +37,7 @@ from openemux.ui.bigpicture.widgets import (
     ROW_CHOICE,
     BigPage,
     Row,
+    button_content,
     icon_button,
     make_badge,
     bp_scroller,
@@ -91,7 +95,7 @@ class CoverFrame(Gtk.Overlay):
         spacer.add_css_class("bp-details-cover")
         self.set_child(spacer)
         self.placeholder = Gtk.Image.new_from_icon_name("image-x-generic-symbolic")
-        self.placeholder.set_pixel_size(96)
+        self.placeholder.add_css_class("bp-cover-placeholder")
         self.placeholder.add_css_class("dim-label")
         self.placeholder.set_halign(Gtk.Align.CENTER)
         self.placeholder.set_valign(Gtk.Align.CENTER)
@@ -166,8 +170,9 @@ class GameDetail(Gtk.Box):
     On top, "‹ Back to the list" with the favorite and share buttons across
     from it. Below, two columns: the art with "Search artwork…" under it; and
     the title with its pencil, "Console · Core · played", Play (or Continue,
-    when the game left an automatic state), the save states, the per-game
-    settings rows and the file's path.
+    when the game left an automatic state) with "Play together" beside it on
+    the games that can, the save states, the per-game settings rows and the
+    file's path.
     """
 
     def __init__(self, shell):
@@ -179,6 +184,7 @@ class GameDetail(Gtk.Box):
         self._states = []
         self._cover_job = 0
         self.state_tiles = []
+        self.starting_point_tiles = []
         self.add_css_class("bp-detail")
 
         top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -212,10 +218,9 @@ class GameDetail(Gtk.Box):
         self.artwork_button = Gtk.Button()
         self.artwork_button.add_css_class("bp-pill-button")
         self.artwork_button.set_halign(Gtk.Align.CENTER)
-        art_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        art_box.append(Gtk.Image.new_from_icon_name("system-search-symbolic"))
-        art_box.append(Gtk.Label(label=t("big_picture.pane.search_artwork")))
-        self.artwork_button.set_child(art_box)
+        self.artwork_button.set_child(
+            button_content("system-search-symbolic", t("big_picture.pane.search_artwork"))
+        )
         self.artwork_button.connect("clicked", lambda _b: self._open_artwork_chooser())
         art.append(self.artwork_button)
 
@@ -239,21 +244,48 @@ class GameDetail(Gtk.Box):
 
         self.play_button = Gtk.Button()
         self.play_button.add_css_class("bp-play")
-        play_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        play_box.set_halign(Gtk.Align.CENTER)
-        play_box.append(Gtk.Image.new_from_icon_name("media-playback-start-symbolic"))
         self.play_label = Gtk.Label(label=t("details.play"))
-        play_box.append(self.play_label)
+        play_box = button_content("media-playback-start-symbolic", self.play_label)
+        play_box.set_halign(Gtk.Align.CENTER)
         self.play_button.set_child(play_box)
         self.play_button.connect("clicked", lambda _b: self._on_play())
-        self.play_button.set_margin_top(8)
-        self.play_button.set_halign(Gtk.Align.START)
-        info.append(self.play_button)
+        # Playing together from here as on Android (issue 1258): a chooser
+        # with the context menu's Host and Join, on the games it offers them.
+        # Beside Play, as its secondary button (issue 1274); Left and Right
+        # move between the two.
+        self.play_together_button = Gtk.Button()
+        self.play_together_button.add_css_class("bp-plain-button")
+        self.play_together_button.set_child(
+            button_content("system-users-symbolic", t("netplay.menu.play_together"))
+        )
+        self.play_together_button.connect("clicked", lambda _b: self._open_play_together())
+        # A opens the chooser here, not the game: the hint bar says so.
+        focus_watch = Gtk.EventControllerFocus()
+        focus_watch.connect("enter", self._refresh_hints)
+        focus_watch.connect("leave", self._refresh_hints)
+        self.play_together_button.add_controller(focus_watch)
+        self.play_line = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        self.play_line.add_css_class("bp-play-line")
+        self.play_line.set_margin_top(8)
+        self.play_line.set_halign(Gtk.Align.START)
+        self.play_line.append(self.play_button)
+        self.play_line.append(self.play_together_button)
+        info.append(self.play_line)
         self.fresh_row = Row(
             t("context.start_fresh"), t("big_picture.details.start_fresh.subtitle"),
             kind=ROW_ACTION, on_activate=self._on_start_fresh,
         )
         info.append(self.fresh_row)
+
+        # The game's starting points (issue 1215), before its states, only
+        # when it has some.
+        self.points_title = Gtk.Label(label=t("details.group.starting_points"), xalign=0.0)
+        self.points_title.add_css_class("bp-section-title")
+        self.points_title.set_margin_top(14)
+        info.append(self.points_title)
+        self.points_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.points_scroller = bp_scroller(self.points_box, horizontal=True)
+        info.append(self.points_scroller)
 
         states_title = Gtk.Label(label=t("big_picture.pane.states"), xalign=0.0)
         states_title.add_css_class("bp-section-title")
@@ -270,6 +302,8 @@ class GameDetail(Gtk.Box):
 
         rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         rows.set_margin_top(12)
+        # The play status (issue 1171), chosen with the pad like the core.
+        self.status_row = Row(t("context.status"), kind=ROW_CHOICE, on_activate=self._open_status_chooser)
         self.core_row = Row(t("context.core"), kind=ROW_CHOICE, on_activate=self._open_core_chooser)
         self.shader_row = Row(t("context.shader"), kind=ROW_CHOICE, on_activate=self._open_shader_chooser)
         self.color_row = Row(
@@ -278,14 +312,22 @@ class GameDetail(Gtk.Box):
         self.playlists_row = Row(
             t("details.group.collections"), kind=ROW_ACTION, on_activate=self._open_playlists_chooser
         )
+        # Steam (issue 1164): add the game to Steam's library, or take it out.
+        self.steam_row = Row(t("steam.menu.add"), kind=ROW_ACTION, on_activate=self._toggle_steam)
+        self.steam_art_row = Row(
+            t("steam.menu.artwork"), kind=ROW_ACTION, on_activate=self._open_steam_artwork
+        )
         # The in-game save's history (issue 1168): the copies in a list, A on
         # one asks, then restores it.
         self.save_history_row = Row(
             t("details.save_history.row"), kind=ROW_ACTION, on_activate=self._open_save_history
         )
-        for row in (self.core_row, self.shader_row, self.color_row, self.playlists_row,
-                    self.save_history_row):
+        for row in (self.status_row, self.core_row, self.shader_row, self.color_row, self.playlists_row,
+                    self.save_history_row, self.steam_row, self.steam_art_row):
             rows.append(row)
+        steam = steam_flow.flow_for(self.win)
+        if steam is not None:
+            steam.listeners.append(self._on_steam_changed)
         info.append(rows)
         self.path_note = note("")
         self.path_note.set_margin_top(8)
@@ -304,8 +346,10 @@ class GameDetail(Gtk.Box):
         self._sync_play_rows()
         self._sync_settings()
         self._sync_playlists()
+        self._sync_steam()
         self.sync_save_history()
         self._build_states()
+        self.build_starting_points()
         self._load_cover()
 
     def refresh(self):
@@ -318,12 +362,15 @@ class GameDetail(Gtk.Box):
         if self.rom is None:
             return False
         focus = self.win.get_focus()
-        in_states = focus is not None and focus.is_ancestor(self.states_box)
+        in_states = focus is not None and (
+            focus.is_ancestor(self.states_box) or focus.is_ancestor(self.points_box)
+        )
         self._read_states()
         self._sync_meta()
         self._sync_play_rows()
         self.sync_save_history()
         self._build_states()
+        self.build_starting_points()
         if in_states:
             self.play_button.grab_focus()
         return True
@@ -341,6 +388,10 @@ class GameDetail(Gtk.Box):
             self._effective_core_label(),
             win.play_caption(rom) or t("details.never_played"),
         ]
+        status = self._status()
+        if status:
+            parts.append(t(play_status.label_key(status)))
+        self.status_row.set_value(t(play_status.label_key(status)))
         # RetroAchievements (issue 1026): "15/40 achievements" when it has a set.
         achievements = getattr(win, "achievements", None)
         progress = achievements.progress_for(str(rom.get("path", ""))) if achievements is not None else None
@@ -374,6 +425,11 @@ class GameDetail(Gtk.Box):
         resuming = self.win.has_auto_state(self.rom)
         self.play_label.set_label(t("big_picture.details.continue") if resuming else t("details.play"))
         self.fresh_row.set_visible(resuming)
+        together = self.win.can_play_together(self.rom)
+        if not together and self.win.get_focus() is self.play_together_button:
+            # LB/RB onto a game that cannot: the focus would vanish with the button.
+            self.play_button.grab_focus()
+        self.play_together_button.set_visible(together)
 
     def _sync_settings(self):
         """The three per-game settings, each saying where its value comes from."""
@@ -428,12 +484,36 @@ class GameDetail(Gtk.Box):
         key = cartridge_colors.color_name_key(color_id)
         return self.t(key) if key else str(color_id).replace("-", " ").title()
 
+    def _sync_steam(self):
+        flow = steam_flow.flow_for(self.win)
+        available = flow is not None and flow.available()
+        self.steam_row.set_visible(available)
+        self.steam_art_row.set_visible(available)
+        if available:
+            added = flow.is_added(self.rom)
+            self.steam_row.title_label.set_label(self.t("steam.menu.remove" if added else "steam.menu.add"))
+
+    def _on_steam_changed(self):
+        if self.rom is not None:
+            self._sync_steam()
+
+    def _toggle_steam(self):
+        flow = self.win.steam
+        if flow.is_added(self.rom):
+            flow.remove_roms([self.rom])
+        else:
+            flow.add_roms([self.rom])
+
+    def _open_steam_artwork(self):
+        self.win.steam.open_artwork(self.rom)
+
     def _sync_playlists(self):
         manager = self.win.collection_manager
         names = [
             collection["name"]
             for collection in manager.list_collections()
-            if manager.contains(collection["slug"], self.rom["path"])
+            if collection.get("kind") != KIND_SMART
+            and manager.contains(collection["slug"], self.rom["path"])
         ]
         self.playlists_row.set_value(", ".join(names))
 
@@ -512,15 +592,46 @@ class GameDetail(Gtk.Box):
         roms_dir = self.win.roms_path
         scale = self.shell.scale()
         width, height = (int(side * 2 * scale) for side in COVER_SIZE)
+        # From the cartridge view, the cartridge as the shelf draws it, in the
+        # game's own color (issue 1275); the cover from the cover view.
+        cartridge = cartridge_render.details_shows_cartridge(self.win._view_mode, rom["console"])
+        color = (
+            self.win.config_manager.get_cartridge_color_for_rom(rom["path"], rom["console"])
+            if cartridge else None
+        )
         # The previous game's cover must not stand in for this one's.
         self.cover.show_paintable(None)
 
         def _worker():
-            path = resolve_local_art(rom, roms_dir, kinds=(COVER_ART, LABEL_ART))
-            pixbuf = cover_cache.load_cover(str(path), width, height) if path else None
+            pixbuf = None
+            # A label alone is no cover: where a cartridge was due, only the
+            # box art stands in for it (issue 457), as on the desktop.
+            kinds = (COVER_ART, LABEL_ART)
+            if cartridge:
+                kinds = (COVER_ART,)
+                try:
+                    composite = self._render_cartridge(rom, roms_dir, color, max(1, round(2 * scale)))
+                except Exception:  # noqa: BLE001 - the cover still shows, never an empty frame
+                    logger.exception("cartridge for the details failed: rom=%s", rom.get("name"))
+                    composite = None
+                pixbuf = cover_cache.load_cover(str(composite)) if composite else None
+            if pixbuf is None:
+                # No shell, or a render that failed: the cover, never an empty frame.
+                path = resolve_local_art(rom, roms_dir, kinds=kinds)
+                pixbuf = cover_cache.load_cover(str(path), width, height) if path else None
             GLib.idle_add(self._apply_cover, job, pixbuf)
 
         cover_cache.submit(_worker)
+
+    @staticmethod
+    def _render_cartridge(rom, roms_dir, color, scale):
+        """``rom``'s cartridge composite at the cover's width: its label, or
+        the blank shell when it has none, as on the shelf. Runs off the UI
+        thread, so it is handed the game rather than reading ``self.rom``."""
+        label = find_local_art(Path(roms_dir), rom["console"], rom["name"], LABEL_ART)
+        return cartridge_render.render_game_cartridge(
+            label, rom["console"], rom["name"], color=color, width=COVER_SIZE[0], scale=scale
+        )
 
     def _apply_cover(self, job, pixbuf):
         # A later load (the shoulders moved on) owns the frame now.
@@ -566,12 +677,55 @@ class GameDetail(Gtk.Box):
         self.states_scroller.set_visible(bool(self.state_tiles))
         self.states_empty.set_visible(not self.state_tiles)
 
+    def build_starting_points(self):
+        """The game's starting points in a row (issue 1215); A plays one."""
+        child = self.points_box.get_first_child()
+        while child is not None:
+            following = child.get_next_sibling()
+            self.points_box.remove(child)
+            child = following
+        self.starting_point_tiles = []
+        size = int(STATE_THUMBNAIL * self.shell.scale())
+        for point in self.win.starting_point_actions.list_for(self.rom):
+            tile = StateTile(
+                point.name, stamp(point.created), thumbnail=point.thumbnail, size=size,
+                icon_name="starred-symbolic",
+                on_activate=lambda p=point: self.win.starting_point_actions.play(self.rom, p),
+            )
+            tile.point = point
+            self.points_box.append(tile)
+            self.starting_point_tiles.append(tile)
+        shown = bool(self.starting_point_tiles)
+        self.points_title.set_visible(shown)
+        self.points_scroller.set_visible(shown)
+
     # -- playing ---------------------------------------------------------------------------
     def _on_play(self):
         self.win.on_launch_game(self.rom)
 
     def _on_start_fresh(self):
         self.win.game.launch(self.rom, resume=False)
+
+    def _open_play_together(self):
+        t = self.t
+        options = [
+            {"id": "host", "label": t("netplay.menu.host"), "subtitle": t("netplay.choose.host.subtitle")},
+            {"id": "join", "label": t("netplay.menu.join_game"), "subtitle": t("netplay.choose.join.subtitle")},
+        ]
+        self.shell.open_chooser(
+            t("netplay.menu.play_together"), options, None, self._pick_play_together,
+            crumbs=self._crumbs(t("netplay.menu.play_together")), lead=t("netplay.choose.lead"),
+            back=t("big_picture.back_to_details"),
+        )
+
+    def _pick_play_together(self, option):
+        """Host or join through the window, as the context menu does.
+
+        The chooser pops itself first; the host's or the joiner's page opens
+        over the details, not under the closing chooser.
+        """
+        start = self.win.play_together if option == "host" else self.win.join_game
+        GLib.idle_add(once(start, self.rom))
 
     # -- favourite ------------------------------------------------------------------------
     def _toggle_favorite(self):
@@ -598,6 +752,7 @@ class GameDetail(Gtk.Box):
         t = self.t
         options = [
             {"id": "share", "label": t("big_picture.options.share")},
+            {"id": "share_saves", "label": t("big_picture.options.share_saves")},
             *([{"id": "rename", "label": t("context.rename")}] if can_rename(self.rom) else []),
             {"id": "artwork", "label": t("details.group.artwork")},
             {"id": "core", "label": t("context.core")},
@@ -613,6 +768,7 @@ class GameDetail(Gtk.Box):
     def _pick_option(self, option):
         handlers = {
             "share": self._on_share,
+            "share_saves": self._on_share_saves,
             "rename": self._on_rename,
             "artwork": self._open_artwork_chooser,
             "core": self._open_core_chooser,
@@ -622,6 +778,23 @@ class GameDetail(Gtk.Box):
         # The chooser pops itself first; the next page (or dialog) opens over
         # what was there, not under the closing chooser.
         GLib.idle_add(once(handlers[option]))
+
+    def _status(self):
+        return self.win.game_metadata.value(str(self.rom.get("path", "")), "status")
+
+    def _open_status_chooser(self):
+        t = self.t
+        options = [{"id": "", "label": t("play_status.none")}]
+        options += [{"id": s, "label": t(play_status.label_key(s))} for s in play_status.STATUSES]
+        self.shell.open_chooser(
+            t("context.status"), options, self._status(), self._pick_status,
+            crumbs=self._crumbs(t("context.status")),
+        )
+
+    def _pick_status(self, status):
+        if status != self._status():
+            self.win.metadata.set_status([self.rom], status)
+        self._sync_meta()
 
     def _open_core_chooser(self):
         t = self.t
@@ -695,6 +868,8 @@ class GameDetail(Gtk.Box):
         chosen = color_id or None
         if chosen != self.win.config_manager.get_rom_cartridge_color_override(self.rom["path"]):
             self.win.set_rom_cartridge_color(self.rom, chosen)
+            # The cartridge on the page wears the new color (issue 1275).
+            self._load_cover()
         self._sync_settings()
 
     # -- playlists ---------------------------------------------------------------------------
@@ -704,6 +879,9 @@ class GameDetail(Gtk.Box):
         manager = self.win.collection_manager
         options = []
         for collection in manager.list_collections():
+            if collection.get("kind") == KIND_SMART:
+                # Its games follow its rules (issue 1170).
+                continue
             in_it = manager.contains(collection["slug"], self.rom["path"])
             options.append({
                 "id": collection["slug"],
@@ -828,6 +1006,9 @@ class GameDetail(Gtk.Box):
     def _on_share(self):
         self.win.share_roms([self.rom])
 
+    def _on_share_saves(self):
+        self.win.share_roms([self.rom], saves_only=True)
+
     def _on_delete(self):
         # The window asks first; the grid and this page's game go together.
         self.win._confirm_delete_roms([self.rom])
@@ -849,9 +1030,20 @@ class GameDetail(Gtk.Box):
     def focus_default(self):
         return self.play_button.grab_focus()
 
+    def _refresh_hints(self, *_args):
+        self.win.navigation.refresh_hints(force=True)
+
     def hints(self, g, t):
-        """Android's detail: A Play, X Favorite, Y Share, B Back."""
-        play = t("big_picture.details.continue") if self.win.has_auto_state(self.rom) else t("details.play")
+        """Android's detail: A Play, X Favorite, Y Share, B Back.
+
+        On "Play together", A says so (issue 1274).
+        """
+        if self.win.get_focus() is self.play_together_button:
+            play = t("netplay.menu.play_together")
+        elif self.win.has_auto_state(self.rom):
+            play = t("big_picture.details.continue")
+        else:
+            play = t("details.play")
         return [
             (g["confirm"], play),
             (g["context"], t("hints.favorite")),

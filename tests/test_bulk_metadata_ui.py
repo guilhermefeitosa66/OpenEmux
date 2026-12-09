@@ -1,6 +1,7 @@
 """The bulk metadata editor in the window (issue 1029)."""
 
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from tests.gtk_display import HAVE_DISPLAY, needs_display
@@ -17,7 +18,13 @@ if HAVE_DISPLAY:
     from openemux.ui.bulk_settings_group import KEEP, GameSettingsAccess
     from openemux.ui.game_details import GameDetailsDialog
 
-ON = {"providers": [{"id": "screenscraper", "enabled": True}],
+#: ScreenScraper the only game info source on (issue 1217), as before there
+#: were sources; the offline database has tests of its own.
+SS_ONLY = [{"id": "screenscraper", "enabled": True}, {"id": "libretro", "enabled": False},
+           {"id": "retroachievements", "enabled": False}]
+NO_SOURCE = [{"id": "screenscraper", "enabled": False}, {"id": "libretro", "enabled": False},
+             {"id": "retroachievements", "enabled": False}]
+ON = {"providers": [{"id": "screenscraper", "enabled": True}], "metadata_sources": SS_ONLY,
       "screenscraper_devid": "dev", "screenscraper_devpassword": "pw"}
 
 
@@ -205,44 +212,44 @@ class PatternTests(_BulkCase):
 @needs_display
 class LookupTests(_BulkCase):
     def test_unavailable(self):
-        with self.settings({"providers": []}):
+        with self.settings({"metadata_sources": NO_SOURCE}):
             dialog = self.dialog()
         self.assertTrue(dialog.lookup_button.get_sensitive())
         self.assertEqual(dialog.lookup_row.get_subtitle(), self.said("metadata.lookup.off"))
 
     def test_an_unavailable_lookup_opens_settings(self):
         prefs = Adw.Dialog()
-        with self.settings({"providers": []}):
+        with self.settings({"metadata_sources": NO_SOURCE}):
             dialog = self.dialog()
             with mock.patch.object(self.win, "_open_preferences", return_value=prefs) as open_prefs, \
                     mock.patch.object(dialog, "start_lookup") as start:
                 self.assertFalse(dialog.toggle_lookup())
-        open_prefs.assert_called_once_with(place="artwork")
+        open_prefs.assert_called_once_with(place="game_info")
         start.assert_not_called()
         with self.settings(ON):
             prefs.emit("closed")
         self.assertEqual(dialog.lookup_row.get_subtitle(), self.said("bulk_metadata.lookup.hint"))
         dialog._closed = True
-        with self.settings({"providers": []}):
+        with self.settings({"metadata_sources": NO_SOURCE}):
             prefs.emit("closed")
         self.assertEqual(dialog.lookup_row.get_subtitle(), self.said("bulk_metadata.lookup.hint"))
         # In Big Picture there is no dialog to wait for.
         dialog._closed = False
-        with self.settings({"providers": []}), mock.patch.object(
+        with self.settings({"metadata_sources": NO_SOURCE}), mock.patch.object(
             self.win, "_open_preferences", return_value=None
         ):
             self.assertFalse(dialog.toggle_lookup())
 
     def test_lookup_fills_empty_fields_in_the_preview_only(self):
-        answers = {self.a["name"]: ({"developer": "Other", "genre": "Shooter"}, "checksum", "ok")}
+        answers = {self.a["name"]: ({"developer": "Other", "genre": "Shooter"}, "checksum", "ok", "")}
 
         def answer(_creds, _console, name, **_kwargs):
-            return answers.get(name, ({}, None, "not_found"))
+            return answers.get(name, ({}, None, "not_found", ""))
 
         with self.settings(ON):
             dialog = self.dialog()
             self.assertEqual(dialog.lookup_row.get_subtitle(), self.said("bulk_metadata.lookup.hint"))
-            with mock.patch.object(metadata_lookup.screenscraper, "lookup_game_metadata", side_effect=answer), \
+            with mock.patch("openemux.core.screenscraper.lookup_game", side_effect=answer), \
                     mock.patch.object(self.win, "_toast_screenscraper_problem") as problem:
                 self.assertTrue(dialog.toggle_lookup())
                 self.pump()
@@ -256,7 +263,7 @@ class LookupTests(_BulkCase):
         self.assertIsNone(self.store.lookup(self.b["path"]))
         self.meta.apply_bulk(dialog.edit)
         self.assertEqual(self.store.value(self.a["path"], "genre"), "Shooter")
-        self.assertEqual(self.store.lookup(self.b["path"])["status"], "not_found")
+        self.assertEqual(self.store.lookup(self.b["path"])["screenscraper"]["status"], "not_found")
 
     def test_one_lookup_at_a_time_and_stop(self):
         with self.settings(ON):
@@ -390,6 +397,15 @@ class GameSettingsTests(_BulkCase):
 
     def subtitle(self, dialog, rom):
         return dialog.game_rows[str(rom["path"])].get_subtitle()
+
+    def test_an_arcade_game_is_listed_under_its_title(self):
+        # Issue 1142: the row reads like the card, never the set name.
+        sf2 = dict(self.a, console="ARCADE", name="sf2", path=str(Path(self.a["path"]).with_name("sf2.zip")))
+        dialog = self.dialog([sf2, self.b])
+        self.assertEqual(
+            dialog.game_rows[str(sf2["path"])].get_title(),
+            "Street Fighter II: The World Warrior (World 910522)",
+        )
 
     def test_the_rows_and_what_they_start_on(self):
         self.config.set_rom_cartridge_color(self.a["path"], "SFC", "black")

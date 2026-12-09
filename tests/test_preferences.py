@@ -353,6 +353,41 @@ class TheConsoleOrderRowsTests(_PreferencesCase):
 
 
 @needs_display
+class GameInfoSourcesTests(_PreferencesCase):
+    """Settings > Library > "Game info" (issue 1217): the sources in order,
+    each with a switch."""
+
+    def _ids(self):
+        return [entry["id"] for entry in self.config.get_metadata_sources()]
+
+    def test_every_source_gets_a_row(self):
+        self.assertEqual(len(self.prefs._game_info_rows), len(self.config.get_metadata_sources()))
+        self.assertIs(self.prefs._game_info_focus_row, self.prefs._game_info_rows[0])
+        self.assertIs(self.prefs._game_info_reorderer.autoscroll, self.prefs._library_autoscroll)
+
+    def test_moving_a_source_reorders_the_list(self):
+        before = self._ids()
+        self.prefs._game_info_reorderer.move(before[1], "up")
+        self.assertEqual(self._ids(), [before[1], before[0], *before[2:]])
+        self.assertEqual(len(self.prefs._game_info_rows), len(before))
+
+    def test_a_switch_turns_a_source_off_and_keeps_it_on_a_move(self):
+        first, second, *rest = self._ids()
+        self.prefs._set_game_info_enabled(second, False)
+        self.prefs._apply_game_info_order([second, first, *rest], second)
+        self.assertEqual(self.config.get_metadata_sources()[0], {"id": second, "enabled": False})
+        switch = next(w for w in _walk(self.prefs._game_info_rows[0]) if isinstance(w, Gtk.Switch))
+        self.assertFalse(switch.get_active())
+        switch.set_active(True)
+        self.assertTrue(self.config.get_metadata_sources()[0]["enabled"])
+
+    def test_an_order_missing_a_source_keeps_it(self):
+        first, second, third = self._ids()
+        self.prefs._apply_game_info_order([second], second)
+        self.assertEqual(self._ids(), [second, first, third])
+
+
+@needs_display
 class TheArtworkProviderRowsTests(_PreferencesCase):
     def test_every_configured_provider_gets_a_row(self):
         self.assertEqual(
@@ -546,7 +581,9 @@ class TheLibraryPageLayoutTests(_PreferencesCase):
                 "prefs.group.games",
                 "prefs.group.console_order",
                 "prefs.group.artwork",
+                "prefs.group.game_info",
                 "prefs.group.maintenance",
+                "setup_import.group",
                 "prefs.group.share",
             ],
         )
@@ -1259,6 +1296,14 @@ class BindingLabelsTests(_PreferencesCase):
             "input.action.enable_hotkey.subtitle",
         )
         self.assertIsNone(self.prefs._input_action_subtitle("a"))
+
+    def test_an_arcade_row_is_named_after_the_cabinet(self):
+        # Issue 1142: Button 1 to 6 and Coin, not the pad's letters.
+        self.assertEqual(self.prefs._input_action_label("y"), "input.action.y")
+        self.prefs.select_input_console("ARCADE")
+        self.assertEqual(self.prefs._input_action_label("y"), "input.action.arcade.button_1")
+        self.assertEqual(self.prefs._input_action_label("select"), "input.action.arcade.coin")
+        self.assertEqual(self.prefs._input_action_label("start"), "input.action.start")
 
     def test_hotkeys_land_in_the_system_group_and_controls_in_the_game_one(self):
         self.assertIs(
@@ -2578,6 +2623,16 @@ class TheSystemPageTests(_PreferencesCase):
         self.assertFalse(prefs._background_picture_row.get_active())
         self.assertFalse(prefs._background_strength_row.get_sensitive())
 
+    def test_the_wallpaper_rows_sit_above_the_picture_switch_and_close_with_it(self):
+        # Issue 1235.
+        rows = self.prefs.wallpaper_rows
+        group = rows.row.get_ancestor(Adw.PreferencesGroup)
+        self.assertIs(group, self.prefs._background_picture_row.get_ancestor(Adw.PreferencesGroup))
+        self.assertIsNotNone(rows.transparency_row.get_parent())
+        with mock.patch.object(rows, "close") as close:
+            self.prefs._on_closed()
+        close.assert_called_once()
+
     def test_the_wheel_over_the_strength_slider_scrolls_the_page_instead(self):
         scale = self.prefs._background_strength_scale
         self.prefs.present()
@@ -2666,6 +2721,17 @@ class TheSystemPageTests(_PreferencesCase):
         self.assertFalse(self.config.get_click_opens_details())
         prefs = _built_preferences(self.win)
         self.assertFalse(prefs._click_opens_details_row.get_active())
+
+    def test_the_status_suggestions_switch_is_stored(self):
+        # Issue 1171: on by default, in the Games group.
+        row = self.prefs._status_suggestions_row
+        games = self.prefs._click_opens_details_row.get_ancestor(Adw.PreferencesGroup)
+        self.assertIs(row.get_ancestor(Adw.PreferencesGroup), games)
+        self.assertTrue(row.get_active())
+        row.set_active(False)
+        self.assertFalse(self.config.get_play_status_suggestions())
+        prefs = _built_preferences(self.win)
+        self.assertFalse(prefs._status_suggestions_row.get_active())
 
     def test_the_start_fullscreen_switch_is_stored(self):
         # Issue #505: windowed by default, read again at the next launch.
@@ -2867,6 +2933,123 @@ class TheAchievementsAccountTests(_PreferencesCase):
         self.prefs._cheevos_key_row.emit("apply")
         self.assertEqual(self.config.achievements.get_web_api_key(), "")
         self.assertEqual(self.toasts(), ["toast.achievements.key_saved", "toast.achievements.key_removed"])
+
+    def _key_focus(self):
+        controllers = self.prefs._cheevos_key_row.observe_controllers()
+        return [
+            controllers.get_item(i) for i in range(controllers.get_n_items())
+            if isinstance(controllers.get_item(i), Gtk.EventControllerFocus)
+        ][-1]
+
+    def test_the_key_is_kept_when_the_field_loses_the_focus(self):
+        # Issue 1227: a pasted key kept without pressing the check mark.
+        self.config.achievements.set_account("player1", "tok")
+        self.prefs._refresh_achievements()
+        self.prefs._cheevos_key_row.set_text(" key123 ")
+        self.win.achievements.on = True
+        self._leave_key_field()
+        self.assertEqual(self.config.achievements.get_web_api_key(), "key123")
+        self.assertEqual(self.toasts(), ["toast.achievements.key_saved"])
+        # Leaving it again unchanged saves nothing more.
+        self._leave_key_field()
+        self.assertEqual(self.win.achievements.changes, 1)
+        self.assertEqual(self.toasts(), ["toast.achievements.key_saved"])
+
+    def _leave_key_field(self, focus=None, root=False):
+        """Emit the field's "leave" with the focus landing on ``focus``."""
+        fake_root = mock.Mock()
+        fake_root.get_focus.return_value = focus
+        with mock.patch.object(
+            self.prefs, "get_root", return_value=fake_root if root else None
+        ), mock.patch.object(GLib, "idle_add", side_effect=lambda fn, *a: fn(*a)):
+            self._key_focus().emit("leave")
+
+    def test_the_key_waits_while_the_window_is_inactive(self):
+        # Switching to the browser mid-paste leaves the focus in the field:
+        # a half-typed key is not saved.
+        self.config.achievements.set_account("player1", "tok")
+        self.prefs._refresh_achievements()
+        row = self.prefs._cheevos_key_row
+        row.set_text("key1")
+        self._leave_key_field(focus=row, root=True)
+        self._leave_key_field(focus=row.get_delegate() or row.get_first_child(), root=True)
+        self.assertEqual(self.config.achievements.get_web_api_key(), "")
+        self.assertEqual(self.win.achievements.changes, 0)
+
+    def test_the_key_toast_follows_where_the_focus_went(self):
+        self.config.achievements.set_account("player1", "tok")
+        self.prefs._refresh_achievements()
+        row = self.prefs._cheevos_key_row
+        self.win.achievements.on = True
+        # Another row of Settings: the dialog says it.
+        row.set_text("key1")
+        inside = mock.Mock()
+        inside.is_ancestor.side_effect = lambda widget: widget is self.prefs
+        self._leave_key_field(focus=inside, root=True)
+        self.assertEqual(self.toasts(), ["toast.achievements.key_saved"])
+        self.assertEqual(self.called("_toast"), [])
+        # Settings closing (the focus back in the window): the window says it.
+        row.set_text("key2")
+        self._leave_key_field(focus=Gtk.Button(), root=True)
+        self.assertEqual(self.config.achievements.get_web_api_key(), "key2")
+        self.assertEqual(self.toasts(), ["toast.achievements.key_saved"])
+        self.assertEqual(
+            [call[1] for call in self.called("_toast")], [("toast.achievements.key_saved",)]
+        )
+        # ...and when nothing there takes the focus.
+        row.set_text("key3")
+        self._leave_key_field(focus=None, root=True)
+        self.assertEqual(len(self.called("_toast")), 2)
+        # Not in a window at all: the dialog.
+        row.set_text("key4")
+        self._leave_key_field()
+        self.assertEqual(len(self.toasts()), 2)
+
+    def test_signing_out_does_not_take_the_focus_from_the_key(self):
+        self.config.achievements.set_account("player1", "tok")
+        self.prefs._refresh_achievements()
+        sign_out = self.prefs._achievements_rows[0]
+        buttons = []
+        child = sign_out.get_first_child()
+        stack = [child] if child else []
+        while stack:
+            widget = stack.pop()
+            if isinstance(widget, Gtk.Button):
+                buttons.append(widget)
+            nxt = widget.get_first_child()
+            while nxt is not None:
+                stack.append(nxt)
+                nxt = nxt.get_next_sibling()
+        flat = [b for b in buttons if b.has_css_class("flat")]
+        self.assertTrue(flat)
+        self.assertFalse(any(b.get_focus_on_click() for b in flat))
+
+    def test_the_key_is_kept_when_settings_closes(self):
+        self.config.achievements.set_account("player1", "tok")
+        self.prefs._refresh_achievements()
+        self.prefs._cheevos_key_row.set_text("key123")
+        self.win.achievements.on = True
+        self.prefs._on_closed()
+        self.assertEqual(self.config.achievements.get_web_api_key(), "key123")
+        self.assertEqual(self.win.achievements.changes, 1)
+        # The dialog is going away: the window says it.
+        self.assertEqual(self.toasts(), [])
+        self.assertEqual(
+            [call[1] for call in self.called("_toast")], [("toast.achievements.key_saved",)]
+        )
+
+    def test_closing_with_no_key_field_saves_nothing(self):
+        # Signed out: no field at all.
+        self.prefs._on_closed()
+        # A field left from before a sign-out is not the account's any more.
+        self.config.achievements.set_account("player1", "tok")
+        self.prefs._refresh_achievements()
+        stale = self.prefs._cheevos_key_row
+        self.prefs._on_achievements_sign_out(None)
+        stale.set_text("key123")
+        self.prefs._commit_achievements_key()
+        self.assertEqual(self.config.achievements.get_web_api_key(), "")
+        self.assertEqual(self.win.achievements.changes, 1)
 
     def test_signing_in_and_out_tells_the_library(self):
         self.prefs._on_achievements_login_ok("player1", "tok")

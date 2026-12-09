@@ -249,14 +249,21 @@ def save_local_art(
     return target
 
 
-def rename_local_art(roms_dir: Path, console: str, old_name: str, new_name: str) -> int:
+def rename_local_art(
+    roms_dir: Path, console: str, old_name: str, new_name: str, overwrite: bool = True
+) -> int:
     """Carry a ROM's artwork over to its new name, for every art kind.
 
     Artwork is keyed on the display name, so a renamed ROM would otherwise
-    stop finding its own cover.
+    stop finding its own cover. With ``overwrite`` False, a kind the new name
+    already has art of (in any format) is left alone (issue 1209).
     """
     renamed = 0
     for kind in (COVER_ART, LABEL_ART):
+        if not overwrite and any(
+            path.exists() for path in get_art_path_candidates(roms_dir, console, new_name, kind)
+        ):
+            continue
         for candidate in get_art_path_candidates(roms_dir, console, old_name, kind):
             if not candidate.exists():
                 continue

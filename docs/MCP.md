@@ -55,6 +55,13 @@ uses (`snes`, `Super Nintendo`) or one the user chose in Settings. An id kept
 from before the folder was renamed, written with the console id
 (`SFC/Chrono Trigger.sfc`), still finds the game in any folder of that console.
 
+A ROM patch in a console folder (`.ips`, `.bps`, `.ups`, `.xdelta`) is a game
+of its own, with the patch file's id: `snes/Chrono Trigger (Translation).bps`.
+Its summary carries a `patch` object: `format`, `status` (`ready` or
+`base_missing`) and `base`, the id of the ROM it plays (or `null` when that
+ROM is not in the library). Launching it plays the patched game; the ROM's own
+file is never changed.
+
 ## Tools
 
 | Tool | What it does | Notes |
@@ -70,16 +77,22 @@ from before the folder was renamed, written with the console id
 | `set_favorite` | Favorite or unfavorite |  |
 | `list_collections` | List collections | read-only |
 | `create_collection` | Create a collection |  |
+| `create_smart_collection` | Create a smart collection |  |
+| `set_smart_collection_rules` | Change a smart collection's rules |  |
 | `rename_collection` | Rename a collection |  |
 | `delete_collection` | Delete a collection | asks first |
 | `add_to_collection` | Add games to a collection |  |
 | `remove_from_collection` | Remove games from a collection |  |
 | `set_metadata` | Set game details |  |
-| `lookup_metadata` | Look up game details online | uses the internet |
+| `lookup_metadata` | Look up game details | uses the internet |
 | `launch_game` | Play a game |  |
 | `stop_game` | Stop the game |  |
 | `list_save_states` | List save states | read-only |
 | `delete_save_state` | Delete a save state | asks first |
+| `list_starting_points` | List starting points | read-only |
+| `create_starting_point` | Make a starting point |  |
+| `rename_starting_point` | Rename a starting point |  |
+| `delete_starting_point` | Delete a starting point | asks first |
 | `list_save_history` | List save history | read-only |
 | `restore_save_version` | Restore a save version | asks first |
 | `show_scope` | Show a part of the library |  |
@@ -116,6 +129,17 @@ from before the folder was renamed, written with the console id
 | `reset_input_profile` | Reset controls |  |
 | `get_settings` | Settings | read-only |
 | `set_settings` | Change settings |  |
+
+A **smart collection** (the app calls it a smart playlist) holds every game
+that matches its rules, such as `{"field": "play_count", "op": "is", "value": 0}`,
+and keeps itself up to date. `list_collections` gives each collection's `kind`
+(`list` or `smart`) and a smart one's rules; `list_games` with the scope
+`collection:<id>` lists the games that match now. Games cannot be added to or
+removed from a smart collection by hand: change its rules instead.
+
+`set_metadata` also sets a game's play status: `status` takes `want_to_play`,
+`playing`, `beaten`, `completed`, `mastered` or `dropped`, and an empty string
+clears it. `get_game` returns it with the other details.
 
 "Asks first" tools cannot be undone from OpenEmux (deleting moves files to the
 trash, where the system allows it). They refuse to run unless the call carries

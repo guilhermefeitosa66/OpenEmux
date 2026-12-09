@@ -8,6 +8,7 @@ each mode implies.
 
 import math
 
+from openemux.core import play_status
 from openemux.core.game_metadata import TABLE_FIELDS, default_name
 from openemux.core.library_search import fold
 
@@ -62,6 +63,8 @@ SORT_PLATFORM = "platform"
 #: Most complete first (issue 1026). Offered only while the library shows
 #: achievements; stored, it reads as A-Z when they are off.
 SORT_ACHIEVEMENTS = "achievements"
+#: By play status (issue 1171): Playing first, Dropped last.
+SORT_STATUS = "status"
 
 SORT_ORDERS = (
     SORT_NAME_ASC,
@@ -70,6 +73,7 @@ SORT_ORDERS = (
     SORT_RECENTLY_ADDED,
     SORT_FILE_SIZE,
     SORT_PLATFORM,
+    SORT_STATUS,
     SORT_ACHIEVEMENTS,
 )
 
@@ -120,13 +124,23 @@ def normalize_sort_order(value):
 #: metadata field, its cells come from the achievements cache.
 ACHIEVEMENTS_COLUMN = "achievements"
 
+#: The Table column of the play status (issue 1171): a metadata field, sorted
+#: in the status's own order rather than by its stored id.
+STATUS_COLUMN = "status"
+
+#: The Table column of a game's dump check (issue 1211): "Verified", "Not
+#: recognized"... from the No-Intro / Redump identification, not a metadata
+#: field. Offered only while there is a dump list to compare with.
+DUMP_COLUMN = "dump"
+
 #: Every column the Table can show, in order.
-TABLE_COLUMNS = TABLE_FIELDS + (ACHIEVEMENTS_COLUMN,)
+TABLE_COLUMNS = TABLE_FIELDS + (ACHIEVEMENTS_COLUMN, DUMP_COLUMN)
 
 #: How wide each Table column is, in characters (issue 1023). Fixed, so the
 #: header and every row line up without measuring each other.
 TABLE_COLUMN_CHARS = {
     "rating": 7,
+    "status": 12,
     "subtitle": 16,
     "genre": 12,
     "series": 14,
@@ -143,6 +157,7 @@ TABLE_COLUMN_CHARS = {
     "hack_version": 8,
     "base_rom_version": 8,
     ACHIEVEMENTS_COLUMN: 14,
+    DUMP_COLUMN: 14,
 }
 
 
@@ -274,11 +289,16 @@ def sort_roms(roms, order, file_stat=None, last_played=None, metadata=None, achi
     column = parse_metadata_sort(order)
     if column and column[0] == ACHIEVEMENTS_COLUMN:
         return _sort_by_achievements(entries, column[1], achievements, title=title)
+    if column and column[0] == STATUS_COLUMN:
+        return _sort_by_status(entries, column[1], metadata, title=title)
     if column:
         return _sort_by_metadata(entries, *column, metadata=metadata)
 
     if order == SORT_ACHIEVEMENTS:
         return _sort_by_achievements(entries, True, achievements, title=title)
+
+    if order == SORT_STATUS:
+        return _sort_by_status(entries, False, metadata, title=title)
 
     if order == SORT_NAME_DESC:
         return sorted(entries, key=title, reverse=True)
@@ -316,6 +336,18 @@ def _sort_by_metadata(entries, field, descending, metadata=None):
     filled = sorted((item for item in keyed if item[0]), key=lambda item: item[0], reverse=descending)
     empty = [rom for key, rom in keyed if not key]
     return [rom for _key, rom in filled] + empty
+
+
+def _sort_by_status(entries, descending, metadata=None, title=_title):
+    """By play status in :data:`play_status.SORT_ORDER` (reversed when
+    ``descending``), games with no status in their place; ties A to Z."""
+    value = metadata or (lambda _path, _field: "")
+    keyed = sorted(entries, key=title)
+    return sorted(
+        keyed,
+        key=lambda rom: play_status.sort_key(value(rom.get("path", ""), STATUS_COLUMN)),
+        reverse=descending,
+    )
 
 
 def _sort_by_achievements(entries, descending, achievements=None, title=_title):

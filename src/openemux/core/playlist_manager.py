@@ -4,7 +4,7 @@ import logging
 import threading
 import time
 
-from openemux.core import library_layout
+from openemux.core import library_layout, rom_patches
 from openemux.core.arcade import is_arcade, is_bios_set
 from openemux.core.archives import archive_rom_name, is_archive, loads_archives_natively
 from openemux.core.atomic_write import atomic_write_text
@@ -20,13 +20,21 @@ logger = logging.getLogger(__name__)
 #: by opening the zip), the size and the time the file appeared -- plus the
 #: directory fingerprint the scan saw, so a load is a parse and a start-up
 #: rescan can tell an unchanged console from a changed one without walking it.
-META_VERSION = 1
+#: 2: ROM patches are listed (issue 1169); an older index is rescanned once.
+META_VERSION = 2
 
 #: How long the favorites parse is trusted before the file is stat-ed again
 #: for a change made outside the app. The manager's own writes drop the
 #: parse at once; this only spaces out the stat that catches everything
 #: else, so a page of cards binds without one syscall per star (issue 907).
 FAVORITES_STAMP_TTL_S = 0.5
+
+#: A console's games are kept parsed while its ``.list`` and its index keep
+#: their stamps, so going back to a console reads nothing (issue 1282). A
+#: file written this recently is read again all the same: the file system's
+#: clock is coarse, and a second write within the same tick, same size and a
+#: recycled inode would keep the stamp (git's "racily clean" case).
+PLAYLIST_SETTLE_NS = 2_000_000_000
 
 
 class PlaylistManager:
@@ -43,6 +51,8 @@ class PlaylistManager:
         # toggle_favorite is a read-modify-write of one file; two of them at
         # once (a click while a rescan repaths) would lose one edit (#208).
         self._write_lock = threading.RLock()
+        #: ``{console: (stamps, entries)}``; see :data:`PLAYLIST_SETTLE_NS`.
+        self._loaded = {}
 
     def get_playlist_path(self, console):
         system_id = resolve_system_id(console)
@@ -78,6 +88,11 @@ class PlaylistManager:
         """
         system_id = resolve_system_id(console)
         playlist_path = self.get_playlist_path(console)
+        stamps = self._playlist_stamps(system_id)
+        cached = self._loaded.get(system_id)
+        if stamps is not None and cached is not None and cached[0] == stamps:
+            logger.debug("playlist load cached: console=%s total=%d", system_id, len(cached[1]))
+            return _copies(cached[1])
         try:
             lines = read_path_lines(playlist_path)
         except OSError:
@@ -88,28 +103,57 @@ class PlaylistManager:
         logger.info("playlist load started: console=%s path=%s", system_id, playlist_path)
         extensions = get_supported_extensions(system_id)
         known = self._read_meta(system_id).get("roms", {})
+        # Only what the index describes is kept parsed: a line it does not
+        # know is named from the file and the console's settings, which can
+        # change while the two files stay as they are.
+        cacheable = True
         for path_str in lines:
             meta = known.get(path_str)
             if meta is None:
+                cacheable = False
                 path = Path(path_str)
                 display_name = self._playlist_entry_name(path, system_id, extensions)
                 if display_name is None:
                     continue
                 entries.append(self._rom_entry(path, system_id, name=display_name))
                 continue
-            entries.append(
-                {
-                    "name": meta.get("name") or Path(path_str).stem,
-                    "path": path_str,
-                    "console": system_id,
-                    "size": meta.get("size", 0),
-                    "added": meta.get("added", 0.0),
-                }
-            )
+            entries.append(self._entry_from_meta(path_str, system_id, meta))
 
         sorted_entries = sorted(entries, key=lambda x: x["name"])
         logger.info("playlist load finished: console=%s total=%d", system_id, len(sorted_entries))
+        if cacheable and _settled(stamps):
+            self._loaded[system_id] = (stamps, _copies(sorted_entries))
+        else:
+            self._loaded.pop(system_id, None)
         return sorted_entries
+
+    def _playlist_stamps(self, console):
+        """``(mtime_ns, size, inode)`` of the console's list and index, or
+        None when either cannot be stat-ed (missing, unreadable)."""
+        stamps = []
+        for path in (self.get_playlist_path(console), self.get_meta_path(console)):
+            try:
+                stat = path.stat()
+            except OSError:
+                return None
+            stamps.append((stat.st_mtime_ns, stat.st_size, stat.st_ino))
+        return tuple(stamps)
+
+    @staticmethod
+    def _entry_from_meta(path_str, console, meta):
+        """A rom entry as the index recorded it, a ROM patch's base included
+        (issue 1169)."""
+        entry = {
+            "name": meta.get("name") or Path(path_str).stem,
+            "path": path_str,
+            "console": console,
+            "size": meta.get("size", 0),
+            "added": meta.get("added", 0.0),
+        }
+        patch = rom_patches.clean_patch_info(meta.get("patch"))
+        if patch is not None:
+            entry["patch"] = patch
+        return entry
 
     # -- the meta index ----------------------------------------------------
     def _read_meta(self, console):
@@ -129,18 +173,36 @@ class PlaylistManager:
         payload = {
             "version": META_VERSION,
             "dirs": fingerprint,
-            "roms": {
-                rom["path"]: {
-                    "name": rom["name"],
-                    "size": rom.get("size", 0),
-                    "added": rom.get("added", 0.0),
-                }
-                for rom in roms
-            },
+            "roms": {rom["path"]: self._meta_record(rom) for rom in roms},
         }
         atomic_write_text(
             self.get_meta_path(console), json.dumps(payload, sort_keys=True), durable=False
         )
+
+    @staticmethod
+    def _meta_record(rom):
+        record = {
+            "name": rom["name"],
+            "size": rom.get("size", 0),
+            "added": rom.get("added", 0.0),
+        }
+        if rom.get("patch"):
+            record["patch"] = rom["patch"]
+        return record
+
+    def indexed_roms(self, consoles=None):
+        """``{path: (console, name, size)}`` for every game the last scans found.
+
+        From each console's index alone, so it reads no ROM and opens no
+        archive: what the re-link after a scan (issue 1209) compares with.
+        """
+        found = {}
+        for console in consoles or SYSTEM_IDS:
+            system_id = resolve_system_id(console)
+            for path, entry in self._read_meta(system_id).get("roms", {}).items():
+                if isinstance(entry, dict):
+                    found[path] = (system_id, entry.get("name") or Path(path).stem, entry.get("size", 0))
+        return found
 
     def name_for_path(self, console, path):
         """The index's display name for a ROM, or None when it has none."""
@@ -156,6 +218,9 @@ class PlaylistManager:
         """
         meta = self._read_meta(console)
         if not meta or "dirs" not in meta:
+            return False
+        if meta.get("version", 0) != META_VERSION:
+            # Written by an older scan that left out what this one lists.
             return False
         return meta["dirs"] == self.scanner.fingerprint(console)
 
@@ -181,26 +246,30 @@ class PlaylistManager:
             if not console:
                 continue
             # From the index when it knows the game, so a favorite in an
-            # archive is not re-opened on every visit (issue 901).
-            display_name = self._known_names(console).get(path_str)
-            if display_name is None:
-                display_name = self._playlist_entry_name(
-                    path, console, get_supported_extensions(console)
-                )
+            # archive is not re-opened on every visit (issue 901), and a ROM
+            # patch keeps its base (issue 1169).
+            meta = self._known_meta(console).get(path_str)
+            if meta is not None and meta.get("name"):
+                entries.append(self._entry_from_meta(path_str, console, meta))
+                continue
+            display_name = self._playlist_entry_name(
+                path, console, get_supported_extensions(console)
+            )
             if display_name is None:
                 continue
             entries.append(self._rom_entry(path, console, name=display_name))
         return sorted(entries, key=lambda x: x["name"].lower())
 
-    def _known_names(self, console):
-        """``{path: name}`` from the console's index, read once per call chain."""
+    def _known_meta(self, console):
+        """``{path: record}`` from the console's index, read once per call chain."""
         cache = getattr(self, "_names_cache", None)
         if cache is None or cache[0] != console:
-            names = {
-                path: meta.get("name")
+            records = {
+                path: meta
                 for path, meta in self._read_meta(console).get("roms", {}).items()
+                if isinstance(meta, dict)
             }
-            self._names_cache = cache = (console, names)
+            self._names_cache = cache = (console, records)
         return cache[1]
 
     def load_favorites_playlist(self):
@@ -304,7 +373,7 @@ class PlaylistManager:
             self._drop_favorites_cache()
         return len(changed)
 
-    def remove_missing_favorites(self):
+    def remove_missing_favorites(self, keep=()):
         """Drop the favorites whose ROM is really gone -- not merely unreachable.
 
         A favorite is an absolute path, and a library kept on an external or
@@ -317,13 +386,19 @@ class PlaylistManager:
         the file is not -- the drive is mounted, the console folder is present,
         and the ROM has genuinely been deleted from it. An unmounted tree is
         left exactly as it is, and the favorites come back with the drive.
+
+        ``keep`` names paths to leave alone even so: games that moved to more
+        than one place, which the user still has to sort out (issue 1209).
         """
+        keep = {str(Path(path)) for path in keep}
         playlist_path = self.get_favorites_playlist_path()
         with self._write_lock:
             if not playlist_path.exists():
                 return 0
             original = read_path_lines(playlist_path)
-            kept = [path for path in original if not self._rom_is_deleted(path)]
+            kept = [
+                path for path in original if path in keep or not self._rom_is_deleted(path)
+            ]
             removed = len(original) - len(kept)
             unreachable = sum(
                 1 for path in kept if not Path(path).exists()
@@ -512,6 +587,12 @@ class PlaylistManager:
         if new_line:
             entry["name"] = Path(new_line).stem if not is_archive(new_line) else entry.get("name")
             roms[new_line] = entry
+        for other in roms.values():
+            # The ROM patches played on it follow their base (issue 1169).
+            patch = other.get("patch") if isinstance(other, dict) else None
+            if isinstance(patch, dict) and patch.get("base") == old_line:
+                patch["base"] = new_line or ""
+                patch["base_name"] = entry.get("name", "") if new_line else ""
         self._names_cache = None
         atomic_write_text(
             self.get_meta_path(console), json.dumps(meta, sort_keys=True), durable=False
@@ -535,16 +616,21 @@ class PlaylistManager:
                 # leftover archive here is not playable.
                 return None
             return archive_rom_name(path, extensions)
-        if path.suffix.lower() not in extensions:
+        if path.suffix.lower() not in extensions and not rom_patches.is_patch(path):
             return None
         return path.stem
 
     def _rom_entry(self, path, console, name=None):
-        return {
+        entry = {
             "name": name or path.stem,
             "path": str(path),
             "console": console,
         }
+        fmt = rom_patches.patch_format(path)
+        if fmt:
+            # Not in the index yet: the next scan pairs it with its base.
+            entry["patch"] = {"format": fmt, "base": "", "base_name": ""}
+        return entry
 
     def _console_from_rom_path(self, path):
         """Which console a ROM path belongs to, or ``None``.
@@ -566,3 +652,27 @@ class PlaylistManager:
         folder = relative.parts[0]
         console = library_layout.layout_for(roms_base).console_of_name(folder)
         return console or library_layout.console_for_folder_name(folder)
+
+
+def _settled(stamps):
+    """Whether every file behind ``stamps`` was last written long enough ago
+    for its stamp to be trusted (:data:`PLAYLIST_SETTLE_NS`).
+
+    Assumes the file system's clock and this one agree within the window: a
+    network home whose server runs seconds behind could make a fresh file
+    look settled. A file stamped in the future is never trusted."""
+    if stamps is None:
+        return False
+    newest = max(mtime for mtime, _size, _inode in stamps)
+    return newest < time.time_ns() - PLAYLIST_SETTLE_NS
+
+
+def _copies(entries):
+    """Entries a caller may edit without reaching the cached ones."""
+    copies = []
+    for entry in entries:
+        copy = dict(entry)
+        if isinstance(copy.get("patch"), dict):
+            copy["patch"] = dict(copy["patch"])
+        copies.append(copy)
+    return copies

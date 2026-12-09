@@ -50,6 +50,7 @@ REASON_KEYS = {
     save_history.REASON_BEFORE_RESTORE: (None, "save_history.reason.before_restore"),
     save_history.REASON_BEFORE_IMPORT: (None, "save_history.reason.before_import"),
     save_history.REASON_BEFORE_RECEIVE: (None, "save_history.reason.before_receive"),
+    save_history.REASON_RECEIVED_UNUSED: (None, "save_history.reason.received_unused"),
 }
 
 
@@ -87,7 +88,7 @@ class SaveHistoryActions:
         """``[(save_set, copies)]`` for every set ``rom`` writes, newest first."""
         return [
             (save_set, self.history.copies(save_set))
-            for save_set in save_history.save_sets_for_rom(rom["path"], rom["console"])
+            for save_set in self.history.sets_for_rom(rom["path"], rom["console"])
         ]
 
     def newest(self, rom):

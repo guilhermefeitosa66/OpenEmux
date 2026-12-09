@@ -52,6 +52,8 @@ STORE_FILENAMES = {
     "save_history": "save-history",
     # Screenshots taken in game (issue 1133), one folder per console.
     "screenshots": "screenshots",
+    # Save states pinned under their game with a name (issue 1215).
+    "starting_points": "starting-points",
     "bios": "bios",
     "shaders": "shaders.config",
     "cores": "cores.config",
@@ -61,6 +63,10 @@ STORE_FILENAMES = {
     "cartridge_colors": "cartridge_colors.config",
     "core_options": "core_options.config",
     "achievements": "cheevos.config",
+    # The Steam shortcuts OpenEmux made (issue 1164), and the SteamGridDB
+    # API key, owner-only, kept apart from everything else.
+    "steam": "steam.json",
+    "steamgriddb": "steamgriddb.config",
     # What the library shows of RetroAchievements (issue 1026): hashes, the
     # consoles' game lists and the user's progress. Rebuilt from the network.
     "achievements_cache": "achievements.json",
@@ -72,6 +78,19 @@ STORE_FILENAMES = {
     "game_metadata": "game_metadata.json",
     # Each game's cheats (issue 1042): name, codes and on/off, in order.
     "cheats": "cheats.json",
+    # What is known about each game's file (issue 1272): the dump check's
+    # checksums and, for the games holding the user's data, the fingerprint
+    # that finds one moved in the file manager (issue 1209).
+    "rom_files": "rom_files.json",
+    # The two stores rom_files.json replaced, read once to migrate them.
+    "rom_fingerprints": "rom_fingerprints.json",
+    # Which memory card in its folder is each Dreamcast game's (issue 1213).
+    "vmu_cards": "vmu_cards.json",
+    # The game in libretro's cheat database the user picked by hand for a
+    # ROM the automatic match got wrong (issue 1214).
+    "cheat_picks": "cheat_picks.json",
+    # The base ROM the user picked for each ROM patch (issue 1169).
+    "rom_patch_bases": "rom_patch_bases.json",
     # Where the library was left (issue #383). Its own file because it is
     # written on every view change; config.yaml is not.
     "session": "session.json",
@@ -79,6 +98,9 @@ STORE_FILENAMES = {
     # finishes one a crash interrupted, and what undoes one.
     "folder_ops": "folder-ops",
     "artwork_index": "artwork-index",
+    # The No-Intro / Redump dump list, extracted from the package (issue 1211).
+    "identity_index": "identity-index",
+    "rom_identity": "rom_identity.json",
     "cartridge_cache": "cache/cartridges",
     # Shells generated for a custom cartridge color (issue 983), one per
     # console and color. Not under cache/: housekeeping prunes that by age,
@@ -89,6 +111,9 @@ STORE_FILENAMES = {
     # Theme backgrounds, dimmed and blurred for the screen (issue 1012):
     # rebuilt from the theme's own image whenever missing, so pruning is safe.
     "theme_backgrounds": "cache/theme-backgrounds",
+    # Wallpapers: the person's own picture behind a built-in or ready-made
+    # theme's library, one per theme id (issue 1235).
+    "wallpapers": "wallpapers",
     # Custom bezel images, one per console (issue #507).
     "bezels": "bezels",
     # Share nearby's device identity: id, key and certificate (issue #587).

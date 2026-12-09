@@ -1,3 +1,4 @@
+import hashlib
 """Share nearby's words and numbers (#589): every code, reason and size has text."""
 
 import os
@@ -73,6 +74,7 @@ class WordsTests(unittest.TestCase):
                          "share.excluded.unsupported_console")
         self.assertEqual(display.excluded_reason_key(SkipReason.INVALID_ITEM), "share.excluded.invalid_item")
         self.assertEqual(display.excluded_reason_key(None), "share.excluded.invalid_item")
+        self.assertEqual(display.excluded_reason_key(SkipReason.ROM_PATCH), "share.excluded.rom_patch")
 
     def test_item_kinds(self):
         self.assertEqual(display.item_kind_label("rom", t), "Game")
@@ -110,18 +112,18 @@ class ConflictRowsTests(unittest.TestCase):
         self.lib.file("states/SFC/Game.state1", b"old", mtime=1000)
         m = manifest(game([
             item("r", "rom", "Game.sfc", b"new rom"),
-            item("s", "battery_save", "Game.srm", b"new save", mtime=2000),
+            # A save this device has not changed since the last agreement is
+            # replaced on its own (issue 1222): no row, and a state never replaces one.
+            item("s", "battery_save", "Game.srm", b"new save", mtime=2000,
+                 base_sha256=hashlib.sha256(b"old save").hexdigest()),
             item("st", "state", "Game.state1", b"new", state={"core": "Snes9x", "core_version": "1.62.3", "slot": 1}),
             item("c", "cover", "Game.png", PNG_BYTES),
             item("n", "battery_save", "Game.rtc", b"fresh"),
         ]))
         rows = {row["item_id"]: row for row in display.conflict_rows(self.plan(m, policies=display.PROBE_POLICIES), m)}
-        self.assertEqual(sorted(rows), ["c", "r", "s", "st"])
-        self.assertEqual(rows["s"]["yours"], 5000)
-        self.assertEqual(rows["s"]["incoming"], 2000)
-        self.assertFalse(rows["s"]["newer"])
+        self.assertEqual(sorted(rows), ["c", "r"])
+        self.assertEqual(rows["r"]["yours"], 1000)
         self.assertTrue(rows["r"]["newer"])
-        self.assertEqual(rows["st"]["slot"], 1)
         self.assertEqual(rows["r"]["game"], "Game")
         self.assertEqual(rows["c"]["policies"], ("skip", "overwrite"))
         self.assertEqual(rows["r"]["policies"], display.POLICIES)
@@ -154,6 +156,16 @@ class BiosDisplayTests(unittest.TestCase):
     def setUp(self):
         self.lib = temp_library(self)
         self.catalog = make_catalog(self.lib.root / "cores", {})
+
+    def test_saves_lines_say_what_became_of_the_saves(self):
+        saves = {"replaced": 2, "identical": 1, "placed": 0}
+        self.assertEqual(display.saves_lines(t, saves, "Laptop", receiving=True), [
+            t("share.result.saves.replaced.many", count=2, device="Laptop"),
+            t("share.result.saves.identical.one", count=1, device="Laptop"),
+        ])
+        self.assertEqual(display.saves_lines(t, {"kept_local": 1}, "Laptop", receiving=False),
+                         [t("share.result.saves_sent.kept_local.one", count=1, device="Laptop")])
+        self.assertEqual(display.saves_lines(t, {}, "Laptop", receiving=True), [])
 
     def test_bios_words(self):
         self.assertEqual(display.item_kind_label("bios", t), "BIOS")

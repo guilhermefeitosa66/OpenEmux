@@ -3,7 +3,9 @@
 Issue 1172 adds two public calls for one game at a time: the versions
 RetroAchievements supports (``API_GetGameHashes``), so the details can say
 why a file has no achievements, and the median times to beat, complete and
-master (``API_GetGameProgression``).
+master (``API_GetGameProgression``). Issue 1217 adds a game's summary
+(``API_GetGame``): developer, publisher, genre and release date, for the
+game info lookup.
 
 RetroAchievements documents its Web API (``/API/API_*.php``) for apps and
 front-ends, and sends emulators to rcheevos: so the library reads the user's
@@ -168,6 +170,24 @@ class WebApi:
             )
         return versions
 
+    def game_facts(self, game_id):
+        """A game's developer, publisher, genre and release date (issue 1217):
+        ``{"developer", "publisher", "genre", "released", "granularity"}``,
+        each ``""`` where RetroAchievements has none."""
+        payload = self.call("GetGame", i=int(game_id))
+        if not isinstance(payload, dict):
+            raise WebApiError("Unexpected answer")
+        return {
+            key: str(payload.get(field) or "").strip()
+            for key, field in (
+                ("developer", "Developer"),
+                ("publisher", "Publisher"),
+                ("genre", "Genre"),
+                ("released", "Released"),
+                ("granularity", "ReleasedAtGranularity"),
+            )
+        }
+
     def game_progression(self, game_id):
         """A game's median times, in seconds, or None where RA has none
         (issue 1172): ``{"beat", "beat_hardcore", "complete", "master"}``.
@@ -210,6 +230,10 @@ class WebApi:
                     "total": _int(row.get("MaxPossible")),
                     "awarded": _int(row.get("NumAwarded")),
                     "awarded_hardcore": _int(row.get("NumAwardedHardcore")),
+                    # "beaten-softcore", "beaten-hardcore", "completed" or
+                    # "mastered"; empty for none (issue 1171).
+                    "award": str(row.get("HighestAwardKind") or ""),
+                    "award_date": str(row.get("HighestAwardDate") or ""),
                 }
             offset += len(results)
             if not results or offset >= _int(payload.get("Total")):
@@ -218,7 +242,7 @@ class WebApi:
 
     def game_progress(self, game_id):
         """One game's achievements and the user's unlocks in it."""
-        payload = self.call("GetGameInfoAndUserProgress", g=int(game_id), u=self.username)
+        payload = self.call("GetGameInfoAndUserProgress", g=int(game_id), u=self.username, a=1)
         if not isinstance(payload, dict):
             raise WebApiError("Unexpected answer")
         raw = payload.get("Achievements") or {}
@@ -245,6 +269,8 @@ class WebApi:
             "total": _int(payload.get("NumAchievements")) or len(achievements),
             "awarded": _int(payload.get("NumAwardedToUser")),
             "awarded_hardcore": _int(payload.get("NumAwardedToUserHardcore")),
+            "award": str(payload.get("HighestAwardKind") or ""),
+            "award_date": str(payload.get("HighestAwardDate") or ""),
             "achievements": achievements,
         }
 

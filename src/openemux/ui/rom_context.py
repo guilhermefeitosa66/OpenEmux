@@ -12,17 +12,21 @@ showing and returns rows. Presenting them is still the card's business, since
 the popover is parented to it.
 """
 
-from openemux.core import cartridge_colors, cartridge_render
+from openemux.ui import steam_flow
+from openemux.core import cartridge_colors, cartridge_render, play_status
 from openemux.core.library_view import renders_cartridge
 from openemux.core.rom_actions import can_rename
 from openemux.core.scraper import COVER_ART, LABEL_ART
 from openemux.ui.context_menu import SEPARATOR, Submenu
 from openemux.ui.icons import SHARE_ICON
-from openemux.ui.scopes import is_collection_scope
+from openemux.core.collections import KIND_SMART
+from openemux.ui.scopes import collection_slug, is_collection_scope
 
 
 #: The selected games wear different shell colors: no row is checked.
 MIXED_COLORS = object()
+#: The selected games have different play statuses: no row is checked.
+MIXED_STATUSES = object()
 
 
 def card_menu_entries(card):
@@ -108,6 +112,9 @@ class RomContextMenuServices:
         # while filing a game away is housekeeping. The add/remove collection
         # pair stays adjacent -- they are two halves of the same thing.
         entries = []
+        play_from = self._play_from_submenu(rom)
+        if play_from is not None:
+            entries.append(play_from)
         load_state = self._load_state_submenu(rom)
         if load_state is not None:
             entries.append(load_state)
@@ -117,6 +124,9 @@ class RomContextMenuServices:
         together = self._play_together_entry(rom)
         if together is not None:
             entries.append(together)
+        status = self._status_submenu(rom)
+        if status is not None:
+            entries.append(status)
         core = self._core_submenu(rom)
         if core is not None:
             entries.append(core)
@@ -131,7 +141,33 @@ class RomContextMenuServices:
         if remove is not None:
             entries.append(remove)
         entries.append(self._share_entry(rom))
+        entries.append(self._send_saves_entry(rom))
+        steam = self._steam_submenu(rom)
+        if steam is not None:
+            entries.append(steam)
         return entries
+
+    def _steam_submenu(self, rom):
+        """Add to Steam / Remove from Steam, and "Steam artwork…" (issue 1164).
+
+        Only where there is a Steam to add to. On a multi-selection it acts on
+        every selected game: "Remove" when all of them are in Steam already.
+        """
+        flow = steam_flow.flow_for(self.win)
+        if flow is None or not rom.get("path") or not flow.available():
+            return None
+        t = self.win.t
+        targets = self.win._target_roms_for(rom)
+        owned = flow.store.owned()  # read once, not once per selected game
+        added = all(r.get("path") in owned for r in targets)
+        if len(targets) > 1:
+            label = t("steam.menu.remove_many" if added else "steam.menu.add_many", count=len(targets))
+        else:
+            label = t("steam.menu.remove" if added else "steam.menu.add")
+        entries = [(label, (lambda r=targets: flow.toggle_roms(r)), None)]
+        if len(targets) == 1:
+            entries.append((t("steam.menu.artwork"), (lambda r=rom: flow.open_artwork(r)), None))
+        return Submenu(t("steam.menu"), entries, "applications-games-symbolic")
 
     def selection_count(self, rom):
         """How many games the menu acts on: the selection ``rom`` is part of, or 1."""
@@ -146,10 +182,20 @@ class RomContextMenuServices:
             text = self.win.t("share.menu.single")
         return (text, (lambda r=targets: self.win.share_roms(r)), SHARE_ICON)
 
+    def _send_saves_entry(self, rom):
+        # The saves alone (issue 1222); the dialog says when a game has none.
+        targets = self.win._target_roms_for(rom)
+        if len(targets) > 1:
+            text = self.win.t("share.menu.saves_many", count=len(targets))
+        else:
+            text = self.win.t("share.menu.saves_single")
+        return (text, (lambda r=targets: self.win.share_roms(r, saves_only=True)), SHARE_ICON)
+
     def _add_to_collection_submenu(self, rom):
         cm = self.win.collection_manager
         t = self.win.t
-        collections = cm.list_collections()
+        # A smart playlist takes no game by hand (issue 1170).
+        collections = [c for c in cm.list_collections() if c.get("kind") != KIND_SMART]
         entries = []
         for collection in collections:
             in_it = cm.contains(collection["slug"], rom.get("path", ""))
@@ -171,13 +217,43 @@ class RomContextMenuServices:
 
     def _remove_from_collection_entry(self, rom):
         # Only while viewing a collection: removing here never touches the file.
-        if not is_collection_scope(self.win.current_console):
+        scope = self.win.current_console
+        if not is_collection_scope(scope):
+            return None
+        if self.win.collection_manager.is_smart(collection_slug(scope)):
+            # Its games follow its rules: there is nothing to remove by hand.
             return None
         return (
             self.win.t("context.remove_from_collection"),
             (lambda r=rom: self.win.remove_rom_from_current_collection(r)),
             "list-remove-symbolic",
         )
+
+    def _status_submenu(self, rom):
+        """The play status (issue 1171), for the game or the selection it is
+        part of. The check marks the status every one of them already has."""
+        if not rom.get("path"):
+            return None
+        t = self.win.t
+        targets = self.win._target_roms_for(rom)
+        store = self.win.game_metadata
+        statuses = {store.value(str(r.get("path", "")), "status") for r in targets}
+        current = statuses.pop() if len(statuses) == 1 else MIXED_STATUSES
+
+        def _row(status, label):
+            return (
+                label,
+                (lambda: self.win.set_play_status(targets, status)),
+                "emblem-ok-symbolic" if current == status else None,
+            )
+
+        entries = [_row("", t("play_status.none")), SEPARATOR]
+        entries += [_row(status, t(play_status.label_key(status))) for status in play_status.STATUSES]
+        if len(targets) > 1:
+            label = t("context.status.many", count=len(targets))
+        else:
+            label = t("context.status")
+        return Submenu(label, entries, play_status.ICONS[play_status.BEATEN])
 
     def _core_submenu(self, rom):
         console = rom.get("console")
@@ -307,6 +383,14 @@ class RomContextMenuServices:
         else:
             label = t("context.cartridge_color")
         return Submenu(label, entries, "color-select-symbolic")
+
+    def _play_from_submenu(self, rom):
+        """The game's starting points, one row each (issue 1215); None without any."""
+        entries_for = getattr(getattr(self.win, "starting_point_actions", None), "play_from_entries", None)
+        rows = entries_for(rom) if callable(entries_for) else []
+        if not rows:
+            return None
+        return Submenu(self.win.t("context.play_from"), rows, "starred-symbolic")
 
     def _load_state_submenu(self, rom):
         """Pick a save-state slot to launch this ROM from (issue #73 redo).

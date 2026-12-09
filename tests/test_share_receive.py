@@ -1,16 +1,20 @@
 import errno
+import hashlib
 import io
 import os
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from openemux.core.save_backup import is_battery_save
+from openemux.core.save_history import SaveCopy, SaveHistory, game_save_set
 from openemux.core.scanner import RomScanner
 from openemux.core.share import receive
 from openemux.core.share.placement import plan_receive
 from openemux.core.share.protocol import ErrorCode, ShareError
 from openemux.core.share.receive import IncomingTransfer, LibraryHooks
+from openemux.core.share.save_sync import SyncStore
 from tests.share_fixtures import PNG_BYTES, core_file, make_catalog, temp_library
 from tests.test_share_placement import SNES9X, game, item, manifest
 
@@ -41,6 +45,9 @@ class RecordingHooks(LibraryHooks):
 
     def set_game_info(self, rom_path, info):
         self.calls.append(("info", rom_path.name, info))
+
+    def link_save_card(self, rom_path, card_path):
+        self.calls.append(("card", rom_path.name, card_path.name))
 
 
 class Body:
@@ -137,7 +144,7 @@ class SuccessTests(ReceiveTestCase):
     def test_a_replaced_save_is_reported_and_the_old_one_removed(self):
         self.lib.file("roms/SFC/Game.sfc", DATA["r"])
         self.lib.file("roms/SFC/Game.srm", b"old save", mtime=1000)
-        transfer = self.transfer(self.full_game())
+        transfer = self.transfer(self.full_game(), plan_kwargs={"choices": {"s": "take_theirs"}})
         for item_id in "stc":
             self.put(transfer, item_id)
         result = self.done[0]
@@ -149,7 +156,8 @@ class SuccessTests(ReceiveTestCase):
     def test_a_replaced_file_that_cannot_be_removed_is_kept_aside(self):
         self.lib.file("roms/SFC/Game.sfc", DATA["r"])
         self.lib.file("roms/SFC/Game.srm", b"old save", mtime=1000)
-        transfer = self.transfer(self.full_game(), plan_kwargs={"unchecked": {"t", "c"}})
+        transfer = self.transfer(self.full_game(), plan_kwargs={"unchecked": {"t", "c"},
+                                                                 "choices": {"s": "take_theirs"}})
         real_unlink = receive.Path.unlink
 
         def unlink(path, *args, **kwargs):
@@ -232,9 +240,26 @@ class MetadataTests(ReceiveTestCase):
         self.assertIsNone(hooks.set_core("x", "core"))
         self.assertIsNone(hooks.set_shader("x", "SFC", "crt"))
         self.assertIsNone(hooks.set_game_info("x", {"developer": "Square"}))
+        self.assertIsNone(hooks.link_save_card("x", Path("y.A1.bin")))
         plan = plan_receive(manifest(game([])), roms_dir=self.lib.roms, states_dir=self.lib.states,
                             catalog=self.catalog)
         self.assertIsInstance(IncomingTransfer("o", plan, catalog=self.catalog).hooks, LibraryHooks)
+
+
+class DreamcastCardReceiveTests(ReceiveTestCase):
+    """Issue 1213: the library learns which received card is the game's."""
+
+    def test_a_received_card_is_linked_to_its_game(self):
+        m = manifest(game([
+            item("r", "rom", "Crazy Taxi.chd", b"disc"),
+            item("v", "battery_save", "MK-51035.A1.bin", b"card"),
+            item("w", "battery_save", "Crazy Taxi.srm", b"other"),
+        ], console="DC", title="Crazy Taxi"))
+        transfer = self.transfer(m)
+        for item_id, data in (("r", b"disc"), ("v", b"card"), ("w", b"other")):
+            self.put(transfer, item_id, data)
+        self.assertEqual(self.done[0]["status"], "done")
+        self.assertEqual(self.hooks.calls, [("card", "Crazy Taxi.chd", "MK-51035.A1.bin")])
 
 
 class RefusedUploadTests(ReceiveTestCase):
@@ -363,7 +388,7 @@ class CommitFailureTests(ReceiveTestCase):
     def test_a_target_taken_after_the_plan_rolls_everything_back(self):
         original = b"local save, older"
         self.lib.file("roms/SFC/Game.srm", original, mtime=1000)
-        transfer = self.transfer(self.full_game())
+        transfer = self.transfer(self.full_game(), plan_kwargs={"choices": {"s": "take_theirs"}})
         for item_id in "rst":
             self.put(transfer, item_id)
         # Someone saved a cover in the meantime: the last commit step fails.
@@ -380,7 +405,7 @@ class CommitFailureTests(ReceiveTestCase):
 
     def test_a_rollback_that_cannot_undo_is_logged(self):
         self.lib.file("roms/SFC/Game.srm", b"old", mtime=1000)
-        transfer = self.transfer(self.full_game())
+        transfer = self.transfer(self.full_game(), plan_kwargs={"choices": {"s": "take_theirs"}})
         for item_id in "rst":
             self.put(transfer, item_id)
         self.lib.file("roms/SFC/covers/Game.png", PNG_BYTES)
@@ -403,6 +428,109 @@ class CommitFailureTests(ReceiveTestCase):
                 self.assertLogs(receive.logger, "ERROR") as logs:
             self.assertShareError(ErrorCode.INTERNAL, self.put, transfer, "c")
         self.assertTrue(any("on rollback" in line for line in logs.output))
+
+
+class SaveHistoryTests(ReceiveTestCase):
+    """Issue 1222: no save is lost to a receive -- every one it displaces is in history."""
+
+    def setUp(self):
+        super().setUp()
+        self.history = SaveHistory(self.lib.root / "history", device="here")
+        self.rom = self.lib.file("roms/SFC/Game.sfc", DATA["r"])
+        self.save = self.lib.file("roms/SFC/Game.srm", b"mine", mtime=1700000000)
+        self.set = game_save_set(self.rom, "SFC")
+
+    def receive(self, choice, history=True, **kwargs):
+        transfer = self.transfer(transfer_manifest(), plan_kwargs={"choices": {"s": choice}, "peer_id": "peer", **kwargs},
+                                 history=self.history if history else None, label="Laptop")
+        self.put(transfer, "s", b"theirs")
+        return transfer
+
+    def copy_holds(self, copy, data):
+        return [f["sha256"] for f in copy.files] == [hashlib.sha256(data).hexdigest()]
+
+    def test_take_theirs_copies_the_save_here_first(self):
+        transfer = self.receive("take_theirs")
+        self.assertEqual(transfer.status, "done")
+        self.assertEqual(self.save.read_bytes(), b"theirs")
+        [copy] = self.history.copies(self.set)
+        self.assertEqual((copy.reason, copy.label), ("before_receive", "Laptop"))
+        self.assertTrue(self.copy_holds(copy, b"mine"))
+        self.assertEqual(self.done[0]["history"], [(self.set, copy)])
+
+    def test_a_copy_already_holding_the_save_is_reused(self):
+        earlier = self.history.snapshot(self.set, "after_session")
+        self.receive("take_theirs")
+        self.assertEqual(self.history.copies(self.set), [earlier])
+        self.assertEqual(self.done[0]["history"], [(self.set, earlier)])
+
+    def test_keep_mine_puts_the_received_save_in_history_only(self):
+        transfer = self.receive("keep_mine")
+        self.assertEqual(transfer.status, "done")
+        self.assertEqual(self.save.read_bytes(), b"mine")
+        [copy] = self.history.copies(self.set)
+        self.assertEqual((copy.reason, copy.label), ("received_unused", "Laptop"))
+        self.assertTrue(self.copy_holds(copy, b"theirs"))
+        self.assertEqual(self.done[0]["history"], [])
+        self.assertEqual([p.name for p in self.rom.parent.iterdir() if p.name.startswith(".")], [])
+
+    def test_keep_mine_without_a_history_drops_the_received_save(self):
+        transfer = self.receive("keep_mine", history=False)
+        self.assertEqual(transfer.status, "done")
+        self.assertEqual(self.save.read_bytes(), b"mine")
+        self.assertEqual(sorted(p.name for p in self.rom.parent.iterdir()), ["Game.sfc", "Game.srm"])
+
+    def test_keep_mine_without_a_history_is_not_recorded_as_agreed(self):
+        sync = SyncStore(self.lib.root / "sync.json")
+        transfer = self.transfer(transfer_manifest(), plan_kwargs={"choices": {"s": "keep_mine"}, "sync": sync,
+                                                                   "peer_id": "peer"}, sync=sync)
+        self.put(transfer, "s", b"theirs")
+        self.assertEqual(transfer.status, "done")
+        [key] = [d.sync_key for d in transfer.plan.decisions() if d.item_id == "s"]
+        self.assertIsNone(sync.base("peer", key))
+
+    def test_a_save_no_history_copy_holds_is_not_replaced(self):
+        # A file the set does not count as its own is in no copy: replacing
+        # it would lose it, and Undo would put back something else.
+        for copy in (None, SaveCopy("c1", self.lib.root / "c1.zip", 0, "after_session")):
+            self.done.clear()
+            with mock.patch.object(self.history, "snapshot", return_value=None), \
+                    mock.patch.object(self.history, "newest", return_value=copy), \
+                    self.assertLogs(receive.logger, "WARNING"), self.assertRaises(ShareError):
+                self.receive("take_theirs")
+            self.assertEqual((self.done[0]["status"], self.done[0]["error"]), ("failed", "history_failed"))
+            self.assertEqual(self.save.read_bytes(), b"mine")
+
+    def test_a_copy_that_fails_leaves_everything_as_it_was(self):
+        for choice, error in (("take_theirs", OSError("full")), ("keep_mine", OSError("full")),
+                              ("take_theirs", ValueError("ZIP does not support timestamps before 1980"))):
+            self.done.clear()
+            with mock.patch.object(self.history, "snapshot", side_effect=error), \
+                    self.assertLogs(receive.logger, "WARNING"), self.assertRaises(ShareError) as caught:
+                self.receive(choice)
+            self.assertEqual(caught.exception.code, "internal")  # the wire's word; the code stays here
+            self.assertEqual((self.done[0]["status"], self.done[0]["error"]), ("failed", "history_failed"), choice)
+            self.assertEqual(self.save.read_bytes(), b"mine")
+            self.assertEqual(self.history.copies(self.set), [])
+
+    def test_the_agreed_save_is_recorded_for_the_sender(self):
+        sync = SyncStore(self.lib.root / "sync.json")
+        transfer = self.receive("keep_mine", sync=sync)
+        transfer.sync = sync
+        self.assertEqual(transfer.status, "done")
+        [key] = [d.sync_key for d in transfer.plan.decisions() if d.item_id == "s"]
+        self.assertIsNone(sync.base("peer", key))  # no store given to the transfer
+        self.save.write_bytes(b"mine")
+        transfer = self.transfer(transfer_manifest(), plan_kwargs={"choices": {"s": "keep_mine"}, "sync": sync,
+                                                                   "peer_id": "peer"},
+                                 history=self.history, sync=sync)
+        self.put(transfer, "s", b"theirs")
+        self.assertEqual(sync.base("peer", key), hashlib.sha256(b"theirs").hexdigest())
+
+
+def transfer_manifest():
+    return manifest(game([item("r", "rom", "Game.sfc", DATA["r"]),
+                          item("s", "battery_save", "Game.srm", b"theirs", mtime=1700000600)]))
 
 
 class ProgressTests(ReceiveTestCase):

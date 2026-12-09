@@ -21,7 +21,7 @@ if HAVE_DISPLAY:
 
     from openemux.core import save_states
     from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
-    from openemux.core.scraper import COVER_ART
+    from openemux.core.scraper import COVER_ART, LABEL_ART
     from openemux.ui.bigpicture import details as details_module
     from openemux.ui.bigpicture.details import (
         ART_CHOOSE,
@@ -69,11 +69,14 @@ class _DetailsCase(BigPictureCase):
         submit = mock.patch.object(details_module.cover_cache, "submit", side_effect=lambda fn, *a, **k: fn())
         submit.start()
         self.addCleanup(submit.stop)
+        # Big Picture's cover view: the page shows the cover (issue 1275 has
+        # its own tests for the cartridge view).
+        self.config.set_big_picture_view_mode("cover")
 
-    def _capture_chooser(self, title, options, current, on_pick, crumbs=None, lead=None):
+    def _capture_chooser(self, title, options, current, on_pick, crumbs=None, lead=None, back=None):
         self.choosers.append(
             {"title": title, "options": options, "current": current, "on_pick": on_pick,
-             "crumbs": crumbs, "lead": lead}
+             "crumbs": crumbs, "lead": lead, "back": back}
         )
 
     def _capture_entry(self, title, initial, on_done, **kwargs):
@@ -172,6 +175,86 @@ class ThePage(_DetailsCase):
             page.fresh_row.emit("clicked")
         launch.assert_called_once_with(self.game, resume=False)
 
+    def test_play_together_follows_the_context_menus_rule(self):
+        """Issue 1258: the button where the context menu offers it, hidden elsewhere."""
+        page = self.open()
+        self.assertTrue(page.play_together_button.get_visible())
+        with mock.patch.object(self.win, "can_play_together", return_value=False):
+            page.load(self.game)
+        self.assertFalse(page.play_together_button.get_visible())
+        # Play keeps its place, first on its line.
+        self.assertIs(page.play_line.get_first_child(), page.play_button)
+
+    def test_play_together_sits_beside_play_as_its_secondary_button(self):
+        """Issue 1274: one line, Play first and primary, Left and Right between them."""
+        self.show()
+        page = self.open()
+        self.assertIs(page.play_button.get_parent(), page.play_line)
+        self.assertIs(page.play_together_button.get_parent(), page.play_line)
+        self.assertEqual(page.play_line.get_orientation(), Gtk.Orientation.HORIZONTAL)
+        self.assertIs(page.play_line.get_first_child(), page.play_button)
+        self.assertIs(page.play_button.get_next_sibling(), page.play_together_button)
+        self.assertTrue(page.play_button.has_css_class("bp-play"))
+        self.assertFalse(page.play_together_button.has_css_class("bp-play"))
+        self.assertTrue(page.play_together_button.has_css_class("bp-plain-button"))
+        content = page.play_together_button.get_child()
+        self.assertEqual(content.get_first_child().get_icon_name(), "system-users-symbolic")
+        self.assertEqual(content.get_last_child().get_label(), self.said("netplay.menu.play_together"))
+        # The fresh start stays under the pair.
+        self.assertIs(page.play_line.get_next_sibling(), page.fresh_row)
+        self.pump()
+        page.play_button.grab_focus()
+        self.pump()
+        # Through the navigator, as the pad does.
+        self.press("right")
+        self.assertIs(self.focus_widget(), page.play_together_button)
+        self.press("left")
+        self.assertIs(self.focus_widget(), page.play_button)
+
+    def test_on_play_together_the_hint_says_so_and_a_game_without_it_keeps_the_focus(self):
+        """Issue 1274: A reads "Play together" there; LB/RB onto a game that
+        cannot play together puts the focus back on Play."""
+        self.show()
+        page = self.open()
+        g = self.win.navigation.glyphs()
+        self.pump()
+        page.play_button.grab_focus()
+        self.pump()
+        self.assertEqual(page.hints(g, self.win.t)[0], (g["confirm"], self.said("details.play")))
+        with mock.patch.object(self.win.navigation, "refresh_hints") as refresh:
+            page.play_together_button.grab_focus()
+            self.pump()
+        refresh.assert_any_call(force=True)
+        self.assertEqual(page.hints(g, self.win.t)[0], (g["confirm"], self.said("netplay.menu.play_together")))
+        with mock.patch.object(self.win, "can_play_together", return_value=False):
+            page.load(self.game)
+        self.pump()
+        self.assertFalse(page.play_together_button.get_visible())
+        self.assertIs(self.focus_widget(), page.play_button)
+        self.assertEqual(page.hints(g, self.win.t)[0], (g["confirm"], self.said("details.play")))
+
+    def test_play_together_chooses_host_or_join(self):
+        page = self.open()
+        page.play_together_button.emit("clicked")
+        chooser = self.choosers[-1]
+        self.assertEqual(chooser["title"], self.said("netplay.menu.play_together"))
+        self.assertEqual(chooser["back"], self.said("big_picture.back_to_details"))
+        self.assertEqual(chooser["lead"], self.said("netplay.choose.lead"))
+        self.assertEqual(chooser["crumbs"][-1], self.said("netplay.menu.play_together"))
+        self.assertIsNone(chooser["current"])
+        self.assertEqual(self.ids(), ["host", "join"])
+        self.assertEqual(
+            [option["subtitle"] for option in chooser["options"]],
+            [self.said("netplay.choose.host.subtitle"), self.said("netplay.choose.join.subtitle")],
+        )
+        with mock.patch.object(self.win, "play_together") as host, \
+                mock.patch.object(self.win, "join_game") as join:
+            self.pick("host")
+            host.assert_called_once_with(self.game)
+            join.assert_not_called()
+            self.pick("join")
+            join.assert_called_once_with(self.game)
+
     def test_the_cover_loads_in_the_background_or_a_placeholder_stands_in(self):
         page = self.open(self.rom("FC"))
         self.assertTrue(page.cover.placeholder.get_visible())
@@ -249,7 +332,7 @@ class ThePage(_DetailsCase):
         self.assertTrue(art.has_css_class("bp-details-side"))
         self.assertIs(page.artwork_button.get_parent(), art)
         self.assertTrue(info.get_hexpand())
-        for widget in (page.meta_label, page.play_button, page.fresh_row, page.path_note):
+        for widget in (page.meta_label, page.play_line, page.fresh_row, page.path_note):
             self.assertIs(widget.get_parent(), info)
         self.assertTrue(page.play_button.is_ancestor(info))
         self.assertTrue(page.title_label.is_ancestor(info))
@@ -290,6 +373,121 @@ class ThePage(_DetailsCase):
         with mock.patch.object(achievements, "time_to_beat", return_value=None):
             page._sync_meta()
         self.assertNotIn(time_line, page.meta_label.get_label())
+
+@needs_display
+class TheCartridgeView(_DetailsCase):
+    """From Big Picture's cartridge view, the page shows the cartridge (issue 1275)."""
+
+    def setUp(self):
+        super().setUp()
+        self.config.set_big_picture_view_mode("cartridge")
+        has_frame = mock.patch.object(details_module.cartridge_render, "has_frame", side_effect=lambda c: c == "SFC")
+        has_frame.start()
+        self.addCleanup(has_frame.stop)
+
+    def png(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 4, 6).savev(str(path), "png", [], [])
+        return path
+
+    def label(self, rom):
+        return self.png(self.home.console_dir(rom["console"]) / LABEL_ART / f"{rom['name']}.png")
+
+    def rendering(self, result):
+        return mock.patch.object(details_module.cartridge_render, "render_game_cartridge", return_value=result)
+
+    def test_the_cartridge_wears_the_games_color_and_label(self):
+        self.config.set_rom_cartridge_color(self.game["path"], "SFC", "black")
+        label = self.label(self.game)
+        with self.rendering(self.png(self.tmp / "cart.png")) as render:
+            page = self.open()
+        args, kwargs = render.call_args
+        self.assertEqual(args, (label, "SFC", self.game["name"]))
+        self.assertEqual(kwargs["color"], "black")
+        self.assertEqual(kwargs["width"], details_module.COVER_SIZE[0])
+        self.assertGreaterEqual(kwargs["scale"], 1)
+        self.assertTrue(page.cover.picture.get_visible())
+        self.assertEqual(page.cover.picture.get_paintable().get_height(), 6)
+
+    def test_with_no_label_the_shell_is_blank_and_the_console_color_applies(self):
+        self.config.set_cartridge_color_for_console("SFC", "red")
+        self.cover(self.game)
+        with self.rendering(self.png(self.tmp / "cart.png")) as render:
+            self.open()
+        self.assertIsNone(render.call_args.args[0])
+        self.assertEqual(render.call_args.kwargs["color"], "red")
+
+    def test_a_render_that_fails_falls_back_to_the_cover(self):
+        self.cover(self.game)
+        with self.rendering(None) as render:
+            page = self.open()
+        render.assert_called_once()
+        self.assertTrue(page.cover.picture.get_visible())
+        # The cover fixture is square: the cover, not a cartridge render.
+        self.assertEqual(page.cover.picture.get_paintable().get_height(),
+                         page.cover.picture.get_paintable().get_width())
+
+    def test_a_render_that_raises_still_shows_the_cover(self):
+        self.cover(self.game)
+        with mock.patch.object(
+            details_module.cartridge_render, "render_game_cartridge", side_effect=RuntimeError("bad shell")
+        ), self.assertLogs(details_module.logger, "ERROR"):
+            page = self.open()
+        self.assertTrue(page.cover.picture.get_visible())
+
+    def test_a_failed_cartridge_never_falls_back_to_the_label_alone(self):
+        self.label(self.game)
+        with self.rendering(None):
+            page = self.open()
+        self.assertTrue(page.cover.placeholder.get_visible())
+        self.assertFalse(page.cover.picture.get_visible())
+
+    def test_a_console_with_no_shell_shows_its_cover(self):
+        rom = self.rom("FC")
+        self.cover(rom)
+        with self.rendering(self.png(self.tmp / "cart.png")) as render:
+            page = self.open(rom)
+        render.assert_not_called()
+        self.assertTrue(page.cover.picture.get_visible())
+
+    def test_the_cover_view_shows_the_cover(self):
+        self.config.set_big_picture_view_mode("cover")
+        with self.rendering(self.png(self.tmp / "cart.png")) as render:
+            page = self.open()
+        render.assert_not_called()
+        self.assertTrue(page.cover.placeholder.get_visible())
+
+    def test_picking_a_color_redraws_the_cartridge(self):
+        with self.rendering(self.png(self.tmp / "cart.png")):
+            page = self.open()
+            with mock.patch.object(page, "_load_cover") as reload:
+                page._pick_color("black")
+                reload.assert_called_once_with()
+                # The color it already wears: nothing to redraw.
+                page._pick_color("black")
+                reload.assert_called_once_with()
+
+
+@needs_display
+class TheStatusRow(_DetailsCase):
+    """The play status, chosen with the pad (issue 1171)."""
+
+    def test_the_chooser_sets_the_status_and_the_line_says_it(self):
+        page = self.open()
+        self.assertEqual(page.status_row.value_label.get_label(), self.said("play_status.none"))
+        page.status_row.emit("clicked")
+        self.assertEqual(self.ids(), ["", "want_to_play", "playing", "beaten", "completed", "mastered", "dropped"])
+        self.assertEqual(self.choosers[-1]["current"], "")
+        self.assertEqual(self.choosers[-1]["crumbs"], [self.game["name"], self.said("context.status")])
+        self.pick("beaten")
+        self.assertEqual(self.win.game_metadata.value(self.game["path"], "status"), "beaten")
+        self.assertEqual(page.status_row.value_label.get_label(), self.said("play_status.beaten"))
+        self.assertIn(self.said("play_status.beaten"), page.meta_label.get_label())
+        # The current option handed back is not a change.
+        with mock.patch.object(self.win.metadata, "set_status") as set_status:
+            self.pick("beaten")
+        set_status.assert_not_called()
+
 
 @needs_display
 class TheSettingsRows(_DetailsCase):
@@ -389,6 +587,16 @@ class TheSettingsRows(_DetailsCase):
 
 @needs_display
 class ThePlaylistsArtworkAndFileRows(_DetailsCase):
+    def test_a_smart_playlist_is_not_offered(self):
+        # Its games follow its rules (issue 1170): no row, no mark.
+        manager = self.win.collection_manager
+        manager.create_smart("All SNES", {"match": "all", "rules": [{"field": "console", "op": "any_of", "value": ["SFC"]}]})
+        slug = manager.create("RPGs")
+        page = self.open()
+        self.assertEqual(page.playlists_row.value_label.get_label(), "")
+        page.playlists_row.emit("clicked")
+        self.assertEqual(self.ids(), [slug, NEW_PLAYLIST])
+
     def test_the_playlists_chooser_toggles_membership_and_comes_back(self):
         manager = self.win.collection_manager
         slug = manager.create("RPGs")
@@ -501,7 +709,12 @@ class ThePlaylistsArtworkAndFileRows(_DetailsCase):
     def test_options_delete_focus_and_the_hints(self):
         page = self.open()
         page.open_options()
-        self.assertEqual(self.ids(), ["share", "rename", "artwork", "core", "playlists", "remove"])
+        self.assertEqual(self.ids(), ["share", "share_saves", "rename", "artwork", "core", "playlists", "remove"])
+        with mock.patch.object(self.win, "share_roms") as share:
+            page._pick_option("share_saves")
+            self.pump()
+        share.assert_called_once_with([self.game], saves_only=True)
+        page.open_options()
         with mock.patch.object(self.win, "_confirm_delete_roms") as delete:
             self.pick("remove")
         delete.assert_called_once_with([self.game])
@@ -697,3 +910,53 @@ class TheSaveHistoryRow(_DetailsCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@needs_display
+class StartingPointTilesTests(_DetailsCase):
+    """A game's starting points, a row of tiles above its states (issue 1215)."""
+
+    def _point(self, name="Final level"):
+        state = self.state(3, thumbnail=True)
+        return self.win.starting_points.create(
+            self.game["path"], "SFC", state, name, thumbnail=state.with_name(state.name + ".png")
+        )
+
+    def test_none_no_row(self):
+        detail = self.open()
+        self.assertEqual(detail.starting_point_tiles, [])
+        self.assertFalse(detail.points_scroller.get_visible())
+        self.assertFalse(detail.points_title.get_visible())
+
+    def test_a_tile_per_point_and_a_plays_it(self):
+        point = self._point()
+        detail = self.open()
+        self.assertTrue(detail.points_scroller.get_visible())
+        self.assertEqual([tile.point.id for tile in detail.starting_point_tiles], [point.id])
+        self.assertEqual(detail.starting_point_tiles[0].name_label.get_label(), "Final level")
+        with mock.patch.object(self.win.starting_point_actions, "play") as play:
+            detail.starting_point_tiles[0].emit("clicked")
+        play.assert_called_once()
+        self.assertEqual(play.call_args.args[1].id, point.id)
+
+    def test_a_point_made_later_shows_once_the_window_says_so(self):
+        detail = self.open()
+        self._point()
+        self.win.on_starting_points_changed(self.game)
+        self.assertEqual(len(detail.starting_point_tiles), 1)
+
+    def test_a_focused_point_tile_hands_the_focus_to_play_after_a_game(self):
+        self.show()
+        self._point()
+        detail = self.open()
+        detail.starting_point_tiles[0].grab_focus()
+        self.pump()
+        detail.refresh()
+        self.pump()
+        self.assertIs(self.focus_widget(), detail.play_button)
+
+    def test_the_shell_with_no_game_shown_does_nothing(self):
+        self.shell.refresh_starting_points()
+        self.open()
+        self.page.detail.rom = None
+        self.shell.refresh_starting_points()

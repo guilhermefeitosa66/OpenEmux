@@ -11,7 +11,9 @@ so the plane is drawn here, the way GNOME's color editor lays it out
 
 The preview is a mix of the game's composites in the black and white shells
 (`cartridge_render.mix_shell`): rendered once when the dialog opens, then a
-worker-thread mix per change, the latest color winning. "Apply" generates the full-size shell off the
+worker-thread mix per change, the latest color winning. Below full opacity
+(issue 1236) the mix is made see-through like the shell will be
+(`cartridge_render.see_through_preview`). "Apply" generates the full-size shell off the
 main thread and only then stores the color, so the card re-draws at once.
 """
 
@@ -45,7 +47,7 @@ def start_color(config, rom):
     if cartridge_colors.is_custom_color(current):
         return cartridge_colors.normalize_color_id(current)
     named = current if current in _named_ids() else NEUTRAL_START
-    return cartridge_colors.parse_hex(cartridge_colors.color_swatch(named))
+    return cartridge_colors.parse_hex(cartridge_colors.color_swatch(named), opacity=True)
 
 
 def _named_ids():
@@ -156,6 +158,7 @@ class CartridgeColorDialog(Adw.Dialog):
             on_changed=self._on_color_changed,
             on_validity=self._on_validity,
             on_activate=lambda: self._on_apply(None),
+            opacity=cartridge_render.supports_see_through(self.rom["console"]),
         )
         self.plane = self.picker.plane
         self.hue_scale = self.picker.hue_scale
@@ -232,9 +235,12 @@ class CartridgeColorDialog(Adw.Dialog):
         self._preview_busy = True
         color = self.color
         dark, light = self._sources
+        console, scale = self.rom["console"], self._scale
 
         def work():
-            texture = surface_texture(cartridge_render.mix_shell(dark, light, color))
+            mixed = cartridge_render.mix_shell(dark, light, color)
+            mixed = cartridge_render.see_through_preview(mixed, console, color, PREVIEW_WIDTH, scale)
+            texture = surface_texture(mixed)
             GLib.idle_add(self._preview_ready, color, texture)
 
         self._spawn(work)

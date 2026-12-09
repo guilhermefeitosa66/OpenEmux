@@ -139,10 +139,52 @@ class PlayHistory:
         self.save()
         return entry["play_seconds"]
 
+    def entry(self, rom_path):
+        """A copy of a game's ``last_played``, ``play_count`` and
+        ``play_seconds``; all zero for a game never played."""
+        entry = self._entries.get(str(rom_path)) or {}
+        return {
+            "last_played": entry.get("last_played", 0.0),
+            "play_count": entry.get("play_count", 0),
+            "play_seconds": entry.get("play_seconds", 0.0),
+        }
+
+    def update_many(self, changes_by_path):
+        """Set some fields of many games in one write (issue 1173).
+
+        ``changes_by_path`` is ``{path: {field: value}}`` with the fields of
+        :meth:`entry`; other keys are ignored. A game left with nothing played
+        is dropped. Returns the paths that changed.
+        """
+        changed = []
+        for path, fields in changes_by_path.items():
+            key = str(path)
+            entry = self.entry(key)
+            before = dict(entry)
+            for field, value in (fields or {}).items():
+                if field == "play_count":
+                    entry[field] = _as_int(value)
+                elif field in entry:
+                    entry[field] = _as_float(value)
+            if entry == before:
+                continue
+            changed.append(key)
+            if any(entry.values()):
+                self._entries[key] = entry
+            else:
+                self._entries.pop(key, None)
+        if changed:
+            self.save()
+        return changed
+
     def forget(self, rom_path):
         """Drop a ROM's history (the file was deleted)."""
         if self._entries.pop(str(rom_path), None) is not None:
             self.save()
+
+    def paths(self):
+        """Every game with a recorded launch or play time (issue 1209)."""
+        return list(self._entries)
 
     def repath(self, old_path, new_path):
         """Follow a renamed ROM, so its history is not orphaned by the rename."""

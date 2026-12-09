@@ -56,6 +56,32 @@ class IsolatedHome:
             patcher = mock.patch.object(config_module, name, self.root / subdir)
             patcher.start()
             self._patchers.append(patcher)
+        # The old RetroArch or ES-DE setup the welcome tour and the import
+        # look for (issue 1173): under the throwaway home, never the real one.
+        from openemux.core.setup_import import sources
+
+        for name, value in (("default_home", self.root / "home"), ("default_env", {})):
+            patcher = mock.patch.object(sources, name, return_value=value)
+            patcher.start()
+            self._patchers.append(patcher)
+
+        # Steam is looked for in a home of its own here (issue 1164): a
+        # window test must never find, let alone write, the developer's Steam.
+        self.steam_home = self.root / "steam-home"
+        patcher = mock.patch(
+            "openemux.core.steam_shortcuts.default_home", return_value=self.steam_home
+        )
+        patcher.start()
+        self._patchers.append(patcher)
+
+        # The dump list ships with the app (issue 1272), and every window's
+        # first scan would extract all of it into the throwaway home. A window
+        # test starts with no list; one that needs a list builds a small one.
+        patcher = mock.patch(
+            "openemux.core.identity.DEFAULT_SHIPPED_ZIP", self.root / "no-shipped-list.zip"
+        )
+        patcher.start()
+        self._patchers.append(patcher)
 
         self.roms.mkdir(parents=True, exist_ok=True)
         self.config = ConfigManager(self.root / "config.yaml")

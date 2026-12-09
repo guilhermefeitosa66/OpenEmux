@@ -10,8 +10,11 @@ from openemux.core.share.manifest import (
     build_manifest,
     collect_unit,
     is_receivable_name,
+    parse_match,
+    save_sync_keys,
     validate_items,
 )
+from openemux.core.share.save_sync import SyncStore
 from openemux.core.share.protocol import ShareError, SkipReason, validate_manifest
 from tests.share_fixtures import (
     PNG_BYTES,
@@ -171,6 +174,21 @@ class BuildTests(ManifestTestCase):
             ("rom", "Game.sfc"), ("battery_save", "Game.data.szsnes"), ("battery_save", "Game.srm"),
         ])
 
+    def test_a_dreamcast_games_card_goes_with_it(self):
+        # Issue 1213: named after the disc, so only the card store knows it.
+        rom = self.lib.rom("DC", "Crazy Taxi.chd")
+        card = self.lib.file("roms/DC/MK-51035.A1.bin", b"\x01" * 1024)
+        self.lib.file("roms/DC/Crazy Taxi.A1.bin", b"\x02" * 1024)
+        built = self.build([rom], save_cards=lambda path: [card, Path(rom["path"])])
+        self.assertEqual(self.names(built), [
+            ("rom", "Crazy Taxi.chd"), ("battery_save", "Crazy Taxi.A1.bin"),
+            ("battery_save", "MK-51035.A1.bin"),
+        ])
+        # Keyed for save sync by the suffix, or by the whole name of a card
+        # named after the disc -- as the receiver keys them (issue 1222).
+        self.assertEqual(sorted(source.suffix for source in built.saves.values()),
+                         [".A1.bin", "MK-51035.A1.bin"])
+
     def test_a_cue_units_saves_leave_its_m3u_and_cue_alone(self):
         rom = self.lib.cue_game("PS", "Game")
         self.lib.file("roms/PS/Game.m3u", "Game.cue\n")
@@ -252,6 +270,14 @@ class BuildTests(ManifestTestCase):
             SkipReason.UNSUPPORTED_CONSOLE, SkipReason.UNIT_INCOMPLETE, SkipReason.INVALID_ITEM,
         ])
 
+    def test_a_rom_patch_is_left_out(self):
+        rom = self.lib.rom("SFC", "Game.sfc")
+        patch = self.lib.rom("SFC", "Game (Hack).bps")
+        patch["patch"] = {"format": "bps", "base": rom["path"], "base_name": "Game.sfc"}
+        built = self.build([rom, patch])
+        self.assertEqual(len(built.manifest["games"]), 1)
+        self.assertEqual(built.excluded, [{"rom": patch, "reason": SkipReason.ROM_PATCH}])
+
     def test_a_file_vanishing_while_building(self):
         rom = self.lib.rom("SFC", "Game.sfc")
         with mock.patch.object(manifest_module, "battery_saves", side_effect=OSError("gone")):
@@ -283,6 +309,72 @@ class BuildTests(ManifestTestCase):
         with self.assertRaises(ShareError) as caught:
             self.build([rom], cancel=cancel)
         self.assertEqual(caught.exception.code, "cancelled")
+
+
+class SavesOnlyBuildTests(ManifestTestCase):
+    """Issue 1222: a game sent as its saves alone, and the saves' sync keys."""
+
+    def sha(self, data):
+        return hashlib.sha256(data).hexdigest()
+
+    def test_a_saves_only_game_carries_its_saves_and_a_match(self):
+        rom = self.lib.rom("SFC", "Game.sfc", b"rom")
+        self.lib.file("roms/SFC/Game.srm", b"save")
+        self.lib.file("roms/SFC/covers/Game.png", PNG_BYTES)
+        built = self.build([rom], saves_only=[rom["path"]])
+        game = built.manifest["games"][0]
+        self.assertEqual(game["match"], {"name": "Game.sfc", "size": 3, "sha256": self.sha(b"rom")})
+        self.assertNotIn("metadata", game)
+        self.assertEqual(self.names(built), [("battery_save", "Game.srm")])
+        self.assertEqual(self.items(built)[0]["sha256"], self.sha(b"save"))
+        self.assertEqual(validate_manifest(built.manifest), built.manifest)
+
+    def test_without_hashing_the_match_has_no_hash(self):
+        rom = self.lib.rom("SFC", "Game.sfc", b"rom")
+        self.lib.file("roms/SFC/Game.srm", b"save")
+        built = self.build([rom], saves_only=[rom["path"]], hash_limit=-1)
+        self.assertEqual(built.manifest["games"][0]["match"], {"name": "Game.sfc", "size": 3})
+
+    def test_a_game_with_no_save_is_excluded(self):
+        rom = self.lib.rom("SFC", "Game.sfc", b"rom")
+        built = self.build([rom], saves_only=[rom["path"]])
+        self.assertEqual(built.manifest["games"], [])
+        self.assertEqual(built.excluded, [{"rom": rom, "reason": SkipReason.NO_SAVE}])
+
+    def test_sync_keys_and_the_agreed_base(self):
+        roms = [self.lib.rom("SFC", "Game.sfc", b"rom"), self.lib.rom("SFC", "Other.sfc", b"other")]
+        self.lib.file("roms/SFC/Game.srm", b"save")
+        self.lib.file("roms/SFC/Other.srm", b"save 2")
+        built = self.build(roms, saves_only=[roms[1]["path"]])
+        key = f"SFC|sha256:{self.sha(b'rom')}|.srm"
+        other = f"SFC|sha256:{self.sha(b'other')}|.srm"
+        sync = SyncStore(self.lib.root / "sync.json")
+        sync.record("peer", {key: "a" * 64})
+        save_sync_keys(built, sync, "peer")
+        save, other_save = self.items(built, 0)[1], self.items(built, 1)[0]
+        self.assertEqual(built.save_keys, {save["id"]: key, other_save["id"]: other})
+        self.assertEqual(save["base_sha256"], "a" * 64)
+        self.assertNotIn("base_sha256", other_save)
+
+    def test_sync_keys_without_hashes_or_a_record(self):
+        rom = self.lib.rom("SFC", "Game.sfc", b"rom")
+        self.lib.file("roms/SFC/Game.srm", b"save")
+        built = self.build([rom], hash_limit=-1)
+        save_sync_keys(built, None, "peer")
+        save = self.items(built)[1]
+        self.assertEqual(built.save_keys, {save["id"]: f"SFC|sha256:{self.sha(b'rom')}|.srm"})
+        self.assertNotIn("base_sha256", save)
+
+    def test_a_rom_gone_before_the_keys_leaves_its_saves_without_one(self):
+        rom = self.lib.rom("SFC", "Game.sfc", b"rom")
+        self.lib.file("roms/SFC/Game.srm", b"save")
+        built = self.build([rom], hash_limit=-1)
+        for game in built.manifest["games"]:
+            game["items"] = [item for item in game["items"] if item["kind"] != "rom"]
+        Path(rom["path"]).unlink()
+        with self.assertLogs(manifest_module.logger, "WARNING"):
+            save_sync_keys(built, None, "peer")
+        self.assertEqual(built.save_keys, {})
 
 
 class ValidateTests(unittest.TestCase):
@@ -342,6 +434,28 @@ class ValidateTests(unittest.TestCase):
         self.assertTrue(is_receivable_name("Game.sfc"))
         for name in ("", ".hidden", "a/b", "..", None, "a" * 256):
             self.assertFalse(is_receivable_name(name), name)
+
+
+class MatchTests(unittest.TestCase):
+    def test_parse_match(self):
+        good = {"name": "Game.sfc", "size": 3, "sha256": "a" * 64}
+        self.assertEqual(parse_match({**good, "extra": 1}), good)
+        for bad in (None, [], {**good, "name": "../x"}, {**good, "size": -1}, {**good, "size": "3"},
+                    {**good, "sha256": "x"}, {"name": "Game.sfc", "size": 3}):
+            self.assertIsNone(parse_match(bad), bad)
+
+    def test_a_saves_only_game_keeps_its_saves_and_states_only(self):
+        items = [
+            {"id": "s", "kind": "battery_save", "name": "Game.srm", "size": 1, "mtime": 1},
+            {"id": "c", "kind": "cover", "name": "Game.png", "size": 1, "mtime": 1},
+        ]
+        match = {"name": "Game.sfc", "size": 3, "sha256": "a" * 64}
+        [game] = validate_items({"games": [{"id": "g1", "console": "SFC", "title": "G", "items": items,
+                                            "match": match}]})
+        self.assertEqual(([i["id"] for i in game.items], game.rejected, game.match), (["s"], {"c": "invalid_item"}, match))
+        [game] = validate_items({"games": [{"id": "g1", "console": "SFC", "title": "G", "items": items,
+                                            "match": {"name": "Game.sfc"}}]})
+        self.assertEqual((game.items, game.match), ([], None))
 
 
 class SharedVectorTests(unittest.TestCase):

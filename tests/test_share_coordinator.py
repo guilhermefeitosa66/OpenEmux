@@ -5,6 +5,7 @@ time; every core callback reaches the window through ``dispatch``; and a
 receive refreshes the library without a manual rescan.
 """
 
+from pathlib import Path
 from unittest import mock
 
 from openemux.core.share import address as share_address
@@ -295,6 +296,13 @@ class SendTests(WindowCase):
         game = got[0].manifest["games"][0]
         self.assertNotIn("sha256", game["items"][0])
 
+    def test_a_dreamcast_card_store_is_handed_to_the_manifest(self):
+        # Issue 1213: the store's lookup, or nothing without a real store.
+        cards = self.share.config.vmu_cards
+        self.assertEqual(self.share._save_cards(), cards.card_paths)
+        with mock.patch.object(self.share.config, "vmu_cards", None):
+            self.assertIsNone(self.share._save_cards())
+
     def test_a_failed_inventory_hands_back_none(self):
         got = []
         with mock.patch.object(coordinator_module, "build_manifest", side_effect=OSError("gone")):
@@ -317,6 +325,55 @@ class SendTests(WindowCase):
         callbacks["on_done"]({"status": "cancelled"})
         self.assertEqual(self.listener.done, [{"status": "cancelled"}])
         self.assertFalse(self.share.busy)
+
+    def run_game(self, rom):
+        runtime = self.win.runtime_manager
+        patches = (mock.patch.object(runtime, "is_running", return_value=True),
+                   mock.patch.object(runtime, "active_rom", {"path": rom["path"], "console": "SFC"}))
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_the_saves_of_a_game_running_here_are_held_back(self):
+        rom, other = self.rom("SFC", 0), self.rom("SFC", 1)
+        for r in (rom, other):
+            Path(r["path"]).with_suffix(".srm").write_bytes(b"save")
+        self.run_game(rom)
+        self.share.send(peer(), [rom, other], set(), self.listener)
+        _target, built, callbacks = self.service.sent
+        kinds = [[i["kind"] for i in g["items"]] for g in built.manifest["games"]]
+        self.assertEqual(kinds, [["rom"], ["rom", "battery_save"]])
+        self.assertEqual(built.manifest["file_count"], 3)
+        callbacks["on_done"]({"status": "done", "sent": [], "skipped": []})
+
+    def test_a_running_game_sent_as_its_saves_alone_is_left_out_with_why(self):
+        rom = self.rom("SFC", 0)
+        Path(rom["path"]).with_suffix(".srm").write_bytes(b"save")
+        self.run_game(rom)
+        self.share.send(peer(), [rom], set(), self.listener, saves_only={rom["path"]})
+        _target, built, _callbacks = self.service.sent
+        self.assertEqual(built.manifest["games"], [])
+        self.assertEqual([e["reason"] for e in built.excluded], ["game_running"])
+
+    def test_what_runs_here(self):
+        runtime = self.win.runtime_manager
+        self.assertEqual(self.share._running(), set())
+        with mock.patch.object(runtime, "is_running", return_value=True), \
+                mock.patch.object(runtime, "active_rom", None):
+            self.assertEqual(self.share._running(), set())
+        with mock.patch.object(self.win, "runtime_manager", None):
+            self.assertEqual(self.share._running(), set())
+
+    def test_undo_puts_back_every_replaced_save(self):
+        actions = self.win.save_history_actions
+        copy = mock.Mock(id="c1")
+        with mock.patch.object(actions.history, "restore") as restore:
+            self.assertEqual(self.share.undo_received([("set", copy)]), [])
+        restore.assert_called_once_with("set", "c1")
+        with mock.patch.object(actions.history, "restore", side_effect=[OSError("denied"), KeyError("gone")]):
+            self.assertEqual(self.share.undo_received([("a", copy), ("b", copy)]), ["denied", "'gone'"])
+        with mock.patch.object(actions, "can_restore", return_value=False):
+            self.assertEqual(self.share.undo_received([("a", copy)]), [self.said("save_history.running")])
 
     def test_the_report_counts_the_real_build(self):
         # A game the rebuild for the send excludes is listed with its reason.
@@ -526,6 +583,23 @@ class ReceiveTests(WindowCase):
             self.share._refresh_library(ReceivePlan([]))
         single.assert_not_called()
 
+    def test_a_saves_only_game_is_looked_for_once_per_offer(self):
+        found = []
+
+        def find(roms_dir, console, match):
+            found.append((console, match["name"]))
+            return None
+
+        match = {"name": "Game.sfc", "size": 3, "sha256": "a" * 64}
+        with mock.patch.object(coordinator_module, "find_local_rom", side_effect=find):
+            for _ in range(2):
+                self.share._find_rom(self.offer)("SFC", match)
+                self.share._find_rom(self.offer)("SFC", {**match, "name": "Other.sfc"})
+            self.assertEqual(found, [("SFC", "Game.sfc"), ("SFC", "Other.sfc")])
+            other = mock.Mock(offer_id="another")
+            self.share._find_rom(other)("SFC", match)
+        self.assertEqual(len(found), 3)
+
     def test_plans_and_counts(self):
         self.assertEqual(len(self.share.probe(self.offer).decisions()), 1)
         self.assertEqual(self.share.result_counts({}), "")
@@ -533,3 +607,6 @@ class ReceiveTests(WindowCase):
             self.share.result_counts({"replaced": ["a"], "skipped": [{}, {}]}),
             "1 file replaced",
         )
+        # The replaced saves have a line of their own on the page.
+        self.assertEqual(self.share.result_counts({"replaced": ["a", "b"]}, saves_replaced=1), "1 file replaced")
+        self.assertEqual(self.share.result_counts({"replaced": ["a"]}, saves_replaced=1), "")

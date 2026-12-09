@@ -26,6 +26,30 @@ SOURCE_ROOTS = ("src/openemux", "tools", "scripts", "tests")
 #: -- the console list, the action list, the theme names -- so a key under one
 #: of these prefixes is reachable even though no literal spells it out.
 DYNAMIC_PREFIXES = (
+    # Each game info source's subtitle in Settings (issue 1217), built from
+    # its id.
+    "prefs.game_info.",
+    # Each game info source's name and "from ..." in a field's tooltip
+    # (issue 1217), built from its id.
+    "metadata.source.",
+    "metadata.from.",
+    # Which list verified a dump (issue 1211), built from the dump's source.
+    "identity.source.",
+    # Why an old setup's game was not imported (issue 1173), built from the
+    # matching's reason.
+    "setup_import.reason.",
+    # Smart playlists (issue 1170): the editor walks every field, operator,
+    # unit, limit order, match and template of core.smart_collections.
+    "smart.field.",
+    "smart.op.",
+    "smart.unit.",
+    "smart.limit.last_played",
+    "smart.limit.play_count",
+    "smart.limit.rating",
+    "smart.limit.added",
+    "smart.limit.random",
+    "smart.match.",
+    "smart.template.",
     # Console folders (issue 1147): why a name is refused, why an empty
     # folder is kept, and the confirm button of a rename or a merge.
     "folders.invalid.",
@@ -44,6 +68,8 @@ DYNAMIC_PREFIXES = (
     # Playing together: the check's outcome names its message (issue 1075).
     "netplay.error.",
     "netplay.host.joiner.",
+    # The relay's region, by the name in the invite (issue 1283).
+    "netplay.relay.region.",
     "settings.agents.package.",
     "cartridge_color.palette.",
     "artwork.provider.",

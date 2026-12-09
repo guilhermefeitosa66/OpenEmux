@@ -39,6 +39,30 @@ def _image_response(payload, content_type):
     return response
 
 
+_SANDBOX = None
+
+
+def setUpModule():
+    """The sync asks the shared dump check (issue 1211): give it a list and a
+    store of its own, so no test reads or writes the real profile's."""
+    global _SANDBOX
+    from openemux.core import identity, rom_files
+
+    _SANDBOX = TemporaryDirectory()
+    root = Path(_SANDBOX.name)
+    identity.reset_shared_identifier(identity.Identifier(
+        identity.IdentityIndex(root / "identity.db", shipped_zip=root / "none.zip"),
+        identity.IdentityCache(rom_files.RomFileStore(root / "rom_files.json")),
+    ))
+
+
+def tearDownModule():
+    from openemux.core import identity
+
+    identity.reset_shared_identifier()
+    _SANDBOX.cleanup()
+
+
 class CoverSyncTests(unittest.TestCase):
     def test_cover_name_normalization_basic(self):
         self.assertEqual(
@@ -410,6 +434,30 @@ class CoverSyncTests(unittest.TestCase):
             self.assertFalse(
                 art_path.exists() and art_path.read_bytes().startswith(b"<html>")
             )
+
+    def test_a_patch_borrows_its_bases_cover(self):
+        # Issue 1169: a patch is looked up by its own name, without its file,
+        # then by its base game's name and file.
+        from openemux.core.cover_sync import _process_rom
+
+        calls = []
+
+        def candidates(console, name, settings, rom_path=None, **kwargs):
+            calls.append((name, rom_path))
+            return [] if name == "Game (Hack)" else [("libretro", "primary", "https://cdn.example/b.png")]
+
+        rom = {"name": "Game (Hack)", "path": "/roms/SFC/Game (Hack).bps",
+               "patch": {"format": "bps", "base": "/roms/SFC/Game.sfc", "base_name": "Game"}}
+        with TemporaryDirectory() as tmp_dir:
+            with (
+                patch("openemux.core.cover_sync._staged_cover_candidates", side_effect=candidates),
+                patch("openemux.core.cover_sync._download_cover", side_effect=lambda url, dest: dest),
+            ):
+                result = _process_rom("SFC", rom, Path(tmp_dir), "covers", "boxart", {}, None,
+                                      False, None, cover_sync._HostGates())
+        self.assertEqual(result["status"], "downloaded")
+        self.assertEqual(calls[0], ("Game (Hack)", None))
+        self.assertEqual(calls[-1], ("Game", "/roms/SFC/Game.sfc"))
 
     def test_real_art_already_there_is_still_left_alone(self):
         from openemux.core.cover_sync import _process_rom
@@ -1164,6 +1212,49 @@ class StagedCandidateTests(unittest.TestCase):
         with patch("openemux.core.cover_sync._get_name_index", return_value=_Index()):
             stem = cover_sync._resolve_hash_stem("GB", "/nowhere/at/all.gb", {})
         self.assertIsNone(stem)
+
+
+class IdentifiedNameTests(unittest.TestCase):
+    """Stage 1 names a verified dump after the dump list (issue 1211)."""
+
+    def setUp(self):
+        from openemux.core import identity
+        from tests.test_identity import build_index
+
+        hasher.forget_rom_digests()
+        self.addCleanup(hasher.forget_rom_digests)
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        body = bytes(range(256)) * 8
+        db = build_index(self.tmp / "identity.db", [
+            ("SFC", "Chrono Trigger (USA)", identity.SOURCE_NO_INTRO, [body], ("USA", "En", "", "chrono trigger")),
+        ])
+        identifier = identity.Identifier(
+            identity.IdentityIndex(db, shipped_zip=self.tmp / "none.zip"),
+            identity.IdentityCache(self.tmp / "rom_files.json"),
+        )
+        self.addCleanup(identity.reset_shared_identifier, identity.shared_identifier())
+        identity.reset_shared_identifier(identifier)
+        self.verified = self.tmp / "ct.sfc"
+        self.verified.write_bytes(body)
+        self.other = self.tmp / "other.sfc"
+        self.other.write_bytes(b"\x01" * 2048)
+
+    def test_a_verified_dump_is_named_after_the_list_without_the_name_index(self):
+        with patch("openemux.core.cover_sync._get_name_index") as index:
+            stem = cover_sync._resolve_hash_stem("SFC", str(self.verified), {})
+        self.assertEqual(stem, "Chrono Trigger (USA)")
+        index.assert_not_called()
+
+    def test_an_unknown_file_falls_back_to_the_crc_index(self):
+        class _Index:
+            def has_crc_index(self):
+                return False
+
+        with patch("openemux.core.cover_sync._get_name_index", return_value=_Index()):
+            self.assertIsNone(cover_sync._resolve_hash_stem("SFC", str(self.other), {}))
+        self.assertIsNone(cover_sync._identified_name("ARCADE", str(self.other)))
 
 
 class ParallelSyncTests(unittest.TestCase):

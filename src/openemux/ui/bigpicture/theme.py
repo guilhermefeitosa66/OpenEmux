@@ -118,7 +118,8 @@ SIZES = {
     "search_w": 510,
     "chip": 22,
     "chip_h": 56,
-    # The console chips' icon (issue 962): the 32-px pixel art at 1x, a glyph.
+    # The console chips' icon (issue 962): at 1080p the 16-px pixel art at 2x,
+    # with its soft grid (issue 1257), or a glyph.
     "chip_icon": 32,
     "chip_glyph": 24,
     "chip_icon_gap": 10,
@@ -133,7 +134,56 @@ SIZES = {
     "pause_tile_w": 216,
     "focus_mat": 9,
     "segment": 66,
+    # The details page's placeholder when a game has no cover.
+    "cover_placeholder": 96,
 }
+
+#: Android's icon-to-text proportions (issue 1259), as (icon, text) in dp
+#: and sp from ``ui/Components.kt``. Big Picture is the Android layout times
+#: 1.5 at 1080p, so the same fractions hold here: each icon size below is
+#: its label's size times one of these, and grows with it.
+#: ``PrimaryButton``/``SecondaryButton``: an 18 dp icon beside a 16 sp label...
+ICON_RATIO_BUTTON = (18, 16)
+#: ...8 dp apart.
+ICON_GAP_RATIO = (8, 16)
+#: ``ListRow``: a 20 dp leading icon beside the 15 sp body, 10 dp apart.
+ICON_RATIO_ROW = (20, 15)
+ROW_GAP_RATIO = (10, 15)
+#: A row's trailing icon (the details' pencil): 18 dp on the 15 sp body.
+ICON_RATIO_TRAILING = (18, 15)
+#: ``RoundIconButton``: a 20 dp icon in a 48 dp circle.
+ICON_RATIO_ROUND = (20, 48)
+
+
+def icon_for(base, ratio):
+    """``base`` px times ``ratio`` (a pair), unrounded.
+
+    :func:`px` rounds it once, at the scale in use, so an icon is never more
+    than half a pixel off its label times the ratio.
+    """
+    icon, text = ratio
+    return base * icon / text
+
+
+#: The icon sizes and icon-to-label gaps, derived from the label (or button)
+#: each one sits in, never typed in px.
+SIZES.update({
+    "button_icon": icon_for(SIZES["button"], ICON_RATIO_BUTTON),
+    "button_gap": icon_for(SIZES["button"], ICON_GAP_RATIO),
+    "play_icon": icon_for(SIZES["button"] + 2, ICON_RATIO_BUTTON),
+    "play_gap": icon_for(SIZES["button"] + 2, ICON_GAP_RATIO),
+    "pill_icon": icon_for(SIZES["row_subtitle"] + 2, ICON_RATIO_BUTTON),
+    "pill_gap": icon_for(SIZES["row_subtitle"] + 2, ICON_GAP_RATIO),
+    "search_icon": icon_for(SIZES["page_subtitle"], ICON_RATIO_BUTTON),
+    "search_gap": icon_for(SIZES["page_subtitle"], ICON_GAP_RATIO),
+    "row_icon": icon_for(SIZES["row_title"], ICON_RATIO_ROW),
+    "row_gap": icon_for(SIZES["row_title"], ROW_GAP_RATIO),
+    "row_trailing_icon": icon_for(SIZES["row_title"], ICON_RATIO_TRAILING),
+    "banner_icon": icon_for(SIZES["row_subtitle"] + 2, ICON_RATIO_ROW),
+    "banner_gap": icon_for(SIZES["row_subtitle"] + 2, ROW_GAP_RATIO),
+    "round_icon": icon_for(SIZES["icon_button"], ICON_RATIO_ROUND),
+    "segment_icon": icon_for(SIZES["segment"], ICON_RATIO_ROUND),
+})
 
 #: The Android app's palette (``ui/Theme.kt``, ``Oe.*``), dark: Big Picture
 #: is always dark, whatever the desktop's theme (issue 957).
@@ -834,6 +884,63 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     color: {p['star']};
 }}
 
+/* Icons keep Android's proportion to their label (issue 1259): each size
+   is the label's times a ratio (ICON_RATIO_*), and so is the gap. */
+.big-picture .bp-button-content {{
+    border-spacing: {s('button_gap')}px;
+}}
+.big-picture .bp-button-content > image {{
+    -gtk-icon-size: {s('button_icon')}px;
+}}
+.big-picture .bp-play .bp-button-content {{
+    border-spacing: {s('play_gap')}px;
+}}
+.big-picture .bp-play .bp-button-content > image {{
+    -gtk-icon-size: {s('play_icon')}px;
+}}
+.big-picture .bp-pill-button .bp-button-content {{
+    border-spacing: {s('pill_gap')}px;
+}}
+.big-picture .bp-pill-button .bp-button-content > image {{
+    -gtk-icon-size: {s('pill_icon')}px;
+}}
+.big-picture .bp-search .bp-button-content {{
+    border-spacing: {s('search_gap')}px;
+}}
+.big-picture .bp-search .bp-button-content > image {{
+    -gtk-icon-size: {s('search_icon')}px;
+}}
+.big-picture .bp-row-content {{
+    border-spacing: {s('row_gap')}px;
+}}
+.big-picture .bp-row-content > image {{
+    -gtk-icon-size: {s('row_icon')}px;
+}}
+.big-picture .bp-row-content > image.bp-row-trailing {{
+    -gtk-icon-size: {s('row_trailing_icon')}px;
+}}
+.big-picture .bp-banner-content {{
+    border-spacing: {s('banner_gap')}px;
+}}
+.big-picture .bp-banner-content > image {{
+    -gtk-icon-size: {s('banner_icon')}px;
+}}
+.big-picture .bp-icon-button > image {{
+    -gtk-icon-size: {s('round_icon')}px;
+}}
+.big-picture .bp-segment > image {{
+    -gtk-icon-size: {s('segment_icon')}px;
+}}
+.big-picture image.bp-badge {{
+    -gtk-icon-size: {s('badge') // 2}px;
+}}
+.big-picture .bp-tile.bp-wide image.bp-badge {{
+    -gtk-icon-size: {s('wide_badge') - 4}px;
+}}
+.big-picture .bp-cover-placeholder {{
+    -gtk-icon-size: {s('cover_placeholder')}px;
+}}
+
 /* The task banners. */
 .big-picture .bp-banner {{
     min-height: {s('banner_h')}px;
@@ -934,6 +1041,10 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     font-weight: 600;
     border: none;
     box-shadow: none;
+}}
+/* Play's secondary beside it (issue 1274): Play's corners, as it has Play's height. */
+.big-picture .bp-play-line .bp-plain-button {{
+    border-radius: {s('radius') + 6}px;
 }}
 .big-picture .bp-pill-button {{
     min-height: {s('chip_h')}px;
@@ -1167,6 +1278,12 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     border: 1px solid {p['border']};
     padding: {s('row_padding')}px;
 }}
+.big-picture .bp-netplay-field {{
+    padding: {s('row_padding')}px {s('gap') * 2}px;
+}}
+.big-picture .bp-netplay-notice {{
+    color: {p['danger']};
+}}
 .big-picture progressbar trough,
 .big-picture progressbar progress {{
     min-height: {max(4, s('gap') // 3)}px;
@@ -1203,7 +1320,8 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
     min-width: {s('pause_tile_w')}px;
     min-height: {s('pause_tile_h')}px;
 }}
-.bp-pause-window .bp-tile image {{
+.bp-pause-window .bp-tile image,
+.bp-pause-window .bp-tile.bp-wide image.bp-badge {{
     -gtk-icon-size: {s('pause_icon')}px;
 }}
 .bp-pause-window .bp-tile.bp-primary {{

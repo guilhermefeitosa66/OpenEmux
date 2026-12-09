@@ -2,7 +2,8 @@
 
 One owner for what the window does with metadata, so ``window.py`` only
 delegates: the store, the Table's columns and their header, sorting by a
-column, the dialog, and the ScreenScraper lookup in the task banner.
+column, the dialog, and the lookup (ScreenScraper and the offline database,
+issue 1217) in the task banner.
 """
 
 import logging
@@ -15,12 +16,21 @@ gi.require_version("Adw", "1")
 gi.require_version("Graphene", "1.0")
 from gi.repository import Adw, Gio, GLib, Graphene, Gtk, Pango
 
-from openemux.core import bulk_metadata, bulk_settings, metadata_lookup
-from openemux.core.game_metadata import TABLE_FIELDS, MetadataStore
+from openemux.core import bulk_metadata, bulk_settings, metadata_lookup, metadata_sources, play_status
+from openemux.core.game_metadata import (
+    LOOKUP_BY_NAME,
+    LOOKUP_ERROR,
+    LOOKUP_FOUND,
+    LOOKUP_NOT_FOUND,
+    TABLE_FIELDS,
+    MetadataStore,
+)
 from openemux.core.library_view import (
     ACHIEVEMENTS_COLUMN,
+    DUMP_COLUMN,
     SORT_NAME_ASC,
     SORT_NAME_DESC,
+    SORT_STATUS,
     TABLE_ART_CARTRIDGE,
     TABLE_ART_COVER,
     TABLE_ART_NONE,
@@ -49,14 +59,57 @@ UNDO_TIMEOUT = 10
 UNAVAILABLE_KEYS = {
     metadata_lookup.UNAVAILABLE_OFF: "metadata.lookup.off",
     metadata_lookup.UNAVAILABLE_NO_ACCOUNT: "metadata.lookup.no_account",
+    metadata_lookup.UNAVAILABLE_NO_DATA: "metadata.lookup.no_data",
+    metadata_lookup.UNAVAILABLE_SIGNED_OUT: "metadata.lookup.signed_out",
 }
 
 #: Where Settings opens to fix each reason (``preferences.PLACES``): the
-#: provider's switch, or the account.
+#: game info sources' switches, or the account.
 UNAVAILABLE_PLACES = {
-    metadata_lookup.UNAVAILABLE_OFF: "artwork",
+    metadata_lookup.UNAVAILABLE_OFF: "game_info",
     metadata_lookup.UNAVAILABLE_NO_ACCOUNT: "screenscraper",
+    metadata_lookup.UNAVAILABLE_NO_DATA: "game_info",
+    metadata_lookup.UNAVAILABLE_SIGNED_OUT: "achievements",
 }
+
+
+#: The Title group's line for one source's last lookup, by its status (and,
+#: when found, how it matched).
+_OUTCOME_KEYS = {
+    LOOKUP_NOT_FOUND: "metadata.lookup.source.not_found",
+    LOOKUP_ERROR: "metadata.lookup.source.error",
+}
+
+
+def lookup_outcome(t, records, settings):
+    """What the last lookup of a game found, source by source, in the order
+    of Settings (issue 1217): "ScreenScraper: found by checksum. Offline
+    database (libretro): not found." "" for a game never looked up."""
+    # Only the sources on now: an old answer from one turned off since would
+    # read as if it had just been asked.
+    parts = []
+    for source_id in metadata_sources.enabled_ids(settings):
+        record = (records or {}).get(source_id)
+        if not record:
+            continue
+        status = record.get("status")
+        if status == LOOKUP_FOUND:
+            key = "metadata.lookup.source.by_name" if record.get("by") == LOOKUP_BY_NAME else "metadata.lookup.source.found"
+        else:
+            key = _OUTCOME_KEYS.get(status, "metadata.lookup.source.error")
+        parts.append(t(key, source=t(f"metadata.source.{source_id}")))
+    return " ".join(parts)
+
+
+def lookup_summary(t, summary):
+    """The toast at the end of a lookup: how many games got info, and how
+    many of those from the offline database alone (issue 1217)."""
+    filled, total = summary.get("filled", 0), summary.get("total", 0)
+    if summary.get("cancelled"):
+        return t("toast.metadata.cancelled", filled=filled, total=total)
+    if summary.get("offline"):
+        return t("toast.metadata.done_offline", filled=filled, total=total, offline=summary["offline"])
+    return t("toast.metadata.done", filled=filled, total=total)
 
 
 def open_unavailable_place(win, reason):
@@ -114,12 +167,19 @@ class LibraryMetadata:
         columns = self.win.config_manager.get_table_columns()
         if not self._achievements_on():
             columns = [c for c in columns if c != ACHIEVEMENTS_COLUMN]
+        if not self._dump_check_on():
+            columns = [c for c in columns if c != DUMP_COLUMN]
         return columns
 
     def _achievements_on(self):
         """Whether the achievements column may show (issue 1026)."""
         achievements = getattr(self.win, "achievements", None)
         return bool(achievements is not None and achievements.enabled())
+
+    def _dump_check_on(self):
+        """Whether the Dump column may show: there is a dump list (issue 1211)."""
+        identity = getattr(self.win, "identity", None)
+        return bool(identity is not None and identity.available())
 
     def register_actions(self):
         """The lookup of the page in view."""
@@ -132,6 +192,8 @@ class LibraryMetadata:
         choices = list(TABLE_FIELDS)
         if self._achievements_on():
             choices.append(ACHIEVEMENTS_COLUMN)
+        if self._dump_check_on():
+            choices.append(DUMP_COLUMN)
         return choices
 
     def build_column_chooser(self):
@@ -449,8 +511,64 @@ class LibraryMetadata:
             title = self.store.title(path)
             for grid in grids:
                 grid.refresh_rom_metadata(str(path), text, title)
-        if retitled or parse_metadata_sort(self.win._sort_order):
+        order = self.win._sort_order
+        if retitled or order == SORT_STATUS or parse_metadata_sort(order):
             self.win._reload_current_page()
+        else:
+            # Genre, players, rating... are what smart playlists ask (issue 1170).
+            self.win.smart_playlists.refresh()
+
+    # ----- the play status (issue 1171) ------------------------------------
+    def set_status(self, roms, status):
+        """The status chosen from a menu, for one game or many; returns the
+        paths changed. "" clears it. One write, like the bulk editor."""
+        status = play_status.clean(status)
+        changed = self.store.update_many(
+            {str(rom.get("path", "")): {"status": status} for rom in roms}
+        )
+        if changed:
+            self.status_changed(changed)
+        return changed
+
+    def suggestions_on(self):
+        return self.win.config_manager.get_play_status_suggestions()
+
+    def suggest_playing(self, rom, seconds):
+        """A session ended: a game with no status that ran long enough is Playing."""
+        path = str(rom.get("path", ""))
+        if not path or not self.suggestions_on() or not play_status.session_counts(seconds):
+            return False
+        if not self.store.suggest_status(path, play_status.PLAYING, play_status.BY_PLAY):
+            return False
+        self.status_changed([path])
+        return True
+
+    def apply_awards(self, paths, award_for):
+        """RetroAchievements answered: each game's award may set its status.
+
+        ``award_for(path)`` is ``(kind, date)`` or None. Returns the paths changed.
+        """
+        if not self.suggestions_on():
+            return []
+        suggestions = {}
+        for path in paths:
+            award = award_for(path)
+            status = play_status.award_status(award[0]) if award else ""
+            if status:
+                suggestions[str(path)] = (status, play_status.BY_ACHIEVEMENTS, award[1])
+        # One write for the whole library, not one per game.
+        changed = self.store.suggest_statuses(suggestions) if suggestions else []
+        if changed:
+            self.status_changed(changed)
+        return changed
+
+    def status_changed(self, paths):
+        """Statuses changed: the cards, the Table, the sort and Big Picture follow."""
+        self.refresh_paths(paths)
+        self.win._notify_big_picture_library()
+        # An open Game details window on one of them shows the new status.
+        for path in paths:
+            self.win.refresh_game_details(path)
 
     # ----- path changes -----------------------------------------------------
     def repath(self, old_path, new_path):
@@ -526,7 +644,7 @@ class LibraryMetadata:
             except Exception:  # noqa: BLE001 - the banner must always finish
                 logger.exception("metadata lookup failed")
                 summary = {"done": 0, "total": len(roms), "found": 0, "filled": 0,
-                           "cancelled": False, "problem": None}
+                           "offline": 0, "cancelled": False, "problem": None}
             GLib.idle_add(self._on_lookup_done, task_id, summary, automatic, roms)
 
         self._start_thread(worker)
@@ -537,11 +655,7 @@ class LibraryMetadata:
         self.win.tasks.finish(task_id)
         self.refresh_paths([rom["path"] for rom in roms])
         if not automatic or summary.get("filled"):
-            key = "toast.metadata.cancelled" if summary.get("cancelled") else "toast.metadata.done"
-            self.win._toast(
-                self.t(key, filled=summary.get("filled", 0), total=summary.get("total", 0)),
-                timeout=5,
-            )
+            self.win._toast(lookup_summary(self.t, summary), timeout=5)
         if not summary.get("cancelled"):
             self.win._toast_screenscraper_problem(summary.get("problem"))
         return False

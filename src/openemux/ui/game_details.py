@@ -4,7 +4,8 @@ Issue 913 gave every per-game setting a home outside the context menu; issue
 1082 made it the only one. The dialog is a window with tabs, the way iTunes
 edited a song:
 
-* **Summary**: the game at a glance (its box in 3D, title, year, region,
+* **Summary**: the game at a glance (its box in 3D, or its cartridge when
+  opened from the cartridge view (issue 1275); title, year, region,
   developer and publisher, rating, play time), Play and Favorite, the save
   states, the achievements, the core/shader/cheats and the collections;
 * **Game Info**, **File** and **Personal** (``game_details_form``);
@@ -31,11 +32,12 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
-from gi.repository import Adw, Gdk, Gtk, Pango
+from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
-from openemux.core import rom_naming, save_states, screenshots
+from openemux.core import cartridge_render, play_status, rom_naming, save_states, screenshots
 from openemux.core.rom_actions import can_rename
 from openemux.core.captures import KIND_SCREENSHOTS
+from openemux.core.collections import KIND_SMART
 from openemux.core.game_metadata import display_title, is_rom_hack
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, resolve_local_art
@@ -43,9 +45,9 @@ from openemux.core.systems import get_system_display_name
 from openemux.ui.box_art import BoxArt
 from openemux.ui.cheats_dialog import summary as cheats_summary
 from openemux.ui.game_details_artwork import GameDetailsArtwork
-from openemux.ui.game_details_form import GameDetailsForm, RatingStars
+from openemux.ui.game_details_form import GameDetailsForm, RatingStars, status_date
 from openemux.ui.captures import attach_menu, capture_tile, hotkey_label, show_menu, stamp, thumbnail_texture
-from openemux.ui.image_files import picture_for_file
+from openemux.ui.image_files import picture_for_file, set_picture_file
 from openemux.ui.save_history_ui import SaveHistorySection
 
 logger = logging.getLogger(__name__)
@@ -87,12 +89,19 @@ def release_year(release_date):
 
 
 class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
-    def __init__(self, win, rom, tab="summary", lookup_runner=None, render_runner=None):
+    def __init__(self, win, rom, tab="summary", lookup_runner=None, render_runner=None, view_mode=None):
         super().__init__()
         self.win = win
         self.rom = rom
         self.t = win.t
         self.config = win.config_manager
+        # The hero follows the view the game was opened from (issue 1275):
+        # the cartridge from the shelf, the cover from the cover and table views.
+        self.hero_cartridge = cartridge_render.details_shows_cartridge(
+            win._view_mode if view_mode is None else view_mode, rom["console"]
+        )
+        #: Whether the cartridge render for the hero failed: the box stands in.
+        self.hero_cartridge_failed = False
         self._building = False
         self._init_form(lookup_runner)
         self._init_artwork(render_runner)
@@ -250,6 +259,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
 
     def _sync_dirty(self):
         self._sync_rename_preview()
+        self.sync_source_tooltips()
         dirty = self.is_dirty()
         self.save_bar.set_revealed(dirty)
         # libadwaita asks through close-attempt only while this is False.
@@ -268,6 +278,8 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             merged = self.store.get(self.path)
             merged.update(changed)
             self.store.set_fields(self.path, merged)
+            # What a lookup filled is the source's until the user edits it.
+            self.store.mark_sources(self.path, self.looked_up_sources(values))
         color = self.pending_color()
         if color != loaded_color and color != self.config.get_rom_cartridge_color_override(self.path):
             self.win.set_rom_cartridge_color(self.rom, color)
@@ -313,7 +325,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
 
     def revert(self):
         """Put the tabs back as the game is stored."""
-        current = self.store.get(self.path)
+        current = self._with_patch_defaults(self.store.get(self.path))
         self._building = True
         try:
             for field, row in self.rows.items():
@@ -321,6 +333,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             self.rows["title"].set_text(current.get("title") or self._default_title())
             self.set_hack(is_rom_hack(current))
             self.rating_row.set_rating(current.get("rating", ""))
+            self.status_row.set_status(current.get("status", ""))
             self.notes_view.get_buffer().set_text(current.get("notes", ""))
             if self.color_row is not None:
                 self._fill_color_row()
@@ -346,7 +359,7 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         user has not touched, and leave theirs as they are."""
         loaded_values, loaded_color = self._loaded
         values = self.metadata_values()
-        current = self.store.get(self.path)
+        current = self._with_patch_defaults(self.store.get(self.path))
         merged = dict(loaded_values)
         self._building = True
         try:
@@ -417,6 +430,10 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         body.set_margin_end(18)
         self.body = body
         body.append(self._build_hero())
+        # The game's starting points above its save states (issue 1215):
+        # named ways into the game, hidden while there are none.
+        self.starting_points_group = self._build_starting_points()
+        body.append(self.starting_points_group)
         # The save states right under Play: after it, they are what people
         # look for first (issue 1072).
         self.states_group = self._build_states()
@@ -427,17 +444,11 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         # The game's screenshots under its states (issue 1133).
         self.screenshots_group = self._build_screenshots()
         body.append(self.screenshots_group)
-        # RetroAchievements (issue 1026), only while the library shows them.
+        # RetroAchievements (issue 1026): the section while the library shows
+        # them, else a line saying what is missing (issue 1227).
         self.achievements_group = None
-        if self.win.achievements.enabled():
-            from openemux.ui.achievements_section import AchievementsSection
-
-            # Short, so what follows stays in reach; "See All" pushes the
-            # whole list onto a page of its own (issue 1040).
-            self.achievements_group = AchievementsSection(
-                self.win, self.rom, on_see_all=self.navigation_push
-            )
-            body.append(self.achievements_group)
+        self.achievements_setup = None
+        body.append(self._build_achievements())
         self.settings_group = self._build_settings()
         body.append(self.settings_group)
         self.collections_group = self._build_collections()
@@ -445,6 +456,36 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         clamp.set_child(body)
         scroller.set_child(clamp)
         return scroller
+
+    def _build_achievements(self):
+        if not self.win.achievements.enabled():
+            from openemux.ui.achievements_section import AchievementsSetupHint
+
+            self.achievements_setup = AchievementsSetupHint(
+                self.win, on_settings_closed=self._on_achievements_settings_closed
+            )
+            return self.achievements_setup
+        from openemux.ui.achievements_section import AchievementsSection
+
+        # Short, so what follows stays in reach; "See All" pushes the
+        # whole list onto a page of its own (issue 1040).
+        self.achievements_group = AchievementsSection(
+            self.win, self.rom, on_see_all=self.navigation_push
+        )
+        return self.achievements_group
+
+    def _on_achievements_settings_closed(self):
+        """Back from Settings opened by the hint: the section once it can show."""
+        hint = self.achievements_setup
+        # Settings can outlive these details: nothing to swap on a closed one.
+        if hint is None or self._closed:
+            return
+        if not self.win.achievements.enabled():
+            hint.sync()
+            return
+        self.achievements_setup = None
+        self.body.insert_child_after(self._build_achievements(), hint)
+        self.body.remove(hint)
 
     def _title(self):
         return display_text(display_title(self.rom, self.store))
@@ -472,6 +513,16 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.box_stack = Gtk.Stack()
         self.box_stack.add_named(self.box_art, "box")
         self.box_stack.add_named(self.box_placeholder, "placeholder")
+        # From the cartridge view, the cartridge as the shelf draws it: the
+        # Artwork tab's preview render, in the box's footprint (issue 1275).
+        self.box_cartridge = Gtk.Picture()
+        self.box_cartridge.set_content_fit(Gtk.ContentFit.CONTAIN)
+        self.box_cartridge.set_can_shrink(True)
+        self.box_cartridge.set_size_request(*self.box_art.get_size_request())
+        self.box_cartridge.update_property(
+            [Gtk.AccessibleProperty.LABEL], [self.t("details.artwork.cartridge")]
+        )
+        self.box_stack.add_named(self.box_cartridge, "cartridge")
         self.box_stack.set_valign(Gtk.Align.CENTER)
         row.append(self.box_stack)
         self.refresh_box()
@@ -489,6 +540,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.summary_stars = RatingStars(self.t, on_pick=self.rate)
         self.summary_stars.set_halign(Gtk.Align.START)
         facts.append(self.summary_stars)
+        # The play status and since when (issue 1171); hidden without one.
+        self.status_label = self._hero_label("caption")
+        facts.append(self.status_label)
         # When and for how long (issue 910), or that it was never played.
         self.played_label = self._hero_label("caption", "dim-label")
         facts.append(self.played_label)
@@ -507,16 +561,39 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.favorite_button.add_css_class("pill")
         self.favorite_button.connect("clicked", self._on_favorite)
         buttons.append(self.favorite_button)
+        # Playing together from here as on Android (issue 1258): the context
+        # menu's Host and Join, on the games the context menu offers them.
+        self.play_together_button = Gtk.Button(
+            child=Adw.ButtonContent(
+                label=self.t("netplay.menu.play_together"), icon_name="system-users-symbolic"
+            )
+        )
+        self.play_together_button.add_css_class("pill")
+        self.play_together_button.connect("clicked", self._on_play_together)
+        buttons.append(self.play_together_button)
         facts.append(buttons)
         row.append(facts)
         self.refresh_hero()
         return row
 
     def refresh_box(self):
-        """The box from the cover on disk now, or the placeholder."""
+        """The cartridge from the cartridge view, else the box from the cover
+        on disk now, or the placeholder."""
+        if self.hero_cartridge and not self.hero_cartridge_failed:
+            # Empty until the first render lands, never the cover meanwhile.
+            self.box_stack.set_visible_child_name("cartridge")
+            return
         art = resolve_local_art(self.rom, self.win.roms_path, kinds=(COVER_ART,))
         shown = art is not None and self.box_art.set_cover(art)
         self.box_stack.set_visible_child_name("box" if shown else "placeholder")
+
+    def show_hero_cartridge(self, path):
+        """The cartridge render at ``path`` in the hero, when it shows one;
+        the box when the render failed (issue 1275)."""
+        if not self.hero_cartridge:
+            return
+        self.hero_cartridge_failed = not set_picture_file(self.box_cartridge, path)
+        self.refresh_box()
 
     def refresh_hero(self):
         """Read the hero's facts again, after an edit."""
@@ -534,8 +611,21 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.credits_label.set_label(credits)
         self.credits_label.set_visible(bool(credits))
         self.summary_stars.show_rating(values.get("rating", ""))
+        self._sync_status_label(values.get("status", ""))
         self.played_label.set_label(self.win.play_caption(rom) or self.t("details.never_played"))
         self._sync_favorite()
+        self.play_together_button.set_visible(self.win.can_play_together(rom))
+
+    def _sync_status_label(self, status):
+        self.status_label.set_visible(bool(status))
+        if not status:
+            return
+        name = self.t(play_status.label_key(status))
+        record = self.store.status_record(self.path) or {}
+        date = status_date(record.get("at"))
+        self.status_label.set_label(
+            self.t("details.status.since", status=name, date=date) if date else name
+        )
 
     def rate(self, rating):
         """Keep ``rating`` now, from the Summary's stars: like Favorite, it
@@ -563,6 +653,17 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
 
     def _on_play(self, _button):
         self.leave(lambda: self.win.on_launch_game(self.rom))
+
+    def play_together_entries(self):
+        """The context menu's two entries; each closes the dialog first, like Play."""
+        t = self.t
+        return [
+            (t("netplay.menu.host"), lambda: self.leave(lambda: self.win.play_together(self.rom)), None),
+            (t("netplay.menu.join_game"), lambda: self.leave(lambda: self.win.join_game(self.rom)), None),
+        ]
+
+    def _on_play_together(self, button):
+        show_menu(button, self.play_together_entries())
 
     def _on_favorite(self, _button):
         self.win._toggle_favorite_from_ui(self.rom)
@@ -761,6 +862,58 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             group.add(Adw.ActionRow(title=self.t("details.states.empty")))
         return group
 
+    # ----- starting points (issue 1215) ---------------------------------------
+    def _build_starting_points(self):
+        group = Adw.PreferencesGroup(
+            title=self.t("details.group.starting_points"),
+            description=self.t("details.starting_points.description"),
+        )
+        actions = self.win.starting_point_actions
+        self.starting_points = actions.list_for(self.rom)
+        self.starting_point_rows = []
+        for point in self.starting_points:
+            row = Adw.ActionRow(title=GLib.markup_escape_text(point.name), subtitle=stamp(point.created))
+            if point.thumbnail is not None:
+                shot = picture_for_file(point.thumbnail)
+                shot.set_size_request(THUMBNAIL_SIZE, THUMBNAIL_SIZE)
+                shot.set_content_fit(Gtk.ContentFit.COVER)
+                row.add_prefix(shot)
+            else:
+                row.add_prefix(Gtk.Image.new_from_icon_name("starred-symbolic"))
+            play = Gtk.Button(label=self.t("starting_points.play"))
+            play.add_css_class("flat")
+            play.set_valign(Gtk.Align.CENTER)
+            play.connect("clicked", lambda _b, p=point: self._on_play_starting_point(p))
+            row.add_suffix(play)
+            more = Gtk.Button.new_from_icon_name("view-more-symbolic")
+            more.add_css_class("flat")
+            more.set_valign(Gtk.Align.CENTER)
+            more.set_tooltip_text(self.t("context.more_options"))
+            more.connect(
+                "clicked",
+                lambda button, p=point: show_menu(button, actions.entries(self.rom, p, with_play=False, parent=self)),
+            )
+            row.add_suffix(more)
+            row.play = play
+            row.more = more
+            row.point = point
+            row.set_activatable_widget(play)
+            group.add(row)
+            self.starting_point_rows.append(row)
+        group.set_visible(bool(self.starting_points))
+        return group
+
+    def _on_play_starting_point(self, point):
+        self.leave(lambda: self.win.starting_point_actions.play(self.rom, point))
+
+    def refresh_starting_points(self):
+        """A starting point was made, renamed or deleted: read them again."""
+        old = self.starting_points_group
+        new = self._build_starting_points()
+        self.body.insert_child_after(new, old)
+        self.body.remove(old)
+        self.starting_points_group = new
+
     def _on_load_state(self, slot):
         self.leave(lambda: self.win.launch_rom_at_state(self.rom, slot))
 
@@ -880,6 +1033,9 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         manager = self.win.collection_manager
         self.collection_rows = []
         for collection in manager.list_collections():
+            if collection.get("kind") == KIND_SMART:
+                # Its games follow its rules, not a switch (issue 1170).
+                continue
             row = Adw.SwitchRow(title=collection["name"])
             row.set_active(manager.contains(collection["slug"], self.rom["path"]))
             row.slug = collection["slug"]

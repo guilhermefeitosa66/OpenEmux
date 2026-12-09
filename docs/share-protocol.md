@@ -192,8 +192,21 @@ everywhere. Any other path answers `404 not_found`.
 No body. Always answered (§2).
 
 ```json
-{"id": "…", "name": "Den PC", "pf": "desktop", "v": 1, "vmin": 1}
+{"id": "…", "name": "Den PC", "pf": "desktop", "v": 1, "vmin": 1,
+ "features": ["saves_only", "save_sync"]}
 ```
+
+`features` (added to protocol v1 without a version bump) lists what the
+device understands beyond the base protocol; a device that predates it sends
+none, and a list that is missing or unreadable means none. Unknown names
+MUST be ignored. Today:
+
+- `saves_only`: it takes a game sent as its saves alone (§10, "Saves alone").
+- `save_sync`: it compares a received battery save by content, never by date
+  (§10, "Save sync"). A sender MUST NOT offer battery saves, nor games sent as
+  saves alone, to a receiver without it: such a receiver would replace its
+  saves by date. The desktop app leaves them out and reports them skipped as
+  `peer_outdated` (a reason that never crosses the wire).
 
 ### `POST /offer`
 
@@ -250,9 +263,17 @@ The sender polls this every second until the status is final.
   receiver answered, with `action` `send` or `skip` and, for `skip`, a
   `reason`: `incompatible_state`, `exists_skip`, `unsupported_console`,
   `user_unchecked` or `invalid_item` (an item the receiver will not write: an
-  unknown kind, a name it refuses, a suffix the console does not load). An
-  item missing from the list is not to be sent. Senders MUST accept reasons
-  they do not know and treat them as a skip.
+  unknown kind, a name it refuses, a suffix the console does not load), and
+  from a `save_sync` receiver also `identical`, `receiver_newer`,
+  `missing_game` and `game_running` (§10, "Save sync"). An item missing from
+  the list is not to be sent. Senders MUST accept reasons they do not know
+  and treat them as a skip.
+- A `save_sync` receiver adds `outcome` to the entry of every battery save:
+  `placed` (there was none), `replaced` (the one there is in its save
+  history), `kept_local` (its own stays; the received one, when uploaded, goes
+  into its save history) or `identical`. A sender MAY show it and MUST ignore
+  an outcome it does not know. An entry with `action: send` and
+  `outcome: kept_local` is still uploaded.
 - A finished offer is kept for at least 5 minutes so the last poll can read
   it; afterwards `404 not_found`.
 
@@ -372,13 +393,17 @@ builds on these rules.
 | `title` | string, required | Display only. |
 | `items` | array, required | The game's files. |
 | `metadata` | object, optional | `favorite` (bool), `cartridge_color` (string), `core` (string), `shader` (string), `playtime_seconds` (integer), `info` (object, below). Every key optional. |
+| `match` | object, optional | Only in a game sent as its saves alone (below): `{"name", "size", "sha256"}` of the sender's main ROM file. |
 
 **Game info** (`metadata.info`, added to protocol v1 without a version bump: a
 peer that predates it ignores the unknown key). What the user knows about the
 game, as `docs/game-metadata.md` describes it: an object of string fields, every
 one optional -- `subtitle`, `genre`, `series`, `players`, `version`, `region`,
 `languages`, `developer`, `publisher`, `release_date`, `product_code`,
-`base_game`, `hack_author`, `hack_version`, `base_rom_version`, `notes`. A
+`base_game`, `hack_author`, `hack_version`, `base_rom_version`, `rating`,
+`status`, `notes`. `status` is the play status, one of `want_to_play`,
+`playing`, `beaten`, `completed`, `mastered`, `dropped`; any other value is
+ignored. A
 sender only sends fields that have a value. Each is at most 512 characters
 (`notes` 4000); a receiver ignores unknown keys and non-string values, trims
 what is longer, and only fills the fields it has empty for that game.
@@ -392,7 +417,8 @@ what is longer, and only fills the fields it has empty for that game.
 | `name` | string, required | A **bare file name**, at most 255 bytes of UTF-8. |
 | `size` | integer, required | Bytes, non-negative. |
 | `mtime` | number, required | Unix seconds. |
-| `sha256` | string, optional | Hex SHA-256 of the content; when present the receiver MUST verify it. |
+| `sha256` | string, optional | Hex SHA-256 of the content; when present the receiver MUST verify it. A `save_sync` sender always sends it for `battery_save` and `state` items. |
+| `base_sha256` | string, optional | `battery_save` only: the hex SHA-256 of the version the two devices last agreed on (§10, "Save sync"). |
 | `part` | object, optional | Groups the files of a multi-file unit: `{"unit": "<string>", "role": "cue" \| "bin" \| "m3u" \| "disc" \| "main"}`. A Dreamcast `.gdi` is sent as `main` with its tracks as `bin`. |
 | `state` | object, optional | For `kind: state`: `{"core", "core_version", "slot"}`, `slot` being `"auto"` or 0–9. |
 
@@ -434,6 +460,57 @@ unknown kind `skip`, and the game itself still goes).
   unless its user chooses to replace it. A BIOS is placed whatever happens to
   the game's ROM (new, already there, kept beside), unless the user left the
   game or the item out.
+
+**Saves alone.** A game whose `items` hold no `rom` item and which carries a
+`match` is sent as its saves alone (added to protocol v1 without a version
+bump; offered only to a receiver with `saves_only` in its `/info`).
+
+- `match` names the sender's main ROM file: `name`, `size` and `sha256` of
+  the file a single-file game is, or of a unit's main file (`cue`, `m3u`,
+  `gdi`). A `match` without all three, or with a ROM item beside it, is
+  ignored, and the game is then one with no ROM.
+- The receiver looks for its own copy among the console's ROMs, wherever they
+  sit: by content first (same size and SHA-256, whatever the file is called),
+  then by name alone. The saves go beside that copy, under its stem. A copy
+  found by name only is another version of the game: every save of it is a
+  conflict the user decides, never placed on its own.
+- No copy at all: every item is answered `skip` / `missing_game`.
+- Only `battery_save` and `state` items are taken; anything else is answered
+  `skip` / `invalid_item`. A saves-only game carries no `metadata`, art or
+  BIOS.
+
+**Save sync.** A `save_sync` receiver never places a battery save by its
+date: clocks differ, and a newer file can hold less progress. It compares the
+received save (`sha256`) with the one it has, and with the version the two
+devices last agreed on -- its own record of the last save it sent to, or
+received from, that device (by `sender.id`), else the item's `base_sha256`:
+
+| The save here is… | Answer |
+| --- | --- |
+| the same bytes | `skip` / `identical`, outcome `identical` |
+| absent | `send`, outcome `placed` |
+| the agreed one (not played here since) | `send`, outcome `replaced`; the one here goes into save history first |
+| different, and the received one is the agreed one (not played there since) | `skip` / `receiver_newer`, outcome `kept_local` |
+| anything else (both played, or never agreed, or no `sha256`) | a conflict its user decides |
+
+- A conflict holds the accept until the user has answered it. Keep Mine:
+  `send`, outcome `kept_local`, and the received save goes into save history
+  only. Take Theirs: `send`, outcome `replaced` (or `placed`). Keep Both: the
+  one saved most recently is used, the other goes into save history.
+- A save that replaces one goes into save history first; when that copy
+  cannot be made, nothing of the offer is placed (`500 internal` on the last
+  `PUT /file`; locally `history_failed`).
+- Both sides record the agreed hash of every battery save that has an
+  outcome, once the transfer succeeds. The record is keyed by console, the
+  game's ROM (`sha256:<hex>` for a ROM of at most 64 MiB, otherwise
+  `name:<lowercase stem>:<size>`) and the save's suffix, then by the other
+  device's id.
+- A state never replaces one there: the same bytes are `skip` / `identical`,
+  otherwise it goes to the first free slot from 1 to 9, and with none free it
+  is `skip` / `exists_skip`.
+- The saves and states of a game running on the receiver are answered
+  `skip` / `game_running`. A sender leaves out those of a game running on
+  its side (it may not have written them yet).
 
 **Controller skins.** An item of kind `skin` is a controller skin of the
 Android app (added to protocol v1 without a version bump, as `bios` was). Only
@@ -503,8 +580,9 @@ Every error answer has this body (extra fields per error, as in §2):
 | `internal` | 500 | Anything else. |
 
 Clients also report these locally (they never cross the wire):
-`fingerprint_mismatch` (§7), `unreachable` (connection or TLS failure) and
-`unavailable` (the feature cannot run on this install). Applications translate
+`fingerprint_mismatch` (§7), `unreachable` (connection or TLS failure),
+`unavailable` (the feature cannot run on this install) and `history_failed`
+(a save could not be copied into save history, so nothing was received). Applications translate
 codes into messages; `message` is never shown to users.
 
 ## 12. Privacy and security notes

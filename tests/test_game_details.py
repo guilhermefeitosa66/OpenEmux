@@ -22,7 +22,13 @@ if HAVE_DISPLAY:
     from openemux.ui import window as window_module
     from openemux.ui.game_details_form import _size_text
 
-ON = {"providers": [{"id": "screenscraper", "enabled": True}],
+#: ScreenScraper the only game info source on (issue 1217), as before there
+#: were sources; the offline database has tests of its own.
+SS_ONLY = [{"id": "screenscraper", "enabled": True}, {"id": "libretro", "enabled": False},
+           {"id": "retroachievements", "enabled": False}]
+NO_SOURCE = [{"id": "screenscraper", "enabled": False}, {"id": "libretro", "enabled": False},
+             {"id": "retroachievements", "enabled": False}]
+ON = {"providers": [{"id": "screenscraper", "enabled": True}], "metadata_sources": SS_ONLY,
       "screenscraper_devid": "dev", "screenscraper_devpassword": "pw"}
 
 
@@ -104,9 +110,12 @@ class _DetailsCase(WindowCase):
         # the tests of that turn it back on.
         self.win.config_manager.set_rename_on_save(False)
 
-    def dialog(self, tab="summary", lookup_runner=idle, render_runner=idle, rom=None):
+    def dialog(self, tab="summary", lookup_runner=idle, render_runner=idle, rom=None, view_mode="cover"):
+        # Opened from the cover view unless a test says otherwise: the hero
+        # then shows the box (issue 1275 has its own tests for the cartridge).
         dialog = GameDetailsDialog(
-            self.win, rom or self.rom, tab=tab, lookup_runner=lookup_runner, render_runner=render_runner
+            self.win, rom or self.rom, tab=tab, lookup_runner=lookup_runner, render_runner=render_runner,
+            view_mode=view_mode,
         )
         self.addCleanup(dialog.force_close)
         return dialog
@@ -123,6 +132,100 @@ class _DetailsCase(WindowCase):
     def covers_dir(self, kind=None):
         kind = kind or COVER_ART
         return self.home.console_dir(self.rom["console"]) / kind
+
+
+@needs_display
+class TheHeroFollowsTheViewTests(_DetailsCase):
+    """The Summary's image is the art of the view the game was opened from (issue 1275)."""
+
+    def rendering(self, result):
+        """The shell drawn and the render returning ``result``."""
+        return mock.patch.multiple(
+            art_module.cartridge_render,
+            cartridge_frame=mock.Mock(return_value="frame.svg"),
+            render_cartridge=mock.Mock(return_value=result),
+        )
+
+    def test_from_the_cartridge_view_the_hero_is_the_cartridge(self):
+        label = _png(self.covers_dir(LABEL_ART) / f"{self.rom['name']}.png")
+        _png(self.covers_dir() / f"{self.rom['name']}.png")
+        rendered = _png(self.tmp / "cartridge.png")
+        with self.shells(), self.rendering(rendered):
+            dialog = self.dialog(render_runner=inline, view_mode="cartridge")
+            self.pump()
+            render = art_module.cartridge_render.render_cartridge
+            self.assertEqual(render.call_args.args[0], label)
+        self.assertTrue(dialog.hero_cartridge)
+        self.assertEqual(dialog.box_stack.get_visible_child_name(), "cartridge")
+        self.assertIsInstance(dialog.box_cartridge.get_paintable(), Gdk.Texture)
+        # The box is never what shows, even with a cover on disk.
+        dialog.refresh_box()
+        self.assertEqual(dialog.box_stack.get_visible_child_name(), "cartridge")
+
+    def test_until_the_render_lands_the_cartridge_slot_waits_empty(self):
+        _png(self.covers_dir() / f"{self.rom['name']}.png")
+        with self.shells():
+            dialog = self.dialog(view_mode="cartridge")
+        self.assertEqual(dialog.box_stack.get_visible_child_name(), "cartridge")
+        self.assertIsNone(dialog.box_cartridge.get_paintable())
+
+    def test_a_color_staged_in_the_artwork_tab_redraws_the_hero(self):
+        first, second = _png(self.tmp / "one.png"), _png(self.tmp / "two.png")
+        with self.shells(), self.rendering(first):
+            dialog = self.dialog(render_runner=inline, view_mode="cartridge")
+            self.pump()
+            art_module.cartridge_render.render_cartridge.return_value = second
+            with mock.patch.object(dialog, "show_hero_cartridge", wraps=dialog.show_hero_cartridge) as hero:
+                dialog.color_row.set_selected(1)
+                self.pump()
+        hero.assert_called_once_with(second)
+        self.assertEqual(dialog.box_stack.get_visible_child_name(), "cartridge")
+
+    def test_a_render_that_fails_shows_the_box_or_the_placeholder(self):
+        with self.shells(), self.rendering(None):
+            dialog = self.dialog(render_runner=inline, view_mode="cartridge")
+            self.pump()
+        self.assertTrue(dialog.hero_cartridge_failed)
+        self.assertEqual(dialog.box_stack.get_visible_child_name(), "placeholder")
+        _png(self.covers_dir() / f"{self.rom['name']}.png")
+        dialog.refresh_box()
+        self.assertEqual(dialog.box_stack.get_visible_child_name(), "box")
+
+    def test_from_the_cover_and_table_views_the_hero_is_the_box(self):
+        _png(self.covers_dir() / f"{self.rom['name']}.png")
+        rendered = _png(self.tmp / "cartridge.png")
+        for mode in ("cover", "list"):
+            with self.subTest(mode=mode), self.shells(), self.rendering(rendered):
+                dialog = self.dialog(render_runner=inline, view_mode=mode)
+                self.pump()
+                self.assertFalse(dialog.hero_cartridge)
+                self.assertEqual(dialog.box_stack.get_visible_child_name(), "box")
+                # The Artwork tab's preview still renders; the hero ignores it.
+                self.assertIsInstance(dialog.cartridge_preview.get_paintable(), Gdk.Texture)
+                self.assertIsNone(dialog.box_cartridge.get_paintable())
+
+    def test_a_console_with_no_shell_shows_the_cover_from_the_cartridge_view(self):
+        with mock.patch.object(art_module.cartridge_render, "has_frame", return_value=False):
+            dialog = self.dialog(view_mode="cartridge")
+        self.assertFalse(dialog.hero_cartridge)
+        self.assertEqual(dialog.box_stack.get_visible_child_name(), "placeholder")
+
+    def test_without_a_view_mode_it_is_the_windows(self):
+        with self.shells(), mock.patch.object(
+            type(self.win), "_view_mode", new_callable=mock.PropertyMock, return_value="cartridge"
+        ):
+            self.assertTrue(self.dialog(view_mode=None).hero_cartridge)
+
+    def test_the_window_opens_it_with_the_view_in_sight(self):
+        for mode, expected in (("cartridge", True), ("cover", False), ("list", False)):
+            with self.subTest(mode=mode), self.shells(), mock.patch.object(
+                type(self.win), "_view_mode", new_callable=mock.PropertyMock, return_value=mode
+            ):
+                dialog = self.win.open_game_details(self.rom)
+                self.addCleanup(dialog.force_close)
+                self.assertIs(dialog.hero_cartridge, expected)
+                dialog.force_close()
+                self.pump()
 
 
 @needs_display
@@ -259,6 +362,48 @@ class TheSummaryTests(_DetailsCase):
         launch.assert_called_once_with(self.rom)
         close.assert_called_once()
 
+    def test_play_together_is_shown_where_the_context_menu_offers_it(self):
+        """Issue 1258: the pill follows the context menu's own rule."""
+        dialog = self.dialog()
+        self.assertTrue(self.win.can_play_together(self.rom))
+        self.assertTrue(dialog.play_together_button.get_visible())
+        content = dialog.play_together_button.get_child()
+        self.assertEqual(content.get_label(), self.said("netplay.menu.play_together"))
+        self.assertEqual(content.get_icon_name(), "system-users-symbolic")
+        with mock.patch.object(self.win, "can_play_together", return_value=False):
+            dialog.refresh_hero()
+        self.assertFalse(dialog.play_together_button.get_visible())
+
+    def test_play_together_opens_host_and_join(self):
+        dialog = self.dialog()
+        with mock.patch.object(game_details_module, "show_menu") as shown:
+            dialog.play_together_button.emit("clicked")
+        button, entries = shown.call_args.args
+        self.assertIs(button, dialog.play_together_button)
+        self.assertEqual(
+            [entry[0] for entry in entries], [self.said("netplay.menu.host"), self.said("netplay.menu.join_game")]
+        )
+        with mock.patch.object(self.win, "play_together") as host, \
+                mock.patch.object(self.win, "join_game") as join, \
+                mock.patch.object(dialog, "force_close") as close:
+            entries[0][1]()
+            host.assert_called_once_with(self.rom)
+            entries[1][1]()
+            join.assert_called_once_with(self.rom)
+        self.assertEqual(close.call_count, 2)
+
+    def test_play_together_asks_first_about_an_unsaved_edit(self):
+        dialog = self.dialog()
+        with mock.patch.object(dialog, "is_dirty", return_value=True), \
+                mock.patch.object(self.win, "play_together") as host, \
+                mock.patch.object(Adw.AlertDialog, "present"):
+            dialog.play_together_entries()[0][1]()
+            host.assert_not_called()
+            self.assertIsNotNone(dialog.leave_question)
+            with mock.patch.object(dialog, "force_close"):
+                dialog.leave_question.emit("response", "discard")
+        host.assert_called_once_with(self.rom)
+
     def test_the_favorite_button_toggles_and_relabels(self):
         dialog = self.dialog()
         content = dialog.favorite_content
@@ -286,13 +431,18 @@ class TheSectionOrderTests(_DetailsCase):
     def test_the_save_states_follow_the_hero(self):
         dialog = self.dialog()
         children = _children(dialog.body)
-        self.assertIs(children[1], dialog.states_group)
+        # The starting points above the states (issue 1215), hidden with none.
+        self.assertIs(children[1], dialog.starting_points_group)
+        self.assertFalse(dialog.starting_points_group.get_visible())
+        self.assertIs(children[2], dialog.states_group)
         # The in-game save's history under the states (issue 1168), then
         # the screenshots (issue 1133).
-        self.assertIs(children[2], dialog.save_history_group)
-        self.assertIs(children[3], dialog.screenshots_group)
+        self.assertIs(children[3], dialog.save_history_group)
+        self.assertIs(children[4], dialog.screenshots_group)
+        # Signed out: the line asking for an account (issue 1227).
         self.assertIsNone(dialog.achievements_group)
-        self.assertIs(children[4], dialog.settings_group)
+        self.assertIs(children[5], dialog.achievements_setup)
+        self.assertIs(children[6], dialog.settings_group)
         self.assertIs(children[-1], dialog.collections_group)
 
     def test_the_achievements_come_after_the_save_states(self):
@@ -301,7 +451,7 @@ class TheSectionOrderTests(_DetailsCase):
             dialog = self.dialog()
         children = _children(dialog.body)
         self.assertEqual(
-            children[1:6],
+            children[2:7],
             [dialog.states_group, dialog.save_history_group, dialog.screenshots_group,
              dialog.achievements_group, dialog.settings_group],
         )
@@ -448,6 +598,62 @@ class TheSaveStatesTests(_DetailsCase):
 
 
 @needs_display
+class StartingPointsGroupTests(_DetailsCase):
+    """Issue 1215: the game's starting points, above its save states."""
+
+    def _point(self, name="Final level", thumbnail=True):
+        source = self.tmp / f"{len(name)}.state"
+        source.write_bytes(b"state")
+        picture = None
+        if thumbnail:
+            picture = _png(self.tmp / f"{len(name)}.png")
+        return self.win.starting_points.create(self.rom["path"], self.rom["console"], source, name, thumbnail=picture)
+
+    def test_none_hides_the_group(self):
+        dialog = self.dialog()
+        self.assertFalse(dialog.starting_points_group.get_visible())
+        self.assertEqual(dialog.starting_point_rows, [])
+
+    def test_a_row_per_point_and_play_leaves_then_plays(self):
+        first = self._point("<b>Final</b> level")
+        self._point("Boss rush", thumbnail=False)
+        dialog = self.dialog()
+        self.assertTrue(dialog.starting_points_group.get_visible())
+        rows = dialog.starting_point_rows
+        self.assertEqual([row.point.name for row in rows], ["<b>Final</b> level", "Boss rush"])
+        self.assertEqual(rows[0].get_title(), "&lt;b&gt;Final&lt;/b&gt; level")
+        self.assertEqual(len([p for p in _descendants(rows[0]) if isinstance(p, Gtk.Picture)]), 1)
+        self.assertFalse([p for p in _descendants(rows[1]) if isinstance(p, Gtk.Picture)])
+        with mock.patch.object(self.win.starting_point_actions, "play") as play, \
+                mock.patch.object(dialog, "force_close") as close:
+            rows[0].play.emit("clicked")
+        play.assert_called_once()
+        # By id: on Windows the folder read back is spelled with other separators.
+        rom, point = play.call_args.args
+        self.assertEqual((rom, point.id), (self.rom, first.id))
+        close.assert_called_once()
+
+    def test_the_more_button_opens_the_menu_without_play(self):
+        self._point()
+        dialog = self.dialog()
+        with mock.patch.object(game_details_module, "show_menu") as shown:
+            dialog.starting_point_rows[0].more.emit("clicked")
+        labels = [entry[0] for entry in shown.call_args.args[1] if entry is not None]
+        self.assertNotIn(self.said("starting_points.play"), labels)
+        self.assertIn(self.said("starting_points.rename"), labels)
+
+    def test_refresh_reads_them_again_in_place(self):
+        dialog = self.dialog()
+        old = dialog.starting_points_group
+        self._point()
+        dialog.refresh_starting_points()
+        self.assertIsNot(dialog.starting_points_group, old)
+        self.assertIs(dialog.starting_points_group.get_parent(), dialog.body)
+        self.assertIs(dialog.starting_points_group.get_next_sibling(), dialog.states_group)
+        self.assertEqual(len(dialog.starting_point_rows), 1)
+
+
+@needs_display
 class TheCaptureActionsTests(_DetailsCase):
     """Issue 1133: a state's menu, the folder buttons and the screenshots."""
 
@@ -491,7 +697,10 @@ class TheCaptureActionsTests(_DetailsCase):
         dialog = self.dialog()
         entries = self._menu(dialog.state_rows[0].more)
         labels = [entry[0] for entry in entries if entry is not None]
-        self.assertEqual(labels, [self.win.t("captures.reveal"), self.win.t("captures.delete")])
+        self.assertEqual(
+            labels,
+            [self.win.t("starting_points.make"), self.win.t("captures.reveal"), self.win.t("captures.delete")],
+        )
 
     def test_screenshots_show_the_newest_and_see_all_lists_them_all(self):
         for index in range(4):
@@ -824,24 +1033,32 @@ class TheLookupTests(_DetailsCase):
     def test_lookup_status_lines(self):
         # Issue 1086: a compact button in the Title group's header, "Look Up"
         # until the game was looked up; the outcome is the group's line.
+        # Issue 1217: one sentence per source, in the order of Settings.
+        ss = self.said("metadata.source.screenscraper")
         cases = [
-            (None, None, "metadata.lookup.run"),
-            ({"status": "found", "by": "checksum"}, "metadata.lookup.by_checksum", "metadata.lookup.again"),
-            ({"status": "found", "by": "name"}, "metadata.lookup.by_name", "metadata.lookup.again"),
-            ({"status": "not_found"}, "metadata.lookup.not_found", "metadata.lookup.again"),
-            ({"status": "error"}, "metadata.lookup.error", "metadata.lookup.again"),
+            (None, "", "metadata.lookup.run"),
+            ({"screenscraper": {"status": "found", "by": "checksum"}},
+             self.said("metadata.lookup.source.found", source=ss), "metadata.lookup.again"),
+            ({"screenscraper": {"status": "found", "by": "name"}},
+             self.said("metadata.lookup.source.by_name", source=ss), "metadata.lookup.again"),
+            # The offline database is off in these settings: its old answer
+            # is not shown (review of issue 1217).
+            ({"screenscraper": {"status": "not_found"}, "libretro": {"status": "found", "by": "checksum"}},
+             self.said("metadata.lookup.source.not_found", source=ss), "metadata.lookup.again"),
+            ({"screenscraper": {"status": "error"}, "other": {"status": "found"}},
+             self.said("metadata.lookup.source.error", source=ss), "metadata.lookup.again"),
         ]
         with self.settings(ON):
-            for record, key, label in cases:
+            for record, text, label in cases:
                 with mock.patch.object(self.store, "lookup", return_value=record):
                     dialog = self.dialog()
                 description = dialog.title_group.get_description()
-                self.assertEqual(description or "", self.said(key) if key else "", record)
+                self.assertEqual(description or "", text, record)
                 self.assertEqual(dialog.lookup_button.get_label(), self.said(label), record)
                 self.assertEqual(dialog.lookup_button.get_tooltip_text(), self.said("metadata.lookup.hint"))
                 self.assertTrue(dialog.lookup_button.get_sensitive())
                 self.assertTrue(dialog.lookup_button.is_ancestor(dialog.title_group))
-        with self.settings({"providers": []}):
+        with self.settings({"metadata_sources": NO_SOURCE}):
             dialog = self.dialog()
         self.assertEqual((dialog.title_group.get_description() or ""), self.said("metadata.lookup.off"))
         # Still clickable: the click goes to where it is fixed.
@@ -849,12 +1066,12 @@ class TheLookupTests(_DetailsCase):
 
     def test_an_unavailable_lookup_opens_settings(self):
         prefs = Adw.Dialog()
-        with self.settings({"providers": []}):
+        with self.settings({"metadata_sources": NO_SOURCE}):
             dialog = self.dialog()
             with mock.patch.object(self.win, "_open_preferences", return_value=prefs) as open_prefs, \
                     mock.patch.object(dialog, "start_lookup") as start:
                 dialog.lookup_button.emit("clicked")
-        open_prefs.assert_called_once_with(place="artwork")
+        open_prefs.assert_called_once_with(place="game_info")
         start.assert_not_called()
         # Back from Settings, the row follows what changed there.
         with self.settings(ON):
@@ -862,12 +1079,12 @@ class TheLookupTests(_DetailsCase):
         self.assertEqual((dialog.title_group.get_description() or ""), "")
         # Closed in the meantime: nothing to update.
         dialog._closed = True
-        with self.settings({"providers": []}):
+        with self.settings({"metadata_sources": NO_SOURCE}):
             prefs.emit("closed")
         self.assertEqual((dialog.title_group.get_description() or ""), "")
 
     def test_with_no_account_the_click_opens_the_account_and_big_picture_returns_nothing(self):
-        with self.settings({"providers": ON["providers"]}), mock.patch(
+        with self.settings({"metadata_sources": SS_ONLY}), mock.patch(
             "openemux.core.cover_sync.embedded_credentials.get_embedded_dev_credentials",
             return_value=("", ""),
         ):
@@ -878,9 +1095,9 @@ class TheLookupTests(_DetailsCase):
         open_prefs.assert_called_once_with(place="screenscraper")
 
     def answer(self, fields):
-        return mock.patch.object(
-            metadata_lookup.screenscraper, "lookup_game_metadata",
-            return_value=(fields, "checksum", "ok"),
+        return mock.patch(
+            "openemux.core.screenscraper.lookup_game",
+            return_value=(fields, "checksum", "ok", ""),
         )
 
     def test_a_lookup_fills_empty_fields_without_asking(self):
@@ -897,7 +1114,7 @@ class TheLookupTests(_DetailsCase):
         self.assertEqual(dialog.rows["title"].get_text(), self.rom["name"])
         # Nothing is kept until Save; the lookup's own record is.
         self.assertEqual(self.store.get(self.rom["path"]), {})
-        self.assertEqual(self.store.lookup(self.rom["path"])["status"], "found")
+        self.assertEqual(self.store.lookup(self.rom["path"])["screenscraper"]["status"], "found")
 
     def test_a_lookup_of_a_hack_fills_hack_version(self):
         # Issue 1086: with the switch on, the version found is the hack's.
@@ -945,6 +1162,106 @@ class TheLookupTests(_DetailsCase):
             dialog.lookup_question.emit("response", "replace")
         self.assertEqual(dialog.rows["developer"].get_text(), "Square")
         self.assertEqual(dialog.rows["region"].get_text(), "USA")
+
+    def test_offline_only_lookup_fills_the_form(self):
+        # Issue 1217: ScreenScraper off, the offline database alone.
+        import tempfile
+        import zlib
+
+        from openemux.core import metadata_sources
+        from openemux.core.metadata_sources.libretro import LibretroSource
+
+        rom_file = Path(self.rom["path"])
+        rom_file.parent.mkdir(parents=True, exist_ok=True)
+        rom_file.write_bytes(b"homebrew")
+        crc = format(zlib.crc32(b"homebrew") & 0xFFFFFFFF, "08X")
+        with tempfile.TemporaryDirectory() as tmp:
+            facts = Path(tmp) / "game_facts.tsv"
+            facts.write_text(f"{self.rom['console']}\t{crc}\tHome\tBrew\tPuzzle\t\t2020\t\t1\n", encoding="utf-8")
+            offline = [{"id": "libretro", "enabled": True}, {"id": "screenscraper", "enabled": False},
+                       {"id": "retroachievements", "enabled": False}]
+            with self.settings({"metadata_sources": offline}), mock.patch.dict(
+                metadata_sources._instances, {"libretro": LibretroSource(facts)}
+            ), mock.patch("openemux.core.screenscraper.lookup_game") as online:
+                dialog = self.dialog(lookup_runner=inline)
+                dialog.start_lookup()
+                self.pump()
+        online.assert_not_called()
+        self.assertEqual(dialog.rows["developer"].get_text(), "Home")
+        self.assertEqual(dialog.rows["genre"].get_text(), "Puzzle")
+        self.assertEqual(dialog.rows["release_date"].get_text(), "2020")
+        self.assertEqual(
+            dialog.title_group.get_description(),
+            self.said("metadata.lookup.source.found", source=self.said("metadata.source.libretro")),
+        )
+
+    def test_a_field_a_source_filled_says_which_in_its_tooltip(self):
+        # Issue 1217: "Genre: Puzzle · from the offline database".
+        path = self.rom["path"]
+        self.store.merge_lookup(
+            path, {"genre": "Puzzle", "developer": "Home"},
+            lookup={"sources": {"libretro": {"status": "found"}},
+                    "fields": {"genre": "libretro", "developer": "libretro"}},
+        )
+        fields = self.store.get(path)
+        fields["publisher"] = "Mine"
+        self.store.set_fields(path, fields)
+        self.store.mark_sources(path, {"genre": "libretro", "developer": "es-de"})
+        dialog = self.dialog(lookup_runner=inline)
+        tip = self.said(
+            "metadata.field.from_source", field=self.said("metadata.field.genre"), value="Puzzle",
+            source=self.said("metadata.from.libretro"),
+        )
+        self.assertEqual(dialog.rows["genre"].get_tooltip_text(), tip)
+        # Typed by the user, empty, or from a source this version has no name for: none.
+        self.assertIsNone(dialog.rows["publisher"].get_tooltip_text())
+        self.assertIsNone(dialog.rows["series"].get_tooltip_text())
+        self.assertIsNone(dialog.rows["developer"].get_tooltip_text())
+        self.assertIsNone(dialog.rows["title"].get_tooltip_text())
+        # Changed in the form, it is the user's.
+        dialog.rows["genre"].set_text("Puzzle game")
+        self.assertIsNone(dialog.rows["genre"].get_tooltip_text())
+        # A lookup's value, not saved yet, already says where it came from.
+        with self.settings(ON):
+            with self.answer({"region": "USA"}):
+                dialog.start_lookup()
+                self.pump()
+        self.assertEqual(
+            dialog.rows["region"].get_tooltip_text(),
+            self.said("metadata.field.from_source", field=self.said("metadata.field.region"), value="USA",
+                      source=self.said("metadata.from.screenscraper")),
+        )
+
+    def test_a_source_value_is_updated_without_asking(self):
+        # Issue 1217: "Genre" holds what a source gave, "Developer" what the
+        # user typed: only the typed one is asked about.
+        path = self.rom["path"]
+        self.store.merge_lookup(
+            path, {"genre": "Puzzle"},
+            lookup={"sources": {"libretro": {"status": "found"}}, "fields": {"genre": "libretro"}},
+        )
+        fields = self.store.get(path)
+        fields["developer"] = "Mine"
+        self.store.set_fields(path, fields)
+        with self.settings(ON):
+            dialog = self.dialog(lookup_runner=inline)
+            with self.answer({"developer": "Square", "genre": "Action", "region": "USA"}):
+                dialog.start_lookup()
+                self.pump()
+            question = dialog.lookup_question
+            self.addCleanup(question.force_close)
+            self.assertEqual(question.get_body(), self.said("metadata.lookup.confirm.fields", count=1))
+            question.emit("response", "keep")
+            self.assertEqual(dialog.rows["developer"].get_text(), "Mine")
+            self.assertEqual(dialog.rows["genre"].get_text(), "Action")
+            dialog.save()
+        # What the lookup put in is ScreenScraper's; "Developer" stays the user's.
+        self.assertEqual(self.store.sources(path), {"genre": "screenscraper", "region": "screenscraper"})
+        self.assertEqual(self.store.value(path, "genre"), "Action")
+        # Edited and saved by hand, "Genre" is the user's from then on.
+        dialog.rows["genre"].set_text("Mine too")
+        dialog.save()
+        self.assertEqual(self.store.sources(path), {"region": "screenscraper"})
 
     def test_a_lookup_that_crashes_or_ends_after_closing(self):
         with self.settings(ON):
@@ -1016,6 +1333,84 @@ class TheFileTabTests(_DetailsCase):
         delete.assert_called_once_with([self.rom])
         self.assertEqual(close.call_count, 2)
         self.assertTrue(dialog.delete_row.has_css_class("error"))
+
+
+@needs_display
+class TheRomPatchTests(_DetailsCase):
+    """A ROM patch's details (issue 1169)."""
+
+    def patch_rom(self, name="Hack.ips", data=b"PATCH\x00\x00\x00\x00\x01TEOF", base=""):
+        path = Path(self.rom["path"]).with_name(name)
+        path.write_bytes(data)
+        return {"name": Path(name).stem, "path": str(path), "console": "SFC",
+                "patch": {"format": Path(name).suffix[1:], "base": base, "base_name": ""}}
+
+    def test_a_patch_is_a_hack_of_its_base_game(self):
+        rom = self.patch_rom(base=self.rom["path"])
+        dialog = self.dialog(rom=rom)
+        self.assertTrue(dialog.is_hack())
+        self.assertEqual(dialog.rows["base_game"].get_text(), "Chrono Trigger")
+        self.assertFalse(dialog.is_dirty())
+        # The base game's stored title wins over its file name.
+        self.store.set_fields(self.rom["path"], {"title": "Chrono"})
+        dialog.revert()
+        self.assertEqual(dialog.rows["base_game"].get_text(), "Chrono")
+        # What the user saved is kept as it is.
+        self.store.set_fields(rom["path"], {"rom_hack": "1", "base_game": "Mine"})
+        dialog.reload()
+        self.assertEqual(dialog.rows["base_game"].get_text(), "Mine")
+        dialog.rows["title"].set_text("edited")
+        dialog._merge_outside_edit()
+        self.assertEqual(dialog.rows["base_game"].get_text(), "Mine")
+        # With no base ROM there is no base game to suggest.
+        self.assertEqual(self.dialog(rom=self.patch_rom("Other.ips")).rows["base_game"].get_text(), "")
+
+    def test_the_patch_status_names_what_it_needs(self):
+        import zlib
+
+        from tests.test_rom_patches import bps
+
+        dialog = self.dialog(tab="file", rom=self.patch_rom())
+        self.assertEqual(dialog.patch_status_row.get_subtitle(), self.said("patch.status.missing"))
+        made_for = bps(b"0123456789", b"9123456789", [("tr", b"9"), ("sr", 9)])
+        dialog = self.dialog(tab="file", rom=self.patch_rom("Other.bps", made_for))
+        crc = "{:08X}".format(zlib.crc32(b"0123456789"))
+        self.assertEqual(dialog.patch_status_row.get_subtitle(),
+                         self.said("patch.status.missing_crc", crc=crc, size=_size_text(10)))
+        ready = self.dialog(tab="file", rom=self.patch_rom(base=self.rom["path"]))
+        self.assertEqual(ready.patch_status_row.get_subtitle(),
+                         self.said("patch.status.ready", name="Chrono Trigger"))
+        # Picked by hand, and not the ROM the .bps was made for.
+        wrong = self.dialog(tab="file", rom=self.patch_rom("Other.bps", made_for, base=self.rom["path"]))
+        self.assertEqual(wrong.patch_status_row.get_subtitle(),
+                         self.said("patch.status.wrong_base", crc=crc, size=_size_text(10)))
+        # A base ROM with a copier header: the status says it is removed.
+        headered = Path(self.rom["path"]).with_name("Headered.smc")
+        headered.write_bytes(bytes(512) + b"G" * 1024)
+        stripped = self.dialog(tab="file", rom=self.patch_rom(base=str(headered)))
+        self.assertEqual(stripped.patch_status_row.get_subtitle(),
+                         self.said("patch.status.ready", name="Headered")
+                         + "\n" + self.said("patch.status.header"))
+        # A ROM has no such group.
+        self.assertFalse(hasattr(self.dialog(tab="file"), "base_row"))
+
+    def test_the_base_rom_row_picks_and_rescans(self):
+        rom = self.patch_rom()
+        dialog = self.dialog(tab="file", rom=rom)
+        names = [dialog.base_row.get_model().get_string(i) for i in range(dialog.base_row.get_model().get_n_items())]
+        self.assertEqual(names, [self.said("patch.base.automatic"), "Chrono Trigger", "Super Metroid"])
+        self.assertEqual(dialog.base_row.get_selected(), 0)
+        self.assertEqual(dialog.base_row.get_search_match_mode(), Gtk.StringFilterMatchMode.SUBSTRING)
+        with mock.patch.object(self.win, "_rescan_single_console") as rescan:
+            dialog.base_row.set_selected(2)
+            self.assertEqual(rom["patch"]["base"], self.win.playlist_manager.load_playlist("SFC")[1]["path"])
+            self.assertEqual(dialog.patch_status_row.get_subtitle(),
+                             self.said("patch.status.ready", name="Super Metroid"))
+            rescan.assert_called_with("SFC")
+            self.assertEqual(self.dialog(tab="file", rom=self.patch_rom()).base_row.get_selected(), 2)
+            dialog.base_row.set_selected(0)
+        self.assertEqual(rom["patch"]["base"], "")
+        self.assertIsNone(self.win.patch_bases.get(rom["path"]))
 
 
 @needs_display

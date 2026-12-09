@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 from openemux.i18n import detect_system_locale, normalize_locale
-from openemux.core import bezels
+from openemux.core import bezels, wallpapers
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.platform import (
     BUILDBOT_ARCH,
@@ -49,10 +49,12 @@ from openemux.core.paths import (
     to_stored_path,
 )
 from openemux.core.console_order import normalize_console_order
+from openemux.core.metadata_sources import SOURCE_SCREENSCRAPER, normalize_metadata_sources
 from openemux.core.cores import CoreConfigStore
 from openemux.core.cartridge_colors import CartridgeColorStore
 from openemux.core.cheats import CheatStore
 from openemux.core.core_options import CoreOptionsStore
+from openemux.core.dreamcast_vmu import VmuCardStore
 from openemux.core.retroachievements import AchievementsStore
 from openemux.core.retroarch_log import clamp_volume_db
 from openemux.core.session_store import SessionStore
@@ -208,6 +210,9 @@ UPDATER_DEFAULTS = {
     # RetroArch's fonts and icons; only the subset the notifications and the
     # menus read is kept (issue 1108).
     "assets_url": "https://buildbot.libretro.com/assets/frontend/assets.zip",
+    # libretro's cheat database, fetched only when the Cheats dialog's "Find
+    # codes" page is asked to (issue 1214).
+    "cheats_url": "https://buildbot.libretro.com/assets/frontend/cheats.zip",
     "request_timeout_sec": 30,
     "retries": 3,
     "parallel_downloads": 8,
@@ -460,6 +465,9 @@ DEFAULT_CONFIG = {
         # Saving Game details renames the file after the metadata (issue
         # 1086): the title, region and versions, No-Intro style.
         "rename_on_save": True,
+        # The first session and RetroAchievements awards set a game's play
+        # status when the user has not chosen one (issue 1171).
+        "play_status_suggestions": True,
         # The couch layout: whether OpenEmux opens in it, and how big its
         # text is drawn, as a percentage of the design's.
         "big_picture": {"start": False, "text_size": 100},
@@ -638,7 +646,10 @@ class ConfigManager:
         # it holds a token, and config.yaml is not a credential store.
         self.achievements = AchievementsStore(self.store_path("achievements"))
         # Each game's cheats (issue 1042), applied by the launcher.
-        self.cheats = CheatStore(self.store_path("cheats"))
+        self.cheats = CheatStore(self.store_path("cheats"), self.store_path("cheat_picks"))
+        # Which memory card is each Dreamcast game's (issue 1213), learned
+        # by the runtime around each session.
+        self.vmu_cards = VmuCardStore(self.store_path("vmu_cards"))
         # Which view the library was left on (issue #383). Its own file: it is
         # rewritten on every navigation, and config.yaml holds the settings.
         self.session = SessionStore(self.store_path("session"))
@@ -1103,7 +1114,33 @@ class ConfigManager:
             "screenscraper_devid": str(sync.get("screenscraper_devid", "") or ""),
             "screenscraper_devpassword": str(sync.get("screenscraper_devpassword", "") or ""),
             "providers": normalize_artwork_providers(sync.get("providers")),
+            # The metadata lookup reads its sources from the same settings,
+            # beside the ScreenScraper account it shares (issue 1217).
+            "metadata_sources": self.get_metadata_sources(),
         }
+
+    def get_metadata_sources(self):
+        """The ordered game info source list (issue 1217), always normalized.
+
+        A config from before it has none: ScreenScraper starts on when it is
+        on for artwork, whose switch was the lookup's until then.
+        """
+        metadata = self.config.get("metadata")
+        stored = metadata.get("sources") if isinstance(metadata, dict) else None
+        screenscraper_on = any(
+            entry["id"] == SOURCE_SCREENSCRAPER and entry["enabled"] for entry in self.get_artwork_providers()
+        )
+        return normalize_metadata_sources(stored, screenscraper_default=screenscraper_on)
+
+    def set_metadata_sources(self, sources):
+        """Persist the whole game info source list (order and switches)."""
+        normalized = normalize_metadata_sources(sources)
+        metadata = self.config.get("metadata")
+        if not isinstance(metadata, dict):
+            metadata = self.config["metadata"] = {}
+        metadata["sources"] = normalized
+        self.save_config()
+        return normalized
 
     def get_artwork_providers(self):
         """The ordered artwork provider list (issue #76), always normalized."""
@@ -1166,6 +1203,58 @@ class ConfigManager:
         ui["background_strength"] = normalize_background_strength(strength)
         self.save_config_soon()
         return ui["background_strength"]
+
+    # -- Wallpapers (issue 1235) ----------------------------------------------
+    # A built-in or ready-made theme's own picture, swapped for the person's:
+    # the file is ``store_path("wallpapers")/<id>.png`` (core.wallpapers), the
+    # transparency ``ui.wallpapers: {id: {"dim": percent}}``. An entry is only
+    # a wallpaper while its file is there.
+
+    def _wallpaper_entries(self):
+        raw = self.config.get("ui", {}).get("wallpapers")
+        entries = {}
+        if not isinstance(raw, dict):
+            return entries
+        for theme_id, entry in raw.items():
+            if not wallpapers.holds_override(theme_id) or not isinstance(entry, dict):
+                continue
+            dim = wallpapers.snap_dim(entry.get("dim"))
+            if dim is not None:
+                entries[theme_id] = dim
+        return entries
+
+    def wallpaper(self, theme_id):
+        """(picture path, dim percent) of ``theme_id``'s wallpaper, or None."""
+        dim = self._wallpaper_entries().get(theme_id)
+        if dim is None:
+            return None
+        path = wallpapers.picture_path(self.store_path("wallpapers"), theme_id)
+        return (path, dim) if path.is_file() else None
+
+    def set_wallpaper_dim(self, theme_id, dim):
+        """Note ``theme_id``'s wallpaper at ``dim`` percent; the dim kept."""
+        if not wallpapers.holds_override(theme_id):
+            raise ValueError(f"no wallpaper for {theme_id!r}")
+        dim = wallpapers.snap_dim(dim, wallpapers.base_dim(THEME_DARK))
+        ui = self.config.setdefault("ui", {})
+        entries = {key: {"dim": value} for key, value in self._wallpaper_entries().items()}
+        entries[theme_id] = {"dim": dim}
+        ui["wallpapers"] = entries
+        self.save_config_soon()
+        return dim
+
+    def clear_wallpaper(self, theme_id):
+        """Forget ``theme_id``'s wallpaper: its entry and its file."""
+        ui = self.config.setdefault("ui", {})
+        entries = {key: {"dim": value} for key, value in self._wallpaper_entries().items()
+                   if key != theme_id}
+        if entries:
+            ui["wallpapers"] = entries
+        else:
+            ui.pop("wallpapers", None)
+        if wallpapers.holds_override(theme_id):
+            wallpapers.remove_picture(self.store_path("wallpapers"), theme_id)
+        self.save_config_soon()
 
     def set_theme(self, theme):
         ui = self.config.setdefault("ui", {})
@@ -1565,6 +1654,17 @@ class ConfigManager:
         self.save_config()
         return ui["rename_on_save"]
 
+    def get_play_status_suggestions(self):
+        """Whether the first session and RetroAchievements awards may set a
+        game's play status (issue 1171). Never one the user chose."""
+        return bool(self.config.get("ui", {}).get("play_status_suggestions", True))
+
+    def set_play_status_suggestions(self, enabled):
+        ui = self.config.setdefault("ui", {})
+        ui["play_status_suggestions"] = bool(enabled)
+        self.save_config()
+        return ui["play_status_suggestions"]
+
     def get_swap_confirm_cancel(self):
         return bool(self.config.get("ui", {}).get("swap_confirm_cancel", False))
 
@@ -1680,6 +1780,18 @@ class ConfigManager:
         netplay["last_address"] = str(address or "").strip()[: self.NETPLAY_ADDRESS_MAX]
         self.save_config()
 
+    def get_netplay_internet_ok(self):
+        """Has this computer accepted the warning about playing over the internet (issue 1283)?"""
+        netplay = self.config.get("netplay")
+        return isinstance(netplay, dict) and netplay.get("internet_ok") is True
+
+    def set_netplay_internet_ok(self, accepted=True):
+        netplay = self.config.get("netplay")
+        if not isinstance(netplay, dict):
+            netplay = self.config["netplay"] = {}
+        netplay["internet_ok"] = bool(accepted)
+        self.save_config()
+
     def get_runtime_mode(self):
         return self.config.get("runtime", {}).get("mode", "retroarch_wrapper")
 
@@ -1710,6 +1822,10 @@ class ConfigManager:
 
     def get_console_screenshots_dir(self, console):
         return self.get_screenshots_dir() / resolve_system_id(console)
+
+    def get_starting_points_dir(self):
+        """Where starting points live (issue 1215), beside the config."""
+        return self.store_path("starting_points")
 
     def get_network_cmd_port(self):
         """The pinned UDP command port (Windows), or 0 for a free one per launch."""

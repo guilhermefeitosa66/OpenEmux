@@ -1,5 +1,10 @@
 """The check before two players connect (issue 1075).
 
+``docs/NETPLAY_PROTOCOL.md`` is the written protocol, the one the desktop and
+the Android app both follow (issue 1284), and
+``tests/fixtures/netplay/check_vectors.json`` its transcripts; this module is
+its reference implementation.
+
 RetroArch only *warns* when the two players run different files -- and
 OpenEmux hides that warning -- so a session on two different dumps starts
 and desyncs. Before RetroArch connects, the host's OpenEmux and the joiner's
@@ -22,9 +27,23 @@ talk over this small channel, on the port right above RetroArch's:
    answers ``{"go": <netplay port>}`` (or ``{"error": ...}``); the joiner then
    starts its own game, connecting.
 
+A peer on another protocol is told apart from a wrong code (issue 1284): a
+joiner that gets a ``hello`` of another version answers
+``{"error": "protocol", "protocol": PROTOCOL}`` before it hangs up, and the
+host reports that answer -- or the first line of the Android app's older
+check, which speaks first with ``{"t": "hello", ...}`` -- as
+``PROTOCOL_MISMATCH``, with no strike against the code. That report comes
+before any proof, so it is made once per server: someone on the network
+repeating it cannot keep the host's dialog busy.
+
 One JSON object per line, each line bounded, every read with a timeout. The
 server only runs while the host's dialog is open, answers one joiner at a
 time, and stops answering after ``MAX_FAILED_PROOFS`` wrong codes.
+
+The exchange does not care how the two ends got connected: besides its own
+listener, the host can run it over a socket that is already connected
+(``CheckServer.serve_connection``), and the joiner over one it already holds
+(``check_over``) -- a link through a relay (issue 1210) is one.
 
 Plain sockets and threads, no GTK: the UI hands in callbacks and is called
 back from the server's thread.
@@ -66,6 +85,10 @@ JOINER_STATUSES = (
     READY, netplay.MISSING_GAME, netplay.DIFFERENT_GAME, CORE_MISSING, CORE_VERSION, OTHER_GAME,
 )
 
+#: The host's report of a joiner on another protocol ("update both"), and
+#: the error a joiner sends to say so.
+PROTOCOL_MISMATCH = "protocol"
+
 #: The joiner's errors, as the UI names them.
 UNREACHABLE = "unreachable"
 WRONG_CODE = "wrong_code"
@@ -90,9 +113,11 @@ def proof_for(code, nonce):
 class _Line:
     """Reads bounded newline-terminated JSON objects from a socket."""
 
-    def __init__(self, sock):
+    def __init__(self, sock, closed=PROTOCOL_ERROR):
         self.sock = sock
         self._buffer = b""
+        #: The error when the other end hangs up before a whole line.
+        self.closed = closed
 
     def send(self, obj):
         self.sock.sendall(json.dumps(obj).encode("utf-8") + b"\n")
@@ -103,7 +128,7 @@ class _Line:
                 raise CheckError(PROTOCOL_ERROR)
             chunk = self.sock.recv(4096)
             if not chunk:
-                raise CheckError(PROTOCOL_ERROR)
+                raise CheckError(self.closed)
             self._buffer += chunk
         line, self._buffer = self._buffer.split(b"\n", 1)
         if len(line) > MAX_LINE:
@@ -130,7 +155,8 @@ class CheckServer:
     ``offer`` is what a joiner with the right code is told: ``game`` (title,
     console, sha256, size), ``core`` (filename, name, version) and ``nick``.
     ``on_joiner(status, nick)`` reports every joiner that got past the code,
-    from the server's thread. ``start_host(nick)`` starts the host's game and
+    from the server's thread -- and, once, a joiner of another version
+    (``PROTOCOL_MISMATCH``, no nick), which comes before the code. ``start_host(nick)`` starts the host's game and
     returns the netplay port once RetroArch listens, or ``None`` when it could
     not start; it runs on the server's thread and may block.
     """
@@ -149,6 +175,10 @@ class CheckServer:
         self._stopped = threading.Event()
         self.failed_proofs = 0
         self.started = False
+        #: One joiner at a time, whichever way it came in.
+        self._serving = threading.Lock()
+        #: A joiner of another version was reported (once is enough).
+        self.told_other_protocol = False
 
     def start(self):
         """Open the port; raises ``OSError`` when it is taken."""
@@ -177,15 +207,29 @@ class CheckServer:
                 continue
             except OSError:
                 return
-            with conn:
-                conn.settimeout(IO_TIMEOUT)
-                try:
-                    self.handle(_Line(conn))
-                except (CheckError, OSError) as exc:
-                    logger.info("netplay check: a joiner dropped: %s", exc)
-            if self.started:
+            if self.serve_connection(conn):
                 # One session per dialog: the game is up, nobody else joins.
                 return
+
+    def serve_connection(self, conn):
+        """One joiner on an already-connected socket, which is then closed.
+
+        The listener hands each accepted connection here; a relay link
+        (issue 1210) is handed in the same way by whoever holds it, from any
+        thread, the wrong-code count shared with the listener's joiners.
+        Joiners are served one at a time; once the game has started, or the
+        server was stopped, a connection is closed without an answer.
+        Returns whether the host's game has started.
+        """
+        with conn, self._serving:
+            if self.started or self._stopped.is_set():
+                return self.started
+            conn.settimeout(IO_TIMEOUT)
+            try:
+                self.handle(_Line(conn))
+            except (CheckError, OSError) as exc:
+                logger.info("netplay check: a joiner dropped: %s", exc)
+        return self.started
 
     def handle(self, line):
         """One joiner, start to finish."""
@@ -195,6 +239,12 @@ class CheckServer:
         nonce = self._nonce()
         line.send({"hello": PROTOCOL, "nonce": nonce})
         answer = line.receive()
+        if "proof" not in answer and _other_protocol(answer):
+            # Another version of OpenEmux, not a wrong code: no strike.
+            if not self.told_other_protocol:
+                self.told_other_protocol = True
+                self.on_joiner(PROTOCOL_MISMATCH, "")
+            return
         expected = proof_for(self.code, nonce)
         if not hmac.compare_digest(str(answer.get("proof", "")), expected):
             self.failed_proofs += 1
@@ -230,15 +280,30 @@ def check_host(address, code, judge, port=netplay.CHECK_PORT, nick="",
         sock = connect((address, port), timeout=IO_TIMEOUT)
     except OSError:
         raise CheckError(UNREACHABLE) from None
+    return check_over(sock, code, judge, nick=nick)
+
+
+def check_over(sock, code, judge, nick="", closed=PROTOCOL_ERROR):
+    """``check_host`` on a socket that is already connected, closed after.
+
+    A relay link (issue 1210) is one: the relay holds the joiner's
+    connection until the host links it, and closes it when the session it
+    names is gone, so the caller says what a hang-up before the host's first
+    line means (``closed``; ``UNREACHABLE`` fits a relay).
+    """
     with sock:
         sock.settimeout(IO_TIMEOUT)
-        line = _Line(sock)
+        line = _Line(sock, closed=closed)
         try:
             hello = line.receive()
             if hello.get("error") == WRONG_CODE:
                 raise CheckError(WRONG_CODE)
+            if "hello" in hello and hello["hello"] != PROTOCOL:
+                _tell_other_protocol(line)
+                raise CheckError(PROTOCOL_ERROR)
             if hello.get("hello") != PROTOCOL or "nonce" not in hello:
                 raise CheckError(PROTOCOL_ERROR)
+            line.closed = PROTOCOL_ERROR
             line.send({"proof": proof_for(code, hello["nonce"])})
             answer = line.receive()
             if answer.get("error") == WRONG_CODE:
@@ -263,6 +328,25 @@ def check_host(address, code, judge, port=netplay.CHECK_PORT, nick="",
     if final.get("error") == HOST_FAILED:
         raise CheckError(HOST_FAILED)
     raise CheckError(PROTOCOL_ERROR)
+
+
+def _other_protocol(answer):
+    """Is ``answer``, where a proof belongs, a joiner of another version?
+
+    A newer joiner says so; the Android app's check before issue 1285 opens
+    with its own ``{"t": "hello", "v": <version>, ...}``.
+    """
+    if answer.get("error") == PROTOCOL_MISMATCH:
+        return True
+    return answer.get("t") == "hello" and "v" in answer
+
+
+def _tell_other_protocol(line):
+    """Tell a host of another version why this joiner hangs up; best effort."""
+    try:
+        line.send({"error": PROTOCOL_MISMATCH, "protocol": PROTOCOL})
+    except OSError:
+        pass
 
 
 def _valid_offer(offer):

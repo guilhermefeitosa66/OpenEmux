@@ -23,9 +23,11 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, GLib, Gtk
 
+from openemux.ui import steam_flow
 from openemux.core import artwork_sources, cartridge_colors, cartridge_render, cover_cache
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art
+from openemux.core.game_metadata import default_name
 from openemux.ui.image_files import set_picture_file
 from openemux.ui.card_layout import cover_size_for_console
 from openemux.ui.grid import FixedSizePicture
@@ -104,8 +106,23 @@ class GameDetailsArtwork:
         if cartridge_render.has_frame(self.rom["console"]):
             for group in self._build_cartridge_group():
                 page.add(group)
+        steam = self._build_steam_group()
+        if steam is not None:
+            page.add(steam)
         self._sync_artwork()
         return page
+
+    def _build_steam_group(self):
+        """"Steam artwork…": the images Steam shows for the game (issue 1164)."""
+        flow = steam_flow.flow_for(self.win)
+        if flow is None or not flow.available():
+            return None
+        group = Adw.PreferencesGroup(title=self.t("steam.menu"))
+        self.steam_art_row = self._action_row(
+            group, "steam.menu.artwork", "applications-games-symbolic",
+            lambda: flow.open_artwork(self.rom),
+        )
+        return group
 
     # ----- one slot: the preview and its rows -------------------------------
     def _slot_group(self, slot, title_key, picture, size):
@@ -202,7 +219,7 @@ class GameDetailsArtwork:
         art_dir, _art_type = SLOTS[slot]
         state = artwork_sources.describe(self._roms_dir(), self.rom["console"], self.rom["name"], art_dir)
         if state is None or state.source != artwork_sources.SOURCE_SYNCED:
-            self.toast(self.t("artwork.toast.reset_not_found", name=self.rom.get("name", "")))
+            self.toast(self.t("artwork.toast.reset_not_found", name=default_name(self.rom)))
 
     # ----- the cover ----------------------------------------------------------
     def _build_cover_group(self):
@@ -213,7 +230,7 @@ class GameDetailsArtwork:
         self.cover_picture.add_css_class("rom-cover")
         self.cover_picture.update_property(
             [Gtk.AccessibleProperty.LABEL],
-            [self.t("details.artwork.cover_a11y", name=self.rom.get("name", ""))],
+            [self.t("details.artwork.cover_a11y", name=default_name(self.rom))],
         )
         return self._slot_group("cover", "details.artwork.cover", self.cover_picture, size)
 
@@ -367,22 +384,22 @@ class GameDetailsArtwork:
         self._render(self._preview_worker, self._preview_generation, label, color)
 
     def _preview_worker(self, generation, label, color):
-        console = self.rom["console"]
-        frame = cartridge_render.cartridge_frame(console, color=color) or cartridge_render.cartridge_frame(console)
         path = None
-        if frame is not None:
-            try:
-                path = cartridge_render.render_cartridge(
-                    label, frame, console, self.rom["name"], width=CARTRIDGE_PREVIEW_WIDTH, scale=2
-                )
-            except Exception:  # noqa: BLE001 - a preview never takes the dialog down
-                logger.exception("cartridge preview failed: rom=%s", self.rom.get("name"))
+        try:
+            path = cartridge_render.render_game_cartridge(
+                label, self.rom["console"], self.rom["name"], color=color,
+                width=CARTRIDGE_PREVIEW_WIDTH, scale=2,
+            )
+        except Exception:  # noqa: BLE001 - a preview never takes the dialog down
+            logger.exception("cartridge preview failed: rom=%s", self.rom.get("name"))
         GLib.idle_add(self._show_preview, generation, path)
 
     def _show_preview(self, generation, path):
         if self._closed or generation != self._preview_generation:
             return False
         set_picture_file(self.cartridge_preview, path)
+        # The Summary's hero shows the same render (issue 1275).
+        self.show_hero_cartridge(path)
         return False
 
     # ----- what is on disk ----------------------------------------------------

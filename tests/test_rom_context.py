@@ -68,6 +68,9 @@ class _CollectionManager:
     def contains(self, slug, path):
         return (slug, path) in self._members
 
+    def is_smart(self, slug):
+        return any(c["slug"] == slug and c.get("kind") == "smart" for c in self._collections)
+
 
 class _SavedColors:
     """The saved custom colors (issue 983) the submenu reads."""
@@ -114,6 +117,16 @@ class _Config:
         return self.states_dir
 
 
+class _Statuses:
+    """The metadata store, as far as the status submenu reads it (issue 1171)."""
+
+    def __init__(self, statuses):
+        self.statuses = statuses
+
+    def value(self, path, field):
+        return self.statuses.get(path, "") if field == "status" else ""
+
+
 class _Window:
     """Exactly the surface RomContextMenuServices reads off the window."""
 
@@ -127,6 +140,7 @@ class _Window:
         self.selected = kwargs.get("selected", [])
         self.auto_state = kwargs.get("auto_state", False)
         self.play_together_ok = kwargs.get("play_together", False)
+        self.game_metadata = _Statuses(kwargs.get("statuses", {}))
         self.calls = []
 
     def t(self, key, **params):
@@ -186,7 +200,7 @@ class WhichSubmenusAppearTests(unittest.TestCase):
         entries = services.build_submenus(ROM)
         self.assertEqual(
             [entry.label for entry in entries if isinstance(entry, Submenu)],
-            ["context.load_state", "context.shader", "context.add_to_collection"],
+            ["context.load_state", "context.status", "context.shader", "context.add_to_collection"],
         )
 
     def test_a_cover_view_is_not_a_cartridge_view(self):
@@ -205,9 +219,11 @@ class WhichSubmenusAppearTests(unittest.TestCase):
         )
         entries = services.build_submenus(ROM)
         self.assertEqual(entries[0].label, "context.load_state")
-        self.assertEqual(entries[-2].label, "context.add_to_collection")
-        # Share nearby (issue #589) closes the list, right after the collections.
-        self.assertEqual(entries[-1][0], "share.menu.single")
+        self.assertEqual(entries[-3].label, "context.add_to_collection")
+        # Share nearby (issue #589) follows the collections, and sending the
+        # saves alone (issue 1222) closes the list.
+        self.assertEqual(entries[-2][0], "share.menu.single")
+        self.assertEqual(entries[-1][0], "share.menu.saves_single")
 
     def test_play_together_follows_start_fresh_where_it_is_offered(self):
         # Issue 1075: only on the consoles that can be played together;
@@ -229,12 +245,16 @@ class WhichSubmenusAppearTests(unittest.TestCase):
     def test_share_offers_the_game_or_the_selection_it_belongs_to(self):
         other = {**ROM, "path": "/roms/SFC/Other.sfc"}
         window = _Window(selected=[ROM, other])
-        label, callback, icon = RomContextMenuServices(window).build_submenus(ROM)[-1]
+        label, callback, icon = RomContextMenuServices(window).build_submenus(ROM)[-2]
         self.assertEqual((label, icon), ("share.menu.many(count)", "openemux-share-symbolic"))
         callback()
         self.assertEqual(window.calls[-1], ("share_roms", ([ROM, other],), {}))
-        label, callback, _icon = RomContextMenuServices(_Window(selected=[other])).build_submenus(ROM)[-1]
-        self.assertEqual(label, "share.menu.single")
+        label, callback, _icon = RomContextMenuServices(window).build_submenus(ROM)[-1]
+        self.assertEqual(label, "share.menu.saves_many(count)")
+        callback()
+        self.assertEqual(window.calls[-1], ("share_roms", ([ROM, other],), {"saves_only": True}))
+        entries = RomContextMenuServices(_Window(selected=[other])).build_submenus(ROM)
+        self.assertEqual([entries[-2][0], entries[-1][0]], ["share.menu.single", "share.menu.saves_single"])
 
     def test_a_rom_with_no_console_or_path_gets_no_per_rom_submenu(self):
         # Both are keys into config overrides; without them there is nothing
@@ -253,6 +273,8 @@ class WhichSubmenusAppearTests(unittest.TestCase):
                 ]
                 self.assertNotIn("context.core", titles)
                 self.assertNotIn("context.shader", titles)
+                if "path" not in broken:
+                    self.assertNotIn("context.status", titles)
                 # This one used to index rom["console"] directly and raise
                 # KeyError out of the right-click.
                 self.assertNotIn("context.load_state", titles)
@@ -595,6 +617,31 @@ class LoadStateSubmenuTests(unittest.TestCase):
             self.assertEqual(window.calls, [("launch_rom_at_state", (ROM, 3), {})])
 
 
+class PlayFromSubmenuTests(unittest.TestCase):
+    """Issue 1215: "Play from" lists the game's starting points, first of the play rows."""
+
+    class _Points:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def play_from_entries(self, rom):
+            return self.rows
+
+    def test_no_starting_points_no_submenu(self):
+        window = _Window()
+        self.assertIsNone(_by_title(RomContextMenuServices(window).build_submenus(ROM), "context.play_from"))
+        window.starting_point_actions = self._Points([])
+        self.assertIsNone(_by_title(RomContextMenuServices(window).build_submenus(ROM), "context.play_from"))
+
+    def test_one_row_per_point_before_load_state(self):
+        window = _Window()
+        window.starting_point_actions = self._Points([("Final level", lambda: None, None)])
+        entries = RomContextMenuServices(window).build_submenus(ROM)
+        submenu = _by_title(entries, "context.play_from")
+        self.assertEqual([row[0] for row in submenu.entries], ["Final level"])
+        self.assertLess(entries.index(submenu), entries.index(_by_title(entries, "context.load_state")))
+
+
 class TheDetailsRowTests(unittest.TestCase):
     """Issue 913: the first row of the menu opens the game details."""
 
@@ -724,3 +771,42 @@ class TheRowsACardOffersTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatusSubmenuTests(unittest.TestCase):
+    """The play status in the menu (issue 1171)."""
+
+    def test_no_status_is_checked_on_a_game_without_one(self):
+        services = RomContextMenuServices(_Window())
+        menu = _by_title(services.build_submenus(ROM), "context.status")
+        self.assertEqual(
+            _labels(menu),
+            ["play_status.none", "play_status.want_to_play", "play_status.playing",
+             "play_status.beaten", "play_status.completed", "play_status.mastered",
+             "play_status.dropped"],
+        )
+        self.assertEqual(_checked(menu), ["play_status.none"])
+
+    def test_the_game_s_status_is_checked_and_a_pick_sets_it(self):
+        window = _Window(statuses={ROM["path"]: "beaten"})
+        menu = _by_title(RomContextMenuServices(window).build_submenus(ROM), "context.status")
+        self.assertEqual(_checked(menu), ["play_status.beaten"])
+        dropped = [e for e in menu.entries if e is not SEPARATOR and e[0] == "play_status.dropped"][0]
+        dropped[1]()
+        self.assertEqual(window.calls[-1], ("set_play_status", ([ROM], "dropped"), {}))
+
+    def test_a_selection_is_set_together_and_mixed_checks_nothing(self):
+        other = {"console": "SFC", "path": "/roms/SFC/Other.sfc", "name": "Other"}
+        window = _Window(selected=[ROM, other], statuses={ROM["path"]: "playing"})
+        menu = _by_title(RomContextMenuServices(window).build_submenus(ROM), "context.status.many(count)")
+        self.assertEqual(_checked(menu), [])
+        menu.entries[0][1]()
+        self.assertEqual(window.calls[-1], ("set_play_status", ([ROM, other], ""), {}))
+
+    def test_a_selection_that_agrees_is_checked(self):
+        other = {"console": "SFC", "path": "/roms/SFC/Other.sfc", "name": "Other"}
+        window = _Window(
+            selected=[ROM, other], statuses={ROM["path"]: "playing", other["path"]: "playing"}
+        )
+        menu = _by_title(RomContextMenuServices(window).build_submenus(ROM), "context.status.many(count)")
+        self.assertEqual(_checked(menu), ["play_status.playing"])

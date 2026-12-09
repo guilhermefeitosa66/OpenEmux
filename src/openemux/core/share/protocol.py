@@ -41,6 +41,14 @@ MAX_FILE_NAME_BYTES = 255
 PLATFORMS = ("desktop", "phone", "tablet")
 DEFAULT_PLATFORM = "desktop"
 
+#: What this build adds to protocol v1 without a version bump, announced in
+#: ``/info`` (issue 1222): a game may come as saves alone (``match``), and
+#: saves are compared by content, never replaced blindly.
+FEATURE_SAVES_ONLY = "saves_only"
+FEATURE_SAVE_SYNC = "save_sync"
+FEATURES = (FEATURE_SAVES_ONLY, FEATURE_SAVE_SYNC)
+MAX_FEATURES = 32
+
 PATH_MDNS = "mdns"
 PATH_BEACON = "beacon"
 PATH_MANUAL = "manual"
@@ -75,6 +83,9 @@ class ErrorCode:
     SOURCE_CHANGED = "source_changed"
     #: An accepted transfer went quiet for longer than :data:`IDLE_TIMEOUT`.
     IDLE_TIMEOUT = "idle_timeout"
+    #: A save could not be copied into save history before being replaced,
+    #: so nothing was received (issue 1222).
+    HISTORY_FAILED = "history_failed"
 
 
 class SkipReason:
@@ -88,6 +99,30 @@ class SkipReason:
     INVALID_ITEM = "invalid_item"
     UNIT_INCOMPLETE = "unit_incomplete"
     TOO_MANY_ITEMS = "too_many_items"
+    #: A ROM patch (issue 1169): sending one would need its base ROM sent
+    #: with it, which the protocol has no item for yet. Sender-side only.
+    ROM_PATCH = "rom_patch"
+    #: Issue 1222. The receiver has this save already, byte for byte.
+    IDENTICAL = "identical"
+    #: The receiver played since the two last agreed; its save stays.
+    RECEIVER_NEWER = "receiver_newer"
+    #: A saves-only game the receiver does not have.
+    MISSING_GAME = "missing_game"
+    #: The game is running on the receiver: its saves are left alone.
+    GAME_RUNNING = "game_running"
+    #: Never on the wire: the receiver predates :data:`FEATURE_SAVE_SYNC`, so
+    #: this sender keeps its saves rather than have them replaced by date.
+    PEER_OUTDATED = "peer_outdated"
+    #: Never on the wire: a saves-only game with no save to send.
+    NO_SAVE = "no_save"
+
+
+#: What became of a battery save, in the ``/offer/<id>`` answer (issue 1222).
+OUTCOME_PLACED = "placed"
+OUTCOME_REPLACED = "replaced"
+OUTCOME_KEPT_LOCAL = "kept_local"
+OUTCOME_IDENTICAL = "identical"
+OUTCOMES = (OUTCOME_PLACED, OUTCOME_REPLACED, OUTCOME_KEPT_LOCAL, OUTCOME_IDENTICAL)
 
 
 #: Item kinds and multi-file roles (spec section 10).
@@ -349,7 +384,15 @@ def parse_info(payload):
         "v": v,
         "vmin": vmin,
         "compatible": is_compatible(vmin, v),
+        "features": parse_features(payload.get("features")),
     }
+
+
+def parse_features(value):
+    """The feature names a peer announced; anything else is no feature."""
+    if not isinstance(value, list):
+        return []
+    return [name for name in value[:MAX_FEATURES] if isinstance(name, str)]
 
 
 def _bad(message):

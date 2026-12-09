@@ -32,7 +32,12 @@ the first painted frame (`sync_ms` for the handler, `paint_ms` until the page
 is on screen) and the RSS after it. `PROBE_VIEW` picks the view mode,
 `PROBE_RA=1` simulates a RetroAchievements account and switches with a refresh
 in flight, `PROBE_PROFILE=<file>` (with `PROBE_PROFILE_KIND=return`, say)
-dumps a cProfile of the switches.
+dumps a cProfile of the switches. `PROBE_CONSOLES=4` visits only the first four
+consoles, so the pages left stay within the off-screen card budget (all of them
+in a cycle is the worst case: every page sleeps before it comes back), and each
+switch also reports `settle_ms`, until the main loop is idle again (issue 1282).
+Xvnc's frame clock paints in steps of about 250 ms, so compare `paint_ms` on the
+Wayland session or not at all; `sync_ms` and `settle_ms` are fine on both.
 
 ```bash
 ./devbox/devbox.sh exec env OPENEMUX_SRC=$PWD/src /usr/bin/python3 -I \

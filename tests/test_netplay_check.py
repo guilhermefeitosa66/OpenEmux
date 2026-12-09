@@ -183,6 +183,21 @@ class JoinerSideTests(unittest.TestCase):
         self.assertEqual(self._code([{"hello": PROTOCOL + 1, "nonce": "n"}]), PROTOCOL_ERROR)
         self.assertEqual(self._code([{"hello": PROTOCOL}]), PROTOCOL_ERROR)
 
+    def test_a_host_of_another_protocol_is_told_why(self):
+        # Issue 1284: a newer host shows "update both" instead of waiting.
+        fake = _FakeHost(self, [{"hello": PROTOCOL + 1, "nonce": "n"}, "read"])
+        with self.assertRaises(CheckError) as caught:
+            check_host("h", "K7MQ2P", lambda offer: READY, connect=fake.connect)
+        fake.thread.join(2)
+        self.assertEqual(caught.exception.code, PROTOCOL_ERROR)
+        self.assertEqual(fake.received, [{"error": netplay_check.PROTOCOL_MISMATCH, "protocol": PROTOCOL}])
+
+    def test_telling_the_host_is_best_effort(self):
+        line = mock.Mock()
+        line.send.side_effect = OSError("gone")
+        netplay_check._tell_other_protocol(line)
+        line.send.assert_called_once()
+
     def test_not_json_or_not_an_object(self):
         self.assertEqual(self._code([b"\xff\xfe\n"]), PROTOCOL_ERROR)
         self.assertEqual(self._code([b"[1, 2]\n"]), PROTOCOL_ERROR)
@@ -281,6 +296,41 @@ class ServerSideTests(unittest.TestCase):
         self.assertEqual(error, PROTOCOL_ERROR)
         self.assertEqual(joiners, [])
         self.assertEqual(replies[1], {"offer": OFFER})
+
+    def test_a_joiner_of_another_protocol_is_no_wrong_code(self):
+        # Issue 1284: a newer joiner says so; the Android app's earlier check
+        # speaks first with {"t": "hello"}. Neither counts against the code.
+        for answer in ({"error": netplay_check.PROTOCOL_MISMATCH, "protocol": PROTOCOL + 1},
+                       {"t": "hello", "v": 1, "n": "ff"}):
+            replies, joiners, error = self._handle(["read", answer])
+            self.assertEqual(joiners, [(netplay_check.PROTOCOL_MISMATCH, "")], answer)
+            self.assertEqual(replies, [{"hello": PROTOCOL, "nonce": "abc"}])
+            self.assertIsNone(error)
+
+    def test_another_version_is_reported_once(self):
+        # It comes before the code: repeating it must not keep the dialog busy.
+        joiners = []
+        server = CheckServer(OFFER, "K7MQ2P", lambda s, n: joiners.append((s, n)), None, nonce=lambda: "abc")
+        for _ in range(3):
+            joiner_end, host_end = socket.socketpair()
+            with joiner_end, host_end:
+                joiner_end.sendall(b'{"t": "hello", "v": 1, "n": "ff"}\n')
+                host_end.settimeout(2)
+                server.handle(netplay_check._Line(host_end))
+        self.assertEqual(joiners, [(netplay_check.PROTOCOL_MISMATCH, "")])
+        self.assertEqual(server.failed_proofs, 0)
+
+    def test_some_other_line_is_a_wrong_code(self):
+        # Only the shapes the spec names count as another version.
+        for answer in ({"t": "ping"}, {"t": "hello"}):
+            replies, joiners, _error = self._handle(["read", answer, "read"])
+            self.assertEqual(joiners, [], answer)
+            self.assertEqual(replies[1], {"error": WRONG_CODE})
+
+    def test_an_answer_without_a_proof_is_still_a_wrong_code(self):
+        replies, joiners, _error = self._handle(["read", {"error": "other"}, "read"])
+        self.assertEqual(joiners, [])
+        self.assertEqual(replies[1], {"error": WRONG_CODE})
 
     def test_a_nick_is_cleaned(self):
         proof = {"proof": proof_for("K7MQ2P", "abc")}

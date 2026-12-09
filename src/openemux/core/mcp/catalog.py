@@ -24,7 +24,10 @@ from openemux.core.library_view import (
     VIEW_MODES,
     ZOOM_LEVELS,
 )
+from openemux.core.play_status import STATUSES
 from openemux.core.rom_importer import IMPORT_COPY, IMPORT_LINK
+from openemux.core.smart_collections import FIELDS as SMART_FIELDS
+from openemux.core.smart_collections import KIND_OPS, LIMIT_ORDERS, MATCHES, MAX_LIMIT, UNITS
 from openemux.core.systems import SYSTEM_IDS
 from openemux.core.theme import THEME_DARK, THEME_LIGHT
 from openemux.i18n import SUPPORTED_LOCALES
@@ -139,6 +142,59 @@ COLLECTION = {
     "description": "A collection id from list_collections.",
 }
 NAME = {"type": "string", "minLength": 1, "maxLength": 200}
+#: A smart collection's rules (issue 1170): the same definition its rules file holds.
+SMART_MATCH = {
+    "type": "string",
+    "enum": list(MATCHES),
+    "description": "\"all\": a game must meet every rule (the default); \"any\": one is enough.",
+}
+SMART_RULES = {
+    "type": "array",
+    "minItems": 1,
+    "maxItems": 50,
+    "items": {
+        "type": "object",
+        "properties": {
+            "field": {"type": "string", "enum": [field.id for field in SMART_FIELDS]},
+            "op": {
+                "type": "string",
+                "enum": sorted({op for ops in KIND_OPS.values() for op in ops}),
+            },
+            "value": {
+                "type": ["string", "number", "array"],
+                "description": (
+                    "Text for text fields; a number for numbers (play_time in minutes, "
+                    "achievement_progress in percent); [low, high] for between; a "
+                    "count for in_last/not_in_last (with unit); YYYY-MM-DD for "
+                    "before/after; a list of console ids, collection ids, core "
+                    "file names or dump answers (verified, unknown, not_checked) "
+                    "for any_of/none_of. Left out for empty, not_empty, never, "
+                    "yes and no."
+                ),
+            },
+            "unit": {"type": "string", "enum": list(UNITS)},
+        },
+        "required": ["field", "op"],
+        "additionalProperties": False,
+    },
+    "description": (
+        "Rules on what OpenEmux knows of each game. Fields: "
+        + ", ".join(f"{field.id} ({field.kind})" for field in SMART_FIELDS)
+        + ". Operators by kind: "
+        + "; ".join(f"{kind}: {', '.join(ops)}" for kind, ops in KIND_OPS.items())
+        + "."
+    ),
+}
+SMART_LIMIT = {
+    "type": "object",
+    "properties": {
+        "count": {"type": "integer", "minimum": 1, "maximum": MAX_LIMIT},
+        "by": {"type": "string", "enum": list(LIMIT_ORDERS)},
+    },
+    "required": ["count", "by"],
+    "additionalProperties": False,
+    "description": "Keep only the first count games that match, chosen by this order.",
+}
 FILE_PATH = {
     "type": "string",
     "minLength": 1,
@@ -173,7 +229,15 @@ METADATA_VALUES = {
     "description": (
         "Fields to set; an empty string clears one. Fields: " + ", ".join(FIELDS) + "."
     ),
-    "properties": {name: {"type": "string", "maxLength": 4000} for name in FIELDS},
+    "properties": {
+        **{name: {"type": "string", "maxLength": 4000} for name in FIELDS},
+        # The play status (issue 1171): one of its ids, or "" to clear it.
+        "status": {
+            "type": "string",
+            "enum": ["", *STATUSES],
+            "description": "Play status: " + ", ".join(STATUSES) + "; empty clears it.",
+        },
+    },
     "additionalProperties": False,
 }
 
@@ -275,7 +339,8 @@ TOOLS = (
     Tool(
         "list_collections",
         "List collections",
-        "The user's collections: id, name and number of games.",
+        "The user's collections: id, name, number of games and kind (\"list\", "
+        "games added by hand, or \"smart\", games that match rules, with the rules).",
     ),
     Tool(
         "create_collection",
@@ -284,6 +349,24 @@ TOOLS = (
         {"name": NAME, "games": GAMES},
         ("name",),
         area="collections",
+    ),
+    Tool(
+        "create_smart_collection",
+        "Create a smart collection",
+        "Create a smart collection: one that holds every game matching its rules "
+        "and keeps itself up to date. Returns its id.",
+        {"name": NAME, "rules": SMART_RULES, "match": SMART_MATCH, "limit": SMART_LIMIT},
+        ("name", "rules"),
+        area="collections",
+    ),
+    Tool(
+        "set_smart_collection_rules",
+        "Change a smart collection's rules",
+        "Replace a smart collection's rules, match and limit.",
+        {"collection": COLLECTION, "rules": SMART_RULES, "match": SMART_MATCH, "limit": SMART_LIMIT},
+        ("collection", "rules"),
+        area="collections",
+        idempotent=True,
     ),
     Tool(
         "rename_collection",
@@ -306,7 +389,7 @@ TOOLS = (
     Tool(
         "add_to_collection",
         "Add games to a collection",
-        "Add games to a collection.",
+        "Add games to a collection (not a smart one: change its rules instead).",
         {"collection": COLLECTION, "games": GAMES},
         ("collection", "games"),
         area="collections",
@@ -315,7 +398,7 @@ TOOLS = (
     Tool(
         "remove_from_collection",
         "Remove games from a collection",
-        "Take games out of a collection (they stay in the library).",
+        "Take games out of a collection (they stay in the library; not a smart one).",
         {"collection": COLLECTION, "games": GAMES},
         ("collection", "games"),
         area="collections",
@@ -325,8 +408,8 @@ TOOLS = (
     Tool(
         "set_metadata",
         "Set game details",
-        "Set details (genre, developer, release date, hack author...) on one or "
-        "more games: the same fields for every game given.",
+        "Set details (genre, developer, release date, hack author, play "
+        "status...) on one or more games: the same fields for every game given.",
         {"games": GAMES, "fields": METADATA_VALUES},
         ("games", "fields"),
         area="metadata",
@@ -334,10 +417,11 @@ TOOLS = (
     ),
     Tool(
         "lookup_metadata",
-        "Look up game details online",
-        "Fill in game details from ScreenScraper for the games given, or for a "
-        "part of the library, as the Look Up Details menu does. Needs the "
-        "ScreenScraper account set in Settings. Runs in the background.",
+        "Look up game details",
+        "Fill in empty game details for the games given, or for a part of the "
+        "library, as the Look Up Game Info menu does: from the sources on in "
+        "Settings > Library > Game info, ScreenScraper (online) and the offline "
+        "database. Runs in the background.",
         {"games": GAMES, "scope": SCOPE},
         area="metadata",
         open_world=True,
@@ -348,11 +432,16 @@ TOOLS = (
         "Play a game",
         "Start a game. By default it resumes where it was left when Settings "
         "says so; fresh starts from the beginning; state_slot loads that save "
-        "state (see list_save_states). Downloads a missing core first.",
+        "state (see list_save_states); starting_point plays one of the game's "
+        "starting points (see list_starting_points) without touching its saves. "
+        "Save states need hardcore achievements off: with hardcore on, pass "
+        "without_hardcore to play this once in softcore. Downloads a missing core first.",
         {
             "game": GAME,
             "fresh": {"type": "boolean"},
             "state_slot": {"type": "integer", "minimum": -1, "maximum": 999},
+            "starting_point": {"type": "string"},
+            "without_hardcore": {"type": "boolean"},
         },
         ("game",),
         area="play",
@@ -378,6 +467,52 @@ TOOLS = (
         "Delete one save state of a game.",
         {"game": GAME, "state_slot": {"type": "integer", "minimum": -1, "maximum": 999}},
         ("game", "state_slot"),
+        area="play",
+        destructive=True,
+    ),
+    Tool(
+        "list_starting_points",
+        "List starting points",
+        "A game's starting points (issue 1215): save states pinned under the game "
+        "with a name. Each has an id, a name, when it was made and the core that "
+        "made it. Play one with launch_game's starting_point.",
+        {"game": GAME},
+        ("game",),
+    ),
+    Tool(
+        "create_starting_point",
+        "Make a starting point",
+        "Pin one of the game's save states (see list_save_states) as a starting "
+        "point with a name. The state is copied: saving over the slot later "
+        "doesn't change it.",
+        {
+            "game": GAME,
+            "state_slot": {"type": "integer", "minimum": -1, "maximum": 999},
+            "name": {"type": "string", "minLength": 1, "maxLength": 80},
+        },
+        ("game", "state_slot", "name"),
+        area="play",
+    ),
+    Tool(
+        "rename_starting_point",
+        "Rename a starting point",
+        "Give one of the game's starting points a new name.",
+        {
+            "game": GAME,
+            "starting_point": {"type": "string"},
+            "name": {"type": "string", "minLength": 1, "maxLength": 80},
+        },
+        ("game", "starting_point", "name"),
+        area="play",
+        idempotent=True,
+    ),
+    Tool(
+        "delete_starting_point",
+        "Delete a starting point",
+        "Delete one of the game's starting points (to the trash). The save state "
+        "it was made from, if still there, is not touched.",
+        {"game": GAME, "starting_point": {"type": "string"}},
+        ("game", "starting_point"),
         area="play",
         destructive=True,
     ),
@@ -608,8 +743,8 @@ TOOLS = (
         "set_cartridge_color",
         "Color a cartridge",
         "The cartridge color the Cartridge view draws for games: a color id from "
-        "get_game's cartridge_colors, or \"#rrggbb\". null goes back to the "
-        "console's color.",
+        "get_game's cartridge_colors, \"#rrggbb\", or \"#rrggbbaa\" for a see-through "
+        "shell (aa, below ff, is its opacity). null goes back to the console's color.",
         {"games": GAMES, "color": {"type": ["string", "null"], "maxLength": 32}},
         ("games", "color"),
         area="cartridge",

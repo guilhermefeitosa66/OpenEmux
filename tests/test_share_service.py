@@ -140,6 +140,18 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(caught.exception.message, "unavailable:cryptography")
         self.assertEqual(self.log, [])
 
+    def test_an_unanswered_save_conflict_refuses_the_accept(self):
+        service = self.make()
+        service.start()
+        self.addCleanup(service.stop)
+        plan = mock.Mock()
+        plan.undecided.return_value = ["s"]
+        with self.assertRaises(ShareError) as caught:
+            service.accept("o", plan)
+        self.assertEqual(caught.exception.code, ErrorCode.BAD_REQUEST)
+        self.assertEqual(self.server.calls, [])
+        self.assertEqual(service.sync.path, Path(self.tmp.name) / "share" / "sync.json")
+
     def test_real_defaults(self):
         service = ShareService(self.config)
         self.assertIs(service.server_factory, ShareServer)

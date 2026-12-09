@@ -1353,6 +1353,17 @@ class RenamingAndDeletingRomsTests(WindowCase):
             self.said("toast.rom.renamed", name="Chrono Trigger (USA)"), self.toasts
         )
 
+    def test_renaming_a_base_rom_keeps_its_patches_on_it(self):
+        # Issue 1169: the patch was paired by the old name, gone after this.
+        rom = self.rom()
+        old_path = rom["path"]
+        hack = str(Path(old_path).with_name("Hack.ips"))
+        listed = [dict(rom), {"name": "Hack", "path": hack, "console": rom["console"],
+                              "patch": {"format": "ips", "base": old_path, "base_name": rom["name"]}}]
+        with mock.patch.object(self.win.playlist_manager, "load_playlist", return_value=listed):
+            renamed = self.win._apply_rename(rom, "Chrono Trigger (USA)")
+        self.assertEqual(self.win.patch_bases.get(hack), {"base": renamed["path"]})
+
     def test_a_rename_the_action_refuses_is_reported_not_raised(self):
         rom = self.rom()
         with mock.patch.object(
@@ -1624,6 +1635,15 @@ class CoverFilesTests(WindowCase):
         self.assertFalse(target.exists())
         self.assertEqual(done, [True])
         self.assertIn(self.said("toast.cover.removed", name=rom["name"]), self.toasts)
+
+    def test_an_arcade_cover_removed_is_said_under_its_title(self):
+        # Issue 1142: the set's title, as the card shows it, never "sf2".
+        base = self.rom()
+        rom = dict(base, console="ARCADE", name="sf2", path=str(Path(base["path"]).with_name("sf2.zip")))
+        self._write_cover(rom)
+        self.win._remove_cover_for_rom(rom)
+        title = "Street Fighter II: The World Warrior (World 910522)"
+        self.assertIn(self.said("toast.cover.removed", name=title), self.toasts)
 
     def test_removing_a_label_says_label_rather_than_cover(self):
         rom = self.rom()
@@ -3102,7 +3122,7 @@ class TheGameAndInputHandoffTests(WindowCase):
         rom = self.rom()
         with mock.patch.object(self.win.game, "launch_at_state") as launch:
             self.win.launch_rom_at_state(rom, 3)
-        launch.assert_called_once_with(rom, 3)
+        launch.assert_called_once_with(rom, 3, hardcore_off=None)
 
     def test_applying_a_remap_mid_game_goes_through_the_session(self):
         with mock.patch.object(

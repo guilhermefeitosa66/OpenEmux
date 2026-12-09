@@ -378,10 +378,10 @@ class PaletteArea:
                 color_id, key, swatch = entry
                 if color_id == cartridge_colors.DEFAULT_COLOR_ID:
                     continue
-                button = self._swatch(cartridge_colors.parse_hex(swatch), t(key))
+                button = self._swatch(cartridge_colors.parse_hex(swatch, opacity=True), t(key))
                 self.palette_flow.append(button)
                 self.swatch_buttons[color_id] = button
-                self.palette_buttons.append((cartridge_colors.parse_hex(swatch), button))
+                self.palette_buttons.append((cartridge_colors.parse_hex(swatch, opacity=True), button))
             return
         editable = user is not None
         self._colors = list(self.store.palette_colors(palette_id))

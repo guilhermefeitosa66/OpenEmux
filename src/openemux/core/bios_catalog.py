@@ -160,6 +160,7 @@ CONSOLE_BIOS_REQUIREMENTS = {
             # looks in <save dir>/User/GC/<region>/ and then in
             # <system dir>/dolphin-emu/Sys/GC/<region>/, so pointing it at this
             # console's BIOS folder would not reach the file (issue 1156).
+            # The launch copies it there instead (gc_ipl, issue 1163).
             {"file": "IPL.bin", "cores": ["dolphin_libretro.so"], "in_system_dir": False},
         ],
     },

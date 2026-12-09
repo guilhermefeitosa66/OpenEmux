@@ -167,6 +167,24 @@ def _record(name, sector, size, is_dir=False):
     return bytes(record)
 
 
+class ArcadeTests(_Dir, unittest.TestCase):
+    """Issue 1142: rcheevos' rc_hash_arcade, the set's name and nothing else."""
+
+    def test_a_set_is_the_md5_of_its_name_without_the_extension(self):
+        path = self.write("sf2.zip", os.urandom(512))
+        self.assertEqual(game_hash(path, "ARCADE"), md5(b"sf2"))
+
+    def test_the_name_keeps_its_case_and_the_file_is_never_read(self):
+        path = self.write("SF2.7z", b"")
+        with mock.patch.object(cheevos_hash, "_cartridge_bytes") as read:
+            self.assertEqual(game_hash(path, "ARCADE"), md5(b"SF2"))
+        read.assert_not_called()
+
+    def test_arcade_is_retroachievements_console_27(self):
+        self.assertTrue(cheevos_hash.is_supported("ARCADE"))
+        self.assertEqual(cheevos_hash.RA_CONSOLE_IDS["ARCADE"], 27)
+
+
 class _Iso:
     """A tiny ISO 9660 image, cooked (2048-byte sectors)."""
 
@@ -356,3 +374,30 @@ class DiscTests(_Dir, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RomPatchHashTests(_Dir, unittest.TestCase):
+    """A ROM patch is identified as the patched game (issue 1169)."""
+
+    def test_the_hash_is_the_patched_bytes(self):
+        base = self.write("Game.gba", b"ABCDEFGH")
+        hack = self.write("Hack.ips", b"PATCH" + b"\0\0\0\0\1Z" + b"EOF")
+        self.assertEqual(game_hash(hack, "GBA", patch_base=base), md5(b"ZBCDEFGH"))
+
+    def test_what_cannot_be_hashed(self):
+        base = self.write("Game.gba", b"ABCDEFGH")
+        broken = self.write("Broken.ips", b"nope")
+        self.assertIsNone(game_hash(broken, "GBA", patch_base=base))
+        self.assertIsNone(game_hash(broken, "GBA", patch_base=self.root / "gone.gba"))
+        self.assertIsNone(game_hash(broken, "PS", patch_base=base))
+        self.assertIsNone(game_hash(broken, "NOPE", patch_base=base))
+
+    def test_too_big_a_result_is_not_hashed(self):
+        base = self.write("Game.gba", b"ABCDEFGH")
+        hack = self.write("Hack.ips", b"PATCHEOF")
+        with mock.patch.object(cheevos_hash, "CARTRIDGE_CAP_BYTES", 4):
+            self.assertIsNone(game_hash(hack, "GBA", patch_base=base))
+        # Under the cap, the base is read; a patch growing it past is refused.
+        grows = self.write("Grows.ips", b"PATCH" + b"\0\0\x0f\0\1Z" + b"EOF")
+        with mock.patch.object(cheevos_hash, "CARTRIDGE_CAP_BYTES", 12):
+            self.assertIsNone(game_hash(grows, "GBA", patch_base=base))

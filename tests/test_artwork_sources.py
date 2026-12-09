@@ -265,6 +265,16 @@ class ForgetAndRenameTests(_Case):
         self.assertEqual(entries["New"]["source"], SOURCE_MANUAL)
 
 
+    def test_rename_without_overwrite_keeps_the_new_names_record(self):
+        record(self.roms, "GB", COVER_ART, "Old", _art(self.roms, "GB", "Old"), SOURCE_MANUAL)
+        record(self.roms, "GB", COVER_ART, "New", _art(self.roms, "GB", "New"), SOURCE_SYNCED)
+        with mock.patch.object(artwork_sources, "_store") as store:
+            rename(self.roms, "GB", "Old", "New", overwrite=False)
+        store.assert_not_called()
+        entries = _entries(self.roms, "GB")
+        self.assertEqual(entries["Old"]["source"], SOURCE_MANUAL)
+        self.assertEqual(entries["New"]["source"], SOURCE_SYNCED)
+
 class BatchTests(_Case):
     def test_a_batch_writes_each_console_and_kind_once(self):
         arts = [_art(self.roms, "GB", f"G{i}") for i in range(5)]

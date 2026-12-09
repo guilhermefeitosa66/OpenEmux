@@ -6,6 +6,7 @@ the confirm rule and the window's own methods are all in the loop. Only what
 would leave the process (a game, a download, a lookup) is stubbed.
 """
 
+import shutil
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -94,6 +95,20 @@ class GameIdTests(_AgentCase):
         self.assertIsNone(self.actions._resolve_by_console_id("SFC/Other.sfc", library))
         with self.assertRaises(AgentError):
             self.actions.resolve("GBA/Nope.gba")
+
+
+class RomPatchSummaryTests(_AgentCase):
+    def test_a_patch_names_its_format_status_and_base(self):
+        # Issue 1169: an agent sees which game a patch plays.
+        base = self.rom(self.CT)["path"]
+        patch = {"name": "Hack", "console": "SFC", "path": "/elsewhere/Hack.bps",
+                 "patch": {"format": "bps", "base": base}}
+        self.assertEqual(self.actions.summary(patch)["patch"],
+                         {"format": "bps", "status": "ready", "base": self.CT})
+        patch["patch"] = {"format": "ips", "base": ""}
+        self.assertEqual(self.actions.summary(patch)["patch"],
+                         {"format": "ips", "status": "base_missing", "base": None})
+        self.assertNotIn("patch", self.actions.summary(self.rom(self.CT)))
 
 
 class StatusTests(_AgentCase):
@@ -213,7 +228,7 @@ class CollectionTests(_AgentCase):
 
     def test_the_collection_lifecycle(self):
         slug = self.ok("create_collection", name="Best")["id"]
-        self.assertEqual(self.ok("list_collections")["collections"], [{"id": slug, "name": "Best", "games": 0}])
+        self.assertEqual(self.ok("list_collections")["collections"], [{"id": slug, "name": "Best", "games": 0, "kind": "list"}])
         self.assertEqual(self.ok("add_to_collection", collection=slug, games=[self.CT, self.MET])["added"], 2)
         self.assertEqual(self.ok("remove_from_collection", collection=slug, games=[self.MET])["removed"], 1)
         self.assertEqual(self.ok("rename_collection", collection=slug, name="Top")["name"], "Top")
@@ -227,6 +242,60 @@ class CollectionTests(_AgentCase):
         self.assertIn("Could not rename", self.refused("rename_collection", collection=slug, name="  "))
 
 
+class SmartCollectionTests(_AgentCase):
+    """Smart collections (issue 1170) over MCP."""
+
+    SNES = [{"field": "console", "op": "any_of", "value": ["SFC"]}]
+
+    def test_the_smart_collection_lifecycle(self):
+        made = self.ok("create_smart_collection", name="SNES", rules=self.SNES)
+        slug = made["id"]
+        self.assertEqual(made["games"], 2)
+        listed = self.ok("list_collections")["collections"]
+        self.assertEqual(listed, [{
+            "id": slug, "name": "SNES", "games": 2, "kind": "smart",
+            "rules": {"match": "all", "rules": self.SNES},
+        }])
+        self.assertEqual(self.ok("list_games", scope=f"collection:{slug}")["total"], 2)
+        self.assertEqual(
+            self.ok("set_smart_collection_rules", collection=slug, match="any",
+                    rules=[{"field": "console", "op": "any_of", "value": ["FC"]}],
+                    limit={"count": 1, "by": "random"}),
+            {"id": slug, "games": 1},
+        )
+        self.assertEqual(
+            self.win.collection_manager.rules(slug)["limit"], {"count": 1, "by": "random"}
+        )
+        self.assertIn("smart collection", self.refused("add_to_collection", collection=slug, games=[self.CT]))
+        self.assertIn("smart collection", self.refused("remove_from_collection", collection=slug, games=[self.CT]))
+        self.assertIn(slug, [entry["id"] for entry in self.ok("get_game", game=self.MET)["collections"]])
+
+    def test_rules_that_cannot_work_are_refused(self):
+        self.assertIn("operators", self.refused(
+            "create_smart_collection", name="X", rules=[{"field": "favorite", "op": "contains"}]))
+        self.assertIn("does not fit", self.refused(
+            "create_smart_collection", name="X", rules=[{"field": "players", "op": "between", "value": [1]}]))
+        self.assertIn("not a known argument", self.refused(
+            "create_smart_collection", name="X", rules=[{"field": "favorite", "op": "yes", "x": 1}]))
+        self.assertIn("no console XYZ", self.refused(
+            "create_smart_collection", name="X",
+            rules=[{"field": "console", "op": "any_of", "value": ["SNES", "XYZ"]}]))
+
+    def test_a_console_alias_is_saved_as_its_id(self):
+        made = self.ok("create_smart_collection", name="Super",
+                       rules=[{"field": "console", "op": "any_of", "value": ["snes"]}])
+        self.assertEqual(made["games"], 2)
+        self.assertEqual(self.win.collection_manager.rules(made["id"])["rules"], self.SNES)
+
+    def test_names_and_kinds_that_are_refused(self):
+        hand_made = self.ok("create_collection", name="Mine")["id"]
+        self.assertIn("Could not create", self.refused("create_smart_collection", name="mine", rules=self.SNES))
+        self.assertIn("not a smart collection", self.refused(
+            "set_smart_collection_rules", collection=hand_made, rules=self.SNES))
+        self.assertIn("No collection", self.refused(
+            "set_smart_collection_rules", collection="gone", rules=self.SNES))
+
+
 class MetadataTests(_AgentCase):
     def test_setting_fields(self):
         self.assertEqual(
@@ -238,6 +307,13 @@ class MetadataTests(_AgentCase):
             self.ok("get_game", game=self.CT)["metadata"], {"genre": "RPG", "developer": "Squaresoft"}
         )
         self.assertIn("not a known argument", self.refused("set_metadata", games=[self.CT], fields={"x": "y"}))
+
+    def test_the_play_status(self):
+        # Issue 1171: set like any field, and the user's from then on.
+        self.ok("set_metadata", games=[self.CT], fields={"status": "playing"})
+        self.assertEqual(self.ok("get_game", game=self.CT)["metadata"], {"status": "playing"})
+        self.assertEqual(self.win.metadata.store.status_record(self.rom(self.CT)["path"])["by"], "user")
+        self.assertIn("must be one of", self.refused("set_metadata", games=[self.CT], fields={"status": "won"}))
 
     def test_a_display_title_and_a_rating(self):
         # Issue 1082: the title is the name shown, apart from the file's.
@@ -309,6 +385,79 @@ class PlayTests(_AgentCase):
         self.assertIn("no save state", self.refused("delete_save_state", game=self.CT, state_slot=2, confirm=True))
         delete.return_value = False
         self.assertIn("could not delete", self.refused("delete_save_state", game=self.CT, state_slot=1, confirm=True))
+
+
+class StartingPointToolTests(_AgentCase):
+    """Issue 1215: an agent lists, makes, renames, deletes and plays starting points."""
+
+    def setUp(self):
+        super().setUp()
+        self.patch(self.win.runtime_manager, "is_running", return_value=False)
+        self.hardcore = self.patch(self.win.game, "hardcore_in_effect", return_value=False)
+        self.launch_point = self.patch(self.win.game, "launch_starting_point")
+        self.at_state = self.patch(self.win, "launch_rom_at_state")
+        self.launcher = self.win.runtime_manager.retroarch_launcher
+        self.patch(self.launcher, "resolve_core_path", return_value="/cores/snes9x_libretro.so")
+        source = self.tmp / "slot1.state"
+        source.write_bytes(b"state")
+        self.patch(actions_module.save_states, "list_states", return_value=[
+            SimpleNamespace(slot=1, mtime=100.0, path=source, thumbnail=None)
+        ])
+
+    def _make(self, name="Final level"):
+        return self.ok("create_starting_point", game=self.CT, state_slot=1, name=name)["starting_point"]
+
+    def test_make_list_rename_delete(self):
+        made = self._make()
+        self.assertEqual(made["name"], "Final level")
+        self.assertEqual(made["core"], "snes9x_libretro.so")
+        listed = self.ok("list_starting_points", game=self.CT)["starting_points"]
+        self.assertEqual([p["id"] for p in listed], [made["id"]])
+        renamed = self.ok("rename_starting_point", game=self.CT, starting_point=made["id"], name="Boss rush")
+        self.assertEqual(renamed["starting_point"]["name"], "Boss rush")
+        self.assertIn("needs a name", self.refused(
+            "rename_starting_point", game=self.CT, starting_point=made["id"], name="  "))
+        self.assertIn("confirm", self.refused("delete_starting_point", game=self.CT, starting_point=made["id"]))
+        with mock.patch("openemux.ui.starting_points.file_trash.move_to_trash", return_value=False):
+            self.assertIn("could not delete", self.refused(
+                "delete_starting_point", game=self.CT, starting_point=made["id"], confirm=True))
+        with mock.patch("openemux.ui.starting_points.file_trash.move_to_trash", side_effect=lambda path: shutil.rmtree(path) or True):
+            self.assertEqual(
+                self.ok("delete_starting_point", game=self.CT, starting_point=made["id"], confirm=True),
+                {"deleted": made["id"]},
+            )
+        self.assertEqual(self.ok("list_starting_points", game=self.CT), {"starting_points": []})
+        self.assertIn("list_starting_points has the ids", self.refused(
+            "rename_starting_point", game=self.CT, starting_point="nope", name="x"))
+
+    def test_making_one_from_an_empty_slot_or_failing(self):
+        self.assertIn("no save state in slot 2", self.refused(
+            "create_starting_point", game=self.CT, state_slot=2, name="x"))
+        self.patch(self.win.starting_point_actions, "create", return_value=None)
+        self.assertIn("could not make", self.refused("create_starting_point", game=self.CT, state_slot=1, name="x"))
+
+    def test_launching_one_uses_the_core_that_made_it_when_installed(self):
+        made = self._make()
+        resolve = self.patch(self.launcher, "resolve_core_file", return_value="/cores/snes9x_libretro.so")
+        self.assertEqual(self.ok("launch_game", game=self.CT, starting_point=made["id"]), {"launching": self.CT})
+        rom = self.rom(self.CT)
+        point = self.launch_point.call_args.args[1]
+        self.assertEqual(point.id, made["id"])
+        self.assertEqual(self.launch_point.call_args.kwargs, {"core_filename": "snes9x_libretro.so", "hardcore_off": False})
+        resolve.return_value = None
+        self.ok("launch_game", game=self.CT, starting_point=made["id"])
+        self.assertIsNone(self.launch_point.call_args.kwargs["core_filename"])
+        self.assertEqual(self.launch_point.call_args.args[0]["path"], rom["path"])
+
+    def test_hardcore_refuses_unless_told_to_play_softcore(self):
+        made = self._make()
+        self.hardcore.return_value = True
+        self.assertIn("without_hardcore", self.refused("launch_game", game=self.CT, starting_point=made["id"]))
+        self.assertIn("without_hardcore", self.refused("launch_game", game=self.CT, state_slot=1))
+        self.ok("launch_game", game=self.CT, starting_point=made["id"], without_hardcore=True)
+        self.assertTrue(self.launch_point.call_args.kwargs["hardcore_off"])
+        self.ok("launch_game", game=self.CT, state_slot=1, without_hardcore=True)
+        self.at_state.assert_called_once_with(self.rom(self.CT), 1, hardcore_off=True)
 
 
 class SaveHistoryToolTests(_AgentCase):
@@ -507,6 +656,8 @@ class ThemeTests(_AgentCase):
         self.assertEqual(self.ok("set_cartridge_color", games=[self.CT], color=" Red ")["color"], "red")
         self.assertEqual(self.config.get_rom_cartridge_color_override(str(self.rom(self.CT)["path"])), "red")
         self.assertEqual(self.ok("set_cartridge_color", games=[self.CT], color="ABC")["color"], "#aabbcc")
+        # A see-through shell (issue 1236).
+        self.assertEqual(self.ok("set_cartridge_color", games=[self.CT], color="#AABBCC80")["color"], "#aabbcc80")
         self.assertIsNone(self.ok("set_cartridge_color", games=[self.CT], color=None)["color"])
         self.assertIn("not a cartridge color", self.refused("set_cartridge_color", games=[self.CT], color="plaid"))
 

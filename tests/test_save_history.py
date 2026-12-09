@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 from openemux.core import save_history
+from openemux.core.dreamcast_vmu import VmuCardStore
 from openemux.core.save_history import (
     COPY_SUFFIX,
     KIND_GAME,
@@ -514,6 +515,68 @@ class BeforeOverwriteHookTests(unittest.TestCase):
                 hook(fx.srm, "SFC")
 
 
+class DreamcastCardTests(unittest.TestCase):
+    """Issue 1213: a game's memory card, named after its disc, is in its set."""
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        tmp = Path(self._tmp.name)
+        self.games = tmp / "roms" / "DC"
+        self.games.mkdir(parents=True)
+        self.rom = self.games / "Crazy Taxi.chd"
+        self.rom.write_bytes(b"disc")
+        self.card = self.games / "MK-51035.A1.bin"
+        self.card.write_bytes(b"\x01" * 1024)
+        self.cards = VmuCardStore(tmp / "vmu_cards.json")
+        self.cards.link(self.rom, self.card)
+        self.history = SaveHistory(tmp / "history", clock=_Clock(), device="deck", cards=self.cards)
+
+    def test_the_card_is_one_of_the_games_files(self):
+        [game_set] = self.history.sets_for_rom(self.rom, "DC")
+        self.assertEqual(game_set.cards, ("MK-51035.A1.bin",))
+        self.assertEqual(game_set.files(), {"MK-51035.A1.bin": self.card})
+        # The key is the game's, card or not.
+        self.assertEqual(game_set.key, save_history.game_save_set(self.rom, "DC").key)
+
+    def test_a_card_that_is_gone_or_already_a_stem_save_is_listed_once(self):
+        stem = self.games / "Crazy Taxi.A1.bin"
+        stem.write_bytes(b"\x02" * 1024)
+        game_set = save_history.game_save_set(self.rom, "DC", ("Crazy Taxi.A1.bin", "Gone.A1.bin"))
+        files = game_set.files()
+        # The same file, not the same string: on MSYS2 a listed path keeps a
+        # backslash a joined one does not.
+        self.assertEqual(list(files), [".A1.bin"])
+        self.assertTrue(files[".A1.bin"].samefile(stem))
+
+    def test_a_copy_of_the_card_restores_only_that_card(self):
+        [copy] = self.history.snapshot_rom(self.rom, "DC", REASON_AFTER_SESSION)
+        self.card.write_bytes(b"\x09" * 1024)
+        [game_set] = self.history.sets_for_rom(self.rom, "DC")
+        self.history.restore(game_set, copy.id)
+        self.assertEqual(self.card.read_bytes(), b"\x01" * 1024)
+        self.assertEqual(game_set.target("MK-51035.A1.bin"), self.card)
+        self.assertIsNone(game_set.target("Other.A1.bin"))
+
+    def test_without_a_store_the_set_is_the_stem_saves_alone(self):
+        plain = SaveHistory(Path(self._tmp.name) / "plain")
+        [game_set] = plain.sets_for_rom(self.rom, "DC")
+        self.assertEqual(game_set.files(), {})
+
+    def test_a_card_found_by_path_belongs_to_the_game_that_links_it(self):
+        found = save_history.save_set_for_file(self.card, "DC", self.cards)
+        self.assertEqual(found.stem, "Crazy Taxi")
+        self.assertEqual(found.cards, ("MK-51035.A1.bin",))
+        self.assertIsNone(save_history.save_set_for_file(self.card, "DC"))
+        self.assertIsNone(save_history.save_set_for_file(self.games / "T-1.A1.bin", "DC", self.cards))
+
+    def test_an_import_copies_the_cards_game_first(self):
+        hook = save_history.before_overwrite_hook(self.history, REASON_BEFORE_IMPORT)
+        hook(self.card, "DC")
+        [game_set] = self.history.sets_for_rom(self.rom, "DC")
+        self.assertEqual([c.reason for c in self.history.copies(game_set)], [REASON_BEFORE_IMPORT])
+
+
 class ReasonTests(unittest.TestCase):
     def test_every_reason_is_listed(self):
         self.assertIn(REASON_BEFORE_IMPORT, save_history.REASONS)
@@ -522,3 +585,21 @@ class ReasonTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RomPatchSaveSetTests(unittest.TestCase):
+    """A ROM patch's saves carry its whole file name (issue 1169)."""
+
+    def test_a_patch_and_its_base_rom_keep_their_saves_apart(self):
+        with TemporaryDirectory() as tmp:
+            roms = Path(tmp)
+            for name in ("Game.sfc", "Game.bps", "Game.srm", "Game.bps.srm", "Game.bps.rtc"):
+                (roms / name).write_bytes(b"x")
+            base = save_history.game_save_set(roms / "Game.sfc", "SFC")
+            patch = save_history.game_save_set(roms / "Game.bps", "SFC")
+            self.assertEqual(sorted(base.files()), [".srm"])
+            self.assertEqual(patch.stem, "Game.bps")
+            self.assertEqual(sorted(patch.files()), [".rtc", ".srm"])
+            # A save file found on its own goes to the longest name it starts with.
+            self.assertEqual(save_history.save_set_for_file(roms / "Game.bps.srm", "SFC").stem, "Game.bps")
+            self.assertEqual(save_history.save_set_for_file(roms / "Game.srm", "SFC").stem, "Game")

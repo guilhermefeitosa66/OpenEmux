@@ -60,8 +60,10 @@ def _dict(value):
 
 
 def _stamp(value):
-    if isinstance(value, (list, tuple)) and len(value) == 2:
-        return [value[0], value[1]]
+    """A file's ``[mtime, size]``; a ROM patch's carries its base ROM's
+    after its own, and the base's path (issue 1169)."""
+    if isinstance(value, (list, tuple)) and len(value) in (2, 5):
+        return list(value)
     return None
 
 
@@ -83,6 +85,7 @@ class AchievementsCache:
         self._details = {str(k): v for k, v in _dict(data.get("details")).items() if isinstance(v, dict)}
         self._versions = {str(k): v for k, v in _dict(data.get("versions")).items() if isinstance(v, dict)}
         self._times = {str(k): v for k, v in _dict(data.get("times")).items() if isinstance(v, dict)}
+        self._facts = {str(k): v for k, v in _dict(data.get("facts")).items() if isinstance(v, dict)}
         self._links = {
             from_stored_path(str(path)): int(value)
             for path, value in _dict(data.get("links")).items()
@@ -123,6 +126,7 @@ class AchievementsCache:
                     "details": dict(self._details),
                     "versions": dict(self._versions),
                     "times": dict(self._times),
+                    "facts": dict(self._facts),
                     "links": with_stored_keys(dict(self._links)),
                     "progress_at": self._progress_at,
                 }
@@ -238,6 +242,7 @@ class AchievementsCache:
                     "total": _as_int(row.get("total")),
                     "awarded": _as_int(row.get("awarded")),
                     "awarded_hardcore": _as_int(row.get("awarded_hardcore")),
+                    **_award(row),
                 }
                 for game_id, row in games.items()
             }
@@ -278,6 +283,22 @@ class AchievementsCache:
                 return None
             return Progress(game_id, total, 0, 0)
 
+    def award_for(self, rom_path):
+        """``(kind, date)`` of the highest RetroAchievements award the user has
+        for a ROM's game (issue 1171), or None: ``kind`` is
+        ``"beaten-softcore"``, ``"beaten-hardcore"``, ``"completed"`` or
+        ``"mastered"``, ``date`` an ISO 8601 string."""
+        with self._lock:
+            game_id = self.game_id_for(rom_path)
+            if game_id is None:
+                return None
+            row = self._games.get(str(game_id)) or {}
+            kind = row.get("award")
+            if not isinstance(kind, str) or not kind:
+                return None
+            date = row.get("award_date")
+            return kind, date if isinstance(date, str) else ""
+
     # -- one game's list ---------------------------------------------------------
     def details(self, game_id):
         with self._lock:
@@ -287,11 +308,16 @@ class AchievementsCache:
     def set_details(self, game_id, detail, now):
         with self._lock:
             self._details[str(game_id)] = {**detail, "fetched_at": now}
-            # The game's row follows, so the card agrees with the dialog.
+            # The game's row follows, so the card agrees with the dialog. An
+            # answer that carries the award decides it (empty: none any more,
+            # a reset progress); one without it keeps what the library knew.
+            source = detail if "award" in detail else self._games.get(str(game_id)) or {}
+            award = _award(source)
             self._games[str(game_id)] = {
                 "total": _as_int(detail.get("total")),
                 "awarded": _as_int(detail.get("awarded")),
                 "awarded_hardcore": _as_int(detail.get("awarded_hardcore")),
+                **award,
             }
             self._changed(save=False)
 
@@ -325,6 +351,21 @@ class AchievementsCache:
     def set_times(self, game_id, times, now):
         with self._lock:
             self._times[str(game_id)] = {"fetched_at": now, "times": dict(times)}
+            self._changed(save=False)
+
+    def facts(self, game_id):
+        """``(facts, fetched_at)`` of a game's summary (issue 1217), or None
+        when never fetched: :meth:`WebApi.game_facts`'s answer."""
+        with self._lock:
+            entry = self._facts.get(str(game_id))
+            if entry is None:
+                return None
+            facts = {key: value for key, value in _dict(entry.get("facts")).items() if isinstance(value, str)}
+            return facts, _number(entry.get("fetched_at"))
+
+    def set_facts(self, game_id, facts, now):
+        with self._lock:
+            self._facts[str(game_id)] = {"fetched_at": now, "facts": dict(facts)}
             self._changed(save=False)
 
     # -- the user's own word on a ROM (issue 1172) ---------------------------------
@@ -375,6 +416,15 @@ class AchievementsCache:
             if entry is None and link is None:
                 return
             self._changed()
+
+
+def _award(row):
+    """A row's award kind and date as stored, or ``{}`` for none."""
+    kind = row.get("award")
+    if not isinstance(kind, str) or not kind:
+        return {}
+    date = row.get("award_date")
+    return {"award": kind[:40], "award_date": date[:40] if isinstance(date, str) else ""}
 
 
 def _is_number(value):

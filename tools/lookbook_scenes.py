@@ -1,0 +1,723 @@
+"""The scenes of the desktop lookbook gallery (issue 1246).
+
+One scene per image of ``docs/design/`` that the desktop app or Big Picture
+shows: its slug is the image's path under ``docs/design/img/`` without the
+extension, and its function puts a freshly built window in the state the image
+documents (see ``tools/lookbook_stage.py`` for what a scene gets). Adding a
+component to the lookbook adds a scene here, then ``make lookbook-shots
+ONLY=<slug>`` writes its images.
+
+Nothing here imports the app at module level: the gallery points ``HOME`` at a
+throwaway folder first, and the app's defaults are read at import.
+"""
+
+from dataclasses import dataclass, field
+
+DESKTOP = (1280, 800)
+BIG_PICTURE = (1280, 720)
+
+
+@dataclass
+class Scene:
+    slug: str
+    setup: object
+    state: str = "default"
+    size: tuple = DESKTOP
+    themes: tuple = ("dark", "light")
+    settle: float = 0.0
+    crop: tuple = None
+    config: dict = field(default_factory=dict)
+
+
+SCENES = []
+
+
+def scene(slug, **kwargs):
+    def register(function):
+        SCENES.append(Scene(slug, function, **kwargs))
+        return function
+    return register
+
+
+# -- desktop: structure -----------------------------------------------------
+
+@scene("desktop/window-overview", themes=("dark", "light", "nord", "gruvbox-light"), settle=2.0)
+def window_overview(ctx):
+    ctx.show("SFC", view_mode="cartridge")
+
+
+@scene("desktop/toast", state="toast")
+def toast(ctx):
+    ctx.show("SFC", view_mode="cover")
+    ctx.win._toast("Alien Planet Quest added to Favorites", timeout=0)
+
+
+@scene("desktop/window-narrow", state="narrow", size=(520, 800))
+def window_narrow(ctx):
+    ctx.show("SFC", view_mode="cartridge")
+
+
+@scene("foundations/narrow-360", state="narrow", size=(360, 780), themes=("dark",))
+def narrow_360(ctx):
+    ctx.show("SFC", view_mode="cover")
+    ctx.win.split_view.set_show_content(True)
+
+
+@scene("foundations/theme-dark-light", themes=("dark", "light"))
+def theme_dark_light(ctx):
+    ctx.show("SFC", view_mode="cover")
+
+
+@scene("desktop/primary-menu", state="open")
+def primary_menu(ctx):
+    ctx.show("SFC", view_mode="cartridge")
+    ctx.win.primary_menu_button.popup()
+    ctx.cleanups.append(ctx.win.primary_menu_button.popdown)
+
+
+@scene("desktop/view-mode-menu", state="open")
+def view_mode_menu(ctx):
+    ctx.show("SFC", view_mode="cartridge")
+    ctx.win.view_mode_button.popup()
+    ctx.cleanups.append(ctx.win.view_mode_button.popdown)
+
+
+def _search_no_match(ctx):
+    ctx.actions.tool_show_scope({"scope": "SFC", "search": "zzzz"})
+    ctx.pump(0.5)
+
+
+scene("desktop/search-no-match", state="empty")(_search_no_match)
+scene("patterns/search-no-result", state="empty", themes=("dark",))(_search_no_match)
+
+
+def _task_banner(ctx):
+    ctx.show("SFC", view_mode="cover")
+    tasks = ctx.win.tasks
+    task = tasks.begin("covers", ctx.win.t("status.covers.starting"), on_cancel=lambda: None)
+    tasks.update(task, 12, 30, ctx.win.t("status.covers.progress"))
+    ctx.cleanups.append(lambda: tasks.finish(task))
+
+
+scene("desktop/task-banner", state="progress")(_task_banner)
+scene("patterns/task-banner-cancel", state="progress", themes=("dark",))(_task_banner)
+
+
+@scene("desktop/bios-banner", state="warning")
+def bios_banner(ctx):
+    ctx.show("PS", view_mode="cover")
+    names = ["scph5500.bin", "scph5501.bin", "scph5502.bin"]
+    ctx.win.pages.set_bios_banner("PS", names)
+    ctx.win.sidebar.set_bios_warning("PS", names)
+
+
+@scene("patterns/undo-toast", state="toast", themes=("dark",))
+def undo_toast(ctx):
+    from gi.repository import Adw
+
+    ctx.show("SFC", view_mode="cover")
+    toast = Adw.Toast(title=ctx.win.t("toast.bulk_metadata.applied", count=3))
+    toast.set_button_label(ctx.win.t("toast.bulk_metadata.undo"))
+    toast.set_timeout(0)
+    ctx.win.toast_overlay.add_toast(toast)
+
+
+def _keynav(ctx):
+    from openemux.ui.navigation import SOURCE_KEYBOARD
+
+    ctx.show("SFC", view_mode="cover")
+    grid = ctx.grid("SFC")
+    ctx.win.navigation._set_source(SOURCE_KEYBOARD)
+    grid.focus_first_card()
+    card = grid.card_for(grid.entries()[0])
+    card.set_focus_visual(True)
+    ctx.keynav(card.get_parent())
+    ctx.win.navigation.refresh_hints(force=True)
+    return grid
+
+
+@scene("desktop/tip-bar-keynav", state="keyboard focus")
+def tip_bar_keynav(ctx):
+    _keynav(ctx)
+
+
+@scene("foundations/focus-ring-desktop", state="keyboard focus", themes=("dark",))
+def focus_ring_desktop(ctx):
+    _keynav(ctx)
+
+
+@scene("desktop/log-panel", state="open")
+def log_panel(ctx):
+    import logging
+
+    from openemux.core import log_buffer
+
+    ctx.show("SFC", view_mode="cover")
+    ctx.win.set_log_panel_visible(True, persist=False)
+    for level, text in (
+        (logging.INFO, "openemux.library: 312 games in 10 consoles"),
+        (logging.INFO, "openemux.covers: covers up to date for Super Nintendo"),
+        (logging.WARNING, "openemux.bios: Sony PlayStation is missing scph5501.bin"),
+        (logging.ERROR, "openemux.launcher: RetroArch was not found"),
+    ):
+        ctx.win.log_panel._append(log_buffer.LogLine(level, text))
+    ctx.win.update_log_badge(1)
+
+
+def _selection(ctx):
+    ctx.show("GBA", view_mode="cover")
+    grid = ctx.grid("GBA")
+    grid.selection._apply(grid.entries()[:3])
+    ctx.cleanups.append(lambda: ctx.win.leave_selection_mode(clear=True))
+
+
+scene("desktop/selection", state="selection")(_selection)
+scene("patterns/selection-bar", state="selection", themes=("dark",))(_selection)
+
+
+@scene("desktop/context-menu", state="open", settle=1.0)
+def context_menu(ctx):
+    from gi.repository import Gtk
+
+    from openemux.ui import context_menu as menus
+
+    ctx.show("SFC", view_mode="cartridge")
+    card = ctx.card("SFC", 1)
+    card.show_context_menu()
+    ctx.pump(0.3)
+    label = ctx.win.t("context.cartridge_color")
+    stack = [card.context_popover.get_child()]
+    while stack:
+        widget = stack.pop()
+        if isinstance(widget, Gtk.Button):
+            texts = []
+            child = widget.get_first_child()
+            pending = [child] if child else []
+            while pending:
+                node = pending.pop()
+                if isinstance(node, Gtk.Label):
+                    texts.append(node.get_label())
+                sub = node.get_first_child()
+                while sub is not None:
+                    pending.append(sub)
+                    sub = sub.get_next_sibling()
+            if label in texts:
+                widget.emit("clicked")
+                break
+        child = widget.get_first_child()
+        while child is not None:
+            stack.append(child)
+            child = child.get_next_sibling()
+    ctx.cleanups.append(menus.dismiss_context_popover)
+
+
+@scene("desktop/cover-grid-hover", state="hover")
+def cover_grid_hover(ctx):
+    ctx.show("SFC", view_mode="cover")
+    card = ctx.card("SFC", 4)
+    card._on_hover_enter(None, 0, 0)
+    ctx.hover(card)
+
+
+@scene("desktop/card-badges", state="badges", settle=1.0)
+def card_badges(ctx):
+    from openemux.core import save_states
+
+    ctx.show("GBA", view_mode="cover")
+    win = ctx.win
+    roms = win.playlist_manager.load_playlist("GBA")
+    win.set_play_status([roms[0]], "playing")
+    win.set_play_status([roms[1]], "beaten")
+    win.set_play_status([roms[2]], "completed")
+    win.set_play_status([roms[3]], "dropped")
+    win.config_manager.set_auto_resume(True)
+    states = win.config_manager.get_console_states_dir("GBA")
+    states.mkdir(parents=True, exist_ok=True)
+    (states / f"{save_states.rom_state_stem(roms[4]['path'])}.state.auto").write_bytes(b"\0")
+    win.pages.invalidate_contents()
+    win._reload_current_page()
+
+
+@scene("desktop/cartridge-grid", settle=1.5)
+def cartridge_grid(ctx):
+    ctx.show("GBA", view_mode="cartridge")
+
+
+@scene("desktop/table-view")
+def table_view(ctx):
+    ctx.show("SFC", view_mode="list")
+
+
+@scene("desktop/all-grouped", settle=1.0)
+def all_grouped(ctx):
+    ctx.show("all", view_mode="cover")
+
+
+def _details(tab):
+    def setup(ctx):
+        ctx.show("SFC", view_mode="cover")
+        ctx.win.open_game_details(ctx.game("SFC", 0), tab=tab)
+        ctx.dialog_cleanup()
+    return setup
+
+
+scene("desktop/details-summary", settle=1.0)(_details("summary"))
+scene("desktop/details-artwork", settle=1.0)(_details("artwork"))
+
+
+@scene("desktop/details-summary-cartridge", state="opened from the cartridge view", settle=1.5)
+def details_summary_cartridge(ctx):
+    # Issue 1275: from the shelf, the Summary shows the cartridge, not the box.
+    ctx.show("SFC", view_mode="cartridge")
+    ctx.win.open_game_details(ctx.game("SFC", 0), tab="summary")
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/details-play-together", state="menu open", settle=1.0)
+def details_play_together(ctx):
+    ctx.show("SFC", view_mode="cover")
+    ctx.win.open_game_details(ctx.game("SFC", 0), tab="summary")
+    ctx.pump(0.5)
+    details = ctx.win.get_visible_dialog()
+    details._on_play_together(details.play_together_button)
+    ctx.dialog_cleanup()
+
+
+def _alert_delete(ctx):
+    ctx.show("SFC", view_mode="cover")
+    ctx.win._confirm_delete_roms([ctx.game("SFC", 0)])
+    ctx.dialog_cleanup()
+
+
+scene("desktop/alert-delete")(_alert_delete)
+scene("patterns/delete-confirm", themes=("dark",))(_alert_delete)
+
+
+@scene("desktop/cartridge-color", settle=1.5)
+def cartridge_color(ctx):
+    ctx.show("SFC", view_mode="cartridge")
+    ctx.win.open_cartridge_color_dialog(ctx.game("SFC", 0))
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/drop-import", state="drop")
+def drop_import(ctx):
+    ctx.show("all", view_mode="cover")
+    ctx.win.imports._on_drop_enter(ctx.win.content_stack)
+    ctx.cleanups.append(lambda: ctx.win.imports._on_drop_leave(ctx.win.content_stack))
+
+
+@scene("desktop/share", state="nothing found")
+def share(ctx):
+    from openemux.ui.share_coordinator import ShareCoordinator
+
+    class Offline:
+        identity = None
+        server = None
+        discovery = None
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+        def peers(self):
+            return []
+
+    ctx.show("SFC", view_mode="cover")
+    ctx.win._share_coordinator = ShareCoordinator(ctx.win, service_factory=lambda *a, **k: Offline())
+    dialog = ctx.win.share.open_send([ctx.game("SFC", 0)])
+    ctx.pump(0.3)
+    dialog._on_nothing_found()
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/netplay-internet", state="invite")
+def netplay_internet(ctx):
+    """The host's dialog over the internet, with its invite (issue 1283)."""
+    from openemux.core.netplay_relay import encode_invite
+    from openemux.ui import netplay_dialogs
+
+    ctx.show("SFC", view_mode="cover")
+    rom = ctx.game("SFC", 0)
+    dialog = netplay_dialogs.HostDialog(
+        ctx.win.t, rom.get("name", ""), "Super Nintendo", ["192.168.1.20"], "K7P4QX", None,
+        on_mode=lambda _mode: None,
+    )
+    dialog.set_mode(netplay_dialogs.INTERNET)
+    dialog.show_invite(encode_invite("madrid", bytes(range(1, 13)), "K7P4QX"), "madrid")
+    dialog.present(ctx.win)
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/netplay-join-invite", state="invite pasted")
+def netplay_join_invite(ctx):
+    """The joiner's dialog with an invite pasted: the code filled, the relay named (issue 1283)."""
+    from openemux.core.netplay_relay import encode_invite
+    from openemux.ui import netplay_dialogs
+
+    ctx.show("SFC", view_mode="cover")
+    rom = ctx.game("SFC", 0)
+    dialog = netplay_dialogs.JoinDialog(
+        ctx.win.t, lambda *_a: None, game=rom.get("name", ""), console="Super Nintendo",
+    )
+    dialog.address_row.set_text(encode_invite("madrid", bytes(range(1, 13)), "K7P4QX"))
+    dialog.present(ctx.win)
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/shortcuts")
+def shortcuts(ctx):
+    from gi.repository import Gtk
+
+    ctx.show("SFC", view_mode="cover")
+    ctx.win._show_shortcuts()
+    ctx.pump(0.5)
+    window = [w for w in Gtk.Window.list_toplevels() if isinstance(w, Gtk.ShortcutsWindow)][0]
+    ctx.capture_window = window
+    ctx.cleanups.append(window.destroy)
+
+
+def _prefs(page, console=None):
+    def setup(ctx):
+        ctx.show("SFC", view_mode="cover")
+        ctx.win._open_preferences(page=page, console=console)
+        ctx.dialog_cleanup()
+    return setup
+
+
+scene("desktop/prefs-library", settle=0.5)(_prefs("library"))
+scene("desktop/prefs-input", settle=0.5)(_prefs("input", "SFC"))
+
+
+@scene("desktop/theme-picker", settle=0.5, themes=("dark", "light", "nord"))
+def theme_picker(ctx):
+    ctx.show("SFC", view_mode="cover")
+    prefs = ctx.win._open_preferences(page="system")
+    ctx.pump(0.3)
+    prefs.theme_picker.combo.grab_focus()
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/wallpaper-rows", settle=1.5)
+def wallpaper_rows(ctx):
+    ctx.show("SFC", view_mode="cover")
+    prefs = ctx.win._open_preferences(page="system")
+    ctx.pump(0.3)
+    cover = next((ctx.stage.roms / "SFC").rglob("*.png"))
+    prefs.wallpaper_rows.choose(str(cover))
+    ctx.pump(1.0)
+    prefs.wallpaper_rows.row.grab_focus()
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/theme-editor", settle=1.0)
+def theme_editor(ctx):
+    from openemux.core.custom_themes import Theme
+    from openemux.ui import theming
+
+    ctx.show("SFC", view_mode="cover")
+    prefs = ctx.win._open_preferences(page="system")
+    ctx.pump(0.3)
+    prefs.theme_picker.open_editor(Theme("", "My theme", "dark"), is_new=True)
+    ctx.dialog_cleanup()
+    ctx.cleanups.append(theming.restore)
+
+
+@scene("desktop/first-boot", themes=("light", "dark"))
+def first_boot(ctx):
+    from openemux.ui.first_boot_window import FirstBootWindow
+
+    window = FirstBootWindow(application=ctx.win.get_application(), locale="en")
+    window.set_default_size(*ctx.win.get_default_size())
+    window.present()
+    ctx.capture_window = window
+
+    def close():
+        window.finish()
+        window.destroy()
+    ctx.cleanups.append(close)
+
+
+def _welcome(ctx):
+    ctx.show("SFC", view_mode="cover")
+    ctx.win._open_welcome()
+    ctx.dialog_cleanup()
+
+
+scene("desktop/welcome", settle=1.0)(_welcome)
+scene("patterns/welcome-tour", settle=1.0, themes=("dark",))(_welcome)
+
+
+@scene("desktop/empty-library", state="empty")
+def empty_library(ctx):
+    ctx.patch_object(ctx.win, "_discover_visible_consoles", return_value=[])
+    ctx.win.refresh_library(force=True)
+
+
+# -- Big Picture --------------------------------------------------------------
+# Big Picture is always dark (its own palette); a ready-made theme maps onto it.
+
+BP = dict(size=BIG_PICTURE, themes=("dark",))
+BP_THEMED = dict(size=BIG_PICTURE, themes=("dark", "nord", "gruvbox-light"))
+
+
+@scene("big-picture/shelf", state="focus", **BP_THEMED)
+def bp_shelf(ctx):
+    shell = ctx.big_picture()
+    shell.shelf.cards[0].grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("foundations/focus-fill-big-picture", state="gamepad focus", **BP)
+def bp_focus_fill(ctx):
+    shell = ctx.big_picture()
+    shell.shelf.cards[1].grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/rail-desktop", state="focus", **BP)
+def bp_rail(ctx):
+    shell = ctx.big_picture()
+    shell.rail.desktop.grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+def _bp_games(ctx, view):
+    ctx.win.config_manager.set_big_picture_view_mode(view)
+    shell = ctx.big_picture()
+    shell.open_library("GBA")
+    ctx.pump(0.8)
+    shell.library.focus_default()
+    ctx.pump(0.5)
+    return shell
+
+
+@scene("big-picture/games-cartridges", state="gamepad", **BP_THEMED, settle=1.5)
+def bp_games_cartridges(ctx):
+    _bp_games(ctx, "cartridge")
+    ctx.win.navigation._set_source("gamepad")
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/games-covers", **BP, settle=1.0)
+def bp_games_covers(ctx):
+    _bp_games(ctx, "cover")
+
+
+@scene("big-picture/games-list", **BP)
+def bp_games_list(ctx):
+    _bp_games(ctx, "list")
+
+
+@scene("big-picture/games-chips", state="chip focus", **BP, settle=1.0)
+def bp_games_chips(ctx):
+    from openemux.core import library_facets
+
+    shell = _bp_games(ctx, "cover")
+    games = shell.library
+    games.toggle_facet(library_facets.FAVORITES)
+    games.sync_facets()
+    games.facet_chips[library_facets.FAVORITES].grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/games-selection", state="selection", **BP, settle=3.5)
+def bp_games_selection(ctx):
+    _bp_games(ctx, "cover")
+    ctx.pad("search", "right", "confirm", "right")
+    ctx.keyboard_hints()
+    ctx.cleanups.append(lambda: ctx.win.leave_selection_mode(clear=True))
+
+
+@scene("big-picture/details", **BP, settle=1.0)
+def bp_details(ctx):
+    # Big Picture's cartridge view (its default): the page shows the
+    # cartridge (issue 1275).
+    shell = ctx.big_picture()
+    shell.open_details(ctx.game("GBA", 0))
+
+
+@scene("big-picture/details-cover", state="opened from the cover view", **BP, settle=1.0)
+def bp_details_cover(ctx):
+    config = ctx.win.config_manager
+    before = config.get_big_picture_settings()["view_mode"]
+    config.set_big_picture_view_mode("cover")
+    ctx.cleanups.append(lambda: config.set_big_picture_view_mode(before))
+    shell = ctx.big_picture()
+    shell.open_details(ctx.game("GBA", 0))
+
+
+@scene("big-picture/details-rows", state="row focus", **BP, settle=0.5)
+def bp_details_rows(ctx):
+    shell = ctx.big_picture()
+    shell.open_details(ctx.game("GBA", 0))
+    ctx.pump(0.8)
+    shell._details.detail.core_row.grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/chooser", **BP)
+def bp_chooser(ctx):
+    shell = ctx.big_picture()
+    shell.open_details(ctx.game("GBA", 0))
+    ctx.pump(0.5)
+    shell._details.detail._open_core_chooser()
+
+
+@scene("big-picture/details-play-together", state="Play together focus", **BP, settle=1.0)
+def bp_details_play_together(ctx):
+    """A game that plays together: Play and Play together on one line (issue 1274)."""
+    shell = ctx.big_picture()
+    shell.open_details(ctx.game("SFC", 0))
+    ctx.pump(0.8)
+    detail = shell._details.detail
+    detail.play_together_button.grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/chooser-play-together", **BP, settle=0.5)
+def bp_chooser_play_together(ctx):
+    """Play together's Host / Join chooser, with its back link (issue 1274)."""
+    shell = ctx.big_picture()
+    shell.open_details(ctx.game("SFC", 0))
+    ctx.pump(0.5)
+    shell._details.detail._open_play_together()
+
+
+@scene("big-picture/netplay-host", **BP, settle=0.5)
+def bp_netplay_host(ctx):
+    shell = ctx.big_picture()
+    rom = ctx.game("SFC", 0)
+    shell.open_details(rom)
+    ctx.pump(0.5)
+    page = shell.netplay_host_page(
+        ctx.win.t, rom.get("name", ""), "Super Nintendo", ["192.168.1.20"], "K7P4QX", lambda: None,
+    )
+    page.present(ctx.win)
+
+
+@scene("big-picture/netplay-join", state="error", **BP, settle=0.5)
+def bp_netplay_join(ctx):
+    shell = ctx.big_picture()
+    rom = ctx.game("SFC", 0)
+    shell.open_details(rom)
+    ctx.pump(0.5)
+    page = shell.netplay_join_page(
+        ctx.win.t, lambda *_a: None, address="192.168.1.20",
+        game=rom.get("name", ""), console="Super Nintendo",
+    )
+    page.present(ctx.win)
+    page._set_code("K7P4QX")
+    page.show_error(ctx.win.t("netplay.error.wrong_code"))
+
+
+@scene("big-picture/text-entry", **BP)
+def bp_text_entry(ctx):
+    ctx.patch("openemux.ui.bigpicture.settings.default_device_name", return_value="Living Room PC")
+    ctx.patch("socket.gethostname", return_value="living-room-pc")
+    ctx.win.config_manager.set_share_device_name("Living Room PC")
+    shell = ctx.big_picture()
+    page = shell.open_settings("share")
+    ctx.pump(0.3)
+    page.sections["share"]._edit_device_name()
+
+
+@scene("big-picture/osk-search", **BP, settle=0.8)
+def bp_osk(ctx):
+    shell = _bp_games(ctx, "cover")
+    shell.show_search()
+    shell.osk.type_char("M")
+    shell.osk.type_char("A")
+
+
+@scene("big-picture/file-browser", state="marked", **BP)
+def bp_file_browser(ctx):
+    shell = ctx.big_picture()
+    page = shell.open_browser("files", lambda paths: None)
+    page.open("files", lambda paths: None, folder=str(ctx.stage.roms / "GBA"))
+    ctx.pump(0.4)
+    files = [row for row in page.rows if not row.entry.is_dir]
+    page.toggle_mark(files[0])
+    files[1].grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/import", **BP)
+def bp_import(ctx):
+    ctx.big_picture().open_import()
+
+
+@scene("big-picture/recent-empty", state="empty", **BP)
+def bp_recent_empty(ctx):
+    ctx.patch_object(ctx.win.play_history, "recent", return_value=[])
+    ctx.big_picture().open_recent()
+
+
+@scene("big-picture/settings", state="row focus", **BP)
+def bp_settings(ctx):
+    page = ctx.big_picture().open_settings("theme")
+    ctx.pump(0.3)
+    page.sections["theme"].rows["bp_text_size"].grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/settings-input", **BP)
+def bp_settings_input(ctx):
+    ctx.big_picture().open_settings("input", console="GBA")
+
+
+@scene("big-picture/settings-input-capture", state="capture", **BP)
+def bp_settings_input_capture(ctx):
+    page = ctx.big_picture().open_settings("input", console="GBA")
+    ctx.pump(0.5)
+    page.input._start_capture("select", sequence_mode=False)
+    ctx.pump(0.1)
+    page.input._stop_countdown()
+    ctx.cleanups.append(page.input._cancel_capture)
+
+
+def _bp_confirm(ctx):
+    page = ctx.big_picture().open_settings("roms")
+    ctx.pump(0.3)
+    page.entries["roms"].grab_focus()
+    page.sections["roms"]._confirm_restore_order()
+    ctx.dialog_cleanup()
+
+
+scene("big-picture/confirm-dialog", **BP)(_bp_confirm)
+scene("patterns/bp-confirm", **BP)(_bp_confirm)
+
+
+def _bp_task_banner(ctx):
+    shell = ctx.big_picture()
+    task = ctx.win.tasks.begin("covers", "Syncing covers", total=278)
+    ctx.win.tasks.update(task, current=4)
+    shell.sync_status()
+    shell.shelf.cards[0].grab_focus()
+    ctx.cleanups.append(lambda: ctx.win.tasks.finish(task))
+
+
+scene("big-picture/shelf-banner", state="task", **BP)(_bp_task_banner)
+scene("patterns/bp-task-banner", state="task", **BP)(_bp_task_banner)
+
+
+@scene("big-picture/splash-error", state="error", **BP)
+def bp_splash_error(ctx):
+    shell = ctx.big_picture()
+    shell.splash.show_starting(ctx.game("GBA", 0))
+    shell.splash.show_error(
+        "RetroArch was not found. Install it from your distribution, or with "
+        "`flatpak install flathub org.libretro.RetroArch`, or set runtime.retroarch.binary "
+        "to a RetroArch of your own.")
+    ctx.cleanups.append(shell.splash.close)
+
+
+# 1600x900: the largest 16:9 window the devbox screen (1600x1000) holds whole.
+@scene("foundations/big-picture-text-150", state="text 150%", size=(1600, 900), themes=("dark",))
+def bp_text_150(ctx):
+    ctx.win.config_manager.set_big_picture_text_size(150)
+    shell = ctx.big_picture()
+    shell.apply_scale()
+    shell.shelf.cards[0].grab_focus()

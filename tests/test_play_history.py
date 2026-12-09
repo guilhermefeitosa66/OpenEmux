@@ -197,5 +197,38 @@ class FormattingPlayTimeTests(unittest.TestCase):
         self.assertEqual(format_play_time(-10), (0, 0))
 
 
+
+
+class PlayHistoryUpdateManyTests(unittest.TestCase):
+    """Several games' fields in one write, for the import (issue 1173)."""
+
+    def test_fields_are_set_in_one_write_and_unknown_keys_ignored(self):
+        with TemporaryDirectory() as tmp_dir:
+            history = PlayHistory(Path(tmp_dir) / "h.json")
+            with mock.patch.object(history, "save") as save:
+                changed = history.update_many(
+                    {
+                        "/r/a.sfc": {"play_seconds": 90, "play_count": "3", "odd": 1},
+                        "/r/b.sfc": {"last_played": 0},
+                    }
+                )
+            self.assertEqual(changed, ["/r/a.sfc"])
+            save.assert_called_once()
+            self.assertEqual(
+                history.entry("/r/a.sfc"),
+                {"last_played": 0.0, "play_count": 3, "play_seconds": 90.0},
+            )
+
+    def test_a_game_set_back_to_nothing_is_dropped_and_no_change_is_no_write(self):
+        with TemporaryDirectory() as tmp_dir:
+            history = PlayHistory(Path(tmp_dir) / "h.json")
+            history.record_launch("/r/a.sfc")
+            history.update_many({"/r/a.sfc": {"last_played": 0, "play_count": 0}})
+            self.assertFalse(history.has_history())
+            with mock.patch.object(history, "save") as save:
+                self.assertEqual(history.update_many({"/r/a.sfc": {}}), [])
+            save.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

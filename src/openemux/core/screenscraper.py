@@ -379,8 +379,13 @@ def build_jeu_infos_url(
     md5=None,
     rom_size=None,
     romtype="rom",
+    game_id=None,
 ):
-    """Build the jeuInfos.php query URL. Returns None without credentials."""
+    """Build the jeuInfos.php query URL. Returns None without credentials.
+
+    ``game_id`` asks for one game by ScreenScraper's own id (``gameid``,
+    issue 1217): nothing about the ROM is sent then, as webapi2 documents.
+    """
     if credentials is None or not credentials.is_usable():
         return None
 
@@ -393,6 +398,9 @@ def build_jeu_infos_url(
     if credentials.user:
         params.append(("ssid", credentials.user))
         params.append(("sspassword", credentials.password))
+    if game_id:
+        params.append(("gameid", str(game_id)))
+        return JEU_INFOS_ENDPOINT + "?" + urllib.parse.urlencode(params)
     if systemeid is not None:
         params.append(("systemeid", str(systemeid)))
     params.append(("romtype", romtype))
@@ -529,6 +537,7 @@ def fetch_game(
     opener=None,
     quota=None,
     by_checksum=True,
+    game_id=None,
 ):
     """Ask jeuInfos.php about one ROM: ``(payload, status)``. Never raises.
 
@@ -565,7 +574,10 @@ def fetch_game(
         return None, STATUS_NOT_FOUND
 
     query = {"rom_name": rom_name}
-    if rom_path and is_arcade(resolve_system_id(console)):
+    if game_id:
+        # The game is known already (issue 1217): no hash, one request.
+        query = {"rom_name": rom_name, "game_id": game_id}
+    elif rom_path and is_arcade(resolve_system_id(console)):
         # An arcade set is known by its file name (issue 1142): the zip's
         # checksum matches nothing, and opening it would read megabytes for it.
         query = {"rom_name": Path(rom_path).name}
@@ -592,7 +604,7 @@ def fetch_game(
     payload, status = _ask(url, opener, quota)
 
     sibling = _SIBLING_SYSTEMS.get(resolve_system_id(console))
-    if status == STATUS_NOT_FOUND and sibling and not (quota is not None and quota.closed):
+    if status == STATUS_NOT_FOUND and sibling and not game_id and not (quota is not None and quota.closed):
         logger.info("screenscraper sibling_retry: console=%s sibling=%s", console, sibling)
         url = build_jeu_infos_url(
             credentials=credentials, systemeid=SYSTEM_ID_MAP[sibling], **query
@@ -777,7 +789,19 @@ def parse_game_metadata(payload, region_priority=None):
     return {key: value for key, value in fields.items() if value}
 
 
-def lookup_game_metadata(
+def parse_game_id(payload):
+    """ScreenScraper's id of the game a jeuInfos answer is about, or ""."""
+    if not isinstance(payload, dict):
+        return ""
+    response = payload.get("response")
+    jeu = response.get("jeu") if isinstance(response, dict) else None
+    if not isinstance(jeu, dict):
+        return ""
+    value = str(jeu.get("id") or "").strip()
+    return value if value.isdigit() else ""
+
+
+def lookup_game(
     credentials,
     console,
     rom_name,
@@ -785,15 +809,23 @@ def lookup_game_metadata(
     region_priority=None,
     opener=None,
     quota=None,
+    game_id=None,
 ):
-    """Look a game up for its metadata: ``(fields, by, status)``. Never raises.
+    """Look a game up for its metadata: ``(fields, by, status, game_id)``.
+    Never raises.
 
-    By checksum first; only when ScreenScraper says it does not know that
-    ROM, once more by name alone (issue 1024). ``by`` is ``"checksum"`` or
-    ``"name"`` for whichever answered, None when neither did; ``status`` is
-    the last request's ``STATUS_*``.
+    By ScreenScraper's own id first when one is known (issue 1217), then by
+    checksum; only when ScreenScraper says it does not know that ROM, once
+    more by name alone (issue 1024). ``by`` is ``"id"``, ``"checksum"`` or
+    ``"name"`` for whichever answered, None when none did; ``status`` is the
+    last request's ``STATUS_*``; ``game_id`` the id of the game found ("").
     """
-    attempts = (("checksum", True), ("name", False)) if rom_path else (("name", False),)
+    # An arcade set is asked for by its file name alone (fetch_game sends no
+    # checksum for one), so a second, identical try would only spend quota.
+    by_checksum_first = rom_path and not is_arcade(resolve_system_id(console))
+    attempts = (("checksum", True), ("name", False)) if by_checksum_first else (("name", False),)
+    if game_id:
+        attempts = (("id", True),) + attempts
     status = STATUS_NOT_FOUND
     for by, by_checksum in attempts:
         payload, status = fetch_game(
@@ -804,6 +836,7 @@ def lookup_game_metadata(
             opener=opener,
             quota=quota,
             by_checksum=by_checksum,
+            game_id=game_id if by == "id" else None,
         )
         if payload is not None:
             fields = parse_game_metadata(payload, region_priority=region_priority)
@@ -814,7 +847,29 @@ def lookup_game_metadata(
                 by,
                 len(fields),
             )
-            return fields, by, status
+            return fields, by, status, parse_game_id(payload)
         if status != STATUS_NOT_FOUND:
             break
-    return {}, None, status
+    return {}, None, status, ""
+
+
+def lookup_game_metadata(
+    credentials,
+    console,
+    rom_name,
+    rom_path=None,
+    region_priority=None,
+    opener=None,
+    quota=None,
+):
+    """:func:`lookup_game` without the id: ``(fields, by, status)``."""
+    fields, by, status, _game_id = lookup_game(
+        credentials,
+        console,
+        rom_name,
+        rom_path=rom_path,
+        region_priority=region_priority,
+        opener=opener,
+        quota=quota,
+    )
+    return fields, by, status

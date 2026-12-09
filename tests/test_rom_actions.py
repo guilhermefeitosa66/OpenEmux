@@ -11,9 +11,11 @@ from openemux.core.rom_actions import (
     _gio_trash,
     can_rename,
     delete_rom,
+    follow_moved_rom,
     rename_rom,
     sanitize_rom_name,
 )
+from openemux.core.game_relink import Move
 from openemux.core.scraper import find_local_art, COVER_ART, LABEL_ART
 
 
@@ -466,5 +468,151 @@ class TheSaveFilesThatTravelWithARenameTests(unittest.TestCase):
             self.assertTrue(Path(renamed["path"]).exists())
 
 
+
+class AGameRenamedInTheFileManagerTests(unittest.TestCase):
+    """What follows a game found again after an outside rename (issue 1209)."""
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        base = Path(self._tmp.name)
+        self.roms = base / "roms"
+        self.states = base / "states" / "GB"
+        self.shots = base / "screenshots" / "GB"
+        # Never the real profile's cartridge cache.
+        self.cache = base / "cache"
+        self.states.mkdir(parents=True)
+        self.shots.mkdir(parents=True)
+        self.folder = self.roms / "GB" / "Platformers"
+        self.folder.mkdir(parents=True)
+        self.old = self.roms / "GB" / "Kirby.gb"
+        self.new = self.folder / "Kirby DX.gb"
+        self.new.write_bytes(b"rom")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def move(self, old_console="GB", new_console="GB", old_name="Kirby", new_name="Kirby DX"):
+        return Move(str(self.old), str(self.new), old_console, new_console, old_name, new_name)
+
+    def follow(self, move=None):
+        return follow_moved_rom(
+            self.roms, move or self.move(), cache_dir=self.cache,
+            states_dir=self.states, screenshots_dir=self.shots,
+        )
+
+    def test_the_save_beside_it_states_screenshots_and_art_take_the_new_name(self):
+        (self.folder / "Kirby.srm").write_bytes(b"save")
+        (self.states / "Kirby.state1").write_bytes(b"state")
+        (self.shots / "Kirby-261201-100000.png").write_bytes(b"png")
+        _art(self.roms, "GB", "Kirby")
+        self.assertEqual(self.follow(), 1)
+        self.assertEqual((self.folder / "Kirby DX.srm").read_bytes(), b"save")
+        self.assertTrue((self.states / "Kirby DX.state1").exists())
+        self.assertTrue((self.shots / "Kirby DX-261201-100000.png").exists())
+        self.assertIsNotNone(find_local_art(self.roms, "GB", "Kirby DX"))
+
+    def test_a_save_the_new_name_already_has_is_never_overwritten(self):
+        (self.folder / "Kirby.srm").write_bytes(b"old save")
+        (self.folder / "Kirby DX.srm").write_bytes(b"new save")
+        self.assertEqual(self.follow(), 0)
+        self.assertEqual((self.folder / "Kirby DX.srm").read_bytes(), b"new save")
+        self.assertEqual((self.folder / "Kirby.srm").read_bytes(), b"old save")
+
+    def test_art_the_new_name_already_has_is_never_overwritten(self):
+        _art(self.roms, "GB", "Kirby")
+        artwork_sources.record(
+            self.roms, "GB", COVER_ART, "Kirby", _art(self.roms, "GB", "Kirby"),
+            artwork_sources.SOURCE_MANUAL,
+        )
+        theirs = _art(self.roms, "GB", "Kirby DX", ext="jpg")
+        theirs.write_bytes(b"their cover")
+        artwork_sources.record(
+            self.roms, "GB", COVER_ART, "Kirby DX", theirs, artwork_sources.SOURCE_SYNCED,
+        )
+        # A label the new name lacks still follows.
+        _art(self.roms, "GB", "Kirby", LABEL_ART)
+        self.follow()
+        self.assertEqual(theirs.read_bytes(), b"their cover")
+        self.assertTrue((self.roms / "GB" / COVER_ART / "Kirby.png").exists())
+        self.assertFalse((self.roms / "GB" / COVER_ART / "Kirby DX.png").exists())
+        self.assertTrue((self.roms / "GB" / LABEL_ART / "Kirby DX.png").exists())
+        self.assertEqual(
+            artwork_sources.describe(self.roms, "GB", "Kirby DX", COVER_ART).source,
+            artwork_sources.SOURCE_SYNCED,
+        )
+
+    def test_a_save_another_game_still_answers_to_stays(self):
+        (self.folder / "Kirby.gb").write_bytes(b"another game")
+        (self.folder / "Kirby.srm").write_bytes(b"its save")
+        self.assertEqual(self.follow(), 0)
+        self.assertTrue((self.folder / "Kirby.srm").exists())
+
+    def test_a_folder_that_cannot_be_listed_is_logged(self):
+        real_iterdir = Path.iterdir
+
+        def _iterdir(path):
+            if path == self.folder:
+                raise OSError("io")
+            return real_iterdir(path)
+
+        with mock.patch.object(Path, "iterdir", _iterdir):
+            with self.assertLogs("openemux.core.rom_actions", "WARNING"):
+                self.assertEqual(self.follow(), 0)
+
+    def test_a_game_that_only_moved_keeps_every_name(self):
+        self.new = self.folder / "Kirby.gb"
+        self.new.write_bytes(b"rom")
+        (self.states / "Kirby.state1").write_bytes(b"state")
+        with mock.patch.object(rom_actions, "rename_local_art") as art:
+            self.assertEqual(self.follow(self.move(new_name="Kirby")), 0)
+        art.assert_not_called()
+        self.assertTrue((self.states / "Kirby.state1").exists())
+
+    def test_without_its_folders_only_the_saves_follow(self):
+        (self.folder / "Kirby.srm").write_bytes(b"save")
+        self.assertEqual(follow_moved_rom(self.roms, self.move(old_name=""), cache_dir=self.cache), 1)
+
+    def test_a_game_moved_to_another_console_takes_nothing_along(self):
+        (self.folder / "Kirby.srm").write_bytes(b"save")
+        with self.assertLogs("openemux.core.rom_actions", "INFO"):
+            self.assertEqual(self.follow(self.move(old_console="GBC")), 0)
+        self.assertTrue((self.folder / "Kirby.srm").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class RomPatchRenameTests(unittest.TestCase):
+    """Saves follow the game they belong to (issue 1169)."""
+
+    def _folder(self, tmp):
+        roms_dir = Path(tmp) / "roms"
+        folder = roms_dir / "SFC"
+        folder.mkdir(parents=True)
+        for name in ("Game.sfc", "Game.srm", "Game.ips", "Game.ips.srm", "Game.bps.srm"):
+            (folder / name).write_bytes(b"x")
+        return roms_dir, folder
+
+    def test_renaming_a_rom_leaves_a_patch_and_the_patch_s_saves(self):
+        with TemporaryDirectory() as tmp:
+            roms_dir, folder = self._folder(tmp)
+            rom = {"name": "Game", "path": str(folder / "Game.sfc"), "console": "SFC"}
+            rename_rom(roms_dir, rom, "New")
+            names = sorted(path.name for path in folder.iterdir())
+        self.assertEqual(names, ["Game.bps.srm", "Game.ips", "Game.ips.srm", "New.sfc", "New.srm"])
+
+    def test_renaming_a_patch_takes_its_saves_and_states(self):
+        with TemporaryDirectory() as tmp:
+            roms_dir, folder = self._folder(tmp)
+            states = Path(tmp) / "states"
+            states.mkdir()
+            (states / "Game.ips.state1").write_bytes(b"s")
+            (states / "Game.state1").write_bytes(b"s")
+            rom = {"name": "Game (IPS)", "path": str(folder / "Game.ips"), "console": "SFC"}
+            renamed = rename_rom(roms_dir, rom, "Hack", states_dir=states)
+            names = sorted(path.name for path in folder.iterdir())
+            state_names = sorted(path.name for path in states.iterdir())
+        self.assertEqual(renamed["path"], str(folder / "Hack.ips"))
+        self.assertEqual(names, ["Game.bps.srm", "Game.sfc", "Game.srm", "Hack.ips", "Hack.ips.srm"])
+        self.assertEqual(state_names, ["Game.state1", "Hack.ips.state1"])

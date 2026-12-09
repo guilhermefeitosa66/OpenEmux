@@ -8,9 +8,11 @@ from openemux.core.share.receive import LibraryHooks
 
 
 class ManagerLibraryHooks(LibraryHooks):
-    def __init__(self, playlists, config, game_info=None, on_game_info=None):
+    def __init__(self, playlists, config, game_info=None, on_game_info=None, save_cards=None):
         self.playlists = playlists
         self.config = config
+        #: The Dreamcast card store (issue 1213), told of a received card.
+        self.save_cards = save_cards
         self.game_info = game_info
         #: ``on_game_info(rom_path)`` after a game's info changed, so the
         #: library can show it (called from the transfer's thread).
@@ -37,3 +39,7 @@ class ManagerLibraryHooks(LibraryHooks):
             changed = self.game_info.merge_lookup(str(rom_path), info)
             if changed and self.on_game_info is not None:
                 self.on_game_info(str(rom_path))
+
+    def link_save_card(self, rom_path, card_path):
+        if self.save_cards is not None:
+            self.save_cards.link(str(rom_path), card_path)

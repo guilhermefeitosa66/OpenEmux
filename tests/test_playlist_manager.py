@@ -686,6 +686,26 @@ class TheMetaIndexTests(unittest.TestCase):
             manager = self._manager(Path(tmp_dir))
             self.assertFalse(manager.playlist_is_current("SFC"))
 
+    def test_an_index_from_an_older_scan_is_not_current(self):
+        # ROM patches (issue 1169) were not listed before version 2: the
+        # first start after the upgrade rescans, folders untouched or not.
+        import json
+
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            manager = self._manager(base)
+            (base / "roms" / "SFC" / "Game.sfc").write_bytes(b"x")
+            manager.scan_and_rebuild_playlist("SFC")
+            self.assertTrue(manager.playlist_is_current("SFC"))
+            meta_path = manager.get_meta_path("SFC")
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta["version"] = 1
+            meta_path.write_text(json.dumps(meta), encoding="utf-8")
+            self.assertFalse(manager.playlist_is_current("SFC"))
+            del meta["version"]
+            meta_path.write_text(json.dumps(meta), encoding="utf-8")
+            self.assertFalse(manager.playlist_is_current("SFC"))
+
     def test_a_broken_index_is_set_aside_and_the_list_still_loads(self):
         with TemporaryDirectory() as tmp_dir:
             base = Path(tmp_dir)
@@ -947,3 +967,237 @@ class UnreachableFavoritesTests(unittest.TestCase):
 
             self.assertEqual(removed, 0)
             self.assertEqual(self._favorites(manager), [str(path)])
+
+
+class TheLibraryIndexTests(unittest.TestCase):
+    """Every game the scans found, read from the indexes alone (issue 1209)."""
+
+    def test_every_console_index_is_read_and_a_bad_entry_skipped(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            roms_dir = base / "roms"
+            (roms_dir / "SFC").mkdir(parents=True)
+            (roms_dir / "SFC" / "Mario.sfc").write_bytes(b"1234")
+            manager = PlaylistManager(_DummyConfig(base / "playlists", roms_path=roms_dir), RomScanner(roms_dir))
+            manager.scan_and_rebuild_playlist("SFC")
+            meta = manager.get_meta_path("GB")
+            meta.write_text('{"roms": {"/r/GB/Odd.gb": "not a dict", "/r/GB/Kirby.gb": {"size": 2}}}', encoding="utf-8")
+            found = manager.indexed_roms()
+            self.assertEqual(found[str(roms_dir / "SFC" / "Mario.sfc")], ("SFC", "Mario", 4))
+            self.assertEqual(found["/r/GB/Kirby.gb"], ("GB", "Kirby", 2))
+            self.assertNotIn("/r/GB/Odd.gb", found)
+            self.assertEqual(list(manager.indexed_roms(["GB"])), ["/r/GB/Kirby.gb"])
+
+    def test_a_favorite_that_moved_to_two_places_is_not_pruned(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            roms_dir = base / "roms"
+            (roms_dir / "SFC").mkdir(parents=True)
+            manager = PlaylistManager(_DummyConfig(base / "playlists", roms_path=roms_dir), RomScanner(roms_dir))
+            ambiguous = str(roms_dir / "SFC" / "Copied.sfc")
+            deleted = str(roms_dir / "SFC" / "Deleted.sfc")
+            manager.toggle_favorite({"path": ambiguous})
+            manager.toggle_favorite({"path": deleted})
+            self.assertEqual(manager.remove_missing_favorites(keep=[ambiguous]), 1)
+            self.assertEqual(manager.list_favorite_paths(), {ambiguous})
+
+
+class RomPatchIndexTests(unittest.TestCase):
+    """A ROM patch keeps its base through the index (issue 1169)."""
+
+    def _manager(self, base):
+        roms_dir = base / "roms"
+        (roms_dir / "SFC").mkdir(parents=True, exist_ok=True)
+        return PlaylistManager(
+            _DummyConfig(base / "playlists", roms_path=roms_dir), RomScanner(roms_dir)
+        )
+
+    def _library(self, base):
+        manager = self._manager(base)
+        folder = base / "roms" / "SFC"
+        game = folder / "Game.sfc"
+        game.write_bytes(b"rom")
+        hack = folder / "Game (Hack).ips"
+        hack.write_bytes(b"PATCHEOF")
+        manager.scan_and_rebuild_playlist("SFC")
+        return manager, game, hack
+
+    def test_a_load_and_a_favorite_carry_the_patch(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager, game, hack = self._library(Path(tmp_dir))
+            loaded = {entry["path"]: entry for entry in manager.load_playlist("SFC")}
+            favorites = manager.entries_for_paths([str(hack), str(game)])
+        expected = {"format": "ips", "base": str(game), "base_name": "Game"}
+        self.assertEqual(loaded[str(hack)]["patch"], expected)
+        self.assertNotIn("patch", loaded[str(game)])
+        self.assertEqual([entry.get("patch") for entry in favorites], [None, expected])
+
+    def test_a_patch_the_index_does_not_know_waits_for_a_scan(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            manager = self._manager(base)
+            hack = base / "roms" / "SFC" / "Hack.bps"
+            hack.write_bytes(b"x")
+            (base / "playlists").mkdir()
+            manager.get_playlist_path("SFC").write_text(f"{hack}\n", encoding="utf-8")
+            entries = manager.load_playlist("SFC")
+            favorites = manager.entries_for_paths([str(hack)])
+        self.assertEqual(entries[0]["patch"], {"format": "bps", "base": "", "base_name": ""})
+        self.assertEqual(favorites[0]["patch"]["format"], "bps")
+
+    def test_a_renamed_or_removed_base_is_followed(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager, game, hack = self._library(Path(tmp_dir))
+            renamed = game.with_name("Renamed.sfc")
+            manager.repath_rom("SFC", game, renamed)
+            moved = manager._read_meta("SFC")["roms"][str(hack)]["patch"]
+            manager.forget_rom("SFC", renamed)
+            gone = manager._read_meta("SFC")["roms"][str(hack)]["patch"]
+        self.assertEqual(moved, {"format": "ips", "base": str(renamed), "base_name": "Renamed"})
+        self.assertEqual(gone, {"format": "ips", "base": "", "base_name": ""})
+
+    def test_a_record_that_is_not_an_object_is_skipped(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager, game, _hack = self._library(Path(tmp_dir))
+            meta = manager._read_meta("SFC")
+            meta["roms"]["/nope"] = "junk"
+            manager.get_meta_path("SFC").write_text(__import__("json").dumps(meta), encoding="utf-8")
+            manager._names_cache = None
+            self.assertNotIn("/nope", manager._known_meta("SFC"))
+            self.assertIn(str(game), manager._known_meta("SFC"))
+
+
+class ACachedPlaylistTests(unittest.TestCase):
+    """Going back to a console reads nothing while its files keep their
+    stamps (issue 1282)."""
+
+    def _manager(self, base):
+        roms_dir = base / "roms"
+        (roms_dir / "SFC").mkdir(parents=True, exist_ok=True)
+        return PlaylistManager(
+            _DummyConfig(base / "playlists", roms_path=roms_dir), RomScanner(roms_dir)
+        )
+
+    @staticmethod
+    def _age(manager, console="SFC", seconds=60):
+        """Make the console's files look written ``seconds`` ago."""
+        import os
+        import time
+
+        old = time.time() - seconds
+        for path in (manager.get_playlist_path(console), manager.get_meta_path(console)):
+            os.utime(path, (old, old))
+
+    def _library(self, base, *names):
+        manager = self._manager(base)
+        for name in names:
+            (base / "roms" / "SFC" / name).write_bytes(b"rom")
+        manager.scan_and_rebuild_playlist("SFC")
+        return manager
+
+    def _reads(self):
+        from openemux.core import playlist_manager as module
+
+        return unittest.mock.patch.object(module, "read_path_lines", wraps=module.read_path_lines)
+
+    def test_an_unchanged_playlist_is_not_read_again(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager = self._library(Path(tmp_dir), "A.sfc", "B.sfc")
+            self._age(manager)
+            first = manager.load_playlist("SFC")
+            with self._reads() as reads:
+                again = manager.load_playlist("SFC")
+        reads.assert_not_called()
+        self.assertEqual(again, first)
+
+    def test_a_rewritten_playlist_is_read_again(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            manager = self._library(base, "A.sfc")
+            self._age(manager)
+            manager.load_playlist("SFC")
+            (base / "roms" / "SFC" / "B.sfc").write_bytes(b"rom")
+            manager.scan_and_rebuild_playlist("SFC")
+            with self._reads() as reads:
+                names = [entry["name"] for entry in manager.load_playlist("SFC")]
+        reads.assert_called_once()
+        self.assertEqual(names, ["A", "B"])
+
+    def test_a_playlist_written_just_now_is_never_trusted(self):
+        # The file system's clock is coarse: a second write in the same tick
+        # could keep the stamp, so a fresh file is read on every load.
+        with TemporaryDirectory() as tmp_dir:
+            manager = self._library(Path(tmp_dir), "A.sfc")
+            manager.load_playlist("SFC")
+            with self._reads() as reads:
+                manager.load_playlist("SFC")
+        reads.assert_called_once()
+        self.assertNotIn("SFC", manager._loaded)
+
+    def test_a_playlist_without_its_index_is_not_cached(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            manager = self._manager(base)
+            rom = base / "roms" / "SFC" / "A.sfc"
+            rom.write_bytes(b"rom")
+            (base / "playlists").mkdir()
+            manager.get_playlist_path("SFC").write_text(f"{rom}\n", encoding="utf-8")
+            self.assertIsNone(manager._playlist_stamps("SFC"))
+            manager.load_playlist("SFC")
+            with self._reads() as reads:
+                manager.load_playlist("SFC")
+        reads.assert_called_once()
+
+    def test_a_line_the_index_does_not_know_is_not_cached(self):
+        # Its name comes from the file and the console's settings, which can
+        # change while the list and the index stay as they are.
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            manager = self._library(base, "A.sfc")
+            extra = base / "roms" / "SFC" / "B.sfc"
+            extra.write_bytes(b"rom")
+            with manager.get_playlist_path("SFC").open("a", encoding="utf-8") as handle:
+                handle.write(f"{extra}\n")
+            self._age(manager)
+            names = [entry["name"] for entry in manager.load_playlist("SFC")]
+            with self._reads() as reads:
+                manager.load_playlist("SFC")
+        self.assertEqual(names, ["A", "B"])
+        reads.assert_called_once()
+        self.assertNotIn("SFC", manager._loaded)
+
+    def test_an_empty_playlist_without_its_index_is_not_cached(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            manager = self._manager(base)
+            (base / "playlists").mkdir()
+            manager.get_playlist_path("SFC").write_text("", encoding="utf-8")
+            self.assertEqual(manager.load_playlist("SFC"), [])
+        self.assertEqual(manager._loaded, {})
+
+    def test_a_missing_playlist_is_still_empty(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager = self._manager(Path(tmp_dir))
+            self.assertEqual(manager.load_playlist("SFC"), [])
+        self.assertEqual(manager._loaded, {})
+
+    def test_what_a_caller_edits_never_reaches_the_cache(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            manager = self._manager(base)
+            folder = base / "roms" / "SFC"
+            (folder / "Game.sfc").write_bytes(b"rom")
+            (folder / "Game (Hack).ips").write_bytes(b"PATCHEOF")
+            manager.scan_and_rebuild_playlist("SFC")
+            self._age(manager)
+            for entry in manager.load_playlist("SFC"):
+                entry["name"] = "edited"
+                if "patch" in entry:
+                    entry["patch"]["base"] = "edited"
+            for entry in manager.load_playlist("SFC"):
+                entry["name"] = "edited again"
+            again = manager.load_playlist("SFC")
+        self.assertEqual(sorted(entry["name"] for entry in again), ["Game", "Game (Hack)"])
+        patched = [entry for entry in again if "patch" in entry]
+        self.assertEqual(len(patched), 1)
+        self.assertNotEqual(patched[0]["patch"]["base"], "edited")

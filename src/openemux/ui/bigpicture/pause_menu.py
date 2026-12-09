@@ -177,10 +177,13 @@ class PauseMenuWindow(Adw.Window):
                                fit_name=False, on_activate=self._on_mute)
         self.menu_tile = Tile(t("big_picture.pause.retroarch_menu"), icon_name="open-menu-symbolic",
                               fit_name=False, on_activate=self._on_retroarch_menu)
+        # The moment on screen, pinned under the game with a name (issue 1215).
+        self.point_tile = Tile(t("big_picture.pause.starting_point"), icon_name="starred-symbolic",
+                               fit_name=False, on_activate=self._on_starting_point)
         self.quit_tile = Tile(t("big_picture.pause.quit"), icon_name="system-shutdown-symbolic",
                               fit_name=False, on_activate=self._ask_quit, style="bp-danger")
         for index, tile in enumerate((self.fast_tile, self.slow_tile, self.shot_tile,
-                                      self.audio_tile, self.menu_tile, self.quit_tile)):
+                                      self.audio_tile, self.point_tile, self.menu_tile, self.quit_tile)):
             tiles.attach(tile, index, 0, 1, 1)
         sheet.append(tiles)
         self.note_label = Gtk.Label(xalign=0.5)
@@ -328,6 +331,8 @@ class PauseMenuWindow(Adw.Window):
         self.fast_tile.set_sensitive(session.speed_allowed)
         self.menu_tile.set_sensitive(session.menu_allowed)
         self.slow_tile.set_sensitive(session.speed_allowed)
+        # Hardcore refuses states; a session's other player would be thrown out.
+        self.point_tile.set_sensitive(session.speed_allowed)
         for tile, on in ((self.fast_tile, session.fast_forward), (self.slow_tile, session.slow_motion),
                          (self.audio_tile, session.muted)):
             if on:
@@ -384,6 +389,21 @@ class PauseMenuWindow(Adw.Window):
         if self.session.save():
             self.note_label.set_label(self.t("big_picture.pause.saved", slot=self.session.slot))
             GLib.timeout_add(SAVE_SETTLE_MS, once(self._sync_slot))
+
+    def _on_starting_point(self):
+        """Save the moment as a starting point (issue 1215); the note says how it went."""
+        rom = self.rom
+        if not rom:
+            return False
+        self.note_label.set_label(self.t("big_picture.pause.starting_point.saving"))
+
+        def _done(point):
+            if not self.win.pause_menu_open:
+                return
+            key = "big_picture.pause.starting_point.saved" if point else "big_picture.pause.starting_point.failed"
+            self.note_label.set_label(self.t(key, name=point.name if point else ""))
+
+        return self.win.starting_point_actions.save_running(rom, _done)
 
     def _on_load(self):
         if self.session.load():

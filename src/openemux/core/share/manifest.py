@@ -23,6 +23,7 @@ from openemux.core.save_backup import is_battery_save
 from openemux.core.save_states import list_states
 from openemux.core.disc_sheets import cue_references, folder_listed_files, gdi_references, m3u_entries
 from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art
+from openemux.core.share import save_sync
 from openemux.core.share.protocol import (
     ITEM_KINDS,
     KIND_BATTERY_SAVE,
@@ -72,6 +73,22 @@ class BuiltManifest:
     manifest: dict
     sources: dict = field(default_factory=dict)
     excluded: list = field(default_factory=list)
+    #: ``{game id: main file}``: what each game was built from. A saves-only
+    #: game has no ROM item to say so.
+    keys: dict = field(default_factory=dict)
+    #: ``{item id: SaveSource}`` for every battery save, for the sync record.
+    saves: dict = field(default_factory=dict)
+    #: ``{item id: sync record key}``, once :func:`save_sync_keys` ran.
+    save_keys: dict = field(default_factory=dict)
+
+
+@dataclass
+class SaveSource:
+    """Where a battery save item comes from: its game's console and ROM."""
+
+    console: str
+    rom: Path
+    suffix: str
 
 
 @dataclass
@@ -88,6 +105,9 @@ class ValidatedGame:
     metadata: dict
     items: list
     rejected: dict
+    #: A saves-only game (issue 1222): ``{name, size, sha256}`` of the
+    #: sender's main ROM, which the receiver finds in its own library.
+    match: dict = None
 
 
 # -- units ---------------------------------------------------------------
@@ -152,8 +172,12 @@ def collect_unit(rom):
 
 # -- the sending side ----------------------------------------------------
 
-def battery_saves(unit, console):
-    """The core saves beside the unit's main file: same stem, then a dot."""
+def battery_saves(unit, console, cards=()):
+    """The core saves beside the unit's main file: same stem, then a dot.
+
+    Plus ``cards``, the game's saves named otherwise: a Dreamcast memory
+    card, named after the disc (issue 1213).
+    """
     prefix = f"{unit.main.stem}."
     taken = {path for path, _ in unit.parts}
     listed = folder_listed_files(unit.main.parent)
@@ -165,6 +189,14 @@ def battery_saves(unit, console):
             continue
         if is_battery_save(sibling, console, listed):
             saves.append(sibling)
+    # By name, the cards being beside the game: on MSYS2 a listed path and a
+    # joined one differ in their separators and never compare equal.
+    names = {path.name for path in saves} | {path.name for path in taken}
+    for card in cards:
+        card = Path(card)
+        if card.name not in names and is_battery_save(card, console, listed):
+            saves.append(card)
+            names.add(card.name)
     return saves
 
 
@@ -213,10 +245,16 @@ def _metadata(rom_path, config, playlists, catalog, game_info=None):
     return metadata
 
 
-def _game_files(rom, unit, console, roms_dir, states_dir, catalog, resolve_core):
-    """``[(kind, path, extra)]`` for one game, in manifest order."""
-    files = [(KIND_ROM, path, {"role": role}) for path, role in unit.parts]
-    files += [(KIND_BATTERY_SAVE, path, {}) for path in battery_saves(unit, console)]
+def _game_files(rom, unit, console, roms_dir, states_dir, catalog, resolve_core, saves_only=False,
+                save_cards=None):
+    """``[(kind, path, extra)]`` for one game, in manifest order.
+
+    ``saves_only`` leaves out the ROM, the art (and so the BIOS, by the
+    caller): the game's saves and states alone (issue 1222).
+    """
+    files = [] if saves_only else [(KIND_ROM, path, {"role": role}) for path, role in unit.parts]
+    cards = save_cards(rom["path"]) if save_cards is not None else ()
+    files += [(KIND_BATTERY_SAVE, path, {}) for path in battery_saves(unit, console, cards)]
 
     console_states = Path(states_dir) / console
     core_path = resolve_core(console, rom["path"])
@@ -234,6 +272,8 @@ def _game_files(rom, unit, console, roms_dir, states_dir, catalog, resolve_core)
     for path, slot in states:
         core, core_version = state_core(path, console_states, effective)
         files.append((KIND_STATE, path, {"state": {"core": core, "core_version": core_version, "slot": slot}}))
+    if saves_only:
+        return files
 
     title = rom.get("name") or unit.main.stem
     for kind, art_kind in ((KIND_COVER, COVER_ART), (KIND_LABEL, LABEL_ART)):
@@ -306,11 +346,20 @@ def _sha256(path, on_bytes, cancel):
 
 
 def build_manifest(roms, *, roms_dir, states_dir, catalog, resolve_core, config, playlists=None,
-                   hash_limit=HASH_LIMIT, on_progress=None, cancel=None, game_info=None):
+                   hash_limit=HASH_LIMIT, on_progress=None, cancel=None, game_info=None,
+                   save_cards=None, saves_only=()):
     """The manifest for ``roms``, the source of every item, and what was left out.
 
     ``game_info`` is the sender's ``MetadataStore``: each game's metadata
-    travels in ``metadata.info`` (issue 1023).
+    travels in ``metadata.info`` (issue 1023). ``save_cards(rom_path)`` lists
+    a game's saves not named after it (``VmuCardStore.card_paths``: a
+    Dreamcast memory card, issue 1213).
+
+    ``saves_only`` names (by path) the games that go as their saves alone
+    (issue 1222): no ROM, art, BIOS or details, and a ``match`` describing
+    the ROM -- hashed whatever its size, since the receiver finds its own
+    copy by content. One with no save or state is left out (``no_save``).
+    Battery saves and states are always hashed when anything is.
 
     ``resolve_core(console, rom_path)`` is the launcher's core resolution
     (``RetroArchLauncher.resolve_core_path``). Hashing reads every file up to
@@ -323,18 +372,28 @@ def build_manifest(roms, *, roms_dir, states_dir, catalog, resolve_core, config,
     pending = []
     #: Consoles whose BIOS a game already carries: they travel once.
     carried = set()
+    saves_only = {str(path) for path in saves_only}
+    matches = []
     for rom in roms:
         console = resolve_system_id(rom.get("console", ""))
         if console not in SYSTEM_IDS:
             built.excluded.append({"rom": rom, "reason": SkipReason.UNSUPPORTED_CONSOLE})
             continue
+        if rom.get("patch"):
+            # Patched games are not shared yet (issue 1169).
+            built.excluded.append({"rom": rom, "reason": SkipReason.ROM_PATCH})
+            continue
         unit = collect_unit(rom)
         if unit is None:
             built.excluded.append({"rom": rom, "reason": SkipReason.UNIT_INCOMPLETE})
             continue
+        only_saves = str(rom["path"]) in saves_only
         try:
-            files = _game_files(rom, unit, console, roms_dir, states_dir, catalog, resolve_core)
+            files = _game_files(
+                rom, unit, console, roms_dir, states_dir, catalog, resolve_core, only_saves, save_cards
+            )
             stats = [path.stat() for _, path, _ in files]
+            main_size = unit.main.stat().st_size
         except OSError as exc:
             logger.warning("share manifest: %s left out: %s", rom.get("path"), exc)
             built.excluded.append({"rom": rom, "reason": SkipReason.UNIT_INCOMPLETE})
@@ -342,10 +401,13 @@ def build_manifest(roms, *, roms_dir, states_dir, catalog, resolve_core, config,
         if not all(_sendable_name(path.name) for _, path, _ in files):
             built.excluded.append({"rom": rom, "reason": SkipReason.INVALID_ITEM})
             continue
+        if only_saves and not files:
+            built.excluded.append({"rom": rom, "reason": SkipReason.NO_SAVE})
+            continue
         if count + len(files) > MAX_ITEMS:
             built.excluded.append({"rom": rom, "reason": SkipReason.TOO_MANY_ITEMS})
             continue
-        if console not in carried:
+        if console not in carried and not only_saves:
             # The BIOS never cost the game its place: one that cannot be read
             # is left for the next game of the console, and ones that do not
             # fit stay out -- the room left only shrinks from game to game.
@@ -359,9 +421,14 @@ def build_manifest(roms, *, roms_dir, states_dir, catalog, resolve_core, config,
 
         game_id = f"g{len(built.manifest['games']) + 1}"
         game = {"id": game_id, "console": console, "title": rom.get("name") or unit.main.stem, "items": []}
-        metadata = _metadata(rom["path"], config, playlists, catalog, game_info)
+        built.keys[game_id] = str(unit.main)
+        metadata = None if only_saves else _metadata(rom["path"], config, playlists, catalog, game_info)
         if metadata:
             game["metadata"] = metadata
+        if only_saves:
+            game["match"] = {"name": unit.main.name, "size": main_size}
+            if hash_limit >= 0:
+                matches.append((game["match"], unit.main, main_size))
         for index, ((kind, path, extra), stat) in enumerate(zip(files, stats), start=1):
             item = {"id": f"{game_id}i{index}", "kind": kind, "name": extra.get("name", path.name),
                     "size": stat.st_size, "mtime": int(stat.st_mtime)}
@@ -369,15 +436,21 @@ def build_manifest(roms, *, roms_dir, states_dir, catalog, resolve_core, config,
                 item["part"] = {"unit": game_id, "role": extra["role"]}
             if "state" in extra:
                 item["state"] = extra["state"]
+            if kind == KIND_BATTERY_SAVE:
+                # A Dreamcast card named after the disc is keyed by its whole
+                # name, as the receiver keys it (issue 1213).
+                stem = unit.main.stem
+                suffix = path.name[len(stem):] if path.name.startswith(f"{stem}.") else path.name
+                built.saves[item["id"]] = SaveSource(console, unit.main, suffix)
             game["items"].append(item)
             built.sources[item["id"]] = path
             built.manifest["total_size"] += stat.st_size
-            if stat.st_size <= hash_limit:
+            if stat.st_size <= hash_limit or (hash_limit >= 0 and kind in (KIND_BATTERY_SAVE, KIND_STATE)):
                 pending.append(item)
         built.manifest["games"].append(game)
     built.manifest["file_count"] = count
 
-    total = sum(item["size"] for item in pending)
+    total = sum(item["size"] for item in pending) + sum(size for _, _, size in matches)
     done = [0]
 
     def on_bytes(n):
@@ -387,6 +460,8 @@ def build_manifest(roms, *, roms_dir, states_dir, catalog, resolve_core, config,
 
     for item in pending:
         item["sha256"] = _sha256(built.sources[item["id"]], on_bytes, cancel)
+    for match, path, _size in matches:
+        match["sha256"] = _sha256(path, on_bytes, cancel)
     return built
 
 
@@ -435,6 +510,17 @@ def _valid_state(state):
     return slot == AUTO_SLOT or (_is_int(slot) and slot in STATE_SLOTS)
 
 
+def parse_match(match):
+    """A saves-only game's ``match``, or ``None`` when it is not a usable one."""
+    if not isinstance(match, dict):
+        return None
+    if not is_receivable_name(match.get("name")) or not _is_int(match.get("size")) or match["size"] < 0:
+        return None
+    if not is_hex(match.get("sha256"), 64):
+        return None
+    return {"name": match["name"], "size": match["size"], "sha256": match["sha256"]}
+
+
 def is_main_rom(item):
     part = item.get("part")
     return part is None or part["role"] in MAIN_ROLES
@@ -445,8 +531,10 @@ def validate_items(manifest):
 
     A game needs exactly one main ROM item (a single file, or a unit's cue,
     m3u or main part); without one nothing of it can be placed, and every
-    item is rejected. Items without a string id cannot even be answered, so
-    they are dropped.
+    item is rejected. A game with no ROM item at all and a usable ``match``
+    is a saves-only one (issue 1222): only its battery saves and states are
+    kept. Items without a string id cannot even be answered, so they are
+    dropped.
     """
     games = []
     for game in manifest.get("games", []):
@@ -460,7 +548,14 @@ def validate_items(manifest):
             else:
                 items.append(item)
         mains = [item for item in items if item["kind"] == KIND_ROM and is_main_rom(item)]
-        if len(mains) != 1:
+        match = None
+        if not any(item["kind"] == KIND_ROM for item in items):
+            match = parse_match(game.get("match"))
+        if match is not None:
+            kept = [item for item in items if item["kind"] in (KIND_BATTERY_SAVE, KIND_STATE)]
+            rejected.update({item["id"]: SkipReason.INVALID_ITEM for item in items if item not in kept})
+            items = kept
+        elif len(mains) != 1:
             rejected.update({item["id"]: SkipReason.INVALID_ITEM for item in items})
             items = []
         metadata = game.get("metadata")
@@ -471,5 +566,47 @@ def validate_items(manifest):
             metadata=metadata if isinstance(metadata, dict) else {},
             items=items,
             rejected=rejected,
+            match=match,
         ))
     return games
+
+
+def save_sync_keys(built, sync, peer_id):
+    """Give every battery save of ``built`` its sync record key and ``base_sha256``.
+
+    Run on the real send, once the receiver is known: ``base_sha256`` is the
+    hash this device last agreed on with ``peer_id`` for that save. A ROM
+    that cannot be read leaves its saves without a key, which only means
+    the receiver asks the user.
+    """
+    identities = {}
+    roms = {}
+    for game in built.manifest["games"]:
+        main = next((item for item in game["items"] if item["kind"] == KIND_ROM and is_main_rom(item)), None)
+        if main is not None:
+            roms[game["id"]] = (main["size"], main.get("sha256"))
+        elif "match" in game:
+            roms[game["id"]] = (game["match"]["size"], game["match"].get("sha256"))
+    for game in built.manifest["games"]:
+        for item in game["items"]:
+            source = built.saves.get(item["id"])
+            if source is None:
+                continue
+            path = str(source.rom)
+            if path not in identities:
+                size, sha = roms.get(game["id"], (None, None))
+                try:
+                    if size is None:
+                        size = source.rom.stat().st_size
+                    identities[path] = save_sync.rom_identity(source.rom, size, sha)
+                except OSError as exc:
+                    logger.warning("share: no sync key for %s: %s", path, exc)
+                    identities[path] = None
+            identity = identities[path]
+            if identity is None:
+                continue
+            key = save_sync.record_key(source.console, identity, source.suffix)
+            built.save_keys[item["id"]] = key
+            base = sync.base(peer_id, key) if sync is not None else None
+            if base is not None:
+                item["base_sha256"] = base

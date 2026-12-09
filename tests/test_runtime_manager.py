@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 from openemux.core import retroarch_command
+from openemux.core.dreamcast_vmu import VmuCardStore
 from openemux.core.hw_driver import HwDriverMemory
 from openemux.core.retroarch_command import StdinCommandClient
 from openemux.core.runtime_manager import (
@@ -582,6 +583,61 @@ class StartupFailureTests(unittest.TestCase):
         self.assertEqual(result["exit_code"], 1)
         self.assertIn("libfuse2", result["failure_reason"])
 
+    def test_an_arcade_set_finalburn_neo_could_not_run_comes_back_with_the_result(self):
+        # Issue 1142: the core keeps running over its own error screen, so
+        # the game ends like any other; the log tells the two apart.
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text("[libretro INFO] [FBNeo] Running v1.0.0.03\n", encoding="utf-8")
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+            manager.active_rom = {"path": "/roms/ARCADE/mygame.zip", "console": "ARCADE"}
+            clock.advance(20.0)
+            proc.exit_code = 0
+            with self.assertLogs("openemux.core.runtime_manager", "WARNING"):
+                result = manager.poll_active()
+        self.assertEqual(result["arcade_problem"].kind, "unknown")
+
+    def test_an_arcade_set_that_ended_retroarch_at_once_says_why_not_the_generic_line(self):
+        # A set the core refused can also end RetroArch straight away; what
+        # FinalBurn Neo logged wins over the last error line of the tail.
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text(
+                "[libretro INFO] [FBNeo] Running v1.0.0.03\n"
+                "[ERROR] [Content] Failed to load content.\n",
+                encoding="utf-8",
+            )
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+            manager.active_rom = {"path": "/roms/ARCADE/mygame.zip", "console": "ARCADE"}
+            clock.advance(0.4)
+            proc.exit_code = 1
+            with self.assertLogs("openemux.core.runtime_manager", "WARNING"):
+                result = manager.poll_active()
+        self.assertEqual(result["arcade_problem"].kind, "unknown")
+        self.assertNotIn("failure_reason", result)
+
+    def test_an_arcade_game_that_ran_and_a_console_game_carry_no_arcade_problem(self):
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text(
+                "[libretro INFO] [FBNeo] Running v1.0.0.03\n[libretro INFO] [FBNeo] Romset name: sf2\n",
+                encoding="utf-8",
+            )
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+            manager.active_rom = {"path": "/roms/ARCADE/sf2.zip", "console": "ARCADE"}
+            clock.advance(20.0)
+            proc.exit_code = 0
+            arcade = manager.poll_active()
+            manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+            clock.advance(20.0)
+            proc.exit_code = 0
+            console = manager.poll_active()
+        self.assertNotIn("arcade_problem", arcade)
+        self.assertNotIn("arcade_problem", console)
+
     def test_the_driver_a_core_switched_to_is_remembered_for_its_next_launch(self):
         # Issue #471: the next launch starts RetroArch on it, so presets in
         # the matching format load and nothing switches mid-launch.
@@ -1029,6 +1085,69 @@ class ARelaunchThatCannotStartTests(unittest.TestCase):
                 self.assertFalse(manager._retry_unpacked(log_path))
 
 
+class _DreamcastConfig(_DummyConfig):
+    """A config with the Dreamcast card store (issue 1213)."""
+
+    def __init__(self, base_dir):
+        super().__init__(base_dir)
+        self.vmu_cards = VmuCardStore(Path(base_dir) / "vmu_cards.json")
+
+    def get_console_bios_dir(self, console):
+        return self.base_dir / "roms" / str(console) / "bios"
+
+
+class ADreamcastGamesOwnCardTests(unittest.TestCase):
+    """Issue 1213: the runtime copies the shared card in and learns the game's."""
+
+    def setUp(self):
+        self._dir = TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.base = Path(self._dir.name)
+        self.config = _DreamcastConfig(self.base)
+        self.manager = RuntimeManager(self.base, self.config, sleep=_RecordingSleep())
+        self.games = self.base / "roms" / "DC"
+        self.games.mkdir(parents=True)
+        self.rom = self.games / "Crazy Taxi.chd"
+        self.rom.write_bytes(b"disc")
+        self.shared = self.games / "bios" / "dc" / "vmu_save_A1.bin"
+        self.shared.parent.mkdir(parents=True)
+        self.shared.write_bytes(b"\x07" * 1024)
+
+    def _flycast_launch(self, *args, **kwargs):
+        # What Flycast does at load: the legacy card becomes the id's.
+        legacy = self.games / "Crazy Taxi.A1.bin"
+        (self.games / "MK-51035.A1.bin").write_bytes(legacy.read_bytes())
+        legacy.unlink()
+        return _FakeProcess(), None
+
+    def test_a_session_carries_the_shared_saves_and_learns_the_card(self):
+        self.manager.retroarch_launcher.launch_process = self._flycast_launch
+        with mock.patch("openemux.core.runtime_manager.window_title.start"):
+            ok, error = self.manager.launch(str(self.rom), "DC")
+        self.assertTrue(ok, error)
+        self.manager.active_process.exit_code = 0
+        self.manager.poll_active()
+        self.assertEqual(self.config.vmu_cards.card_name(self.rom), "MK-51035.A1.bin")
+        self.assertEqual((self.games / "MK-51035.A1.bin").read_bytes(), b"\x07" * 1024)
+        self.assertIsNone(self.manager._vmu_session)
+
+    def test_a_launch_that_never_starts_takes_its_copy_back(self):
+        self.manager.retroarch_launcher.launch_process = lambda *a, **k: (None, "no core")
+        ok, _error = self.manager.launch(str(self.rom), "DC")
+        self.assertFalse(ok)
+        self.assertFalse((self.games / "Crazy Taxi.A1.bin").exists())
+        self.assertFalse(self.config.vmu_cards.seeded(self.rom))
+
+    def test_other_consoles_and_configs_without_the_store_are_left_alone(self):
+        self.assertIsNone(self.manager._prepare_vmu(str(self.rom), "PS"))
+        self.assertIsNone(self.manager._prepare_vmu("", "DC"))
+        plain, _config = _manager(self.base)
+        self.assertIsNone(plain._prepare_vmu(str(self.rom), "DC"))
+        plain._vmu_session = object()
+        plain._settle_vmu()
+        self.assertIsNone(plain._vmu_session)
+
+
 class TheSaveStateHotkeysTests(unittest.TestCase):
     def test_loading_the_active_slot_goes_over_the_command_channel(self):
         with TemporaryDirectory() as tmp_dir:
@@ -1081,3 +1200,58 @@ class ASharedCoreCatalogTests(unittest.TestCase):
         with TemporaryDirectory() as tmp_dir:
             manager, _config = _manager(tmp_dir)
         self.assertIsNotNone(manager.retroarch_launcher.core_catalog)
+
+
+class RomPatchSessionTests(unittest.TestCase):
+    """A ROM patch's base travels with every launch of it (issue 1169)."""
+
+    PATCH = {"format": "bps", "base": "/roms/SFC/Game.sfc", "base_name": "Game"}
+
+    def _manager(self, tmp_dir, clock):
+        manager = RuntimeManager(tmp_dir, _DummyConfig(tmp_dir), sleep=_RecordingSleep(), clock=clock)
+        manager.retroarch_launcher.launches_an_appimage = lambda: True
+        calls = []
+
+        def _launch(rom_path, console, **kwargs):
+            calls.append((rom_path, kwargs.get("patch"), kwargs.get("force_extract")))
+            proc = _FakeProcess()
+            proc._openemux_log_path = str(Path(tmp_dir) / "launch.log")
+            return proc, None
+
+        manager.retroarch_launcher.launch_process = _launch
+        return manager, calls
+
+    def test_the_patch_reaches_the_launcher_the_retry_and_a_relaunch(self):
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager, calls = self._manager(tmp_dir, clock)
+            (Path(tmp_dir) / "launch.log").write_text("dlopen(): error loading libfuse.so.2\n", encoding="utf-8")
+            manager.launch("/roms/SFC/Hack.bps", "SFC", patch=self.PATCH)
+            self.assertEqual(manager.active_rom["patch"], self.PATCH)
+            clock.advance(0.4)
+            manager.active_process.exit_code = 1
+            manager.poll_active()
+            manager.relaunch_rom(dict(manager.active_rom))
+        self.assertEqual(calls[0], ("/roms/SFC/Hack.bps", self.PATCH, False))
+        self.assertEqual(calls[1], ("/roms/SFC/Hack.bps", self.PATCH, True))
+
+    def test_a_rom_launches_without_one(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager, calls = self._manager(tmp_dir, _Clock())
+            manager.launch("/roms/SFC/Game.sfc", "SFC")
+            self.assertNotIn("patch", manager.active_rom)
+        self.assertEqual(calls, [("/roms/SFC/Game.sfc", None, False)])
+
+    def test_the_end_of_a_patched_game_clears_its_launch_files(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager, _calls = self._manager(tmp_dir, _Clock())
+            folder = Path(tmp_dir) / "runtime" / "patched"
+            folder.mkdir(parents=True)
+            (folder / "Hack.bps.sfc").write_bytes(b"x")
+            manager.launch("/roms/SFC/Hack.bps", "SFC", patch=self.PATCH)
+            manager._clear_active()
+            self.assertEqual(list(folder.iterdir()), [])
+            (folder / "Other.bps.sfc").write_bytes(b"x")
+            manager.launch("/roms/SFC/Game.sfc", "SFC")
+            manager._clear_active()
+            self.assertEqual([path.name for path in folder.iterdir()], ["Other.bps.sfc"])

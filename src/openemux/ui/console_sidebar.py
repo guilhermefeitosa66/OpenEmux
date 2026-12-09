@@ -19,6 +19,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Pango, Adw, Gdk, Gio, GObject, Gtk
 
+from openemux.ui import steam_flow
 from openemux.core.library_view import VIEW_MODES, normalize_view_mode
 from openemux.core.shaders import normalize_shader_id
 from openemux.core.share.selection import roms_for_console
@@ -133,7 +134,10 @@ class ConsoleSidebar:
         import_button.connect("clicked", lambda _b: self.win.imports.open_picker())
         footer_box.append(import_button)
 
-        self.new_collection_button = Gtk.Button()
+        # A split button: the main part makes a hand-made playlist, as it
+        # always did; the arrow offers a smart one (issue 1170), so the
+        # footer stays two buttons wide.
+        self.new_collection_button = Adw.SplitButton()
         new_collection_content = Adw.ButtonContent(icon_name="list-add-symbolic")
         self.win._translatable(
             lambda: new_collection_content.set_label(t("collections.new"))
@@ -142,6 +146,21 @@ class ConsoleSidebar:
         self.new_collection_button.add_css_class("flat")
         self.new_collection_button.connect(
             "clicked", lambda _b: self.win._prompt_new_collection()
+        )
+        self.new_smart_button = Gtk.Button()
+        self.win._translatable(lambda: self.new_smart_button.set_label(t("smart.new")))
+        self.new_smart_button.add_css_class("flat")
+        smart_popover = Gtk.Popover()
+        smart_popover.set_child(self.new_smart_button)
+        self.new_smart_button.connect(
+            "clicked",
+            lambda _b: (smart_popover.popdown(), self.win.smart_playlists.open_editor()),
+        )
+        self.new_collection_button.set_popover(smart_popover)
+        # The button sits at the bottom of the sidebar: open upwards.
+        self.new_collection_button.set_direction(Gtk.ArrowType.UP)
+        self.win._translatable(
+            lambda: self.new_collection_button.set_dropdown_tooltip(t("smart.new"))
         )
         footer_box.append(self.new_collection_button)
 
@@ -311,7 +330,7 @@ class ConsoleSidebar:
         box.set_margin_start(16)
         box.set_margin_end(16)
 
-        box.append(console_icon(console_id))
+        box.append(console_icon(console_id, smart=self._is_smart(console_id)))
 
         name = Gtk.Label(label=self.label_for(console_id))
         name.set_halign(Gtk.Align.START)
@@ -594,8 +613,13 @@ class ConsoleSidebar:
             (t("header.import"), "sidebar.import", "document-open-symbolic"),
             (t("header.sync_covers"), "sidebar.sync-covers", "image-x-generic-symbolic"),
         ]
-        if roms_for_console(self.win.playlist_manager, console_id):
+        console_roms = roms_for_console(self.win.playlist_manager, console_id)
+        if console_roms:
             entries.append((t("share.menu.console"), "sidebar.share", SHARE_ICON))
+            entries.append((t("share.menu.saves_console"), "sidebar.share-saves", SHARE_ICON))
+            steam_entry = self._steam_entry(console_roms)
+            if steam_entry is not None:
+                entries.append(steam_entry)
         entries += [SEPARATOR, self._layout_submenu(console_id)]
         # Appended one at a time: SEPARATOR *is* None, so a submenu that has
         # nothing to offer would otherwise draw itself as a divider.
@@ -658,15 +682,54 @@ class ConsoleSidebar:
             row, x, y,
         )
 
+    def _steam_entry(self, roms):
+        """"Add to Steam" for a whole console or collection (issue 1164)."""
+        flow = steam_flow.flow_for(self.win)
+        if not roms or flow is None or not flow.available():
+            return None
+        label = (
+            self.win.t("steam.menu.add") if len(roms) == 1
+            else self.win.t("steam.menu.add_many", count=len(roms))
+        )
+        return (
+            label,
+            (lambda r=list(roms): flow.add_roms(r)),
+            "applications-games-symbolic",
+        )
+
+    def _is_smart(self, scope):
+        """Whether ``scope`` is a smart playlist (issue 1170)."""
+        return is_collection_scope(scope) and self.win.collection_manager.is_smart(
+            collection_slug(scope)
+        )
+
     def _show_collection_menu(self, row, scope, x, y):
         t = self.win.t
         slug = collection_slug(scope)
-        popover = build_context_popover([
-            (
-                t("collections.rename"),
-                (lambda s=slug: self.win._prompt_rename_collection(s)),
-                "document-edit-symbolic",
-            ),
+        entries = []
+        smart = self._is_smart(scope)
+        if smart:
+            # The rules first: they are what a smart playlist is (issue 1170).
+            entries.append((
+                t("smart.edit"),
+                (lambda s=slug: self.win.smart_playlists.open_editor(s)),
+                "document-properties-symbolic",
+            ))
+        entries.append((
+            t("collections.rename"),
+            (lambda s=slug: self.win._prompt_rename_collection(s)),
+            "document-edit-symbolic",
+        ))
+        if smart:
+            entries.append((
+                t("smart.convert"),
+                (lambda s=slug: self.win.smart_playlists.confirm_convert(s)),
+                "view-list-symbolic",
+            ))
+        steam_entry = self._steam_entry(self.win.collection_manager.load_entries(slug))
+        if steam_entry is not None:
+            entries.append(steam_entry)
+        entries += [
             SEPARATOR,
             self._layout_submenu(scope),
             SEPARATOR,
@@ -675,8 +738,8 @@ class ConsoleSidebar:
                 (lambda s=slug: self.win._confirm_delete_collection(s)),
                 "user-trash-symbolic",
             ),
-        ])
-        self._present(popover, row, x, y)
+        ]
+        self._present(build_context_popover(entries), row, x, y)
 
     def _present(self, popover, row, x, y):
         popover.set_parent(row)
@@ -850,6 +913,7 @@ class ConsoleSidebar:
             ("import", self._act_import),
             ("sync-covers", self._act_sync_covers),
             ("share", self._act_share),
+            ("share-saves", self._act_share_saves),
             ("controller", self._act_controller),
             ("open-folder", self._act_open_folder),
             ("move-up", self._act_move_up),
@@ -885,6 +949,11 @@ class ConsoleSidebar:
         console = self._menu_console
         logger.info("sidebar context action: share console=%s", console)
         self.win.share_roms(roms_for_console(self.win.playlist_manager, console))
+
+    def _act_share_saves(self, _action, _param):
+        console = self._menu_console
+        logger.info("sidebar context action: share saves console=%s", console)
+        self.win.share_roms(roms_for_console(self.win.playlist_manager, console), saves_only=True)
 
     def _act_controller(self, _action, _param):
         console = self._menu_console

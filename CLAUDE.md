@@ -65,13 +65,14 @@ The app has one look per surface, and a contributor's PR must not invent a secon
 - **Desktop, Big Picture** (`src/openemux/ui/bigpicture/`, [`docs/BIG_PICTURE.md`](docs/BIG_PICTURE.md)): TV distance, gamepad first, mirrors the Android gamepad layout.
 - **Android** (`../openemux-android`, `pkg/android/openemux/`, Compose): its own Material-based design, touch and gamepad.
 
-The reference is the **lookbook**, [`docs/design/LOOKBOOK.md`](docs/design/LOOKBOOK.md): every component and pattern, per surface, with screenshots, tokens (color roles, spacing, radii, type, motion), states, and the standard for patterns not used yet. It is being written in issue 1246; until it lands, the reference is `docs/PRODUCT.md` ("Design system") and `docs/BIG_PICTURE.md`. Rules:
+The reference is the **lookbook**, [`docs/design/LOOKBOOK.md`](docs/design/LOOKBOOK.md) (issue 1246): its rules, then one page per surface (`desktop.md`, `big-picture.md`, `android.md`), the shared tokens (`foundations.md`: color roles, spacing, radii, type, motion, icons, writing, accessibility), the interaction patterns with the standard for the ones not used yet (`patterns.md`), the known gaps (`gaps.md`) and the review procedure (`UX_REVIEW.md`), with images in `docs/design/img/`. The images are **generated from the real components**: `make lookbook-shots` (desktop and Big Picture, in your own devbox, scenes in `tools/lookbook_scenes.py`) and `make lookbook-android` (Compose previews rendered on the JVM in `openemux-android`); `make lookbook` builds the browsable HTML version into `build/lookbook/` (`xdg-open build/lookbook/index.html`). `docs/PRODUCT.md` keeps only the design principles. Rules:
 
 - **Use what the lookbook defines.** Before building a widget, dialog, empty state, loading/error state or layout, look it up there and reuse it (the same widget, the same CSS class family, the same composable). No new hard-coded colors, sizes or fonts: theme roles and existing tokens.
-- **A new component or pattern updates the lookbook in the same PR**: the entry (purpose, when to use, states, file) and a screenshot. A UI the lookbook does not describe, added without that update, is an incomplete PR, the same way a behavior change without a TESTBOOK update is.
+- **A new component or pattern updates the lookbook in the same PR**: the entry (purpose, when to use, states, file) and its picture as a **gallery entry**: a scene in `tools/lookbook_scenes.py` or a Compose preview test in `openemux-android`, never a hand-made screenshot unless no gallery can reach the state (then `gallery.json` says `capture` and why). Regenerate the images the change moves (`make lookbook-shots ONLY=...`) and commit them: the image diff is the visual regression check. A UI the lookbook does not describe, added without that update, is an incomplete PR, the same way a behavior change without a TESTBOOK update is.
 - **Every surface the feature reaches.** A new desktop feature says what it does in Big Picture (and, when the Android app has the same feature, on Android), even if the answer is "not shown there".
 - **Screenshots on the issue and the PR.** Any change a user can see attaches screenshots (before and after for a change, every new screen for a feature) to the PR description, and the pipeline's plan attaches its design spec to the issue. Capture in the devbox or the emulator with the demo library, English locale, TrueColor, never on a real library.
-- **Check it with `ux-review`.** The procedure (run the change, capture what the diff touches, compare with the lookbook) is in `docs/design/UX_REVIEW.md` once issue 1246 lands; the `ux-review` skill runs it. Run it before asking for review on any UI change.
+- **A gap is fixed, not copied.** Where the app breaks its own rule, the lookbook says so (a **Gap** with an ID, indexed in `docs/design/gaps.md`). New code follows the rule, not the gap; a PR that fixes a gap deletes it from its page and from `gaps.md`.
+- **Check it with `ux-review`.** The procedure (run the change, capture what the diff touches, compare with the lookbook, report findings by severity) is in `docs/design/UX_REVIEW.md`; the local `ux-review` skill runs it. Run it before asking for review on any UI change. `tests/test_lookbook_doc.py` keeps the lookbook's links, images (lossless WebP) and gap index consistent.
 
 ## Commands
 
@@ -372,6 +373,19 @@ own screen.
   `make devbox-tests CMD=--coverage`; a bare host run under-reports, because
   the UI tests skip themselves without a display.
 
+## Assignees on issues and pull requests
+
+**Every open issue and every pull request has an assignee.** Whenever you look at one on GitHub (`gh issue view`, `gh pr view`, a list, a board column), check its assignees first; if there are none, the first action is to assign at least the author:
+
+```bash
+gh issue edit <N> --add-assignee "$(gh issue view <N> --json author -q .author.login)"
+gh pr edit <N> --add-assignee "$(gh pr view <N> --json author -q .author.login)"
+```
+
+- The author (the reporter, for an issue) is always assigned. Add others alongside when they have a role: the reporter and the developer can be different people, so an issue someone else reported and we develop carries both the reporter and `guilhermefeitosa66`.
+- Everything we open (issues, sub-issues, `[qa]` issues, PRs) goes out with `--assignee guilhermefeitosa66`.
+- The pipeline only dispatches issues assigned to `guilhermefeitosa66` (`dispatch.py`, `ours()`), so a contributor's issue assigned only to them keeps its real board status without a seat picking it up. To hand one to the pipeline, add `guilhermefeitosa66` and run `board.py snapshot save <N>` before moving it to the Dev queue.
+
 ## Regression test book
 
 `tests/regression/TESTBOOK.md` is the manual-QA regression suite — scenarios written the way a
@@ -404,7 +418,7 @@ What to look for: binary files and archives in the diff (`git diff --stat`, `git
 
 ### Must be fixed before merge
 
-- **Lookbook**: the UI uses the components, tokens and patterns of `docs/design/LOOKBOOK.md` (`docs/PRODUCT.md` "Design system" until it lands); a new component is added to the lookbook in the PR; screenshots are attached. A deviation with no reason is a requested change, with the lookbook entry it should follow. `ux-review` produces this part of the review for UI PRs.
+- **Lookbook**: the UI uses the components, tokens and patterns of `docs/design/LOOKBOOK.md`; a new component is added to the lookbook in the PR; screenshots are attached. A deviation with no reason is a requested change, with the lookbook entry it should follow. `ux-review` produces this part of the review for UI PRs.
 - The quality bar of `docs/PRODUCT.md` ("Contribution fit"): 100% coverage of the new code, TESTBOOK, every string in all eight locales, the UI seen running, commit format and credit.
 - The fit with `docs/PRODUCT.md`: principles and non-goals. A PR toward a non-goal is declined with the section that rules it out.
 

@@ -115,9 +115,15 @@ openemux = [
     # The game-name database (issue #184), consumed by the staged cover
     # lookup and the cover-picker suggestions.
     "data/games.db.zip",
+    # The No-Intro / Redump dump list (issue 1211), once it is built; a glob,
+    # so a build without it still succeeds.
+    "data/identity*.zip",
     # Arcade set names and titles (issue 1142), from libretro-database under
     # CC BY-SA 4.0; the license and attribution are in the file's header.
     "data/arcade_sets.tsv",
+    # Offline game info (issue 1217), from libretro-database under CC BY-SA
+    # 4.0; the license and attribution are in the file's header.
+    "data/game_facts.tsv",
     # The in-game control bar: RetroArch overlay pages, their images and the
     # margin shader that keeps the bottom of the screen clear for them.
     "data/overlay/*.cfg",

@@ -54,6 +54,23 @@ The pictures of every ready-made theme are OpenEmux's own (see
 - **How OpenEmux uses it:** OpenEmux does not link the libretro API directly;
   RetroArch does. Listed for completeness.
 
+## libretro-database data
+
+- **License:** Creative Commons Attribution-ShareAlike 4.0 International
+  (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+- **Source:** https://github.com/libretro/libretro-database
+- **What OpenEmux ships from it, adapted:**
+  - `src/openemux/data/game_facts.tsv`, the offline game info database: per
+    console and CRC32, the developer, publisher, genre, franchise, release
+    year and month and number of players from `metadat/` (issue 1217). Built
+    by `tools/build_game_facts.py`.
+  - `src/openemux/data/arcade_sets.tsv`: arcade set names and titles from
+    `metadat/fbneo-split/FBNeo - Arcade Games.dat` (issue 1142). Built by
+    `tools/build_arcade_sets.py`.
+- **Obligation:** attribution, and these two files stay under CC BY-SA 4.0
+  (each says so in its header), not OpenEmux's MIT license. They are separate
+  data files read at runtime, not part of OpenEmux's code.
+
 ## libretro cores
 
 - **License:** varies per core (GPLv2, GPLv3, and others; a few carry
@@ -63,6 +80,24 @@ The pictures of every ready-made theme are OpenEmux's own (see
   RetroArch Buildbot (https://buildbot.libretro.com/) into the user's own
   configuration directory. OpenEmux does not redistribute cores in this
   repository. Each core is governed by its individual license.
+
+## libretro-database (cheat codes and arcade set names)
+
+- **License:** Creative Commons Attribution-ShareAlike 4.0 International
+  (CC BY-SA 4.0), https://creativecommons.org/licenses/by-sa/4.0/
+- **Copyright:** The libretro team and contributors
+- **Source:** https://github.com/libretro/libretro-database
+- **How OpenEmux uses it:**
+  - **Cheat codes** (issue 1214): the Cheats dialog's "Find codes…" page
+    offers the codes of the database's `cht/` folder. The database is
+    **downloaded at runtime**, only when the user presses its Download
+    button, from the RetroArch Buildbot
+    (https://buildbot.libretro.com/assets/frontend/cheats.zip), and kept as
+    that zip in OpenEmux's runtime directory. OpenEmux does not redistribute
+    it. The page names the source and the licence.
+  - **Arcade set names** (issue 1142): `src/openemux/data/arcade_sets.tsv` is
+    built from the database by `tools/build_arcade_sets.py` and shipped under
+    CC BY-SA 4.0, credited in the file's header.
 
 ## PokeDaisy libretro cores (optional)
 
@@ -81,6 +116,30 @@ The pictures of every ready-made theme are OpenEmux's own (see
   against the release's `manifest.json` and installs it with the other cores.
   RetroArch loads it in its own process; nothing of it is linked into
   OpenEmux, which stays MIT.
+
+---
+
+## No-Intro and Redump dump lists
+
+The dump check (issue 1211) compares each game's checksums with a list built
+by `tools/generate_identity_db.py` from the DAT files of
+[No-Intro](https://datomatic.no-intro.org/) (cartridges) and
+[Redump](https://redump.info/) (discs). The list holds only names and
+checksums, never game data, and ships as `src/openemux/data/identity.db.zip`
+in every package (built from the DATs of 2026-12-08: No-Intro's daily pack and
+Redump's datfiles for GameCube, Mega CD, Saturn, Dreamcast, PlayStation, PSP
+and PC Engine CD).
+
+- **No-Intro:** the data is published under Dat-o-Matic's
+  [Data Usage License](https://datomatic.no-intro.org/terms.html) (2026-09-11),
+  which allows any use, redistribution included, with no attribution required.
+  It does not cover the images users upload there, which OpenEmux never uses.
+- **Redump:** its [About page](https://redump.info/about) says the data is
+  considered public domain.
+
+Neither asks for credit; both are named here because the names and checksums
+are their work. OpenEmux never downloads from either site: the DATs are
+downloaded by hand when the list is rebuilt.
 
 ---
 

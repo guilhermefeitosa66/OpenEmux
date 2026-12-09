@@ -19,10 +19,11 @@ import re
 from pathlib import Path, PurePosixPath
 
 from openemux import __version__
-from openemux.core import save_history, save_states
+from openemux.core import save_history, save_states, smart_collections
 from openemux.core.bezels import CUSTOM
 from openemux.core.bios_manager import scan_all_bios_status, scan_console_bios_status
 from openemux.core.cartridge_colors import CARTRIDGE_COLOR_TABLE, parse_hex
+from openemux.core.collections import KIND_SMART
 from openemux.core.config import ARTWORK_PROVIDER_IDS
 from openemux.core.core_options import options_for_core
 from openemux.core.cover_sync import (
@@ -44,6 +45,7 @@ from openemux.core.library_view import (
 )
 from openemux.core.mcp.launch import package_kind
 from openemux.core.mcp.theme_reference import agent_keys
+from openemux.core import rom_patches
 from openemux.core.rom_importer import collect_ambiguous_extensions
 from openemux.core.scraper import COVER_ART, LABEL_ART, SUPPORTED_COVER_EXTS
 from openemux.core.systems import SYSTEM_IDS, get_system_display_name, resolve_system_id
@@ -145,6 +147,21 @@ class AgentActions:
             "name": rom["name"],
             "console": rom["console"],
             "favorite": self.win.playlist_manager.is_favorite(rom["path"]),
+            **self._patch_summary(rom),
+        }
+
+    def _patch_summary(self, rom):
+        """A ROM patch's base and status (issue 1169); nothing for a ROM."""
+        status = rom_patches.patch_status(rom)
+        if status is None:
+            return {}
+        base = rom["patch"].get("base") or ""
+        return {
+            "patch": {
+                "format": rom["patch"].get("format"),
+                "status": status,
+                "base": self.game_id({"path": base}) if base else None,
+            }
         }
 
     # ----- scopes --------------------------------------------------------------
@@ -269,6 +286,9 @@ class AgentActions:
             # The name it is shown under (issue 1082): its metadata title, else the file's.
             "title": display_title(rom, self.win.metadata.store),
             "metadata": self.win.metadata.store.get(path),
+            # Where its details came from and the sources' own ids (issue 1217).
+            "metadata_sources": self.win.metadata.store.sources(path),
+            "metadata_ids": self.win.metadata.store.ids(path),
             "collections": collections,
             "last_played": history.last_played(path) or None,
             "play_count": history.play_count(path),
@@ -298,7 +318,9 @@ class AgentActions:
             raise AgentError(f"Not found: {', '.join(missing)}")
         console = args.get("console")
         if console is None:
-            ambiguous = collect_ambiguous_extensions(paths)
+            ambiguous = collect_ambiguous_extensions(
+                paths, library=self.win.playlist_manager.load_playlist
+            )
             if ambiguous:
                 names = ", ".join(sorted(ambiguous))
                 raise AgentError(
@@ -343,17 +365,73 @@ class AgentActions:
 
     def tool_list_collections(self, _args):
         manager = self.win.collection_manager
-        return {
-            "collections": [
-                {"id": entry["slug"], "name": entry["name"], "games": len(manager.paths(entry["slug"]))}
-                for entry in manager.list_collections()
-            ]
-        }
+        collections = []
+        for entry in manager.list_collections():
+            item = {
+                "id": entry["slug"],
+                "name": entry["name"],
+                "games": len(manager.paths(entry["slug"])),
+                "kind": entry["kind"],
+            }
+            if entry["kind"] == KIND_SMART:
+                item["rules"] = manager.rules(entry["slug"])
+            collections.append(item)
+        return {"collections": collections}
 
     def _collection(self, slug):
         if self.win.collection_manager.get_name(slug) is None:
             raise AgentError(f"No collection {slug!r}. Use list_collections.")
         return slug
+
+    def _hand_made(self, slug):
+        """``slug``, refusing a smart collection: nothing is added to it by hand."""
+        slug = self._collection(slug)
+        if self.win.collection_manager.is_smart(slug):
+            raise AgentError(
+                f"{slug!r} is a smart collection: its games follow its rules. "
+                "Change them with set_smart_collection_rules."
+            )
+        return slug
+
+    @staticmethod
+    def _smart_definition(args):
+        """The definition an agent asked for, refusing a rule that cannot work."""
+        definition = {"match": args.get("match", smart_collections.MATCH_ALL), "rules": args["rules"]}
+        if "limit" in args:
+            definition["limit"] = args["limit"]
+        for index, rule in enumerate(args["rules"]):
+            status = smart_collections.rule_status(rule)
+            if status == "unknown":
+                ops = ", ".join(smart_collections.field_ops(rule["field"]))
+                raise AgentError(f"rules[{index}]: {rule['field']} takes these operators: {ops}.")
+            if status == "incomplete":
+                raise AgentError(f"rules[{index}]: the value does not fit {rule['op']}.")
+            if rule["field"] == "console":
+                unknown = [
+                    value for value in smart_collections.clean_rule(rule)["value"]
+                    if value not in SYSTEM_IDS
+                ]
+                if unknown:
+                    raise AgentError(
+                        f"rules[{index}]: no console {', '.join(unknown)}. Use list_consoles."
+                    )
+        return smart_collections.parse_definition(definition)
+
+    def tool_create_smart_collection(self, args):
+        definition = self._smart_definition(args)
+        try:
+            slug = self.win.smart_playlists.create(args["name"].strip(), definition, select=False)
+        except ValueError as exc:
+            raise AgentError(f"Could not create it: {exc}") from exc
+        return {"id": slug, "games": len(self.win.collection_manager.paths(slug))}
+
+    def tool_set_smart_collection_rules(self, args):
+        slug = self._collection(args["collection"])
+        if not self.win.collection_manager.is_smart(slug):
+            raise AgentError(f"{slug!r} is not a smart collection.")
+        definition = self._smart_definition(args)
+        self.win.smart_playlists.update(slug, self.win.collection_manager.get_name(slug), definition)
+        return {"id": slug, "games": len(self.win.collection_manager.paths(slug))}
 
     def tool_create_collection(self, args):
         roms = self.resolve_many(args["games"]) if args.get("games") else []
@@ -380,14 +458,14 @@ class AgentActions:
         return {"deleted": slug}
 
     def tool_add_to_collection(self, args):
-        slug = self._collection(args["collection"])
+        slug = self._hand_made(args["collection"])
         roms = self.resolve_many(args["games"])
         added = self.win.collection_manager.add(slug, [rom["path"] for rom in roms])
         self.win._after_collection_changed(slug)
         return {"added": added}
 
     def tool_remove_from_collection(self, args):
-        slug = self._collection(args["collection"])
+        slug = self._hand_made(args["collection"])
         roms = self.resolve_many(args["games"])
         self.win.collection_manager.remove(slug, [rom["path"] for rom in roms])
         self.win._after_collection_changed(slug)
@@ -414,8 +492,8 @@ class AgentActions:
         reason = metadata_lookup.unavailable_reason(self.win.metadata._settings())
         if reason is not None:
             raise AgentError(
-                "Looking up details needs a ScreenScraper account, which the user "
-                f"sets in Settings > Library ({reason})."
+                "No game info source can run: the user turns them on in Settings > "
+                f"Library > Game info, and adds a ScreenScraper account in Settings > Accounts ({reason})."
             )
         if args.get("games"):
             roms = self.resolve_many(args["games"])
@@ -433,11 +511,27 @@ class AgentActions:
         if self.win.runtime_manager.is_running():
             raise AgentError("A game is already running. stop_game first.")
         slot = args.get("state_slot")
-        if slot is not None:
+        point_id = args.get("starting_point")
+        if (slot is not None or point_id) and self.win.game.hardcore_in_effect() and not args.get("without_hardcore"):
+            raise AgentError(
+                "Hardcore achievements are on, and they refuse save states. "
+                "Pass without_hardcore to play this once in softcore."
+            )
+        hardcore_off = bool(args.get("without_hardcore")) and self.win.game.hardcore_in_effect()
+        if point_id:
+            point = self._starting_point(rom, point_id)
+            # The core that made it, when it is still installed (issue 1215).
+            launcher = self.win.runtime_manager.retroarch_launcher
+            core = point.core if point.core and launcher.resolve_core_file(point.core) else None
+            self.win.game.launch_starting_point(rom, point, core_filename=core, hardcore_off=hardcore_off)
+        elif slot is not None:
             states = {state.slot for state in self._state_objects(rom)}
             if slot not in states:
                 raise AgentError(f"{rom['name']} has no save state in slot {slot}.")
-            self.win.launch_rom_at_state(rom, slot)
+            if hardcore_off:
+                self.win.launch_rom_at_state(rom, slot, hardcore_off=True)
+            else:
+                self.win.launch_rom_at_state(rom, slot)
         else:
             self.win.game.launch(rom, resume=not args.get("fresh", False))
         return {"launching": self.game_id(rom)}
@@ -471,6 +565,52 @@ class AgentActions:
                     grid.refresh_rom_play_state(rom)
                 return {"deleted": args["state_slot"]}
         raise AgentError(f"{rom['name']} has no save state in slot {args['state_slot']}.")
+
+    # ----- starting points (issue 1215) -------------------------------------------
+    def _starting_point(self, rom, point_id):
+        for point in self.win.starting_points.list_for(rom["path"], rom["console"]):
+            if point.id == point_id:
+                return point
+        raise AgentError(f"{rom['name']} has no starting point {point_id!r}; list_starting_points has the ids.")
+
+    @staticmethod
+    def _point(point):
+        return {
+            "id": point.id,
+            "name": point.name,
+            "created": point.created,
+            "core": point.core,
+            "core_version": point.core_version,
+        }
+
+    def tool_list_starting_points(self, args):
+        rom = self.resolve(args["game"])
+        return {"starting_points": [self._point(point) for point in self.win.starting_points.list_for(rom["path"], rom["console"])]}
+
+    def tool_create_starting_point(self, args):
+        rom = self.resolve(args["game"])
+        for state in self._state_objects(rom):
+            if state.slot == args["state_slot"]:
+                point = self.win.starting_point_actions.create(rom, state, args["name"])
+                if point is None:
+                    raise AgentError("OpenEmux could not make that starting point.")
+                return {"starting_point": self._point(point)}
+        raise AgentError(f"{rom['name']} has no save state in slot {args['state_slot']}.")
+
+    def tool_rename_starting_point(self, args):
+        rom = self.resolve(args["game"])
+        point = self._starting_point(rom, args["starting_point"])
+        renamed = self.win.starting_point_actions.rename(rom, point, args["name"])
+        if renamed is None:
+            raise AgentError("A starting point needs a name.")
+        return {"starting_point": self._point(renamed)}
+
+    def tool_delete_starting_point(self, args):
+        rom = self.resolve(args["game"])
+        point = self._starting_point(rom, args["starting_point"])
+        if not self.win.starting_point_actions.delete(rom, point):
+            raise AgentError("OpenEmux could not delete that starting point.")
+        return {"deleted": point.id}
 
     def tool_list_save_history(self, args):
         rom = self.resolve(args["game"])
@@ -745,9 +885,11 @@ class AgentActions:
         color = args["color"]
         if color is not None:
             known = {entry[0] for entry in CARTRIDGE_COLOR_TABLE}
-            color = color.strip().lower() if color.strip().lower() in known else parse_hex(color)
+            color = color.strip().lower() if color.strip().lower() in known else parse_hex(color, opacity=True)
             if color is None:
-                raise AgentError(f"{args['color']!r} is not a cartridge color (an id from get_game, or #rrggbb).")
+                raise AgentError(
+                    f"{args['color']!r} is not a cartridge color (an id from get_game, #rrggbb or #rrggbbaa)."
+                )
         roms = self.resolve_many(args["games"])
         for rom in roms:
             self.win.set_rom_cartridge_color(rom, color)

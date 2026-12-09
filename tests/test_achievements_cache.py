@@ -37,6 +37,14 @@ class CacheTests(unittest.TestCase):
         self.cache.remember_hash("/roms/b.nes", 7, (1, 2), None)
         self.assertEqual(self.cache.hash_for("/roms/b.nes", (1, 2)), (True, None))
 
+    def test_a_patch_stamp_covers_the_patch_and_its_base(self):
+        self.cache.remember_hash("/roms/h.bps", 7, (1, 2, 3, 4, "/roms/a.sfc"), "bb")
+        self.assertEqual(self.cache.hash_for("/roms/h.bps", (1, 2, 3, 4, "/roms/a.sfc")), (True, "bb"))
+        self.assertEqual(self.cache.hash_for("/roms/h.bps", (1, 2, 3, 5, "/roms/a.sfc")), (False, None))
+        # Another base of the same size and mtime is another game.
+        self.assertEqual(self.cache.hash_for("/roms/h.bps", (1, 2, 3, 4, "/roms/b.sfc")), (False, None))
+        self.assertEqual(self.cache.hash_for("/roms/h.bps", (1, 2, 3, 4)), (False, None))
+
     def test_a_game_with_a_set_and_no_progress_shows_zero(self):
         self.known()
         self.cache.set_index(7, {"aa": 10}, {10: 24}, now=50)
@@ -56,6 +64,39 @@ class CacheTests(unittest.TestCase):
         self.known()
         self.cache.set_index(7, {"aa": 10}, {}, now=50)
         self.assertIsNone(self.cache.progress_for("/roms/a.nes"))
+
+    def test_the_award_of_a_game(self):
+        # Issue 1171: the highest award follows the progress and the details.
+        self.known()
+        self.cache.set_index(7, {"aa": 10}, {10: 24}, now=50)
+        self.assertIsNone(self.cache.award_for("/roms/a.nes"))
+        self.assertIsNone(self.cache.award_for("/roms/unknown.nes"))
+        self.cache.set_progress(
+            {10: {"total": 24, "awarded": 24, "award": "mastered", "award_date": "2026-01-02T03:04:05+00:00"}},
+            now=60,
+        )
+        self.assertEqual(self.cache.award_for("/roms/a.nes"), ("mastered", "2026-01-02T03:04:05+00:00"))
+        # Details that carry no award keep the one the library knew.
+        self.cache.set_details(10, {"total": 24, "awarded": 24}, now=70)
+        self.assertEqual(self.cache.award_for("/roms/a.nes")[0], "mastered")
+        self.cache.set_details(10, {"total": 24, "awarded": 24, "award": "completed", "award_date": 5}, now=80)
+        self.assertEqual(self.cache.award_for("/roms/a.nes"), ("completed", ""))
+        # Kept on disk.
+        self.cache.save()
+        again = AchievementsCache(self.file)
+        self.assertEqual(again.award_for("/roms/a.nes"), ("completed", ""))
+        # An answer that carries no award any more (a reset progress) clears it.
+        self.cache.set_details(10, {"total": 24, "awarded": 0, "award": ""}, now=90)
+        self.assertIsNone(self.cache.award_for("/roms/a.nes"))
+
+    def test_a_row_without_a_date_reads_empty(self):
+        self.known()
+        self.cache.set_index(7, {"aa": 10}, {10: 24}, now=50)
+        self.cache.set_progress({10: {"total": 24, "awarded": 3, "award": "beaten-softcore"}}, now=60)
+        self.assertEqual(self.cache.award_for("/roms/a.nes"), ("beaten-softcore", ""))
+        # A hand-edited file with a date that is not text.
+        self.cache._games["10"]["award_date"] = 7
+        self.assertEqual(self.cache.award_for("/roms/a.nes"), ("beaten-softcore", ""))
 
     def test_progress_then_details_win(self):
         self.known()
@@ -251,6 +292,23 @@ class DumpCheckCacheTests(unittest.TestCase):
         # Sign-out keeps public data.
         again.clear_progress()
         self.assertEqual(again.versions(10), (rows, 5))
+
+    def test_facts_are_kept_and_survive_a_reload(self):
+        # Issue 1217: the game summary the game info lookup reads.
+        self.assertIsNone(self.cache.facts(10))
+        facts = {"developer": "Sonic Team", "genre": "Platformer"}
+        self.cache.set_facts(10, facts, now=7)
+        self.assertEqual(self.cache.facts(10), (facts, 7))
+        self.cache.save()
+        again = AchievementsCache(self.file)
+        self.assertEqual(again.facts(10), (facts, 7))
+        again.clear_progress()
+        self.assertEqual(again.facts(10), (facts, 7))
+        # Odd entries read as what can be read.
+        again._facts["2"] = {"facts": {"developer": 3, "genre": "Puzzle"}, "fetched_at": "x"}
+        again._facts["3"] = {"facts": "junk"}
+        self.assertEqual(again.facts(2), ({"genre": "Puzzle"}, 0))
+        self.assertEqual(again.facts(3), ({}, 0))
 
     def test_odd_entries_read_as_empty(self):
         self.cache._versions["1"] = {"rows": ["junk", {"md5": "aa"}], "fetched_at": "x"}

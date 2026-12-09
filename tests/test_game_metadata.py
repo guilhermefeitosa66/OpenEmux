@@ -1,5 +1,6 @@
 import json
 import threading
+import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -44,14 +45,14 @@ class CleaningTests(unittest.TestCase):
         # Issue 1086 put the subtitle with the title and the rating with the
         # notes, and added the ROM hack switch.
         self.assertEqual(FIELDS[:2], ("title", "subtitle"))
-        self.assertEqual(FIELDS[-2:], ("rating", "notes"))
+        self.assertEqual(FIELDS[-3:], ("rating", "status", "notes"))
         self.assertNotIn("title", TABLE_FIELDS)
         self.assertIn("rating", TABLE_FIELDS)
         self.assertNotIn("notes", TABLE_FIELDS)
         self.assertNotIn("rom_hack", TABLE_FIELDS)
         self.assertEqual(set(TABLE_FIELDS), set(FIELDS) - {"title", "notes", "rom_hack"})
         self.assertNotIn("title", game_metadata.BULK_FIELDS)
-        self.assertEqual(len(FIELDS), 19)
+        self.assertEqual(len(FIELDS), 20)
         self.assertEqual(
             game_metadata.HACK_FIELDS,
             ("hack_author", "hack_version", "base_game", "base_rom_version"),
@@ -172,11 +173,11 @@ class BulkStoreTests(unittest.TestCase):
         self.assertEqual(self.store.revision, revision + 1)
         # The region the lookup wrote is not in the batch: it stays.
         self.assertEqual(self.store.get(ROM), {"developer": "B", "region": "USA"})
-        self.assertEqual(self.store.lookup(ROM)["status"], "found")
+        self.assertEqual(self.store.lookup(ROM)["screenscraper"]["status"], "found")
         self.assertNotIn(other, self.store)
         self.assertNotIn(gone, self.store)
         self.assertEqual(self.store.get(quiet), {})
-        self.assertEqual(self.store.lookup(quiet)["status"], "not_found")
+        self.assertEqual(self.store.lookup(quiet)["screenscraper"]["status"], "not_found")
 
     def test_nothing_to_write_saves_nothing(self):
         self.assertEqual(self.store.update_many({ROM: {"region": ""}}), [])
@@ -233,7 +234,7 @@ class StoreTests(unittest.TestCase):
         store.merge_lookup(ROM, {"developer": "Game Freak"}, lookup={"status": "found", "by": "checksum"})
         store.set_fields(ROM, {"developer": "", "region": "Europe"})
         self.assertEqual(store.get(ROM), {"region": "Europe"})
-        self.assertEqual(store.lookup(ROM), {"status": "found", "by": "checksum"})
+        self.assertEqual(store.lookup(ROM), {"screenscraper": {"status": "found", "by": "checksum"}})
 
     def test_clearing_every_field_removes_the_game(self):
         store = self.store()
@@ -268,7 +269,7 @@ class StoreTests(unittest.TestCase):
     def test_a_not_found_is_still_recorded(self):
         store = self.store()
         store.merge_lookup(ROM, {}, lookup={"status": "not_found", "at": "2026-12-01T00:00:00+00:00"})
-        self.assertEqual(store.lookup(ROM)["status"], "not_found")
+        self.assertEqual(store.lookup(ROM)["screenscraper"]["status"], "not_found")
         self.assertEqual(store.get(ROM), {})
 
     def test_search_text_is_folded(self):
@@ -331,10 +332,10 @@ class StoreTests(unittest.TestCase):
         )
         store = self.store()
         self.assertEqual(store.get(ROM), {"developer": "x"})
-        self.assertEqual(store.lookup(ROM), {"status": "found"})
+        self.assertEqual(store.lookup(ROM), {"screenscraper": {"status": "found"}})
         self.assertNotIn("/roms/a.gba", store)
         self.assertNotIn("/roms/b.gba", store)
-        self.assertEqual(store.lookup("/roms/c.gba"), {"status": "error", "by": "name", "at": "2026"})
+        self.assertEqual(store.lookup("/roms/c.gba"), {"screenscraper": {"status": "error", "by": "name", "at": "2026"}})
         self.assertNotIn("/roms/d.gba", store)
 
     def test_a_failed_write_is_logged_not_raised(self):
@@ -358,5 +359,228 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(len(json.loads(self.path.read_text(encoding="utf-8"))), 8)
 
 
+
+class SourceRecordTests(unittest.TestCase):
+    """Issue 1217: each source's lookup, the sources' ids, and which source
+    filled each field."""
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "game_metadata.json"
+        self.store = MetadataStore(self.path)
+
+    RECORD = {
+        "sources": {
+            "screenscraper": {"status": "found", "by": "checksum", "at": "2026-12-08"},
+            "libretro": {"status": "found", "by": "checksum"},
+        },
+        "ids": {"screenscraper": "42"},
+        "fields": {"developer": "screenscraper", "genre": "libretro"},
+    }
+
+    def test_a_lookup_keeps_outcomes_ids_and_sources(self):
+        changed = self.store.merge_lookup(ROM, {"developer": "A", "genre": "B"}, lookup=self.RECORD)
+        self.assertEqual(sorted(changed), ["developer", "genre"])
+        self.assertEqual(set(self.store.lookup(ROM)), {"screenscraper", "libretro"})
+        self.assertEqual(self.store.ids(ROM), {"screenscraper": "42"})
+        self.assertEqual(self.store.sources(ROM), {"developer": "screenscraper", "genre": "libretro"})
+        # The fields alone, without the app's records.
+        self.assertEqual(self.store.get(ROM), {"developer": "A", "genre": "B"})
+        # Kept on disk, read back the same.
+        again = MetadataStore(self.path)
+        self.assertEqual(again.ids(ROM), {"screenscraper": "42"})
+        self.assertEqual(again.sources(ROM), self.store.sources(ROM))
+
+    def test_an_empty_id_drops_the_kept_one(self):
+        # Review of issue 1217: a source saying its kept id is stale.
+        self.store.merge_lookup(ROM, {"developer": "A"}, lookup=self.RECORD)
+        self.assertEqual(self.store.merge_lookup(ROM, {}, lookup={"sources": {}, "ids": {"screenscraper": ""}}), [])
+        self.assertEqual(self.store.ids(ROM), {})
+        # Nothing kept to drop: nothing written.
+        before = self.store.revision
+        self.store.merge_lookup(ROM, {}, lookup={"sources": {}, "ids": {"screenscraper": ""}})
+        self.assertEqual(self.store.revision, before)
+
+    def test_a_later_lookup_merges_per_source(self):
+        self.store.merge_lookup(ROM, {"developer": "A"}, lookup=self.RECORD)
+        self.store.merge_lookup(ROM, {}, lookup={"sources": {"libretro": {"status": "not_found"}}})
+        self.assertEqual(self.store.lookup(ROM)["screenscraper"]["by"], "checksum")
+        self.assertEqual(self.store.lookup(ROM)["libretro"], {"status": "not_found"})
+        self.assertEqual(self.store.ids(ROM), {"screenscraper": "42"})
+
+    def test_a_field_not_filled_has_no_source(self):
+        self.store.set_fields(ROM, {"developer": "Mine"})
+        self.store.merge_lookup(ROM, {"developer": "A", "genre": "B"}, lookup=self.RECORD)
+        self.assertEqual(self.store.sources(ROM), {"genre": "libretro"})
+
+    def test_an_edit_makes_a_field_the_users(self):
+        self.store.merge_lookup(ROM, {"developer": "A", "genre": "B"}, lookup=self.RECORD)
+        fields = self.store.get(ROM)
+        fields["genre"] = "Mine"
+        self.store.set_fields(ROM, fields)
+        self.assertEqual(self.store.sources(ROM), {"developer": "screenscraper"})
+        self.assertEqual(self.store.ids(ROM), {"screenscraper": "42"})
+        # mark_sources gives a field back to a source (the details' Save).
+        self.store.mark_sources(ROM, {"genre": "libretro", "publisher": "libretro"})
+        self.assertEqual(self.store.sources(ROM), {"developer": "screenscraper", "genre": "libretro"})
+        revision = self.store.revision
+        self.store.mark_sources(ROM, {"genre": "libretro"})
+        self.assertEqual(self.store.revision, revision)
+        self.store.mark_sources("/unknown.gba", {"genre": "libretro"})
+        self.assertNotIn("/unknown.gba", self.store)
+
+    def test_update_many_with_sources(self):
+        self.store.merge_lookup(ROM, {"developer": "A"}, lookup=self.RECORD)
+        written = self.store.update_many(
+            {ROM: {"developer": "Typed", "genre": "Found"}},
+            lookups={ROM: {"sources": {"libretro": {"status": "found"}}, "fields": {"genre": "libretro"}}},
+            sources={ROM: {"genre": "libretro"}},
+        )
+        self.assertEqual(written, [ROM])
+        self.assertEqual(self.store.sources(ROM), {"genre": "libretro"})
+        # A flat record (an editor from before the sources) is ScreenScraper's.
+        self.store.update_many({}, lookups={ROM: {"status": "not_found"}})
+        self.assertEqual(self.store.lookup(ROM)["screenscraper"], {"status": "not_found"})
+
+    def test_junk_records_are_dropped(self):
+        self.path.write_text(
+            json.dumps({
+                ROM: {
+                    "genre": "Puzzle",
+                    "_lookup": {"libretro": {"status": "found"}, "bad": "x", "": {"status": "found"}},
+                    "_ids": {"screenscraper": 42, "libretro": "", "x" * 80: "1", "ok": "a\nb"},
+                    "_sources": {"genre": "libretro", "developer": "libretro", "evil": "x", "notes": 5},
+                },
+                "/roms/b.gba": {"genre": "X", "_lookup": [], "_ids": "x", "_sources": "y"},
+            }),
+            encoding="utf-8",
+        )
+        store = MetadataStore(self.path)
+        self.assertEqual(store.lookup(ROM), {"libretro": {"status": "found"}})
+        self.assertEqual(store.ids(ROM), {"screenscraper": "42"})
+        self.assertEqual(store.sources(ROM), {"genre": "libretro"})
+        self.assertIsNone(store.lookup("/roms/b.gba"))
+        self.assertEqual(store.ids("/roms/b.gba"), {})
+        self.assertEqual(store.ids("/unknown.gba"), {})
+        self.assertEqual(store.sources("/unknown.gba"), {})
+
+    def test_a_record_that_is_not_a_dict_is_ignored(self):
+        self.assertEqual(self.store.merge_lookup(ROM, {}, lookup="nope"), [])
+        self.assertNotIn(ROM, self.store)
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatusTests(unittest.TestCase):
+    """The play status and who set it (issue 1171)."""
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "game_metadata.json"
+        # 2026-12-07 at noon, in the local zone.
+        self.now = time.mktime((2026, 12, 7, 12, 0, 0, 0, 0, -1))
+
+    def store(self):
+        return MetadataStore(self.path, clock=lambda: self.now)
+
+    def test_only_a_known_status_is_kept(self):
+        self.assertEqual(clean_value("status", " Playing "), "playing")
+        self.assertEqual(clean_value("status", "finished"), "")
+        self.assertIn("status", TABLE_FIELDS)
+        self.assertIn("status", game_metadata.UNSEARCHED_FIELDS)
+
+    def test_a_status_set_by_hand_is_the_user_s(self):
+        store = self.store()
+        store.set_fields(ROM, {"status": "beaten", "notes": "x"})
+        self.assertEqual(store.get(ROM), {"status": "beaten", "notes": "x"})
+        self.assertEqual(store.status_record(ROM), {"by": "user", "at": "2026-12-07"})
+        self.assertEqual(store.search_text(ROM), "x")
+        # Saved again unchanged: the record stays as it was.
+        self.now += 86400
+        store.set_fields(ROM, {"status": "beaten", "notes": "y"})
+        self.assertEqual(store.status_record(ROM)["at"], "2026-12-07")
+        # Cleared: no status, no record.
+        store.set_fields(ROM, {"notes": "y"})
+        self.assertIsNone(store.status_record(ROM))
+        self.assertIsNone(self.store().status_record("/elsewhere"))
+
+    def test_the_bulk_editor_marks_the_status_the_user_s(self):
+        store = self.store()
+        self.assertTrue(store.suggest_status(ROM, "playing", "play"))
+        store.update_many({ROM: {"status": "dropped"}})
+        self.assertEqual(store.status_record(ROM)["by"], "user")
+        store.update_many({ROM: {"status": ""}})
+        self.assertEqual(store.get(ROM), {})
+        self.assertIsNone(store.status_record(ROM))
+
+    def test_a_shared_status_fills_an_empty_one_as_the_user_s(self):
+        store = self.store()
+        self.assertEqual(store.merge_lookup(ROM, {"status": "completed"}), ["status"])
+        self.assertEqual(store.status_record(ROM)["by"], "user")
+        # Not over one the receiver has.
+        self.assertEqual(store.merge_lookup(ROM, {"status": "dropped"}), [])
+        self.assertEqual(store.value(ROM, "status"), "completed")
+
+    def test_suggestions_fill_and_move_forward(self):
+        store = self.store()
+        self.assertTrue(store.suggest_status(ROM, "playing", "play"))
+        self.assertEqual(store.status_record(ROM), {"by": "play", "at": "2026-12-07"})
+        self.assertTrue(store.suggest_status(ROM, "beaten", "retroachievements", "2026-03-03T10:00:00+00:00"))
+        self.assertEqual(
+            store.status_record(ROM), {"by": "retroachievements", "at": "2026-03-03T10:00:00+00:00"}
+        )
+        self.assertFalse(store.suggest_status(ROM, "playing", "play"))
+        self.assertFalse(store.suggest_status(ROM, "nonsense", "play"))
+        self.assertEqual(store.value(ROM, "status"), "beaten")
+
+    def test_a_suggestion_never_replaces_the_user_s_status(self):
+        store = self.store()
+        store.set_fields(ROM, {"status": "dropped"})
+        revision = store.revision
+        self.assertFalse(store.suggest_status(ROM, "mastered", "retroachievements"))
+        self.assertEqual(store.value(ROM, "status"), "dropped")
+        self.assertEqual(store.revision, revision)
+
+    def test_many_suggestions_are_written_once(self):
+        store = self.store()
+        store.set_fields("/mine", {"status": "dropped"})
+        store.forget("/gone")
+        revision = store.revision
+        changed = store.suggest_statuses({
+            ROM: ("beaten", "retroachievements", "2026-03-03"),
+            "/b": ("mastered", "retroachievements", ""),
+            "/mine": ("mastered", "retroachievements", ""),
+            "/gone": ("playing", "play", None),
+        })
+        self.assertEqual(changed, [ROM, "/b"])
+        self.assertEqual(store.revision, revision + 1)
+        self.assertEqual(store.status_record("/b"), {"by": "retroachievements", "at": "2026-12-07"})
+        self.assertEqual(json.loads(self.path.read_text())["/b"]["status"], "mastered")
+        # Nothing to change: nothing written.
+        self.assertEqual(store.suggest_statuses({"/mine": ("beaten", "play", None)}), [])
+        self.assertEqual(store.revision, revision + 1)
+
+    def test_no_suggestion_for_a_game_gone_since(self):
+        store = self.store()
+        store.forget(ROM)
+        self.assertFalse(store.suggest_status(ROM, "playing", "play"))
+
+    def test_the_record_is_kept_on_disk_and_cleaned_on_load(self):
+        store = self.store()
+        store.suggest_status(ROM, "playing", "play")
+        self.assertEqual(json.loads(self.path.read_text())[ROM]["_status"]["by"], "play")
+        self.assertEqual(self.store().status_record(ROM), {"by": "play", "at": "2026-12-07"})
+        self.path.write_text(json.dumps({
+            ROM: {"status": "beaten", "_status": {"by": "someone"}},
+            "/b": {"notes": "n", "_status": {"by": "play", "at": "2026-01-01"}},
+            "/c": {"status": "playing", "_status": {"by": "play", "at": 5}},
+        }))
+        store = self.store()
+        self.assertIsNone(store.status_record(ROM))
+        # A record without a status is dropped.
+        self.assertIsNone(store.status_record("/b"))
+        self.assertEqual(store.status_record("/c"), {"by": "play"})
