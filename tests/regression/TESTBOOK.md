@@ -28726,7 +28726,6 @@ committed.
 - **Check:** `RetroAchievementsSourceTest`, `AchievementsSyncTest` (openemux-android).
 - **Restore:** Sign back in; turn the sources back on.
 
-
 ### RT-2454 — Android: the "Clear" cartridge is see-through
 - **Area:** Android — Desktop parity
 - **Mode:** MANUAL
