@@ -1166,6 +1166,15 @@ class ACachedPlaylistTests(unittest.TestCase):
         reads.assert_called_once()
         self.assertNotIn("SFC", manager._loaded)
 
+    def test_an_empty_playlist_without_its_index_is_not_cached(self):
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            manager = self._manager(base)
+            (base / "playlists").mkdir()
+            manager.get_playlist_path("SFC").write_text("", encoding="utf-8")
+            self.assertEqual(manager.load_playlist("SFC"), [])
+        self.assertEqual(manager._loaded, {})
+
     def test_a_missing_playlist_is_still_empty(self):
         with TemporaryDirectory() as tmp_dir:
             manager = self._manager(Path(tmp_dir))
