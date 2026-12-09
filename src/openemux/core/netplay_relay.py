@@ -26,8 +26,9 @@ The protocol is the one of the open-source RetroArch tunnel server
 * ``RATA`` + id asks for a joiner's address; never asked here, but an answer
   (``RATA`` + id + 16-byte address) is read past.
 
-Nothing here knows which relay to use: the address always comes from the
-caller. Plain sockets and threads, no GTK.
+Which relay to use comes from libretro's lobby, the way RetroArch asks it
+(``lookup_relay``, ``rank_regions``, issue 1283); the session code itself
+takes any address. Plain sockets and threads, no GTK.
 """
 
 import logging
@@ -378,3 +379,208 @@ def decode_invite(text):
     if session_id == NO_ID:
         raise InviteError("invalid")
     return relay.lower(), session_id, code
+
+
+# -- libretro's relays (issue 1283) ------------------------------------------------------
+#: RetroArch's own relay regions (``netplay_mitm_server_list``), in its order.
+RELAY_REGIONS = ("nyc", "madrid", "saopaulo", "singapore")
+#: Where RetroArch asks for a region's relay address; plain HTTP, as RetroArch does.
+LOBBY_TUNNEL_URL = "http://lobby.libretro.com/tunnel?name={region}"
+LOOKUP_TIMEOUT = 5.0
+LOOKUP_MAX_BYTES = 4096
+#: How long a region's relay gets to accept the probe connection.
+PROBE_TIMEOUT = 3.0
+_HOSTNAME = re.compile(r"(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*")
+
+
+def _fetch(url, timeout=LOOKUP_TIMEOUT):
+    """The first ``LOOKUP_MAX_BYTES`` of ``url``; raises ``OSError`` on any failure."""
+    import urllib.request
+
+    request = urllib.request.Request(url, headers={"User-Agent": "OpenEmux"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310 - fixed http URL
+        return response.read(LOOKUP_MAX_BYTES + 1)
+
+
+def parse_tunnel(text):
+    """``(host, port)`` from the lobby's ``tunnel_addr=`` / ``tunnel_port=`` lines, else ``None``."""
+    fields = {}
+    for line in str(text).splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            fields[key.strip()] = value.strip()
+    host = fields.get("tunnel_addr", "")
+    port = fields.get("tunnel_port", "")
+    if not _HOSTNAME.fullmatch(host) or not port.isdigit() or not 0 < int(port) < 65536:
+        return None
+    return host, int(port)
+
+
+def lookup_relay(region, fetch=_fetch):
+    """The address of ``region``'s relay, as libretro's lobby gives it; raises ``RelayError``."""
+    if region not in RELAY_REGIONS:
+        raise RelayError(f"no relay region {region!r}")
+    try:
+        data = fetch(LOBBY_TUNNEL_URL.format(region=region))
+    except Exception as exc:  # OSError, ValueError, http.client.HTTPException: all mean "no answer"
+        raise RelayError(f"cannot ask the lobby for the {region} relay: {exc}") from None
+    if len(data) > LOOKUP_MAX_BYTES:
+        raise RelayError(f"the lobby's answer for {region} is too long")
+    address = parse_tunnel(data.decode("ascii", "replace"))
+    if address is None:
+        raise RelayError(f"the lobby did not give an address for {region}")
+    return address
+
+
+def rank_regions(regions=RELAY_REGIONS, lookup=lookup_relay, connect=socket.create_connection,
+                 clock=None, timeout=PROBE_TIMEOUT):
+    """``[(region, address)]`` of the relays that answered, the fastest to connect to first.
+
+    Every region is looked up and probed at once, on threads of its own: a
+    TCP connection opened and closed, nothing sent. Those that fail are left
+    out; an empty list means no relay can be reached.
+    """
+    import time
+
+    clock = clock or time.monotonic
+    results = {}
+
+    def _probe(region):
+        try:
+            address = lookup(region)
+            started = clock()
+            connect(address, timeout=timeout).close()
+            results[region] = (clock() - started, address)
+        except (RelayError, OSError) as exc:
+            logger.info("netplay relay: %s is out: %s", region, exc)
+
+    threads = [threading.Thread(target=_probe, args=(region,), daemon=True) for region in regions]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(LOOKUP_TIMEOUT + timeout + 1)
+    found = [(results[region][0], index, region) for index, region in enumerate(regions) if region in results]
+    return [(region, results[region][1]) for _elapsed, _index, region in sorted(found)]
+
+
+def open_session(ranked, on_link, on_closed=None, factory=RelaySession):
+    """``(region, session)``: the first relay of ``ranked`` that opens one; raises ``RelayError``."""
+    for region, address in ranked:
+        session = factory(address, on_link, on_closed)
+        try:
+            session.open()
+        except RelayError as exc:
+            logger.info("netplay relay: %s did not open a session: %s", region, exc)
+            continue
+        logger.info("netplay relay: hosting through %s", region)
+        return region, session
+    raise RelayError("no relay opened a session")
+
+
+_INVITE_START = re.compile(r"\s*\d[\s\-]+[A-Za-z]")
+
+
+def looks_like_invite(text):
+    """Was ``text`` meant as an invite rather than an address?
+
+    An invite starts with its version and a dash before the relay's name
+    (``1-MADRID-…``), is long, and has no dots or colons; a host name such
+    as ``living-room-desktop-pc`` does not start with a digit and a dash.
+    """
+    text = str(text or "")
+    flat = re.sub(r"[\s\-]", "", text)
+    return (
+        bool(_INVITE_START.match(text)) and len(flat) > _SESSION_CHARS and "." not in flat and ":" not in flat
+    )
+
+
+def read_invite(text):
+    """``decode_invite``, also refusing a relay that is not one of ``RELAY_REGIONS``."""
+    region, session_id, code = decode_invite(text)
+    if region not in RELAY_REGIONS:
+        raise InviteError("invalid")
+    return region, session_id, code
+
+
+# -- the joiner's end of the game (issue 1283) -----------------------------------------
+#: How long the joiner's RetroArch gets to connect to the loopback port.
+LOCAL_ACCEPT_TIMEOUT = 120.0
+
+
+class LocalBridge:
+    """The joiner's loopback port, forwarded into the relay session.
+
+    ``start()`` listens on ``127.0.0.1`` and returns the port for RetroArch's
+    ``--connect``. The first connection there is joined to the session
+    (``relay_join``) and the two are bridged; nothing else is accepted.
+    ``on_end()`` is called once when the game connection ends or could not
+    be made, not after ``stop()``.
+    """
+
+    def __init__(self, address, session_id, on_end=None, join=relay_join, timeout=LOCAL_ACCEPT_TIMEOUT,
+                 bridge=Bridge):
+        self.address = address
+        self.session_id = session_id
+        self.on_end = on_end
+        self._join = join
+        self._timeout = timeout
+        self._bridge_factory = bridge
+        self._listener = None
+        self._stopped = threading.Event()
+        self.bridge = None
+
+    def start(self):
+        listener = socket.create_server(("127.0.0.1", 0))
+        listener.settimeout(POLL_INTERVAL)
+        self._listener = listener
+        threading.Thread(target=self._run, name="openemux-netplay-local", daemon=True).start()
+        return listener.getsockname()[1]
+
+    def stop(self):
+        self._stopped.set()
+        listener, self._listener = self._listener, None
+        if listener is not None:
+            listener.close()
+        if self.bridge is not None:
+            self.bridge.stop()
+
+    def _run(self):
+        local = self._accept()
+        if local is None:
+            self._ended()
+            return
+        try:
+            remote = self._join(self.address, self.session_id)
+        except (RelayError, ValueError) as exc:
+            logger.info("netplay relay: the game could not join the session: %s", exc)
+            local.close()
+            self._ended()
+            return
+        bridge = self._bridge_factory(local, remote, on_end=self._ended)
+        self.bridge = bridge
+        if self._stopped.is_set():
+            bridge.stop()
+            return
+        bridge.start()
+
+    def _accept(self):
+        import time
+
+        deadline = time.monotonic() + self._timeout
+        listener = self._listener
+        if listener is None:
+            return None
+        with listener:
+            while not self._stopped.is_set() and time.monotonic() < deadline:
+                try:
+                    conn, _addr = listener.accept()
+                except socket.timeout:
+                    continue
+                except OSError:
+                    return None
+                return conn
+        return None
+
+    def _ended(self):
+        if not self._stopped.is_set() and self.on_end is not None:
+            self.on_end()

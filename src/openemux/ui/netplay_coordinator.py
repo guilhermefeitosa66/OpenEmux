@@ -14,16 +14,27 @@ During the session the launch log says when the other player joined or left:
 leaving stops this side's game too, with a plain message instead of the
 usual "played for" toast.
 
+Over the internet (issue 1283) the host picks "Over the internet" in its
+dialog: after a one-time warning, OpenEmux opens a session on the fastest of
+libretro's relays and shows an invite. A relay link before the check passes
+is handed to the check (``CheckServer.serve_connection``); the first one after
+is the game, bridged to the host's own RetroArch on loopback; any later one
+is closed, so the invite works once. The joiner pastes the invite instead of
+an address: the check runs over the relay, then its RetroArch connects to a
+loopback port forwarded into the session (``LocalBridge``). RetroArch's own
+settings are the same as on a local network.
+
 The network and the hashing run on worker threads; everything that touches
 a widget comes back through ``GLib.idle_add``.
 """
 
 import logging
 import os
+import socket
 import threading
 from pathlib import Path
 
-from openemux.core import netplay, netplay_check
+from openemux.core import netplay, netplay_check, netplay_relay
 from openemux.core.systems import get_system_display_name, resolve_system_id
 from openemux.ui import netplay_dialogs
 
@@ -41,6 +52,86 @@ HOST_START_TIMEOUT = 120.0
 #: How a session ended on the other side, for the message.
 LEFT = "left"
 FAILED = "failed"
+
+#: The joiner's errors over the internet, as ``netplay.error.<code>`` names them.
+RELAY_UNREACHABLE = "relay_unreachable"
+INVITE_USED = "invite_used"
+INVITE_INVALID = "invite_invalid"
+INVITE_VERSION = "invite_version"
+
+#: The host's RetroArch listens before the joiner is told to connect, but the
+#: relay's link is given a few tries all the same.
+GAME_CONNECT_ATTEMPTS = 5
+GAME_CONNECT_TIMEOUT = 1.0
+
+
+class _HostRelay:
+    """The host's session on a relay, from the invite to the end of the game.
+
+    ``on_link`` runs on the relay's thread: before the check passed, a link is
+    a joiner to check; the first one after, the game, bridged to RetroArch on
+    loopback; anything later, or after ``close``, is closed at once.
+    """
+
+    def __init__(self, coordinator):
+        self.coordinator = coordinator
+        self.session = None
+        self.region = None
+        self.game = None
+        self.closed = False
+        self._linking = False
+        self._lock = threading.Lock()
+
+    def on_link(self, sock):
+        coordinator = self.coordinator
+        server = coordinator.server
+        with self._lock:
+            if self.closed or server is None or self.game is not None or self._linking:
+                sock.close()
+                return
+            if not server.started:
+                coordinator._worker(lambda: server.serve_connection(sock))
+                return
+            # The game's link: claimed now, connected outside the lock, so a
+            # Cancel on the main loop never waits on the connect.
+            self._linking = True
+        local = self._connect_game()
+        with self._lock:
+            self._linking = False
+            if local is None or self.closed:
+                sock.close()
+                if local is not None:
+                    local.close()
+                return
+            self.game = coordinator._bridge(sock, local)
+            self.game.start()
+        logger.info("netplay: the other player's game came in through the relay")
+
+    def _connect_game(self):
+        """The host's RetroArch on loopback, given a few tries; ``None`` when it never answers."""
+        coordinator = self.coordinator
+        for attempt in range(GAME_CONNECT_ATTEMPTS):
+            try:
+                return coordinator._connect_local(("127.0.0.1", netplay.NETPLAY_PORT), timeout=GAME_CONNECT_TIMEOUT)
+            except OSError as exc:
+                logger.info("netplay: the host's game is not listening for the relay yet: %s", exc)
+                if attempt + 1 < GAME_CONNECT_ATTEMPTS and not self.closed:
+                    coordinator._sleep(GAME_CONNECT_TIMEOUT)
+        logger.warning("netplay: the host's game never took the relay's connection")
+        return None
+
+    def on_closed(self, reason):
+        """From the relay's thread: the relay dropped the session."""
+        self.coordinator._idle(self.coordinator._relay_dropped, self, reason)
+
+    def close(self):
+        with self._lock:
+            self.closed = True
+            session, game = self.session, self.game
+        if session is not None:
+            session.close()
+        if game is not None:
+            game.stop()
 
 
 def _run_in_worker(target):
@@ -62,6 +153,16 @@ class NetplayCoordinator:
         addresses=netplay.local_addresses,
         nick=netplay.default_nick,
         new_code=netplay.new_code,
+        rank_relays=netplay_relay.rank_regions,
+        open_relay=netplay_relay.open_session,
+        lookup_relay=netplay_relay.lookup_relay,
+        relay_join=netplay_relay.relay_join,
+        check_over=netplay_check.check_over,
+        local_bridge=netplay_relay.LocalBridge,
+        connect_local=socket.create_connection,
+        bridge=netplay_relay.Bridge,
+        warn=netplay_dialogs.internet_warning,
+        sleep=None,
     ):
         self.win = window
         self.t = window.t
@@ -73,6 +174,20 @@ class NetplayCoordinator:
         self._addresses = addresses
         self._nick = nick
         self._new_code = new_code
+        self._rank_relays = rank_relays
+        self._open_relay = open_relay
+        self._lookup_relay = lookup_relay
+        self._relay_join = relay_join
+        self._check_over = check_over
+        self._local_bridge = local_bridge
+        self._connect_local = connect_local
+        self._bridge = bridge
+        self._warn = warn
+        self._sleep = sleep or __import__("time").sleep
+        #: The host's relay session (issue 1283), from the invite to the game's end.
+        self.relay = None
+        #: The joiner's loopback port into the relay, while its game runs.
+        self.join_bridge = None
         #: The host's side while its dialog is open: the check channel, the
         #: dialog, and the game, core and code it offers.
         self.server = None
@@ -208,13 +323,104 @@ class NetplayCoordinator:
             return GLib.SOURCE_REMOVE
         self.server = server
         self.hosting = {"rom": rom, "filename": filename, "code": code, "offer": offer}
+        extra = {}
+        if self._big_picture_shell() is None:
+            # Over the internet is the desktop's: the invite is copied into a
+            # message, which a television and a pad do not do (issue 1283).
+            extra["on_mode"] = self._host_mode
         self.host_dialog = self._host_view(
             self.t, title, get_system_display_name(console), self._addresses(), code,
-            on_cancel=self._host_closed,
+            on_cancel=self._host_closed, **extra,
         )
         self.host_dialog.present(self.win)
         logger.info("netplay: hosting %s on %s", title, filename)
         return GLib.SOURCE_REMOVE
+
+    # -- hosting over the internet (issue 1283) --------------------------------
+    def _consent(self, on_yes, on_no):
+        """The warning, the first time on this computer; then ``on_yes()`` or ``on_no()``."""
+        config = self.win.config_manager
+        if config.get_netplay_internet_ok():
+            on_yes()
+            return
+
+        def _answer(accepted):
+            if accepted:
+                config.set_netplay_internet_ok(True)
+                on_yes()
+            else:
+                on_no()
+
+        self._warn(self.win, self.t, _answer)
+
+    def _host_mode(self, mode):
+        """The host's dialog switched between "On this network" and "Over the internet"."""
+        self._close_relay()
+        if mode != netplay_dialogs.INTERNET:
+            return
+        self._consent(self._open_host_relay, self._declined_internet)
+
+    def _declined_internet(self):
+        dialog = self.host_dialog
+        if dialog is not None:
+            dialog.set_mode(netplay_dialogs.LAN)
+            dialog.show_waiting()
+
+    def _open_host_relay(self):
+        if self.host_dialog is None or self.hosting is None:
+            return
+        relay = _HostRelay(self)
+        self.relay = relay
+
+        def _work():
+            try:
+                ranked = self._rank_relays()
+                region, session = self._open_relay(ranked, relay.on_link, relay.on_closed)
+            except netplay_relay.RelayError as exc:
+                logger.info("netplay: no relay: %s", exc)
+                self._idle(self._relay_failed, relay)
+                return
+            self._idle(self._relay_opened, relay, region, session)
+
+        self._worker(_work)
+
+    def _relay_opened(self, relay, region, session):
+        relay.session = session
+        relay.region = region
+        if relay is not self.relay or self.host_dialog is None or self.hosting is None:
+            # Back to "On this network", or the dialog closed, while it opened.
+            relay.close()
+            return GLib.SOURCE_REMOVE
+        invite = netplay_relay.encode_invite(region, session.session_id, self.hosting["code"])
+        self.host_dialog.show_invite(invite, region)
+        return GLib.SOURCE_REMOVE
+
+    def _relay_failed(self, relay):
+        if relay is self.relay:
+            self.relay = None
+            if self.host_dialog is not None:
+                self.host_dialog.show_relay_failed(self.t(f"netplay.error.{RELAY_UNREACHABLE}"))
+        return GLib.SOURCE_REMOVE
+
+    def _relay_dropped(self, relay, reason):
+        """The relay ended the session: no more invite, or the game is cut off."""
+        if relay is not self.relay:
+            return GLib.SOURCE_REMOVE
+        logger.info("netplay: the relay dropped the session: %s", reason)
+        session = self.session
+        if session is not None and session["role"] == netplay.HOST and relay.game is not None:
+            session["internet"] = True
+            self._fail_session()
+            return GLib.SOURCE_REMOVE
+        self._close_relay()
+        if self.host_dialog is not None:
+            self.host_dialog.show_relay_failed(self.t(f"netplay.error.{RELAY_UNREACHABLE}"))
+        return GLib.SOURCE_REMOVE
+
+    def _close_relay(self):
+        relay, self.relay = self.relay, None
+        if relay is not None:
+            relay.close()
 
     def _joiner_text(self, status, nick):
         core = self._core_name(self.hosting["filename"]) if self.hosting else ""
@@ -260,7 +466,9 @@ class NetplayCoordinator:
             return GLib.SOURCE_REMOVE
         if self.host_dialog is not None:
             self.host_dialog.show_starting(nick or "?")
-        self.session = {"role": netplay.HOST, "peer": nick, "joined": False, "end": None}
+        self.session = {
+            "role": netplay.HOST, "peer": nick, "joined": False, "end": None, "internet": False,
+        }
         launch = netplay.NetplayLaunch(
             role=netplay.HOST, code=hosting["code"], nick=self._nick(), core_filename=hosting["filename"],
             peer_nick=nick or "",
@@ -286,6 +494,7 @@ class NetplayCoordinator:
         """The host dialog closed: Cancel, Escape, or the session's end."""
         self.host_dialog = None
         self._stop_server()
+        self._close_relay()
         session = self.session
         if session is not None and session["role"] == netplay.HOST and not session["joined"]:
             # Cancelled after a joiner passed but before it connected: the
@@ -334,6 +543,9 @@ class NetplayCoordinator:
         dialog = self.join_dialog
         if dialog is None:
             return
+        if netplay_relay.looks_like_invite(address):
+            self._join_invite(address)
+            return
         dialog.show_checking()
         attempt = object()
         self._attempt = attempt
@@ -354,6 +566,51 @@ class NetplayCoordinator:
                 return
             self._idle(self._remember_address, address)
             self._idle(self._launch_client, attempt, address, code, offer, port)
+
+        self._worker(_work)
+
+    # -- joining over the internet (issue 1283) --------------------------------
+    def _join_invite(self, invite):
+        try:
+            region, session_id, code = netplay_relay.read_invite(invite)
+        except netplay_relay.InviteError as exc:
+            error = INVITE_VERSION if exc.reason == "version" else INVITE_INVALID
+            self.join_dialog.show_error(self.error_text(error, invite))
+            return
+        self._consent(lambda: self._join_relay(invite, region, session_id, code), lambda: None)
+
+    def _join_relay(self, invite, region, session_id, code):
+        dialog = self.join_dialog
+        if dialog is None:
+            return
+        dialog.show_checking()
+        attempt = object()
+        self._attempt = attempt
+        self._judged = {}
+        nick = self._nick()
+
+        def _work():
+            try:
+                address = self._lookup_relay(region)
+                sock = self._relay_join(address, session_id)
+            except Exception as exc:  # RelayError, and whatever else the lookup raises
+                logger.info("netplay: the relay can't be reached: %s", exc)
+                self._idle(self._join_failed, attempt, RELAY_UNREACHABLE, invite)
+                return
+            try:
+                offer, _port = self._check_over(sock, code, self._judge, nick=nick, closed=netplay_check.UNREACHABLE)
+            except netplay_check.CheckError as exc:
+                # Over a relay, a hang-up is a session that is gone: the host
+                # cancelled, or someone already used the invite.
+                error = INVITE_USED if exc.code == netplay_check.UNREACHABLE else exc.code
+                self._idle(self._join_failed, attempt, error, invite)
+                return
+            except Exception:
+                logger.exception("netplay: the check over the relay failed")
+                self._idle(self._join_failed, attempt, netplay_check.PROTOCOL_ERROR, invite)
+                return
+            relay = {"address": address, "session_id": session_id}
+            self._idle(self._launch_client, attempt, invite, code, offer, 0, relay)
 
         self._worker(_work)
 
@@ -387,6 +644,8 @@ class NetplayCoordinator:
             )
         if code in (netplay_check.UNREACHABLE, netplay_check.WRONG_CODE, netplay_check.HOST_FAILED):
             return self.t(f"netplay.error.{code}", address=address)
+        if code in (RELAY_UNREACHABLE, INVITE_USED, INVITE_INVALID, INVITE_VERSION):
+            return self.t(f"netplay.error.{code}")
         return self.t("netplay.error.protocol_error")
 
     def _join_failed(self, attempt, code, address):
@@ -395,18 +654,30 @@ class NetplayCoordinator:
             self.join_dialog.show_error(self.error_text(code, address))
         return GLib.SOURCE_REMOVE
 
-    def _launch_client(self, attempt, address, code, offer, port):
+    def _launch_client(self, attempt, address, code, offer, port, relay=None):
         if attempt is not self._attempt or self.join_dialog is None:
             # The dialog was closed during the check: the host's game is up
             # and waits, so its own dialog's Cancel ends it there.
             return GLib.SOURCE_REMOVE
         rom = self._judged.get("rom")
+        peer = netplay.clean_nick(offer.get("nick")) or ("?" if relay else address)
+        connect_to = address
+        if relay is not None:
+            bridge = self._local_bridge(relay["address"], relay["session_id"], on_end=self._join_bridge_ended)
+            try:
+                port = bridge.start()
+            except OSError as exc:
+                self.join_dialog.show_error(self.t("netplay.error.launch_failed", error=str(exc)))
+                return GLib.SOURCE_REMOVE
+            self.join_bridge = bridge
+            connect_to = "127.0.0.1"
         self.join_dialog.show_checking(self.t("netplay.join.starting"))
-        peer = netplay.clean_nick(offer.get("nick")) or address
-        self.session = {"role": netplay.CLIENT, "peer": peer, "joined": False, "end": None}
+        self.session = {
+            "role": netplay.CLIENT, "peer": peer, "joined": False, "end": None, "internet": relay is not None,
+        }
         launch = netplay.NetplayLaunch(
             role=netplay.CLIENT, code=code, nick=self._nick(),
-            core_filename=netplay.local_core_filename(offer["core"]["filename"]), address=address, port=port,
+            core_filename=netplay.local_core_filename(offer["core"]["filename"]), address=connect_to, port=port,
         )
         self.win.game.launch_netplay(rom, launch, self._client_started)
         return GLib.SOURCE_REMOVE
@@ -420,6 +691,7 @@ class NetplayCoordinator:
                 dialog.finish()
             return
         self.session = None
+        self._stop_join_bridge()
         if dialog is None:
             return
         if error is None:
@@ -435,6 +707,24 @@ class NetplayCoordinator:
         self._attempt = None
         self._join_rom = None
 
+    def _join_bridge_ended(self):
+        """From the bridge's thread: the game's link through the relay ended or never came up."""
+        self._idle(self._join_link_lost)
+
+    def _join_link_lost(self):
+        session = self.session
+        if session is not None and session["role"] == netplay.CLIENT and not session["joined"]:
+            # Never in: the invite was taken, or the relay went away. Once in,
+            # RetroArch's own log says whether the other player left.
+            logger.info("netplay: the game's link through the relay ended before the game began")
+            self._fail_session()
+        return GLib.SOURCE_REMOVE
+
+    def _stop_join_bridge(self):
+        bridge, self.join_bridge = self.join_bridge, None
+        if bridge is not None:
+            bridge.stop()
+
     # -- the session -----------------------------------------------------------
     def poll_session(self):
         """Called by the game's poll each second: act on what RetroArch said."""
@@ -445,6 +735,14 @@ class NetplayCoordinator:
             if event == netplay.JOINED:
                 session["joined"] = True
                 logger.info("netplay: the other player joined")
+                relay = self.relay
+                if relay is not None and session["role"] == netplay.HOST:
+                    if relay.game is not None:
+                        session["internet"] = True
+                    else:
+                        # In through the local network while the invite was up:
+                        # the relay has nothing to carry.
+                        self._close_relay()
                 if self.host_dialog is not None:
                     dialog = self.host_dialog
                     self.host_dialog = None
@@ -469,6 +767,8 @@ class NetplayCoordinator:
             self.host_dialog = None
             self._stop_server()
             dialog.finish()
+        self._close_relay()
+        self._stop_join_bridge()
         end = session["end"]
         if end == LEFT:
             netplay_dialogs.alert(
@@ -477,9 +777,10 @@ class NetplayCoordinator:
             )
             return True
         if end == FAILED:
-            netplay_dialogs.alert(
-                self.win, self.t, self.t("netplay.failed.heading"),
-                self.t("netplay.failed.body", port=netplay.NETPLAY_PORT, check_port=netplay.CHECK_PORT),
-            )
+            if session.get("internet"):
+                body = self.t("netplay.failed.body.internet")
+            else:
+                body = self.t("netplay.failed.body", port=netplay.NETPLAY_PORT, check_port=netplay.CHECK_PORT)
+            netplay_dialogs.alert(self.win, self.t, self.t("netplay.failed.heading"), body)
             return True
         return False

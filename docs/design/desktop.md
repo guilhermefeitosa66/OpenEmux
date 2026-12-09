@@ -290,6 +290,10 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 ### Play together (netplay)
 **For:** hosting or joining a netplay game (issue 1075).
 **Built from:** `HostDialog` and `JoinDialog`, both `DIALOG_WIDTH` 400 (`src/openemux/ui/netplay_dialogs.py`): `Adw.PreferencesGroup` of `Adw.ActionRow` (address, code) or `Adw.EntryRow` (join). The one-time code row is `row.netplay-code` (subtitle monospace 1.5em bold, letter-spacing 0.15em); a failed check is a `.netplay-notice` box (warning tint 0.2, radius 8 px).
+**Over the internet (issue 1283):** under the subtitle, a `.linked` pair of `Gtk.ToggleButton`s, "On this network" / "Over the internet" (the theme editor's `ChoiceRow` pattern; `Adw.ToggleGroup` needs libadwaita 1.7). Internet mode swaps the instruction, the address and code rows and the ports footnote for an instruction to send the invite, an **Invite** `Adw.ActionRow` (monospace, selectable, copy button) and a `.dim-label .caption` footnote naming the relay and saying "Not encrypted". The first time, `internet_warning()` asks first (`Adw.AlertDialog`, "Cancel" / "Play Over the Internet", suggested). The joiner's Address row is "Address or invite": an invite fills the Code row and makes it insensitive, and a `.dim-label .caption` line names the relay.
+**States:** waiting (either mode), connecting to the relay (spinner, no invite), relay unreachable (notice, back on "On this network"), joiner failed, starting (the toggle hides). Join: filled, invite pasted, checking, error.
+![Host dialog over the internet, with the invite](img/desktop/netplay-internet.webp)
+![Join dialog with an invite pasted](img/desktop/netplay-join-invite.webp)
 
 ### Cheats
 **For:** a game's cheats: list, editor, import/export, and "Find codes…" from libretro's database (issues 1042, 1214).

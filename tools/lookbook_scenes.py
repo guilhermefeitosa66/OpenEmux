@@ -333,6 +333,40 @@ def share(ctx):
     ctx.dialog_cleanup()
 
 
+@scene("desktop/netplay-internet", state="invite")
+def netplay_internet(ctx):
+    """The host's dialog over the internet, with its invite (issue 1283)."""
+    from openemux.core.netplay_relay import encode_invite
+    from openemux.ui import netplay_dialogs
+
+    ctx.show("SFC", view_mode="cover")
+    rom = ctx.game("SFC", 0)
+    dialog = netplay_dialogs.HostDialog(
+        ctx.win.t, rom.get("name", ""), "Super Nintendo", ["192.168.1.20"], "K7P4QX", None,
+        on_mode=lambda _mode: None,
+    )
+    dialog.set_mode(netplay_dialogs.INTERNET)
+    dialog.show_invite(encode_invite("madrid", bytes(range(1, 13)), "K7P4QX"), "madrid")
+    dialog.present(ctx.win)
+    ctx.dialog_cleanup()
+
+
+@scene("desktop/netplay-join-invite", state="invite pasted")
+def netplay_join_invite(ctx):
+    """The joiner's dialog with an invite pasted: the code filled, the relay named (issue 1283)."""
+    from openemux.core.netplay_relay import encode_invite
+    from openemux.ui import netplay_dialogs
+
+    ctx.show("SFC", view_mode="cover")
+    rom = ctx.game("SFC", 0)
+    dialog = netplay_dialogs.JoinDialog(
+        ctx.win.t, lambda *_a: None, game=rom.get("name", ""), console="Super Nintendo",
+    )
+    dialog.address_row.set_text(encode_invite("madrid", bytes(range(1, 13)), "K7P4QX"))
+    dialog.present(ctx.win)
+    ctx.dialog_cleanup()
+
+
 @scene("desktop/shortcuts")
 def shortcuts(ctx):
     from gi.repository import Gtk

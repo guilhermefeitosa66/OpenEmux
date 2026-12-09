@@ -25934,6 +25934,141 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `JoinerSideTests`), `tests/test_netplay_ui.py` (`HostingTests`, `JoiningTests`).
 
 
+## Playing together over the internet (issue 1283)
+
+### RT-2454 — The host picks "On this network" or "Over the internet"
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** A Super Nintendo game set to Snes9x. The warning of RT-2455 was already
+  accepted on this computer.
+- **Steps:**
+  1. Right-click the game, pick "Play together", then "Host a game".
+  2. Press "Over the internet".
+  3. Press "On this network".
+- **Expected:** 1: under "<game> · Super Nintendo", two joined buttons "On this network" (selected)
+  and "Over the internet"; the rest of the dialog is RT-1390's, unchanged. 2: "Connecting to
+  libretro's relay…" with a spinner, then the instruction "Send this invite to the other player, by
+  message or chat…", an "Invite" row ("1-MADRID-K7P-4QX-…", the region of the fastest relay) with a
+  copy button, "Waiting for the other player…" and "Through libretro's relay in <region>. Not
+  encrypted.". 3: the address and the code again, as in step 1.
+- **Check:** human only; the pieces are in `tests/test_netplay_internet_ui.py`
+  (`HostDialogInternetTests`, `HostOverTheInternetTests`).
+
+### RT-2455 — The warning before the first game over the internet, once per computer
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** `netplay: internet_ok` absent from `~/.openemux/config.yaml`.
+- **Steps:**
+  1. Host a game (RT-2454 step 1) and press "Over the internet".
+  2. Press "Cancel".
+  3. Press "Over the internet" again, then "Play Over the Internet".
+  4. Close the dialog, host again and press "Over the internet".
+- **Expected:** 1: an alert "Play over the internet?" saying the game goes through a relay run by
+  the libretro project, that it isn't encrypted, that it is a free service that may be slow or
+  offline, and to play only with people you trust; "Cancel" and "Play Over the Internet". 2: the
+  dialog is back on "On this network" and nothing was sent (no connection to
+  `lobby.libretro.com`). 3: the invite appears; `internet_ok: true` is in the config. 4: no warning.
+  On the joiner's computer the same warning shows once, the first time an invite is used.
+- **Check:** human only; `tests/test_netplay_internet_ui.py` (`WarningTests`,
+  `test_the_first_time_warns_then_shows_the_invite`, `test_declining_goes_back_and_contacts_nothing`),
+  `tests/test_config_netplay.py` (`InternetOkTests`).
+
+### RT-2456 — Two computers on different networks play over the internet with an invite
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** Two computers on different networks (one on a phone's hotspot), no port
+  forwarded, each with the same Super Nintendo file and Snes9x.
+- **Steps:**
+  1. On the first, host the game over the internet and copy the invite.
+  2. On the second, right-click the same game, pick "Play together", then "Join someone's game",
+     and paste the invite into "Address or invite".
+  3. Press "Join". Play for a few minutes.
+  4. Quit the game on the second computer.
+- **Expected:** 2: the Code row fills in by itself and can't be edited; "Over the internet,
+  through libretro's relay in <region>. Not encrypted." shows. 3: "Checking the game…", then both
+  games start, host as player 1, joiner as player 2, and stay in sync. 4: the host gets "The other
+  player left". The joiner's "Address" is not remembered for the next join.
+- **Check:** human only; the plumbing runs in `tests/test_netplay_internet.py`
+  (`EndToEndTests`, a fake relay on loopback), the flow in `JoinOverTheInternetTests`.
+
+### RT-2457 — A used or cancelled invite is refused
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** RT-2456's two computers.
+- **Steps:**
+  1. Host over the internet, copy the invite, press "Cancel" on the host.
+  2. On the joiner, paste that invite and press "Join".
+  3. Host again; let the joiner in with the new invite; while the game runs, paste the same invite
+     on a third OpenEmux (or the joiner again after quitting) and press "Join".
+- **Expected:** 2 and 3: "This invite doesn't work anymore. Ask the other player for a new one.";
+  no game starts there. A wrong code inside a hand-edited invite, another version of the game or
+  another core is refused before any game starts, with the same messages as on a network (RT-1391).
+- **Check:** human only; `tests/test_netplay_internet_ui.py`
+  (`test_a_used_or_cancelled_invite`, `test_links_go_to_the_check_then_the_game_then_nowhere`,
+  `test_cancel_ends_the_relay_session`), `tests/test_netplay_internet.py` (`EndToEndTests`).
+
+### RT-2458 — A broken or newer invite says so
+- **Area:** Playing together
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. In "Join someone's game", paste an invite with its last characters cut off and press "Join".
+  2. Paste an invite starting with "2-" instead of "1-".
+- **Expected:** 1: "That invite isn't complete. Copy it again from the other player." 2: "This
+  invite comes from a newer OpenEmux. Update OpenEmux to join." Nothing is contacted.
+- **Check:** `tests/test_netplay_internet_ui.py` (`test_a_broken_and_a_newer_invite`),
+  `tests/test_netplay_internet.py` (`InviteVectorTests`, which reads
+  `tests/fixtures/netplay/invite_vectors.json`).
+
+### RT-2459 — No relay reachable
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** The host computer disconnected from the internet (still on a local network).
+- **Steps:**
+  1. Host a game and press "Over the internet".
+- **Expected:** after a few seconds, the warning box "Couldn't reach libretro's relay servers. Try
+  again later, or play on the same network." and the dialog back on "On this network", with the
+  address and code working as in RT-1390. On a joiner offline, pressing "Join" with an invite gives
+  the same message.
+- **Check:** human only; `tests/test_netplay_internet_ui.py` (`test_no_relay_reachable`,
+  `test_the_relay_cannot_be_reached`), `tests/test_netplay_internet.py` (`RankTests`,
+  `OpenSessionTests`).
+
+### RT-2460 — The connection lost mid-game over the internet
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** A game running over the internet (RT-2456).
+- **Steps:**
+  1. Turn off the network on the host computer for a minute.
+- **Expected:** both games stop; the host gets "Couldn't connect to the game" with "The connection
+  was lost. The relay or one of your connections may have dropped." (never the text about firewall
+  ports); the joiner gets that or "The other player left".
+- **Check:** human only; `tests/test_netplay_internet_ui.py`
+  (`test_the_relay_dropping_mid_game`).
+
+### RT-2461 — An internet session keeps RetroArch's own relay, lobby and NAT traversal off
+- **Area:** Playing together
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. Host a game over the internet and let a player in.
+- **Expected:** the runtime config of the host's RetroArch still has
+  `netplay_public_announce = "false"`, `netplay_use_mitm_server = "false"`,
+  `netplay_nat_traversal = "false"` and `netplay_max_connections = "1"`; the joiner's RetroArch
+  connects to `127.0.0.1`. Neither side's dialog shows the other player's IP address.
+- **Check:** `tests/test_netplay_internet_ui.py` (`test_a_session_over_the_internet_and_its_end`,
+  `test_the_whole_way_in`).
+
+### RT-2462 — Big Picture offers no "Over the internet"
+- **Area:** Playing together
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on.
+- **Steps:**
+  1. On a Super Nintendo game's page, pick "Play together", then host.
+- **Expected:** the host page shows the address and the code (RT-2433), with no "On this network" /
+  "Over the internet" choice.
+- **Check:** `tests/test_netplay_internet_ui.py` (`test_big_picture_does_not`).
+
 ## Game details (issue 1082)
 
 ### RT-1399 — Game details is one window with five tabs, opening on the Summary

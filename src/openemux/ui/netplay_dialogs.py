@@ -1,9 +1,10 @@
 """The two dialogs of playing together, and its alerts (issue 1075).
 
 The host's dialog shows this computer's address and the one-time code, and
-waits; the joiner's takes them. Neither does any work: the coordinator
-(``netplay_coordinator``) drives both, calling the ``show_*`` methods from the
-main loop.
+waits; the joiner's takes them. Over the internet (issue 1283) the host's
+shows an invite instead, and the joiner pastes it where the address goes.
+Neither does any work: the coordinator (``netplay_coordinator``) drives both,
+calling the ``show_*`` methods from the main loop.
 """
 
 import gi
@@ -12,7 +13,11 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk
 
-from openemux.core import netplay
+from openemux.core import netplay, netplay_relay
+
+#: The host's two ways to play, as the mode toggle names them.
+LAN = "lan"
+INTERNET = "internet"
 
 #: Width of both dialogs, as in the design.
 DIALOG_WIDTH = 400
@@ -25,6 +30,30 @@ def _label(text="", classes=(), wrap=True, xalign=0.5):
     for css in classes:
         label.add_css_class(css)
     return label
+
+
+def region_name(t, region):
+    """A relay region as the user reads it: "Madrid", "São Paulo"."""
+    return t(f"netplay.relay.region.{region}")
+
+
+def _mode_toggle(t, on_toggled):
+    """"On this network" / "Over the internet": two linked toggle buttons.
+
+    The ``ChoiceRow`` pattern of the theme editor; ``Adw.ToggleGroup`` needs
+    libadwaita 1.7, and the floor is 1.5.
+    """
+    box = Gtk.Box(halign=Gtk.Align.CENTER)
+    box.add_css_class("linked")
+    lan = Gtk.ToggleButton(label=t("netplay.mode.lan"), active=True)
+    internet = Gtk.ToggleButton(label=t("netplay.mode.internet"))
+    internet.set_group(lan)
+    lan.connect("toggled", on_toggled, LAN)
+    internet.connect("toggled", on_toggled, INTERNET)
+    box.append(lan)
+    box.append(internet)
+    box.update_property([Gtk.AccessibleProperty.LABEL], [t("netplay.host.title")])
+    return box, {LAN: lan, INTERNET: internet}
 
 
 def _notice():
@@ -68,20 +97,31 @@ def _page(title):
 class HostDialog(Adw.Dialog):
     """"Play together": the address, the code, and the wait for a joiner."""
 
-    def __init__(self, t, game, console, addresses, code, on_cancel, clipboard=None):
+    def __init__(self, t, game, console, addresses, code, on_cancel, clipboard=None, on_mode=None):
         super().__init__()
         self.t = t
         self.code = code
         self._on_cancel = on_cancel
         self._clipboard = clipboard
+        #: ``on_mode(mode)``: the host picked "On this network" or "Over the
+        #: internet". Without it the toggle is not shown.
+        self._on_mode = on_mode
+        self.mode = LAN
+        self.invite = None
+        self._syncing = False
         self.set_title(t("netplay.host.title"))
         self.set_content_width(DIALOG_WIDTH)
         view, column = _page(t("netplay.host.title"))
         self.set_child(view)
 
         column.append(_label(t("netplay.host.subtitle", game=game, console=console), ("dim-label",)))
+        self.mode_box, self.mode_buttons = _mode_toggle(t, self._mode_toggled)
+        self.mode_box.set_visible(on_mode is not None)
+        column.append(self.mode_box)
         self.instruction = _label(t("netplay.host.instruction"))
         column.append(self.instruction)
+        self.internet_instruction = _label(t("netplay.host.instruction.internet"))
+        column.append(self.internet_instruction)
 
         self.fields = Adw.PreferencesGroup()
         self.address_rows = []
@@ -95,6 +135,9 @@ class HostDialog(Adw.Dialog):
             self.fields.add(row)
         self.code_row = self._field(t("netplay.host.code"), netplay.format_code(code), ("netplay-code", "monospace"))
         column.append(self.fields)
+        self.invite_group = Adw.PreferencesGroup()
+        self.invite_row = self._field(t("netplay.host.invite"), "", ("monospace",), self.invite_group)
+        column.append(self.invite_group)
 
         self.notice = _notice()
         column.append(self.notice)
@@ -105,6 +148,8 @@ class HostDialog(Adw.Dialog):
             ("dim-label", "caption"),
         )
         column.append(self.footnote)
+        self.internet_footnote = _label("", ("dim-label", "caption"))
+        column.append(self.internet_footnote)
 
         self.cancel_button = Gtk.Button(label=t("netplay.cancel"), halign=Gtk.Align.CENTER)
         self.cancel_button.add_css_class("pill")
@@ -113,7 +158,7 @@ class HostDialog(Adw.Dialog):
         self.connect("closed", self._on_closed)
         self.show_waiting()
 
-    def _field(self, title, value, value_classes):
+    def _field(self, title, value, value_classes, group=None):
         """A row with a value to type on the other computer, and a copy button."""
         row = Adw.ActionRow(title=title, subtitle=value)
         row.add_css_class("property")
@@ -124,10 +169,10 @@ class HostDialog(Adw.Dialog):
         button.add_css_class("flat")
         button.set_tooltip_text(self.t("netplay.host.copy"))
         button.update_property([Gtk.AccessibleProperty.LABEL], [f"{self.t('netplay.host.copy')}: {title}"])
-        button.connect("clicked", lambda b, v=value: self.copy(v, b))
+        button.connect("clicked", lambda b: self.copy(row.get_subtitle(), b))
         row.add_suffix(button)
         row.copy_button = button
-        self.fields.add(row)
+        (group or self.fields).add(row)
         return row
 
     def copy(self, value, button=None):
@@ -142,13 +187,69 @@ class HostDialog(Adw.Dialog):
             )
         return text
 
+    # -- the mode ---------------------------------------------------------------
+    def _mode_toggled(self, button, mode):
+        if self._syncing or not button.get_active() or mode == self.mode:
+            return
+        self.mode = mode
+        self.notice.set_visible(False)
+        if mode == INTERNET:
+            self.show_connecting()
+        else:
+            self.show_waiting()
+        if self._on_mode is not None:
+            self._on_mode(mode)
+
+    def set_mode(self, mode):
+        """Select ``mode`` on the toggle without telling the coordinator."""
+        self.mode = mode
+        self._syncing = True
+        try:
+            self.mode_buttons[mode].set_active(True)
+        finally:
+            self._syncing = False
+
+    def _show_lan(self, lan, internet):
+        """Which mode's instruction, values and footnote show."""
+        self.instruction.set_visible(lan)
+        self.fields.set_visible(lan)
+        self.footnote.set_visible(lan)
+        self.internet_instruction.set_visible(internet)
+        self.invite_group.set_visible(internet and self.invite is not None)
+        self.internet_footnote.set_visible(internet and self.invite is not None)
+
     # -- states, driven by the coordinator ------------------------------------
     def show_waiting(self):
-        self.instruction.set_visible(True)
-        self.fields.set_visible(True)
-        self.footnote.set_visible(True)
+        internet = self.mode == INTERNET
+        self._show_lan(not internet, internet)
         self.status.set_label(self.t("netplay.host.waiting"))
+        self.status_row.set_visible(True)
         self.spinner.start()
+
+    def show_connecting(self):
+        """Over the internet, while a relay is found and a session opened: no invite yet."""
+        self.invite = None
+        self._show_lan(False, False)
+        self.status.set_label(self.t("netplay.host.connecting"))
+        self.status_row.set_visible(True)
+        self.spinner.start()
+
+    def show_invite(self, invite, region):
+        """The relay opened a session: the invite to send, and which relay it goes through."""
+        self.invite = invite
+        self.invite_row.set_subtitle(invite)
+        self.internet_footnote.set_label(
+            self.t("netplay.host.footnote.internet", region=region_name(self.t, region))
+        )
+        self.show_waiting()
+
+    def show_relay_failed(self, text):
+        """No relay could be used: say so, and back to "On this network"."""
+        self.invite = None
+        self.set_mode(LAN)
+        self.notice.set_label(text)
+        self.notice.set_visible(True)
+        self.show_waiting()
 
     def show_joiner_failed(self, text):
         """A joiner did not pass the check; the code still works for another try."""
@@ -157,11 +258,12 @@ class HostDialog(Adw.Dialog):
         self.show_waiting()
         self.instruction.set_visible(False)
         self.footnote.set_visible(False)
+        self.internet_instruction.set_visible(False)
+        self.internet_footnote.set_visible(False)
 
     def show_starting(self, name):
-        self.instruction.set_visible(False)
-        self.fields.set_visible(False)
-        self.footnote.set_visible(False)
+        self._show_lan(False, False)
+        self.mode_box.set_visible(False)
         self.notice.set_visible(False)
         self.status.set_label(self.t("netplay.host.starting", name=name))
         self.spinner.start()
@@ -184,6 +286,10 @@ class JoinDialog(Adw.Dialog):
     The address comes filled in with the last host reached, and then the
     cursor waits in the code (issue 1105). The code field types the code's
     own way: capitals, ``K7P-4QX``, nothing outside its alphabet.
+
+    An invite (issue 1283) goes where the address goes: the code comes from
+    it, its field stops taking typing, and a line says which relay the game
+    goes through. An invite pasted into the code field moves up.
     """
 
     def __init__(self, t, on_join, on_cancel=None, address="", game="", console=""):
@@ -193,6 +299,8 @@ class JoinDialog(Adw.Dialog):
         self._on_cancel = on_cancel
         self.busy = False
         self._masking = False
+        #: The relay region of the invite in the address field, else ``None``.
+        self.invite_region = None
         self.set_title(t("netplay.join.title"))
         self.set_content_width(DIALOG_WIDTH)
         view, column = _page(t("netplay.join.title"))
@@ -204,8 +312,9 @@ class JoinDialog(Adw.Dialog):
         self.instruction = _label(t("netplay.join.instruction"), ("dim-label",))
         column.append(self.instruction)
         group = Adw.PreferencesGroup()
-        self.address_row = Adw.EntryRow(title=t("netplay.join.address"))
+        self.address_row = Adw.EntryRow(title=t("netplay.join.address_or_invite"))
         self.address_row.set_text(address)
+        self.address_row.connect("changed", lambda *_: self._read_invite())
         self.code_row = Adw.EntryRow(title=t("netplay.join.code"))
         self.code_row.add_css_class("monospace")
         self.code_row.connect("changed", lambda *_: self._mask())
@@ -215,6 +324,9 @@ class JoinDialog(Adw.Dialog):
             group.add(row)
         self.set_focus(self.code_row if address else self.address_row)
         column.append(group)
+        self.relay_line = _label("", ("dim-label", "caption"))
+        self.relay_line.set_visible(False)
+        column.append(self.relay_line)
 
         self.notice = _notice()
         column.append(self.notice)
@@ -249,6 +361,15 @@ class JoinDialog(Adw.Dialog):
         if self._masking:
             return
         text = self.code_row.get_text()
+        if self.invite_region is None and netplay_relay.looks_like_invite(text) and self._is_invite(text):
+            # An invite pasted into the code: it belongs in the address.
+            self._masking = True
+            try:
+                self.code_row.set_text("")
+            finally:
+                self._masking = False
+            self.address_row.set_text(text.strip())
+            return
         masked = netplay.mask_code(text)
         if masked == text:
             return
@@ -259,6 +380,38 @@ class JoinDialog(Adw.Dialog):
             self._masking = False
         GLib.idle_add(self._cursor_to_end)
 
+    @staticmethod
+    def _is_invite(text):
+        try:
+            netplay_relay.read_invite(text)
+        except ValueError:
+            return False
+        return True
+
+    def _read_invite(self):
+        """The address field holds an invite, or stopped holding one: the code follows."""
+        try:
+            region, _session, code = netplay_relay.read_invite(self.address_row.get_text())
+        except ValueError:
+            region = None
+        if region is not None:
+            self.invite_region = region
+            self._masking = True
+            try:
+                self.code_row.set_text(netplay.format_code(code))
+            finally:
+                self._masking = False
+            self.relay_line.set_label(self.t("netplay.join.via_relay", region=region_name(self.t, region)))
+        elif self.invite_region is not None:
+            self.invite_region = None
+            self._masking = True
+            try:
+                self.code_row.set_text("")
+            finally:
+                self._masking = False
+        self.relay_line.set_visible(self.invite_region is not None)
+        self._sync()
+
     def _cursor_to_end(self):
         self.code_row.set_position(-1)
         return GLib.SOURCE_REMOVE
@@ -268,8 +421,8 @@ class JoinDialog(Adw.Dialog):
         ready = bool(address) and len(code) == netplay.CODE_LENGTH and not self.busy
         self.join_button.set_sensitive(ready)
         self.join_button.set_visible(not self.busy)
-        for row in (self.address_row, self.code_row):
-            row.set_sensitive(not self.busy)
+        self.address_row.set_sensitive(not self.busy)
+        self.code_row.set_sensitive(not self.busy and self.invite_region is None)
 
     def join(self):
         address, code = self.values()
@@ -306,6 +459,19 @@ class JoinDialog(Adw.Dialog):
         """Close because the game is starting, not as a cancel."""
         self._on_cancel = None
         self.close()
+
+
+def internet_warning(parent, t, on_answer):
+    """The warning before the first game over the internet; ``on_answer(accepted)``."""
+    dialog = Adw.AlertDialog(heading=t("netplay.warning.heading"), body=t("netplay.warning.body"))
+    dialog.add_response("cancel", t("netplay.cancel"))
+    dialog.add_response("accept", t("netplay.warning.accept"))
+    dialog.set_response_appearance("accept", Adw.ResponseAppearance.SUGGESTED)
+    dialog.set_default_response("accept")
+    dialog.set_close_response("cancel")
+    dialog.connect("response", lambda _d, response: on_answer(response == "accept"))
+    dialog.present(parent)
+    return dialog
 
 
 def alert(parent, t, heading, body):

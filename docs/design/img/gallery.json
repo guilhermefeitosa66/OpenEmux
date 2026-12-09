@@ -1788,6 +1788,34 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/netplay-internet.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/netplay-internet",
+   "state": "invite",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/netplay-internet.webp": {
+   "generator": "gallery",
+   "scene": "desktop/netplay-internet",
+   "state": "invite",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/netplay-join-invite.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/netplay-join-invite",
+   "state": "invite pasted",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/netplay-join-invite.webp": {
+   "generator": "gallery",
+   "scene": "desktop/netplay-join-invite",
+   "state": "invite pasted",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/prefs-input.light.webp": {
    "generator": "gallery",
    "scene": "desktop/prefs-input",

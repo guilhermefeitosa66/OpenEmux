@@ -1780,6 +1780,18 @@ class ConfigManager:
         netplay["last_address"] = str(address or "").strip()[: self.NETPLAY_ADDRESS_MAX]
         self.save_config()
 
+    def get_netplay_internet_ok(self):
+        """Has this computer accepted the warning about playing over the internet (issue 1283)?"""
+        netplay = self.config.get("netplay")
+        return isinstance(netplay, dict) and netplay.get("internet_ok") is True
+
+    def set_netplay_internet_ok(self, accepted=True):
+        netplay = self.config.get("netplay")
+        if not isinstance(netplay, dict):
+            netplay = self.config["netplay"] = {}
+        netplay["internet_ok"] = bool(accepted)
+        self.save_config()
+
     def get_runtime_mode(self):
         return self.config.get("runtime", {}).get("mode", "retroarch_wrapper")
 
