@@ -24,7 +24,7 @@ Android uses the app's own components (`ui/Components.kt`, `ui/PadWindows.kt`) o
 | First-run / onboarding | `Adw.Carousel` tour, `Adw.Banner`, tip bar | `HintBar`, Settings rows | `SetupScreen`, gamepad hint row | D, BP, A |
 | Notifications / badges | `.log-badge`, card badges, `Gio.Notification` | `make_badge` | `StatusBadge`, `TransferChip`, system notification | D, BP, A |
 | Long lists / lazy loading | `Gtk.GridView` + `GroupedScroll` | borrowed grid | `LazyVerticalGrid` / `LazyColumn` / `LazyRow` | D, BP, A |
-| Pagination | none | none | none | no instance |
+| Pagination | Steam artwork strips (`_Strip.load_next`) | the same dialog | none | D, BP |
 | Drag and drop | `Gtk.DragSource` / `Gtk.DropTarget` | `OrderedRow` Left/Right (no drag) | long-press `reorderGestures` | D, BP, A |
 | Selection mode / bulk actions | selection bar (`Gtk.Revealer`) | "Select" on the pad | `SelectionBar` | D, BP (partial), A |
 | Large screens | `Adw.NavigationSplitView` + `Adw.Breakpoint` | scale from window height | `WindowLayout` size classes | D, BP, A |
@@ -199,8 +199,9 @@ Android uses the app's own components (`ui/Components.kt`, `ui/PadWindows.kt`) o
 - Android: `LazyVerticalGrid` (`LibraryScreens.kt:224`, `DetailScreen.kt:780`), `LazyColumn` (`AchievementsViews.kt:373`), `LazyRow` (`LibraryScreens.kt:590`).
 **States:** loading items (placeholder), loaded, empty.
 
-### Pagination (standard, no instance yet)
-No surface pages its lists; everything scrolls with virtualized views. Keep it that way: a library is browsed, not paged. If a remote source ever returns pages (a metadata search), load the next page when the list's end comes into view and show an inline spinner as the last row, never "Page 2" buttons.
+### Pagination
+No library surface pages its lists; everything scrolls with virtualized views. Keep it that way: a library is browsed, not paged. When a remote source returns pages, load the next page when the list's end comes into view and show an inline spinner as the last row, never "Page 2" buttons.
+- Desktop: the strips of "Steam Artwork…" load SteamGridDB's next page as they are scrolled to their end, a `Gtk.Spinner` as the last item (`steam_artwork_dialog._Strip`, issue 1294).
 
 ## Drag and drop
 
