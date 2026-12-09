@@ -7007,6 +7007,89 @@ real ones (issue 1164).
   named "<title> (<console>)"; the ones on the same console also carry their file name.
 - **Check:** `tests/test_steam_flow.py` (`test_games_that_share_a_title_get_shortcuts_of_their_own`).
 
+### RT-2500 — "Steam Artwork…" shows each slot as soon as its list arrives
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; a game SteamGridDB knows.
+- **Steps:**
+  1. Open "Steam Artwork…" for the game and pick it in the results.
+- **Expected:** each row ("Portrait", "Wide", "Banner", "Logo", "Icon") ends in a spinner until
+  its list arrives, then shows one placeholder box per image; the boxes turn into thumbnails one
+  by one, several downloading at once. "Save" becomes available once every row's list is in,
+  before the thumbnails finish. Under the results, a line says "Pick an image for each slot, or
+  keep the first."
+- **Check:** `tests/test_steam_artwork_dialog.py` (`test_a_spinner_ends_the_strip_while_its_page_loads`,
+  `test_a_strip_shows_its_placeholders_before_the_thumbnails`,
+  `test_the_thumbnail_pool_runs_jobs_on_a_few_threads`).
+
+### RT-2501 — A thumbnail that fails says "No preview" and can still be chosen
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; a thumbnail that cannot be downloaded (or takes longer than 8 s).
+- **Steps:**
+  1. Open "Steam Artwork…" and pick the game.
+  2. Hover the image whose thumbnail failed, then click it and press "Save".
+- **Expected:** it shows a "missing image" icon instead of a blank button or an endless
+  placeholder; its tooltip says "No preview (<width>×<height>)" ("No preview" without a size).
+  It can be chosen like the others, and "Save" keeps the full image.
+- **Check:** `tests/test_steam_artwork_dialog.py` (`test_a_strip_shows_its_placeholders_before_the_thumbnails`,
+  `test_a_failed_preview_with_a_size_names_it`), `tests/test_steamgriddb.py`
+  (`test_a_thumbnail_gives_up_sooner_than_an_api_call`).
+
+### RT-2502 — A row whose list fails says so with "Retry"; the other rows still work
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; SteamGridDB failing for one slot's list only.
+- **Steps:**
+  1. Open "Steam Artwork…" and pick the game.
+  2. Press "Retry" at the end of the row that failed.
+- **Expected:** that row says "SteamGridDB could not be reached" (or "SteamGridDB refused the
+  key") with a "Retry" button; the other rows show their images and can be picked. "Save" stays
+  unavailable until the failed row's list is in; after "Retry" succeeds the row fills and "Save"
+  becomes available.
+- **Check:** `tests/test_steam_artwork_dialog.py` (`test_an_image_list_that_fails_says_so_with_a_retry`,
+  `test_a_failed_row_keeps_its_retry_until_it_is_pressed`).
+
+### RT-2503 — Scrolling a row to its end loads more of SteamGridDB's images
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; a game with more than 12 images in one slot.
+- **Steps:**
+  1. Open "Steam Artwork…", pick the game, and choose the second image of that row.
+  2. Scroll the row (or move the focus along it) to its end.
+  3. Choose an image from the last images added, save, and open "Steam Artwork…" again.
+- **Expected:** a spinner appears as the row's last item and the next images are added after the
+  ones shown; it repeats until SteamGridDB has no more. There is no "More" or page button. The
+  image chosen in step 1 stays chosen. In step 3 the row loads as far as the saved image and shows
+  it chosen, never the first image in its place.
+- **Check:** `tests/test_steam_artwork_dialog.py` (`test_scrolling_to_the_end_loads_the_next_page_and_keeps_the_choice`,
+  `test_a_remembered_image_on_a_later_page_is_kept`),
+  `tests/test_steamgriddb.py` (`test_a_page_of_images_says_whether_there_are_more`,
+  `test_without_a_total_a_full_page_means_there_may_be_more`).
+
+### RT-2504 — Picking another game stops loading the first one's images
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; a title SteamGridDB has several games for.
+- **Steps:**
+  1. Open "Steam Artwork…", pick one game, and while its thumbnails load pick another one (or
+     close the dialog).
+- **Expected:** the rows are rebuilt for the second game; no image of the first game appears in
+  them, and the first game's queued thumbnails are not downloaded.
+- **Check:** `tests/test_steam_artwork_dialog.py` (`test_the_old_games_thumbnails_never_reach_the_new_strips`,
+  `test_closing_the_picker_skips_what_is_still_queued`).
+
+### RT-2505 — A long list of games leaves the images in view
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; a title SteamGridDB answers with many games for (more than four).
+- **Steps:**
+  1. Open "Steam Artwork…" for the game.
+- **Expected:** the list of games is about three and a half rows tall and scrolls on its own; the
+  matched game is scrolled into view and selected, and the image rows start right under the list,
+  in view without scrolling the dialog.
+- **Check:** `tests/test_steam_artwork_dialog.py` (`test_a_long_list_of_games_scrolls_on_its_own`).
+
 ## Windows platform
 
 Scenarios for the Windows port (issue #118). The `AUTO-SUITE`/`AUTO-PROBE` ones run on any
@@ -22696,13 +22779,63 @@ import replaced. Save states are not part of it. The runner has no Android devic
 - **Steps:**
   1. "Settings" ▸ "System" ▸ "Interface": look at the cards under "Theme".
   2. Click "Light", then "Dark", then "System", then your own theme's card.
-  3. Delete your theme (its ⋮ menu ▸ "Delete").
+  3. Delete your theme: right-click its card ▸ "Delete…" ▸ "Delete".
 - **Expected:** 1: under "Themes", cards for "System" (split corner to corner, light over dark),
   "Light", "Dark" and the seven ready-made themes; then a separator, "Your Themes" and a card for
   your theme, drawn in its colors with its picture. 2: each click applies that theme at once and
   outlines its card. 3: the "Your Themes" part, separator included, is gone.
 - **Check:** suite file `tests/test_theme_picker_share.py` (`ReadyMadeTests`) for the cards and
   `tests/test_theme_layout_ui.py` for the drawing; a human look for the rest.
+
+### RT-2474 — Delete a theme you are not using, straight from its card
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** two themes of your own, "Night" (dark) and "Paper" (light), made with "New
+  Theme…"; "Night" in use.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": right-click the "Paper" card under "Your Themes".
+  2. Click "Delete…", then "Cancel".
+  3. Right-click the "Paper" card again ▸ "Delete…" ▸ "Delete".
+  4. Open the "Theme" list.
+- **Expected:** 1: a menu with "Duplicate", "Rename…", "Export…" and, under a separator,
+  "Delete…"; the app's look does not change. 2: a dialog "Delete “Paper”?" with "Cancel" and a
+  red "Delete"; after "Cancel" nothing changed. 3: the "Paper" card disappears at once; "Night"
+  stays applied and its card stays outlined. 4: "Night" is selected and "Paper" is not listed.
+- **Check:** suite file `tests/test_theme_picker.py` (`CardMenuTests`); a human look for the menu.
+
+### RT-2475 — Deleting the theme in use, or one of System's, from its card
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** the two themes of RT-2474 ("Night" dark, "Paper" light); "Theme" set to
+  "System" with "Dark theme" set to "Night".
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": right-click the "Night" card ▸ "Delete…" ▸ "Delete".
+  2. Click the "Paper" card (the app switches to it), then right-click it ▸ "Delete…" ▸ "Delete".
+- **Expected:** 1: the "Night" card disappears; "Theme" still shows "System"; "Dark theme" shows
+  "Dark" and "Night" is no longer in its list; with the desktop in dark mode the look repaints to
+  the plain Dark theme. No crash. 2: the app goes back to "System" (the "Light theme" and "Dark
+  theme" rows reappear and the "System" card is outlined), and the "Your Themes" part, separator
+  included, is gone. Nothing needed reopening Settings.
+- **Check:** suite file `tests/test_theme_picker.py` (`CardMenuTests`, `SlotTests`); a human look
+  for the repaint.
+- **Restore:** make the themes again if other scenarios need them.
+
+### RT-2476 — A theme card's menu by keyboard; ready-made cards cannot be deleted
+- **Area:** Custom themes
+- **Mode:** MANUAL
+- **Preconditions:** one theme of your own, not in use.
+- **Steps:**
+  1. "Settings" ▸ "System" ▸ "Interface": press Tab until your theme's card under "Your Themes" is
+     focused, then press the Menu key (or Shift+F10).
+  2. Press Escape. Right-click the "Nord" card.
+  3. Right-click the "System", "Light" and "Dark" cards.
+  4. On your card's menu, click "Rename…", type a new name, "Rename"; then its menu ▸ "Export…".
+- **Expected:** 1: the menu opens under the card; arrow keys move through it and Enter on "Delete…"
+  would open the confirmation. 2: the menu has only "Duplicate" and "Export…". 3: no menu opens.
+  4: the card and the "Theme" list show the new name while the theme in use stays the same; the
+  save dialog proposes the new name with the `.openemux-theme` extension.
+- **Check:** suite file `tests/test_theme_picker.py` (`CardMenuTests`); a human look for the
+  keyboard focus.
 
 ### RT-1480 — Nord: slate greys and frost blues, the sidebar in the normal text color
 - **Area:** Custom themes

@@ -193,6 +193,10 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Wed Dec 09 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.28.1-1
+- Steam artwork picker shows each slot as it loads and offers all of SteamGridDB's images
+- Delete a custom theme straight from its card under Your Themes
+
 * Wed Dec 09 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.28.0-1
 - Play together over the internet, through libretro's relay, and between a computer and a phone
 - Each game checked against No-Intro and Redump, with a verified-dump mark

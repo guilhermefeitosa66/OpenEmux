@@ -171,6 +171,44 @@ class ClientTests(unittest.TestCase):
         for part in ("types=static", "nsfw=false", "humor=false", "epilepsy=false", "dimensions=1920x620"):
             self.assertIn(part, url)
 
+    def test_a_page_of_images_says_whether_there_are_more(self):
+        # The picker loads a slot page by page (issue 1294); ``page`` counts from 0.
+        rows = [{"id": n, "url": f"https://cdn/{n}.png"} for n in range(3)]
+        opener = _Opener({"page=0": {"success": True, "total": 7, "data": rows},
+                          "page=2": {"success": True, "total": 7, "data": rows[:1]}})
+        client = Client(FAKE_KEY, opener)
+        images, more = client.image_page("logo", 7, 0, limit=3)
+        self.assertEqual(([i.id for i in images], more), ([0, 1, 2], True))
+        self.assertIn("limit=3", opener.requests[0].full_url)
+        self.assertEqual(client.image_page("logo", 7, 2, limit=3)[1], False)
+
+    def test_without_a_total_a_full_page_means_there_may_be_more(self):
+        rows = [{"id": n, "url": f"https://cdn/{n}.png"} for n in range(2)]
+        opener = _Opener({"page=0": _ok(rows), "page=1": _ok(rows[:1]),
+                          "page=2": {"success": True, "total": True, "data": "junk"}})
+        client = Client(FAKE_KEY, opener)
+        self.assertTrue(client.image_page("icon", 7, 0, limit=2)[1])
+        self.assertFalse(client.image_page("icon", 7, 1, limit=2)[1])
+        self.assertEqual(client.image_page("icon", 7, 2, limit=2), ([], False))
+
+    def test_a_game_with_no_images_is_an_empty_last_page(self):
+        opener = _Opener({"/grids/game/7": _http_error(404)})
+        self.assertEqual(Client(FAKE_KEY, opener).image_page("wide", 7), ([], False))
+
+    def test_a_thumbnail_gives_up_sooner_than_an_api_call(self):
+        timeouts = []
+
+        def opener(request, timeout=None):
+            timeouts.append(timeout)
+            return _Response(b"T")
+
+        client = Client(FAKE_KEY, opener)
+        image = Image(1, "https://cdn/1.png", "https://cdn/1t.png")
+        self.assertEqual(client.thumbnail(image), b"T")
+        client.fetch(image.url)
+        self.assertEqual(timeouts, [sgdb.THUMB_TIMEOUT_SECONDS, sgdb.REQUEST_TIMEOUT_SECONDS])
+        self.assertLess(sgdb.THUMB_TIMEOUT_SECONDS, sgdb.REQUEST_TIMEOUT_SECONDS)
+
     def test_images_are_downloaded_without_the_key(self):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)

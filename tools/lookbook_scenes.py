@@ -367,6 +367,67 @@ def netplay_join_invite(ctx):
     ctx.dialog_cleanup()
 
 
+@scene("desktop/steam-artwork", state="loading")
+def steam_artwork(ctx):
+    """"Steam Artwork…" while it loads (issue 1294): thumbnails in, a placeholder
+    still waiting, a "no preview", a row with Retry and a row's spinner.
+
+    SteamGridDB is a stub and the thumbnails are flat colour blocks drawn here:
+    no key, no network, no third-party art.
+    """
+    from gi.repository import GdkPixbuf
+
+    from openemux.core import steamgriddb as sgdb
+    from openemux.ui import steam_artwork_dialog as dialog_module
+
+    sizes = {"portrait": (60, 90), "wide": (92, 43), "hero": (192, 62), "logo": (120, 48), "icon": (64, 64)}
+    colours = (0x3584E4FF, 0x2EC27EFF, 0xE5A50AFF, 0xC061CBFF, 0xE66100FF, 0x26A269FF)
+
+    def block(width, height, colour):
+        pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, width, height)
+        pixbuf.fill(colour)
+        return pixbuf.save_to_bufferv("png", [], [])[1]
+
+    class Client:
+        def search(self, term):
+            return [sgdb.Result(1, term)]
+
+        def image_page(self, slot, game_id, page=0):
+            if slot == "hero":
+                raise sgdb.Unavailable("stub")
+            width, height = sizes[slot]
+            count = {"portrait": 6, "wide": 4, "icon": 8}.get(slot, 5)
+            images = [sgdb.Image(n, f"https://cdn.invalid/{slot}{n}.png", width=width * 10,
+                                 height=height * 10) for n in range(count)]
+            slot_of.update((image.thumb, slot) for image in images)
+            return images, False
+
+        def thumbnail(self, image):
+            if image.id == 1:
+                raise sgdb.Unavailable("stub")
+            return block(*sizes[slot_of[image.thumb]], colours[image.id % len(colours)])
+
+    workers, thumbs, slot_of = [], [], {}
+    ctx.patch_object(dialog_module.sgdb, "Client", new=lambda key: Client())
+    ctx.patch_object(dialog_module, "_run_in_worker", new=workers.append)
+    ctx.patch_object(dialog_module, "_run_in_pool", new=thumbs.append)
+    ctx.show("SFC", view_mode="cover")
+    ctx.win.steam.keys.set("lookbook-key-not-real")
+    dialog = dialog_module.SteamArtworkDialog(ctx.win, ctx.win.steam, ctx.game("SFC", 0))
+    dialog.present(ctx.win)
+    workers.pop(0)()  # the search: picks the one game
+    ctx.pump(0.2)
+    # Every slot's list but the logo's, which is still loading.
+    for index, job in enumerate(list(workers)):
+        if dialog_module.SLOT_ORDER[index] != "logo":
+            job()
+    ctx.pump(0.2)
+    # All the thumbnails but the portrait row's last two, still placeholders.
+    for job in thumbs[:4] + thumbs[6:]:
+        job()
+    ctx.dialog_cleanup()
+
+
 @scene("desktop/shortcuts")
 def shortcuts(ctx):
     from gi.repository import Gtk

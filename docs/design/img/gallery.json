@@ -2004,6 +2004,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/steam-artwork.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/steam-artwork",
+   "state": "loading",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/steam-artwork.webp": {
+   "generator": "gallery",
+   "scene": "desktop/steam-artwork",
+   "state": "loading",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/table-view.light.webp": {
    "generator": "gallery",
    "scene": "desktop/table-view",

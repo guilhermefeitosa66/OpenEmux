@@ -33,7 +33,11 @@ API_URL = "https://www.steamgriddb.com/api/v2"
 #: Where the user makes and revokes a key ("Get a key" opens it).
 KEY_PAGE_URL = "https://www.steamgriddb.com/profile/preferences/api"
 REQUEST_TIMEOUT_SECONDS = 20
-#: The most images a slot's strip offers in the picker.
+#: A thumbnail is only a preview: one that stalls gives up sooner than an API
+#: call, so it does not hold up its strip (issue 1294).
+THUMB_TIMEOUT_SECONDS = 8
+#: How many images one page of a slot's strip asks for; the picker loads the
+#: next page when the strip is scrolled to its end. The API ignores more than 50.
 CHOICES_PER_SLOT = 12
 
 #: Only static images; adult, humor and flashing images stay out. Sent
@@ -179,14 +183,14 @@ class Client:
         self.key = (key or "").strip()
         self._opener = opener
 
-    def _open(self, request):
+    def _open(self, request, timeout):
         if self._opener is not None:
-            return self._opener(request, timeout=REQUEST_TIMEOUT_SECONDS)
+            return self._opener(request, timeout=timeout)
         import urllib.request
 
-        return urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS)  # nosec B310
+        return urllib.request.urlopen(request, timeout=timeout)  # nosec B310
 
-    def _request(self, url, auth):
+    def _request(self, url, auth, timeout=REQUEST_TIMEOUT_SECONDS):
         import http.client
         import urllib.error
         import urllib.request
@@ -198,7 +202,7 @@ class Client:
             headers["Authorization"] = f"Bearer {self.key}"
         request = urllib.request.Request(url, headers=headers)
         try:
-            with self._open(request) as response:
+            with self._open(request, timeout) as response:
                 return response.read()
         except urllib.error.HTTPError as exc:
             if exc.code in (401, 403):
@@ -214,6 +218,11 @@ class Client:
             raise Unavailable("SteamGridDB could not be reached") from None
 
     def _get(self, path, params=None):
+        data = self._get_payload(path, params).get("data")
+        return data if isinstance(data, list) else []
+
+    def _get_payload(self, path, params=None):
+        """The API's whole answer to ``path``: ``{"success", "data", ...}``."""
         import urllib.parse
 
         if not self.key:
@@ -223,15 +232,14 @@ class Client:
             url += "?" + urllib.parse.urlencode(params)
         body = self._request(url, auth=True)
         if body is None:
-            return []
+            return {"data": []}
         try:
             payload = json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
             raise Unavailable("SteamGridDB sent something unreadable") from None
         if not isinstance(payload, dict) or not payload.get("success"):
             raise Unavailable("SteamGridDB did not answer the request")
-        data = payload.get("data")
-        return data if isinstance(data, list) else []
+        return payload
 
     def search(self, term):
         """The games SteamGridDB has under ``term``, best first."""
@@ -255,10 +263,27 @@ class Client:
         return True
 
     def images(self, slot, game_id, limit=CHOICES_PER_SLOT):
-        """The images of ``slot`` for ``game_id``, best first."""
+        """The first page of images of ``slot`` for ``game_id``, best first."""
+        return self.image_page(slot, game_id, 0, limit)[0]
+
+    def image_page(self, slot, game_id, page=0, limit=CHOICES_PER_SLOT):
+        """One page of ``slot``'s images: ``(images, more)``.
+
+        ``page`` counts from 0, as the API's does. ``more`` says whether a
+        next page has anything: from the answer's ``total`` when it has one,
+        else from a page that came back full.
+        """
         endpoint, filters = SLOT_QUERIES[slot]
-        params = {**COMMON_FILTERS, **filters, "limit": int(limit)}
-        rows = self._get(f"/{endpoint}/game/{int(game_id)}", params)
+        page, limit = int(page), int(limit)
+        params = {**COMMON_FILTERS, **filters, "limit": limit, "page": page}
+        payload = self._get_payload(f"/{endpoint}/game/{int(game_id)}", params)
+        rows = payload.get("data")
+        rows = rows if isinstance(rows, list) else []
+        total = payload.get("total")
+        if isinstance(total, int) and not isinstance(total, bool):
+            more = (page + 1) * limit < total
+        else:
+            more = len(rows) >= limit
         images = []
         for row in rows:
             if not isinstance(row, dict) or row.get("id") is None or not row.get("url"):
@@ -267,9 +292,9 @@ class Client:
                 continue
             images.append(Image(row["id"], row["url"], row.get("thumb"), row.get("width"),
                                 row.get("height"), row.get("mime")))
-        return images
+        return images, more
 
-    def fetch(self, url):
+    def fetch(self, url, timeout=REQUEST_TIMEOUT_SECONDS):
         """The bytes of an image on SteamGridDB's CDN (no key: it is public).
 
         Only ``https``: the URL comes from the API's answer, and urllib would
@@ -277,10 +302,14 @@ class Client:
         """
         if not str(url).lower().startswith("https://"):
             raise Unavailable("The image is not on an https address")
-        body = self._request(url, auth=False)
+        body = self._request(url, auth=False, timeout=timeout)
         if not body:
             raise Unavailable("The image is gone")
         return body
+
+    def thumbnail(self, image):
+        """The bytes of ``image``'s preview, with the shorter thumbnail timeout."""
+        return self.fetch(image.thumb, timeout=THUMB_TIMEOUT_SECONDS)
 
     def download(self, url, target_stem):
         """Download an image to ``target_stem`` plus its extension; the path written."""
