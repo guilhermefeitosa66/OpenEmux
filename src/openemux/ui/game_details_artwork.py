@@ -384,22 +384,22 @@ class GameDetailsArtwork:
         self._render(self._preview_worker, self._preview_generation, label, color)
 
     def _preview_worker(self, generation, label, color):
-        console = self.rom["console"]
-        frame = cartridge_render.cartridge_frame(console, color=color) or cartridge_render.cartridge_frame(console)
         path = None
-        if frame is not None:
-            try:
-                path = cartridge_render.render_cartridge(
-                    label, frame, console, self.rom["name"], width=CARTRIDGE_PREVIEW_WIDTH, scale=2
-                )
-            except Exception:  # noqa: BLE001 - a preview never takes the dialog down
-                logger.exception("cartridge preview failed: rom=%s", self.rom.get("name"))
+        try:
+            path = cartridge_render.render_game_cartridge(
+                label, self.rom["console"], self.rom["name"], color=color,
+                width=CARTRIDGE_PREVIEW_WIDTH, scale=2,
+            )
+        except Exception:  # noqa: BLE001 - a preview never takes the dialog down
+            logger.exception("cartridge preview failed: rom=%s", self.rom.get("name"))
         GLib.idle_add(self._show_preview, generation, path)
 
     def _show_preview(self, generation, path):
         if self._closed or generation != self._preview_generation:
             return False
         set_picture_file(self.cartridge_preview, path)
+        # The Summary's hero shows the same render (issue 1275).
+        self.show_hero_cartridge(path)
         return False
 
     # ----- what is on disk ----------------------------------------------------

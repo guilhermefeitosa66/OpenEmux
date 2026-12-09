@@ -4,7 +4,8 @@ Issue 913 gave every per-game setting a home outside the context menu; issue
 1082 made it the only one. The dialog is a window with tabs, the way iTunes
 edited a song:
 
-* **Summary**: the game at a glance (its box in 3D, title, year, region,
+* **Summary**: the game at a glance (its box in 3D, or its cartridge when
+  opened from the cartridge view (issue 1275); title, year, region,
   developer and publisher, rating, play time), Play and Favorite, the save
   states, the achievements, the core/shader/cheats and the collections;
 * **Game Info**, **File** and **Personal** (``game_details_form``);
@@ -33,7 +34,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
-from openemux.core import play_status, rom_naming, save_states, screenshots
+from openemux.core import cartridge_render, play_status, rom_naming, save_states, screenshots
 from openemux.core.rom_actions import can_rename
 from openemux.core.captures import KIND_SCREENSHOTS
 from openemux.core.collections import KIND_SMART
@@ -46,7 +47,7 @@ from openemux.ui.cheats_dialog import summary as cheats_summary
 from openemux.ui.game_details_artwork import GameDetailsArtwork
 from openemux.ui.game_details_form import GameDetailsForm, RatingStars, status_date
 from openemux.ui.captures import attach_menu, capture_tile, hotkey_label, show_menu, stamp, thumbnail_texture
-from openemux.ui.image_files import picture_for_file
+from openemux.ui.image_files import picture_for_file, set_picture_file
 from openemux.ui.save_history_ui import SaveHistorySection
 
 logger = logging.getLogger(__name__)
@@ -88,12 +89,19 @@ def release_year(release_date):
 
 
 class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
-    def __init__(self, win, rom, tab="summary", lookup_runner=None, render_runner=None):
+    def __init__(self, win, rom, tab="summary", lookup_runner=None, render_runner=None, view_mode=None):
         super().__init__()
         self.win = win
         self.rom = rom
         self.t = win.t
         self.config = win.config_manager
+        # The hero follows the view the game was opened from (issue 1275):
+        # the cartridge from the shelf, the cover from the cover and table views.
+        self.hero_cartridge = cartridge_render.details_shows_cartridge(
+            win._view_mode if view_mode is None else view_mode, rom["console"]
+        )
+        #: Whether the cartridge render for the hero failed: the box stands in.
+        self.hero_cartridge_failed = False
         self._building = False
         self._init_form(lookup_runner)
         self._init_artwork(render_runner)
@@ -505,6 +513,16 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.box_stack = Gtk.Stack()
         self.box_stack.add_named(self.box_art, "box")
         self.box_stack.add_named(self.box_placeholder, "placeholder")
+        # From the cartridge view, the cartridge as the shelf draws it: the
+        # Artwork tab's preview render, in the box's footprint (issue 1275).
+        self.box_cartridge = Gtk.Picture()
+        self.box_cartridge.set_content_fit(Gtk.ContentFit.CONTAIN)
+        self.box_cartridge.set_can_shrink(True)
+        self.box_cartridge.set_size_request(*self.box_art.get_size_request())
+        self.box_cartridge.update_property(
+            [Gtk.AccessibleProperty.LABEL], [self.t("details.artwork.cartridge")]
+        )
+        self.box_stack.add_named(self.box_cartridge, "cartridge")
         self.box_stack.set_valign(Gtk.Align.CENTER)
         row.append(self.box_stack)
         self.refresh_box()
@@ -559,10 +577,23 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         return row
 
     def refresh_box(self):
-        """The box from the cover on disk now, or the placeholder."""
+        """The cartridge from the cartridge view, else the box from the cover
+        on disk now, or the placeholder."""
+        if self.hero_cartridge and not self.hero_cartridge_failed:
+            # Empty until the first render lands, never the cover meanwhile.
+            self.box_stack.set_visible_child_name("cartridge")
+            return
         art = resolve_local_art(self.rom, self.win.roms_path, kinds=(COVER_ART,))
         shown = art is not None and self.box_art.set_cover(art)
         self.box_stack.set_visible_child_name("box" if shown else "placeholder")
+
+    def show_hero_cartridge(self, path):
+        """The cartridge render at ``path`` in the hero, when it shows one;
+        the box when the render failed (issue 1275)."""
+        if not self.hero_cartridge:
+            return
+        self.hero_cartridge_failed = not set_picture_file(self.box_cartridge, path)
+        self.refresh_box()
 
     def refresh_hero(self):
         """Read the hero's facts again, after an edit."""

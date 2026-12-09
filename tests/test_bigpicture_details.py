@@ -21,7 +21,7 @@ if HAVE_DISPLAY:
 
     from openemux.core import save_states
     from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
-    from openemux.core.scraper import COVER_ART
+    from openemux.core.scraper import COVER_ART, LABEL_ART
     from openemux.ui.bigpicture import details as details_module
     from openemux.ui.bigpicture.details import (
         ART_CHOOSE,
@@ -69,6 +69,9 @@ class _DetailsCase(BigPictureCase):
         submit = mock.patch.object(details_module.cover_cache, "submit", side_effect=lambda fn, *a, **k: fn())
         submit.start()
         self.addCleanup(submit.stop)
+        # Big Picture's cover view: the page shows the cover (issue 1275 has
+        # its own tests for the cartridge view).
+        self.config.set_big_picture_view_mode("cover")
 
     def _capture_chooser(self, title, options, current, on_pick, crumbs=None, lead=None, back=None):
         self.choosers.append(
@@ -370,6 +373,85 @@ class ThePage(_DetailsCase):
         with mock.patch.object(achievements, "time_to_beat", return_value=None):
             page._sync_meta()
         self.assertNotIn(time_line, page.meta_label.get_label())
+
+@needs_display
+class TheCartridgeView(_DetailsCase):
+    """From Big Picture's cartridge view, the page shows the cartridge (issue 1275)."""
+
+    def setUp(self):
+        super().setUp()
+        self.config.set_big_picture_view_mode("cartridge")
+        has_frame = mock.patch.object(details_module.cartridge_render, "has_frame", side_effect=lambda c: c == "SFC")
+        has_frame.start()
+        self.addCleanup(has_frame.stop)
+
+    def png(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 4, 6).savev(str(path), "png", [], [])
+        return path
+
+    def label(self, rom):
+        return self.png(self.home.console_dir(rom["console"]) / LABEL_ART / f"{rom['name']}.png")
+
+    def rendering(self, result):
+        return mock.patch.object(details_module.cartridge_render, "render_game_cartridge", return_value=result)
+
+    def test_the_cartridge_wears_the_games_color_and_label(self):
+        self.config.set_rom_cartridge_color(self.game["path"], "SFC", "black")
+        label = self.label(self.game)
+        with self.rendering(self.png(self.tmp / "cart.png")) as render:
+            page = self.open()
+        args, kwargs = render.call_args
+        self.assertEqual(args, (label, "SFC", self.game["name"]))
+        self.assertEqual(kwargs["color"], "black")
+        self.assertEqual(kwargs["width"], details_module.COVER_SIZE[0])
+        self.assertGreaterEqual(kwargs["scale"], 1)
+        self.assertTrue(page.cover.picture.get_visible())
+        self.assertEqual(page.cover.picture.get_paintable().get_height(), 6)
+
+    def test_with_no_label_the_shell_is_blank_and_the_console_color_applies(self):
+        self.config.set_cartridge_color_for_console("SFC", "red")
+        self.cover(self.game)
+        with self.rendering(self.png(self.tmp / "cart.png")) as render:
+            self.open()
+        self.assertIsNone(render.call_args.args[0])
+        self.assertEqual(render.call_args.kwargs["color"], "red")
+
+    def test_a_render_that_fails_falls_back_to_the_cover(self):
+        self.cover(self.game)
+        with self.rendering(None) as render:
+            page = self.open()
+        render.assert_called_once()
+        self.assertTrue(page.cover.picture.get_visible())
+        # The cover fixture is square: the cover, not a cartridge render.
+        self.assertEqual(page.cover.picture.get_paintable().get_height(),
+                         page.cover.picture.get_paintable().get_width())
+
+    def test_a_console_with_no_shell_shows_its_cover(self):
+        rom = self.rom("FC")
+        self.cover(rom)
+        with self.rendering(self.png(self.tmp / "cart.png")) as render:
+            page = self.open(rom)
+        render.assert_not_called()
+        self.assertTrue(page.cover.picture.get_visible())
+
+    def test_the_cover_view_shows_the_cover(self):
+        self.config.set_big_picture_view_mode("cover")
+        with self.rendering(self.png(self.tmp / "cart.png")) as render:
+            page = self.open()
+        render.assert_not_called()
+        self.assertTrue(page.cover.placeholder.get_visible())
+
+    def test_picking_a_color_redraws_the_cartridge(self):
+        with self.rendering(self.png(self.tmp / "cart.png")):
+            page = self.open()
+            with mock.patch.object(page, "_load_cover") as reload:
+                page._pick_color("black")
+                reload.assert_called_once_with()
+                # The color it already wears: nothing to redraw.
+                page._pick_color("black")
+                reload.assert_called_once_with()
+
 
 @needs_display
 class TheStatusRow(_DetailsCase):

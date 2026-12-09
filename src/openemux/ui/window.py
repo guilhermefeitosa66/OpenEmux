@@ -3894,7 +3894,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return current
         from openemux.ui.game_details import GameDetailsDialog
 
-        dialog = GameDetailsDialog(self, rom, tab=tab)
+        # The view the game is opened from picks the hero's art (issue 1275).
+        dialog = GameDetailsDialog(self, rom, tab=tab, view_mode=self._view_mode)
         self.game_details = dialog
         dialog.connect("closed", self._on_game_details_closed)
         dialog.present(self)

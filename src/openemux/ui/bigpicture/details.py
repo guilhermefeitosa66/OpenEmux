@@ -14,6 +14,7 @@ shoulders do on the page.
 
 import logging
 from datetime import datetime
+from pathlib import Path
 
 import gi
 
@@ -28,7 +29,7 @@ from openemux.core.collections import KIND_SMART
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.game_metadata import display_title
 from openemux.core.paths import display_text
-from openemux.core.scraper import COVER_ART, LABEL_ART, resolve_local_art
+from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art, resolve_local_art
 from openemux.core.systems import get_system_display_name
 from openemux.ui import save_history_ui
 from openemux.ui.bigpicture.widgets import (
@@ -591,15 +592,37 @@ class GameDetail(Gtk.Box):
         roms_dir = self.win.roms_path
         scale = self.shell.scale()
         width, height = (int(side * 2 * scale) for side in COVER_SIZE)
+        # From the cartridge view, the cartridge as the shelf draws it, in the
+        # game's own color (issue 1275); the cover from the cover view.
+        cartridge = cartridge_render.details_shows_cartridge(self.win._view_mode, rom["console"])
+        color = (
+            self.win.config_manager.get_cartridge_color_for_rom(rom["path"], rom["console"])
+            if cartridge else None
+        )
         # The previous game's cover must not stand in for this one's.
         self.cover.show_paintable(None)
 
         def _worker():
-            path = resolve_local_art(rom, roms_dir, kinds=(COVER_ART, LABEL_ART))
-            pixbuf = cover_cache.load_cover(str(path), width, height) if path else None
+            pixbuf = None
+            if cartridge:
+                composite = self._render_cartridge(roms_dir, color, max(1, round(2 * scale)))
+                pixbuf = cover_cache.load_cover(str(composite)) if composite else None
+            if pixbuf is None:
+                # No shell, or a render that failed: the cover, never an empty frame.
+                path = resolve_local_art(rom, roms_dir, kinds=(COVER_ART, LABEL_ART))
+                pixbuf = cover_cache.load_cover(str(path), width, height) if path else None
             GLib.idle_add(self._apply_cover, job, pixbuf)
 
         cover_cache.submit(_worker)
+
+    def _render_cartridge(self, roms_dir, color, scale):
+        """The game's cartridge composite at the cover's width: its label,
+        or the blank shell when it has none, as on the shelf."""
+        rom = self.rom
+        label = find_local_art(Path(roms_dir), rom["console"], rom["name"], LABEL_ART)
+        return cartridge_render.render_game_cartridge(
+            label, rom["console"], rom["name"], color=color, width=COVER_SIZE[0], scale=scale
+        )
 
     def _apply_cover(self, job, pixbuf):
         # A later load (the shoulders moved on) owns the frame now.
@@ -836,6 +859,8 @@ class GameDetail(Gtk.Box):
         chosen = color_id or None
         if chosen != self.win.config_manager.get_rom_cartridge_color_override(self.rom["path"]):
             self.win.set_rom_cartridge_color(self.rom, chosen)
+            # The cartridge on the page wears the new color (issue 1275).
+            self._load_cover()
         self._sync_settings()
 
     # -- playlists ---------------------------------------------------------------------------
