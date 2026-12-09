@@ -45,6 +45,20 @@ class AllowlistTests(unittest.TestCase):
         self.assertEqual(netplay.local_core_filename("snes9x_libretro.dll"), f"snes9x_libretro{CORE_SUFFIX}")
         self.assertEqual(netplay.local_core_filename("/x/snes9x_libretro.so"), f"snes9x_libretro{CORE_SUFFIX}")
 
+    def test_an_android_core_is_the_same_core(self):
+        # Issue 1284: the Android app names its files <stem>_android.so.
+        from openemux.core.platform import CORE_SUFFIX
+
+        self.assertEqual(netplay.core_id_stem("snes9x_libretro_android.so"), "snes9x_libretro")
+        self.assertEqual(netplay.core_id_stem("/data/cores/snes9x_libretro.dylib"), "snes9x_libretro")
+        self.assertEqual(netplay.core_id_stem("android_libretro.so"), "android_libretro")
+        self.assertEqual(netplay.core_id_stem(None), "")
+        self.assertTrue(netplay.core_allowed("MD", "genesis_plus_gx_libretro_android.so"))
+        self.assertFalse(netplay.core_allowed("SFC", "bsnes_libretro_android.so"))
+        self.assertEqual(
+            netplay.local_core_filename("snes9x_libretro_android.so"), f"snes9x_libretro{CORE_SUFFIX}"
+        )
+
     def test_allowed_core_names_go_through_the_namer(self):
         names = netplay.allowed_core_names("MD", lambda filename: filename.upper())
         self.assertEqual(names, ["GENESIS_PLUS_GX_LIBRETRO.SO", "PICODRIVE_LIBRETRO.SO"])

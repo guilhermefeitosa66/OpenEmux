@@ -381,7 +381,8 @@ class NetplayCoordinator:
         if code in (netplay_check.CORE_MISSING, netplay_check.CORE_VERSION):
             return self.t(
                 f"netplay.error.{code}",
-                core=self._core_name(core.get("filename") or ""),
+                # An Android host names the file its own way: name this computer's.
+                core=self._core_name(netplay.local_core_filename(core["filename"])) if core.get("filename") else "",
                 console=get_system_display_name(game.get("console") or ""),
             )
         if code in (netplay_check.UNREACHABLE, netplay_check.WRONG_CODE, netplay_check.HOST_FAILED):

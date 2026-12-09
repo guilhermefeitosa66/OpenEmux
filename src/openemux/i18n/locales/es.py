@@ -1845,6 +1845,7 @@ TRANSLATIONS = {
     "netplay.host.joiner.different_game": "{name} no tiene la misma versión de este juego. Los dos jugadores necesitan exactamente el mismo archivo.",
     "netplay.host.joiner.core_missing": "{name} no tiene el emulador {core}.",
     "netplay.host.joiner.core_version": "{name} tiene otra versión de {core}. Actualiza los emuladores en los dos ordenadores.",
+    "netplay.host.joiner.protocol": "Alguien intentó unirse con otra versión de OpenEmux. Actualiza OpenEmux en los dos dispositivos.",
     "netplay.cancel": "Cancelar",
     "netplay.ok": "Aceptar",
     "netplay.join.title": "Unirse a la partida de alguien",

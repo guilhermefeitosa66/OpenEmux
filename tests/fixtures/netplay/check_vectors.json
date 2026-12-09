@@ -1,0 +1,1452 @@
+{
+  "about": "Shared test vectors of the OpenEmux play-together check, protocol 2 (docs/NETPLAY_PROTOCOL.md). Our own synthetic data, MIT licensed: made-up titles, paths and hashes. Used by the desktop tests (tests/test_netplay_vectors.py) and meant to be copied by the Android app's tests.",
+  "protocol": 2,
+  "ports": {
+    "netplay": 55435,
+    "check": 55436
+  },
+  "allowed_cores": {
+    "FC": [
+      "nestopia_libretro",
+      "fceumm_libretro",
+      "mesen_libretro"
+    ],
+    "SFC": [
+      "snes9x_libretro"
+    ],
+    "MD": [
+      "genesis_plus_gx_libretro",
+      "picodrive_libretro"
+    ],
+    "SMS": [
+      "genesis_plus_gx_libretro",
+      "gearsystem_libretro"
+    ]
+  },
+  "proofs": [
+    {
+      "code": "K7MQ2P",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "proof": "b03a6dae183a0b2d4578d1639ed211c9593d96a6feb11d77d1bf3ef4ab9275c6"
+    },
+    {
+      "code": "K7M-Q2P",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "proof": "b03a6dae183a0b2d4578d1639ed211c9593d96a6feb11d77d1bf3ef4ab9275c6"
+    },
+    {
+      "code": "k7m q2p",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "proof": "b03a6dae183a0b2d4578d1639ed211c9593d96a6feb11d77d1bf3ef4ab9275c6"
+    },
+    {
+      "code": "23456A",
+      "nonce": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "proof": "332cc3762cd78157387f1967f5ae7c7854675a2ab3158cacfbb0d02ff1c7fb9d"
+    }
+  ],
+  "core_ids": [
+    {
+      "filename": "snes9x_libretro.so",
+      "stem": "snes9x_libretro",
+      "allowed_on": [
+        "SFC"
+      ]
+    },
+    {
+      "filename": "snes9x_libretro.dll",
+      "stem": "snes9x_libretro",
+      "allowed_on": [
+        "SFC"
+      ]
+    },
+    {
+      "filename": "snes9x_libretro.dylib",
+      "stem": "snes9x_libretro",
+      "allowed_on": [
+        "SFC"
+      ]
+    },
+    {
+      "filename": "snes9x_libretro_android.so",
+      "stem": "snes9x_libretro",
+      "allowed_on": [
+        "SFC"
+      ]
+    },
+    {
+      "filename": "genesis_plus_gx_libretro_android.so",
+      "stem": "genesis_plus_gx_libretro",
+      "allowed_on": [
+        "MD",
+        "SMS"
+      ]
+    },
+    {
+      "filename": "fceumm_libretro.dll",
+      "stem": "fceumm_libretro",
+      "allowed_on": [
+        "FC"
+      ]
+    },
+    {
+      "filename": "bsnes_libretro_android.so",
+      "stem": "bsnes_libretro",
+      "allowed_on": []
+    },
+    {
+      "filename": "android_libretro.so",
+      "stem": "android_libretro",
+      "allowed_on": []
+    }
+  ],
+  "transcripts": [
+    {
+      "name": "ready",
+      "description": "Same game, same core: the host starts its game and sends RetroArch's port.",
+      "sides": [
+        "host",
+        "joiner"
+      ],
+      "code": "K7M-Q2P",
+      "joiner_code": "K7M-Q2P",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "host_start": 55435,
+      "failed_proofs_before": 0,
+      "failed_proofs_after": 0,
+      "joiner_status": "ready",
+      "joiner_nick": "kitchen-pc",
+      "lines": [
+        {
+          "from": "host",
+          "message": {
+            "hello": 2,
+            "nonce": "00112233445566778899aabbccddeeff"
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "proof": "b03a6dae183a0b2d4578d1639ed211c9593d96a6feb11d77d1bf3ef4ab9275c6"
+          }
+        },
+        {
+          "from": "host",
+          "message": {
+            "offer": {
+              "game": {
+                "title": "Placeholder Quest",
+                "console": "SFC",
+                "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "size": 524288
+              },
+              "core": {
+                "filename": "snes9x_libretro.so",
+                "name": "Snes9x",
+                "version": "1.62.3"
+              },
+              "nick": "living-room-pc"
+            }
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "status": "ready",
+            "nick": "kitchen-pc"
+          }
+        },
+        {
+          "from": "host",
+          "message": {
+            "go": 55435
+          }
+        }
+      ],
+      "joiner_result": {
+        "go": 55435
+      },
+      "host_reports": [
+        [
+          "ready",
+          "kitchen-pc"
+        ]
+      ]
+    },
+    {
+      "name": "ready_android_host",
+      "description": "An Android host names its core file the Android way; the joiner judges it by its stem.",
+      "sides": [
+        "host",
+        "joiner"
+      ],
+      "code": "K7M-Q2P",
+      "joiner_code": "K7M-Q2P",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro_android.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "Pixel 8"
+      },
+      "host_start": 55435,
+      "failed_proofs_before": 0,
+      "failed_proofs_after": 0,
+      "joiner_status": "ready",
+      "joiner_nick": "kitchen-pc",
+      "lines": [
+        {
+          "from": "host",
+          "message": {
+            "hello": 2,
+            "nonce": "00112233445566778899aabbccddeeff"
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "proof": "b03a6dae183a0b2d4578d1639ed211c9593d96a6feb11d77d1bf3ef4ab9275c6"
+          }
+        },
+        {
+          "from": "host",
+          "message": {
+            "offer": {
+              "game": {
+                "title": "Placeholder Quest",
+                "console": "SFC",
+                "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "size": 524288
+              },
+              "core": {
+                "filename": "snes9x_libretro_android.so",
+                "name": "Snes9x",
+                "version": "1.62.3"
+              },
+              "nick": "Pixel 8"
+            }
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "status": "ready",
+            "nick": "kitchen-pc"
+          }
+        },
+        {
+          "from": "host",
+          "message": {
+            "go": 55435
+          }
+        }
+      ],
+      "joiner_result": {
+        "go": 55435
+      },
+      "host_reports": [
+        [
+          "ready",
+          "kitchen-pc"
+        ]
+      ]
+    },
+    {
+      "name": "wrong_code",
+      "description": "A wrong code: the joiner learns nothing about the game, the host counts one failure.",
+      "sides": [
+        "host",
+        "joiner"
+      ],
+      "code": "K7M-Q2P",
+      "joiner_code": "K7M-Q2R",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "host_start": 55435,
+      "failed_proofs_before": 0,
+      "failed_proofs_after": 1,
+      "joiner_status": null,
+      "joiner_nick": "kitchen-pc",
+      "lines": [
+        {
+          "from": "host",
+          "message": {
+            "hello": 2,
+            "nonce": "00112233445566778899aabbccddeeff"
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "proof": "ed1099d19bd925b314c9c6a198b56adc792acbc1e7813e67377b15acbb119503"
+          }
+        },
+        {
+          "from": "host",
+          "message": {
+            "error": "wrong_code"
+          }
+        }
+      ],
+      "joiner_result": {
+        "error": "wrong_code"
+      },
+      "host_reports": []
+    },
+    {
+      "name": "door_closed",
+      "description": "After 20 wrong codes the host answers every joiner with wrong_code at once, no hello.",
+      "sides": [
+        "host",
+        "joiner"
+      ],
+      "code": "K7M-Q2P",
+      "joiner_code": "K7M-Q2P",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "host_start": 55435,
+      "failed_proofs_before": 20,
+      "failed_proofs_after": 20,
+      "joiner_status": null,
+      "joiner_nick": "kitchen-pc",
+      "lines": [
+        {
+          "from": "host",
+          "message": {
+            "error": "wrong_code"
+          }
+        }
+      ],
+      "joiner_result": {
+        "error": "wrong_code"
+      },
+      "host_reports": []
+    },
+    {
+      "name": "missing_game",
+      "description": "The joiner refuses with missing_game: the host shows why and keeps waiting; no game starts.",
+      "sides": [
+        "host",
+        "joiner"
+      ],
+      "code": "K7M-Q2P",
+      "joiner_code": "K7M-Q2P",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "host_start": 55435,
+      "failed_proofs_before": 0,
+      "failed_proofs_after": 0,
+      "joiner_status": "missing_game",
+      "joiner_nick": "kitchen-pc",
+      "lines": [
+        {
+          "from": "host",
+          "message": {
+            "hello": 2,
+            "nonce": "00112233445566778899aabbccddeeff"
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "proof": "b03a6dae183a0b2d4578d1639ed211c9593d96a6feb11d77d1bf3ef4ab9275c6"
+          }
+        },
+        {
+          "from": "host",
+          "message": {
+            "offer": {
+              "game": {
+                "title": "Placeholder Quest",
+                "console": "SFC",
+                "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "size": 524288
+              },
+              "core": {
+                "filename": "snes9x_libretro.so",
+                "name": "Snes9x",
+                "version": "1.62.3"
+              },
+              "nick": "living-room-pc"
+            }
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "status": "missing_game",
+            "nick": "kitchen-pc"
+          }
+        }
+      ],
+      "joiner_result": {
+        "error": "missing_game"
+      },
+      "host_reports": [
+        [
+          "missing_game",
+          "kitchen-pc"
+        ]
+      ]
+    },
+    {
+      "name": "different_game",
+      "description": "The joiner refuses with different_game: the host shows why and keeps waiting; no game starts.",
+      "sides": [
+        "host",
+        "joiner"
+      ],
+      "code": "K7M-Q2P",
+      "joiner_code": "K7M-Q2P",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "host_start": 55435,
+      "failed_proofs_before": 0,
+      "failed_proofs_after": 0,
+      "joiner_status": "different_game",
+      "joiner_nick": "kitchen-pc",
+      "lines": [
+        {
+          "from": "host",
+          "message": {
+            "hello": 2,
+            "nonce": "00112233445566778899aabbccddeeff"
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "proof": "b03a6dae183a0b2d4578d1639ed211c9593d96a6feb11d77d1bf3ef4ab9275c6"
+          }
+        },
+        {
+          "from": "host",
+          "message": {
+            "offer": {
+              "game": {
+                "title": "Placeholder Quest",
+                "console": "SFC",
+                "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "size": 524288
+              },
+              "core": {
+                "filename": "snes9x_libretro.so",
+                "name": "Snes9x",
+                "version": "1.62.3"
+              },
+              "nick": "living-room-pc"
+            }
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "status": "different_game",
+            "nick": "kitchen-pc"
+          }
+        }
+      ],
+      "joiner_result": {
+        "error": "different_game"
+      },
+      "host_reports": [
+        [
+          "different_game",
+          "kitchen-pc"
+        ]
+      ]
+    },
+    {
+      "name": "other_game",
+      "description": "The joiner refuses with other_game: the host shows why and keeps waiting; no game starts.",
+      "sides": [
+        "host",
+        "joiner"
+      ],
+      "code": "K7M-Q2P",
+      "joiner_code": "K7M-Q2P",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "host_start": 55435,
+      "failed_proofs_before": 0,
+      "failed_proofs_after": 0,
+      "joiner_status": "other_game",
+      "joiner_nick": "kitchen-pc",
+      "lines": [
+        {
+          "from": "host",
+          "message": {
+            "hello": 2,
+            "nonce": "00112233445566778899aabbccddeeff"
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "proof": "b03a6dae183a0b2d4578d1639ed211c9593d96a6feb11d77d1bf3ef4ab9275c6"
+          }
+        },
+        {
+          "from": "host",
+          "message": {
+            "offer": {
+              "game": {
+                "title": "Placeholder Quest",
+                "console": "SFC",
+                "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "size": 524288
+              },
+              "core": {
+                "filename": "snes9x_libretro.so",
+                "name": "Snes9x",
+                "version": "1.62.3"
+              },
+              "nick": "living-room-pc"
+            }
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "status": "other_game",
+            "nick": "kitchen-pc"
+          }
+        }
+      ],
+      "joiner_result": {
+        "error": "other_game"
+      },
+      "host_reports": [
+        [
+          "other_game",
+          "kitchen-pc"
+        ]
+      ]
+    },
+    {
+      "name": "core_missing",
+      "description": "The joiner refuses with core_missing: the host shows why and keeps waiting; no game starts.",
+      "sides": [
+        "host",
+        "joiner"
+      ],
+      "code": "K7M-Q2P",
+      "joiner_code": "K7M-Q2P",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "host_start": 55435,
+      "failed_proofs_before": 0,
+      "failed_proofs_after": 0,
+      "joiner_status": "core_missing",
+      "joiner_nick": "kitchen-pc",
+      "lines": [
+        {
+          "from": "host",
+          "message": {
+            "hello": 2,
+            "nonce": "00112233445566778899aabbccddeeff"
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "proof": "b03a6dae183a0b2d4578d1639ed211c9593d96a6feb11d77d1bf3ef4ab9275c6"
+          }
+        },
+        {
+          "from": "host",
+          "message": {
+            "offer": {
+              "game": {
+                "title": "Placeholder Quest",
+                "console": "SFC",
+                "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "size": 524288
+              },
+              "core": {
+                "filename": "snes9x_libretro.so",
+                "name": "Snes9x",
+                "version": "1.62.3"
+              },
+              "nick": "living-room-pc"
+            }
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "status": "core_missing",
+            "nick": "kitchen-pc"
+          }
+        }
+      ],
+      "joiner_result": {
+        "error": "core_missing"
+      },
+      "host_reports": [
+        [
+          "core_missing",
+          "kitchen-pc"
+        ]
+      ]
+    },
+    {
+      "name": "core_version",
+      "description": "The joiner refuses with core_version: the host shows why and keeps waiting; no game starts.",
+      "sides": [
+        "host",
+        "joiner"
+      ],
+      "code": "K7M-Q2P",
+      "joiner_code": "K7M-Q2P",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "host_start": 55435,
+      "failed_proofs_before": 0,
+      "failed_proofs_after": 0,
+      "joiner_status": "core_version",
+      "joiner_nick": "kitchen-pc",
+      "lines": [
+        {
+          "from": "host",
+          "message": {
+            "hello": 2,
+            "nonce": "00112233445566778899aabbccddeeff"
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "proof": "b03a6dae183a0b2d4578d1639ed211c9593d96a6feb11d77d1bf3ef4ab9275c6"
+          }
+        },
+        {
+          "from": "host",
+          "message": {
+            "offer": {
+              "game": {
+                "title": "Placeholder Quest",
+                "console": "SFC",
+                "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "size": 524288
+              },
+              "core": {
+                "filename": "snes9x_libretro.so",
+                "name": "Snes9x",
+                "version": "1.62.3"
+              },
+              "nick": "living-room-pc"
+            }
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "status": "core_version",
+            "nick": "kitchen-pc"
+          }
+        }
+      ],
+      "joiner_result": {
+        "error": "core_version"
+      },
+      "host_reports": [
+        [
+          "core_version",
+          "kitchen-pc"
+        ]
+      ]
+    },
+    {
+      "name": "host_failed",
+      "description": "The joiner is ready but the host's game does not start.",
+      "sides": [
+        "host",
+        "joiner"
+      ],
+      "code": "K7M-Q2P",
+      "joiner_code": "K7M-Q2P",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "host_start": null,
+      "failed_proofs_before": 0,
+      "failed_proofs_after": 0,
+      "joiner_status": "ready",
+      "joiner_nick": "kitchen-pc",
+      "lines": [
+        {
+          "from": "host",
+          "message": {
+            "hello": 2,
+            "nonce": "00112233445566778899aabbccddeeff"
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "proof": "b03a6dae183a0b2d4578d1639ed211c9593d96a6feb11d77d1bf3ef4ab9275c6"
+          }
+        },
+        {
+          "from": "host",
+          "message": {
+            "offer": {
+              "game": {
+                "title": "Placeholder Quest",
+                "console": "SFC",
+                "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+                "size": 524288
+              },
+              "core": {
+                "filename": "snes9x_libretro.so",
+                "name": "Snes9x",
+                "version": "1.62.3"
+              },
+              "nick": "living-room-pc"
+            }
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "status": "ready",
+            "nick": "kitchen-pc"
+          }
+        },
+        {
+          "from": "host",
+          "message": {
+            "error": "host_failed"
+          }
+        }
+      ],
+      "joiner_result": {
+        "error": "host_failed"
+      },
+      "host_reports": [
+        [
+          "ready",
+          "kitchen-pc"
+        ]
+      ]
+    },
+    {
+      "name": "joiner_on_another_protocol",
+      "description": "A joiner on another protocol says so instead of a proof: an 'update both' notice on the host, no failure counted.",
+      "sides": [
+        "host"
+      ],
+      "code": "K7M-Q2P",
+      "joiner_code": "K7M-Q2P",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "host_start": 55435,
+      "failed_proofs_before": 0,
+      "failed_proofs_after": 0,
+      "joiner_status": null,
+      "joiner_nick": "kitchen-pc",
+      "lines": [
+        {
+          "from": "host",
+          "message": {
+            "hello": 2,
+            "nonce": "00112233445566778899aabbccddeeff"
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "error": "protocol",
+            "protocol": 3
+          }
+        }
+      ],
+      "joiner_result": null,
+      "host_reports": [
+        [
+          "protocol",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "android_check_before_issue_1285",
+      "description": "The Android app's earlier check speaks first ({\"t\": \"hello\"}): the host reports another protocol, no failure counted.",
+      "sides": [
+        "host"
+      ],
+      "code": "K7M-Q2P",
+      "joiner_code": "K7M-Q2P",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "host_start": 55435,
+      "failed_proofs_before": 0,
+      "failed_proofs_after": 0,
+      "joiner_status": null,
+      "joiner_nick": "kitchen-pc",
+      "lines": [
+        {
+          "from": "host",
+          "message": {
+            "hello": 2,
+            "nonce": "00112233445566778899aabbccddeeff"
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "t": "hello",
+            "v": 1,
+            "n": "ffeeddccbbaa99887766554433221100"
+          }
+        }
+      ],
+      "joiner_result": null,
+      "host_reports": [
+        [
+          "protocol",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "host_on_another_protocol",
+      "description": "A host on another protocol: the joiner says which one it speaks and stops with protocol_error ('update both').",
+      "sides": [
+        "joiner"
+      ],
+      "code": "K7M-Q2P",
+      "joiner_code": "K7M-Q2P",
+      "nonce": "00112233445566778899aabbccddeeff",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "host_start": 55435,
+      "failed_proofs_before": 0,
+      "failed_proofs_after": 0,
+      "joiner_status": null,
+      "joiner_nick": "kitchen-pc",
+      "lines": [
+        {
+          "from": "host",
+          "message": {
+            "hello": 3,
+            "nonce": "00112233445566778899aabbccddeeff"
+          }
+        },
+        {
+          "from": "joiner",
+          "message": {
+            "error": "protocol",
+            "protocol": 2
+          }
+        }
+      ],
+      "joiner_result": {
+        "error": "protocol_error"
+      },
+      "host_reports": []
+    }
+  ],
+  "judging": [
+    {
+      "name": "same_core_linux_host",
+      "description": "A Linux host's core, installed here with the same name and version.",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "library": [
+        {
+          "name": "Placeholder Quest",
+          "path": "/roms/SFC/Placeholder Quest.sfc",
+          "size": 524288,
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        }
+      ],
+      "installed": {
+        "snes9x_libretro": {
+          "name": "Snes9x",
+          "version": "1.62.3"
+        }
+      },
+      "picked": null,
+      "expected": "ready"
+    },
+    {
+      "name": "same_core_windows_host",
+      "description": "A Windows host's .dll is the same core.",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.dll",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "library": [
+        {
+          "name": "Placeholder Quest",
+          "path": "/roms/SFC/Placeholder Quest.sfc",
+          "size": 524288,
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        }
+      ],
+      "installed": {
+        "snes9x_libretro": {
+          "name": "Snes9x",
+          "version": "1.62.3"
+        }
+      },
+      "picked": null,
+      "expected": "ready"
+    },
+    {
+      "name": "same_core_macos_host",
+      "description": "A macOS host's .dylib is the same core.",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.dylib",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "library": [
+        {
+          "name": "Placeholder Quest",
+          "path": "/roms/SFC/Placeholder Quest.sfc",
+          "size": 524288,
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        }
+      ],
+      "installed": {
+        "snes9x_libretro": {
+          "name": "Snes9x",
+          "version": "1.62.3"
+        }
+      },
+      "picked": null,
+      "expected": "ready"
+    },
+    {
+      "name": "same_core_android_host",
+      "description": "An Android host's file is the same core.",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro_android.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "library": [
+        {
+          "name": "Placeholder Quest",
+          "path": "/roms/SFC/Placeholder Quest.sfc",
+          "size": 524288,
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        }
+      ],
+      "installed": {
+        "snes9x_libretro": {
+          "name": "Snes9x",
+          "version": "1.62.3"
+        }
+      },
+      "picked": null,
+      "expected": "ready"
+    },
+    {
+      "name": "console_alias",
+      "description": "A console alias resolves to the canonical id.",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SNES",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "library": [
+        {
+          "name": "Placeholder Quest",
+          "path": "/roms/SFC/Placeholder Quest.sfc",
+          "size": 524288,
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        }
+      ],
+      "installed": {
+        "snes9x_libretro": {
+          "name": "Snes9x",
+          "version": "1.62.3"
+        }
+      },
+      "picked": null,
+      "expected": "ready"
+    },
+    {
+      "name": "core_not_installed",
+      "description": "The joiner has not installed the host's core.",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro_android.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "library": [
+        {
+          "name": "Placeholder Quest",
+          "path": "/roms/SFC/Placeholder Quest.sfc",
+          "size": 524288,
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        }
+      ],
+      "installed": {},
+      "picked": null,
+      "expected": "core_missing"
+    },
+    {
+      "name": "core_not_allowed",
+      "description": "A core outside the allowlist is never played together.",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "bsnes_libretro_android.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "library": [
+        {
+          "name": "Placeholder Quest",
+          "path": "/roms/SFC/Placeholder Quest.sfc",
+          "size": 524288,
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        }
+      ],
+      "installed": {
+        "bsnes_libretro": {
+          "name": "bsnes",
+          "version": "115"
+        }
+      },
+      "picked": null,
+      "expected": "core_missing"
+    },
+    {
+      "name": "other_version",
+      "description": "Same core, another display_version.",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro_android.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "library": [
+        {
+          "name": "Placeholder Quest",
+          "path": "/roms/SFC/Placeholder Quest.sfc",
+          "size": 524288,
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        }
+      ],
+      "installed": {
+        "snes9x_libretro": {
+          "name": "Snes9x",
+          "version": "1.63"
+        }
+      },
+      "picked": null,
+      "expected": "core_version"
+    },
+    {
+      "name": "other_name",
+      "description": "Same file stem, another corename.",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x 2010",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "library": [
+        {
+          "name": "Placeholder Quest",
+          "path": "/roms/SFC/Placeholder Quest.sfc",
+          "size": 524288,
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        }
+      ],
+      "installed": {
+        "snes9x_libretro": {
+          "name": "Snes9x",
+          "version": "1.62.3"
+        }
+      },
+      "picked": null,
+      "expected": "core_version"
+    },
+    {
+      "name": "unknown_on_both_sides",
+      "description": "Name and version unknown on both sides count as the same.",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "",
+          "version": ""
+        },
+        "nick": "living-room-pc"
+      },
+      "library": [
+        {
+          "name": "Placeholder Quest",
+          "path": "/roms/SFC/Placeholder Quest.sfc",
+          "size": 524288,
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        }
+      ],
+      "installed": {
+        "snes9x_libretro": {
+          "name": "",
+          "version": ""
+        }
+      },
+      "picked": null,
+      "expected": "ready"
+    },
+    {
+      "name": "missing_game",
+      "description": "No file of that size and hash, no game of that name.",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "library": [],
+      "installed": {
+        "snes9x_libretro": {
+          "name": "Snes9x",
+          "version": "1.62.3"
+        }
+      },
+      "picked": null,
+      "expected": "missing_game"
+    },
+    {
+      "name": "different_game",
+      "description": "A game of the same name, another file.",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "library": [
+        {
+          "name": "Placeholder Quest",
+          "path": "/roms/SFC/Placeholder Quest (Rev 1).sfc",
+          "size": 524288,
+          "sha256": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      ],
+      "installed": {
+        "snes9x_libretro": {
+          "name": "Snes9x",
+          "version": "1.62.3"
+        }
+      },
+      "picked": null,
+      "expected": "different_game"
+    },
+    {
+      "name": "other_game",
+      "description": "The joiner has the host's file but started from another game.",
+      "offer": {
+        "game": {
+          "title": "Placeholder Quest",
+          "console": "SFC",
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+          "size": 524288
+        },
+        "core": {
+          "filename": "snes9x_libretro.so",
+          "name": "Snes9x",
+          "version": "1.62.3"
+        },
+        "nick": "living-room-pc"
+      },
+      "library": [
+        {
+          "name": "Placeholder Quest",
+          "path": "/roms/SFC/Placeholder Quest.sfc",
+          "size": 524288,
+          "sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        },
+        {
+          "name": "Another Placeholder",
+          "path": "/roms/SFC/Another Placeholder.sfc",
+          "size": 262144,
+          "sha256": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+        }
+      ],
+      "installed": {
+        "snes9x_libretro": {
+          "name": "Snes9x",
+          "version": "1.62.3"
+        }
+      },
+      "picked": "/roms/SFC/Another Placeholder.sfc",
+      "expected": "other_game"
+    }
+  ]
+}
