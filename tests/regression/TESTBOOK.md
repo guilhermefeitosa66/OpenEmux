@@ -26143,7 +26143,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   details".
 - **Restore:** `set_metadata` with an empty `title` and `rating`.
 
-### RT-2436 — Game details shows the cartridge when opened from the cartridge view
+### RT-2441 — Game details shows the cartridge when opened from the cartridge view
 - **Area:** Game details
 - **Mode:** AUTO-SUITE
 - **Preconditions:** Super Nintendo games, one with a cartridge label and a cover, one with no
@@ -26162,10 +26162,10 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Check:** suite file `tests/test_game_details.py` (`TheHeroFollowsTheViewTests`); the rule is
   `tests/test_cartridge_render.py` (`OneGamesCartridgeTests`).
 
-### RT-2437 — Big Picture: a game's page shows the cartridge from the cartridge view
+### RT-2442 — Big Picture: a game's page shows the cartridge from the cartridge view
 - **Area:** Game details
 - **Mode:** AUTO-SUITE
-- **Preconditions:** Big Picture on; the games of RT-2436.
+- **Preconditions:** Big Picture on; the games of RT-2441.
 - **Steps:**
   1. Games page in its cartridge view: open the Super Nintendo game with a label.
   2. "Cartridge color" → another color.
