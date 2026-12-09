@@ -7,7 +7,8 @@ it has the very same file and core. Only then does the host start its game
 and tell the joiner where to connect. It is the single reference for every
 implementation: the desktop's is `src/openemux/core/netplay_check.py` and
 `src/openemux/core/netplay.py`, the Android app's lives in the
-`openemux-android` repository (issue 1285). Nothing here requires reading
+`openemux-android` repository (issue 1285: `NetplayCheck.kt`, `CheckSides.kt`
+and `OfferJudge.kt` under `pkg/android/openemux/src/main/java/com/openemux/mobile/netplay/`). Nothing here requires reading
 either; the shared test vectors (section 12) pin it down byte for byte where
 prose could be read two ways.
 
@@ -304,6 +305,9 @@ and on the joiner loading a state) are unbound for the session.
 connection is lost, RetroArch drops the other side, and each app learns it from
 RetroArch (on the desktop, its log lines `... has disconnected` /
 `Netplay disconnected`) and tells its player that the other one left. The
+Android app's engine also logs `[Netplay] Stalled out` where RetroArch drops a
+peer gone silent, so the phone can say the connection was lost; that is local
+to the app and nothing on the wire. The
 check's connection is not kept for the game and carries no end-of-session
 message. A later version MAY add one (a goodbye with a reason, which a relay
 link would carry like the rest), and that bumps `PROTOCOL`.
