@@ -276,7 +276,9 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 **States:** focus: scale 1.05, 6dp focus plate; selecting: others at 0.78 alpha, picked with a 3dp `AccentBright` ring and a 24dp accent check disc; picked in the pane: `AccentTint` fill and 2dp `AccentBright` ring 6dp outside; missing base ROM (a patch): dimmed (`missingBaseDim`); label pending: shimmer.
 
 ### Cartridge and box art
-**For:** a game's look everywhere (tiles, continue cards, launch overlay, details). **Built from:** `Cartridge` (`ui/Components.kt:273`): the label art cropped into the frame's label window on a `#DEDBD4` label, the console's frame on top, in the game's cartridge color (custom colors mixed off the main thread, issue 1146). No label: the title in Space Grotesk Bold 11sp `#28282E` on the label. Consoles without a frame (discs, Atari...) show box art (`CoverArt`, `:874`): its own aspect, or cropped to the console's cover aspect in grids; until loaded, the title on `Surface`.
+**For:** a game's look everywhere (tiles, continue cards, launch overlay, details). **Built from:** `Cartridge` (`ui/Components.kt:273`): the label art cropped into the frame's label window on a `#DEDBD4` label, the console's frame on top, in the game's cartridge color (custom colors mixed off the main thread, issue 1146). No label: the title in Space Grotesk Bold 11sp `#28282E` on the label. "Clear" is see-through plastic with the console's board inside, like the desktop (issue 1281): the art itself is translucent (`tools/make-clear-frames.py` from the desktop's see-through layers), the label rectangle solid; nothing changes in the composable. Consoles without a frame (discs, Atari...) show box art (`CoverArt`, `:874`): its own aspect, or cropped to the console's cover aspect in grids; until loaded, the title on `Surface`.
+![Cartridges: White, Clear (Game Boy, Nintendo 64), Red, Clear (Super Nintendo)](img/android/cartridge.webp)
+![Clear cartridges over a picture](img/android/cartridge.clear-wallpaper.webp)
 ![CoverArt with no artwork yet (placeholder)](img/android/cover-art.webp)
 
 ### Selection mode
