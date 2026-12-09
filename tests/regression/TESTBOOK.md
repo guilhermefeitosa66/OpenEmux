@@ -7075,6 +7075,17 @@ real ones (issue 1164).
 - **Check:** `tests/test_steam_artwork_dialog.py` (`test_the_old_games_thumbnails_never_reach_the_new_strips`,
   `test_closing_the_picker_skips_what_is_still_queued`).
 
+### RT-2505 — A long list of games leaves the images in view
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a key; a title SteamGridDB answers with many games for (more than four).
+- **Steps:**
+  1. Open "Steam Artwork…" for the game.
+- **Expected:** the list of games is about three and a half rows tall and scrolls on its own; the
+  matched game is scrolled into view and selected, and the image rows start right under the list,
+  in view without scrolling the dialog.
+- **Check:** `tests/test_steam_artwork_dialog.py` (`test_a_long_list_of_games_scrolls_on_its_own`).
+
 ## Windows platform
 
 Scenarios for the Windows port (issue #118). The `AUTO-SUITE`/`AUTO-PROBE` ones run on any

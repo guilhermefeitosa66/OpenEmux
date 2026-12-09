@@ -129,6 +129,37 @@ class PickerTests(_DialogCase):
         dialog._on_result_selected(dialog.results, None)
         self.assertEqual(dialog.game.id, 2)
 
+    def test_a_long_list_of_games_scrolls_on_its_own(self):
+        # Many games of one name must not push the image rows out of view.
+        self.client.results = [sgdb.Result(n, f"Chrono Trigger {n}") for n in range(20)]
+        self.client.results.append(sgdb.Result(99, "Chrono Trigger"))
+        dialog = self.dialog()
+        scroller = dialog.results_scroller
+        self.assertIs(dialog.results.get_parent().get_parent(), scroller)
+        self.assertEqual(scroller.get_max_content_height(), dialog_module.RESULTS_MAX_HEIGHT)
+        self.assertTrue(scroller.get_propagate_natural_height())
+        self.assertEqual(dialog.game.id, 99)
+        # Not laid out yet: it waits; laid out, the chosen row is scrolled into view.
+        row = self.rows(dialog)[-1]
+        self.assertIs(dialog._reveal, row)
+        adjustment = scroller.get_vadjustment()
+        adjustment.configure(0, 0, 0, 1, 10, 0)
+        adjustment.configure(0, 0, 200, 1, 10, 200)
+        self.assertIs(dialog._reveal, row)
+        later = []
+        with mock.patch.object(dialog_module.GLib, "idle_add", lambda cb, *args: later.append((cb, args))):
+            adjustment.configure(0, 0, 21 * 56, 1, 10, 200)
+            self.assertIsNone(dialog._reveal)
+            adjustment.configure(0, 0, 21 * 56, 1, 20, 200)  # nothing left to reveal
+        self.assertEqual(len(later), 1)
+        callback, args = later[0]
+        callback(*args)
+        self.assertEqual(adjustment.get_value(), 21 * 56 - 200)
+        # No results: nothing to place.
+        dialog._reveal, dialog._results = row, []
+        dialog._on_results_laid_out(adjustment)
+        self.assertIs(dialog._reveal, row)
+
     def test_escape_in_the_search_closes_the_picker(self):
         dialog = self.dialog()
         dialog.search.emit("stop-search")

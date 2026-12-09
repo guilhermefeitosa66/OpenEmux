@@ -43,6 +43,9 @@ SLOT_ORDER = tuple(SLOT_LABELS)
 #: The portrait's "Use OpenEmux cover" choice.
 COVER = "cover"
 THUMB_HEIGHT = 96
+#: The game list's tallest, about three and a half rows: a name many games
+#: share must not push the image rows out of the dialog (issue 1294).
+RESULTS_MAX_HEIGHT = 200
 #: Thumbnails downloading at once, across every open picker.
 THUMB_WORKERS = 4
 #: How close to a strip's end (in pixels) its next page starts loading.
@@ -159,7 +162,15 @@ class SteamArtworkDialog(Adw.Dialog):
         self.results.add_css_class("boxed-list")
         self.results.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.results.connect("row-selected", self._on_result_selected)
-        box.append(self.results)
+        self.results_scroller = Gtk.ScrolledWindow()
+        self.results_scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.results_scroller.set_propagate_natural_height(True)
+        self.results_scroller.set_max_content_height(RESULTS_MAX_HEIGHT)
+        self.results_scroller.set_child(self.results)
+        # The row to bring into view once the list is laid out.
+        self._reveal = None
+        self.results_scroller.get_vadjustment().connect("changed", self._on_results_laid_out)
+        box.append(self.results_scroller)
         self.hint = Gtk.Label(label=self.t("steam.art.hint"), xalign=0, wrap=True)
         self.hint.add_css_class("dim-label")
         self.hint.set_visible(False)
@@ -169,6 +180,9 @@ class SteamArtworkDialog(Adw.Dialog):
         scroller = Gtk.ScrolledWindow(vexpand=True)
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_child(box)
+        # Its children at their natural height: with the default (minimum),
+        # the game list would shrink to one row whenever the page scrolls.
+        scroller.get_child().set_vscroll_policy(Gtk.ScrollablePolicy.NATURAL)
         view.set_content(scroller)
         # Closed: whatever is still queued for this picker is skipped.
         self.connect("closed", self._on_closed)
@@ -244,9 +258,30 @@ class SteamArtworkDialog(Adw.Dialog):
         if preferred is None:
             preferred = sgdb.match(results, term, self.year)
         if preferred is not None:
-            self.results.select_row(self.results.get_row_at_index(results.index(preferred)))
+            row = self.results.get_row_at_index(results.index(preferred))
+            self.results.select_row(row)
+            # The chosen game in view, even far down the list; once laid out.
+            self._reveal = row
+            self._on_results_laid_out(self.results_scroller.get_vadjustment())
         else:
             self._say("steam.art.pick_game")
+        return GLib.SOURCE_REMOVE
+
+    def _on_results_laid_out(self, adjustment):
+        # The rows are all one height, so the row's place follows from the
+        # list's: no need to wait for the row's own allocation.
+        # Wait for a list taller than its window: before that, it is not laid out
+        # yet, or every row is already in view.
+        if self._reveal is None or not self._results or adjustment.get_upper() <= adjustment.get_page_size():
+            return
+        row_height = adjustment.get_upper() / len(self._results)
+        top = self._reveal.get_index() * row_height
+        self._reveal = None
+        # After this layout pass: it sets the value once "changed" is out.
+        GLib.idle_add(self._clamp, adjustment, top, top + row_height)
+
+    def _clamp(self, adjustment, top, bottom):
+        adjustment.clamp_page(top, bottom)
         return GLib.SOURCE_REMOVE
 
     def _on_result_selected(self, _listbox, row):
