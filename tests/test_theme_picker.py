@@ -9,7 +9,9 @@ from unittest import mock
 from tests.gtk_display import HAVE_DISPLAY, needs_display
 
 if HAVE_DISPLAY:
-    from gi.repository import Adw
+    from gi.repository import Adw, Gdk, Gtk
+
+    from openemux.ui import captures as captures_module
 
     from openemux.core.config import ConfigManager
     from openemux.ui import theme_picker as picker_module
@@ -487,6 +489,129 @@ class SlotTests(_PickerCase):
         self.assertEqual(self.config.get_ui_settings()["theme"], "night")
         self.apply.assert_not_called()
         self.assertNotIn("paper", picker.slot_ids["light"])
+
+
+@needs_display
+class CardMenuTests(_PickerCase):
+    """The menu on a theme's card acts on that theme (issue 1300)."""
+
+    def menu_of(self, picker, theme_id, keyval=None, state=0):
+        """Open a card's menu from the keyboard (Menu by default); the entries it would show."""
+        if keyval is None:  # resolved here: Gdk is only imported with a display
+            keyval = Gdk.KEY_Menu
+        button = picker.card_buttons[theme_id]
+        keys = [c for c in button.observe_controllers() if isinstance(c, Gtk.EventControllerKey)]
+        if not keys:
+            return None
+        with mock.patch.object(captures_module, "show_menu") as shown:
+            keys[0].emit("key-pressed", keyval, 0, state)
+        if not shown.called:
+            return None
+        self.assertIs(shown.call_args[0][0], button)
+        return shown.call_args[0][1]
+
+    @staticmethod
+    def labels(entries):
+        return [entry and entry[0] for entry in entries]
+
+    def run_entry(self, entries, label):
+        callback = next(entry[1] for entry in entries if entry and entry[0] == label)
+        return callback()
+
+    def test_built_in_cards_have_no_menu(self):
+        picker = self.picker()
+        for theme_id in ("system", "light", "dark"):
+            self.assertIsNone(self.menu_of(picker, theme_id))
+
+    def test_a_ready_made_card_only_duplicates_and_exports(self):
+        picker = self.picker()
+        self.assertEqual(self.labels(self.menu_of(picker, "nord")),
+                         ["theme.custom.duplicate", "theme.custom.export"])
+
+    def test_your_cards_offer_every_action_with_delete_last(self):
+        picker = self.picker()
+        entries = self.menu_of(picker, "paper")
+        self.assertEqual(self.labels(entries), ["theme.custom.duplicate", "theme.custom.rename",
+                                                "theme.custom.export", None, "theme.custom.delete"])
+        self.assertEqual(entries[-1][2], "user-trash-symbolic")
+
+    def test_shift_f10_opens_it_too_and_other_keys_do_not(self):
+        picker = self.picker()
+        self.assertIsNotNone(self.menu_of(picker, "paper", Gdk.KEY_F10, Gdk.ModifierType.SHIFT_MASK))
+        self.assertIsNone(self.menu_of(picker, "paper", Gdk.KEY_F10))
+
+    def test_the_card_still_applies_its_theme_on_click(self):
+        picker = self.picker()
+        picker.card_buttons["paper"].emit("clicked")
+        self.assertEqual(self.config.get_ui_settings()["theme"], "paper")
+
+    def test_deleting_a_theme_not_in_use_keeps_the_one_in_use(self):
+        self.config.set_theme("night")
+        picker = self.picker()
+        self.run_entry(self.menu_of(picker, "paper"), "theme.custom.delete")
+        dialog = self.dialogs[-1]
+        self.assertEqual(dialog.get_heading(), "theme.custom.delete_dialog.title|Paper")
+        dialog.emit("response", "cancel")
+        self.assertIsNotNone(self.store.get("paper"))
+        self.assertIn("paper", picker.card_buttons)
+        self.apply.reset_mock()
+        dialog.emit("response", "delete")
+        self.assertIsNone(self.store.get("paper"))
+        self.assertEqual(self.config.get_ui_settings()["theme"], "night")
+        self.assertEqual(picker.selected_id(), "night")
+        self.assertNotIn("paper", picker.ids)
+        self.assertNotIn("paper", picker.card_buttons)
+        self.assertTrue(picker.mine_box.get_visible())
+        self.apply.assert_not_called()
+
+    def test_deleting_the_theme_in_use_from_its_card_falls_back_to_system(self):
+        self.config.set_theme("night")
+        picker = self.picker()
+        self.run_entry(self.menu_of(picker, "night"), "theme.custom.delete")
+        self.dialogs[-1].emit("response", "delete")
+        self.assertEqual(self.config.get_ui_settings()["theme"], "system")
+        self.assertEqual(picker.selected_id(), "system")
+        self.assertTrue(picker.card_buttons["system"].has_css_class("ready-theme-current"))
+        self.assertTrue(all(row.get_visible() for row in picker.slot_rows.values()))
+
+    def test_deleting_a_slot_theme_from_its_card_resets_the_slot(self):
+        self.config.set_theme_slot("dark", "night")
+        picker = self.picker()
+        self.run_entry(self.menu_of(picker, "night"), "theme.custom.delete")
+        self.dialogs[-1].emit("response", "delete")
+        self.assertEqual(self.config.get_ui_settings()["theme_dark"], "dark")
+        self.assertNotIn("night", picker.slot_ids["dark"])
+        self.assertEqual(picker.slot_rows["dark"].get_selected(), 0)
+
+    def test_the_last_of_your_themes_takes_your_themes_away(self):
+        picker = self.picker()
+        for theme_id in ("night", "paper"):
+            self.run_entry(self.menu_of(picker, theme_id), "theme.custom.delete")
+            self.dialogs[-1].emit("response", "delete")
+        self.assertFalse(picker.mine_box.get_visible())
+        self.assertEqual(picker.selected_id(), "system")
+
+    def test_rename_export_and_duplicate_act_on_the_cards_theme(self):
+        self.config.set_theme("night")
+        picker = self.picker()
+        entries = self.menu_of(picker, "paper")
+        dialog = self.run_entry(entries, "theme.custom.rename")
+        self.assertEqual(dialog.entry.get_text(), "Paper")
+        with mock.patch.object(picker_module.Gtk, "FileDialog") as files, \
+                mock.patch.object(picker, "_parent_window", return_value=None):
+            self.run_entry(entries, "theme.custom.export")
+        files.return_value.set_initial_name.assert_called_once_with(picker_module.export_name("Paper"))
+        self.assertEqual(files.return_value.save.call_args[0][-1], "paper")
+        copy = self.run_entry(entries, "theme.custom.duplicate")
+        self.assertEqual(copy.name, "theme.custom.copy_name|Paper")
+        self.assertEqual(self.config.get_ui_settings()["theme"], copy.id)
+        self.assertEqual(self.store.get("paper").name, "Paper")
+
+    def test_a_ready_made_cards_duplicate_copies_it(self):
+        picker = self.picker()
+        copy = self.run_entry(self.menu_of(picker, "nord"), "theme.custom.duplicate")
+        self.assertIsNotNone(self.store.get(copy.id))
+        self.assertIn(copy.id, picker.card_buttons)
 
 
 if __name__ == "__main__":
