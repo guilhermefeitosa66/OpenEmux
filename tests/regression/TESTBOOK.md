@@ -25473,10 +25473,11 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Expected:** 1: A's game starts behind a bottom panel "Waiting for a player" with "Address"
   (A's Wi-Fi address) and "Code" (six letters and digits, as "K7P-4QX"), the game's name and core,
   and "Cancel". 2: B shows the host's game with "Same game, same emulator", then starts the game;
-  A's panel closes with a toast "Player 2 joined", and B never shows the emulator's "Enter netplay
-  server password" dialog (issue 1103). The code field shows what is typed in capitals with the
-  dash (issue 1104). 3: A moves player 1 and B moves player 2, on both screens.
-- **Check:** human only; `SessionTest`, `ChannelTest`, `NetplayEndTest`.
+  A's panel shows "Starting the game for you and *B's name*…", then closes with a toast "Player 2
+  joined", and B never shows the emulator's "Enter netplay server password" dialog (issue 1103; since
+  issue 1285 the engine has no password at all). The code field shows what is typed in capitals with
+  the dash (issue 1104). 3: A moves player 1 and B moves player 2, on both screens.
+- **Check:** human only; `CheckVectorsTest`, `NetplayCheckTest`, `NetplayGameTest`, `NetplayEndTest`.
 
 ### RT-1384 — Joining tells why it cannot (Android)
 - **Area:** Play together (Android)
@@ -25487,14 +25488,16 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
      then with the code "K7P4Q".
   2. With a wrong code while A waits.
   3. With A's address while A is on the Shelf (not hosting); with an address of no phone at all.
-  4. While A waits, with a library that lacks A's exact file.
+  4. While A waits, with a library that lacks A's game; then with another dump of it (same name).
   5. While A and another phone already play, join from a third.
-- **Expected:** 1: under the fields, "Type the address the other phone shows, like 192.168.1.20."
-  and "The code has 6 letters and numbers, like K7P-4QX." 2: "Wrong code" (after about a second).
-  3: "No game is open" for A, "Couldn't reach the other phone" for the other. 4: "You don't have
-  this game", naming the game and console. 5: "Someone is already playing". In none of them does a
-  game start, and A keeps waiting.
-- **Check:** human only; `JoinMessagesTest`, `PreflightCheckTest`, `SessionTest`.
+- **Expected:** 1: under the fields, "Type the address the other device shows, like 192.168.1.20."
+  and "The code has 6 letters and numbers, like K7P-4QX." 2: "Wrong code". 3: "Not hosting" for
+  A, "Couldn't reach the other phone" for the other. 4: "You don't have this game" (it isn't in the
+  library), then "Another version of this game", each naming the game and console; A's panel says
+  "*B's name* doesn't have this game", then "...doesn't have the same version of this game" (issue
+  1285). 5: "Not hosting": A stopped listening once B was let in. In none of them does a game start,
+  and A keeps waiting.
+- **Check:** human only; `JoinMessagesTest`, `OfferJudgeTest`, `NetplayCheckTest`.
 
 ### RT-1385 — A game together is never announced to the internet (Android)
 - **Area:** Play together (Android)
@@ -25502,7 +25505,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Preconditions:** A debug build hosting a game (RT-1383 step 1).
 - **Steps:**
   1. `adb shell run-as com.openemux.mobile cat files/launch/current/retroarch.cfg | grep -E 'netplay_(public_announce|password|max_connections|use_mitm_server|nat_traversal|allow_pausing)'`
-- **Expected:** `netplay_public_announce = "false"`, `netplay_password` is the code on screen,
+- **Expected:** `netplay_public_announce = "false"`, `netplay_password = ""` (no password since
+  issue 1285: the play-together check is the gate),
   `netplay_max_connections = "1"`, `netplay_use_mitm_server = "false"`, `netplay_nat_traversal =
   "false"`, `netplay_allow_pausing = "false"`. The lobby at lobby.libretro.com never lists the
   game.
@@ -25531,15 +25535,15 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   2. On B, press Home (the app goes to the background).
   3. Turn A's Wi-Fi off.
   4. On A, press "Cancel" on the waiting panel before anyone joins.
-  5. With a debug build whose host engine password differs from the code A shows, join from B with
-     A's code.
 - **Expected:** 1: B's game closes; B's Shelf shows "The other player left" / "The game together has
-  ended."; A gets no message. 2: A shows "The other phone left the app"; back in OpenEmux, B shows
-  "OpenEmux went to the background" / "Leaving the app ends the game together on both phones."
-  3: within about ten seconds B shows "Connection lost". 4: A's game closes with no message.
-  5: B's game closes and B's Shelf shows "Wrong code"; no emulator password dialog is left on
-  screen (issue 1103).
-- **Check:** human only; `SessionTest`, `NetplayEndTest`, `JoinMessagesTest`.
+  ended."; A gets no message. 2: A shows "The other player left" (since issue 1285 the end of a
+  session is RetroArch's, which carries no reason); back in OpenEmux, B shows "OpenEmux went to the
+  background" / "Leaving the app ends a game together for both players." 3: within about ten
+  seconds B shows "Connection lost" / "Nothing came from the other device for a few seconds..."
+  (needs an engine built with issue 1285; an older one says "The other player left"). 4: A's game
+  closes with no message. (The old step 5, a host engine refusing the code, is gone with the engine
+  password in issue 1285.)
+- **Check:** human only; `NetplayEndTest`, `NetplayGameTest`, `JoinMessagesTest`.
 
 ### RT-1388 — A different emulator version is refused before the game starts (Android)
 - **Area:** Play together (Android)
@@ -25549,8 +25553,9 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Steps:**
   1. Host on A, join from B.
 - **Expected:** B shows "Different emulator version" naming the core, the host's version and its own
-  (or "Different emulator"), and asks to update both phones; no game starts.
-- **Check:** `PreflightCheckTest` (`another core or another version is said apart`).
+  (a core of another name counts as another version since issue 1285), and asks to update both
+  devices; A's panel says "*B's name* has another version of *core*"; no game starts.
+- **Check:** `OfferJudgeTest` (`another core name or another version is another version`).
 
 ### RT-1389 — Play together's text in every language (Android)
 - **Area:** Play together (Android)
@@ -25933,6 +25938,72 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Check:** `tests/test_netplay_vectors.py`, `tests/test_netplay_check.py` (`ServerSideTests`,
   `JoinerSideTests`), `tests/test_netplay_ui.py` (`HostingTests`, `JoiningTests`).
 
+
+## Android and desktop play together on the same network (issue 1285)
+
+### RT-2463 — A phone and a computer play together, either one hosting
+- **Area:** Play together (Android and desktop)
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build and a computer on this OpenEmux, on the same network,
+  each with the same file of a Super Nintendo game and Snes9x of the same version.
+- **Steps:**
+  1. On the phone, open the game's page, "Play together" › "Host a game". On the computer, open
+     the same game's "Play together", join, and type the phone's address and code.
+  2. Play a minute; quit on the computer.
+  3. On the computer, host the game; on the phone, "Join someone's game" with the computer's
+     address and code.
+  4. Play a minute; quit on the phone.
+  5. Repeat 1 and 3 for a NES (FCEUmm), a Mega Drive and a Master System game (Genesis Plus GX).
+- **Expected:** 1: the phone's panel says "Starting the game for you and *computer's name*…",
+  then "Player 2 joined"; the computer's game starts connected, with no "Enter netplay server
+  password" dialog on either side. 2: the phone shows "The other player left". 3: the phone shows
+  "Same game, same emulator" and "Starting the game…" while the computer's game starts, then its own
+  game starts as player 2. 4: the computer says the other player left. 5: every console stays in
+  sync for the minute (a desync across x86_64 and arm64 goes on issue 1285: the protocol can
+  restrict a core to the same platform).
+- **Check:** human only; `CheckVectorsTest` (both sides of every shared transcript).
+
+### RT-2464 — A phone and a computer refuse each other before the game, and say why
+- **Area:** Play together (Android and desktop)
+- **Mode:** MANUAL
+- **Preconditions:** RT-2463's devices.
+- **Steps:**
+  1. The phone hosts; the computer joins with a wrong code.
+  2. The phone hosts a game the computer has only in another dump; then one it lacks.
+  3. The computer hosts with Snes9x of another version than the phone's.
+  4. The computer hosts; the phone joins from another game's page.
+- **Expected:** no game starts in any of them, and the host keeps waiting. 1: the computer says
+  the code doesn't match. 2: the computer says it doesn't have the same version of the game, then
+  that it doesn't have it; the phone's panel says "*name* doesn't have the same version of this
+  game", then "*name* doesn't have this game". 3: the phone shows "Different emulator version" with
+  both versions; the computer's dialog says the phone has another version of Snes9x. 4: the phone
+  shows "The other device is playing another game"; the computer says the phone opened another game.
+- **Check:** human only; `CheckVectorsTest`, `OfferJudgeTest`, `JoinMessagesTest`.
+
+### RT-2465 — An older phone is told to update, never a wrong code
+- **Area:** Play together (Android and desktop)
+- **Mode:** MANUAL
+- **Preconditions:** A phone on a build from before issue 1285 and one on this build (or this
+  OpenEmux on a computer).
+- **Steps:**
+  1. The new phone (or the computer) hosts; the old phone joins.
+  2. The old phone hosts; the new phone joins.
+- **Expected:** 1: the old phone says "Not OpenEmux" / update; the host's panel says "Someone tried
+  to join with another version of OpenEmux. Update OpenEmux on both devices." once, and still takes
+  the right code afterwards. 2: the new phone says "Not OpenEmux" / "...Update OpenEmux on both
+  devices." No game starts.
+- **Check:** human only; `CheckVectorsTest` (`joiner_on_another_protocol`, `android_check_before_issue_1285`, `host_on_another_protocol`).
+
+### RT-2466 — The Android app replays the shared check vectors
+- **Area:** Play together (Android)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The `openemux-android` checkout.
+- **Steps:**
+  1. In `pkg/android/openemux`: `./gradlew --no-daemon testDebugUnitTest --tests '*CheckVectorsTest'`.
+- **Expected:** every proof, core stem, allowed core, transcript (from each side it lists) and
+  judging case of `src/test/resources/netplay/check_vectors.json` (a copy of this repository's
+  `tests/fixtures/netplay/check_vectors.json`) passes.
+- **Check:** `CheckVectorsTest` in `openemux-android`.
 
 ## Playing together over the internet (issue 1283)
 
