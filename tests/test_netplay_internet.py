@@ -86,7 +86,10 @@ class InviteVectorTests(unittest.TestCase):
 
 class LooksLikeInviteTests(unittest.TestCase):
     def test_addresses_are_not_invites(self):
-        for text in ("192.168.1.20", "fe80::1", "my-desktop.local", "", "living-room", None):
+        for text in (
+            "192.168.1.20", "fe80::1", "my-desktop.local", "", "living-room", None,
+            "guilherme-alienware-m16", "living-room-desktop-computer", "1-2-3-4-5-6-7-8-9-10-11-12",
+        ):
             self.assertFalse(looks_like_invite(text), text)
 
     def test_invites_and_their_mangled_copies_are(self):
@@ -131,6 +134,15 @@ class LookupTests(unittest.TestCase):
             with self.subTest(answer=answer[:40]):
                 with self.assertRaises(RelayError):
                     lookup_relay("madrid", fetch=lambda _u, a=answer: a)
+
+    def test_a_broken_http_answer(self):
+        import http.client
+
+        def fetch(_url):
+            raise http.client.BadStatusLine("garbage")
+
+        with self.assertRaises(RelayError):
+            lookup_relay("madrid", fetch=fetch)
 
     def test_a_failed_request(self):
         def fetch(_url):

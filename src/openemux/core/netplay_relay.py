@@ -422,7 +422,7 @@ def lookup_relay(region, fetch=_fetch):
         raise RelayError(f"no relay region {region!r}")
     try:
         data = fetch(LOBBY_TUNNEL_URL.format(region=region))
-    except (OSError, ValueError) as exc:
+    except Exception as exc:  # OSError, ValueError, http.client.HTTPException: all mean "no answer"
         raise RelayError(f"cannot ask the lobby for the {region} relay: {exc}") from None
     if len(data) > LOOKUP_MAX_BYTES:
         raise RelayError(f"the lobby's answer for {region} is too long")
@@ -477,10 +477,21 @@ def open_session(ranked, on_link, on_closed=None, factory=RelaySession):
     raise RelayError("no relay opened a session")
 
 
+_INVITE_START = re.compile(r"\s*\d[\s\-]+[A-Za-z]")
+
+
 def looks_like_invite(text):
-    """Was ``text`` meant as an invite rather than an address? (No dots, no colons, long.)"""
-    flat = re.sub(r"[\s\-]", "", str(text or ""))
-    return len(flat) > _SESSION_CHARS and "." not in flat and ":" not in flat
+    """Was ``text`` meant as an invite rather than an address?
+
+    An invite starts with its version and a dash before the relay's name
+    (``1-MADRID-…``), is long, and has no dots or colons; a host name such
+    as ``living-room-desktop-pc`` does not start with a digit and a dash.
+    """
+    text = str(text or "")
+    flat = re.sub(r"[\s\-]", "", text)
+    return (
+        bool(_INVITE_START.match(text)) and len(flat) > _SESSION_CHARS and "." not in flat and ":" not in flat
+    )
 
 
 def read_invite(text):

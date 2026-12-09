@@ -146,13 +146,12 @@ class JoinDialogInviteTests(unittest.TestCase):
         self.assertEqual(dialog.code_row.get_text(), "ABC-DEF")
         self.assertEqual(dialog.invite_region, "madrid")
 
-    def test_a_broken_invite_in_the_code_still_moves_up(self):
-        dialog = self._dialog()
-        broken = _invite()[:-2]
-        dialog.code_row.set_text(broken)
-        self.assertEqual(dialog.address_row.get_text(), broken)
-        self.assertEqual(dialog.code_row.get_text(), "")
+    def test_a_broken_invite_in_the_code_leaves_the_address_alone(self):
+        dialog = netplay_dialogs.JoinDialog(_t, lambda a, c: None, address="192.168.1.20")
+        dialog.code_row.set_text(_invite()[:-2])
+        self.assertEqual(dialog.address_row.get_text(), "192.168.1.20")
         self.assertIsNone(dialog.invite_region)
+        self.assertLessEqual(len(dialog.code_row.get_text()), 7)
 
     def test_checking_keeps_the_code_insensitive(self):
         dialog = self._dialog()
@@ -224,9 +223,10 @@ class _LocalBridge:
     instances = []
     fail = False
 
-    def __init__(self, address, session_id):
+    def __init__(self, address, session_id, on_end=None):
         self.address = address
         self.session_id = session_id
+        self.on_end = on_end
         self.stopped = 0
         _LocalBridge.instances.append(self)
 
@@ -267,6 +267,7 @@ class _InternetCase(_CoordinatorCase):
         self.over_result = None
         self.local_connects = []
         self.local_error = None
+        self.sleeps = []
 
         def rank():
             if self.relay_error:
@@ -320,6 +321,7 @@ class _InternetCase(_CoordinatorCase):
             connect_local=connect_local,
             bridge=_Bridge,
             warn=warn,
+            sleep=self.sleeps.append,
         )
 
     def _check_over(self, sock, code, judge, nick="", closed=None):
@@ -460,6 +462,65 @@ class HostOverTheInternetTests(_InternetCase):
         self._on_link()(game)
         self.assertTrue(game.closed)
         self.assertEqual(_Bridge.instances, [])
+        self.assertEqual(len(self.local_connects), coordinator_module.GAME_CONNECT_ATTEMPTS)
+        self.assertEqual(len(self.sleeps), coordinator_module.GAME_CONNECT_ATTEMPTS - 1)
+
+    def test_the_hosts_game_answering_on_a_second_try(self):
+        dialog = self._host()
+        self._internet(dialog)
+        _FakeServer.instances[-1].started = True
+        tries = []
+
+        def connect(address, timeout):
+            tries.append(address)
+            if len(tries) == 1:
+                raise OSError("not yet")
+            return _Sock("retroarch")
+
+        self.coordinator._connect_local = connect
+        self._on_link()(_Sock("game"))
+        self.assertEqual(len(tries), 2)
+        self.assertTrue(_Bridge.instances[-1].started)
+
+    def test_cancel_while_the_game_link_connects(self):
+        dialog = self._host()
+        self._internet(dialog)
+        _FakeServer.instances[-1].started = True
+        relay = self.coordinator.relay
+        local = _Sock("retroarch")
+        others = []
+
+        def connect(address, timeout):
+            # Another link and a Cancel arrive while this one connects.
+            other = _Sock("other")
+            self._on_link()(other)
+            others.append(other)
+            relay.close()
+            return local
+
+        self.coordinator._connect_local = connect
+        game = _Sock("game")
+        self._on_link()(game)
+        self.assertTrue(others[0].closed, "one game link at a time")
+        self.assertTrue(game.closed)
+        self.assertTrue(local.closed)
+        self.assertEqual(_Bridge.instances, [])
+
+    def test_cancel_while_the_game_link_never_answers(self):
+        dialog = self._host()
+        self._internet(dialog)
+        _FakeServer.instances[-1].started = True
+        relay = self.coordinator.relay
+
+        def connect(address, timeout):
+            relay.close()
+            raise OSError("refused")
+
+        self.coordinator._connect_local = connect
+        game = _Sock("game")
+        self._on_link()(game)
+        self.assertTrue(game.closed)
+        self.assertEqual(self.sleeps, [], "no retry once closed")
 
     def test_a_session_over_the_internet_and_its_end(self):
         dialog = self._host()
@@ -469,7 +530,7 @@ class HostOverTheInternetTests(_InternetCase):
         self._on_link()(_Sock("game"))
         self.assertEqual(server.start_host("Ana"), netplay.NETPLAY_PORT)
         session = self.coordinator.session
-        self.assertTrue(session["internet"])
+        self.assertFalse(session["internet"], "known once the player is in")
         _rom, launch = self.win.game.launches[-1]
         self.assertEqual(launch.runtime_overrides()["netplay_use_mitm_server"], '"false"')
         self.assertEqual(launch.runtime_overrides()["netplay_public_announce"], '"false"')
@@ -477,6 +538,7 @@ class HostOverTheInternetTests(_InternetCase):
         self.assertEqual(launch.runtime_overrides()["netplay_max_connections"], '"1"')
         self.win.runtime_manager.events = [netplay.JOINED]
         self.coordinator.poll_session()
+        self.assertTrue(session["internet"])
         self.assertTrue(dialog.finished)
         self.assertEqual(self.session.closed, 0, "the relay carries the game")
         self.assertFalse(_Bridge.instances[-1].stopped)
@@ -489,6 +551,7 @@ class HostOverTheInternetTests(_InternetCase):
         self._internet(dialog)
         server = _FakeServer.instances[-1]
         server.started = True
+        self._on_link()(_Sock("game"))
         server.start_host("Ana")
         self.win.runtime_manager.events = [netplay.JOINED]
         self.coordinator.poll_session()
@@ -517,6 +580,27 @@ class HostOverTheInternetTests(_InternetCase):
         self.coordinator._relay_dropped(relay, "gone")
         self.assertIsNone(self.coordinator.relay)
         self.assertNotIn("show_relay_failed", [name for name, _ in dialog.calls])
+
+    def test_a_player_from_the_network_while_the_invite_is_up(self):
+        dialog = self._host()
+        self._internet(dialog)
+        server = _FakeServer.instances[-1]
+        server.started = True
+        server.start_host("Ana")
+        # The relay drops before the player is in: the game is not its.
+        relay = self.coordinator.relay
+        self.coordinator._relay_dropped(relay, "idle")
+        self.assertEqual(self.win.game.stopped, 0)
+        self.assertIsNone(self.coordinator.relay)
+        # Another round: in through the network, the relay is closed.
+        self.coordinator.relay = coordinator_module._HostRelay(self.coordinator)
+        self.coordinator.relay.session = _Session()
+        closing = self.coordinator.relay.session
+        self.win.runtime_manager.events = [netplay.JOINED]
+        self.coordinator.poll_session()
+        self.assertEqual(closing.closed, 1)
+        self.assertIsNone(self.coordinator.relay)
+        self.assertFalse(self.coordinator.session["internet"])
 
     def test_a_lan_session_ends_with_the_lan_text(self):
         self._host()
@@ -594,6 +678,29 @@ class JoinOverTheInternetTests(_InternetCase):
         dialog.args[1]("2" + _invite()[1:], "K7MQ2P")
         self.assertEqual(dialog.calls[-1], ("show_error", ("netplay.error.invite_version",)))
         self.assertEqual(self.warnings, [], "nothing contacted")
+
+    def test_something_unexpected_on_the_way_to_the_relay(self):
+        self.lookup_error = RuntimeError("bad status line")
+        dialog = self._join()
+        self.assertEqual(dialog.calls[-1], ("show_error", ("netplay.error.relay_unreachable",)))
+
+    def test_the_game_link_lost_before_the_game_began(self):
+        self._join()
+        self.assertFalse(self.coordinator.session["joined"])
+        _LocalBridge.instances[-1].on_end()
+        self.assertEqual(self.coordinator.session["end"], coordinator_module.FAILED)
+        self.assertEqual(self.win.game.stopped, 1)
+        self.coordinator.on_game_ended(None)
+        self.assertEqual(self.alerts[-1], ("netplay.failed.heading", "netplay.failed.body.internet"))
+
+    def test_the_game_link_ending_once_in_is_retroarchs_to_tell(self):
+        self._join()
+        self.coordinator.session["joined"] = True
+        _LocalBridge.instances[-1].on_end()
+        self.assertIsNone(self.coordinator.session["end"])
+        self.coordinator.session = None
+        self.coordinator._join_link_lost()
+        self.assertEqual(self.win.game.stopped, 0)
 
     def test_the_relay_cannot_be_reached(self):
         self.lookup_error = netplay_relay.RelayError("lobby down")

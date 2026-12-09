@@ -361,7 +361,7 @@ class JoinDialog(Adw.Dialog):
         if self._masking:
             return
         text = self.code_row.get_text()
-        if self.invite_region is None and netplay_relay.looks_like_invite(text):
+        if self.invite_region is None and netplay_relay.looks_like_invite(text) and self._is_invite(text):
             # An invite pasted into the code: it belongs in the address.
             self._masking = True
             try:
@@ -379,6 +379,14 @@ class JoinDialog(Adw.Dialog):
         finally:
             self._masking = False
         GLib.idle_add(self._cursor_to_end)
+
+    @staticmethod
+    def _is_invite(text):
+        try:
+            netplay_relay.read_invite(text)
+        except ValueError:
+            return False
+        return True
 
     def _read_invite(self):
         """The address field holds an invite, or stopped holding one: the code follows."""

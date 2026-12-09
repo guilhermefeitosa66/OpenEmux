@@ -59,6 +59,11 @@ INVITE_USED = "invite_used"
 INVITE_INVALID = "invite_invalid"
 INVITE_VERSION = "invite_version"
 
+#: The host's RetroArch listens before the joiner is told to connect, but the
+#: relay's link is given a few tries all the same.
+GAME_CONNECT_ATTEMPTS = 5
+GAME_CONNECT_TIMEOUT = 1.0
+
 
 class _HostRelay:
     """The host's session on a relay, from the invite to the end of the game.
@@ -74,27 +79,46 @@ class _HostRelay:
         self.region = None
         self.game = None
         self.closed = False
+        self._linking = False
         self._lock = threading.Lock()
 
     def on_link(self, sock):
         coordinator = self.coordinator
         server = coordinator.server
         with self._lock:
-            if self.closed or server is None or self.game is not None:
+            if self.closed or server is None or self.game is not None or self._linking:
                 sock.close()
                 return
             if not server.started:
                 coordinator._worker(lambda: server.serve_connection(sock))
                 return
-            try:
-                local = coordinator._connect_local(("127.0.0.1", netplay.NETPLAY_PORT), timeout=10)
-            except OSError as exc:
-                logger.warning("netplay: the host's game is not listening for the relay: %s", exc)
+            # The game's link: claimed now, connected outside the lock, so a
+            # Cancel on the main loop never waits on the connect.
+            self._linking = True
+        local = self._connect_game()
+        with self._lock:
+            self._linking = False
+            if local is None or self.closed:
                 sock.close()
+                if local is not None:
+                    local.close()
                 return
             self.game = coordinator._bridge(sock, local)
             self.game.start()
-            logger.info("netplay: the other player's game came in through the relay")
+        logger.info("netplay: the other player's game came in through the relay")
+
+    def _connect_game(self):
+        """The host's RetroArch on loopback, given a few tries; ``None`` when it never answers."""
+        coordinator = self.coordinator
+        for attempt in range(GAME_CONNECT_ATTEMPTS):
+            try:
+                return coordinator._connect_local(("127.0.0.1", netplay.NETPLAY_PORT), timeout=GAME_CONNECT_TIMEOUT)
+            except OSError as exc:
+                logger.info("netplay: the host's game is not listening for the relay yet: %s", exc)
+                if attempt + 1 < GAME_CONNECT_ATTEMPTS and not self.closed:
+                    coordinator._sleep(GAME_CONNECT_TIMEOUT)
+        logger.warning("netplay: the host's game never took the relay's connection")
+        return None
 
     def on_closed(self, reason):
         """From the relay's thread: the relay dropped the session."""
@@ -138,6 +162,7 @@ class NetplayCoordinator:
         connect_local=socket.create_connection,
         bridge=netplay_relay.Bridge,
         warn=netplay_dialogs.internet_warning,
+        sleep=None,
     ):
         self.win = window
         self.t = window.t
@@ -158,6 +183,7 @@ class NetplayCoordinator:
         self._connect_local = connect_local
         self._bridge = bridge
         self._warn = warn
+        self._sleep = sleep or __import__("time").sleep
         #: The host's relay session (issue 1283), from the invite to the game's end.
         self.relay = None
         #: The joiner's loopback port into the relay, while its game runs.
@@ -382,7 +408,8 @@ class NetplayCoordinator:
             return GLib.SOURCE_REMOVE
         logger.info("netplay: the relay dropped the session: %s", reason)
         session = self.session
-        if session is not None and session["role"] == netplay.HOST:
+        if session is not None and session["role"] == netplay.HOST and relay.game is not None:
+            session["internet"] = True
             self._fail_session()
             return GLib.SOURCE_REMOVE
         self._close_relay()
@@ -440,7 +467,7 @@ class NetplayCoordinator:
         if self.host_dialog is not None:
             self.host_dialog.show_starting(nick or "?")
         self.session = {
-            "role": netplay.HOST, "peer": nick, "joined": False, "end": None, "internet": self.relay is not None,
+            "role": netplay.HOST, "peer": nick, "joined": False, "end": None, "internet": False,
         }
         launch = netplay.NetplayLaunch(
             role=netplay.HOST, code=hosting["code"], nick=self._nick(), core_filename=hosting["filename"],
@@ -566,7 +593,7 @@ class NetplayCoordinator:
             try:
                 address = self._lookup_relay(region)
                 sock = self._relay_join(address, session_id)
-            except netplay_relay.RelayError as exc:
+            except Exception as exc:  # RelayError, and whatever else the lookup raises
                 logger.info("netplay: the relay can't be reached: %s", exc)
                 self._idle(self._join_failed, attempt, RELAY_UNREACHABLE, invite)
                 return
@@ -635,7 +662,7 @@ class NetplayCoordinator:
         peer = netplay.clean_nick(offer.get("nick")) or ("?" if relay else address)
         connect_to = address
         if relay is not None:
-            bridge = self._local_bridge(relay["address"], relay["session_id"])
+            bridge = self._local_bridge(relay["address"], relay["session_id"], on_end=self._join_bridge_ended)
             try:
                 port = bridge.start()
             except OSError as exc:
@@ -679,6 +706,19 @@ class NetplayCoordinator:
         self._attempt = None
         self._join_rom = None
 
+    def _join_bridge_ended(self):
+        """From the bridge's thread: the game's link through the relay ended or never came up."""
+        self._idle(self._join_link_lost)
+
+    def _join_link_lost(self):
+        session = self.session
+        if session is not None and session["role"] == netplay.CLIENT and not session["joined"]:
+            # Never in: the invite was taken, or the relay went away. Once in,
+            # RetroArch's own log says whether the other player left.
+            logger.info("netplay: the game's link through the relay ended before the game began")
+            self._fail_session()
+        return GLib.SOURCE_REMOVE
+
     def _stop_join_bridge(self):
         bridge, self.join_bridge = self.join_bridge, None
         if bridge is not None:
@@ -694,6 +734,14 @@ class NetplayCoordinator:
             if event == netplay.JOINED:
                 session["joined"] = True
                 logger.info("netplay: the other player joined")
+                relay = self.relay
+                if relay is not None and session["role"] == netplay.HOST:
+                    if relay.game is not None:
+                        session["internet"] = True
+                    else:
+                        # In through the local network while the invite was up:
+                        # the relay has nothing to carry.
+                        self._close_relay()
                 if self.host_dialog is not None:
                     dialog = self.host_dialog
                     self.host_dialog = None
