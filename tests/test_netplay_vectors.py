@@ -85,31 +85,28 @@ class HostSideTests(unittest.TestCase):
 
     def test_every_transcript(self):
         for transcript in VECTORS["transcripts"]:
-            if "host" not in transcript["sides"]:
-                continue
-            with self.subTest(transcript["name"]):
-                reports, started = [], []
+            if "host" in transcript["sides"]:
+                with self.subTest(transcript["name"]):
+                    self._host(transcript)
 
-                def start_host(nick, transcript=transcript):
-                    started.append(nick)
-                    return transcript["host_start"]
+    def _host(self, transcript):
+        reports = []
+        server = CheckServer(
+            transcript["offer"], transcript["code"], lambda status, nick: reports.append([status, nick]),
+            lambda nick: transcript["host_start"], nonce=lambda: transcript["nonce"],
+        )
+        server.failed_proofs = transcript["failed_proofs_before"]
 
-                server = CheckServer(
-                    transcript["offer"], transcript["code"], lambda status, nick: reports.append([status, nick]),
-                    start_host, nonce=lambda transcript=transcript: transcript["nonce"],
-                )
-                server.failed_proofs = transcript["failed_proofs_before"]
+        def run(sock):
+            try:
+                server.handle(netplay_check._Line(sock))
+            finally:
+                sock.close()
 
-                def run(sock, server=server):
-                    try:
-                        server.handle(netplay_check._Line(sock))
-                    finally:
-                        sock.close()
-
-                _replay(self, transcript, "host", run)
-                self.assertEqual(reports, transcript["host_reports"])
-                self.assertEqual(server.failed_proofs, transcript["failed_proofs_after"])
-                self.assertEqual(server.started, (transcript["joiner_result"] or {}).get("go") is not None)
+        _replay(self, transcript, "host", run)
+        self.assertEqual(reports, transcript["host_reports"])
+        self.assertEqual(server.failed_proofs, transcript["failed_proofs_after"])
+        self.assertEqual(server.started, (transcript["joiner_result"] or {}).get("go") is not None)
 
 
 class JoinerSideTests(unittest.TestCase):
@@ -117,27 +114,29 @@ class JoinerSideTests(unittest.TestCase):
 
     def test_every_transcript(self):
         for transcript in VECTORS["transcripts"]:
-            if "joiner" not in transcript["sides"]:
-                continue
-            with self.subTest(transcript["name"]):
-                judged = []
+            if "joiner" in transcript["sides"]:
+                with self.subTest(transcript["name"]):
+                    self._join(transcript)
 
-                def judge(offer, transcript=transcript):
-                    judged.append(offer)
-                    return transcript["joiner_status"]
+    def _join(self, transcript):
+        judged = []
 
-                def run(sock, transcript=transcript, judge=judge):
-                    try:
-                        offer, go = check_over(sock, transcript["joiner_code"], judge, nick=transcript["joiner_nick"])
-                    except CheckError as exc:
-                        return {"error": exc.code}
-                    self.assertEqual(offer, transcript["offer"])
-                    return {"go": go}
+        def judge(offer):
+            judged.append(offer)
+            return transcript["joiner_status"]
 
-                result = _replay(self, transcript, "joiner", run)
-                self.assertEqual(result, transcript["joiner_result"])
-                offered = any("offer" in step["message"] for step in transcript["lines"])
-                self.assertEqual(judged, [transcript["offer"]] if offered else [])
+        def run(sock):
+            try:
+                offer, go = check_over(sock, transcript["joiner_code"], judge, nick=transcript["joiner_nick"])
+            except CheckError as exc:
+                return {"error": exc.code}
+            self.assertEqual(offer, transcript["offer"])
+            return {"go": go}
+
+        result = _replay(self, transcript, "joiner", run)
+        self.assertEqual(result, transcript["joiner_result"])
+        offered = any("offer" in step["message"] for step in transcript["lines"])
+        self.assertEqual(judged, [transcript["offer"]] if offered else [])
 
 
 class _Catalog:
@@ -158,20 +157,19 @@ class JudgingTests(unittest.TestCase):
     def test_every_verdict(self):
         for vector in VECTORS["judging"]:
             with self.subTest(vector["name"]):
-                files = {rom["path"]: rom for rom in vector["library"]}
-                roms = [{"name": rom["name"], "path": rom["path"], "console": "SFC"} for rom in vector["library"]]
-                picked = next((rom for rom in roms if rom["path"] == vector["picked"]), None)
+                self.assertEqual(self._judge(vector), vector["expected"])
 
-                def find(roms, sha256, size, title, files=files):
-                    return netplay.find_matching_rom(
-                        roms, sha256, size, title, digest=lambda path: files[path]["sha256"]
-                    )
+    def _judge(self, vector):
+        files = {rom["path"]: rom for rom in vector["library"]}
+        roms = [{"name": rom["name"], "path": rom["path"], "console": "SFC"} for rom in vector["library"]]
+        picked = next((rom for rom in roms if rom["path"] == vector["picked"]), None)
 
-                with mock.patch.object(netplay.os.path, "getsize", lambda path, files=files: files[path]["size"]):
-                    status, _rom = judge_offer(
-                        vector["offer"], roms, _Catalog(vector["installed"]), find=find, picked=picked
-                    )
-                self.assertEqual(status, vector["expected"])
+        def find(roms, sha256, size, title):
+            return netplay.find_matching_rom(roms, sha256, size, title, digest=lambda path: files[path]["sha256"])
+
+        with mock.patch.object(netplay.os.path, "getsize", lambda path: files[path]["size"]):
+            status, _rom = judge_offer(vector["offer"], roms, _Catalog(vector["installed"]), find=find, picked=picked)
+        return status
 
 
 if __name__ == "__main__":
