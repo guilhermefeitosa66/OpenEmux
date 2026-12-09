@@ -288,7 +288,7 @@ class ThemePicker:
                 (t("theme.custom.rename"), lambda: self.ask_rename(theme_id), "document-edit-symbolic")
             )
         entries.append(
-            (t("theme.custom.export"), lambda: self.ask_export(theme_id), "document-save-as-symbolic")
+            (t("theme.custom.export"), lambda: self.ask_export(theme_id), "send-to-symbolic")
         )
         if theme_id not in READY_MADE:
             entries.append(SEPARATOR)
