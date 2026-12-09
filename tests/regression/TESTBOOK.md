@@ -28163,7 +28163,9 @@ downloads ROMs or patches.
 
 ## Dump identification (issue 1211)
 
-No dump list ships yet: the scenarios that need one build a tiny list from synthetic files
+The list ships in the package (`src/openemux/data/identity.db.zip`, issue 1272), built by the
+maintainer from DAT files downloaded by hand; the app never downloads it. The synthetic demo ROMs
+are in no list, so the scenarios that need a verified game build a tiny list from synthetic files
 (`tests/test_identity.py`'s `build_index`, or `make identity-db DATS=<folder>` over fixture DATs).
 Never download from Dat-o-Matic or Redump to run them.
 
@@ -28305,6 +28307,68 @@ Never download from Dat-o-Matic or Redump to run them.
 - **Expected:** Both runs write the same `identity.db.zip`; cue and gdi entries are left out; a DAT
   of an unknown console is skipped with a warning; an empty folder writes nothing.
 - **Check:** suite file `tests/test_generate_identity_db.py`.
+
+### RT-2436 — A smart playlist filters by Dump: Verified, Not recognized, Not checked
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A library after the dump check's pass, with a verified game, a game the list
+  does not hold and a compressed image (`.chd`).
+- **Steps:**
+  1. Sidebar > "New Smart Playlist…", a rule "Dump" "is any of", open the value picker.
+  2. Pick "Verified", save.
+  3. Edit the rule to "Not recognized", then to "Not checked".
+- **Expected:** 1: the picker offers "Verified", "Not recognized" and "Not checked". 2: only the
+  verified game. 3: the unknown game (a ROM hack included), then the compressed image and any game
+  the pass has not read yet.
+- **Check:** suite files `tests/test_smart_collections.py` (`test_the_dump_check`,
+  `test_a_dump_value_that_is_not_one_is_dropped`), `tests/test_smart_playlists_ui.py`
+  (`test_the_dump_choices`).
+
+### RT-2437 — The shipped list is found offline, and nothing asks the network for it
+- **Area:** Dump identification
+- **Mode:** AUTO-PROBE
+- **Preconditions:** A checkout or an installed package; no network needed.
+- **Steps:**
+  1. Fresh profile, network off: start the app and let the dump check's pass end.
+  2. Open a demo game's details, File tab.
+- **Expected:** 1: no request is made for the list, whatever "Check for updates" says. 2: "Dump"
+  says "Not recognized" (the demo ROMs are in no list), never "Not checked": the list was found.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "import tempfile, pathlib as p; from openemux.core import identity as i; t=tempfile.TemporaryDirectory(); d=p.Path(t.name); f=d/'a.nes'; f.write_bytes(b'NES\x1a'+bytes(12)+b'x'*16384); x=i.IdentityIndex(d/'index'/'identity.db'); assert x.version(), 'no shipped list'; r=i.Identifier(x, i.IdentityCache(d/'rom_files.json')); assert r.identify(f, 'FC').status==i.UNKNOWN; t.cleanup(); print('RT-2437 OK')"`;
+  `grep -rn "identity" src/openemux/core/update*.py` finds no request for the list.
+
+### RT-2438 — The checksums and the fingerprints move into one store, nothing read again
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A profile from before issue 1272, with `rom_identity.json` and
+  `rom_fingerprints.json` in the config folder.
+- **Steps:**
+  1. Start the app and let the dump check's pass end.
+  2. Move a game that has play time to another folder in the file manager, rescan.
+- **Expected:** 1: `rom_files.json` holds both, the two old files are gone, and the pass reads no
+  file (the banner ends at once). 2: the game keeps its play time (issue 1209 on the new store).
+- **Check:** suite files `tests/test_rom_files.py` (`MigrationTests`), `tests/test_game_relink.py`,
+  `tests/test_library_relink.py`.
+
+### RT-2439 — The dump list is never opened on the main thread
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A large library and the shipped list, fresh profile.
+- **Steps:**
+  1. Start the app; scroll the library and open Game details while the dump check's banner runs.
+- **Expected:** The window stays responsive: the list is extracted and queried on the pass's
+  worker; until the pass reaches a game its Dump cell is empty and Game details says
+  "Checking…", then the answer.
+- **Check:** suite files `tests/test_identity_ui.py` (`test_the_main_thread_never_opens_the_list`,
+  `test_before_any_pass_the_details_ask_on_a_worker`), `tests/test_identity.py`
+  (`KnownAnswerTests`).
+
+### RT-2440 — Game details reads a zipped ROM once for its CRC32, MD5 and SHA-1
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A zipped cartridge.
+- **Steps:** Open its details, File tab.
+- **Expected:** CRC32, MD5 and SHA-1 of the ROM inside; the archive is decompressed once.
+- **Check:** suite file `tests/test_hasher.py` (`test_game_details_decompress_a_zipped_rom_once`).
 
 ## Android — Starting points, codes from libretro, wallpaper and the Web API key hint (issue 1261)
 

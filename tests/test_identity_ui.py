@@ -199,6 +199,7 @@ class ThePassTests(_IdentityCase):
         self.assertGreaterEqual(save.call_count, 2)
 
     def test_the_page_redraws_only_when_it_shows_the_change(self):
+        self.run_pass()
         self.config.set_table_columns(["region", DUMP_COLUMN])
         self.assertIn(DUMP_COLUMN, self.win.metadata.columns_for({"view_mode": VIEW_MODE_LIST}))
         with mock.patch.object(self.win, "_reload_current_page") as reload, \
