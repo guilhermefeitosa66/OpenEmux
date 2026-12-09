@@ -123,6 +123,7 @@ class SteamArtworkDialog(Adw.Dialog):
         self._results = []
         #: ``{slot: _Strip}`` for the game shown.
         self.strips = {}
+        self._closed = False
 
         self.set_title(self.t("steam.art.title", name=rom["name"]))
         self.set_content_width(760)
@@ -189,6 +190,7 @@ class SteamArtworkDialog(Adw.Dialog):
         self.run_search(self.title)
 
     def _on_closed(self, _dialog):
+        self._closed = True
         self._generation += 1
 
     def _no_key_page(self):
@@ -354,7 +356,9 @@ class SteamArtworkDialog(Adw.Dialog):
 
     def _saved(self, choice):
         self.flow.store.set_art_choice(self.rom["path"], choice)
-        self.close()
+        # Closed while it saved: the save still counts, there is just nothing to close.
+        if not self._closed:
+            self.close()
         self.flow.artwork_saved(self.rom)
         return GLib.SOURCE_REMOVE
 

@@ -274,6 +274,16 @@ class PickerTests(_DialogCase):
         self.assertNotIn("portrait", sgdb.cached_art(directory, stem))
         self.assertNotIn("portrait", self.flow.store.art_choice(self.rom_["path"])["images"])
 
+    def test_closing_while_it_saves_still_saves(self):
+        dialog = self.dialog()
+        dialog.pick_game(self.client.results[0])
+        dialog.emit("closed")
+        with mock.patch.object(self.flow, "artwork_saved") as saved:
+            dialog._on_save(None)
+        dialog.close.assert_not_called()
+        saved.assert_called_once_with(self.rom_)
+        self.assertEqual(self.flow.store.art_choice(self.rom_["path"])["game"], 1)
+
     def test_a_save_that_fails_says_why(self):
         dialog = self.dialog()
         dialog.pick_game(self.client.results[0])
