@@ -20,11 +20,22 @@ CUE_FILE_RE = re.compile(r'^\s*FILE\s+(?:"([^"]+)"|([^\s]+))', re.IGNORECASE)
 
 
 def _read_lines(path):
-    """The sheet's lines, or ``None`` when it cannot be read."""
+    """The sheet's lines, or ``None`` when it cannot be read.
+
+    UTF-8, with or without the byte-order mark some Windows tools write: left
+    in, it hides the first ``FILE`` line and the first disc of an ``.m3u``.
+    A sheet that is not UTF-8 comes from an old Windows rip tool, which wrote
+    the ANSI code page, so ``Caf\xe9`` still names ``Café`` (issue 1318).
+    """
     try:
-        return path.read_text(encoding="utf-8", errors="ignore").splitlines()
+        data = path.read_bytes()
     except OSError:
         return None
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("cp1252", errors="replace")
+    return text.splitlines()
 
 
 def cue_references(cue_path):
@@ -92,6 +103,18 @@ def sheet_references(sheet_path):
     if reader is None:
         return None
     return reader(sheet_path)
+
+
+def stays_in_folder(name):
+    """Whether a name a sheet lists is in the sheet's folder or below it.
+
+    ``tracks/Track 1.bin`` is; ``../Other.bin`` and an absolute path are not,
+    and a copy of the sheet elsewhere could not find them (issue 1318).
+    """
+    if not name or os.path.isabs(name) or os.path.splitdrive(name)[0]:
+        return False
+    normalized = os.path.normpath(name)
+    return normalized not in (os.curdir, os.pardir) and not normalized.startswith(os.pardir + os.sep)
 
 
 def same_file_key(path):
