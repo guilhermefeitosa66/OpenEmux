@@ -214,6 +214,28 @@ class SaveSet:
             return self.directory / f"{self.stem}{name}"
         return self.directory.joinpath(*pure.parts)
 
+    def copy_name(self, path):
+        """What the file at ``path`` is called in a copy, or ``None``: the
+        inverse of :meth:`target`.
+
+        A card goes by its own file name, a game's other save by what follows
+        the stem, a shared file by its path under the folder. A file that is
+        not the set's to name (another game's, outside the folder) is ``None``.
+        """
+        path = Path(path)
+        if self.kind != KIND_GAME:
+            try:
+                return path.relative_to(self.directory).as_posix()
+            except ValueError:
+                return None
+        # The stem first: a card under the game's own name is listed as one
+        # of its stem saves (see files()).
+        if path.name.startswith(f"{self.stem}."):
+            return path.name[len(self.stem):]
+        if path.name in self.cards:
+            return path.name
+        return None
+
 
 def game_save_set(rom_path, console, cards=()):
     """The set of a game's own saves: beside the ROM, under its stem -- a ROM
@@ -223,6 +245,13 @@ def game_save_set(rom_path, console, cards=()):
     return SaveSet(
         resolve_system_id(console), KIND_GAME, rom_path.parent, rom_patches.save_stem(rom_path), tuple(cards)
     )
+
+
+def linked_cards(store, rom_path, console):
+    """The memory card files ``store`` (a
+    :class:`~openemux.core.dreamcast_vmu.VmuCardStore`, or ``None``) links a
+    game to: what :func:`game_save_set` takes as ``cards``."""
+    return store.save_card_names(rom_path, console) if store is not None else ()
 
 
 def shared_save_sets(rom_path, console):
@@ -444,10 +473,15 @@ class SaveHistory:
             ),
         )
 
+    def game_set(self, rom_path, console, cards=()):
+        """:func:`game_save_set`, with the game's memory card and ``cards``
+        (one about to arrive, not linked yet) in it."""
+        names = tuple(dict.fromkeys((*linked_cards(self.cards, rom_path, console), *cards)))
+        return game_save_set(rom_path, console, names)
+
     def sets_for_rom(self, rom_path, console):
         """:func:`save_sets_for_rom`, the game's memory card included."""
-        cards = self.cards.save_card_names(rom_path, console) if self.cards is not None else ()
-        return save_sets_for_rom(rom_path, console, cards)
+        return save_sets_for_rom(rom_path, console, linked_cards(self.cards, rom_path, console))
 
     def snapshot_rom(self, rom_path, console, reason, label="", session_seconds=None):
         """Copy every set a game touches (its own, its console's shared cards)."""

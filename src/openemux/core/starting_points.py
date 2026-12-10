@@ -30,7 +30,7 @@ from pathlib import Path
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.paths import from_stored_path, to_stored_path
 from openemux.core.platform import cfg_path
-from openemux.core.save_history import game_save_set, shared_save_sets
+from openemux.core.save_history import game_save_set, linked_cards, shared_save_sets
 from openemux.core.save_states import AUTO_SLOT, rom_state_stem
 from openemux.core.systems import resolve_system_id
 
@@ -374,15 +374,21 @@ class SaveSandbox:
         self.directory = Path(directory)
         self._baseline = {}
 
-    def prepare(self, rom_path, console):
-        """Create the folder and copy the game's battery saves in. Returns the names copied."""
+    def prepare(self, rom_path, console, cards=None):
+        """Create the folder and copy the game's battery saves in. Returns the names copied.
+
+        ``cards`` (a :class:`~openemux.core.dreamcast_vmu.VmuCardStore`) adds
+        the game's memory card, under its own name: Flycast looks for it by
+        that name in the save folder (issue 1307).
+        """
         if self.directory.exists():
             shutil.rmtree(self.directory, ignore_errors=True)
         self.directory.mkdir(parents=True)
         stem = Path(rom_path).stem
         copied = []
-        for suffix, path in sorted(game_save_set(rom_path, console).files().items()):
-            target = self.directory / f"{stem}{suffix}"
+        save_set = game_save_set(rom_path, console, linked_cards(cards, rom_path, console))
+        for name, path in sorted(save_set.files().items()):
+            target = self.directory / (name if name in save_set.cards else f"{stem}{name}")
             try:
                 shutil.copy2(path, target)
             except OSError as exc:

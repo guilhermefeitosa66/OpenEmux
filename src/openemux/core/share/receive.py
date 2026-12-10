@@ -30,7 +30,7 @@ from openemux.core import dreamcast_vmu
 from openemux.core.atomic_write import stage_stream
 from openemux.core.cartridge_colors import color_name_key
 from openemux.core.game_metadata import clean_fields
-from openemux.core.save_history import REASON_BEFORE_RECEIVE, REASON_RECEIVED_UNUSED, game_save_set
+from openemux.core.save_history import REASON_BEFORE_RECEIVE, REASON_RECEIVED_UNUSED
 from openemux.core.scraper import is_image_file
 from openemux.core.share.placement import ACTION_SEND, ROM_EXISTING, ROM_PLACED
 from openemux.core.share.protocol import (
@@ -371,7 +371,7 @@ class IncomingTransfer:
             for decision in self.plan.to_send():
                 if decision.kind == KIND_BATTERY_SAVE and self.history is not None:
                     game = games[decision.game_id]
-                    save_set = game_save_set(game.rom_path, game.console)
+                    save_set = self.history.game_set(game.rom_path, game.console, self._received_cards(game))
                     if decision.history_only:
                         self._keep_unused(save_set, decision)
                         continue
@@ -420,6 +420,21 @@ class IncomingTransfer:
             raise _HistoryFailed(f"save history copy of {save_set.key} failed: {exc}") from exc
 
     @staticmethod
+    def _received_cards(game):
+        """The Dreamcast memory cards among a game's saves (issue 1213).
+
+        Named after the disc, not the game, so no stem finds them; one the
+        receiver has never played has no card linked yet either.
+        """
+        if game.console != dreamcast_vmu.CONSOLE:
+            return ()
+        return tuple(
+            decision.target.name for decision in game.decisions
+            if decision.kind == KIND_BATTERY_SAVE and decision.target is not None
+            and dreamcast_vmu.is_card_name(decision.target.name)
+        )
+
+    @staticmethod
     def _check_copied(copy, save_set, replaced):
         """Refuse to replace a save its set's history copy does not hold.
 
@@ -427,14 +442,16 @@ class IncomingTransfer:
         sibling stem's) is in no copy: replacing it would lose it, and Undo
         would put back something else.
         """
-        name = replaced.name[len(save_set.stem):]
-        if copy is None or name not in {entry.get("name") for entry in copy.files}:
+        name = save_set.copy_name(replaced)
+        if copy is None or name is None or name not in {entry.get("name") for entry in copy.files}:
             raise _HistoryFailed(f"{replaced.name} is not in the save history copy of {save_set.key}")
 
     def _keep_unused(self, save_set, decision):
         """Put a received save the user did not take into save history, not the library."""
         staged = self._staged[decision.item_id]
-        name = decision.target.name[len(save_set.stem):]
+        name = save_set.copy_name(decision.target)
+        if name is None:
+            raise _HistoryFailed(f"{decision.target.name} is not one of the saves of {save_set.key}")
         try:
             self.history.snapshot(save_set, REASON_RECEIVED_UNUSED, label=self.label, force=True,
                                   replace={name: staged.tmp_path})
