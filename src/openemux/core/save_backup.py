@@ -18,13 +18,12 @@ Pure and widget-free, one test file: the repo's core-module convention.
 
 import json
 import logging
-import shutil
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Thread
 
-from openemux.core import library_layout, rom_patches
+from openemux.core import atomic_write, library_layout, rom_patches
 from openemux.core.bios_catalog import bios_system_subdir
 from openemux.core.bios_importer import console_bios_names
 from openemux.core.disc_sheets import folder_listed_files, same_file_key
@@ -323,12 +322,14 @@ def import_saves(src_zip, states_dir, roms_dir, on_collision=ON_COLLISION_NEWEST
                     continue
                 if before_overwrite is not None and target.exists() and info.filename.startswith(f"{SAVES_PREFIX}/"):
                     before_overwrite(target, Path(info.filename).parts[1])
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(info) as source, open(target, "wb") as handle:
-                    shutil.copyfileobj(source, handle)
+                # Through a temporary file: a member that fails halfway (a bad
+                # CRC, a full disk) leaves the save it was replacing as it was
+                # (issue 1309).
+                with archive.open(info) as source:
+                    atomic_write.atomic_write_stream(target, source)
                 result["restored"] += 1
                 _emit(on_progress, index, total, target)
-            except OSError as exc:
+            except (OSError, zipfile.BadZipFile) as exc:
                 logger.warning("save_backup restore failed: path=%s error=%s", target, exc)
                 result["errors"].append({"path": str(target), "error": str(exc)})
 

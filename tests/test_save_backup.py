@@ -402,8 +402,8 @@ class WhenARestoreCannotWriteTests(unittest.TestCase):
             lib = _Library(tmp_dir)
             archive = lib.root / "backup.zip"
             save_backup.export_saves(archive, lib.states, lib.roms)
-            with mock.patch(
-                "builtins.open", side_effect=OSError("read-only")
+            with mock.patch.object(
+                save_backup.atomic_write, "atomic_write_stream", side_effect=OSError("read-only")
             ):
                 result = save_backup.import_saves(
                     archive, lib.root / "fresh-states", lib.root / "fresh-roms"
@@ -411,6 +411,58 @@ class WhenARestoreCannotWriteTests(unittest.TestCase):
         self.assertEqual(result["restored"], 0)
         self.assertTrue(result["errors"])
 
+
+class WhenABackupMemberIsDamagedTests(unittest.TestCase):
+    """Issue 1309: a member that cannot be read never empties the file it would replace."""
+
+    def _damaged_backup(self, lib, payload):
+        archive = lib.root / "backup.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_STORED) as handle:
+            handle.writestr("saves/SFC/Game.srm", payload)
+            handle.writestr("states/SFC/Game.state", b"state from the backup")
+            handle.writestr(save_backup.MANIFEST_NAME, "{\"version\": 1}")
+        raw = bytearray(archive.read_bytes())
+        raw[raw.find(payload) + len(payload) - 5] ^= 0xFF  # caught by the CRC at the end
+        archive.write_bytes(bytes(raw))
+        return archive
+
+    def test_the_save_is_kept_whole_and_the_rest_is_restored(self):
+        with TemporaryDirectory() as tmp_dir:
+            lib = _Library(tmp_dir)
+            save = lib.roms / "SFC" / "Game.srm"
+            save.write_bytes(b"my progress" * 100)
+            archive = self._damaged_backup(lib, b"other save" * 300)
+
+            result = save_backup.import_saves(
+                archive, lib.states, lib.roms, on_collision=save_backup.ON_COLLISION_OVERWRITE
+            )
+
+            self.assertEqual(save.read_bytes(), b"my progress" * 100)
+            self.assertEqual([p.name for p in save.parent.iterdir() if p.name.endswith(".tmp")], [])
+            self.assertEqual([e["path"] for e in result["errors"]], [str(save)])
+            self.assertIn("CRC", result["errors"][0]["error"])
+            self.assertEqual(result["restored"], 1)
+            self.assertEqual((lib.states / "SFC" / "Game.state").read_bytes(), b"state from the backup")
+
+    def test_a_write_that_fails_halfway_keeps_the_save(self):
+        with TemporaryDirectory() as tmp_dir:
+            lib = _Library(tmp_dir)
+            archive = lib.root / "backup.zip"
+            save_backup.export_saves(archive, lib.states, lib.roms)
+            save = lib.roms / "SFC" / "Game.srm"
+            save.write_bytes(b"played since")
+
+            def disk_full(handle_fd, *_args, **_kwargs):
+                raise OSError(28, "No space left on device")
+
+            with mock.patch.object(save_backup.atomic_write, "_fsync", side_effect=disk_full):
+                result = save_backup.import_saves(
+                    archive, lib.states, lib.roms, on_collision=save_backup.ON_COLLISION_OVERWRITE
+                )
+
+            self.assertEqual(save.read_bytes(), b"played since")
+            self.assertEqual(result["restored"], 0)
+            self.assertEqual(len(result["errors"]), 2)
 
 class RunningInTheBackgroundTests(unittest.TestCase):
     """Both entry points the preferences dialog actually calls."""
