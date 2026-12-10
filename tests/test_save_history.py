@@ -623,3 +623,12 @@ class RomPatchSaveSetTests(unittest.TestCase):
             # A save file found on its own goes to the longest name it starts with.
             self.assertEqual(save_history.save_set_for_file(roms / "Game.bps.srm", "SFC").stem, "Game.bps")
             self.assertEqual(save_history.save_set_for_file(roms / "Game.srm", "SFC").stem, "Game")
+
+    def test_a_patch_s_save_left_behind_by_its_patch_is_not_the_rom_s(self):
+        # No patch beside it to claim the name, and still not the ROM's.
+        with TemporaryDirectory() as tmp:
+            roms = Path(tmp)
+            for name in ("Game.sfc", "Game.srm", "Game.bps.srm"):
+                (roms / name).write_bytes(b"x")
+            base = save_history.game_save_set(roms / "Game.sfc", "SFC")
+            self.assertEqual(sorted(base.files()), [".srm"])

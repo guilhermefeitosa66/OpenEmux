@@ -98,6 +98,34 @@ def is_battery_save(path, console, listed=None):
     return True
 
 
+def save_name_matcher(stem, siblings, console):
+    """A test of file names: is this ``stem``'s save, by its name?
+
+    A save is named after its game's stem, then a dot. A game whose stem is
+    this one's plus a dot and more (``Game. 3.sfc`` beside ``Game.sfc``)
+    owns the names that start with its own stem: ``Game. 3.srm`` is never
+    ``Game``'s (issue 1308). ``siblings`` are the files beside the game; the
+    ROMs and patches among them are the games (a patch's stem is its whole
+    name, issue 1169). Whether the file is a save at all is
+    :func:`is_battery_save`'s question.
+    """
+    prefix = f"{stem}."
+    roms = {ext.lower() for ext in get_supported_extensions(console)}
+    longer = []
+    for sibling in siblings:
+        sibling = Path(sibling)
+        if not (rom_patches.is_patch(sibling) or sibling.suffix.lower() in roms):
+            continue
+        owner = rom_patches.save_stem(sibling)
+        if len(owner) > len(stem) and owner.startswith(prefix):
+            longer.append(f"{owner}.")
+
+    def matches(name):
+        return name.startswith(prefix) and not any(name.startswith(other) for other in longer)
+
+    return matches
+
+
 def collect_battery_saves(roms_dir, consoles=None):
     """``{console: [paths]}`` for the battery saves sitting beside the ROMs.
 

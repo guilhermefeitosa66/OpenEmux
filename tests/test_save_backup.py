@@ -712,3 +712,37 @@ class RomPatchIsNotASaveTests(unittest.TestCase):
             (folder / "Hack.bps.srm").write_bytes(b"s")
             self.assertFalse(save_backup.is_battery_save(folder / "Hack.bps", "SFC"))
             self.assertTrue(save_backup.is_battery_save(folder / "Hack.bps.srm", "SFC"))
+
+
+class WhoseSaveANameIsTests(unittest.TestCase):
+    """``save_name_matcher``: a save is the game's with the longest stem it starts with (issue 1308)."""
+
+    def _siblings(self, tmp, *names):
+        folder = Path(tmp)
+        for name in names:
+            (folder / name).write_bytes(b"x")
+        return sorted(folder.iterdir())
+
+    def test_the_game_s_own_saves_match(self):
+        with TemporaryDirectory() as tmp:
+            siblings = self._siblings(tmp, "Game.sfc", "Game.srm")
+            matches = save_backup.save_name_matcher("Game", siblings, "SFC")
+            self.assertTrue(matches("Game.srm"))
+            self.assertTrue(matches("Game.data.szsnes"))
+            self.assertFalse(matches("Game 2.srm"))
+            self.assertFalse(matches("Other.srm"))
+
+    def test_a_longer_named_rom_or_patch_keeps_its_saves(self):
+        with TemporaryDirectory() as tmp:
+            siblings = self._siblings(tmp, "Game.sfc", "Game. 3.sfc", "Game. Two.ips")
+            matches = save_backup.save_name_matcher("Game", siblings, "SFC")
+            self.assertTrue(matches("Game.srm"))
+            self.assertFalse(matches("Game. 3.srm"))
+            self.assertFalse(matches("Game. Two.ips.srm"))
+
+    def test_only_games_claim_saves(self):
+        # Art, a save or a sheet named longer is no game of its own.
+        with TemporaryDirectory() as tmp:
+            siblings = self._siblings(tmp, "Game.sfc", "Game. 3.png", "Game. 3.srm")
+            matches = save_backup.save_name_matcher("Game", siblings, "SFC")
+            self.assertTrue(matches("Game. 3.srm"))
