@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from openemux.core import starting_points
+from openemux.core.dreamcast_vmu import VmuCardStore
 from openemux.core.save_states import AUTO_SLOT
 from openemux.core.starting_points import (
     ENTRY_FAILED,
@@ -288,6 +289,25 @@ class SandboxTests(_Case):
         copy = sandbox.directory / "User" / "GC" / "USA" / "Card A" / "save.gci"
         self.assertEqual(copy.read_bytes(), b"real card")
         copy.write_bytes(b"session card")
+        self.assertTrue(sandbox.changed())
+        sandbox.discard()
+        self.assertEqual(card.read_bytes(), b"real card")
+
+    def test_a_dreamcast_games_card_is_copied_in_under_its_own_name(self):
+        # Issue 1307: Flycast looks for the card by its product id in the
+        # save folder, the sandbox here.
+        rom = self.tmp / "roms" / "DC" / "Fake Racer.chd"
+        rom.parent.mkdir(parents=True)
+        rom.write_bytes(b"disc")
+        card = rom.parent / "T-0000X.A1.bin"
+        card.write_bytes(b"real card")
+        cards = VmuCardStore(self.tmp / "vmu_cards.json")
+        sandbox = SaveSandbox(self.tmp / "sandbox")
+        self.assertEqual(sandbox.prepare(rom, "DC", cards), [])
+        cards.link(rom, card)
+        self.assertEqual(sandbox.prepare(rom, "DC", cards), ["T-0000X.A1.bin"])
+        self.assertEqual((sandbox.directory / "T-0000X.A1.bin").read_bytes(), b"real card")
+        (sandbox.directory / "T-0000X.A1.bin").write_bytes(b"session card")
         self.assertTrue(sandbox.changed())
         sandbox.discard()
         self.assertEqual(card.read_bytes(), b"real card")
