@@ -25,6 +25,7 @@ from pathlib import Path
 from threading import Thread
 
 from openemux.core import atomic_write, library_layout, rom_patches
+from openemux.core.archives import is_archive, loads_archives_natively
 from openemux.core.bios_catalog import bios_system_subdir
 from openemux.core.bios_importer import console_bios_names
 from openemux.core.disc_sheets import folder_listed_files, same_file_key
@@ -107,15 +108,18 @@ def save_name_matcher(stem, siblings, console):
     owns the names that start with its own stem: ``Game. 3.srm`` is never
     ``Game``'s (issue 1308). ``siblings`` are the files beside the game; the
     ROMs and patches among them are the games (a patch's stem is its whole
-    name, issue 1169). Whether the file is a save at all is
-    :func:`is_battery_save`'s question.
+    name, issue 1169), and so is a ``.zip`` where the console's cores load one
+    as it is, the way the scanner lists it. Whether the file is a save at all
+    is :func:`is_battery_save`'s question.
     """
     prefix = f"{stem}."
     roms = {ext.lower() for ext in get_supported_extensions(console)}
+    archives = loads_archives_natively(console)
     longer = []
     for sibling in siblings:
         sibling = Path(sibling)
-        if not (rom_patches.is_patch(sibling) or sibling.suffix.lower() in roms):
+        is_game = sibling.suffix.lower() in roms or (archives and is_archive(sibling))
+        if not (is_game or rom_patches.is_patch(sibling)):
             continue
         owner = rom_patches.save_stem(sibling)
         if len(owner) > len(stem) and owner.startswith(prefix):

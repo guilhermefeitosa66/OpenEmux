@@ -1136,7 +1136,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   and a cover; reopen "Load state", the cover and the game's "Screenshots" in "Game details".
 - **Expected:** States, battery saves, screenshots and artwork follow the new name (issues #134,
   1133). Another game's save stays put, even when that game's name is this one's plus a dot and
-  more (`Fake Quest. 3.srm` beside a renamed `Fake Quest`, issue 1308).
+  more (`Fake Quest. 3.srm` beside a renamed `Fake Quest`, issue 1308), and that game stays put too
+  when it is a zipped ROM (`Fake Quest. 3.zip`).
 - **Check:** suite files `tests/test_save_states.py`, `tests/test_rom_importer.py`,
   `tests/test_rom_actions.py` (`test_screenshots_follow_the_rename`, `ALongerNamedGameBesideItTests`),
   `tests/test_screenshots.py`, `tests/test_save_backup.py` (`WhoseSaveANameIsTests`).
