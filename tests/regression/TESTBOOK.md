@@ -26439,9 +26439,11 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   After both, the host's dialog still says "Waiting for the other player…" and the check port still
   answers. 3: the joiner gets the offer and both games start; it never sees "Couldn't reach…"
   (issue 1314). A joiner whose check fails in a way nobody planned for is logged as an error, and
-  the host keeps waiting for the next one.
+  the host keeps waiting for the next one. If the host's game raises while it starts, the joiner is
+  told the host's game failed (not a bare hang-up) and the host still waits for the next joiner.
 - **Check:** `tests/test_netplay_check.py` (`ExchangeTests.test_a_malformed_line_does_not_stop_the_host`,
   `ExchangeTests.test_a_joiner_that_breaks_the_check_is_logged_and_the_host_waits`,
+  `ExchangeTests.test_a_host_game_that_raises_is_a_host_failure`,
   `ServerSideTests.test_a_proof_of_another_shape_is_a_wrong_code`,
   `JoinerSideTests.test_json_nested_too_deep`).
 
