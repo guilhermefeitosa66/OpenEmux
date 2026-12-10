@@ -4204,6 +4204,26 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite files `tests/test_starting_points_actions.py`, `tests/test_game_details.py`
   (`StartingPointsGroupTests`).
 
+### RT-2580 — A starting point of a ROM hack plays the patched game
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A ROM patch entry ("Fan Hack", a `.bps` beside its base ROM, issue 1169) with
+  a battery save (`Fan Hack.bps.srm` beside the patch) and a starting point made from one of its
+  save states (RT-2140).
+- **Steps:**
+  1. Note the checksum of `Fan Hack.bps.srm` (`sha256sum`).
+  2. Click "Play" on the starting point's row in "Fan Hack"'s details.
+  3. Open the newest `~/.openemux/runtime/retroarch_<console>_*.cmd` and `runtime_<console>_*.cfg`.
+  4. Save inside the game and quit RetroArch. Compare the checksum again.
+- **Expected:** Step 2 opens the patched game at the starting point's moment, not the base game and
+  not a load error. Step 3: the `.cmd` has `--bps <the patch>` and no `--no-patch`, and the `.cfg`'s
+  `savefile_directory` is the `starting-point-saves` folder in the runtime folder, which holds a
+  copy named `Fan Hack.bps.srm`. Step 4 ends with the toast "Progress saved in game during a
+  starting point isn't kept. Your own save is unchanged.", and the checksum is unchanged (issue 1315).
+- **Check:** suite files `tests/test_game_session.py` (`StartingPointLaunchTests`),
+  `tests/test_starting_points.py` (`SandboxTests`), `tests/test_retroarch_launcher.py`
+  (`RomPatchLaunchTests`); the human confirms the first frame and the checksum.
+
 ### RT-2145 — "Play from" in the right-click menu
 - **Area:** Launch & runtime
 - **Mode:** AUTO-SUITE
