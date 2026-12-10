@@ -34,6 +34,7 @@ from openemux.core.library_view import (
     SORT_ORDERS_NEEDING_FILE_STAT,
     SORT_PLATFORM,
     SORT_ORDERS_NEEDING_HISTORY,
+    VIEW_MODE_CARTRIDGE,
     VIEW_MODE_LIST,
     VIEW_MODES,
     SURFACE_NOTCH,
@@ -81,7 +82,19 @@ from openemux.core.rom_patches import PatchBaseStore
 from openemux.core.scanner import RomScanner
 from openemux.core.shaders import ShaderCatalog
 from openemux.core.state_recovery import quarantined_files, reset_quarantine_log
-from openemux.core.tips import TIP_ICON, TIP_KEYS, pick_next_tip, render_tip
+from openemux.core.tips import (
+    ACTION_DETAILS,
+    ACTION_GAME_MENU,
+    ACTION_SETTINGS,
+    CARTRIDGE_VIEW,
+    COVERS_MISSING,
+    HAS_GAMES,
+    NO_ACHIEVEMENTS_KEY,
+    STEAM_AVAILABLE,
+    TIP_ICON,
+    TipDeck,
+    render_tip,
+)
 from openemux import __version__
 from openemux.core.console_order import (
     apply_console_order,
@@ -1926,16 +1939,29 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.tip_label.add_css_class("caption")
         self.tip_label.add_css_class("dim-label")
 
-        # Adwaita ships no lightbulb icon (checked against the live icon theme),
-        # so the emoji stands in as the "this is a hint" marker.
-        bulb = Gtk.Label(label=TIP_ICON)
-        bulb.add_css_class("caption")
+        # OpenEmux's own bulb (Adwaita ships none): a symbolic icon, so it
+        # takes the theme's color and scale like every other icon.
+        bulb = Gtk.Image.new_from_icon_name(TIP_ICON)
+        bulb.add_css_class("dim-label")
         bulb.add_css_class("tip-bar-icon")
         self._tip_bulb = bulb
+
+        # Only on a tip that names a place: it opens that place (issue
+        # 1299). A button, so the keyboard and the gamepad reach it like the
+        # "Log" toggle; the tip ellipsizes before it does.
+        self.tip_action_button = Gtk.Button()
+        self.tip_action_button.add_css_class("flat")
+        self.tip_action_button.add_css_class("caption")
+        self.tip_action_button.add_css_class("tip-action")
+        self.tip_action_button.set_valign(Gtk.Align.CENTER)
+        self._translatable(lambda: self.tip_action_button.set_label(self.t("tips.show_me")))
+        self.tip_action_button.connect("clicked", lambda _b: self._run_tip_action())
+        self.tip_action_button.set_visible(False)
 
         tip_side = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         tip_side.append(bulb)
         tip_side.append(self.tip_label)
+        tip_side.append(self.tip_action_button)
         self._tip_side = tip_side
 
         # Input hints (gamepad glyphs or key names) on the right; filled by the
@@ -1995,7 +2021,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         self.tip_bar = bar
         self._has_hints = False
-        self._current_tip_key = None
+        self._tip_deck = TipDeck()
+        self._current_tip = None
         self._tip_timeout_id = 0
         self._rotate_tip()
         self.connect("close-request", self._on_close_stop_tips)
@@ -2073,11 +2100,44 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         label = getattr(self, "tip_label", None)
         if label is None:
             return
-        label.set_text(render_tip(self.t, self._current_tip_key))
+        tip = self._current_tip
+        label.set_text(render_tip(self.t, tip.key if tip is not None else None))
+        self.tip_action_button.set_visible(tip is not None and tip.action is not None)
 
     def _rotate_tip(self):
-        self._current_tip_key = pick_next_tip(TIP_KEYS, self._current_tip_key)
+        self._current_tip = self._tip_deck.next_tip(self._tip_applies)
         self._render_tip()
+
+    def _tip_applies(self, condition):
+        """Answer a tip's condition (``tips.CONDITIONS``), asked only when
+        the tip comes up, never in the background."""
+        if condition == HAS_GAMES:
+            return bool(self.visible_consoles)
+        if condition == COVERS_MISSING:
+            # The page in view, already in memory; stops at the first gap.
+            return any(not self._has_local_cover(rom) for rom in self.scope_roms())
+        if condition == NO_ACHIEVEMENTS_KEY:
+            return not self.config_manager.achievements.get_web_api_key()
+        if condition == STEAM_AVAILABLE:
+            return bool(self.visible_consoles) and self.steam.available()
+        if condition == CARTRIDGE_VIEW:
+            return bool(self.visible_consoles) and self._view_mode == VIEW_MODE_CARTRIDGE
+        return True
+
+    def _run_tip_action(self):
+        """"Show me": open the place the tip on screen names."""
+        tip = self._current_tip
+        if tip is None or tip.action is None:
+            return
+        kind, *target = tip.action
+        if kind == ACTION_SETTINGS:
+            self._open_preferences(place=target[0])
+        elif kind == ACTION_DETAILS:
+            rom = self.navigation.focus_game()
+            if rom is not None:
+                self.open_game_details(rom, tab=target[0])
+        elif kind == ACTION_GAME_MENU:
+            self.navigation.open_game_menu()
 
     def _on_tip_timeout(self):
         self._rotate_tip()

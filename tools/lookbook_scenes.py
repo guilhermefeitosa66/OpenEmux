@@ -141,6 +141,19 @@ def tip_bar_keynav(ctx):
     _keynav(ctx)
 
 
+@scene("desktop/tip-bar-show-me", state="tip with an action, keyboard focus")
+def tip_bar_show_me(ctx):
+    # A tip that names a place (issue 1299), its "Show me" focused from the
+    # keyboard as the D-pad or Tab leaves it.
+    from openemux.core.tips import TIPS_BY_KEY
+
+    ctx.show("SFC", view_mode="cover")
+    ctx.win._stop_tip_rotation()
+    ctx.win._current_tip = TIPS_BY_KEY["tips.wallpaper"]
+    ctx.win._render_tip()
+    ctx.keynav(ctx.win.tip_action_button)
+
+
 @scene("foundations/focus-ring-desktop", state="keyboard focus", themes=("dark",))
 def focus_ring_desktop(ctx):
     _keynav(ctx)

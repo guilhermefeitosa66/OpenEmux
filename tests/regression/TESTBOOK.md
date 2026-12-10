@@ -5883,6 +5883,87 @@ up its own setup in a temporary folder; none reads the real home.
   (`TheErrorCountTests`), `tests/test_game_session.py`
   (`test_a_refused_launch_is_logged_as_well_as_toasted`).
 
+### RT-2520 — "Show me" opens the place a tip names
+- **Area:** Tip bar
+- **Mode:** AUTO-UI
+- **Preconditions:** The demo library open on a console page, "Show tips" on (the default).
+- **Steps:**
+  1. Watch the tip at the left of the bottom bar until one ends in "Show me", for example
+     "Settings → System → Wallpaper puts your own picture behind the library". Tips change every
+     15 seconds, and every tip shows once before any repeats, so one comes within a round.
+  2. Without the mouse: press Tab until "Show me" has the focus ring, then press Enter. With a
+     gamepad instead: D-pad Down past the last row of games lands on "Show me", A opens it, and
+     Up goes back to the games.
+  3. Close what opened. Wait for a tip with no "Show me" (a key tip such as "Press F2 in a game
+     to save your state").
+- **Expected:** Step 1: "Show me" sits right after the tip text, in the accent color; a long tip
+  is cut with "…" before "Show me" and the key hints are. Step 2 opens the place the tip names: a
+  Settings tip opens Settings on that page with the named row focused (Wallpaper, Shaders, the
+  Web API key, AI Agents); a Game details tip opens the focused game's details (the page's first
+  game when none had the focus) on the tab it names ("Summary", "Personal"); a right-click tip
+  ("Play together", "Steam", "Cartridge color") opens that game's context menu with the focus in
+  it. Step 3: no "Show me" after a tip that names no place, and clicking the tip text does
+  nothing (issue 1299).
+- **Check:** `make devbox-shot` of steps 1 and 2. The rules are in `tests/test_window.py`
+  (`TheTipBarTests`, `test_show_me_*`), `tests/test_navigation_controller.py`
+  (`test_focus_game_*`, `test_open_game_menu_*`, `test_down_from_the_last_row_reaches_show_me_*`) and `tests/test_preferences.py`
+  (`test_each_place_opens_its_page_and_focuses_its_row`).
+
+### RT-2521 — A tip that does not apply is never shown
+- **Area:** Tip bar
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Any library.
+- **Steps:**
+  1. With a RetroAchievements Web API key saved, watch the tips for a full round.
+  2. With every game of the page in view having cover art, watch the tips for a full round.
+  3. In the Cover or List view, and on a computer with no Steam, watch the tips for a full round.
+- **Expected:** Step 1 never shows "Add your RetroAchievements Web API key in Settings →
+  Accounts"; step 2 never shows "Sync missing cover art with the photos button up top"; step 3
+  never shows the "Cartridge color" or "Add to Steam" tips. With an empty library the game tips
+  (search, "Play together", Game details) are skipped too. Each condition is checked only when
+  its tip comes up, never in the background (issue 1299).
+- **Check:** `tests/test_window.py` (`test_the_conditions_follow_the_library`,
+  `test_the_web_api_key_tip_goes_once_a_key_is_set`, `test_the_steam_tip_needs_a_steam_to_add_to`,
+  `test_the_cartridge_color_tip_needs_the_cartridge_view`,
+  `test_a_tip_that_does_not_apply_is_never_shown`) and `tests/test_tips.py` (`TipDeckTests`).
+
+### RT-2522 — Every tip shows once before any tip repeats
+- **Area:** Tip bar
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Show tips" on.
+- **Steps:**
+  1. Note each tip as it changes, every 15 seconds, for twice as many tips as there are.
+- **Expected:** No tip comes back until every tip that applies has shown, and the same tip never
+  shows twice in a row, also where one round ends and the next begins (issue 1299).
+- **Check:** `tests/test_tips.py` (`test_every_tip_shows_once_before_any_repeats`,
+  `test_never_the_same_tip_twice_in_a_row_across_rounds`).
+
+### RT-2523 — Big Picture's "Show tips" says the tips are desktop only
+- **Area:** Tip bar
+- **Mode:** AUTO-UI
+- **Preconditions:** The demo library open, "Show tips" on.
+- **Steps:**
+  1. Press F11 for Big Picture and open Settings, "Interface".
+  2. Read the "Show tips" row.
+  3. Turn "Show tips" off, press F11 to go back to the desktop, and look at the bottom bar.
+  4. Restore: turn "Show tips" back on.
+- **Expected:** Step 2: the subtitle reads "The hint bar of the desktop window. Big Picture shows
+  no tips", and Big Picture's own hint bar shows no tip. Step 3: the desktop bar has no tip, only
+  the key hints and "Log". Step 4 brings the tip back (issue 1299).
+- **Check:** `make devbox-shot` of steps 2 and 3. The rule is in
+  `tests/test_bigpicture_settings.py` (the "tips" row in the System page test).
+
+### RT-2524 — With no hotkey bound, the key tips say which key to press
+- **Area:** Tip bar
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The shipped keyboard bindings (no hotkey modifier).
+- **Steps:**
+  1. Watch the tips until a key tip shows.
+- **Expected:** It reads "Press F2 in a game to save your state" (or the load, fast forward,
+  menu or fullscreen one), never "Hold  and press F2" with a gap where the modifier would be.
+  With a hotkey modifier bound, it reads "Hold Right Shift and press F2 to save your state".
+- **Check:** `tests/test_tips.py` (`NoHotkeyTests`).
+
 ### RT-325 — "Report a Bug" copies the details and opens the bug form
 - **Area:** Help
 - **Mode:** AUTO-UI

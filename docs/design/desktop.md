@@ -105,17 +105,25 @@ Elsewhere: `Adw.Banner` in Preferences > Input while a game runs, in Cheats whil
 ![A toast at the bottom of the window](img/desktop/toast.webp)
 
 ### Tip bar and key hints
-**For:** a quiet rotating tip on the left, and the input hints for the current context on the right (keyboard names or the gamepad's letters). **Use when / not when:** not for anything that needs acting on (banners own that).
-**Built from:** `Gtk.CenterBox` with `.tip-bar` (`@headerbar_bg_color`, top border `@headerbar_shade_color`, padding 4/12 px, min-height 30 px, `style.css` 358-363), the last bottom bar of the content toolbar (`window.py` `_build_tip_bar`, line 1898). Start: a 💡 label (`TIP_ICON`, `src/openemux/core/tips.py` line 18) with `.caption .tip-bar-icon`, then the tip with `.caption .dim-label`, ellipsized. End: up to 8 hint slots (`MAX_INPUT_HINTS`) of a key label with `.caption .hint-key` (keycap: `alpha(@window_fg_color, 0.08)` fill, 1 px border, radius 5 px) and a `.caption .dim-label` text, a vertical separator, and the flat "Log" toggle with an error-count `.log-badge`. Hints come from `NavigationController.refresh_hints` (`navigation.py` line 1115) per context: grid, sidebar, dialog/popover, grid selection.
+**For:** a quiet rotating tip on the left, and the input hints for the current context on the right (keyboard names or the gamepad's letters). **Use when / not when:** not for anything that needs acting on (banners own that), and never a modal "tip of the day" ([patterns.md, First-run and onboarding hints](patterns.md#first-run-and-onboarding-hints)).
+**Built from:** `Gtk.CenterBox` with `.tip-bar` (`@headerbar_bg_color`, top border `@headerbar_shade_color`, padding 4/12 px, min-height 30 px, `style.css` 358-363), the last bottom bar of the content toolbar (`window.py` `_build_tip_bar`, line 1926). Start: the bulb, a `Gtk.Image` of `openemux-tip-symbolic` (`TIP_ICON`, `src/openemux/core/tips.py` line 24; OpenEmux's own drawing, since Adwaita ships no bulb) with `.dim-label .tip-bar-icon`, then the tip with `.caption .dim-label`, ellipsized, then "Show me" on a tip that names a place: a flat `Gtk.Button` with `.caption .tip-action` (`@accent_color` text, padding 2/8 px). End: up to 8 hint slots (`MAX_INPUT_HINTS`) of a key label with `.caption .hint-key` (keycap: `alpha(@window_fg_color, 0.08)` fill, 1 px border, radius 5 px) and a `.caption .dim-label` text, a vertical separator, and the flat "Log" toggle with an error-count `.log-badge`. Hints come from `NavigationController.refresh_hints` (`navigation.py` line 1133) per context: grid, sidebar, dialog/popover, grid selection.
+**The tips** (issue 1299): `TIPS` in `core/tips.py`, one short line each (at most 70 characters in every locale), naming each control the way the UI labels it. A tip may carry:
+- an **action**, opened by "Show me": a Settings place (`preferences.PLACES`), a tab of Game details, or a game's context menu. Game actions use the focused game, else the page's first game (`NavigationController.focus_game`). Key combinations and visible buttons stay plain text.
+- a **condition** (`tips.CONDITIONS`): "has games", "covers missing", "no Web API key", "Steam available", "Cartridge view". Asked only when the tip comes up, never in the background; a tip that does not apply is skipped.
+
+The key tips are worded for the shipped bindings, which hold no hotkey modifier: "Press F2 in a game to save your state" (`Tip.direct`); with a modifier bound, "Hold {hotkey} and press F2 …".
+`TipDeck` walks a shuffled list: every applicable tip shows once before any repeats, and a new round never opens with the tip on screen. A tip rotates every 15 s.
 **States:**
 - Mouse: hints hidden, tip shown.
-- Keyboard: "Enter Open", "Esc Back", "Menu Options", "Ctrl+D Favorite", "Tab Switch pane" on the grid.
+- Keyboard: "Enter Open", "Esc Back", "Menu Options", "Ctrl+D Favorite", "Tab Switch pane" on the grid. "Show me" takes the focus like the "Log" toggle (Tab, or Down from the last row of games with the D-pad).
 - Gamepad: the pad's own letters (`controller_glyphs`), never ⓐ-style glyphs.
+- A tip with an action: "Show me" after it; the tip ellipsizes before "Show me" and the hints do.
 - Tips off (Settings): the tip side hides, the bar keeps its height.
+- Big Picture: no tips. Its "Show tips" switch controls the desktop bar, and its subtitle says so.
 
 ![Tip bar with keyboard hints while steering by keyboard](img/desktop/tip-bar-keynav.webp)
 
-> **Gap D-05.** The tip marker is an emoji (U+1F4A1) in a label, not a symbolic icon; [foundations.md, 7. Iconography](foundations.md#7-iconography) asks for symbolic icons for every control and no other icon set. It also ignores the theme's icon color and scale. **Recommended:** a bundled symbolic bulb in `assets/icons/symbolic/` (the code notes Adwaita has none), drawn with `Gtk.Image`.
+![A tip that names a place, with "Show me"](img/desktop/tip-bar-show-me.webp)
 
 > **Gap D-06.** The keyboard hints are hard-coded English strings ("Enter", "Esc", "Menu", "Ctrl+D", "Tab", `navigation.py` 1190-1204), not translated and not spelled for macOS, where the accelerators use Command (`platform_accel`). **Recommended:** build the key names from the accelerators (`Gtk.accelerator_get_label`) so they follow the locale and the platform.
 
@@ -479,7 +487,6 @@ Rule: an `Adw.StatusPage` with an icon, one line saying what is missing, and the
 | D-02 | Unloaded console page is a dim label, not a status page |
 | D-03 | BIOS notice is a custom box, not an `Adw.Banner` |
 | D-04 | Four content banners can show at once, with no precedence |
-| D-05 | Tip bar uses an emoji instead of a symbolic icon |
 | D-06 | Keyboard hint labels are hard-coded English and not macOS-aware |
 | D-07 | Play glyph on hover, but a click opens details |
 | D-08 | `starred-symbolic` means favorite, Play from and Personal |

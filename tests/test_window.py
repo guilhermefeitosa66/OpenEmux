@@ -39,6 +39,16 @@ if HAVE_DISPLAY:
     from openemux.core import artwork_sources
     from openemux.core.rom_actions import RomActionError
     from openemux.core.scraper import COVER_ART, LABEL_ART
+    from openemux.core.tips import (
+        ACTION_SETTINGS,
+        CARTRIDGE_VIEW,
+        COVERS_MISSING,
+        HAS_GAMES,
+        NO_ACHIEVEMENTS_KEY,
+        STEAM_AVAILABLE,
+        TIPS,
+        TIPS_BY_KEY,
+    )
     from openemux.ui import icons
     from openemux.ui import window as window_module
     from openemux.ui.scopes import (
@@ -627,9 +637,111 @@ class TheTipBarTests(WindowCase):
         self.assertTrue(self.win.tip_label.get_text())
 
     def test_rotating_picks_a_different_tip(self):
-        first = self.win._current_tip_key
+        first = self.win._current_tip
         self.win._rotate_tip()
-        self.assertNotEqual(self.win._current_tip_key, first)
+        self.assertIsNot(self.win._current_tip, first)
+
+    def test_the_marker_is_the_symbolic_bulb(self):
+        # An icon, not an emoji in a label (issue 1299, was lookbook gap D-05).
+        self.assertIsInstance(self.win._tip_bulb, Gtk.Image)
+        self.assertEqual(self.win._tip_bulb.get_icon_name(), "openemux-tip-symbolic")
+
+    def show_tip(self, key):
+        self.win._current_tip = TIPS_BY_KEY[key]
+        self.win._render_tip()
+
+    def test_show_me_appears_only_on_a_tip_with_an_action(self):
+        # Open question 1 of issue 1299: a link, not a clickable tip.
+        self.show_tip("tips.wallpaper")
+        self.assertTrue(self.win.tip_action_button.get_visible())
+        self.assertEqual(self.win.tip_action_button.get_label(), "Show me")
+        self.show_tip("tips.save_state")
+        self.assertFalse(self.win.tip_action_button.get_visible())
+
+    def test_with_no_tip_the_label_is_empty_and_show_me_hidden(self):
+        self.win._current_tip = None
+        self.win._render_tip()
+        self.assertEqual(self.win.tip_label.get_text(), "")
+        self.assertFalse(self.win.tip_action_button.get_visible())
+
+    def test_every_settings_place_a_tip_names_exists(self):
+        from openemux.ui.preferences import PLACES
+
+        for tip in TIPS:
+            if tip.action and tip.action[0] == ACTION_SETTINGS:
+                self.assertIn(tip.action[1], PLACES, tip.key)
+
+    def test_show_me_on_a_settings_tip_opens_that_place(self):
+        self.show_tip("tips.agents")
+        with mock.patch.object(self.win, "_open_preferences") as opened:
+            self.win.tip_action_button.emit("clicked")
+        opened.assert_called_once_with(place="agents")
+
+    def test_show_me_on_a_details_tip_opens_the_tab_of_a_game(self):
+        self.show_tip("tips.play_status")
+        rom = {"path": "/roms/x.sfc"}
+        with mock.patch.object(self.win.navigation, "focus_game", return_value=rom), \
+                mock.patch.object(self.win, "open_game_details") as details:
+            self.win._run_tip_action()
+        details.assert_called_once_with(rom, tab="personal")
+
+    def test_show_me_on_a_details_tip_with_no_game_opens_nothing(self):
+        self.show_tip("tips.cheats")
+        with mock.patch.object(self.win.navigation, "focus_game", return_value=None), \
+                mock.patch.object(self.win, "open_game_details") as details:
+            self.win._run_tip_action()
+        details.assert_not_called()
+
+    def test_show_me_on_a_menu_tip_opens_the_game_menu(self):
+        self.show_tip("tips.netplay")
+        with mock.patch.object(self.win.navigation, "open_game_menu") as menu:
+            self.win._run_tip_action()
+        menu.assert_called_once()
+
+    def test_show_me_with_no_action_on_screen_does_nothing(self):
+        self.show_tip("tips.save_state")
+        with mock.patch.object(self.win, "_open_preferences") as opened:
+            self.win._run_tip_action()
+        self.win._current_tip = None
+        self.win._run_tip_action()
+        opened.assert_not_called()
+
+    def test_the_conditions_follow_the_library(self):
+        applies = self.win._tip_applies
+        self.assertTrue(applies(HAS_GAMES))
+        # The throwaway library has no art at all.
+        self.assertTrue(applies(COVERS_MISSING))
+        with mock.patch.object(self.win, "_has_local_cover", return_value=True):
+            self.assertFalse(applies(COVERS_MISSING))
+        self.assertTrue(applies("a condition nobody knows"))
+        self.win.visible_consoles = []
+        self.assertFalse(applies(HAS_GAMES))
+        self.assertFalse(applies(STEAM_AVAILABLE))
+        self.assertFalse(applies(CARTRIDGE_VIEW))
+
+    def test_the_web_api_key_tip_goes_once_a_key_is_set(self):
+        self.assertTrue(self.win._tip_applies(NO_ACHIEVEMENTS_KEY))
+        with mock.patch.object(self.config.achievements, "get_web_api_key", return_value="k"):
+            self.assertFalse(self.win._tip_applies(NO_ACHIEVEMENTS_KEY))
+
+    def test_the_steam_tip_needs_a_steam_to_add_to(self):
+        with mock.patch.object(self.win.steam, "available", return_value=False):
+            self.assertFalse(self.win._tip_applies(STEAM_AVAILABLE))
+        with mock.patch.object(self.win.steam, "available", return_value=True):
+            self.assertTrue(self.win._tip_applies(STEAM_AVAILABLE))
+
+    def test_the_cartridge_color_tip_needs_the_cartridge_view(self):
+        for mode, expected in (("cartridge", True), ("list", False)):
+            with mock.patch.object(
+                OpenEmuxWindow, "_view_mode", new_callable=mock.PropertyMock, return_value=mode
+            ):
+                self.assertIs(self.win._tip_applies(CARTRIDGE_VIEW), expected, mode)
+
+    def test_a_tip_that_does_not_apply_is_never_shown(self):
+        with mock.patch.object(self.win, "_tip_applies", return_value=False):
+            for _ in range(len(TIPS) * 3):
+                self.win._rotate_tip()
+                self.assertIsNone(self.win._current_tip.condition)
 
     def test_the_timer_keeps_itself_running(self):
         self.assertEqual(self.win._on_tip_timeout(), GLib.SOURCE_CONTINUE)

@@ -2095,6 +2095,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/tip-bar-show-me.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/tip-bar-show-me",
+   "state": "tip with an action, keyboard focus",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/tip-bar-show-me.webp": {
+   "generator": "gallery",
+   "scene": "desktop/tip-bar-show-me",
+   "state": "tip with an action, keyboard focus",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/toast.light.webp": {
    "generator": "gallery",
    "scene": "desktop/toast",

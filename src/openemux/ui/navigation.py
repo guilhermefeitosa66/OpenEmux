@@ -829,6 +829,7 @@ class NavigationController:
         scope.child_focus(_GTK_DIRECTIONS[direction])
         self._cross_group_if_stuck(direction, focus)
         self._leave_grid_up_if_stuck(direction, focus)
+        self._leave_grid_down_if_stuck(direction, focus)
 
     @staticmethod
     def _pad_mover(focus):
@@ -860,6 +861,28 @@ class NavigationController:
         if node is None:
             return
         self.window.big_picture_shell.library.focus_above_grid()
+
+    def _leave_grid_down_if_stuck(self, direction, previous_focus):
+        """Desktop: Down from the games' last row reaches the tip's "Show me".
+
+        GtkGridView keeps the focus at its last row, so the D-pad could never
+        get to the tip bar (issue 1299). Only when the move landed nowhere,
+        "Show me" is on screen, and not in multi-select.
+        """
+        if direction != "down" or self._big_picture_on():
+            return
+        if getattr(self.window, "selection_mode_active", False):
+            return
+        if previous_focus is None or self._focus_widget() is not previous_focus:
+            return
+        button = getattr(self.window, "tip_action_button", None)
+        if button is None or not button.is_drawable():
+            return
+        node = previous_focus
+        while node is not None and not self._is_current_grid(node):
+            node = node.get_parent()
+        if node is not None:
+            button.grab_focus()
 
     def _cross_group_if_stuck(self, direction, previous_focus):
         """Arrowing off the bottom of a group enters the next one (issue #384).
@@ -954,6 +977,24 @@ class NavigationController:
             # Land on the first entry: without it the menu opens with nothing
             # highlighted and the first D-pad press is spent entering the list.
             popover.child_focus(Gtk.DirectionType.TAB_FORWARD)
+
+    def focus_game(self):
+        """Put the focus on a game of the page in view and return its ROM.
+
+        The card the user was last on, else the first one; None on a page
+        with no games. For the tip bar's "Show me" (issue 1299), whose click
+        has taken the focus off the games.
+        """
+        item = self.window._focused_rom_item()
+        if item is None:
+            self._cmd_focus_grid()
+            item = self.window._focused_rom_item()
+        return item.rom if item is not None else None
+
+    def open_game_menu(self):
+        """Open the context menu of the game ``focus_game`` lands on."""
+        if self.focus_game() is not None:
+            self._cmd_context_menu()
 
     def _cmd_context_menu(self):
         item = self.window._focused_rom_item()

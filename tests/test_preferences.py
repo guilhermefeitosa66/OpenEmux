@@ -626,6 +626,10 @@ class PlacesTests(_PreferencesCase):
             "artwork": ("library", lambda: self.prefs._sync_covers_row),
             "screenscraper": ("accounts", lambda: self.prefs._ss_user_row),
             "achievements": ("accounts", lambda: self.prefs._cheevos_user_row),
+            # The tip bar's "Show me" (issue 1299).
+            "shaders": ("video", lambda: self.prefs._shaders_nav_row),
+            "wallpaper": ("system", lambda: self.prefs.wallpaper_rows.row),
+            "agents": ("agents", lambda: self.prefs._agents_row),
         }
         for place, (page, row) in expected.items():
             self.focused.clear()
@@ -647,6 +651,10 @@ class PlacesTests(_PreferencesCase):
         self._drain()
         self.assertIs(self.prefs.get_visible_page(), self.prefs._pages["accounts"])
         self.assertEqual(self.focused, [])
+
+    def test_the_wallpaper_place_has_no_row_before_the_system_page_is_built(self):
+        self.prefs.wallpaper_rows = None
+        self.assertIsNone(self.prefs._wallpaper_focus_row)
 
     def test_an_unknown_place_leaves_the_dialog_as_it_is(self):
         before = self.prefs.get_visible_page()
