@@ -1135,9 +1135,11 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person: rename a ROM (`F2`) that has save states, a battery save, a screenshot
   and a cover; reopen "Load state", the cover and the game's "Screenshots" in "Game details".
 - **Expected:** States, battery saves, screenshots and artwork follow the new name (issues #134,
-  1133).
+  1133). Another game's save stays put, even when that game's name is this one's plus a dot and
+  more (`Fake Quest. 3.srm` beside a renamed `Fake Quest`, issue 1308).
 - **Check:** suite files `tests/test_save_states.py`, `tests/test_rom_importer.py`,
-  `tests/test_rom_actions.py` (`test_screenshots_follow_the_rename`), `tests/test_screenshots.py`.
+  `tests/test_rom_actions.py` (`test_screenshots_follow_the_rename`, `ALongerNamedGameBesideItTests`),
+  `tests/test_screenshots.py`, `tests/test_save_backup.py` (`WhoseSaveANameIsTests`).
 
 ### RT-014 — Loading a playlist never reads the ROM files
 - **Area:** Library
@@ -6088,8 +6090,10 @@ data are fingerprinted, and only a certain match moves anything.
   2. Click "Refresh", then start the game.
 - **Expected:** The game starts with its save. The `.srm` beside it, its states and screenshots now
   carry the new name. A save already present under the new name is never overwritten, and a save
-  another game in the folder still answers to stays where it is.
-- **Check:** suite file `tests/test_rom_actions.py` (`AGameRenamedInTheFileManagerTests`).
+  another game in the folder still answers to stays where it is, a longer-named game's
+  (`Kirby. 2.srm`) included (issue 1308).
+- **Check:** suite file `tests/test_rom_actions.py` (`AGameRenamedInTheFileManagerTests`, with
+  `test_a_longer_named_game_s_save_stays`).
 
 ### RT-2068 — A disc game is recognized by its tracks, not its sheet
 - **Area:** Moved games
@@ -11923,6 +11927,19 @@ stands in for the other device; multicast may not cross the container.
 - **Check:** human only; `sha256sum` of B's `.srm` equals A's. The logic is in
   `tests/test_share_manifest.py` (`SavesOnlyBuildTests`) and `tests/test_share_placement.py`
   (`SavesOnlyTests`).
+
+### RT-2540 — Sharing a game never sends a longer-named game's save
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** One folder holds `Fake Quest.nes` and `Fake Quest. 3.nes`, each with its own
+  `.srm` (synthetic files).
+- **Steps:**
+  1. Right-click `Fake Quest` and choose "Send Saves Nearby…".
+  2. Send it to another machine or instance (RT-2191).
+- **Expected:** Only `Fake Quest.srm` goes out. `Fake Quest. 3.srm` is the other game's and stays
+  home (issue 1308).
+- **Check:** `tests/test_share_manifest.py` (`test_a_longer_named_games_save_stays_home`),
+  `tests/test_save_backup.py` (`WhoseSaveANameIsTests`).
 
 ### RT-2181 — Every entry point offers the saves alone
 - **Area:** Share nearby (desktop)
