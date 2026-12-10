@@ -34,6 +34,15 @@ OFFER = {
 }
 
 
+def _json_loads_raises(exc):
+    """Make only this module's ``json.loads`` raise ``exc``.
+
+    Patching the stdlib module itself would break every ``json.loads`` in
+    the process, other threads included, while the patch is on.
+    """
+    return mock.patch.object(netplay_check, "json", mock.Mock(wraps=json, loads=mock.Mock(side_effect=exc)))
+
+
 class _Server:
     """A ``CheckServer`` on an ephemeral loopback port, stopped after the test."""
 
@@ -95,7 +104,7 @@ class ExchangeTests(unittest.TestCase):
         host = _Server(self)
         reply = self._send_raw(host.port, '{"proof": "\u00e9"}\n'.encode())
         self.assertEqual(json.loads(reply), {"error": WRONG_CODE})
-        with mock.patch.object(netplay_check.json, "loads", side_effect=RecursionError):
+        with _json_loads_raises(RecursionError):
             self.assertEqual(self._send_raw(host.port, b"[[[[\n"), b"")
         self.assertTrue(host.server._thread.is_alive())
         _offer, port = check_host("127.0.0.1", "K7MQ2P", lambda offer: READY, port=host.port, nick="Ana")
@@ -103,8 +112,9 @@ class ExchangeTests(unittest.TestCase):
         self.assertEqual(host.started_for, ["Ana"])
         self.assertEqual(host.server.failed_proofs, 1)
 
-    def test_a_joiner_that_breaks_the_check_is_logged_and_the_host_waits(self):
-        # A bug no test has found yet must not stop the server either.
+    def test_a_host_game_that_raises_is_a_host_failure(self):
+        # Issue 1314: the joiner hears "host_failed", not a bare hang-up,
+        # and the host waits for the next one.
         calls = []
 
         def _start(nick):
@@ -114,12 +124,27 @@ class ExchangeTests(unittest.TestCase):
             return 55435
 
         host = _Server(self, start_host=_start)
-        with self.assertLogs("openemux.core.netplay_check", "ERROR") as logs, self.assertRaises(CheckError):
+        with self.assertLogs("openemux.core.netplay_check", "ERROR") as logs, \
+                self.assertRaises(CheckError) as caught:
             check_host("127.0.0.1", "K7MQ2P", lambda offer: READY, port=host.port, nick="Ana")
-        self.assertIn("a joiner broke the check", logs.output[0])
+        self.assertEqual(caught.exception.code, HOST_FAILED)
+        self.assertIn("the host's game did not start", logs.output[0])
         _offer, port = check_host("127.0.0.1", "K7MQ2P", lambda offer: READY, port=host.port, nick="Bob")
         self.assertEqual(port, 55435)
         self.assertEqual(host.started_for, ["Ana", "Bob"])
+
+    def test_a_joiner_that_breaks_the_check_is_logged_and_the_host_waits(self):
+        # A bug no test has found yet must not stop the server either.
+        host = _Server(self)
+        on_joiner = host.server.on_joiner
+        host.server.on_joiner = mock.Mock(side_effect=[RuntimeError("boom"), None])
+        with self.assertLogs("openemux.core.netplay_check", "ERROR") as logs, self.assertRaises(CheckError):
+            check_host("127.0.0.1", "K7MQ2P", lambda offer: READY, port=host.port, nick="Ana")
+        self.assertIn("a joiner broke the check", logs.output[0])
+        host.server.on_joiner = on_joiner
+        _offer, port = check_host("127.0.0.1", "K7MQ2P", lambda offer: READY, port=host.port, nick="Bob")
+        self.assertEqual(port, 55435)
+        self.assertEqual(host.started_for, ["Bob"])
 
     def test_too_many_wrong_codes_close_the_door(self):
         host = _Server(self)
@@ -247,7 +272,7 @@ class JoinerSideTests(unittest.TestCase):
     def test_json_nested_too_deep(self):
         # Issue 1314: RecursionError before Python 3.13, ValueError after.
         self.assertEqual(self._code([b"[" * 5000 + b"\n"]), PROTOCOL_ERROR)
-        with mock.patch.object(netplay_check.json, "loads", side_effect=RecursionError):
+        with _json_loads_raises(RecursionError):
             self.assertEqual(self._code([b"[[[[\n"]), PROTOCOL_ERROR)
 
     def test_a_line_too_long(self):

@@ -269,7 +269,13 @@ class CheckServer:
         self.on_joiner(status, nick)
         if status != READY:
             return
-        port = self.start_host(nick)
+        try:
+            port = self.start_host(nick)
+        except Exception:
+            # The joiner is told the host's game failed, not left with a
+            # bare hang-up (issue 1314).
+            logger.exception("netplay check: the host's game did not start")
+            port = None
         if not port:
             line.send({"error": HOST_FAILED})
             return
