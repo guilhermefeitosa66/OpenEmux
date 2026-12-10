@@ -372,7 +372,7 @@ class GameSession:
                     # A starting point (issue 1215): the real saves are only
                     # read, copied into the session's sandbox, so there is
                     # nothing for the history to protect.
-                    sandbox.prepare(rom["path"], rom["console"])
+                    sandbox.prepare(rom["path"], rom["console"], getattr(self.win.config_manager, "vmu_cards", None))
                     result = runtime.launch(rom["path"], rom["console"], **kwargs)
                 else:
                     # The save as it is before this session: if the session

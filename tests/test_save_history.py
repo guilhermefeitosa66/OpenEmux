@@ -579,6 +579,36 @@ class DreamcastCardTests(unittest.TestCase):
         self.assertEqual(game_set.target("MK-51035.A1.bin"), self.card)
         self.assertIsNone(game_set.target("Other.A1.bin"))
 
+    def test_the_games_set_holds_its_linked_card_and_one_about_to_arrive(self):
+        # Issue 1307: one place builds the set with the card, so no caller
+        # forgets it.
+        self.assertEqual(self.history.game_set(self.rom, "DC").cards, ("MK-51035.A1.bin",))
+        both = self.history.game_set(self.rom, "DC", ("T-0000X.A1.bin", "MK-51035.A1.bin"))
+        self.assertEqual(both.cards, ("MK-51035.A1.bin", "T-0000X.A1.bin"))
+        self.assertEqual(both.key, save_history.game_save_set(self.rom, "DC").key)
+        plain = SaveHistory(Path(self._tmp.name) / "plain")
+        self.assertEqual(plain.game_set(self.rom, "DC").cards, ())
+
+    def test_a_files_name_in_a_copy_is_the_inverse_of_its_target(self):
+        game_set = self.history.game_set(self.rom, "DC", ("Crazy Taxi.A1.bin",))
+        for path, name in (
+            (self.card, "MK-51035.A1.bin"),
+            (self.games / "Crazy Taxi.srm", ".srm"),
+            # A card under the game's own name is one of its stem saves.
+            (self.games / "Crazy Taxi.A1.bin", ".A1.bin"),
+            (self.games / "Other.srm", None),
+            (self.games / "Crazy Taxi 2.srm", None),
+        ):
+            with self.subTest(path=path.name):
+                self.assertEqual(game_set.copy_name(path), name)
+                if name is not None:
+                    self.assertEqual(game_set.target(name), path)
+
+    def test_a_shared_files_name_in_a_copy_is_its_path_under_the_folder(self):
+        shared = save_history.SaveSet("GC", save_history.KIND_SHARED, self.games / "User")
+        self.assertEqual(shared.copy_name(self.games / "User" / "GC" / "card.raw"), "GC/card.raw")
+        self.assertIsNone(shared.copy_name(self.card))
+
     def test_without_a_store_the_set_is_the_stem_saves_alone(self):
         plain = SaveHistory(Path(self._tmp.name) / "plain")
         [game_set] = plain.sets_for_rom(self.rom, "DC")

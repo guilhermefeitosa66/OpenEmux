@@ -4175,6 +4175,21 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite files `tests/test_starting_points.py` (`SandboxTests`),
   `tests/test_game_session.py` (`StartingPointLaunchTests`); the human confirms the checksums.
 
+### RT-2507 — A Dreamcast starting point plays with the game's memory card
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A Dreamcast game that has saved to its card (`T-<product id>.A1.bin` beside
+  the game) and a starting point made from it.
+- **Steps:**
+  1. Note the card's checksum (`sha256sum`).
+  2. Play the starting point and open the game's load screen, or the BIOS's memory card screen.
+  3. Save in the game, quit RetroArch, and compare the checksum again.
+- **Expected:** Step 2 shows the saves already on the game's card, not an empty card. Step 3: the
+  card's checksum is unchanged; the session's save went to its sandbox (issue 1307).
+- **Check:** suite file `tests/test_starting_points.py`
+  (`SandboxTests.test_a_dreamcast_games_card_is_copied_in_under_its_own_name`); the human confirms
+  the game sees its saves.
+
 ### RT-2144 — Rename and delete a starting point
 - **Area:** Launch & runtime
 - **Mode:** AUTO-SUITE
@@ -5319,6 +5334,25 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `tests/test_share_manifest.py` (`test_a_dreamcast_games_card_goes_with_it`),
   `tests/test_share_placement.py` (`DreamcastCardTests`), `tests/test_share_receive.py`
   (`DreamcastCardReceiveTests`). The two-device session is for the human.
+
+### RT-2506 — A received Dreamcast card replaces the game's card, or waits in its save history
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** Two devices with save history on (the default) and the same Dreamcast game,
+  played and saved on both, so each has the game's card (`T-<product id>.A1.bin` beside the
+  game) and the two cards differ.
+- **Steps:**
+  1. On the first device ("Laptop"), send the game's saves with "Share Nearby". On the second,
+     choose "Take Theirs" for the card.
+  2. On the second device, open the game's "Game details" → "Save history" and restore the copy
+     "Before receiving from Laptop".
+  3. Change the card again on both devices, send again, and choose "Keep Mine".
+  4. In "Save history", restore the copy "Received from Laptop, not used".
+- **Expected:** Step 1 ends without an error and the card is the Laptop's. Step 2 puts the
+  second device's own card back. Step 3 leaves the card as it was. Step 4 makes the card the
+  Laptop's, and no other file (`<Game>.bin`) appears beside the game (issue 1307).
+- **Check:** suite file `tests/test_share_receive.py` (`DreamcastCardHistoryTests`),
+  `tests/test_save_history.py` (`DreamcastCardTests`). The two-device session is for the human.
 
 ### RT-1610 — A core with only optional BIOS files is pointed at the console's BIOS folder
 - **Area:** BIOS
