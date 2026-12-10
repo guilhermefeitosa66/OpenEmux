@@ -1080,6 +1080,18 @@ class StartingPointLaunchTests(_SessionCase):
         self.assertIn(self.said("starting_points.toast.load_failed"), self.toasts)
         self.assertFalse(self.entry_file.exists())
 
+    def test_a_rom_patchs_starting_point_plays_the_patched_game(self):
+        # Issue 1315: the patch goes along, as on a normal launch.
+        hack = Path(self.game["path"]).with_name("Fan Hack.bps")
+        hack.write_bytes(b"patch")
+        hack.with_name("Fan Hack.bps.srm").write_bytes(b"hack save")
+        info = {"format": "bps", "base": self.game["path"], "base_name": "Base"}
+        self.game = dict(self.game, path=str(hack), name="Fan Hack", patch=info)
+        kwargs = self._play()
+        self.assertEqual(self.runtime.launched[-1][0], str(hack))
+        self.assertEqual(kwargs["patch"], info)
+        self.assertEqual((kwargs["entry"].sandbox / "Fan Hack.bps.srm").read_bytes(), b"hack save")
+
     def test_a_load_that_worked_says_nothing_more(self):
         self._play()
         self.runtime.running = True

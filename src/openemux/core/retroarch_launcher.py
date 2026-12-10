@@ -578,14 +578,16 @@ class RetroArchLauncher:
         overrides.update(
             self._savestate_overrides(states_dir, state_slot, auto_resume=auto_resume, resume=resume)
         )
+        if patch_save_dir is not None:
+            overrides.update(self._patch_save_overrides(patch_save_dir))
         if entry is not None:
             if rom_path:
                 # A starting point's states go to its sandbox (issue 1215).
                 entry.stage(entry.states_dir(states_dir), rom_path)
+            # After a patch's save folder: a starting point of a patch keeps
+            # its saves in the sandbox too (issue 1315).
             overrides.update(entry.overrides())
         overrides.update(self._screenshot_overrides(shots_dir))
-        if patch_save_dir is not None:
-            overrides.update(self._patch_save_overrides(patch_save_dir))
         overrides.update(self._window_overrides())
         overrides.update(self._launch_mode_overrides())
         overrides.update(self._rewind_overrides(console))
