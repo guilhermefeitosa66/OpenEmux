@@ -6413,7 +6413,7 @@ data are fingerprinted, and only a certain match moves anything.
 - **Steps:** As a QA person: take a save backup, damage one byte inside a battery save in the zip,
   and import it with "Import saves" over a game whose save is older.
 - **Expected:** The import names the damaged file and goes on with the rest. The save it would
-  have replaced is byte-for-byte as it was, with no `.tmp` file beside it (issue #1309).
+  have replaced is byte-for-byte as it was, with no `.tmp` file beside it (issue 1309).
 - **Check:**
   ```bash
   SCRATCH="$SCRATCH" PYTHONPATH=src .venv/bin/python - <<'EOF'
@@ -6459,7 +6459,7 @@ data are fingerprinted, and only a certain match moves anything.
   1. "Settings" → "System" → "Import saves", confirm, and pick the file.
   2. Open the game's page and its "Save history".
 - **Expected:** A "Before an import" copy holds the save the import replaced, as from Preferences
-  (RT-1926). With save history off, no copy is made (issue #1309).
+  (RT-1926). With save history off, no copy is made (issue 1309).
 - **Check:** suite files `tests/test_bigpicture_settings.py`, `tests/test_save_history.py`
   (`ImportHookTests`).
 
