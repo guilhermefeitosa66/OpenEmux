@@ -589,6 +589,93 @@ class ActivatingAndMenusTests(_NavigationCase):
             self.nav._cmd_context_menu()
         self.assertIsNone(self.nav._tracked_popover)
 
+    def test_focus_game_keeps_the_card_already_focused(self):
+        # The tip bar's "Show me" (issue 1299).
+        item = mock.Mock()
+        with mock.patch.object(self.win, "_focused_rom_item", return_value=item), \
+                mock.patch.object(self.nav, "_cmd_focus_grid") as focus_grid:
+            self.assertIs(self.nav.focus_game(), item.rom)
+        focus_grid.assert_not_called()
+
+    def test_focus_game_goes_to_the_grid_when_no_card_has_the_focus(self):
+        item = mock.Mock()
+        with mock.patch.object(self.win, "_focused_rom_item", side_effect=[None, item]), \
+                mock.patch.object(self.nav, "_cmd_focus_grid") as focus_grid:
+            self.assertIs(self.nav.focus_game(), item.rom)
+        focus_grid.assert_called_once()
+
+    def test_focus_game_on_a_page_with_no_games_is_none(self):
+        with mock.patch.object(self.win, "_focused_rom_item", return_value=None), \
+                mock.patch.object(self.nav, "_cmd_focus_grid"):
+            self.assertIsNone(self.nav.focus_game())
+
+    def test_open_game_menu_opens_the_menu_of_the_game_it_lands_on(self):
+        with mock.patch.object(self.nav, "focus_game", return_value={"path": "/x"}), \
+                mock.patch.object(self.nav, "_cmd_context_menu") as menu:
+            self.nav.open_game_menu()
+        menu.assert_called_once()
+
+    def test_open_game_menu_with_no_game_opens_nothing(self):
+        with mock.patch.object(self.nav, "focus_game", return_value=None), \
+                mock.patch.object(self.nav, "_cmd_context_menu") as menu:
+            self.nav.open_game_menu()
+        menu.assert_not_called()
+
+    def test_down_from_the_last_row_reaches_show_me_and_up_comes_back(self):
+        # The D-pad could never leave the grid for the tip bar (issue 1299).
+        from openemux.core.tips import TIPS_BY_KEY
+
+        self.show()
+        self.win._current_tip = TIPS_BY_KEY["tips.wallpaper"]
+        self.win._render_tip()
+        self.nav._cmd_focus_grid()
+        self.pump()
+        for _ in range(4):
+            self.nav._cmd_move("down")
+            self.pump()
+        self.assertIs(self.win.get_focus(), self.win.tip_action_button)
+        self.nav._cmd_move("up")
+        self.pump()
+        self.assertIsNotNone(self.win._focused_rom_item())
+
+    def test_leaving_the_grid_downward_only_when_stuck_on_the_games(self):
+        from openemux.core.tips import TIPS_BY_KEY
+
+        self.show()
+        self.win._current_tip = TIPS_BY_KEY["tips.wallpaper"]
+        self.win._render_tip()
+        self.nav._cmd_focus_grid()
+        self.pump()
+        card = self.win.get_focus()
+        button = self.win.tip_action_button
+        with mock.patch.object(button, "grab_focus") as grab:
+            self.nav._leave_grid_down_if_stuck("up", card)
+            self.nav._leave_grid_down_if_stuck("down", None)
+            # The move landed somewhere else.
+            self.nav._leave_grid_down_if_stuck("down", self.win.log_toggle)
+            # Big Picture has a bar of its own.
+            with mock.patch.object(self.nav, "_big_picture_on", return_value=True):
+                self.nav._leave_grid_down_if_stuck("down", card)
+            # Multi-select stays on the games.
+            with mock.patch.object(type(self.win), "selection_mode_active",
+                                   new_callable=mock.PropertyMock, return_value=True):
+                self.nav._leave_grid_down_if_stuck("down", card)
+            # Stuck, but not on the games.
+            self.win.log_toggle.grab_focus()
+            self.pump()
+            self.nav._leave_grid_down_if_stuck("down", self.win.log_toggle)
+            card.grab_focus()
+            self.pump()
+            # No "Show me" on screen.
+            button.set_visible(False)
+            self.nav._leave_grid_down_if_stuck("down", card)
+            with mock.patch.object(self.win, "tip_action_button", None):
+                self.nav._leave_grid_down_if_stuck("down", card)
+            grab.assert_not_called()
+            button.set_visible(True)
+            self.nav._leave_grid_down_if_stuck("down", card)
+            grab.assert_called_once_with()
+
     def test_a_card_with_no_popover_yet_is_not_focused_into(self):
         item = mock.Mock(context_popover=None)
         with mock.patch.object(self.win, "_focused_rom_item", return_value=item):

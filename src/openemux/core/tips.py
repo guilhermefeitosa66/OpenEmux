@@ -1,8 +1,13 @@
 """Short rotating hints shown in the main window's status bar.
 
 The tip texts live in the i18n catalogs; this module owns the canonical list of
-keys and the (GTK-free) helpers that render them, so the rotation logic can be
-unit tested without a display.
+tips and the (GTK-free) helpers that render and rotate them, so the rotation
+logic can be unit tested without a display.
+
+A tip may carry an action (the place it names, which the bar's "Show me" link
+opens) and a condition (a name the window answers when the tip comes up, so
+the bar never suggests what is impossible or already done). Both are plain
+data here; the window owns what they mean (issue 1299).
 
 Key names are derived from ``DEFAULT_KEYBOARD_BINDINGS`` instead of being
 hardcoded in the translations: if a default binding ever changes, the tip
@@ -10,26 +15,71 @@ follows it automatically.
 """
 
 import random
+from dataclasses import dataclass
 
 from openemux.core.input_actions import DEFAULT_KEYBOARD_BINDINGS
 
-#: Marker shown before every tip. Adwaita has no lightbulb icon (verified
-#: against the live icon theme), so an emoji carries the "hint" meaning.
-TIP_ICON = "\U0001F4A1"  # 💡
+#: Icon shown before every tip: OpenEmux's own bulb, bundled with the
+#: symbolic icons (Adwaita ships none).
+TIP_ICON = "openemux-tip-symbolic"
+
+#: What a tip's action opens. ``("settings", place)`` is a named place of
+#: Settings (``preferences.PLACES``); ``("details", tab)`` is a tab of the
+#: focused game's details; ``("game_menu",)`` is the focused game's context
+#: menu. The first game of the page stands in when none has the focus.
+ACTION_SETTINGS = "settings"
+ACTION_DETAILS = "details"
+ACTION_GAME_MENU = "game_menu"
+
+#: The conditions a tip can carry; the window answers each by name.
+HAS_GAMES = "has_games"
+COVERS_MISSING = "covers_missing"
+NO_ACHIEVEMENTS_KEY = "no_achievements_key"
+STEAM_AVAILABLE = "steam_available"
+CARTRIDGE_VIEW = "cartridge_view"
+CONDITIONS = (HAS_GAMES, COVERS_MISSING, NO_ACHIEVEMENTS_KEY, STEAM_AVAILABLE, CARTRIDGE_VIEW)
+
+
+@dataclass(frozen=True)
+class Tip:
+    """One tip: its catalog key, what "Show me" opens, and when it applies."""
+
+    key: str
+    action: tuple = None
+    condition: str = None
+    #: For a tip worded around the hotkey modifier ("Hold {hotkey} and
+    #: press ..."): the key of its wording with no modifier bound, the default.
+    direct: str = None
+
+
+_GAME_MENU = (ACTION_GAME_MENU,)
 
 # Single source of truth: adding a tip is one entry here plus one string per
 # locale catalog.
-TIP_KEYS = [
-    "tips.save_state",
-    "tips.load_state",
-    "tips.fast_forward",
-    "tips.fullscreen",
-    "tips.menu_toggle",
-    "tips.drag_drop",
-    "tips.sync_covers",
-    "tips.shaders",
-    "tips.search",
-]
+TIPS = (
+    Tip("tips.save_state", direct="tips.save_state.direct"),
+    Tip("tips.load_state", direct="tips.load_state.direct"),
+    Tip("tips.fast_forward", direct="tips.fast_forward.direct"),
+    Tip("tips.fullscreen", direct="tips.fullscreen.direct"),
+    Tip("tips.menu_toggle", direct="tips.menu_toggle.direct"),
+    Tip("tips.drag_drop"),
+    Tip("tips.sync_covers", condition=COVERS_MISSING),
+    Tip("tips.shaders", action=(ACTION_SETTINGS, "shaders")),
+    Tip("tips.search", condition=HAS_GAMES),
+    Tip("tips.big_picture"),
+    Tip("tips.netplay", action=_GAME_MENU, condition=HAS_GAMES),
+    Tip("tips.starting_points", action=(ACTION_DETAILS, "summary"), condition=HAS_GAMES),
+    Tip("tips.play_status", action=(ACTION_DETAILS, "personal"), condition=HAS_GAMES),
+    Tip("tips.cheats", action=(ACTION_DETAILS, "summary"), condition=HAS_GAMES),
+    Tip("tips.steam", action=_GAME_MENU, condition=STEAM_AVAILABLE),
+    Tip("tips.cartridge_color", action=_GAME_MENU, condition=CARTRIDGE_VIEW),
+    Tip("tips.wallpaper", action=(ACTION_SETTINGS, "wallpaper")),
+    Tip("tips.achievements_key", action=(ACTION_SETTINGS, "achievements"), condition=NO_ACHIEVEMENTS_KEY),
+    Tip("tips.agents", action=(ACTION_SETTINGS, "agents")),
+)
+
+TIP_KEYS = [tip.key for tip in TIPS]
+TIPS_BY_KEY = {tip.key: tip for tip in TIPS}
 
 # Bindings are stored as RetroArch tokens ("rshift", "num1", "f2"); these
 # render them the way a user reads them off the keyboard. The spellings this
@@ -99,24 +149,51 @@ def tip_key_labels(bindings=None):
     }
 
 
-def pick_next_tip(tip_keys, current=None, rng=None):
-    """Pick a tip key at random, never returning ``current`` twice in a row.
+class TipDeck:
+    """A shuffled walk through the tips: none repeats until all have shown.
 
-    Falls back to the only available key when the list has a single entry, and
-    returns ``None`` for an empty list.
+    Each round is the whole list in a fresh order. ``next_tip`` skips the
+    tips whose condition does not hold right now, asking ``applies`` only
+    about the tip it is about to show; a skipped tip is out of this round.
+    A new round never starts with the tip that ended the last one.
     """
-    keys = list(tip_keys)
-    if not keys:
-        return None
-    candidates = [key for key in keys if key != current]
-    if not candidates:
-        candidates = keys
-    chooser = rng or random
-    return chooser.choice(candidates)
+
+    def __init__(self, tips=TIPS, rng=None):
+        self._tips = list(tips)
+        self._rng = rng or random
+        self._round = []
+        self.current = None
+
+    def _deal(self):
+        order = list(self._tips)
+        self._rng.shuffle(order)
+        if len(order) > 1 and order[-1] == self.current:
+            # Popped from the end: keep the tip on screen out of first place.
+            order[0], order[-1] = order[-1], order[0]
+        self._round = order
+
+    def next_tip(self, applies=None):
+        """The next tip that applies, or None when none does."""
+        dealt = False
+        while True:
+            if not self._round:
+                if dealt or not self._tips:
+                    return None
+                self._deal()
+                dealt = True
+            tip = self._round.pop()
+            if tip.condition is None or applies is None or applies(tip.condition):
+                self.current = tip
+                return tip
 
 
 def render_tip(translate, tip_key, bindings=None):
     """Render ``tip_key`` using ``translate(key, **kwargs)`` (usually ``tr``)."""
     if not tip_key:
         return ""
-    return translate(tip_key, **tip_key_labels(bindings))
+    labels = tip_key_labels(bindings)
+    tip = TIPS_BY_KEY.get(tip_key)
+    if tip is not None and tip.direct and not labels["hotkey"]:
+        # No modifier to hold: "Hold  and press F2" read as broken.
+        tip_key = tip.direct
+    return translate(tip_key, **labels)

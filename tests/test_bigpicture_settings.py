@@ -1007,6 +1007,9 @@ class TheSystemSection(SettingsCase):
         self.assertEqual(self.config.get_ui_settings()["theme"], "dark")
         self.assertEqual(rows["theme"].value_label.get_label(), self.said("theme.dark"))
 
+        # Tips are desktop-only (issue 1299), and the switch says so.
+        self.assertEqual(rows["tips"].subtitle_label.get_label(),
+                         self.said("big_picture.settings.tips.subtitle"))
         with mock.patch.object(self.win, "_apply_tips_visibility") as tips:
             rows["tips"].emit("clicked")
         self.assertFalse(self.config.get_ui_settings()["show_tips"])

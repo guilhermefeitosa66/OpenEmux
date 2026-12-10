@@ -1023,7 +1023,7 @@ class SystemSection(Section):
         self.add("theme", Row(t("settings.system.theme.title"), t("settings.system.theme.subtitle"), kind=ROW_CHOICE,
                               value=theme_label(t, self.config.themes, ui["theme"]),
                               on_activate=self._pick_theme), interface)
-        self.add("tips", Row(t("settings.system.tips.title"), t("settings.system.tips.subtitle"), kind=ROW_SWITCH,
+        self.add("tips", Row(t("settings.system.tips.title"), t("big_picture.settings.tips.subtitle"), kind=ROW_SWITCH,
                              active=ui["show_tips"], on_activate=self._set_tips), interface)
         settings = config.get_big_picture_settings()
         self.add("bp_text_size", Row(t("settings.system.big_picture.text_size.title"),
