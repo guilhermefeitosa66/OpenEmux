@@ -6436,6 +6436,63 @@ data are fingerprinted, and only a certain match moves anything.
 - **Check:** suite files `tests/test_save_backup.py`, `tests/test_save_history.py`
   (`BeforeOverwriteHookTests`), `tests/test_preferences.py`.
 
+### RT-2530 — A damaged file in a save backup never empties the save it would replace
+- **Area:** Data safety
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none (works on synthetic files in `$SCRATCH`).
+- **Steps:** As a QA person: take a save backup, damage one byte inside a battery save in the zip,
+  and import it with "Import saves" over a game whose save is older.
+- **Expected:** The import names the damaged file and goes on with the rest. The save it would
+  have replaced is byte-for-byte as it was, with no `.tmp` file beside it (issue #1309).
+- **Check:**
+  ```bash
+  SCRATCH="$SCRATCH" PYTHONPATH=src .venv/bin/python - <<'EOF'
+  import json, os, zipfile
+  from pathlib import Path
+  from openemux.core import save_backup
+
+  scratch = Path(os.environ["SCRATCH"]) / "rt2530"
+  roms, states = scratch / "roms", scratch / "states"
+  (roms / "SFC").mkdir(parents=True, exist_ok=True)
+  (roms / "SFC" / "Fake Quest.sfc").write_bytes(b"\0" * 64)
+  save = roms / "SFC" / "Fake Quest.srm"
+  save.write_bytes(b"MY-PROGRESS" * 100)
+  os.utime(save, (1_000_000_000, 1_000_000_000))
+
+  backup = scratch / "backup.zip"
+  payload = b"OTHER-SAVE" * 300
+  with zipfile.ZipFile(backup, "w", zipfile.ZIP_STORED) as archive:
+      archive.writestr("saves/SFC/Fake Quest.srm", payload)
+      archive.writestr("states/SFC/Fake Quest.state", b"state")
+      archive.writestr(save_backup.MANIFEST_NAME, json.dumps({"version": 1}))
+  raw = bytearray(backup.read_bytes())
+  raw[raw.find(payload) + len(payload) - 5] ^= 0xFF
+  backup.write_bytes(bytes(raw))
+
+  result = save_backup.import_saves(backup, states, roms)
+  assert save.read_bytes() == b"MY-PROGRESS" * 100, "the save was damaged by the import"
+  leftovers = [p.name for p in save.parent.iterdir() if p.name.endswith(".tmp")]
+  assert leftovers == [], f"temporary files left behind: {leftovers}"
+  assert [e["path"] for e in result["errors"]] == [str(save)], result
+  assert (states / "SFC" / "Fake Quest.state").read_bytes() == b"state", "the rest was not restored"
+  print("RT-2530 OK")
+  EOF
+  ```
+- **Restore:** none — the probe works entirely inside `$SCRATCH`.
+
+### RT-2531 — Big Picture's "Import saves" keeps each save it replaces in the history first
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture, save history on, a save backup file, and a game whose current
+  save differs from the backup's.
+- **Steps:**
+  1. "Settings" → "System" → "Import saves", confirm, and pick the file.
+  2. Open the game's page and its "Save history".
+- **Expected:** A "Before an import" copy holds the save the import replaced, as from Preferences
+  (RT-1926). With save history off, no copy is made (issue #1309).
+- **Check:** suite files `tests/test_bigpicture_settings.py`, `tests/test_save_history.py`
+  (`ImportHookTests`).
+
 ### RT-1927 — Turning save history off stops new copies and keeps the old ones
 - **Area:** Data safety
 - **Mode:** AUTO-SUITE

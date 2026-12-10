@@ -644,6 +644,16 @@ def before_overwrite_hook(history, reason=REASON_BEFORE_IMPORT, label=""):
     return hook
 
 
+def import_hook(config, history):
+    """The ``before_overwrite`` hook an import of saves passes on.
+
+    ``None`` with save history off. Every place that imports a backup asks
+    here, so none of them can forget to keep a copy first (issues 1168, 1309).
+    """
+    if not config.get_save_history_enabled():
+        return None
+    return before_overwrite_hook(history)
+
 def _remove(path):
     try:
         Path(path).unlink()

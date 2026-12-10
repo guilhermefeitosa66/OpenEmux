@@ -515,6 +515,26 @@ class BeforeOverwriteHookTests(unittest.TestCase):
                 hook(fx.srm, "SFC")
 
 
+class ImportHookTests(unittest.TestCase):
+    """Issue 1309: every import asks the same place whether to keep a copy."""
+
+    def test_with_history_on_the_import_copies_before_it_overwrites(self):
+        with TemporaryDirectory() as tmp:
+            fx = _Fixture(tmp)
+            fx.srm.write_bytes(b"mine")
+            config = mock.Mock()
+            config.get_save_history_enabled.return_value = True
+            hook = save_history.import_hook(config, fx.history)
+            hook(fx.srm, "SFC")
+            self.assertEqual(
+                [c.reason for c in fx.history.copies(fx.set)], [save_history.REASON_BEFORE_IMPORT]
+            )
+
+    def test_with_history_off_there_is_no_hook(self):
+        config = mock.Mock()
+        config.get_save_history_enabled.return_value = False
+        self.assertIsNone(save_history.import_hook(config, mock.Mock()))
+
 class DreamcastCardTests(unittest.TestCase):
     """Issue 1213: a game's memory card, named after its disc, is in its set."""
 
