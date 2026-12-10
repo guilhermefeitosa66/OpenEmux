@@ -613,6 +613,7 @@ def import_hook(config, history):
         return None
     return before_overwrite_hook(history)
 
+
 def _remove(path):
     try:
         Path(path).unlink()

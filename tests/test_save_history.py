@@ -535,6 +535,7 @@ class ImportHookTests(unittest.TestCase):
         config.get_save_history_enabled.return_value = False
         self.assertIsNone(save_history.import_hook(config, mock.Mock()))
 
+
 class DreamcastCardTests(unittest.TestCase):
     """Issue 1213: a game's memory card, named after its disc, is in its set."""
 
