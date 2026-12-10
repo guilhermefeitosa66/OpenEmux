@@ -464,7 +464,26 @@ class CrossingGroupBoundariesTests(_NavigationCase):
         group = self.fake_grid(is_group=True)
         previous = self.focus_on(Gtk.Button())
         group.grid_after.return_value = None
-        self.assertIsNone(self.nav._cross_group_if_stuck("down", previous))
+        self.assertFalse(self.nav._cross_group_if_stuck("down", previous))
+
+    def test_crossing_says_so_for_the_move_to_stop_there(self):
+        # Review of issue 1299: the next group's card may take the focus only
+        # in an idle, so the move must not look stuck and reach "Show me".
+        group = self.fake_grid(is_group=True)
+        previous = self.focus_on(Gtk.Button())
+        group.grid_after.return_value.focus_first_card.return_value = True
+        self.assertTrue(self.nav._cross_group_if_stuck("down", previous))
+        group.grid_before.return_value.focus_last_card.return_value = True
+        self.assertTrue(self.nav._cross_group_if_stuck("up", previous))
+
+    def test_a_move_that_crossed_a_group_does_not_also_leave_the_grid(self):
+        self.focus_on(Gtk.Button())
+        with mock.patch.object(self.nav, "_cross_group_if_stuck", return_value=True), \
+                mock.patch.object(self.nav, "_leave_grid_up_if_stuck") as up, \
+                mock.patch.object(self.nav, "_leave_grid_down_if_stuck") as down:
+            self.nav._cmd_move("down")
+        up.assert_not_called()
+        down.assert_not_called()
 
     def test_the_first_group_has_nothing_above_it(self):
         group = self.fake_grid(is_group=True)
@@ -592,31 +611,53 @@ class ActivatingAndMenusTests(_NavigationCase):
     def test_focus_game_keeps_the_card_already_focused(self):
         # The tip bar's "Show me" (issue 1299).
         item = mock.Mock()
+        then = mock.Mock()
         with mock.patch.object(self.win, "_focused_rom_item", return_value=item), \
                 mock.patch.object(self.nav, "_cmd_focus_grid") as focus_grid:
-            self.assertIs(self.nav.focus_game(), item.rom)
+            self.nav.focus_game(then)
         focus_grid.assert_not_called()
+        then.assert_called_once_with(item.rom)
 
     def test_focus_game_goes_to_the_grid_when_no_card_has_the_focus(self):
         item = mock.Mock()
+        then = mock.Mock()
         with mock.patch.object(self.win, "_focused_rom_item", side_effect=[None, item]), \
                 mock.patch.object(self.nav, "_cmd_focus_grid") as focus_grid:
-            self.assertIs(self.nav.focus_game(), item.rom)
+            self.nav.focus_game(then)
         focus_grid.assert_called_once()
+        then.assert_called_once_with(item.rom)
 
-    def test_focus_game_on_a_page_with_no_games_is_none(self):
+    def test_focus_game_waits_for_a_card_scrolled_off_screen(self):
+        # Review of issue 1299: the grid grabs such a card only in an idle.
+        item = mock.Mock()
+        then = mock.Mock()
+        with mock.patch.object(self.win, "_focused_rom_item", side_effect=[None, None, item]), \
+                mock.patch.object(self.nav, "_cmd_focus_grid"), \
+                mock.patch.object(navigation_module.GLib, "idle_add") as idle_add:
+            self.nav.focus_game(then)
+            then.assert_not_called()
+            callback, arg = idle_add.call_args.args
+            self.assertFalse(callback(arg))
+        then.assert_called_once_with(item.rom)
+
+    def test_focus_game_on_a_page_with_no_games_calls_nothing(self):
+        then = mock.Mock()
         with mock.patch.object(self.win, "_focused_rom_item", return_value=None), \
-                mock.patch.object(self.nav, "_cmd_focus_grid"):
-            self.assertIsNone(self.nav.focus_game())
+                mock.patch.object(self.nav, "_cmd_focus_grid"), \
+                mock.patch.object(navigation_module.GLib, "idle_add") as idle_add:
+            self.nav.focus_game(then)
+            callback, arg = idle_add.call_args.args
+            self.assertFalse(callback(arg))
+        then.assert_not_called()
 
     def test_open_game_menu_opens_the_menu_of_the_game_it_lands_on(self):
-        with mock.patch.object(self.nav, "focus_game", return_value={"path": "/x"}), \
+        with mock.patch.object(self.nav, "focus_game", side_effect=lambda then: then({"path": "/x"})), \
                 mock.patch.object(self.nav, "_cmd_context_menu") as menu:
             self.nav.open_game_menu()
         menu.assert_called_once()
 
     def test_open_game_menu_with_no_game_opens_nothing(self):
-        with mock.patch.object(self.nav, "focus_game", return_value=None), \
+        with mock.patch.object(self.nav, "focus_game"), \
                 mock.patch.object(self.nav, "_cmd_context_menu") as menu:
             self.nav.open_game_menu()
         menu.assert_not_called()
@@ -673,6 +714,12 @@ class ActivatingAndMenusTests(_NavigationCase):
                 self.nav._leave_grid_down_if_stuck("down", card)
             grab.assert_not_called()
             button.set_visible(True)
+            # A menu open on the card: its popover's parent is the card.
+            with mock.patch.object(self.nav, "_scope_for", return_value=Gtk.Popover()):
+                self.nav._leave_grid_down_if_stuck("down", card)
+            with mock.patch.object(self.nav, "_active_popover", return_value=Gtk.Popover()):
+                self.nav._leave_grid_down_if_stuck("down", card)
+            grab.assert_not_called()
             self.nav._leave_grid_down_if_stuck("down", card)
             grab.assert_called_once_with()
 

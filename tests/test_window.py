@@ -680,14 +680,14 @@ class TheTipBarTests(WindowCase):
     def test_show_me_on_a_details_tip_opens_the_tab_of_a_game(self):
         self.show_tip("tips.play_status")
         rom = {"path": "/roms/x.sfc"}
-        with mock.patch.object(self.win.navigation, "focus_game", return_value=rom), \
+        with mock.patch.object(self.win.navigation, "focus_game", side_effect=lambda then: then(rom)), \
                 mock.patch.object(self.win, "open_game_details") as details:
             self.win._run_tip_action()
         details.assert_called_once_with(rom, tab="personal")
 
     def test_show_me_on_a_details_tip_with_no_game_opens_nothing(self):
         self.show_tip("tips.cheats")
-        with mock.patch.object(self.win.navigation, "focus_game", return_value=None), \
+        with mock.patch.object(self.win.navigation, "focus_game"), \
                 mock.patch.object(self.win, "open_game_details") as details:
             self.win._run_tip_action()
         details.assert_not_called()
@@ -714,10 +714,15 @@ class TheTipBarTests(WindowCase):
         with mock.patch.object(self.win, "_has_local_cover", return_value=True):
             self.assertFalse(applies(COVERS_MISSING))
         self.assertTrue(applies("a condition nobody knows"))
-        self.win.visible_consoles = []
-        self.assertFalse(applies(HAS_GAMES))
-        self.assertFalse(applies(STEAM_AVAILABLE))
-        self.assertFalse(applies(CARTRIDGE_VIEW))
+        # The page in view, not the library (review of issue 1299): an empty
+        # Favorites page or a search hiding every game has nothing to open.
+        empty = mock.Mock()
+        empty.visible_entries.return_value = []
+        for grid in (None, empty):
+            with mock.patch.object(self.win.pages, "grid_for", return_value=grid):
+                self.assertFalse(applies(HAS_GAMES))
+                self.assertFalse(applies(STEAM_AVAILABLE))
+                self.assertFalse(applies(CARTRIDGE_VIEW))
 
     def test_the_web_api_key_tip_goes_once_a_key_is_set(self):
         self.assertTrue(self.win._tip_applies(NO_ACHIEVEMENTS_KEY))

@@ -2112,17 +2112,26 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         """Answer a tip's condition (``tips.CONDITIONS``), asked only when
         the tip comes up, never in the background."""
         if condition == HAS_GAMES:
-            return bool(self.visible_consoles)
+            return self._page_has_games()
         if condition == COVERS_MISSING:
             # The page in view, already in memory; stops at the first gap.
             return any(not self._has_local_cover(rom) for rom in self.scope_roms())
         if condition == NO_ACHIEVEMENTS_KEY:
             return not self.config_manager.achievements.get_web_api_key()
         if condition == STEAM_AVAILABLE:
-            return bool(self.visible_consoles) and self.steam.available()
+            return self._page_has_games() and self.steam.available()
         if condition == CARTRIDGE_VIEW:
-            return bool(self.visible_consoles) and self._view_mode == VIEW_MODE_CARTRIDGE
+            return self._page_has_games() and self._view_mode == VIEW_MODE_CARTRIDGE
         return True
+
+    def _page_has_games(self):
+        """Whether the page in view shows a game: the one "Show me" acts on.
+
+        Not the library's: an empty Favorites page, a page still loading or a
+        search that hides every game has no card for the game tips to open.
+        """
+        grid = self.pages.grid_for(self.current_console)
+        return grid is not None and bool(grid.visible_entries())
 
     def _run_tip_action(self):
         """"Show me": open the place the tip on screen names."""
@@ -2133,9 +2142,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if kind == ACTION_SETTINGS:
             self._open_preferences(place=target[0])
         elif kind == ACTION_DETAILS:
-            rom = self.navigation.focus_game()
-            if rom is not None:
-                self.open_game_details(rom, tab=target[0])
+            self.navigation.focus_game(lambda rom: self.open_game_details(rom, tab=target[0]))
         elif kind == ACTION_GAME_MENU:
             self.navigation.open_game_menu()
 

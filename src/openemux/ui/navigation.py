@@ -827,7 +827,10 @@ class NavigationController:
         if mover is not None and mover(direction, focus):
             return
         scope.child_focus(_GTK_DIRECTIONS[direction])
-        self._cross_group_if_stuck(direction, focus)
+        if self._cross_group_if_stuck(direction, focus):
+            # The next group may take the focus only in an idle (a card not
+            # built yet): the move is not stuck, whatever the focus says now.
+            return
         self._leave_grid_up_if_stuck(direction, focus)
         self._leave_grid_down_if_stuck(direction, focus)
 
@@ -867,13 +870,17 @@ class NavigationController:
 
         GtkGridView keeps the focus at its last row, so the D-pad could never
         get to the tip bar (issue 1299). Only when the move landed nowhere,
-        "Show me" is on screen, and not in multi-select.
+        "Show me" is on screen, and not in multi-select. Never out of a menu
+        or dialog: a popover's parent is the card it opened from, so the walk
+        up from inside one would reach the grid too.
         """
         if direction != "down" or self._big_picture_on():
             return
         if getattr(self.window, "selection_mode_active", False):
             return
         if previous_focus is None or self._focus_widget() is not previous_focus:
+            return
+        if self._scope_for(previous_focus) is not None or self._active_popover() is not None:
             return
         button = getattr(self.window, "tip_action_button", None)
         if button is None or not button.is_drawable():
@@ -891,25 +898,24 @@ class NavigationController:
         focus at its own last row rather than handing it on -- so Down at the
         bottom of "FC" stopped there instead of reaching "GB". Only when the
         move really did not land anywhere: a move inside a group must not be
-        second-guessed.
+        second-guessed. True when it moved the focus to another group.
         """
         if direction not in ("down", "up"):
-            return
+            return False
         if self._focus_widget() is not previous_focus:
-            return
+            return False
         group = self._current_grid()
         if group is None or not getattr(group, "is_group", False):
-            return
+            return False
         item = group.item_for_widget(previous_focus)
         owner = group.grid_for_item(item) if item is not None else None
         if owner is None:
-            return
+            return False
         if direction == "down":
             target = group.grid_after(owner)
-            return target.focus_first_card() if target is not None else None
+            return bool(target is not None and target.focus_first_card())
         target = group.grid_before(owner)
-        if target is not None:
-            target.focus_last_card()
+        return bool(target is not None and target.focus_last_card())
 
     def _cmd_move_or_sidebar(self):
         focus = self._focus_widget()
@@ -978,23 +984,33 @@ class NavigationController:
             # highlighted and the first D-pad press is spent entering the list.
             popover.child_focus(Gtk.DirectionType.TAB_FORWARD)
 
-    def focus_game(self):
-        """Put the focus on a game of the page in view and return its ROM.
+    def focus_game(self, then):
+        """Put the focus on a game of the page in view, then ``then(rom)``.
 
-        The card the user was last on, else the first one; None on a page
-        with no games. For the tip bar's "Show me" (issue 1299), whose click
-        has taken the focus off the games.
+        The card the user was last on, else the first one; ``then`` is not
+        called on a page with no games. For the tip bar's "Show me" (issue
+        1299), whose click has taken the focus off the games. A card scrolled
+        off screen has no widget yet: the grid grabs it in an idle once the
+        scroll has built it, so ``then`` waits for an idle queued after that.
         """
         item = self.window._focused_rom_item()
         if item is None:
             self._cmd_focus_grid()
             item = self.window._focused_rom_item()
-        return item.rom if item is not None else None
+        if item is not None:
+            then(item.rom)
+            return
+        GLib.idle_add(self._then_on_focused_game, then)
+
+    def _then_on_focused_game(self, then):
+        item = self.window._focused_rom_item()
+        if item is not None:
+            then(item.rom)
+        return False
 
     def open_game_menu(self):
         """Open the context menu of the game ``focus_game`` lands on."""
-        if self.focus_game() is not None:
-            self._cmd_context_menu()
+        self.focus_game(lambda _rom: self._cmd_context_menu())
 
     def _cmd_context_menu(self):
         item = self.window._focused_rom_item()

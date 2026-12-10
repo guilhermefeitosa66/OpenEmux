@@ -175,14 +175,23 @@ class TipDeck:
     def next_tip(self, applies=None):
         """The next tip that applies, or None when none does."""
         dealt = False
+        # The tip on screen, met first in a new round: shown again only when
+        # no other tip of that round applies. The swap in ``_deal`` is not
+        # enough, since the tip dealt last may be skipped for its condition.
+        held = None
         while True:
             if not self._round:
+                if held is not None:
+                    return held
                 if dealt or not self._tips:
                     return None
                 self._deal()
                 dealt = True
             tip = self._round.pop()
             if tip.condition is None or applies is None or applies(tip.condition):
+                if dealt and held is None and tip == self.current:
+                    held = tip
+                    continue
                 self.current = tip
                 return tip
 
