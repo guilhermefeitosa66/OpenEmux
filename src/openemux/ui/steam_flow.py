@@ -125,6 +125,9 @@ class SteamFlow:
         self.busy = False
         #: Called after every write, so Settings can show what is in Steam.
         self.listeners = []
+        #: Called with the game after the picker saved its artwork, so Game
+        #: details can show it (issue 1298).
+        self.art_listeners = []
         #: Where messages go: Settings puts its own here while it is open,
         #: or they would land on the window hidden behind it.
         self.toaster = None
@@ -366,6 +369,8 @@ class SteamFlow:
 
     def artwork_saved(self, rom):
         """The picker saved: a game in Steam gets the new art on a write now."""
+        for listener in list(self.art_listeners):
+            listener(rom)
         if self.is_added(rom):
             self.add_roms([rom])
         else:
