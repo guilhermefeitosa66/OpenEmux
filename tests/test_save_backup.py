@@ -830,3 +830,11 @@ class WhoseSaveANameIsTests(unittest.TestCase):
             siblings = self._siblings(tmp, "Game.sfc", "Game. 3.png", "Game. 3.srm")
             matches = save_backup.save_name_matcher("Game", siblings, "SFC")
             self.assertTrue(matches("Game. 3.srm"))
+
+    def test_a_longer_named_archived_game_keeps_its_saves(self):
+        # A zipped ROM is a game where the cores load the zip as it is.
+        with TemporaryDirectory() as tmp:
+            siblings = self._siblings(tmp, "Game.nes", "Game. 3.zip")
+            self.assertFalse(save_backup.save_name_matcher("Game", siblings, "FC")("Game. 3.srm"))
+            # A disc console's cores never get the zip: it is no game there.
+            self.assertTrue(save_backup.save_name_matcher("Game", siblings, "PS")("Game. 3.srm"))
