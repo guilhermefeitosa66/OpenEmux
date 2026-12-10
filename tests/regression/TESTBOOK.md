@@ -1052,6 +1052,65 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `.zip` holding the sheet and its tracks by `tests/test_rom_importer.py` (`DiscSheetImportTests`).
 - **Restore:** none — the probe works entirely inside `$SCRATCH`.
 
+### RT-2570 — A disc sheet with a byte-order mark, or from an old Windows tool, is still one game
+- **Area:** Library
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none (uses a temporary directory).
+- **Steps:** As a QA person: in the PlayStation folder, put `Sample Disc.cue` saved with a UTF-8
+  byte-order mark (Notepad's "UTF-8 with BOM"), listing `Sample Track.bin`, and that track. Put
+  `Accent Disc.cue` saved in Windows-1252, listing `Café Track.bin`, and that track. In the
+  Dreamcast folder, put a two-disc game whose `.m3u` has a byte-order mark. Rescan. Then import a
+  folder holding a `.cue` that lists `../Other Track.bin`.
+- **Expected:** PlayStation shows "Sample Disc" and "Accent Disc", and no track as a game of its
+  own. Dreamcast shows only the `.m3u` game. Deleting "Sample Disc" trashes its track too. The
+  import leaves `Other Track.bin` where it is (in move mode too, and when the whole folder is
+  dropped) and the toast counts it as a
+  track the import lacked. The first track or disc of such a sheet used to show up as a separate
+  game, and the import used to bring the `../` file in beside a sheet that still pointed at
+  `../` (issue 1318).
+- **Check:**
+  ```bash
+  SCRATCH="$SCRATCH" PYTHONPATH=src .venv/bin/python - <<'EOF'
+  import os, shutil
+  from pathlib import Path
+  from openemux.core.rom_actions import _own_tracks
+  from openemux.core.rom_importer import import_roms
+  from openemux.core.scanner import RomScanner
+
+  base = Path(os.environ["SCRATCH"]) / "rt2570"
+  shutil.rmtree(base, ignore_errors=True)
+  ps, dc = base / "roms/PS", base / "roms/DC"
+  ps.mkdir(parents=True)
+  dc.mkdir(parents=True)
+  bom = b"\xef\xbb\xbf"
+  (ps / "Sample Disc.cue").write_bytes(bom + b'FILE "Sample Track.bin" BINARY\n  TRACK 01 MODE2/2352\n')
+  (ps / "Sample Track.bin").write_bytes(b"track")
+  (ps / "Accent Disc.cue").write_bytes('FILE "Café Track.bin" BINARY\n'.encode("cp1252"))
+  (ps / "Café Track.bin").write_bytes(b"track")
+  for n in (1, 2):
+      (dc / f"Sample Game (Disc {n}).cue").write_bytes(f'FILE "Sample Game (Disc {n}).bin" BINARY\n'.encode())
+      (dc / f"Sample Game (Disc {n}).bin").write_bytes(b"track")
+  (dc / "Sample Game.m3u").write_bytes(bom + b"Sample Game (Disc 1).cue\nSample Game (Disc 2).cue\n")
+  scanner = RomScanner(base / "roms")
+  assert sorted(r["name"] for r in scanner.scan_console("PS")) == ["Accent Disc", "Sample Disc"]
+  assert [Path(r["path"]).name for r in scanner.scan_console("DC")] == ["Sample Game.m3u"]
+  assert [p.name for p in _own_tracks(ps / "Sample Disc.cue")] == ["Sample Track.bin"]
+
+  rip = base / "src/rip"
+  rip.mkdir(parents=True)
+  (rip / "Other Disc.cue").write_bytes(b'FILE "../Other Track.bin" BINARY\n')
+  (base / "src/Other Track.bin").write_bytes(b"track")
+  result = import_roms([rip / "Other Disc.cue"], base / "lib", mode="move")
+  assert (base / "src/Other Track.bin").is_file()
+  assert [p.name for p in (base / "lib/PS").iterdir()] == ["Other Disc.cue"]
+  assert [Path(m["track"]).name for m in result["missing_tracks"]] == ["Other Track.bin"]
+  print("RT-2570 OK")
+  EOF
+  ```
+  Unit tests: `tests/test_disc_sheets.py` (byte-order mark, Windows-1252, `stays_in_folder`) and
+  `tests/test_rom_importer.py` (`DiscSheetImportTests`).
+- **Restore:** none — the probe works entirely inside `$SCRATCH`.
+
 ### RT-017 — An interrupted import never leaves a half-extracted ROM
 - **Area:** Library
 - **Mode:** AUTO-PROBE
