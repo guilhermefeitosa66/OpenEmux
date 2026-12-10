@@ -118,6 +118,29 @@ class TipDeckTests(unittest.TestCase):
         self.assertEqual(shown[:3], ["c", "b", "a"])
         self.assertNotEqual(shown[3], "a")
 
+    def test_a_skipped_tip_never_lets_the_one_on_screen_open_the_next_round(self):
+        # Review of issue 1299: the tip dealt last is skipped for its
+        # condition, and the one before it is the tip already on screen.
+        class Fixed:
+            @staticmethod
+            def shuffle(order):
+                order[:] = [Tip("b"), Tip("a"), Tip("s", condition="no")]
+
+        deck = TipDeck([Tip("a"), Tip("b"), Tip("s", condition="no")], rng=Fixed())
+        deck.current = Tip("a")
+        self.assertEqual(deck.next_tip(lambda _condition: False).key, "b")
+
+    def test_the_tip_on_screen_shows_again_when_nothing_else_applies(self):
+        class Fixed:
+            @staticmethod
+            def shuffle(order):
+                order[:] = [Tip("s", condition="no"), Tip("a")]
+
+        deck = TipDeck([Tip("a"), Tip("s", condition="no")], rng=Fixed())
+        deck.current = Tip("a")
+        self.assertEqual(deck.next_tip(lambda _condition: False).key, "a")
+        self.assertEqual(deck.current.key, "a")
+
     def test_a_tip_whose_condition_fails_is_skipped(self):
         deck = TipDeck([Tip("a", condition="no"), Tip("b")], rng=random.Random(3))
         asked = []

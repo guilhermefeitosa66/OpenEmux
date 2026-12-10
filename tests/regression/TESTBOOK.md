@@ -5956,7 +5956,7 @@ up its own setup in a temporary folder; none reads the real home.
   3. In the Cover or List view, and on a computer with no Steam, watch the tips for a full round.
 - **Expected:** Step 1 never shows "Add your RetroAchievements Web API key in Settings →
   Accounts"; step 2 never shows "Sync missing cover art with the photos button up top"; step 3
-  never shows the "Cartridge color" or "Add to Steam" tips. With an empty library the game tips
+  never shows the "Cartridge color" or "Add to Steam" tips. With no game on the page in view (an empty library, an empty Favorites page) the game tips
   (search, "Play together", Game details) are skipped too. Each condition is checked only when
   its tip comes up, never in the background (issue 1299).
 - **Check:** `tests/test_window.py` (`test_the_conditions_follow_the_library`,
