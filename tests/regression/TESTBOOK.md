@@ -7124,6 +7124,50 @@ real ones (issue 1164).
   in view without scrolling the dialog.
 - **Check:** `tests/test_steam_artwork_dialog.py` (`test_a_long_list_of_games_scrolls_on_its_own`).
 
+### RT-2520 — Game details shows the Steam artwork the game keeps
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Steam installed; a game with a banner, a logo, a wide image and an icon saved
+  from "Steam Artwork…" (or files named `<game>_hero.png`, `_logo.png`, `_wide.png`, `_icon.png`
+  in the console folder's `steam` folder).
+- **Steps:**
+  1. Open the game's Game details on "Artwork" and scroll to the "Steam" group.
+- **Expected:** above "Steam Artwork…", under the "Steam" title: the banner with the logo over its
+  lower left, then the wide image and the icon side by side. Hovering each says its slot ("Banner",
+  "Wide", "Icon"). Nothing in it can be clicked to change the images. No network is used and no
+  SteamGridDB key is needed.
+- **Check:** `tests/test_steam_ui.py` (`SteamPreviewTests.test_the_banner_carries_the_logo_then_the_wide_capsule_and_the_icon`,
+  `SteamBannerTests.test_the_logo_lands_on_the_banners_lower_left`).
+
+### RT-2521 — Only the slots kept show; nothing kept leaves the row alone
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Steam installed; one game with no Steam artwork kept, one with only a portrait
+  and a logo kept.
+- **Steps:**
+  1. Open Game details on "Artwork" for the first game, then for the second.
+- **Expected:** the first shows the "Steam" title and the "Steam Artwork…" row only, as before. The
+  second shows the logo on its own where the banner would be (hovering it says "Logo"), then the
+  portrait, with no wide image and no icon and no empty boxes where they would be. A Steam image
+  that cannot be read is left out the same way; a banner that cannot be read leaves the logo alone
+  in its place.
+- **Check:** `tests/test_steam_ui.py` (`SteamPreviewTests.test_nothing_kept_shows_the_row_alone_under_the_title`,
+  `SteamPreviewTests.test_a_kept_portrait_shows_and_a_logo_with_no_banner_takes_its_place`,
+  `SteamPreviewTests.test_a_banner_that_cannot_be_read_leaves_the_logo_alone_in_its_place`,
+  `SteamPreviewTests.test_an_image_that_cannot_be_read_shows_nothing`).
+
+### RT-2522 — Saving in "Steam Artwork…" updates the preview at once
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Steam installed; a SteamGridDB key; a game SteamGridDB knows.
+- **Steps:**
+  1. Open the game's Game details on "Artwork" and click "Steam Artwork…".
+  2. Pick other images and press "Save".
+- **Expected:** back in Game details, the Steam preview shows the images just saved, without closing
+  and reopening Game details. Another game's save leaves it as it was.
+- **Check:** `tests/test_steam_ui.py` (`SteamPreviewTests.test_saving_in_the_picker_shows_the_new_images_at_once`),
+  `tests/test_steam_flow.py` (`test_the_picker_opens_and_a_save_writes_a_game_in_steam`).
+
 ## Windows platform
 
 Scenarios for the Windows port (issue #118). The `AUTO-SUITE`/`AUTO-PROBE` ones run on any
