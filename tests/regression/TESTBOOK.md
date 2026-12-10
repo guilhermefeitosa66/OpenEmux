@@ -26306,6 +26306,27 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Check:** `tests/test_netplay_vectors.py`, `tests/test_netplay_check.py` (`ServerSideTests`,
   `JoinerSideTests`), `tests/test_netplay_ui.py` (`HostingTests`, `JoiningTests`).
 
+### RT-2560 — A malformed line from the network never stops the host's check
+- **Area:** Playing together
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. While a host waits with "Play together" open, a client on the network reads its `hello` and
+     answers with a proof that has a non-ASCII character (`{"proof": "é"}`), then with proofs that
+     are not 64 lowercase hex digits (upper case, too short, a number, a list).
+  2. Another client sends a JSON line nested deeper than the parser allows (`[[[[…`).
+  3. A joiner with the right code and the same game joins.
+- **Expected:** 1: each is answered `{"error": "wrong_code"}` and counts one wrong code. 2: the line
+  is a protocol error: the connection is closed without an answer and no wrong code is counted.
+  After both, the host's dialog still says "Waiting for the other player…" and the check port still
+  answers. 3: the joiner gets the offer and both games start; it never sees "Couldn't reach…"
+  (issue 1314). A joiner whose check fails in a way nobody planned for is logged as an error, and
+  the host keeps waiting for the next one.
+- **Check:** `tests/test_netplay_check.py` (`ExchangeTests.test_a_malformed_line_does_not_stop_the_host`,
+  `ExchangeTests.test_a_joiner_that_breaks_the_check_is_logged_and_the_host_waits`,
+  `ServerSideTests.test_a_proof_of_another_shape_is_a_wrong_code`,
+  `JoinerSideTests.test_json_nested_too_deep`).
+
 
 ## Android and desktop play together on the same network (issue 1285)
 
