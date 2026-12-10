@@ -4275,7 +4275,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   3. Open the newest `~/.openemux/runtime/retroarch_<console>_*.cmd` and `runtime_<console>_*.cfg`.
   4. Save inside the game and quit RetroArch. Compare the checksum again.
 - **Expected:** Step 2 opens the patched game at the starting point's moment, not the base game and
-  not a load error. Step 3: the `.cmd` has `--bps <the patch>` and no `--no-patch`, and the `.cfg`'s
+  not a load error. Step 3: the `.cmd` has no `--no-patch`; with a core that loads the game from
+  memory it has `--bps <the patch>`, and with any other core (or a base ROM whose copier header is
+  stripped) the content is a patched copy named `Fan Hack.bps` in the runtime folder, with no patch
+  flag. Either way the `.cfg`'s
   `savefile_directory` is the `starting-point-saves` folder in the runtime folder, which holds a
   copy named `Fan Hack.bps.srm`. Step 4 ends with the toast "Progress saved in game during a
   starting point isn't kept. Your own save is unchanged.", and the checksum is unchanged (issue 1315).

@@ -332,6 +332,9 @@ class GameSession:
         cancel_event = threading.Event()
         self._cancel_event = cancel_event
         task_id = self._launch_task
+        # A ROM patch plays its base ROM (issue 1169), a starting point's
+        # session included (issue 1315): added here for every launch path.
+        patch = {"patch": rom["patch"]} if rom.get("patch") else {}
 
         def _progress(evt):
             # "Preparing Super Nintendo… (2/3)": the core coming down for
@@ -380,7 +383,7 @@ class GameSession:
                     # read, copied into the session's sandbox, so there is
                     # nothing for the history to protect.
                     sandbox.prepare(rom["path"], rom["console"], _vmu_cards(self.win.config_manager))
-                    result = runtime.launch(rom["path"], rom["console"], **kwargs)
+                    result = runtime.launch(rom["path"], rom["console"], **kwargs, **patch)
                 else:
                     # The save as it is before this session: if the session
                     # ruins it, this is the copy to go back to (issue 1168).
@@ -389,8 +392,6 @@ class GameSession:
                         self.copy_saves(rom, save_history.REASON_BEFORE_LAUNCH)
                     except Exception:
                         logger.exception("save history copy before launch failed")
-                    # A ROM patch plays its base ROM (issue 1169).
-                    patch = {"patch": rom["patch"]} if rom.get("patch") else {}
                     result = runtime.launch(rom["path"], rom["console"], **kwargs, **patch)
             except Exception as exc:
                 # The worker is where an exception would go to die quietly;
@@ -599,10 +600,6 @@ class GameSession:
             core_filename=core_filename,
         )
         session = {"rom": dict(rom), "point": point, "sandbox": sandbox, "entry": entry}
-        launch = {"resume": False, "entry": entry, "sandbox": sandbox}
-        if rom.get("patch"):
-            # A ROM patch plays its base ROM, as on a normal launch (issue 1315).
-            launch["patch"] = rom["patch"]
 
         def _started():
             self._starting_point = session
@@ -617,7 +614,7 @@ class GameSession:
 
         self._start(
             rom,
-            launch,
+            {"resume": False, "entry": entry, "sandbox": sandbox},
             on_started=_started,
             on_failed=_failed,
             announce=False,
