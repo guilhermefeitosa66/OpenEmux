@@ -98,6 +98,11 @@ class RuntimeManager:
         itself the same launch is repeated unpacked, and that repeat comes
         back through here (issue #248).
         """
+        # Every argument exactly as given, taken before any other local
+        # exists: the retry replays this whole, so an argument added to the
+        # signature later cannot be left out of it the way ``resume`` once
+        # was ("Start fresh" came back resumed, issue 1316).
+        request = {name: value for name, value in locals().items() if name != "self"}
         system_id = resolve_system_id(console)
         if self.is_running():
             # A translation key, not a sentence. Core has no locale and no
@@ -153,15 +158,7 @@ class RuntimeManager:
             # What a retry has to repeat, and whether one is still owed. A
             # fresh launch re-arms it; the retry itself does not, so a game
             # that cannot start gets exactly one second attempt.
-            self._launch_request = {
-                "path": rom_path,
-                "console": system_id,
-                "state_slot": state_slot,
-                "check_bios": check_bios,
-                "netplay_launch": netplay_launch,
-                "entry": entry,
-                "patch": patch,
-            }
+            self._launch_request = request
             self._fuse_retry_done = force_extract
             self._launched_at = self._clock()
             self._network_cmd_port = port
@@ -604,16 +601,7 @@ class RuntimeManager:
             "the RetroArch AppImage could not mount itself; retrying unpacked: log=%s",
             log_path,
         )
-        started, error = self.launch(
-            request["path"],
-            request["console"],
-            state_slot=request.get("state_slot"),
-            force_extract=True,
-            check_bios=request.get("check_bios", True),
-            **({"netplay_launch": request["netplay_launch"]} if request.get("netplay_launch") else {}),
-            **({"entry": request["entry"]} if request.get("entry") is not None else {}),
-            **({"patch": request["patch"]} if request.get("patch") else {}),
-        )
+        started, error = self.launch(**{**request, "force_extract": True})
         if not started:
             logger.warning("unpacked retry did not start: %s", error)
         return bool(started)
