@@ -8,6 +8,7 @@ from openemux.core import overlay_bar, retroarch_command, retroarch_launcher
 from openemux.core.input_actions import ANALOG_STICK_BINDINGS
 from openemux.core.core_options import CoreOptionsStore
 from openemux.core.platform import CORE_SUFFIX, VENDORED_RETROARCH
+from openemux.core.starting_points import EntryLaunch
 from openemux.core.retroarch_launcher import (
     APPIMAGE_EXTRACT_AND_RUN,
     RetroArchLauncher,
@@ -2689,6 +2690,28 @@ class RomPatchLaunchTests(unittest.TestCase):
         self.assertNotIn("--no-patch", cmd)
         self.assertIn(f'savefile_directory = "{roms}"', cfg)
         self.assertIn('sort_savefiles_enable = "false"', cfg)
+
+    def test_a_patchs_starting_point_keeps_its_saves_in_the_sandbox(self):
+        # Issue 1315: the patch's own save folder must not win over the
+        # sandbox, or the session would write over the hack's real save.
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            roms = base / "roms" / "SFC"
+            roms.mkdir(parents=True)
+            game = roms / "Game.sfc"
+            game.write_bytes(b"rom")
+            hack = roms / "Hack.bps"
+            hack.write_bytes(b"patch")
+            sandbox = base / "sandbox"
+            entry = EntryLaunch(sandbox=sandbox)
+            _proc, error, cmd, cfg = self._launch(
+                base, str(hack), patch={"format": "bps", "base": str(game)}, entry=entry
+            )
+        self.assertIsNone(error)
+        self.assertIn("--bps", cmd)
+        self.assertIn(f'savefile_directory = "{sandbox}"', cfg)
+        self.assertNotIn(f'savefile_directory = "{roms}"', cfg)
+        self.assertIn(f'savestate_directory = "{entry.states_dir(None)}"', cfg)
 
     def test_a_patch_that_cannot_be_played_says_why(self):
         with TemporaryDirectory() as tmp_dir:
