@@ -1063,10 +1063,11 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   folder holding a `.cue` that lists `../Other Track.bin`.
 - **Expected:** PlayStation shows "Sample Disc" and "Accent Disc", and no track as a game of its
   own. Dreamcast shows only the `.m3u` game. Deleting "Sample Disc" trashes its track too. The
-  import leaves `Other Track.bin` where it is (in move mode too) and the toast counts it as a
+  import leaves `Other Track.bin` where it is (in move mode too, and when the whole folder is
+  dropped) and the toast counts it as a
   track the import lacked. The first track or disc of such a sheet used to show up as a separate
   game, and the import used to bring the `../` file in beside a sheet that still pointed at
-  `../` (issue #1318).
+  `../` (issue 1318).
 - **Check:**
   ```bash
   SCRATCH="$SCRATCH" PYTHONPATH=src .venv/bin/python - <<'EOF'

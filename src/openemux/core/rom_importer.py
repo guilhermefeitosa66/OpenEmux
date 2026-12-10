@@ -210,6 +210,7 @@ class _ImportPlan:
         listed_by = {}
         self.missing = []
         missing_keys = set()
+        outside = {}
 
         for sheet in [path for path in files if _is_importable_sheet(path)]:
             sheet_key = same_file_key(sheet)
@@ -222,10 +223,9 @@ class _ImportPlan:
                     # The sheet would still point outside the library's copy
                     # of it, and a move would take the file from wherever
                     # another game needs it: reported, never brought in
-                    # (issue 1318).
-                    if key not in missing_keys:
-                        missing_keys.add(key)
-                        self.missing.append({"sheet": str(sheet), "track": str(track)})
+                    # (issue 1318). Settled after the loop, since another
+                    # sheet may list the same file from its own folder.
+                    outside.setdefault(key, (sheet, track))
                     continue
                 if key not in by_key:
                     if key in other_by_key:
@@ -241,6 +241,21 @@ class _ImportPlan:
                         continue
                     files.append(by_key[key])
                 listed_by.setdefault(key, sheet)
+
+        stray = set()
+        for key, (sheet, track) in outside.items():
+            if key in listed_by or (key in by_key and is_sheet(track)):
+                # Tied in by another sheet, or a sheet of the request, which
+                # is a game of its own and has tracks tied to it.
+                continue
+            # Picked up by the folder walk, it would land on its own as a
+            # separate game: it stays where it is, like the one not picked.
+            stray.add(key)
+            if key not in missing_keys:
+                missing_keys.add(key)
+                self.missing.append({"sheet": str(sheet), "track": str(track)})
+        if stray:
+            files = [path for path in files if same_file_key(path) not in stray]
 
         self.files = files
         self._root = {}

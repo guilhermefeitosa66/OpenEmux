@@ -649,6 +649,31 @@ class DiscSheetImportTests(unittest.TestCase):
             [{"sheet": str(cue), "track": str(cue.parent / "../Other (Track 1).bin")}],
         )
 
+    def test_a_walked_track_outside_the_sheet_folder_stays_put(self):
+        # Dropping the whole folder: the track is not a game of its own.
+        self._write("disc/Game.cue", 'FILE "../Game (Track 1).bin" BINARY\n')
+        track = self._write("Game (Track 1).bin")
+        result = import_roms([self.src], self.roms, mode="move")
+        self.assertEqual(self._names("PS"), ["Game.cue"])
+        self.assertFalse((self.roms / "MD").exists())
+        self.assertTrue(track.is_file())
+        self.assertEqual([Path(m["track"]).name for m in result["missing_tracks"]], ["Game (Track 1).bin"])
+
+    def test_a_track_another_sheet_ties_in_is_not_reported(self):
+        self._game(("Track.bin",))
+        self._write("alt/Alt.cue", 'FILE "../Track.bin" BINARY\n')
+        result = import_roms([self.src], self.roms)
+        self.assertEqual(self._names("PS"), ["Alt.cue", "Game.cue", "Track.bin"])
+        self.assertEqual(result["missing_tracks"], [])
+
+    def test_a_walked_sheet_an_m3u_lists_from_outside_is_still_a_game(self):
+        self._write("m3u/Game.m3u", "../Game.cue\n")
+        self._game()
+        result = import_roms([self.src], self.roms)
+        self.assertEqual(result["missing_tracks"], [])
+        imported = sorted(p.name for p in self.roms.rglob("*") if p.is_file())
+        self.assertEqual(imported, ["Game (Track 1).bin", "Game.cue", "Game.m3u"])
+
     def test_an_absolute_track_path_is_reported_once(self):
         elsewhere = self.root / "elsewhere" / "Other.bin"
         elsewhere.parent.mkdir()

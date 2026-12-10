@@ -96,10 +96,16 @@ class DiscSheetTests(unittest.TestCase):
         cue.write_bytes(b'FILE "Odd\x81.bin" BINARY\nFILE "Sample Track.bin" BINARY\n')
         self.assertEqual(cue_references(cue), ["Odd\ufffd.bin", "Sample Track.bin"])
 
+    def test_one_code_page_line_leaves_the_utf8_names_alone(self):
+        cue = self.root / "Disc.cue"
+        cue.write_bytes(b'\xef\xbb\xbfTITLE "Caf\xe9"\n' + 'FILE "Café Track.bin" BINARY\n'.encode())
+        self.assertEqual(cue_references(cue), ["Café Track.bin"])
+
     def test_stays_in_folder(self):
         for name in ("Track.bin", "tracks/Track 1.bin", "tracks/../Track.bin", "./Track.bin"):
             self.assertTrue(stays_in_folder(name), name)
-        for name in ("", ".", "..", "../Other.bin", "tracks/../../Other.bin", "/elsewhere/Other.bin"):
+        rooted = ("/elsewhere/Other.bin", "\\Other.bin")
+        for name in ("", ".", "..", "../Other.bin", "tracks/../../Other.bin") + rooted:
             self.assertFalse(stays_in_folder(name), name)
         with mock.patch("openemux.core.disc_sheets.os.path.splitdrive", return_value=("C:", "Other.bin")):
             self.assertFalse(stays_in_folder("C:Other.bin"))
