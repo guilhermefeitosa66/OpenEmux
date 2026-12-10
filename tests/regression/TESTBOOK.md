@@ -5883,7 +5883,7 @@ up its own setup in a temporary folder; none reads the real home.
   (`TheErrorCountTests`), `tests/test_game_session.py`
   (`test_a_refused_launch_is_logged_as_well_as_toasted`).
 
-### RT-2520 — "Show me" opens the place a tip names
+### RT-2550 — "Show me" opens the place a tip names
 - **Area:** Tip bar
 - **Mode:** AUTO-UI
 - **Preconditions:** The demo library open on a console page, "Show tips" on (the default).
@@ -5909,7 +5909,7 @@ up its own setup in a temporary folder; none reads the real home.
   (`test_focus_game_*`, `test_open_game_menu_*`, `test_down_from_the_last_row_reaches_show_me_*`) and `tests/test_preferences.py`
   (`test_each_place_opens_its_page_and_focuses_its_row`).
 
-### RT-2521 — A tip that does not apply is never shown
+### RT-2551 — A tip that does not apply is never shown
 - **Area:** Tip bar
 - **Mode:** AUTO-SUITE
 - **Preconditions:** Any library.
@@ -5927,7 +5927,7 @@ up its own setup in a temporary folder; none reads the real home.
   `test_the_cartridge_color_tip_needs_the_cartridge_view`,
   `test_a_tip_that_does_not_apply_is_never_shown`) and `tests/test_tips.py` (`TipDeckTests`).
 
-### RT-2522 — Every tip shows once before any tip repeats
+### RT-2552 — Every tip shows once before any tip repeats
 - **Area:** Tip bar
 - **Mode:** AUTO-SUITE
 - **Preconditions:** "Show tips" on.
@@ -5938,7 +5938,7 @@ up its own setup in a temporary folder; none reads the real home.
 - **Check:** `tests/test_tips.py` (`test_every_tip_shows_once_before_any_repeats`,
   `test_never_the_same_tip_twice_in_a_row_across_rounds`).
 
-### RT-2523 — Big Picture's "Show tips" says the tips are desktop only
+### RT-2553 — Big Picture's "Show tips" says the tips are desktop only
 - **Area:** Tip bar
 - **Mode:** AUTO-UI
 - **Preconditions:** The demo library open, "Show tips" on.
@@ -5953,7 +5953,7 @@ up its own setup in a temporary folder; none reads the real home.
 - **Check:** `make devbox-shot` of steps 2 and 3. The rule is in
   `tests/test_bigpicture_settings.py` (the "tips" row in the System page test).
 
-### RT-2524 — With no hotkey bound, the key tips say which key to press
+### RT-2554 — With no hotkey bound, the key tips say which key to press
 - **Area:** Tip bar
 - **Mode:** AUTO-SUITE
 - **Preconditions:** The shipped keyboard bindings (no hotkey modifier).
@@ -7170,6 +7170,50 @@ real ones (issue 1164).
   matched game is scrolled into view and selected, and the image rows start right under the list,
   in view without scrolling the dialog.
 - **Check:** `tests/test_steam_artwork_dialog.py` (`test_a_long_list_of_games_scrolls_on_its_own`).
+
+### RT-2520 — Game details shows the Steam artwork the game keeps
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Steam installed; a game with a banner, a logo, a wide image and an icon saved
+  from "Steam Artwork…" (or files named `<game>_hero.png`, `_logo.png`, `_wide.png`, `_icon.png`
+  in the console folder's `steam` folder).
+- **Steps:**
+  1. Open the game's Game details on "Artwork" and scroll to the "Steam" group.
+- **Expected:** above "Steam Artwork…", under the "Steam" title: the banner with the logo over its
+  lower left, then the wide image and the icon side by side. Hovering each says its slot ("Banner",
+  "Wide", "Icon"). Nothing in it can be clicked to change the images. No network is used and no
+  SteamGridDB key is needed.
+- **Check:** `tests/test_steam_ui.py` (`SteamPreviewTests.test_the_banner_carries_the_logo_then_the_wide_capsule_and_the_icon`,
+  `SteamBannerTests.test_the_logo_lands_on_the_banners_lower_left`).
+
+### RT-2521 — Only the slots kept show; nothing kept leaves the row alone
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Steam installed; one game with no Steam artwork kept, one with only a portrait
+  and a logo kept.
+- **Steps:**
+  1. Open Game details on "Artwork" for the first game, then for the second.
+- **Expected:** the first shows the "Steam" title and the "Steam Artwork…" row only, as before. The
+  second shows the logo on its own where the banner would be (hovering it says "Logo"), then the
+  portrait, with no wide image and no icon and no empty boxes where they would be. A Steam image
+  that cannot be read is left out the same way; a banner that cannot be read leaves the logo alone
+  in its place.
+- **Check:** `tests/test_steam_ui.py` (`SteamPreviewTests.test_nothing_kept_shows_the_row_alone_under_the_title`,
+  `SteamPreviewTests.test_a_kept_portrait_shows_and_a_logo_with_no_banner_takes_its_place`,
+  `SteamPreviewTests.test_a_banner_that_cannot_be_read_leaves_the_logo_alone_in_its_place`,
+  `SteamPreviewTests.test_an_image_that_cannot_be_read_shows_nothing`).
+
+### RT-2522 — Saving in "Steam Artwork…" updates the preview at once
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Steam installed; a SteamGridDB key; a game SteamGridDB knows.
+- **Steps:**
+  1. Open the game's Game details on "Artwork" and click "Steam Artwork…".
+  2. Pick other images and press "Save".
+- **Expected:** back in Game details, the Steam preview shows the images just saved, without closing
+  and reopening Game details. Another game's save leaves it as it was.
+- **Check:** `tests/test_steam_ui.py` (`SteamPreviewTests.test_saving_in_the_picker_shows_the_new_images_at_once`),
+  `tests/test_steam_flow.py` (`test_the_picker_opens_and_a_save_writes_a_game_in_steam`).
 
 ## Windows platform
 
