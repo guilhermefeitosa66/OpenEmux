@@ -5380,6 +5380,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
       (['retroarch'], home / 'xdg/retroarch', str(home / 'xdg')),
   ):
       if env: os.environ['XDG_CONFIG_HOME'] = env
+      else: os.environ.pop('XDG_CONFIG_HOME', None)
       opt = root / 'config/Flycast/Flycast.opt'
       opt.parent.mkdir(parents=True, exist_ok=True)
       opt.write_text('reicast_internal_resolution = \"1920x1440\"\nreicast_threaded_rendering = \"enabled\"\n')

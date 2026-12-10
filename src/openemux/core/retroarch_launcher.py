@@ -1250,7 +1250,10 @@ class RetroArchLauncher:
 
         ``~`` is the home folder; a leading ``:`` is the folder of the
         executable, as in the Windows portable build. ``default`` or nothing
-        means RetroArch's own default, which is the caller's to work out.
+        means RetroArch's own default, which is the caller's to work out, and
+        so does ``:`` for the RetroArch Flatpak: its prefix starts with
+        ``flatpak``, not the executable, and the folder that names is inside
+        the sandbox.
         """
         extra_flags = list(getattr(self.config_manager, "get_retroarch_extra_flags", lambda: [])() or [])
         user_cfg = self._user_retroarch_cfg(launch_prefix, extra_flags)
@@ -1258,6 +1261,8 @@ class RetroArchLauncher:
         if not value or value == "default":
             return user_cfg, None
         if value.startswith(":") and launch_prefix:
+            if RETROARCH_FLATPAK_ID in launch_prefix:
+                return user_cfg, None
             return user_cfg, Path(launch_prefix[0]).parent / value[1:].lstrip("/\\")
         return user_cfg, Path(value).expanduser()
 
