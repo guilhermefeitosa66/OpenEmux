@@ -637,11 +637,38 @@ class DiscSheetImportTests(unittest.TestCase):
         import_roms([self.src], self.roms)
         self.assertEqual(self._names("PS"), ["Game.cue", "tracks/Game (Track 1).bin"])
 
-    def test_a_track_outside_the_sheet_folder_lands_beside_it(self):
-        self._write("disc/Game.cue", 'FILE "../Game (Track 1).bin" BINARY\n')
-        self._write("Game (Track 1).bin")
+    def test_a_track_outside_the_sheet_folder_is_reported_not_brought_in(self):
+        # The library's copy of the sheet would still say "../" (issue 1318).
+        cue = self._write("disc/Game.cue", 'FILE "../Other (Track 1).bin" BINARY\n')
+        other = self._write("Other (Track 1).bin")
+        result = import_roms([cue], self.roms, mode="move")
+        self.assertEqual(self._names("PS"), ["Game.cue"])
+        self.assertTrue(other.is_file())
+        self.assertEqual(
+            result["missing_tracks"],
+            [{"sheet": str(cue), "track": str(cue.parent / "../Other (Track 1).bin")}],
+        )
+
+    def test_an_absolute_track_path_is_reported_once(self):
+        elsewhere = self.root / "elsewhere" / "Other.bin"
+        elsewhere.parent.mkdir()
+        elsewhere.write_bytes(b"other")
+        listing = f'FILE "{elsewhere}" BINARY\n'
+        self._write("Game.cue", listing)
+        self._write("Game (alt).cue", listing)
+        result = import_roms([self.src], self.roms, mode="move")
+        self.assertEqual([m["track"] for m in result["missing_tracks"]], [str(elsewhere)])
+        self.assertTrue(elsewhere.is_file())
+
+    def test_a_sheet_with_a_byte_order_mark_keeps_its_track(self):
+        self._write("Disc.cue", b'\xef\xbb\xbfFILE "Sample Track.bin" BINARY\n  TRACK 01 MODE2/2352\n')
+        self._write("Sample Track.bin")
+        self.assertEqual(list(collect_ambiguous_extensions([self.src])), [".cue"])
         import_roms([self.src], self.roms)
-        self.assertEqual(self._names("PS"), ["Game (Track 1).bin", "Game.cue"])
+        self.assertEqual(self._names("PS"), ["Disc.cue", "Sample Track.bin"])
+        self.assertFalse((self.roms / "MD").exists())
+        roms = RomScanner(self.roms).scan_console("PS")
+        self.assertEqual([rom["name"] for rom in roms], ["Disc"])
 
     def test_a_track_on_another_drive_lands_beside_the_sheet(self):
         self._game()

@@ -22,7 +22,7 @@ from openemux.core.archives import (
 from openemux.core import library_layout, rom_patches
 from openemux.core.arcade import ARCADE, is_arcade, is_bios_set, is_known_set
 from openemux.core.dir_walk import walk_files
-from openemux.core.disc_sheets import is_sheet, same_file_key, sheet_references
+from openemux.core.disc_sheets import is_sheet, same_file_key, sheet_references, stays_in_folder
 from openemux.core.systems import SYSTEM_IDS, get_supported_extensions
 
 logger = logging.getLogger(__name__)
@@ -218,6 +218,15 @@ class _ImportPlan:
                 key = same_file_key(track)
                 if key == sheet_key:
                     continue
+                if not stays_in_folder(name):
+                    # The sheet would still point outside the library's copy
+                    # of it, and a move would take the file from wherever
+                    # another game needs it: reported, never brought in
+                    # (issue 1318).
+                    if key not in missing_keys:
+                        missing_keys.add(key)
+                        self.missing.append({"sheet": str(sheet), "track": str(track)})
+                    continue
                 if key not in by_key:
                     if key in other_by_key:
                         by_key[key] = other_by_key.pop(key)
@@ -258,8 +267,8 @@ class _ImportPlan:
         """Where ``path`` goes under its console folder, as a relative path.
 
         A track keeps its place relative to its sheet, so ``FILE
-        "tracks/Track 1.bin"`` still resolves; one outside the sheet's folder
-        lands beside the sheet, which is all a flat library can offer.
+        "tracks/Track 1.bin"`` still resolves. One outside the sheet's folder
+        is never part of the plan (issue 1318).
         """
         sheet = self.sheet_of(path)
         if sheet is None:
@@ -268,8 +277,6 @@ class _ImportPlan:
             relative = Path(os.path.relpath(os.path.normpath(path), os.path.normpath(sheet.parent)))
         except ValueError:
             # Windows: the track is on another drive than the sheet.
-            return Path(path.name)
-        if relative.parts[0] == os.pardir:
             return Path(path.name)
         return relative
 

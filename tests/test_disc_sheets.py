@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from openemux.core.disc_sheets import (
     SHEET_EXTENSIONS,
@@ -11,6 +12,7 @@ from openemux.core.disc_sheets import (
     m3u_entries,
     same_file_key,
     sheet_references,
+    stays_in_folder,
 )
 
 
@@ -70,6 +72,37 @@ class DiscSheetTests(unittest.TestCase):
         cue = self._write("Game.CUE", 'FILE "a.bin" BINARY\n')
         self.assertEqual(sheet_references(cue), ["a.bin"])
         self.assertIsNone(sheet_references(self._write("Game.bin", "x")))
+
+    def test_a_byte_order_mark_hides_no_first_entry(self):
+        # Windows tools save sheets with one (issue 1318).
+        bom = b"\xef\xbb\xbf"
+        cue = self.root / "Disc.cue"
+        cue.write_bytes(bom + b'FILE "Sample Track.bin" BINARY\n  TRACK 01 MODE2/2352\n')
+        self.assertEqual(cue_references(cue), ["Sample Track.bin"])
+        m3u = self.root / "Game.m3u"
+        m3u.write_bytes(bom + b"Game (Disc 1).cue\nGame (Disc 2).cue\n")
+        self.assertEqual(m3u_entries(m3u), ["Game (Disc 1).cue", "Game (Disc 2).cue"])
+        gdi = self.root / "Game.gdi"
+        gdi.write_bytes(bom + b"1\n1 0 4 2352 track01.bin 0\n")
+        self.assertEqual(gdi_references(gdi), ["track01.bin"])
+
+    def test_a_sheet_from_an_old_windows_tool_keeps_its_accents(self):
+        cue = self.root / "Disc.cue"
+        cue.write_bytes('FILE "Café Track.bin" BINARY\n'.encode("cp1252"))
+        self.assertEqual(cue_references(cue), ["Café Track.bin"])
+
+    def test_a_byte_no_code_page_has_does_not_stop_the_reading(self):
+        cue = self.root / "Disc.cue"
+        cue.write_bytes(b'FILE "Odd\x81.bin" BINARY\nFILE "Sample Track.bin" BINARY\n')
+        self.assertEqual(cue_references(cue), ["Odd\ufffd.bin", "Sample Track.bin"])
+
+    def test_stays_in_folder(self):
+        for name in ("Track.bin", "tracks/Track 1.bin", "tracks/../Track.bin", "./Track.bin"):
+            self.assertTrue(stays_in_folder(name), name)
+        for name in ("", ".", "..", "../Other.bin", "tracks/../../Other.bin", "/elsewhere/Other.bin"):
+            self.assertFalse(stays_in_folder(name), name)
+        with mock.patch("openemux.core.disc_sheets.os.path.splitdrive", return_value=("C:", "Other.bin")):
+            self.assertFalse(stays_in_folder("C:Other.bin"))
 
     def test_is_sheet(self):
         self.assertEqual(set(SHEET_EXTENSIONS), {".cue", ".gdi", ".m3u"})

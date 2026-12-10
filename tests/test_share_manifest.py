@@ -110,10 +110,10 @@ class UnitTests(ManifestTestCase):
     def test_unreadable_files(self):
         self.assertIsNone(collect_unit({"path": str(self.lib.roms / "nope.sfc")}))
         cue = self.lib.file("roms/PS/Game.cue", "")
-        with mock.patch.object(Path, "read_text", side_effect=OSError("gone")):
+        with mock.patch.object(Path, "read_bytes", side_effect=OSError("gone")):
             self.assertIsNone(collect_unit({"path": str(cue)}))
         m3u = self.lib.file("roms/PS/Game.m3u", "")
-        with mock.patch.object(Path, "read_text", side_effect=OSError("gone")):
+        with mock.patch.object(Path, "read_bytes", side_effect=OSError("gone")):
             self.assertIsNone(collect_unit({"path": str(m3u)}))
 
     def test_m3u_with_two_discs_one_of_them_a_cue(self):
