@@ -3427,10 +3427,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             return  # dismissed
         if source is None or not source.get_path():
             return
-        hook = None
-        if self.config.get_save_history_enabled():
-            # Every save the import replaces is kept in its history first (issue 1168).
-            hook = save_history.before_overwrite_hook(self.win.save_history)
+        # Every save the import replaces is kept in its history first (issue 1168).
+        hook = save_history.import_hook(self.config, self.win.save_history)
         save_backup.import_saves_async(
             source.get_path(),
             self.config.get_states_dir(),
