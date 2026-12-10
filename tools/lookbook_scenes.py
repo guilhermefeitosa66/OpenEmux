@@ -265,6 +265,84 @@ scene("desktop/details-summary", settle=1.0)(_details("summary"))
 scene("desktop/details-artwork", settle=1.0)(_details("artwork"))
 
 
+def _steam_art(path, size, draw):
+    """A made-up Steam image drawn here: no SteamGridDB, no third-party art."""
+    import cairo
+
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, *size)
+    draw(cairo.Context(surface), *size)
+    surface.write_to_png(str(path))
+
+
+def _steam_backdrop(cr, width, height):
+    import cairo
+
+    sky = cairo.LinearGradient(0, 0, width, height)
+    sky.add_color_stop_rgb(0, 0.10, 0.12, 0.35)
+    sky.add_color_stop_rgb(1, 0.45, 0.16, 0.52)
+    cr.set_source(sky)
+    cr.paint()
+    cr.set_source_rgb(0.95, 0.62, 0.25)
+    cr.arc(width * 0.78, height * 0.42, height * 0.28, 0, 6.2832)
+    cr.fill()
+
+
+def _steam_words(cr, text, size, x, y):
+    cr.select_font_face("Sans", 0, 1)
+    cr.set_font_size(size)
+    cr.move_to(x, y)
+    cr.text_path(text)
+    cr.set_source_rgb(0.1, 0.05, 0.2)
+    cr.set_line_width(size / 8)
+    cr.stroke_preserve()
+    cr.set_source_rgb(1, 1, 1)
+    cr.fill()
+
+
+@scene("desktop/details-artwork-steam", state="Steam artwork kept", settle=1.5)
+def details_artwork_steam(ctx):
+    """The Artwork tab's Steam group with the game's kept images (issue 1298):
+    the banner with the logo over it, then the wide capsule and the icon.
+
+    Steam is said to be here and the images are drawn by ``_steam_art``.
+    """
+    from pathlib import Path
+
+    from gi.repository import Gtk
+
+    from openemux.core import steamgriddb as sgdb
+
+    rom = ctx.game("SFC", 0)
+    folder = sgdb.cache_dir(Path(ctx.win.roms_path), rom["console"])
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = folder / rom["name"]
+    title = "Alien Planet"
+    _steam_art(f"{stem}_hero.png", (960, 310), _steam_backdrop)
+    _steam_art(f"{stem}_logo.png", (520, 120), lambda cr, w, h: _steam_words(cr, title, 76, 12, 92))
+
+    def wide(cr, width, height):
+        _steam_backdrop(cr, width, height)
+        _steam_words(cr, title, 52, 24, height - 36)
+
+    def icon(cr, width, height):
+        _steam_backdrop(cr, width, height)
+        _steam_words(cr, "AP", 120, 36, 172)
+
+    _steam_art(f"{stem}_wide.png", (460, 215), wide)
+    _steam_art(f"{stem}_icon.png", (256, 256), icon)
+    ctx.patch_object(ctx.win.steam, "available", new=lambda: True)
+    ctx.show("SFC", view_mode="cover")
+    ctx.win.open_game_details(rom, tab="artwork")
+    ctx.dialog_cleanup()
+    ctx.pump(0.5)
+    # The Steam group is at the bottom of the tab: scrolled into view.
+    widget = ctx.win.get_visible_dialog().steam_art_row
+    while widget is not None and not isinstance(widget, Gtk.ScrolledWindow):
+        widget = widget.get_parent()
+    adjustment = widget.get_vadjustment()
+    adjustment.set_value(adjustment.get_upper())
+
+
 @scene("desktop/details-summary-cartridge", state="opened from the cartridge view", settle=1.5)
 def details_summary_cartridge(ctx):
     # Issue 1275: from the shelf, the Summary shows the cartridge, not the box.
