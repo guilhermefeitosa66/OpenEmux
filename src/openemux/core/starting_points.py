@@ -385,7 +385,9 @@ class SaveSandbox:
         if self.directory.exists():
             shutil.rmtree(self.directory, ignore_errors=True)
         self.directory.mkdir(parents=True)
-        stem = Path(rom_path).stem
+        # The name RetroArch keys saves on, as states: a ROM patch's is its
+        # whole file name, "Hack.bps" (issue 1315).
+        stem = rom_state_stem(rom_path)
         copied = []
         save_set = game_save_set(rom_path, console, linked_cards(cards, rom_path, console))
         for name, path in sorted(save_set.files().items()):
