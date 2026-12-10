@@ -267,6 +267,16 @@ class SandboxTests(_Case):
         self.assertFalse(sandbox.directory.exists())
         self.assertEqual(srm.read_bytes(), b"real save")
 
+    def test_a_rom_patchs_save_keeps_the_patchs_whole_name(self):
+        # Issue 1315: a patch is played through a file named after the whole
+        # patch name, so RetroArch reads "Fan Hack.bps.srm" in the sandbox.
+        hack = self.roms / "Fan Hack.bps"
+        hack.write_bytes(b"patch")
+        (self.roms / "Fan Hack.bps.srm").write_bytes(b"hack save")
+        sandbox = SaveSandbox(self.tmp / "sandbox")
+        self.assertEqual(sandbox.prepare(hack, "SFC"), ["Fan Hack.bps.srm"])
+        self.assertEqual((sandbox.directory / "Fan Hack.bps.srm").read_bytes(), b"hack save")
+
     def test_a_state_saved_in_the_session_counts_and_the_entry_file_does_not(self):
         sandbox = SaveSandbox(self.tmp / "sandbox")
         sandbox.prepare(self.rom, "SFC")

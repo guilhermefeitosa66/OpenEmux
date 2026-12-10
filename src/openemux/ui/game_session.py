@@ -599,6 +599,10 @@ class GameSession:
             core_filename=core_filename,
         )
         session = {"rom": dict(rom), "point": point, "sandbox": sandbox, "entry": entry}
+        launch = {"resume": False, "entry": entry, "sandbox": sandbox}
+        if rom.get("patch"):
+            # A ROM patch plays its base ROM, as on a normal launch (issue 1315).
+            launch["patch"] = rom["patch"]
 
         def _started():
             self._starting_point = session
@@ -613,7 +617,7 @@ class GameSession:
 
         self._start(
             rom,
-            {"resume": False, "entry": entry, "sandbox": sandbox},
+            launch,
             on_started=_started,
             on_failed=_failed,
             announce=False,
