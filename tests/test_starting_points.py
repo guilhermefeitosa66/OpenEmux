@@ -303,7 +303,6 @@ class SandboxTests(_Case):
         card.write_bytes(b"real card")
         cards = VmuCardStore(self.tmp / "vmu_cards.json")
         sandbox = SaveSandbox(self.tmp / "sandbox")
-        self.assertEqual(sandbox.prepare(rom, "DC", cards), [])
         cards.link(rom, card)
         self.assertEqual(sandbox.prepare(rom, "DC", cards), ["T-0000X.A1.bin"])
         self.assertEqual((sandbox.directory / "T-0000X.A1.bin").read_bytes(), b"real card")
@@ -311,6 +310,36 @@ class SandboxTests(_Case):
         self.assertTrue(sandbox.changed())
         sandbox.discard()
         self.assertEqual(card.read_bytes(), b"real card")
+
+    def test_every_dreamcast_card_beside_the_game_is_copied_in(self):
+        # Issue 1307: a card never linked to the game (saved outside
+        # OpenEmux) is still the one Flycast opens in a launch beside the ROM.
+        rom = self.tmp / "roms" / "DC" / "Fake Racer.chd"
+        rom.parent.mkdir(parents=True)
+        rom.write_bytes(b"disc")
+        (rom.parent / "T-0000X.A1.bin").write_bytes(b"unlinked card")
+        (rom.parent / "Fake Racer.A1.bin").write_bytes(b"stem card")
+        (rom.parent / "Folder.A1.bin").mkdir()
+        sandbox = SaveSandbox(self.tmp / "sandbox")
+        self.assertEqual(sandbox.prepare(rom, "DC"), ["Fake Racer.A1.bin", "T-0000X.A1.bin"])
+        self.assertEqual((sandbox.directory / "T-0000X.A1.bin").read_bytes(), b"unlinked card")
+        # Another console's folder is not looked through for cards.
+        other = self.tmp / "roms" / "SNES" / "Game.sfc"
+        other.parent.mkdir(parents=True)
+        other.write_bytes(b"rom")
+        (other.parent / "T-0000X.A1.bin").write_bytes(b"not a card here")
+        self.assertEqual(SaveSandbox(self.tmp / "other").prepare(other, "SFC"), [])
+
+    def test_a_dreamcast_card_that_cannot_be_listed_or_copied_is_skipped(self):
+        rom = self.tmp / "roms" / "DC" / "Fake Racer.chd"
+        rom.parent.mkdir(parents=True)
+        rom.write_bytes(b"disc")
+        (rom.parent / "T-0000X.A1.bin").write_bytes(b"card")
+        sandbox = SaveSandbox(self.tmp / "sandbox")
+        with mock.patch.object(starting_points.shutil, "copy2", side_effect=OSError("no")):
+            self.assertEqual(sandbox.prepare(rom, "DC"), [])
+        with mock.patch.object(starting_points.Path, "iterdir", side_effect=OSError("no")):
+            self.assertEqual(sandbox._copy_cards(rom.parent, []), [])
 
     def test_a_shared_card_that_cannot_be_copied_is_skipped(self):
         rom = self.tmp / "roms" / "GC" / "Game.iso"

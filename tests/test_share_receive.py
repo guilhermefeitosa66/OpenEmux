@@ -549,6 +549,10 @@ class DreamcastCardHistoryTests(ReceiveTestCase):
         self.put(transfer, "v", b"theirs")
         return transfer
 
+    def test_take_theirs_links_the_card_it_placed(self):
+        self.receive("take_theirs")
+        self.assertIn(("card", "Fake Racer.chd", self.CARD), self.hooks.calls)
+
     def test_take_theirs_replaces_the_card_and_undo_puts_it_back(self):
         for linked in (False, True):
             with self.subTest(linked=linked):
@@ -566,6 +570,8 @@ class DreamcastCardHistoryTests(ReceiveTestCase):
     def test_keep_mine_keeps_the_card_in_history_under_its_own_name(self):
         self.assertEqual(self.receive("keep_mine").status, "done")
         self.assertEqual(self.card.read_bytes(), b"mine")
+        # The card it did not take is not the game's now.
+        self.assertNotIn("card", [call[0] for call in self.hooks.calls])
         [copy] = self.history.copies(self.history.game_set(self.rom, "DC"))
         self.assertEqual(([f["name"] for f in copy.files], copy.reason), ([self.CARD], "received_unused"))
         self.cards.link(self.rom, self.card)

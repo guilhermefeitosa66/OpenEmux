@@ -520,6 +520,9 @@ class IncomingTransfer:
         for decision in game.decisions:
             if (
                 decision.kind == KIND_BATTERY_SAVE and decision.action == ACTION_SEND
+                # A card kept in save history only ("Keep Mine") is not on
+                # disk: the game keeps the card it has (issue 1307).
+                and not decision.history_only
                 and decision.target is not None and dreamcast_vmu.is_card_name(decision.target.name)
             ):
                 self.hooks.link_save_card(path, decision.target)

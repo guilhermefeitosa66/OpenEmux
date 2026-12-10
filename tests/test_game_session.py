@@ -1060,6 +1060,15 @@ class StartingPointLaunchTests(_SessionCase):
         self.assertIn(self.said("starting_points.toast.launching", name="Final level"), self.toasts)
         self.assertIsNotNone(self.session._starting_point)
 
+    def test_the_sandbox_is_given_the_dreamcast_card_store(self):
+        # Issue 1307: the game's card goes into the sandbox; a stand-in
+        # config has no store to give.
+        with mock.patch.object(session_module.starting_points.SaveSandbox, "prepare",
+                               autospec=True, return_value=[]) as prepare:
+            self._play()
+        self.assertIs(prepare.call_args.args[3], self.win.config_manager.vmu_cards)
+        self.assertIsNone(session_module._vmu_cards(mock.Mock()))
+
     def test_a_load_that_failed_is_said_and_the_entry_file_goes(self):
         self._play()
         self.entry_file.parent.mkdir(parents=True, exist_ok=True)
