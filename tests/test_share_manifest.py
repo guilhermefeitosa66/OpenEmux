@@ -174,6 +174,16 @@ class BuildTests(ManifestTestCase):
             ("rom", "Game.sfc"), ("battery_save", "Game.data.szsnes"), ("battery_save", "Game.srm"),
         ])
 
+    def test_a_longer_named_games_save_stays_home(self):
+        # Issue 1308: "Game. 3.srm" starts with "Game." but is Game. 3's.
+        rom = self.lib.rom("SFC", "Game.sfc")
+        self.lib.file("roms/SFC/Game.srm")
+        self.lib.rom("SFC", "Game. 3.sfc")
+        self.lib.file("roms/SFC/Game. 3.srm")
+        self.assertEqual(self.names(self.build([rom])), [
+            ("rom", "Game.sfc"), ("battery_save", "Game.srm"),
+        ])
+
     def test_a_dreamcast_games_card_goes_with_it(self):
         # Issue 1213: named after the disc, so only the card store knows it.
         rom = self.lib.rom("DC", "Crazy Taxi.chd")

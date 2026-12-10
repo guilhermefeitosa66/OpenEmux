@@ -22,6 +22,7 @@ from openemux.core.archives import (
     is_archive,
     rename_archive_rom_entry,
 )
+from openemux.core.save_backup import save_name_matcher
 from openemux.core.scraper import SUPPORTED_COVER_EXTS, rename_local_art
 from openemux.core.disc_sheets import folder_listed_files, is_sheet, same_file_key, sheet_references
 from openemux.core.systems import get_supported_extensions
@@ -162,12 +163,12 @@ def _rename_sibling_saves(old_path, new_path, console, folder=None):
     # rename leaves a patch beside it and the patch's saves alone.
     old_stem = rom_patches.save_stem(old_path)
     new_stem = rom_patches.save_stem(new_path)
-    prefix = f"{old_stem}."
+    siblings = [path for path in sorted(folder.iterdir()) if path not in (old_path, new_path)]
+    # Never another game's save whose name starts with this one's (issue 1308).
+    is_own = save_name_matcher(old_stem, siblings, console)
     moved = 0
-    for sibling in sorted(folder.iterdir()):
-        if not sibling.is_file() or sibling == old_path or sibling == new_path:
-            continue
-        if not sibling.name.startswith(prefix) or rom_patches.is_patch(sibling):
+    for sibling in siblings:
+        if not sibling.is_file() or not is_own(sibling.name) or rom_patches.is_patch(sibling):
             continue
         suffix = sibling.suffix.lower()
         if suffix in rom_extensions or suffix in art_extensions or same_file_key(sibling) in listed:
