@@ -295,9 +295,12 @@ class PickerTests(_DialogCase):
         dialog = self.dialog()
         dialog.pick_game(self.client.results[0])
         self.client.download_error = sgdb.Unavailable("no")
-        dialog._on_save(None)
+        with mock.patch.object(self.flow, "artwork_changed") as changed:
+            dialog._on_save(None)
         self.assertEqual(dialog.status.get_text(), self.said("steam.art.unreachable"))
         self.assertTrue(dialog.save_button.get_sensitive())
+        # It may have removed images before failing: Game details looks again (issue 1298).
+        changed.assert_called_once_with(self.rom_)
         self.client.download_error = OSError("disk")
         dialog._on_save(None)
         self.assertEqual(dialog.status.get_text(), self.said("steam.art.save_failed"))
