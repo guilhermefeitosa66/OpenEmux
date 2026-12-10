@@ -372,6 +372,8 @@ class SteamArtworkDialog(Adw.Dialog):
         self._saving = False
         self.save_button.set_sensitive(True)
         self._say(self._error_key(exc) if isinstance(exc, sgdb.SgdbError) else "steam.art.save_failed")
+        # The save may have removed or replaced some images before it failed.
+        self.flow.artwork_changed(self.rom)
         return GLib.SOURCE_REMOVE
 
     def _saved(self, choice):

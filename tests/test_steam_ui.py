@@ -327,10 +327,19 @@ class SteamPreviewTests(details_base._DetailsCase):
         self.loaded(dialog, "portrait", "logo")
         self.assertEqual(self.shown(dialog), {"portrait", "logo"})
         self.assertEqual(dialog.steam_banner.get_tooltip_text(), self.said("steam.art.slot.logo"))
-        # A banner kept later puts its name back.
+        # A banner kept later puts its name back, and the logo alone is not
+        # left on show under it while the new banner decodes.
         self.keep("hero")
         self.win.steam.artwork_saved(self.rom)
         self.assertEqual(dialog.steam_banner.get_tooltip_text(), self.said("steam.art.slot.hero"))
+        self.assertIsNone(dialog.steam_banner.get_paintable())
+        self.assertIsNone(dialog.steam_thumbs["portrait"].get_paintable())
+        self.loaded(dialog, "hero", "portrait")
+
+    def test_the_row_under_the_banner_fits_its_width(self):
+        widths = sum(width for width, _height in art_module.STEAM_THUMB_SIZES.values())
+        spacing = 12 * (len(art_module.STEAM_THUMB_SIZES) - 1)
+        self.assertLessEqual(widths + spacing, art_module.STEAM_BANNER_SIZE[0])
 
     def test_a_banner_that_cannot_be_read_leaves_the_logo_alone_in_its_place(self):
         self.keep("hero", "logo")
