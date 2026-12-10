@@ -427,6 +427,16 @@ class ALongerNamedGameBesideItTests(unittest.TestCase):
             "Other Name.nes", "Other Name.srm",
         ])
 
+    def test_an_archived_game_with_the_longer_name_keeps_its_save_and_its_name(self):
+        with TemporaryDirectory() as tmp:
+            roms_dir = Path(tmp) / "roms"
+            folder = roms_dir / "FC"
+            folder.mkdir(parents=True)
+            for name in ("Fake Quest.nes", "Fake Quest.srm", "Fake Quest. 3.zip", "Fake Quest. 3.srm"):
+                (folder / name).write_bytes(name.encode())
+            names = self._rename(roms_dir, folder)
+        self.assertEqual(names, ["Fake Quest. 3.srm", "Fake Quest. 3.zip", "Other Name.nes", "Other Name.srm"])
+
     def test_renaming_the_longer_name_takes_only_its_own_save(self):
         with TemporaryDirectory() as tmp:
             roms_dir, folder = self._folder(tmp)
