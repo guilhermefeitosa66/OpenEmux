@@ -43,7 +43,7 @@ from pathlib import Path, PurePosixPath
 
 from openemux.core import rom_patches
 from openemux.core.atomic_write import atomic_write_bytes, atomic_write_stream, atomic_write_text
-from openemux.core.save_backup import is_battery_save
+from openemux.core.save_backup import is_battery_save, save_name_matcher
 from openemux.core.systems import get_supported_extensions, resolve_system_id
 
 logger = logging.getLogger(__name__)
@@ -161,19 +161,12 @@ class SaveSet:
             siblings = sorted(self.directory.iterdir())
         except OSError:
             return found
-        prefix = f"{self.stem}."
         roms = {ext.lower() for ext in get_supported_extensions(self.console)}
         # Another game whose stem starts with this one's (``Game.Two`` beside
         # ``Game``): its saves are its own, the rule save_set_for_file follows.
-        longer = [
-            path.stem for path in siblings
-            if path.suffix.lower() in roms and len(path.stem) > len(self.stem)
-            and path.stem.startswith(prefix)
-        ]
+        is_own = save_name_matcher(self.stem, siblings, self.console)
         for path in siblings:
-            if not path.name.startswith(prefix) or path.suffix.lower() in roms:
-                continue
-            if any(path.name.startswith(f"{stem}.") for stem in longer):
+            if not is_own(path.name) or path.suffix.lower() in roms:
                 continue
             if path.suffix.lower() in (".cue", ".m3u"):
                 continue
@@ -653,6 +646,7 @@ def import_hook(config, history):
     if not config.get_save_history_enabled():
         return None
     return before_overwrite_hook(history)
+
 
 def _remove(path):
     try:

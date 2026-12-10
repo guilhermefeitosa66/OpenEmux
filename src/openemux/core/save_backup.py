@@ -19,6 +19,7 @@ Pure and widget-free, one test file: the repo's core-module convention.
 import json
 import logging
 import zipfile
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Thread
@@ -96,6 +97,34 @@ def is_battery_save(path, console, listed=None):
         except OSError:
             return False
     return True
+
+
+def save_name_matcher(stem, siblings, console):
+    """A test of file names: is this ``stem``'s save, by its name?
+
+    A save is named after its game's stem, then a dot. A game whose stem is
+    this one's plus a dot and more (``Game. 3.sfc`` beside ``Game.sfc``)
+    owns the names that start with its own stem: ``Game. 3.srm`` is never
+    ``Game``'s (issue 1308). ``siblings`` are the files beside the game; the
+    ROMs and patches among them are the games (a patch's stem is its whole
+    name, issue 1169). Whether the file is a save at all is
+    :func:`is_battery_save`'s question.
+    """
+    prefix = f"{stem}."
+    roms = {ext.lower() for ext in get_supported_extensions(console)}
+    longer = []
+    for sibling in siblings:
+        sibling = Path(sibling)
+        if not (rom_patches.is_patch(sibling) or sibling.suffix.lower() in roms):
+            continue
+        owner = rom_patches.save_stem(sibling)
+        if len(owner) > len(stem) and owner.startswith(prefix):
+            longer.append(f"{owner}.")
+
+    def matches(name):
+        return name.startswith(prefix) and not any(name.startswith(other) for other in longer)
+
+    return matches
 
 
 def collect_battery_saves(roms_dir, consoles=None):
@@ -254,6 +283,12 @@ def read_manifest(src_zip):
         return None
 
 
+#: What reading one damaged member of a backup can raise. A compressed
+#: member fails in zlib (``zlib.error``) or ends early (``EOFError``) as often
+#: as on its CRC (``BadZipFile``); each fails that member alone (issue 1309).
+_MEMBER_ERRORS = (OSError, zipfile.BadZipFile, zlib.error, EOFError)
+
+
 def import_saves(src_zip, states_dir, roms_dir, on_collision=ON_COLLISION_NEWEST,
                  on_progress=None, before_overwrite=None):
     """Restore an archive written by :func:`export_saves`.
@@ -292,16 +327,22 @@ def import_saves(src_zip, states_dir, roms_dir, on_collision=ON_COLLISION_NEWEST
                     result["skipped"] += 1
                     _emit(on_progress, index, total, target)
                     continue
-                if before_overwrite is not None and target.exists() and info.filename.startswith(f"{SAVES_PREFIX}/"):
-                    before_overwrite(target, Path(info.filename).parts[1])
                 # Through a temporary file: a member that fails halfway (a bad
                 # CRC, a full disk) leaves the save it was replacing as it was
-                # (issue 1309).
+                # (issue 1309). Staged before the history keeps its copy, so a
+                # member that cannot be read leaves no "Before an import" entry
+                # for an overwrite that never happened.
                 with archive.open(info) as source:
-                    atomic_write.atomic_write_stream(target, source)
+                    staged = atomic_write.stage_stream(target, source)
+                try:
+                    if before_overwrite is not None and target.exists() and info.filename.startswith(f"{SAVES_PREFIX}/"):
+                        before_overwrite(target, Path(info.filename).parts[1])
+                    staged.commit()
+                finally:
+                    staged.discard()
                 result["restored"] += 1
                 _emit(on_progress, index, total, target)
-            except (OSError, zipfile.BadZipFile) as exc:
+            except _MEMBER_ERRORS as exc:
                 logger.warning("save_backup restore failed: path=%s error=%s", target, exc)
                 result["errors"].append({"path": str(target), "error": str(exc)})
 
@@ -418,7 +459,7 @@ def import_saves_async(src_zip, states_dir, roms_dir, on_done,
                 on_collision=on_collision, on_progress=on_progress,
                 before_overwrite=before_overwrite,
             )
-        except (OSError, zipfile.BadZipFile) as exc:
+        except _MEMBER_ERRORS as exc:
             logger.warning("save_backup import failed: path=%s error=%s", src_zip, exc)
             result = {"restored": 0, "skipped": 0, "errors": [{"path": str(src_zip), "error": str(exc)}]}
         if on_done:

@@ -19,7 +19,7 @@ from openemux.core import library_layout
 from openemux.core.bios_catalog import bios_files_dir
 from openemux.core.bios_importer import canonical_bios_names
 from openemux.core.game_metadata import clean_fields
-from openemux.core.save_backup import is_battery_save
+from openemux.core.save_backup import is_battery_save, save_name_matcher
 from openemux.core.save_states import list_states
 from openemux.core.disc_sheets import cue_references, folder_listed_files, gdi_references, m3u_entries
 from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art
@@ -178,12 +178,14 @@ def battery_saves(unit, console, cards=()):
     Plus ``cards``, the game's saves named otherwise: a Dreamcast memory
     card, named after the disc (issue 1213).
     """
-    prefix = f"{unit.main.stem}."
     taken = {path for path, _ in unit.parts}
     listed = folder_listed_files(unit.main.parent)
+    siblings = sorted(unit.main.parent.iterdir())
+    # Never another game's save whose name starts with this one's (issue 1308).
+    is_own = save_name_matcher(unit.main.stem, [path for path in siblings if path not in taken], console)
     saves = []
-    for sibling in sorted(unit.main.parent.iterdir()):
-        if sibling in taken or not sibling.name.startswith(prefix):
+    for sibling in siblings:
+        if sibling in taken or not is_own(sibling.name):
             continue
         if sibling.suffix.lower() in _UNIT_SUFFIXES:
             continue

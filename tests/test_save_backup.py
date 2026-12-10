@@ -8,6 +8,7 @@ come along, and an archive is untrusted input on the way back in.
 import os
 import unittest
 import zipfile
+import zlib
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -403,7 +404,7 @@ class WhenARestoreCannotWriteTests(unittest.TestCase):
             archive = lib.root / "backup.zip"
             save_backup.export_saves(archive, lib.states, lib.roms)
             with mock.patch.object(
-                save_backup.atomic_write, "atomic_write_stream", side_effect=OSError("read-only")
+                save_backup.atomic_write, "stage_stream", side_effect=OSError("read-only")
             ):
                 result = save_backup.import_saves(
                     archive, lib.root / "fresh-states", lib.root / "fresh-roms"
@@ -463,6 +464,89 @@ class WhenABackupMemberIsDamagedTests(unittest.TestCase):
             self.assertEqual(save.read_bytes(), b"played since")
             self.assertEqual(result["restored"], 0)
             self.assertEqual(len(result["errors"]), 2)
+
+    def test_a_damaged_member_leaves_no_copy_in_the_history(self):
+        # The member is read before the history keeps its copy: a save the
+        # import never replaced gets no "Before an import" entry.
+        with TemporaryDirectory() as tmp_dir:
+            lib = _Library(tmp_dir)
+            (lib.roms / "SFC" / "Game.srm").write_bytes(b"my progress")
+            archive = self._damaged_backup(lib, b"other save" * 300)
+            hook = mock.Mock()
+
+            save_backup.import_saves(
+                archive, lib.states, lib.roms,
+                on_collision=save_backup.ON_COLLISION_OVERWRITE, before_overwrite=hook,
+            )
+
+            hook.assert_not_called()
+
+    def test_a_failing_history_hook_leaves_no_temporary_file(self):
+        with TemporaryDirectory() as tmp_dir:
+            lib = _Library(tmp_dir)
+            archive = lib.root / "backup.zip"
+            save_backup.export_saves(archive, lib.states, lib.roms)
+            save = lib.roms / "SFC" / "Game.srm"
+            save.write_bytes(b"played since")
+            hook = mock.Mock(side_effect=OSError("history full"))
+
+            result = save_backup.import_saves(
+                archive, lib.states, lib.roms,
+                on_collision=save_backup.ON_COLLISION_OVERWRITE, before_overwrite=hook,
+            )
+
+            self.assertEqual(save.read_bytes(), b"played since")
+            self.assertEqual([p.name for p in save.parent.iterdir() if p.name.endswith(".tmp")], [])
+            self.assertEqual([e["path"] for e in result["errors"]], [str(save)])
+
+    def test_a_damaged_compressed_member_fails_alone(self):
+        # Backups are exported compressed, and a damaged deflate stream often
+        # fails in zlib or ends early rather than on its CRC.
+        for error in (zlib.error("Error -3 while decompressing data"), EOFError("truncated")):
+            with self.subTest(error=type(error).__name__), TemporaryDirectory() as tmp_dir:
+                lib = _Library(tmp_dir)
+                archive = lib.root / "backup.zip"
+                save_backup.export_saves(archive, lib.states, lib.roms)
+                save = lib.roms / "SFC" / "Game.srm"
+                save.write_bytes(b"played since")
+                real_stage = save_backup.atomic_write.stage_stream
+
+                def stage(path, source, *args, _error=error, _real=real_stage, **kwargs):
+                    if Path(path).name == "Game.srm":
+                        raise _error
+                    return _real(path, source, *args, **kwargs)
+
+                with mock.patch.object(save_backup.atomic_write, "stage_stream", side_effect=stage):
+                    result = save_backup.import_saves(
+                        archive, lib.states, lib.roms, on_collision=save_backup.ON_COLLISION_OVERWRITE
+                    )
+
+                self.assertEqual(save.read_bytes(), b"played since")
+                self.assertEqual([e["path"] for e in result["errors"]], [str(save)])
+                self.assertEqual(result["restored"], 1)
+
+    def test_a_real_damaged_compressed_backup_keeps_the_save(self):
+        with TemporaryDirectory() as tmp_dir:
+            lib = _Library(tmp_dir)
+            save = lib.roms / "SFC" / "Game.srm"
+            save.write_bytes(b"my progress" * 100)
+            archive = lib.root / "backup.zip"
+            payload = bytes(range(256)) * 200
+            with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as handle:
+                handle.writestr("saves/SFC/Game.srm", payload)
+                handle.writestr(save_backup.MANIFEST_NAME, "{\"version\": 1}")
+            raw = bytearray(archive.read_bytes())
+            header = 30 + len("saves/SFC/Game.srm")
+            raw[header + 4] ^= 0xFF  # early in the deflate stream
+            archive.write_bytes(bytes(raw))
+
+            result = save_backup.import_saves(
+                archive, lib.states, lib.roms, on_collision=save_backup.ON_COLLISION_OVERWRITE
+            )
+
+            self.assertEqual(save.read_bytes(), b"my progress" * 100)
+            self.assertEqual([e["path"] for e in result["errors"]], [str(save)])
+
 
 class RunningInTheBackgroundTests(unittest.TestCase):
     """Both entry points the preferences dialog actually calls."""
@@ -712,3 +796,37 @@ class RomPatchIsNotASaveTests(unittest.TestCase):
             (folder / "Hack.bps.srm").write_bytes(b"s")
             self.assertFalse(save_backup.is_battery_save(folder / "Hack.bps", "SFC"))
             self.assertTrue(save_backup.is_battery_save(folder / "Hack.bps.srm", "SFC"))
+
+
+class WhoseSaveANameIsTests(unittest.TestCase):
+    """``save_name_matcher``: a save is the game's with the longest stem it starts with (issue 1308)."""
+
+    def _siblings(self, tmp, *names):
+        folder = Path(tmp)
+        for name in names:
+            (folder / name).write_bytes(b"x")
+        return sorted(folder.iterdir())
+
+    def test_the_game_s_own_saves_match(self):
+        with TemporaryDirectory() as tmp:
+            siblings = self._siblings(tmp, "Game.sfc", "Game.srm")
+            matches = save_backup.save_name_matcher("Game", siblings, "SFC")
+            self.assertTrue(matches("Game.srm"))
+            self.assertTrue(matches("Game.data.szsnes"))
+            self.assertFalse(matches("Game 2.srm"))
+            self.assertFalse(matches("Other.srm"))
+
+    def test_a_longer_named_rom_or_patch_keeps_its_saves(self):
+        with TemporaryDirectory() as tmp:
+            siblings = self._siblings(tmp, "Game.sfc", "Game. 3.sfc", "Game. Two.ips")
+            matches = save_backup.save_name_matcher("Game", siblings, "SFC")
+            self.assertTrue(matches("Game.srm"))
+            self.assertFalse(matches("Game. 3.srm"))
+            self.assertFalse(matches("Game. Two.ips.srm"))
+
+    def test_only_games_claim_saves(self):
+        # Art, a save or a sheet named longer is no game of its own.
+        with TemporaryDirectory() as tmp:
+            siblings = self._siblings(tmp, "Game.sfc", "Game. 3.png", "Game. 3.srm")
+            matches = save_backup.save_name_matcher("Game", siblings, "SFC")
+            self.assertTrue(matches("Game. 3.srm"))
