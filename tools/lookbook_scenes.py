@@ -330,6 +330,8 @@ def details_artwork_steam(ctx):
 
     _steam_art(f"{stem}_wide.png", (460, 215), wide)
     _steam_art(f"{stem}_icon.png", (256, 256), icon)
+    # The stage home is shared: later scenes of this game must not find them.
+    ctx.cleanups.append(lambda: sgdb.clear_cached(folder, rom["name"]))
     ctx.patch_object(ctx.win.steam, "available", new=lambda: True)
     ctx.show("SFC", view_mode="cover")
     ctx.win.open_game_details(rom, tab="artwork")
