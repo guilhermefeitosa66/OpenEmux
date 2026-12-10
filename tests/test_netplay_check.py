@@ -80,6 +80,47 @@ class ExchangeTests(unittest.TestCase):
         self.assertEqual(host.joiners, [])
         self.assertEqual(host.server.failed_proofs, 1)
 
+    def _send_raw(self, port, line):
+        """Anyone on the network: read the hello, send ``line``, return the reply."""
+        with socket.create_connection(("127.0.0.1", port), timeout=2) as sock:
+            reader = sock.makefile("rb")
+            reader.readline()
+            sock.sendall(line)
+            return reader.readline()
+
+    def test_a_malformed_line_does_not_stop_the_host(self):
+        # Issue 1314: a non-ASCII proof made compare_digest raise, and deep
+        # nesting made json.loads raise RecursionError before Python 3.13;
+        # either one killed the listener, and the real joiner got "unreachable".
+        host = _Server(self)
+        reply = self._send_raw(host.port, '{"proof": "\u00e9"}\n'.encode())
+        self.assertEqual(json.loads(reply), {"error": WRONG_CODE})
+        with mock.patch.object(netplay_check.json, "loads", side_effect=RecursionError):
+            self.assertEqual(self._send_raw(host.port, b"[[[[\n"), b"")
+        self.assertTrue(host.server._thread.is_alive())
+        _offer, port = check_host("127.0.0.1", "K7MQ2P", lambda offer: READY, port=host.port, nick="Ana")
+        self.assertEqual(port, 55435)
+        self.assertEqual(host.started_for, ["Ana"])
+        self.assertEqual(host.server.failed_proofs, 1)
+
+    def test_a_joiner_that_breaks_the_check_is_logged_and_the_host_waits(self):
+        # A bug no test has found yet must not stop the server either.
+        calls = []
+
+        def _start(nick):
+            calls.append(nick)
+            if len(calls) == 1:
+                raise RuntimeError("boom")
+            return 55435
+
+        host = _Server(self, start_host=_start)
+        with self.assertLogs("openemux.core.netplay_check", "ERROR") as logs, self.assertRaises(CheckError):
+            check_host("127.0.0.1", "K7MQ2P", lambda offer: READY, port=host.port, nick="Ana")
+        self.assertIn("a joiner broke the check", logs.output[0])
+        _offer, port = check_host("127.0.0.1", "K7MQ2P", lambda offer: READY, port=host.port, nick="Bob")
+        self.assertEqual(port, 55435)
+        self.assertEqual(host.started_for, ["Ana", "Bob"])
+
     def test_too_many_wrong_codes_close_the_door(self):
         host = _Server(self)
         host.server.failed_proofs = netplay_check.MAX_FAILED_PROOFS
@@ -203,6 +244,12 @@ class JoinerSideTests(unittest.TestCase):
         self.assertEqual(self._code([b"[1, 2]\n"]), PROTOCOL_ERROR)
         self.assertEqual(self._code([b"{nope\n"]), PROTOCOL_ERROR)
 
+    def test_json_nested_too_deep(self):
+        # Issue 1314: RecursionError before Python 3.13, ValueError after.
+        self.assertEqual(self._code([b"[" * 5000 + b"\n"]), PROTOCOL_ERROR)
+        with mock.patch.object(netplay_check.json, "loads", side_effect=RecursionError):
+            self.assertEqual(self._code([b"[[[[\n"]), PROTOCOL_ERROR)
+
     def test_a_line_too_long(self):
         self.assertEqual(self._code([b"x" * (netplay_check.MAX_LINE + 4096)]), PROTOCOL_ERROR)
         self.assertEqual(self._code([b"x" * (netplay_check.MAX_LINE + 10) + b"\n"]), PROTOCOL_ERROR)
@@ -266,6 +313,7 @@ class ServerSideTests(unittest.TestCase):
         joiners = []
         server = CheckServer(OFFER, "K7MQ2P", lambda s, n: joiners.append((s, n)), start_host,
                              nonce=lambda: "abc")
+        self.server = server
         reader = netplay_check._Line(joiner_end)
         replies = []
 
@@ -326,6 +374,17 @@ class ServerSideTests(unittest.TestCase):
             replies, joiners, _error = self._handle(["read", answer, "read"])
             self.assertEqual(joiners, [], answer)
             self.assertEqual(replies[1], {"error": WRONG_CODE})
+
+    def test_a_proof_of_another_shape_is_a_wrong_code(self):
+        # Issue 1314: refused before the compare, and counted like any wrong code.
+        right = proof_for("K7MQ2P", "abc")
+        for proof in ("\u00e9", "\ud800", "\u00e9" * 64, right.upper(), right[:-1], right + "0",
+                      "g" + right[1:], 123, [right], None):
+            replies, joiners, error = self._handle(["read", {"proof": proof}, "read"])
+            self.assertEqual(replies[1], {"error": WRONG_CODE}, proof)
+            self.assertEqual(joiners, [], proof)
+            self.assertIsNone(error, proof)
+            self.assertEqual(self.server.failed_proofs, 1, proof)
 
     def test_an_answer_without_a_proof_is_still_a_wrong_code(self):
         replies, joiners, _error = self._handle(["read", {"error": "other"}, "read"])
