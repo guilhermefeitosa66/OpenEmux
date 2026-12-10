@@ -1127,10 +1127,10 @@ class TheSystemSection(SettingsCase):
         self.assertTrue(callable(restore.call_args.kwargs["before_overwrite"]))
         # ...and nothing is copied with the history off, as in Preferences.
         self.config.set_save_history_enabled(False)
+        self.addCleanup(self.config.set_save_history_enabled, True)
         with mock.patch.object(settings_module.save_backup, "import_saves_async") as restore_off:
             system._on_import_source_chosen(self.chosen(str(self.tmp / "backup.zip")), None)
         self.assertIsNone(restore_off.call_args.kwargs["before_overwrite"])
-        self.config.set_save_history_enabled(True)
         restore.call_args.kwargs["on_done"]({"restored": 2, "skipped": 1, "errors": []})
         self.pump()
         self.assertIn(self.said("toast.saves.imported", restored=2, skipped=1), self.toasts)
