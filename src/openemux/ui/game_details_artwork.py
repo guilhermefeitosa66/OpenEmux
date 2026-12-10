@@ -84,10 +84,11 @@ DROP_HOVER = "artwork-drop-hover"
 #: narrow enough for the dialog's narrowest width.
 STEAM_BANNER_SIZE = (320, 103)
 #: The smaller Steam images under the banner, in their order, at the size
-#: each one shows at. Together they fit the banner's width.
+#: each one shows at. Together, with the 12 px between them, they fit the
+#: banner's width: 59 + 181 + 56 + 2 x 12 = 320.
 STEAM_THUMB_SIZES = {
     "portrait": (59, 88),
-    "wide": (188, 88),
+    "wide": (181, 88),
     "icon": (56, 56),
 }
 #: Where the logo sits on the banner, as fractions of the banner: Steam's
@@ -232,10 +233,16 @@ class GameDetailsArtwork:
         picture.update_property([Gtk.AccessibleProperty.LABEL], [name])
 
     def _sync_steam_preview(self):
-        """Read the game's kept Steam images again, off the UI thread."""
+        """Find the game's kept Steam images again and decode them off the UI thread.
+
+        What was on show goes first: a slot whose file changed must not show
+        the old image, under a new name, until the new one is decoded.
+        """
         _title, _year, directory, stem = self.steam_flow.art_target(self.rom)
         kept = sgdb.cached_art(directory, stem)
         self._steam_generation += 1
+        for picture in (self.steam_banner, *self.steam_thumbs.values()):
+            picture.set_paintable(None)
         self._show_steam_slots(set(kept))
         if kept:
             cover_cache.submit(self._steam_worker, self._steam_generation, kept)
