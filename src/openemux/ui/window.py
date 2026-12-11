@@ -26,6 +26,7 @@ from openemux.core.extra_cores import (
 )
 from openemux.core.retroarch_buildbot_updater import RetroArchBuildbotUpdater
 from openemux.core.first_boot import FirstBootBootstrapper, _first_failure_reason, menu_assets_owed
+from openemux.core.system_packs import owed_packs
 from openemux.core.library_view import (
     DEFAULT_ZOOM,
     DUMP_COLUMN,
@@ -553,8 +554,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 return state
             # Unavailable here (no build for this machine, downloads off): the
             # launcher passes over a missing choice, as for any other core.
-        if launcher.resolve_core_path(console, rom_path):
-            return "ready"
+        core_path = launcher.resolve_core_path(console, rom_path)
+        if core_path:
+            return self._prepare_system_pack(console, core_path, on_progress, cancel_event)
         if get_opt_in_core_candidates(console) and not get_downloadable_core_candidates(console):
             # Only a core the user fetches on purpose runs it (issue 1142).
             return "opt_in"
@@ -565,7 +567,30 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # The catalog cached what was on disk; the launcher resolves
             # through it (issue 908).
             self.core_catalog.refresh()
+            return self._prepare_system_pack(
+                console, launcher.resolve_core_path(console, rom_path), on_progress, cancel_event
+            )
         return state
+
+    def _prepare_system_pack(self, console, core_path, on_progress=None, cancel_event=None):
+        """Fetch the system files ``core_path`` reads, when still owed (issue 1359).
+
+        ``"ready"`` unless the download was cancelled: without the files the
+        game still starts, and a failure is said with a toast, like a core's.
+        """
+        state = FirstBootBootstrapper(self.config_manager).download_system_pack(
+            console, core_path, on_progress=on_progress, cancel_event=cancel_event
+        )
+        if state == "cancelled":
+            return state
+        if state == "failed":
+            text = self.t("toast.system_files_failed", console=get_system_display_name(console))
+            GLib.idle_add(self._system_files_toast, text)
+        return "ready"
+
+    def _system_files_toast(self, text):
+        self._core_toast(text, 6)
+        return GLib.SOURCE_REMOVE
 
     def _chosen_core(self, console, rom_path=None):
         """The core the user picked for this game, else for its console, else ``None``."""
@@ -713,18 +738,28 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         Owed until a sweep finishes clean, so a sweep cut short by closing the
         app resumes at the next launch. An install whose sweep was done before
         RetroArch's fonts and icons were part of it fetches only those, once
-        (issue 1108).
+        (issue 1108), and the same for the system files a core reads, such as
+        PPSSPP's (issue 1359).
         """
         if self._core_job_running:
             return False
         if is_running_in_flatpak():
             return False
         sweep_owed = self.config_manager.deferred_assets_pending()
-        if not sweep_owed and not menu_assets_owed(self.config_manager):
+        if (
+            not sweep_owed
+            and not menu_assets_owed(self.config_manager)
+            and not owed_packs(self.config_manager)
+        ):
             return False
         self._core_job_running = True
         cancel_event = Event()
-        label = "status.cores.downloading" if sweep_owed else "status.assets.downloading"
+        if sweep_owed:
+            label = "status.cores.downloading"
+        elif menu_assets_owed(self.config_manager):
+            label = "status.assets.downloading"
+        else:
+            label = "status.system_files.downloading"
         task_id = self.tasks.begin("cores", self.t(label), on_cancel=cancel_event.set)
 
         def _on_progress(evt):

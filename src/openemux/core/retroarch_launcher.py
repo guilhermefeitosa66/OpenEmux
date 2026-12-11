@@ -7,7 +7,7 @@ from pathlib import Path
 import logging
 
 from openemux.core import bezels, cheats, core_options, gc_ipl, hw_driver, overlay_bar, retroachievements
-from openemux.core import rom_patches
+from openemux.core import rom_patches, system_packs
 from openemux.core.appimage_env import host_env
 from openemux.core.arcade import is_arcade
 from openemux.core.audio_driver import resolve_audio_driver
@@ -564,6 +564,7 @@ class RetroArchLauncher:
         overrides.update(DEFAULT_NOTIFICATION_OVERRIDES)
         overrides.update(self._asset_overrides(launch_prefix))
         overrides.update(self._bios_overrides(console, core_filename))
+        self._place_system_pack(console, core_filename, launch_prefix)
         overrides.update(self._shader_overrides(shader_path, shader_enabled))
         overrides.update(self._session_overrides(network_cmd_port))
         overrides.update(self._av_overrides())
@@ -1213,6 +1214,30 @@ class RetroArchLauncher:
             return {}
         bios_dir = get_console_bios_dir(self.config_manager, console)
         return gc_ipl.launch_options(bios_dir, self._retroarch_system_dir(launch_prefix))
+
+    def _place_system_pack(self, console, core_filename, launch_prefix):
+        """Put the system files the core reads where it reads them (issue 1359).
+
+        PPSSPP's ``PPSSPP/`` folder, downloaded by the updater, goes into the
+        system folder this launch hands the core: the console's BIOS folder
+        when ``_bios_overrides`` points it there, RetroArch's own otherwise.
+        A folder the user put there is left alone (``system_packs.place``),
+        and a copy that cannot be made leaves the launch as it was.
+        """
+        pack = system_packs.pack_for(console, core_filename)
+        if pack is None:
+            return None
+        if core_reads_bios_folder(console, core_filename):
+            system_dir = self.config_manager.get_console_bios_dir(console)
+        else:
+            system_dir = self._retroarch_system_dir(launch_prefix)
+        try:
+            outcome = system_packs.place(pack, self.config_manager.get_runtime_dir(), system_dir)
+        except OSError as exc:
+            logger.warning("launch: %s system files not placed in %s: %s", pack.name, system_dir, exc)
+            return None
+        logger.info("launch: %s system files in %s: %s", pack.name, system_dir, outcome)
+        return outcome
 
     def _retroarch_system_dir(self, launch_prefix):
         """The system folder the launched RetroArch hands its cores.

@@ -18,6 +18,7 @@ from openemux.core.platform import CORE_SUFFIX
 # retroarch-assets directory, and the two must not be confused.
 from openemux.core.platform import bundled_core_dir as platform_bundled_core_dir
 from openemux.core.state_recovery import quarantine_state_file
+from openemux.core import system_packs
 from openemux.core.video_driver import effective_video_driver, preset_backends
 
 logger = logging.getLogger(__name__)
@@ -156,6 +157,7 @@ class RetroArchBuildbotUpdater:
         self.shader_glsl_dir = self.runtime_dir / "shaders_glsl"
         self.shader_slang_dir = self.runtime_dir / "shaders_slang"
         self.menu_assets_dir = menu_assets_dir(self.runtime_dir)
+        self.system_packs_dir = system_packs.packs_dir(self.runtime_dir)
         self.project_root = get_project_root()
         self.bundled_core_dir = self.project_root / "vendors" / "retroarch-assets" / "cores"
         self.bundled_shader_glsl_dir = self.project_root / "vendors" / "retroarch-assets" / "shaders_glsl"
@@ -443,7 +445,7 @@ class RetroArchBuildbotUpdater:
         except OSError as exc:
             logger.debug("buildbot cache file not removed: path=%s error=%s", path, exc)
 
-    def _download_file_with_retries(self, url, destination, cancel_event=None):
+    def _download_file_with_retries(self, url, destination, cancel_event=None, retries=None):
         """Fetch ``url`` into ``destination``, streamed, with a backoff.
 
         Two things this used to get wrong (issue #240): the retries fired back
@@ -455,7 +457,9 @@ class RetroArchBuildbotUpdater:
         import urllib.error
         import urllib.request
 
-        retries = max(0, int(self.settings.get("retries", 3)))
+        if retries is None:
+            retries = self.settings.get("retries", 3)
+        retries = max(0, int(retries))
         timeout = max(5, int(self.settings.get("request_timeout_sec", 30)))
         last_error = None
         for attempt in range(retries + 1):
@@ -660,6 +664,102 @@ class RetroArchBuildbotUpdater:
             self._discard(archive_path)
             shutil.rmtree(staging, ignore_errors=True)
         return summary
+
+    def download_system_packs_if_missing(self, on_progress=None, cancel_event=None, packs=None, quick=False):
+        """Fetch the system files a core reads from its system folder (issue 1359).
+
+        Each pack (``system_packs.PACKS``, or ``packs``) not already whole in
+        the runtime folder is downloaded, its top folder extracted next to its
+        final place and moved in only once it has every required file, with
+        the zip's SHA-256 as its marker; the zip is deleted either way. A
+        launch then puts it where the core reads it (``system_packs.place``).
+        ``quick`` tries once, without the retries: a launch is waiting on it.
+        Two downloads of the same pack (the start-up pass and a launch) never
+        run at once: the second waits and finds the pack in place.
+        """
+        packs = list(system_packs.PACKS if packs is None else packs)
+        summary = {"total": len(packs), "downloaded": 0, "skipped": 0, "failed": 0, "failures": []}
+        if not self.settings.get("enabled", True):
+            summary.update(total=0, disabled=True)
+            return summary
+        for index, pack in enumerate(packs, start=1):
+            target = system_packs.pack_dir(self.runtime_dir, pack)
+            if system_packs.pack_ready(self.runtime_dir, pack):
+                summary["skipped"] += 1
+                continue
+            if cancel_event is not None and cancel_event.is_set():
+                summary["cancelled"] = 1
+                break
+            if on_progress:
+                on_progress(
+                    {
+                        "type": "download_progress",
+                        "current": index,
+                        "total": len(packs),
+                        "core_name": pack.name,
+                    }
+                )
+            url = self.settings.get("system_pack_url", "")
+            if not url:
+                summary["failed"] += 1
+                summary["failures"].append({"artifact": pack.name, "error": "missing url"})
+                continue
+            try:
+                with system_packs.PACK_LOCK:
+                    if system_packs.pack_ready(self.runtime_dir, pack):
+                        summary["skipped"] += 1
+                        continue
+                    self._download_system_pack(
+                        pack, url.format(name=pack.name), target, cancel_event, quick=quick
+                    )
+                summary["downloaded"] += 1
+            except DownloadCancelled:
+                summary["cancelled"] = 1
+                logger.info("buildbot system pack download cancelled: pack=%s", pack.name)
+                break
+            except Exception as exc:
+                summary["failed"] += 1
+                summary["failures"].append({"artifact": pack.name, "error": str(exc)})
+                logger.warning("buildbot system pack download failed: pack=%s error=%s", pack.name, exc)
+        return summary
+
+    def _download_system_pack(self, pack, url, target, cancel_event=None, quick=False):
+        """Download ``pack`` from ``url`` and install it whole at ``target``."""
+        self.ensure_environment()
+        archive_path = self.cache_dir / f"{pack.name}.zip"
+        staging = target.with_name(f"{pack.name}.part")
+        try:
+            self._download_file_with_retries(
+                url, archive_path, cancel_event=cancel_event, retries=0 if quick else None
+            )
+            shutil.rmtree(staging, ignore_errors=True)
+            self._extract_system_pack(archive_path, pack, staging, cancel_event=cancel_event)
+            if not system_packs.has_pack(staging, pack):
+                raise RuntimeError(f"archive has no {pack.name}/{pack.required[0]}")
+            system_packs.write_stamp(staging, system_packs.file_sha256(archive_path))
+            shutil.rmtree(target, ignore_errors=True)
+            staging.replace(target)
+            logger.info("buildbot system pack installed: pack=%s target=%s", pack.name, target)
+        finally:
+            self._discard(archive_path)
+            shutil.rmtree(staging, ignore_errors=True)
+
+    def _extract_system_pack(self, archive_path, pack, target_dir, cancel_event=None):
+        """Extract the members under ``<pack.name>/`` into ``target_dir``."""
+        prefix = f"{pack.name}/"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            for member in archive.namelist():
+                if cancel_event is not None and cancel_event.is_set():
+                    raise DownloadCancelled()
+                if member.endswith("/") or not member.startswith(prefix):
+                    continue
+                destination = self._safe_destination(target_dir, member[len(prefix):])
+                if destination is None:
+                    logger.warning("buildbot %s archive: skipping unsafe member: %s", pack.name, member)
+                    continue
+                with archive.open(member, "r") as source:
+                    self._stream_to_file(source, destination)
 
     def _extract_menu_assets(self, archive_path, target_dir, cancel_event=None):
         """Extract the ``is_menu_asset`` members of ``archive_path``."""
