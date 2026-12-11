@@ -30,6 +30,8 @@ STOP_POLL_INTERVAL = 0.05
 #: Under this many seconds, a nonzero exit is a launch that never got off the
 #: ground rather than a game the user quit (issue #226).
 STARTUP_FAILURE_SECONDS = 3.0
+# A shell reports a child killed by signal N as 128 + N.
+SHELL_SIGNAL_BASE = 128
 
 logger = logging.getLogger(__name__)
 
@@ -503,11 +505,13 @@ class RuntimeManager:
                 reason,
                 log_path,
             )
-        elif exit_code and not getattr(proc, "_openemux_stop_requested", False):
-            # It ran, and it ended with an error nobody asked for: a segfault,
-            # a kill, an out-of-memory. A game together says so on its own
-            # (issue 1343); every one of them goes in the log.
+        elif not getattr(proc, "_openemux_stop_requested", False) and self._crash_signal(exit_code):
+            # It ran, and a signal nobody asked for ended it: a segfault, a
+            # kill, an out-of-memory. A game together says so on its own
+            # (issue 1343); every one of them goes in the log. A plain nonzero
+            # code is left alone: a wrapper may answer a normal quit with 1.
             result["crashed"] = True
+            result["crash_signal"] = self._crash_signal(exit_code)
             logger.warning(
                 "game crashed: exit_code=%s ran_for=%.2fs log=%s",
                 exit_code,
@@ -621,6 +625,19 @@ class RuntimeManager:
         if not started:
             logger.warning("unpacked retry did not start: %s", error)
         return bool(started)
+
+    @staticmethod
+    def _crash_signal(exit_code):
+        """The signal that ended the game, or 0.
+
+        Negative from ``Popen`` itself; 128 + N when a shell in between (an
+        AppRun, a wrapper) reported it the shell's way.
+        """
+        if exit_code < 0:
+            return -exit_code
+        if SHELL_SIGNAL_BASE < exit_code <= SHELL_SIGNAL_BASE + 64:
+            return exit_code - SHELL_SIGNAL_BASE
+        return 0
 
     @staticmethod
     def _died_on_startup(exit_code, ran_for):

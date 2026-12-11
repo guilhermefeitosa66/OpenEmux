@@ -26856,7 +26856,9 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   connect to the game"). 2: the same on the joiner, with SIGKILL; the host shows "The other player
   left". 3: no "stopped unexpectedly" on the host; the joiner shows "The other player left". 4: the
   usual toast "Played … · RetroArch exited with code -11", and the `game crashed` line in `app.log`.
-  In Big Picture the same dialog shows over it.
+  In Big Picture the same dialog shows over it, with "OK" only (the log panel belongs to the
+  desktop window). A RetroArch that quits with a plain nonzero code (not a signal) shows no crash
+  dialog.
 - **Check:** human only; `tests/test_netplay_ui.py`
   (`test_a_crash_during_the_session_says_so_with_the_log_a_button_away`,
   `test_the_other_player_leaving_wins_over_the_crash`), `tests/test_runtime_manager.py`

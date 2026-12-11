@@ -836,19 +836,24 @@ class NetplayCoordinator:
             # RetroArch died with nobody asking: the other side only sees a
             # disconnect, and this side used to see nothing (issue 1343).
             logger.warning("netplay: the game crashed during the session")
+            # The log panel is the desktop window's: behind Big Picture it
+            # would open where nobody can see it, so no button there.
+            show_log = self._open_log if self._big_picture_shell() is None else None
             netplay_dialogs.alert(
-                self.win, self.t, self.t("netplay.crashed.heading"), self._crash_text(result.get("exit_code")),
-                show_log=lambda: self.win.set_log_panel_visible(True),
+                self.win, self.t, self.t("netplay.crashed.heading"),
+                self.t("netplay.crashed.body.signal", signal=self._signal_name(result["crash_signal"])),
+                show_log=show_log,
             )
             return True
         return False
 
-    def _crash_text(self, exit_code):
-        """Why the game stopped: the signal by name, or the exit code."""
-        if exit_code is not None and exit_code < 0:
-            try:
-                name = signal.Signals(-exit_code).name
-            except ValueError:
-                name = str(-exit_code)
-            return self.t("netplay.crashed.body.signal", signal=name)
-        return self.t("netplay.crashed.body", code=exit_code)
+    def _open_log(self):
+        self.win.set_log_panel_visible(True)
+
+    @staticmethod
+    def _signal_name(number):
+        """``SIGSEGV`` for 11; the number itself when no signal has it."""
+        try:
+            return signal.Signals(number).name
+        except ValueError:
+            return str(number)

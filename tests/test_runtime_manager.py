@@ -804,13 +804,20 @@ class CrashTests(unittest.TestCase):
             with self.assertLogs("openemux.core.runtime_manager", "WARNING") as logs:
                 result = manager.poll_active()
         self.assertTrue(result["crashed"])
+        self.assertEqual(result["crash_signal"], 11)
         self.assertEqual(result["exit_code"], -11)
         self.assertNotIn("failure_reason", result)
         self.assertIn("game crashed: exit_code=-11 ran_for=42.50s", logs.output[0])
 
-    def test_a_nonzero_code_after_startup_is_a_crash_too(self):
-        # A wrapper shell reports a segfault as 139.
-        self.assertTrue(self._ended(139, crashes=True)["crashed"])
+    def test_a_shell_reporting_a_signal_is_a_crash_too(self):
+        # A wrapper shell reports a segfault as 128 + 11.
+        self.assertEqual(self._ended(139, crashes=True)["crash_signal"], 11)
+
+    def test_a_plain_nonzero_code_is_not_a_crash(self):
+        # A wrapper may answer a normal quit with 1; and 255 is no signal.
+        for code in (1, 128, 255):
+            with self.subTest(code=code):
+                self.assertNotIn("crashed", self._ended(code, crashes=False))
 
     def test_a_clean_exit_is_not_a_crash(self):
         self.assertNotIn("crashed", self._ended(0, crashes=False))

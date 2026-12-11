@@ -1919,7 +1919,6 @@ TRANSLATIONS = {
     "netplay.error.invite_version": "Este convite vem de um OpenEmux mais novo. Atualize o OpenEmux para entrar.",
     "netplay.failed.body.internet": "A conexão caiu. O relay ou a conexão de um de vocês pode ter caído.",
     "netplay.crashed.heading": "O jogo parou de repente",
-    "netplay.crashed.body": "O RetroArch fechou com o código de saída {code} enquanto vocês jogavam juntos. O log pode dizer o que aconteceu.",
     "netplay.crashed.body.signal": "O RetroArch foi interrompido pelo sistema ({signal}) enquanto vocês jogavam juntos. O log pode dizer o que aconteceu.",
     # Game details with tabs (issue 1082).
     "details.tab.summary": "Resumo",

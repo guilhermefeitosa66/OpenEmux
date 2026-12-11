@@ -915,30 +915,34 @@ class SessionTests(_CoordinatorCase):
         self.win.runtime_manager.events = [netplay.JOINED]
         self.coordinator.poll_session()
         with self.assertLogs(coordinator_module.logger, "WARNING"):
-            self.assertTrue(self.coordinator.on_game_ended({"crashed": True, "exit_code": -11}))
+            self.assertTrue(self.coordinator.on_game_ended({"crashed": True, "exit_code": -11, "crash_signal": 11}))
         self.assertEqual(self.alerts, [("netplay.crashed.heading", "netplay.crashed.body.signal(signal=SIGSEGV)")])
         self.assertIsNone(self.coordinator.session)
         self.show_logs[0]()
         self.assertEqual(self.win.log_panel, [True])
 
-    def test_a_crash_with_an_exit_code_or_an_unknown_signal(self):
-        for result, body in (
-            ({"crashed": True, "exit_code": 139}, "netplay.crashed.body(code=139)"),
-            ({"crashed": True, "exit_code": -250}, "netplay.crashed.body.signal(signal=250)"),
-        ):
-            with self.subTest(body=body):
-                self.alerts.clear()
-                self._join_free_session()
-                with self.assertLogs(coordinator_module.logger, "WARNING"):
-                    self.assertTrue(self.coordinator.on_game_ended(result))
-                self.assertEqual(self.alerts, [("netplay.crashed.heading", body)])
+    def test_a_crash_by_a_signal_with_no_name_gives_its_number(self):
+        self._join_free_session()
+        with self.assertLogs(coordinator_module.logger, "WARNING"):
+            self.assertTrue(self.coordinator.on_game_ended({"crashed": True, "exit_code": 178, "crash_signal": 50}))
+        self.assertEqual(self.alerts, [("netplay.crashed.heading", "netplay.crashed.body.signal(signal=50)")])
+
+    def test_big_picture_gets_the_message_without_the_log_button(self):
+        # The log panel is the desktop window's, out of sight behind Big Picture.
+        self._join_free_session()
+        self.win.big_picture = True
+        self.win.big_picture_shell = object()
+        with self.assertLogs(coordinator_module.logger, "WARNING"):
+            self.assertTrue(self.coordinator.on_game_ended({"crashed": True, "exit_code": -9, "crash_signal": 9}))
+        self.assertEqual(self.alerts, [("netplay.crashed.heading", "netplay.crashed.body.signal(signal=SIGKILL)")])
+        self.assertEqual(self.show_logs, [])
 
     def test_the_other_player_leaving_wins_over_the_crash(self):
         # A game stopped after they left is ours; and their leaving said it first.
         self._host_session()
         self.win.runtime_manager.events = [netplay.JOINED, netplay.PEER_LEFT]
         self.coordinator.poll_session()
-        self.assertTrue(self.coordinator.on_game_ended({"crashed": True, "exit_code": -15}))
+        self.assertTrue(self.coordinator.on_game_ended({"crashed": True, "exit_code": -15, "crash_signal": 15}))
         self.assertEqual(self.alerts[0][0], "netplay.left.heading")
 
     def _join_free_session(self):

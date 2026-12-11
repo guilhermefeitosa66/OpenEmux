@@ -1919,7 +1919,6 @@ TRANSLATIONS = {
     "netplay.error.invite_version": "This invite comes from a newer OpenEmux. Update OpenEmux to join.",
     "netplay.failed.body.internet": "The connection was lost. The relay or one of your connections may have dropped.",
     "netplay.crashed.heading": "The game stopped unexpectedly",
-    "netplay.crashed.body": "RetroArch closed with exit code {code} during the game together. The log may say what happened.",
     "netplay.crashed.body.signal": "RetroArch was stopped by the system ({signal}) during the game together. The log may say what happened.",
     # Game details with tabs (issue 1082).
     "details.tab.summary": "Summary",

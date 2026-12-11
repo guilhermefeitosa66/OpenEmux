@@ -1919,7 +1919,6 @@ TRANSLATIONS = {
     "netplay.error.invite_version": "இந்த அழைப்பு புதிய OpenEmux இலிருந்து வந்தது. சேர OpenEmux ஐப் புதுப்பிக்கவும்.",
     "netplay.failed.body.internet": "இணைப்பு துண்டிக்கப்பட்டது. ரிலே அல்லது உங்களில் ஒருவரின் இணைப்பு துண்டிக்கப்பட்டிருக்கலாம்.",
     "netplay.crashed.heading": "விளையாட்டு எதிர்பாராமல் நின்றுவிட்டது",
-    "netplay.crashed.body": "சேர்ந்து விளையாடும்போது RetroArch வெளியேறும் குறியீடு {code} உடன் மூடப்பட்டது. என்ன நடந்தது என்று பதிவில் இருக்கலாம்.",
     "netplay.crashed.body.signal": "சேர்ந்து விளையாடும்போது RetroArch-ஐ கணினி நிறுத்தியது ({signal}). என்ன நடந்தது என்று பதிவில் இருக்கலாம்.",
     # Game details with tabs (issue 1082).
     "details.tab.summary": "சுருக்கம்",
