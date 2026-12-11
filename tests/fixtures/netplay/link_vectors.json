@@ -24,6 +24,7 @@
     {"link": "openemux://play?address=192.168.1.20&code=K7P4QX", "reason": "invalid", "note": "no version"},
     {"link": "openemux://play?v=&address=192.168.1.20&code=K7P4QX", "reason": "invalid"},
     {"link": "openemux://play?v=1&v=1&address=192.168.1.20&code=K7P4QX", "reason": "invalid", "note": "a parameter given twice"},
+    {"link": "openemux://play?v=1&address=192.168.1.20&address=10.0.0.5&code=K7P4QX", "reason": "invalid", "note": "two addresses"},
     {"link": "openemux-share://192.168.1.20:53319#00", "reason": "invalid", "note": "Share nearby's address, not a join link"},
     {"link": "https://openemux.libre-apps.org/?v=1&address=192.168.1.20&code=K7P4QX", "reason": "invalid"},
     {"link": "openemux://share?v=1&address=192.168.1.20&code=K7P4QX", "reason": "invalid"},
