@@ -392,6 +392,7 @@ class _CoordinatorCase(unittest.TestCase):
             self.addCleanup(patcher.stop)
         self.check_result = None
         self.listening = True
+        self.deadlines = []
         self.coordinator = NetplayCoordinator(
             self.win,
             worker=lambda target: target(),
@@ -402,7 +403,18 @@ class _CoordinatorCase(unittest.TestCase):
             addresses=lambda: ["192.168.1.20"],
             nick=lambda: "pc",
             new_code=lambda: "K7MQ2P",
+            timeout_add=self._timeout_add,
         )
+
+    def _timeout_add(self, seconds, callback, *args):
+        self.deadlines.append((seconds, callback, args))
+        return len(self.deadlines)
+
+    def _deadline(self):
+        """Fire the last deadline armed, as GLib would once it runs out."""
+        seconds, callback, args = self.deadlines[-1]
+        self.assertEqual(seconds, coordinator_module.JOIN_TIMEOUT)
+        return callback(*args)
 
     def _check(self, address, code, judge, nick=""):
         self.checked = (address, code, nick)
@@ -816,6 +828,63 @@ class SessionTests(_CoordinatorCase):
         self.coordinator.poll_session()
         self.assertFalse(self.coordinator.on_game_ended({}))
         self.assertEqual(self.alerts, [])
+
+    def test_a_joiner_who_never_connects_ends_the_session(self):
+        # Issue 1344: past the check, "go" sent, and nothing ever connects.
+        dialog = self._host_session()
+        self.assertEqual(len(self.deadlines), 1)
+        with self.assertLogs(coordinator_module.logger, "INFO") as logs:
+            self.assertFalse(self._deadline())
+        self.assertIn("never connected", logs.output[-1])
+        self.assertEqual(self.win.game.stopped, 1)
+        self.assertEqual(self.coordinator.session["end"], coordinator_module.FAILED)
+        self.assertTrue(self.coordinator.on_game_ended({}))
+        self.assertEqual(
+            self.alerts,
+            [("netplay.failed.heading", f"netplay.failed.body(check_port={netplay.CHECK_PORT},port={netplay.NETPLAY_PORT})")],
+        )
+        self.assertTrue(dialog.finished)
+
+    def test_a_joiner_who_connects_in_time_is_left_alone(self):
+        self._host_session()
+        self.win.runtime_manager.events = [netplay.JOINED]
+        self.coordinator.poll_session()
+        self._deadline()
+        self.assertEqual(self.win.game.stopped, 0)
+        self.assertIsNone(self.coordinator.session["end"])
+
+    def test_a_join_logged_as_the_deadline_runs_out_still_counts(self):
+        self._host_session()
+        self.win.runtime_manager.events = [netplay.JOINED]
+        self._deadline()
+        self.assertTrue(self.coordinator.session["joined"])
+        self.assertEqual(self.win.game.stopped, 0)
+
+    def test_a_deadline_from_a_session_already_over_does_nothing(self):
+        self._host_session()
+        self.coordinator.on_game_ended({})
+        self._deadline()
+        self.assertEqual(self.win.game.stopped, 0)
+        # Nor one whose session already failed some other way.
+        self._host_session()
+        self.win.runtime_manager.events = [netplay.CONNECT_FAILED]
+        self.coordinator.poll_session()
+        self._deadline()
+        self.assertEqual(self.win.game.stopped, 1)
+
+    def test_no_deadline_when_the_host_game_never_listens_or_nobody_waits(self):
+        self.coordinator.host(self.rom)
+        self.listening = False
+        _FakeServer.instances[0].start_host("Ana")
+        self.assertEqual(self.deadlines, [])
+        # Armed with no session (cancelled meanwhile), or one already joined.
+        self.coordinator.session = None
+        self.coordinator._arm_join_deadline()
+        self.coordinator.session = {"role": HOST, "peer": "Ana", "joined": True, "end": None, "internet": False}
+        self.coordinator._arm_join_deadline()
+        self.coordinator.session = {"role": netplay.CLIENT, "peer": "Ana", "joined": False, "end": None}
+        self.coordinator._arm_join_deadline()
+        self.assertEqual(self.deadlines, [])
 
     def test_left_with_no_name(self):
         self._host_session()

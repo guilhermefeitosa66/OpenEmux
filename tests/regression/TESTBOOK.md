@@ -26680,6 +26680,30 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   game is forwarded into the session`: the bridge's bound address is `Inet4Address` `127.0.0.1`),
   `InternetPlayTest` and `NetplayTest` in `openemux-android`.
 
+### RT-2593 — The host stops waiting for a joiner who passed the check but never connected (issue 1344)
+- **Area:** Playing together
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. On the computer, host a game "On this network". A joiner passes the check (right code, same
+     game and core), so the host's game starts and the joiner is told to connect; the joiner's game
+     never connects (its RetroArch is killed, or the host's port 55435 is blocked to it).
+  2. Repeat 1 hosting "Over the internet", the joiner checked through the relay's invite.
+  3. Repeat 1 with a joiner whose game does connect.
+- **Expected:** 1: within a minute of the host's game starting, it closes on its own and "Couldn't
+  connect to the game" says "The two games couldn't connect…" with ports 55435 and 55436; the host's
+  dialog closes with it. Before this, the host stayed in its game alone, forever. 2: the same, with
+  "The connection was lost. The relay or one of your connections may have dropped." 3: the game
+  goes on past the minute with no message. A joiner checked on the network while the invite is up
+  gets the network text of 1.
+- **Check:** `tests/test_netplay_ui.py` (`SessionTests.test_a_joiner_who_never_connects_ends_the_session`,
+  `SessionTests.test_a_joiner_who_connects_in_time_is_left_alone`,
+  `SessionTests.test_a_join_logged_as_the_deadline_runs_out_still_counts`,
+  `SessionTests.test_a_deadline_from_a_session_already_over_does_nothing`),
+  `tests/test_netplay_internet_ui.py`
+  (`HostOverTheInternetTests.test_a_joiner_checked_through_the_relay_who_never_connects`,
+  `HostOverTheInternetTests.test_a_network_joiner_while_the_invite_is_up_gets_the_network_text`).
+
 ## Playing together over the internet (issue 1283)
 
 ### RT-2454 — The host picks "On this network" or "Over the internet"

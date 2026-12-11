@@ -322,6 +322,7 @@ class _InternetCase(_CoordinatorCase):
             bridge=_Bridge,
             warn=warn,
             sleep=self.sleeps.append,
+            timeout_add=self._timeout_add,
         )
 
     def _check_over(self, sock, code, judge, nick="", closed=None):
@@ -602,6 +603,52 @@ class HostOverTheInternetTests(_InternetCase):
         self.assertEqual(closing.closed, 1)
         self.assertIsNone(self.coordinator.relay)
         self.assertFalse(self.coordinator.session["internet"])
+
+    def test_a_joiner_checked_through_the_relay_who_never_connects(self):
+        # Issue 1344: the check came over the relay, the game never did.
+        dialog = self._host()
+        self._internet(dialog)
+        server = _FakeServer.instances[-1]
+
+        def _serve(sock):
+            server.start_host("Ana")
+            server.started = True
+            return True
+
+        server.started = False
+        server.serve_connection = _serve
+        self._on_link()(_Sock("check"))
+        self.assertTrue(self.coordinator.relay.checked)
+        self._deadline()
+        self.assertEqual(self.win.game.stopped, 1)
+        self.assertTrue(self.coordinator.on_game_ended(None))
+        self.assertEqual(self.alerts[-1], ("netplay.failed.heading", "netplay.failed.body.internet"))
+        self.assertEqual(self.session.closed, 1)
+
+    def test_a_relay_check_that_did_not_start_the_game_is_not_marked(self):
+        dialog = self._host()
+        self._internet(dialog)
+        server = _FakeServer.instances[-1]
+        server.started = False
+        server.serve_connection = lambda sock: False
+        self._on_link()(_Sock("check"))
+        self.assertFalse(self.coordinator.relay.checked)
+        # Nor one that only found the game already started by a network joiner.
+        server.serve_connection = lambda sock: True
+        self._on_link()(_Sock("late check"))
+        self.assertFalse(self.coordinator.relay.checked)
+        server.start_host("Ana")
+        self.assertFalse(self.coordinator.relay.checked)
+        self.assertIsNone(coordinator_module._relay_check.relay)
+
+    def test_a_network_joiner_while_the_invite_is_up_gets_the_network_text(self):
+        dialog = self._host()
+        self._internet(dialog)
+        _FakeServer.instances[-1].start_host("Ana")
+        self.assertIsNotNone(self.coordinator.relay)
+        self._deadline()
+        self.assertTrue(self.coordinator.on_game_ended(None))
+        self.assertEqual(self.alerts[-1][1], "netplay.failed.body(check_port=55436,port=55435)")
 
     def test_a_lan_session_ends_with_the_lan_text(self):
         self._host()
