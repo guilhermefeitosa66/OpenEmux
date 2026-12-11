@@ -5353,6 +5353,45 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   print('RT-1609 OK')"
   ```
 - **Restore:** set it back to "On (faster)".
+### RT-2590 — Options set inside RetroArch reach a Dreamcast game started from OpenEmux
+- **Area:** Dreamcast
+- **Mode:** AUTO-PROBE
+- **Preconditions:** Flycast installed. RetroArch keeps its config somewhere other than
+  `~/.config/retroarch`: the RetroArch Flatpak, or a custom `$XDG_CONFIG_HOME`.
+- **Steps:**
+  1. In that RetroArch, load Flycast and set "Quick Menu" → "Core Options" → "Internal Resolution"
+     to "1920x1440".
+  2. Start a Dreamcast game from OpenEmux and open RetroArch's "Quick Menu" → "Core Options".
+- **Expected:** "Internal Resolution" still reads "1920x1440". OpenEmux's own options file for the
+  launch (the one that gives each game its memory card) carries the user's options too, read from
+  the folder the launched RetroArch actually uses (issue 1317).
+- **Check:** the game session is for the human; suite file `tests/test_retroarch_launcher.py`
+  (`TheRetroArchOptionsFolderTests`), plus:
+  ```bash
+  HOME="$SCRATCH/rt2590" PYTHONPATH=src .venv/bin/python -c "
+  import os, logging; logging.disable(logging.CRITICAL)
+  from pathlib import Path
+  from openemux.core.config import ConfigManager
+  from openemux.core.retroarch_launcher import RetroArchLauncher, RETROARCH_FLATPAK_ID
+  home = Path(os.environ['HOME']); os.environ.pop('XDG_CONFIG_HOME', None)
+  flatpak = ['flatpak', 'run', '--die-with-parent', RETROARCH_FLATPAK_ID]
+  for prefix, root, env in (
+      (flatpak, home / '.var/app' / RETROARCH_FLATPAK_ID / 'config/retroarch', None),
+      (['retroarch'], home / 'xdg/retroarch', str(home / 'xdg')),
+  ):
+      if env: os.environ['XDG_CONFIG_HOME'] = env
+      opt = root / 'config/Flycast/Flycast.opt'
+      opt.parent.mkdir(parents=True, exist_ok=True)
+      opt.write_text('reicast_internal_resolution = \"1920x1440\"\nreicast_threaded_rendering = \"enabled\"\n')
+      launcher = RetroArchLauncher(Path.cwd(), ConfigManager(home / '.openemux/config.yaml'))
+      override = Path(launcher._write_runtime_override('DC', core_filename='flycast_libretro.so', launch_prefix=prefix)).read_text()
+      line = next(l for l in override.splitlines() if l.startswith('core_options_path'))
+      text = Path(line.split('=', 1)[1].strip().strip('\"')).read_text()
+      assert 'reicast_internal_resolution = \"1920x1440\"' in text, (prefix, text)
+      assert 'reicast_per_content_vmus' in text, (prefix, text)
+  print('RT-2590 OK')"
+  ```
+- **Restore:** delete `$SCRATCH/rt2590`; in RetroArch, set "Internal Resolution" back to what it was.
 ### RT-2100 — Each Dreamcast game saves to a memory card of its own
 - **Area:** Dreamcast
 - **Mode:** MANUAL

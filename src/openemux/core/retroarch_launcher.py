@@ -618,6 +618,7 @@ class RetroArchLauncher:
         options_path = self._write_core_options(
             console, core_filename, runtime_dir, timestamp,
             extra=self._gc_ipl_options(console, core_filename, launch_prefix, netplay),
+            launch_prefix=launch_prefix,
         )
         if options_path:
             overrides["core_options_path"] = f'"{cfg_path(options_path)}"'
@@ -1221,19 +1222,48 @@ class RetroArchLauncher:
         executable, as in the Windows portable build), otherwise RetroArch's
         own default: ``system`` beside the config folder.
         """
-        extra_flags = list(getattr(self.config_manager, "get_retroarch_extra_flags", lambda: [])() or [])
-        user_cfg = self._user_retroarch_cfg(launch_prefix, extra_flags)
-        value = self._user_cfg_values(user_cfg).get("system_directory", "")
-        if value and value != "default":
-            if value.startswith(":") and launch_prefix:
-                return Path(launch_prefix[0]).parent / value[1:].lstrip("/\\")
-            return Path(value).expanduser()
+        user_cfg, folder = self._user_cfg_folder(launch_prefix, "system_directory")
+        if folder is not None:
+            return folder
         # macOS keeps retroarch.cfg in config/ under the support folder, and
         # system/ beside config/.
         base = user_cfg.parent.parent if IS_MACOS else user_cfg.parent
         return base / "system"
 
-    def _write_core_options(self, console, core_filename, runtime_dir, timestamp, extra=None):
+    def _retroarch_options_dir(self, launch_prefix):
+        """The folder the launched RetroArch keeps each core's options file in.
+
+        Its ``rgui_config_directory`` from the user's ``retroarch.cfg`` when
+        set, otherwise RetroArch's own default: ``config`` in its config
+        folder (on macOS, the folder ``retroarch.cfg`` itself is in). The
+        default ignores a ``--config`` flag: RetroArch derives it from where
+        it is installed, not from the file it was told to read.
+        """
+        _user_cfg, folder = self._user_cfg_folder(launch_prefix, "rgui_config_directory")
+        if folder is not None:
+            return folder
+        default_cfg = self._user_retroarch_cfg(launch_prefix)
+        return default_cfg.parent if IS_MACOS else default_cfg.parent / "config"
+
+    def _user_cfg_folder(self, launch_prefix, key):
+        """The user's ``retroarch.cfg``, and the folder its ``key`` names or ``None``.
+
+        ``~`` is the home folder; a leading ``:`` is the folder of the
+        executable, as in the Windows portable build. ``default`` or nothing
+        means RetroArch's own default, which is the caller's to work out.
+        """
+        extra_flags = list(getattr(self.config_manager, "get_retroarch_extra_flags", lambda: [])() or [])
+        user_cfg = self._user_retroarch_cfg(launch_prefix, extra_flags)
+        value = self._user_cfg_values(user_cfg).get(key, "")
+        if not value or value == "default":
+            return user_cfg, None
+        if value.startswith(":") and launch_prefix:
+            return user_cfg, Path(launch_prefix[0]).parent / value[1:].lstrip("/\\")
+        return user_cfg, Path(value).expanduser()
+
+    def _write_core_options(
+        self, console, core_filename, runtime_dir, timestamp, extra=None, launch_prefix=None,
+    ):
         """This launch's core-options file, or ``None`` when there is nothing to say.
 
         Written only when the user actually chose something, or OpenEmux sets
@@ -1255,7 +1285,7 @@ class RetroArchLauncher:
         chosen = {**chosen, **core_options.fixed_options(core_filename, console), **(extra or {})}
         if not chosen:
             return None
-        inherited = self._inherited_core_options(core_filename)
+        inherited = self._inherited_core_options(core_filename, launch_prefix)
         path = runtime_dir / f"coreopts_{resolve_system_id(console).lower()}_{timestamp}.cfg"
         try:
             path.write_text(
@@ -1270,11 +1300,14 @@ class RetroArchLauncher:
         )
         return str(path)
 
-    def _inherited_core_options(self, core_filename):
+    def _inherited_core_options(self, core_filename, launch_prefix=None):
         """What the user already configured for this core inside RetroArch.
 
-        RetroArch files those per core under ``config/<Core Name>/<Core
-        Name>.opt``, and the display name is its own lookup -- but every
+        RetroArch files those per core under ``<options folder>/<Core
+        Name>/<Core Name>.opt``, the folder being the launched RetroArch's own
+        (``_retroarch_options_dir``: the Flatpak's, ``$XDG_CONFIG_HOME``'s,
+        the one ``rgui_config_directory`` names; issue 1317). The display
+        name is its own lookup -- but every
         option a core owns is prefixed with the core's own name, so the file
         can be recognised by its contents instead.
 
@@ -1286,7 +1319,7 @@ class RetroArchLauncher:
         prefix = core_options.option_prefix(core_filename)
         if not prefix:
             return {}
-        config_root = Path.home() / ".config" / "retroarch" / "config"
+        config_root = self._retroarch_options_dir(launch_prefix)
         if not config_root.is_dir():
             return {}
         try:
