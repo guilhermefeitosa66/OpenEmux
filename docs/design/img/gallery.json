@@ -282,6 +282,114 @@
    "surface": "android",
    "theme": "dark"
   },
+  "android/emulator-updates-pill.light.webp": {
+   "component": "EmulatorUpdatesPill",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/emulator-updates-pill.running.light.webp": {
+   "component": "EmulatorUpdatesPill",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
+   "state": "running",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/emulator-updates-pill.running.webp": {
+   "component": "EmulatorUpdatesPill",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
+   "state": "running",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/emulator-updates-pill.webp": {
+   "component": "EmulatorUpdatesPill",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/emulator-updates.current.light.webp": {
+   "component": "EmulatorUpdatesSheet",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
+   "state": "current",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/emulator-updates.current.webp": {
+   "component": "EmulatorUpdatesSheet",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
+   "state": "current",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/emulator-updates.failed.light.webp": {
+   "component": "EmulatorUpdatesSheet",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
+   "state": "failed",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/emulator-updates.failed.webp": {
+   "component": "EmulatorUpdatesSheet",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
+   "state": "failed",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/emulator-updates.found.light.webp": {
+   "component": "EmulatorUpdatesSheet",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
+   "state": "found",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/emulator-updates.found.webp": {
+   "component": "EmulatorUpdatesSheet",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
+   "state": "found",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/emulator-updates.running.light.webp": {
+   "component": "EmulatorUpdatesSheet",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
+   "state": "running",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/emulator-updates.running.webp": {
+   "component": "EmulatorUpdatesSheet",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
+   "state": "running",
+   "surface": "android",
+   "theme": "dark"
+  },
   "android/flag-chips.light.webp": {
    "component": "FlagChips",
    "generator": "compose",
