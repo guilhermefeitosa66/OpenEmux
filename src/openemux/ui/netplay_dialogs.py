@@ -24,39 +24,40 @@ INTERNET = "internet"
 DIALOG_WIDTH = 400
 #: How long a copy button says "Copied".
 COPIED_SECONDS = 2
-#: Side of the join QR code in the host's dialog (issue 1354), as Share
-#: nearby's address QR: a phone reads it at arm's length.
-QR_SIZE = 168
+#: Most pixels across the join QR code in the host's dialog (issue 1354):
+#: about Share nearby's address QR, which a phone reads at arm's length.
+QR_SIZE = 200
 
 
-def qr_texture(text, scale=4):
-    """``text`` as a QR code texture, or ``None`` without ``segno`` (issue 1354)."""
-    png = qr.png_bytes(text, scale=scale)
+def qr_texture(text, fit=QR_SIZE):
+    """``text`` as a QR code at most ``fit`` pixels wide, or ``None`` without ``segno`` (issue 1354)."""
+    png = qr.png_bytes(text, fit=fit)
     if png is None:
         return None
     return Gdk.Texture.new_from_bytes(GLib.Bytes.new(png))
 
 
-def qr_picture(t, size):
-    """The join QR's picture, empty and hidden until it has a link to show.
+def qr_picture(t, size=QR_SIZE):
+    """The join QR's picture, empty until it has a link to show.
 
-    White behind the code (``.share-qr``) whatever the theme, so a camera
-    reads it in dark mode too.
+    Its size is its texture's, drawn at a whole number of pixels per module
+    up to ``size``, so the code stays sharp. White behind the code
+    (``.share-qr``) whatever the theme, so a camera reads it in dark mode too.
     """
-    picture = Gtk.Picture(halign=Gtk.Align.CENTER, can_shrink=True)
-    picture.set_size_request(size, size)
+    picture = Gtk.Picture(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, can_shrink=False)
     picture.add_css_class("share-qr")
+    picture.size = size
     picture.update_property([Gtk.AccessibleProperty.LABEL], [t("netplay.host.qr")])
     picture.link = None
     return picture
 
 
-def show_link(picture, link, scale=4):
+def show_link(picture, link):
     """Draw ``link`` in ``picture``; ``False`` (and nothing drawn) when there is none."""
     if link is None:
         return False
     if link != picture.link:
-        texture = qr_texture(link, scale)
+        texture = qr_texture(link, picture.size)
         if texture is None:
             return False
         picture.set_paintable(texture)
@@ -226,7 +227,7 @@ class HostDialog(Adw.Dialog):
         column.append(self.invite_group)
         # The same values for a phone to scan (issue 1354).
         self.qr_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        self.qr_picture = qr_picture(t, QR_SIZE)
+        self.qr_picture = qr_picture(t)
         self.qr_box.append(self.qr_picture)
         self.qr_box.append(_label(t("netplay.host.qr"), ("dim-label", "caption")))
         self.qr_box.set_visible(False)

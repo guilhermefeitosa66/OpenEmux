@@ -14,6 +14,8 @@ from tests.bigpicture_harness import BigPictureCase
 from tests.gtk_display import HAVE_DISPLAY, needs_display
 
 if HAVE_DISPLAY:
+    from gi.repository import Gtk
+
     from openemux.core import netplay_link, netplay_relay
     from openemux.ui import netplay_dialogs
 
@@ -35,8 +37,8 @@ class _Drawn:
         self.png = png
         self.texts = []
 
-    def __call__(self, text, scale=4):
-        self.texts.append((text, scale))
+    def __call__(self, text, scale=4, fit=None):
+        self.texts.append((text, fit))
         return self.png
 
 
@@ -62,7 +64,7 @@ class HostDialogQrTests(unittest.TestCase):
     def test_same_network_shows_the_address_and_the_code(self):
         dialog = self._dialog()
         self.assertTrue(dialog.qr_box.get_visible())
-        self.assertEqual(self.drawn.texts, [(LAN_LINK, 4)])
+        self.assertEqual(self.drawn.texts, [(LAN_LINK, netplay_dialogs.QR_SIZE)])
         self.assertEqual(dialog.qr_picture.link, LAN_LINK)
         self.assertIsNotNone(dialog.qr_picture.get_paintable())
         self.assertTrue(dialog.qr_picture.has_css_class("share-qr"))
@@ -116,7 +118,7 @@ class HostDialogQrTests(unittest.TestCase):
     def test_the_picture_is_named_for_screen_readers(self):
         picture = netplay_dialogs.qr_picture(_t, 100)
         self.assertIsNone(picture.link)
-        self.assertEqual(picture.get_size_request(), (100, 100))
+        self.assertEqual(picture.size, 100)
         self.assertFalse(netplay_dialogs.show_link(picture, None))
 
     @unittest.skipUnless(importlib.util.find_spec("segno"), "segno is not installed (optional)")
@@ -124,6 +126,7 @@ class HostDialogQrTests(unittest.TestCase):
         with mock.patch.object(netplay_dialogs.qr, "png_bytes", self.real_png_bytes):
             texture = netplay_dialogs.qr_texture(LAN_LINK)
         self.assertGreater(texture.get_width(), 100)
+        self.assertLessEqual(texture.get_width(), netplay_dialogs.QR_SIZE)
 
 
 @needs_display
@@ -149,8 +152,8 @@ class BigPictureHostQrTests(BigPictureCase):
         page = self.host()
         self.assertIsNotNone(page.qr_panel)
         self.assertIs(page.code_panel.get_next_sibling(), page.qr_panel)
-        self.assertEqual(self.drawn.texts, [(LAN_LINK, 6)])
-        self.assertEqual(page.qr_panel.picture.get_size_request(), (240, 240))
+        self.assertEqual(page.code_panel.get_valign(), Gtk.Align.CENTER)
+        self.assertEqual(self.drawn.texts, [(LAN_LINK, 240)])
         page.show_starting("Ana")
         self.assertFalse(page.fields.get_visible())
         page.close()

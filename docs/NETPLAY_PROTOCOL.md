@@ -30,6 +30,7 @@ RFC 2119.
 11. [Security notes](#11-security-notes)
 12. [Test vectors](#12-test-vectors)
 13. [Constants](#13-constants)
+14. [The join link (QR code)](#14-the-join-link-qr-code)
 
 ## 1. Why a check
 
@@ -354,6 +355,11 @@ it. It holds:
   installed cores by stem with their name and version, the game it started
   from, and the expected status.
 
+`tests/fixtures/netplay/link_vectors.json` does the same for the join link
+(section 14): links to write from given values, links to read with what they
+carry, and links to refuse with the reason. The desktop's
+`tests/test_netplay_link.py` replays it.
+
 ## 13. Constants
 
 | Name | Value |
@@ -369,3 +375,51 @@ it. It holds:
 | Code alphabet | `23456789ABCDEFGHJKMNPQRSTUVWXYZ` |
 | Code length | 6 |
 | Nickname | 31 characters |
+
+## 14. The join link (QR code)
+
+A host shows what the joiner types, the address and the code or the invite,
+also as a QR code (issue 1354), so a phone joins by scanning it. The QR code
+carries one **join link**, a URI:
+
+```
+openemux://play?v=1&address=<address>&code=<code>      same network
+openemux://play?v=1&invite=<invite>                     over the internet
+```
+
+- **Writing.** `v` is the link's version, today **1**, and comes first. On
+  the same network, `address` is the host's address the joiner connects to
+  (an IPv4 address or a host name; a host with several gives the one it lists
+  first, the address its default route leaves from) and `code` the one-time
+  code without its dash (`K7P4QX`). Over the internet, `invite` is the invite
+  as the host shows it (`1-MADRID-K7P-4QX-...`), and there is no link until
+  the relay opened a session. Values are URL-encoded (`application/x-www-form-urlencoded`).
+  There is no port: the check port is fixed (section 2).
+- **Reading.** The scheme (`openemux`) and the host (`play`) are compared
+  case-insensitively; the path is empty or `/`. A reader MUST refuse:
+  - a link whose `v` is missing or empty, or any parameter given twice, as
+    **invalid**;
+  - a link whose `v` is not `1` as **another version** ("update OpenEmux"),
+    by name, rather than misreading it;
+  - a link with both an `invite` and an `address` or a `code`, or with
+    neither a whole `address`+`code` pair nor an `invite`, as **invalid**.
+
+  The code is read like a typed code (section 5: case, dashes and spaces do
+  not matter) and MUST then be six characters of the code's alphabet. The
+  invite is read with the invite's own rules
+  (`tests/fixtures/netplay/invite_vectors.json`): an invite of a newer format
+  makes the link **another version**, any other bad invite **invalid**. An
+  address is at most 253 characters of letters, digits and `.:-[]%_`.
+  Parameters a reader does not know MUST be ignored, so an optional field can
+  be added without a new version; a field a reader must understand bumps `v`.
+- **What a reader does with it.** It fills the join screen (the address and
+  the code, or the invite) and the player still confirms with Join: a link
+  never starts a game by itself, and the check (sections 4 and 5) runs as if
+  the values had been typed. Everything in it is data (section 11).
+- **The QR code.** Error correction M, a quiet zone of four modules, dark
+  modules on white whatever the app's theme. A link is short (under 100
+  characters), so the code stays small enough for a phone's camera at arm's
+  length on a computer screen and across a room on a television.
+- A link names the `openemux` scheme so a phone's own camera app can hand it
+  to an OpenEmux that registered it (the Android app, issue 1355). The
+  desktop shows links and does not read them.

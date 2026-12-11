@@ -426,6 +426,21 @@ def share(ctx):
     ctx.dialog_cleanup()
 
 
+@scene("desktop/netplay-host", state="waiting")
+def netplay_host(ctx):
+    """The host's dialog on the same network: the address, the code and their QR (issue 1354)."""
+    from openemux.ui import netplay_dialogs
+
+    ctx.show("SFC", view_mode="cover")
+    rom = ctx.game("SFC", 0)
+    dialog = netplay_dialogs.HostDialog(
+        ctx.win.t, rom.get("name", ""), "Super Nintendo", ["192.168.1.20"], "K7P4QX", None,
+        on_mode=lambda _mode: None,
+    )
+    dialog.present(ctx.win)
+    ctx.dialog_cleanup()
+
+
 @scene("desktop/netplay-internet", state="invite")
 def netplay_internet(ctx):
     """The host's dialog over the internet, with its invite (issue 1283)."""

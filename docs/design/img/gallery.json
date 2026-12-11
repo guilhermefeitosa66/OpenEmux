@@ -1892,6 +1892,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/netplay-host.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/netplay-host",
+   "state": "waiting",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/netplay-host.webp": {
+   "generator": "gallery",
+   "scene": "desktop/netplay-host",
+   "state": "waiting",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/netplay-internet.light.webp": {
    "generator": "gallery",
    "scene": "desktop/netplay-internet",
