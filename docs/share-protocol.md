@@ -92,7 +92,8 @@ certificate), the device generates a new id, key and certificate together.
 - Addresses: the A/AAAA records carry the addresses a device on the same
   network can reach. Addresses of interfaces that only lead to containers or
   virtual machines on the same computer (Docker, Podman and libvirt bridges,
-  `veth`, VirtualBox and VMware host-only adapters, Hyper-V's `vEthernet`)
+  `veth`, VirtualBox and VMware host-only adapters, WSL's and Hyper-V's
+  Default Switch; not an external switch, which carries the LAN)
   SHOULD be left out, unless they are all the device has; the beacon (§5) goes
   out on the same set. A resolver gets the records in no particular order, so a
   peer cannot assume the first one is the right one (§6).
@@ -156,7 +157,8 @@ also runs a plain multicast beacon, in parallel.
 - **Connecting to a peer.** A peer may have addresses this device cannot reach
   (another device's bridges, a VPN this one is not on). The sender MUST try
   them in turn before reporting `unreachable`: first the ones on a subnet of
-  one of its own interfaces, then the rest in the entry's order. The first
+  one of its own interfaces (its own bridges left out: they use the same
+  default subnets on every computer), then the rest in the entry's order. The first
   (the likely one) and the last get the usual 10 seconds to connect (§7), those
   in between **3 seconds**, and all of them together at most **16 seconds**. The
   fingerprint is checked on each, and the first address that completes the

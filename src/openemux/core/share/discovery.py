@@ -71,8 +71,12 @@ VIRTUAL_INTERFACE_PREFIXES = (
     "docker", "br-", "virbr", "veth", "vnet", "vboxnet", "vmnet", "lxcbr", "lxdbr",
     "podman", "cni", "flannel", "cali", "kube", "waydroid",
 )
-#: The same for Windows, whose adapters carry a friendly name instead.
-VIRTUAL_INTERFACE_WORDS = ("vethernet", "virtualbox", "vmware", "hyper-v")
+#: The same for Windows, whose adapters carry a friendly name instead. Only
+#: the host-only ones: a Hyper-V *external* switch ("vEthernet (External
+#: Switch)") holds the computer's real LAN address and must stay.
+VIRTUAL_INTERFACE_WORDS = (
+    "vethernet (wsl", "vethernet (default switch)", "virtualbox host-only", "vmware network adapter",
+)
 #: The order a peer's addresses are tried in, by how they were found: the
 #: address the user typed, the beacon's real source address, then mDNS's
 #: list, which carries whatever the other device has.
@@ -83,7 +87,10 @@ def is_virtual_interface(*names):
     """True for a container or VM bridge, by any of the interface's names."""
     for name in names:
         folded = (name or "").casefold()
-        if folded.startswith(VIRTUAL_INTERFACE_PREFIXES) or any(word in folded for word in VIRTUAL_INTERFACE_WORDS):
+        if any(word in folded for word in VIRTUAL_INTERFACE_WORDS):
+            return True
+        # Windows' "vEthernet (...)" is not Linux's veth: only the words above decide it.
+        if folded.startswith(VIRTUAL_INTERFACE_PREFIXES) and not folded.startswith("vethernet"):
             return True
     return False
 
@@ -117,9 +124,16 @@ def local_ipv4_addresses():
 
 
 def local_ipv4_networks():
-    """The IPv4 networks this machine is on, bridges included, as ``ipaddress`` networks."""
+    """The IPv4 networks a peer may share with this machine, as ``ipaddress`` networks.
+
+    Bridges are left out: Docker's and libvirt's use the same default subnets
+    on every computer, so a peer's ``172.17.0.1`` would look local and the
+    sender would connect to its own bridge first.
+    """
     networks = []
-    for address, prefix, _ in _local_ipv4():
+    for address, prefix, virtual in _local_ipv4():
+        if virtual:
+            continue
         try:
             networks.append(ipaddress.IPv4Network(f"{address}/{prefix}", strict=False))
         except ValueError:

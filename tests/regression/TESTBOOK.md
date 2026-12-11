@@ -13233,7 +13233,7 @@ NAT, so discovery itself is checked only on hardware.
 - **Steps:**
   1. Run the share discovery and session suites.
 - **Expected:** Container and VM bridges (Docker, Podman, libvirt, `veth`, VirtualBox, VMware,
-  Hyper-V) are left out of the mDNS record, the beacon and the address shown to type, unless they
+  WSL/Hyper-V Default Switch, never an external switch) are left out of the mDNS record, the beacon and the address shown to type, unless they
   are all there is. A peer's addresses go manual, beacon, mDNS; the sender tries the ones on its
   own subnet first (10 s for the first and the last, 3 s between, 16 s in all), keeps the
   first that answers and reports

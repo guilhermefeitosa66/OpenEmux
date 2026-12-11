@@ -89,9 +89,10 @@ class LocalAddressTests(unittest.TestCase):
             ("br-1fbbcc5d6278", "br-1fbbcc5d6278", [("172.19.0.1", 16)]),
             ("{4D36E972}", "vEthernet (WSL)", [("172.30.0.1", 20)]),
             ("{6BDD1FC6}", "VirtualBox Host-Only Ethernet Adapter", [("192.168.56.1", 24)]),
+            ("{9A1C77E0}", "vEthernet (External Switch)", [("192.168.0.30", 24)]),
         )
         with mock.patch.dict(sys.modules, {"ifaddr": fake}):
-            self.assertEqual(discovery.local_ipv4_addresses(), ["192.168.1.127", "100.115.85.58"])
+            self.assertEqual(discovery.local_ipv4_addresses(), ["192.168.1.127", "100.115.85.58", "192.168.0.30"])
 
     def test_only_bridges_are_still_advertised(self):
         fake = self.adapters(("docker0", "docker0", [("172.17.0.1", 16)]))
@@ -100,11 +101,14 @@ class LocalAddressTests(unittest.TestCase):
 
     def test_is_virtual_interface(self):
         self.assertTrue(discovery.is_virtual_interface("eth0", "VMware Network Adapter VMnet8"))
+        self.assertTrue(discovery.is_virtual_interface("{1}", "vEthernet (Default Switch)"))
+        self.assertFalse(discovery.is_virtual_interface("{2}", "vEthernet (External Switch)"))
         self.assertTrue(discovery.is_virtual_interface("vnet3"))
         self.assertFalse(discovery.is_virtual_interface("wlp2s0", None))
         self.assertFalse(discovery.is_virtual_interface())
 
-    def test_networks_include_the_bridges(self):
+    def test_networks_leave_the_bridges_out(self):
+        # A peer's 172.17.0.1 is its own Docker bridge, not one shared with this machine.
         fake = self.adapters(
             ("enp45s0", "enp45s0", [("192.168.1.127", 24), ("fe80::1", 64)]),
             ("docker0", "docker0", [("172.17.0.1", 16)]),
@@ -112,7 +116,7 @@ class LocalAddressTests(unittest.TestCase):
         )
         with mock.patch.dict(sys.modules, {"ifaddr": fake}):
             networks = discovery.local_ipv4_networks()
-        self.assertEqual([str(n) for n in networks], ["192.168.1.0/24", "172.17.0.0/16"])
+        self.assertEqual([str(n) for n in networks], ["192.168.1.0/24"])
 
     def test_networks_without_ifaddr(self):
         with mock.patch.dict(sys.modules, {"ifaddr": None}):
