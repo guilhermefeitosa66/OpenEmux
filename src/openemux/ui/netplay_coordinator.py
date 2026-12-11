@@ -831,6 +831,7 @@ class NetplayCoordinator:
                 body = self.t("netplay.failed.body", port=netplay.NETPLAY_PORT, check_port=netplay.CHECK_PORT)
             netplay_dialogs.alert(self.win, self.t, self.t("netplay.failed.heading"), body)
             return True
+        result = result or {}
         if result.get("crashed"):
             # RetroArch died with nobody asking: the other side only sees a
             # disconnect, and this side used to see nothing (issue 1343).
