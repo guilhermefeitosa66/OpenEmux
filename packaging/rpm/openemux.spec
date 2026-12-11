@@ -193,6 +193,12 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Fri Dec 11 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.28.7-1
+- Hosting a game together shows a QR code a phone can scan to join
+- PSP games get the system files PPSSPP expects
+- Update the installed libretro cores to their newest builds from Preferences
+- Sending games from a phone to a computer with Docker or VM networks works again
+
 * Fri Dec 11 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.28.3-1
 - Play together between a computer and a phone works again, on the same network and over the internet
 - Importing, renaming and sharing no longer damage or swap another game's saves
