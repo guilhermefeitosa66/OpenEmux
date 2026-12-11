@@ -446,7 +446,11 @@ def netplay_internet(ctx):
 
 @scene("desktop/netplay-join-invite", state="invite pasted")
 def netplay_join_invite(ctx):
-    """The joiner's dialog with an invite pasted: the code filled, the relay named (issue 1283)."""
+    """The joiner's dialog with an invite pasted: the code filled, the relay named (issue 1283).
+
+    Pasted after the dialog opened, as a person does it: the relay line then
+    grows the dialog, and "Cancel" and "Join" stay whole (issue 1350).
+    """
     from openemux.core.netplay_relay import encode_invite
     from openemux.ui import netplay_dialogs
 
@@ -455,8 +459,9 @@ def netplay_join_invite(ctx):
     dialog = netplay_dialogs.JoinDialog(
         ctx.win.t, lambda *_a: None, game=rom.get("name", ""), console="Super Nintendo",
     )
-    dialog.address_row.set_text(encode_invite("madrid", bytes(range(1, 13)), "K7P4QX"))
     dialog.present(ctx.win)
+    ctx.pump(0.3)
+    dialog.address_row.set_text(encode_invite("madrid", bytes(range(1, 13)), "K7P4QX"))
     ctx.dialog_cleanup()
 
 

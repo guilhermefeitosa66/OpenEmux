@@ -75,15 +75,26 @@ def _status():
     return row, spinner, label
 
 
-def _page(title):
-    """An ``Adw.Dialog`` body: a header bar and a padded, scrollable column."""
+def _page(dialog):
+    """``dialog``'s body: a header bar and a padded, scrollable column.
+
+    The dialog follows its content's size (issue 1350): lines that show
+    after it opened (the relay, the status, a notice) grow it, and hiding
+    them shrinks it, instead of pushing the buttons past its bottom edge.
+    The clamp keeps the width at ``DIALOG_WIDTH``, and the scroller only
+    scrolls once the window is too short for the whole column.
+    """
+    dialog.set_content_width(DIALOG_WIDTH)
+    dialog.set_follows_content_size(True)
     column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
     column.set_margin_top(6)
     column.set_margin_bottom(24)
     column.set_margin_start(24)
     column.set_margin_end(24)
     clamp = Adw.Clamp(maximum_size=DIALOG_WIDTH, child=column)
-    scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True)
+    scroller = Gtk.ScrolledWindow(
+        hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_width=True, propagate_natural_height=True,
+    )
     scroller.set_child(clamp)
     view = Adw.ToolbarView()
     header = Adw.HeaderBar()
@@ -91,7 +102,8 @@ def _page(title):
     header.set_show_start_title_buttons(False)
     view.add_top_bar(header)
     view.set_content(scroller)
-    return view, column
+    dialog.set_child(view)
+    return column
 
 
 class HostDialog(Adw.Dialog):
@@ -110,9 +122,7 @@ class HostDialog(Adw.Dialog):
         self.invite = None
         self._syncing = False
         self.set_title(t("netplay.host.title"))
-        self.set_content_width(DIALOG_WIDTH)
-        view, column = _page(t("netplay.host.title"))
-        self.set_child(view)
+        column = _page(self)
 
         column.append(_label(t("netplay.host.subtitle", game=game, console=console), ("dim-label",)))
         self.mode_box, self.mode_buttons = _mode_toggle(t, self._mode_toggled)
@@ -302,9 +312,7 @@ class JoinDialog(Adw.Dialog):
         #: The relay region of the invite in the address field, else ``None``.
         self.invite_region = None
         self.set_title(t("netplay.join.title"))
-        self.set_content_width(DIALOG_WIDTH)
-        view, column = _page(t("netplay.join.title"))
-        self.set_child(view)
+        column = _page(self)
 
         self.subtitle = _label(t("netplay.host.subtitle", game=game, console=console), ("dim-label",))
         self.subtitle.set_visible(bool(game))

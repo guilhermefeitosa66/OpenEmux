@@ -26864,6 +26864,31 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `test_the_other_player_leaving_wins_over_the_crash`), `tests/test_runtime_manager.py`
   (`CrashTests`).
 
+### RT-2595 — The join dialog grows with what shows after it opened, and never clips its buttons (issue 1350)
+- **Area:** Playing together
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library, locale English, window 1600x1000
+  (`make devbox-res RES=1600x1000`), nobody hosting. An invite to paste, made with
+  `PYTHONPATH=src .venv/bin/python -c "from openemux.core.netplay_relay import encode_invite; print(encode_invite('saopaulo', bytes(range(1, 13)), 'K7P4QX'))"`.
+- **Steps:**
+  1. Right-click a Super Nintendo game, pick "Play together", then "Join someone's game".
+     `make devbox-shot OUT=$SCRATCH/rt2595-1.png WIN=1`.
+  2. Type the invite into "Address or invite". `make devbox-shot OUT=$SCRATCH/rt2595-2.png WIN=1`.
+  3. Replace it with the address `127.0.0.1`, type the code `K7P4QX` and press "Join"; wait for the
+     error. `make devbox-shot OUT=$SCRATCH/rt2595-3.png WIN=1`.
+  4. `make devbox-res RES=420x760`, close the dialog and repeat steps 1 and 2, with a shot of each.
+  5. Close the dialog and `make devbox-res RES=1600x1000`.
+- **Expected:** 1: the dialog, 400 px wide, with "Cancel" and "Join" whole at its bottom. 2: the
+  Code row fills in ("K7P-4QX", not editable), the line "Over the internet, through libretro's
+  relay in São Paulo. Not encrypted." shows under the fields, and the dialog is taller: "Cancel"
+  and "Join" are still whole, nothing cut by its bottom edge. 3: the relay line goes away, then
+  "Checking the game…" and an error box show; the dialog grows and shrinks with them, and the
+  buttons are whole in every shot. 4: the same in the narrow window (the dialog fills its width).
+  The host's dialog behaves the same way when its invite appears after "Over the internet".
+- **Check:** each shot shows both buttons with their full rounded outline inside the dialog;
+  `tests/test_netplay_internet_ui.py` (`DialogSizeTests`).
+- **Restore:** step 5.
+
 ## Game details (issue 1082)
 
 ### RT-1399 — Game details is one window with five tabs, opening on the Summary
