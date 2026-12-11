@@ -1,5 +1,6 @@
 """RuntimeManager's live control of a running game (issues #69, #125)."""
 
+import inspect
 import os
 import threading
 import time
@@ -798,6 +799,7 @@ class UnpackedRetryTests(unittest.TestCase):
                     "console": console,
                     "state_slot": state_slot,
                     "force_extract": force_extract,
+                    "resume": resume,
                     "check_bios": check_bios,
                 }
             )
@@ -836,6 +838,47 @@ class UnpackedRetryTests(unittest.TestCase):
             self.assertEqual(calls[1]["console"], "PS")
             self.assertEqual(calls[1]["state_slot"], 3)
             self.assertTrue(manager.is_running())
+
+    def test_start_fresh_is_still_fresh_on_the_retry(self):
+        # "Start fresh" passes resume=False. The retry used to drop it and
+        # fall back to the default, so the game opened in the very auto-save
+        # the user had just chosen to skip (issue 1316).
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager = self._manager(tmp_dir, clock)
+            log_path = self._log(tmp_dir, "dlopen(): error loading libfuse.so.2\n")
+            calls = self._stub_launcher(manager, log_path)
+
+            manager.launch("/roms/GBA/game.gba", "GBA", resume=False)
+            clock.advance(0.4)
+            manager.active_process.exit_code = 1
+            manager.poll_active()
+
+            self.assertEqual(len(calls), 2)
+            self.assertTrue(calls[1]["force_extract"])
+            self.assertFalse(calls[1]["resume"])
+
+    def test_the_retry_replays_every_argument_the_launch_was_given(self):
+        # Kept as given rather than picked by hand, so an argument added to
+        # launch() later reaches the retry without anyone remembering it.
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager = self._manager(tmp_dir, clock)
+            log_path = self._log(tmp_dir, "dlopen(): error loading libfuse.so.2\n")
+            self._stub_launcher(manager, log_path)
+
+            manager.launch("/roms/GBA/game.gba", "GBA", state_slot=2, resume=False, check_bios=False)
+            request = dict(manager._launch_request)
+            self.assertEqual(
+                set(request), set(inspect.signature(manager.launch).parameters)
+            )
+            replayed = []
+            manager.launch = lambda **kwargs: (replayed.append(kwargs), (True, None))[1]
+            clock.advance(0.4)
+            manager.active_process.exit_code = 1
+            manager.poll_active()
+
+            self.assertEqual(replayed, [{**request, "force_extract": True}])
 
     def test_the_second_chance_is_spent_only_once(self):
         with TemporaryDirectory() as tmp_dir:
@@ -1075,7 +1118,7 @@ class ARelaunchThatCannotStartTests(unittest.TestCase):
                 "dlopen(): error loading libfuse.so.2\n", encoding="utf-8"
             )
             manager, _config = _manager(tmp_dir)
-            manager._launch_request = {"path": "/roms/SFC/Game.sfc", "console": "SFC"}
+            manager._launch_request = {"rom_path": "/roms/SFC/Game.sfc", "console": "SFC"}
             manager.retroarch_launcher.launches_an_appimage = lambda: True
             manager.retroarch_launcher.launch_process = (
                 lambda *a, **k: (None, "RetroArch was not found.")
