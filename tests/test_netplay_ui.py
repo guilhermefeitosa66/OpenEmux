@@ -933,8 +933,9 @@ class SessionTests(_CoordinatorCase):
         self.win.big_picture = True
         self.win.big_picture_shell = object()
         with self.assertLogs(coordinator_module.logger, "WARNING"):
-            self.assertTrue(self.coordinator.on_game_ended({"crashed": True, "exit_code": -9, "crash_signal": 9}))
-        self.assertEqual(self.alerts, [("netplay.crashed.heading", "netplay.crashed.body.signal(signal=SIGKILL)")])
+            # SIGSEGV: Windows' signal module has no SIGKILL.
+            self.assertTrue(self.coordinator.on_game_ended({"crashed": True, "exit_code": -11, "crash_signal": 11}))
+        self.assertEqual(self.alerts, [("netplay.crashed.heading", "netplay.crashed.body.signal(signal=SIGSEGV)")])
         self.assertEqual(self.show_logs, [])
 
     def test_the_other_player_leaving_wins_over_the_crash(self):
