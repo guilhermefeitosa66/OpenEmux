@@ -156,8 +156,9 @@ also runs a plain multicast beacon, in parallel.
 - **Connecting to a peer.** A peer may have addresses this device cannot reach
   (another device's bridges, a VPN this one is not on). The sender MUST try
   them in turn before reporting `unreachable`: first the ones on a subnet of
-  one of its own interfaces, then the rest in the entry's order. Each try but
-  the last gets **3 seconds** to connect; the last gets the usual 10 (§7). The
+  one of its own interfaces, then the rest in the entry's order. The first
+  (the likely one) and the last get the usual 10 seconds to connect (§7), those
+  in between **3 seconds**, and all of them together at most **16 seconds**. The
   fingerprint is checked on each, and the first address that completes the
   handshake is used for the rest of the transfer. When none does and one of
   them presented another certificate, the error is `fingerprint_mismatch`.
@@ -193,8 +194,8 @@ also runs a plain multicast beacon, in parallel.
 - There is no client certificate. The sender's fingerprint travels in the
   offer body and is bound into the verification code, so a forged one changes
   the code.
-- Timeouts: 10 s to connect and complete the handshake (3 s for each of a
-  peer's addresses but the last, §6), 30 s idle.
+- Timeouts: 10 s to connect and complete the handshake (3 s for a peer's
+  middle addresses, 16 s across all of them, §6), 30 s idle.
 - Clients MAY open one connection per request.
 
 ## 8. Endpoints
@@ -633,7 +634,7 @@ codes into messages; `message` is never shown to users.
 | HTTPS port | `53319` preferred; any free port if taken, always the one advertised |
 | Request body limit | 1 MiB |
 | Offer lifetime | 60 s |
-| TLS | 1.3 only; 10 s connect/handshake (3 s per address but the last), 30 s idle |
+| TLS | 1.3 only; 10 s connect/handshake (3 s for middle addresses, 16 s across a peer's addresses), 30 s idle |
 | Manifest limits | 2000 items, names ≤ 255 bytes |
 | Name limit | 64 characters |
 | URI scheme | `openemux-share://` |

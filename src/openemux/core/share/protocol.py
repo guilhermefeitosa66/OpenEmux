@@ -34,6 +34,8 @@ OFFER_TTL = 60
 CONNECT_TIMEOUT = 10.0
 #: Each try but the last when a peer has several addresses (issue 1365).
 FALLBACK_CONNECT_TIMEOUT = 3.0
+#: The most a connection may take across all of a peer's addresses.
+CONNECT_BUDGET = 16.0
 IDLE_TIMEOUT = 30.0
 
 MAX_NAME_CHARS = 64

@@ -161,7 +161,7 @@ class InfoAndPinningTests(SessionTestCase):
             self.assertEqual(client.info()["id"], self.receiver.id)
             client.info()
         self.assertEqual(client.host, "lan")
-        self.assertEqual(calls, [("bridge", 3.0), ("lan", 10.0), ("lan", 10.0)])
+        self.assertEqual(calls, [("bridge", 10.0), ("lan", 10.0), ("lan", 10.0)])
 
     def test_no_address_answers(self):
         calls = []
@@ -175,6 +175,22 @@ class InfoAndPinningTests(SessionTestCase):
         client = ShareClient(("first", "second"), 0, self.other.fingerprint)
         with self.on_ports({"first": server.port, "second": self.free_port()}, []):
             self.assertShareError(ErrorCode.FINGERPRINT_MISMATCH, client.info)
+        self.assertEqual(server.request_count, 0)
+
+    def test_the_likely_and_the_last_address_get_the_full_timeout_within_a_budget(self):
+        self.assertEqual(session.attempt_timeout(0, 5, 0), 10.0)
+        self.assertEqual(session.attempt_timeout(1, 5, 10.0), 3.0)
+        self.assertEqual(session.attempt_timeout(4, 5, 15.0), 1.0)
+        self.assertIsNone(session.attempt_timeout(2, 5, 16.0))
+        self.assertEqual(session.attempt_timeout(1, 2, 0), 10.0)
+
+    def test_a_spent_budget_stops_trying(self):
+        server = self.serve()
+        times = iter([0.0, 16.0])
+        client = ShareClient(("127.0.0.1", "127.0.0.1"), server.port, self.receiver.fingerprint,
+                             clock=lambda: next(times))
+        error = self.assertShareError(ErrorCode.UNREACHABLE, client.info)
+        self.assertIn("in time", str(error))
         self.assertEqual(server.request_count, 0)
 
     def test_an_empty_address_list(self):

@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from openemux.core.share import verification
 from openemux.core.share.protocol import (
     BODY_MAX_BYTES,
+    CONNECT_BUDGET,
     CONNECT_TIMEOUT,
     FALLBACK_CONNECT_TIMEOUT,
     IDLE_TIMEOUT,
@@ -455,6 +456,20 @@ class ShareServer:
         return 204, None
 
 
+def attempt_timeout(index, count, elapsed):
+    """How long to give a peer's address ``index`` of ``count``, ``elapsed``
+    seconds into trying them; ``None`` once the budget is spent (spec §6).
+
+    The first address is the likely one and the last the final chance: both
+    get the full connect timeout, those in between the short one.
+    """
+    remaining = CONNECT_BUDGET - elapsed
+    if remaining <= 0:
+        return None
+    nominal = CONNECT_TIMEOUT if index in (0, count - 1) else FALLBACK_CONNECT_TIMEOUT
+    return min(nominal, remaining)
+
+
 class ShareClient:
     """The sending side, talking to one receiver.
 
@@ -463,7 +478,7 @@ class ShareClient:
     the receiver presented -- the one the verification code is built from.
     """
 
-    def __init__(self, host, port=SERVER_PORT, expected_fp=None, context=None):
+    def __init__(self, host, port=SERVER_PORT, expected_fp=None, context=None, clock=time.monotonic):
         #: Issue 1365: a peer found by discovery comes with every address it
         #: has, and only some of them reach it from here. They are tried in
         #: order until one answers, and that one is kept from then on.
@@ -475,14 +490,18 @@ class ShareClient:
         self.peer_fp = expected_fp
         self.context = context or tls_client_context()
         self._settled = len(self.hosts) == 1
+        self._clock = clock
 
     def _connect(self):
         if self._settled:
             return self._connect_to(self.host, CONNECT_TIMEOUT)
         mismatch = None
         last = None
+        started = self._clock()
         for index, host in enumerate(self.hosts):
-            timeout = CONNECT_TIMEOUT if index == len(self.hosts) - 1 else FALLBACK_CONNECT_TIMEOUT
+            timeout = attempt_timeout(index, len(self.hosts), self._clock() - started)
+            if timeout is None:
+                break
             try:
                 conn = self._connect_to(host, timeout)
             except ShareError as exc:
@@ -494,7 +513,7 @@ class ShareClient:
             self.host = host
             self._settled = True
             return conn
-        raise mismatch or last
+        raise mismatch or last or ShareError(ErrorCode.UNREACHABLE, "no address answered in time")
 
     def _connect_to(self, host, timeout):
         conn = http.client.HTTPSConnection(host, self.port, context=self.context, timeout=timeout)
