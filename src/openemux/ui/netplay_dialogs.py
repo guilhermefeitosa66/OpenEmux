@@ -44,10 +44,13 @@ def qr_picture(t, size=QR_SIZE):
     up to ``size``, so the code stays sharp. White behind the code
     (``.share-qr``) whatever the theme, so a camera reads it in dark mode too.
     """
-    picture = Gtk.Picture(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, can_shrink=False)
+    # The text next to it says what it is; read once, not twice (issue 1354).
+    picture = Gtk.Picture(
+        halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, can_shrink=False,
+        accessible_role=Gtk.AccessibleRole.PRESENTATION,
+    )
     picture.add_css_class("share-qr")
     picture.size = size
-    picture.update_property([Gtk.AccessibleProperty.LABEL], [t("netplay.host.qr")])
     picture.link = None
     return picture
 

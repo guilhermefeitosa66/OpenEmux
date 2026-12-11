@@ -26899,6 +26899,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Expected:** beside the Address and Code boxes, a third box with "Joining from a phone? Scan
   this with OpenEmux." over a QR code on white, about 240 px, carrying the same link as the
   desktop dialog on the same network (RT-2596); the Address and Code boxes centred on its height.
+  With more than one address, the QR box sits under the row of values instead.
   No address found, or no `segno`: no QR box. "Starting the game…" hides it with the values.
 - **Check:** `tests/test_netplay_qr_ui.py` (`BigPictureHostQrTests`).
 

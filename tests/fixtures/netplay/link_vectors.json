@@ -12,6 +12,7 @@
     {"link": "OPENEMUX://PLAY?v=1&address=192.168.1.20&code=K7P4QX", "address": "192.168.1.20", "code": "K7P4QX", "note": "scheme and host are case-insensitive"},
     {"link": "openemux://play/?v=1&address=192.168.1.20&code=K7P4QX", "address": "192.168.1.20", "code": "K7P4QX", "note": "an empty path is the same as '/'"},
     {"link": "openemux://play?v=1&address=192.168.1.20&code=K7P4QX&name=Placeholder%20Quest", "address": "192.168.1.20", "code": "K7P4QX", "note": "unknown parameters are ignored"},
+    {"link": "openemux://play?v=1&address=192.168.1.20&code=K7P4QX&x=1&x=2", "address": "192.168.1.20", "code": "K7P4QX", "note": "even when given twice: only v, address, code and invite must come once"},
     {"link": "openemux://play?v=1&address=fe80%3A%3A1&code=K7P4QX", "address": "fe80::1", "code": "K7P4QX", "note": "values are URL-decoded"},
     {"link": "  openemux://play?v=1&address=192.168.1.20&code=K7P4QX\n", "address": "192.168.1.20", "code": "K7P4QX", "note": "surrounding whitespace is ignored"},
     {"link": "openemux://play?v=1&invite=1-MADRID-K7M-Q2P-0082-0C20-A1G7-104G-M2RC", "invite": "1-MADRID-K7M-Q2P-0082-0C20-A1G7-104G-M2RC"},

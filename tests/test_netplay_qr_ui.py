@@ -115,11 +115,12 @@ class HostDialogQrTests(unittest.TestCase):
         self.assertIsNone(dialog.qr_picture.link)
         self.assertTrue(dialog.fields.get_visible())
 
-    def test_the_picture_is_named_for_screen_readers(self):
+    def test_the_picture_is_read_through_its_caption(self):
         picture = netplay_dialogs.qr_picture(_t, 100)
         self.assertIsNone(picture.link)
         self.assertEqual(picture.size, 100)
         self.assertFalse(netplay_dialogs.show_link(picture, None))
+        self.assertEqual(picture.get_accessible_role(), Gtk.AccessibleRole.PRESENTATION)
 
     @unittest.skipUnless(importlib.util.find_spec("segno"), "segno is not installed (optional)")
     def test_a_real_qr_with_segno(self):  # pragma: no cover - only where segno is installed
@@ -156,6 +157,16 @@ class BigPictureHostQrTests(BigPictureCase):
         self.assertEqual(self.drawn.texts, [(LAN_LINK, 240)])
         page.show_starting("Ana")
         self.assertFalse(page.fields.get_visible())
+        page.close()
+
+    def test_several_addresses_put_it_under_the_values(self):
+        page = self.host(("192.168.1.20", "172.17.0.1", "10.8.0.2"))
+        self.assertIs(page.fields.get_next_sibling(), page.qr_panel)
+        self.assertEqual(page.code_panel.get_valign(), Gtk.Align.FILL)
+        page.show_starting("Ana")
+        self.assertFalse(page.qr_panel.get_visible())
+        page.show_waiting()
+        self.assertTrue(page.qr_panel.get_visible())
         page.close()
 
     def test_no_address_or_no_segno_no_panel(self):

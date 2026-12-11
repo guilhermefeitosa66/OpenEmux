@@ -170,14 +170,18 @@ class NetplayHostPage(_NetplayPage):
             self.fields.append(panel)
         self.code_panel = _panel(t("netplay.host.code"), netplay.format_code(code), "monospace")
         self.fields.append(self.code_panel)
+        column.append(self.fields)
         # The same, for a phone to scan (issue 1354), beside them: below, the
-        # page would scroll on a 720p screen. The values keep their height.
+        # page scrolls on a 720p screen. With several addresses the row is
+        # already wide, so it goes below them after all.
         self.qr_panel = _qr_panel(t, addresses, code)
-        if self.qr_panel is not None:
+        if self.qr_panel is not None and len(self.address_panels) == 1:
             for panel in (*self.address_panels, self.code_panel):
                 panel.set_valign(Gtk.Align.CENTER)
             self.fields.append(self.qr_panel)
-        column.append(self.fields)
+        elif self.qr_panel is not None:
+            self.qr_panel.set_halign(Gtk.Align.CENTER)
+            column.append(self.qr_panel)
 
         self.notice = _notice()
         column.append(self.notice)
@@ -194,9 +198,15 @@ class NetplayHostPage(_NetplayPage):
         self.show_waiting()
 
     # -- states, driven by the coordinator ------------------------------------
+    def _show_values(self, shown):
+        """The address, the code and their QR, wherever the QR sits."""
+        self.fields.set_visible(shown)
+        if self.qr_panel is not None:
+            self.qr_panel.set_visible(shown)
+
     def show_waiting(self):
         self.instruction.set_visible(True)
-        self.fields.set_visible(True)
+        self._show_values(True)
         self.footnote.set_visible(True)
         self.status.set_label(self.t("netplay.host.waiting"))
         self.spinner.start()
@@ -211,7 +221,7 @@ class NetplayHostPage(_NetplayPage):
 
     def show_starting(self, name):
         self.instruction.set_visible(False)
-        self.fields.set_visible(False)
+        self._show_values(False)
         self.footnote.set_visible(False)
         self.notice.set_visible(False)
         self.status.set_label(self.t("netplay.host.starting", name=name))

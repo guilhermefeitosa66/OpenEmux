@@ -397,8 +397,9 @@ openemux://play?v=1&invite=<invite>                     over the internet
   There is no port: the check port is fixed (section 2).
 - **Reading.** The scheme (`openemux`) and the host (`play`) are compared
   case-insensitively; the path is empty or `/`. A reader MUST refuse:
-  - a link whose `v` is missing or empty, or any parameter given twice, as
-    **invalid**;
+  - a link whose `v` is missing or empty, or with `v`, `address`, `code` or
+    `invite` given twice, as **invalid** (a parameter it does not know is
+    ignored however often it comes);
   - a link whose `v` is not `1` as **another version** ("update OpenEmux"),
     by name, rather than misreading it;
   - a link with both an `invite` and an `address` or a `code`, or with
