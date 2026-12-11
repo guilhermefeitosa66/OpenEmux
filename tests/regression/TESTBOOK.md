@@ -26839,7 +26839,7 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   "Over the internet" choice.
 - **Check:** `tests/test_netplay_internet_ui.py` (`test_big_picture_does_not`).
 
-### RT-2591 — RetroArch crashing during a game together says so on the side that crashed
+### RT-2594 — RetroArch crashing during a game together says so on the side that crashed
 - **Area:** Playing together
 - **Mode:** MANUAL
 - **Preconditions:** Two computers (or two devboxes) playing a Super Nintendo game together on the
