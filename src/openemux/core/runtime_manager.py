@@ -68,7 +68,9 @@ class RuntimeManager:
         # RetroArch reads can never disagree.
         self._network_cmd_port = None
         # The last launch as it would have to be repeated, and whether the
-        # unpacked retry has already been spent on it (issue #248).
+        # unpacked retry has already been spent on it (issue #248). It holds
+        # launch()'s arguments exactly as given, not normalized: "console"
+        # may be an alias ("SNES", not "SFC"), so resolve it before comparing.
         self._launch_request = None
         self._fuse_retry_done = False
         #: The running game's side of a two-player session, and what reads
