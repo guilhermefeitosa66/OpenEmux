@@ -13205,6 +13205,44 @@ NAT, so discovery itself is checked only on hardware.
   `manual/#share` and `manual/#share-trouble`.
 - **Check:** `python3 -c "import pathlib; readme = pathlib.Path('README.md').read_text(encoding='utf-8'); assert 'https://openemux.libre-apps.org/manual/#share)' in readme and 'https://openemux.libre-apps.org/manual/#share-trouble' in readme; print('RT-563 OK')"`. The manual's half (the chapter in every language, `id="share-trouble"`, both ports) is held by `tests/test_site.py` in the site repository.
 
+### RT-2607 — A computer with Docker or VM networks receives games from the phone
+- **Area:** Share nearby — cross-device
+- **Mode:** MANUAL
+- **Preconditions:** The computer has container or VM networks up (Docker running with a bridge,
+  or libvirt's `virbr0`; `ip -br addr` lists a `docker0`, `br-*` or `virbr*` address). The test
+  library's SFC game on the phone; the computer does not have it. Both on the same Wi-Fi/LAN.
+- **Steps:**
+  1. On the computer, open "Receive Games…". On the phone, share the game and tap the computer.
+  2. Press "Accept" on the computer. Delete the received game there, then repeat 1 with another
+     app focused on the computer, and once more with the OpenEmux window minimised.
+  3. Send a game from the computer to the phone.
+  4. On the phone, keep the computer selected, turn the computer's network off and share again.
+- **Expected:** 1: within a few seconds the computer shows "Incoming Games" with the same code as
+  the phone. 2: the game arrives each time; in the background and minimised a desktop
+  notification says the phone wants to send games, and the dialog is waiting when the window
+  comes back. 3: works as in RT-552. 4: the phone ends on "Couldn't reach <computer>. Check that it
+  is on the same network." within about 15 seconds, not on "Waiting" for good. "Receive Games…"
+  shows the computer's LAN address, never a `172.x` or `192.168.122.x` bridge address.
+- **Check:** human only; on the computer, `ss -tn sport = :53319` lists the phone's connection
+  while the dialog is open.
+
+### RT-2608 — The computer advertises only addresses a phone can reach, and both senders try every address
+- **Area:** Share nearby — cross-device
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. Run the share discovery and session suites.
+- **Expected:** Container and VM bridges (Docker, Podman, libvirt, `veth`, VirtualBox, VMware,
+  Hyper-V) are left out of the mDNS record, the beacon and the address shown to type, unless they
+  are all there is. A peer's addresses go manual, beacon, mDNS; the sender tries the ones on its
+  own subnet first, 3 seconds each but the last, keeps the first that answers and reports
+  `unreachable` (or `fingerprint_mismatch`) only when none does.
+- **Check:** suite files `tests/test_share_discovery.py` (`LocalAddressTests`,
+  `ReachableFirstTests`, `PeerListTests.test_addresses_follow_the_path_priority`),
+  `tests/test_share_session.py` (`InfoAndPinningTests`), `tests/test_share_transfer.py`
+  (`test_send_starts_an_outgoing_transfer`); on Android, `PeersTest`, `ShareClientTest` and
+  `AddressOrderTest` in `openemux-android`.
+
 ### RT-861 — A game shared to the phone brings its console's BIOS into the system folder
 - **Area:** Android — Share nearby
 - **Mode:** MANUAL

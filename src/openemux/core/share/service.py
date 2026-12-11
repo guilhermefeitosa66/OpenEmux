@@ -17,7 +17,7 @@ from pathlib import Path
 from openemux.core.cores import CoreCatalog
 from openemux.core.paths import get_project_root
 from openemux.core.share import availability
-from openemux.core.share.discovery import Discovery
+from openemux.core.share.discovery import Discovery, local_ipv4_networks, reachable_first
 from openemux.core.share.identity import load_or_create
 from openemux.core.share.placement import plan_receive
 from openemux.core.share.protocol import ErrorCode, ShareError
@@ -126,7 +126,10 @@ class ShareService:
         """
         if self.identity is None:
             raise ShareError(ErrorCode.UNAVAILABLE, "sharing is stopped")
-        client = self.client_factory(peer.addresses[0], peer.port, peer.fp)
+        # Every address, the likely one first: the first alone may be a
+        # bridge the peer cannot be reached on (issue 1365).
+        addresses = reachable_first(peer.addresses, local_ipv4_networks())
+        client = self.client_factory(addresses, peer.port, peer.fp)
         transfer = OutgoingTransfer(client, self.identity.sender(), built, sync=self.sync, peer_id=peer.id,
                                     **callbacks)
         transfer.start()

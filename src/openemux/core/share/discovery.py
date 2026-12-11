@@ -10,6 +10,7 @@ Nothing here runs unless :meth:`Discovery.start` was called, and
 :meth:`Discovery.stop` closes every socket and joins every thread.
 """
 
+import ipaddress
 import logging
 import socket
 import threading
@@ -62,22 +63,84 @@ class Peer:
         return (self.id, self.fp)
 
 
-def local_ipv4_addresses():
-    """This machine's IPv4 addresses, loopback left out; ``[]`` if unknown.
+#: Interfaces that only lead to containers or virtual machines on this
+#: computer (issue 1365): a phone can never reach the bridge's address, and
+#: advertising it made the phone connect there instead of the LAN. Matched,
+#: case folded, as a prefix of the interface name.
+VIRTUAL_INTERFACE_PREFIXES = (
+    "docker", "br-", "virbr", "veth", "vnet", "vboxnet", "vmnet", "lxcbr", "lxdbr",
+    "podman", "cni", "flannel", "cali", "kube", "waydroid",
+)
+#: The same for Windows, whose adapters carry a friendly name instead.
+VIRTUAL_INTERFACE_WORDS = ("vethernet", "virtualbox", "vmware", "hyper-v")
+#: The order a peer's addresses are tried in, by how they were found: the
+#: address the user typed, the beacon's real source address, then mDNS's
+#: list, which carries whatever the other device has.
+PATH_PRIORITY = (PATH_MANUAL, PATH_BEACON, PATH_MDNS)
 
-    ``ifaddr`` comes with ``zeroconf``; without it the beacon goes out on the
-    default interface only.
-    """
+
+def is_virtual_interface(*names):
+    """True for a container or VM bridge, by any of the interface's names."""
+    for name in names:
+        folded = (name or "").casefold()
+        if folded.startswith(VIRTUAL_INTERFACE_PREFIXES) or any(word in folded for word in VIRTUAL_INTERFACE_WORDS):
+            return True
+    return False
+
+
+def _local_ipv4():
+    """``(address, prefix length, virtual)`` for each IPv4 address, loopback left out."""
     try:
         import ifaddr
     except ImportError:
         return []
-    found = []
+    found, seen = [], set()
     for adapter in ifaddr.get_adapters():
+        virtual = is_virtual_interface(getattr(adapter, "name", ""), getattr(adapter, "nice_name", ""))
         for ip in adapter.ips:
-            if isinstance(ip.ip, str) and not ip.ip.startswith("127.") and ip.ip not in found:
-                found.append(ip.ip)
+            if isinstance(ip.ip, str) and not ip.ip.startswith("127.") and ip.ip not in seen:
+                seen.add(ip.ip)
+                found.append((ip.ip, getattr(ip, "network_prefix", 32), virtual))
     return found
+
+
+def local_ipv4_addresses():
+    """This machine's IPv4 addresses a peer can reach, loopback left out; ``[]`` if unknown.
+
+    Container and VM bridges are left out (issue 1365), unless they are all
+    there is. ``ifaddr`` comes with ``zeroconf``; without it the beacon goes
+    out on the default interface only.
+    """
+    found = _local_ipv4()
+    real = [address for address, _, virtual in found if not virtual]
+    return real or [address for address, _, _ in found]
+
+
+def local_ipv4_networks():
+    """The IPv4 networks this machine is on, bridges included, as ``ipaddress`` networks."""
+    networks = []
+    for address, prefix, _ in _local_ipv4():
+        try:
+            networks.append(ipaddress.IPv4Network(f"{address}/{prefix}", strict=False))
+        except ValueError:
+            continue
+    return networks
+
+
+def reachable_first(addresses, networks):
+    """``addresses`` with the ones on one of ``networks`` first, the order kept otherwise.
+
+    A sender tries a peer's addresses in this order (issue 1365): one on the
+    sender's own subnet is the one that answers on a home network.
+    """
+    def local(address):
+        try:
+            ip = ipaddress.ip_address(address)
+        except ValueError:
+            return False
+        return any(ip in network for network in networks if network.version == ip.version)
+
+    return tuple([a for a in addresses if local(a)] + [a for a in addresses if not local(a)])
 
 
 def _ordered_addresses(addresses):
@@ -155,7 +218,9 @@ class PeerList:
     @staticmethod
     def _peer(entry):
         info = entry["info"]
-        addresses = [a for found in entry["addresses"].values() for a in found]
+        found = entry["addresses"]
+        paths = sorted(found, key=PATH_PRIORITY.index)
+        addresses = [a for path in paths for a in found[path]]
         return Peer(
             info["id"], info["fp"], info["name"], info["platform"], info["v"], info["vmin"],
             info["port"], _ordered_addresses(addresses), frozenset(entry["seen"]),
