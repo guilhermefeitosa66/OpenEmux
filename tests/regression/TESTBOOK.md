@@ -29879,3 +29879,86 @@ committed.
   (`ACachedPlaylistTests`). Timing on a synthetic library: `PROBE_CONSOLES=4`
   `tools/perf/console_switch_probe.sh` (see `tools/perf/README.md`): `return*_settle_ms` medians
   no higher than on the previous release.
+
+## Android — Update emulators (issue 1361)
+
+The Android app brings the emulators it already downloaded up to the libretro buildbot's builds:
+Settings › General › "Update emulators", and a shelf pill after an app update. Cores are compared
+with the buildbot's core index (CRC32), the core info files and the PPSSPP/Dolphin system files
+with their archive's zip directory, read from its last kilobytes, so nothing current is
+downloaded. The runner has no Android device, so these are `MANUAL`. An old PPSSPP can be
+simulated on a debug build: the cores live in the app's private files
+(`adb shell run-as com.openemux.mobile ls files/cores`); overwrite
+`files/cores/ppsspp_libretro_android.so` with an older build (or change one byte of it with
+`run-as`), and edit one line of `Android/data/com.openemux.mobile/files/system/PPSSPP/compat.ini`.
+
+### RT-2603 — Nothing current is downloaded
+- **Area:** Android — Update emulators
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build that downloaded a few emulators (play a game of two
+  consoles, one of them PSP), all current; logcat open (`adb logcat -s OpenEmuxSetup`), Wi-Fi on.
+- **Steps:**
+  1. Settings › General: read the row under "Download all emulators".
+  2. Tap "Update emulators".
+  3. Close the sheet; tap the row again.
+- **Expected:** 1: "Update emulators" / "Check for newer versions of the emulators on this
+  device". 2: the sheet "Update emulators" with "Checking for updates…" for a moment, then a green
+  "Everything is up to date"; "The files come from the official libretro buildbot." at the bottom.
+  The row now says "Everything is up to date". 3: the same answer. No emulator download shows in
+  the system's data usage for the app beyond a few kilobytes.
+- **Check:** human only; `SetupUpdatesTest.everythingCurrentDownloadsNothing`.
+
+### RT-2604 — An old PPSSPP and its system files are updated
+- **Area:** Android — Update emulators
+- **Mode:** MANUAL
+- **Preconditions:** RT-2603's phone with an older PPSSPP core and an edited
+  `system/PPSSPP/compat.ini` (see the section's introduction), or a phone set up before 2026-12-09.
+- **Steps:**
+  1. Settings › General › "Update emulators".
+  2. Read the list; press "Update".
+  3. Wait for the end; launch a PSP game and open RetroArch's quick menu › Information › Core
+     information (or read logcat's core version line).
+- **Expected:** 1: "Newer versions of the emulators on this device are available from the libretro
+  buildbot.", a card listing "PPSSPP" and "PPSSPP system files" with their sizes in MB, "N MB in
+  all. Wi-Fi is best.", the note "Save states made after updating may not load on a device with an
+  older version of the emulator.", then "Update" (focused) and "Not now". The row reads "2 updates ·
+  N MB". 2: a percentage, "1 of 2", a bar, "Updating PPSSPP · x MB" and "Cancel". 3: a green "2
+  emulators updated" / "Everything is up to date"; the game runs, and the core reports `v2.0…`.
+  A BIOS or other file of yours in `system/` is untouched.
+- **Check:** human only; `SetupUpdatesTest.theUpdateReplacesWhatChangedAndSaysHowMany`.
+
+### RT-2605 — A cancelled or failed update leaves every emulator playable
+- **Area:** Android — Update emulators
+- **Mode:** MANUAL
+- **Preconditions:** RT-2604's preconditions again (an old PPSSPP).
+- **Steps:**
+  1. "Update emulators" › "Update"; press "Cancel" while it downloads.
+  2. "Update" again; switch on airplane mode while it downloads.
+  3. Launch a PSP game and a game of another console.
+  4. Airplane mode off; on the sheet press "Try again".
+- **Expected:** 1: the sheet goes back to the list of updates; nothing changed on the device. 2:
+  an amber "No internet connection." with "What was already updated stays; the rest keeps the
+  version it had." and "Try again"; the shelf shows "The emulator update stopped. Tap for details."
+  3: both games run (PPSSPP still the old one). 4: the update finishes as in RT-2604.
+- **Check:** human only; `SetupUpdatesTest.aCancelledUpdateKeepsTheOldCore`,
+  `aFailedDownloadKeepsTheOldCoreAndWhatIsLeft`.
+
+### RT-2606 — After an app update, a pill on the shelf; never a silent download
+- **Area:** Android — Update emulators
+- **Mode:** MANUAL
+- **Preconditions:** RT-2604's preconditions; an APK of this build with a higher version code than
+  the one installed; Settings › "Check for updates" on.
+- **Steps:**
+  1. Install the newer APK over the old one; open the app on the shelf.
+  2. Tap the pill; press "Not now".
+  3. Close and reopen the app.
+  4. Turn "Check for updates" off; install a still newer APK (or, on a debug build, delete
+     `files/setup/updates-checked` with `run-as`); reopen.
+  5. A fresh install (app data cleared): Settings › General.
+- **Expected:** 1: under the shelf's other pills, "Emulator updates available · 2", with a download
+  icon and a chevron; nothing was downloaded. 2: the sheet of RT-2604; after "Not now" the pill is
+  gone. 3: it stays gone. 4: no pill and no request to the buildbot at start-up; the Settings row
+  still checks when tapped. 5: the row says "No emulators downloaded yet" and does nothing until a
+  game was played once.
+- **Check:** human only;
+  `SetupUpdatesTest.afterAnAppUpdateTheCheckRunsOncePerVersionAndRaisesThePrompt`.
