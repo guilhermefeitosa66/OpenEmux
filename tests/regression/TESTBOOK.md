@@ -26435,8 +26435,11 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   "Same game, same emulator" and "Starting the game…" while the computer's game starts, then its own
   game starts as player 2. 4: the computer says the other player left. 5: every console stays in
   sync for the minute (a desync across x86_64 and arm64 goes on issue 1285: the protocol can
-  restrict a core to the same platform).
-- **Check:** human only; `CheckVectorsTest` (both sides of every shared transcript).
+  restrict a core to the same platform). In 2 and 4, a button pressed by player 2 moves player 2 on
+  both screens, and the computer's game never closes by itself: `coredumpctl list` shows no
+  `retroarch` crash for the session (issue 1341: the computer's RetroArch crashed as soon as the
+  game state was exchanged).
+- **Check:** human only; `CheckVectorsTest` (both sides of every shared transcript); RT-2591.
 
 ### RT-2464 — A phone and a computer refuse each other before the game, and say why
 - **Area:** Play together (Android and desktop)
@@ -26479,6 +26482,19 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   judging case of `src/test/resources/netplay/check_vectors.json` (a copy of this repository's
   `tests/fixtures/netplay/check_vectors.json`) passes.
 - **Check:** `CheckVectorsTest` in `openemux-android`.
+
+### RT-2591 — The phone's engine and a computer's RetroArch agree on the game state's compression
+- **Area:** Play together (Android and desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The `openemux-android` checkout, gcc and zlib's headers (`zlib1g-dev`).
+- **Steps:**
+  1. In `samples/network/netplay_compression`: `make check SAN=address,undefined`.
+- **Expected:** "ok: 55 checks". The engine (built without zlib, like the APK's) advertises zlib
+  compression, a computer offering zlib negotiates it, and game states from 1 B to 3 MB go from the
+  engine to stock RetroArch's zlib, back, and between two engines byte for byte, through the calls
+  netplay makes to send and load them; a truncated state is refused both ways (issue 1341).
+- **Check:** `samples/network/netplay_compression` in `openemux-android`, run by CI Android's
+  "Engine compile check" job.
 
 ## Android plays together over the internet (issue 1278)
 
@@ -26538,8 +26554,10 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   "The other player left". 4: as soon as the invite is pasted, the "Code" field goes away and a
   line says "Over the internet, through libretro's relay in <region>. Not encrypted."; "Join" shows
   the host's game with "Same game, same emulator", then the phone's game starts as player 2. 5: the
-  computer says the other player left.
-- **Check:** human only; `InviteTest` (the desktop's `invite_vectors.json`), `CheckVectorsTest`.
+  computer says the other player left. In 3 and 5, player 2's input moves player 2 on both screens,
+  and `coredumpctl list` shows no `retroarch` crash on the computer for the session (issue 1341).
+- **Check:** human only; `InviteTest` (the desktop's `invite_vectors.json`), `CheckVectorsTest`;
+  RT-2591.
 
 ### RT-2470 — Two phones play together over the internet
 - **Area:** Play together (Android)
