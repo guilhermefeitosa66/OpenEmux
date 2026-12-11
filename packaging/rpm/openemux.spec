@@ -193,6 +193,13 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Fri Dec 11 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.28.3-1
+- Play together between a computer and a phone works again, on the same network and over the internet
+- Importing, renaming and sharing no longer damage or swap another game's saves
+- ROM hack starting points, "Start fresh" and RetroArch core options apply as asked
+- Disc sheets with a byte-order mark keep their first track
+- Game details shows kept Steam artwork; the tip bar covers newer features
+
 * Wed Dec 09 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.28.1-1
 - Steam artwork picker shows each slot as it loads and offers all of SteamGridDB's images
 - Delete a custom theme straight from its card under Your Themes

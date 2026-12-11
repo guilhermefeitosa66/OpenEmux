@@ -118,6 +118,17 @@
   </keywords>
 
   <releases>
+    <release version="1.28.3" date="2026-12-11">
+      <description>
+        <p>Play together between a computer and a phone works again, and many save and launch fixes.</p>
+        <ul>
+          <li>A computer and a phone can play together on the same network and over the internet</li>
+          <li>Importing a damaged save backup, renaming a game or sharing it no longer harms another save</li>
+          <li>ROM hack starting points, "Start fresh" and RetroArch core options apply as asked</li>
+          <li>Game details shows the Steam artwork a game has kept, and the tip bar covers newer features</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.28.1" date="2026-12-09">
       <description>
         <p>A faster Steam artwork picker, and custom themes you can delete from their card.</p>
