@@ -20,7 +20,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from openemux.core import retroarch_command, retroarch_launcher, video_driver
+from openemux.core import retroarch_command, retroarch_launcher, system_packs, video_driver
 from openemux.core.retroarch_launcher import RetroArchLauncher
 from openemux.core.platform import cfg_path
 from tests.test_retroarch_launcher import _DummyConfig
@@ -324,6 +324,58 @@ class TheRetroArchSystemFolderTests(unittest.TestCase):
 
     def test_with_no_executable_a_relative_folder_is_taken_as_written(self):
         self.assertEqual(self.system_dir(":/system", prefix=()), Path(":/system"))
+
+
+class ThePPSSPPSystemFilesPieceTests(unittest.TestCase):
+    """PPSSPP's system files reach the folder the core reads (issue 1359)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.launcher, self.config = _launcher(tmp.name)
+        self.user_cfg = Path(tmp.name) / "retroarch" / "retroarch.cfg"
+        patcher = patch.object(RetroArchLauncher, "_user_retroarch_cfg", return_value=self.user_cfg)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.target = self.user_cfg.parent / "system" / "PPSSPP"
+        pack = system_packs.pack_dir(self.config.get_runtime_dir(), system_packs.PPSSPP)
+        pack.mkdir(parents=True)
+        for name in system_packs.PPSSPP.required:
+            (pack / name).write_bytes(b"x")
+        system_packs.write_stamp(pack, "a" * 64)
+
+    def place(self, console="PSP", core="ppsspp_libretro.so"):
+        return self.launcher._place_system_pack(console, core, ["/usr/bin/retroarch"])
+
+    def test_the_pack_lands_in_retroarchs_system_folder(self):
+        with self.assertLogs("openemux.core.retroarch_launcher", "INFO"):
+            self.assertEqual(self.place(), system_packs.INSTALLED)
+        self.assertTrue((self.target / "compat.ini").is_file())
+        self.assertTrue((self.target / "ppge_atlas.zim").is_file())
+
+    def test_nothing_for_another_console_or_core(self):
+        self.assertIsNone(self.place(console="GBA"))
+        self.assertIsNone(self.place(core="other_libretro.so"))
+        self.assertFalse(self.target.exists())
+
+    def test_a_core_pointed_at_the_bios_folder_gets_it_there(self):
+        with patch.object(retroarch_launcher, "core_reads_bios_folder", return_value=True), \
+                self.assertLogs("openemux.core.retroarch_launcher", "INFO"):
+            self.place()
+        bios = self.config.get_console_bios_dir("PSP")
+        self.assertTrue((bios / "PPSSPP" / "compat.ini").is_file())
+        self.assertFalse(self.target.exists())
+
+    def test_a_copy_that_fails_leaves_the_launch_as_it_was(self):
+        with patch.object(system_packs, "place", side_effect=OSError("read-only")), \
+                self.assertLogs("openemux.core.retroarch_launcher", "WARNING") as logs:
+            self.assertIsNone(self.place())
+        self.assertIn("read-only", "\n".join(logs.output))
+
+    def test_a_psp_launch_places_it(self):
+        with self.assertLogs("openemux.core.retroarch_launcher", "INFO"):
+            self.launcher._write_runtime_override("PSP", core_filename="ppsspp_libretro.so")
+        self.assertTrue((self.target / "compat.ini").is_file())
 
 
 class TheInputPieceTests(unittest.TestCase):

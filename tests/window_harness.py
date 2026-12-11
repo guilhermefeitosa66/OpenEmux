@@ -159,6 +159,10 @@ class WindowCase(unittest.TestCase):
         )
         assets_patch.start()
         self.addCleanup(assets_patch.stop)
+        # Nor PPSSPP's system files (issue 1359).
+        packs_patch = mock.patch("openemux.ui.window.owed_packs", return_value=[])
+        packs_patch.start()
+        self.addCleanup(packs_patch.stop)
 
         # Drained after the window is destroyed and before the throwaway home
         # goes away: a window leaves idle callbacks behind, and one that runs

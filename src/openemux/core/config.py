@@ -210,6 +210,9 @@ UPDATER_DEFAULTS = {
     # RetroArch's fonts and icons; only the subset the notifications and the
     # menus read is kept (issue 1108).
     "assets_url": "https://buildbot.libretro.com/assets/frontend/assets.zip",
+    # The system files a core reads from RetroArch's system folder, one zip
+    # per folder ("{name}" is the folder: PPSSPP), placed at launch (issue 1359).
+    "system_pack_url": "https://buildbot.libretro.com/assets/system/{name}.zip",
     # libretro's cheat database, fetched only when the Cheats dialog's "Find
     # codes" page is asked to (issue 1214).
     "cheats_url": "https://buildbot.libretro.com/assets/frontend/cheats.zip",

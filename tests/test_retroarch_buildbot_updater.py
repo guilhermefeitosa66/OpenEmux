@@ -1,3 +1,4 @@
+import hashlib
 import io
 import threading
 import time
@@ -8,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from openemux.core import retroarch_buildbot_updater
+from openemux.core import retroarch_buildbot_updater, system_packs
 from openemux.core.platform import CORE_SUFFIX
 from openemux.core.retroarch_buildbot_updater import RetroArchBuildbotUpdater
 from openemux.core.shaders import ShaderCatalog
@@ -1575,3 +1576,177 @@ class UpdatingTheInstalledCoresTests(unittest.TestCase):
         self.assertEqual(
             summary["failures"], [{"artifact": _core("ppsspp"), "error": "not in the core listing"}]
         )
+
+
+_PPSSPP_ZIP_MEMBERS = {
+    "PPSSPP/": b"",
+    "PPSSPP/compat.ini": b"[ForceUMDDelay]\n",
+    "PPSSPP/ppge_atlas.zim": b"ZIMG",
+    "PPSSPP/flash0/font/ltn0.pgf": b"PGF0",
+    "PPSSPP/lang/en_US.ini": b"[Dialog]\n",
+    "README.txt": b"outside the folder",
+}
+
+
+class TheSystemPacksTests(unittest.TestCase):
+    """PPSSPP's system files, downloaded into the runtime folder (issue 1359)."""
+
+    def _updater(self, tmp_dir):
+        updater = RetroArchBuildbotUpdater(_FakeConfigManager(tmp_dir))
+        updater.settings["system_pack_url"] = "https://example.invalid/system/{name}.zip"
+        return updater
+
+    def _download(self, updater, members=None, **kwargs):
+        payload = _zip_bytes(_PPSSPP_ZIP_MEMBERS if members is None else members)
+        urls = []
+
+        def _fake_urlopen(url, timeout=5):
+            urls.append(str(url))
+            return _FakeResponse(payload)
+
+        with patch("urllib.request.urlopen", side_effect=_fake_urlopen):
+            summary = updater.download_system_packs_if_missing(**kwargs)
+        return summary, urls, payload
+
+    def test_the_folder_is_extracted_marked_and_the_zip_removed(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            events = []
+            summary, urls, payload = self._download(updater, on_progress=events.append)
+            root = system_packs.pack_dir(updater.runtime_dir, system_packs.PPSSPP)
+            kept = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+            stamp = system_packs.read_stamp(root)
+            self.assertEqual(list(updater.cache_dir.iterdir()), [])
+            self.assertFalse(root.with_name("PPSSPP.part").exists())
+        self.assertEqual(urls, ["https://example.invalid/system/PPSSPP.zip"])
+        self.assertEqual((summary["downloaded"], summary["failed"]), (1, 0))
+        self.assertEqual(
+            kept,
+            [".openemux-pack", "compat.ini", "flash0/font/ltn0.pgf", "lang/en_US.ini", "ppge_atlas.zim"],
+        )
+        self.assertEqual(stamp, hashlib.sha256(payload).hexdigest())
+        self.assertEqual(
+            events, [{"type": "download_progress", "current": 1, "total": 1, "core_name": "PPSSPP"}]
+        )
+
+    def test_a_pack_already_there_is_not_fetched_again(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            self._download(updater)
+            with patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")):
+                summary = updater.download_system_packs_if_missing()
+        self.assertEqual((summary["skipped"], summary["downloaded"]), (1, 0))
+
+    def test_a_disabled_updater_fetches_nothing(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            updater.settings["enabled"] = False
+            with patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")):
+                summary = updater.download_system_packs_if_missing()
+        self.assertTrue(summary["disabled"])
+        self.assertEqual((summary["total"], summary["failed"]), (0, 0))
+
+    def test_a_cancelled_run_starts_nothing_and_fails_nothing(self):
+        cancel = threading.Event()
+        cancel.set()
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            with patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")):
+                summary = updater.download_system_packs_if_missing(cancel_event=cancel)
+        self.assertEqual((summary["cancelled"], summary["failed"]), (1, 0))
+
+    def test_no_url_is_a_failure(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = RetroArchBuildbotUpdater(_FakeConfigManager(tmp_dir))
+            with patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")):
+                summary = updater.download_system_packs_if_missing()
+        self.assertEqual(summary["failed"], 1)
+        self.assertEqual(summary["failures"], [{"artifact": "PPSSPP", "error": "missing url"}])
+
+    def test_a_failed_download_leaves_nothing_behind(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            error = urllib.error.HTTPError("https://example.invalid/PPSSPP.zip", 404, "gone", None, None)
+            with patch("urllib.request.urlopen", side_effect=error), self.assertLogs(
+                "openemux.core.retroarch_buildbot_updater", level="WARNING"
+            ):
+                summary = updater.download_system_packs_if_missing()
+            self.assertFalse(system_packs.pack_dir(updater.runtime_dir, system_packs.PPSSPP).exists())
+            self.assertEqual(list(updater.cache_dir.iterdir()), [])
+        self.assertEqual(summary["failed"], 1)
+        self.assertIn("404", summary["failures"][0]["error"])
+
+    def test_an_archive_without_the_required_files_keeps_what_was_there(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            root = system_packs.pack_dir(updater.runtime_dir, system_packs.PPSSPP)
+            root.mkdir(parents=True)
+            (root / "compat.ini").write_bytes(b"old")
+            with self.assertLogs("openemux.core.retroarch_buildbot_updater", level="WARNING"):
+                summary, _, _ = self._download(updater, members={"PPSSPP/lang/en_US.ini": b"x"})
+            self.assertEqual((root / "compat.ini").read_bytes(), b"old")
+            self.assertFalse(root.with_name("PPSSPP.part").exists())
+        self.assertEqual(summary["failed"], 1)
+        self.assertIn("no PPSSPP/compat.ini", summary["failures"][0]["error"])
+
+    def test_a_complete_download_replaces_an_unmarked_copy(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            root = system_packs.pack_dir(updater.runtime_dir, system_packs.PPSSPP)
+            root.mkdir(parents=True)
+            for name in ("compat.ini", "ppge_atlas.zim", "stale.ini"):
+                (root / name).write_bytes(b"old")
+            summary, _, _ = self._download(updater)
+            self.assertFalse((root / "stale.ini").exists())
+            self.assertTrue(system_packs.pack_ready(updater.runtime_dir, system_packs.PPSSPP))
+        self.assertEqual(summary["downloaded"], 1)
+
+    def test_a_member_escaping_the_folder_is_skipped(self):
+        members = dict(_PPSSPP_ZIP_MEMBERS)
+        members["PPSSPP/../../escaped.ini"] = b"evil"
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            with self.assertLogs("openemux.core.retroarch_buildbot_updater", level="WARNING") as logs:
+                summary, _, _ = self._download(updater, members=members)
+            self.assertFalse((updater.runtime_dir / "escaped.ini").exists())
+            self.assertFalse((Path(tmp_dir) / "escaped.ini").exists())
+        self.assertEqual(summary["downloaded"], 1)
+        self.assertIn("unsafe member", "\n".join(logs.output))
+
+    def test_a_cancel_during_the_extraction_stops_it_and_leaves_nothing(self):
+        cancel = threading.Event()
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            real_download = updater._download_file_with_retries
+
+            def _download_then_cancel(url, destination, cancel_event=None, retries=None):
+                real_download(url, destination)
+                cancel.set()
+
+            updater._download_file_with_retries = _download_then_cancel
+            summary, _, _ = self._download(updater, cancel_event=cancel)
+            root = system_packs.pack_dir(updater.runtime_dir, system_packs.PPSSPP)
+            self.assertFalse(root.exists())
+            self.assertFalse(root.with_name("PPSSPP.part").exists())
+        self.assertEqual((summary["cancelled"], summary["failed"]), (1, 0))
+
+    def test_a_quick_fetch_tries_once(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            error = urllib.error.HTTPError("https://example.invalid/PPSSPP.zip", 503, "busy", None, None)
+            with patch("urllib.request.urlopen", side_effect=error) as urlopen, self.assertLogs(
+                "openemux.core.retroarch_buildbot_updater", level="WARNING"
+            ):
+                summary = updater.download_system_packs_if_missing(quick=True)
+        self.assertEqual(urlopen.call_count, 1)
+        self.assertEqual(summary["failed"], 1)
+
+    def test_a_pack_that_arrived_while_waiting_is_not_fetched_again(self):
+        # The start-up pass finished it while a launch waited on the lock.
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            ready = iter([False, True])
+            with patch.object(system_packs, "pack_ready", side_effect=lambda *_a: next(ready)), \
+                    patch("urllib.request.urlopen", side_effect=AssertionError("no fetch")):
+                summary = updater.download_system_packs_if_missing()
+        self.assertEqual((summary["skipped"], summary["downloaded"]), (1, 0))

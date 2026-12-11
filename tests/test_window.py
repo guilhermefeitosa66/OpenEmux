@@ -3013,6 +3013,45 @@ class PreparingAConsoleCoreTests(WindowCase):
                 self.assertEqual(self.win.prepare_console_core("SFC"), state)
             refresh.assert_not_called()
 
+    def test_a_ready_core_brings_its_system_files_down_too(self):
+        # Issue 1359: PPSSPP's, before the first PSP launch that lacks them.
+        launcher = self.win.runtime_manager.retroarch_launcher
+        cancel = mock.Mock()
+        core = "/cores/ppsspp_libretro.so"
+        for resolved in ([core], [None, core]):
+            with self.subTest(resolved=resolved), mock.patch.object(
+                launcher, "resolve_core_path", side_effect=resolved
+            ), mock.patch.object(
+                window_module.FirstBootBootstrapper, "download_console_core", return_value="ready"
+            ), mock.patch.object(
+                window_module.FirstBootBootstrapper, "download_system_pack", return_value="ready"
+            ) as pack:
+                self.assertEqual(self.win.prepare_console_core("PSP", cancel_event=cancel), "ready")
+            self.assertEqual(pack.call_args.args, ("PSP", core))
+            self.assertIs(pack.call_args.kwargs["cancel_event"], cancel)
+
+    def test_system_files_that_fail_are_said_and_the_game_still_starts(self):
+        launcher = self.win.runtime_manager.retroarch_launcher
+        with mock.patch.object(launcher, "resolve_core_path", return_value="/cores/x.so"), \
+                mock.patch.object(
+                    window_module.FirstBootBootstrapper, "download_system_pack", return_value="failed"
+                ), mock.patch.object(self.win, "_core_toast") as toast:
+            self.assertEqual(self.win.prepare_console_core("PSP"), "ready")
+            self.pump()
+        toast.assert_called_once_with(
+            self.said("toast.system_files_failed", console="Sony PSP"), 6
+        )
+
+    def test_system_files_cancelled_cancel_the_launch(self):
+        launcher = self.win.runtime_manager.retroarch_launcher
+        with mock.patch.object(launcher, "resolve_core_path", return_value="/cores/x.so"), \
+                mock.patch.object(
+                    window_module.FirstBootBootstrapper, "download_system_pack", return_value="cancelled"
+                ), mock.patch.object(self.win, "_core_toast") as toast:
+            self.assertEqual(self.win.prepare_console_core("PSP"), "cancelled")
+            self.pump()
+        toast.assert_not_called()
+
 
 @needs_display
 class TheGameAndInputHandoffTests(WindowCase):
@@ -4044,6 +4083,21 @@ class TheDeferredAssetDownloadTests(WindowCase):
             thread.call_args.kwargs["target"]()
         fake.download_menu_assets.assert_called_once()
         fake.download_deferred_assets.assert_not_called()
+        self.assertTrue(self.pump_until(lambda: not self.win._core_job_running))
+
+    def test_system_files_still_owed_start_the_assets_only_fetch(self):
+        # Issue 1359: an install from before PPSSPP's files, or one that lost them.
+        fake = mock.Mock()
+        fake.download_menu_assets.return_value = {
+            "assets_only": True, "failed": 0, "cancelled": False,
+        }
+        with mock.patch.object(window_module, "owed_packs", return_value=["PPSSPP"]), \
+                mock.patch.object(window_module, "FirstBootBootstrapper", return_value=fake), \
+                mock.patch.object(window_module, "Thread") as thread:
+            self.assertTrue(self.win._start_deferred_asset_download())
+            self.assertEqual(self.win.banner.get_title(), self.said("status.system_files.downloading"))
+            thread.call_args.kwargs["target"]()
+        fake.download_menu_assets.assert_called_once()
         self.assertTrue(self.pump_until(lambda: not self.win._core_job_running))
 
     def test_a_failed_assets_only_fetch_shows_no_banner(self):

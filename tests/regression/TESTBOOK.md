@@ -490,6 +490,87 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** human only (the look); `grep assets_directory "$(ls -t ~/.openemux/runtime/runtime_*.cfg | head -1)"`
   prints the folder; suite file `tests/test_retroarch_launcher.py` (`RetroArchsAssetsTests`).
 
+### RT-2607 — A new install downloads PPSSPP's system files with the cores
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** Not Flatpak. A **throwaway** `HOME` that has just finished a first boot with
+  network (`devbox-app start --first-boot`).
+- **Steps:**
+  1. Wait for the "Downloading the remaining cores" banner to go away.
+  2. List `~/.openemux/runtime/system-packs/PPSSPP` and `~/.openemux/runtime/buildbot_cache`.
+- **Expected:** The background sweep fetched the buildbot's `assets/system/PPSSPP.zip` last
+  (issue 1359) and kept its `PPSSPP/` folder whole: `compat.ini`, `ppge_atlas.zim`, `flash0/`,
+  `lang/`, `shaders/` and an `.openemux-pack` marker holding a 64-character SHA-256. The cache holds
+  no `PPSSPP.zip` and there is no `PPSSPP.part` folder. If the download fails, the sweep stays owed
+  and the retry banner appears, as for the cores. Inside Flatpak, or with the updater off, nothing
+  is downloaded.
+- **Check:** `ls "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/compat.ini" "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/ppge_atlas.zim"`
+  succeeds and `wc -c < "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/.openemux-pack"` prints
+  `65`; suite files `tests/test_retroarch_buildbot_updater.py` (`TheSystemPacksTests`),
+  `tests/test_first_boot.py` (`PPSSPPsSystemFilesTests`).
+
+### RT-2608 — An install from before gets PPSSPP's system files at the next start
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** Not Flatpak, network. An install whose first boot is done and with no
+  `~/.openemux/runtime/system-packs/PPSSPP` (delete it to simulate an install from before
+  issue 1359).
+- **Steps:**
+  1. Start OpenEmux and read the pill/banner at the top.
+  2. Wait for it to go away, then restart OpenEmux.
+- **Expected:** Step 1 shows "Downloading system files for the cores" (or "Downloading RetroArch's
+  fonts and icons" when those are owed too) with a "Cancel" button; no core is downloaded again.
+  Afterwards the folder exists as in RT-2607. Step 2 starts no download at all. Offline, the
+  start-up fetch fails quietly: no banner, and it is tried again at the next start and at the next
+  PSP launch (RT-2610).
+- **Check:** screenshot of step 1; `ls "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/compat.ini"`
+  succeeds after step 2; suite files `tests/test_window.py` (`TheDeferredAssetDownloadTests`),
+  `tests/test_first_boot.py` (`PPSSPPsSystemFilesTests`).
+- **Restore:** none (the folder is OpenEmux's own).
+
+### RT-2609 — A PSP game finds PPSSPP's system files, and a PPSSPP folder of the user's is left alone
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** Not Flatpak. PPSSPP's system files downloaded (RT-2607), a real PSP game in the
+  library on the PPSSPP core. Know the launched RetroArch's system folder: its `system_directory`
+  in `retroarch.cfg`, or `system/` beside that file (for OpenEmux's own RetroArch on Linux,
+  `~/.config/retroarch/system`).
+- **Steps:**
+  1. If `<system folder>/PPSSPP` exists, rename it to `PPSSPP.bak`.
+  2. Launch the PSP game, let it reach its title screen, and close it.
+  3. List `<system folder>/PPSSPP` and search the RetroArch log for "Core system files missing".
+  4. Launch it again and close it.
+  5. Replace `<system folder>/PPSSPP` with a folder of your own holding only a `compat.ini` with
+     the text `mine`, launch the game again and close it.
+  6. Delete that folder and put `PPSSPP.bak` back, if step 1 renamed one.
+- **Expected:** Step 2 starts the game without RetroArch's "Core system files missing, expect bugs."
+  message (issue 1359), and system dialogs (saving, loading) draw their text. Step 3 lists
+  `compat.ini`, `ppge_atlas.zim`, `flash0`, `lang` and `.openemux-pack`, and the log has no match.
+  Step 4 copies nothing again (the log line "PPSSPP system files in ...: current"). In step 5 the
+  folder still holds only `compat.ini` with `mine` (log: "...: user"). Other consoles' launches
+  put nothing in the system folder.
+- **Check:** human only (the game); `ls -A "<system folder>/PPSSPP"` after step 3;
+  `grep "PPSSPP system files" ~/.openemux/runtime/openemux_startup.log | tail -3`; suite files
+  `tests/test_system_packs.py`, `tests/test_runtime_override_pieces.py`
+  (`ThePPSSPPSystemFilesPieceTests`).
+- **Restore:** step 6.
+
+### RT-2610 — Offline, a PSP launch without PPSSPP's system files says so and still starts
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** Not Flatpak. No network. No `~/.openemux/runtime/system-packs/PPSSPP` (move it
+  aside), a real PSP game in the library whose core is already installed.
+- **Steps:**
+  1. Launch the PSP game.
+  2. Close it, reconnect, put the folder moved aside back.
+- **Expected:** A toast says "Could not download the system files for Sony PSP. The game starts
+  without them." and the game starts anyway after a single try (no retries), as it did before
+  issue 1359 (RetroArch may show "Core system files missing"). Nothing new appears in the system
+  folder. Launching it again within ten minutes starts it at once, without another try or toast.
+- **Check:** screenshot of the toast; suite file `tests/test_window.py`
+  (`PreparingAConsoleCoreTests`).
+- **Restore:** step 2.
+
 ### RT-317 — The remaining cores arrive in the background, and the pickers see them
 - **Area:** Startup
 - **Mode:** AUTO-UI
