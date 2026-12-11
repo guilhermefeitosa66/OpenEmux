@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -5,14 +6,18 @@ import shutil
 import time
 import urllib.parse
 import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+from openemux.core.atomic_write import atomic_write_text
+from openemux.core.extra_cores import is_extra_core
 from openemux.core.paths import get_project_root
 from openemux.core.platform import CORE_SUFFIX
 # Aliased: this class already has a ``bundled_core_dir`` attribute meaning the
 # retroarch-assets directory, and the two must not be confused.
 from openemux.core.platform import bundled_core_dir as platform_bundled_core_dir
+from openemux.core.state_recovery import quarantine_state_file
 from openemux.core.video_driver import effective_video_driver, preset_backends
 
 logger = logging.getLogger(__name__)
@@ -70,6 +75,17 @@ MENU_ASSET_MARKERS = (
 #: Where the subset lives, under OpenEmux's runtime directory. OpenEmux's own,
 #: never the user's ``~/.config/retroarch/assets`` (issue #118).
 MENU_ASSETS_DIRNAME = "retroarch_assets"
+
+#: The buildbot's per-core index beside the listing: one ``<date> <crc32>
+#: <core>.zip`` line per core, the CRC being the extracted core's. It is what
+#: RetroArch's own Core Updater compares (issue 1360). The date is no use for
+#: that: the nightly tree rebuilds almost every core every night, and a rebuild
+#: of unchanged source is byte for byte the same core.
+CORE_INDEX_NAME = ".index-extended"
+
+#: The local CRC32 of each installed core, so a second check does not read
+#: every core again. Keyed by filename, valid while size and mtime hold.
+CORE_CHECKSUMS_FILE = "core_checksums.json"
 
 class DownloadCancelled(Exception):
     """A download stopped because its cancel event was set."""
@@ -717,6 +733,176 @@ class RetroArchBuildbotUpdater:
             raise RuntimeError(f"core info archive has no .info files: {archive_path}")
         logger.info("buildbot core info installed: total=%d dir=%s", installed, self.core_dir)
         return installed
+
+    # -- updating installed cores (issue 1360) ---------------------------------
+    def fetch_core_index(self):
+        """The buildbot's CRC32 of every core it builds here, by core filename.
+
+        Raises when the index cannot be read or says nothing: without it there
+        is no telling an outdated core from a current one, and re-downloading
+        every core blind is not an update.
+        """
+        base_url = self.settings.get("cores_base_url", "")
+        if not base_url:
+            raise RuntimeError("no cores_base_url configured")
+        text = self._fetch_text(urllib.parse.urljoin(base_url, CORE_INDEX_NAME))
+        index = {}
+        for line in text.splitlines():
+            parts = line.split()
+            if len(parts) != 3:
+                continue
+            _date, crc, filename = parts
+            if not filename.endswith(".zip") or not CORE_ARCHIVE_PATTERN.match(filename):
+                continue
+            try:
+                int(crc, 16)
+            except ValueError:
+                continue
+            index[filename[:-4]] = crc.lower().zfill(8)
+        if not index:
+            raise RuntimeError("the core index lists no cores")
+        return index
+
+    def _checksums_file(self):
+        return self.runtime_dir / CORE_CHECKSUMS_FILE
+
+    def _load_checksums(self):
+        path = self._checksums_file()
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as exc:
+            quarantine_state_file(path, exc)
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        return {name: entry for name, entry in raw.items() if isinstance(entry, dict)}
+
+    def _save_checksums(self, checksums):
+        try:
+            atomic_write_text(
+                self._checksums_file(), json.dumps(checksums, indent=1, sort_keys=True)
+            )
+        except OSError as exc:
+            logger.warning("core checksums not saved: error=%s", exc)
+
+    def local_core_crc(self, path, checksums):
+        """The CRC32 of an installed core, as eight hex digits.
+
+        Read from ``checksums`` while the file's size and mtime still match
+        what was recorded, computed (streamed) and recorded otherwise.
+        """
+        stat = path.stat()
+        cached = checksums.get(path.name)
+        if (
+            cached
+            and cached.get("size") == stat.st_size
+            and cached.get("mtime_ns") == stat.st_mtime_ns
+            and isinstance(cached.get("crc"), str)
+        ):
+            return cached["crc"]
+        crc = 0
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(DOWNLOAD_CHUNK_BYTES), b""):
+                crc = zlib.crc32(chunk, crc)
+        value = format(crc & 0xFFFFFFFF, "08x")
+        checksums[path.name] = {"size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "crc": value}
+        return value
+
+    def outdated_cores(self, index, cancel_event=None):
+        """The installed cores the index has another build of, by filename.
+
+        Only the cores in OpenEmux's own download folder that the buildbot
+        lists: a distribution's cores, the bundled ones and OpenEmux's optional
+        cores are somebody else's to update.
+        """
+        if not self.core_dir.is_dir():
+            return []
+        checksums = self._load_checksums()
+        stale = []
+        for path in sorted(self.core_dir.iterdir()):
+            if cancel_event is not None and cancel_event.is_set():
+                break
+            name = path.name
+            if name not in index or is_extra_core(name) or not path.is_file():
+                continue
+            try:
+                crc = self.local_core_crc(path, checksums)
+            except OSError as exc:
+                logger.warning("core not checked: core=%s error=%s", name, exc)
+                continue
+            if crc != index[name]:
+                stale.append(name)
+        self._save_checksums(checksums)
+        return stale
+
+    def check_core_updates(self, cancel_event=None):
+        """The installed cores with a newer build. Raises when it cannot tell."""
+        return self.outdated_cores(self.fetch_core_index(), cancel_event=cancel_event)
+
+    def update_installed_cores(self, on_progress=None, on_outdated=None, cancel_event=None):
+        """Replace the installed cores the buildbot has another build of.
+
+        Each core is downloaded into the cache and swapped in by a rename
+        (``_stream_to_file``), so a failed or cancelled download leaves the old
+        core where it was. ``on_outdated`` is told the names before any
+        download starts. The ``.info`` files are refreshed when a core was
+        replaced. Never raises.
+        """
+        summary = {
+            "outdated": [],
+            "downloaded": 0,
+            "failed": 0,
+            "failures": [],
+            "cancelled": False,
+            "disabled": False,
+            "error": None,
+        }
+        if not self.settings.get("enabled", True):
+            summary["disabled"] = True
+            return summary
+        try:
+            outdated = self.check_core_updates(cancel_event=cancel_event)
+        except Exception as exc:  # noqa: BLE001 - reported, not raised
+            logger.warning("core update check failed: error=%s", exc)
+            summary["error"] = str(exc)
+            return summary
+        summary["outdated"] = outdated
+        if cancel_event is not None and cancel_event.is_set():
+            summary["cancelled"] = True
+            return summary
+        if not outdated:
+            return summary
+        if on_outdated:
+            on_outdated(outdated)
+        result = self.download_all(on_progress=on_progress, only=outdated, cancel_event=cancel_event)
+        summary["downloaded"] = int(result.get("downloaded", 0))
+        summary["failed"] = int(result.get("failed", 0))
+        summary["failures"] = list(result.get("failures") or [])
+        summary["cancelled"] = bool(
+            result.get("cancelled") or (cancel_event is not None and cancel_event.is_set())
+        )
+        if summary["downloaded"]:
+            self.install_core_info()
+            # The replaced cores are hashed now, while their bytes are in the
+            # page cache, so the next check reads nothing.
+            checksums = self._load_checksums()
+            for name in outdated:
+                path = self.core_dir / name
+                try:
+                    self.local_core_crc(path, checksums)
+                except OSError:
+                    checksums.pop(name, None)
+            self._save_checksums(checksums)
+        logger.info(
+            "core update finished: outdated=%d downloaded=%d failed=%d cancelled=%s",
+            len(outdated),
+            summary["downloaded"],
+            summary["failed"],
+            summary["cancelled"],
+        )
+        return summary
 
     def _directory_has_files_with_extension(self, directory, extension):
         if not directory.exists():

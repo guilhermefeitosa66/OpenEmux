@@ -2114,6 +2114,20 @@ class ConfigManager:
         bootstrap["cores_unavailable"] = {"version": version, "names": sorted(names)}
         self.save_config()
 
+    def get_cores_update_checked_version(self):
+        """The OpenEmux version whose first start already looked for core updates.
+
+        The hint after an app update looks once per version (issue 1360); a
+        config without the key has never looked.
+        """
+        value = self.get_bootstrap_state().get("cores_update_checked")
+        return value if isinstance(value, str) else None
+
+    def set_cores_update_checked_version(self, version):
+        bootstrap = self.config.setdefault("setup", {}).setdefault("bootstrap", {})
+        bootstrap["cores_update_checked"] = version
+        self.save_config()
+
     def finish_bootstrap_success(self):
         bootstrap = self.config.setdefault("setup", {}).setdefault("bootstrap", {})
         bootstrap["status"] = "completed"
