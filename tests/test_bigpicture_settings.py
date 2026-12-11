@@ -1007,6 +1007,9 @@ class TheSystemSection(SettingsCase):
         self.assertEqual(self.config.get_ui_settings()["theme"], "dark")
         self.assertEqual(rows["theme"].value_label.get_label(), self.said("theme.dark"))
 
+        # Tips are desktop-only (issue 1299), and the switch says so.
+        self.assertEqual(rows["tips"].subtitle_label.get_label(),
+                         self.said("big_picture.settings.tips.subtitle"))
         with mock.patch.object(self.win, "_apply_tips_visibility") as tips:
             rows["tips"].emit("clicked")
         self.assertFalse(self.config.get_ui_settings()["show_tips"])
@@ -1120,6 +1123,14 @@ class TheSystemSection(SettingsCase):
             restore.assert_not_called()
             system._on_import_source_chosen(self.chosen(str(self.tmp / "backup.zip")), None)
         self.assertEqual(restore.call_args.args[0], str(self.tmp / "backup.zip"))
+        # Issue 1309: save history is on by default, so each save it replaces is copied first...
+        self.assertTrue(callable(restore.call_args.kwargs["before_overwrite"]))
+        # ...and nothing is copied with the history off, as in Preferences.
+        self.config.set_save_history_enabled(False)
+        self.addCleanup(self.config.set_save_history_enabled, True)
+        with mock.patch.object(settings_module.save_backup, "import_saves_async") as restore_off:
+            system._on_import_source_chosen(self.chosen(str(self.tmp / "backup.zip")), None)
+        self.assertIsNone(restore_off.call_args.kwargs["before_overwrite"])
         restore.call_args.kwargs["on_done"]({"restored": 2, "skipped": 1, "errors": []})
         self.pump()
         self.assertIn(self.said("toast.saves.imported", restored=2, skipped=1), self.toasts)

@@ -18,7 +18,7 @@ import logging
 import threading
 from pathlib import Path
 
-from openemux.core import retroachievements, save_history, save_states, starting_points
+from openemux.core import dreamcast_vmu, retroachievements, save_history, save_states, starting_points
 from openemux.core.extra_cores import is_extra_core
 from openemux.core.game_metadata import default_name
 from openemux.core.play_history import format_play_time
@@ -82,6 +82,13 @@ STATE_LOAD_DELAY_S = 4
 #: a game that boots slowly still gets its "couldn't be loaded" toast.
 ENTRY_CHECK_INTERVAL_S = 1
 ENTRY_CHECK_MAX = 15
+
+
+def _vmu_cards(config):
+    """The Dreamcast card store, or ``None`` (a stand-in config in tests),
+    the same guard as :meth:`RuntimeManager._vmu_cards`."""
+    cards = getattr(config, "vmu_cards", None)
+    return cards if isinstance(cards, dreamcast_vmu.VmuCardStore) else None
 
 
 def _run_in_worker(target):
@@ -325,6 +332,9 @@ class GameSession:
         cancel_event = threading.Event()
         self._cancel_event = cancel_event
         task_id = self._launch_task
+        # A ROM patch plays its base ROM (issue 1169), a starting point's
+        # session included (issue 1315): added here for every launch path.
+        patch = {"patch": rom["patch"]} if rom.get("patch") else {}
 
         def _progress(evt):
             # "Preparing Super Nintendo… (2/3)": the core coming down for
@@ -372,8 +382,8 @@ class GameSession:
                     # A starting point (issue 1215): the real saves are only
                     # read, copied into the session's sandbox, so there is
                     # nothing for the history to protect.
-                    sandbox.prepare(rom["path"], rom["console"])
-                    result = runtime.launch(rom["path"], rom["console"], **kwargs)
+                    sandbox.prepare(rom["path"], rom["console"], _vmu_cards(self.win.config_manager))
+                    result = runtime.launch(rom["path"], rom["console"], **kwargs, **patch)
                 else:
                     # The save as it is before this session: if the session
                     # ruins it, this is the copy to go back to (issue 1168).
@@ -382,8 +392,6 @@ class GameSession:
                         self.copy_saves(rom, save_history.REASON_BEFORE_LAUNCH)
                     except Exception:
                         logger.exception("save history copy before launch failed")
-                    # A ROM patch plays its base ROM (issue 1169).
-                    patch = {"patch": rom["patch"]} if rom.get("patch") else {}
                     result = runtime.launch(rom["path"], rom["console"], **kwargs, **patch)
             except Exception as exc:
                 # The worker is where an exception would go to die quietly;

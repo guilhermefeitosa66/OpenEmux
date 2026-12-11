@@ -43,7 +43,7 @@ from pathlib import Path, PurePosixPath
 
 from openemux.core import rom_patches
 from openemux.core.atomic_write import atomic_write_bytes, atomic_write_stream, atomic_write_text
-from openemux.core.save_backup import is_battery_save
+from openemux.core.save_backup import is_battery_save, save_name_matcher
 from openemux.core.systems import get_supported_extensions, resolve_system_id
 
 logger = logging.getLogger(__name__)
@@ -161,19 +161,12 @@ class SaveSet:
             siblings = sorted(self.directory.iterdir())
         except OSError:
             return found
-        prefix = f"{self.stem}."
         roms = {ext.lower() for ext in get_supported_extensions(self.console)}
         # Another game whose stem starts with this one's (``Game.Two`` beside
         # ``Game``): its saves are its own, the rule save_set_for_file follows.
-        longer = [
-            path.stem for path in siblings
-            if path.suffix.lower() in roms and len(path.stem) > len(self.stem)
-            and path.stem.startswith(prefix)
-        ]
+        is_own = save_name_matcher(self.stem, siblings, self.console)
         for path in siblings:
-            if not path.name.startswith(prefix) or path.suffix.lower() in roms:
-                continue
-            if any(path.name.startswith(f"{stem}.") for stem in longer):
+            if not is_own(path.name) or path.suffix.lower() in roms:
                 continue
             if path.suffix.lower() in (".cue", ".m3u"):
                 continue
@@ -221,6 +214,28 @@ class SaveSet:
             return self.directory / f"{self.stem}{name}"
         return self.directory.joinpath(*pure.parts)
 
+    def copy_name(self, path):
+        """What the file at ``path`` is called in a copy, or ``None``: the
+        inverse of :meth:`target`.
+
+        A card goes by its own file name, a game's other save by what follows
+        the stem, a shared file by its path under the folder. A file that is
+        not the set's to name (another game's, outside the folder) is ``None``.
+        """
+        path = Path(path)
+        if self.kind != KIND_GAME:
+            try:
+                return path.relative_to(self.directory).as_posix()
+            except ValueError:
+                return None
+        # The stem first: a card under the game's own name is listed as one
+        # of its stem saves (see files()).
+        if path.name.startswith(f"{self.stem}."):
+            return path.name[len(self.stem):]
+        if path.name in self.cards:
+            return path.name
+        return None
+
 
 def game_save_set(rom_path, console, cards=()):
     """The set of a game's own saves: beside the ROM, under its stem -- a ROM
@@ -230,6 +245,13 @@ def game_save_set(rom_path, console, cards=()):
     return SaveSet(
         resolve_system_id(console), KIND_GAME, rom_path.parent, rom_patches.save_stem(rom_path), tuple(cards)
     )
+
+
+def linked_cards(store, rom_path, console):
+    """The memory card files ``store`` (a
+    :class:`~openemux.core.dreamcast_vmu.VmuCardStore`, or ``None``) links a
+    game to: what :func:`game_save_set` takes as ``cards``."""
+    return store.save_card_names(rom_path, console) if store is not None else ()
 
 
 def shared_save_sets(rom_path, console):
@@ -451,10 +473,15 @@ class SaveHistory:
             ),
         )
 
+    def game_set(self, rom_path, console, cards=()):
+        """:func:`game_save_set`, with the game's memory card and ``cards``
+        (one about to arrive, not linked yet) in it."""
+        names = tuple(dict.fromkeys((*linked_cards(self.cards, rom_path, console), *cards)))
+        return game_save_set(rom_path, console, names)
+
     def sets_for_rom(self, rom_path, console):
         """:func:`save_sets_for_rom`, the game's memory card included."""
-        cards = self.cards.save_card_names(rom_path, console) if self.cards is not None else ()
-        return save_sets_for_rom(rom_path, console, cards)
+        return save_sets_for_rom(rom_path, console, linked_cards(self.cards, rom_path, console))
 
     def snapshot_rom(self, rom_path, console, reason, label="", session_seconds=None):
         """Copy every set a game touches (its own, its console's shared cards)."""
@@ -608,6 +635,17 @@ def before_overwrite_hook(history, reason=REASON_BEFORE_IMPORT, label=""):
             logger.warning("save_history copy failed: set=%s error=%s", save_set.key, exc)
 
     return hook
+
+
+def import_hook(config, history):
+    """The ``before_overwrite`` hook an import of saves passes on.
+
+    ``None`` with save history off. Every place that imports a backup asks
+    here, so none of them can forget to keep a copy first (issues 1168, 1309).
+    """
+    if not config.get_save_history_enabled():
+        return None
+    return before_overwrite_hook(history)
 
 
 def _remove(path):

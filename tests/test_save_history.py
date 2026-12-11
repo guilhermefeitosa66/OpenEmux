@@ -515,6 +515,27 @@ class BeforeOverwriteHookTests(unittest.TestCase):
                 hook(fx.srm, "SFC")
 
 
+class ImportHookTests(unittest.TestCase):
+    """Issue 1309: every import asks the same place whether to keep a copy."""
+
+    def test_with_history_on_the_import_copies_before_it_overwrites(self):
+        with TemporaryDirectory() as tmp:
+            fx = _Fixture(tmp)
+            fx.srm.write_bytes(b"mine")
+            config = mock.Mock()
+            config.get_save_history_enabled.return_value = True
+            hook = save_history.import_hook(config, fx.history)
+            hook(fx.srm, "SFC")
+            self.assertEqual(
+                [c.reason for c in fx.history.copies(fx.set)], [save_history.REASON_BEFORE_IMPORT]
+            )
+
+    def test_with_history_off_there_is_no_hook(self):
+        config = mock.Mock()
+        config.get_save_history_enabled.return_value = False
+        self.assertIsNone(save_history.import_hook(config, mock.Mock()))
+
+
 class DreamcastCardTests(unittest.TestCase):
     """Issue 1213: a game's memory card, named after its disc, is in its set."""
 
@@ -557,6 +578,36 @@ class DreamcastCardTests(unittest.TestCase):
         self.assertEqual(self.card.read_bytes(), b"\x01" * 1024)
         self.assertEqual(game_set.target("MK-51035.A1.bin"), self.card)
         self.assertIsNone(game_set.target("Other.A1.bin"))
+
+    def test_the_games_set_holds_its_linked_card_and_one_about_to_arrive(self):
+        # Issue 1307: one place builds the set with the card, so no caller
+        # forgets it.
+        self.assertEqual(self.history.game_set(self.rom, "DC").cards, ("MK-51035.A1.bin",))
+        both = self.history.game_set(self.rom, "DC", ("T-0000X.A1.bin", "MK-51035.A1.bin"))
+        self.assertEqual(both.cards, ("MK-51035.A1.bin", "T-0000X.A1.bin"))
+        self.assertEqual(both.key, save_history.game_save_set(self.rom, "DC").key)
+        plain = SaveHistory(Path(self._tmp.name) / "plain")
+        self.assertEqual(plain.game_set(self.rom, "DC").cards, ())
+
+    def test_a_files_name_in_a_copy_is_the_inverse_of_its_target(self):
+        game_set = self.history.game_set(self.rom, "DC", ("Crazy Taxi.A1.bin",))
+        for path, name in (
+            (self.card, "MK-51035.A1.bin"),
+            (self.games / "Crazy Taxi.srm", ".srm"),
+            # A card under the game's own name is one of its stem saves.
+            (self.games / "Crazy Taxi.A1.bin", ".A1.bin"),
+            (self.games / "Other.srm", None),
+            (self.games / "Crazy Taxi 2.srm", None),
+        ):
+            with self.subTest(path=path.name):
+                self.assertEqual(game_set.copy_name(path), name)
+                if name is not None:
+                    self.assertEqual(game_set.target(name), path)
+
+    def test_a_shared_files_name_in_a_copy_is_its_path_under_the_folder(self):
+        shared = save_history.SaveSet("GC", save_history.KIND_SHARED, self.games / "User")
+        self.assertEqual(shared.copy_name(self.games / "User" / "GC" / "card.raw"), "GC/card.raw")
+        self.assertIsNone(shared.copy_name(self.card))
 
     def test_without_a_store_the_set_is_the_stem_saves_alone(self):
         plain = SaveHistory(Path(self._tmp.name) / "plain")
@@ -603,3 +654,12 @@ class RomPatchSaveSetTests(unittest.TestCase):
             # A save file found on its own goes to the longest name it starts with.
             self.assertEqual(save_history.save_set_for_file(roms / "Game.bps.srm", "SFC").stem, "Game.bps")
             self.assertEqual(save_history.save_set_for_file(roms / "Game.srm", "SFC").stem, "Game")
+
+    def test_a_patch_s_save_left_behind_by_its_patch_is_not_the_rom_s(self):
+        # No patch beside it to claim the name, and still not the ROM's.
+        with TemporaryDirectory() as tmp:
+            roms = Path(tmp)
+            for name in ("Game.sfc", "Game.srm", "Game.bps.srm"):
+                (roms / name).write_bytes(b"x")
+            base = save_history.game_save_set(roms / "Game.sfc", "SFC")
+            self.assertEqual(sorted(base.files()), [".srm"])

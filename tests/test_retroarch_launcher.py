@@ -8,6 +8,7 @@ from openemux.core import overlay_bar, retroarch_command, retroarch_launcher
 from openemux.core.input_actions import ANALOG_STICK_BINDINGS
 from openemux.core.core_options import CoreOptionsStore
 from openemux.core.platform import CORE_SUFFIX, VENDORED_RETROARCH
+from openemux.core.starting_points import EntryLaunch
 from openemux.core.retroarch_launcher import (
     APPIMAGE_EXTRACT_AND_RUN,
     RetroArchLauncher,
@@ -1796,6 +1797,17 @@ class StoppingTheHostFlatpakTests(unittest.TestCase):
 class TheInheritedCoreOptionsTests(_ResolutionCase):
     """What the user already configured for a core inside RetroArch itself."""
 
+    def setUp(self):
+        super().setUp()
+        # The XDG RetroArch on Linux, whatever machine runs the suite.
+        for patcher in (
+            patch("openemux.core.retroarch_launcher.IS_WINDOWS", False),
+            patch("openemux.core.retroarch_launcher.IS_MACOS", False),
+            patch.dict("openemux.core.retroarch_launcher.os.environ", {}, clear=True),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_a_core_with_no_option_prefix_inherits_nothing(self):
         self.assertEqual(self.launcher._inherited_core_options(""), {})
 
@@ -1860,6 +1872,142 @@ class TheInheritedCoreOptionsTests(_ResolutionCase):
             self.assertEqual(
                 self.launcher._inherited_core_options("mednafen_psx_hw_libretro.so"), {}
             )
+
+
+class TheRetroArchOptionsFolderTests(_ResolutionCase):
+    """Where the launched RetroArch keeps its per-core options (issue 1317)."""
+
+    FLATPAK = ["flatpak", "run", "--die-with-parent", "org.libretro.RetroArch"]
+
+    def setUp(self):
+        super().setUp()
+        for patcher in (
+            patch("openemux.core.retroarch_launcher.IS_WINDOWS", False),
+            patch("openemux.core.retroarch_launcher.IS_MACOS", False),
+            patch.dict("openemux.core.retroarch_launcher.os.environ", {}, clear=True),
+            patch.object(Path, "home", classmethod(lambda _cls: self.base)),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _flycast_opt(self, folder):
+        opt = folder / "Flycast" / "Flycast.opt"
+        opt.parent.mkdir(parents=True)
+        opt.write_text(
+            'reicast_internal_resolution = "1920x1440"\n'
+            'reicast_threaded_rendering = "enabled"\n',
+            encoding="utf-8",
+        )
+
+    def _inherited(self, launch_prefix):
+        return self.launcher._inherited_core_options(
+            f"flycast_libretro{CORE_SUFFIX}", launch_prefix
+        ).get("reicast_internal_resolution")
+
+    def test_the_default_is_config_beside_the_xdg_retroarch_cfg(self):
+        self.assertEqual(
+            self.launcher._retroarch_options_dir(["retroarch"]),
+            self.base / ".config" / "retroarch" / "config",
+        )
+
+    def test_the_retroarch_flatpak_reads_its_own(self):
+        self._flycast_opt(
+            self.base / ".var" / "app" / "org.libretro.RetroArch" / "config" / "retroarch" / "config"
+        )
+        self.assertEqual(self._inherited(self.FLATPAK), "1920x1440")
+
+    def test_xdg_config_home_is_followed(self):
+        with patch.dict(
+            "openemux.core.retroarch_launcher.os.environ",
+            {"XDG_CONFIG_HOME": str(self.base / "xdg")},
+        ):
+            self._flycast_opt(self.base / "xdg" / "retroarch" / "config")
+            self.assertEqual(self._inherited(["retroarch"]), "1920x1440")
+
+    def test_rgui_config_directory_wins_when_set(self):
+        cfg = self.base / ".config" / "retroarch" / "retroarch.cfg"
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text(f'rgui_config_directory = "{self.base / "mine"}"\n', encoding="utf-8")
+        self._flycast_opt(self.base / "mine")
+        self.assertEqual(self._inherited(["retroarch"]), "1920x1440")
+
+    def test_rgui_config_directory_set_to_default_is_retroarchs_default(self):
+        cfg = self.base / ".config" / "retroarch" / "retroarch.cfg"
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text('rgui_config_directory = "default"\n', encoding="utf-8")
+        self.assertEqual(
+            self.launcher._retroarch_options_dir(["retroarch"]),
+            self.base / ".config" / "retroarch" / "config",
+        )
+
+    def test_a_config_flag_is_read_but_does_not_move_the_default(self):
+        # RetroArch derives its default from where it is installed, not from
+        # the file --config names; what that file sets still counts.
+        other = self.base / "elsewhere" / "ra.cfg"
+        other.parent.mkdir(parents=True)
+        other.write_text("", encoding="utf-8")
+        self.config.get_retroarch_extra_flags = lambda: ["--config", str(other)]
+        self.assertEqual(
+            self.launcher._retroarch_options_dir(["retroarch"]),
+            self.base / ".config" / "retroarch" / "config",
+        )
+        other.write_text(f'rgui_config_directory = "{self.base / "mine"}"\n', encoding="utf-8")
+        self.assertEqual(self.launcher._retroarch_options_dir(["retroarch"]), self.base / "mine")
+
+    def test_windows_portable_reads_config_beside_the_executable(self):
+        with patch("openemux.core.retroarch_launcher.IS_WINDOWS", True):
+            self.assertEqual(
+                self.launcher._retroarch_options_dir([str(self.base / "ra" / "retroarch.exe")]),
+                self.base / "ra" / "config",
+            )
+
+    def test_a_portable_relative_folder_is_beside_the_executable(self):
+        exe = self.base / "ra" / "retroarch.exe"
+        cfg = exe.parent / "retroarch.cfg"
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text('rgui_config_directory = ":\\myconfig"\n', encoding="utf-8")
+        with patch("openemux.core.retroarch_launcher.IS_WINDOWS", True):
+            self.assertEqual(
+                self.launcher._retroarch_options_dir([str(exe)]), exe.parent / "myconfig"
+            )
+
+    def test_a_portable_relative_folder_on_the_flatpak_is_the_default(self):
+        # The Flatpak's prefix starts with "flatpak", not the executable, so
+        # ":" names no folder the host can see: RetroArch's default is used.
+        cfg = (
+            self.base / ".var" / "app" / "org.libretro.RetroArch"
+            / "config" / "retroarch" / "retroarch.cfg"
+        )
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text('rgui_config_directory = ":/config"\n', encoding="utf-8")
+        self.assertEqual(self.launcher._retroarch_options_dir(self.FLATPAK), cfg.parent / "config")
+
+    def test_macos_keeps_them_beside_retroarch_cfg(self):
+        support = self.base / "Library" / "Application Support" / "RetroArch"
+        with patch("openemux.core.retroarch_launcher.IS_MACOS", True), patch(
+            "openemux.core.retroarch_launcher.MACOS_RETROARCH_SUPPORT", str(support)
+        ):
+            self.assertEqual(
+                self.launcher._retroarch_options_dir(["/Applications/RetroArch.app/Contents/MacOS/RetroArch"]),
+                support / "config",
+            )
+
+    def test_a_dreamcast_launch_on_the_flatpak_keeps_the_users_options(self):
+        # The per-game memory card option makes every Dreamcast launch write
+        # its own file; the user's Flycast options go in it too.
+        self._flycast_opt(
+            self.base / ".var" / "app" / "org.libretro.RetroArch" / "config" / "retroarch" / "config"
+        )
+        self.config.core_options = CoreOptionsStore(self.base / "core_options.json")
+        override = Path(self.launcher._write_runtime_override(
+            "DC", core_filename=f"flycast_libretro{CORE_SUFFIX}", launch_prefix=self.FLATPAK,
+        )).read_text(encoding="utf-8")
+        line = next(
+            l for l in override.splitlines() if l.startswith("core_options_path")
+        )
+        text = Path(line.split("=", 1)[1].strip().strip('"')).read_text(encoding="utf-8")
+        self.assertIn('reicast_internal_resolution = "1920x1440"', text)
+        self.assertIn("reicast_per_content_vmus", text)
 
 
 class WhenNothingCanLaunchTests(_ResolutionCase):
@@ -2553,6 +2701,28 @@ class RomPatchLaunchTests(unittest.TestCase):
         self.assertNotIn("--no-patch", cmd)
         self.assertIn(f'savefile_directory = "{roms}"', cfg)
         self.assertIn('sort_savefiles_enable = "false"', cfg)
+
+    def test_a_patchs_starting_point_keeps_its_saves_in_the_sandbox(self):
+        # Issue 1315: the patch's own save folder must not win over the
+        # sandbox, or the session would write over the hack's real save.
+        with TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            roms = base / "roms" / "SFC"
+            roms.mkdir(parents=True)
+            game = roms / "Game.sfc"
+            game.write_bytes(b"rom")
+            hack = roms / "Hack.bps"
+            hack.write_bytes(b"patch")
+            sandbox = base / "sandbox"
+            entry = EntryLaunch(sandbox=sandbox)
+            _proc, error, cmd, cfg = self._launch(
+                base, str(hack), patch={"format": "bps", "base": str(game)}, entry=entry
+            )
+        self.assertIsNone(error)
+        self.assertIn("--bps", cmd)
+        self.assertIn(f'savefile_directory = "{sandbox}"', cfg)
+        self.assertNotIn(f'savefile_directory = "{roms}"', cfg)
+        self.assertIn(f'savestate_directory = "{entry.states_dir(None)}"', cfg)
 
     def test_a_patch_that_cannot_be_played_says_why(self):
         with TemporaryDirectory() as tmp_dir:

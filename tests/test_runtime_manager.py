@@ -1,5 +1,6 @@
 """RuntimeManager's live control of a running game (issues #69, #125)."""
 
+import inspect
 import os
 import threading
 import time
@@ -771,6 +772,84 @@ class StartupFailureTests(unittest.TestCase):
         self.assertFalse(RuntimeManager._died_on_startup(1, STARTUP_FAILURE_SECONDS + 0.1))
 
 
+class CrashTests(unittest.TestCase):
+    """A game that ran and then died on its own says so (issue 1343)."""
+
+    def _running(self, tmp_dir, clock):
+        manager, proc = StartupFailureTests._running(self, tmp_dir, clock)
+        proc._openemux_log_path = str(Path(tmp_dir) / "launch.log")
+        manager._command_client_cache = _FakeClient()
+        return manager, proc
+
+    def _ended(self, exit_code, crashes, stop=False):
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock)
+            if stop:
+                # The escalation itself is covered above; only the mark matters here.
+                manager._escalate_stop = lambda _proc: True
+                manager.stop_active()
+            clock.advance(30.0)
+            proc.exit_code = exit_code
+            check = self.assertLogs if crashes else self.assertNoLogs
+            with check("openemux.core.runtime_manager", "WARNING"):
+                return manager.poll_active()
+
+    def test_a_signal_after_startup_is_a_crash_and_goes_in_the_log(self):
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock)
+            clock.advance(42.5)
+            proc.exit_code = -11
+            with self.assertLogs("openemux.core.runtime_manager", "WARNING") as logs:
+                result = manager.poll_active()
+        self.assertTrue(result["crashed"])
+        self.assertEqual(result["crash_signal"], 11)
+        self.assertEqual(result["exit_code"], -11)
+        self.assertNotIn("failure_reason", result)
+        self.assertIn("game crashed: exit_code=-11 ran_for=42.50s", logs.output[0])
+
+    def test_a_shell_reporting_a_signal_is_a_crash_too(self):
+        # A wrapper shell reports a segfault as 128 + 11.
+        self.assertEqual(self._ended(139, crashes=True)["crash_signal"], 11)
+
+    def test_a_plain_nonzero_code_is_not_a_crash(self):
+        # A wrapper may answer a normal quit with 1; and 255 is no signal.
+        for code in (1, 128, 255):
+            with self.subTest(code=code):
+                self.assertNotIn("crashed", self._ended(code, crashes=False))
+
+    def test_a_clean_exit_is_not_a_crash(self):
+        self.assertNotIn("crashed", self._ended(0, crashes=False))
+
+    def test_a_startup_death_keeps_its_own_path(self):
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock)
+            clock.advance(0.5)
+            proc.exit_code = -11
+            with self.assertLogs("openemux.core.runtime_manager", "WARNING") as logs:
+                result = manager.poll_active()
+        self.assertNotIn("crashed", result)
+        self.assertIn("game died on startup", logs.output[0])
+
+    def test_a_game_the_app_stopped_is_not_a_crash_whatever_it_ended_with(self):
+        # The escalation can end in SIGTERM or SIGKILL; that was ours.
+        for code in (-15, -9, 1):
+            with self.subTest(code=code):
+                result = self._ended(code, crashes=False, stop=True)
+                self.assertNotIn("crashed", result)
+
+    def test_the_blocking_stop_marks_the_game_too(self):
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock)
+            proc._ignores = {"terminate"}
+            manager.stop_active(block=True)
+        self.assertTrue(proc._openemux_stop_requested)
+        self.assertEqual(proc.exit_code, -9)
+
+
 class UnpackedRetryTests(unittest.TestCase):
     """A launch that died mounting gets one unpacked second chance (#248).
 
@@ -798,6 +877,7 @@ class UnpackedRetryTests(unittest.TestCase):
                     "console": console,
                     "state_slot": state_slot,
                     "force_extract": force_extract,
+                    "resume": resume,
                     "check_bios": check_bios,
                 }
             )
@@ -836,6 +916,47 @@ class UnpackedRetryTests(unittest.TestCase):
             self.assertEqual(calls[1]["console"], "PS")
             self.assertEqual(calls[1]["state_slot"], 3)
             self.assertTrue(manager.is_running())
+
+    def test_start_fresh_is_still_fresh_on_the_retry(self):
+        # "Start fresh" passes resume=False. The retry used to drop it and
+        # fall back to the default, so the game opened in the very auto-save
+        # the user had just chosen to skip (issue 1316).
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager = self._manager(tmp_dir, clock)
+            log_path = self._log(tmp_dir, "dlopen(): error loading libfuse.so.2\n")
+            calls = self._stub_launcher(manager, log_path)
+
+            manager.launch("/roms/GBA/game.gba", "GBA", resume=False)
+            clock.advance(0.4)
+            manager.active_process.exit_code = 1
+            manager.poll_active()
+
+            self.assertEqual(len(calls), 2)
+            self.assertTrue(calls[1]["force_extract"])
+            self.assertFalse(calls[1]["resume"])
+
+    def test_the_retry_replays_every_argument_the_launch_was_given(self):
+        # Kept as given rather than picked by hand, so an argument added to
+        # launch() later reaches the retry without anyone remembering it.
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager = self._manager(tmp_dir, clock)
+            log_path = self._log(tmp_dir, "dlopen(): error loading libfuse.so.2\n")
+            self._stub_launcher(manager, log_path)
+
+            manager.launch("/roms/GBA/game.gba", "GBA", state_slot=2, resume=False, check_bios=False)
+            request = dict(manager._launch_request)
+            self.assertEqual(
+                set(request), set(inspect.signature(manager.launch).parameters)
+            )
+            replayed = []
+            manager.launch = lambda **kwargs: (replayed.append(kwargs), (True, None))[1]
+            clock.advance(0.4)
+            manager.active_process.exit_code = 1
+            manager.poll_active()
+
+            self.assertEqual(replayed, [{**request, "force_extract": True}])
 
     def test_the_second_chance_is_spent_only_once(self):
         with TemporaryDirectory() as tmp_dir:
@@ -1075,7 +1196,7 @@ class ARelaunchThatCannotStartTests(unittest.TestCase):
                 "dlopen(): error loading libfuse.so.2\n", encoding="utf-8"
             )
             manager, _config = _manager(tmp_dir)
-            manager._launch_request = {"path": "/roms/SFC/Game.sfc", "console": "SFC"}
+            manager._launch_request = {"rom_path": "/roms/SFC/Game.sfc", "console": "SFC"}
             manager.retroarch_launcher.launches_an_appimage = lambda: True
             manager.retroarch_launcher.launch_process = (
                 lambda *a, **k: (None, "RetroArch was not found.")

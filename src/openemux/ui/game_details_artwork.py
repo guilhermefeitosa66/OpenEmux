@@ -10,6 +10,11 @@ its search and its editor are the two dialogs of ``ui/artwork_dialogs``.
 The shell color is part of the dialog's pending edit, kept by Save like the
 metadata; the art files change at once, as they always did. A sync asks
 before it replaces art the user chose (``win.confirm_sync_rom_artwork``).
+
+The Steam group (issue 1164) shows the artwork the game keeps for Steam
+above its "Steam Artwork…" row, read-only (issue 1298): the banner with the
+logo over it (the logo alone when there is no banner), then the portrait,
+the wide capsule and the icon. Only the picker changes them.
 """
 
 import logging
@@ -21,10 +26,12 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
-from gi.repository import Adw, Gdk, GLib, Gtk
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Adw, Gdk, GdkPixbuf, GLib, Gtk
 
 from openemux.ui import steam_flow
 from openemux.core import artwork_sources, cartridge_colors, cartridge_render, cover_cache
+from openemux.core import steamgriddb as sgdb
 from openemux.core.config import COVER_ART_TYPE_BOXART, COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.scraper import COVER_ART, LABEL_ART, find_local_art
 from openemux.core.game_metadata import default_name
@@ -73,9 +80,62 @@ SYNC_REPLACES = {
 #: The CSS class a preview wears while a file is dragged over it.
 DROP_HOVER = "artwork-drop-hover"
 
+#: The Steam preview's banner, in logical pixels: Steam's 1920 x 620 shape,
+#: narrow enough for the dialog's narrowest width.
+STEAM_BANNER_SIZE = (320, 103)
+#: The smaller Steam images under the banner, in their order, at the size
+#: each one shows at. Together, with the 12 px between them, they fit the
+#: banner's width: 59 + 181 + 56 + 2 x 12 = 320.
+STEAM_THUMB_SIZES = {
+    "portrait": (59, 88),
+    "wide": (181, 88),
+    "icon": (56, 56),
+}
+#: Where the logo sits on the banner, as fractions of the banner: Steam's
+#: default place, the lower left (margin from the left, from the bottom, and
+#: the box the logo fits in).
+STEAM_LOGO_PLACE = (0.04, 0.08, 0.5, 0.6)
+#: The Steam images are decoded at twice their size: sharp on a HiDPI screen.
+STEAM_DECODE_SCALE = 2
+
 
 def _start_thread(target, *args):
     threading.Thread(target=target, args=args, daemon=True).start()
+
+
+def compose_steam_banner(hero, logo):
+    """The banner with the logo over it, as Steam's library page shows them.
+
+    ``None`` when there is no banner, or it cannot be read; a logo that
+    cannot be read leaves the banner bare. Safe on a worker thread.
+    """
+    width, height = (side * STEAM_DECODE_SCALE for side in STEAM_BANNER_SIZE)
+    banner = cover_cache.load_cover(hero, width, height) if hero else None
+    if banner is None:
+        return None
+    # The decode cache shares its pixbufs: draw on a copy.
+    banner = banner.copy()
+    width, height = banner.get_width(), banner.get_height()
+    left, bottom, box_width, box_height = STEAM_LOGO_PLACE
+    mark = cover_cache.load_cover(logo, int(width * box_width), int(height * box_height)) if logo else None
+    if mark is not None:
+        x = round(width * left)
+        y = max(0, height - mark.get_height() - round(height * bottom))
+        mark.composite(
+            banner, x, y, mark.get_width(), mark.get_height(), x, y, 1.0, 1.0,
+            GdkPixbuf.InterpType.BILINEAR, 255,
+        )
+    return banner
+
+
+def _texture(pixbuf):
+    """A texture for ``pixbuf``, or None when there is none to show."""
+    if pixbuf is None:
+        return None
+    try:
+        return Gdk.Texture.new_for_pixbuf(pixbuf)
+    except GLib.Error:
+        return None
 
 
 class GameDetailsArtwork:
@@ -95,6 +155,13 @@ class GameDetailsArtwork:
         #: Bumped per preview request, so a slow render never paints over a newer one.
         self._preview_generation = 0
         self._cover_generation = 0
+        #: The Steam group's flow and preview (issue 1298), when Steam is here.
+        self.steam_flow = None
+        self.steam_preview_group = None
+        self.steam_group = None
+        self.steam_banner = None
+        self.steam_thumbs = {}
+        self._steam_generation = 0
 
     def _roms_dir(self):
         return Path(self.win.roms_path)
@@ -106,23 +173,130 @@ class GameDetailsArtwork:
         if cartridge_render.has_frame(self.rom["console"]):
             for group in self._build_cartridge_group():
                 page.add(group)
-        steam = self._build_steam_group()
-        if steam is not None:
-            page.add(steam)
+        for group in self._build_steam_group():
+            page.add(group)
         self._sync_artwork()
         return page
 
     def _build_steam_group(self):
-        """"Steam artwork…": the images Steam shows for the game (issue 1164)."""
+        """The images Steam shows for the game (issue 1164), then "Steam Artwork…".
+
+        Two groups, as a slot's: the preview under the title, the row under
+        it. With nothing kept the preview's group hides and the row's takes
+        the title.
+        """
         flow = steam_flow.flow_for(self.win)
         if flow is None or not flow.available():
-            return None
-        group = Adw.PreferencesGroup(title=self.t("steam.menu"))
+            return ()
+        self.steam_flow = flow
+        preview = Adw.PreferencesGroup(title=self.t("steam.menu"))
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.set_halign(Gtk.Align.CENTER)
+        box.set_margin_top(6)
+        box.set_margin_bottom(18)
+        self.steam_banner = self._steam_picture("hero", STEAM_BANNER_SIZE)
+        #: What the banner's place shows: "hero" (the logo over it), or "logo" alone.
+        self.steam_banner_slot = "hero"
+        box.append(self.steam_banner)
+        strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        strip.set_halign(Gtk.Align.CENTER)
+        for slot, size in STEAM_THUMB_SIZES.items():
+            picture = self._steam_picture(slot, size)
+            picture.set_valign(Gtk.Align.CENTER)
+            self.steam_thumbs[slot] = picture
+            strip.append(picture)
+        box.append(strip)
+        preview.add(box)
+        self.steam_preview_group = preview
+        group = Adw.PreferencesGroup()
+        self.steam_group = group
         self.steam_art_row = self._action_row(
             group, "steam.menu.artwork", "applications-games-symbolic",
             lambda: flow.open_artwork(self.rom),
         )
-        return group
+        # The picker's Save shows here at once, as a cover chosen does.
+        flow.art_listeners.append(self._on_steam_art_saved)
+        self.connect("closed", lambda *_a: self._forget_steam_flow())
+        self._sync_steam_preview()
+        return preview, group
+
+    def _steam_picture(self, slot, size):
+        """One Steam image, named by the picker's word for its slot."""
+        picture = FixedSizePicture(*size)
+        picture.set_content_fit(Gtk.ContentFit.CONTAIN)
+        self._name_steam_picture(picture, slot)
+        return picture
+
+    def _name_steam_picture(self, picture, slot):
+        name = self.t(f"steam.art.slot.{slot}")
+        picture.set_tooltip_text(name)
+        picture.update_property([Gtk.AccessibleProperty.LABEL], [name])
+
+    def _sync_steam_preview(self):
+        """Find the game's kept Steam images again and decode them off the UI thread.
+
+        What was on show goes first: a slot whose file changed must not show
+        the old image, under a new name, until the new one is decoded.
+        """
+        _title, _year, directory, stem = self.steam_flow.art_target(self.rom)
+        kept = sgdb.cached_art(directory, stem)
+        self._steam_generation += 1
+        for picture in (self.steam_banner, *self.steam_thumbs.values()):
+            picture.set_paintable(None)
+        self._show_steam_slots(set(kept))
+        if kept:
+            cover_cache.submit(self._steam_worker, self._steam_generation, kept)
+
+    def _steam_worker(self, generation, kept):
+        banner, banner_slot = compose_steam_banner(kept.get("hero"), kept.get("logo")), "hero"
+        if banner is None and "logo" in kept:
+            # No banner to put it on (or none that reads): the logo alone, in its place.
+            width, height = (side * STEAM_DECODE_SCALE for side in STEAM_BANNER_SIZE)
+            banner, banner_slot = cover_cache.load_cover(kept["logo"], width, height), "logo"
+        thumbs = {}
+        for slot, (width, height) in STEAM_THUMB_SIZES.items():
+            if slot in kept:
+                thumbs[slot] = cover_cache.load_cover(
+                    kept[slot], width * STEAM_DECODE_SCALE, height * STEAM_DECODE_SCALE
+                )
+        GLib.idle_add(self._show_steam_preview, generation, banner, banner_slot, thumbs)
+
+    def _show_steam_preview(self, generation, banner, banner_slot, thumbs):
+        if self._closed or generation != self._steam_generation:
+            return False
+        shown = set()
+        texture = _texture(banner)
+        self.steam_banner.set_paintable(texture)
+        if texture is not None:
+            shown.add(banner_slot)
+        for slot, pixbuf in thumbs.items():
+            texture = _texture(pixbuf)
+            self.steam_thumbs[slot].set_paintable(texture)
+            if texture is not None:
+                shown.add(slot)
+        # An image that could not be read shows nothing, like an empty slot.
+        self._show_steam_slots(shown)
+        return False
+
+    def _show_steam_slots(self, slots):
+        """Show these slots' images; with none, the row alone under the title."""
+        banner_slot = "hero" if "hero" in slots else "logo"
+        if banner_slot != self.steam_banner_slot:
+            self.steam_banner_slot = banner_slot
+            self._name_steam_picture(self.steam_banner, banner_slot)
+        self.steam_banner.set_visible(bool(slots & {"hero", "logo"}))
+        for slot, picture in self.steam_thumbs.items():
+            picture.set_visible(slot in slots)
+        self.steam_preview_group.set_visible(bool(slots))
+        self.steam_group.set_title("" if slots else self.t("steam.menu"))
+
+    def _on_steam_art_saved(self, rom):
+        if not self._closed and rom.get("path") == self.rom.get("path"):
+            self._sync_steam_preview()
+
+    def _forget_steam_flow(self):
+        if self._on_steam_art_saved in self.steam_flow.art_listeners:
+            self.steam_flow.art_listeners.remove(self._on_steam_art_saved)
 
     # ----- one slot: the preview and its rows -------------------------------
     def _slot_group(self, slot, title_key, picture, size):
@@ -249,12 +423,7 @@ class GameDetailsArtwork:
     def _show_cover(self, generation, pixbuf):
         if self._closed or generation != self._cover_generation:
             return False
-        texture = None
-        if pixbuf is not None:
-            try:
-                texture = Gdk.Texture.new_for_pixbuf(pixbuf)
-            except GLib.Error:
-                texture = None
+        texture = _texture(pixbuf)
         self.cover_picture.set_paintable(texture)
         self.cover_has_art = texture is not None
         self._show_slot("cover")

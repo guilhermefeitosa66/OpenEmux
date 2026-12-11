@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg height="16px" viewBox="0 0 16 16" width="16px" xmlns="http://www.w3.org/2000/svg">
+    <!-- openemux-tip-symbolic: OpenEmux's own drawing (issue 1299), MIT.
+         A light bulb: a 1.5px glass outline (circle r 5.5 around 8,6 down to a
+         neck at y 11.5) over two rounded base bars, the tip bar's marker. -->
+    <path d="M 8 0.5 A 5.5 5.5 0 0 0 4.5 10.243 L 4.5 11.5 L 11.5 11.5 L 11.5 10.243 A 5.5 5.5 0 0 0 8 0.5 z M 8 2 A 4 4 0 0 1 10 9.464 L 10 10 L 6 10 L 6 9.464 A 4 4 0 0 1 8 2 z M 6 12.5 L 10 12.5 A 0.75 0.75 0 0 1 10 14 L 6 14 A 0.75 0.75 0 0 1 6 12.5 z M 7 14.5 L 9 14.5 A 0.75 0.75 0 0 1 9 16 L 7 16 A 0.75 0.75 0 0 1 7 14.5 z" fill="#222222" fill-rule="evenodd"/>
+</svg>

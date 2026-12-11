@@ -110,10 +110,10 @@ class UnitTests(ManifestTestCase):
     def test_unreadable_files(self):
         self.assertIsNone(collect_unit({"path": str(self.lib.roms / "nope.sfc")}))
         cue = self.lib.file("roms/PS/Game.cue", "")
-        with mock.patch.object(Path, "read_text", side_effect=OSError("gone")):
+        with mock.patch.object(Path, "read_bytes", side_effect=OSError("gone")):
             self.assertIsNone(collect_unit({"path": str(cue)}))
         m3u = self.lib.file("roms/PS/Game.m3u", "")
-        with mock.patch.object(Path, "read_text", side_effect=OSError("gone")):
+        with mock.patch.object(Path, "read_bytes", side_effect=OSError("gone")):
             self.assertIsNone(collect_unit({"path": str(m3u)}))
 
     def test_m3u_with_two_discs_one_of_them_a_cue(self):
@@ -172,6 +172,16 @@ class BuildTests(ManifestTestCase):
         self.lib.file("roms/SFC/.Game.srm.x.tmp")   # a temp file
         self.assertEqual(self.names(self.build([rom])), [
             ("rom", "Game.sfc"), ("battery_save", "Game.data.szsnes"), ("battery_save", "Game.srm"),
+        ])
+
+    def test_a_longer_named_games_save_stays_home(self):
+        # Issue 1308: "Game. 3.srm" starts with "Game." but is Game. 3's.
+        rom = self.lib.rom("SFC", "Game.sfc")
+        self.lib.file("roms/SFC/Game.srm")
+        self.lib.rom("SFC", "Game. 3.sfc")
+        self.lib.file("roms/SFC/Game. 3.srm")
+        self.assertEqual(self.names(self.build([rom])), [
+            ("rom", "Game.sfc"), ("battery_save", "Game.srm"),
         ])
 
     def test_a_dreamcast_games_card_goes_with_it(self):

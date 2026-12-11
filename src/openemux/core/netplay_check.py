@@ -75,6 +75,7 @@ JUDGE_TIMEOUT = 120.0
 #: (``wait_listening``, 30 to 60 s) -- this has to outlast both.
 GO_TIMEOUT = 200.0
 MAX_FAILED_PROOFS = 20
+_HEX_DIGITS = frozenset("0123456789abcdef")
 
 READY = "ready"
 CORE_MISSING = "core_missing"
@@ -135,7 +136,8 @@ class _Line:
             raise CheckError(PROTOCOL_ERROR)
         try:
             value = json.loads(line.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            # Deep nesting is a RecursionError before Python 3.13 (issue 1314).
             raise CheckError(PROTOCOL_ERROR) from None
         if not isinstance(value, dict):
             raise CheckError(PROTOCOL_ERROR)
@@ -229,6 +231,10 @@ class CheckServer:
                 self.handle(_Line(conn))
             except (CheckError, OSError) as exc:
                 logger.info("netplay check: a joiner dropped: %s", exc)
+            except Exception:
+                # Whatever one joiner set off, the host keeps waiting for the
+                # next one (issue 1314).
+                logger.exception("netplay check: a joiner broke the check")
         return self.started
 
     def handle(self, line):
@@ -246,7 +252,10 @@ class CheckServer:
                 self.on_joiner(PROTOCOL_MISMATCH, "")
             return
         expected = proof_for(self.code, nonce)
-        if not hmac.compare_digest(str(answer.get("proof", "")), expected):
+        proof = answer.get("proof")
+        # Only a proof's shape is compared: compare_digest refuses a str
+        # with non-ASCII characters (issue 1314).
+        if not _is_proof(proof) or not hmac.compare_digest(proof.encode("ascii"), expected.encode("ascii")):
             self.failed_proofs += 1
             line.send({"error": WRONG_CODE})
             return
@@ -260,7 +269,13 @@ class CheckServer:
         self.on_joiner(status, nick)
         if status != READY:
             return
-        port = self.start_host(nick)
+        try:
+            port = self.start_host(nick)
+        except Exception:
+            # The joiner is told the host's game failed, not left with a
+            # bare hang-up (issue 1314).
+            logger.exception("netplay check: the host's game did not start")
+            port = None
         if not port:
             line.send({"error": HOST_FAILED})
             return
@@ -339,6 +354,11 @@ def _other_protocol(answer):
     if answer.get("error") == PROTOCOL_MISMATCH:
         return True
     return answer.get("t") == "hello" and "v" in answer
+
+
+def _is_proof(value):
+    """Is ``value`` shaped like a proof: 64 lowercase hex digits?"""
+    return isinstance(value, str) and len(value) == 64 and set(value) <= _HEX_DIGITS
 
 
 def _tell_other_protocol(line):

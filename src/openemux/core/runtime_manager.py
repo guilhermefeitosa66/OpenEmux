@@ -30,6 +30,8 @@ STOP_POLL_INTERVAL = 0.05
 #: Under this many seconds, a nonzero exit is a launch that never got off the
 #: ground rather than a game the user quit (issue #226).
 STARTUP_FAILURE_SECONDS = 3.0
+# A shell reports a child killed by signal N as 128 + N.
+SHELL_SIGNAL_BASE = 128
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +70,9 @@ class RuntimeManager:
         # RetroArch reads can never disagree.
         self._network_cmd_port = None
         # The last launch as it would have to be repeated, and whether the
-        # unpacked retry has already been spent on it (issue #248).
+        # unpacked retry has already been spent on it (issue #248). It holds
+        # launch()'s arguments exactly as given, not normalized: "console"
+        # may be an alias ("SNES", not "SFC"), so resolve it before comparing.
         self._launch_request = None
         self._fuse_retry_done = False
         #: The running game's side of a two-player session, and what reads
@@ -98,6 +102,11 @@ class RuntimeManager:
         itself the same launch is repeated unpacked, and that repeat comes
         back through here (issue #248).
         """
+        # Every argument exactly as given, taken before any other local
+        # exists: the retry replays this whole, so an argument added to the
+        # signature later cannot be left out of it the way ``resume`` once
+        # was ("Start fresh" came back resumed, issue 1316).
+        request = {name: value for name, value in locals().items() if name != "self"}
         system_id = resolve_system_id(console)
         if self.is_running():
             # A translation key, not a sentence. Core has no locale and no
@@ -153,15 +162,7 @@ class RuntimeManager:
             # What a retry has to repeat, and whether one is still owed. A
             # fresh launch re-arms it; the retry itself does not, so a game
             # that cannot start gets exactly one second attempt.
-            self._launch_request = {
-                "path": rom_path,
-                "console": system_id,
-                "state_slot": state_slot,
-                "check_bios": check_bios,
-                "netplay_launch": netplay_launch,
-                "entry": entry,
-                "patch": patch,
-            }
+            self._launch_request = request
             self._fuse_retry_done = force_extract
             self._launched_at = self._clock()
             self._network_cmd_port = port
@@ -229,6 +230,9 @@ class RuntimeManager:
             self._clear_active()
             return False, "No active game process."
 
+        # Ours, whatever it ends with: the escalation below can leave a
+        # SIGTERM or SIGKILL code that must not read as a crash (issue 1343).
+        proc._openemux_stop_requested = True
         # Sent from here rather than the worker: it is a single command, and
         # a game that honours it is gone before the first grace period is up.
         self.send_command("QUIT")
@@ -501,6 +505,19 @@ class RuntimeManager:
                 reason,
                 log_path,
             )
+        elif not getattr(proc, "_openemux_stop_requested", False) and self._crash_signal(exit_code):
+            # It ran, and a signal nobody asked for ended it: a segfault, a
+            # kill, an out-of-memory. A game together says so on its own
+            # (issue 1343); every one of them goes in the log. A plain nonzero
+            # code is left alone: a wrapper may answer a normal quit with 1.
+            result["crashed"] = True
+            result["crash_signal"] = self._crash_signal(exit_code)
+            logger.warning(
+                "game crashed: exit_code=%s ran_for=%.2fs log=%s",
+                exit_code,
+                ran_for,
+                log_path,
+            )
         # Read even for a launch that died at once: a set the core refused
         # can end RetroArch straight away too, and FinalBurn Neo's own account
         # says more than the last generic error line does.
@@ -604,19 +621,23 @@ class RuntimeManager:
             "the RetroArch AppImage could not mount itself; retrying unpacked: log=%s",
             log_path,
         )
-        started, error = self.launch(
-            request["path"],
-            request["console"],
-            state_slot=request.get("state_slot"),
-            force_extract=True,
-            check_bios=request.get("check_bios", True),
-            **({"netplay_launch": request["netplay_launch"]} if request.get("netplay_launch") else {}),
-            **({"entry": request["entry"]} if request.get("entry") is not None else {}),
-            **({"patch": request["patch"]} if request.get("patch") else {}),
-        )
+        started, error = self.launch(**{**request, "force_extract": True})
         if not started:
             logger.warning("unpacked retry did not start: %s", error)
         return bool(started)
+
+    @staticmethod
+    def _crash_signal(exit_code):
+        """The signal that ended the game, or 0.
+
+        Negative from ``Popen`` itself; 128 + N when a shell in between (an
+        AppRun, a wrapper) reported it the shell's way.
+        """
+        if exit_code < 0:
+            return -exit_code
+        if SHELL_SIGNAL_BASE < exit_code <= SHELL_SIGNAL_BASE + 64:
+            return exit_code - SHELL_SIGNAL_BASE
+        return 0
 
     @staticmethod
     def _died_on_startup(exit_code, ran_for):

@@ -384,7 +384,17 @@ class SteamGridDBTests(_FlowCase):
         with mock.patch("openemux.ui.steam_artwork_dialog.SteamArtworkDialog") as dialog:
             self.flow.open_artwork(rom)
         dialog.return_value.present.assert_called_once_with(self.win)
+        heard = []
+        self.flow.art_listeners.append(heard.append)
         self.flow.artwork_saved(rom)
+        # Game details hears of it first (issue 1298).
+        self.assertEqual(heard, [rom])
+        # A listener that fails costs neither the others nor the Steam write.
+        self.flow.art_listeners.insert(0, mock.Mock(side_effect=RuntimeError("bug")))
+        with self.assertLogs("openemux.ui.steam_flow", "ERROR"):
+            self.flow.artwork_saved(rom)
+        self.assertEqual(heard, [rom, rom])
+        self.flow.art_listeners.clear()
         self.assertIn(self.said("steam.art.saved"), self.toasts)
         self.flow.add_roms([rom])
         with mock.patch.object(self.flow, "add_roms") as add:

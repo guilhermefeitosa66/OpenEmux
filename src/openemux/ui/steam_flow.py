@@ -125,6 +125,9 @@ class SteamFlow:
         self.busy = False
         #: Called after every write, so Settings can show what is in Steam.
         self.listeners = []
+        #: Called with the game after the picker saved its artwork, so Game
+        #: details can show it (issue 1298).
+        self.art_listeners = []
         #: Where messages go: Settings puts its own here while it is open,
         #: or they would land on the window hidden behind it.
         self.toaster = None
@@ -364,8 +367,22 @@ class SteamFlow:
 
         SteamArtworkDialog(self.win, self, rom).present(self.win)
 
+    def artwork_changed(self, rom):
+        """The game's kept images changed on disk: tell whoever shows them.
+
+        Also after a save that failed halfway, which may have removed some.
+        A listener that fails is logged and skipped: it must not cost the
+        others, nor the Steam write that follows a save.
+        """
+        for listener in list(self.art_listeners):
+            try:
+                listener(rom)
+            except Exception:  # noqa: BLE001 - a listener's bug stays its own
+                logger.exception("Steam artwork listener failed")
+
     def artwork_saved(self, rom):
         """The picker saved: a game in Steam gets the new art on a write now."""
+        self.artwork_changed(rom)
         if self.is_added(rom):
             self.add_roms([rom])
         else:

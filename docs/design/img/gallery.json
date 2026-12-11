@@ -1766,6 +1766,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/details-artwork-steam.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-artwork-steam",
+   "state": "Steam artwork kept",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/details-artwork-steam.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-artwork-steam",
+   "state": "Steam artwork kept",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/details-artwork.light.webp": {
    "generator": "gallery",
    "scene": "desktop/details-artwork",
@@ -2092,6 +2106,20 @@
    "generator": "gallery",
    "scene": "desktop/tip-bar-keynav",
    "state": "keyboard focus",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/tip-bar-show-me.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/tip-bar-show-me",
+   "state": "tip with an action, keyboard focus",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/tip-bar-show-me.webp": {
+   "generator": "gallery",
+   "scene": "desktop/tip-bar-show-me",
+   "state": "tip with an action, keyboard focus",
    "surface": "desktop",
    "theme": "dark"
   },

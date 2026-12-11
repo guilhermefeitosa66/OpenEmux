@@ -27,10 +27,11 @@ import uuid
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from openemux.core import dreamcast_vmu
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.paths import from_stored_path, to_stored_path
 from openemux.core.platform import cfg_path
-from openemux.core.save_history import game_save_set, shared_save_sets
+from openemux.core.save_history import game_save_set, linked_cards, shared_save_sets
 from openemux.core.save_states import AUTO_SLOT, rom_state_stem
 from openemux.core.systems import resolve_system_id
 
@@ -374,15 +375,23 @@ class SaveSandbox:
         self.directory = Path(directory)
         self._baseline = {}
 
-    def prepare(self, rom_path, console):
-        """Create the folder and copy the game's battery saves in. Returns the names copied."""
+    def prepare(self, rom_path, console, cards=None):
+        """Create the folder and copy the game's battery saves in. Returns the names copied.
+
+        ``cards`` (a :class:`~openemux.core.dreamcast_vmu.VmuCardStore`) adds
+        the game's memory card, under its own name: Flycast looks for it by
+        that name in the save folder (issue 1307).
+        """
         if self.directory.exists():
             shutil.rmtree(self.directory, ignore_errors=True)
         self.directory.mkdir(parents=True)
-        stem = Path(rom_path).stem
+        # The name RetroArch keys saves on, as states: a ROM patch's is its
+        # whole file name, "Hack.bps" (issue 1315).
+        stem = rom_state_stem(rom_path)
         copied = []
-        for suffix, path in sorted(game_save_set(rom_path, console).files().items()):
-            target = self.directory / f"{stem}{suffix}"
+        save_set = game_save_set(rom_path, console, linked_cards(cards, rom_path, console))
+        for name, path in sorted(save_set.files().items()):
+            target = self.directory / (name if name in save_set.cards else f"{stem}{name}")
             try:
                 shutil.copy2(path, target)
             except OSError as exc:
@@ -390,6 +399,8 @@ class SaveSandbox:
                 continue
             copied.append(target.name)
         base = Path(rom_path).parent
+        if resolve_system_id(console) == dreamcast_vmu.CONSOLE:
+            copied += self._copy_cards(base, copied)
         for save_set in shared_save_sets(rom_path, console):
             # Shared sets are folders under the ROM's (the save directory).
             relative = save_set.directory.relative_to(base)
@@ -404,6 +415,32 @@ class SaveSandbox:
                 copied.append((relative / name).as_posix())
         self._baseline = _hashes(self.directory)
         return copied
+
+    def _copy_cards(self, folder, copied):
+        """Copy in the other Dreamcast cards beside the game (issue 1307).
+
+        Flycast opens the card named after the disc's product id, which
+        OpenEmux cannot read: a card the game was never seen to use (saved
+        outside OpenEmux, copied in by hand) is not linked to it. So the
+        sandbox holds every card a launch beside the ROM would find; they are
+        only copies, and none goes back. Returns the names copied.
+        """
+        names = []
+        try:
+            entries = sorted(folder.iterdir())
+        except OSError as exc:
+            logger.warning("starting point: memory cards not listed: %s: %s", folder, exc)
+            return names
+        for path in entries:
+            if not dreamcast_vmu.is_card_name(path.name) or path.name in copied or not path.is_file():
+                continue
+            try:
+                shutil.copy2(path, self.directory / path.name)
+            except OSError as exc:
+                logger.warning("starting point: card not copied into the sandbox: %s: %s", path, exc)
+                continue
+            names.append(path.name)
+        return names
 
     def changed(self):
         """Did the session write a save that differs from what it was given?"""

@@ -1052,6 +1052,65 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `.zip` holding the sheet and its tracks by `tests/test_rom_importer.py` (`DiscSheetImportTests`).
 - **Restore:** none — the probe works entirely inside `$SCRATCH`.
 
+### RT-2570 — A disc sheet with a byte-order mark, or from an old Windows tool, is still one game
+- **Area:** Library
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none (uses a temporary directory).
+- **Steps:** As a QA person: in the PlayStation folder, put `Sample Disc.cue` saved with a UTF-8
+  byte-order mark (Notepad's "UTF-8 with BOM"), listing `Sample Track.bin`, and that track. Put
+  `Accent Disc.cue` saved in Windows-1252, listing `Café Track.bin`, and that track. In the
+  Dreamcast folder, put a two-disc game whose `.m3u` has a byte-order mark. Rescan. Then import a
+  folder holding a `.cue` that lists `../Other Track.bin`.
+- **Expected:** PlayStation shows "Sample Disc" and "Accent Disc", and no track as a game of its
+  own. Dreamcast shows only the `.m3u` game. Deleting "Sample Disc" trashes its track too. The
+  import leaves `Other Track.bin` where it is (in move mode too, and when the whole folder is
+  dropped) and the toast counts it as a
+  track the import lacked. The first track or disc of such a sheet used to show up as a separate
+  game, and the import used to bring the `../` file in beside a sheet that still pointed at
+  `../` (issue 1318).
+- **Check:**
+  ```bash
+  SCRATCH="$SCRATCH" PYTHONPATH=src .venv/bin/python - <<'EOF'
+  import os, shutil
+  from pathlib import Path
+  from openemux.core.rom_actions import _own_tracks
+  from openemux.core.rom_importer import import_roms
+  from openemux.core.scanner import RomScanner
+
+  base = Path(os.environ["SCRATCH"]) / "rt2570"
+  shutil.rmtree(base, ignore_errors=True)
+  ps, dc = base / "roms/PS", base / "roms/DC"
+  ps.mkdir(parents=True)
+  dc.mkdir(parents=True)
+  bom = b"\xef\xbb\xbf"
+  (ps / "Sample Disc.cue").write_bytes(bom + b'FILE "Sample Track.bin" BINARY\n  TRACK 01 MODE2/2352\n')
+  (ps / "Sample Track.bin").write_bytes(b"track")
+  (ps / "Accent Disc.cue").write_bytes('FILE "Café Track.bin" BINARY\n'.encode("cp1252"))
+  (ps / "Café Track.bin").write_bytes(b"track")
+  for n in (1, 2):
+      (dc / f"Sample Game (Disc {n}).cue").write_bytes(f'FILE "Sample Game (Disc {n}).bin" BINARY\n'.encode())
+      (dc / f"Sample Game (Disc {n}).bin").write_bytes(b"track")
+  (dc / "Sample Game.m3u").write_bytes(bom + b"Sample Game (Disc 1).cue\nSample Game (Disc 2).cue\n")
+  scanner = RomScanner(base / "roms")
+  assert sorted(r["name"] for r in scanner.scan_console("PS")) == ["Accent Disc", "Sample Disc"]
+  assert [Path(r["path"]).name for r in scanner.scan_console("DC")] == ["Sample Game.m3u"]
+  assert [p.name for p in _own_tracks(ps / "Sample Disc.cue")] == ["Sample Track.bin"]
+
+  rip = base / "src/rip"
+  rip.mkdir(parents=True)
+  (rip / "Other Disc.cue").write_bytes(b'FILE "../Other Track.bin" BINARY\n')
+  (base / "src/Other Track.bin").write_bytes(b"track")
+  result = import_roms([rip / "Other Disc.cue"], base / "lib", mode="move")
+  assert (base / "src/Other Track.bin").is_file()
+  assert [p.name for p in (base / "lib/PS").iterdir()] == ["Other Disc.cue"]
+  assert [Path(m["track"]).name for m in result["missing_tracks"]] == ["Other Track.bin"]
+  print("RT-2570 OK")
+  EOF
+  ```
+  Unit tests: `tests/test_disc_sheets.py` (byte-order mark, Windows-1252, `stays_in_folder`) and
+  `tests/test_rom_importer.py` (`DiscSheetImportTests`).
+- **Restore:** none — the probe works entirely inside `$SCRATCH`.
+
 ### RT-017 — An interrupted import never leaves a half-extracted ROM
 - **Area:** Library
 - **Mode:** AUTO-PROBE
@@ -1135,9 +1194,12 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Steps:** As a QA person: rename a ROM (`F2`) that has save states, a battery save, a screenshot
   and a cover; reopen "Load state", the cover and the game's "Screenshots" in "Game details".
 - **Expected:** States, battery saves, screenshots and artwork follow the new name (issues #134,
-  1133).
+  1133). Another game's save stays put, even when that game's name is this one's plus a dot and
+  more (`Fake Quest. 3.srm` beside a renamed `Fake Quest`, issue 1308), and that game stays put too
+  when it is a zipped ROM (`Fake Quest. 3.zip`).
 - **Check:** suite files `tests/test_save_states.py`, `tests/test_rom_importer.py`,
-  `tests/test_rom_actions.py` (`test_screenshots_follow_the_rename`), `tests/test_screenshots.py`.
+  `tests/test_rom_actions.py` (`test_screenshots_follow_the_rename`, `ALongerNamedGameBesideItTests`),
+  `tests/test_screenshots.py`, `tests/test_save_backup.py` (`WhoseSaveANameIsTests`).
 
 ### RT-014 — Loading a playlist never reads the ROM files
 - **Area:** Library
@@ -3294,7 +3356,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   with `--appimage-extract-and-run`, which needs no FUSE at all, and nothing is reported to the
   user in between. Exactly one retry: a second failure is reported normally. A native RetroArch is
   never retried — there is nothing to unpack — and a death the log does not blame on FUSE is
-  reported at once.
+  reported at once. The retry starts the game exactly as the first attempt was asked to:
+  with "Resume where I left off" on, "Start fresh" still skips the auto-save. The retry used to
+  drop that choice, so the game opened in the very state the user had declined (issue 1316).
 - **Check:** suite files `tests/test_runtime_manager.py` (`UnpackedRetryTests`),
   `tests/test_retroarch_launcher.py` (`ForcedExtractRetryTests`),
   `tests/test_retroarch_log.py` (`FuseFailureTests`, `ReadIsFuseFailureTests`).
@@ -4172,6 +4236,21 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite files `tests/test_starting_points.py` (`SandboxTests`),
   `tests/test_game_session.py` (`StartingPointLaunchTests`); the human confirms the checksums.
 
+### RT-2507 — A Dreamcast starting point plays with the game's memory card
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A Dreamcast game that has saved to its card (`T-<product id>.A1.bin` beside
+  the game) and a starting point made from it.
+- **Steps:**
+  1. Note the card's checksum (`sha256sum`).
+  2. Play the starting point and open the game's load screen, or the BIOS's memory card screen.
+  3. Save in the game, quit RetroArch, and compare the checksum again.
+- **Expected:** Step 2 shows the saves already on the game's card, not an empty card. Step 3: the
+  card's checksum is unchanged; the session's save went to its sandbox (issue 1307).
+- **Check:** suite file `tests/test_starting_points.py`
+  (`SandboxTests.test_a_dreamcast_games_card_is_copied_in_under_its_own_name`); the human confirms
+  the game sees its saves.
+
 ### RT-2144 — Rename and delete a starting point
 - **Area:** Launch & runtime
 - **Mode:** AUTO-SUITE
@@ -4185,6 +4264,29 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   removes the row (the group goes when it was the last one) (issue 1215).
 - **Check:** suite files `tests/test_starting_points_actions.py`, `tests/test_game_details.py`
   (`StartingPointsGroupTests`).
+
+### RT-2580 — A starting point of a ROM hack plays the patched game
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A ROM patch entry ("Fan Hack", a `.bps` beside its base ROM, issue 1169) with
+  a battery save (`Fan Hack.bps.srm` beside the patch) and a starting point made from one of its
+  save states (RT-2140).
+- **Steps:**
+  1. Note the checksum of `Fan Hack.bps.srm` (`sha256sum`).
+  2. Click "Play" on the starting point's row in "Fan Hack"'s details.
+  3. Open the newest `~/.openemux/runtime/retroarch_<console>_*.cmd` and `runtime_<console>_*.cfg`.
+  4. Save inside the game and quit RetroArch. Compare the checksum again.
+- **Expected:** Step 2 opens the patched game at the starting point's moment, not the base game and
+  not a load error. Step 3: the `.cmd` has no `--no-patch`; with a core that loads the game from
+  memory it has `--bps <the patch>`, and with any other core (or a base ROM whose copier header is
+  stripped) the content is a patched copy named `Fan Hack.bps` in the runtime folder, with no patch
+  flag. Either way the `.cfg`'s
+  `savefile_directory` is the `starting-point-saves` folder in the runtime folder, which holds a
+  copy named `Fan Hack.bps.srm`. Step 4 ends with the toast "Progress saved in game during a
+  starting point isn't kept. Your own save is unchanged.", and the checksum is unchanged (issue 1315).
+- **Check:** suite files `tests/test_game_session.py` (`StartingPointLaunchTests`),
+  `tests/test_starting_points.py` (`SandboxTests`), `tests/test_retroarch_launcher.py`
+  (`RomPatchLaunchTests`); the human confirms the first frame and the checksum.
 
 ### RT-2145 — "Play from" in the right-click menu
 - **Area:** Launch & runtime
@@ -5251,6 +5353,46 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   print('RT-1609 OK')"
   ```
 - **Restore:** set it back to "On (faster)".
+### RT-2590 — Options set inside RetroArch reach a Dreamcast game started from OpenEmux
+- **Area:** Dreamcast
+- **Mode:** AUTO-PROBE
+- **Preconditions:** Flycast installed. RetroArch keeps its config somewhere other than
+  `~/.config/retroarch`: the RetroArch Flatpak, or a custom `$XDG_CONFIG_HOME`.
+- **Steps:**
+  1. In that RetroArch, load Flycast and set "Quick Menu" → "Core Options" → "Internal Resolution"
+     to "1920x1440".
+  2. Start a Dreamcast game from OpenEmux and open RetroArch's "Quick Menu" → "Core Options".
+- **Expected:** "Internal Resolution" still reads "1920x1440". OpenEmux's own options file for the
+  launch (the one that gives each game its memory card) carries the user's options too, read from
+  the folder the launched RetroArch actually uses (issue 1317).
+- **Check:** the game session is for the human; suite file `tests/test_retroarch_launcher.py`
+  (`TheRetroArchOptionsFolderTests`), plus:
+  ```bash
+  HOME="$SCRATCH/rt2590" PYTHONPATH=src .venv/bin/python -c "
+  import os, logging; logging.disable(logging.CRITICAL)
+  from pathlib import Path
+  from openemux.core.config import ConfigManager
+  from openemux.core.retroarch_launcher import RetroArchLauncher, RETROARCH_FLATPAK_ID
+  home = Path(os.environ['HOME']); os.environ.pop('XDG_CONFIG_HOME', None)
+  flatpak = ['flatpak', 'run', '--die-with-parent', RETROARCH_FLATPAK_ID]
+  for prefix, root, env in (
+      (flatpak, home / '.var/app' / RETROARCH_FLATPAK_ID / 'config/retroarch', None),
+      (['retroarch'], home / 'xdg/retroarch', str(home / 'xdg')),
+  ):
+      if env: os.environ['XDG_CONFIG_HOME'] = env
+      else: os.environ.pop('XDG_CONFIG_HOME', None)
+      opt = root / 'config/Flycast/Flycast.opt'
+      opt.parent.mkdir(parents=True, exist_ok=True)
+      opt.write_text('reicast_internal_resolution = \"1920x1440\"\nreicast_threaded_rendering = \"enabled\"\n')
+      launcher = RetroArchLauncher(Path.cwd(), ConfigManager(home / '.openemux/config.yaml'))
+      override = Path(launcher._write_runtime_override('DC', core_filename='flycast_libretro.so', launch_prefix=prefix)).read_text()
+      line = next(l for l in override.splitlines() if l.startswith('core_options_path'))
+      text = Path(line.split('=', 1)[1].strip().strip('\"')).read_text()
+      assert 'reicast_internal_resolution = \"1920x1440\"' in text, (prefix, text)
+      assert 'reicast_per_content_vmus' in text, (prefix, text)
+  print('RT-2590 OK')"
+  ```
+- **Restore:** delete `$SCRATCH/rt2590`; in RetroArch, set "Internal Resolution" back to what it was.
 ### RT-2100 — Each Dreamcast game saves to a memory card of its own
 - **Area:** Dreamcast
 - **Mode:** MANUAL
@@ -5316,6 +5458,25 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `tests/test_share_manifest.py` (`test_a_dreamcast_games_card_goes_with_it`),
   `tests/test_share_placement.py` (`DreamcastCardTests`), `tests/test_share_receive.py`
   (`DreamcastCardReceiveTests`). The two-device session is for the human.
+
+### RT-2506 — A received Dreamcast card replaces the game's card, or waits in its save history
+- **Area:** Dreamcast
+- **Mode:** MANUAL
+- **Preconditions:** Two devices with save history on (the default) and the same Dreamcast game,
+  played and saved on both, so each has the game's card (`T-<product id>.A1.bin` beside the
+  game) and the two cards differ.
+- **Steps:**
+  1. On the first device ("Laptop"), send the game's saves with "Share Nearby". On the second,
+     choose "Take Theirs" for the card.
+  2. On the second device, open the game's "Game details" → "Save history" and restore the copy
+     "Before receiving from Laptop".
+  3. Change the card again on both devices, send again, and choose "Keep Mine".
+  4. In "Save history", restore the copy "Received from Laptop, not used".
+- **Expected:** Step 1 ends without an error and the card is the Laptop's. Step 2 puts the
+  second device's own card back. Step 3 leaves the card as it was. Step 4 makes the card the
+  Laptop's, and no other file (`<Game>.bin`) appears beside the game (issue 1307).
+- **Check:** suite file `tests/test_share_receive.py` (`DreamcastCardHistoryTests`),
+  `tests/test_save_history.py` (`DreamcastCardTests`). The two-device session is for the human.
 
 ### RT-1610 — A core with only optional BIOS files is pointed at the console's BIOS folder
 - **Area:** BIOS
@@ -5883,6 +6044,87 @@ up its own setup in a temporary folder; none reads the real home.
   (`TheErrorCountTests`), `tests/test_game_session.py`
   (`test_a_refused_launch_is_logged_as_well_as_toasted`).
 
+### RT-2550 — "Show me" opens the place a tip names
+- **Area:** Tip bar
+- **Mode:** AUTO-UI
+- **Preconditions:** The demo library open on a console page, "Show tips" on (the default).
+- **Steps:**
+  1. Watch the tip at the left of the bottom bar until one ends in "Show me", for example
+     "Settings → System → Wallpaper puts your own picture behind the library". Tips change every
+     15 seconds, and every tip shows once before any repeats, so one comes within a round.
+  2. Without the mouse: press Tab until "Show me" has the focus ring, then press Enter. With a
+     gamepad instead: D-pad Down past the last row of games lands on "Show me", A opens it, and
+     Up goes back to the games.
+  3. Close what opened. Wait for a tip with no "Show me" (a key tip such as "Press F2 in a game
+     to save your state").
+- **Expected:** Step 1: "Show me" sits right after the tip text, in the accent color; a long tip
+  is cut with "…" before "Show me" and the key hints are. Step 2 opens the place the tip names: a
+  Settings tip opens Settings on that page with the named row focused (Wallpaper, Shaders, the
+  Web API key, AI Agents); a Game details tip opens the focused game's details (the page's first
+  game when none had the focus) on the tab it names ("Summary", "Personal"); a right-click tip
+  ("Play together", "Steam", "Cartridge color") opens that game's context menu with the focus in
+  it. Step 3: no "Show me" after a tip that names no place, and clicking the tip text does
+  nothing (issue 1299).
+- **Check:** `make devbox-shot` of steps 1 and 2. The rules are in `tests/test_window.py`
+  (`TheTipBarTests`, `test_show_me_*`), `tests/test_navigation_controller.py`
+  (`test_focus_game_*`, `test_open_game_menu_*`, `test_down_from_the_last_row_reaches_show_me_*`) and `tests/test_preferences.py`
+  (`test_each_place_opens_its_page_and_focuses_its_row`).
+
+### RT-2551 — A tip that does not apply is never shown
+- **Area:** Tip bar
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Any library.
+- **Steps:**
+  1. With a RetroAchievements Web API key saved, watch the tips for a full round.
+  2. With every game of the page in view having cover art, watch the tips for a full round.
+  3. In the Cover or List view, and on a computer with no Steam, watch the tips for a full round.
+- **Expected:** Step 1 never shows "Add your RetroAchievements Web API key in Settings →
+  Accounts"; step 2 never shows "Sync missing cover art with the photos button up top"; step 3
+  never shows the "Cartridge color" or "Add to Steam" tips. With no game on the page in view (an empty library, an empty Favorites page) the game tips
+  (search, "Play together", Game details) are skipped too. Each condition is checked only when
+  its tip comes up, never in the background (issue 1299).
+- **Check:** `tests/test_window.py` (`test_the_conditions_follow_the_library`,
+  `test_the_web_api_key_tip_goes_once_a_key_is_set`, `test_the_steam_tip_needs_a_steam_to_add_to`,
+  `test_the_cartridge_color_tip_needs_the_cartridge_view`,
+  `test_a_tip_that_does_not_apply_is_never_shown`) and `tests/test_tips.py` (`TipDeckTests`).
+
+### RT-2552 — Every tip shows once before any tip repeats
+- **Area:** Tip bar
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Show tips" on.
+- **Steps:**
+  1. Note each tip as it changes, every 15 seconds, for twice as many tips as there are.
+- **Expected:** No tip comes back until every tip that applies has shown, and the same tip never
+  shows twice in a row, also where one round ends and the next begins (issue 1299).
+- **Check:** `tests/test_tips.py` (`test_every_tip_shows_once_before_any_repeats`,
+  `test_never_the_same_tip_twice_in_a_row_across_rounds`).
+
+### RT-2553 — Big Picture's "Show tips" says the tips are desktop only
+- **Area:** Tip bar
+- **Mode:** AUTO-UI
+- **Preconditions:** The demo library open, "Show tips" on.
+- **Steps:**
+  1. Press F11 for Big Picture and open Settings, "Interface".
+  2. Read the "Show tips" row.
+  3. Turn "Show tips" off, press F11 to go back to the desktop, and look at the bottom bar.
+  4. Restore: turn "Show tips" back on.
+- **Expected:** Step 2: the subtitle reads "The hint bar of the desktop window. Big Picture shows
+  no tips", and Big Picture's own hint bar shows no tip. Step 3: the desktop bar has no tip, only
+  the key hints and "Log". Step 4 brings the tip back (issue 1299).
+- **Check:** `make devbox-shot` of steps 2 and 3. The rule is in
+  `tests/test_bigpicture_settings.py` (the "tips" row in the System page test).
+
+### RT-2554 — With no hotkey bound, the key tips say which key to press
+- **Area:** Tip bar
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The shipped keyboard bindings (no hotkey modifier).
+- **Steps:**
+  1. Watch the tips until a key tip shows.
+- **Expected:** It reads "Press F2 in a game to save your state" (or the load, fast forward,
+  menu or fullscreen one), never "Hold  and press F2" with a gap where the modifier would be.
+  With a hotkey modifier bound, it reads "Hold Right Shift and press F2 to save your state".
+- **Check:** `tests/test_tips.py` (`NoHotkeyTests`).
+
 ### RT-325 — "Report a Bug" copies the details and opens the bug form
 - **Area:** Help
 - **Mode:** AUTO-UI
@@ -6088,8 +6330,10 @@ data are fingerprinted, and only a certain match moves anything.
   2. Click "Refresh", then start the game.
 - **Expected:** The game starts with its save. The `.srm` beside it, its states and screenshots now
   carry the new name. A save already present under the new name is never overwritten, and a save
-  another game in the folder still answers to stays where it is.
-- **Check:** suite file `tests/test_rom_actions.py` (`AGameRenamedInTheFileManagerTests`).
+  another game in the folder still answers to stays where it is, a longer-named game's
+  (`Kirby. 2.srm`) included (issue 1308).
+- **Check:** suite file `tests/test_rom_actions.py` (`AGameRenamedInTheFileManagerTests`, with
+  `test_a_longer_named_game_s_save_stays`).
 
 ### RT-2068 — A disc game is recognized by its tracks, not its sheet
 - **Area:** Moved games
@@ -6401,6 +6645,63 @@ data are fingerprinted, and only a certain match moves anything.
 - **Expected:** A "Before an import" copy holds the save the import replaced.
 - **Check:** suite files `tests/test_save_backup.py`, `tests/test_save_history.py`
   (`BeforeOverwriteHookTests`), `tests/test_preferences.py`.
+
+### RT-2530 — A damaged file in a save backup never empties the save it would replace
+- **Area:** Data safety
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none (works on synthetic files in `$SCRATCH`).
+- **Steps:** As a QA person: take a save backup, damage one byte inside a battery save in the zip,
+  and import it with "Import saves" over a game whose save is older.
+- **Expected:** The import names the damaged file and goes on with the rest. The save it would
+  have replaced is byte-for-byte as it was, with no `.tmp` file beside it (issue 1309).
+- **Check:**
+  ```bash
+  SCRATCH="$SCRATCH" PYTHONPATH=src .venv/bin/python - <<'EOF'
+  import json, os, zipfile
+  from pathlib import Path
+  from openemux.core import save_backup
+
+  scratch = Path(os.environ["SCRATCH"]) / "rt2530"
+  roms, states = scratch / "roms", scratch / "states"
+  (roms / "SFC").mkdir(parents=True, exist_ok=True)
+  (roms / "SFC" / "Fake Quest.sfc").write_bytes(b"\0" * 64)
+  save = roms / "SFC" / "Fake Quest.srm"
+  save.write_bytes(b"MY-PROGRESS" * 100)
+  os.utime(save, (1_000_000_000, 1_000_000_000))
+
+  backup = scratch / "backup.zip"
+  payload = b"OTHER-SAVE" * 300
+  with zipfile.ZipFile(backup, "w", zipfile.ZIP_STORED) as archive:
+      archive.writestr("saves/SFC/Fake Quest.srm", payload)
+      archive.writestr("states/SFC/Fake Quest.state", b"state")
+      archive.writestr(save_backup.MANIFEST_NAME, json.dumps({"version": 1}))
+  raw = bytearray(backup.read_bytes())
+  raw[raw.find(payload) + len(payload) - 5] ^= 0xFF
+  backup.write_bytes(bytes(raw))
+
+  result = save_backup.import_saves(backup, states, roms)
+  assert save.read_bytes() == b"MY-PROGRESS" * 100, "the save was damaged by the import"
+  leftovers = [p.name for p in save.parent.iterdir() if p.name.endswith(".tmp")]
+  assert leftovers == [], f"temporary files left behind: {leftovers}"
+  assert [e["path"] for e in result["errors"]] == [str(save)], result
+  assert (states / "SFC" / "Fake Quest.state").read_bytes() == b"state", "the rest was not restored"
+  print("RT-2530 OK")
+  EOF
+  ```
+- **Restore:** none — the probe works entirely inside `$SCRATCH`.
+
+### RT-2531 — Big Picture's "Import saves" keeps each save it replaces in the history first
+- **Area:** Data safety
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture, save history on, a save backup file, and a game whose current
+  save differs from the backup's.
+- **Steps:**
+  1. "Settings" → "System" → "Import saves", confirm, and pick the file.
+  2. Open the game's page and its "Save history".
+- **Expected:** A "Before an import" copy holds the save the import replaced, as from Preferences
+  (RT-1926). With save history off, no copy is made (issue 1309).
+- **Check:** suite files `tests/test_bigpicture_settings.py`, `tests/test_save_history.py`
+  (`ImportHookTests`).
 
 ### RT-1927 — Turning save history off stops new copies and keeps the old ones
 - **Area:** Data safety
@@ -7089,6 +7390,50 @@ real ones (issue 1164).
   matched game is scrolled into view and selected, and the image rows start right under the list,
   in view without scrolling the dialog.
 - **Check:** `tests/test_steam_artwork_dialog.py` (`test_a_long_list_of_games_scrolls_on_its_own`).
+
+### RT-2520 — Game details shows the Steam artwork the game keeps
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Steam installed; a game with a banner, a logo, a wide image and an icon saved
+  from "Steam Artwork…" (or files named `<game>_hero.png`, `_logo.png`, `_wide.png`, `_icon.png`
+  in the console folder's `steam` folder).
+- **Steps:**
+  1. Open the game's Game details on "Artwork" and scroll to the "Steam" group.
+- **Expected:** above "Steam Artwork…", under the "Steam" title: the banner with the logo over its
+  lower left, then the wide image and the icon side by side. Hovering each says its slot ("Banner",
+  "Wide", "Icon"). Nothing in it can be clicked to change the images. No network is used and no
+  SteamGridDB key is needed.
+- **Check:** `tests/test_steam_ui.py` (`SteamPreviewTests.test_the_banner_carries_the_logo_then_the_wide_capsule_and_the_icon`,
+  `SteamBannerTests.test_the_logo_lands_on_the_banners_lower_left`).
+
+### RT-2521 — Only the slots kept show; nothing kept leaves the row alone
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Steam installed; one game with no Steam artwork kept, one with only a portrait
+  and a logo kept.
+- **Steps:**
+  1. Open Game details on "Artwork" for the first game, then for the second.
+- **Expected:** the first shows the "Steam" title and the "Steam Artwork…" row only, as before. The
+  second shows the logo on its own where the banner would be (hovering it says "Logo"), then the
+  portrait, with no wide image and no icon and no empty boxes where they would be. A Steam image
+  that cannot be read is left out the same way; a banner that cannot be read leaves the logo alone
+  in its place.
+- **Check:** `tests/test_steam_ui.py` (`SteamPreviewTests.test_nothing_kept_shows_the_row_alone_under_the_title`,
+  `SteamPreviewTests.test_a_kept_portrait_shows_and_a_logo_with_no_banner_takes_its_place`,
+  `SteamPreviewTests.test_a_banner_that_cannot_be_read_leaves_the_logo_alone_in_its_place`,
+  `SteamPreviewTests.test_an_image_that_cannot_be_read_shows_nothing`).
+
+### RT-2522 — Saving in "Steam Artwork…" updates the preview at once
+- **Area:** Add to Steam
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Steam installed; a SteamGridDB key; a game SteamGridDB knows.
+- **Steps:**
+  1. Open the game's Game details on "Artwork" and click "Steam Artwork…".
+  2. Pick other images and press "Save".
+- **Expected:** back in Game details, the Steam preview shows the images just saved, without closing
+  and reopening Game details. Another game's save leaves it as it was.
+- **Check:** `tests/test_steam_ui.py` (`SteamPreviewTests.test_saving_in_the_picker_shows_the_new_images_at_once`),
+  `tests/test_steam_flow.py` (`test_the_picker_opens_and_a_save_writes_a_game_in_steam`).
 
 ## Windows platform
 
@@ -11923,6 +12268,19 @@ stands in for the other device; multicast may not cross the container.
 - **Check:** human only; `sha256sum` of B's `.srm` equals A's. The logic is in
   `tests/test_share_manifest.py` (`SavesOnlyBuildTests`) and `tests/test_share_placement.py`
   (`SavesOnlyTests`).
+
+### RT-2540 — Sharing a game never sends a longer-named game's save
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** One folder holds `Fake Quest.nes` and `Fake Quest. 3.nes`, each with its own
+  `.srm` (synthetic files).
+- **Steps:**
+  1. Right-click `Fake Quest` and choose "Send Saves Nearby…".
+  2. Send it to another machine or instance (RT-2191).
+- **Expected:** Only `Fake Quest.srm` goes out. `Fake Quest. 3.srm` is the other game's and stays
+  home (issue 1308).
+- **Check:** `tests/test_share_manifest.py` (`test_a_longer_named_games_save_stays_home`),
+  `tests/test_save_backup.py` (`WhoseSaveANameIsTests`).
 
 ### RT-2181 — Every entry point offers the saves alone
 - **Area:** Share nearby (desktop)
@@ -26072,6 +26430,29 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Check:** `tests/test_netplay_vectors.py`, `tests/test_netplay_check.py` (`ServerSideTests`,
   `JoinerSideTests`), `tests/test_netplay_ui.py` (`HostingTests`, `JoiningTests`).
 
+### RT-2560 — A malformed line from the network never stops the host's check
+- **Area:** Playing together
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. While a host waits with "Play together" open, a client on the network reads its `hello` and
+     answers with a proof that has a non-ASCII character (`{"proof": "é"}`), then with proofs that
+     are not 64 lowercase hex digits (upper case, too short, a number, a list).
+  2. Another client sends a JSON line nested deeper than the parser allows (`[[[[…`).
+  3. A joiner with the right code and the same game joins.
+- **Expected:** 1: each is answered `{"error": "wrong_code"}` and counts one wrong code. 2: the line
+  is a protocol error: the connection is closed without an answer and no wrong code is counted.
+  After both, the host's dialog still says "Waiting for the other player…" and the check port still
+  answers. 3: the joiner gets the offer and both games start; it never sees "Couldn't reach…"
+  (issue 1314). A joiner whose check fails in a way nobody planned for is logged as an error, and
+  the host keeps waiting for the next one. If the host's game raises while it starts, the joiner is
+  told the host's game failed (not a bare hang-up) and the host still waits for the next joiner.
+- **Check:** `tests/test_netplay_check.py` (`ExchangeTests.test_a_malformed_line_does_not_stop_the_host`,
+  `ExchangeTests.test_a_joiner_that_breaks_the_check_is_logged_and_the_host_waits`,
+  `ExchangeTests.test_a_host_game_that_raises_is_a_host_failure`,
+  `ServerSideTests.test_a_proof_of_another_shape_is_a_wrong_code`,
+  `JoinerSideTests.test_json_nested_too_deep`).
+
 
 ## Android and desktop play together on the same network (issue 1285)
 
@@ -26094,8 +26475,11 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   "Same game, same emulator" and "Starting the game…" while the computer's game starts, then its own
   game starts as player 2. 4: the computer says the other player left. 5: every console stays in
   sync for the minute (a desync across x86_64 and arm64 goes on issue 1285: the protocol can
-  restrict a core to the same platform).
-- **Check:** human only; `CheckVectorsTest` (both sides of every shared transcript).
+  restrict a core to the same platform). In 2 and 4, a button pressed by player 2 moves player 2 on
+  both screens, and the computer's game never closes by itself: `coredumpctl list` shows no
+  `retroarch` crash for the session (issue 1341: the computer's RetroArch crashed as soon as the
+  game state was exchanged).
+- **Check:** human only; `CheckVectorsTest` (both sides of every shared transcript); RT-2591.
 
 ### RT-2464 — A phone and a computer refuse each other before the game, and say why
 - **Area:** Play together (Android and desktop)
@@ -26138,6 +26522,19 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   judging case of `src/test/resources/netplay/check_vectors.json` (a copy of this repository's
   `tests/fixtures/netplay/check_vectors.json`) passes.
 - **Check:** `CheckVectorsTest` in `openemux-android`.
+
+### RT-2591 — The phone's engine and a computer's RetroArch agree on the game state's compression
+- **Area:** Play together (Android and desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The `openemux-android` checkout, gcc and zlib's headers (`zlib1g-dev`).
+- **Steps:**
+  1. In `samples/network/netplay_compression`: `make check SAN=address,undefined`.
+- **Expected:** "ok: 55 checks". The engine (built without zlib, like the APK's) advertises zlib
+  compression, a computer offering zlib negotiates it, and game states from 1 B to 3 MB go from the
+  engine to stock RetroArch's zlib, back, and between two engines byte for byte, through the calls
+  netplay makes to send and load them; a truncated state is refused both ways (issue 1341).
+- **Check:** `samples/network/netplay_compression` in `openemux-android`, run by CI Android's
+  "Engine compile check" job.
 
 ## Android plays together over the internet (issue 1278)
 
@@ -26197,8 +26594,10 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   "The other player left". 4: as soon as the invite is pasted, the "Code" field goes away and a
   line says "Over the internet, through libretro's relay in <region>. Not encrypted."; "Join" shows
   the host's game with "Same game, same emulator", then the phone's game starts as player 2. 5: the
-  computer says the other player left.
-- **Check:** human only; `InviteTest` (the desktop's `invite_vectors.json`), `CheckVectorsTest`.
+  computer says the other player left. In 3 and 5, player 2's input moves player 2 on both screens,
+  and `coredumpctl list` shows no `retroarch` crash on the computer for the session (issue 1341).
+- **Check:** human only; `InviteTest` (the desktop's `invite_vectors.json`), `CheckVectorsTest`;
+  RT-2591.
 
 ### RT-2470 — Two phones play together over the internet
 - **Area:** Play together (Android)
@@ -26259,6 +26658,51 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   start the game."; B shows "Starting the game…". 3: A's game starts, then B's. 4: B shows "The game
   didn't start on the other side"; A's page, when it comes back, still shows the invite.
 - **Check:** human only; `InternetPlayTest` (`GameStart`).
+
+### RT-2592 — A phone joins a computer's game over the internet (issue 1342)
+- **Area:** Play together (Android and desktop)
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build (a real phone, or an x86_64 emulator with `adb`) and a
+  computer on this OpenEmux, each with the same file of a NES game and FCEUmm of the same version;
+  the warnings of RT-2455 and RT-2468 already accepted.
+- **Steps:**
+  1. On the computer, the game's "Play together" › "Host" › "Over the internet"; press "Copy" on
+     the invite.
+  2. On the phone, the same game's "Play together" › "Join someone's game"; paste the invite in
+     "Address or invite", press "Join".
+  3. While the phone says "Starting the game…", run the Check's command.
+  4. Play a minute, pressing the phone's buttons; quit on the phone.
+- **Expected:** 2: the phone's game starts as player 2 and stays up: no "Couldn't connect to the
+  other device" a second later. 3: the phone listens on `127.0.0.1` for the relay's bridge, never on
+  `::1` alone. 4: player 2 moves in the computer's game; the computer says the other player left.
+- **Check:** `adb shell cat /proc/net/tcp` lists a line whose local address is
+  `0100007F:<port in hex>` in state `0A` while the join is in progress; `RelayTest` (`the joiner's
+  game is forwarded into the session`: the bridge's bound address is `Inet4Address` `127.0.0.1`),
+  `InternetPlayTest` and `NetplayTest` in `openemux-android`.
+
+### RT-2593 — The host stops waiting for a joiner who passed the check but never connected (issue 1344)
+- **Area:** Playing together
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. On the computer, host a game "On this network". A joiner passes the check (right code, same
+     game and core), so the host's game starts and the joiner is told to connect; the joiner's game
+     never connects (its RetroArch is killed, or the host's port 55435 is blocked to it).
+  2. Repeat 1 hosting "Over the internet", the joiner checked through the relay's invite.
+  3. Repeat 1 with a joiner whose game does connect.
+- **Expected:** 1: within a minute of the host's game starting, it closes on its own and "Couldn't
+  connect to the game" says "The two games couldn't connect…" with ports 55435 and 55436; the host's
+  dialog closes with it. Before this, the host stayed in its game alone, forever. 2: the same, with
+  "The connection was lost. The relay or one of your connections may have dropped." 3: the game
+  goes on past the minute with no message. A joiner checked on the network while the invite is up
+  gets the network text of 1.
+- **Check:** `tests/test_netplay_ui.py` (`SessionTests.test_a_joiner_who_never_connects_ends_the_session`,
+  `SessionTests.test_a_joiner_who_connects_in_time_is_left_alone`,
+  `SessionTests.test_a_join_logged_as_the_deadline_runs_out_still_counts`,
+  `SessionTests.test_a_deadline_from_a_session_already_over_does_nothing`),
+  `tests/test_netplay_internet_ui.py`
+  (`HostOverTheInternetTests.test_a_joiner_checked_through_the_relay_who_never_connects`,
+  `HostOverTheInternetTests.test_a_network_joiner_while_the_invite_is_up_gets_the_network_text`).
 
 ## Playing together over the internet (issue 1283)
 
@@ -26394,6 +26838,56 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Expected:** the host page shows the address and the code (RT-2433), with no "On this network" /
   "Over the internet" choice.
 - **Check:** `tests/test_netplay_internet_ui.py` (`test_big_picture_does_not`).
+
+### RT-2594 — RetroArch crashing during a game together says so on the side that crashed
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** Two computers (or two devboxes) playing a Super Nintendo game together on the
+  same network (RT-1390), both games running for more than five seconds.
+- **Steps:**
+  1. On the host, find RetroArch's process (`pgrep -f retroarch`) and run `kill -SEGV <pid>`.
+  2. Start a new session; on the joiner, run `kill -KILL <pid>` on its RetroArch.
+  3. Start a new session; on the host, press "Stop" in the game banner.
+  4. Outside a session, start a game alone and run `kill -SEGV <pid>` after five seconds.
+- **Expected:** 1: the host's library shows "The game stopped unexpectedly" with "RetroArch was
+  stopped by the system (SIGSEGV) during the game together. The log may say what happened.", and
+  the buttons "Show log" (opens the log panel) and "OK"; the host's `app.log` has
+  `game crashed: exit_code=-11 ran_for=…`; the joiner shows "The other player left" (or "Couldn't
+  connect to the game"). 2: the same on the joiner, with SIGKILL; the host shows "The other player
+  left". 3: no "stopped unexpectedly" on the host; the joiner shows "The other player left". 4: the
+  usual toast "Played … · RetroArch exited with code -11", and the `game crashed` line in `app.log`.
+  In Big Picture the same dialog shows over it, with "OK" only (the log panel belongs to the
+  desktop window). A RetroArch that quits with a plain nonzero code (not a signal) shows no crash
+  dialog.
+- **Check:** human only; `tests/test_netplay_ui.py`
+  (`test_a_crash_during_the_session_says_so_with_the_log_a_button_away`,
+  `test_the_other_player_leaving_wins_over_the_crash`), `tests/test_runtime_manager.py`
+  (`CrashTests`).
+
+### RT-2595 — The join dialog grows with what shows after it opened, and never clips its buttons (issue 1350)
+- **Area:** Playing together
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on its synthetic library, locale English, window 1600x1000
+  (`make devbox-res RES=1600x1000`), nobody hosting. An invite to paste, made with
+  `PYTHONPATH=src .venv/bin/python -c "from openemux.core.netplay_relay import encode_invite; print(encode_invite('saopaulo', bytes(range(1, 13)), 'K7P4QX'))"`.
+- **Steps:**
+  1. Right-click a Super Nintendo game, pick "Play together", then "Join someone's game".
+     `make devbox-shot OUT=$SCRATCH/rt2595-1.png WIN=1`.
+  2. Type the invite into "Address or invite". `make devbox-shot OUT=$SCRATCH/rt2595-2.png WIN=1`.
+  3. Replace it with the address `127.0.0.1`, type the code `K7P4QX` and press "Join"; wait for the
+     error. `make devbox-shot OUT=$SCRATCH/rt2595-3.png WIN=1`.
+  4. `make devbox-res RES=420x760`, close the dialog and repeat steps 1 and 2, with a shot of each.
+  5. Close the dialog and `make devbox-res RES=1600x1000`.
+- **Expected:** 1: the dialog, 400 px wide, with "Cancel" and "Join" whole at its bottom. 2: the
+  Code row fills in ("K7P-4QX", not editable), the line "Over the internet, through libretro's
+  relay in São Paulo. Not encrypted." shows under the fields, and the dialog is taller: "Cancel"
+  and "Join" are still whole, nothing cut by its bottom edge. 3: the relay line goes away, then
+  "Checking the game…" and an error box show; the dialog grows and shrinks with them, and the
+  buttons are whole in every shot. 4: the same in the narrow window (the dialog fills its width).
+  The host's dialog behaves the same way when its invite appears after "Over the internet".
+- **Check:** each shot shows both buttons with their full rounded outline inside the dialog;
+  `tests/test_netplay_internet_ui.py` (`DialogSizeTests`).
+- **Restore:** step 5.
 
 ## Game details (issue 1082)
 

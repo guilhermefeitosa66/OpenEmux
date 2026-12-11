@@ -17,7 +17,9 @@ from tests.window_harness import WindowCase
 if HAVE_DISPLAY:
     from gi.repository import Gtk
 
+    from openemux.core import steamgriddb as sgdb
     from openemux.ui import console_sidebar as sidebar_module
+    from openemux.ui import game_details_artwork as art_module
     from openemux.ui import preferences as prefs_module
     from openemux.ui.context_menu import SEPARATOR, Submenu
     from openemux.ui.preferences import OpenEmuxPreferences
@@ -37,6 +39,17 @@ def make_steam(case, accounts=("42",)):
     for account in accounts:
         (root / "userdata" / account / "config").mkdir(parents=True, exist_ok=True)
     return root
+
+
+def _image(path, width=40, height=20, alpha=False, colour=0x3584E4FF):
+    """A flat block of colour, written where a kept Steam image goes."""
+    from gi.repository import GdkPixbuf
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, alpha, 8, width, height)
+    pixbuf.fill(colour)
+    pixbuf.savev(str(path), "png", [], [])
+    return path
 
 
 def _labels(entries):
@@ -261,6 +274,168 @@ class GameDetailsTests(details_base._DetailsCase):
         with mock.patch.object(self.win.steam, "open_artwork") as artwork:
             dialog.steam_art_row.emit("activated")
         artwork.assert_called_once_with(self.rom)
+
+
+@needs_display
+@steam_linux_only
+class SteamPreviewTests(details_base._DetailsCase):
+    """The Artwork tab shows what the game keeps for Steam, read-only (issue 1298)."""
+
+    def setUp(self):
+        super().setUp()
+        make_steam(self)
+        self.folder = sgdb.cache_dir(self.win.roms_path, self.rom["console"])
+
+    def keep(self, *slots, **kwargs):
+        return {slot: _image(self.folder / f"{self.rom['name']}_{slot}.png", **kwargs) for slot in slots}
+
+    def shown(self, dialog):
+        """The Steam images on show, by slot (the banner's place by what it shows)."""
+        slots = {slot for slot, picture in dialog.steam_thumbs.items() if picture.get_visible()}
+        if dialog.steam_banner.get_visible():
+            slots.add(dialog.steam_banner_slot)
+        return slots
+
+    def loaded(self, dialog, *slots):
+        pictures = [dialog.steam_thumbs.get(s, dialog.steam_banner) for s in slots]
+        self.pump_until(lambda: all(p.get_paintable() is not None for p in pictures))
+
+    def test_nothing_kept_shows_the_row_alone_under_the_title(self):
+        dialog = self.dialog(tab="artwork")
+        self.assertFalse(dialog.steam_preview_group.get_visible())
+        self.assertEqual(dialog.steam_group.get_title(), self.said("steam.menu"))
+        self.assertEqual(self.shown(dialog), set())
+
+    def test_the_banner_carries_the_logo_then_the_wide_capsule_and_the_icon(self):
+        self.keep("hero", "logo", "wide", "icon")
+        dialog = self.dialog(tab="artwork")
+        self.assertTrue(dialog.steam_preview_group.get_visible())
+        self.assertEqual(dialog.steam_preview_group.get_title(), self.said("steam.menu"))
+        # The title moves to the preview: the row's group goes without.
+        self.assertFalse(dialog.steam_group.get_title())
+        # The logo is on the banner, not beside it.
+        self.assertEqual(self.shown(dialog), {"hero", "wide", "icon"})
+        self.loaded(dialog, "hero", "wide", "icon")
+        self.assertEqual(self.shown(dialog), {"hero", "wide", "icon"})
+        self.assertNotIn("logo", dialog.steam_thumbs)
+        self.assertEqual(dialog.steam_banner.get_tooltip_text(), self.said("steam.art.slot.hero"))
+        self.assertEqual(dialog.steam_thumbs["icon"].get_tooltip_text(), self.said("steam.art.slot.icon"))
+
+    def test_a_kept_portrait_shows_and_a_logo_with_no_banner_takes_its_place(self):
+        self.keep("portrait", "logo")
+        dialog = self.dialog(tab="artwork")
+        self.loaded(dialog, "portrait", "logo")
+        self.assertEqual(self.shown(dialog), {"portrait", "logo"})
+        self.assertEqual(dialog.steam_banner.get_tooltip_text(), self.said("steam.art.slot.logo"))
+        # A banner kept later puts its name back, and the logo alone is not
+        # left on show under it while the new banner decodes.
+        self.keep("hero")
+        self.win.steam.artwork_saved(self.rom)
+        self.assertEqual(dialog.steam_banner.get_tooltip_text(), self.said("steam.art.slot.hero"))
+        self.assertIsNone(dialog.steam_banner.get_paintable())
+        self.assertIsNone(dialog.steam_thumbs["portrait"].get_paintable())
+        self.loaded(dialog, "hero", "portrait")
+
+    def test_the_row_under_the_banner_fits_its_width(self):
+        widths = sum(width for width, _height in art_module.STEAM_THUMB_SIZES.values())
+        spacing = 12 * (len(art_module.STEAM_THUMB_SIZES) - 1)
+        self.assertLessEqual(widths + spacing, art_module.STEAM_BANNER_SIZE[0])
+
+    def test_a_banner_that_cannot_be_read_leaves_the_logo_alone_in_its_place(self):
+        self.keep("hero", "logo")
+        (self.folder / f"{self.rom['name']}_hero.png").write_bytes(b"not an image")
+        dialog = self.dialog(tab="artwork")
+        self.pump_until(lambda: dialog.steam_banner_slot == "logo")
+        self.loaded(dialog, "logo")
+        self.assertEqual(self.shown(dialog), {"logo"})
+
+    def test_saving_in_the_picker_shows_the_new_images_at_once(self):
+        dialog = self.dialog(tab="artwork")
+        self.assertIn(dialog._on_steam_art_saved, self.win.steam.art_listeners)
+        self.keep("wide")
+        # Another game's save leaves this one as it was.
+        self.win.steam.artwork_saved({**self.rom, "path": "/elsewhere/other.sfc"})
+        self.assertFalse(dialog.steam_preview_group.get_visible())
+        self.win.steam.artwork_saved(self.rom)
+        self.assertEqual(self.shown(dialog), {"wide"})
+        self.loaded(dialog, "wide")
+        dialog._closed = True
+        with mock.patch.object(dialog, "_sync_steam_preview") as sync:
+            dialog._on_steam_art_saved(self.rom)
+        sync.assert_not_called()
+
+    def test_closing_stops_listening(self):
+        dialog = self.dialog(tab="artwork")
+        dialog.emit("closed")
+        self.assertNotIn(dialog._on_steam_art_saved, self.win.steam.art_listeners)
+        # Gone already: nothing to take out a second time.
+        dialog._forget_steam_flow()
+
+    def test_an_image_that_cannot_be_read_shows_nothing(self):
+        self.keep("hero", "wide")
+        (self.folder / f"{self.rom['name']}_wide.png").write_bytes(b"not an image")
+        (self.folder / f"{self.rom['name']}_hero.png").write_bytes(b"not an image")
+        dialog = self.dialog(tab="artwork")
+        self.pump_until(lambda: not dialog.steam_preview_group.get_visible())
+        self.assertEqual(self.shown(dialog), set())
+        self.assertEqual(dialog.steam_group.get_title(), self.said("steam.menu"))
+
+    def test_a_late_or_stale_decode_paints_nothing(self):
+        dialog = self.dialog(tab="artwork")
+        texture = mock.Mock()
+        self.assertFalse(dialog._show_steam_preview(dialog._steam_generation - 1, texture, "hero", {}))
+        dialog._closed = True
+        self.assertFalse(dialog._show_steam_preview(dialog._steam_generation, texture, "hero", {}))
+        self.assertIsNone(dialog.steam_banner.get_paintable())
+
+
+@needs_display
+class SteamBannerTests(unittest.TestCase):
+    """The banner with the logo over it (issue 1298), drawn on a worker."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.dir = Path(folder.name)
+
+    def test_the_logo_lands_on_the_banners_lower_left(self):
+        hero = _image(self.dir / "hero.png", 1920, 620, colour=0x000000FF)
+        logo = _image(self.dir / "logo.png", 400, 100, alpha=True, colour=0xFFFFFFFF)
+        banner = art_module.compose_steam_banner(hero, logo)
+        width, height = banner.get_width(), banner.get_height()
+        # Decoded above the preview's size, for a HiDPI screen.
+        self.assertGreater(width, art_module.STEAM_BANNER_SIZE[0])
+        pixels, stride, channels = banner.get_pixels(), banner.get_rowstride(), banner.get_n_channels()
+
+        def at(x, y):
+            return pixels[y * stride + x * channels]
+
+        # White inside the logo's box, black in the top right corner.
+        self.assertEqual(at(int(width * 0.1), int(height * 0.8)), 255)
+        self.assertEqual(at(width - 2, 1), 0)
+
+    def test_the_decode_cache_keeps_its_own_banner(self):
+        hero = _image(self.dir / "hero.png", 1920, 620, colour=0x000000FF)
+        logo = _image(self.dir / "logo.png", 400, 100, alpha=True, colour=0xFFFFFFFF)
+        first = art_module.compose_steam_banner(hero, None)
+        art_module.compose_steam_banner(hero, logo)
+        self.assertEqual(art_module.compose_steam_banner(hero, None).get_pixels(), first.get_pixels())
+
+    def test_no_banner_or_an_unreadable_one_gives_none_and_a_bad_logo_a_bare_banner(self):
+        self.assertIsNone(art_module.compose_steam_banner(None, None))
+        bad = self.dir / "bad.png"
+        bad.write_bytes(b"not an image")
+        self.assertIsNone(art_module.compose_steam_banner(bad, None))
+        hero = _image(self.dir / "hero.png", 1920, 620, colour=0x000000FF)
+        self.assertIsNotNone(art_module.compose_steam_banner(hero, bad))
+
+    def test_a_texture_or_none(self):
+        self.assertIsNone(art_module._texture(None))
+        with mock.patch.object(art_module.Gdk.Texture, "new_for_pixbuf", side_effect=art_module.GLib.Error("bad")):
+            self.assertIsNone(art_module._texture(mock.Mock()))
 
 
 if __name__ == "__main__":

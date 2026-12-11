@@ -126,6 +126,10 @@ PLACES = {
     "screenscraper": ("accounts", "_ss_user_row"),
     "achievements": ("accounts", "_achievements_focus_row"),
     "hardcore": ("accounts", "_cheevos_hardcore_row"),
+    # The tip bar's "Show me" (issue 1299).
+    "shaders": ("video", "_shaders_nav_row"),
+    "wallpaper": ("system", "_wallpaper_focus_row"),
+    "agents": ("agents", "_agents_row"),
 }
 
 #: How long after the dialog appears the pages nobody opened yet start being
@@ -3162,6 +3166,11 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._verify_cores_spinner.set_visible(running)
         self._verify_cores_spinner.set_spinning(running)
 
+    @property
+    def _wallpaper_focus_row(self):
+        """The Wallpaper row, once the System page has built it."""
+        return self.wallpaper_rows.row if self.wallpaper_rows is not None else None
+
     # ----- RetroAchievements (issue #300) ---------------------------------
     @property
     def _achievements_focus_row(self):
@@ -3418,10 +3427,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             return  # dismissed
         if source is None or not source.get_path():
             return
-        hook = None
-        if self.config.get_save_history_enabled():
-            # Every save the import replaces is kept in its history first (issue 1168).
-            hook = save_history.before_overwrite_hook(self.win.save_history)
+        # Every save the import replaces is kept in its history first (issue 1168).
+        hook = save_history.import_hook(self.config, self.win.save_history)
         save_backup.import_saves_async(
             source.get_path(),
             self.config.get_states_dir(),

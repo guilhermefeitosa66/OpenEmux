@@ -128,7 +128,8 @@ The code is six characters of `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no `0`, `O`,
 `1`, `I`, `L`), shown as two groups of three (`K7M-Q2P`). A code field SHOULD
 only let those characters in, so in practice the rule above only removes the
 dash and the spaces of a pasted code; the vectors include a tab and lower case. The host compares the
-proof in constant time. A wrong proof is answered with
+proof in constant time. A proof that is not a string of 64 lowercase hex digits
+is a wrong proof, refused before the comparison (issue 1314). A wrong proof is answered with
 `{"error": "wrong_code"}`, before any word about the game, and counts one
 failure (section 9).
 

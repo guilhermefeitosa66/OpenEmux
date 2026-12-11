@@ -33,7 +33,9 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk
 
-from openemux.core import bezels, core_options, pause_trigger, retroachievements, rom_importer, save_backup
+from openemux.core import (
+    bezels, core_options, pause_trigger, retroachievements, rom_importer, save_backup, save_history,
+)
 from openemux.core.bios_importer import (
     REASON_ERROR,
     REASON_OTHER_CONSOLE,
@@ -1021,7 +1023,7 @@ class SystemSection(Section):
         self.add("theme", Row(t("settings.system.theme.title"), t("settings.system.theme.subtitle"), kind=ROW_CHOICE,
                               value=theme_label(t, self.config.themes, ui["theme"]),
                               on_activate=self._pick_theme), interface)
-        self.add("tips", Row(t("settings.system.tips.title"), t("settings.system.tips.subtitle"), kind=ROW_SWITCH,
+        self.add("tips", Row(t("settings.system.tips.title"), t("big_picture.settings.tips.subtitle"), kind=ROW_SWITCH,
                              active=ui["show_tips"], on_activate=self._set_tips), interface)
         settings = config.get_big_picture_settings()
         self.add("bp_text_size", Row(t("settings.system.big_picture.text_size.title"),
@@ -1319,6 +1321,8 @@ class SystemSection(Section):
         save_backup.import_saves_async(
             source.get_path(), self.config.get_states_dir(), self.config.get_roms_path(),
             on_done=lambda outcome: GLib.idle_add(self._on_import_done, outcome),
+            # As in Preferences: each save it replaces goes into its history first (issue 1309).
+            before_overwrite=save_history.import_hook(self.config, self.win.save_history),
         )
 
     def _on_import_done(self, outcome):

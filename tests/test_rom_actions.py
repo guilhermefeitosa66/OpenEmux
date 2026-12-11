@@ -395,6 +395,55 @@ class RenameRomTests(unittest.TestCase):
                 self.assertEqual(sorted(zf.namelist()), ["One.gb", "Two.gb"])
 
 
+class ALongerNamedGameBesideItTests(unittest.TestCase):
+    """A game whose name is this one's plus a dot and more keeps its saves (issue 1308)."""
+
+    def _folder(self, tmp, *names):
+        roms_dir = Path(tmp) / "roms"
+        folder = roms_dir / "FC"
+        folder.mkdir(parents=True)
+        for name in ("Fake Quest.nes", "Fake Quest.srm", "Fake Quest. 3.nes", "Fake Quest. 3.srm", *names):
+            (folder / name).write_bytes(name.encode())
+        return roms_dir, folder
+
+    def _rename(self, roms_dir, folder, name="Fake Quest", file_name="Fake Quest.nes"):
+        rom = {"name": name, "path": str(folder / file_name), "console": "FC"}
+        rename_rom(roms_dir, rom, "Other Name")
+        return sorted(path.name for path in folder.iterdir())
+
+    def test_renaming_the_shorter_name_leaves_the_longer_one_s_save(self):
+        with TemporaryDirectory() as tmp:
+            roms_dir, folder = self._folder(tmp)
+            names = self._rename(roms_dir, folder)
+            self.assertEqual((folder / "Fake Quest. 3.srm").read_bytes(), b"Fake Quest. 3.srm")
+        self.assertEqual(names, ["Fake Quest. 3.nes", "Fake Quest. 3.srm", "Other Name.nes", "Other Name.srm"])
+
+    def test_a_patch_with_the_longer_name_keeps_its_save_too(self):
+        with TemporaryDirectory() as tmp:
+            roms_dir, folder = self._folder(tmp, "Fake Quest. 3.ips", "Fake Quest. 3.ips.srm")
+            names = self._rename(roms_dir, folder)
+        self.assertEqual(names, [
+            "Fake Quest. 3.ips", "Fake Quest. 3.ips.srm", "Fake Quest. 3.nes", "Fake Quest. 3.srm",
+            "Other Name.nes", "Other Name.srm",
+        ])
+
+    def test_an_archived_game_with_the_longer_name_keeps_its_save_and_its_name(self):
+        with TemporaryDirectory() as tmp:
+            roms_dir = Path(tmp) / "roms"
+            folder = roms_dir / "FC"
+            folder.mkdir(parents=True)
+            for name in ("Fake Quest.nes", "Fake Quest.srm", "Fake Quest. 3.zip", "Fake Quest. 3.srm"):
+                (folder / name).write_bytes(name.encode())
+            names = self._rename(roms_dir, folder)
+        self.assertEqual(names, ["Fake Quest. 3.srm", "Fake Quest. 3.zip", "Other Name.nes", "Other Name.srm"])
+
+    def test_renaming_the_longer_name_takes_only_its_own_save(self):
+        with TemporaryDirectory() as tmp:
+            roms_dir, folder = self._folder(tmp)
+            names = self._rename(roms_dir, folder, "Fake Quest. 3", "Fake Quest. 3.nes")
+        self.assertEqual(names, ["Fake Quest.nes", "Fake Quest.srm", "Other Name.nes", "Other Name.srm"])
+
+
 class WhenTheTrashRefusesTests(unittest.TestCase):
     def test_a_path_the_trash_will_not_take_is_reported_not_raised(self):
         # A volume with no trash directory, or a file already gone: the
@@ -546,6 +595,15 @@ class AGameRenamedInTheFileManagerTests(unittest.TestCase):
         (self.folder / "Kirby.srm").write_bytes(b"its save")
         self.assertEqual(self.follow(), 0)
         self.assertTrue((self.folder / "Kirby.srm").exists())
+
+    def test_a_longer_named_game_s_save_stays(self):
+        # Issue 1308: "Kirby. 2.srm" starts with "Kirby." but is Kirby. 2's.
+        (self.folder / "Kirby.srm").write_bytes(b"save")
+        (self.folder / "Kirby. 2.gb").write_bytes(b"another game")
+        (self.folder / "Kirby. 2.srm").write_bytes(b"its save")
+        self.assertEqual(self.follow(), 1)
+        self.assertEqual((self.folder / "Kirby DX.srm").read_bytes(), b"save")
+        self.assertEqual((self.folder / "Kirby. 2.srm").read_bytes(), b"its save")
 
     def test_a_folder_that_cannot_be_listed_is_logged(self):
         real_iterdir = Path.iterdir

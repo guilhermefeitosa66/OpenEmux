@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from openemux.core.dreamcast_vmu import VmuCardStore
 from openemux.core.save_backup import is_battery_save
 from openemux.core.save_history import SaveCopy, SaveHistory, game_save_set
 from openemux.core.scanner import RomScanner
@@ -526,6 +527,65 @@ class SaveHistoryTests(ReceiveTestCase):
                                  history=self.history, sync=sync)
         self.put(transfer, "s", b"theirs")
         self.assertEqual(sync.base("peer", key), hashlib.sha256(b"theirs").hexdigest())
+
+
+class DreamcastCardHistoryTests(ReceiveTestCase):
+    """Issue 1307: a Dreamcast card, named after its disc, is one of its game's saves on receive."""
+
+    CARD = "T-0000X.A1.bin"
+
+    def setUp(self):
+        super().setUp()
+        self.cards = VmuCardStore(self.lib.root / "vmu_cards.json")
+        self.history = SaveHistory(self.lib.root / "history", device="here", cards=self.cards)
+        self.rom = self.lib.file("roms/DC/Fake Racer.chd", b"disc")
+        self.card = self.lib.file(f"roms/DC/{self.CARD}", b"mine")
+
+    def receive(self, choice):
+        m = manifest(game([item("r", "rom", "Fake Racer.chd", b"disc"),
+                           item("v", "battery_save", self.CARD, b"theirs", mtime=1700000600)], console="DC", title="Fake Racer"))
+        transfer = self.transfer(m, plan_kwargs={"choices": {"v": choice}, "peer_id": "peer"},
+                                 history=self.history, label="Laptop")
+        self.put(transfer, "v", b"theirs")
+        return transfer
+
+    def test_take_theirs_links_the_card_it_placed(self):
+        self.receive("take_theirs")
+        self.assertIn(("card", "Fake Racer.chd", self.CARD), self.hooks.calls)
+
+    def test_take_theirs_replaces_the_card_and_undo_puts_it_back(self):
+        for linked in (False, True):
+            with self.subTest(linked=linked):
+                self.card.write_bytes(b"mine")
+                self.done.clear()
+                if linked:
+                    self.cards.link(self.rom, self.card)
+                self.assertEqual(self.receive("take_theirs").status, "done")
+                self.assertEqual(self.card.read_bytes(), b"theirs")
+                [(save_set, copy)] = self.done[0]["history"]
+                self.assertEqual(([f["name"] for f in copy.files], copy.reason), ([self.CARD], "before_receive"))
+                self.history.restore(save_set, copy.id)
+                self.assertEqual(self.card.read_bytes(), b"mine")
+
+    def test_keep_mine_keeps_the_card_in_history_under_its_own_name(self):
+        self.assertEqual(self.receive("keep_mine").status, "done")
+        self.assertEqual(self.card.read_bytes(), b"mine")
+        # The card it did not take is not the game's now.
+        self.assertNotIn("card", [call[0] for call in self.hooks.calls])
+        [copy] = self.history.copies(self.history.game_set(self.rom, "DC"))
+        self.assertEqual(([f["name"] for f in copy.files], copy.reason), ([self.CARD], "received_unused"))
+        self.cards.link(self.rom, self.card)
+        self.history.restore(self.history.game_set(self.rom, "DC"), copy.id)
+        self.assertEqual(self.card.read_bytes(), b"theirs")
+        self.assertEqual(sorted(p.name for p in self.rom.parent.iterdir()), ["Fake Racer.chd", self.CARD])
+
+    def test_a_save_the_set_cannot_name_is_not_kept(self):
+        transfer = self.receive("take_theirs")
+        transfer._staged = {"v": mock.Mock()}
+        decision = mock.Mock(item_id="v", target=self.rom.parent / "Other.srm")
+        with self.assertRaises(receive._HistoryFailed):
+            transfer._keep_unused(game_save_set(self.rom, "DC"), decision)
+        transfer._staged["v"].discard.assert_not_called()
 
 
 def transfer_manifest():

@@ -154,6 +154,11 @@ class Stage:
         from gi.repository import Adw, Gio, Gtk
 
         Adw.init()
+        # As the app does at start-up: OpenEmux's own icons (the tip bar's
+        # bulb, the trophy) are in no icon theme of the box.
+        from openemux.ui.icons import register_bundled_icons
+
+        register_bundled_icons()
         settings = Gtk.Settings.get_default()
         settings.set_property("gtk-enable-animations", False)
         settings.set_property("gtk-cursor-blink", False)

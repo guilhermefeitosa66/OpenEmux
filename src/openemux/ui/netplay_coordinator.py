@@ -30,6 +30,7 @@ a widget comes back through ``GLib.idle_add``.
 
 import logging
 import os
+import signal
 import socket
 import threading
 from pathlib import Path
@@ -49,6 +50,12 @@ logger = logging.getLogger(__name__)
 #: first launch can include the shader cache and an unpacked AppImage.
 HOST_START_TIMEOUT = 120.0
 
+#: How long the host's game waits for the joiner's to connect once "go" is
+#: sent (issue 1344). The Android host gives 30 s; a computer joining may
+#: start RetroArch cold (an AppImage retried unpacked, a first shader cache),
+#: so the desktop allows twice that before it gives up on the joiner.
+JOIN_TIMEOUT = 60
+
 #: How a session ended on the other side, for the message.
 LEFT = "left"
 FAILED = "failed"
@@ -63,6 +70,11 @@ INVITE_VERSION = "invite_version"
 #: relay's link is given a few tries all the same.
 GAME_CONNECT_ATTEMPTS = 5
 GAME_CONNECT_TIMEOUT = 1.0
+
+#: The relay whose link the current thread is checking, if any: the check
+#: calls ``_start_host`` on that same thread, which is how the host knows the
+#: game it starts was won through the relay (issue 1344).
+_relay_check = threading.local()
 
 
 class _HostRelay:
@@ -79,6 +91,8 @@ class _HostRelay:
         self.region = None
         self.game = None
         self.closed = False
+        #: True once a joiner checked through the relay got the game started.
+        self.checked = False
         self._linking = False
         self._lock = threading.Lock()
 
@@ -90,7 +104,7 @@ class _HostRelay:
                 sock.close()
                 return
             if not server.started:
-                coordinator._worker(lambda: server.serve_connection(sock))
+                coordinator._worker(lambda: self._check(server, sock))
                 return
             # The game's link: claimed now, connected outside the lock, so a
             # Cancel on the main loop never waits on the connect.
@@ -106,6 +120,15 @@ class _HostRelay:
             self.game = coordinator._bridge(sock, local)
             self.game.start()
         logger.info("netplay: the other player's game came in through the relay")
+
+    def _check(self, server, sock):
+        # Not ``serve_connection``'s answer: it says the game started, which a
+        # network joiner checked meanwhile does too.
+        _relay_check.relay = self
+        try:
+            server.serve_connection(sock)
+        finally:
+            _relay_check.relay = None
 
     def _connect_game(self):
         """The host's RetroArch on loopback, given a few tries; ``None`` when it never answers."""
@@ -163,6 +186,7 @@ class NetplayCoordinator:
         bridge=netplay_relay.Bridge,
         warn=netplay_dialogs.internet_warning,
         sleep=None,
+        timeout_add=GLib.timeout_add_seconds,
     ):
         self.win = window
         self.t = window.t
@@ -184,6 +208,7 @@ class NetplayCoordinator:
         self._bridge = bridge
         self._warn = warn
         self._sleep = sleep or __import__("time").sleep
+        self._timeout_add = timeout_add
         #: The host's relay session (issue 1283), from the invite to the game's end.
         self.relay = None
         #: The joiner's loopback port into the relay, while its game runs.
@@ -456,7 +481,30 @@ class NetplayCoordinator:
             logger.warning("netplay: the host's game never listened on %s", netplay.NETPLAY_PORT)
             self._idle(self._fail_session)
             return None
+        relay = getattr(_relay_check, "relay", None)
+        if relay is not None:
+            relay.checked = True
+        self._idle(self._arm_join_deadline)
         return netplay.NETPLAY_PORT
+
+    def _arm_join_deadline(self):
+        """The joiner is told to connect now: give it ``JOIN_TIMEOUT`` (issue 1344)."""
+        session = self.session
+        if session is not None and session["role"] == netplay.HOST and not session["joined"]:
+            self._timeout_add(JOIN_TIMEOUT, self._join_deadline, session)
+        return GLib.SOURCE_REMOVE
+
+    def _join_deadline(self, session):
+        """The joiner passed the check but its game never connected: end the session."""
+        self.poll_session()
+        if session is not self.session or session["joined"] or session["end"] is not None:
+            return GLib.SOURCE_REMOVE
+        logger.info("netplay: the other player's game never connected; stopping")
+        relay = self.relay
+        if relay is not None and relay.checked:
+            session["internet"] = True
+        self._fail_session()
+        return GLib.SOURCE_REMOVE
 
     def _launch_host(self, nick, finished):
         hosting = self.hosting
@@ -783,4 +831,29 @@ class NetplayCoordinator:
                 body = self.t("netplay.failed.body", port=netplay.NETPLAY_PORT, check_port=netplay.CHECK_PORT)
             netplay_dialogs.alert(self.win, self.t, self.t("netplay.failed.heading"), body)
             return True
+        result = result or {}
+        if result.get("crashed"):
+            # RetroArch died with nobody asking: the other side only sees a
+            # disconnect, and this side used to see nothing (issue 1343).
+            logger.warning("netplay: the game crashed during the session")
+            # The log panel is the desktop window's: behind Big Picture it
+            # would open where nobody can see it, so no button there.
+            show_log = self._open_log if self._big_picture_shell() is None else None
+            netplay_dialogs.alert(
+                self.win, self.t, self.t("netplay.crashed.heading"),
+                self.t("netplay.crashed.body.signal", signal=self._signal_name(result["crash_signal"])),
+                show_log=show_log,
+            )
+            return True
         return False
+
+    def _open_log(self):
+        self.win.set_log_panel_visible(True)
+
+    @staticmethod
+    def _signal_name(number):
+        """``SIGSEGV`` for 11; the number itself when no signal has it."""
+        try:
+            return signal.Signals(number).name
+        except ValueError:
+            return str(number)
