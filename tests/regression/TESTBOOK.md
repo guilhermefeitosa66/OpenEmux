@@ -26556,7 +26556,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   libretro's relay in <region>. Not encrypted.", "<game> · FCEUmm" and "Cancel". No Wi-Fi needed. 2:
   a toast "Invite copied"; the pasted text is the invite, exactly. 3: the share sheet; back in
   OpenEmux, the same invite is still up (a notification "Playing together over the internet" while
-  away). 4: back on the game's page; the notification is gone.
+  away). 4: back on the game's page; the notification is gone. Since issue 1355 the page also
+  shows the invite as a QR code under "Copy" and "Share" (RT-2599).
 - **Check:** human only; `InternetPlayTest`, `RelayLookupTest` and the lookbook's
   `netplay-internet*` captures (`NetplayLookbookTest`) in `openemux-android`.
 
@@ -26704,6 +26705,85 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `tests/test_netplay_internet_ui.py`
   (`HostOverTheInternetTests.test_a_joiner_checked_through_the_relay_who_never_connects`,
   `HostOverTheInternetTests.test_a_network_joiner_while_the_invite_is_up_gets_the_network_text`).
+
+## Android: play together by QR code (issue 1355)
+
+### RT-2599 — The phone hosting shows a QR code, on the same Wi-Fi and over the internet
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build on Wi-Fi with internet, a Super Nintendo game set to
+  Snes9x; the warning of RT-2468 already accepted.
+- **Steps:**
+  1. Open the game's page, "Play together" › "Host on this network".
+  2. Rotate the phone to landscape, then back.
+  3. Press "Cancel". "Play together" › "Host over the internet".
+  4. Scan both QR codes with any QR reader app (or the phone's camera) to read their text.
+- **Expected:** 1: the waiting panel's box holds "Address" and "Code" and, under them, a QR code
+  on a white rounded square (black on white in the dark and the light theme). 2: in landscape the QR
+  code sits to the right of the address and the code, and the panel is no taller than the box
+  needs. 3: while "Connecting to libretro's relay…" no QR code; once the invite shows, a QR code
+  under "Copy" and "Share", with "Another phone can scan this with OpenEmux." under it. 4: the
+  first reads `openemux://play?v=1&address=<the address shown>&code=<the code without its dash>`,
+  the second `openemux://play?v=1&invite=<the invite shown>`. A screen reader calls either "QR code
+  to join this game".
+- **Check:** human only; `JoinLinkTest` and the lookbook's `netplay-host-qr*` and
+  `netplay-internet*` captures (`NetplayLookbookTest`) in `openemux-android`.
+
+### RT-2600 — Scanning the host's QR code fills the join page, from a phone or a computer
+- **Area:** Play together (Android and desktop)
+- **Mode:** MANUAL
+- **Preconditions:** Phones A and B on this build and a computer on this OpenEmux (with the QR
+  code of issue 1354), all on the same Wi-Fi, each with the same Super Nintendo game and Snes9x.
+- **Steps:**
+  1. A hosts on this network. On B, the same game's "Play together" › "Join someone's game" ›
+     "Scan QR code"; allow the camera; aim at A's QR code.
+  2. Press "Join".
+  3. A hosts over the internet; B scans A's QR code and presses "Join".
+  4. The computer hosts on this network, then over the internet; B scans its QR code each time
+     and presses "Join".
+  5. On B, "Scan QR code", then "Cancel"; again, then the back gesture.
+- **Expected:** 1: the scanner fills the screen with the camera, "Scan the host's QR code", the hint
+  and a white square; as soon as the code is read it closes, and "Address or invite" holds A's
+  address and "Code" its code (with the dash drawn); nothing starts yet. 2: the game starts as in
+  RT-1390. 3: the field holds the invite, the Code field is gone and "Through libretro's relay
+  in …" shows; Join plays as RT-2470. 4: the same as 1 to 3 from the computer's code. 5: back on
+  the join page with the fields as they were; the camera is off (no camera indicator).
+- **Check:** human only; `JoinLinkTest` (the shared `link_vectors.json`), `QrScanTest` and
+  `JoinScanTest` in `openemux-android`.
+
+### RT-2601 — A QR code that is not a play-together code, or a newer one, fills nothing
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build; on a computer screen, a QR code of a web address, and
+  one of the text `openemux://play?v=2&address=192.168.1.20&code=K7P4QX` (any QR generator).
+- **Steps:**
+  1. "Join someone's game" › "Scan QR code"; aim at the web address's code.
+  2. Aim at the `v=2` code.
+  3. Press "Cancel".
+- **Expected:** 1: the scanner stays open with "This is not an OpenEmux play-together code." 2: "This
+  code comes from a newer OpenEmux. Update the app on both devices." 3: the join page's fields as
+  they were before scanning.
+- **Check:** human only; `QrScanTest` (`the judge fills with a link and says a wrong code once`),
+  `JoinLinkTest`.
+
+### RT-2602 — Without the camera: refused, or a device with none
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build that never answered the camera question for OpenEmux
+  (or with the app's data cleared); an Android TV box on this build, or the TV emulator.
+- **Steps:**
+  1. "Join someone's game" › "Scan QR code"; answer "Don't allow".
+  2. Type an address and a code.
+  3. "Scan QR code" again; "Don't allow" again.
+  4. Press "Open settings"; come back.
+  5. With a gamepad: move to "Scan QR code" with the D-pad, press A, allow; press B.
+  6. On the TV, open "Join someone's game".
+- **Expected:** 1: Android's own camera question, asked only now; after the refusal a card "Camera
+  not allowed" / "OpenEmux uses the camera only to read the host's QR code. You can still type the
+  address and code." 2: typing works as before. 3: on Android 11 and later the system does not ask
+  a second time: the card now has "Open settings". 4: the app's page in the system settings. 5: the
+  D-pad reaches the button, A opens the scanner, B closes it. 6: no "Scan QR code" button.
+- **Check:** human only; `JoinScanTest` and the lookbook's `netplay-scan-denied*` captures.
 
 ## Playing together over the internet (issue 1283)
 
