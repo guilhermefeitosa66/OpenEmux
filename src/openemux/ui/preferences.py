@@ -2966,8 +2966,21 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             "activated", lambda _r: self.win._start_core_repair(manual=True)
         )
         self._verify_cores_row.set_visible(not is_running_in_flatpak())
-        self.set_core_job_running(self.win._core_repair_running)
         setup_group.add(self._verify_cores_row)
+
+        # Newer builds of the installed cores, only when asked (issue 1360).
+        self._update_cores_row = Adw.ActionRow(
+            title=self.t("settings.system.cores.update.title")
+        )
+        self._update_cores_row.add_prefix(Gtk.Image.new_from_icon_name("software-update-available-symbolic"))
+        self._update_cores_chevron = Gtk.Image.new_from_icon_name("go-next-symbolic")
+        self._update_cores_spinner = Gtk.Spinner()
+        self._update_cores_row.add_suffix(self._update_cores_chevron)
+        self._update_cores_row.add_suffix(self._update_cores_spinner)
+        self._update_cores_row.connect("activated", lambda _r: self.win._start_core_update())
+        self._update_cores_row.set_visible(not is_running_in_flatpak())
+        setup_group.add(self._update_cores_row)
+        self.set_core_job_running(self.win._core_repair_running)
         page.add(setup_group)
 
         # Troubleshooting: the log, and the way to hand it to the developer.
@@ -3145,7 +3158,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         )
 
     def set_core_job_running(self, running):
-        """Show the Verify cores row busy, or ready, for the window's repair.
+        """Show the Verify and Update cores rows busy, or ready, for the window's core job.
 
         Before the System page is built there is no row: building it reads
         the window's state then.
@@ -3165,6 +3178,19 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._verify_cores_chevron.set_visible(not running)
         self._verify_cores_spinner.set_visible(running)
         self._verify_cores_spinner.set_spinning(running)
+        update_row = self._update_cores_row
+        update_row.set_sensitive(not running)
+        update_row.set_activatable(not running)
+        update_row.set_subtitle(
+            self.t(
+                "settings.system.cores.verify.running"
+                if running
+                else "settings.system.cores.update.subtitle"
+            )
+        )
+        self._update_cores_chevron.set_visible(not running)
+        self._update_cores_spinner.set_visible(running)
+        self._update_cores_spinner.set_spinning(running)
 
     @property
     def _wallpaper_focus_row(self):

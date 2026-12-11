@@ -1226,6 +1226,14 @@ class TheSystemSection(SettingsCase):
         )
         rows["verify_cores"].emit("clicked")
         self.win._start_core_repair.assert_called_with(manual=True)
+        # Update cores, right after it (issue 1360).
+        self.assertTrue(rows["update_cores"].get_visible())
+        self.assertEqual(
+            rows["update_cores"].subtitle_label.get_label(), self.said("settings.system.cores.update.subtitle")
+        )
+        with mock.patch.object(self.win, "_start_core_update") as update:
+            rows["update_cores"].emit("clicked")
+        update.assert_called_once_with()
 
         with mock.patch.object(self.config, "get_bootstrap_state", return_value={"status": "failed", "failed_step": "cores"}):
             system.build()
@@ -1244,10 +1252,15 @@ class TheSystemSection(SettingsCase):
         self.assertEqual(
             system.rows["verify_cores"].subtitle_label.get_label(), self.said("settings.system.cores.verify.running")
         )
+        self.assertFalse(system.rows["update_cores"].get_sensitive())
+        self.assertEqual(
+            system.rows["update_cores"].subtitle_label.get_label(), self.said("settings.system.cores.verify.running")
+        )
         self.win._core_repair_running = False
         with mock.patch.object(settings_module, "is_running_in_flatpak", return_value=True):
             system.build()
         self.assertFalse(system.rows["verify_cores"].get_visible())
+        self.assertFalse(system.rows["update_cores"].get_visible())
 
 
 @needs_display

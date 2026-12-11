@@ -509,6 +509,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self._start_deferred_asset_download()
         self._start_update_check()
         self._start_extra_core_update()
+        self._maybe_hint_core_updates()
         GLib.timeout_add_seconds(1, self.game.poll)
         # `--big-picture`, or the setting: into the couch layout once the
         # window is on screen, so the fullscreen request has a surface.
@@ -899,6 +900,146 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if manual and not summary.get("cancelled"):
             return self.t("toast.cores.verify.ok"), 3
         return None
+
+    # -- updating installed cores (issue 1360) ---------------------------------
+    def _start_core_update(self):
+        """Replace the installed buildbot cores that have a newer build.
+
+        Only ever on the user's action: the Preferences row, or the button of
+        the hint after an app update. Shares the repair's running flags, so
+        the two never download into the same folder at once and both rows
+        show busy. Returns whether the update started.
+        """
+        if self._core_job_running:
+            self._core_toast(self.t("toast.cores.verify.busy"))
+            return False
+        if is_running_in_flatpak():
+            return False
+        self._core_job_running = True
+        self._core_repair_running = True
+        self._notify_core_repair_running(True)
+        cancel_event = Event()
+        self._core_repair_task = self.tasks.begin(
+            "cores", self.t("status.cores.update.checking"), on_cancel=cancel_event.set
+        )
+
+        def _relabel(_outdated):
+            if self._core_repair_task:
+                self.tasks.update(self._core_repair_task, label=self.t("status.cores.updating"))
+            return GLib.SOURCE_REMOVE
+
+        def _update_task(current, total):
+            if self._core_repair_task:
+                self.tasks.update(self._core_repair_task, current, total)
+            return GLib.SOURCE_REMOVE
+
+        def _on_progress(evt):
+            GLib.idle_add(
+                _update_task,
+                evt.get("current", 0),
+                evt.get("total", 0),
+                priority=GLib.PRIORITY_DEFAULT,
+            )
+
+        def _worker():
+            try:
+                summary = RetroArchBuildbotUpdater(self.config_manager).update_installed_cores(
+                    on_progress=_on_progress,
+                    on_outdated=lambda outdated: GLib.idle_add(
+                        _relabel, outdated, priority=GLib.PRIORITY_DEFAULT
+                    ),
+                    cancel_event=cancel_event,
+                )
+            except Exception as exc:
+                # The done handler is what clears the running flag (#214).
+                logger.exception("core update crashed")
+                summary = {"error": str(exc)}
+            GLib.idle_add(self._on_core_update_done_ui, summary, priority=GLib.PRIORITY_DEFAULT)
+
+        Thread(target=_worker, daemon=True, name="openemux-core-update").start()
+        return True
+
+    def _on_core_update_done_ui(self, summary):
+        self._core_job_running = False
+        self._core_repair_running = False
+        if self._core_repair_task:
+            self.tasks.finish(self._core_repair_task)
+            self._core_repair_task = None
+        if summary.get("downloaded"):
+            self.core_catalog.refresh()
+            self._warm_core_catalog()
+        message = self._core_update_message(summary)
+        if message:
+            self._core_toast(*message)
+        self._notify_core_repair_running(False)
+        return GLib.SOURCE_REMOVE
+
+    def _core_update_message(self, summary):
+        """The toast for a finished update, as (text, timeout), or None."""
+        if summary.get("error"):
+            return self.t("toast.cores.update.check_failed", error=summary["error"]), 6
+        if summary.get("disabled"):
+            return self.t("toast.cores.verify.disabled"), 3
+        # Before the counts: a core already downloading when the user pressed
+        # Cancel still lands, and "Updated N cores" would contradict them.
+        if summary.get("cancelled"):
+            return None
+        if summary.get("failed"):
+            text = self._counted(
+                "toast.cores.update.failed",
+                summary["failed"],
+                error=_first_failure_reason(summary),
+            )
+            return text, 6
+        downloaded = summary.get("downloaded", 0)
+        if downloaded:
+            return self._counted("toast.cores.update.done", downloaded), 3
+        return self.t("toast.cores.update.ok"), 3
+
+    def _maybe_hint_core_updates(self):
+        """Once per OpenEmux version, say when installed cores have newer builds.
+
+        Checks only -- one request for the buildbot's index -- and downloads
+        nothing: the user starts the update from the toast's button. Only on
+        an install whose first boot completed, with the updater on and the
+        start-up update check allowed, since this is a start-up request too.
+        Returns whether the check started. A core job already running does
+        not hold it back: the start-up repair always runs one while it looks
+        at the disk, and this only reads.
+        """
+        if is_running_in_flatpak():
+            return False
+        if self.config_manager.get_cores_update_checked_version() == __version__:
+            return False
+        if self.config_manager.get_bootstrap_state().get("status") != "completed":
+            return False
+        if not self.config_manager.get_retroarch_updater_settings()["enabled"]:
+            return False
+        if not self.config_manager.get_update_settings()["check_on_startup"]:
+            return False
+
+        def _worker():
+            try:
+                outdated = RetroArchBuildbotUpdater(self.config_manager).check_core_updates()
+            except Exception as exc:  # noqa: BLE001 - offline is not an error here
+                logger.info("core update hint: no check: %s", exc)
+                return
+            GLib.idle_add(self._on_core_update_hint_ui, outdated)
+
+        Thread(target=_worker, daemon=True, name="openemux-core-update-check").start()
+        return True
+
+    def _on_core_update_hint_ui(self, outdated):
+        # Recorded only once the check answered, so an offline start asks again.
+        self.config_manager.set_cores_update_checked_version(__version__)
+        if not outdated:
+            return GLib.SOURCE_REMOVE
+        toast = Adw.Toast(title=self._counted("toast.cores.update.available", len(outdated)))
+        toast.set_timeout(10)
+        toast.set_button_label(self.t("toast.cores.update.action"))
+        toast.connect("button-clicked", lambda _t: self._start_core_update())
+        self.add_toast(toast)
+        return GLib.SOURCE_REMOVE
 
     def _counted(self, key, count, **kwargs):
         """The ``.one`` variant of ``key`` for a single item, ``key`` otherwise."""

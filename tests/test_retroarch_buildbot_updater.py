@@ -1269,3 +1269,309 @@ class TheMenuAssetsTests(unittest.TestCase):
         self.assertFalse(is_menu_asset("pkg/wiiu/cap32.png"))
         self.assertFalse(is_menu_asset("xmb/flatui/png/menu_check.png"))
         self.assertFalse(is_menu_asset("sounds/ok.ogg"))
+
+
+def _crc(payload):
+    import zlib
+
+    return format(zlib.crc32(payload) & 0xFFFFFFFF, "08x")
+
+
+class UpdatingTheInstalledCoresTests(unittest.TestCase):
+    """Installed cores were never replaced, so PPSSPP 2.0 never arrived (issue 1360)."""
+
+    OLD = b"old build"
+    NEW = b"new build"
+
+    def _index_line(self, stem, payload, date="2026-12-11"):
+        return f"{date} {_crc(payload)} {_core(stem)}.zip"
+
+    def _updater(self, tmp_dir, installed=None):
+        updater = RetroArchBuildbotUpdater(_FakeConfigManager(tmp_dir))
+        updater.core_dir.mkdir(parents=True, exist_ok=True)
+        for name, payload in (installed or {}).items():
+            (updater.core_dir / name).write_bytes(payload)
+        return updater
+
+    def _serve(self, index_text, cores=None, listing=None, failing=()):
+        """A fake buildbot: the index, the listing and each core's zip."""
+        cores = cores or {}
+        fetched = []
+        if listing is None:
+            listing = "".join(f'<a href="{name}.zip">{name}</a>' for name in cores)
+
+        def _fake_urlopen(url, timeout=5):
+            url = str(url)
+            if url.endswith("/.index-extended"):
+                if isinstance(index_text, Exception):
+                    raise index_text
+                return _FakeResponse(index_text.encode("utf-8"))
+            if url.endswith("/buildbot/"):
+                return _FakeResponse(listing.encode("utf-8"))
+            if url.endswith("info.zip"):
+                return _FakeResponse(_zip_bytes({"ppsspp_libretro.info": 'corename = "PPSSPP"'}))
+            name = url.rsplit("/", 1)[-1][: -len(".zip")]
+            fetched.append(name)
+            if name in failing:
+                raise urllib.error.HTTPError(url, 404, "gone", None, None)
+            return _FakeResponse(_zip_bytes({name: cores[name]}))
+
+        return fetched, patch("urllib.request.urlopen", side_effect=_fake_urlopen)
+
+    # -- the index -------------------------------------------------------
+    def test_the_index_is_read_from_beside_the_listing(self):
+        text = "\n".join(
+            [
+                self._index_line("ppsspp", self.NEW),
+                "2026-12-11 0000abcd mgba_libretro" + CORE_SUFFIX + ".zip",
+                "a malformed line",
+                "2026-12-11 zzzzzzzz snes9x_libretro" + CORE_SUFFIX + ".zip",
+                "2026-12-11 12345678 ppsspp_libretro" + CORE_SUFFIX + ".sig",
+                "2026-12-11 12345678 readme.zip",
+                "",
+            ]
+        )
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            urls = []
+
+            def _fake_urlopen(url, timeout=5):
+                urls.append(str(url))
+                return _FakeResponse(text.encode("utf-8"))
+
+            with patch("urllib.request.urlopen", side_effect=_fake_urlopen):
+                index = updater.fetch_core_index()
+        self.assertEqual(urls, ["https://example.invalid/buildbot/.index-extended"])
+        self.assertEqual(index, {_core("ppsspp"): _crc(self.NEW), _core("mgba"): "0000abcd"})
+
+    def test_an_index_with_no_core_is_an_error(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            with patch("urllib.request.urlopen", return_value=_FakeResponse(b"<html></html>")):
+                with self.assertRaisesRegex(RuntimeError, "lists no cores"):
+                    updater.fetch_core_index()
+
+    def test_no_listing_url_is_an_error(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            updater.settings = dict(updater.settings, cores_base_url="")
+            with self.assertRaisesRegex(RuntimeError, "no cores_base_url"):
+                updater.fetch_core_index()
+
+    # -- what is outdated -----------------------------------------------------
+    def test_only_a_listed_core_whose_build_changed_is_outdated(self):
+        installed = {
+            _core("ppsspp"): self.OLD,  # changed upstream
+            _core("mgba"): self.NEW,  # current
+            _core("stella"): self.OLD,  # not built here any more
+            _core("pokedaisy_gbc"): self.OLD,  # OpenEmux's own optional core
+            "ppsspp_libretro.info": b"info",
+        }
+        index = {
+            _core("ppsspp"): _crc(self.NEW),
+            _core("mgba"): _crc(self.NEW),
+            _core("pokedaisy_gbc"): _crc(self.NEW),
+        }
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, installed)
+            (updater.core_dir / "nested").mkdir()
+            self.assertEqual(updater.outdated_cores(dict(index, nested="0")), [_core("ppsspp")])
+
+    def test_no_core_folder_has_nothing_outdated(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = RetroArchBuildbotUpdater(_FakeConfigManager(tmp_dir))
+            self.assertEqual(updater.outdated_cores({_core("ppsspp"): "0"}), [])
+
+    def test_a_second_check_reads_no_core_again(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            index = {_core("ppsspp"): _crc(self.NEW)}
+            self.assertEqual(updater.outdated_cores(index), [_core("ppsspp")])
+            with patch("builtins.open", side_effect=AssertionError("core read again")):
+                self.assertEqual(updater.outdated_cores(index), [_core("ppsspp")])
+
+    def test_a_core_that_changed_on_disk_is_read_again(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            index = {_core("ppsspp"): _crc(self.NEW)}
+            self.assertEqual(updater.outdated_cores(index), [_core("ppsspp")])
+            (updater.core_dir / _core("ppsspp")).write_bytes(self.NEW + b"")
+            # Same size: only the mtime tells, so make sure it moved.
+            import os
+
+            path = updater.core_dir / _core("ppsspp")
+            stat = path.stat()
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+            self.assertEqual(updater.outdated_cores(index), [])
+
+    def test_a_corrupt_checksum_file_is_set_aside_and_rebuilt(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.NEW})
+            updater.runtime_dir.mkdir(parents=True, exist_ok=True)
+            checksums = updater.runtime_dir / retroarch_buildbot_updater.CORE_CHECKSUMS_FILE
+            checksums.write_text("{not json", encoding="utf-8")
+            self.assertEqual(updater.outdated_cores({_core("ppsspp"): _crc(self.NEW)}), [])
+            self.assertIn(_core("ppsspp"), checksums.read_text(encoding="utf-8"))
+
+    def test_a_checksum_file_of_the_wrong_shape_is_ignored(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            updater.runtime_dir.mkdir(parents=True, exist_ok=True)
+            checksums = updater.runtime_dir / retroarch_buildbot_updater.CORE_CHECKSUMS_FILE
+            checksums.write_text("[1, 2]", encoding="utf-8")
+            self.assertEqual(updater._load_checksums(), {})
+            checksums.write_text('{"a": 1, "b": {"crc": "x"}}', encoding="utf-8")
+            self.assertEqual(updater._load_checksums(), {"b": {"crc": "x"}})
+
+    def test_checksums_that_cannot_be_saved_cost_only_a_warning(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            with patch.object(
+                retroarch_buildbot_updater, "atomic_write_text", side_effect=OSError("read-only")
+            ), self.assertLogs("openemux.core.retroarch_buildbot_updater", "WARNING"):
+                self.assertEqual(
+                    updater.outdated_cores({_core("ppsspp"): _crc(self.NEW)}), [_core("ppsspp")]
+                )
+
+    def test_a_core_that_cannot_be_read_is_left_out(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            with patch.object(updater, "local_core_crc", side_effect=OSError("unreadable")):
+                self.assertEqual(updater.outdated_cores({_core("ppsspp"): _crc(self.NEW)}), [])
+
+    def test_a_cancelled_check_stops_reading(self):
+        cancel = threading.Event()
+        cancel.set()
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            index = {_core("ppsspp"): _crc(self.NEW)}
+            self.assertEqual(updater.outdated_cores(index, cancel_event=cancel), [])
+
+    # -- the update -----------------------------------------------------------
+    def test_an_outdated_core_is_replaced_and_its_info_refreshed(self):
+        installed = {_core("ppsspp"): self.OLD, _core("mgba"): self.NEW}
+        index = "\n".join(
+            [self._index_line("ppsspp", self.NEW), self._index_line("mgba", self.NEW)]
+        )
+        told = []
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, installed)
+            fetched, fake = self._serve(index, {_core("ppsspp"): self.NEW, _core("mgba"): self.NEW})
+            with fake:
+                summary = updater.update_installed_cores(on_outdated=told.append)
+            core = (updater.core_dir / _core("ppsspp")).read_bytes()
+            info = (updater.core_dir / "ppsspp_libretro.info").exists()
+            # The new build is recorded, so the next check reads nothing.
+            with fake, patch("builtins.open", side_effect=AssertionError("core read again")):
+                again = updater.check_core_updates()
+        self.assertEqual(fetched, [_core("ppsspp")])
+        self.assertEqual(core, self.NEW)
+        self.assertTrue(info)
+        self.assertEqual(told, [[_core("ppsspp")]])
+        self.assertEqual(summary["outdated"], [_core("ppsspp")])
+        self.assertEqual((summary["downloaded"], summary["failed"]), (1, 0))
+        self.assertEqual(again, [])
+
+    def test_up_to_date_cores_download_nothing(self):
+        told = []
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.NEW})
+            fetched, fake = self._serve(self._index_line("ppsspp", self.NEW), {_core("ppsspp"): self.NEW})
+            with fake:
+                summary = updater.update_installed_cores(on_outdated=told.append)
+        self.assertEqual(fetched, [])
+        self.assertEqual(told, [])
+        self.assertEqual((summary["outdated"], summary["downloaded"]), ([], 0))
+
+    def test_a_failed_download_keeps_the_old_core(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            _, fake = self._serve(
+                self._index_line("ppsspp", self.NEW),
+                {_core("ppsspp"): self.NEW},
+                failing={_core("ppsspp")},
+            )
+            with fake:
+                summary = updater.update_installed_cores()
+            core = (updater.core_dir / _core("ppsspp")).read_bytes()
+            leftovers = [p.name for p in updater.core_dir.iterdir() if p.name.endswith(".part")]
+        self.assertEqual(core, self.OLD)
+        self.assertEqual(leftovers, [])
+        self.assertEqual((summary["downloaded"], summary["failed"]), (0, 1))
+        self.assertEqual(summary["failures"][0]["artifact"], _core("ppsspp") + ".zip")
+
+    def test_a_cancel_before_the_downloads_keeps_every_core(self):
+        cancel = threading.Event()
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            fetched, fake = self._serve(self._index_line("ppsspp", self.NEW), {_core("ppsspp"): self.NEW})
+            with fake:
+                summary = updater.update_installed_cores(on_outdated=lambda _o: cancel.set(), cancel_event=cancel)
+            core = (updater.core_dir / _core("ppsspp")).read_bytes()
+        self.assertEqual(fetched, [])
+        self.assertEqual(core, self.OLD)
+        self.assertTrue(summary["cancelled"])
+        self.assertEqual(summary["downloaded"], 0)
+
+    def test_a_cancel_during_the_check_downloads_nothing(self):
+        cancel = threading.Event()
+        cancel.set()
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            fetched, fake = self._serve(self._index_line("ppsspp", self.NEW), {_core("ppsspp"): self.NEW})
+            with fake:
+                summary = updater.update_installed_cores(cancel_event=cancel)
+        self.assertEqual(fetched, [])
+        self.assertTrue(summary["cancelled"])
+
+    def test_an_index_that_cannot_be_read_downloads_nothing(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            fetched, fake = self._serve(urllib.error.URLError("offline"))
+            with fake:
+                summary = updater.update_installed_cores()
+        self.assertEqual(fetched, [])
+        self.assertIn("offline", summary["error"])
+        self.assertEqual(summary["downloaded"], 0)
+
+    def test_turned_off_downloads_nothing(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            updater.settings = dict(updater.settings, enabled=False)
+            fetched, fake = self._serve(self._index_line("ppsspp", self.NEW))
+            with fake:
+                summary = updater.update_installed_cores()
+        self.assertEqual(fetched, [])
+        self.assertTrue(summary["disabled"])
+
+    def test_a_replaced_core_that_cannot_be_read_back_is_forgotten(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            _, fake = self._serve(self._index_line("ppsspp", self.NEW), {_core("ppsspp"): self.NEW})
+            real = updater.local_core_crc
+            calls = []
+
+            def _crc_then_fail(path, checksums):
+                calls.append(path.name)
+                if len(calls) > 1:
+                    raise OSError("gone")
+                return real(path, checksums)
+
+            with fake, patch.object(updater, "local_core_crc", side_effect=_crc_then_fail):
+                summary = updater.update_installed_cores()
+            recorded = updater._load_checksums()
+        self.assertEqual(summary["downloaded"], 1)
+        self.assertNotIn(_core("ppsspp"), recorded)
+
+    def test_an_outdated_core_missing_from_the_listing_is_a_failure(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            fetched, fake = self._serve(self._index_line("ppsspp", self.NEW), listing="<html></html>"
+                                        + f'<a href="{_core("mgba")}.zip">x</a>')
+            with fake:
+                summary = updater.update_installed_cores()
+        self.assertEqual(fetched, [])
+        self.assertEqual((summary["downloaded"], summary["failed"]), (0, 1))
+        self.assertEqual(
+            summary["failures"], [{"artifact": _core("ppsspp"), "error": "not in the core listing"}]
+        )

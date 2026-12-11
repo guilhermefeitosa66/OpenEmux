@@ -242,3 +242,35 @@ class TheUnavailableCoresTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheCoreUpdateCheckVersionTests(unittest.TestCase):
+    """Which OpenEmux version already looked for core updates (issue 1360)."""
+
+    def test_a_config_without_the_key_has_never_looked(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager = ConfigManager(config_file=Path(tmp_dir) / "config.yaml")
+            self.assertIsNone(manager.get_cores_update_checked_version())
+
+    def test_it_survives_a_restart(self):
+        with TemporaryDirectory() as tmp_dir:
+            cfg_path = Path(tmp_dir) / "config.yaml"
+            ConfigManager(config_file=cfg_path).set_cores_update_checked_version("1.29.0")
+            self.assertEqual(
+                ConfigManager(config_file=cfg_path).get_cores_update_checked_version(), "1.29.0"
+            )
+
+    def test_a_value_that_is_not_a_version_reads_as_never(self):
+        with TemporaryDirectory() as tmp_dir:
+            manager = ConfigManager(config_file=Path(tmp_dir) / "config.yaml")
+            manager.set_cores_update_checked_version(5)
+            self.assertIsNone(manager.get_cores_update_checked_version())
+
+    def test_a_finished_first_boot_has_nothing_to_offer(self):
+        # Its cores were just downloaded: the hint waits for an app update.
+        from openemux import __version__
+
+        with TemporaryDirectory() as tmp_dir:
+            manager = ConfigManager(config_file=Path(tmp_dir) / "config.yaml")
+            manager.finish_bootstrap_success()
+            self.assertEqual(manager.get_cores_update_checked_version(), __version__)
