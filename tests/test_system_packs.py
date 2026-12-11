@@ -41,7 +41,7 @@ def _download(runtime_dir, stamp=STAMP, files=None):
 
 def _tree(root):
     return {
-        str(path.relative_to(root)): path.read_bytes()
+        path.relative_to(root).as_posix(): path.read_bytes()
         for path in sorted(Path(root).rglob("*"))
         if path.is_file()
     }

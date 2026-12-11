@@ -1614,7 +1614,7 @@ class TheSystemPacksTests(unittest.TestCase):
             events = []
             summary, urls, payload = self._download(updater, on_progress=events.append)
             root = system_packs.pack_dir(updater.runtime_dir, system_packs.PPSSPP)
-            kept = sorted(str(p.relative_to(root)) for p in root.rglob("*") if p.is_file())
+            kept = sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
             stamp = system_packs.read_stamp(root)
             self.assertEqual(list(updater.cache_dir.iterdir()), [])
             self.assertFalse(root.with_name("PPSSPP.part").exists())

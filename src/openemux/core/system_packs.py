@@ -176,7 +176,8 @@ def read_stamp(directory):
 
 def write_stamp(directory, stamp):
     """Mark ``directory`` as a pack OpenEmux installed, from ``stamp``."""
-    (Path(directory) / MARKER).write_text(f"{stamp}\n", encoding="utf-8")
+    # Bytes, not text: the same file on Windows, with no "\r".
+    (Path(directory) / MARKER).write_bytes(f"{stamp}\n".encode("ascii"))
 
 
 def _copy_files(source, target, overwrite):
