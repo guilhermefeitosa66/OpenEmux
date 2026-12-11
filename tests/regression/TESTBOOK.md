@@ -613,7 +613,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   4: no toast: the check runs once per OpenEmux version, and
   `setup.bootstrap.cores_update_checked` now holds the running version. With "Check for updates at
   startup" off, inside Flatpak, with the updater off or before the first boot completes, nothing is
-  asked of the buildbot. Started offline, nothing is shown and the next start asks again.
+  asked of the buildbot. Started offline, nothing is shown and the next start asks again. A new
+  install never shows it: the first boot records its own version, since its cores were just
+  downloaded.
 - **Check:** screenshots of steps 2 and 4; `grep cores_update_checked
   "$DEVBOX_HOME/.openemux/config.yaml"`. The rules in `tests/test_window.py`
   (`UpdatingTheInstalledCoresTests`, the hint tests).

@@ -2135,6 +2135,11 @@ class ConfigManager:
         bootstrap["failed_step"] = None
         bootstrap["last_error"] = None
         bootstrap["retry_requested"] = False
+        # The cores were just downloaded, so this version has nothing to
+        # offer: the hint is for the first start after an update (issue 1360).
+        from openemux import __version__
+
+        bootstrap["cores_update_checked"] = __version__
         self.save_config()
 
     def finish_bootstrap_failure(self, step_id, error_message):

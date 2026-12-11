@@ -1562,3 +1562,16 @@ class UpdatingTheInstalledCoresTests(unittest.TestCase):
             recorded = updater._load_checksums()
         self.assertEqual(summary["downloaded"], 1)
         self.assertNotIn(_core("ppsspp"), recorded)
+
+    def test_an_outdated_core_missing_from_the_listing_is_a_failure(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            fetched, fake = self._serve(self._index_line("ppsspp", self.NEW), listing="<html></html>"
+                                        + f'<a href="{_core("mgba")}.zip">x</a>')
+            with fake:
+                summary = updater.update_installed_cores()
+        self.assertEqual(fetched, [])
+        self.assertEqual((summary["downloaded"], summary["failed"]), (0, 1))
+        self.assertEqual(
+            summary["failures"], [{"artifact": _core("ppsspp"), "error": "not in the core listing"}]
+        )

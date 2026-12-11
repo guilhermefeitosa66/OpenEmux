@@ -4619,6 +4619,8 @@ class UpdatingTheInstalledCoresTests(WindowCase):
             ({"downloaded": 3}, (self.said("toast.cores.update.done", count=3), 3)),
             ({"downloaded": 1}, (self.said("toast.cores.update.done.one"), 3)),
             ({"cancelled": True}, None),
+            # A core already downloading when Cancel was pressed still lands.
+            ({"cancelled": True, "downloaded": 2}, None),
             ({}, (self.said("toast.cores.update.ok"), 3)),
         ]
         for summary, expected in cases:
@@ -4629,6 +4631,8 @@ class UpdatingTheInstalledCoresTests(WindowCase):
     def _ready_for_hint(self):
         self.config.finish_bootstrap_success()
         self.config.set_update_check_on_startup(True)
+        # As after an app update: the first boot recorded an older version.
+        self.config.set_cores_update_checked_version("0.0.1")
 
     def _hint(self, outdated=None, error=None):
         """Run the start-up check with the updater faked; return the toasts' objects."""
@@ -4693,7 +4697,7 @@ class UpdatingTheInstalledCoresTests(WindowCase):
         self._ready_for_hint()
         with self.assertLogs("openemux.ui.window", "INFO"):
             self.assertEqual(self._hint(error=RuntimeError("offline")), [])
-        self.assertIsNone(self.config.get_cores_update_checked_version())
+        self.assertEqual(self.config.get_cores_update_checked_version(), "0.0.1")
 
     def test_the_hint_does_not_start_when_it_should_not(self):
         cases = {

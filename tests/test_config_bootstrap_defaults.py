@@ -265,3 +265,12 @@ class TheCoreUpdateCheckVersionTests(unittest.TestCase):
             manager = ConfigManager(config_file=Path(tmp_dir) / "config.yaml")
             manager.set_cores_update_checked_version(5)
             self.assertIsNone(manager.get_cores_update_checked_version())
+
+    def test_a_finished_first_boot_has_nothing_to_offer(self):
+        # Its cores were just downloaded: the hint waits for an app update.
+        from openemux import __version__
+
+        with TemporaryDirectory() as tmp_dir:
+            manager = ConfigManager(config_file=Path(tmp_dir) / "config.yaml")
+            manager.finish_bootstrap_success()
+            self.assertEqual(manager.get_cores_update_checked_version(), __version__)

@@ -880,6 +880,11 @@ class RetroArchBuildbotUpdater:
         summary["downloaded"] = int(result.get("downloaded", 0))
         summary["failed"] = int(result.get("failed", 0))
         summary["failures"] = list(result.get("failures") or [])
+        # Listed in the index but not on the page the download scrapes: still
+        # outdated, so a failure, never "up to date".
+        for name in result.get("unlisted") or []:
+            summary["failures"].append({"artifact": name, "error": "not in the core listing"})
+            summary["failed"] += 1
         summary["cancelled"] = bool(
             result.get("cancelled") or (cancel_event is not None and cancel_event.is_set())
         )

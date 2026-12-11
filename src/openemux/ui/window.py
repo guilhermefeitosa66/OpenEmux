@@ -980,6 +980,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return self.t("toast.cores.update.check_failed", error=summary["error"]), 6
         if summary.get("disabled"):
             return self.t("toast.cores.verify.disabled"), 3
+        # Before the counts: a core already downloading when the user pressed
+        # Cancel still lands, and "Updated N cores" would contradict them.
+        if summary.get("cancelled"):
+            return None
         if summary.get("failed"):
             text = self._counted(
                 "toast.cores.update.failed",
@@ -990,8 +994,6 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         downloaded = summary.get("downloaded", 0)
         if downloaded:
             return self._counted("toast.cores.update.done", downloaded), 3
-        if summary.get("cancelled"):
-            return None
         return self.t("toast.cores.update.ok"), 3
 
     def _maybe_hint_core_updates(self):
