@@ -551,6 +551,73 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   rules in `tests/test_first_boot.py` (`MissingCuratedCoresTests`, `RepairingMissingCoresTests`)
   and `tests/test_window.py` (`TheMissingCoreRepairTests`).
 
+### RT-2603 — "Update cores" replaces only the cores the buildbot rebuilt, and their names stay
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** A **throwaway** `HOME` with a completed first boot, the updater on and network
+  (the devbox: `make devbox-app` once, then quit it). Not inside Flatpak.
+- **Steps:**
+  1. With the app closed, overwrite one installed core with something else, so its build no longer
+     matches the buildbot's: `printf old > "$DEVBOX_HOME/.config/retroarch/cores/ppsspp_libretro.so"`
+     (any core the first boot downloaded will do if PPSSPP is not there).
+  2. Start the app, open "Preferences" → "System". Under "Setup", after "Verify cores", find
+     "Update cores" and activate it.
+  3. Watch the banner at the top, then wait for the toast.
+  4. Activate "Update cores" again.
+  5. Open the "PlayStation Portable" core list in "Preferences".
+- **Expected:** 2: the row reads "Download newer builds of the installed cores. Save states may not
+  load in another build." While it runs, "Verify cores" and "Update cores" both read "Checking
+  cores…" and cannot be activated. 3: the banner reads "Checking cores for updates", then
+  "Updating cores (n/total)" with "Cancel"; the toast reads "Updated N cores" (or "Updated 1 core"),
+  and `ppsspp_libretro.so` is the buildbot's build again. 4: "All cores are up to date", and no core
+  file in the folder changes its modification time. 5: the core is listed as "PPSSPP" (its `.info`
+  was refreshed with it). Only the cores in OpenEmux's download folder are compared; OpenEmux's own
+  optional cores and a distribution's cores are left alone. Before this, an installed core was never
+  replaced, so PPSSPP 2.0 never reached an existing install (issue 1360).
+- **Check:** screenshots of steps 2 to 5; after step 3, `python3 -c "import zlib,sys;
+  print(format(zlib.crc32(open(sys.argv[1],'rb').read()),'08x'))"
+  "$DEVBOX_HOME/.config/retroarch/cores/ppsspp_libretro.so"` equals the `ppsspp_libretro.so.zip`
+  line of `curl -s https://buildbot.libretro.com/nightly/linux/x86_64/latest/.index-extended`. The
+  rules in `tests/test_retroarch_buildbot_updater.py` (`UpdatingTheInstalledCoresTests`) and
+  `tests/test_window.py` (`UpdatingTheInstalledCoresTests`).
+
+### RT-2604 — A failed or cancelled core update leaves every core usable
+- **Area:** Startup
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2603, with several cores made outdated the way its step 1 does.
+- **Steps:**
+  1. Activate "Update cores" and press "Cancel" on the banner as soon as "Updating cores" shows.
+  2. Make a few cores outdated again, activate "Update cores" and cut the network while it runs.
+  3. Launch a "PlayStation Portable" game and a "Super Nintendo" game.
+- **Expected:** 1: the banner ends; a core already downloading finishes, the others keep their old
+  build, and no toast claims an update. 2: a toast "Could not update N cores: …" (or "Could not check
+  for core updates: …" when the index itself could not be read). 3: both games launch. No
+  `*.part` file is left in the core folder: each core is downloaded aside and swapped in by a
+  rename, so a core is either the old build or the new one, never half of one.
+- **Check:** human; `ls "$DEVBOX_HOME/.config/retroarch/cores" | grep -c '\.part$'` prints 0. The
+  rules in `tests/test_retroarch_buildbot_updater.py` (`UpdatingTheInstalledCoresTests`:
+  `test_a_failed_download_keeps_the_old_core`, `test_a_cancel_before_the_downloads_keeps_every_core`).
+
+### RT-2605 — After an OpenEmux update, outdated cores are offered once
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2603, with one core made outdated, and "Check for updates at startup" on.
+- **Steps:**
+  1. With the app closed, set `setup.bootstrap.cores_update_checked` in
+     `$DEVBOX_HOME/.openemux/config.yaml` to an older version (`"1.0.0"`), or delete the key.
+  2. Start the app and wait a few seconds.
+  3. Press "Update" on the toast.
+  4. Quit and start the app again.
+- **Expected:** 2: a toast "A newer build of 1 core is available" (or "Newer builds of N cores are
+  available") with an "Update" button; nothing is downloaded yet. 3: the update of RT-2603 runs.
+  4: no toast: the check runs once per OpenEmux version, and
+  `setup.bootstrap.cores_update_checked` now holds the running version. With "Check for updates at
+  startup" off, inside Flatpak, with the updater off or before the first boot completes, nothing is
+  asked of the buildbot. Started offline, nothing is shown and the next start asks again.
+- **Check:** screenshots of steps 2 and 4; `grep cores_update_checked
+  "$DEVBOX_HOME/.openemux/config.yaml"`. The rules in `tests/test_window.py`
+  (`UpdatingTheInstalledCoresTests`, the hint tests).
+
 ### RT-319 — The core info files are installed, so cores show their real names
 - **Area:** Startup
 - **Mode:** AUTO-PROBE
