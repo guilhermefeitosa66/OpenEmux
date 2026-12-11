@@ -1001,9 +1001,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         nothing: the user starts the update from the toast's button. Only on
         an install whose first boot completed, with the updater on and the
         start-up update check allowed, since this is a start-up request too.
-        Returns whether the check started.
+        Returns whether the check started. A core job already running does
+        not hold it back: the start-up repair always runs one while it looks
+        at the disk, and this only reads.
         """
-        if self._core_job_running or is_running_in_flatpak():
+        if is_running_in_flatpak():
             return False
         if self.config_manager.get_cores_update_checked_version() == __version__:
             return False

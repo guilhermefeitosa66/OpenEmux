@@ -4674,6 +4674,14 @@ class UpdatingTheInstalledCoresTests(WindowCase):
             [self.said("toast.cores.update.available", count=2)],
         )
 
+    def test_a_running_core_job_does_not_hold_the_check_back(self):
+        # The start-up repair always runs one while it looks at the disk.
+        self._ready_for_hint()
+        self.win._core_job_running = True
+        self.addCleanup(setattr, self.win, "_core_job_running", False)
+        shown = self._hint(outdated=["a_libretro.so"])
+        self.assertEqual(len(shown), 1)
+
     def test_up_to_date_cores_are_not_mentioned_but_remembered(self):
         self._ready_for_hint()
         self.assertEqual(self._hint(outdated=[]), [])
@@ -4689,7 +4697,6 @@ class UpdatingTheInstalledCoresTests(WindowCase):
 
     def test_the_hint_does_not_start_when_it_should_not(self):
         cases = {
-            "core job": lambda: setattr(self.win, "_core_job_running", True),
             "first boot": lambda: self.config.start_bootstrap_run(),
             "updater off": lambda: self.config.config.setdefault("runtime", {}).setdefault(
                 "retroarch", {}
