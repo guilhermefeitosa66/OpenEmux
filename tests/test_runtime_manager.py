@@ -772,6 +772,84 @@ class StartupFailureTests(unittest.TestCase):
         self.assertFalse(RuntimeManager._died_on_startup(1, STARTUP_FAILURE_SECONDS + 0.1))
 
 
+class CrashTests(unittest.TestCase):
+    """A game that ran and then died on its own says so (issue 1343)."""
+
+    def _running(self, tmp_dir, clock):
+        manager, proc = StartupFailureTests._running(self, tmp_dir, clock)
+        proc._openemux_log_path = str(Path(tmp_dir) / "launch.log")
+        manager._command_client_cache = _FakeClient()
+        return manager, proc
+
+    def _ended(self, exit_code, crashes, stop=False):
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock)
+            if stop:
+                # The escalation itself is covered above; only the mark matters here.
+                manager._escalate_stop = lambda _proc: True
+                manager.stop_active()
+            clock.advance(30.0)
+            proc.exit_code = exit_code
+            check = self.assertLogs if crashes else self.assertNoLogs
+            with check("openemux.core.runtime_manager", "WARNING"):
+                return manager.poll_active()
+
+    def test_a_signal_after_startup_is_a_crash_and_goes_in_the_log(self):
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock)
+            clock.advance(42.5)
+            proc.exit_code = -11
+            with self.assertLogs("openemux.core.runtime_manager", "WARNING") as logs:
+                result = manager.poll_active()
+        self.assertTrue(result["crashed"])
+        self.assertEqual(result["crash_signal"], 11)
+        self.assertEqual(result["exit_code"], -11)
+        self.assertNotIn("failure_reason", result)
+        self.assertIn("game crashed: exit_code=-11 ran_for=42.50s", logs.output[0])
+
+    def test_a_shell_reporting_a_signal_is_a_crash_too(self):
+        # A wrapper shell reports a segfault as 128 + 11.
+        self.assertEqual(self._ended(139, crashes=True)["crash_signal"], 11)
+
+    def test_a_plain_nonzero_code_is_not_a_crash(self):
+        # A wrapper may answer a normal quit with 1; and 255 is no signal.
+        for code in (1, 128, 255):
+            with self.subTest(code=code):
+                self.assertNotIn("crashed", self._ended(code, crashes=False))
+
+    def test_a_clean_exit_is_not_a_crash(self):
+        self.assertNotIn("crashed", self._ended(0, crashes=False))
+
+    def test_a_startup_death_keeps_its_own_path(self):
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock)
+            clock.advance(0.5)
+            proc.exit_code = -11
+            with self.assertLogs("openemux.core.runtime_manager", "WARNING") as logs:
+                result = manager.poll_active()
+        self.assertNotIn("crashed", result)
+        self.assertIn("game died on startup", logs.output[0])
+
+    def test_a_game_the_app_stopped_is_not_a_crash_whatever_it_ended_with(self):
+        # The escalation can end in SIGTERM or SIGKILL; that was ours.
+        for code in (-15, -9, 1):
+            with self.subTest(code=code):
+                result = self._ended(code, crashes=False, stop=True)
+                self.assertNotIn("crashed", result)
+
+    def test_the_blocking_stop_marks_the_game_too(self):
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock)
+            proc._ignores = {"terminate"}
+            manager.stop_active(block=True)
+        self.assertTrue(proc._openemux_stop_requested)
+        self.assertEqual(proc.exit_code, -9)
+
+
 class UnpackedRetryTests(unittest.TestCase):
     """A launch that died mounting gets one unpacked second chance (#248).
 

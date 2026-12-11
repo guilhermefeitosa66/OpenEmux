@@ -228,6 +228,18 @@ class AlertTests(unittest.TestCase):
         self.assertEqual(dialog.get_heading(), "Heading")
         self.assertEqual(dialog.get_body(), "Body")
         self.assertEqual(dialog.get_close_response(), "ok")
+        self.assertFalse(dialog.has_response("log"))
+
+    def test_show_log_comes_before_ok_and_calls_back(self):
+        calls = []
+        with mock.patch.object(Adw.AlertDialog, "present"):
+            dialog = netplay_dialogs.alert(None, _t, "Heading", "Body", show_log=lambda: calls.append(1))
+        self.assertTrue(dialog.has_response("log"))
+        self.assertEqual(dialog.get_close_response(), "ok")
+        dialog.emit("response", "ok")
+        self.assertEqual(calls, [])
+        dialog.emit("response", "log")
+        self.assertEqual(calls, [1])
 
 
 # -- the coordinator, against a fake window -----------------------------------
@@ -350,9 +362,13 @@ class _FakeWindow:
         self.game = _Game()
         self.prepared = "ready"
         self.playlist_manager = _Playlists([])
+        self.log_panel = []
 
     def prepare_console_core(self, console, rom_path=None):
         return self.prepared
+
+    def set_log_panel_visible(self, visible):
+        self.log_panel.append(visible)
 
 
 @needs_display
@@ -368,6 +384,7 @@ class _CoordinatorCase(unittest.TestCase):
         self.rom = {"name": "Super Game", "console": "SFC", "path": str(path)}
         self.win = _FakeWindow(str(path))
         self.alerts = []
+        self.show_logs = []
         self.hosts = []
         self.joins = []
         _FakeServer.instances = []
@@ -385,7 +402,7 @@ class _CoordinatorCase(unittest.TestCase):
         for target, value in (
             ("HostDialog", _host_dialog),
             ("JoinDialog", _join_dialog),
-            ("alert", lambda parent, t, heading, body: self.alerts.append((heading, body))),
+            ("alert", self._alert),
         ):
             patcher = mock.patch.object(coordinator_module.netplay_dialogs, target, value)
             patcher.start()
@@ -415,6 +432,11 @@ class _CoordinatorCase(unittest.TestCase):
         seconds, callback, args = self.deadlines[-1]
         self.assertEqual(seconds, coordinator_module.JOIN_TIMEOUT)
         return callback(*args)
+
+    def _alert(self, parent, t, heading, body, show_log=None):
+        self.alerts.append((heading, body))
+        if show_log is not None:
+            self.show_logs.append(show_log)
 
     def _check(self, address, code, judge, nick=""):
         self.checked = (address, code, nick)
@@ -885,6 +907,49 @@ class SessionTests(_CoordinatorCase):
         self.coordinator.session = {"role": netplay.CLIENT, "peer": "Ana", "joined": False, "end": None}
         self.coordinator._arm_join_deadline()
         self.assertEqual(self.deadlines, [])
+
+    def test_a_crash_during_the_session_says_so_with_the_log_a_button_away(self):
+        # Issue 1343: RetroArch died on its own; nothing on this side had
+        # logged an end, and the library used to come back without a word.
+        self._host_session()
+        self.win.runtime_manager.events = [netplay.JOINED]
+        self.coordinator.poll_session()
+        with self.assertLogs(coordinator_module.logger, "WARNING"):
+            self.assertTrue(self.coordinator.on_game_ended({"crashed": True, "exit_code": -11, "crash_signal": 11}))
+        self.assertEqual(self.alerts, [("netplay.crashed.heading", "netplay.crashed.body.signal(signal=SIGSEGV)")])
+        self.assertIsNone(self.coordinator.session)
+        self.show_logs[0]()
+        self.assertEqual(self.win.log_panel, [True])
+
+    def test_a_crash_by_a_signal_with_no_name_gives_its_number(self):
+        self._join_free_session()
+        with self.assertLogs(coordinator_module.logger, "WARNING"):
+            self.assertTrue(self.coordinator.on_game_ended({"crashed": True, "exit_code": 178, "crash_signal": 50}))
+        self.assertEqual(self.alerts, [("netplay.crashed.heading", "netplay.crashed.body.signal(signal=50)")])
+
+    def test_big_picture_gets_the_message_without_the_log_button(self):
+        # The log panel is the desktop window's, out of sight behind Big Picture.
+        self._join_free_session()
+        self.win.big_picture = True
+        self.win.big_picture_shell = object()
+        with self.assertLogs(coordinator_module.logger, "WARNING"):
+            # SIGSEGV: Windows' signal module has no SIGKILL.
+            self.assertTrue(self.coordinator.on_game_ended({"crashed": True, "exit_code": -11, "crash_signal": 11}))
+        self.assertEqual(self.alerts, [("netplay.crashed.heading", "netplay.crashed.body.signal(signal=SIGSEGV)")])
+        self.assertEqual(self.show_logs, [])
+
+    def test_the_other_player_leaving_wins_over_the_crash(self):
+        # A game stopped after they left is ours; and their leaving said it first.
+        self._host_session()
+        self.win.runtime_manager.events = [netplay.JOINED, netplay.PEER_LEFT]
+        self.coordinator.poll_session()
+        self.assertTrue(self.coordinator.on_game_ended({"crashed": True, "exit_code": -15, "crash_signal": 15}))
+        self.assertEqual(self.alerts[0][0], "netplay.left.heading")
+
+    def _join_free_session(self):
+        self.coordinator.session = {
+            "role": netplay.HOST, "peer": "Ana", "joined": True, "end": None, "internet": False,
+        }
 
     def test_left_with_no_name(self):
         self._host_session()

@@ -1912,6 +1912,8 @@ TRANSLATIONS = {
     "netplay.error.invite_invalid": "招待が不完全です。相手からもう一度コピーしてください。",
     "netplay.error.invite_version": "この招待は新しい OpenEmux で作られています。参加するには OpenEmux を更新してください。",
     "netplay.failed.body.internet": "接続が切れました。リレーかどちらかの接続が切れた可能性があります。",
+    "netplay.crashed.heading": "ゲームが予期せず終了しました",
+    "netplay.crashed.body.signal": "一緒に遊んでいる途中で RetroArch がシステムによって停止されました（{signal}）。ログに原因が書かれているかもしれません。",
     # Game details with tabs (issue 1082).
     "details.tab.summary": "概要",
     "details.tab.info": "ゲーム情報",

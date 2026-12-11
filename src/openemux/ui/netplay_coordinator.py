@@ -30,6 +30,7 @@ a widget comes back through ``GLib.idle_add``.
 
 import logging
 import os
+import signal
 import socket
 import threading
 from pathlib import Path
@@ -830,4 +831,29 @@ class NetplayCoordinator:
                 body = self.t("netplay.failed.body", port=netplay.NETPLAY_PORT, check_port=netplay.CHECK_PORT)
             netplay_dialogs.alert(self.win, self.t, self.t("netplay.failed.heading"), body)
             return True
+        result = result or {}
+        if result.get("crashed"):
+            # RetroArch died with nobody asking: the other side only sees a
+            # disconnect, and this side used to see nothing (issue 1343).
+            logger.warning("netplay: the game crashed during the session")
+            # The log panel is the desktop window's: behind Big Picture it
+            # would open where nobody can see it, so no button there.
+            show_log = self._open_log if self._big_picture_shell() is None else None
+            netplay_dialogs.alert(
+                self.win, self.t, self.t("netplay.crashed.heading"),
+                self.t("netplay.crashed.body.signal", signal=self._signal_name(result["crash_signal"])),
+                show_log=show_log,
+            )
+            return True
         return False
+
+    def _open_log(self):
+        self.win.set_log_panel_visible(True)
+
+    @staticmethod
+    def _signal_name(number):
+        """``SIGSEGV`` for 11; the number itself when no signal has it."""
+        try:
+            return signal.Signals(number).name
+        except ValueError:
+            return str(number)
