@@ -490,6 +490,87 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** human only (the look); `grep assets_directory "$(ls -t ~/.openemux/runtime/runtime_*.cfg | head -1)"`
   prints the folder; suite file `tests/test_retroarch_launcher.py` (`RetroArchsAssetsTests`).
 
+### RT-2607 — A new install downloads PPSSPP's system files with the cores
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** Not Flatpak. A **throwaway** `HOME` that has just finished a first boot with
+  network (`devbox-app start --first-boot`).
+- **Steps:**
+  1. Wait for the "Downloading the remaining cores" banner to go away.
+  2. List `~/.openemux/runtime/system-packs/PPSSPP` and `~/.openemux/runtime/buildbot_cache`.
+- **Expected:** The background sweep fetched the buildbot's `assets/system/PPSSPP.zip` last
+  (issue 1359) and kept its `PPSSPP/` folder whole: `compat.ini`, `ppge_atlas.zim`, `flash0/`,
+  `lang/`, `shaders/` and an `.openemux-pack` marker holding a 64-character SHA-256. The cache holds
+  no `PPSSPP.zip` and there is no `PPSSPP.part` folder. If the download fails, the sweep stays owed
+  and the retry banner appears, as for the cores. Inside Flatpak, or with the updater off, nothing
+  is downloaded.
+- **Check:** `ls "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/compat.ini" "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/ppge_atlas.zim"`
+  succeeds and `wc -c < "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/.openemux-pack"` prints
+  `65`; suite files `tests/test_retroarch_buildbot_updater.py` (`TheSystemPacksTests`),
+  `tests/test_first_boot.py` (`PPSSPPsSystemFilesTests`).
+
+### RT-2608 — An install from before gets PPSSPP's system files at the next start
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** Not Flatpak, network. An install whose first boot is done and with no
+  `~/.openemux/runtime/system-packs/PPSSPP` (delete it to simulate an install from before
+  issue 1359).
+- **Steps:**
+  1. Start OpenEmux and read the pill/banner at the top.
+  2. Wait for it to go away, then restart OpenEmux.
+- **Expected:** Step 1 shows "Downloading system files for the cores" (or "Downloading RetroArch's
+  fonts and icons" when those are owed too) with a "Cancel" button; no core is downloaded again.
+  Afterwards the folder exists as in RT-2607. Step 2 starts no download at all. Offline, the
+  start-up fetch fails quietly: no banner, and it is tried again at the next start and at the next
+  PSP launch (RT-2610).
+- **Check:** screenshot of step 1; `ls "$DEVBOX_HOME/.openemux/runtime/system-packs/PPSSPP/compat.ini"`
+  succeeds after step 2; suite files `tests/test_window.py` (`TheDeferredAssetDownloadTests`),
+  `tests/test_first_boot.py` (`PPSSPPsSystemFilesTests`).
+- **Restore:** none (the folder is OpenEmux's own).
+
+### RT-2609 — A PSP game finds PPSSPP's system files, and a PPSSPP folder of the user's is left alone
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** Not Flatpak. PPSSPP's system files downloaded (RT-2607), a real PSP game in the
+  library on the PPSSPP core. Know the launched RetroArch's system folder: its `system_directory`
+  in `retroarch.cfg`, or `system/` beside that file (for OpenEmux's own RetroArch on Linux,
+  `~/.config/retroarch/system`).
+- **Steps:**
+  1. If `<system folder>/PPSSPP` exists, rename it to `PPSSPP.bak`.
+  2. Launch the PSP game, let it reach its title screen, and close it.
+  3. List `<system folder>/PPSSPP` and search the RetroArch log for "Core system files missing".
+  4. Launch it again and close it.
+  5. Replace `<system folder>/PPSSPP` with a folder of your own holding only a `compat.ini` with
+     the text `mine`, launch the game again and close it.
+  6. Delete that folder and put `PPSSPP.bak` back, if step 1 renamed one.
+- **Expected:** Step 2 starts the game without RetroArch's "Core system files missing, expect bugs."
+  message (issue 1359), and system dialogs (saving, loading) draw their text. Step 3 lists
+  `compat.ini`, `ppge_atlas.zim`, `flash0`, `lang` and `.openemux-pack`, and the log has no match.
+  Step 4 copies nothing again (the log line "PPSSPP system files in ...: current"). In step 5 the
+  folder still holds only `compat.ini` with `mine` (log: "...: user"). Other consoles' launches
+  put nothing in the system folder.
+- **Check:** human only (the game); `ls -A "<system folder>/PPSSPP"` after step 3;
+  `grep "PPSSPP system files" ~/.openemux/runtime/openemux_startup.log | tail -3`; suite files
+  `tests/test_system_packs.py`, `tests/test_runtime_override_pieces.py`
+  (`ThePPSSPPSystemFilesPieceTests`).
+- **Restore:** step 6.
+
+### RT-2610 — Offline, a PSP launch without PPSSPP's system files says so and still starts
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** Not Flatpak. No network. No `~/.openemux/runtime/system-packs/PPSSPP` (move it
+  aside), a real PSP game in the library whose core is already installed.
+- **Steps:**
+  1. Launch the PSP game.
+  2. Close it, reconnect, put the folder moved aside back.
+- **Expected:** A toast says "Could not download the system files for Sony PSP. The game starts
+  without them." and the game starts anyway after a single try (no retries), as it did before
+  issue 1359 (RetroArch may show "Core system files missing"). Nothing new appears in the system
+  folder. Launching it again within ten minutes starts it at once, without another try or toast.
+- **Check:** screenshot of the toast; suite file `tests/test_window.py`
+  (`PreparingAConsoleCoreTests`).
+- **Restore:** step 2.
+
 ### RT-317 — The remaining cores arrive in the background, and the pickers see them
 - **Area:** Startup
 - **Mode:** AUTO-UI
@@ -550,6 +631,75 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   ~/.local/share/openemux-devbox/home/.config/retroarch/cores | grep -c _libretro` is not 0. The
   rules in `tests/test_first_boot.py` (`MissingCuratedCoresTests`, `RepairingMissingCoresTests`)
   and `tests/test_window.py` (`TheMissingCoreRepairTests`).
+
+### RT-2603 — "Update cores" replaces only the cores the buildbot rebuilt, and their names stay
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** A **throwaway** `HOME` with a completed first boot, the updater on and network
+  (the devbox: `make devbox-app` once, then quit it). Not inside Flatpak.
+- **Steps:**
+  1. With the app closed, overwrite one installed core with something else, so its build no longer
+     matches the buildbot's: `printf old > "$DEVBOX_HOME/.config/retroarch/cores/ppsspp_libretro.so"`
+     (any core the first boot downloaded will do if PPSSPP is not there).
+  2. Start the app, open "Preferences" → "System". Under "Setup", after "Verify cores", find
+     "Update cores" and activate it.
+  3. Watch the banner at the top, then wait for the toast.
+  4. Activate "Update cores" again.
+  5. Open the "PlayStation Portable" core list in "Preferences".
+- **Expected:** 2: the row reads "Download newer builds of the installed cores. Save states may not
+  load in another build." While it runs, "Verify cores" and "Update cores" both read "Checking
+  cores…" and cannot be activated. 3: the banner reads "Checking cores for updates", then
+  "Updating cores (n/total)" with "Cancel"; the toast reads "Updated N cores" (or "Updated 1 core"),
+  and `ppsspp_libretro.so` is the buildbot's build again. 4: "All cores are up to date", and no core
+  file in the folder changes its modification time. 5: the core is listed as "PPSSPP" (its `.info`
+  was refreshed with it). Only the cores in OpenEmux's download folder are compared; OpenEmux's own
+  optional cores and a distribution's cores are left alone. Before this, an installed core was never
+  replaced, so PPSSPP 2.0 never reached an existing install (issue 1360).
+- **Check:** screenshots of steps 2 to 5; after step 3, `python3 -c "import zlib,sys;
+  print(format(zlib.crc32(open(sys.argv[1],'rb').read()),'08x'))"
+  "$DEVBOX_HOME/.config/retroarch/cores/ppsspp_libretro.so"` equals the `ppsspp_libretro.so.zip`
+  line of `curl -s https://buildbot.libretro.com/nightly/linux/x86_64/latest/.index-extended`. The
+  rules in `tests/test_retroarch_buildbot_updater.py` (`UpdatingTheInstalledCoresTests`) and
+  `tests/test_window.py` (`UpdatingTheInstalledCoresTests`).
+
+### RT-2604 — A failed or cancelled core update leaves every core usable
+- **Area:** Startup
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2603, with several cores made outdated the way its step 1 does.
+- **Steps:**
+  1. Activate "Update cores" and press "Cancel" on the banner as soon as "Updating cores" shows.
+  2. Make a few cores outdated again, activate "Update cores" and cut the network while it runs.
+  3. Launch a "PlayStation Portable" game and a "Super Nintendo" game.
+- **Expected:** 1: the banner ends; a core already downloading finishes, the others keep their old
+  build, and no toast claims an update. 2: a toast "Could not update N cores: …" (or "Could not check
+  for core updates: …" when the index itself could not be read). 3: both games launch. No
+  `*.part` file is left in the core folder: each core is downloaded aside and swapped in by a
+  rename, so a core is either the old build or the new one, never half of one.
+- **Check:** human; `ls "$DEVBOX_HOME/.config/retroarch/cores" | grep -c '\.part$'` prints 0. The
+  rules in `tests/test_retroarch_buildbot_updater.py` (`UpdatingTheInstalledCoresTests`:
+  `test_a_failed_download_keeps_the_old_core`, `test_a_cancel_before_the_downloads_keeps_every_core`).
+
+### RT-2605 — After an OpenEmux update, outdated cores are offered once
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2603, with one core made outdated, and "Check for updates at startup" on.
+- **Steps:**
+  1. With the app closed, set `setup.bootstrap.cores_update_checked` in
+     `$DEVBOX_HOME/.openemux/config.yaml` to an older version (`"1.0.0"`), or delete the key.
+  2. Start the app and wait a few seconds.
+  3. Press "Update" on the toast.
+  4. Quit and start the app again.
+- **Expected:** 2: a toast "A newer build of 1 core is available" (or "Newer builds of N cores are
+  available") with an "Update" button; nothing is downloaded yet. 3: the update of RT-2603 runs.
+  4: no toast: the check runs once per OpenEmux version, and
+  `setup.bootstrap.cores_update_checked` now holds the running version. With "Check for updates at
+  startup" off, inside Flatpak, with the updater off or before the first boot completes, nothing is
+  asked of the buildbot. Started offline, nothing is shown and the next start asks again. A new
+  install never shows it: the first boot records its own version, since its cores were just
+  downloaded.
+- **Check:** screenshots of steps 2 and 4; `grep cores_update_checked
+  "$DEVBOX_HOME/.openemux/config.yaml"`. The rules in `tests/test_window.py`
+  (`UpdatingTheInstalledCoresTests`, the hint tests).
 
 ### RT-319 — The core info files are installed, so cores show their real names
 - **Area:** Startup
@@ -13204,6 +13354,45 @@ NAT, so discovery itself is checked only on hardware.
   troubleshooting (with TCP 53319 and UDP 53318) and the device name. The README links to
   `manual/#share` and `manual/#share-trouble`.
 - **Check:** `python3 -c "import pathlib; readme = pathlib.Path('README.md').read_text(encoding='utf-8'); assert 'https://openemux.libre-apps.org/manual/#share)' in readme and 'https://openemux.libre-apps.org/manual/#share-trouble' in readme; print('RT-563 OK')"`. The manual's half (the chapter in every language, `id="share-trouble"`, both ports) is held by `tests/test_site.py` in the site repository.
+
+### RT-2607 — A computer with Docker or VM networks receives games from the phone
+- **Area:** Share nearby — cross-device
+- **Mode:** MANUAL
+- **Preconditions:** The computer has container or VM networks up (Docker running with a bridge,
+  or libvirt's `virbr0`; `ip -br addr` lists a `docker0`, `br-*` or `virbr*` address). The test
+  library's SFC game on the phone; the computer does not have it. Both on the same Wi-Fi/LAN.
+- **Steps:**
+  1. On the computer, open "Receive Games…". On the phone, share the game and tap the computer.
+  2. Press "Accept" on the computer. Delete the received game there, then repeat 1 with another
+     app focused on the computer, and once more with the OpenEmux window minimised.
+  3. Send a game from the computer to the phone.
+  4. On the phone, keep the computer selected, turn the computer's network off and share again.
+- **Expected:** 1: within a few seconds the computer shows "Incoming Games" with the same code as
+  the phone. 2: the game arrives each time; in the background and minimised a desktop
+  notification says the phone wants to send games, and the dialog is waiting when the window
+  comes back. 3: works as in RT-552. 4: the phone ends on "Couldn't reach <computer>. Check that it
+  is on the same network." within about 15 seconds, not on "Waiting" for good. "Receive Games…"
+  shows the computer's LAN address, never a `172.x` or `192.168.122.x` bridge address.
+- **Check:** human only; on the computer, `ss -tn sport = :53319` lists the phone's connection
+  while the dialog is open.
+
+### RT-2608 — The computer advertises only addresses a phone can reach, and both senders try every address
+- **Area:** Share nearby — cross-device
+- **Mode:** AUTO-SUITE
+- **Preconditions:** None.
+- **Steps:**
+  1. Run the share discovery and session suites.
+- **Expected:** Container and VM bridges (Docker, Podman, libvirt, `veth`, VirtualBox, VMware,
+  WSL/Hyper-V Default Switch, never an external switch) are left out of the mDNS record, the beacon and the address shown to type, unless they
+  are all there is. A peer's addresses go manual, beacon, mDNS; the sender tries the ones on its
+  own subnet first (10 s for the first and the last, 3 s between, 16 s in all), keeps the
+  first that answers and reports
+  `unreachable` (or `fingerprint_mismatch`) only when none does.
+- **Check:** suite files `tests/test_share_discovery.py` (`LocalAddressTests`,
+  `ReachableFirstTests`, `PeerListTests.test_addresses_follow_the_path_priority`),
+  `tests/test_share_session.py` (`InfoAndPinningTests`), `tests/test_share_transfer.py`
+  (`test_send_starts_an_outgoing_transfer`); on Android, `PeersTest`, `ShareClientTest` and
+  `AddressOrderTest` in `openemux-android`.
 
 ### RT-861 — A game shared to the phone brings its console's BIOS into the system folder
 - **Area:** Android — Share nearby
@@ -26172,7 +26361,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   other computer, choose "Play together", then "Join someone's game", an "Address" row with this
   computer's LAN address, a "Code" row with six characters in two groups joined by a dash
   ("K7M-Q2P"), "Waiting for the other player…" with a spinner, and a note naming ports 55435 and
-  55436. 2: the six characters without the dash.
+  55436; with `segno` installed, a QR code of the address and the code under them (RT-2596).
+  2: the six characters without the dash.
   3: the dialog closes; nothing listens on 55436 any more (`ss -ltn | grep 55436` is empty).
   4: no "Play together" row.
 - **Check:** human only; the pieces are in `tests/test_netplay_ui.py` (`HostDialogTests`,
@@ -26555,7 +26745,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   libretro's relay in <region>. Not encrypted.", "<game> · FCEUmm" and "Cancel". No Wi-Fi needed. 2:
   a toast "Invite copied"; the pasted text is the invite, exactly. 3: the share sheet; back in
   OpenEmux, the same invite is still up (a notification "Playing together over the internet" while
-  away). 4: back on the game's page; the notification is gone.
+  away). 4: back on the game's page; the notification is gone. Since issue 1355 the page also
+  shows the invite as a QR code under "Copy" and "Share" (RT-2599).
 - **Check:** human only; `InternetPlayTest`, `RelayLookupTest` and the lookbook's
   `netplay-internet*` captures (`NetplayLookbookTest`) in `openemux-android`.
 
@@ -26703,6 +26894,85 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   `tests/test_netplay_internet_ui.py`
   (`HostOverTheInternetTests.test_a_joiner_checked_through_the_relay_who_never_connects`,
   `HostOverTheInternetTests.test_a_network_joiner_while_the_invite_is_up_gets_the_network_text`).
+
+## Android: play together by QR code (issue 1355)
+
+### RT-2599 — The phone hosting shows a QR code, on the same Wi-Fi and over the internet
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build on Wi-Fi with internet, a Super Nintendo game set to
+  Snes9x; the warning of RT-2468 already accepted.
+- **Steps:**
+  1. Open the game's page, "Play together" › "Host on this network".
+  2. Rotate the phone to landscape, then back.
+  3. Press "Cancel". "Play together" › "Host over the internet".
+  4. Scan both QR codes with any QR reader app (or the phone's camera) to read their text.
+- **Expected:** 1: the waiting panel's box holds "Address" and "Code" and, under them, a QR code
+  on a white rounded square (black on white in the dark and the light theme). 2: in landscape the QR
+  code sits to the right of the address and the code, and the panel is no taller than the box
+  needs. 3: while "Connecting to libretro's relay…" no QR code; once the invite shows, a QR code
+  under "Copy" and "Share", with "Another phone can scan this with OpenEmux." under it. 4: the
+  first reads `openemux://play?v=1&address=<the address shown>&code=<the code without its dash>`,
+  the second `openemux://play?v=1&invite=<the invite shown>`. A screen reader calls either "QR code
+  to join this game".
+- **Check:** human only; `JoinLinkTest` and the lookbook's `netplay-host-qr*` and
+  `netplay-internet*` captures (`NetplayLookbookTest`) in `openemux-android`.
+
+### RT-2600 — Scanning the host's QR code fills the join page, from a phone or a computer
+- **Area:** Play together (Android and desktop)
+- **Mode:** MANUAL
+- **Preconditions:** Phones A and B on this build and a computer on this OpenEmux (with the QR
+  code of issue 1354), all on the same Wi-Fi, each with the same Super Nintendo game and Snes9x.
+- **Steps:**
+  1. A hosts on this network. On B, the same game's "Play together" › "Join someone's game" ›
+     "Scan QR code"; allow the camera; aim at A's QR code.
+  2. Press "Join".
+  3. A hosts over the internet; B scans A's QR code and presses "Join".
+  4. The computer hosts on this network, then over the internet; B scans its QR code each time
+     and presses "Join".
+  5. On B, "Scan QR code", then "Cancel"; again, then the back gesture.
+- **Expected:** 1: the scanner fills the screen with the camera, "Scan the host's QR code", the hint
+  and a white square; as soon as the code is read it closes, and "Address or invite" holds A's
+  address and "Code" its code (with the dash drawn); nothing starts yet. 2: the game starts as in
+  RT-1390. 3: the field holds the invite, the Code field is gone and "Through libretro's relay
+  in …" shows; Join plays as RT-2470. 4: the same as 1 to 3 from the computer's code. 5: back on
+  the join page with the fields as they were; the camera is off (no camera indicator).
+- **Check:** human only; `JoinLinkTest` (the shared `link_vectors.json`), `QrScanTest` and
+  `JoinScanTest` in `openemux-android`.
+
+### RT-2601 — A QR code that is not a play-together code, or a newer one, fills nothing
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build; on a computer screen, a QR code of a web address, and
+  one of the text `openemux://play?v=2&address=192.168.1.20&code=K7P4QX` (any QR generator).
+- **Steps:**
+  1. "Join someone's game" › "Scan QR code"; aim at the web address's code.
+  2. Aim at the `v=2` code.
+  3. Press "Cancel".
+- **Expected:** 1: the scanner stays open with "This is not an OpenEmux play-together code." 2: "This
+  code comes from a newer OpenEmux. Update the app on both devices." 3: the join page's fields as
+  they were before scanning.
+- **Check:** human only; `QrScanTest` (`the judge fills with a link and says a wrong code once`),
+  `JoinLinkTest`.
+
+### RT-2602 — Without the camera: refused, or a device with none
+- **Area:** Play together (Android)
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build that never answered the camera question for OpenEmux
+  (or with the app's data cleared); an Android TV box on this build, or the TV emulator.
+- **Steps:**
+  1. "Join someone's game" › "Scan QR code"; answer "Don't allow".
+  2. Type an address and a code.
+  3. "Scan QR code" again; "Don't allow" again.
+  4. Press "Open settings"; come back.
+  5. With a gamepad: move to "Scan QR code" with the D-pad, press A, allow; press B.
+  6. On the TV, open "Join someone's game".
+- **Expected:** 1: Android's own camera question, asked only now; after the refusal a card "Camera
+  not allowed" / "OpenEmux uses the camera only to read the host's QR code. You can still type the
+  address and code." 2: typing works as before. 3: on Android 11 and later the system does not ask
+  a second time: the card now has "Open settings". 4: the app's page in the system settings. 5: the
+  D-pad reaches the button, A opens the scanner, B closes it. 6: no "Scan QR code" button.
+- **Check:** human only; `JoinScanTest` and the lookbook's `netplay-scan-denied*` captures.
 
 ## Playing together over the internet (issue 1283)
 
@@ -26863,6 +27133,55 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   (`test_a_crash_during_the_session_says_so_with_the_log_a_button_away`,
   `test_the_other_player_leaving_wins_over_the_crash`), `tests/test_runtime_manager.py`
   (`CrashTests`).
+
+### RT-2596 — Hosting shows a QR code a phone can scan, on the network and over the internet (issue 1354)
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** A Super Nintendo game set to Snes9x; the computer on a network and online;
+  `segno` installed (`python3-segno`, or the `share-qr` extra); a phone with any QR reader (its
+  camera app is enough).
+- **Steps:**
+  1. Right-click the game, "Play together" > "Host a game". Point the phone's camera at the QR.
+  2. Pick "Over the internet" (accept the warning the first time). Wait for the invite, then scan
+     the QR again.
+  3. Pick "On this network" again.
+  4. Over the internet with the network unplugged (or no relay reachable), wait for the notice.
+  5. Make the window short (about 600 px tall) with the dialog open.
+  6. Without `segno` (`pip uninstall segno` in a venv run, or the package removed), host again.
+- **Expected:** 1: under the Address and Code rows, a QR code on a white square (also in dark
+  mode) and "Joining from a phone? Scan this with OpenEmux."; the phone reads
+  `openemux://play?v=1&address=<the first address shown>&code=<the code without its dash>`.
+  2: no QR while "Connecting…" shows; with the invite, a QR the phone reads as
+  `openemux://play?v=1&invite=<the invite shown>`. 3: the first QR again. 4: the notice, back on
+  "On this network", the network QR showing. 5: the dialog scrolls and "Cancel" can be reached.
+  6: the dialog exactly as before this feature: no QR, no caption. A joiner that connects makes
+  the QR go away with the other values ("Starting the game…").
+- **Check:** human only (a phone reads the code); the pieces are in `tests/test_netplay_qr_ui.py`
+  (`HostDialogQrTests`) and `tests/test_netplay_link.py`.
+
+### RT-2597 — Big Picture's host page shows the QR code too (issue 1354)
+- **Area:** Playing together
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on, `segno` installed.
+- **Steps:**
+  1. On a Super Nintendo game's page, pick "Play together", then host.
+- **Expected:** beside the Address and Code boxes, a third box with "Joining from a phone? Scan
+  this with OpenEmux." over a QR code on white, about 240 px, carrying the same link as the
+  desktop dialog on the same network (RT-2596); the Address and Code boxes centred on its height.
+  With more than one address, the QR box sits under the row of values instead.
+  No address found, or no `segno`: no QR box. "Starting the game…" hides it with the values.
+- **Check:** `tests/test_netplay_qr_ui.py` (`BigPictureHostQrTests`).
+
+### RT-2598 — The join link follows the documented format (issue 1354)
+- **Area:** Playing together
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the shared vectors of the join link.
+- **Expected:** every link in `tests/fixtures/netplay/link_vectors.json` is written, read or
+  refused (`version` for another `v` or a newer invite, `invalid` otherwise) as the file says, as
+  `docs/NETPLAY_PROTOCOL.md` section 14 describes.
+- **Check:** `tests/test_netplay_link.py`.
 
 ### RT-2595 — The join dialog grows with what shows after it opened, and never clips its buttons (issue 1350)
 - **Area:** Playing together
@@ -29749,3 +30068,86 @@ committed.
   (`ACachedPlaylistTests`). Timing on a synthetic library: `PROBE_CONSOLES=4`
   `tools/perf/console_switch_probe.sh` (see `tools/perf/README.md`): `return*_settle_ms` medians
   no higher than on the previous release.
+
+## Android — Update emulators (issue 1361)
+
+The Android app brings the emulators it already downloaded up to the libretro buildbot's builds:
+Settings › General › "Update emulators", and a shelf pill after an app update. Cores are compared
+with the buildbot's core index (CRC32), the core info files and the PPSSPP/Dolphin system files
+with their archive's zip directory, read from its last kilobytes, so nothing current is
+downloaded. The runner has no Android device, so these are `MANUAL`. An old PPSSPP can be
+simulated on a debug build: the cores live in the app's private files
+(`adb shell run-as com.openemux.mobile ls files/cores`); overwrite
+`files/cores/ppsspp_libretro_android.so` with an older build (or change one byte of it with
+`run-as`), and edit one line of `Android/data/com.openemux.mobile/files/system/PPSSPP/compat.ini`.
+
+### RT-2603 — Nothing current is downloaded
+- **Area:** Android — Update emulators
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build that downloaded a few emulators (play a game of two
+  consoles, one of them PSP), all current; logcat open (`adb logcat -s OpenEmuxSetup`), Wi-Fi on.
+- **Steps:**
+  1. Settings › General: read the row under "Download all emulators".
+  2. Tap "Update emulators".
+  3. Close the sheet; tap the row again.
+- **Expected:** 1: "Update emulators" / "Check for newer versions of the emulators on this
+  device". 2: the sheet "Update emulators" with "Checking for updates…" for a moment, then a green
+  "Everything is up to date"; "The files come from the official libretro buildbot." at the bottom.
+  The row now says "Everything is up to date". 3: the same answer. No emulator download shows in
+  the system's data usage for the app beyond a few kilobytes.
+- **Check:** human only; `SetupUpdatesTest.everythingCurrentDownloadsNothing`.
+
+### RT-2604 — An old PPSSPP and its system files are updated
+- **Area:** Android — Update emulators
+- **Mode:** MANUAL
+- **Preconditions:** RT-2603's phone with an older PPSSPP core and an edited
+  `system/PPSSPP/compat.ini` (see the section's introduction), or a phone set up before 2026-12-09.
+- **Steps:**
+  1. Settings › General › "Update emulators".
+  2. Read the list; press "Update".
+  3. Wait for the end; launch a PSP game and open RetroArch's quick menu › Information › Core
+     information (or read logcat's core version line).
+- **Expected:** 1: "Newer versions of the emulators on this device are available from the libretro
+  buildbot.", a card listing "PPSSPP" and "PPSSPP system files" with their sizes in MB, "N MB in
+  all. Wi-Fi is best.", the note "Save states made after updating may not load on a device with an
+  older version of the emulator.", then "Update" (focused) and "Not now". The row reads "2 updates ·
+  N MB". 2: a percentage, "1 of 2", a bar, "Updating PPSSPP · x MB" and "Cancel". 3: a green "2
+  emulators updated" / "Everything is up to date"; the game runs, and the core reports `v2.0…`.
+  A BIOS or other file of yours in `system/` is untouched.
+- **Check:** human only; `SetupUpdatesTest.theUpdateReplacesWhatChangedAndSaysHowMany`.
+
+### RT-2605 — A cancelled or failed update leaves every emulator playable
+- **Area:** Android — Update emulators
+- **Mode:** MANUAL
+- **Preconditions:** RT-2604's preconditions again (an old PPSSPP).
+- **Steps:**
+  1. "Update emulators" › "Update"; press "Cancel" while it downloads.
+  2. "Update" again; switch on airplane mode while it downloads.
+  3. Launch a PSP game and a game of another console.
+  4. Airplane mode off; on the sheet press "Try again".
+- **Expected:** 1: the sheet goes back to the list of updates; nothing changed on the device. 2:
+  an amber "No internet connection." with "What was already updated stays; the rest keeps the
+  version it had." and "Try again"; the shelf shows "The emulator update stopped. Tap for details."
+  3: both games run (PPSSPP still the old one). 4: the update finishes as in RT-2604.
+- **Check:** human only; `SetupUpdatesTest.aCancelledUpdateKeepsTheOldCore`,
+  `aFailedDownloadKeepsTheOldCoreAndWhatIsLeft`.
+
+### RT-2606 — After an app update, a pill on the shelf; never a silent download
+- **Area:** Android — Update emulators
+- **Mode:** MANUAL
+- **Preconditions:** RT-2604's preconditions; an APK of this build with a higher version code than
+  the one installed; Settings › "Check for updates" on.
+- **Steps:**
+  1. Install the newer APK over the old one; open the app on the shelf.
+  2. Tap the pill; press "Not now".
+  3. Close and reopen the app.
+  4. Turn "Check for updates" off; install a still newer APK (or, on a debug build, delete
+     `files/setup/updates-checked` with `run-as`); reopen.
+  5. A fresh install (app data cleared): Settings › General.
+- **Expected:** 1: under the shelf's other pills, "Emulator updates available · 2", with a download
+  icon and a chevron; nothing was downloaded. 2: the sheet of RT-2604; after "Not now" the pill is
+  gone. 3: it stays gone. 4: no pill and no request to the buildbot at start-up; the Settings row
+  still checks when tapped. 5: the row says "No emulators downloaded yet" and does nothing until a
+  game was played once.
+- **Check:** human only;
+  `SetupUpdatesTest.afterAnAppUpdateTheCheckRunsOncePerVersionAndRaisesThePrompt`.

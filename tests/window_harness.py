@@ -42,6 +42,9 @@ if HAVE_DISPLAY:
     #: The real missing-core repair, likewise: left in, every window would
     #: look for the cores on disk and fetch the missing ones (issue #512).
     REAL_CORE_REPAIR = OpenEmuxWindow._start_core_repair
+    #: The real hint after an app update, likewise: left in, a window with a
+    #: completed first boot would ask the buildbot for its index (issue 1360).
+    REAL_CORE_UPDATE_HINT = OpenEmuxWindow._maybe_hint_core_updates
 
     class _Application(Adw.Application):
         """The one thing the window needs from its application.
@@ -60,6 +63,7 @@ if HAVE_DISPLAY:
 else:  # pragma: no cover - the whole harness is skipped without a display
     REAL_STARTUP_SCAN = None
     REAL_CORE_REPAIR = None
+    REAL_CORE_UPDATE_HINT = None
 
 
 _APPLICATION = None
@@ -143,6 +147,11 @@ class WindowCase(unittest.TestCase):
         )
         repair_patch.start()
         self.addCleanup(repair_patch.stop)
+        hint_patch = mock.patch.object(
+            OpenEmuxWindow, "_maybe_hint_core_updates", return_value=False
+        )
+        hint_patch.start()
+        self.addCleanup(hint_patch.stop)
         # A throwaway home has no RetroArch assets, and the window would fetch
         # them at start-up (issue 1108); the tests that want that ask for it.
         assets_patch = mock.patch(
@@ -150,6 +159,10 @@ class WindowCase(unittest.TestCase):
         )
         assets_patch.start()
         self.addCleanup(assets_patch.stop)
+        # Nor PPSSPP's system files (issue 1359).
+        packs_patch = mock.patch("openemux.ui.window.owed_packs", return_value=[])
+        packs_patch.start()
+        self.addCleanup(packs_patch.stop)
 
         # Drained after the window is destroyed and before the throwaway home
         # goes away: a window leaves idle callbacks behind, and one that runs

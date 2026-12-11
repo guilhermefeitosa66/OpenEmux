@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from openemux.core import first_boot
+from openemux.core import first_boot, system_packs
 from openemux.core.first_boot import FirstBootBootstrapper
 from openemux.core.systems import curated_core_filenames, get_runtime_core_candidates, opt_in_core_filenames
 
@@ -220,16 +220,18 @@ def _clean(**extra):
 class _RecordingUpdater:
     """Stands in for the updater's download methods and records the calls."""
 
-    def __init__(self, updater, cores=None, shaders=None, info=None, assets=None):
+    def __init__(self, updater, cores=None, shaders=None, info=None, assets=None, packs=None):
         self.calls = {}
         self._cores = cores or _clean()
         self._shaders = shaders or _clean()
         self._info = info or _clean()
         self._assets = assets or _clean()
+        self._packs = packs or _clean()
         updater.download_all = self._record("download_all", lambda: self._cores)
         updater.download_shader_packs_if_missing = self._record("shaders", lambda: self._shaders)
         updater.install_core_info = self._record("core_info", lambda: self._info)
         updater.download_menu_assets_if_missing = self._record("assets", lambda: self._assets)
+        updater.download_system_packs_if_missing = self._record("packs", lambda: self._packs)
 
     def _record(self, name, result):
         def _call(**kwargs):
@@ -953,8 +955,11 @@ class RetroArchsMenuAssetsTests(unittest.TestCase):
             _, bootstrapper = self._bootstrapper(tmp_dir)
             recorder = _RecordingUpdater(bootstrapper.updater, assets=_clean(downloaded=1))
             cancel = threading.Event()
-            result = bootstrapper.download_menu_assets(on_progress=lambda _event: None, cancel_event=cancel)
-        self.assertEqual(list(recorder.calls), ["assets"])
+            with self._on_linux():
+                result = bootstrapper.download_menu_assets(
+                    on_progress=lambda _event: None, cancel_event=cancel
+                )
+        self.assertEqual(list(recorder.calls), ["assets", "packs"])
         self.assertIs(recorder.calls["assets"]["cancel_event"], cancel)
         self.assertEqual((result["failed"], result["cancelled"]), (0, False))
         self.assertTrue(result["assets_only"])
@@ -968,8 +973,165 @@ class RetroArchsMenuAssetsTests(unittest.TestCase):
             with self.subTest(assets=assets), TemporaryDirectory() as tmp_dir:
                 _, bootstrapper = self._bootstrapper(tmp_dir)
                 _RecordingUpdater(bootstrapper.updater, assets=assets)
-                result = bootstrapper.download_menu_assets()
+                with self._on_linux():
+                    result = bootstrapper.download_menu_assets()
                 self.assertEqual((result["failed"], result["cancelled"]), expected)
+
+
+class PPSSPPsSystemFilesTests(unittest.TestCase):
+    """The system files a core reads, fetched with the rest (issue 1359)."""
+
+    def _bootstrapper(self, tmp_dir, enabled=True):
+        cfg = _FakeConfigManager(tmp_dir)
+        cfg.config["runtime"]["retroarch"]["updater"]["enabled"] = enabled
+        return cfg, FirstBootBootstrapper(cfg)
+
+    def _where(self, flatpak=False, vendored=True):
+        stack = ExitStack()
+        stack.enter_context(patch("openemux.core.first_boot.IS_WINDOWS", False))
+        stack.enter_context(patch("openemux.core.first_boot.is_running_in_flatpak", return_value=flatpak))
+        stack.enter_context(patch("openemux.core.system_packs.is_running_in_flatpak", return_value=flatpak))
+        stack.enter_context(
+            patch("openemux.core.first_boot.vendored_retroarch_present", return_value=vendored)
+        )
+        return stack
+
+    def test_the_sweep_fetches_them_last_and_clears_the_debt(self):
+        with TemporaryDirectory() as tmp_dir:
+            cfg, bootstrapper = self._bootstrapper(tmp_dir)
+            cfg.mark_deferred_assets_pending()
+            recorder = _RecordingUpdater(bootstrapper.updater, packs=_clean(downloaded=1))
+            cancel = threading.Event()
+            with self._where():
+                result = bootstrapper.download_deferred_assets(cancel_event=cancel)
+        self.assertEqual(list(recorder.calls)[-1], "packs")
+        self.assertIs(recorder.calls["packs"]["cancel_event"], cancel)
+        self.assertEqual(result["packs"]["downloaded"], 1)
+        self.assertFalse(cfg.deferred_assets_pending())
+
+    def test_a_failure_leaves_the_sweep_owed(self):
+        packs = _clean(failed=1, failures=[{"artifact": "PPSSPP", "error": "reset"}])
+        with TemporaryDirectory() as tmp_dir:
+            cfg, bootstrapper = self._bootstrapper(tmp_dir)
+            cfg.mark_deferred_assets_pending()
+            _RecordingUpdater(bootstrapper.updater, packs=packs)
+            with self._where(), self.assertLogs("openemux.core.first_boot", "WARNING") as logs:
+                result = bootstrapper.download_deferred_assets()
+        self.assertEqual(result["failed"], 1)
+        self.assertTrue(cfg.deferred_assets_pending())
+        self.assertIn("PPSSPP: reset", "\n".join(logs.output))
+
+    def test_a_cancelled_fetch_leaves_the_sweep_owed(self):
+        with TemporaryDirectory() as tmp_dir:
+            cfg, bootstrapper = self._bootstrapper(tmp_dir)
+            cfg.mark_deferred_assets_pending()
+            _RecordingUpdater(bootstrapper.updater, packs=_clean(cancelled=1))
+            with self._where(), self.assertLogs("openemux.core.first_boot", "WARNING"):
+                result = bootstrapper.download_deferred_assets()
+        self.assertTrue(result["cancelled"])
+        self.assertTrue(cfg.deferred_assets_pending())
+
+    def test_a_sweep_cancelled_earlier_or_inside_flatpak_does_not_ask(self):
+        cancel = threading.Event()
+        cancel.set()
+        for flatpak, event in ((False, cancel), (True, None)):
+            with self.subTest(flatpak=flatpak), TemporaryDirectory() as tmp_dir:
+                cfg, bootstrapper = self._bootstrapper(tmp_dir)
+                cfg.mark_deferred_assets_pending()
+                recorder = _RecordingUpdater(bootstrapper.updater)
+                with self._where(flatpak=flatpak), self.assertNoLogs("openemux.core.system_packs"):
+                    result = bootstrapper.download_deferred_assets(cancel_event=event)
+                self.assertNotIn("packs", recorder.calls)
+                self.assertEqual(result["packs"]["failed"], 0)
+
+    def test_the_start_up_pass_fetches_them_where_menu_assets_do_not_apply(self):
+        with TemporaryDirectory() as tmp_dir:
+            _, bootstrapper = self._bootstrapper(tmp_dir)
+            recorder = _RecordingUpdater(bootstrapper.updater, packs=_clean(failed=1))
+            with self._where(vendored=False):
+                result = bootstrapper.download_menu_assets()
+        self.assertEqual(list(recorder.calls), ["packs"])
+        self.assertEqual((result["failed"], result["cancelled"]), (1, False))
+        self.assertEqual(result["packs"]["failed"], 1)
+
+    def test_the_start_up_pass_reports_a_cancelled_pack(self):
+        with TemporaryDirectory() as tmp_dir:
+            _, bootstrapper = self._bootstrapper(tmp_dir)
+            _RecordingUpdater(bootstrapper.updater, packs=_clean(cancelled=1))
+            with self._where():
+                result = bootstrapper.download_menu_assets()
+        self.assertTrue(result["cancelled"])
+
+    def test_the_start_up_pass_stops_at_a_cancelled_asset_fetch_and_inside_flatpak(self):
+        for flatpak, assets in ((False, _clean(cancelled=1)), (True, _clean())):
+            with self.subTest(flatpak=flatpak), TemporaryDirectory() as tmp_dir:
+                _, bootstrapper = self._bootstrapper(tmp_dir)
+                recorder = _RecordingUpdater(bootstrapper.updater, assets=assets)
+                with self._where(flatpak=flatpak):
+                    bootstrapper.download_menu_assets()
+                self.assertNotIn("packs", recorder.calls)
+
+    def test_a_launch_fetches_its_consoles_pack_when_owed(self):
+        cancel = threading.Event()
+        for packs, expected in (
+            (_clean(downloaded=1), "ready"),
+            (_clean(failed=1), "failed"),
+            (_clean(cancelled=1), "cancelled"),
+        ):
+            with self.subTest(expected=expected), TemporaryDirectory() as tmp_dir:
+                _, bootstrapper = self._bootstrapper(tmp_dir)
+                recorder = _RecordingUpdater(bootstrapper.updater, packs=packs)
+                with self._where():
+                    state = bootstrapper.download_system_pack(
+                        "PSP", "ppsspp_libretro.so", cancel_event=cancel
+                    )
+                self.assertEqual(state, expected)
+                self.assertEqual(recorder.calls["packs"]["packs"], [system_packs.PPSSPP])
+                self.assertTrue(recorder.calls["packs"]["quick"])
+                system_packs._launch_failures.clear()
+
+    def test_a_failed_launch_fetch_is_not_retried_by_the_next_launches(self):
+        self.addCleanup(system_packs._launch_failures.clear)
+        with TemporaryDirectory() as tmp_dir:
+            _, bootstrapper = self._bootstrapper(tmp_dir)
+            recorder = _RecordingUpdater(bootstrapper.updater, packs=_clean(failed=1))
+            with self._where():
+                first = bootstrapper.download_system_pack("PSP", "ppsspp_libretro.so")
+                recorder.calls.clear()
+                with self.assertLogs("openemux.core.first_boot", "INFO"):
+                    second = bootstrapper.download_system_pack("PSP", "ppsspp_libretro.so")
+        self.assertEqual((first, second), ("failed", "ready"))
+        self.assertEqual(recorder.calls, {})
+
+    def test_a_cancel_set_during_the_fetch_is_a_cancellation(self):
+        cancel = threading.Event()
+        with TemporaryDirectory() as tmp_dir:
+            _, bootstrapper = self._bootstrapper(tmp_dir)
+            bootstrapper.updater.download_system_packs_if_missing = (
+                lambda **_kwargs: cancel.set() or _clean()
+            )
+            with self._where():
+                self.assertEqual(
+                    bootstrapper.download_system_pack(
+                        "PSP", "ppsspp_libretro.so", cancel_event=cancel
+                    ),
+                    "cancelled",
+                )
+
+    def test_a_launch_with_nothing_owed_fetches_nothing(self):
+        with TemporaryDirectory() as tmp_dir:
+            _, bootstrapper = self._bootstrapper(tmp_dir)
+            recorder = _RecordingUpdater(bootstrapper.updater)
+            with self._where():
+                self.assertEqual(bootstrapper.download_system_pack("GBA", "mgba_libretro.so"), "ready")
+                self.assertEqual(bootstrapper.download_system_pack("PSP", "other_libretro.so"), "ready")
+            with self._where(flatpak=True):
+                self.assertEqual(bootstrapper.download_system_pack("PSP", "ppsspp_libretro.so"), "ready")
+            _, off = self._bootstrapper(tmp_dir, enabled=False)
+            _RecordingUpdater(off.updater)
+            with self._where():
+                self.assertEqual(off.download_system_pack("PSP", "ppsspp_libretro.so"), "ready")
+        self.assertEqual(recorder.calls, {})
 
 if __name__ == "__main__":
     unittest.main()

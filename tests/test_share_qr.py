@@ -33,6 +33,19 @@ class QrTests(unittest.TestCase):
         self.assertEqual((kwargs["kind"], kwargs["scale"], kwargs["border"]), ("png", 6, 4))
         self.assertEqual((kwargs["dark"], kwargs["light"]), ("#000000", "#ffffff"))
 
+    def test_fit_picks_the_largest_scale_that_fits(self):
+        made = mock.Mock()
+        made.symbol_size.return_value = (45, 45)
+        made.save.side_effect = lambda buffer, **kwargs: buffer.write(PNG_SIGNATURE)
+        fake = types.SimpleNamespace(make=mock.Mock(return_value=made))
+        with mock.patch.dict(sys.modules, {"segno": fake}), \
+                mock.patch.object(importlib.util, "find_spec", return_value=object()):
+            qr.png_bytes("uri", fit=200)
+            self.assertEqual(made.save.call_args.kwargs["scale"], 4)
+            qr.png_bytes("uri", fit=20)
+            self.assertEqual(made.save.call_args.kwargs["scale"], 1)
+        made.symbol_size.assert_called_with(scale=1, border=4)
+
     @unittest.skipUnless(importlib.util.find_spec("segno"), "segno is not installed (optional)")
     def test_a_real_png_with_segno(self):  # pragma: no cover - only where segno is installed
         self.assertTrue(qr.png_bytes("openemux-share://10.0.0.2:53319#" + "a" * 64).startswith(PNG_SIGNATURE))

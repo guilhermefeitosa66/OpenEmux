@@ -133,6 +133,69 @@ class InfoAndPinningTests(SessionTestCase):
         probe.close()
         self.assertShareError(ErrorCode.UNREACHABLE, ShareClient("127.0.0.1", port).info)
 
+    def free_port(self):
+        probe = socket.socket()
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+        return port
+
+    def on_ports(self, ports, calls):
+        """``ShareClient._connect_to`` with each host name standing for a loopback port."""
+        real = ShareClient._connect_to
+
+        def connect_to(client, host, timeout):
+            calls.append((host, timeout))
+            client.port = ports[host]
+            return real(client, "127.0.0.1", timeout)
+
+        return mock.patch.object(ShareClient, "_connect_to", autospec=True, side_effect=connect_to)
+
+    def test_several_addresses_are_tried_in_turn_and_the_one_that_answers_is_kept(self):
+        # Issue 1365: the first address a peer advertised may be a bridge
+        # nothing answers on; the next one is the peer.
+        server = self.serve()
+        calls = []
+        client = ShareClient(("bridge", "lan"), 0, self.receiver.fingerprint)
+        with self.on_ports({"bridge": self.free_port(), "lan": server.port}, calls):
+            self.assertEqual(client.info()["id"], self.receiver.id)
+            client.info()
+        self.assertEqual(client.host, "lan")
+        self.assertEqual(calls, [("bridge", 10.0), ("lan", 10.0), ("lan", 10.0)])
+
+    def test_no_address_answers(self):
+        calls = []
+        client = ShareClient(["one", "two"], 0)
+        with self.on_ports({"one": self.free_port(), "two": self.free_port()}, calls):
+            self.assertShareError(ErrorCode.UNREACHABLE, client.info)
+        self.assertEqual((client.host, client.peer_fp), ("one", None))
+
+    def test_another_certificate_on_one_address_is_reported_when_none_answers(self):
+        server = self.serve()
+        client = ShareClient(("first", "second"), 0, self.other.fingerprint)
+        with self.on_ports({"first": server.port, "second": self.free_port()}, []):
+            self.assertShareError(ErrorCode.FINGERPRINT_MISMATCH, client.info)
+        self.assertEqual(server.request_count, 0)
+
+    def test_the_likely_and_the_last_address_get_the_full_timeout_within_a_budget(self):
+        self.assertEqual(session.attempt_timeout(0, 5, 0), 10.0)
+        self.assertEqual(session.attempt_timeout(1, 5, 10.0), 3.0)
+        self.assertEqual(session.attempt_timeout(4, 5, 15.0), 1.0)
+        self.assertIsNone(session.attempt_timeout(2, 5, 16.0))
+        self.assertEqual(session.attempt_timeout(1, 2, 0), 10.0)
+
+    def test_a_spent_budget_stops_trying(self):
+        server = self.serve()
+        times = iter([0.0, 16.0])
+        client = ShareClient(("127.0.0.1", "127.0.0.1"), server.port, self.receiver.fingerprint,
+                             clock=lambda: next(times))
+        error = self.assertShareError(ErrorCode.UNREACHABLE, client.info)
+        self.assertIn("in time", str(error))
+        self.assertEqual(server.request_count, 0)
+
+    def test_an_empty_address_list(self):
+        self.assertShareError(ErrorCode.UNREACHABLE, ShareClient, [])
+
     def test_the_connection_is_closed_on_every_path(self):
         server = self.serve()
         HTTPS = http.client.HTTPSConnection

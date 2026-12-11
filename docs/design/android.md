@@ -347,7 +347,7 @@ Signed in to RetroAchievements without a Web API key, the achievements slot show
 
 ## Settings
 
-**For:** app and console settings. **Built from:** `SettingsScreen` and `SettingsList` (`ui/SettingsScreens.kt:111`, `:187`): `Display` title; a BIOS tile (20dp radius, a 48dp status badge `OkBg`/`WarnBg`, "N consoles missing" or "All ready", a 34dp accent "Import" pill); then sections with a `SectionHeader` (`SectionCaps`, uppercased, optional trailing `Caption` in `Faint`) over a `Card`: Appearance (Theme, Language), Accounts (RetroAchievements, ScreenScraper, each with a 40dp `AccentTint` icon badge), Artwork (providers), Consoles (one row per console, its icon, "core · shader"), Share nearby (device name), General (ROM folder, Controllers, Download all emulators, Save states, Screenshots, Backup, Carry over, update check switch, About).
+**For:** app and console settings. **Built from:** `SettingsScreen` and `SettingsList` (`ui/SettingsScreens.kt:111`, `:187`): `Display` title; a BIOS tile (20dp radius, a 48dp status badge `OkBg`/`WarnBg`, "N consoles missing" or "All ready", a 34dp accent "Import" pill); then sections with a `SectionHeader` (`SectionCaps`, uppercased, optional trailing `Caption` in `Faint`) over a `Card`: Appearance (Theme, Language), Accounts (RetroAchievements, ScreenScraper, each with a 40dp `AccentTint` icon badge), Artwork (providers), Consoles (one row per console, its icon, "core · shader"), Share nearby (device name), General (ROM folder, Controllers, Download all emulators, Update emulators, Save states, Screenshots, Backup, Carry over, update check switch, About).
 - Phone: Theme and Language open sheets; every other item is a screen of its own. `splitSettings`: the list beside a pane (`SettingsPane`, 28dp side padding, content max 680dp), the picked row in `AccentTint`.
 - Theme sheet: System / Light / Dark `RadioCard`s, System mode's light and dark slots, the Background card, ready-made themes, the user's themes with the editor.
 - Wallpaper (issue 1261, `ui/theme/WallpaperRows.kt`): the first row of the Background card: a 56dp thumbnail (an image icon on `Control` when none), "Wallpaper" with "For {theme}" (and "(light mode)"/"(dark mode)" in System), a reset `RoundIconButton` while one is set ("Use the theme's picture", or "Remove picture" on the user's own theme), and a "Choose…" pill opening the system picker. While a wallpaper is set, a "Transparency" `ThemeSlider` (0–90 %, step 5) follows, with a `WarnText` line below the readable value.
@@ -380,6 +380,15 @@ Signed in to RetroAchievements without a Web API key, the achievements slot show
 ![The other player is ready](img/android/netplay-internet.ready.light.webp)
 ![The relay could not be reached](img/android/netplay-internet.failed.webp)
 
+**By QR code** (issue 1355, the desktop's issue 1354): both hosts show the join link (`openemux://play?v=1&...`, `docs/NETPLAY_PROTOCOL.md` section 14, written by `netplay/JoinLink.kt`) as a `QrCode` (`ui/QrCode.kt`: black on a white 12dp-radius box with 12dp padding, `FilterQuality.None`, the same component as Share nearby's "Connect by Address"). In the waiting panel (`HostValues` in `game/NetplayPanel.kt`) it sits inside the `Surface2` box: 112dp beside the address and the code when the box is at least 400dp wide (landscape, tablets), 136dp under them otherwise; the panel scrolls in its window on a short screen; in `HostInternetBody` it is 168dp, centred under Copy and Share with a `Muted` "Another phone can scan this with OpenEmux.". No QR while connecting or after a relay failure. `JoinScreen` has a full-width "Scan QR code" secondary (`Qr` icon) under the address field, absent on a device with no camera; it asks for the camera only on the tap. The scanner (`ScanDialog` / `ScanOverlay` in `ui/ScanScreen.kt`) is a full-screen dialog: the CameraX preview, a 240dp white viewfinder outline (3dp, 24dp radius), the title and hint in white over a top scrim, and at the bottom, over a scrim, the reason a code was refused (on a `Sheet` chip, live region) and Cancel. A read link fills the fields and closes it; the player still presses Join. A refused camera shows `CameraDeniedCard` (`Surface`, title, body, "Open settings" compact secondary once Android will not ask again).
+
+![Waiting panel with the QR code](img/android/netplay-host-qr.webp)
+![Waiting panel in landscape: the QR beside the values](img/android/netplay-host-qr.landscape.light.webp)
+![The scanner](img/android/netplay-scan.webp)
+![The scanner, after a code that is not a join link](img/android/netplay-scan.wrong.webp)
+![The camera was refused](img/android/netplay-scan-denied.webp)
+![Refused for good: the way to Settings](img/android/netplay-scan-denied.settings.webp)
+
 ---
 
 ## In-game pause sheet
@@ -411,7 +420,16 @@ Two kinds coexist: the app's own `toastPill` (`ui/ArtworkSync.kt:240`: 48dp, 14d
 > **Gap A-09.** Transient messages use two systems: the themed `toastPill` and 34 plain system `Toast`s, which ignore the app's theme, fonts and the gamepad layout and cannot carry an action. **Recommended:** one in-app message host (the `toastPill` with an optional action) for all transient feedback, or a documented split (system `Toast` only where no app window is in front).
 
 ### Banners and pills on the shelf
-`UpdateBanner` (`ui/UpdateBanner.kt:54`): `AccentTint`, 1dp `AccentSoft` outline, 16dp radius, download icon, title and installed version, "Not now" and update buttons. `SetupPill` (`ui/SetupScreen.kt:62`) and `ArtworkSyncPill`: 44dp min, 14dp radius, `Surface` (failed: `WarnBg` and `Warn` outline), an 18dp spinner or icon, a 3dp `AccentBright` progress line along the bottom.
+`UpdateBanner` (`ui/UpdateBanner.kt:54`): `AccentTint`, 1dp `AccentSoft` outline, 16dp radius, download icon, title and installed version, "Not now" and update buttons. `SetupPill` (`ui/SetupScreen.kt:62`), `EmulatorUpdatesPill` (`ui/EmulatorUpdatesScreen.kt`, its face `UpdatesPillFace`) and `ArtworkSyncPill`: 44dp min, 14dp radius, `Surface` (failed: `WarnBg` and `Warn` outline), an 18dp spinner or icon, a 3dp `AccentBright` progress line along the bottom.
+
+### Update emulators (issue 1361)
+**For:** bringing the emulators already on the device up to the libretro buildbot's builds, never silently. **Built from:** `EmulatorUpdatesSheet` / `EmulatorUpdatesBody` (`ui/EmulatorUpdatesScreen.kt`), an `OeSheet` opened from Settings › General › "Update emulators" (a `ListRow` whose second line follows the state: idle, "Checking…", "N updates · size", "Everything is up to date", "Updating · d of t", the failure; "No emulators downloaded yet" and disabled before any core is on the device, disabled while "Download all" runs) and from the shelf's `EmulatorUpdatesPill`, shown after an app update found something (until "Not now"), while an update runs, and after one failed. The sheet: `Display` 28sp title, then by state: a spinner with "Checking for updates…"; found: `Small` lead, a `Card` of rows (the core, "<name> system files", "Emulator info") with each size in `Caption`, the total ("Wi-Fi is best."), an `Info` note on a `Surface` box about save states, `PrimaryButton` "Update" (initial focus) and `SecondaryButton` "Not now"; running: the percentage, "d of t", the 6dp bar and "Cancel" (as `SetupProgress`); failed: a `WarnBg` banner with the download's words and "What was already updated stays…", `PrimaryButton` "Try again"; current: an `OkBg` banner ("N emulators updated" over "Everything is up to date"). The buildbot source line closes it.
+![Shelf pill: updates available](img/android/emulator-updates-pill.webp)
+![Shelf pill: updating](img/android/emulator-updates-pill.running.webp)
+![Sheet: updates found](img/android/emulator-updates.found.webp)
+![Sheet: updating](img/android/emulator-updates.running.webp)
+![Sheet: failed](img/android/emulator-updates.failed.webp)
+![Sheet: up to date](img/android/emulator-updates.current.webp)
 
 ---
 

@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import ipaddress
 import os
 import threading
 import time
@@ -159,12 +160,16 @@ class ServiceFacadeTests(unittest.TestCase):
 
         done = threading.Event()
         service = self.make(client_factory=Client)
-        peer = SimpleNamespace(id="cd" * 16, addresses=("10.0.0.2",), port=53319, fp="ab" * 32)
+        # Issue 1365: every address goes to the client, the one on this
+        # device's own network first.
+        peer = SimpleNamespace(id="cd" * 16, addresses=("172.17.0.1", "10.0.0.2"), port=53319, fp="ab" * 32)
         built = BuiltManifest({"games": [], "total_size": 0, "file_count": 0})
-        with self.assertLogs(send_module.logger, "WARNING"):
+        networks = [ipaddress.IPv4Network("10.0.0.0/24")]
+        with self.assertLogs(send_module.logger, "WARNING"), \
+                mock.patch("openemux.core.share.service.local_ipv4_networks", return_value=networks):
             transfer = service.send(peer, built, on_done=lambda result: done.set())
             self.assertTrue(done.wait(5))
-        self.assertEqual(clients, [("10.0.0.2", 53319, "ab" * 32)])
+        self.assertEqual(clients, [(("10.0.0.2", "172.17.0.1"), 53319, "ab" * 32)])
         self.assertEqual(transfer.result["error"], ErrorCode.UNREACHABLE)
 
     def test_the_default_catalog(self):

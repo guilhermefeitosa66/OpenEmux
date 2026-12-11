@@ -1144,6 +1144,15 @@ class SystemSection(Section):
         verify.set_sensitive(not running)
         verify.set_visible(not is_running_in_flatpak())
         self.add("verify_cores", verify, setup)
+        # Newer builds of the installed cores, only when asked (issue 1360).
+        update = Row(
+            t("settings.system.cores.update.title"),
+            t("settings.system.cores.verify.running" if running else "settings.system.cores.update.subtitle"),
+            kind=ROW_ACTION, on_activate=lambda: win._start_core_update(),
+        )
+        update.set_sensitive(not running)
+        update.set_visible(not is_running_in_flatpak())
+        self.add("update_cores", update, setup)
 
     def _set_auto_resume(self, active):
         self.config.set_auto_resume(active)

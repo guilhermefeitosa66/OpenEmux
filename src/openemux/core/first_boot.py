@@ -14,6 +14,7 @@ from openemux.core.retroarch_buildbot_updater import (
     shader_pack_for,
 )
 from openemux.core.scanner import RomScanner
+from openemux.core import system_packs
 from openemux.core.systems import (
     SYSTEM_IDS,
     curated_core_filenames,
@@ -299,17 +300,26 @@ class FirstBootBootstrapper:
             assets_summary = self.updater.download_menu_assets_if_missing(
                 on_progress=on_progress, cancel_event=cancel_event
             )
+        cancelled = cancelled or bool(assets_summary.get("cancelled"))
+        if cancelled or not system_packs.packs_apply():
+            packs_summary = {"total": 0, "downloaded": 0, "failed": 0, "failures": []}
+        else:
+            # The system files a core reads beside it: PPSSPP's (issue 1359).
+            packs_summary = self.updater.download_system_packs_if_missing(
+                on_progress=on_progress, cancel_event=cancel_event
+            )
         failed = (
             int(playable_summary.get("failed", 0))
             + int(cores_summary.get("failed", 0))
             + int(shaders_summary.get("failed", 0))
             + int(assets_summary.get("failed", 0))
+            + int(packs_summary.get("failed", 0))
         )
         cancelled = (
             cancelled
             or bool(cores_summary.get("cancelled"))
             or bool(playable_summary.get("cancelled"))
-            or bool(assets_summary.get("cancelled"))
+            or bool(packs_summary.get("cancelled"))
         )
         if not failed and not cancelled:
             self.config_manager.mark_deferred_assets_done()
@@ -319,7 +329,7 @@ class FirstBootBootstrapper:
                 failed,
                 cancelled,
                 _first_failure_reason(
-                    playable_summary, cores_summary, shaders_summary, assets_summary
+                    playable_summary, cores_summary, shaders_summary, assets_summary, packs_summary
                 ),
             )
         return {
@@ -327,25 +337,63 @@ class FirstBootBootstrapper:
             "cores": cores_summary,
             "shaders": shaders_summary,
             "assets": assets_summary,
+            "packs": packs_summary,
             "failed": failed,
             "cancelled": cancelled,
         }
 
     def download_menu_assets(self, on_progress=None, cancel_event=None):
-        """Fetch only RetroArch's fonts and icons, for a sweep already done.
+        """Fetch only what a sweep already done still owes.
 
-        Shaped like ``download_deferred_assets``'s summary, so the window's
-        done handler reads either one.
+        RetroArch's fonts and icons (issue 1108) and the system files a core
+        reads (issue 1359), each only where it applies. Shaped like
+        ``download_deferred_assets``'s summary, so the window's done handler
+        reads either one.
         """
-        assets_summary = self.updater.download_menu_assets_if_missing(
-            on_progress=on_progress, cancel_event=cancel_event
-        )
+        empty = {"total": 0, "downloaded": 0, "failed": 0, "failures": []}
+        assets_summary = empty
+        if menu_assets_apply():
+            assets_summary = self.updater.download_menu_assets_if_missing(
+                on_progress=on_progress, cancel_event=cancel_event
+            )
+        packs_summary = empty
+        cancelled = bool(assets_summary.get("cancelled"))
+        if system_packs.packs_apply() and not cancelled:
+            packs_summary = self.updater.download_system_packs_if_missing(
+                on_progress=on_progress, cancel_event=cancel_event
+            )
         return {
             "assets_only": True,
             "assets": assets_summary,
-            "failed": int(assets_summary.get("failed", 0)),
-            "cancelled": bool(assets_summary.get("cancelled")),
+            "packs": packs_summary,
+            "failed": int(assets_summary.get("failed", 0)) + int(packs_summary.get("failed", 0)),
+            "cancelled": cancelled or bool(packs_summary.get("cancelled")),
         }
+
+    def download_system_pack(self, console, core_filename, on_progress=None, cancel_event=None):
+        """Fetch the system files ``core_filename`` reads, for a launch (issue 1359).
+
+        ``"ready"`` when there is nothing to fetch (no pack for this console
+        and core, the pack already here, inside Flatpak, the updater off, a
+        launch's try that failed minutes ago) or it just came down,
+        ``"cancelled"`` when the event was set, ``"failed"`` otherwise: the
+        launch goes on either way, without them. One try, no retries: the
+        game is waiting.
+        """
+        pack = system_packs.pack_for(console, core_filename)
+        if pack is None or pack not in system_packs.owed_packs(self.config_manager):
+            return "ready"
+        if not system_packs.launch_fetch_due(pack):
+            logger.info("launch: %s system files failed recently, not tried again yet", pack.name)
+            return "ready"
+        summary = self.updater.download_system_packs_if_missing(
+            on_progress=on_progress, cancel_event=cancel_event, packs=[pack], quick=True
+        )
+        if summary.get("cancelled") or (cancel_event is not None and cancel_event.is_set()):
+            return "cancelled"
+        failed = bool(summary.get("failed"))
+        system_packs.note_launch_fetch(pack, failed)
+        return "failed" if failed else "ready"
 
     def download_console_core(self, console, on_progress=None, cancel_event=None):
         """Fetch the cores ``console`` names, for a launch that found none (issue 909).

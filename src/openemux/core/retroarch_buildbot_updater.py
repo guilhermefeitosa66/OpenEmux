@@ -1,3 +1,4 @@
+import json
 import logging
 import os
 import re
@@ -5,14 +6,19 @@ import shutil
 import time
 import urllib.parse
 import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
+from openemux.core.atomic_write import atomic_write_text
+from openemux.core.extra_cores import is_extra_core
 from openemux.core.paths import get_project_root
 from openemux.core.platform import CORE_SUFFIX
 # Aliased: this class already has a ``bundled_core_dir`` attribute meaning the
 # retroarch-assets directory, and the two must not be confused.
 from openemux.core.platform import bundled_core_dir as platform_bundled_core_dir
+from openemux.core.state_recovery import quarantine_state_file
+from openemux.core import system_packs
 from openemux.core.video_driver import effective_video_driver, preset_backends
 
 logger = logging.getLogger(__name__)
@@ -70,6 +76,17 @@ MENU_ASSET_MARKERS = (
 #: Where the subset lives, under OpenEmux's runtime directory. OpenEmux's own,
 #: never the user's ``~/.config/retroarch/assets`` (issue #118).
 MENU_ASSETS_DIRNAME = "retroarch_assets"
+
+#: The buildbot's per-core index beside the listing: one ``<date> <crc32>
+#: <core>.zip`` line per core, the CRC being the extracted core's. It is what
+#: RetroArch's own Core Updater compares (issue 1360). The date is no use for
+#: that: the nightly tree rebuilds almost every core every night, and a rebuild
+#: of unchanged source is byte for byte the same core.
+CORE_INDEX_NAME = ".index-extended"
+
+#: The local CRC32 of each installed core, so a second check does not read
+#: every core again. Keyed by filename, valid while size and mtime hold.
+CORE_CHECKSUMS_FILE = "core_checksums.json"
 
 class DownloadCancelled(Exception):
     """A download stopped because its cancel event was set."""
@@ -140,6 +157,7 @@ class RetroArchBuildbotUpdater:
         self.shader_glsl_dir = self.runtime_dir / "shaders_glsl"
         self.shader_slang_dir = self.runtime_dir / "shaders_slang"
         self.menu_assets_dir = menu_assets_dir(self.runtime_dir)
+        self.system_packs_dir = system_packs.packs_dir(self.runtime_dir)
         self.project_root = get_project_root()
         self.bundled_core_dir = self.project_root / "vendors" / "retroarch-assets" / "cores"
         self.bundled_shader_glsl_dir = self.project_root / "vendors" / "retroarch-assets" / "shaders_glsl"
@@ -427,7 +445,7 @@ class RetroArchBuildbotUpdater:
         except OSError as exc:
             logger.debug("buildbot cache file not removed: path=%s error=%s", path, exc)
 
-    def _download_file_with_retries(self, url, destination, cancel_event=None):
+    def _download_file_with_retries(self, url, destination, cancel_event=None, retries=None):
         """Fetch ``url`` into ``destination``, streamed, with a backoff.
 
         Two things this used to get wrong (issue #240): the retries fired back
@@ -439,7 +457,9 @@ class RetroArchBuildbotUpdater:
         import urllib.error
         import urllib.request
 
-        retries = max(0, int(self.settings.get("retries", 3)))
+        if retries is None:
+            retries = self.settings.get("retries", 3)
+        retries = max(0, int(retries))
         timeout = max(5, int(self.settings.get("request_timeout_sec", 30)))
         last_error = None
         for attempt in range(retries + 1):
@@ -645,6 +665,102 @@ class RetroArchBuildbotUpdater:
             shutil.rmtree(staging, ignore_errors=True)
         return summary
 
+    def download_system_packs_if_missing(self, on_progress=None, cancel_event=None, packs=None, quick=False):
+        """Fetch the system files a core reads from its system folder (issue 1359).
+
+        Each pack (``system_packs.PACKS``, or ``packs``) not already whole in
+        the runtime folder is downloaded, its top folder extracted next to its
+        final place and moved in only once it has every required file, with
+        the zip's SHA-256 as its marker; the zip is deleted either way. A
+        launch then puts it where the core reads it (``system_packs.place``).
+        ``quick`` tries once, without the retries: a launch is waiting on it.
+        Two downloads of the same pack (the start-up pass and a launch) never
+        run at once: the second waits and finds the pack in place.
+        """
+        packs = list(system_packs.PACKS if packs is None else packs)
+        summary = {"total": len(packs), "downloaded": 0, "skipped": 0, "failed": 0, "failures": []}
+        if not self.settings.get("enabled", True):
+            summary.update(total=0, disabled=True)
+            return summary
+        for index, pack in enumerate(packs, start=1):
+            target = system_packs.pack_dir(self.runtime_dir, pack)
+            if system_packs.pack_ready(self.runtime_dir, pack):
+                summary["skipped"] += 1
+                continue
+            if cancel_event is not None and cancel_event.is_set():
+                summary["cancelled"] = 1
+                break
+            if on_progress:
+                on_progress(
+                    {
+                        "type": "download_progress",
+                        "current": index,
+                        "total": len(packs),
+                        "core_name": pack.name,
+                    }
+                )
+            url = self.settings.get("system_pack_url", "")
+            if not url:
+                summary["failed"] += 1
+                summary["failures"].append({"artifact": pack.name, "error": "missing url"})
+                continue
+            try:
+                with system_packs.PACK_LOCK:
+                    if system_packs.pack_ready(self.runtime_dir, pack):
+                        summary["skipped"] += 1
+                        continue
+                    self._download_system_pack(
+                        pack, url.format(name=pack.name), target, cancel_event, quick=quick
+                    )
+                summary["downloaded"] += 1
+            except DownloadCancelled:
+                summary["cancelled"] = 1
+                logger.info("buildbot system pack download cancelled: pack=%s", pack.name)
+                break
+            except Exception as exc:
+                summary["failed"] += 1
+                summary["failures"].append({"artifact": pack.name, "error": str(exc)})
+                logger.warning("buildbot system pack download failed: pack=%s error=%s", pack.name, exc)
+        return summary
+
+    def _download_system_pack(self, pack, url, target, cancel_event=None, quick=False):
+        """Download ``pack`` from ``url`` and install it whole at ``target``."""
+        self.ensure_environment()
+        archive_path = self.cache_dir / f"{pack.name}.zip"
+        staging = target.with_name(f"{pack.name}.part")
+        try:
+            self._download_file_with_retries(
+                url, archive_path, cancel_event=cancel_event, retries=0 if quick else None
+            )
+            shutil.rmtree(staging, ignore_errors=True)
+            self._extract_system_pack(archive_path, pack, staging, cancel_event=cancel_event)
+            if not system_packs.has_pack(staging, pack):
+                raise RuntimeError(f"archive has no {pack.name}/{pack.required[0]}")
+            system_packs.write_stamp(staging, system_packs.file_sha256(archive_path))
+            shutil.rmtree(target, ignore_errors=True)
+            staging.replace(target)
+            logger.info("buildbot system pack installed: pack=%s target=%s", pack.name, target)
+        finally:
+            self._discard(archive_path)
+            shutil.rmtree(staging, ignore_errors=True)
+
+    def _extract_system_pack(self, archive_path, pack, target_dir, cancel_event=None):
+        """Extract the members under ``<pack.name>/`` into ``target_dir``."""
+        prefix = f"{pack.name}/"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            for member in archive.namelist():
+                if cancel_event is not None and cancel_event.is_set():
+                    raise DownloadCancelled()
+                if member.endswith("/") or not member.startswith(prefix):
+                    continue
+                destination = self._safe_destination(target_dir, member[len(prefix):])
+                if destination is None:
+                    logger.warning("buildbot %s archive: skipping unsafe member: %s", pack.name, member)
+                    continue
+                with archive.open(member, "r") as source:
+                    self._stream_to_file(source, destination)
+
     def _extract_menu_assets(self, archive_path, target_dir, cancel_event=None):
         """Extract the ``is_menu_asset`` members of ``archive_path``."""
         target_dir.mkdir(parents=True, exist_ok=True)
@@ -717,6 +833,181 @@ class RetroArchBuildbotUpdater:
             raise RuntimeError(f"core info archive has no .info files: {archive_path}")
         logger.info("buildbot core info installed: total=%d dir=%s", installed, self.core_dir)
         return installed
+
+    # -- updating installed cores (issue 1360) ---------------------------------
+    def fetch_core_index(self):
+        """The buildbot's CRC32 of every core it builds here, by core filename.
+
+        Raises when the index cannot be read or says nothing: without it there
+        is no telling an outdated core from a current one, and re-downloading
+        every core blind is not an update.
+        """
+        base_url = self.settings.get("cores_base_url", "")
+        if not base_url:
+            raise RuntimeError("no cores_base_url configured")
+        text = self._fetch_text(urllib.parse.urljoin(base_url, CORE_INDEX_NAME))
+        index = {}
+        for line in text.splitlines():
+            parts = line.split()
+            if len(parts) != 3:
+                continue
+            _date, crc, filename = parts
+            if not filename.endswith(".zip") or not CORE_ARCHIVE_PATTERN.match(filename):
+                continue
+            try:
+                int(crc, 16)
+            except ValueError:
+                continue
+            index[filename[:-4]] = crc.lower().zfill(8)
+        if not index:
+            raise RuntimeError("the core index lists no cores")
+        return index
+
+    def _checksums_file(self):
+        return self.runtime_dir / CORE_CHECKSUMS_FILE
+
+    def _load_checksums(self):
+        path = self._checksums_file()
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as exc:
+            quarantine_state_file(path, exc)
+            return {}
+        if not isinstance(raw, dict):
+            return {}
+        return {name: entry for name, entry in raw.items() if isinstance(entry, dict)}
+
+    def _save_checksums(self, checksums):
+        try:
+            atomic_write_text(
+                self._checksums_file(), json.dumps(checksums, indent=1, sort_keys=True)
+            )
+        except OSError as exc:
+            logger.warning("core checksums not saved: error=%s", exc)
+
+    def local_core_crc(self, path, checksums):
+        """The CRC32 of an installed core, as eight hex digits.
+
+        Read from ``checksums`` while the file's size and mtime still match
+        what was recorded, computed (streamed) and recorded otherwise.
+        """
+        stat = path.stat()
+        cached = checksums.get(path.name)
+        if (
+            cached
+            and cached.get("size") == stat.st_size
+            and cached.get("mtime_ns") == stat.st_mtime_ns
+            and isinstance(cached.get("crc"), str)
+        ):
+            return cached["crc"]
+        crc = 0
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(DOWNLOAD_CHUNK_BYTES), b""):
+                crc = zlib.crc32(chunk, crc)
+        value = format(crc & 0xFFFFFFFF, "08x")
+        checksums[path.name] = {"size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "crc": value}
+        return value
+
+    def outdated_cores(self, index, cancel_event=None):
+        """The installed cores the index has another build of, by filename.
+
+        Only the cores in OpenEmux's own download folder that the buildbot
+        lists: a distribution's cores, the bundled ones and OpenEmux's optional
+        cores are somebody else's to update.
+        """
+        if not self.core_dir.is_dir():
+            return []
+        checksums = self._load_checksums()
+        stale = []
+        for path in sorted(self.core_dir.iterdir()):
+            if cancel_event is not None and cancel_event.is_set():
+                break
+            name = path.name
+            if name not in index or is_extra_core(name) or not path.is_file():
+                continue
+            try:
+                crc = self.local_core_crc(path, checksums)
+            except OSError as exc:
+                logger.warning("core not checked: core=%s error=%s", name, exc)
+                continue
+            if crc != index[name]:
+                stale.append(name)
+        self._save_checksums(checksums)
+        return stale
+
+    def check_core_updates(self, cancel_event=None):
+        """The installed cores with a newer build. Raises when it cannot tell."""
+        return self.outdated_cores(self.fetch_core_index(), cancel_event=cancel_event)
+
+    def update_installed_cores(self, on_progress=None, on_outdated=None, cancel_event=None):
+        """Replace the installed cores the buildbot has another build of.
+
+        Each core is downloaded into the cache and swapped in by a rename
+        (``_stream_to_file``), so a failed or cancelled download leaves the old
+        core where it was. ``on_outdated`` is told the names before any
+        download starts. The ``.info`` files are refreshed when a core was
+        replaced. Never raises.
+        """
+        summary = {
+            "outdated": [],
+            "downloaded": 0,
+            "failed": 0,
+            "failures": [],
+            "cancelled": False,
+            "disabled": False,
+            "error": None,
+        }
+        if not self.settings.get("enabled", True):
+            summary["disabled"] = True
+            return summary
+        try:
+            outdated = self.check_core_updates(cancel_event=cancel_event)
+        except Exception as exc:  # noqa: BLE001 - reported, not raised
+            logger.warning("core update check failed: error=%s", exc)
+            summary["error"] = str(exc)
+            return summary
+        summary["outdated"] = outdated
+        if cancel_event is not None and cancel_event.is_set():
+            summary["cancelled"] = True
+            return summary
+        if not outdated:
+            return summary
+        if on_outdated:
+            on_outdated(outdated)
+        result = self.download_all(on_progress=on_progress, only=outdated, cancel_event=cancel_event)
+        summary["downloaded"] = int(result.get("downloaded", 0))
+        summary["failed"] = int(result.get("failed", 0))
+        summary["failures"] = list(result.get("failures") or [])
+        # Listed in the index but not on the page the download scrapes: still
+        # outdated, so a failure, never "up to date".
+        for name in result.get("unlisted") or []:
+            summary["failures"].append({"artifact": name, "error": "not in the core listing"})
+            summary["failed"] += 1
+        summary["cancelled"] = bool(
+            result.get("cancelled") or (cancel_event is not None and cancel_event.is_set())
+        )
+        if summary["downloaded"]:
+            self.install_core_info()
+            # The replaced cores are hashed now, while their bytes are in the
+            # page cache, so the next check reads nothing.
+            checksums = self._load_checksums()
+            for name in outdated:
+                path = self.core_dir / name
+                try:
+                    self.local_core_crc(path, checksums)
+                except OSError:
+                    checksums.pop(name, None)
+            self._save_checksums(checksums)
+        logger.info(
+            "core update finished: outdated=%d downloaded=%d failed=%d cancelled=%s",
+            len(outdated),
+            summary["downloaded"],
+            summary["failed"],
+            summary["cancelled"],
+        )
+        return summary
 
     def _directory_has_files_with_extension(self, directory, extension):
         if not directory.exists():

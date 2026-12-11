@@ -21,7 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.gtk_display import HAVE_DISPLAY, needs_display
-from tests.window_harness import REAL_CORE_REPAIR, REAL_STARTUP_SCAN, WindowCase
+from tests.window_harness import REAL_CORE_REPAIR, REAL_CORE_UPDATE_HINT, REAL_STARTUP_SCAN, WindowCase
 from tests.platform_marks import pin_not_macos
 
 # Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
@@ -3013,6 +3013,45 @@ class PreparingAConsoleCoreTests(WindowCase):
                 self.assertEqual(self.win.prepare_console_core("SFC"), state)
             refresh.assert_not_called()
 
+    def test_a_ready_core_brings_its_system_files_down_too(self):
+        # Issue 1359: PPSSPP's, before the first PSP launch that lacks them.
+        launcher = self.win.runtime_manager.retroarch_launcher
+        cancel = mock.Mock()
+        core = "/cores/ppsspp_libretro.so"
+        for resolved in ([core], [None, core]):
+            with self.subTest(resolved=resolved), mock.patch.object(
+                launcher, "resolve_core_path", side_effect=resolved
+            ), mock.patch.object(
+                window_module.FirstBootBootstrapper, "download_console_core", return_value="ready"
+            ), mock.patch.object(
+                window_module.FirstBootBootstrapper, "download_system_pack", return_value="ready"
+            ) as pack:
+                self.assertEqual(self.win.prepare_console_core("PSP", cancel_event=cancel), "ready")
+            self.assertEqual(pack.call_args.args, ("PSP", core))
+            self.assertIs(pack.call_args.kwargs["cancel_event"], cancel)
+
+    def test_system_files_that_fail_are_said_and_the_game_still_starts(self):
+        launcher = self.win.runtime_manager.retroarch_launcher
+        with mock.patch.object(launcher, "resolve_core_path", return_value="/cores/x.so"), \
+                mock.patch.object(
+                    window_module.FirstBootBootstrapper, "download_system_pack", return_value="failed"
+                ), mock.patch.object(self.win, "_core_toast") as toast:
+            self.assertEqual(self.win.prepare_console_core("PSP"), "ready")
+            self.pump()
+        toast.assert_called_once_with(
+            self.said("toast.system_files_failed", console="Sony PSP"), 6
+        )
+
+    def test_system_files_cancelled_cancel_the_launch(self):
+        launcher = self.win.runtime_manager.retroarch_launcher
+        with mock.patch.object(launcher, "resolve_core_path", return_value="/cores/x.so"), \
+                mock.patch.object(
+                    window_module.FirstBootBootstrapper, "download_system_pack", return_value="cancelled"
+                ), mock.patch.object(self.win, "_core_toast") as toast:
+            self.assertEqual(self.win.prepare_console_core("PSP"), "cancelled")
+            self.pump()
+        toast.assert_not_called()
+
 
 @needs_display
 class TheGameAndInputHandoffTests(WindowCase):
@@ -4046,6 +4085,21 @@ class TheDeferredAssetDownloadTests(WindowCase):
         fake.download_deferred_assets.assert_not_called()
         self.assertTrue(self.pump_until(lambda: not self.win._core_job_running))
 
+    def test_system_files_still_owed_start_the_assets_only_fetch(self):
+        # Issue 1359: an install from before PPSSPP's files, or one that lost them.
+        fake = mock.Mock()
+        fake.download_menu_assets.return_value = {
+            "assets_only": True, "failed": 0, "cancelled": False,
+        }
+        with mock.patch.object(window_module, "owed_packs", return_value=["PPSSPP"]), \
+                mock.patch.object(window_module, "FirstBootBootstrapper", return_value=fake), \
+                mock.patch.object(window_module, "Thread") as thread:
+            self.assertTrue(self.win._start_deferred_asset_download())
+            self.assertEqual(self.win.banner.get_title(), self.said("status.system_files.downloading"))
+            thread.call_args.kwargs["target"]()
+        fake.download_menu_assets.assert_called_once()
+        self.assertTrue(self.pump_until(lambda: not self.win._core_job_running))
+
     def test_a_failed_assets_only_fetch_shows_no_banner(self):
         # Retried at the next start instead: an offline machine must not open
         # on a cores-and-shaders failure banner every time.
@@ -4485,3 +4539,246 @@ class TheRecentlyPlayedPageTests(WindowCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@needs_display
+class UpdatingTheInstalledCoresTests(WindowCase):
+    """Installed cores reach their newer builds, only when asked (issue 1360)."""
+
+    def _catalog_spy(self):
+        refreshed = []
+        patcher = mock.patch.object(
+            self.win.core_catalog, "refresh", lambda: refreshed.append("core")
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return refreshed
+
+    def _run(self, summary=None, outdated=("a_libretro.so",), crash=None):
+        fake = mock.Mock()
+        labels = []
+        real_update = self.win.tasks.update
+
+        def _update_cores(on_progress=None, on_outdated=None, cancel_event=None):
+            fake.cancel_event = cancel_event
+            labels.append(self.win.banner.get_title())
+            if outdated:
+                on_outdated(list(outdated))
+                on_progress({"current": 1, "total": len(outdated)})
+            if crash:
+                raise crash
+            return summary or {"outdated": list(outdated), "downloaded": len(outdated)}
+
+        def _update(*args, **kwargs):
+            result = real_update(*args, **kwargs)
+            labels.append(self.win.banner.get_title())
+            return result
+
+        fake.update_installed_cores.side_effect = _update_cores
+        refreshed = self._catalog_spy()
+        with mock.patch.object(
+            window_module, "RetroArchBuildbotUpdater", return_value=fake
+        ), mock.patch.object(self.win.tasks, "update", _update):
+            self.assertTrue(self.win._start_core_update())
+            self.assertTrue(self.pump_until(lambda: not self.win._core_job_running))
+        return {"fake": fake, "labels": labels, "refreshed": refreshed}
+
+    def test_outdated_cores_are_replaced_under_the_banner(self):
+        seen = self._run(outdated=("a_libretro.so", "b_libretro.so"))
+        self.assertEqual(seen["labels"][0], self.said("status.cores.update.checking"))
+        self.assertIn(self.said("status.cores.updating"), seen["labels"][1])
+        self.assertEqual(len(self.win.tasks), 0)
+        self.assertEqual(seen["refreshed"], ["core"])
+        self.assertEqual(self.toasts, [self.said("toast.cores.update.done", count=2)])
+        self.assertIsNotNone(seen["fake"].cancel_event)
+        self.assertFalse(self.win._core_repair_running)
+
+    def test_nothing_outdated_says_so(self):
+        seen = self._run(summary={"outdated": []}, outdated=())
+        self.assertEqual(seen["refreshed"], [])
+        self.assertEqual(self.toasts, [self.said("toast.cores.update.ok")])
+
+    def test_a_crashed_worker_still_ends_the_task(self):
+        with self.assertLogs("openemux.ui.window", "ERROR"):
+            self._run(crash=RuntimeError("boom"))
+        self.assertFalse(self.win._core_job_running)
+        self.assertEqual(len(self.win.tasks), 0)
+        self.assertEqual(
+            self.toasts, [self.said("toast.cores.update.check_failed", error="boom")]
+        )
+
+    def test_cancel_on_the_banner_reaches_the_update(self):
+        with mock.patch.object(window_module, "Thread") as thread:
+            self.win._start_core_update()
+        worker = thread.call_args.kwargs["target"]
+        fake = mock.Mock()
+
+        def _update_cores(cancel_event=None, **_kwargs):
+            self.pump()
+            self.win.banner.emit("button-clicked")
+            return {"outdated": ["a_libretro.so"], "cancelled": cancel_event.is_set()}
+
+        fake.update_installed_cores.side_effect = _update_cores
+        with mock.patch.object(window_module, "RetroArchBuildbotUpdater", return_value=fake):
+            worker()
+        self.assertTrue(fake.update_installed_cores.call_args.kwargs["cancel_event"].is_set())
+        self.pump()
+        self.assertEqual(len(self.win.tasks), 0)
+        self.assertEqual(self.toasts, [])
+
+    def test_a_label_change_after_the_task_ended_is_dropped(self):
+        with mock.patch.object(window_module, "Thread") as thread:
+            self.win._start_core_update()
+        worker = thread.call_args.kwargs["target"]
+        fake = mock.Mock()
+
+        def _update_cores(on_outdated=None, on_progress=None, **_kwargs):
+            self.win.tasks.finish(self.win._core_repair_task)
+            self.win._core_repair_task = None
+            on_outdated(["a_libretro.so"])
+            on_progress({"current": 1, "total": 1})
+            return {"outdated": []}
+
+        fake.update_installed_cores.side_effect = _update_cores
+        with mock.patch.object(window_module, "RetroArchBuildbotUpdater", return_value=fake):
+            worker()
+        self.pump()
+        self.assertEqual(len(self.win.tasks), 0)
+
+    def test_a_job_on_the_core_folder_refuses_the_update(self):
+        self.win._core_job_running = True
+        self.addCleanup(setattr, self.win, "_core_job_running", False)
+        with mock.patch.object(window_module, "Thread") as thread:
+            self.assertFalse(self.win._start_core_update())
+        thread.assert_not_called()
+        self.assertEqual(self.toasts, [self.said("toast.cores.verify.busy")])
+
+    def test_inside_a_flatpak_nothing_starts(self):
+        with mock.patch.object(
+            window_module, "is_running_in_flatpak", return_value=True
+        ), mock.patch.object(window_module, "Thread") as thread:
+            self.assertFalse(self.win._start_core_update())
+        thread.assert_not_called()
+
+    def test_what_each_outcome_says(self):
+        say = self.win._core_update_message
+        failure = {"failed": 2, "failures": [{"artifact": "x.zip", "error": "reset"}]}
+        cases = [
+            ({"error": "offline"},
+             (self.said("toast.cores.update.check_failed", error="offline"), 6)),
+            ({"disabled": True}, (self.said("toast.cores.verify.disabled"), 3)),
+            (failure, (self.said("toast.cores.update.failed", count=2, error="x.zip: reset"), 6)),
+            (dict(failure, failed=1),
+             (self.said("toast.cores.update.failed.one", error="x.zip: reset"), 6)),
+            ({"downloaded": 3}, (self.said("toast.cores.update.done", count=3), 3)),
+            ({"downloaded": 1}, (self.said("toast.cores.update.done.one"), 3)),
+            ({"cancelled": True}, None),
+            # A core already downloading when Cancel was pressed still lands.
+            ({"cancelled": True, "downloaded": 2}, None),
+            ({}, (self.said("toast.cores.update.ok"), 3)),
+        ]
+        for summary, expected in cases:
+            with self.subTest(summary=summary):
+                self.assertEqual(say(summary), expected)
+
+    # -- the hint after an app update ----------------------------------------
+    def _ready_for_hint(self):
+        self.config.finish_bootstrap_success()
+        self.config.set_update_check_on_startup(True)
+        # As after an app update: the first boot recorded an older version.
+        self.config.set_cores_update_checked_version("0.0.1")
+
+    def _hint(self, outdated=None, error=None):
+        """Run the start-up check with the updater faked; return the toasts' objects."""
+        fake = mock.Mock()
+        if error:
+            fake.check_core_updates.side_effect = error
+        else:
+            fake.check_core_updates.return_value = list(outdated or [])
+        shown = []
+        with mock.patch.object(
+            window_module, "RetroArchBuildbotUpdater", return_value=fake
+        ), mock.patch.object(window_module, "Thread") as thread, mock.patch.object(
+            self.win, "add_toast", shown.append
+        ):
+            self.assertTrue(REAL_CORE_UPDATE_HINT(self.win))
+            thread.call_args.kwargs["target"]()
+            self.pump()
+        return shown
+
+    def test_after_an_app_update_outdated_cores_are_offered_once(self):
+        self._ready_for_hint()
+        shown = self._hint(outdated=["ppsspp_libretro.so"])
+        self.assertEqual(
+            [toast.get_title() for toast in shown],
+            [self.said("toast.cores.update.available.one")],
+        )
+        self.assertEqual(shown[0].get_button_label(), self.said("toast.cores.update.action"))
+        self.assertEqual(
+            self.config.get_cores_update_checked_version(), window_module.__version__
+        )
+        with mock.patch.object(window_module, "Thread") as thread:
+            self.assertFalse(REAL_CORE_UPDATE_HINT(self.win))
+        thread.assert_not_called()
+        with mock.patch.object(self.win, "_start_core_update") as start:
+            shown[0].emit("button-clicked")
+        start.assert_called_once_with()
+
+    def test_several_outdated_cores_are_counted(self):
+        self._ready_for_hint()
+        shown = self._hint(outdated=["a_libretro.so", "b_libretro.so"])
+        self.assertEqual(
+            [toast.get_title() for toast in shown],
+            [self.said("toast.cores.update.available", count=2)],
+        )
+
+    def test_a_running_core_job_does_not_hold_the_check_back(self):
+        # The start-up repair always runs one while it looks at the disk.
+        self._ready_for_hint()
+        self.win._core_job_running = True
+        self.addCleanup(setattr, self.win, "_core_job_running", False)
+        shown = self._hint(outdated=["a_libretro.so"])
+        self.assertEqual(len(shown), 1)
+
+    def test_up_to_date_cores_are_not_mentioned_but_remembered(self):
+        self._ready_for_hint()
+        self.assertEqual(self._hint(outdated=[]), [])
+        self.assertEqual(
+            self.config.get_cores_update_checked_version(), window_module.__version__
+        )
+
+    def test_an_offline_start_asks_again_next_time(self):
+        self._ready_for_hint()
+        with self.assertLogs("openemux.ui.window", "INFO"):
+            self.assertEqual(self._hint(error=RuntimeError("offline")), [])
+        self.assertEqual(self.config.get_cores_update_checked_version(), "0.0.1")
+
+    def test_the_hint_does_not_start_when_it_should_not(self):
+        cases = {
+            "first boot": lambda: self.config.start_bootstrap_run(),
+            "updater off": lambda: self.config.config.setdefault("runtime", {}).setdefault(
+                "retroarch", {}
+            ).__setitem__("updater", {"enabled": False}),
+            "no start-up check": lambda: self.config.set_update_check_on_startup(False),
+            "already checked": lambda: self.config.set_cores_update_checked_version(
+                window_module.__version__
+            ),
+        }
+        for name, spoil in cases.items():
+            with self.subTest(name):
+                self._ready_for_hint()
+                self.config.set_cores_update_checked_version(None)
+                self.win._core_job_running = False
+                self.config.config.setdefault("runtime", {}).setdefault("retroarch", {}).pop(
+                    "updater", None
+                )
+                spoil()
+                with mock.patch.object(window_module, "Thread") as thread:
+                    self.assertFalse(REAL_CORE_UPDATE_HINT(self.win))
+                thread.assert_not_called()
+        self.win._core_job_running = False
+        with mock.patch.object(
+            window_module, "is_running_in_flatpak", return_value=True
+        ), mock.patch.object(window_module, "Thread") as thread:
+            self.assertFalse(REAL_CORE_UPDATE_HINT(self.win))
+        thread.assert_not_called()

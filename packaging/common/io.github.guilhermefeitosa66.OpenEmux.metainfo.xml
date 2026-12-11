@@ -118,6 +118,17 @@
   </keywords>
 
   <releases>
+    <release version="1.28.7" date="2026-12-11">
+      <description>
+        <p>Join a game together by QR code, PSP system files, and core updates.</p>
+        <ul>
+          <li>Hosting a game together shows a QR code a phone can scan to join</li>
+          <li>PSP games get the system files the PPSSPP core expects</li>
+          <li>Installed emulator cores can be updated to their newest builds</li>
+          <li>Sending games from a phone to a computer works again</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.28.3" date="2026-12-11">
       <description>
         <p>Play together between a computer and a phone works again, and many save and launch fixes.</p>

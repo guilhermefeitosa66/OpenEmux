@@ -2808,13 +2808,43 @@ class TheSystemPageTests(_PreferencesCase):
         )
 
     # -- Verify cores (issue #512) -------------------------------------------
-    def test_the_verify_cores_row_closes_the_setup_group(self):
+    def test_the_verify_cores_row_is_followed_by_update_cores(self):
         row = self.prefs._verify_cores_row
         self.assertEqual(row.get_title(), "settings.system.cores.verify.title")
         self.assertEqual(row.get_subtitle(), "settings.system.cores.verify.subtitle")
         self.assertTrue(row.get_visible())
         self.assertTrue(row.get_activatable())
+        self.assertIs(row.get_next_sibling(), self.prefs._update_cores_row)
+
+    # -- Update cores (issue 1360) ---------------------------------------------
+    def test_the_update_cores_row_closes_the_setup_group(self):
+        row = self.prefs._update_cores_row
+        self.assertEqual(row.get_title(), "settings.system.cores.update.title")
+        self.assertEqual(row.get_subtitle(), "settings.system.cores.update.subtitle")
+        self.assertTrue(row.get_visible())
+        self.assertTrue(row.get_activatable())
         self.assertIsNone(row.get_next_sibling())
+
+    def test_activating_update_cores_asks_the_window_for_the_update(self):
+        self.prefs._update_cores_row.emit("activated")
+        self.assertEqual(self.called("_start_core_update"), [("_start_core_update", (), {})])
+
+    def test_update_cores_is_hidden_inside_a_flatpak(self):
+        with mock.patch.object(prefs_module, "is_running_in_flatpak", return_value=True):
+            prefs = _built_preferences(self.win)
+        self.assertFalse(prefs._update_cores_row.get_visible())
+
+    def test_a_running_core_job_turns_update_cores_busy_and_back(self):
+        row = self.prefs._update_cores_row
+        self.prefs.set_core_job_running(True)
+        self.assertFalse(row.get_sensitive())
+        self.assertEqual(row.get_subtitle(), "settings.system.cores.verify.running")
+        self.assertTrue(self.prefs._update_cores_spinner.get_visible())
+        self.assertFalse(self.prefs._update_cores_chevron.get_visible())
+        self.prefs.set_core_job_running(False)
+        self.assertTrue(row.get_sensitive())
+        self.assertEqual(row.get_subtitle(), "settings.system.cores.update.subtitle")
+        self.assertFalse(self.prefs._update_cores_spinner.get_visible())
 
     def test_activating_it_asks_the_window_for_a_manual_check(self):
         self.prefs._verify_cores_row.emit("activated")
