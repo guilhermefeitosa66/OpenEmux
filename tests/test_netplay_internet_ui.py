@@ -170,14 +170,23 @@ def _english(key, **params):
     return tr("en", key, **params)
 
 
-def _settle(seconds=0.4):
-    """Let the presented dialog measure and lay out again."""
+def _settle(measure=lambda: None, timeout=5.0):
+    """Run the main loop until ``measure()`` gives the same answer for a while.
+
+    The dialog lays out on frame-clock ticks, which a busy machine slows
+    down: waiting a fixed time would read a height still on its way.
+    """
     context = GLib.MainContext.default()
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
+    end = time.monotonic() + timeout
+    last, steady = object(), 0
+    while time.monotonic() < end and steady < 10:
         while context.iteration(False):
             pass
-        time.sleep(0.01)
+        time.sleep(0.02)
+        value = measure()
+        steady = steady + 1 if value == last else 0
+        last = value
+    return last
 
 
 @needs_display
@@ -195,8 +204,22 @@ class DialogSizeTests(unittest.TestCase):
         dialog.present(window)
         self.addCleanup(window.destroy)
         self.addCleanup(dialog.force_close)
-        _settle()
+        self._settle(dialog)
         return dialog
+
+    def _settle(self, dialog):
+        def geometry():
+            sheet = dialog.get_child()
+            bounds = [button.compute_bounds(sheet) for button in self._buttons(dialog)]
+            return sheet.get_width(), sheet.get_height(), [
+                (b.get_y(), b.get_height()) if ok else None for ok, b in bounds
+            ]
+
+        _settle(geometry)
+
+    @staticmethod
+    def _buttons(dialog):
+        return [b for b in (dialog.cancel_button, getattr(dialog, "join_button", None)) if b is not None]
 
     def _assert_whole(self, dialog, button):
         sheet = dialog.get_child()
@@ -210,13 +233,29 @@ class DialogSizeTests(unittest.TestCase):
         return self._present(dialog, **kwargs)
 
     def test_the_dialogs_follow_their_content_at_the_designs_width(self):
-        for dialog in (
-            netplay_dialogs.JoinDialog(_t, lambda *_a: None),
-            netplay_dialogs.HostDialog(_t, "Super Game", "Super Nintendo", [], "K7MQ2P", None),
-        ):
-            self.assertTrue(dialog.get_follows_content_size())
-            self.assertEqual(dialog.get_content_width(), netplay_dialogs.DIALOG_WIDTH)
-        self.assertEqual(self._join().get_child().get_width(), netplay_dialogs.DIALOG_WIDTH)
+        join = self._join()
+        self.assertTrue(join.get_follows_content_size())
+        self.assertEqual(join.get_child().get_width(), netplay_dialogs.DIALOG_WIDTH)
+        host = self._present(netplay_dialogs.HostDialog(_english, "", "", ["192.168.1.20"], "K7MQ2P", None))
+        self.assertTrue(host.get_follows_content_size())
+        # Starting leaves only short lines: the width stays the design's.
+        host.show_starting("Ann")
+        self._settle(host)
+        self.assertEqual(host.get_child().get_width(), netplay_dialogs.DIALOG_WIDTH)
+        self._assert_whole(host, host.cancel_button)
+
+    def test_the_design_width_keeps_the_minimum_and_lets_heights_through(self):
+        Gtk = netplay_dialogs.Gtk
+        label = Gtk.Label(label="Hi")
+        holder = netplay_dialogs._DesignWidth(label)
+        minimum, natural, _bmin, _bnat = holder.measure(Gtk.Orientation.HORIZONTAL, -1)
+        self.assertEqual(minimum, label.measure(Gtk.Orientation.HORIZONTAL, -1)[0])
+        self.assertEqual(natural, netplay_dialogs.DIALOG_WIDTH)
+        self.assertEqual(holder.measure(Gtk.Orientation.VERTICAL, -1)[:2], label.measure(Gtk.Orientation.VERTICAL, -1)[:2])
+        self.assertEqual(holder.get_request_mode(), label.get_request_mode())
+        holder.run_dispose()
+        self.assertIsNone(label.get_parent())
+        holder.run_dispose()  # twice: the child is already gone
 
     def test_an_invite_the_error_and_back_never_clip_the_buttons(self):
         for width, height in ((1600, 1000), (400, 700)):
@@ -224,20 +263,20 @@ class DialogSizeTests(unittest.TestCase):
                 dialog = self._join(width=width, height=height)
                 opened = self._assert_whole(dialog, dialog.join_button)
                 dialog.address_row.set_text(_invite(region="saopaulo"))
-                _settle()
+                self._settle(dialog)
                 self.assertTrue(dialog.relay_line.get_visible())
                 with_invite = self._assert_whole(dialog, dialog.join_button)
                 self._assert_whole(dialog, dialog.cancel_button)
                 self.assertGreater(with_invite, opened)
                 dialog.show_checking()
-                _settle()
+                self._settle(dialog)
                 self._assert_whole(dialog, dialog.cancel_button)
                 dialog.show_error(_english("netplay.error.wrong_code"))
-                _settle()
+                self._settle(dialog)
                 self.assertGreater(self._assert_whole(dialog, dialog.join_button), with_invite)
                 dialog.address_row.set_text("192.168.1.20")
                 dialog.notice.set_visible(False)
-                _settle()
+                self._settle(dialog)
                 # Shorter than with the relay line, not pinned to the pixel: the
                 # narrow window's bottom sheet settles a pixel or two apart.
                 self.assertLess(self._assert_whole(dialog, dialog.join_button), with_invite, "shrinks back")
@@ -246,9 +285,17 @@ class DialogSizeTests(unittest.TestCase):
         dialog = self._join(height=380)
         dialog.address_row.set_text(_invite())
         dialog.show_error(_english("netplay.error.wrong_code"))
-        _settle()
-        adjustment = dialog.get_child().get_content().get_vadjustment()
+        self._settle(dialog)
+        scroller = dialog.get_child().get_content()
+        adjustment = scroller.get_vadjustment()
         self.assertGreater(adjustment.get_upper(), adjustment.get_page_size())
+        adjustment.set_value(adjustment.get_upper() - adjustment.get_page_size())
+        self._settle(dialog)
+        for button in (dialog.cancel_button, dialog.join_button):
+            ok, bounds = button.compute_bounds(scroller)
+            self.assertTrue(ok)
+            self.assertGreaterEqual(bounds.get_y(), 0)
+            self.assertLessEqual(bounds.get_y() + bounds.get_height(), scroller.get_height())
 
     def test_the_hosts_invite_after_opening(self):
         dialog = netplay_dialogs.HostDialog(
@@ -257,10 +304,10 @@ class DialogSizeTests(unittest.TestCase):
         self._present(dialog)
         dialog.set_mode(netplay_dialogs.INTERNET)
         dialog.show_connecting()
-        _settle()
+        self._settle(dialog)
         connecting = self._assert_whole(dialog, dialog.cancel_button)
         dialog.show_invite(_invite(), "madrid")
-        _settle()
+        self._settle(dialog)
         self.assertGreater(self._assert_whole(dialog, dialog.cancel_button), connecting)
 
 

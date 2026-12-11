@@ -75,23 +75,59 @@ def _status():
     return row, spinner, label
 
 
+class _DesignWidth(Gtk.Widget):
+    """Holds the dialogs' column and asks for ``DIALOG_WIDTH`` whatever shows.
+
+    A dialog that follows its content would otherwise narrow when only short
+    lines are left (the host's "Starting…") and jump sideways between states.
+    Only the natural width is raised: the minimum stays the column's, so a
+    narrow window still fits it. A ``Gtk.Widget`` of its own rather than a
+    box subclass, because a box's layout manager measures instead of its
+    ``do_measure``.
+    """
+
+    def __init__(self, child):
+        super().__init__()
+        self.child = child
+        child.set_parent(self)
+
+    def do_get_request_mode(self):
+        # The column's wrapped labels: its height depends on the width.
+        return self.child.get_request_mode()
+
+    def do_measure(self, orientation, for_size):
+        minimum, natural, baseline_min, baseline_nat = self.child.measure(orientation, for_size)
+        if orientation == Gtk.Orientation.HORIZONTAL:
+            natural = max(natural, DIALOG_WIDTH)
+        return minimum, natural, baseline_min, baseline_nat
+
+    def do_size_allocate(self, width, height, baseline):
+        self.child.allocate(width, height, baseline, None)
+
+    def do_dispose(self):
+        if self.child is not None:
+            self.child.unparent()
+            self.child = None
+        Gtk.Widget.do_dispose(self)
+
+
 def _page(dialog):
     """``dialog``'s body: a header bar and a padded, scrollable column.
 
     The dialog follows its content's size (issue 1350): lines that show
     after it opened (the relay, the status, a notice) grow it, and hiding
     them shrinks it, instead of pushing the buttons past its bottom edge.
-    The clamp keeps the width at ``DIALOG_WIDTH``, and the scroller only
-    scrolls once the window is too short for the whole column.
+    ``_DesignWidth`` asks for ``DIALOG_WIDTH`` and the clamp caps it there; the
+    scroller passes that width on, and only scrolls once the window is too
+    short for the whole column.
     """
-    dialog.set_content_width(DIALOG_WIDTH)
     dialog.set_follows_content_size(True)
     column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
     column.set_margin_top(6)
     column.set_margin_bottom(24)
     column.set_margin_start(24)
     column.set_margin_end(24)
-    clamp = Adw.Clamp(maximum_size=DIALOG_WIDTH, child=column)
+    clamp = Adw.Clamp(maximum_size=DIALOG_WIDTH, child=_DesignWidth(column))
     scroller = Gtk.ScrolledWindow(
         hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_width=True, propagate_natural_height=True,
     )
