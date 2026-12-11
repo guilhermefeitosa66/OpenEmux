@@ -380,6 +380,15 @@ Signed in to RetroAchievements without a Web API key, the achievements slot show
 ![The other player is ready](img/android/netplay-internet.ready.light.webp)
 ![The relay could not be reached](img/android/netplay-internet.failed.webp)
 
+**By QR code** (issue 1355, the desktop's issue 1354): both hosts show the join link (`openemux://play?v=1&...`, `docs/NETPLAY_PROTOCOL.md` section 14, written by `netplay/JoinLink.kt`) as a `QrCode` (`ui/QrCode.kt`: black on a white 12dp-radius box with 12dp padding, `FilterQuality.None`, the same component as Share nearby's "Connect by Address"). In the waiting panel (`HostValues` in `game/NetplayPanel.kt`) it is 136dp inside the `Surface2` box, beside the address and the code when the box is at least 400dp wide (landscape, tablets) and under them otherwise; in `HostInternetBody` it is 168dp, centred under Copy and Share with a `Muted` "Another phone can scan this with OpenEmux.". No QR while connecting or after a relay failure. `JoinScreen` has a full-width "Scan QR code" secondary (`Qr` icon) under the address field, absent on a device with no camera; it asks for the camera only on the tap. The scanner (`ScanDialog` / `ScanOverlay` in `ui/ScanScreen.kt`) is a full-screen dialog: the CameraX preview, a 240dp white viewfinder outline (3dp, 24dp radius), the title and hint in white over a top scrim, and at the bottom, over a scrim, the reason a code was refused (on a `Sheet` chip, live region) and Cancel. A read link fills the fields and closes it; the player still presses Join. A refused camera shows `CameraDeniedCard` (`Surface`, title, body, "Open settings" compact secondary once Android will not ask again).
+
+![Waiting panel with the QR code](img/android/netplay-host-qr.webp)
+![Waiting panel in landscape: the QR beside the values](img/android/netplay-host-qr.landscape.light.webp)
+![The scanner](img/android/netplay-scan.webp)
+![The scanner, after a code that is not a join link](img/android/netplay-scan.wrong.webp)
+![The camera was refused](img/android/netplay-scan-denied.webp)
+![Refused for good: the way to Settings](img/android/netplay-scan-denied.settings.webp)
+
 ---
 
 ## In-game pause sheet

@@ -543,6 +543,42 @@
    "surface": "android",
    "theme": "dark"
   },
+  "android/netplay-host-qr.landscape.light.webp": {
+   "component": "NetplayWaitingPanel",
+   "generator": "compose",
+   "layout": "landscape",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/NetplayPanel.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/netplay-host-qr.landscape.webp": {
+   "component": "NetplayWaitingPanel",
+   "generator": "compose",
+   "layout": "landscape",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/NetplayPanel.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/netplay-host-qr.light.webp": {
+   "component": "NetplayWaitingPanel",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/NetplayPanel.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/netplay-host-qr.webp": {
+   "component": "NetplayWaitingPanel",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/game/NetplayPanel.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
   "android/netplay-internet.connecting.light.webp": {
    "component": "HostInternetBody",
    "generator": "compose",
@@ -630,6 +666,78 @@
    "layout": "phone",
    "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/HostInternetScreen.kt",
    "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/netplay-scan-denied.light.webp": {
+   "component": "CameraDeniedCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/JoinScreen.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/netplay-scan-denied.settings.light.webp": {
+   "component": "CameraDeniedCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/JoinScreen.kt",
+   "state": "settings",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/netplay-scan-denied.settings.webp": {
+   "component": "CameraDeniedCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/JoinScreen.kt",
+   "state": "settings",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/netplay-scan-denied.webp": {
+   "component": "CameraDeniedCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/JoinScreen.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/netplay-scan.light.webp": {
+   "component": "ScanOverlay",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/ScanScreen.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/netplay-scan.webp": {
+   "component": "ScanOverlay",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/ScanScreen.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/netplay-scan.wrong.light.webp": {
+   "component": "ScanOverlay",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/ScanScreen.kt",
+   "state": "wrong",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/netplay-scan.wrong.webp": {
+   "component": "ScanOverlay",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/ScanScreen.kt",
+   "state": "wrong",
    "surface": "android",
    "theme": "dark"
   },
