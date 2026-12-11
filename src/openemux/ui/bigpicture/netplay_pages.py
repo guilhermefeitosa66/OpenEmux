@@ -17,7 +17,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Gtk
 
-from openemux.core import netplay
+from openemux.core import netplay, netplay_link
+from openemux.ui.netplay_dialogs import qr_picture, show_link
 from openemux.ui.bigpicture.widgets import ROW_ACTION, ROW_TEXT, BigPage, Row, body, note
 
 
@@ -35,6 +36,27 @@ def _panel(title, value, *value_classes):
         label.add_css_class(css)
     box.append(label)
     box.value_label = label
+    return box
+
+
+#: Side of the join QR on a television (issue 1354).
+QR_SIZE = 240
+
+
+def _qr_panel(t, addresses, code):
+    """The address and the code as a QR code, for a phone; ``None`` when there is none to draw."""
+    picture = qr_picture(t, QR_SIZE)
+    if not show_link(picture, netplay_link.host_link(False, addresses, code), scale=6):
+        return None
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    box.add_css_class("bp-panel")
+    box.add_css_class("bp-netplay-field")
+    heading = Gtk.Label(label=t("netplay.host.qr"), wrap=True, max_width_chars=24)
+    heading.set_justify(Gtk.Justification.CENTER)
+    heading.add_css_class("bp-row-subtitle")
+    box.append(heading)
+    box.append(picture)
+    box.picture = picture
     return box
 
 
@@ -148,6 +170,10 @@ class NetplayHostPage(_NetplayPage):
             self.fields.append(panel)
         self.code_panel = _panel(t("netplay.host.code"), netplay.format_code(code), "monospace")
         self.fields.append(self.code_panel)
+        # The same, for a phone to scan (issue 1354).
+        self.qr_panel = _qr_panel(t, addresses, code)
+        if self.qr_panel is not None:
+            self.fields.append(self.qr_panel)
         column.append(self.fields)
 
         self.notice = _notice()

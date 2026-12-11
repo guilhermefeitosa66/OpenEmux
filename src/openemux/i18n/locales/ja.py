@@ -1896,6 +1896,7 @@ TRANSLATIONS = {
     "netplay.mode.internet": "インターネット経由で",
     "netplay.host.instruction.internet": "この招待をメッセージやチャットで相手に送ってください。相手のコンピューターで同じゲームを右クリックし、「一緒に遊ぶ」、「誰かのゲームに参加」の順に選んで貼り付けます。",
     "netplay.host.invite": "招待",
+    "netplay.host.qr": "スマートフォンから参加しますか？OpenEmux でこれをスキャンしてください。",
     "netplay.host.connecting": "libretro のリレーに接続しています…",
     "netplay.host.footnote.internet": "libretro の{region}のリレー経由。暗号化されていません。",
     "netplay.relay.region.nyc": "ニューヨーク",

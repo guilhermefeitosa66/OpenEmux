@@ -1896,6 +1896,7 @@ TRANSLATIONS = {
     "netplay.mode.internet": "通过互联网",
     "netplay.host.instruction.internet": "通过消息或聊天把这个邀请发给另一位玩家。在对方电脑上右键点击同一个游戏，选择“一起玩”，再选择“加入别人的游戏”，然后粘贴邀请。",
     "netplay.host.invite": "邀请",
+    "netplay.host.qr": "用手机加入？请用 OpenEmux 扫描此码。",
     "netplay.host.connecting": "正在连接 libretro 的中继…",
     "netplay.host.footnote.internet": "通过 libretro 位于{region}的中继。未加密。",
     "netplay.relay.region.nyc": "纽约",
