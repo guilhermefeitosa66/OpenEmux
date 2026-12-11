@@ -1,3 +1,4 @@
+import ipaddress
 import socket
 import sys
 import threading
@@ -69,6 +70,74 @@ class LocalAddressTests(unittest.TestCase):
             self.assertEqual(discovery.local_ipv4_addresses(), ["192.168.1.2", "10.0.0.3"])
 
 
+    @staticmethod
+    def adapters(*specs):
+        """Fake ``ifaddr`` adapters: ``(name, nice_name, [(ip, prefix), ...])``."""
+        ip = types.SimpleNamespace
+        return types.SimpleNamespace(get_adapters=lambda: [
+            ip(name=name, nice_name=nice, ips=[ip(ip=a, network_prefix=p) for a, p in addresses])
+            for name, nice, addresses in specs
+        ])
+
+    def test_container_and_vm_bridges_are_left_out(self):
+        # Issue 1365: a phone connected to one of these and never reached the computer.
+        fake = self.adapters(
+            ("enp45s0", "enp45s0", [("192.168.1.127", 24)]),
+            ("virbr0", "virbr0", [("192.168.122.1", 24)]),
+            ("tailscale0", "tailscale0", [("100.115.85.58", 32)]),
+            ("docker0", "docker0", [("172.17.0.1", 16)]),
+            ("br-1fbbcc5d6278", "br-1fbbcc5d6278", [("172.19.0.1", 16)]),
+            ("{4D36E972}", "vEthernet (WSL)", [("172.30.0.1", 20)]),
+            ("{6BDD1FC6}", "VirtualBox Host-Only Ethernet Adapter", [("192.168.56.1", 24)]),
+            ("{9A1C77E0}", "vEthernet (External Switch)", [("192.168.0.30", 24)]),
+        )
+        with mock.patch.dict(sys.modules, {"ifaddr": fake}):
+            self.assertEqual(discovery.local_ipv4_addresses(), ["192.168.1.127", "100.115.85.58", "192.168.0.30"])
+
+    def test_only_bridges_are_still_advertised(self):
+        fake = self.adapters(("docker0", "docker0", [("172.17.0.1", 16)]))
+        with mock.patch.dict(sys.modules, {"ifaddr": fake}):
+            self.assertEqual(discovery.local_ipv4_addresses(), ["172.17.0.1"])
+
+    def test_is_virtual_interface(self):
+        self.assertTrue(discovery.is_virtual_interface("eth0", "VMware Network Adapter VMnet8"))
+        self.assertTrue(discovery.is_virtual_interface("{1}", "vEthernet (Default Switch)"))
+        self.assertFalse(discovery.is_virtual_interface("{2}", "vEthernet (External Switch)"))
+        self.assertTrue(discovery.is_virtual_interface("vnet3"))
+        self.assertFalse(discovery.is_virtual_interface("wlp2s0", None))
+        self.assertFalse(discovery.is_virtual_interface())
+
+    def test_networks_leave_the_bridges_out(self):
+        # A peer's 172.17.0.1 is its own Docker bridge, not one shared with this machine.
+        fake = self.adapters(
+            ("enp45s0", "enp45s0", [("192.168.1.127", 24), ("fe80::1", 64)]),
+            ("docker0", "docker0", [("172.17.0.1", 16)]),
+            ("odd", "odd", [("10.0.0.1", 99)]),
+        )
+        with mock.patch.dict(sys.modules, {"ifaddr": fake}):
+            networks = discovery.local_ipv4_networks()
+        self.assertEqual([str(n) for n in networks], ["192.168.1.0/24"])
+
+    def test_networks_without_ifaddr(self):
+        with mock.patch.dict(sys.modules, {"ifaddr": None}):
+            self.assertEqual(discovery.local_ipv4_networks(), [])
+
+
+class ReachableFirstTests(unittest.TestCase):
+    def test_own_subnet_first_order_kept_otherwise(self):
+        networks = [ipaddress.IPv4Network("192.168.1.0/24"), ipaddress.IPv4Network("10.8.0.0/16")]
+        addresses = ("192.168.122.1", "172.20.0.1", "192.168.1.127", "fe80::2", "not-an-ip", "10.8.3.4")
+        self.assertEqual(
+            discovery.reachable_first(addresses, networks),
+            ("192.168.1.127", "10.8.3.4", "192.168.122.1", "172.20.0.1", "fe80::2", "not-an-ip"),
+        )
+
+    def test_ipv6_networks_match_ipv6_addresses_only(self):
+        networks = [ipaddress.IPv6Network("fd00::/64"), ipaddress.IPv4Network("10.0.0.0/8")]
+        self.assertEqual(discovery.reachable_first(("10.1.1.1", "fd00::5"), networks[:1]), ("fd00::5", "10.1.1.1"))
+        self.assertEqual(discovery.reachable_first((), networks), ())
+
+
 class PeerListTests(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
@@ -91,6 +160,18 @@ class PeerListTests(unittest.TestCase):
         self.assertEqual(peer.paths, {"mdns", "beacon"})
         self.assertEqual(peer.addresses, ("10.0.0.2", "fe80::2"))
         self.assertEqual(peer.key, (ID_B, FP_B))
+
+    def test_addresses_follow_the_path_priority(self):
+        # Issue 1365: mDNS lists every address the other device has; the
+        # beacon's source address is the one that reached us, so it comes
+        # first even when mDNS answered earlier.
+        self.peers.seen("mdns", announcement(), "192.168.122.1")
+        self.peers.seen("mdns", announcement(), "192.168.1.127")
+        self.peers.seen("beacon", announcement(), "192.168.1.127")
+        self.peers.seen("beacon", announcement(), "10.0.0.9")
+        self.peers.seen("manual", announcement(), "192.168.1.200")
+        [peer] = self.peers.peers()
+        self.assertEqual(peer.addresses, ("192.168.1.200", "192.168.1.127", "10.0.0.9", "192.168.122.1"))
 
     def test_repeats_do_not_signal_a_change(self):
         self.peers.seen("beacon", announcement(), "10.0.0.2")

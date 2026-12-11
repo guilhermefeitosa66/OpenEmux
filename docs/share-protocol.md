@@ -89,6 +89,14 @@ certificate), the device generates a new id, key and certificate together.
 - Instance name: `<name> (<first 6 characters of id>)`, cut to 63 bytes of UTF-8
   (without splitting a character).
 - Port: the SRV record carries the port the HTTPS server actually listens on.
+- Addresses: the A/AAAA records carry the addresses a device on the same
+  network can reach. Addresses of interfaces that only lead to containers or
+  virtual machines on the same computer (Docker, Podman and libvirt bridges,
+  `veth`, VirtualBox and VMware host-only adapters, WSL's and Hyper-V's
+  Default Switch; not an external switch, which carries the LAN)
+  SHOULD be left out, unless they are all the device has; the beacon (§5) goes
+  out on the same set. A resolver gets the records in no particular order, so a
+  peer cannot assume the first one is the right one (§6).
 - TXT record keys (all values are strings):
 
   | Key | Value |
@@ -143,8 +151,19 @@ also runs a plain multicast beacon, in parallel.
   the beacon is one entry; a beacon reusing a known `id` with a different
   certificate is a **second** entry, never a replacement of the first.
 - Each entry carries: the paths that found it (any of `mdns`, `beacon`,
-  `manual`), its addresses (IPv4 first, then IPv6), port, version range and a
-  compatible flag.
+  `manual`), its addresses, port, version range and a compatible flag. The
+  addresses are ordered by path, `manual` first, then `beacon` (the datagram's
+  real source address), then `mdns`; IPv4 before IPv6.
+- **Connecting to a peer.** A peer may have addresses this device cannot reach
+  (another device's bridges, a VPN this one is not on). The sender MUST try
+  them in turn before reporting `unreachable`: first the ones on a subnet of
+  one of its own interfaces (its own bridges left out: they use the same
+  default subnets on every computer), then the rest in the entry's order. The first
+  (the likely one) and the last get the usual 10 seconds to connect (§7), those
+  in between **3 seconds**, and all of them together at most **16 seconds**. The
+  fingerprint is checked on each, and the first address that completes the
+  handshake is used for the rest of the transfer. When none does and one of
+  them presented another certificate, the error is `fingerprint_mismatch`.
 - Each path lives and dies on its own (§4, §5; a `manual` entry stays until the
   user removes it). An entry disappears when its last path is gone.
 - **Manual address and QR code.** When discovery cannot see a device, the user
@@ -177,7 +196,8 @@ also runs a plain multicast beacon, in parallel.
 - There is no client certificate. The sender's fingerprint travels in the
   offer body and is bound into the verification code, so a forged one changes
   the code.
-- Timeouts: 10 s to connect and complete the handshake, 30 s idle.
+- Timeouts: 10 s to connect and complete the handshake (3 s for a peer's
+  middle addresses, 16 s across all of them, §6), 30 s idle.
 - Clients MAY open one connection per request.
 
 ## 8. Endpoints
@@ -616,7 +636,7 @@ codes into messages; `message` is never shown to users.
 | HTTPS port | `53319` preferred; any free port if taken, always the one advertised |
 | Request body limit | 1 MiB |
 | Offer lifetime | 60 s |
-| TLS | 1.3 only; 10 s connect/handshake, 30 s idle |
+| TLS | 1.3 only; 10 s connect/handshake (3 s for middle addresses, 16 s across a peer's addresses), 30 s idle |
 | Manifest limits | 2000 items, names ≤ 255 bytes |
 | Name limit | 64 characters |
 | URI scheme | `openemux-share://` |
