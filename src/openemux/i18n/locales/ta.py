@@ -1902,6 +1902,7 @@ TRANSLATIONS = {
     "netplay.mode.internet": "இணையம் வழியாக",
     "netplay.host.instruction.internet": "இந்த அழைப்பை மற்ற விளையாட்டாளருக்குச் செய்தி அல்லது அரட்டை மூலம் அனுப்பவும். அவரது கணினியில் இதே விளையாட்டை வலது கிளிக் செய்து, “சேர்ந்து விளையாடு”, பிறகு “ஒருவரின் விளையாட்டில் சேர்” என்பதைத் தேர்ந்தெடுத்து ஒட்டவும்.",
     "netplay.host.invite": "அழைப்பு",
+    "netplay.host.qr": "தொலைபேசியிலிருந்து சேர்கிறீர்களா? இதை OpenEmux மூலம் ஸ்கேன் செய்யுங்கள்.",
     "netplay.host.connecting": "libretro இன் ரிலேயுடன் இணைக்கிறது…",
     "netplay.host.footnote.internet": "{region} இல் உள்ள libretro ரிலே வழியாக. மறையாக்கம் இல்லை.",
     "netplay.relay.region.nyc": "நியூயார்க்",

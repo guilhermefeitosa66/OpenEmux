@@ -26172,7 +26172,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   other computer, choose "Play together", then "Join someone's game", an "Address" row with this
   computer's LAN address, a "Code" row with six characters in two groups joined by a dash
   ("K7M-Q2P"), "Waiting for the other player…" with a spinner, and a note naming ports 55435 and
-  55436. 2: the six characters without the dash.
+  55436; with `segno` installed, a QR code of the address and the code under them (RT-2596).
+  2: the six characters without the dash.
   3: the dialog closes; nothing listens on 55436 any more (`ss -ltn | grep 55436` is empty).
   4: no "Play together" row.
 - **Check:** human only; the pieces are in `tests/test_netplay_ui.py` (`HostDialogTests`,
@@ -26863,6 +26864,55 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   (`test_a_crash_during_the_session_says_so_with_the_log_a_button_away`,
   `test_the_other_player_leaving_wins_over_the_crash`), `tests/test_runtime_manager.py`
   (`CrashTests`).
+
+### RT-2596 — Hosting shows a QR code a phone can scan, on the network and over the internet (issue 1354)
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** A Super Nintendo game set to Snes9x; the computer on a network and online;
+  `segno` installed (`python3-segno`, or the `share-qr` extra); a phone with any QR reader (its
+  camera app is enough).
+- **Steps:**
+  1. Right-click the game, "Play together" > "Host a game". Point the phone's camera at the QR.
+  2. Pick "Over the internet" (accept the warning the first time). Wait for the invite, then scan
+     the QR again.
+  3. Pick "On this network" again.
+  4. Over the internet with the network unplugged (or no relay reachable), wait for the notice.
+  5. Make the window short (about 600 px tall) with the dialog open.
+  6. Without `segno` (`pip uninstall segno` in a venv run, or the package removed), host again.
+- **Expected:** 1: under the Address and Code rows, a QR code on a white square (also in dark
+  mode) and "Joining from a phone? Scan this with OpenEmux."; the phone reads
+  `openemux://play?v=1&address=<the first address shown>&code=<the code without its dash>`.
+  2: no QR while "Connecting…" shows; with the invite, a QR the phone reads as
+  `openemux://play?v=1&invite=<the invite shown>`. 3: the first QR again. 4: the notice, back on
+  "On this network", the network QR showing. 5: the dialog scrolls and "Cancel" can be reached.
+  6: the dialog exactly as before this feature: no QR, no caption. A joiner that connects makes
+  the QR go away with the other values ("Starting the game…").
+- **Check:** human only (a phone reads the code); the pieces are in `tests/test_netplay_qr_ui.py`
+  (`HostDialogQrTests`) and `tests/test_netplay_link.py`.
+
+### RT-2597 — Big Picture's host page shows the QR code too (issue 1354)
+- **Area:** Playing together
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on, `segno` installed.
+- **Steps:**
+  1. On a Super Nintendo game's page, pick "Play together", then host.
+- **Expected:** beside the Address and Code boxes, a third box with "Joining from a phone? Scan
+  this with OpenEmux." over a QR code on white, about 240 px, carrying the same link as the
+  desktop dialog on the same network (RT-2596); the Address and Code boxes centred on its height.
+  With more than one address, the QR box sits under the row of values instead.
+  No address found, or no `segno`: no QR box. "Starting the game…" hides it with the values.
+- **Check:** `tests/test_netplay_qr_ui.py` (`BigPictureHostQrTests`).
+
+### RT-2598 — The join link follows the documented format (issue 1354)
+- **Area:** Playing together
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run the shared vectors of the join link.
+- **Expected:** every link in `tests/fixtures/netplay/link_vectors.json` is written, read or
+  refused (`version` for another `v` or a newer invite, `invalid` otherwise) as the file says, as
+  `docs/NETPLAY_PROTOCOL.md` section 14 describes.
+- **Check:** `tests/test_netplay_link.py`.
 
 ### RT-2595 — The join dialog grows with what shows after it opened, and never clips its buttons (issue 1350)
 - **Area:** Playing together

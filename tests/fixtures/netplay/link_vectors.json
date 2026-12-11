@@ -1,0 +1,45 @@
+{
+  "about": "Join links of 'Play together' (issue 1354), format version 1, the payload of the QR code a host shows. 'openemux://play?v=1&address=<address>&code=<code>' on the same network, 'openemux://play?v=1&invite=<invite>' over the internet; query values are URL-encoded. 'v' is required and any other value is refused as 'version'; unknown parameters are ignored; exactly one of address+code or invite. The code is read like a typed code (case, dash and spaces do not matter); the invite follows invite_vectors.json, and an invite of a newer format makes the link 'version'. Every value here is synthetic. The Android app reads the same file.",
+  "encode": [
+    {"address": "192.168.1.20", "code": "K7P4QX", "link": "openemux://play?v=1&address=192.168.1.20&code=K7P4QX"},
+    {"address": "192.168.1.20", "code": "k7p-4qx", "link": "openemux://play?v=1&address=192.168.1.20&code=K7P4QX", "note": "the code goes in normalized"},
+    {"address": "living-room-pc.local", "code": "23456Z", "link": "openemux://play?v=1&address=living-room-pc.local&code=23456Z"},
+    {"invite": "1-MADRID-K7M-Q2P-0082-0C20-A1G7-104G-M2RC", "link": "openemux://play?v=1&invite=1-MADRID-K7M-Q2P-0082-0C20-A1G7-104G-M2RC"}
+  ],
+  "valid": [
+    {"link": "openemux://play?v=1&address=192.168.1.20&code=K7P4QX", "address": "192.168.1.20", "code": "K7P4QX"},
+    {"link": "openemux://play?v=1&code=k7p-4qx&address=192.168.1.20", "address": "192.168.1.20", "code": "K7P4QX", "note": "parameter order and the code's case and dash do not matter"},
+    {"link": "OPENEMUX://PLAY?v=1&address=192.168.1.20&code=K7P4QX", "address": "192.168.1.20", "code": "K7P4QX", "note": "scheme and host are case-insensitive"},
+    {"link": "openemux://play/?v=1&address=192.168.1.20&code=K7P4QX", "address": "192.168.1.20", "code": "K7P4QX", "note": "an empty path is the same as '/'"},
+    {"link": "openemux://play?v=1&address=192.168.1.20&code=K7P4QX&name=Placeholder%20Quest", "address": "192.168.1.20", "code": "K7P4QX", "note": "unknown parameters are ignored"},
+    {"link": "openemux://play?v=1&address=192.168.1.20&code=K7P4QX&x=1&x=2", "address": "192.168.1.20", "code": "K7P4QX", "note": "even when given twice: only v, address, code and invite must come once"},
+    {"link": "openemux://play?v=1&address=fe80%3A%3A1&code=K7P4QX", "address": "fe80::1", "code": "K7P4QX", "note": "values are URL-decoded"},
+    {"link": "  openemux://play?v=1&address=192.168.1.20&code=K7P4QX\n", "address": "192.168.1.20", "code": "K7P4QX", "note": "surrounding whitespace is ignored"},
+    {"link": "openemux://play?v=1&invite=1-MADRID-K7M-Q2P-0082-0C20-A1G7-104G-M2RC", "invite": "1-MADRID-K7M-Q2P-0082-0C20-A1G7-104G-M2RC"},
+    {"link": "openemux://play?v=1&invite=1+nyc+abc+def+1zzz+zzzz+zzzz+zzzz+zzzz", "invite": "1 nyc abc def 1zzz zzzz zzzz zzzz zzzz", "note": "the invite as typed: read with the invite's own rules"}
+  ],
+  "invalid": [
+    {"link": "openemux://play?v=2&address=192.168.1.20&code=K7P4QX", "reason": "version"},
+    {"link": "openemux://play?v=10&invite=1-MADRID-K7M-Q2P-0082-0C20-A1G7-104G-M2RC", "reason": "version"},
+    {"link": "openemux://play?v=1&invite=2-MADRID-K7M-Q2P-0082-0C20-A1G7-104G-M2RC", "reason": "version", "note": "an invite of a newer format"},
+    {"link": "openemux://play?address=192.168.1.20&code=K7P4QX", "reason": "invalid", "note": "no version"},
+    {"link": "openemux://play?v=&address=192.168.1.20&code=K7P4QX", "reason": "invalid"},
+    {"link": "openemux://play?v=1&v=1&address=192.168.1.20&code=K7P4QX", "reason": "invalid", "note": "a parameter given twice"},
+    {"link": "openemux://play?v=1&address=192.168.1.20&address=10.0.0.5&code=K7P4QX", "reason": "invalid", "note": "two addresses"},
+    {"link": "openemux-share://192.168.1.20:53319#00", "reason": "invalid", "note": "Share nearby's address, not a join link"},
+    {"link": "https://openemux.libre-apps.org/?v=1&address=192.168.1.20&code=K7P4QX", "reason": "invalid"},
+    {"link": "openemux://share?v=1&address=192.168.1.20&code=K7P4QX", "reason": "invalid"},
+    {"link": "openemux://play/join?v=1&address=192.168.1.20&code=K7P4QX", "reason": "invalid"},
+    {"link": "openemux://play?v=1&address=192.168.1.20", "reason": "invalid", "note": "no code"},
+    {"link": "openemux://play?v=1&code=K7P4QX", "reason": "invalid", "note": "no address"},
+    {"link": "openemux://play?v=1&address=&code=K7P4QX", "reason": "invalid"},
+    {"link": "openemux://play?v=1&address=192.168.1.20&code=K7P4Q", "reason": "invalid", "note": "five characters"},
+    {"link": "openemux://play?v=1&address=192.168.1.20&code=K7P4Q0", "reason": "invalid", "note": "0 is not in the code's alphabet"},
+    {"link": "openemux://play?v=1&address=192.168.1.20%20rm&code=K7P4QX", "reason": "invalid", "note": "an address with a space"},
+    {"link": "openemux://play?v=1&address=192.168.1.20&code=K7P4QX&invite=1-MADRID-K7M-Q2P-0082-0C20-A1G7-104G-M2RC", "reason": "invalid", "note": "both kinds at once"},
+    {"link": "openemux://play?v=1", "reason": "invalid", "note": "neither kind"},
+    {"link": "openemux://play?v=1&invite=1-MADRID-K7M", "reason": "invalid"},
+    {"link": "", "reason": "invalid"},
+    {"link": "K7P-4QX", "reason": "invalid"}
+  ]
+}

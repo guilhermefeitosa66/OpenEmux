@@ -17,7 +17,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Gtk
 
-from openemux.core import netplay
+from openemux.core import netplay, netplay_link
+from openemux.ui.netplay_dialogs import qr_picture, show_link
 from openemux.ui.bigpicture.widgets import ROW_ACTION, ROW_TEXT, BigPage, Row, body, note
 
 
@@ -35,6 +36,27 @@ def _panel(title, value, *value_classes):
         label.add_css_class(css)
     box.append(label)
     box.value_label = label
+    return box
+
+
+#: Most pixels across the join QR on a television (issue 1354).
+QR_SIZE = 240
+
+
+def _qr_panel(t, addresses, code):
+    """The address and the code as a QR code, for a phone; ``None`` when there is none to draw."""
+    picture = qr_picture(t, QR_SIZE)
+    if not show_link(picture, netplay_link.host_link(False, addresses, code)):
+        return None
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    box.add_css_class("bp-panel")
+    box.add_css_class("bp-netplay-field")
+    heading = Gtk.Label(label=t("netplay.host.qr"), wrap=True, max_width_chars=24)
+    heading.set_justify(Gtk.Justification.CENTER)
+    heading.add_css_class("bp-row-subtitle")
+    box.append(heading)
+    box.append(picture)
+    box.picture = picture
     return box
 
 
@@ -149,6 +171,17 @@ class NetplayHostPage(_NetplayPage):
         self.code_panel = _panel(t("netplay.host.code"), netplay.format_code(code), "monospace")
         self.fields.append(self.code_panel)
         column.append(self.fields)
+        # The same, for a phone to scan (issue 1354), beside them: below, the
+        # page scrolls on a 720p screen. With several addresses the row is
+        # already wide, so it goes below them after all.
+        self.qr_panel = _qr_panel(t, addresses, code)
+        if self.qr_panel is not None and len(self.address_panels) == 1:
+            for panel in (*self.address_panels, self.code_panel):
+                panel.set_valign(Gtk.Align.CENTER)
+            self.fields.append(self.qr_panel)
+        elif self.qr_panel is not None:
+            self.qr_panel.set_halign(Gtk.Align.CENTER)
+            column.append(self.qr_panel)
 
         self.notice = _notice()
         column.append(self.notice)
@@ -165,9 +198,15 @@ class NetplayHostPage(_NetplayPage):
         self.show_waiting()
 
     # -- states, driven by the coordinator ------------------------------------
+    def _show_values(self, shown):
+        """The address, the code and their QR, wherever the QR sits."""
+        self.fields.set_visible(shown)
+        if self.qr_panel is not None:
+            self.qr_panel.set_visible(shown)
+
     def show_waiting(self):
         self.instruction.set_visible(True)
-        self.fields.set_visible(True)
+        self._show_values(True)
         self.footnote.set_visible(True)
         self.status.set_label(self.t("netplay.host.waiting"))
         self.spinner.start()
@@ -182,7 +221,7 @@ class NetplayHostPage(_NetplayPage):
 
     def show_starting(self, name):
         self.instruction.set_visible(False)
-        self.fields.set_visible(False)
+        self._show_values(False)
         self.footnote.set_visible(False)
         self.notice.set_visible(False)
         self.status.set_label(self.t("netplay.host.starting", name=name))

@@ -1896,6 +1896,7 @@ TRANSLATIONS = {
     "netplay.mode.internet": "Par Internet",
     "netplay.host.instruction.internet": "Envoyez cette invitation à l’autre joueur, par message ou par chat. Sur son ordinateur, il fait un clic droit sur ce même jeu, choisit « Jouer ensemble », puis « Rejoindre la partie de quelqu’un », et la colle.",
     "netplay.host.invite": "Invitation",
+    "netplay.host.qr": "Vous rejoignez depuis un téléphone ? Scannez ceci avec OpenEmux.",
     "netplay.host.connecting": "Connexion au relais de libretro…",
     "netplay.host.footnote.internet": "Via le relais de libretro à {region}. Non chiffré.",
     "netplay.relay.region.nyc": "New York",

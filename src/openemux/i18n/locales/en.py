@@ -1902,6 +1902,7 @@ TRANSLATIONS = {
     "netplay.mode.internet": "Over the internet",
     "netplay.host.instruction.internet": "Send this invite to the other player, by message or chat. On their computer, they right-click this same game, choose “Play together”, then “Join someone's game”, and paste it.",
     "netplay.host.invite": "Invite",
+    "netplay.host.qr": "Joining from a phone? Scan this with OpenEmux.",
     "netplay.host.connecting": "Connecting to libretro's relay…",
     "netplay.host.footnote.internet": "Through libretro's relay in {region}. Not encrypted.",
     "netplay.relay.region.nyc": "New York",

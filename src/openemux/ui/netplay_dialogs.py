@@ -13,7 +13,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, GLib, Gtk
 
-from openemux.core import netplay, netplay_relay
+from openemux.core import netplay, netplay_link, netplay_relay
+from openemux.core.share import qr
 
 #: The host's two ways to play, as the mode toggle names them.
 LAN = "lan"
@@ -23,6 +24,48 @@ INTERNET = "internet"
 DIALOG_WIDTH = 400
 #: How long a copy button says "Copied".
 COPIED_SECONDS = 2
+#: Most pixels across the join QR code in the host's dialog (issue 1354):
+#: about Share nearby's address QR, which a phone reads at arm's length.
+QR_SIZE = 200
+
+
+def qr_texture(text, fit=QR_SIZE):
+    """``text`` as a QR code at most ``fit`` pixels wide, or ``None`` without ``segno`` (issue 1354)."""
+    png = qr.png_bytes(text, fit=fit)
+    if png is None:
+        return None
+    return Gdk.Texture.new_from_bytes(GLib.Bytes.new(png))
+
+
+def qr_picture(t, size=QR_SIZE):
+    """The join QR's picture, empty until it has a link to show.
+
+    Its size is its texture's, drawn at a whole number of pixels per module
+    up to ``size``, so the code stays sharp. White behind the code
+    (``.share-qr``) whatever the theme, so a camera reads it in dark mode too.
+    """
+    # The text next to it says what it is; read once, not twice (issue 1354).
+    picture = Gtk.Picture(
+        halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER, can_shrink=False,
+        accessible_role=Gtk.AccessibleRole.PRESENTATION,
+    )
+    picture.add_css_class("share-qr")
+    picture.size = size
+    picture.link = None
+    return picture
+
+
+def show_link(picture, link):
+    """Draw ``link`` in ``picture``; ``False`` (and nothing drawn) when there is none."""
+    if link is None:
+        return False
+    if link != picture.link:
+        texture = qr_texture(link, picture.size)
+        if texture is None:
+            return False
+        picture.set_paintable(texture)
+        picture.link = link
+    return True
 
 
 def _label(text="", classes=(), wrap=True, xalign=0.5):
@@ -156,6 +199,7 @@ class HostDialog(Adw.Dialog):
         self._on_mode = on_mode
         self.mode = LAN
         self.invite = None
+        self.addresses = list(addresses)
         self._syncing = False
         self.set_title(t("netplay.host.title"))
         column = _page(self)
@@ -184,6 +228,13 @@ class HostDialog(Adw.Dialog):
         self.invite_group = Adw.PreferencesGroup()
         self.invite_row = self._field(t("netplay.host.invite"), "", ("monospace",), self.invite_group)
         column.append(self.invite_group)
+        # The same values for a phone to scan (issue 1354).
+        self.qr_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.qr_picture = qr_picture(t)
+        self.qr_box.append(self.qr_picture)
+        self.qr_box.append(_label(t("netplay.host.qr"), ("dim-label", "caption")))
+        self.qr_box.set_visible(False)
+        column.append(self.qr_box)
 
         self.notice = _notice()
         column.append(self.notice)
@@ -263,6 +314,14 @@ class HostDialog(Adw.Dialog):
         self.internet_instruction.set_visible(internet)
         self.invite_group.set_visible(internet and self.invite is not None)
         self.internet_footnote.set_visible(internet and self.invite is not None)
+        self._show_qr(lan or (internet and self.invite is not None))
+
+    def _show_qr(self, wanted):
+        """The QR of what the joiner types now: the address and code, or the invite."""
+        link = None
+        if wanted:
+            link = netplay_link.host_link(self.mode == INTERNET, self.addresses, self.code, self.invite)
+        self.qr_box.set_visible(show_link(self.qr_picture, link))
 
     # -- states, driven by the coordinator ------------------------------------
     def show_waiting(self):
