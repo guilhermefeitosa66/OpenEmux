@@ -615,6 +615,7 @@ class HostOverTheInternetTests(_InternetCase):
             server.started = True
             return True
 
+        server.started = False
         server.serve_connection = _serve
         self._on_link()(_Sock("check"))
         self.assertTrue(self.coordinator.relay.checked)
@@ -628,6 +629,7 @@ class HostOverTheInternetTests(_InternetCase):
         dialog = self._host()
         self._internet(dialog)
         server = _FakeServer.instances[-1]
+        server.started = False
         server.serve_connection = lambda sock: False
         self._on_link()(_Sock("check"))
         self.assertFalse(self.coordinator.relay.checked)
