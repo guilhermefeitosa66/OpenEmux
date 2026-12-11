@@ -3356,7 +3356,9 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   with `--appimage-extract-and-run`, which needs no FUSE at all, and nothing is reported to the
   user in between. Exactly one retry: a second failure is reported normally. A native RetroArch is
   never retried — there is nothing to unpack — and a death the log does not blame on FUSE is
-  reported at once.
+  reported at once. The retry starts the game exactly as the first attempt was asked to:
+  with "Resume where I left off" on, "Start fresh" still skips the auto-save. The retry used to
+  drop that choice, so the game opened in the very state the user had declined (issue 1316).
 - **Check:** suite files `tests/test_runtime_manager.py` (`UnpackedRetryTests`),
   `tests/test_retroarch_launcher.py` (`ForcedExtractRetryTests`),
   `tests/test_retroarch_log.py` (`FuseFailureTests`, `ReadIsFuseFailureTests`).
