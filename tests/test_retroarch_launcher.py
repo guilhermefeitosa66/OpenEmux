@@ -1971,6 +1971,17 @@ class TheRetroArchOptionsFolderTests(_ResolutionCase):
                 self.launcher._retroarch_options_dir([str(exe)]), exe.parent / "myconfig"
             )
 
+    def test_a_portable_relative_folder_on_the_flatpak_is_the_default(self):
+        # The Flatpak's prefix starts with "flatpak", not the executable, so
+        # ":" names no folder the host can see: RetroArch's default is used.
+        cfg = (
+            self.base / ".var" / "app" / "org.libretro.RetroArch"
+            / "config" / "retroarch" / "retroarch.cfg"
+        )
+        cfg.parent.mkdir(parents=True)
+        cfg.write_text('rgui_config_directory = ":/config"\n', encoding="utf-8")
+        self.assertEqual(self.launcher._retroarch_options_dir(self.FLATPAK), cfg.parent / "config")
+
     def test_macos_keeps_them_beside_retroarch_cfg(self):
         support = self.base / "Library" / "Application Support" / "RetroArch"
         with patch("openemux.core.retroarch_launcher.IS_MACOS", True), patch(
