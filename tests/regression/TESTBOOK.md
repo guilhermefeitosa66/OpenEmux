@@ -26601,6 +26601,27 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   didn't start on the other side"; A's page, when it comes back, still shows the invite.
 - **Check:** human only; `InternetPlayTest` (`GameStart`).
 
+### RT-2592 — A phone joins a computer's game over the internet (issue 1342)
+- **Area:** Play together (Android and desktop)
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build (a real phone, or an x86_64 emulator with `adb`) and a
+  computer on this OpenEmux, each with the same file of a NES game and FCEUmm of the same version;
+  the warnings of RT-2455 and RT-2468 already accepted.
+- **Steps:**
+  1. On the computer, the game's "Play together" › "Host" › "Over the internet"; press "Copy" on
+     the invite.
+  2. On the phone, the same game's "Play together" › "Join someone's game"; paste the invite in
+     "Address or invite", press "Join".
+  3. While the phone says "Starting the game…", run the Check's command.
+  4. Play a minute, pressing the phone's buttons; quit on the phone.
+- **Expected:** 2: the phone's game starts as player 2 and stays up: no "Couldn't connect to the
+  other device" a second later. 3: the phone listens on `127.0.0.1` for the relay's bridge, never on
+  `::1` alone. 4: player 2 moves in the computer's game; the computer says the other player left.
+- **Check:** `adb shell cat /proc/net/tcp` lists a line whose local address is
+  `0100007F:<port in hex>` in state `0A` while the join is in progress; `RelayTest` (`the joiner's
+  game is forwarded into the session`: the bridge's bound address is `Inet4Address` `127.0.0.1`),
+  `InternetPlayTest` and `NetplayTest` in `openemux-android`.
+
 ## Playing together over the internet (issue 1283)
 
 ### RT-2454 — The host picks "On this network" or "Over the internet"
