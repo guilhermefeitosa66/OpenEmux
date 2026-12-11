@@ -81,6 +81,20 @@ class IconAssetTests(unittest.TestCase):
                 root.tag.endswith("svg"), f"{svg.name} is not an SVG document"
             )
 
+    def test_every_bundled_svg_is_recognised_as_svg(self):
+        # gdk-pixbuf picks the loader from the file's first 256 bytes, and
+        # shared-mime-info calls a file SVG only if "<svg" is among them. A
+        # long comment above the root element hid it: the tip bar's bulb failed
+        # with "Unrecognized image file format" and drew nothing (issue 1299).
+        svgs = sorted((PACKAGE_ROOT / "ui" / "assets").rglob("*.svg"))
+        self.assertTrue(svgs, "no bundled SVG found")
+        for svg in svgs:
+            head = svg.read_bytes()[:256]
+            self.assertIn(
+                b"<svg", head,
+                f"{svg.relative_to(PACKAGE_ROOT)}: put comments inside the <svg> element",
+            )
+
     def test_the_license_notice_ships_with_the_icons(self):
         # The icons are Adwaita's (LGPL-3 / CC-BY-SA), not MIT; the notice has
         # to travel with them in every package.
