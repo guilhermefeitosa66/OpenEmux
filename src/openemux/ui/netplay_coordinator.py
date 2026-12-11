@@ -70,6 +70,11 @@ INVITE_VERSION = "invite_version"
 GAME_CONNECT_ATTEMPTS = 5
 GAME_CONNECT_TIMEOUT = 1.0
 
+#: The relay whose link the current thread is checking, if any: the check
+#: calls ``_start_host`` on that same thread, which is how the host knows the
+#: game it starts was won through the relay (issue 1344).
+_relay_check = threading.local()
+
 
 class _HostRelay:
     """The host's session on a relay, from the invite to the end of the game.
@@ -116,8 +121,13 @@ class _HostRelay:
         logger.info("netplay: the other player's game came in through the relay")
 
     def _check(self, server, sock):
-        if server.serve_connection(sock):
-            self.checked = True
+        # Not ``serve_connection``'s answer: it says the game started, which a
+        # network joiner checked meanwhile does too.
+        _relay_check.relay = self
+        try:
+            server.serve_connection(sock)
+        finally:
+            _relay_check.relay = None
 
     def _connect_game(self):
         """The host's RetroArch on loopback, given a few tries; ``None`` when it never answers."""
@@ -470,6 +480,9 @@ class NetplayCoordinator:
             logger.warning("netplay: the host's game never listened on %s", netplay.NETPLAY_PORT)
             self._idle(self._fail_session)
             return None
+        relay = getattr(_relay_check, "relay", None)
+        if relay is not None:
+            relay.checked = True
         self._idle(self._arm_join_deadline)
         return netplay.NETPLAY_PORT
 

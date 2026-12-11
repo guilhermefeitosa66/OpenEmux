@@ -633,6 +633,13 @@ class HostOverTheInternetTests(_InternetCase):
         server.serve_connection = lambda sock: False
         self._on_link()(_Sock("check"))
         self.assertFalse(self.coordinator.relay.checked)
+        # Nor one that only found the game already started by a network joiner.
+        server.serve_connection = lambda sock: True
+        self._on_link()(_Sock("late check"))
+        self.assertFalse(self.coordinator.relay.checked)
+        server.start_host("Ana")
+        self.assertFalse(self.coordinator.relay.checked)
+        self.assertIsNone(coordinator_module._relay_check.relay)
 
     def test_a_network_joiner_while_the_invite_is_up_gets_the_network_text(self):
         dialog = self._host()
