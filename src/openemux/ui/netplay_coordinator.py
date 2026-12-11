@@ -30,6 +30,7 @@ a widget comes back through ``GLib.idle_add``.
 
 import logging
 import os
+import signal
 import socket
 import threading
 from pathlib import Path
@@ -830,4 +831,23 @@ class NetplayCoordinator:
                 body = self.t("netplay.failed.body", port=netplay.NETPLAY_PORT, check_port=netplay.CHECK_PORT)
             netplay_dialogs.alert(self.win, self.t, self.t("netplay.failed.heading"), body)
             return True
+        if result.get("crashed"):
+            # RetroArch died with nobody asking: the other side only sees a
+            # disconnect, and this side used to see nothing (issue 1343).
+            logger.warning("netplay: the game crashed during the session")
+            netplay_dialogs.alert(
+                self.win, self.t, self.t("netplay.crashed.heading"), self._crash_text(result.get("exit_code")),
+                show_log=lambda: self.win.set_log_panel_visible(True),
+            )
+            return True
         return False
+
+    def _crash_text(self, exit_code):
+        """Why the game stopped: the signal by name, or the exit code."""
+        if exit_code is not None and exit_code < 0:
+            try:
+                name = signal.Signals(-exit_code).name
+            except ValueError:
+                name = str(-exit_code)
+            return self.t("netplay.crashed.body.signal", signal=name)
+        return self.t("netplay.crashed.body", code=exit_code)

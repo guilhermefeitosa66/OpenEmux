@@ -26839,6 +26839,29 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   "Over the internet" choice.
 - **Check:** `tests/test_netplay_internet_ui.py` (`test_big_picture_does_not`).
 
+### RT-2591 — RetroArch crashing during a game together says so on the side that crashed
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** Two computers (or two devboxes) playing a Super Nintendo game together on the
+  same network (RT-1390), both games running for more than five seconds.
+- **Steps:**
+  1. On the host, find RetroArch's process (`pgrep -f retroarch`) and run `kill -SEGV <pid>`.
+  2. Start a new session; on the joiner, run `kill -KILL <pid>` on its RetroArch.
+  3. Start a new session; on the host, press "Stop" in the game banner.
+  4. Outside a session, start a game alone and run `kill -SEGV <pid>` after five seconds.
+- **Expected:** 1: the host's library shows "The game stopped unexpectedly" with "RetroArch was
+  stopped by the system (SIGSEGV) during the game together. The log may say what happened.", and
+  the buttons "Show log" (opens the log panel) and "OK"; the host's `app.log` has
+  `game crashed: exit_code=-11 ran_for=…`; the joiner shows "The other player left" (or "Couldn't
+  connect to the game"). 2: the same on the joiner, with SIGKILL; the host shows "The other player
+  left". 3: no "stopped unexpectedly" on the host; the joiner shows "The other player left". 4: the
+  usual toast "Played … · RetroArch exited with code -11", and the `game crashed` line in `app.log`.
+  In Big Picture the same dialog shows over it.
+- **Check:** human only; `tests/test_netplay_ui.py`
+  (`test_a_crash_during_the_session_says_so_with_the_log_a_button_away`,
+  `test_the_other_player_leaving_wins_over_the_crash`), `tests/test_runtime_manager.py`
+  (`CrashTests`).
+
 ## Game details (issue 1082)
 
 ### RT-1399 — Game details is one window with five tabs, opening on the Summary

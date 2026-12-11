@@ -228,6 +228,9 @@ class RuntimeManager:
             self._clear_active()
             return False, "No active game process."
 
+        # Ours, whatever it ends with: the escalation below can leave a
+        # SIGTERM or SIGKILL code that must not read as a crash (issue 1343).
+        proc._openemux_stop_requested = True
         # Sent from here rather than the worker: it is a single command, and
         # a game that honours it is gone before the first grace period is up.
         self.send_command("QUIT")
@@ -498,6 +501,17 @@ class RuntimeManager:
                 exit_code,
                 ran_for,
                 reason,
+                log_path,
+            )
+        elif exit_code and not getattr(proc, "_openemux_stop_requested", False):
+            # It ran, and it ended with an error nobody asked for: a segfault,
+            # a kill, an out-of-memory. A game together says so on its own
+            # (issue 1343); every one of them goes in the log.
+            result["crashed"] = True
+            logger.warning(
+                "game crashed: exit_code=%s ran_for=%.2fs log=%s",
+                exit_code,
+                ran_for,
                 log_path,
             )
         # Read even for a launch that died at once: a set the core refused

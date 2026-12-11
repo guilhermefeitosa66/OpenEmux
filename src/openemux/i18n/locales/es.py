@@ -1912,6 +1912,9 @@ TRANSLATIONS = {
     "netplay.error.invite_invalid": "Esa invitación no está completa. Cópiala de nuevo del otro jugador.",
     "netplay.error.invite_version": "Esta invitación viene de un OpenEmux más nuevo. Actualiza OpenEmux para unirte.",
     "netplay.failed.body.internet": "Se perdió la conexión. Puede que haya caído el relé o la conexión de uno de los dos.",
+    "netplay.crashed.heading": "El juego se detuvo inesperadamente",
+    "netplay.crashed.body": "RetroArch se cerró con el código de salida {code} mientras jugaban juntos. El registro puede decir qué pasó.",
+    "netplay.crashed.body.signal": "El sistema detuvo RetroArch ({signal}) mientras jugaban juntos. El registro puede decir qué pasó.",
     # Game details with tabs (issue 1082).
     "details.tab.summary": "Resumen",
     "details.tab.info": "Información",

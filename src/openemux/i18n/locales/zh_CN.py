@@ -1912,6 +1912,9 @@ TRANSLATIONS = {
     "netplay.error.invite_invalid": "邀请不完整。请从另一位玩家那里重新复制。",
     "netplay.error.invite_version": "此邀请来自更新版本的 OpenEmux。请更新 OpenEmux 后加入。",
     "netplay.failed.body.internet": "连接已断开。可能是中继或你们其中一方的网络断了。",
+    "netplay.crashed.heading": "游戏意外停止了",
+    "netplay.crashed.body": "一起玩的过程中，RetroArch 以退出代码 {code} 关闭了。日志里可能有原因。",
+    "netplay.crashed.body.signal": "一起玩的过程中，RetroArch 被系统停止了（{signal}）。日志里可能有原因。",
     # Game details with tabs (issue 1082).
     "details.tab.summary": "概要",
     "details.tab.info": "游戏信息",

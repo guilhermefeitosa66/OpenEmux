@@ -474,9 +474,21 @@ def internet_warning(parent, t, on_answer):
     return dialog
 
 
-def alert(parent, t, heading, body):
-    """A plain message with one OK button."""
+def alert(parent, t, heading, body, show_log=None):
+    """A plain message with one OK button.
+
+    ``show_log``, when given, adds "Show log" before it and is called when
+    that is chosen (issue 1343).
+    """
     dialog = Adw.AlertDialog(heading=heading, body=body)
+    if show_log is not None:
+        dialog.add_response("log", t("toast.show_log"))
+
+        def _on_response(_dialog, response):
+            if response == "log":
+                show_log()
+
+        dialog.connect("response", _on_response)
     dialog.add_response("ok", t("netplay.ok"))
     dialog.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
     dialog.set_default_response("ok")

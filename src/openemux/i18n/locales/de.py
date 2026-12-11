@@ -1912,6 +1912,9 @@ TRANSLATIONS = {
     "netplay.error.invite_invalid": "Diese Einladung ist unvollständig. Kopiere sie noch einmal vom anderen Spieler.",
     "netplay.error.invite_version": "Diese Einladung stammt von einem neueren OpenEmux. Aktualisiere OpenEmux, um beizutreten.",
     "netplay.failed.body.internet": "Die Verbindung wurde unterbrochen. Das Relay oder die Verbindung eines von euch ist vielleicht ausgefallen.",
+    "netplay.crashed.heading": "Das Spiel wurde unerwartet beendet",
+    "netplay.crashed.body": "RetroArch wurde beim Zusammenspielen mit dem Exit-Code {code} beendet. Das Protokoll sagt vielleicht, was passiert ist.",
+    "netplay.crashed.body.signal": "RetroArch wurde beim Zusammenspielen vom System beendet ({signal}). Das Protokoll sagt vielleicht, was passiert ist.",
     # Game details with tabs (issue 1082).
     "details.tab.summary": "Übersicht",
     "details.tab.info": "Spielinfo",
