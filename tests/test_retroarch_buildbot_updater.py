@@ -1578,6 +1578,134 @@ class UpdatingTheInstalledCoresTests(unittest.TestCase):
         )
 
 
+    # -- an index that does not describe the served file (issue 1370) --------
+    WRONG = "0494dfd7"
+
+    def _wrong_line(self, stem, crc=None, date="2026-12-11"):
+        return f"{date} {crc or self.WRONG} {_core(stem)}.zip"
+
+    def test_a_core_updated_against_a_wrong_index_entry_is_not_offered_again(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            fetched, fake = self._serve(self._wrong_line("ppsspp"), {_core("ppsspp"): self.NEW})
+            with fake, self.assertLogs("openemux.core.retroarch_buildbot_updater", "WARNING") as logs:
+                summary = updater.update_installed_cores()
+            with fake:
+                again = updater.check_core_updates()
+                second = updater.update_installed_cores()
+            recorded = updater._load_checksums()[_core("ppsspp")]
+        self.assertEqual(summary["downloaded"], 1)
+        self.assertEqual(fetched, [_core("ppsspp")])
+        self.assertEqual(again, [])
+        self.assertEqual((second["outdated"], second["downloaded"]), ([], 0))
+        self.assertEqual(recorded["index_crc"], self.WRONG)
+        self.assertEqual(recorded["crc"], _crc(self.NEW))
+        mismatch = [line for line in logs.output if "does not match the buildbot index" in line]
+        self.assertEqual(len(mismatch), 1)
+        self.assertIn(_core("ppsspp"), mismatch[0])
+        self.assertIn(f"index_crc={self.WRONG}", mismatch[0])
+        self.assertIn(f"actual_crc={_crc(self.NEW)}", mismatch[0])
+
+    def test_a_new_index_entry_is_offered_again(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            _, fake = self._serve(self._wrong_line("ppsspp"), {_core("ppsspp"): self.NEW})
+            with fake, self.assertLogs("openemux.core.retroarch_buildbot_updater", "WARNING"):
+                updater.update_installed_cores()
+            # Only the date moved: the same entry, still current.
+            self.assertEqual(
+                updater.outdated_cores({_core("ppsspp"): self.WRONG}), []
+            )
+            self.assertEqual(
+                updater.outdated_cores({_core("ppsspp"): "1234abcd"}), [_core("ppsspp")]
+            )
+
+    def test_a_record_stops_counting_once_the_core_file_changes(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            _, fake = self._serve(self._wrong_line("ppsspp"), {_core("ppsspp"): self.NEW})
+            with fake, self.assertLogs("openemux.core.retroarch_buildbot_updater", "WARNING"):
+                updater.update_installed_cores()
+            (updater.core_dir / _core("ppsspp")).write_bytes(b"replaced by hand")
+            self.assertEqual(
+                updater.outdated_cores({_core("ppsspp"): self.WRONG}), [_core("ppsspp")]
+            )
+
+    def test_a_core_whose_download_failed_gets_no_record(self):
+        installed = {_core("ppsspp"): self.OLD, _core("mgba"): self.OLD}
+        index = "\n".join([self._wrong_line("ppsspp"), self._index_line("mgba", self.NEW)])
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, installed)
+            _, fake = self._serve(
+                index,
+                {_core("ppsspp"): self.NEW, _core("mgba"): self.NEW},
+                failing={_core("ppsspp")},
+            )
+            with fake:
+                summary = updater.update_installed_cores()
+            recorded = updater._load_checksums()
+            with fake:
+                again = updater.check_core_updates()
+        self.assertEqual((summary["downloaded"], summary["failed"]), (1, 1))
+        self.assertNotIn("index_crc", recorded[_core("ppsspp")])
+        self.assertEqual(recorded[_core("mgba")]["index_crc"], _crc(self.NEW))
+        self.assertEqual(again, [_core("ppsspp")])
+
+    def test_a_record_survives_a_new_timestamp_on_the_same_file(self):
+        import os
+
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            _, fake = self._serve(self._wrong_line("ppsspp"), {_core("ppsspp"): self.NEW})
+            with fake, self.assertLogs("openemux.core.retroarch_buildbot_updater", "WARNING"):
+                updater.update_installed_cores()
+            path = updater.core_dir / _core("ppsspp")
+            stat = path.stat()
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+            self.assertEqual(updater.outdated_cores({_core("ppsspp"): self.WRONG}), [])
+            self.assertEqual(updater._load_checksums()[_core("ppsspp")]["index_crc"], self.WRONG)
+
+    def test_a_check_beside_an_update_keeps_the_record_the_update_wrote(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(
+                tmp_dir, {_core("ppsspp"): self.NEW, _core("mgba"): self.NEW}
+            )
+            index = {_core("ppsspp"): self.WRONG, _core("mgba"): _crc(self.NEW)}
+            real_load = updater._load_checksums
+            loads = []
+
+            def _load_then_record():
+                # The check's own snapshot comes first; an update records the
+                # index entry before the check saves.
+                result = real_load()
+                loads.append(1)
+                if len(loads) == 1:
+                    recorded = real_load()
+                    updater.local_core_crc(updater.core_dir / _core("ppsspp"), recorded)
+                    updater.local_core_crc(updater.core_dir / _core("mgba"), recorded)
+                    recorded[_core("ppsspp")]["index_crc"] = self.WRONG
+                    updater._save_checksums(recorded)
+                return result
+
+            with patch.object(updater, "_load_checksums", side_effect=_load_then_record):
+                self.assertEqual(updater.outdated_cores(index), [_core("ppsspp")])
+            saved = updater._load_checksums()
+            self.assertEqual(saved[_core("ppsspp")]["index_crc"], self.WRONG)
+            self.assertNotIn("index_crc", saved[_core("mgba")])
+            self.assertEqual(updater.outdated_cores(index), [])
+
+    def test_the_update_reads_the_index_once(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            _, fake = self._serve(self._index_line("ppsspp", self.NEW), {_core("ppsspp"): self.NEW})
+            with fake as urlopen:
+                updater.update_installed_cores()
+            asked = [str(call.args[0]) for call in urlopen.call_args_list]
+        self.assertEqual([url for url in asked if url.endswith(".index-extended")], [
+            "https://example.invalid/buildbot/.index-extended"
+        ])
+
+
 _PPSSPP_ZIP_MEMBERS = {
     "PPSSPP/": b"",
     "PPSSPP/compat.ini": b"[ForceUMDDelay]\n",
