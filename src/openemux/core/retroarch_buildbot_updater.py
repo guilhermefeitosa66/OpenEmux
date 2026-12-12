@@ -910,7 +910,12 @@ class RetroArchBuildbotUpdater:
             for chunk in iter(lambda: handle.read(DOWNLOAD_CHUNK_BYTES), b""):
                 crc = zlib.crc32(chunk, crc)
         value = format(crc & 0xFFFFFFFF, "08x")
-        checksums[path.name] = {"size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "crc": value}
+        entry = {"size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "crc": value}
+        # Only the timestamp moved (a touch, a copy): still the file the index
+        # entry was installed as, so its record stays (issue 1370).
+        if cached and cached.get("crc") == value and "index_crc" in cached:
+            entry["index_crc"] = cached["index_crc"]
+        checksums[path.name] = entry
         return value
 
     def outdated_cores(self, index, cancel_event=None):
@@ -938,8 +943,25 @@ class RetroArchBuildbotUpdater:
             if crc == index[name] or checksums[name].get("index_crc") == index[name]:
                 continue
             stale.append(name)
-        self._save_checksums(checksums)
+        self._save_checksums(self._keep_index_records(checksums))
         return stale
+
+    def _keep_index_records(self, checksums):
+        """``checksums`` with the ``index_crc`` an update recorded meanwhile.
+
+        The start-up check may run beside an update (issue 1370): its snapshot
+        was loaded before the update recorded which index entry a core was
+        installed against, and saving it as it is would drop that record. An
+        entry on disk for the same file (size, mtime and CRC) keeps its own.
+        """
+        for name, entry in self._load_checksums().items():
+            ours = checksums.get(name)
+            same = ours is not None and all(
+                ours.get(key) == entry.get(key) for key in ("size", "mtime_ns", "crc")
+            )
+            if same and "index_crc" in entry and "index_crc" not in ours:
+                ours["index_crc"] = entry["index_crc"]
+        return checksums
 
     def check_core_updates(self, cancel_event=None):
         """The installed cores with a newer build. Raises when it cannot tell."""

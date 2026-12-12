@@ -1651,6 +1651,49 @@ class UpdatingTheInstalledCoresTests(unittest.TestCase):
         self.assertEqual(recorded[_core("mgba")]["index_crc"], _crc(self.NEW))
         self.assertEqual(again, [_core("ppsspp")])
 
+    def test_a_record_survives_a_new_timestamp_on_the_same_file(self):
+        import os
+
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
+            _, fake = self._serve(self._wrong_line("ppsspp"), {_core("ppsspp"): self.NEW})
+            with fake, self.assertLogs("openemux.core.retroarch_buildbot_updater", "WARNING"):
+                updater.update_installed_cores()
+            path = updater.core_dir / _core("ppsspp")
+            stat = path.stat()
+            os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+            self.assertEqual(updater.outdated_cores({_core("ppsspp"): self.WRONG}), [])
+            self.assertEqual(updater._load_checksums()[_core("ppsspp")]["index_crc"], self.WRONG)
+
+    def test_a_check_beside_an_update_keeps_the_record_the_update_wrote(self):
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(
+                tmp_dir, {_core("ppsspp"): self.NEW, _core("mgba"): self.NEW}
+            )
+            index = {_core("ppsspp"): self.WRONG, _core("mgba"): _crc(self.NEW)}
+            real_load = updater._load_checksums
+            loads = []
+
+            def _load_then_record():
+                # The check's own snapshot comes first; an update records the
+                # index entry before the check saves.
+                result = real_load()
+                loads.append(1)
+                if len(loads) == 1:
+                    recorded = real_load()
+                    updater.local_core_crc(updater.core_dir / _core("ppsspp"), recorded)
+                    updater.local_core_crc(updater.core_dir / _core("mgba"), recorded)
+                    recorded[_core("ppsspp")]["index_crc"] = self.WRONG
+                    updater._save_checksums(recorded)
+                return result
+
+            with patch.object(updater, "_load_checksums", side_effect=_load_then_record):
+                self.assertEqual(updater.outdated_cores(index), [_core("ppsspp")])
+            saved = updater._load_checksums()
+            self.assertEqual(saved[_core("ppsspp")]["index_crc"], self.WRONG)
+            self.assertNotIn("index_crc", saved[_core("mgba")])
+            self.assertEqual(updater.outdated_cores(index), [])
+
     def test_the_update_reads_the_index_once(self):
         with TemporaryDirectory() as tmp_dir:
             updater = self._updater(tmp_dir, {_core("ppsspp"): self.OLD})
