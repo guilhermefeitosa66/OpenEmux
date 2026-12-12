@@ -85,7 +85,10 @@ MENU_ASSETS_DIRNAME = "retroarch_assets"
 CORE_INDEX_NAME = ".index-extended"
 
 #: The local CRC32 of each installed core, so a second check does not read
-#: every core again. Keyed by filename, valid while size and mtime hold.
+#: every core again. Keyed by filename, valid while size and mtime hold. An
+#: entry may also hold ``index_crc``: the index CRC an update installed that
+#: core against, which keeps it current while the index lists that CRC even
+#: when the CRC does not describe the file the buildbot serves (issue 1370).
 CORE_CHECKSUMS_FILE = "core_checksums.json"
 
 class DownloadCancelled(Exception):
@@ -932,8 +935,9 @@ class RetroArchBuildbotUpdater:
             except OSError as exc:
                 logger.warning("core not checked: core=%s error=%s", name, exc)
                 continue
-            if crc != index[name]:
-                stale.append(name)
+            if crc == index[name] or checksums[name].get("index_crc") == index[name]:
+                continue
+            stale.append(name)
         self._save_checksums(checksums)
         return stale
 
@@ -963,7 +967,8 @@ class RetroArchBuildbotUpdater:
             summary["disabled"] = True
             return summary
         try:
-            outdated = self.check_core_updates(cancel_event=cancel_event)
+            index = self.fetch_core_index()
+            outdated = self.outdated_cores(index, cancel_event=cancel_event)
         except Exception as exc:  # noqa: BLE001 - reported, not raised
             logger.warning("core update check failed: error=%s", exc)
             summary["error"] = str(exc)
@@ -976,6 +981,7 @@ class RetroArchBuildbotUpdater:
             return summary
         if on_outdated:
             on_outdated(outdated)
+        before = self._load_checksums()
         result = self.download_all(on_progress=on_progress, only=outdated, cancel_event=cancel_event)
         summary["downloaded"] = int(result.get("downloaded", 0))
         summary["failed"] = int(result.get("failed", 0))
@@ -990,16 +996,7 @@ class RetroArchBuildbotUpdater:
         )
         if summary["downloaded"]:
             self.install_core_info()
-            # The replaced cores are hashed now, while their bytes are in the
-            # page cache, so the next check reads nothing.
-            checksums = self._load_checksums()
-            for name in outdated:
-                path = self.core_dir / name
-                try:
-                    self.local_core_crc(path, checksums)
-                except OSError:
-                    checksums.pop(name, None)
-            self._save_checksums(checksums)
+            self._record_updated_cores(outdated, index, before)
         logger.info(
             "core update finished: outdated=%d downloaded=%d failed=%d cancelled=%s",
             len(outdated),
@@ -1008,6 +1005,40 @@ class RetroArchBuildbotUpdater:
             summary["cancelled"],
         )
         return summary
+
+    def _record_updated_cores(self, names, index, before):
+        """Hash the cores an update replaced and note the index entry of each.
+
+        Hashed now, while their bytes are in the page cache, so the next check
+        reads nothing. A core whose file changed since ``before`` (the entries
+        recorded ahead of the download) was replaced, so it is the build the
+        index listed as ``index[name]`` when the update began: that CRC is kept
+        beside the file's own, and the next check takes the core as current
+        while the index still lists it, even where the index's CRC does not
+        describe the file the buildbot serves (issue 1370, PPSSPP on Android).
+        """
+        checksums = self._load_checksums()
+        for name in names:
+            path = self.core_dir / name
+            old = before.get(name) or {}
+            try:
+                stat = path.stat()
+                replaced = (old.get("size"), old.get("mtime_ns")) != (stat.st_size, stat.st_mtime_ns)
+                crc = self.local_core_crc(path, checksums)
+            except OSError:
+                checksums.pop(name, None)
+                continue
+            if not replaced:
+                continue
+            checksums[name]["index_crc"] = index[name]
+            if crc != index[name]:
+                logger.warning(
+                    "core does not match the buildbot index: core=%s index_crc=%s actual_crc=%s",
+                    name,
+                    index[name],
+                    crc,
+                )
+        self._save_checksums(checksums)
 
     def _directory_has_files_with_extension(self, directory, extension):
         if not directory.exists():
