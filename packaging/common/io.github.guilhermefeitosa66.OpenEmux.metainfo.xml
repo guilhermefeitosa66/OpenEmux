@@ -118,6 +118,15 @@
   </keywords>
 
   <releases>
+    <release version="1.28.9" date="2026-12-12">
+      <description>
+        <p>Two fixes for emulator updates and arcade games.</p>
+        <ul>
+          <li>An emulator updated once is no longer offered again on every check</li>
+          <li>An arcade game that cannot run ends cleanly and says which ROM files are missing</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.28.7" date="2026-12-11">
       <description>
         <p>Join a game together by QR code, PSP system files, and core updates.</p>

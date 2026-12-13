@@ -193,6 +193,10 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Sat Dec 12 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.28.9-1
+- An emulator updated once is no longer offered again on every check
+- A core that shuts itself down ends the game instead of leaving RetroArch's menu
+
 * Fri Dec 11 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.28.7-1
 - Hosting a game together shows a QR code a phone can scan to join
 - PSP games get the system files PPSSPP expects
