@@ -36,8 +36,19 @@ case "$ARCH" in
     *) echo "packaging/macos/build.sh: unsupported architecture $ARCH" >&2; exit 1 ;;
 esac
 
-BREW_PREFIX="$(brew --prefix)"
-PYTHON="${PYTHON:-$BREW_PREFIX/bin/python3}"
+# Where the GTK stack comes from: Homebrew (the default), or MacPorts in
+# /opt/local on Intel, where Homebrew no longer pours bottles
+# (packaging/macos/install-macports.sh).
+case "${OPENEMUX_MACOS_DEPS:-homebrew}" in
+    homebrew)
+        DEPS_PREFIX="$(brew --prefix)"
+        PYTHON="${PYTHON:-$DEPS_PREFIX/bin/python3}" ;;
+    macports)
+        DEPS_PREFIX=/opt/local
+        PYTHON="${PYTHON:-$DEPS_PREFIX/bin/python3.13}"
+        export PATH="$DEPS_PREFIX/bin:$DEPS_PREFIX/sbin:$PATH" ;;
+    *) echo "packaging/macos/build.sh: OPENEMUX_MACOS_DEPS is homebrew or macports" >&2; exit 1 ;;
+esac
 BUILD="$ROOT/build/macos"
 VENV="$BUILD/venv"
 STAGE_SRC="$BUILD/src"
@@ -83,7 +94,7 @@ iconutil -c icns "$ICONSET" -o "$BUILD/OpenEmux.icns"
 
 echo "==> PyInstaller"
 OPENEMUX_SRC="$STAGE_SRC" OPENEMUX_ICNS="$BUILD/OpenEmux.icns" OPENEMUX_MIN_MACOS="$MIN_MACOS" \
-    OPENEMUX_TARGET_ARCH="$ARCH" HOMEBREW_PREFIX="$BREW_PREFIX" \
+    OPENEMUX_TARGET_ARCH="$ARCH" OPENEMUX_DEPS_PREFIX="$DEPS_PREFIX" \
     "$VENV/bin/python3" -m PyInstaller --noconfirm --clean \
     --distpath "$BUILD/dist" --workpath "$BUILD/work" packaging/macos/OpenEmux.spec
 

@@ -35,7 +35,7 @@ jobs:
   build:
     name: macOS (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       # One architecture failing must not hide the state of the other.
       fail-fast: false
@@ -47,11 +47,19 @@ jobs:
           # (macos-14 is retired: "not supported" before any step runs).
           - arch: arm64
             runner: macos-15
+            deps: homebrew
           # The only Intel image GitHub still offers (macos-13 is retired), so
           # the Intel .dmg needs macOS 15. Untested by anyone on the project:
           # the release notes say so.
+          #
+          # Homebrew no longer pours bottles for Intel (September 2026), so
+          # there it compiles the whole stack, llvm and rust included, and never
+          # finished inside the limit (1.28.7, 1.28.9). The Intel leg takes the
+          # stack from MacPorts instead, which still ships x86_64 binaries for
+          # macOS 15 and mirrors its sources.
           - arch: x86_64
             runner: macos-15-intel
+            deps: macports
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -67,12 +75,24 @@ jobs:
           sw_vers
           test "$(uname -m)" = "$ARCH" || { echo "runner is $(uname -m), expected $ARCH" >&2; exit 1; }
 
-      - name: Install the macOS build stack
+      - name: Install the macOS build stack (Homebrew)
         # GTK 4, libadwaita, PyGObject, SDL2 and the WebP loader from Homebrew:
         # the app bundle is made of them (packaging/macos/build.sh).
         # --overwrite: the runner image ships Python links of its own that a
         # plain `brew install python` refuses to replace.
+        if: matrix.deps == 'homebrew'
         run: make install-sys-deps-macos BREW_INSTALL="brew install --overwrite"
+
+      - name: Install the macOS build stack (MacPorts)
+        # The same stack from MacPorts, in /opt/local. GTK 4 is built +quartz
+        # (with cairo and pango to match): MacPorts' binaries are the X11 build,
+        # which would need XQuartz on the user's Mac. The runner's Homebrew in
+        # /usr/local is moved aside while ports compile, so no header or
+        # library of it is picked up, and put back afterwards.
+        if: matrix.deps == 'macports'
+        env:
+          MACPORTS_VERSION: '2.12.7'
+        run: make install-sys-deps-macports MACPORTS_VERSION="$MACPORTS_VERSION"
 
       - name: Restore the vendored RetroArch download
         # Keyed on the manifest: a RetroArch bump re-downloads, nothing else does.
@@ -91,6 +111,7 @@ jobs:
         env:
           # A release .dmg without RetroArch would launch no game.
           OPENEMUX_REQUIRE_RETROARCH: '1'
+          OPENEMUX_MACOS_DEPS: ${{ matrix.deps }}
         run: make dmg
 
       - name: Show what was produced

@@ -2,7 +2,7 @@
 # which stages the sources into OPENEMUX_SRC and turns the result into a .dmg.
 #
 # GTK 4, libadwaita, their typelibs, the gdk-pixbuf loaders (WebP included),
-# the GSettings schemas and the icon themes come from Homebrew; PyInstaller's
+# the GSettings schemas and the icon themes come from Homebrew (MacPorts on Intel); PyInstaller's
 # gi hooks collect them and repoint every dylib into the bundle.
 #
 # The openemux package is collected as plain .py files, not into the PYZ
@@ -63,15 +63,19 @@ a = Analysis(
 # libSDL3.0.dylib -- that exact name -- from beside itself; both go into
 # Contents/Frameworks, where gamepad_sdl.library_names() looks first in a frozen
 # app. Shipped under the versioned name: as libSDL3.dylib, sdl2-compat would not
-# find it and SDL2 would fail to load on a Mac without Homebrew.
-BREW_LIB = Path(os.environ.get("HOMEBREW_PREFIX") or "/opt/homebrew") / "lib"
-a.binaries += [
-    ("libSDL2-2.0.0.dylib", str((BREW_LIB / "libSDL2-2.0.0.dylib").resolve()), "BINARY"),
-    ("libSDL3.0.dylib", str((BREW_LIB / "libSDL3.0.dylib").resolve()), "BINARY"),
-    # And under the unversioned name PR 1101 shipped it as, which its Mac test
-    # passed with: unverified which one sdl2-compat asks for, so both.
-    ("libSDL3.dylib", str((BREW_LIB / "libSDL3.0.dylib").resolve()), "BINARY"),
-]
+# find it and SDL2 would fail to load on a Mac without Homebrew. MacPorts'
+# libsdl2 (the Intel build) is SDL2 itself, with no SDL3 behind it.
+DEPS_LIB = Path(os.environ.get("OPENEMUX_DEPS_PREFIX") or "/opt/homebrew") / "lib"
+SDL2 = DEPS_LIB / "libSDL2-2.0.0.dylib"
+SDL3 = DEPS_LIB / "libSDL3.0.dylib"
+a.binaries += [("libSDL2-2.0.0.dylib", str(SDL2.resolve()), "BINARY")]
+if SDL3.exists():
+    a.binaries += [
+        ("libSDL3.0.dylib", str(SDL3.resolve()), "BINARY"),
+        # And under the unversioned name PR 1101 shipped it as, which its Mac
+        # test passed with: unverified which one sdl2-compat asks for, so both.
+        ("libSDL3.dylib", str(SDL3.resolve()), "BINARY"),
+    ]
 
 pyz = PYZ(a.pure)
 
