@@ -94,6 +94,47 @@ def read_failure_reason(log_path, limit=TAIL_LIMIT_BYTES):
     return failure_reason(raw.decode("utf-8", errors="replace"))
 
 
+#: The dynamic loader refusing a core that asks for an executable stack.
+#: glibc 2.41 and newer fail the ``dlopen`` instead of granting it, so the
+#: core can never load on this system, whatever the game (issue 1304; the
+#: libretro melonDS core is built that way).
+EXECSTACK_FAILURE_RE = re.compile(r"cannot enable executable stack", re.IGNORECASE)
+
+#: Failures the user can only get past by choosing something else, each with
+#: the i18n key of the sentence that says so. The loader's own line stays in
+#: :func:`failure_reason` for the log; this is what the toast shows instead.
+_FAILURE_KEYS = ((EXECSTACK_FAILURE_RE, "launch_failure.core_cannot_run"),)
+
+
+def failure_key(text):
+    """The i18n key explaining a known launch failure, or None (issue 1304)."""
+    if not text:
+        return None
+    for pattern, key in _FAILURE_KEYS:
+        if pattern.search(text):
+            return key
+    return None
+
+
+def read_failure_key(log_path, limit=TAIL_LIMIT_BYTES):
+    """:func:`failure_key` for the tail of a finished launch log.
+
+    Never raises: a log we cannot read has no key to give.
+    """
+    if not log_path:
+        return None
+    try:
+        with open(log_path, "rb") as handle:
+            handle.seek(0, 2)
+            size = handle.tell()
+            handle.seek(max(0, size - limit))
+            raw = handle.read()
+    except OSError as exc:
+        logger.debug("launch failure: cannot read RetroArch log %s: %s", log_path, exc)
+        return None
+    return failure_key(raw.decode("utf-8", errors="replace"))
+
+
 def is_fuse_failure(text):
     """Did this launch die because the AppImage runtime could not mount?
 

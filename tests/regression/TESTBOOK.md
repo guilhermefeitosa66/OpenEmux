@@ -30232,3 +30232,24 @@ content of the zip does not matter.
   is back on the library with no "did not start" or "stopped" sheet; the auto save state is
   written as before (when auto save is on).
 - **Check:** human only.
+
+### RT-2614 — A core this system cannot load says to choose another core
+- **Area:** Launch
+- **Mode:** AUTO-UI
+- **Preconditions:** A **throwaway** `HOME` whose `runtime.retroarch.binary` points at a script
+  that prints `Error(s): <core path>: cannot enable executable stack as shared object requires:
+  Invalid argument` and exits 1, with a matching core file under
+  `<HOME>/.config/retroarch/cores/` and a synthetic `.nds` file (`head -c 4096 /dev/zero`) in
+  the DS folder. Never the real home, ROMs or BIOS.
+- **Steps:**
+  1. Launch the app against that `HOME`, open Nintendo DS and start the game.
+  2. Read the toast.
+- **Expected:** *&lt;game&gt; closed straight away — This core can't run on this system. Choose
+  another core for this game or console.* glibc 2.41 and newer refuse to load a core built with
+  an executable stack (the libretro melonDS core is), and the loader's own line meant nothing to a
+  user (issue 1304). The launch log still has the loader's line: `grep "executable stack"` finds
+  it in the "died on startup" warning.
+- **Check:** screenshot of the toast; `grep "died on startup" <launch log>`; suite files
+  `tests/test_retroarch_log.py` (`FailureKeyTests`), `tests/test_runtime_manager.py`
+  (`StartupFailureTests`), `tests/test_game_session.py`.
+- **Restore:** delete the throwaway `HOME`.
