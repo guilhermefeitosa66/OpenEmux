@@ -924,6 +924,13 @@ class RetroArchLauncherTests(unittest.TestCase):
         lines = self._override_lines(None)
         self.assertIn('quit_press_twice = "false"', lines)
 
+    def test_override_ends_the_launch_when_the_core_shuts_itself_down(self):
+        # FinalBurn Neo asks to be shut down from its error screen (issue
+        # 1372): with RetroArch's default the game window turned into its
+        # "No Core" menu and the app thought the game was still on.
+        lines = self._override_lines(None)
+        self.assertIn('load_dummy_on_core_shutdown = "false"', lines)
+
     def _override_lines_with_audio_driver(self, setting):
         with TemporaryDirectory() as tmp_dir:
             base = Path(tmp_dir)

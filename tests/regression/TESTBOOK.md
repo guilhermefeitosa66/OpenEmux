@@ -30169,3 +30169,66 @@ simulated on a debug build: the cores live in the app's private files
 - **Check:** human only;
   `SetupUpdatesTest.afterAnAppUpdateTheCheckRunsOncePerVersionAndRaisesThePrompt`,
   `afterAnAppUpdateACoreUpdatedAgainstTheCurrentEntryRaisesNoPrompt`.
+
+---
+
+## A core that shuts itself down ends the game (issue 1372)
+
+FinalBurn Neo runs a set it cannot run far enough to draw its own "FBNeo Error" screen; pressing
+Start there asks the frontend to shut the core down. RetroArch's default then loaded its dummy core
+and opened its own "No Core" menu: on Android with no way back to OpenEmux, on the desktop in the
+game window while the app still showed the game as running. Every launch now sets
+`load_dummy_on_core_shutdown = "false"`, so RetroArch quits instead. A clone set without its parent
+(any zip named after a real clone, with its parent's zip absent everywhere) reproduces it; the
+content of the zip does not matter.
+
+### RT-2611 — Desktop: Start on FinalBurn Neo's error screen ends the launch
+- **Area:** Arcade
+- **Mode:** MANUAL
+- **Preconditions:** FinalBurn Neo installed; a clone set in the Arcade library whose parent set is
+  nowhere (for example `wofa.zip` and no `wof.zip`).
+- **Steps:**
+  1. Start the game; FinalBurn Neo shows its error screen ("This game is known but one of your
+     romsets is missing files…").
+  2. Press Start (keyboard Enter, or a gamepad's Start).
+- **Expected:** RetroArch exits: no "No Core" menu appears in the game window. The in-game bar
+  closes, the app shows the library, and the toast reads "… did not start: its ROM set does not
+  match FinalBurn Neo. Missing: wof.zip", with "Show log". No play time is added.
+- **Check:** human only (the game);
+  `grep load_dummy_on_core_shutdown "$(ls -t ~/.openemux/runtime/runtime_*.cfg | head -1)"` prints
+  `load_dummy_on_core_shutdown = "false"`; `tests/test_retroarch_launcher.py`
+  (`test_override_ends_the_launch_when_the_core_shuts_itself_down`); the toast as in RT-2044.
+
+### RT-2612 — Android: Start on FinalBurn Neo's error screen returns to OpenEmux and says why
+- **Area:** Android — Launch pre-flight and failures
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build with FinalBurn Neo downloaded; a clone set in the Arcade
+  library whose parent set is nowhere (for example `wofa.zip` and no `wof.zip`).
+- **Steps:**
+  1. Start the game; FinalBurn Neo shows its error screen.
+  2. Press START on the touch skin.
+  3. Close the sheet, start the game again, and press Start on a connected gamepad.
+  4. Start it once more and use the system Back on the error screen, then the pause sheet's "Quit".
+- **Expected:** 2: the app is back on OpenEmux, never on RetroArch's Main Menu ("No Core"). A sheet
+  "The game did not start" says "Its ROM set does not match FinalBurn Neo. Missing: wof.zip", with
+  "Show details" (the engine's log) and only a "Close" button, no "Try again". 3: the same. 4: Back
+  opens the pause sheet as in any game; after "Quit" the same sheet. In every case no
+  `wofa.state.auto` appears in the console's states folder.
+- **Check:** human only; on a debug build
+  `adb shell run-as com.openemux.mobile grep load_dummy_on_core_shutdown files/launch/current/retroarch.cfg`
+  prints `load_dummy_on_core_shutdown = "false"`; `ArcadeSetProblemTest`, `LaunchOutcomeTest`
+  (`aSetFinalBurnNeoCouldNotRunIsExplainedHoweverTheSessionEnded`).
+
+### RT-2613 — Android: RetroArch's menu from the pause sheet still returns to the game
+- **Area:** Android — Launch pre-flight and failures
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build; any game that runs (the demo library's ROMs do not:
+  use a homebrew or one of your own).
+- **Steps:**
+  1. Start the game, open the pause sheet and its RetroArch menu entry.
+  2. Go back to the game from RetroArch's menu ("Resume").
+  3. Open the pause sheet and "Quit".
+- **Expected:** 1–2: RetroArch's menu opens and returns to the running game, as before. 3: the app
+  is back on the library with no "did not start" or "stopped" sheet; the auto save state is
+  written as before (when auto save is on).
+- **Check:** human only.
