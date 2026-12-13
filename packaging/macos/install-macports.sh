@@ -24,27 +24,27 @@ if [ "$(uname -s)" != "Darwin" ]; then
     exit 1
 fi
 
+# MacPorts' own base, built from its release tarball (pinned and checked):
+# the .pkg installer's post-install script fails on GitHub's runners.
+MACPORTS_SHA256="${MACPORTS_SHA256:-5e0902802ec32ad728938d936b268a2595d171d855758b5a097d77029201bf50}"
 if [ ! -x "$PREFIX/bin/port" ]; then
-    case "$(sw_vers -productVersion | cut -d. -f1)" in
-        15) RELEASE=15-Sequoia ;;
-        26) RELEASE=26-Tahoe ;;
-        *) echo "install-macports.sh: no MacPorts installer known for macOS $(sw_vers -productVersion)" >&2; exit 1 ;;
-    esac
-    PKG="MacPorts-$MACPORTS_VERSION-$RELEASE.pkg"
     TMP="$(mktemp -d)"
-    curl -fsSL --retry 3 -o "$TMP/$PKG" \
-        "https://github.com/macports/macports-base/releases/download/v$MACPORTS_VERSION/$PKG"
-    # Signed with MacPorts' Developer ID and notarized: Gatekeeper has to accept it.
-    pkgutil --check-signature "$TMP/$PKG"
-    spctl --assess --type install -vv "$TMP/$PKG"
-    sudo installer -pkg "$TMP/$PKG" -target /
+    TARBALL="MacPorts-$MACPORTS_VERSION.tar.gz"
+    curl -fsSL --retry 3 -o "$TMP/$TARBALL" \
+        "https://github.com/macports/macports-base/releases/download/v$MACPORTS_VERSION/$TARBALL"
+    echo "$MACPORTS_SHA256  $TMP/$TARBALL" | shasum -a 256 -c -
+    tar -xzf "$TMP/$TARBALL" -C "$TMP"
+    (cd "$TMP/MacPorts-$MACPORTS_VERSION" && ./configure --prefix="$PREFIX" >/dev/null && make -j"$(sysctl -n hw.ncpu)" >/dev/null && sudo make install >/dev/null)
     rm -rf "$TMP"
 fi
 export PATH="$PREFIX/bin:$PREFIX/sbin:$PATH"
 [ -n "${GITHUB_PATH:-}" ] && printf '%s\n%s\n' "$PREFIX/bin" "$PREFIX/sbin" >> "$GITHUB_PATH"
 
 printf '%s\n' '-x11 +quartz' | sudo tee "$PREFIX/etc/macports/variants.conf" >/dev/null
-sudo port -N selfupdate
+# The ports tree over HTTPS rather than rsync.
+printf '%s\n' 'https://www.macports.org/files/ports.tar.gz [default]' \
+    | sudo tee "$PREFIX/etc/macports/sources.conf" >/dev/null
+sudo port -N sync
 
 # Homebrew's /usr/local is searched by the compiler by default: a header or a
 # library of it would end up in a port built here. Moved aside while ports
