@@ -890,6 +890,14 @@ class RetroArchLauncher:
             # (0), flushing battery saves on the way. The stock RetroArch
             # config is untouched -- this is per launch.
             "quit_press_twice": '"false"',
+            # A core that asks to be shut down -- FinalBurn Neo after its own
+            # error screen for a set it cannot run, once the player presses
+            # Start -- ends the launch (issue 1372). RetroArch's default loads
+            # its dummy core instead and opens its "No Core" menu in the game
+            # window, while the app still treats the game as running. Quitting
+            # gives the normal end of a game: the bar closes, and the log's
+            # account of the set is shown (issue 1142).
+            "load_dummy_on_core_shutdown": '"false"',
         }
 
     @staticmethod

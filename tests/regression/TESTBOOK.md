@@ -651,7 +651,12 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   cores…" and cannot be activated. 3: the banner reads "Checking cores for updates", then
   "Updating cores (n/total)" with "Cancel"; the toast reads "Updated N cores" (or "Updated 1 core"),
   and `ppsspp_libretro.so` is the buildbot's build again. 4: "All cores are up to date", and no core
-  file in the folder changes its modification time. 5: the core is listed as "PPSSPP" (its `.info`
+  file in the folder changes its modification time. That holds even for a core whose index line
+  does not describe the file the buildbot serves (PPSSPP on Android in 2026-12): the update records
+  the index CRC it installed against (`index_crc` in `$DEVBOX_HOME/.openemux/runtime/core_checksums.json`)
+  and logs `core does not match the buildbot index: core=… index_crc=… actual_crc=…`, and the next
+  check takes the core as current while the index lists that CRC; a new index CRC is offered again
+  (issue 1370). 5: the core is listed as "PPSSPP" (its `.info`
   was refreshed with it). Only the cores in OpenEmux's download folder are compared; OpenEmux's own
   optional cores and a distribution's cores are left alone. Before this, an installed core was never
   replaced, so PPSSPP 2.0 never reached an existing install (issue 1360).
@@ -659,8 +664,10 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   print(format(zlib.crc32(open(sys.argv[1],'rb').read()),'08x'))"
   "$DEVBOX_HOME/.config/retroarch/cores/ppsspp_libretro.so"` equals the `ppsspp_libretro.so.zip`
   line of `curl -s https://buildbot.libretro.com/nightly/linux/x86_64/latest/.index-extended`. The
-  rules in `tests/test_retroarch_buildbot_updater.py` (`UpdatingTheInstalledCoresTests`) and
-  `tests/test_window.py` (`UpdatingTheInstalledCoresTests`).
+  rules in `tests/test_retroarch_buildbot_updater.py` (`UpdatingTheInstalledCoresTests`, with
+  `test_a_core_updated_against_a_wrong_index_entry_is_not_offered_again` and
+  `test_a_new_index_entry_is_offered_again`) and `tests/test_window.py`
+  (`UpdatingTheInstalledCoresTests`).
 
 ### RT-2604 — A failed or cancelled core update leaves every core usable
 - **Area:** Startup
@@ -30107,14 +30114,22 @@ simulated on a debug build: the cores live in the app's private files
   2. Read the list; press "Update".
   3. Wait for the end; launch a PSP game and open RetroArch's quick menu › Information › Core
      information (or read logcat's core version line).
+  4. Close the app (swipe it away from the recent apps), open it again; Settings › General ›
+     "Update emulators".
 - **Expected:** 1: "Newer versions of the emulators on this device are available from the libretro
   buildbot.", a card listing "PPSSPP" and "PPSSPP system files" with their sizes in MB, "N MB in
   all. Wi-Fi is best.", the note "Save states made after updating may not load on a device with an
   older version of the emulator.", then "Update" (focused) and "Not now". The row reads "2 updates ·
   N MB". 2: a percentage, "1 of 2", a bar, "Updating PPSSPP · x MB" and "Cancel". 3: a green "2
   emulators updated" / "Everything is up to date"; the game runs, and the core reports `v2.0…`.
-  A BIOS or other file of yours in `system/` is untouched.
-- **Check:** human only; `SetupUpdatesTest.theUpdateReplacesWhatChangedAndSaysHowMany`.
+  A BIOS or other file of yours in `system/` is untouched. 4: "Everything is up to date": PPSSPP
+  is not offered again. This holds while the buildbot's arm64-v8a index lists a CRC for PPSSPP
+  (`0494dfd7` in 2026-12) that is not the CRC of the core its zip serves: the update records the
+  index entry it installed against (`files/setup/core-ppsspp_libretro_android.so.index`, read with
+  `run-as`), and logcat shows `core does not match the buildbot index: core=… index_crc=…
+  actual_crc=…` once. A new index entry for PPSSPP is offered again (issue 1370).
+- **Check:** human only; `SetupUpdatesTest.theUpdateReplacesWhatChangedAndSaysHowMany`,
+  `aCoreUpdatedAgainstAWrongIndexEntryIsNotOfferedAgain`, `aNewIndexEntryIsOfferedAgain`.
 
 ### RT-2605 — A cancelled or failed update leaves every emulator playable
 - **Area:** Android — Update emulators
@@ -30148,6 +30163,72 @@ simulated on a debug build: the cores live in the app's private files
   icon and a chevron; nothing was downloaded. 2: the sheet of RT-2604; after "Not now" the pill is
   gone. 3: it stays gone. 4: no pill and no request to the buildbot at start-up; the Settings row
   still checks when tapped. 5: the row says "No emulators downloaded yet" and does nothing until a
-  game was played once.
+  game was played once. Had step 2 pressed "Update" instead of "Not now", a still newer APK
+  shows no pill for PPSSPP: a core updated against the index entry the buildbot still lists is
+  current, even when that entry's CRC is not the served file's (issue 1370).
 - **Check:** human only;
-  `SetupUpdatesTest.afterAnAppUpdateTheCheckRunsOncePerVersionAndRaisesThePrompt`.
+  `SetupUpdatesTest.afterAnAppUpdateTheCheckRunsOncePerVersionAndRaisesThePrompt`,
+  `afterAnAppUpdateACoreUpdatedAgainstTheCurrentEntryRaisesNoPrompt`.
+
+---
+
+## A core that shuts itself down ends the game (issue 1372)
+
+FinalBurn Neo runs a set it cannot run far enough to draw its own "FBNeo Error" screen; pressing
+Start there asks the frontend to shut the core down. RetroArch's default then loaded its dummy core
+and opened its own "No Core" menu: on Android with no way back to OpenEmux, on the desktop in the
+game window while the app still showed the game as running. Every launch now sets
+`load_dummy_on_core_shutdown = "false"`, so RetroArch quits instead. A clone set without its parent
+(any zip named after a real clone, with its parent's zip absent everywhere) reproduces it; the
+content of the zip does not matter.
+
+### RT-2611 — Desktop: Start on FinalBurn Neo's error screen ends the launch
+- **Area:** Arcade
+- **Mode:** MANUAL
+- **Preconditions:** FinalBurn Neo installed; a clone set in the Arcade library whose parent set is
+  nowhere (for example `wofa.zip` and no `wof.zip`).
+- **Steps:**
+  1. Start the game; FinalBurn Neo shows its error screen ("This game is known but one of your
+     romsets is missing files…").
+  2. Press Start (keyboard Enter, or a gamepad's Start).
+- **Expected:** RetroArch exits: no "No Core" menu appears in the game window. The in-game bar
+  closes, the app shows the library, and the toast reads "… did not start: its ROM set does not
+  match FinalBurn Neo. Missing: wof.zip", with "Show log". No play time is added.
+- **Check:** human only (the game);
+  `grep load_dummy_on_core_shutdown "$(ls -t ~/.openemux/runtime/runtime_*.cfg | head -1)"` prints
+  `load_dummy_on_core_shutdown = "false"`; `tests/test_retroarch_launcher.py`
+  (`test_override_ends_the_launch_when_the_core_shuts_itself_down`); the toast as in RT-2044.
+
+### RT-2612 — Android: Start on FinalBurn Neo's error screen returns to OpenEmux and says why
+- **Area:** Android — Launch pre-flight and failures
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build with FinalBurn Neo downloaded; a clone set in the Arcade
+  library whose parent set is nowhere (for example `wofa.zip` and no `wof.zip`).
+- **Steps:**
+  1. Start the game; FinalBurn Neo shows its error screen.
+  2. Press START on the touch skin.
+  3. Close the sheet, start the game again, and press Start on a connected gamepad.
+  4. Start it once more and use the system Back on the error screen, then the pause sheet's "Quit".
+- **Expected:** 2: the app is back on OpenEmux, never on RetroArch's Main Menu ("No Core"). A sheet
+  "The game did not start" says "Its ROM set does not match FinalBurn Neo. Missing: wof.zip", with
+  "Show details" (the engine's log) and only a "Close" button, no "Try again". 3: the same. 4: Back
+  opens the pause sheet as in any game; after "Quit" the same sheet. In every case no
+  `wofa.state.auto` appears in the console's states folder.
+- **Check:** human only; on a debug build
+  `adb shell run-as com.openemux.mobile grep load_dummy_on_core_shutdown files/launch/current/retroarch.cfg`
+  prints `load_dummy_on_core_shutdown = "false"`; `ArcadeSetProblemTest`, `LaunchOutcomeTest`
+  (`aSetFinalBurnNeoCouldNotRunIsExplainedHoweverTheSessionEnded`).
+
+### RT-2613 — Android: RetroArch's menu from the pause sheet still returns to the game
+- **Area:** Android — Launch pre-flight and failures
+- **Mode:** MANUAL
+- **Preconditions:** A phone on this build; any game that runs (the demo library's ROMs do not:
+  use a homebrew or one of your own).
+- **Steps:**
+  1. Start the game, open the pause sheet and its RetroArch menu entry.
+  2. Go back to the game from RetroArch's menu ("Resume").
+  3. Open the pause sheet and "Quit".
+- **Expected:** 1–2: RetroArch's menu opens and returns to the running game, as before. 3: the app
+  is back on the library with no "did not start" or "stopped" sheet; the auto save state is
+  written as before (when auto save is on).
+- **Check:** human only.
