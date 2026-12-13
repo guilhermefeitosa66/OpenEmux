@@ -41,10 +41,16 @@ export PATH="$PREFIX/bin:$PREFIX/sbin:$PATH"
 [ -n "${GITHUB_PATH:-}" ] && printf '%s\n%s\n' "$PREFIX/bin" "$PREFIX/sbin" >> "$GITHUB_PATH"
 
 printf '%s\n' '-x11 +quartz' | sudo tee "$PREFIX/etc/macports/variants.conf" >/dev/null
-# The ports tree over HTTPS rather than rsync.
-printf '%s\n' 'https://www.macports.org/files/ports.tar.gz [default]' \
-    | sudo tee "$PREFIX/etc/macports/sources.conf" >/dev/null
-sudo port -N sync
+# The ports tree from GitHub, indexed here: MacPorts' rsync and its HTTPS
+# tarball both fail from GitHub's runners.
+PORTS_TREE="$PREFIX/var/macports/sources/macports-ports"
+if [ ! -f "$PORTS_TREE/PortIndex" ]; then
+    sudo mkdir -p "$PORTS_TREE"
+    curl -fsSL --retry 5 https://github.com/macports/macports-ports/archive/refs/heads/master.tar.gz \
+        | sudo tar -xzf - -C "$PORTS_TREE" --strip-components 1
+    (cd "$PORTS_TREE" && sudo "$PREFIX/bin/portindex" >/dev/null)
+fi
+printf '%s\n' "file://$PORTS_TREE [default]" | sudo tee "$PREFIX/etc/macports/sources.conf" >/dev/null
 
 # Homebrew's /usr/local is searched by the compiler by default: a header or a
 # library of it would end up in a port built here. Moved aside while ports
