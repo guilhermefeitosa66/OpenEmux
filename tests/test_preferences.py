@@ -2572,6 +2572,37 @@ class TheGameBoyColorsRowTests(_PreferencesCase):
 
 
 @needs_display
+class TheDsScreenLayoutRowTests(TheGameBoyColorsRowTests):
+    """Issue 1306: "Screen layout" under Nintendo DS, on either DS core."""
+
+    def test_each_ds_core_gets_the_same_translated_row(self):
+        for core in ("desmume_libretro.so", "melonds_libretro.so"):
+            with self.subTest(core):
+                self.config.set_console_core_override("NDS", core)
+                self.prefs._refresh_core_options()
+                [row] = self._rows_for("NDS")
+                self.assertEqual(row.get_title(), self.prefs.t("core_options.ds_layout"))
+                self.assertEqual(row.get_subtitle(), "NDS — Nintendo DS")
+                self.assertEqual(self._labels(row), [
+                    self.prefs.t("core_options.ds_layout.top_bottom"),
+                    self.prefs.t("core_options.ds_layout.side_by_side"),
+                    self.prefs.t("core_options.ds_layout.top_only"),
+                    self.prefs.t("core_options.ds_layout.bottom_only"),
+                ])
+                self.assertEqual(row.get_selected(), 0)
+
+    def test_picking_side_by_side_stores_the_cores_own_value(self):
+        self.config.set_console_core_override("NDS", "melonds_libretro.so")
+        self.prefs._refresh_core_options()
+        [row] = self._rows_for("NDS")
+        row.set_selected(1)
+        self.assertEqual(
+            self.config.core_options.get_for_console("NDS", "melonds_libretro.so"),
+            {"melonds_screen_layout": "Left/Right"},
+        )
+
+
+@needs_display
 class TheSystemPageTests(_PreferencesCase):
     def setUp(self):
         super().setUp()

@@ -145,7 +145,75 @@ CORE_OPTIONS = {
             },
         ),
     ],
+    # Nintendo DS: how the two screens are laid out (issue 1306), with the
+    # four layouts the Android app offers and their names. Keys, values and
+    # defaults read from the buildbot's desmume_libretro.so and
+    # melonds_libretro.so and from each core's libretro_core_options.h; the
+    # cores also offer the reversed and hybrid layouts, left out.
+    "desmume": [
+        CoreOption(
+            "desmume_screens_layout",
+            "core_options.ds_layout",
+            ["top/bottom", "left/right", "top only", "bottom only"],
+            "top/bottom",
+            value_label_keys={
+                "top/bottom": "core_options.ds_layout.top_bottom",
+                "left/right": "core_options.ds_layout.side_by_side",
+                "top only": "core_options.ds_layout.top_only",
+                "bottom only": "core_options.ds_layout.bottom_only",
+            },
+        ),
+    ],
+    "melonds": [
+        CoreOption(
+            "melonds_screen_layout",
+            "core_options.ds_layout",
+            ["Top/Bottom", "Left/Right", "Top Only", "Bottom Only"],
+            "Top/Bottom",
+            value_label_keys={
+                "Top/Bottom": "core_options.ds_layout.top_bottom",
+                "Left/Right": "core_options.ds_layout.side_by_side",
+                "Top Only": "core_options.ds_layout.top_only",
+                "Bottom Only": "core_options.ds_layout.bottom_only",
+            },
+        ),
+    ],
 }
+
+
+#: Options OpenEmux sets on every launch unless the user picked another value
+#: inside RetroArch, as ``{key: (value, core's own default)}`` per core stem,
+#: then console. RetroArch writes every option a core declares into its
+#: ``.opt``, the defaults included, so a value equal to the core's default
+#: says nothing about the user's wish and is replaced; any other value was a
+#: choice and is kept.
+#:
+#: The DS cores' touchscreen (issue 1306): both default to a *relative*
+#: mouse, which moves the core's own crosshair by mouse motion and only works
+#: once the mouse is grabbed; their touch mode puts a touch under the pointer.
+#: DeSmuME has only the two modes; melonDS also has a stick-driven cursor,
+#: kept for whoever chose it.
+POINTER_DEFAULTS = {
+    "desmume": {"NDS": {"desmume_pointer_type": ("touch", "mouse")}},
+    "melonds": {"NDS": {"melonds_touch_mode": ("Touch", "Mouse")}},
+}
+
+
+def launch_defaults(core_filename, console, inherited):
+    """The ``POINTER_DEFAULTS`` this launch writes, given the user's ``.opt``."""
+    by_console = POINTER_DEFAULTS.get(core_stem(core_filename), {})
+    defaults = by_console.get(resolve_system_id(console), {})
+    return {
+        key: value
+        for key, (value, core_default) in defaults.items()
+        if inherited.get(key, core_default) == core_default
+    }
+
+
+def has_launch_defaults(core_filename, console):
+    """Whether this core has ``POINTER_DEFAULTS`` for this console."""
+    by_console = POINTER_DEFAULTS.get(core_stem(core_filename), {})
+    return bool(by_console.get(resolve_system_id(console)))
 
 
 #: Options OpenEmux sets on every launch of a console, whatever the user

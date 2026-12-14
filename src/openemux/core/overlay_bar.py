@@ -40,6 +40,7 @@ from openemux import __version__
 from openemux.core import bezels
 from openemux.core.atomic_write import atomic_write_bytes, atomic_write_text
 from openemux.core.platform import cfg_path
+from openemux.core.systems import resolve_system_id
 from openemux.core.video_driver import preset_backends
 
 logger = logging.getLogger(__name__)
@@ -67,6 +68,23 @@ WINDOW_SIZE = (1280, 720)
 #: agree with ``MARGIN`` in the margin shaders and STRIP / H in
 #: scripts/build_overlay.py.
 MARGIN = 60.0 / 720.0
+
+#: Consoles whose bar is drawn over a full-size picture, with no margin pass
+#: (issue 1306). RetroArch maps the pointer to the viewport it computed, not
+#: to what the last shader pass draws: under the margin pass a click lands
+#: ``y * MARGIN`` higher than the pointer and is pulled toward the middle,
+#: and the top of the DS touchscreen cannot be touched at all. A custom
+#: viewport would map it right, but keeps one size through resizes and
+#: fullscreen, and cannot follow the bar's hide button, which swaps shaders
+#: inside RetroArch. So the touchscreen keeps its full size and the bar sits
+#: over its bottom edge until hidden; side by side, it covers nothing.
+NO_MARGIN_CONSOLES = frozenset({"NDS"})
+
+
+def keeps_strip(console):
+    """Whether the bar keeps its strip clear with the margin pass."""
+    return resolve_system_id(console) not in NO_MARGIN_CONSOLES
+
 
 #: Where ``stage_assets`` puts the copies, under the runtime directory.
 STAGED_DIR_NAME = "overlay"
@@ -354,7 +372,7 @@ def _absolute_passes(source):
 
 
 def prepare_shaders(user_preset, video_driver, runtime_dir, overlay_dir=OVERLAY_DIR,
-                    translucent=False):
+                    translucent=False, keep_strip=True):
     """The preset to load and the shader directory to point RetroArch at.
 
     Returns ``(preset, shader_dir)``. ``shader_dir`` holds exactly the two
@@ -367,7 +385,9 @@ def prepare_shaders(user_preset, video_driver, runtime_dir, overlay_dir=OVERLAY_
 
     A ``translucent`` bar is drawn over the game on purpose, so both presets
     are the margin-free one: the hide and show buttons still step through
-    the folder, and land on the same full-size image either way.
+    the folder, and land on the same full-size image either way. So does
+    ``keep_strip=False``, for a console whose opaque bar sits over the game
+    (``keeps_strip``).
     """
     backend = _backend_for(video_driver)
     if backend is None:
@@ -407,7 +427,7 @@ def prepare_shaders(user_preset, video_driver, runtime_dir, overlay_dir=OVERLAY_
         # RetroArch would draw with no shader at all.
         hidden = [*plain, 'parameters = "MARGIN"', 'MARGIN = "0.0"']
         shown = plain
-    if translucent:
+    if translucent or not keep_strip:
         shown = hidden
 
     folder = Path(runtime_dir) / "in_game_bar"
