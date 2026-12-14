@@ -143,6 +143,15 @@ class FailureKeyTests(unittest.TestCase):
         # The key replaces it on screen only; the log keeps what glibc said.
         self.assertIn("executable stack", failure_reason(_EXECSTACK_LINE))
 
+    def test_another_library_refused_the_same_way_is_not_the_cores_fault(self):
+        # Only the core's own line blames the core (review of issue 1304).
+        self.assertIsNone(
+            failure_key(
+                "Error(s): /usr/lib/libsomeplugin.so: cannot enable executable stack "
+                "as shared object requires: Invalid argument\n"
+            )
+        )
+
     def test_any_other_failure_has_no_key(self):
         self.assertIsNone(failure_key("dlopen(): error loading libfuse.so.2\n"))
         self.assertIsNone(failure_key("[ERROR] Failed to open libretro core: /x/y.so\n"))

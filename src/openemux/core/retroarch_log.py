@@ -97,8 +97,12 @@ def read_failure_reason(log_path, limit=TAIL_LIMIT_BYTES):
 #: The dynamic loader refusing a core that asks for an executable stack.
 #: glibc 2.41 and newer fail the ``dlopen`` instead of granting it, so the
 #: core can never load on this system, whatever the game (issue 1304; the
-#: libretro melonDS core is built that way).
-EXECSTACK_FAILURE_RE = re.compile(r"cannot enable executable stack", re.IGNORECASE)
+#: libretro melonDS core is built that way). Only the line that names a
+#: libretro core counts: another library refused the same way is not the
+#: core's fault, and choosing another core would not help.
+EXECSTACK_FAILURE_RE = re.compile(
+    r"_libretro\.(?:so|dylib|dll)\S*: cannot enable executable stack", re.IGNORECASE
+)
 
 #: Failures the user can only get past by choosing something else, each with
 #: the i18n key of the sentence that says so. The loader's own line stays in
