@@ -498,6 +498,11 @@ class RuntimeManager:
                 return None
             reason = retroarch_log.read_failure_reason(log_path)
             result["failure_reason"] = reason
+            key = retroarch_log.read_failure_key(log_path)
+            if key:
+                # A failure only another core gets past: the toast says that
+                # in words, the loader's line stays in the log (issue 1304).
+                result["failure_key"] = key
             logger.warning(
                 "game died on startup: exit_code=%s ran_for=%.2fs reason=%s log=%s",
                 exit_code,
@@ -547,6 +552,7 @@ class RuntimeManager:
             result["arcade_problem"] = problem
             # The core's reason wins over the generic line read from the tail.
             result.pop("failure_reason", None)
+            result.pop("failure_key", None)
 
     def _vmu_cards(self):
         """The Dreamcast card store, or ``None`` (a stand-in config in tests)."""

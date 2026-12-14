@@ -583,6 +583,29 @@ class StartupFailureTests(unittest.TestCase):
 
         self.assertEqual(result["exit_code"], 1)
         self.assertIn("libfuse2", result["failure_reason"])
+        self.assertNotIn("failure_key", result)
+
+    def test_a_core_the_loader_refuses_carries_the_key_that_explains_it(self):
+        # Issue 1304: glibc 2.41+ refuses a core built with an executable
+        # stack. The toast says so in words; the log keeps the loader's line.
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text(
+                "[ERROR] [Core] Failed to open libretro core: \"/cores/melonds_libretro.so\"\n"
+                "Error(s): /cores/melonds_libretro.so: cannot enable executable stack "
+                "as shared object requires: Invalid argument\n",
+                encoding="utf-8",
+            )
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+
+            clock.advance(0.1)
+            proc.exit_code = 1
+            with self.assertLogs("openemux.core.runtime_manager", "WARNING"):
+                result = manager.poll_active()
+
+        self.assertEqual(result["failure_key"], "launch_failure.core_cannot_run")
+        self.assertIn("executable stack", result["failure_reason"])
 
     def test_an_arcade_set_finalburn_neo_could_not_run_comes_back_with_the_result(self):
         # Issue 1142: the core keeps running over its own error screen, so

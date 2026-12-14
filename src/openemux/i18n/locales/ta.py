@@ -605,6 +605,7 @@ TRANSLATIONS = {
     "toast.shader.driver_has_no_presets": "{driver} வீடியோ இயக்கி ஷேடர் முன்னமைவுகளை ஏற்றுவதில்லை — {shader} பயன்படுத்தப்படவில்லை",
     "toast.launch.already_running": "ஒரு விளையாட்டு ஏற்கனவே இயங்குகிறது. மற்றொன்றைத் தொடங்கும் முன் அதை மூடவும்.",
     "toast.launch_died": "{name} உடனே மூடிவிட்டது — {reason}",
+    "launch_failure.core_cannot_run": "இந்த கோர் இந்த கணினியில் இயங்காது. இந்த விளையாட்டுக்கு அல்லது கன்சோலுக்கு வேறு கோரைத் தேர்ந்தெடுக்கவும்.",
     "toast.arcade_set.unknown": "{name} தொடங்கவில்லை: இந்த ROM தொகுப்பு FinalBurn Neo-க்குத் தெரியாது.",
     "toast.arcade_set.missing": "{name} தொடங்கவில்லை: அதன் ROM தொகுப்பு FinalBurn Neo-உடன் பொருந்தவில்லை. இல்லாதவை: {sets}",
     "toast.arcade_set.mismatch": "{name} தொடங்கவில்லை: அதன் ROM தொகுப்பில் சில கோப்புகள் FinalBurn Neo-உடன் பொருந்தவில்லை.",

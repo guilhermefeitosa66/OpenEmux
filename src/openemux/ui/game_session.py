@@ -787,6 +787,9 @@ class GameSession:
             rom = result.get("rom") or {}
             name = self._game_name(rom)
             reason = result.get("failure_reason")
+            if result.get("failure_key"):
+                # A failure the log names, in the user's words (issue 1304).
+                reason = self.win.t(result["failure_key"])
             arcade_problem = result.get("arcade_problem")
             if self._launch_task is not None:
                 self.win.tasks.finish(self._launch_task)

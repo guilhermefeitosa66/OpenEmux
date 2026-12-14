@@ -605,6 +605,7 @@ TRANSLATIONS = {
     "toast.shader.driver_has_no_presets": "The {driver} video driver loads no shader presets — {shader} was not applied",
     "toast.launch.already_running": "A game is already running. Close it before launching another one.",
     "toast.launch_died": "{name} closed straight away — {reason}",
+    "launch_failure.core_cannot_run": "This core can't run on this system. Choose another core for this game or console.",
     "toast.arcade_set.unknown": "{name} did not start: FinalBurn Neo does not know this ROM set.",
     "toast.arcade_set.missing": "{name} did not start: its ROM set does not match FinalBurn Neo. Missing: {sets}",
     "toast.arcade_set.mismatch": "{name} did not start: some files in its ROM set do not match FinalBurn Neo.",
