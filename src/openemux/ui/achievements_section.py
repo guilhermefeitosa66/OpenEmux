@@ -9,6 +9,12 @@ whole list onto a page of its own inside the dialog: one row per achievement
 (badge, title, description, points, unlock date or "Locked", hardcore said
 out loud), with the refresh button in its header.
 
+Issue 1380: the full list opens with the newest unlocks first, then the
+locked ones in set order, like the badge row; a sort menu in its header also
+offers the set's order and the rarest first, remembered for every game. Each
+row says what share of players has the achievement (of hardcore players,
+while the user plays in hardcore).
+
 Both draw from the cache at once; the section asks for a fresh copy in the
 background, and the refresh buttons ask again.
 
@@ -27,13 +33,15 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Graphene", "1.0")
-from gi.repository import Adw, Graphene, Gsk, Gtk
+from gi.repository import Adw, Gio, GLib, Graphene, Gsk, Gtk
 
-from openemux.core import achievements_match, achievements_sync
+from openemux.core import achievements_match, achievements_order, achievements_sync
+from openemux.core.achievements_order import unlocked_at
+from openemux.core.retroachievements import hardcore_in_effect
 from openemux.ui import library_achievements as library
 from openemux.ui.icons import TROPHY_ICON
 from openemux.ui.image_files import load_texture
-from openemux.ui.library_achievements import compact_badges, format_date, unlocked_at
+from openemux.ui.library_achievements import compact_badges, format_date
 
 #: A badge beside its row, in pixels (RetroAchievements' are 64).
 BADGE_SIZE = 44
@@ -56,6 +64,14 @@ STALE_SECONDS = 5 * 60
 #: Whether an unrecognized file's hash shows under the versions RetroAchievements
 #: supports (issue 1172), selectable, for a forum post.
 SHOW_FILE_HASH = True
+
+#: The full list's sorts, in the menu's order (issue 1380), with their words
+#: (literal, so the i18n check sees them).
+ORDER_KEYS = (
+    (achievements_order.RECENT, "achievements.details.order_recent"),
+    (achievements_order.SET, "achievements.details.order_set"),
+    (achievements_order.RAREST, "achievements.details.order_rarest"),
+)
 
 
 def times_text(t, times):
@@ -665,10 +681,13 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
         )
         self.refresh_button.connect("clicked", lambda _b: section.refresh_all())
         header.pack_end(self.refresh_button)
+        header.pack_end(self._build_order_menu())
         self.spinner = Gtk.Spinner()
         header.pack_end(self.spinner)
         toolbar.add_top_bar(header)
 
+        #: The list last drawn, redrawn in another order from the sort menu.
+        self.detail = None
         self.group = Adw.PreferencesGroup()
         # The bar above the group, not in it: the group puts anything that is
         # not a row after its list, which drew the bar under the last row
@@ -693,11 +712,48 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
         toolbar.set_content(scroller)
         self.set_child(toolbar)
 
+    def _build_order_menu(self):
+        """The sort menu (issue 1380): radio items, like the library's "Sort by"."""
+        config = getattr(self.win, "config_manager", None)
+        self.order = achievements_order.normalize_order(
+            config.get_achievements_order() if config is not None else None
+        )
+        self.order_action = Gio.SimpleAction.new_stateful(
+            "order", GLib.VariantType.new("s"), GLib.Variant.new_string(self.order)
+        )
+        self.order_action.connect("change-state", self._on_order)
+        actions = Gio.SimpleActionGroup()
+        actions.add_action(self.order_action)
+        self.insert_action_group("achievements", actions)
+        menu = Gio.Menu()
+        for order, key in ORDER_KEYS:
+            menu.append(self.t(key), f"achievements.order::{order}")
+        label = self.t("achievements.details.order")
+        self.order_button = Gtk.MenuButton(icon_name="view-sort-descending-symbolic", menu_model=menu)
+        self.order_button.set_tooltip_text(label)
+        self.order_button.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        return self.order_button
+
+    def _on_order(self, action, value):
+        action.set_state(value)
+        self.order = achievements_order.normalize_order(value.get_string())
+        config = getattr(self.win, "config_manager", None)
+        if config is not None:
+            config.set_achievements_order(self.order)
+        if self.detail is not None:
+            self.show(self.detail)
+
+    def _hardcore(self):
+        """Compare with hardcore players while the user plays in hardcore."""
+        config = getattr(self.win, "config_manager", None)
+        return hardcore_in_effect(getattr(config, "achievements", None))
+
     def sync_busy(self, busy):
         self.refresh_button.set_sensitive(not busy)
         self.spinner.set_spinning(busy)
 
     def show(self, detail):
+        self.detail = detail
         self._drawing += 1
         for row in self._rows:
             self.group.remove(row)
@@ -716,8 +772,10 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
             return
         self.bar.set_fraction(fraction)
         self.bar.set_visible(True)
+        hardcore = self._hardcore()
+        items = achievements_order.ordered(items, self.order, detail, hardcore)
         for item in items:
-            self._add(self._row(item))
+            self._add(self._row(item, achievements_order.unlock_rate(item, detail, hardcore), hardcore))
         self._load_badges(items)
 
     def sync_times(self, text):
@@ -732,7 +790,7 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
         self.group.add(widget)
         self._rows.append(widget)
 
-    def _row(self, item):
+    def _row(self, item, rate=None, hardcore_players=False):
         hardcore = bool(item.get("earned_hardcore"))
         when = unlocked_at(item)
         row = Adw.ActionRow(title=item.get("title") or "")
@@ -756,6 +814,20 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
         status.add_css_class("caption")
         status.add_css_class("dim-label")
         facts.append(status)
+        said = [row.get_subtitle(), status.get_label()]
+        if rate is not None:
+            # How many players have it (issue 1380); hardcore players while
+            # the user plays in hardcore.
+            rate_key = "achievements.details.rate_hardcore" if hardcore_players else "achievements.details.rate"
+            share = Gtk.Label(label=self.t(rate_key, percent=achievements_order.rate_percent(rate)))
+            share.set_xalign(1.0)
+            share.add_css_class("caption")
+            share.add_css_class("dim-label")
+            facts.append(share)
+            said.append(share.get_label())
+        row.update_property(
+            [Gtk.AccessibleProperty.DESCRIPTION], [". ".join(part for part in said if part)]
+        )
         row.add_suffix(facts)
         if not when:
             row.add_css_class("achievement-locked")

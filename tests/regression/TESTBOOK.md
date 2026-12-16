@@ -25049,15 +25049,67 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   while the list is asked for
   again. 3: a page titled "Achievements" with the game's name slides in, with a back button: the
   bar first and the summary under it, above the list (issue 1381), then one row per achievement
-  with its badge, title, description,
-  "N points" ("· Hardcore" when unlocked in hardcore) and the unlock date or "Locked"; locked
-  badges are dimmed. Every badge, in the section and on this page, is the same size (44 px), with
-  rounded corners; on the page it is centred in its row with space above and below it, also in a
-  row whose description wraps, and the rows' titles line up (issue 1379). 4: the spinner turns there too and the list redraws; back returns to the
+  with its badge, title, description, "N points" ("· Hardcore" when unlocked in hardcore), the
+  unlock date or "Locked" and the share of players who have it (RT-2632); the newest unlocks come
+  first, then the locked ones (RT-2630), and a sort button sits beside the refresh button
+  (RT-2631); locked badges are dimmed. Every badge, in the section and on this page, is the same
+  size (44 px), with rounded corners; on the page it is centred in its row with space above and
+  below it, also in a row whose description wraps, and the rows' titles line up (issue 1379). 4: the spinner turns there too and the list redraws; back returns to the
   details, on the "Summary" tab. A recognized game whose set is empty says "RetroAchievements has
   no achievements for this game." and has no "See All"; a game RetroAchievements does not
   recognize says why instead (RT-1640 to RT-1646, issue 1172).
 - **Check:** `tests/test_achievements_ui.py` (`DetailsTests`), `tests/test_achievements_badges.py`.
+
+### RT-2630 — The full achievement list opens with the newest unlocks first
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1316; a game with at least two unlocked achievements, unlocked on
+  different days, and some locked ones; the sort menu never used (or "Recently Unlocked" picked).
+- **Steps:**
+  1. Open the game's details and click "See All (M)".
+- **Expected:** 1: the rows start with the most recent unlock, then the older unlocks, newest to
+  oldest, then every locked achievement in RetroAchievements' order (issue 1380). The badge row in
+  the details shows the same order, cut to the badges that fit.
+- **Check:** `tests/test_achievements_order.py`, `tests/test_achievements_ui.py`
+  (`test_see_all_pushes_the_whole_list`), `tests/test_achievements_badges.py`.
+
+### RT-2631 — The sort menu offers the set's order and the rarest first, and remembers the pick
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2630.
+- **Steps:**
+  1. On the "Achievements" page, hover the sort button (`view-sort-descending-symbolic`) left of
+     the refresh button, then click it.
+  2. Choose "Set Order".
+  3. Open the menu again and choose "Rarest First".
+  4. Go back, open another game's details and click "See All (M)".
+- **Expected:** 1: the tooltip says "Sort"; a menu lists "Recently Unlocked" (selected), "Set
+  Order" and "Rarest First" as radio items. 2: the rows redraw in RetroAchievements' order,
+  unlocked and locked mixed. 3: the rows redraw with the achievement the fewest players have on
+  top and the most common last; an achievement with no share (RT-2632) goes after the others.
+  4: that game's list opens in "Rarest First" too, and the menu shows it selected (issue 1380).
+  Restarting OpenEmux keeps the choice.
+- **Check:** `tests/test_achievements_ui.py` (`test_the_sort_menu_reorders_and_is_remembered`,
+  `test_a_pick_before_the_list_arrived_only_remembers`), `tests/test_config_accessors.py`
+  (`TheAchievementsOrderTests`).
+
+### RT-2632 — Each achievement says what share of players has it
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2630; hardcore mode off in Settings > Accounts > RetroAchievements.
+- **Steps:**
+  1. On the "Achievements" page, look under each row's points and date.
+  2. Turn hardcore mode on, reopen the game's details, press refresh and click "See All (M)".
+- **Expected:** 1: a third line, dimmed, says "N% of players" (whole percent; one decimal under
+  1%, never "0%" for an achievement somebody has), the share of everyone who played the game on
+  RetroAchievements (issue 1380). A screen reader reads the line with the row. 2: the line says
+  "N% of hardcore players" and counts hardcore unlocks among hardcore players. A list cached
+  before 1380, or one RetroAchievements sends without player counts, shows no line until it is
+  refreshed.
+- **Check:** `tests/test_achievements_ui.py` (`test_each_row_says_how_many_players_have_it`,
+  `test_in_hardcore_the_rate_counts_hardcore_players`, `test_an_older_list_has_no_rate`),
+  `tests/test_achievements_order.py` (`RateTests`), `tests/test_retroachievements_web.py`
+  (`test_the_unlock_counts`).
 
 ### RT-1317 — Offline, the library keeps the last answer
 - **Area:** RetroAchievements library

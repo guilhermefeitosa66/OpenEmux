@@ -392,9 +392,22 @@ def _achievement_badge(path, hue):
 
 @scene("desktop/details-achievements-list", state="See All", settle=1.0)
 def details_achievements_list(ctx):
+    _achievements_list_page(ctx)
+
+
+@scene("desktop/details-achievements-sort", state="sort menu open", settle=1.0)
+def details_achievements_sort(ctx):
+    # The list's sort menu (issue 1380), "Recently Unlocked" picked.
+    page = _achievements_list_page(ctx)
+    page.order_button.popup()
+    ctx.cleanups.append(page.order_button.popdown)
+
+
+def _achievements_list_page(ctx):
     # The full list a game's "See All" pushes (issues 1040, 1379): made-up
     # achievements and badges, one description short, one that wraps, one
-    # with none. The page is fed directly: the gallery has no account.
+    # with none, the newest unlock first with the share of players under
+    # each (issue 1380). The page is fed directly: the gallery has no account.
     import shutil
     import tempfile
     from pathlib import Path
@@ -411,15 +424,15 @@ def details_achievements_list(ctx):
         _achievement_badge(badges[-1], hue)
     achievements = [
         {"id": 1, "title": "First Steps", "description": "Finish the first stage", "points": 5,
-         "earned": "2026-11-28 10:00:00", "earned_hardcore": "2026-11-28 10:00:00"},
-        {"id": 2, "title": "Clean Sweep", "points": 10, "earned": "2026-11-29 11:00:00",
+         "earned": "2026-11-28 10:00:00", "earned_hardcore": "2026-11-28 10:00:00", "awarded_by": 960},
+        {"id": 2, "title": "Clean Sweep", "points": 10, "earned": "2026-11-29 11:00:00", "awarded_by": 300,
          "description": "Clear every stage of the second world without losing a life, "
                         "collecting each hidden token on the way"},
-        {"id": 3, "title": "Collector", "description": "", "points": 25, "earned": ""},
+        {"id": 3, "title": "Collector", "description": "", "points": 25, "earned": "", "awarded_by": 42},
         {"id": 4, "title": "Untouchable", "description": "Beat the final boss without taking a hit",
-         "points": 50, "earned": ""},
+         "points": 50, "earned": "", "awarded_by": 5},
     ]
-    detail = {"total": 4, "awarded": 2, "achievements": achievements}
+    detail = {"total": 4, "awarded": 2, "players": 1200, "achievements": achievements}
     ctx.show("SFC", view_mode="cover")
     game = ctx.game("SFC", 0)
     ctx.win.open_game_details(game, tab="summary")
@@ -440,6 +453,7 @@ def details_achievements_list(ctx):
     details.navigation.set_animate_transitions(False)
     details.navigation_push(page)
     page.show(detail)
+    return page
 
 
 def _alert_delete(ctx):

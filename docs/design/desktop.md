@@ -266,16 +266,20 @@ Every badge has a tooltip and an accessible label (`update_property`, issue 915)
 > **Gap D-09.** Two star colors: the favorite star is the fixed gold `#f6c90e` (`style.css` 199, 214, 269, 465, `.favorites-sidebar-icon`), the rating stars are `@warning_color` (`style.css` 716-719), and they sit side by side in the Summary hero. **Recommended:** one star color for both, recorded as a token in `foundations.md`.
 
 ### Achievements list
-**For:** every achievement of a game, pushed over the details by "See All" in the Achievements section (issues 1040, 1379). **Use when / not when:** the section keeps the short form (progress, one strip of badges, "See All"); the full list is only ever this page.
-**Built from:** `AchievementsListPage` (`src/openemux/ui/achievements_section.py`), an `Adw.NavigationPage` in the dialog's `Adw.NavigationView`: header with an `Adw.WindowTitle` (the title and the game's name), refresh button and spinner; content an `Adw.Clamp` (max 560 px, margins 18/24/18) around an `Adw.PreferencesGroup` whose description is the summary and the median times. One `Adw.ActionRow` per achievement: title, description (`set_subtitle_lines(0)`, it wraps), prefix the badge, suffix the points (`.caption-heading`, "· Hardcore" when unlocked in hardcore) over the date or "Locked" (`.caption .dim-label`).
+**For:** every achievement of a game, pushed over the details by "See All" in the Achievements section (issues 1040, 1379, 1380, 1381). **Use when / not when:** the section keeps the short form (progress, one strip of badges, "See All"); the full list is only ever this page.
+**Built from:** `AchievementsListPage` (`src/openemux/ui/achievements_section.py`), an `Adw.NavigationPage` in the dialog's `Adw.NavigationView`: header with an `Adw.WindowTitle` (the title and the game's name), refresh button, sort menu and spinner; content an `Adw.Clamp` (max 560 px, margins 18/24/18) around a vertical `Gtk.Box` (6 px spacing): first the progress bar (`.achievements-details-bar`), then an `Adw.PreferencesGroup` whose description is the summary and the median times, so the bar sits above the summary and the list. The bar stays outside the group on purpose: `Adw.PreferencesGroup.add()` puts any widget that is not a row after its list, which drew the bar under the last row (issue 1381). One `Adw.ActionRow` per achievement: title, description (`set_subtitle_lines(0)`, it wraps), prefix the badge, suffix the points (`.caption-heading`, "· Hardcore" when unlocked in hardcore) over the date or "Locked" and the share of players who have it, "N% of players" (`.caption .dim-label` both; "of hardcore players" while the user plays in hardcore). The row's accessible description reads the description, the date and the share.
+- Order (issue 1380): the newest unlocks first, then the locked ones in RetroAchievements' order, the same order as the section's badge strip (`achievements_order.ordered`). The sort menu is a `Gtk.MenuButton` (`view-sort-descending-symbolic`, tooltip "Sort") with a `Gio.Menu` of radio items on the stateful action `achievements.order`, like the header's "Sort by": "Recently Unlocked", "Set Order", "Rarest First". One choice for every game, kept in the config (`ui.achievements_order`).
 - Badge: `_badge_holder()`, a 44 × 44 `Gtk.Box` (`BADGE_SIZE`) with `.achievement-badge` (6 px radius) and `set_overflow(HIDDEN)`, which is what clips its child to the radius (a CSS radius does not). It shows the 22 px trophy icon until the image arrives, then the image as a `Gtk.Image` at pixel size 44, never a `Gtk.Picture`: a picture keeps its natural size (RetroAchievements' badges are 64 px) and grows with a tall row. The same holder makes the section's badge strip.
 **States:**
 - Locked: the row has `.achievement-locked`, the badge is dimmed (opacity 0.55).
 - Waiting for a badge, or a badge file that cannot be read: the trophy icon.
 - Refreshing: the header's spinner turns and the refresh button is insensitive.
-- Empty set after a refresh: one row, "RetroAchievements has no achievements for this game."
+- Empty set after a refresh: one row, "RetroAchievements has no achievements for this game." The progress bar is hidden.
+- No player counts (a list cached before issue 1380, or an answer without them): no share line; "Rarest First" keeps those achievements last, in set order.
 
-![Achievements list with made-up badges: short, wrapping and missing descriptions, unlocked and locked](img/desktop/details-achievements-list.webp)
+![Achievements list with made-up badges: short, wrapping and missing descriptions, the newest unlock first, locked last, the share of players under each](img/desktop/details-achievements-list.webp)
+
+![The achievements list's sort menu open: Recently Unlocked, Set Order, Rarest First](img/desktop/details-achievements-sort.webp)
 
 ---
 

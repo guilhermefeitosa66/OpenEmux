@@ -261,6 +261,9 @@ class WebApi:
                     "order": _int(item.get("DisplayOrder")),
                     "earned": str(item.get("DateEarned") or ""),
                     "earned_hardcore": str(item.get("DateEarnedHardcore") or ""),
+                    # How many players unlocked it (issue 1380): its rarity.
+                    "awarded_by": _int(_field(item, "NumAwarded")),
+                    "awarded_by_hardcore": _int(_field(item, "NumAwardedHardcore")),
                 }
             )
         achievements.sort(key=lambda a: (a["order"], a["id"]))
@@ -271,8 +274,22 @@ class WebApi:
             "awarded_hardcore": _int(payload.get("NumAwardedToUserHardcore")),
             "award": str(payload.get("HighestAwardKind") or ""),
             "award_date": str(payload.get("HighestAwardDate") or ""),
+            # Everyone who played the game, and those who played in hardcore
+            # (issue 1380). The docs also show the total as "...Casual".
+            "players": _int(
+                _field(payload, "NumDistinctPlayers") or _field(payload, "NumDistinctPlayersCasual")
+            ),
+            "players_hardcore": _int(_field(payload, "NumDistinctPlayersHardcore")),
             "achievements": achievements,
         }
+
+
+def _field(row, name):
+    """``row[name]``, or its camelCase twin: the docs show both spellings."""
+    value = row.get(name)
+    if value is None:
+        value = row.get(name[0].lower() + name[1:])
+    return value
 
 
 def _int(value):
