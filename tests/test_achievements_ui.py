@@ -10,7 +10,7 @@ from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import WindowCase
 
 if HAVE_DISPLAY:
-    from gi.repository import Gtk
+    from gi.repository import GLib, Gtk
 
     from openemux.core import achievements_sync, cheevos_hash
     from openemux.core.achievements_cache import Progress
@@ -76,6 +76,19 @@ DETAIL = {
          "earned": "", "earned_hardcore": ""},
     ],
 }
+
+
+#: DETAIL with how many players have each achievement (issue 1380).
+RATED = dict(
+    DETAIL,
+    players=1000,
+    players_hardcore=100,
+    achievements=[
+        dict(DETAIL["achievements"][0], awarded_by=800, awarded_by_hardcore=50),
+        dict(DETAIL["achievements"][1], awarded_by=300, awarded_by_hardcore=20),
+        dict(DETAIL["achievements"][2], awarded_by=5, awarded_by_hardcore=1),
+    ],
+)
 
 
 class _Case(WindowCase):
@@ -701,10 +714,10 @@ class DetailsTests(_Case):
         self.assertEqual(page.group.get_description(), self.said(
             "achievements.details.summary", unlocked=2, total=3, earned=15, points=40))
         # The bar (above the group, issue 1381), then one row per
-        # achievement, in the set's order.
+        # achievement: the newest unlock first, then the locked ones (issue 1380).
         self.assertAlmostEqual(page.bar.get_fraction(), 2 / 3)
         self.assertEqual(len(page._rows), 3)
-        self.assertEqual(page._rows[0].get_title(), "First")
+        self.assertEqual([row.get_title() for row in page._rows], ["Second", "First", "Third"])
         self.assertTrue(page._rows[2].has_css_class("achievement-locked"))
         self.assertFalse(page._rows[1].has_css_class("achievement-locked"))
         self.assertIsInstance(page.badges[0].get_first_child(), Gtk.Image)
@@ -762,6 +775,74 @@ class DetailsTests(_Case):
         self.assertEqual(trophy.get_icon_name(), section_module.TROPHY_ICON)
         self.assertFalse(section._on_badge(0, Path(self.tmp) / "missing.png"))
         self.assertIs(section.badges[0].get_first_child(), trophy)
+
+    def _list_page(self, detail):
+        self.client.detail = detail
+        with mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+            return section.open_list()
+
+    @staticmethod
+    def _facts(row):
+        """The labels under a row's points: date or "Locked", then the rate."""
+        labels = []
+        stack = [row]
+        while stack:
+            child = stack.pop()
+            if isinstance(child, Gtk.Label) and child.has_css_class("caption"):
+                labels.append(child.get_label())
+            item = child.get_last_child()
+            while item is not None:
+                stack.append(item)
+                item = item.get_prev_sibling()
+        return labels
+
+    def test_the_sort_menu_reorders_and_is_remembered(self):
+        """Recently Unlocked, Set Order and Rarest First (issue 1380)."""
+        page = self._list_page(RATED)
+        self.assertEqual(page.order_button.get_tooltip_text(), self.said("achievements.details.order"))
+        menu = page.order_button.get_menu_model()
+        self.assertEqual(
+            [menu.get_item_attribute_value(i, "label").get_string() for i in range(menu.get_n_items())],
+            [self.said(key) for _order, key in section_module.ORDER_KEYS],
+        )
+        titles = lambda: [row.get_title() for row in page._rows]  # noqa: E731
+        self.assertEqual(titles(), ["Second", "First", "Third"])
+        page.activate_action("achievements.order", GLib.Variant.new_string("set"))
+        self.assertEqual(titles(), ["First", "Second", "Third"])
+        self.assertEqual(self.config.get_achievements_order(), "set")
+        page.activate_action("achievements.order", GLib.Variant.new_string("rarest"))
+        self.assertEqual(titles(), ["Third", "Second", "First"])
+        # The next list opens in the order last picked.
+        again = self._list_page(RATED)
+        self.assertEqual(again.order, "rarest")
+        self.assertEqual(again.order_action.get_state().get_string(), "rarest")
+        self.assertEqual([row.get_title() for row in again._rows], ["Third", "Second", "First"])
+
+    def test_a_pick_before_the_list_arrived_only_remembers(self):
+        page = section_module.AchievementsListPage(AchievementsSection(self.win, self.sfc))
+        page.activate_action("achievements.order", GLib.Variant.new_string("set"))
+        self.assertEqual(page._rows, [])
+        self.assertEqual(self.config.get_achievements_order(), "set")
+
+    def test_each_row_says_how_many_players_have_it(self):
+        page = self._list_page(RATED)
+        rows = {row.get_title(): row for row in page._rows}
+        self.assertIn(self.said("achievements.details.rate", percent="80"), self._facts(rows["First"]))
+        self.assertIn(self.said("achievements.details.rate", percent="0.5"), self._facts(rows["Third"]))
+
+    def test_in_hardcore_the_rate_counts_hardcore_players(self):
+        self.store.set_enabled(True)
+        self.store.set_hardcore(True)
+        page = self._list_page(RATED)
+        rows = {row.get_title(): row for row in page._rows}
+        self.assertIn(self.said("achievements.details.rate_hardcore", percent="50"), self._facts(rows["First"]))
+
+    def test_an_older_list_has_no_rate(self):
+        page = self._list_page(DETAIL)
+        for row in page._rows:
+            self.assertEqual(len(self._facts(row)), 1)
 
     def test_see_all_before_anything_arrived_opens_nothing(self):
         with mock.patch.object(self.ach, "refresh_game", return_value=True):

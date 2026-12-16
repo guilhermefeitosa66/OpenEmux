@@ -1996,6 +1996,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/details-achievements-sort.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-achievements-sort",
+   "state": "sort menu open",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/details-achievements-sort.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-achievements-sort",
+   "state": "sort menu open",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/details-artwork-steam.light.webp": {
    "generator": "gallery",
    "scene": "desktop/details-artwork-steam",

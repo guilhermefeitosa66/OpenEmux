@@ -2,7 +2,8 @@
 
 import unittest
 
-from openemux.ui.library_achievements import compact_badges, unlocked_at
+from openemux.core.achievements_order import unlocked_at
+from openemux.ui.library_achievements import compact_badges
 
 
 def _item(title, earned="", hardcore=""):
