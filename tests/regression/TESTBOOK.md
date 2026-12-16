@@ -25048,7 +25048,8 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   and the Collections groups follow right after, with no achievement list in between (issue 1040). 2: a spinner turns
   while the list is asked for
   again. 3: a page titled "Achievements" with the game's name slides in, with a back button: the
-  same summary and bar, then one row per achievement with its badge, title, description,
+  bar first and the summary under it, above the list (issue 1381), then one row per achievement
+  with its badge, title, description,
   "N points" ("· Hardcore" when unlocked in hardcore) and the unlock date or "Locked"; locked
   badges are dimmed. 4: the spinner turns there too and the list redraws; back returns to the
   details, on the "Summary" tab. A recognized game whose set is empty says "RetroAchievements has

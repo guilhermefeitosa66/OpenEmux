@@ -690,17 +690,29 @@ class DetailsTests(_Case):
         self.assertIs(page, dialog.achievements_group.list_page)
         self.assertEqual(page.group.get_description(), self.said(
             "achievements.details.summary", unlocked=2, total=3, earned=15, points=40))
-        # The bar, then one row per achievement, in the set's order.
-        self.assertEqual(len(page._rows), 4)
+        # The bar (above the group, issue 1381), then one row per
+        # achievement, in the set's order.
         self.assertAlmostEqual(page.bar.get_fraction(), 2 / 3)
-        self.assertEqual(page._rows[1].get_title(), "First")
-        self.assertTrue(page._rows[3].has_css_class("achievement-locked"))
-        self.assertFalse(page._rows[2].has_css_class("achievement-locked"))
+        self.assertEqual(len(page._rows), 3)
+        self.assertEqual(page._rows[0].get_title(), "First")
+        self.assertTrue(page._rows[2].has_css_class("achievement-locked"))
+        self.assertFalse(page._rows[1].has_css_class("achievement-locked"))
         self.assertIsInstance(page.badges[0].get_first_child(), Gtk.Picture)
         # Back to the details.
         dialog.navigation.pop()
         self.pump()
         self.assertEqual(dialog.navigation.get_visible_page().get_tag(), "details")
+
+    def test_the_list_page_puts_the_bar_above_the_rows(self):
+        # Issue 1381: inside the group the bar sat under the last row, since
+        # the group puts anything that is not a row after its list.
+        with mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+            page = section.open_list()
+        self.assertTrue(page.bar.get_visible())
+        self.assertFalse(page.bar.is_ancestor(page.group))
+        self.assertIs(page.bar.get_next_sibling(), page.group)
 
     def test_see_all_before_anything_arrived_opens_nothing(self):
         with mock.patch.object(self.ach, "refresh_game", return_value=True):
@@ -745,6 +757,8 @@ class DetailsTests(_Case):
         page.show({"total": 0, "awarded": 0, "achievements": []})
         self.assertEqual(len(page._rows), 1)
         self.assertEqual(page._rows[0].get_title(), self.said("achievements.details.none"))
+        # No bar over a set with nothing in it (issue 1381).
+        self.assertFalse(page.bar.get_visible())
 
     def test_a_page_opened_mid_refresh_shows_it_busy(self):
         self.ach.cache.set_details(100, DETAIL, now=1)

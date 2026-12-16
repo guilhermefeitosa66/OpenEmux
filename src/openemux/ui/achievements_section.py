@@ -661,9 +661,15 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
         toolbar.add_top_bar(header)
 
         self.group = Adw.PreferencesGroup()
+        # The bar above the group, not in it: the group puts anything that is
+        # not a row after its list, which drew the bar under the last row
+        # (issue 1381). Hidden until there is a list to measure.
         self.bar = Gtk.ProgressBar()
         self.bar.add_css_class("achievements-details-bar")
-        self.bar.set_margin_bottom(6)
+        self.bar.set_visible(False)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        body.append(self.bar)
+        body.append(self.group)
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_vexpand(True)
@@ -673,7 +679,7 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
         clamp.set_margin_bottom(24)
         clamp.set_margin_start(18)
         clamp.set_margin_end(18)
-        clamp.set_child(self.group)
+        clamp.set_child(body)
         scroller.set_child(clamp)
         toolbar.set_content(scroller)
         self.set_child(toolbar)
@@ -697,9 +703,10 @@ class AchievementsListPage(_Badges, Adw.NavigationPage):
             row = Adw.ActionRow(title=self.t("achievements.details.none"))
             row.set_title_lines(0)
             self._add(row)
+            self.bar.set_visible(False)
             return
         self.bar.set_fraction(fraction)
-        self._add(self.bar)
+        self.bar.set_visible(True)
         for item in items:
             self._add(self._row(item))
         self._load_badges(items)
