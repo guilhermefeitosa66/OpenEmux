@@ -621,7 +621,7 @@ class DetailsTests(_Case):
         )
         self.assertTrue(group.badges[2].has_css_class("achievement-badge-locked"))
         self.assertFalse(group.badges[0].has_css_class("achievement-badge-locked"))
-        self.assertIsInstance(group.badges[0].get_first_child(), Gtk.Picture)
+        self.assertIsInstance(group.badges[0].get_first_child(), Gtk.Image)
         from gi.repository import Gdk
         self.assertIsInstance(group.badges[0].get_first_child().get_paintable(), Gdk.Texture)
         self.assertFalse(group._on_badge(99, badge))
@@ -678,8 +678,18 @@ class DetailsTests(_Case):
         self.assertIsNone(badge.get_parent())
         self.assertEqual(strip.badges, [])
 
+    def _badge_file(self, size=64):
+        """A plain square PNG the size of a RetroAchievements badge."""
+        from gi.repository import GdkPixbuf
+
+        badge = Path(self.tmp) / f"badge-{size}.png"
+        pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, size, size)
+        pixbuf.fill(0x336699FF)
+        pixbuf.savev(str(badge), "png", [], [])
+        return badge
+
     def test_see_all_pushes_the_whole_list(self):
-        badge = Path(self.tmp) / "b.png"
+        badge = self._badge_file()
         with mock.patch.object(module, "fetch_badge", return_value=badge):
             dialog = GameDetailsDialog(self.win, self.sfc)
             self.pump()
@@ -697,7 +707,7 @@ class DetailsTests(_Case):
         self.assertEqual(page._rows[0].get_title(), "First")
         self.assertTrue(page._rows[2].has_css_class("achievement-locked"))
         self.assertFalse(page._rows[1].has_css_class("achievement-locked"))
-        self.assertIsInstance(page.badges[0].get_first_child(), Gtk.Picture)
+        self.assertIsInstance(page.badges[0].get_first_child(), Gtk.Image)
         # Back to the details.
         dialog.navigation.pop()
         self.pump()
@@ -713,6 +723,45 @@ class DetailsTests(_Case):
         self.assertTrue(page.bar.get_visible())
         self.assertFalse(page.bar.is_ancestor(page.group))
         self.assertIs(page.bar.get_next_sibling(), page.group)
+
+    def test_list_badges_keep_their_size_in_every_row(self):
+        # Issue 1379: a 64 px badge stays 44 px, clipped to its rounded
+        # corners, whether the row's description is short or wraps.
+        long_text = "Clear every stage of the second world without losing a life " * 4
+        self.client.detail = dict(DETAIL, achievements=[
+            dict(DETAIL["achievements"][0], description="Start"),
+            dict(DETAIL["achievements"][1], description=long_text),
+            DETAIL["achievements"][2],
+        ])
+        badge = self._badge_file()
+        with mock.patch.object(module, "fetch_badge", return_value=badge):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+            page = section.open_list()
+            self.pump()
+        size = section_module.BADGE_SIZE
+        self.assertEqual(len(page.badges), 3)
+        for holder in page.badges + section.badges:
+            child = holder.get_first_child()
+            self.assertIsInstance(child, Gtk.Image)
+            self.assertEqual(child.get_pixel_size(), size)
+            self.assertEqual(holder.get_overflow(), Gtk.Overflow.HIDDEN)
+            self.assertEqual(holder.measure(Gtk.Orientation.HORIZONTAL, -1)[:2], (size, size))
+            self.assertEqual(holder.measure(Gtk.Orientation.VERTICAL, -1)[:2], (size, size))
+            # A wide row asks no more of it.
+            self.assertEqual(holder.measure(Gtk.Orientation.VERTICAL, 400)[:2], (size, size))
+
+    def test_an_unreadable_badge_keeps_the_trophy(self):
+        broken = Path(self.tmp) / "broken.png"
+        broken.write_bytes(b"not an image")
+        with mock.patch.object(module, "fetch_badge", return_value=broken):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+        trophy = section.badges[0].get_first_child()
+        self.assertIsInstance(trophy, Gtk.Image)
+        self.assertEqual(trophy.get_icon_name(), section_module.TROPHY_ICON)
+        self.assertFalse(section._on_badge(0, Path(self.tmp) / "missing.png"))
+        self.assertIs(section.badges[0].get_first_child(), trophy)
 
     def test_see_all_before_anything_arrived_opens_nothing(self):
         with mock.patch.object(self.ach, "refresh_game", return_value=True):

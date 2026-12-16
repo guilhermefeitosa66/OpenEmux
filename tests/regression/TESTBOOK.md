@@ -25051,7 +25051,9 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   bar first and the summary under it, above the list (issue 1381), then one row per achievement
   with its badge, title, description,
   "N points" ("· Hardcore" when unlocked in hardcore) and the unlock date or "Locked"; locked
-  badges are dimmed. 4: the spinner turns there too and the list redraws; back returns to the
+  badges are dimmed. Every badge, in the section and on this page, is the same size (44 px), with
+  rounded corners; on the page it is centred in its row with space above and below it, also in a
+  row whose description wraps, and the rows' titles line up (issue 1379). 4: the spinner turns there too and the list redraws; back returns to the
   details, on the "Summary" tab. A recognized game whose set is empty says "RetroAchievements has
   no achievements for this game." and has no "See All"; a game RetroAchievements does not
   recognize says why instead (RT-1640 to RT-1646, issue 1172).

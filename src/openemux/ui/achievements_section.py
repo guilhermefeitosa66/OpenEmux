@@ -32,7 +32,7 @@ from gi.repository import Adw, Graphene, Gsk, Gtk
 from openemux.core import achievements_match, achievements_sync
 from openemux.ui import library_achievements as library
 from openemux.ui.icons import TROPHY_ICON
-from openemux.ui.image_files import picture_for_file
+from openemux.ui.image_files import load_texture
 from openemux.ui.library_achievements import compact_badges, format_date, unlocked_at
 
 #: A badge beside its row, in pixels (RetroAchievements' are 64).
@@ -101,6 +101,9 @@ def _badge_holder():
     holder = Gtk.Box()
     holder.set_size_request(BADGE_SIZE, BADGE_SIZE)
     holder.set_valign(Gtk.Align.CENTER)
+    # A border radius does not clip a widget's children: this does, so the
+    # badge gets the class's rounded corners (issue 1379).
+    holder.set_overflow(Gtk.Overflow.HIDDEN)
     holder.add_css_class("achievement-badge")
     holder.append(badge)
     return holder
@@ -209,14 +212,20 @@ class _Badges:
             return False
         if index >= len(self.badges):
             return False
+        texture = load_texture(path)
+        if texture is None:
+            # An image that cannot be read keeps the trophy.
+            return False
         holder = self.badges[index]
         child = holder.get_first_child()
         if child is not None:
             holder.remove(child)
-        picture = picture_for_file(path)
-        picture.set_size_request(BADGE_SIZE, BADGE_SIZE)
-        picture.set_can_shrink(True)
-        holder.append(picture)
+        # An image at a fixed pixel size, not a picture: a size request is
+        # only a minimum, so a picture kept its 64 px and grew with a tall
+        # row of the full list (issue 1379).
+        badge = Gtk.Image.new_from_paintable(texture)
+        badge.set_pixel_size(BADGE_SIZE)
+        holder.append(badge)
         return False
 
 
