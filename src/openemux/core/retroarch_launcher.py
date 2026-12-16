@@ -496,7 +496,8 @@ class RetroArchLauncher:
         """The bar with the console's bezel under it, or ``None`` (issue #507).
 
         The bezel shrinks with the game only where the margin pass runs: a
-        shader pipeline to run it in (``shader_dir``), and an opaque bar.
+        shader pipeline to run it in (``shader_dir``), an opaque bar, and a
+        console that keeps the strip (``overlay_bar.keeps_strip``).
         """
         get_settings = getattr(self.config_manager, "get_bezel_settings", None)
         if get_settings is None:
@@ -510,7 +511,8 @@ class RetroArchLauncher:
         if image is None:
             return None
         translucent = self._translucent_bar()
-        margin_active = shader_dir is not None and not translucent
+        margin_active = (shader_dir is not None and not translucent
+                         and overlay_bar.keeps_strip(console))
         logger.info(
             "bezel: console=%s mode=%s image=%s margin=%s",
             console,
@@ -1307,7 +1309,8 @@ class RetroArchLauncher:
         Written only when the user actually chose something, or OpenEmux sets
         an option itself (``core_options.fixed_options``: Flycast's per-game
         memory card, issue 1213; ``extra``: what this launch needs, the
-        GameCube IPL, issue 1163): pointing RetroArch at our file replaces the
+        GameCube IPL, issue 1163; ``core_options.launch_defaults``: the DS
+        touchscreen, issue 1306): pointing RetroArch at our file replaces the
         one it would have read, and doing that for a console nobody configured
         would quietly drop whatever they set inside RetroArch itself. What
         they set there is carried over anyway -- ours go on top of it, not
@@ -1321,9 +1324,14 @@ class RetroArchLauncher:
             if store is not None else {}
         )
         chosen = {**chosen, **core_options.fixed_options(core_filename, console), **(extra or {})}
-        if not chosen:
+        if not chosen and not core_options.has_launch_defaults(core_filename, console):
             return None
         inherited = self._inherited_core_options(core_filename, launch_prefix)
+        # The DS touchscreen under the pointer, unless the user chose another
+        # mode inside RetroArch (issue 1306).
+        chosen = {**core_options.launch_defaults(core_filename, console, inherited), **chosen}
+        if not chosen:
+            return None
         path = runtime_dir / f"coreopts_{resolve_system_id(console).lower()}_{timestamp}.cfg"
         try:
             path.write_text(
@@ -1524,6 +1532,8 @@ class RetroArchLauncher:
             self.config_manager.get_runtime_dir(),
             overlay_dir,
             translucent=self._translucent_bar(),
+            # A touchscreen needs the picture where the pointer maps to it.
+            keep_strip=overlay_bar.keeps_strip(system_id),
         )
         overlay_cfg = self._bezel_overlay(system_id, overlay_dir, shader_dir)
         if netplay is not None:

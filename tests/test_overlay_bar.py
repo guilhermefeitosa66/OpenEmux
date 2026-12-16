@@ -407,6 +407,83 @@ class PrepareShadersTests(unittest.TestCase):
                                  (str(preset), None))
 
 
+#: The DS picture, top and bottom, in the 1280x720 game window: the core's
+#: 2:3 aspect makes RetroArch's viewport 480x720 in the middle.
+_DS_VIEWPORT = (400, 0, 480, 720)
+
+
+def _where_a_click_touches(shown_preset, click, viewport=_DS_VIEWPORT):
+    """Where, in the window, the picture shows the point a click reports.
+
+    RetroArch reports a click as a fraction of its viewport
+    (``video_driver_translate_coord_viewport``), whatever the last shader
+    pass draws. The margin pass draws the viewport shrunk by ``1 - MARGIN``,
+    anchored at its top and centered across: the core touches the picture at
+    the reported fraction, which the shrunk picture shows somewhere else.
+    """
+    margin = 0.0
+    if str(overlay_bar.MARGIN_SHADER["glsl"]) in shown_preset and 'MARGIN = "0.0"' not in shown_preset:
+        margin = overlay_bar.MARGIN
+    scale = 1.0 - margin
+    vx, vy, vw, vh = viewport
+    u, v = (click[0] - vx) / vw, (click[1] - vy) / vh
+    return (vx + vw * margin / 2 + u * scale * vw, vy + v * scale * vh)
+
+
+class NintendoDsTouchscreenTests(unittest.TestCase):
+    """Issue 1306: with the bar shown, a DS click touches under the pointer."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.runtime = Path(self._tmp.name) / "runtime"
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _shown(self, console):
+        preset, _folder = overlay_bar.prepare_shaders(
+            None, "gl", self.runtime, keep_strip=overlay_bar.keeps_strip(console))
+        return Path(preset).read_text(encoding="utf-8")
+
+    def test_only_the_ds_draws_its_bar_over_the_game(self):
+        self.assertFalse(overlay_bar.keeps_strip("NDS"))
+        self.assertFalse(overlay_bar.keeps_strip("nds"))
+        for console in ("GBA", "SFC", "PS", "DC"):
+            self.assertTrue(overlay_bar.keeps_strip(console), console)
+
+    def test_the_margin_pass_put_the_touch_where_the_issue_measured_it(self):
+        # The model against the issue's measurements with the margin pass: a
+        # console that keeps the strip still has the offset. Its marks also
+        # landed 1.5 px below and 2.5 px right of a click with the bar hidden,
+        # which is the measuring itself.
+        shown = self._shown("GBA")
+        below, right = 1.5, 2.5
+        for click_y, higher in ((372, 30), (430, 34), (495, 39), (560, 44), (619, 50), (655, 53)):
+            _x, y = _where_a_click_touches(shown, (640, click_y))
+            self.assertAlmostEqual(click_y - y - below, higher, delta=1.5)
+        for click_x, to_the_right in ((430, 19.5), (530, 11), (750, -6.5), (850, -15)):
+            x, _y = _where_a_click_touches(shown, (click_x, 495))
+            self.assertAlmostEqual(x - click_x + right, to_the_right, delta=1.5)
+
+    def test_a_ds_click_touches_under_the_pointer_with_the_bar_shown(self):
+        shown = self._shown("NDS")
+        hidden = (Path(self.runtime) / "in_game_bar" / f"{overlay_bar.HIDDEN_PRESET}.glslp").read_text()
+        self.assertEqual(shown, hidden)
+        for click in ((640, 361), (430, 495), (850, 655), (405, 715), (875, 380)):
+            x, y = _where_a_click_touches(shown, click)
+            self.assertAlmostEqual(x, click[0], places=6)
+            self.assertAlmostEqual(y, click[1], places=6)
+
+    def test_a_console_shader_on_the_ds_is_not_shrunk_either(self):
+        preset = Path(self._tmp.name) / "crt.glslp"
+        preset.write_text("shaders = 1\nshader0 = crt.glsl\n", encoding="utf-8")
+        shown, folder = overlay_bar.prepare_shaders(
+            str(preset), "gl", self.runtime, keep_strip=False)
+        text = Path(shown).read_text(encoding="utf-8")
+        self.assertNotIn(str(overlay_bar.MARGIN_SHADER["glsl"]), text)
+        self.assertEqual(text, (Path(folder) / f"{overlay_bar.HIDDEN_PRESET}.glslp").read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -28,7 +28,7 @@ if HAVE_DISPLAY:
     from openemux.core.bios_manager import get_console_bios_dir
     from openemux.core.systems import SYSTEM_IDS
     from openemux.ui.bigpicture import settings as settings_module
-    from openemux.ui.bigpicture.widgets import ROW_INFO, ROW_NUMBER, ROW_SWITCH, Row
+    from openemux.ui.bigpicture.widgets import ROW_CHOICE, ROW_INFO, ROW_NUMBER, ROW_SWITCH, Row
 
 INPUT_MODULE = "openemux.ui.bigpicture.settings_input"
 
@@ -890,6 +890,27 @@ class TheConsoleSection(SettingsCase):
         page = self.open_settings("console:GBA")
         row = page.sections["console:GBA"].rows["core:GBA"]
         self.assertEqual(row.subtitle_label.get_label(), self.said("settings.cores.none"))
+
+    def test_the_ds_screen_layout_is_a_choice_shared_with_the_desktop(self):
+        # Issue 1306: the same stored value on both surfaces.
+        self.config.set_console_core_override("NDS", "desmume_libretro.so")
+        self.config.core_options.set_for_console(
+            "NDS", "desmume_libretro.so", "desmume_screens_layout", "left/right")
+        page = self.open_settings("console:NDS")
+        cores = page.sections["console:NDS"]
+        row = cores.rows["option:NDS:desmume_screens_layout"]
+        self.assertEqual(row.kind, ROW_CHOICE)
+        self.assertEqual(row.value_label.get_label(), self.said("core_options.ds_layout.side_by_side"))
+        row.emit("clicked")
+        self.pump()
+        self.assertEqual(self.chooser_ids(), ["top/bottom", "left/right", "top only", "bottom only"])
+        self.assertEqual(self.shell._chooser.current, "left/right")
+        self.pick("bottom only")
+        self.assertEqual(
+            self.config.core_options.get_for_console("NDS", "desmume_libretro.so"),
+            {"desmume_screens_layout": "bottom only"},
+        )
+        self.assertEqual(row.value_label.get_label(), self.said("core_options.ds_layout.bottom_only"))
 
     def test_a_console_with_cores_gets_a_picker_and_its_core_options(self):
         installed = [_Core("mednafen_psx_hw_libretro.so", "Beetle PSX HW"), _Core("pcsx_rearmed_libretro.so", "PCSX")]

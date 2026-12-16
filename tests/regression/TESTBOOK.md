@@ -2933,6 +2933,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** A flat, full-width bar is glued to the bottom edge at every size and in fullscreen
   (16:9 and 16:10 alike); its buttons keep their shape and stay together — none drift away from the
   bar. The game image ends where the bar begins: nothing of the game is under it (issue #469).
+  A Nintendo DS game is the exception: its bar is drawn over the game, so a click still touches
+  the screen under the pointer (RT-2617, issue 1306).
 - **Check:** human only. The geometry rules themselves: `tests/test_overlay_bar.py`.
 
 ### RT-328 — Every button on the bar does what it says, and toggles show their state
@@ -5287,6 +5289,94 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite files `tests/test_core_options.py`, `tests/test_retroarch_launcher.py`; the
   human confirms the picture.
 - **Restore:** "Colors" back to "Off" (step 4 does it).
+
+### RT-2615 — "Screen layout" appears under Nintendo DS, and nowhere else
+- **Area:** Shaders
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running (`make devbox-app`), English, "Nintendo DS" on its
+  default core, DeSmuME.
+- **Steps:**
+  1. Open "Settings" → "Cores" and look at the "Advanced" group.
+  2. Open the "Screen layout" row under "NDS — Nintendo DS" and look at its choices.
+  3. In "Cores per Console", pick melonDS for "Nintendo DS" and look at "Advanced" again.
+- **Expected:** Step 1: "Advanced" has one "Screen layout" row, subtitle "NDS — Nintendo DS", with
+  "Top and bottom" selected; no other console has a "Screen layout" row. Step 2: the choices are
+  "Top and bottom", "Side by side", "Top screen only" and "Bottom screen only", in the app's
+  language. Step 3: the row is still there, with the same four choices (issue 1306).
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_core_options.py`
+  (`NintendoDsScreenLayoutTests`), `tests/test_preferences.py` (`TheDsScreenLayoutRowTests`).
+- **Restore:** Put "Nintendo DS" back on its default core.
+
+### RT-2616 — Big Picture offers the same DS screen layout as the desktop
+- **Area:** Shaders
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running, "Nintendo DS" on DeSmuME, "Screen layout" under
+  "NDS — Nintendo DS" set to "Side by side" in the desktop's "Settings" → "Cores" → "Advanced".
+- **Steps:**
+  1. Open Big Picture, then "Settings" → "Consoles" → "Nintendo DS", and look at "Screen layout".
+  2. Press A on it, pick "Top and bottom", then go back to the desktop's "Advanced" group.
+- **Expected:** Step 1: the row shows "Side by side". Step 2: the chooser lists the same four
+  choices with "Side by side" marked; afterwards the row shows "Top and bottom", and so does the
+  desktop row (issue 1306).
+- **Check:** one `make devbox-shot` per step; suite file `tests/test_bigpicture_settings.py`
+  (`test_the_ds_screen_layout_is_a_choice_shared_with_the_desktop`).
+- **Restore:** "Screen layout" back to "Top and bottom" (step 2 does it).
+
+### RT-2617 — A click on the DS touchscreen touches under the pointer, bar shown or hidden
+- **Area:** Shaders
+- **Mode:** MANUAL
+- **Preconditions:** A Nintendo DS game with a button drawn on the bottom screen, DeSmuME, no
+  setting changed (bar opaque, "Screen layout" on "Top and bottom").
+- **Steps:**
+  1. Launch the game and look at the bottom of the window.
+  2. With the bar shown, click a button drawn on the bottom screen, then one near the bottom
+     screen's top edge.
+  3. Hide the bar and click the same buttons again, and one in the bottom strip the bar covered.
+  4. Read the newest `coreopts_nds_*.cfg` in `~/.openemux/runtime/`.
+- **Expected:** Step 1: the picture fills the window's height and the bar sits over the bottom
+  of the touchscreen (unlike other consoles, which keep a strip clear for it). Steps 2 and 3:
+  every click presses what is under the pointer; no crosshair has to be moved first. Step 4: the
+  file has `desmume_pointer_type = "touch"` (issue 1306).
+- **Check:** suite files `tests/test_overlay_bar.py` (`NintendoDsTouchscreenTests`),
+  `tests/test_retroarch_launcher.py` (`NintendoDsLaunchTests`); the human confirms the touches.
+
+### RT-2618 — "Side by side" launches the two DS screens next to each other
+- **Area:** Shaders
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2617.
+- **Steps:**
+  1. Set "Screen layout" under "NDS — Nintendo DS" to "Side by side", launch the game.
+  2. Click a button drawn on the right-hand (touch) screen.
+  3. Read the newest `coreopts_nds_*.cfg` in `~/.openemux/runtime/`.
+- **Expected:** Step 1: the two screens sit left and right across the window's width, and the bar
+  covers neither. Step 2: the button under the pointer is pressed. Step 3: the file has
+  `desmume_screens_layout = "left/right"` (issue 1306).
+- **Check:** suite file `tests/test_retroarch_launcher.py`; the human confirms the picture.
+- **Restore:** "Screen layout" back to "Top and bottom".
+
+### RT-2619 — "Top and bottom" writes no layout, and the touch mode is always written
+- **Area:** Shaders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a DS game on DeSmuME with "Screen layout" on "Top and
+  bottom", then on "Side by side", and read the launch's core-options file each time.
+- **Expected:** The first file has `desmume_pointer_type = "touch"` and no
+  `desmume_screens_layout`; the second has both, the layout as `"left/right"`. melonDS gets
+  `melonds_touch_mode = "Touch"` the same way (issue 1306).
+- **Check:** suite files `tests/test_core_options.py`, `tests/test_retroarch_launcher.py`
+  (`NintendoDsLaunchTests`).
+
+### RT-2620 — A DS touch mode chosen inside RetroArch is kept
+- **Area:** Shaders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: give RetroArch's own melonDS options file `melonds_touch_mode =
+  "Joystick"`, then `"Mouse"`, and launch a DS game on melonDS each time.
+- **Expected:** With "Joystick" the launch keeps `"Joystick"`. With "Mouse", the core's own default,
+  which RetroArch writes by itself, the launch writes `"Touch"`. DeSmuME has only "mouse" and
+  "touch", so it always gets "touch" (issue 1306).
+- **Check:** suite files `tests/test_core_options.py` (`NintendoDsTouchscreenTests`),
+  `tests/test_retroarch_launcher.py` (`NintendoDsLaunchTests`).
 
 ### RT-227 — A shader pack can only write inside the shader folder
 - **Area:** Shaders

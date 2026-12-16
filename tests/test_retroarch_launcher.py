@@ -2751,3 +2751,104 @@ class RomPatchLaunchTests(unittest.TestCase):
             with patch.object(retroarch_launcher.rom_patches, "BLOCK_SAME_NAME_PATCH", False):
                 _proc, _error, cmd, _cfg = self._launch(base, "/tmp/Game.sfc")
         self.assertNotIn("--no-patch", cmd)
+
+
+class NintendoDsLaunchTests(unittest.TestCase):
+    """Issue 1306: a DS launch's layout, touchscreen and bar."""
+
+    DESMUME = f"desmume_libretro{CORE_SUFFIX}"
+    MELONDS = f"melonds_libretro{CORE_SUFFIX}"
+
+    def setUp(self):
+        self._dir = TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.base = Path(self._dir.name)
+        # The XDG RetroArch under a throwaway home, never the machine's own.
+        for patcher in (
+            patch("openemux.core.retroarch_launcher.IS_WINDOWS", False),
+            patch("openemux.core.retroarch_launcher.IS_MACOS", False),
+            patch.dict("openemux.core.retroarch_launcher.os.environ", {}, clear=True),
+            patch.object(Path, "home", classmethod(lambda _cls: self.base)),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _launcher(self, core, layout=None):
+        cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / core)
+        cfg.core_options = CoreOptionsStore(self.base / "core_options.config")
+        if layout is not None:
+            key = "desmume_screens_layout" if core == self.DESMUME else "melonds_screen_layout"
+            cfg.core_options.set_for_console("NDS", core, key, layout)
+        return cfg, RetroArchLauncher(self.base, cfg)
+
+    def _user_opt(self, name, text):
+        opt = self.base / ".config" / "retroarch" / "config" / name / f"{name}.opt"
+        opt.parent.mkdir(parents=True)
+        opt.write_text(text, encoding="utf-8")
+
+    def _options(self, core, layout=None):
+        _cfg, launcher = self._launcher(core, layout)
+        override = launcher._write_runtime_override("NDS", core_filename=core)
+        lines = Path(override).read_text(encoding="utf-8").splitlines()
+        [named] = [line for line in lines if line.startswith("core_options_path")]
+        self.assertIn('global_core_options = "true"', lines)
+        return Path(named.split("=", 1)[1].strip().strip('"')).read_text(encoding="utf-8")
+
+    def test_nothing_chosen_touches_under_the_pointer_in_top_and_bottom(self):
+        written = self._options(self.DESMUME)
+        self.assertIn('desmume_pointer_type = "touch"', written)
+        self.assertNotIn("desmume_screens_layout", written)
+
+    def test_side_by_side_is_written_with_the_touchscreen(self):
+        written = self._options(self.DESMUME, "left/right")
+        self.assertIn('desmume_screens_layout = "left/right"', written)
+        self.assertIn('desmume_pointer_type = "touch"', written)
+
+    def test_the_mouse_retroarch_wrote_by_itself_becomes_touch(self):
+        self._user_opt("DeSmuME", 'desmume_screens_layout = "top/bottom"\n'
+                                  'desmume_pointer_type = "mouse"\n')
+        self.assertIn('desmume_pointer_type = "touch"', self._options(self.DESMUME))
+
+    def test_a_mode_the_user_chose_in_retroarch_is_kept(self):
+        self._user_opt("melonDS", 'melonds_screen_layout = "Top/Bottom"\n'
+                                  'melonds_touch_mode = "Joystick"\n')
+        written = self._options(self.MELONDS, "Bottom Only")
+        self.assertIn('melonds_touch_mode = "Joystick"', written)
+        self.assertIn('melonds_screen_layout = "Bottom Only"', written)
+
+    def test_melonds_gets_its_own_touch_mode(self):
+        self.assertIn('melonds_touch_mode = "Touch"', self._options(self.MELONDS))
+
+    def test_with_nothing_to_write_no_file_is_named(self):
+        # Every default the user already overrode, and nothing chosen.
+        self._user_opt("melonDS", 'melonds_screen_layout = "Top/Bottom"\n'
+                                  'melonds_touch_mode = "Joystick"\n')
+        _cfg, launcher = self._launcher(self.MELONDS)
+        self.assertIsNone(launcher._write_core_options(
+            "NDS", self.MELONDS, self.base / "runtime", "stamp"))
+
+    def test_the_bezel_does_not_shrink_on_the_ds(self):
+        cfg, launcher = self._launcher(self.DESMUME)
+        cfg.get_bezel_settings = lambda: {
+            "console_overrides": {"NDS": "simple"}, "custom_names": {},
+            "custom_dir": self.base / "bezels"}
+        with patch.object(retroarch_launcher.bezels, "resolve_image",
+                          return_value=self.base / "b.png"), \
+                patch.object(overlay_bar, "write_bezel_overlay", return_value="x") as write:
+            self.assertEqual(launcher._bezel_overlay("NDS", self.base, self.base / "pair"), "x")
+        self.assertFalse(write.call_args.kwargs["margin_active"])
+
+    def test_a_ds_launch_draws_the_bar_over_a_full_size_picture(self):
+        cfg, launcher = self._launcher(self.DESMUME)
+        (self.base / "retroarch").write_text("", encoding="utf-8")
+        (self.base / self.DESMUME).write_text("", encoding="utf-8")
+        cfg.video_driver = "gl"
+        with patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen_mock:
+            popen_mock.return_value = Mock()
+            proc, error = launcher.launch_process("/tmp/game.nds", "NDS")
+            _close_log(proc)
+            cmd = popen_mock.call_args[0][0]
+        self.assertIsNone(error)
+        shown = Path(cmd[cmd.index("--set-shader") + 1])
+        hidden = shown.with_name(f"{overlay_bar.HIDDEN_PRESET}{shown.suffix}")
+        self.assertEqual(shown.read_text(encoding="utf-8"), hidden.read_text(encoding="utf-8"))
