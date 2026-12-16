@@ -406,6 +406,11 @@ class NintendoDsScreenLayoutTests(unittest.TestCase):
         self.assertEqual(core_options.option_prefix(DESMUME), "desmume_screens_layout")
         self.assertEqual(core_options.option_prefix(MELONDS), "melonds_screen_layout")
 
+    def test_each_ds_core_is_found_by_its_own_folder(self):
+        self.assertEqual(core_options.options_folder(DESMUME), "DeSmuME")
+        self.assertEqual(core_options.options_folder(MELONDS), "melonDS")
+        self.assertIsNone(core_options.options_folder("gambatte_libretro.so"))
+
 
 class NintendoDsTouchscreenTests(unittest.TestCase):
     """Issue 1306: a click touches the DS screen under the pointer."""

@@ -199,6 +199,24 @@ POINTER_DEFAULTS = {
 }
 
 
+#: The folder RetroArch keeps a core's own ``.opt`` in, for cores that share
+#: their option keys with a sibling core: DeSmuME 2015 declares DeSmuME's
+#: ``desmume_screens_layout``, and melonDS DS names its options ``melonds_*``
+#: too. Both sort before the core they shadow (``"DeSmuME 2015/"`` <
+#: ``"DeSmuME/"``), so recognising the file by its keys alone would take the
+#: sibling's settings for the launched core's. Values are the cores' display
+#: names, which RetroArch uses for the folder.
+OPTIONS_FOLDERS = {
+    "desmume": "DeSmuME",
+    "melonds": "melonDS",
+}
+
+
+def options_folder(core_filename):
+    """The folder of this core's own ``.opt``, or ``None`` to go by its keys."""
+    return OPTIONS_FOLDERS.get(core_stem(core_filename))
+
+
 def launch_defaults(core_filename, console, inherited):
     """The ``POINTER_DEFAULTS`` this launch writes, given the user's ``.opt``."""
     by_console = POINTER_DEFAULTS.get(core_stem(core_filename), {})

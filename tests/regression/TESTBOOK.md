@@ -5332,11 +5332,14 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   2. With the bar shown, click a button drawn on the bottom screen, then one near the bottom
      screen's top edge.
   3. Hide the bar and click the same buttons again, and one in the bottom strip the bar covered.
-  4. Read the newest `coreopts_nds_*.cfg` in `~/.openemux/runtime/`.
+  4. Show the bar again and click its save state button, over the bottom of the touchscreen.
+  5. Read the newest `coreopts_nds_*.cfg` in `~/.openemux/runtime/`.
 - **Expected:** Step 1: the picture fills the window's height and the bar sits over the bottom
   of the touchscreen (unlike other consoles, which keep a strip clear for it). Steps 2 and 3:
   every click presses what is under the pointer; no crosshair has to be moved first. Step 4: the
-  file has `desmume_pointer_type = "touch"` (issue 1306).
+  state is saved and the game does not also register a touch under the button (if it does, note
+  which button and file a bug against issue 1306). Step 5: the file has
+  `desmume_pointer_type = "touch"` (issue 1306).
 - **Check:** suite files `tests/test_overlay_bar.py` (`NintendoDsTouchscreenTests`),
   `tests/test_retroarch_launcher.py` (`NintendoDsLaunchTests`); the human confirms the touches.
 

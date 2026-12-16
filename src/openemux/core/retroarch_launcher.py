@@ -1372,8 +1372,13 @@ class RetroArchLauncher:
             candidates = sorted(config_root.glob("*/*.opt"))
         except OSError:
             return {}
+        # A core whose keys a sibling core shares is found by its folder
+        # (``core_options.OPTIONS_FOLDERS``, issue 1306).
+        folder = core_options.options_folder(core_filename)
         for candidate in candidates:
             if candidate.stem != candidate.parent.name:
+                continue
+            if folder is not None and candidate.parent.name != folder:
                 continue
             values = core_options.read_options_file(candidate)
             if any(key.startswith(prefix) for key in values):

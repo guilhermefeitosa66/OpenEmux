@@ -2819,6 +2819,26 @@ class NintendoDsLaunchTests(unittest.TestCase):
     def test_melonds_gets_its_own_touch_mode(self):
         self.assertIn('melonds_touch_mode = "Touch"', self._options(self.MELONDS))
 
+    def test_melonds_ds_options_are_not_taken_for_melonds(self):
+        # melonDS DS names its options melonds_* too, and its folder sorts first.
+        self._user_opt("melonDS DS", 'melonds_screen_layout = "Left/Right"\n'
+                                     'melonds_touch_mode = "auto"\n')
+        self._user_opt("melonDS", 'melonds_screen_layout = "Top/Bottom"\n'
+                                  'melonds_touch_mode = "Mouse"\n')
+        written = self._options(self.MELONDS)
+        self.assertIn('melonds_touch_mode = "Touch"', written)
+        self.assertNotIn("auto", written)
+        self.assertNotIn("Left/Right", written)
+
+    def test_desmume_2015_options_are_not_taken_for_desmume(self):
+        # DeSmuME 2015 declares DeSmuME's own layout key, and sorts first.
+        self._user_opt("DeSmuME 2015", 'desmume_screens_layout = "left/right"\n'
+                                       'desmume_internal_resolution = "512x384"\n')
+        written = self._options(self.DESMUME)
+        self.assertNotIn("left/right", written)
+        self.assertNotIn("512x384", written)
+        self.assertIn('desmume_pointer_type = "touch"', written)
+
     def test_with_nothing_to_write_no_file_is_named(self):
         # Every default the user already overrode, and nothing chosen.
         self._user_opt("melonDS", 'melonds_screen_layout = "Top/Bottom"\n'
