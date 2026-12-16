@@ -11,7 +11,7 @@ Where the code breaks its own rule, a gap (`D-NN`) says what and recommends a fi
 - [Structure](#structure): window, split view, sidebar, header bars, primary menu, search bar, banners, toasts, tip bar, log panel, selection bar
 - [Library](#library): view modes, card sizes and zoom, ROM card, overlays and badges, cartridge grid, Table, grouped pages, selection, drag and drop, capture pages
 - [Menus](#menus): context menus, view-mode menu, import menu
-- [Game details](#game-details)
+- [Game details](#game-details): the details dialog, the achievements list
 - [Dialogs](#dialogs): alert dialogs, import flow, artwork, share, netplay, cheats, setup import, bulk metadata, cartridge color, smart playlist, bug report, about, shortcuts
 - [Settings](#settings): the preferences dialog, its pages and row types, adding a setting
 - [Themes](#themes): theme picker, ready-made theme cards, wallpaper rows, theme editor and preview, what a user theme may change
@@ -264,6 +264,18 @@ Every badge has a tooltip and an accessible label (`update_property`, issue 915)
 ![Game details, Artwork tab: the Steam artwork the game keeps](img/desktop/details-artwork-steam.webp)
 
 > **Gap D-09.** Two star colors: the favorite star is the fixed gold `#f6c90e` (`style.css` 199, 214, 269, 465, `.favorites-sidebar-icon`), the rating stars are `@warning_color` (`style.css` 716-719), and they sit side by side in the Summary hero. **Recommended:** one star color for both, recorded as a token in `foundations.md`.
+
+### Achievements list
+**For:** every achievement of a game, pushed over the details by "See All" in the Achievements section (issues 1040, 1379). **Use when / not when:** the section keeps the short form (progress, one strip of badges, "See All"); the full list is only ever this page.
+**Built from:** `AchievementsListPage` (`src/openemux/ui/achievements_section.py`), an `Adw.NavigationPage` in the dialog's `Adw.NavigationView`: header with an `Adw.WindowTitle` (the title and the game's name), refresh button and spinner; content an `Adw.Clamp` (max 560 px, margins 18/24/18) around an `Adw.PreferencesGroup` whose description is the summary and the median times. One `Adw.ActionRow` per achievement: title, description (`set_subtitle_lines(0)`, it wraps), prefix the badge, suffix the points (`.caption-heading`, "· Hardcore" when unlocked in hardcore) over the date or "Locked" (`.caption .dim-label`).
+- Badge: `_badge_holder()`, a 44 × 44 `Gtk.Box` (`BADGE_SIZE`) with `.achievement-badge` (6 px radius) and `set_overflow(HIDDEN)`, which is what clips its child to the radius (a CSS radius does not). It shows the 22 px trophy icon until the image arrives, then the image as a `Gtk.Image` at pixel size 44, never a `Gtk.Picture`: a picture keeps its natural size (RetroAchievements' badges are 64 px) and grows with a tall row. The same holder makes the section's badge strip.
+**States:**
+- Locked: the row has `.achievement-locked`, the badge is dimmed (opacity 0.55).
+- Waiting for a badge, or a badge file that cannot be read: the trophy icon.
+- Refreshing: the header's spinner turns and the refresh button is insensitive.
+- Empty set after a refresh: one row, "RetroAchievements has no achievements for this game."
+
+![Achievements list with made-up badges: short, wrapping and missing descriptions, unlocked and locked](img/desktop/details-achievements-list.webp)
 
 ---
 
