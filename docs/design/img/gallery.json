@@ -1982,6 +1982,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/details-achievements-list.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-achievements-list",
+   "state": "See All",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/details-achievements-list.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-achievements-list",
+   "state": "See All",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/details-artwork-steam.light.webp": {
    "generator": "gallery",
    "scene": "desktop/details-artwork-steam",

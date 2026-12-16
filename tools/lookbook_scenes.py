@@ -376,6 +376,72 @@ def details_play_together(ctx):
     ctx.dialog_cleanup()
 
 
+def _achievement_badge(path, hue):
+    """A made-up achievement badge, 64 px like RetroAchievements' own."""
+    import cairo
+
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 64, 64)
+    cr = cairo.Context(surface)
+    cr.set_source_rgb(*hue)
+    cr.paint()
+    cr.set_source_rgba(1, 1, 1, 0.85)
+    cr.arc(32, 32, 14, 0, 6.2832)
+    cr.fill()
+    surface.write_to_png(str(path))
+
+
+@scene("desktop/details-achievements-list", state="See All", settle=1.0)
+def details_achievements_list(ctx):
+    # The full list a game's "See All" pushes (issues 1040, 1379): made-up
+    # achievements and badges, one description short, one that wraps, one
+    # with none. The page is fed directly: the gallery has no account.
+    import shutil
+    import tempfile
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from openemux.ui.achievements_section import AchievementsListPage
+
+    folder = Path(tempfile.mkdtemp(prefix="lookbook-badges-"))
+    ctx.cleanups.append(lambda: shutil.rmtree(folder, ignore_errors=True))
+    hues = ((0.75, 0.26, 0.20), (0.18, 0.45, 0.68), (0.20, 0.55, 0.34), (0.50, 0.30, 0.60))
+    badges = []
+    for index, hue in enumerate(hues):
+        badges.append(folder / f"badge-{index}.png")
+        _achievement_badge(badges[-1], hue)
+    achievements = [
+        {"id": 1, "title": "First Steps", "description": "Finish the first stage", "points": 5,
+         "earned": "2026-11-28 10:00:00", "earned_hardcore": "2026-11-28 10:00:00"},
+        {"id": 2, "title": "Clean Sweep", "points": 10, "earned": "2026-11-29 11:00:00",
+         "description": "Clear every stage of the second world without losing a life, "
+                        "collecting each hidden token on the way"},
+        {"id": 3, "title": "Collector", "description": "", "points": 25, "earned": ""},
+        {"id": 4, "title": "Untouchable", "description": "Beat the final boss without taking a hit",
+         "points": 50, "earned": ""},
+    ]
+    detail = {"total": 4, "awarded": 2, "achievements": achievements}
+    ctx.show("SFC", view_mode="cover")
+    game = ctx.game("SFC", 0)
+    ctx.win.open_game_details(game, tab="summary")
+    ctx.dialog_cleanup()
+    ctx.pump(0.5)
+    details = ctx.win.get_visible_dialog()
+    win = ctx.win
+
+    def load_badges(items, done):
+        for index in range(len(items)):
+            done(index, badges[index])
+
+    section = SimpleNamespace(
+        t=win.t, rom=game, refresh_all=lambda: None,
+        win=SimpleNamespace(t=win.t, achievements=SimpleNamespace(load_badges=load_badges)),
+    )
+    page = AchievementsListPage(section)
+    details.navigation.set_animate_transitions(False)
+    details.navigation_push(page)
+    page.show(detail)
+
+
 def _alert_delete(ctx):
     ctx.show("SFC", view_mode="cover")
     ctx.win._confirm_delete_roms([ctx.game("SFC", 0)])
