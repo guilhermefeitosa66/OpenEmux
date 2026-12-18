@@ -8,6 +8,11 @@ the desktop's progress banner shows) and ``win.update_banner`` (a newer
 release is out). A on the task banner offers to stop it (what the quick
 menu's Stop did); A on the update banner does what the desktop banner's
 button does.
+
+A third banner is the cores offer (issue 1394): the Shelf says what the
+desktop's banner says over the library (the cores of every console with games
+and none, or "Update all"), the games page what it says for its scope, and A
+runs the same action as the desktop's button.
 """
 
 import gi
@@ -15,22 +20,29 @@ import gi
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk
 
+from openemux.core.core_offers import OFFER_DOWNLOAD
 from openemux.ui.bigpicture.widgets import Banner
 
 
 class TaskBanners(Gtk.Box):
     """The banners a library page shows; ``sync()`` re-reads the window."""
 
-    def __init__(self, shell):
+    def __init__(self, shell, library=False):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.shell = shell
         self.win = shell.win
+        #: The Shelf speaks for the whole library; the games page for its scope.
+        self.library = library
         self.task = Banner("emblem-synchronizing-symbolic", on_activate=shell.run_task_action)
         self.task.set_visible(False)
         self.append(self.task)
         self.update = Banner("software-update-available-symbolic", on_activate=self._on_update)
         self.update.set_visible(False)
         self.append(self.update)
+        self.cores = Banner("folder-download-symbolic", on_activate=self._on_cores)
+        self.cores.set_visible(False)
+        self.cores_offer = None
+        self.append(self.cores)
         self.set_visible(False)
 
     def sync(self):
@@ -50,7 +62,25 @@ class TaskBanners(Gtk.Box):
             self.update.set_visible(True)
         else:
             self.update.set_visible(False)
-        self.set_visible(self.task.get_visible() or self.update.get_visible())
+        self._sync_cores()
+        self.set_visible(
+            self.task.get_visible() or self.update.get_visible() or self.cores.get_visible()
+        )
+
+    def _sync_cores(self):
+        offers = self.win.core_offers
+        offer = offers.offer_for_scope(None if self.library else self.win.current_console)
+        self.cores_offer = offer
+        if offer is None:
+            self.cores.set_visible(False)
+            return
+        icon = "folder-download-symbolic" if offer.kind == OFFER_DOWNLOAD else "software-update-available-symbolic"
+        self.cores.icon.set_from_icon_name(icon)
+        self.cores.show(offers.title(offer), offers.action_label(offer))
+        self.cores.set_visible(True)
+
+    def _on_cores(self):
+        self.win.core_offers.activate(self.cores_offer)
 
     def _on_update(self):
         self.win._on_update_banner_clicked(self.win.update_banner)

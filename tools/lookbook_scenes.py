@@ -103,6 +103,32 @@ scene("desktop/task-banner", state="progress")(_task_banner)
 scene("patterns/task-banner-cancel", state="progress", themes=("dark",))(_task_banner)
 
 
+def _cores_offer(ctx, state):
+    """The cores banner (issue 1394) with ``state``, as if the start-up check answered."""
+    from openemux.core.core_offers import CHECK_OK
+
+    offers = ctx.win.core_offers
+    saved = (offers.active, offers._check, offers.state)
+    offers.active = True
+    offers._check = (CHECK_OK, None, list(state.outdated))
+    offers.state = state
+
+    def _restore():
+        offers.active, offers._check, offers.state = saved
+        offers.sync()
+
+    ctx.cleanups.append(_restore)
+    offers.sync()
+
+
+@scene("desktop/cores-banner", state="missing")
+def cores_banner(ctx):
+    from openemux.core.core_offers import CoreOfferState
+
+    ctx.show("SFC", view_mode="cover")
+    _cores_offer(ctx, CoreOfferState(missing={"SFC": ["snes9x_libretro.so", "bsnes_libretro.so"]}))
+
+
 @scene("desktop/bios-banner", state="warning")
 def bios_banner(ctx):
     ctx.show("PS", view_mode="cover")
@@ -955,6 +981,17 @@ def _bp_task_banner(ctx):
 
 scene("big-picture/shelf-banner", state="task", **BP)(_bp_task_banner)
 scene("patterns/bp-task-banner", state="task", **BP)(_bp_task_banner)
+
+
+@scene("big-picture/shelf-cores-banner", state="update", **BP)
+def bp_cores_banner(ctx):
+    from openemux.core.core_offers import CoreOfferState
+
+    shell = ctx.big_picture()
+    outdated = ["snes9x_libretro.so", "genesis_plus_gx_libretro.so", "mgba_libretro.so"]
+    _cores_offer(ctx, CoreOfferState(outdated=outdated, outdated_by_console={"SFC": outdated[:1]}))
+    shell.sync_status()
+    shell.shelf.cards[0].grab_focus()
 
 
 @scene("big-picture/splash-error", state="error", **BP)

@@ -686,27 +686,105 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   rules in `tests/test_retroarch_buildbot_updater.py` (`UpdatingTheInstalledCoresTests`:
   `test_a_failed_download_keeps_the_old_core`, `test_a_cancel_before_the_downloads_keeps_every_core`).
 
-### RT-2605 — After an OpenEmux update, outdated cores are offered once
+### RT-2633 — A console page with games and no core offers to download that console's cores
 - **Area:** Startup
 - **Mode:** AUTO-UI
-- **Preconditions:** As RT-2603, with one core made outdated, and "Check for updates at startup" on.
+- **Preconditions:** As RT-2603 (throwaway `HOME`, completed first boot, updater on, network,
+  "Check for updates at startup" on), with games for "Super Nintendo" in the library. Not inside
+  Flatpak.
 - **Steps:**
-  1. With the app closed, set `setup.bootstrap.cores_update_checked` in
-     `$DEVBOX_HOME/.openemux/config.yaml` to an older version (`"1.0.0"`), or delete the key.
-  2. Start the app and wait a few seconds.
-  3. Press "Update" on the toast.
-  4. Quit and start the app again.
-- **Expected:** 2: a toast "A newer build of 1 core is available" (or "Newer builds of N cores are
-  available") with an "Update" button; nothing is downloaded yet. 3: the update of RT-2603 runs.
-  4: no toast: the check runs once per OpenEmux version, and
-  `setup.bootstrap.cores_update_checked` now holds the running version. With "Check for updates at
-  startup" off, inside Flatpak, with the updater off or before the first boot completes, nothing is
-  asked of the buildbot. Started offline, nothing is shown and the next start asks again. A new
-  install never shows it: the first boot records its own version, since its cores were just
-  downloaded.
-- **Check:** screenshots of steps 2 and 4; `grep cores_update_checked
-  "$DEVBOX_HOME/.openemux/config.yaml"`. The rules in `tests/test_window.py`
-  (`UpdatingTheInstalledCoresTests`, the hint tests).
+  1. With the app closed, delete every Super Nintendo core from OpenEmux's folder:
+     `rm -f "$DEVBOX_HOME/.config/retroarch/cores/"{snes9x,bsnes,bsnes_hd_beta,snes9x2010,mesen-s}_libretro.so`
+     (and make sure no system RetroArch provides one).
+  2. Start the app and select "Super Nintendo" in the sidebar.
+  3. Press "Download" on the banner.
+  4. Launch a Super Nintendo game.
+- **Expected:** 2: a banner at the top of the content reads "No core for Super Nintendo yet" with a
+  "Download" button; other console pages whose cores are there show no such banner. 3: the banner
+  goes, the progress banner reads "Downloading cores for Super Nintendo (n/total)" with "Cancel",
+  then a toast "Downloaded N missing cores"; every Super Nintendo core the buildbot builds for this
+  machine is back in the folder (not only the default one), and the cores banner does not come back.
+  4: the game starts without opening Preferences. A cancelled download says nothing and leaves the
+  banner for the next look; a failed one says "Could not download N cores: …" and the installed
+  cores stay usable.
+- **Check:** screenshots of steps 2 and 3; `ls "$DEVBOX_HOME/.config/retroarch/cores" | grep -c
+  snes`. The rules in `tests/test_core_offers.py` and `tests/test_core_offers_ui.py`
+  (`TheBanner`, `TheActions`).
+
+### RT-2634 — The library offers the cores of exactly the consoles that have games and none
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2633, with games for two consoles (for example Super Nintendo and Mega
+  Drive) whose cores were deleted the way RT-2633's step 1 does, and a third console with games
+  whose cores are there.
+- **Steps:**
+  1. Start the app offline (no network) and look at "All Games".
+  2. Quit, reconnect, start again. Wait for any background core download to end (the progress
+     banner goes), or press its "Cancel".
+  3. On "All Games" (and on "Favorites" or a collection), read the cores banner; press "Download".
+- **Expected:** 1: no cores banner and no error: offline, nothing that cannot work is offered. 2–3:
+  while a core download runs, only the progress banner shows. Then "All Games" reads "2 consoles
+  have games but no core" (one console: "Super Nintendo has games but no core") with "Download";
+  it fetches the cores of exactly those two consoles, then "Downloaded N missing cores", and the
+  banner goes. The third console's cores are not downloaded again. When the "Some cores and
+  shaders could not be downloaded" banner is up, the cores banner waits behind it.
+- **Check:** screenshots of steps 1 and 3; `ls -t "$DEVBOX_HOME/.config/retroarch/cores" | head`.
+  The rules in `tests/test_core_offers.py` (`OfferForTests`) and `tests/test_core_offers_ui.py`.
+
+### RT-2635 — Every start offers "Update all" for outdated cores, and a console page its own
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2603, with games for "Super Nintendo" and "Nintendo (NES)", and one
+  Super Nintendo core made outdated the way RT-2603's step 1 does
+  (`printf old > "$DEVBOX_HOME/.config/retroarch/cores/snes9x_libretro.so"`).
+- **Steps:**
+  1. Start the app and wait a few seconds on "All Games".
+  2. Select "Super Nintendo", then "Nintendo (NES)".
+  3. Quit and start again without updating.
+  4. Press "Update" on the Super Nintendo page.
+  5. Quit and start again.
+- **Expected:** 1: the banner reads "A newer build of 1 core is available" (or "Newer builds of N
+  cores are available") with "Update all"; nothing is downloaded yet. 2: Super Nintendo reads "A
+  newer build of 1 Super Nintendo core is available" with "Update"; Nintendo (NES) shows no cores
+  banner. 3: the same offer again: the check runs at every start, not once per OpenEmux version.
+  4: the update of RT-2603 runs for that console's cores only ("Updating cores (n/total)"), then
+  "Updated 1 core", and the banner goes. 5: no cores banner, and no core file changes its
+  modification time: up-to-date cores are not downloaded again.
+- **Check:** screenshots of steps 1, 2 and 5; the CRC check of RT-2603 on `snes9x_libretro.so`.
+  The rules in `tests/test_core_offers_ui.py` (`TheStartUpCheck`, `TheBanner`) and
+  `tests/test_retroarch_buildbot_updater.py` (`test_only_limits_the_update_to_those_cores`).
+
+### RT-2636 — Offline, with checks off, with the updater off or in Flatpak, nothing unworkable is offered
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2635 (one outdated core) and RT-2633 (one console without cores).
+- **Steps:**
+  1. Start the app with the network off.
+  2. Turn "Check for updates at startup" off in "Preferences", restart (network on).
+  3. Turn the core updater off (`runtime.retroarch.updater.enabled: false` in
+     `$DEVBOX_HOME/.openemux/config.yaml`), restart.
+  4. Run the Flatpak build.
+- **Expected:** 1: no cores banner, no toast, no error in the log beyond an INFO line
+  `core offers: no check: …`. 2: no update offer and no request to the buildbot at start; the
+  console without cores still reads "No core for … yet" (a launch would fetch the same core). 3 and
+  4: no cores banner at all.
+- **Check:** screenshots; `grep "core offers" "$DEVBOX_HOME/.devbox/app.log"`. The rules in
+  `tests/test_core_offers_ui.py` (`WhenItApplies`, `TheStartUpCheck`).
+
+### RT-2637 — Big Picture shows the same cores offers
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2635, plus a console without cores as in RT-2633.
+- **Steps:**
+  1. Start with `--big-picture` and look at the Shelf.
+  2. Open the console without cores, then the console with the outdated core.
+  3. Press A on the cores banner.
+- **Expected:** 1: under the progress and update banners, a banner with a download icon reads the
+  library's offer ("Super Nintendo has games but no core · Download"). 2: each console's games page
+  shows that console's offer (download, or "A newer build of 1 … core is available · Update" with
+  the update icon). 3: the same download or update as the desktop's button.
+- **Check:** screenshots of steps 1 and 2. The rules in `tests/test_core_offers_ui.py`
+  (`TheBigPictureBanner`).
 
 ### RT-319 — The core info files are installed, so cores show their real names
 - **Area:** Startup
@@ -18463,6 +18541,30 @@ under `/sdcard/Android/data/$PKG/files/`. The scan rules are unit-tested in `Lib
 
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
 the date.
+
+### RT-2605 — After an OpenEmux update, outdated cores are offered once
+- **Retired:** 2026-12-17 (issue 1394).
+- **Reason:** The core-update check runs at every start, and its result stays on the library as a banner instead of a toast once per OpenEmux version; see RT-2635 and RT-2636.
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2603, with one core made outdated, and "Check for updates at startup" on.
+- **Steps:**
+  1. With the app closed, set `setup.bootstrap.cores_update_checked` in
+     `$DEVBOX_HOME/.openemux/config.yaml` to an older version (`"1.0.0"`), or delete the key.
+  2. Start the app and wait a few seconds.
+  3. Press "Update" on the toast.
+  4. Quit and start the app again.
+- **Expected:** 2: a toast "A newer build of 1 core is available" (or "Newer builds of N cores are
+  available") with an "Update" button; nothing is downloaded yet. 3: the update of RT-2603 runs.
+  4: no toast: the check runs once per OpenEmux version, and
+  `setup.bootstrap.cores_update_checked` now holds the running version. With "Check for updates at
+  startup" off, inside Flatpak, with the updater off or before the first boot completes, nothing is
+  asked of the buildbot. Started offline, nothing is shown and the next start asks again. A new
+  install never shows it: the first boot records its own version, since its cores were just
+  downloaded.
+- **Check:** screenshots of steps 2 and 4; `grep cores_update_checked
+  "$DEVBOX_HOME/.openemux/config.yaml"`. The rules in `tests/test_window.py`
+  (`UpdatingTheInstalledCoresTests`, the hint tests).
 
 ### RT-516 — Conflicts: "Keep Newest" never replaces a newer local save
 - **Retired:** 2026-12-08 (issue 1222, save sync).

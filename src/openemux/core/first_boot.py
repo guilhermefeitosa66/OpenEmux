@@ -419,6 +419,61 @@ class FirstBootBootstrapper:
             return "cancelled"
         return "ready" if int(summary.get("downloaded", 0)) > 0 else "failed"
 
+    def download_cores(self, filenames, on_progress=None, cancel_event=None):
+        """Fetch ``filenames``, the cores a library offer lists (issue 1394).
+
+        The cores of a console with games and none, or of every such console.
+        Shaped like :meth:`repair_missing_cores`' summary, so the window says
+        the outcome the same way; the ``.info`` files come along when anything
+        came down, so the pickers name the new cores. Never raises.
+        """
+        summary = {
+            "wanted": list(filenames or []),
+            "downloaded": 0,
+            "failed": 0,
+            "failures": [],
+            "cancelled": False,
+            "disabled": False,
+            "unlisted": [],
+        }
+        if is_running_in_flatpak() or not self.updater.settings.get("enabled", True):
+            summary["disabled"] = True
+            return summary
+        if not summary["wanted"]:
+            return summary
+        try:
+            result = self.updater.download_all(
+                on_progress=on_progress, only=summary["wanted"], cancel_event=cancel_event
+            )
+            summary["downloaded"] = int(result.get("downloaded", 0))
+            summary["failed"] = int(result.get("failed", 0))
+            summary["failures"] = list(result.get("failures") or [])
+            # Not built for this machine: remembered, as the repair does, so
+            # no offer lists it again in this version; not a failure.
+            unlisted = list(result.get("unlisted") or [])
+            summary["unlisted"] = unlisted
+            if unlisted:
+                stored = self.config_manager.get_unavailable_cores()
+                known = set(stored["names"]) if stored["version"] == __version__ else set()
+                self.config_manager.set_unavailable_cores(__version__, known | set(unlisted))
+            summary["cancelled"] = bool(
+                result.get("cancelled") or (cancel_event is not None and cancel_event.is_set())
+            )
+            if summary["downloaded"]:
+                self.updater.install_core_info()
+        except Exception as exc:
+            logger.exception("core download crashed")
+            summary["failed"] = max(1, summary["failed"])
+            summary["failures"] = [{"artifact": "cores", "error": str(exc)}]
+        logger.info(
+            "offered cores download finished: wanted=%d downloaded=%d failed=%d cancelled=%s",
+            len(summary["wanted"]),
+            summary["downloaded"],
+            summary["failed"],
+            summary["cancelled"],
+        )
+        return summary
+
     def download_opt_in_core(self, filename, on_progress=None, cancel_event=None):
         """Fetch one opt-in core the user chose in "Cores per Console" (issue 1142).
 
