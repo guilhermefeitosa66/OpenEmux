@@ -21822,38 +21822,40 @@ Cancel a second in; the game shows the cartridge over the black until the engine
 Issue 922 (`data/Setup.kt`, `ui/SetupScreen.kt`, `ui/AppNav.kt`, `launch/GameLauncher.kt`): the app opens
 on the shelf at once; the core info files come down quietly at first run, each console's core the first
 time one of its games is launched (inside the launch overlay, with progress and Cancel), and "Download all
-emulators" (Settings, or the shelf's pill) fetches the rest, three at a time. `MANUAL`, a fresh install
+emulators" (Settings) fetches the rest, three at a time. Since issue 1393 the shelf's pill is gone: the shelf
+and the console pages show the emulators' banner instead (see "Android — Emulators where the games are"). `MANUAL`, a fresh install
 (`adb uninstall com.openemux.mobile` first) on a phone or the headless emulator.
 
-### RT-1127 — A fresh install opens on the shelf, with the downloads in a pill
+### RT-1127 — A fresh install opens on the shelf, with nothing to download yet
 - **Area:** Android — First run without a gate
 - **Mode:** MANUAL
 - **Preconditions:** A fresh install, online.
 - **Steps:**
   1. Open the app and time it.
   2. Read the shelf.
-  3. Tap the pill.
+  3. Settings › General: read "Download all emulators".
 - **Expected:** Step 1: the shelf (empty state, "Import games") within a few seconds, no "Getting
-  OpenEmux ready" screen. Step 2: under the header a pill "Emulators download when you first play a
-  game". Step 3: a sheet with the explanation (each console's emulator on first play, download all for
-  offline, about 160 MB), the three steps, "N emulators still to download", "Download all emulators" and
-  "Later".
+  OpenEmux ready" screen. Step 2: no banner and no pill under the header: with no game there is
+  nothing to play yet (the emulators' banner comes with the first import, RT-2633). Step 3: "About
+  160 MB, so every console is ready offline".
 - **Check:** `adb logcat -d | grep "Fully drawn"` within a few seconds of the start;
   `adb shell run-as $PKG ls files/info | wc -l` grows past 0 within a minute (the info files).
 
 ### RT-1128 — Importing works while the emulators download
 - **Area:** Android — First run without a gate
 - **Mode:** MANUAL
-- **Preconditions:** RT-1127, the sheet open.
+- **Preconditions:** RT-1127.
 - **Steps:**
-  1. Tap "Download all emulators".
+  1. Settings › General › "Download all emulators"; go back to the shelf.
   2. Go to "Import" and import a folder of ROMs.
-  3. Back on the shelf, read the pill; wait for it to go.
-- **Expected:** Step 1: the pill says "Downloading emulators · N of M" with a thin bar filling, the
-  app usable throughout. Step 2: the import runs and the games appear. Step 3: the count climbs,
-  three downloads at a time (`adb logcat` shows overlapping fetches), then the pill disappears and
-  Settings › "Download all emulators" says "Every emulator is on the device".
-- **Check:** human only; `adb shell run-as $PKG cat files/setup.done` reads `1/<abi>` at the end.
+  3. Back on the shelf, read the banner; wait for it to go.
+- **Expected:** Step 1: the shelf's banner says "Downloading emulators · N of M" over "Downloading
+  <emulator>", with a spinner and a thin bar filling along its bottom, the app usable throughout.
+  Step 2: the import runs and the games appear. Step 3: the count climbs, three downloads at a time
+  (`adb logcat` shows overlapping fetches), then the banner disappears and Settings › "Download all
+  emulators" says "Every emulator is on the device".
+- **Check:** human only; `adb shell run-as $PKG ls files/cores | wc -l` equals the number of
+  buildbot cores at the end (no `setup.done` is needed any more, issue 1393).
 
 ### RT-1129 — The first launch of a console fetches its core inside the overlay
 - **Area:** Android — First run without a gate
@@ -21874,11 +21876,11 @@ emulators" (Settings, or the shelf's pill) fetches the rest, three at a time. `M
 - **Mode:** MANUAL
 - **Preconditions:** A fresh install; airplane mode on.
 - **Steps:**
-  1. Open the app; tap the pill.
+  1. Open the app.
   2. Import a game; tap "Play".
   3. Go online; tap "Play" again.
-- **Expected:** Step 1: the shelf, the pill, the sheet explaining the emulators come down at first play.
-  Step 2: the overlay tries the download and a sheet "The game could not start" says "No internet
+- **Expected:** Step 1: the shelf, no error. Step 2: the shelf shows the emulators' banner (RT-2633);
+  the overlay tries the download and a sheet "The game could not start" says "No internet
   connection." Step 3: the core downloads and the game opens.
 - **Check:** human only.
 
@@ -30392,33 +30394,145 @@ simulated on a debug build: the cores live in the app's private files
   4. Airplane mode off; on the sheet press "Try again".
 - **Expected:** 1: the sheet goes back to the list of updates; nothing changed on the device. 2:
   an amber "No internet connection." with "What was already updated stays; the rest keeps the
-  version it had." and "Try again"; the shelf shows "The emulator update stopped. Tap for details."
+  version it had." and "Try again"; the shelf's banner shows the same words in amber, with "Try
+  again" (issue 1393).
   3: both games run (PPSSPP still the old one). 4: the update finishes as in RT-2604.
 - **Check:** human only; `SetupUpdatesTest.aCancelledUpdateKeepsTheOldCore`,
   `aFailedDownloadKeepsTheOldCoreAndWhatIsLeft`.
 
-### RT-2606 — After an app update, a pill on the shelf; never a silent download
+### RT-2606 — At every start, a banner on the shelf; never a silent download
 - **Area:** Android — Update emulators
 - **Mode:** MANUAL
-- **Preconditions:** RT-2604's preconditions; an APK of this build with a higher version code than
-  the one installed; Settings › "Check for updates" on.
+- **Preconditions:** RT-2604's preconditions (an old PPSSPP); Settings › "Check for updates" on.
 - **Steps:**
-  1. Install the newer APK over the old one; open the app on the shelf.
-  2. Tap the pill; press "Not now".
+  1. Close the app (swipe it away from the recent apps); open it on the shelf.
+  2. Press "Not now".
   3. Close and reopen the app.
-  4. Turn "Check for updates" off; install a still newer APK (or, on a debug build, delete
-     `files/setup/updates-checked` with `run-as`); reopen.
+  4. Turn "Check for updates" off; close and reopen.
   5. A fresh install (app data cleared): Settings › General.
-- **Expected:** 1: under the shelf's other pills, "Emulator updates available · 2", with a download
-  icon and a chevron; nothing was downloaded. 2: the sheet of RT-2604; after "Not now" the pill is
-  gone. 3: it stays gone. 4: no pill and no request to the buildbot at start-up; the Settings row
-  still checks when tapped. 5: the row says "No emulators downloaded yet" and does nothing until a
-  game was played once. Had step 2 pressed "Update" instead of "Not now", a still newer APK
-  shows no pill for PPSSPP: a core updated against the index entry the buildbot still lists is
-  current, even when that entry's CRC is not the served file's (issue 1370).
+- **Expected:** 1: under the header, the emulators' banner "Emulator updates available" / "2 updates ·
+  N MB" with "Not now" and "Update all"; nothing was downloaded. Until issue 1393 this was checked
+  only after an app update. 2: the banner goes. 3: it is back: the check runs at every start. 4: no
+  banner and no request to the buildbot at start-up; the Settings row still checks when tapped. 5:
+  the row says "No emulators downloaded yet" and does nothing until a game was played once. Had
+  step 1 pressed "Update all", the next start shows no banner for PPSSPP: a core updated against
+  the index entry the buildbot still lists is current, even when that entry's CRC is not the served
+  file's (issue 1370).
 - **Check:** human only;
-  `SetupUpdatesTest.afterAnAppUpdateTheCheckRunsOncePerVersionAndRaisesThePrompt`,
-  `afterAnAppUpdateACoreUpdatedAgainstTheCurrentEntryRaisesNoPrompt`.
+  `SetupUpdatesTest.theCheckRunsAtEveryStartAndRaisesThePromptWithTheCoresId`,
+  `atStartACoreUpdatedAgainstTheCurrentEntryRaisesNoPrompt`.
+
+## Android — Emulators where the games are (issue 1393)
+
+A player who imports games on a device with no emulator meets the download where the games are, in
+one banner (`ui/CoreBanner.kt`, the look of the app's update banner): on the shelf for the consoles
+with games and no emulator, on a console page while that console cannot play (it downloads every
+buildbot core it lists, never FinalBurn Neo, which comes only on request) and for its cores'
+updates. A game launched or a core picked anywhere updates both banners at once. The emulator update check runs at every start, quiet offline. The shelf's former setup
+pill hid on a tablet restored from another device's backup: the `setup.done` stamp came back
+without the cores. The stamp is no longer trusted and the emulators stay out of Android's backup.
+The runner has no Android device, so these are `MANUAL`. A fresh install: `adb uninstall
+com.openemux.mobile` first; the cores live in `files/cores` (`adb shell run-as com.openemux.mobile
+ls files/cores`). Run on a phone in portrait and a tablet in landscape.
+
+### RT-2633 — After an import, the shelf offers the emulators of exactly those consoles
+- **Area:** Android — Emulators where the games are
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install, online; a folder with games of two consoles (for example NES
+  and PSP), synthetic placeholders are enough.
+- **Steps:**
+  1. Import the folder; back on the shelf, read under the header.
+  2. Press "Download"; wait.
+  3. `adb shell run-as com.openemux.mobile ls files/cores`.
+- **Expected:** 1: the banner "Download emulators to play" / "2 consoles with games have no emulator
+  yet." (with one console: "<console> has games but no emulator yet.") and a "Download" button. 2:
+  the banner turns into "Downloading emulators · n of t" with a spinner and a bar, then disappears.
+  3: every buildbot core of those two consoles (NES: its three; PSP: PPSSPP) and nothing else;
+  `files/system/PPSSPP` is there.
+- **Check:** human only; `SetupUpdatesTest.aConsolesDownloadFetchesExactlyItsCoresTheInfoAndItsSystemPack`,
+  `SetupTest.onlyConsolesThatCannotPlayAtAllNeedAnEmulator`.
+
+### RT-2634 — A console page offers every emulator it lists
+- **Area:** Android — Emulators where the games are
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install with games of one console imported (Game Boy Advance), online.
+- **Steps:**
+  1. Open the console from the shelf; read under its title.
+  2. Press "Download"; wait.
+  3. Open the console's settings › core.
+  4. Back on the page; open the Favorites, All games and search pages.
+- **Expected:** 1: "This console's emulators aren't downloaded" / "2 emulators to download, from the
+  libretro buildbot." and "Download". 2: progress in the banner, then it goes, and the shelf's banner
+  is gone too. 3: mGBA and gpSP both installed (PokeDaisy is not downloaded: it is OpenEmux's own,
+  chosen in the settings). 4: no banner on those pages. A console that already plays (any one of
+  its cores there, PokeDaisy included) shows no download banner: the other cores are a choice in its
+  settings. Arcade never shows a banner.
+- **Check:** human only; `SetupTest.aConsoleDownloadsItsBuildbotCoresButNotThoseOnRequestOrOpenEmuxsOwn`,
+  `aConsolePageOffersItsCoresOnlyWhileItCannotPlay`.
+
+### RT-2635 — A game of a console downloaded this way starts at once
+- **Area:** Android — Emulators where the games are
+- **Mode:** MANUAL
+- **Preconditions:** RT-2633 or RT-2634 done.
+- **Steps:**
+  1. Play a game of that console.
+- **Expected:** The launch shows no "Downloading …" step and the game opens; Settings was never
+  opened.
+- **Check:** human only.
+
+### RT-2636 — Outdated emulators: "Update all" on the shelf, "Update" on the console page
+- **Area:** Android — Emulators where the games are
+- **Mode:** MANUAL
+- **Preconditions:** An old PPSSPP as in the "Update emulators" section; a PSP game imported;
+  "Check for updates" on.
+- **Steps:**
+  1. Close and reopen the app; read the shelf.
+  2. Open the PSP console page; then a console whose cores are current.
+  3. On the PSP page press "Update"; wait.
+  4. Close and reopen the app.
+- **Expected:** 1: "Emulator updates available" / "N updates · x MB", "Not now" and "Update all".
+  2: the PSP page says "Updates for this console's emulators" with "Not now" and "Update" (only
+  PPSSPP counted); the other console shows nothing. 3: "Updating emulators · 1 of 1", then the PSP
+  banner goes; the shelf's banner no longer counts PPSSPP but still offers the other outdated
+  emulators, if any. 4: no banner for PPSSPP: current cores are not downloaded again.
+- **Check:** human only; `SetupTest.aCheckFindsUpdatesForAConsolesOwnCoresOnly`,
+  `SetupUpdatesTest.updatingOneConsolesCoresLeavesTheOthersOnOffer`,
+  `SetupUpdatesTest.theCheckRunsAtEveryStartAndRaisesThePromptWithTheCoresId`.
+
+### RT-2637 — Offline: no error at start, a failed download keeps what is installed
+- **Area:** Android — Emulators where the games are
+- **Mode:** MANUAL
+- **Preconditions:** RT-2633's games, one of the consoles' cores installed, the other not; airplane
+  mode on.
+- **Steps:**
+  1. Close and reopen the app.
+  2. On the shelf press "Download".
+  3. Play a game of the console whose cores are installed.
+  4. Airplane mode off; press "Try again".
+- **Expected:** 1: the shelf, no error, no update banner. 2: the banner turns amber: "No internet
+  connection." / "What was already downloaded is kept; trying again picks up where it stopped." and
+  "Try again". 3: the game runs. 4: the download finishes and the banner goes.
+- **Check:** human only; `SetupUpdatesTest.aFailedConsoleDownloadKeepsTheInstalledCoresAndTryAgainRepeatsIt`,
+  `atStartOfflineOrWithNoEmulatorNothingIsShownOrKept`.
+
+### RT-2638 — A stamp restored without its cores no longer hides the download
+- **Area:** Android — Emulators where the games are
+- **Mode:** MANUAL
+- **Preconditions:** A debug build with every emulator downloaded ("Download all emulators") and
+  games imported.
+- **Steps:**
+  1. `adb shell run-as com.openemux.mobile sh -c 'rm files/cores/*_libretro_android.so; echo 2/arm64-v8a > files/setup.done'`
+     (use the device's ABI), then close and reopen the app.
+  2. Settings › General: read "Download all emulators".
+  3. With a gamepad only: from the first shelf press Up until the banner's buttons are focused;
+     press A on "Download".
+- **Expected:** 1: the shelf's banner offers the emulators of the consoles with games (before issue
+  1393 nothing showed: the stamp said every emulator was there). 2: "About 160 MB, so every console
+  is ready offline", not "Every emulator is on the device". 3: the D-pad reaches the banner's
+  buttons, A starts the download, and focus moves to the shelf below when the buttons go. Android's
+  backup and device transfer no longer carry `cores`, `info`, `setup` or `setup.done`.
+- **Check:** human only; `SetupTest.aStampWithoutItsCoresIsNotDone_theTabletRestoredFromABackup`,
+  `EmulatorsBackupTest`.
 
 ---
 

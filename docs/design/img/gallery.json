@@ -177,6 +177,96 @@
    "surface": "android",
    "theme": "dark"
   },
+  "android/core-banner.console.light.webp": {
+   "component": "ConsoleCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "console",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/core-banner.console.webp": {
+   "component": "ConsoleCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "console",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/core-banner.failed.light.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "failed",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/core-banner.failed.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "failed",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/core-banner.running.light.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "running",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/core-banner.running.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "running",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/core-banner.shelf.light.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "shelf",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/core-banner.shelf.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "shelf",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/core-banner.updates.light.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "updates",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/core-banner.updates.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "updates",
+   "surface": "android",
+   "theme": "dark"
+  },
   "android/cover-art.light.webp": {
    "component": "CoverArt",
    "generator": "compose",
@@ -278,42 +368,6 @@
    "generator": "compose",
    "layout": "phone",
    "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
-   "state": "default",
-   "surface": "android",
-   "theme": "dark"
-  },
-  "android/emulator-updates-pill.light.webp": {
-   "component": "EmulatorUpdatesPill",
-   "generator": "compose",
-   "layout": "phone",
-   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
-   "state": "default",
-   "surface": "android",
-   "theme": "light"
-  },
-  "android/emulator-updates-pill.running.light.webp": {
-   "component": "EmulatorUpdatesPill",
-   "generator": "compose",
-   "layout": "phone",
-   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
-   "state": "running",
-   "surface": "android",
-   "theme": "light"
-  },
-  "android/emulator-updates-pill.running.webp": {
-   "component": "EmulatorUpdatesPill",
-   "generator": "compose",
-   "layout": "phone",
-   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
-   "state": "running",
-   "surface": "android",
-   "theme": "dark"
-  },
-  "android/emulator-updates-pill.webp": {
-   "component": "EmulatorUpdatesPill",
-   "generator": "compose",
-   "layout": "phone",
-   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
    "state": "default",
    "surface": "android",
    "theme": "dark"
