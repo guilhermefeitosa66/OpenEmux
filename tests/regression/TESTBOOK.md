@@ -30324,9 +30324,9 @@ simulated on a debug build: the cores live in the app's private files
 
 A player who imports games on a device with no emulator meets the download where the games are, in
 one banner (`ui/CoreBanner.kt`, the look of the app's update banner): on the shelf for the consoles
-with games and no emulator, on a console page for that console's emulators still to download (every
+with games and no emulator, on a console page while that console cannot play (it downloads every
 buildbot core it lists, never FinalBurn Neo, which comes only on request) and for its cores'
-updates. The emulator update check runs at every start, quiet offline. The shelf's former setup
+updates. A game launched or a core picked anywhere updates both banners at once. The emulator update check runs at every start, quiet offline. The shelf's former setup
 pill hid on a tablet restored from another device's backup: the `setup.done` stamp came back
 without the cores. The stamp is no longer trusted and the emulators stay out of Android's backup.
 The runner has no Android device, so these are `MANUAL`. A fresh install: `adb uninstall
@@ -30362,9 +30362,11 @@ ls files/cores`). Run on a phone in portrait and a tablet in landscape.
 - **Expected:** 1: "This console's emulators aren't downloaded" / "2 emulators to download, from the
   libretro buildbot." and "Download". 2: progress in the banner, then it goes, and the shelf's banner
   is gone too. 3: mGBA and gpSP both installed (PokeDaisy is not downloaded: it is OpenEmux's own,
-  chosen in the settings). 4: no banner on those pages. A console with one of its cores already
-  there still offers the others; Arcade never shows a banner.
-- **Check:** human only; `SetupTest.aConsoleDownloadsItsBuildbotCoresButNotThoseOnRequestOrOpenEmuxsOwn`.
+  chosen in the settings). 4: no banner on those pages. A console that already plays (any one of
+  its cores there, PokeDaisy included) shows no download banner: the other cores are a choice in its
+  settings. Arcade never shows a banner.
+- **Check:** human only; `SetupTest.aConsoleDownloadsItsBuildbotCoresButNotThoseOnRequestOrOpenEmuxsOwn`,
+  `aConsolePageOffersItsCoresOnlyWhileItCannotPlay`.
 
 ### RT-2635 — A game of a console downloaded this way starts at once
 - **Area:** Android — Emulators where the games are
@@ -30389,9 +30391,10 @@ ls files/cores`). Run on a phone in portrait and a tablet in landscape.
 - **Expected:** 1: "Emulator updates available" / "N updates · x MB", "Not now" and "Update all".
   2: the PSP page says "Updates for this console's emulators" with "Not now" and "Update" (only
   PPSSPP counted); the other console shows nothing. 3: "Updating emulators · 1 of 1", then the PSP
-  banner goes; the shelf's banner no longer counts PPSSPP. 4: no banner for PPSSPP: current cores
-  are not downloaded again.
+  banner goes; the shelf's banner no longer counts PPSSPP but still offers the other outdated
+  emulators, if any. 4: no banner for PPSSPP: current cores are not downloaded again.
 - **Check:** human only; `SetupTest.aCheckFindsUpdatesForAConsolesOwnCoresOnly`,
+  `SetupUpdatesTest.updatingOneConsolesCoresLeavesTheOthersOnOffer`,
   `SetupUpdatesTest.theCheckRunsAtEveryStartAndRaisesThePromptWithTheCoresId`.
 
 ### RT-2637 — Offline: no error at start, a failed download keeps what is installed
