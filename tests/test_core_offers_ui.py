@@ -337,6 +337,17 @@ class TheActions(OffersCase):
         refreshed.assert_not_called()
         self.assertEqual(self.toasts, [self.said("toast.cores.verify.failed.one", error="a: gone")])
 
+    def test_a_worker_that_dies_still_frees_the_core_folder(self):
+        offer = Offer(OFFER_DOWNLOAD, ("SFC",), ("a",), "SFC")
+        with mock.patch.object(core_offers_ui, "FirstBootBootstrapper", side_effect=RuntimeError("boom")), \
+                mock.patch.object(self.offers, "refresh", return_value=True), \
+                self.assertLogs("openemux.ui.core_offers_ui", "ERROR"):
+            self.assertTrue(self.offers.activate(offer))
+            self.pump()
+        self.assertFalse(self.win._core_job_running)
+        self.assertEqual(len(self.win.tasks), 0)
+        self.assertEqual(self.toasts, [self.said("toast.cores.verify.failed.one", error="cores: boom")])
+
     def test_a_job_already_running_refuses(self):
         offer = Offer(OFFER_DOWNLOAD, ("SFC",), ("a",), "SFC")
         with mock.patch.object(self.offers, "refresh", return_value=True):
@@ -374,9 +385,26 @@ class TheActions(OffersCase):
             self.assertTrue(self.offers.after_update({"downloaded": 1}))
             self.assertFalse(self.offers.after_update({"error": "offline"}))
             self.assertFalse(self.offers.after_update({"disabled": True}))
+            # A start-up check still in flight is asked again too.
+            self.offers._check = (CHECK_PENDING, None, [])
+            self.assertTrue(self.offers.after_update({}))
             self.offers._check = (CHECK_OFF, None, [])
             self.assertFalse(self.offers.after_update({}))
-        check.assert_called_once_with()
+        self.assertEqual(check.call_count, 2)
+
+    def test_an_answer_from_before_an_update_is_dropped(self):
+        self.offers.active = True
+        with mock.patch.object(core_offers_ui.GLib, "idle_add") as idle, self.updater(outdated=["x"]):
+            self.offers._check_now()
+            stale = idle.call_args.args
+            self.offers._check_now()
+            fresh = idle.call_args.args
+        with mock.patch.object(self.offers, "refresh") as refresh:
+            stale[0](*stale[1:])
+            self.assertEqual(self.offers._check[0], CHECK_PENDING)
+            fresh[0](*fresh[1:])
+        self.assertEqual(self.offers._check[0], CHECK_OK)
+        refresh.assert_called_once_with()
 
     def test_the_windows_update_ends_with_the_offers(self):
         with mock.patch.object(self.offers, "after_update") as after, \

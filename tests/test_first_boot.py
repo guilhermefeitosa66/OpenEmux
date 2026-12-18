@@ -799,10 +799,29 @@ class DownloadingTheOfferedCoresTests(unittest.TestCase):
         self.assertEqual(summary["failed"], 1)
         self.assertEqual(summary["failures"], [{"artifact": "a", "error": "x"}])
 
-    def test_a_core_the_listing_lacks_is_a_failure(self):
-        summary, _ = self._download(_clean(downloaded=1, unlisted=["b_libretro.so"]))
-        self.assertEqual(summary["failed"], 1)
-        self.assertEqual(summary["failures"][0]["artifact"], "b_libretro.so")
+    def test_a_core_the_listing_lacks_is_remembered_not_failed(self):
+        # Not built for this machine: no later offer lists it in this version.
+        from openemux import __version__
+
+        with TemporaryDirectory() as tmp_dir:
+            bootstrapper = self._bootstrapper(tmp_dir)
+            cfg = bootstrapper.config_manager
+            cfg.set_unavailable_cores(__version__, ["c_libretro.so"])
+            _RecordingUpdater(
+                bootstrapper.updater, cores=_clean(downloaded=1, unlisted=["b_libretro.so"])
+            )
+            with patch("openemux.core.first_boot.is_running_in_flatpak", return_value=False):
+                summary = bootstrapper.download_cores(["a_libretro.so", "b_libretro.so"])
+            stored = cfg.get_unavailable_cores()
+            # A record from another version is replaced, not extended.
+            cfg.set_unavailable_cores("0.0.1", ["c_libretro.so"])
+            with patch("openemux.core.first_boot.is_running_in_flatpak", return_value=False):
+                bootstrapper.download_cores(["b_libretro.so"])
+            replaced = cfg.get_unavailable_cores()
+        self.assertEqual(summary["failed"], 0)
+        self.assertEqual(summary["unlisted"], ["b_libretro.so"])
+        self.assertEqual(stored, {"version": __version__, "names": ["b_libretro.so", "c_libretro.so"]})
+        self.assertEqual(replaced, {"version": __version__, "names": ["b_libretro.so"]})
 
     def test_a_set_event_is_a_cancellation(self):
         cancel = threading.Event()

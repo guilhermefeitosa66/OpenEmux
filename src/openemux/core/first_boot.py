@@ -434,6 +434,7 @@ class FirstBootBootstrapper:
             "failures": [],
             "cancelled": False,
             "disabled": False,
+            "unlisted": [],
         }
         if is_running_in_flatpak() or not self.updater.settings.get("enabled", True):
             summary["disabled"] = True
@@ -447,10 +448,14 @@ class FirstBootBootstrapper:
             summary["downloaded"] = int(result.get("downloaded", 0))
             summary["failed"] = int(result.get("failed", 0))
             summary["failures"] = list(result.get("failures") or [])
-            # Not on the listing the download reads: not fetched, so a failure.
-            for name in result.get("unlisted") or []:
-                summary["failures"].append({"artifact": name, "error": "not in the core listing"})
-                summary["failed"] += 1
+            # Not built for this machine: remembered, as the repair does, so
+            # no offer lists it again in this version; not a failure.
+            unlisted = list(result.get("unlisted") or [])
+            summary["unlisted"] = unlisted
+            if unlisted:
+                stored = self.config_manager.get_unavailable_cores()
+                known = set(stored["names"]) if stored["version"] == __version__ else set()
+                self.config_manager.set_unavailable_cores(__version__, known | set(unlisted))
             summary["cancelled"] = bool(
                 result.get("cancelled") or (cancel_event is not None and cancel_event.is_set())
             )

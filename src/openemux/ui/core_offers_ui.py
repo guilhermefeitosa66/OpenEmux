@@ -54,6 +54,8 @@ class CoreOffers:
         self._check = (CHECK_OFF, None, [])
         self.active = False
         self._generation = 0
+        #: Only the latest check's answer counts (an update asks again).
+        self._check_generation = 0
         #: The offer the desktop banner shows now.
         self.offer = None
         self.banner = Adw.Banner()
@@ -93,6 +95,8 @@ class CoreOffers:
 
     def _check_now(self):
         self._check = (CHECK_PENDING, None, [])
+        self._check_generation += 1
+        generation = self._check_generation
         config = self.win.config_manager
 
         def _worker():
@@ -104,11 +108,14 @@ class CoreOffers:
             except Exception as exc:  # noqa: BLE001 - offline is not an error here
                 logger.info("core offers: no check: %s", exc)
                 result = (CHECK_OFFLINE, None, [])
-            GLib.idle_add(self._on_checked, result)
+            GLib.idle_add(self._on_checked, result, generation)
 
         Thread(target=_worker, daemon=True, name="openemux-core-check").start()
 
-    def _on_checked(self, result):
+    def _on_checked(self, result, generation=None):
+        # An answer from before an update describes cores it replaced.
+        if generation is not None and generation != self._check_generation:
+            return GLib.SOURCE_REMOVE
         self._check = result
         logger.info(
             "core offers: check=%s outdated=%d", result[0], len(result[2])
@@ -290,10 +297,15 @@ class CoreOffers:
             )
 
         def _worker():
-            # download_cores never raises; the done handler always runs.
-            summary = FirstBootBootstrapper(config).download_cores(
-                cores, on_progress=_on_progress, cancel_event=cancel_event
-            )
+            # The done handler is what clears the running flag (#214): a
+            # worker that dies before reaching it must still reach it.
+            try:
+                summary = FirstBootBootstrapper(config).download_cores(
+                    cores, on_progress=_on_progress, cancel_event=cancel_event
+                )
+            except Exception as exc:
+                logger.exception("core offer download crashed")
+                summary = {"failed": 1, "failures": [{"artifact": "cores", "error": str(exc)}]}
             GLib.idle_add(self._on_download_done, task_id, summary, priority=GLib.PRIORITY_DEFAULT)
 
         Thread(target=_worker, daemon=True, name="openemux-core-offer").start()
@@ -338,7 +350,9 @@ class CoreOffers:
         Which cores it replaced is only certain from a new look at the index;
         one request, and only where the start-up check is allowed to ask.
         """
-        if not self.active or self._check[0] != CHECK_OK:
+        # Pending too: a start-up check still in flight would answer with
+        # what was outdated before the update.
+        if not self.active or self._check[0] not in (CHECK_OK, CHECK_PENDING):
             return False
         if summary.get("error") or summary.get("disabled"):
             return False
