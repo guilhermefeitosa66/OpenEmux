@@ -1835,6 +1835,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/shelf-cores-banner.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/shelf-cores-banner",
+   "state": "update",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/shelf.gruvbox-light.webp": {
    "generator": "gallery",
    "scene": "big-picture/shelf",
@@ -1965,6 +1972,20 @@
    "generator": "gallery",
    "scene": "desktop/context-menu",
    "state": "open",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/cores-banner.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cores-banner",
+   "state": "missing",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/cores-banner.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cores-banner",
+   "state": "missing",
    "surface": "desktop",
    "theme": "dark"
   },

@@ -75,18 +75,21 @@ Virtual rows appear only when they have content, or while the user stands on the
 ![Search with no match](img/desktop/search-no-match.webp)
 
 ### Banners
-**For:** something still true or still running: a scan, a cover sync, an import, a game being started or played, an available update, covers to fetch after the first scan, assets that failed to download. **Use when / not when:** use a banner for an ongoing state with at most one action; a one-off event is a toast; a decision is an alert dialog.
-**Built from:** four `Adw.Banner`s stacked as top bars of the content toolbar (`window.py` 1170-1199):
+**For:** something still true or still running: a scan, a cover sync, an import, a game being started or played, an available update, covers to fetch after the first scan, assets that failed to download, cores missing or outdated. **Use when / not when:** use a banner for an ongoing state with at most one action; a one-off event is a toast; a decision is an alert dialog.
+**Built from:** five `Adw.Banner`s stacked as top bars of the content toolbar (`window.py`, `_build_content`):
 - the progress banner, driven by `TaskRegistry` (`src/openemux/ui/task_banner.py`): shows the first running task and counts the rest, with "Cancel" (or a task's own label such as "Stop") only while the task can be interrupted; also shows the drop hint "Drop the files here to import them" during a file drag;
 - the update banner ("OpenEmux {version} is available", button "Download");
 - the covers banner ("Fetch covers for {count} games?", button "Fetch covers", issue 909);
-- the assets banner (cores and shaders not downloaded, button "Retry", issue 909).
+- the assets banner (cores and shaders not downloaded, button "Retry", issue 909);
+- the cores banner (`src/openemux/ui/core_offers_ui.py`, issue 1394), about the scope on screen: on a console page "No core for {console} yet" (button "Download", every buildbot core of that console) or "Newer builds of {count} {console} cores are available" (button "Update", that console's cores); on every other view "{count} consoles have games but no core" / "{console} has games but no core" (button "Download") or "Newer builds of {count} cores are available" (button "Update all"). A download comes before an update. It stays hidden while a job writes the core folder (the progress banner speaks then), while the assets banner is up, before the start-up check answered, offline and in Flatpak.
 Elsewhere: `Adw.Banner` in Preferences > Input while a game runs, in Cheats while hardcore mode is on, and in the save history page.
 **States:** revealed / hidden (`set_revealed`); with or without button.
 
 ![Progress banner during a cover sync, with Cancel](img/desktop/task-banner.webp)
 
-> **Gap D-04.** The four content banners are independent, so two or more can be revealed at the same time (for example the update and the covers offers), and nothing decides their order beyond pack order, while [patterns.md](patterns.md#telling-the-user-something) treats the banner as one surface. **Recommended:** write down a precedence (progress first, then one notice at a time) and route the three notice banners through one owner like `TaskRegistry`.
+![Cores banner on a console page with no core](img/desktop/cores-banner.webp)
+
+> **Gap D-04.** The update, covers and assets banners are independent (only the cores banner defers, to the progress and assets banners), so two or more can be revealed at the same time (for example the update and the covers offers), and nothing decides their order beyond pack order, while [patterns.md](patterns.md#telling-the-user-something) treats the banner as one surface. **Recommended:** write down a precedence (progress first, then one notice at a time) and route the three notice banners through one owner like `TaskRegistry`.
 
 ### BIOS banner
 **For:** telling the user, on a console page, that its core needs system files the BIOS folder lacks (issue 911), one step from the fix.
@@ -505,7 +508,7 @@ Rule: an `Adw.StatusPage` with an icon, one line saying what is missing, and the
 | D-01 | Library empty states without an action; console page shows a file path |
 | D-02 | Unloaded console page is a dim label, not a status page |
 | D-03 | BIOS notice is a custom box, not an `Adw.Banner` |
-| D-04 | Four content banners can show at once, with no precedence |
+| D-04 | Three content banners can show at once, with no precedence |
 | D-06 | Keyboard hint labels are hard-coded English and not macOS-aware |
 | D-07 | Play glyph on hover, but a click opens details |
 | D-08 | `starred-symbolic` means favorite, Play from and Personal |

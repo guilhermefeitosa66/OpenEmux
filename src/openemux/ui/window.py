@@ -1377,7 +1377,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Missing cores and newer builds, for the scope on screen (issue
         # 1394). It defers to the assets banner, whose Retry covers more.
         self.assets_banner.connect("notify::revealed", lambda *_a: self.core_offers.sync())
-        self._translatable(self.core_offers.sync)
+        self._translatable(lambda: self.core_offers.sync())
         toolbar.add_top_bar(self.core_offers.banner)
 
         # A search that matches nothing says so, over whichever page is
