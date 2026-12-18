@@ -1473,6 +1473,22 @@ class UpdatingTheInstalledCoresTests(unittest.TestCase):
         self.assertEqual((summary["downloaded"], summary["failed"]), (1, 0))
         self.assertEqual(again, [])
 
+    def test_only_limits_the_update_to_those_cores(self):
+        # A console page updates its own cores (issue 1394).
+        installed = {_core("ppsspp"): self.OLD, _core("mgba"): self.OLD}
+        index = "\n".join(
+            [self._index_line("ppsspp", self.NEW), self._index_line("mgba", self.NEW)]
+        )
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir, installed)
+            fetched, fake = self._serve(index, {_core("ppsspp"): self.NEW, _core("mgba"): self.NEW})
+            with fake:
+                summary = updater.update_installed_cores(only=[_core("mgba")])
+            ppsspp = (updater.core_dir / _core("ppsspp")).read_bytes()
+        self.assertEqual(fetched, [_core("mgba")])
+        self.assertEqual(summary["outdated"], [_core("mgba")])
+        self.assertEqual(ppsspp, self.OLD)
+
     def test_up_to_date_cores_download_nothing(self):
         told = []
         with TemporaryDirectory() as tmp_dir:

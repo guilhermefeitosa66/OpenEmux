@@ -106,7 +106,7 @@ class ShelfPage(BigPage):
 
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         column.append(header)
-        self.banners = TaskBanners(shell)
+        self.banners = TaskBanners(shell, library=True)
         column.append(self.banners)
         consoles = Gtk.Label(label=t("big_picture.shelf.consoles"), xalign=0.0)
         consoles.add_css_class("bp-section-title")

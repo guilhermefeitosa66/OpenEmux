@@ -117,6 +117,7 @@ from openemux.ui.grid import RomGrid
 from openemux.ui.game_session import GameSession
 from openemux.ui.steam_flow import SteamFlow
 from openemux.ui.console_folders import ConsoleFolderActions
+from openemux.ui.core_offers_ui import CoreOffers
 from openemux.ui.import_flow import ImportFlow
 from openemux.ui.open_files import OpenFilesFlow
 from openemux.ui.log_panel import BugReportDialog, LogPanel
@@ -281,6 +282,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # is one write and not one per row (issue #383).
         self._remember_view_source = None
         self._cover_sync_running = False
+        # Missing and outdated cores offered over the library (issue 1394).
+        self.core_offers = CoreOffers(self)
         # Every job that writes to the core folder -- the deferred sweep and
         # the missing-core repair -- holds this one flag, so they never run
         # at the same time (issue #512).
@@ -510,12 +513,28 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self._start_deferred_asset_download()
         self._start_update_check()
         self._start_extra_core_update()
-        self._maybe_hint_core_updates()
+        # Missing cores and newer builds, offered over the library (issue 1394).
+        self.core_offers.start()
         GLib.timeout_add_seconds(1, self.game.poll)
         # `--big-picture`, or the setting: into the couch layout once the
         # window is on screen, so the fullscreen request has a surface.
         if self._wants_big_picture_at_start():
             GLib.idle_add(self._enter_big_picture_at_start)
+
+    @property
+    def _core_job_running(self):
+        """Whether a job is writing the core folder (issue #512)."""
+        return self._core_job_flag
+
+    @_core_job_running.setter
+    def _core_job_running(self, running):
+        changed = running != getattr(self, "_core_job_flag", None)
+        self._core_job_flag = running
+        # The cores banner hides while a job runs and looks again after it
+        # (issue 1394).
+        offers = getattr(self, "core_offers", None)
+        if changed and offers is not None:
+            offers.on_core_job(running)
 
     def _warm_core_catalog(self):
         """Scan the core directories on a worker, so the first menu finds them scanned."""
@@ -567,6 +586,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # The catalog cached what was on disk; the launcher resolves
             # through it (issue 908).
             self.core_catalog.refresh()
+            # And the console's "no core" banner can go (issue 1394).
+            GLib.idle_add(self.core_offers.refresh_idle)
             return self._prepare_system_pack(
                 console, launcher.resolve_core_path(console, rom_path), on_progress, cancel_event
             )
@@ -649,6 +670,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.tasks.finish(task_id)
         if state == EXTRA_READY:
             self.core_catalog.refresh()
+            self.core_offers.refresh()
             self._core_toast(self.t("toast.extra_core.installed", core=name))
         elif state == EXTRA_MISMATCH:
             self._core_toast(self.t("toast.extra_core.mismatch", core=name), timeout=6)
@@ -937,11 +959,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         return None
 
     # -- updating installed cores (issue 1360) ---------------------------------
-    def _start_core_update(self):
+    def _start_core_update(self, only=None):
         """Replace the installed buildbot cores that have a newer build.
 
-        Only ever on the user's action: the Preferences row, or the button of
-        the hint after an app update. Shares the repair's running flags, so
+        Only ever on the user's action: the Preferences row, or the cores
+        banner, which passes ``only`` for a console's cores (issue 1394). Shares the repair's running flags, so
         the two never download into the same folder at once and both rows
         show busy. Returns whether the update started.
         """
@@ -984,6 +1006,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                         _relabel, outdated, priority=GLib.PRIORITY_DEFAULT
                     ),
                     cancel_event=cancel_event,
+                    only=only,
                 )
             except Exception as exc:
                 # The done handler is what clears the running flag (#214).
@@ -1007,6 +1030,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if message:
             self._core_toast(*message)
         self._notify_core_repair_running(False)
+        # What is still outdated is only known from the index (issue 1394).
+        self.core_offers.after_update(summary)
         return GLib.SOURCE_REMOVE
 
     def _core_update_message(self, summary):
@@ -1030,51 +1055,6 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if downloaded:
             return self._counted("toast.cores.update.done", downloaded), 3
         return self.t("toast.cores.update.ok"), 3
-
-    def _maybe_hint_core_updates(self):
-        """Once per OpenEmux version, say when installed cores have newer builds.
-
-        Checks only -- one request for the buildbot's index -- and downloads
-        nothing: the user starts the update from the toast's button. Only on
-        an install whose first boot completed, with the updater on and the
-        start-up update check allowed, since this is a start-up request too.
-        Returns whether the check started. A core job already running does
-        not hold it back: the start-up repair always runs one while it looks
-        at the disk, and this only reads.
-        """
-        if is_running_in_flatpak():
-            return False
-        if self.config_manager.get_cores_update_checked_version() == __version__:
-            return False
-        if self.config_manager.get_bootstrap_state().get("status") != "completed":
-            return False
-        if not self.config_manager.get_retroarch_updater_settings()["enabled"]:
-            return False
-        if not self.config_manager.get_update_settings()["check_on_startup"]:
-            return False
-
-        def _worker():
-            try:
-                outdated = RetroArchBuildbotUpdater(self.config_manager).check_core_updates()
-            except Exception as exc:  # noqa: BLE001 - offline is not an error here
-                logger.info("core update hint: no check: %s", exc)
-                return
-            GLib.idle_add(self._on_core_update_hint_ui, outdated)
-
-        Thread(target=_worker, daemon=True, name="openemux-core-update-check").start()
-        return True
-
-    def _on_core_update_hint_ui(self, outdated):
-        # Recorded only once the check answered, so an offline start asks again.
-        self.config_manager.set_cores_update_checked_version(__version__)
-        if not outdated:
-            return GLib.SOURCE_REMOVE
-        toast = Adw.Toast(title=self._counted("toast.cores.update.available", len(outdated)))
-        toast.set_timeout(10)
-        toast.set_button_label(self.t("toast.cores.update.action"))
-        toast.connect("button-clicked", lambda _t: self._start_core_update())
-        self.add_toast(toast)
-        return GLib.SOURCE_REMOVE
 
     def _counted(self, key, count, **kwargs):
         """The ``.one`` variant of ``key`` for a single item, ``key`` otherwise."""
@@ -1393,6 +1373,12 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._translatable(lambda: self.assets_banner.set_button_label(self.t("banner.assets.retry")))
         self.assets_banner.connect("button-clicked", self._on_assets_banner_clicked)
         toolbar.add_top_bar(self.assets_banner)
+
+        # Missing cores and newer builds, for the scope on screen (issue
+        # 1394). It defers to the assets banner, whose Retry covers more.
+        self.assets_banner.connect("notify::revealed", lambda *_a: self.core_offers.sync())
+        self._translatable(self.core_offers.sync)
+        toolbar.add_top_bar(self.core_offers.banner)
 
         # A search that matches nothing says so, over whichever page is
         # showing, with a way out (issue 906).
@@ -3303,6 +3289,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
                 self.content_stack.set_visible_child_name(target)
                 self._update_window_title(target)
             self.sync_bios_warnings()
+            self.core_offers.refresh()
             return
 
         while child := self.content_stack.get_first_child():
@@ -3371,6 +3358,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             target_view = previous_visible or self.current_console
 
         self.sync_bios_warnings()
+        # An import may have added a console that has no core (issue 1394).
+        self.core_offers.refresh()
 
         desired = landing_view(
             self.visible_consoles,
@@ -3488,6 +3477,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if not self._carrying_search_query:
             self.search_entry.set_text("")
         self._update_window_title(self.current_console)
+        # The cores banner speaks about the scope on screen (issue 1394).
+        self.core_offers.sync()
         # Navigating away is when a "Favorites" row kept alive only to show
         # its empty state is dropped (issue #382). On idle: the list is
         # mid-selection here, and removing a row from under it is not.

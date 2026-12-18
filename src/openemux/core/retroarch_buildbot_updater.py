@@ -967,8 +967,11 @@ class RetroArchBuildbotUpdater:
         """The installed cores with a newer build. Raises when it cannot tell."""
         return self.outdated_cores(self.fetch_core_index(), cancel_event=cancel_event)
 
-    def update_installed_cores(self, on_progress=None, on_outdated=None, cancel_event=None):
+    def update_installed_cores(self, on_progress=None, on_outdated=None, cancel_event=None, only=None):
         """Replace the installed cores the buildbot has another build of.
+
+        ``only`` limits it to those filenames: a console's cores, when its
+        page offers their updates (issue 1394).
 
         Each core is downloaded into the cache and swapped in by a rename
         (``_stream_to_file``), so a failed or cancelled download leaves the old
@@ -991,6 +994,9 @@ class RetroArchBuildbotUpdater:
         try:
             index = self.fetch_core_index()
             outdated = self.outdated_cores(index, cancel_event=cancel_event)
+            if only is not None:
+                wanted = set(only)
+                outdated = [name for name in outdated if name in wanted]
         except Exception as exc:  # noqa: BLE001 - reported, not raised
             logger.warning("core update check failed: error=%s", exc)
             summary["error"] = str(exc)

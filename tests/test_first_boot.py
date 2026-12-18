@@ -770,6 +770,73 @@ class DownloadingACoreOnDemandTests(unittest.TestCase):
         self.assertEqual(recorder.calls, {})
 
 
+class DownloadingTheOfferedCoresTests(unittest.TestCase):
+    """The cores banner fetches a list of cores (issue 1394)."""
+
+    def _bootstrapper(self, tmp_dir, enabled=True):
+        cfg = _FakeConfigManager(tmp_dir)
+        cfg.config["runtime"]["retroarch"]["updater"]["enabled"] = enabled
+        return FirstBootBootstrapper(cfg)
+
+    def _download(self, cores, wanted=("a_libretro.so", "b_libretro.so"), cancel=None):
+        with TemporaryDirectory() as tmp_dir:
+            bootstrapper = self._bootstrapper(tmp_dir)
+            recorder = _RecordingUpdater(bootstrapper.updater, cores=cores)
+            with patch("openemux.core.first_boot.is_running_in_flatpak", return_value=False):
+                summary = bootstrapper.download_cores(list(wanted), cancel_event=cancel)
+        return summary, recorder
+
+    def test_the_cores_come_down_with_their_info(self):
+        summary, recorder = self._download(_clean(downloaded=2))
+        self.assertEqual(recorder.calls["download_all"]["only"], ["a_libretro.so", "b_libretro.so"])
+        self.assertIn("core_info", recorder.calls)
+        self.assertEqual((summary["downloaded"], summary["failed"]), (2, 0))
+        self.assertFalse(summary["cancelled"])
+
+    def test_nothing_downloaded_fetches_no_info(self):
+        summary, recorder = self._download(_clean(failed=1, failures=[{"artifact": "a", "error": "x"}]))
+        self.assertNotIn("core_info", recorder.calls)
+        self.assertEqual(summary["failed"], 1)
+        self.assertEqual(summary["failures"], [{"artifact": "a", "error": "x"}])
+
+    def test_a_core_the_listing_lacks_is_a_failure(self):
+        summary, _ = self._download(_clean(downloaded=1, unlisted=["b_libretro.so"]))
+        self.assertEqual(summary["failed"], 1)
+        self.assertEqual(summary["failures"][0]["artifact"], "b_libretro.so")
+
+    def test_a_set_event_is_a_cancellation(self):
+        cancel = threading.Event()
+        cancel.set()
+        summary, _ = self._download(_clean(), cancel=cancel)
+        self.assertTrue(summary["cancelled"])
+
+    def test_an_empty_list_asks_for_nothing(self):
+        summary, recorder = self._download(_clean(), wanted=())
+        self.assertEqual(recorder.calls, {})
+        self.assertEqual(summary["downloaded"], 0)
+
+    def test_a_crash_is_reported_not_raised(self):
+        with TemporaryDirectory() as tmp_dir:
+            bootstrapper = self._bootstrapper(tmp_dir)
+            bootstrapper.updater.download_all = lambda **_kwargs: 1 / 0
+            with patch("openemux.core.first_boot.is_running_in_flatpak", return_value=False), \
+                    self.assertLogs("openemux.core.first_boot", "ERROR"):
+                summary = bootstrapper.download_cores(["a_libretro.so"])
+        self.assertEqual(summary["failed"], 1)
+        self.assertEqual(summary["failures"][0]["artifact"], "cores")
+
+    def test_inside_a_flatpak_or_with_the_updater_off_nothing_is_asked(self):
+        with TemporaryDirectory() as tmp_dir:
+            bootstrapper = self._bootstrapper(tmp_dir)
+            recorder = _RecordingUpdater(bootstrapper.updater)
+            with patch("openemux.core.first_boot.is_running_in_flatpak", return_value=True):
+                self.assertTrue(bootstrapper.download_cores(["a_libretro.so"])["disabled"])
+            off = self._bootstrapper(tmp_dir, enabled=False)
+            with patch("openemux.core.first_boot.is_running_in_flatpak", return_value=False):
+                self.assertTrue(off.download_cores(["a_libretro.so"])["disabled"])
+        self.assertEqual(recorder.calls, {})
+
+
 class TheOptInCoreTests(unittest.TestCase):
     """FinalBurn Neo comes down only when the user picks it (issue 1142)."""
 
