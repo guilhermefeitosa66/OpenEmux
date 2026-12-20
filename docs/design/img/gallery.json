@@ -903,6 +903,11 @@
    "surface": "android",
    "theme": "dark"
   },
+  "android/on-screen-stick.webp": {
+   "generator": "capture",
+   "reason": "drawn by the RetroArch overlay over a running game, not by Compose (emulator capture, cropped to the controls)",
+   "surface": "android"
+  },
   "android/pane-placeholder.tablet.light.webp": {
    "component": "PanePlaceholder",
    "generator": "compose",
