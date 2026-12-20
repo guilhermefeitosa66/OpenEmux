@@ -74,10 +74,12 @@ class OffersCase(WindowCase):
             self.win.runtime_manager.retroarch_launcher, "resolve_core_path", return_value="/x.so"
         )
 
-    def activate_with(self, state, check=(CHECK_OK, None, [])):
+    def activate_with(self, state, check=None):
         """The banner on, with ``state`` as if computed."""
         self.offers.active = True
-        self.offers._check = check
+        # Not a default argument: CHECK_OK is imported only with a display,
+        # and a class body runs at import, display or not.
+        self.offers._check = (CHECK_OK, None, []) if check is None else check
         self.offers.state = state
         self.offers.sync()
 
