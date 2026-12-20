@@ -551,6 +551,12 @@ class ThePerGameSettingsTests(_DetailsCase):
         rom = {**self.rom, "console": "N3DS"}
         self.assertFalse(self.dialog(rom=rom).cheats_row.get_visible())
 
+    def test_no_sign_in_hint_where_retroachievements_has_no_sets(self):
+        # Issue 1392: signing in would show nothing for a 3DS game.
+        self.assertTrue(self.dialog().achievements_setup.get_visible())
+        rom = {**self.rom, "console": "N3DS"}
+        self.assertFalse(self.dialog(rom=rom).achievements_setup.get_visible())
+
     def test_the_cheats_row_opens_the_cheats_and_reads_them_again(self):
         dialog = self.dialog()
         cheats = mock.Mock()

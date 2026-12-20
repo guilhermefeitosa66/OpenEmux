@@ -30743,7 +30743,8 @@ content of the zip does not matter.
   1. Open the 3DS game's details and look at its settings; open its right-click menu.
   2. Do the same with the Super Nintendo game.
   3. Open "Settings" → "BIOS".
-- **Expected:** 1: no "Cheats" row and no way to play together. 2: both are there. 3: no file is
+- **Expected:** 1: no "Cheats" row, no "Achievements" section asking to sign in and no
+  way to play together. 2: all three are there. 3: no file is
   listed for the Nintendo 3DS.
 - **Check:** one `make devbox-shot` per step; suite files `tests/test_n3ds.py`
   (`test_what_is_off`), `tests/test_game_details.py`
