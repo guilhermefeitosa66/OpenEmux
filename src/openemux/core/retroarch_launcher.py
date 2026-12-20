@@ -136,7 +136,7 @@ DEFAULT_NOTIFICATION_OVERRIDES = {
 #: rewind, which on these costs frames and memory. Rewind is left as the
 #: user's retroarch.cfg has it there (off unless they turned it on). Flycast
 #: (DC) cannot rewind at all, so turning it on there would only cost memory.
-REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "SATURN", "DC", "GC", "PSP", "NDS"})
+REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "SATURN", "DC", "GC", "PSP", "NDS", "N3DS"})
 
 
 def x11_display_available(env=None):
@@ -1322,7 +1322,7 @@ class RetroArchLauncher:
         an option itself (``core_options.fixed_options``: Flycast's per-game
         memory card, issue 1213; ``extra``: what this launch needs, the
         GameCube IPL, issue 1163; ``core_options.launch_defaults``: the DS
-        touchscreen, issue 1306): pointing RetroArch at our file replaces the
+        and 3DS touchscreen, issues 1306 and 1392): pointing RetroArch at our file replaces the
         one it would have read, and doing that for a console nobody configured
         would quietly drop whatever they set inside RetroArch itself. What
         they set there is carried over anyway -- ours go on top of it, not
@@ -1341,7 +1341,10 @@ class RetroArchLauncher:
         inherited = self._inherited_core_options(core_filename, launch_prefix)
         # The DS touchscreen under the pointer, unless the user chose another
         # mode inside RetroArch (issue 1306).
-        chosen = {**core_options.launch_defaults(core_filename, console, inherited), **chosen}
+        chosen = {
+            **core_options.launch_defaults(core_filename, console, inherited),
+            **core_options.expand(core_filename, chosen, console),
+        }
         if not chosen:
             return None
         path = runtime_dir / f"coreopts_{resolve_system_id(console).lower()}_{timestamp}.cfg"

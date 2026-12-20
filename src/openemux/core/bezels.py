@@ -36,7 +36,7 @@ NONE, SIMPLE, CUSTOM = "none", "simple", "custom"
 BEZEL_MODES = (NONE, SIMPLE, CUSTOM)
 
 #: The consoles whose cores draw a 4:3 picture, the only shape the bezel's
-#: hole fits. Handhelds (GB, GBC, GBA, GG, NGP, NDS, PSP, VB, WS, LYNX) fill a
+#: hole fits. Handhelds (GB, GBC, GBA, GG, NGP, NDS, N3DS, PSP, VB, WS, LYNX) fill a
 #: screen of their own shape, and the Vectrex is portrait: a 4:3 hole would
 #: cover part of the game or leave a gap, so they are not offered one.
 BEZEL_CONSOLES = frozenset({

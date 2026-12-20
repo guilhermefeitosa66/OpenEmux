@@ -7,10 +7,10 @@ from pathlib import Path
 from openemux.core import controller_layouts as cl
 from openemux.core.input_actions import get_actions_for_console
 
-#: The 31 consoles the Android app ships a bundled skin for.
+#: The 32 consoles the Android app ships a bundled skin for.
 EXPORTED = {
     "A2600", "A5200", "A7800", "CV", "FC", "FDS", "GB", "GBA", "GBC", "GC", "GG", "INTV", "LYNX", "MCD", "MD",
-    "N64", "NDS", "NGP", "O2", "PCE", "PCECD", "PS", "PSP", "S32X", "SATURN", "SFC", "SG1000", "SMS", "VB",
+    "N64", "NDS", "N3DS", "NGP", "O2", "PCE", "PCECD", "PS", "PSP", "S32X", "SATURN", "SFC", "SG1000", "SMS", "VB",
     "VECTREX", "WS",
 }
 

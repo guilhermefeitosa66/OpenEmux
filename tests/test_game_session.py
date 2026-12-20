@@ -773,6 +773,23 @@ class NoticingTheGameEndedTests(_SessionCase):
             self.toasts,
         )
 
+    def test_a_3ds_file_the_core_could_not_open_says_what_it_needs(self):
+        # Issue 1392: also when RetroArch ended with a clean code, which adds
+        # no play time either.
+        self.runtime.poll_result = {
+            "rom": {"path": "/roms/N3DS/x.3ds", "console": "N3DS"},
+            "exit_code": 0,
+            "ran_for": 0.5,
+            "failure_key": "launch_failure.needs_decrypted_dump",
+        }
+        self.session.poll()
+        self.assertIn(
+            self.said(
+                "toast.launch_died", name="x", reason=self.said("launch_failure.needs_decrypted_dump")
+            ),
+            self.toasts,
+        )
+
     def test_an_arcade_set_finalburn_neo_could_not_run_says_what_is_missing(self):
         # Issue 1142: FinalBurn Neo keeps running with its own error screen,
         # so the end of the game names the set files it found nowhere, and the

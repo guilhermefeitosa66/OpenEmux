@@ -2591,6 +2591,20 @@ class TheDsScreenLayoutRowTests(TheGameBoyColorsRowTests):
                 ])
                 self.assertEqual(row.get_selected(), 0)
 
+    def test_the_3ds_gets_the_same_row(self):
+        # Issue 1392.
+        self.config.set_console_core_override("N3DS", "azahar_libretro.so")
+        self.prefs._refresh_core_options()
+        [row] = self._rows_for("N3DS")
+        self.assertEqual(row.get_title(), self.prefs.t("core_options.ds_layout"))
+        self.assertEqual(row.get_subtitle(), "N3DS — Nintendo 3DS")
+        self.assertEqual(row.get_selected(), 0)
+        row.set_selected(2)
+        self.assertEqual(
+            self.config.core_options.get_for_console("N3DS", "azahar_libretro.so"),
+            {"citra_layout_option": "top_only"},
+        )
+
     def test_picking_side_by_side_stores_the_cores_own_value(self):
         self.config.set_console_core_override("NDS", "melonds_libretro.so")
         self.prefs._refresh_core_options()

@@ -572,6 +572,7 @@ the Android app has such skins: the desktop app neither sends nor takes one.
 | `N64` | Nintendo 64 | `S32X` | Sega 32X |
 | `NDS` | Nintendo DS | `O2` | Odyssey² |
 | `GC` | Nintendo GameCube | `DC` | Sega Dreamcast |
+| `N3DS` | Nintendo 3DS | | |
 
 A receiver that does not support a console answers its items
 `skip` / `unsupported_console`.

@@ -96,6 +96,8 @@ CONSOLE_COVER_ASPECTS = {
     "MD": 0.70,
     "N64": 1.37,
     "NDS": 1.11,
+    # Measured for the Android app on 60 covers (issue 1391).
+    "N3DS": 1.13,
     "NGP": 0.88,
     "O2": 0.74,
     "PCE": 1.03,

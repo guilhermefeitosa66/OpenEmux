@@ -527,7 +527,27 @@ class RuntimeManager:
         # can end RetroArch straight away too, and FinalBurn Neo's own account
         # says more than the last generic error line does.
         self._read_arcade_problem(result)
+        self._read_dump_problem(result)
         return result
+
+    @staticmethod
+    def _read_dump_problem(result):
+        """Whether Azahar could not open a 3DS file (issue 1392).
+
+        An encrypted dump, usually. RetroArch ends with an error code, or a
+        clean one when the core asks to shut down, so the log decides and not
+        the code. The toast then says what the file has to be. Only for a
+        launch that ended at once: a game that was played opened its file.
+        """
+        rom = result.get("rom") or {}
+        if result.get("ran_for", 0) >= STARTUP_FAILURE_SECONDS:
+            return
+        if resolve_system_id(rom.get("console")) != "N3DS":
+            return
+        key = retroarch_log.read_dump_problem_key(result.get("log_path"))
+        if key is not None:
+            logger.warning("the core could not open the 3DS file: path=%s", rom.get("path"))
+            result["failure_key"] = key
 
     @staticmethod
     def _read_arcade_problem(result):

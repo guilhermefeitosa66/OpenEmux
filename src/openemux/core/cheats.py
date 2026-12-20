@@ -84,6 +84,16 @@ CODE_FORMATS = {
 }
 
 
+#: Consoles whose core takes no cheats at all (``cheats = "false"`` in its
+#: ``.info``), so the app offers none: Azahar's (issue 1392).
+NO_CHEAT_CONSOLES = frozenset({"N3DS"})
+
+
+def offered(console):
+    """Whether games of ``console`` can have cheats."""
+    return resolve_system_id(console) not in NO_CHEAT_CONSOLES
+
+
 class CheatFileError(Exception):
     """A ``.cht`` file that cannot be read or written."""
 

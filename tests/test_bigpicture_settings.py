@@ -912,6 +912,21 @@ class TheConsoleSection(SettingsCase):
         )
         self.assertEqual(row.value_label.get_label(), self.said("core_options.ds_layout.bottom_only"))
 
+    def test_the_3ds_screen_layout_is_the_same_choice(self):
+        # Issue 1392: Azahar's two options behind one row.
+        self.config.set_console_core_override("N3DS", "azahar_libretro.so")
+        page = self.open_settings("console:N3DS")
+        row = page.sections["console:N3DS"].rows["option:N3DS:citra_layout_option"]
+        self.assertEqual(row.value_label.get_label(), self.said("core_options.ds_layout.top_bottom"))
+        row.emit("clicked")
+        self.pump()
+        self.pick("bottom_only")
+        self.assertEqual(
+            self.config.core_options.get_for_console("N3DS", "azahar_libretro.so"),
+            {"citra_layout_option": "bottom_only"},
+        )
+        self.assertEqual(row.value_label.get_label(), self.said("core_options.ds_layout.bottom_only"))
+
     def test_a_console_with_cores_gets_a_picker_and_its_core_options(self):
         installed = [_Core("mednafen_psx_hw_libretro.so", "Beetle PSX HW"), _Core("pcsx_rearmed_libretro.so", "PCSX")]
         patcher = mock.patch.object(

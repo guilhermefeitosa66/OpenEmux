@@ -352,6 +352,11 @@ the work on playing together over the internet through a relay
 ([#1210](https://github.com/guilhermefeitosa66/OpenEmux/issues/1210),
 [#1283](https://github.com/guilhermefeitosa66/OpenEmux/issues/1283)).
 
+### Aashman16wi — [@Aashman16wi](https://github.com/Aashman16wi)
+
+Asked for the Nintendo 3DS with the Azahar core, on the desktop and on Android
+([#1392](https://github.com/guilhermefeitosa66/OpenEmux/issues/1392)).
+
 ## How contributions are credited
 
 - **Reporting an issue counts.** If your report or suggestion leads to a change,

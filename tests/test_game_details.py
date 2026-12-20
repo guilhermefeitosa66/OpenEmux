@@ -545,6 +545,18 @@ class ThePerGameSettingsTests(_DetailsCase):
             self.said("details.console_default", value=self.said("context.core.none")),
         )
 
+    def test_the_cheats_row_is_hidden_where_the_core_takes_none(self):
+        # Issue 1392: Azahar has no cheats.
+        self.assertTrue(self.dialog().cheats_row.get_visible())
+        rom = {**self.rom, "console": "N3DS"}
+        self.assertFalse(self.dialog(rom=rom).cheats_row.get_visible())
+
+    def test_no_sign_in_hint_where_retroachievements_has_no_sets(self):
+        # Issue 1392: signing in would show nothing for a 3DS game.
+        self.assertTrue(self.dialog().achievements_setup.get_visible())
+        rom = {**self.rom, "console": "N3DS"}
+        self.assertFalse(self.dialog(rom=rom).achievements_setup.get_visible())
+
     def test_the_cheats_row_opens_the_cheats_and_reads_them_again(self):
         dialog = self.dialog()
         cheats = mock.Mock()

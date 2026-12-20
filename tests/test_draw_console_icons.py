@@ -1,4 +1,4 @@
-"""tools/draw_console_icons.py: the Dreamcast (and Arcade) icons, the Android app's art."""
+"""tools/draw_console_icons.py: the Dreamcast, 3DS (and Arcade) icons, the Android app's art."""
 
 import hashlib
 import importlib.util
@@ -19,6 +19,7 @@ _TOOL = _REPO / "tools" / "draw_console_icons.py"
 _SYSTEMS = _REPO / "src" / "openemux" / "ui" / "assets" / "icons" / "systems"
 _DREAMCAST = "dreamcast__dreamcast_library"
 _ARCADE = "arcade__arcade_library"
+_N3DS = "nintendo_3ds__n3ds_library"
 
 
 def load_tool():
@@ -57,12 +58,12 @@ class DrawConsoleIconsTests(unittest.TestCase):
         self.out = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.out, ignore_errors=True)
 
-    def test_the_committed_dreamcast_icons_are_what_the_tool_draws(self):
-        # The @2x file is the Android app's console_dc.png; if the drawing or
+    def test_the_committed_icons_are_what_the_tool_draws(self):
+        # The @2x files are the Android app's console_dc.png and console_n3ds.png; if the drawing or
         # the files drift apart, the two apps no longer show the same icon.
         status, _ = run(self.tool, self.out)
         self.assertEqual(status, 0)
-        for name in (f"{_DREAMCAST}@2x.png", f"{_DREAMCAST}.png"):
+        for name in (f"{_DREAMCAST}@2x.png", f"{_DREAMCAST}.png", f"{_N3DS}@2x.png", f"{_N3DS}.png"):
             with self.subTest(icon=name):
                 self.assertEqual(pixels(self.out / name), pixels(_SYSTEMS / name))
 

@@ -1882,6 +1882,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/shelf-3ds.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/shelf-3ds",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/shelf-banner.webp": {
    "generator": "gallery",
    "scene": "big-picture/shelf-banner",
@@ -1997,6 +2004,20 @@
   "desktop/cartridge-color.webp": {
    "generator": "gallery",
    "scene": "desktop/cartridge-color",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/cartridge-grid-3ds.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-3ds",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/cartridge-grid-3ds.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-3ds",
    "state": "default",
    "surface": "desktop",
    "theme": "dark"
@@ -2250,6 +2271,20 @@
    "generator": "gallery",
    "scene": "desktop/netplay-join-invite",
    "state": "invite pasted",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/prefs-input-3ds.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-3ds",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-input-3ds.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-3ds",
+   "state": "default",
    "surface": "desktop",
    "theme": "dark"
   },
