@@ -465,6 +465,11 @@ def match_entry(index, system_id, entry):
     return _answer(NOT_CHECKED)
 
 
+#: Consoles the shipped dump list has nothing for (issue 1392): reading their
+#: files, gigabytes each, could only end in "Not recognized".
+UNLISTED_SYSTEMS = frozenset({"N3DS"})
+
+
 class Identifier:
     """Reads a game's files once and says which known dump they are."""
 
@@ -478,7 +483,7 @@ class Identifier:
     @staticmethod
     def applies_to(system_id):
         """Whether games of ``system_id`` are identified here at all."""
-        return bool(system_id) and not is_arcade(system_id)
+        return bool(system_id) and not is_arcade(system_id) and system_id not in UNLISTED_SYSTEMS
 
     def available(self):
         return self.index.available()

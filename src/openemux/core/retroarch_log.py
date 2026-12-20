@@ -257,12 +257,13 @@ def read_arcade_set_problem(log_path, limit=HEAD_LIMIT_BYTES):
 #: What Azahar says, as a RetroArch message and in its own log, when it cannot
 #: open the game: an encrypted dump, or a file that is not a 3DS game. Its
 #: wordings, read from the core; only ever looked for in a 3DS launch's log.
+#: Its generic lines ("Failed to load ROM!", "Failed to determine system
+#: mode!") are left out: they may have another cause.
 DUMP_PROBLEM_RE = re.compile(
     r"must be decrypted before"
-    r"|Failed to load ROM"
+    r"|Failed to load ROM metadata"
     r"|ROM format is not supported"
     r"|Failed to obtain loader for"
-    r"|Failed to determine system mode"
 )
 
 DUMP_PROBLEM_KEY = "launch_failure.needs_decrypted_dump"

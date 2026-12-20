@@ -536,9 +536,12 @@ class RuntimeManager:
 
         An encrypted dump, usually. RetroArch ends with an error code, or a
         clean one when the core asks to shut down, so the log decides and not
-        the code. The toast then says what the file has to be.
+        the code. The toast then says what the file has to be. Only for a
+        launch that ended at once: a game that was played opened its file.
         """
         rom = result.get("rom") or {}
+        if result.get("ran_for", 0) >= STARTUP_FAILURE_SECONDS:
+            return
         if resolve_system_id(rom.get("console")) != "N3DS":
             return
         key = retroarch_log.read_dump_problem_key(result.get("log_path"))

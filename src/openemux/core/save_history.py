@@ -90,7 +90,13 @@ KIND_SHARED = "shared"
 #: default). Dolphin keeps its user folder in the save directory, and the
 #: GameCube memory cards under ``User/GC`` -- one card for every game.
 #: Issue 1168, open question 1.
-SHARED_SAVE_DIRS = {"GC": ("User/GC",)}
+#: Azahar keeps an emulated SD card the same way, with every 3DS game's saves
+#: and extra data on it (issue 1392). Its ``nand`` folder is the console's own
+#: system data and is left alone.
+SHARED_SAVE_DIRS = {"GC": ("User/GC",), "N3DS": ("Azahar/sdmc/Nintendo 3DS",)}
+#: On that SD card, under its two id folders: what is installed for a title
+#: (an update, extra content), which is no save and can be gigabytes.
+_SD_INSTALLED = re.compile(r"[^/]+/[^/]+/title/[^/]+/[^/]+/content/")
 #: Files under a shared folder that are not saves: Dolphin reads the IPL
 #: (the GameCube BIOS), the DSP dumps and the system fonts from there too.
 SHARED_SKIP_NAMES = frozenset({
@@ -193,7 +199,10 @@ class SaveSet:
                 continue
             if path.name.startswith("."):
                 continue
-            found[path.relative_to(self.directory).as_posix()] = path
+            name = path.relative_to(self.directory).as_posix()
+            if self.console == "N3DS" and _SD_INSTALLED.match(name):
+                continue
+            found[name] = path
         return found
 
     def target(self, name):

@@ -18,6 +18,7 @@ from openemux.core import (
     netplay,
     overlay_bar,
     retroarch_log,
+    save_history,
     screenscraper,
     shaders,
 )
@@ -229,6 +230,33 @@ class TheLaunchTests(unittest.TestCase):
         self.assertIn("core_options_path", override)
 
 
+class TheSavesTests(unittest.TestCase):
+    """Azahar saves on an emulated SD card beside the games."""
+
+    def test_the_sd_card_is_a_shared_set_without_what_is_installed_on_it(self):
+        with TemporaryDirectory() as tmp:
+            games = Path(tmp) / "N3DS"
+            ids = "0" * 32 + "/" + "0" * 32
+            title = f"{ids}/title/00040000/00000100"
+            wanted = [
+                f"{ids}/extdata/00000000/00000100/user/more.bin",
+                # A game may name a folder of its own save "content".
+                f"{title}/data/00000001/content/slot",
+                f"{title}/data/00000001/save.bin",
+            ]
+            card = games / "Azahar" / "sdmc" / "Nintendo 3DS"
+            for name in wanted + [f"{title}/content/00000000.app"]:
+                (card / name).parent.mkdir(parents=True, exist_ok=True)
+                (card / name).write_bytes(b"x")
+            nand = games / "Azahar" / "nand" / "data"
+            nand.mkdir(parents=True)
+            (nand / "system.dat").write_bytes(b"x")
+            game, shared = save_history.save_sets_for_rom(games / "Game.3ds", "N3DS")
+            self.assertEqual(shared.kind, save_history.KIND_SHARED)
+            self.assertEqual(sorted(shared.files()), sorted(wanted))
+            self.assertEqual(game.files(), {})
+
+
 class TheFileItCannotOpenTests(unittest.TestCase):
     """What Azahar logs about an encrypted dump or a file that is no game."""
 
@@ -245,14 +273,14 @@ class TheFileItCannotOpenTests(unittest.TestCase):
             "The game that you are trying to load must be decrypted before being used with Azahar.",
             "Error while loading ROM: The ROM format is not supported.",
             "Failed to obtain loader for the specified ROM.",
-            "Failed to determine system mode!",
         ):
             with self.subTest(said=said):
                 self.assertEqual(
                     self._key(f"[INFO] [Environ] SET_MESSAGE: {said}\n"), "launch_failure.needs_decrypted_dump")
 
     def test_another_failure_is_not_blamed_on_the_file(self):
-        self.assertIsNone(self._key("[ERROR] [Content] Failed to load content.\n"))
+        for said in ("Failed to load ROM!", "Failed to determine system mode!"):
+            self.assertIsNone(self._key(f"[libretro ERROR] {said}\n[ERROR] [Content] Failed to load content.\n"))
 
     def test_no_log_says_nothing(self):
         self.assertIsNone(retroarch_log.read_dump_problem_key(None))

@@ -370,6 +370,13 @@ class WhatIsReadTests(_Case):
         self.assertFalse(self.identifier.needs_reading(rom, "ARCADE"))
         self.assertFalse(identity.Identifier.applies_to(""))
 
+    def test_a_console_the_list_has_nothing_for_is_never_read(self):
+        # Issue 1392: it could only end in "Not recognized".
+        rom = self.file("game.3ds", b"rom")
+        with patch.object(identity, "read_entry", side_effect=AssertionError("read")):
+            self.assertIsNone(self.identifier.identify(rom, "N3DS"))
+            self.assertFalse(self.identifier.needs_reading(rom, "N3DS"))
+
     def test_without_a_list_nothing_is_read(self):
         identifier = identity.Identifier(identity.IdentityIndex(self.tmp / "no.db", self.tmp / "none.zip"), self.cache)
         rom = self.file("smb.nes", BODY)

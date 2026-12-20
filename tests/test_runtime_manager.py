@@ -630,6 +630,18 @@ class StartupFailureTests(unittest.TestCase):
                     result = manager.poll_active()
                 self.assertEqual(result.get("failure_key"), key)
 
+    def test_a_3ds_game_that_was_played_never_failed_to_open(self):
+        # Whatever its log says, the session keeps its play time and saves.
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text("Failed to load ROM metadata.\n", encoding="utf-8")
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+            manager.active_rom = {"path": "/roms/game.3ds", "console": "N3DS"}
+            clock.advance(2400)
+            proc.exit_code = 0
+            self.assertNotIn("failure_key", manager.poll_active())
+
     def test_a_3ds_game_that_ran_has_no_failure(self):
         with TemporaryDirectory() as tmp_dir:
             log_path = Path(tmp_dir) / "launch.log"

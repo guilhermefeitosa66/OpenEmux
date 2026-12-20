@@ -30749,3 +30749,18 @@ content of the zip does not matter.
 - **Check:** one `make devbox-shot` per step; suite files `tests/test_n3ds.py`
   (`test_what_is_off`), `tests/test_game_details.py`
   (`test_the_cheats_row_is_hidden_where_the_core_takes_none`).
+
+### RT-2647 — Nintendo 3DS saves are in the save history, and its files are not checked against the dump list
+- **Area:** Nintendo 3DS
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2644, with a game that has saved at least once.
+- **Steps:**
+  1. Play for a minute, save inside the game and quit. Open the game's details, "Save history".
+  2. Open the "File" tab of the same game.
+- **Expected:** 1: under "Memory card shared by every Nintendo 3DS game" there is a copy from this
+  session; it holds every 3DS game's saves, and no installed update or system data. The game's
+  play time went up. 2: no "Not recognized" line: OpenEmux has no dump list for this console, so
+  it never reads the file to check it.
+- **Check:** suite files `tests/test_n3ds.py` (`TheSavesTests`), `tests/test_identity.py`
+  (`test_a_console_the_list_has_nothing_for_is_never_read`), `tests/test_runtime_manager.py`; the
+  human confirms with a real game.
