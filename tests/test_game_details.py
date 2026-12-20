@@ -477,6 +477,14 @@ class ThePerGameSettingsTests(_DetailsCase):
         self.assertEqual(model.get_string(0), self.said("details.console_default", value="Snes9x v1.61"))
         self.assertEqual([model.get_string(1), model.get_string(2)], ["Snes9x v1.61", "bsnes"])
 
+    def test_a_rescan_relabels_the_core_row(self):
+        # Code review of PR 1409: "Update cores" ends with the dialog open.
+        self.cores[:] = [_Core("snes9x_libretro.so", "Snes9x", "1.61")]
+        dialog = self.dialog()
+        self.cores[:] = [_Core("snes9x_libretro.so", "Snes9x", "1.62")]
+        dialog.sync_core_row()
+        self.assertEqual(dialog.core_row.get_model().get_string(1), "Snes9x v1.62")
+
     def test_a_console_override_is_the_default_the_row_names(self):
         self.config.set_console_core_override("SFC", "bsnes_libretro.so")
         dialog = self.dialog()

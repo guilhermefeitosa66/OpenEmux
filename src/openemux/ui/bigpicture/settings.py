@@ -1623,6 +1623,19 @@ class ConsoleSection(VideoSection, CoresSection):
         self.options_group.append(self.options_box)
         self._build_option_rows()
 
+    def relabel_core(self):
+        """Name the core again on the page as built, after a rescan (issue 1405).
+
+        Only the labels: a console that gained or lost its cores is rebuilt
+        the next time it is opened (it was marked stale).
+        """
+        cores = self.win.core_catalog.cores_for_console(self.console)
+        if not cores:
+            return
+        row = self.rows[f"core:{self.console}"]
+        row.set_value(self._core_label(self.console))
+        row.set_subtitle(self.t("settings.cores.auto_resolves", core=self.win.core_catalog.label(cores[0])))
+
     def summary(self):
         """``Snes9x · CRT Geom``: what the left column says under the console."""
         options, selected = self._shader_options(self.console)
@@ -1757,6 +1770,14 @@ class SettingsPage(BigPage):
             self.sections[name] = section
             self.stack.add_named(section.widget, name)
         return section
+
+    def cores_changed(self):
+        """After a rescan: the console on screen relabels its core, the others rebuild when opened."""
+        self.mark_consoles_stale()
+        if self.current is not None and self.current.startswith(CONSOLE_PREFIX):
+            # On screen, so built: only its labels change, the focus stays put.
+            self.sections[self.current].relabel_core()
+        self.sync_entries()
 
     def mark_consoles_stale(self):
         self._stale |= {name for name in self.sections if name.startswith(CONSOLE_PREFIX)}

@@ -550,15 +550,21 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         GLib.idle_add(self._on_core_catalog_warm)
 
     def _on_core_catalog_warm(self):
-        """The rescan is done: an open Preferences relabels its core pickers.
+        """The rescan is done: what is on screen names the cores again.
 
         Menus and choosers are built each time they open, so they read the new
-        scan by themselves; the Cores page is built once per dialog, and after
-        "Update cores" it would go on naming the old versions (issue 1405).
+        scan by themselves. The rows already built do not: Preferences › Cores,
+        an open game details dialog, Big Picture's console settings and game
+        details would go on naming the old versions after "Update cores"
+        (issue 1405).
         """
         dialog = self._open_preferences_dialog()
         if dialog is not None:
             dialog.relabel_core_rows()
+        if self.game_details is not None:
+            self.game_details.sync_core_row()
+        if self.big_picture_shell is not None:
+            self.big_picture_shell.cores_changed()
         return GLib.SOURCE_REMOVE
 
     def _on_assets_banner_clicked(self, _banner):

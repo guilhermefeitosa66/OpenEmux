@@ -503,6 +503,14 @@ class TheSettingsRows(_DetailsCase):
         self.assertEqual(labels[1:], ["Snes9x v1.61", "bsnes v115"])
         self.assertEqual(labels[0], self.said("details.console_default", value="Snes9x v1.61"))
 
+    def test_a_rescan_relabels_the_core_row(self):
+        # Code review of PR 1409.
+        self.cores[:] = [_Core("snes9x_libretro.so", "Snes9x", "1.61")]
+        page = self.open()
+        self.cores[:] = [_Core("snes9x_libretro.so", "Snes9x", "1.62")]
+        self.shell.cores_changed()
+        self.assertEqual(page.core_row.value_label.get_label(), "Snes9x v1.62")
+
     def test_the_core_chooser_writes_the_per_game_core(self):
         page = self.open()
         self.assertEqual(page.core_row.value_label.get_label(), "Snes9x")

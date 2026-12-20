@@ -30904,13 +30904,19 @@ content of the zip does not matter.
   2. Leave the window open and start "Update cores" from the same page (or the banner).
   3. When the toast says the cores were updated, look at the row again; right-click a game of that
      console › "Core".
+  4. Repeat with a game's details open (desktop), then in Big Picture with the console's settings
+     page open and with a game's details open.
 - **Expected:** 3: without closing anything, the row and the menu show the version of the new
   build (when its `.info` changed), and the core picked in step 1 is still the selected one.
-  Nothing was saved by the relabel itself.
+  Nothing was saved by the relabel itself. A console that had "No core installed for this system"
+  and just got its first core (the first-boot downloads finishing with the window open) now offers
+  the picker. 4: each open page names the new version too.
 - **Check:** the human compares the versions; suite files `tests/test_cores.py`
   (`test_an_updated_core_shows_its_new_version_after_a_refresh`), `tests/test_preferences.py`
-  (`test_a_rescan_relabels_the_rows_and_keeps_the_choice_without_saving`), `tests/test_window.py`
-  (`test_a_finished_rescan_relabels_an_open_preferences_dialog`).
+  (`test_a_rescan_relabels_the_rows_and_keeps_the_choice_without_saving`,
+  `test_a_console_that_gets_its_first_core_offers_the_picker`), `tests/test_window.py`
+  (`test_a_finished_rescan_relabels_what_is_on_screen`), `tests/test_bigpicture_settings.py`,
+  `tests/test_bigpicture_details.py`, `tests/test_game_details.py` (`test_a_rescan_relabels_*`).
 
 ### RT-2653 — Long core names with versions keep the narrow layout
 - **Area:** Core versions

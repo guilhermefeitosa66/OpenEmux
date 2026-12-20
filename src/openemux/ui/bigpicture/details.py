@@ -431,6 +431,10 @@ class GameDetail(Gtk.Box):
             self.play_button.grab_focus()
         self.play_together_button.set_visible(together)
 
+    def sync_core_row(self):
+        """Name the core again after a rescan (issue 1405)."""
+        self._sync_settings()
+
     def _sync_settings(self):
         """The three per-game settings, each saying where its value comes from."""
         rom, config = self.rom, self.win.config_manager

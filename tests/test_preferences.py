@@ -2445,12 +2445,27 @@ class TheCoresPageTests(_PreferencesCase):
         self.prefs.relabel_core_rows()
         self.assertEqual(row.get_selected(), 0)
 
-    def test_a_console_left_with_no_core_keeps_its_row_as_it_was(self):
+    def test_a_console_left_with_no_core_says_so_again(self):
         row = self._core_row("SFC")
-        before = self._labels(row)
         self._snes_cores()
         self.prefs.relabel_core_rows()
-        self.assertEqual(self._labels(row), before)
+        self.assertFalse(row.get_visible())
+        self.assertIsNone(row._core_filenames)
+        self.assertTrue(self.prefs._no_core_rows["SFC"].get_visible())
+
+    def test_a_console_that_gets_its_first_core_offers_the_picker(self):
+        # Code review of PR 1409: the deferred download or a repair lands the
+        # first core of a console while the dialog is open.
+        self.assertTrue(self.prefs._no_core_rows["GB"].get_visible())
+        self.assertFalse(self.prefs._core_rows["GB"].get_visible())
+        self.win.core_catalog.cores_by_console["GB"] = [_Core("gambatte_libretro.so", "Gambatte", "v0.5.0")]
+        self.prefs.relabel_core_rows()
+        row = self._core_row("GB")
+        self.assertTrue(row.get_visible())
+        self.assertFalse(self.prefs._no_core_rows["GB"].get_visible())
+        self.assertEqual(self._labels(row)[1:], ["Gambatte v0.5.0"])
+        self.assertEqual(row.get_selected(), 0)
+        self.assertFalse(self.config.get_console_core_override("GB"))
 
     def test_relabelling_before_the_cores_page_exists_does_nothing(self):
         # The page is built lazily, the first time it is shown.
@@ -2458,6 +2473,24 @@ class TheCoresPageTests(_PreferencesCase):
         with mock.patch.object(self.prefs, "_core_row_choices") as choices:
             self.prefs.relabel_core_rows()
         choices.assert_not_called()
+
+    def test_an_opt_in_core_once_downloaded_names_automatic_again(self):
+        # Code review of PR 1409: the whole row follows the catalog, not
+        # only the chosen entry.
+        catalog = self.win.core_catalog
+        catalog.downloadable = {"ARCADE": [_Core("fbneo_libretro.so", "FinalBurn Neo · download")]}
+        catalog.names = {"fbneo_libretro.so": "FinalBurn Neo"}
+        self.prefs = _built_preferences(self.win)
+        row = self._core_row("ARCADE")
+        self.win.hold_core_downloads = True
+        row.set_selected(1)
+        catalog.downloadable = {}
+        catalog.cores_by_console["ARCADE"] = [_Core("fbneo_libretro.so", "FinalBurn Neo", "1.0.0.03")]
+        self.win.held_core_download(True)
+        auto = self.prefs.t("settings.cores.automatic", core="FinalBurn Neo v1.0.0.03")
+        self.assertEqual(self._labels(row), [auto, "FinalBurn Neo v1.0.0.03"])
+        self.assertEqual(row.get_subtitle(), self.prefs.t("settings.cores.auto_resolves", core="FinalBurn Neo v1.0.0.03"))
+        self.assertEqual(row._core_filenames[row.get_selected()], "fbneo_libretro.so")
 
     def _with_pokedaisy(self):
         catalog = self.win.core_catalog
@@ -2491,9 +2524,13 @@ class TheCoresPageTests(_PreferencesCase):
         self.win.hold_core_downloads = True
         row.set_selected(2)
         self.assertFalse(self.config.get_console_core_override("SFC"))
+        # Installed: the catalog lists it with the others now.
+        catalog = self.win.core_catalog
+        catalog.downloadable = {}
+        catalog.cores_by_console["SFC"].append(_Core("pokedaisy_libretro.so", "PokeDaisy", "1.0"))
         self.win.held_core_download(True)
         self.assertEqual(self.config.get_console_core_override("SFC"), "pokedaisy_libretro.so")
-        self.assertEqual(row.get_model().get_string(2), "PokeDaisy")
+        self.assertEqual(row.get_model().get_string(2), "PokeDaisy v1.0")
         self.assertEqual(row.get_selected(), 2)
         self.assertEqual(len(self.called("_warn_missing_bios_for_core")), 1)
 

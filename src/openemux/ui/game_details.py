@@ -747,6 +747,10 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         """
         row.reset_button.set_visible(overridden)
 
+    def sync_core_row(self):
+        """Name the cores again after a rescan (issue 1405)."""
+        self._sync_settings()
+
     def _sync_settings(self):
         rom = self.rom
         console, path = rom["console"], rom["path"]

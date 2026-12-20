@@ -2538,27 +2538,26 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         page.add(group)
 
         self._core_rows = {}
+        self._no_core_rows = {}
         for console_id in SYSTEM_IDS:
             title = f"{console_id} — {get_system_display_name(console_id)}"
-            choice = self._core_row_choices(console_id)
-            if choice is None:
-                # Nothing installed: say so rather than offer an empty picker.
-                row = Adw.ActionRow(title=title, subtitle=self.t("settings.cores.none"))
-                row.add_prefix(console_icon(console_id))
-                row.set_sensitive(False)
-                group.add(row)
-                continue
+            # Nothing installed: say so rather than offer an empty picker.
+            # Both rows exist from the start and the catalog decides which
+            # one shows, so cores that arrive while the dialog is open turn
+            # the first into the second (issue 1405).
+            empty = Adw.ActionRow(title=title, subtitle=self.t("settings.cores.none"))
+            empty.add_prefix(console_icon(console_id))
+            empty.set_sensitive(False)
+            group.add(empty)
+            self._no_core_rows[console_id] = empty
 
-            filenames, labels, subtitle = choice
-            row = Adw.ComboRow(title=title, subtitle=subtitle)
+            row = Adw.ComboRow(title=title)
             row.add_prefix(console_icon(console_id))
-            row.set_model(Gtk.StringList.new(labels))
-            override = self.config.get_console_core_override(console_id)
-            row.set_selected(filenames.index(override) if override in filenames else 0)
-            row._core_filenames = filenames
+            row._core_filenames = None
             row._core_handler = row.connect("notify::selected", self._on_core_changed, console_id)
-            self._core_rows[console_id] = row
             group.add(row)
+            self._core_rows[console_id] = row
+            self._sync_core_row(console_id, self.config.get_console_core_override(console_id))
 
         # The deferred sweep after the first boot fetches only the cores some
         # picker above would list; the ~200 others the buildbot builds are an
@@ -2622,26 +2621,34 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         """Name the cores again after a rescan, keeping each row's choice.
 
         After "Update cores" the versions change while the dialog is open
-        (issue 1405). The model is replaced with the row's handler blocked:
-        a rebuild must never run through ``notify::selected``, which would
-        save the echo as a choice (and looped on GTK 4.22).
+        (issue 1405), and a console may gain its first core or lose its last.
         """
         for console_id, row in getattr(self, "_core_rows", {}).items():
-            choice = self._core_row_choices(console_id)
-            if choice is None:
-                continue
-            filenames, labels, subtitle = choice
-            old_filenames = row._core_filenames
+            filenames = row._core_filenames or []
             index = row.get_selected()
-            selected = old_filenames[index] if 0 <= index < len(old_filenames) else None
-            row.handler_block(row._core_handler)
-            try:
-                row.set_subtitle(subtitle)
-                row.set_model(Gtk.StringList.new(labels))
-                row._core_filenames = filenames
-                row.set_selected(filenames.index(selected) if selected in filenames else 0)
-            finally:
-                row.handler_unblock(row._core_handler)
+            selected = filenames[index] if 0 <= index < len(filenames) else None
+            self._sync_core_row(console_id, selected)
+
+    def _sync_core_row(self, console_id, selected):
+        """Fill a console's core row from the catalog, ``selected`` chosen.
+
+        The model is replaced with the row's handler blocked: a rebuild must
+        never run through ``notify::selected``, which would save the echo as a
+        choice (and looped on GTK 4.22).
+        """
+        row = self._core_rows[console_id]
+        choice = self._core_row_choices(console_id)
+        self._no_core_rows[console_id].set_visible(choice is None)
+        row.set_visible(choice is not None)
+        filenames, labels, subtitle = choice or ([None], [""], "")
+        row.handler_block(row._core_handler)
+        try:
+            row.set_subtitle(subtitle)
+            row.set_model(Gtk.StringList.new(labels))
+            row._core_filenames = filenames if choice is not None else None
+            row.set_selected(filenames.index(selected) if selected in filenames else 0)
+        finally:
+            row.handler_unblock(row._core_handler)
 
     def _resolved_core_for(self, console_id):
         """The core this console would launch with right now."""
@@ -2699,7 +2706,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         )
 
     def _on_core_changed(self, row, _param, console_id):
-        filenames = getattr(row, "_core_filenames", [])
+        filenames = row._core_filenames or []
         idx = row.get_selected()
         if not (0 <= idx < len(filenames)):
             return
@@ -2729,12 +2736,10 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         if chosen:
             self.win._warn_missing_bios_for_core(console_id, chosen)
             label = self.win.core_catalog.label_for(chosen)
-            model = row.get_model()
-            index = filenames.index(chosen)
-            if model.get_string(index) != label:
-                # Downloaded just now: drop the "download" from its label.
-                model.splice(index, 1, [label])
-                row.set_selected(index)
+            if row.get_model().get_string(filenames.index(chosen)) != label:
+                # Downloaded just now: the row names it installed, and
+                # "Automatic (…)" and the subtitle follow the catalog too.
+                self._sync_core_row(console_id, chosen)
         # The new core has its own options, or none at all.
         self._refresh_core_options()
 
