@@ -703,16 +703,61 @@ def shortcuts(ctx):
     ctx.cleanups.append(window.destroy)
 
 
-def _prefs(page, console=None):
+def _prefs(page, console=None, before=None):
     def setup(ctx):
+        if before is not None:
+            before(ctx)
         ctx.show("SFC", view_mode="cover")
         ctx.win._open_preferences(page=page, console=console)
         ctx.dialog_cleanup()
     return setup
 
 
+# Placeholder cores (empty files and their .info), so the pickers have
+# something to name: the gallery's home has no core (issue 1405). The
+# versions are spelled the ways real .info files spell them: a number, one
+# with its own "v", a placeholder ("Git") that names no version.
+_VERSIONED_CORES = (
+    ("snes9x", "Snes9x", "Nintendo - Super Nintendo Entertainment System", "1.61"),
+    ("bsnes", "bsnes", "Nintendo - Super Nintendo Entertainment System", "115"),
+    ("mgba", "mGBA", "Nintendo - Game Boy Advance", "0.10-dev"),
+    ("gpsp", "gpSP", "Nintendo - Game Boy Advance", "Git"),
+    ("genesis_plus_gx", "Genesis Plus GX", "Sega - Mega Drive - Genesis", "v1.7.4"),
+    ("melonds", "melonDS", "Nintendo - Nintendo DS", "Git"),
+)
+
+
+def _versioned_cores(ctx):
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    from openemux.core.platform import CORE_SUFFIX
+
+    folder = Path(tempfile.mkdtemp(prefix="lookbook-cores-"))
+    for stem, name, database, version in _VERSIONED_CORES:
+        (folder / f"{stem}_libretro{CORE_SUFFIX}").write_bytes(b"")
+        (folder / f"{stem}_libretro.info").write_text(
+            f'corename = "{name}"\ndatabase = "{database}"\ndisplay_version = "{version}"\n',
+            encoding="utf-8",
+        )
+    catalog = ctx.win.core_catalog
+    dirs = list(catalog.core_dirs)
+    catalog.core_dirs = [folder] + dirs
+
+    def undo():
+        catalog.core_dirs = dirs
+        catalog.refresh()
+        shutil.rmtree(folder, ignore_errors=True)
+
+    catalog.refresh()
+    ctx.cleanups.append(undo)
+
+
 scene("desktop/prefs-library", settle=0.5)(_prefs("library"))
 scene("desktop/prefs-input", settle=0.5)(_prefs("input", "SFC"))
+# Each core named with its version, "melonDS v1.1" (issue 1405).
+scene("desktop/prefs-cores", settle=0.5)(_prefs("cores", before=_versioned_cores))
 
 
 @scene("desktop/prefs-input-3ds", settle=1.0)
@@ -900,6 +945,7 @@ def bp_details_cover(ctx):
 
 @scene("big-picture/details-rows", state="row focus", **BP, settle=0.5)
 def bp_details_rows(ctx):
+    _versioned_cores(ctx)
     shell = ctx.big_picture()
     shell.open_details(ctx.game("GBA", 0))
     ctx.pump(0.8)
@@ -909,6 +955,7 @@ def bp_details_rows(ctx):
 
 @scene("big-picture/chooser", **BP)
 def bp_chooser(ctx):
+    _versioned_cores(ctx)
     shell = ctx.big_picture()
     shell.open_details(ctx.game("GBA", 0))
     ctx.pump(0.5)

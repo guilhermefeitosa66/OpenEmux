@@ -2279,6 +2279,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/prefs-cores.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-cores",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-cores.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-cores",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/prefs-input-3ds.light.webp": {
    "generator": "gallery",
    "scene": "desktop/prefs-input-3ds",
