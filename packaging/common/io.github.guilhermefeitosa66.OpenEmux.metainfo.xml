@@ -120,6 +120,18 @@
   </keywords>
 
   <releases>
+    <release version="1.29.0" date="2026-12-20">
+      <description>
+        <p>Nintendo 3DS, missing emulators offered over the library, and Nintendo DS screen layouts.</p>
+        <ul>
+          <li>Nintendo 3DS, played with the Azahar core</li>
+          <li>The library offers a console's missing cores and core updates with one button</li>
+          <li>Nintendo DS: choose the screen layout, and a click touches where you click</li>
+          <li>Achievements: newest unlocks first, a sort menu and how rare each one is</li>
+          <li>On Wayland the game window has its title bar again</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.28.9" date="2026-12-12">
       <description>
         <p>Two fixes for emulator updates and arcade games.</p>
