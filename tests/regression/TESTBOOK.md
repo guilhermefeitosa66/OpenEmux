@@ -10831,11 +10831,14 @@ values read from RetroArch's input display or a game's walk/run. `$PKG` is `com.
   3. With the left stick held to the left, touch beside its well with another finger and slide it to
      the right.
   4. Push the left stick towards the nearest edge of the screen as far as the thumb goes.
-  5. Turn the phone to portrait and repeat.
+  5. Press ✕, slide over the edge of the right stick and on to ○ without lifting.
+  6. Hold a stick and lift it at the moment another finger taps a button far from it.
+  7. Turn the phone to portrait and repeat.
 - **Expected:** Each stick follows its own thumb, with its own arrow. Lifting one leaves the other
   pushed. The second finger of step 3 does not move the held stick. Towards the edge the full value
-  is reached before the thumb runs out of screen, and the knob and its arrow stay whole on it
-  (issue 1400).
+  is reached before the thumb runs out of screen, and the knob and its arrow stay whole on it. In step
+  5 the stick does not move and ○ is pressed; in step 6 the button is pressed and the stick stays
+  centred (issue 1400).
 - **Check:** human only, plus `make -f Makefile.stick check` as in RT-2640.
 
 ## Android — On-screen D-pad
