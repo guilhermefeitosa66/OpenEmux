@@ -20,9 +20,11 @@ if HAVE_DISPLAY:
 
 
 class _Core:
-    def __init__(self, filename, display_name):
+    def __init__(self, filename, display_name, version=""):
         self.filename = filename
         self.display_name = display_name
+        self.version = version
+        self.installed = True
 
 
 class _Running:
@@ -99,6 +101,14 @@ class TheSplash(BigPictureCase):
         self.splash.show_error("again")
         self.assertTrue(self.shell.handle_back())
         self.assertFalse(self.splash.shown)
+
+    def test_the_core_name_carries_its_version(self):
+        # Issue 1405: the splash and the pause menu share splash.core_label.
+        rom = self.rom("SFC")
+        with mock.patch.object(
+            self.win.core_catalog, "cores_for_console", return_value=[_Core("s.so", "Snes9x", "1.61")]
+        ):
+            self.assertEqual(splash_module.core_label(self.win, rom), "Snes9x v1.61")
 
     def test_the_art_and_the_core_name(self):
         rom = self.rom("SFC")

@@ -547,7 +547,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def _warm_core_catalog_worker(self):
         self.core_catalog.warm_up()
-        GLib.idle_add(self._on_core_catalog_warm, priority=GLib.PRIORITY_DEFAULT)
+        GLib.idle_add(self._on_core_catalog_warm)
 
     def _on_core_catalog_warm(self):
         """The rescan is done: an open Preferences relabels its core pickers.

@@ -36,9 +36,11 @@ if HAVE_DISPLAY:
 
 
 class _Core:
-    def __init__(self, filename, display_name):
+    def __init__(self, filename, display_name, version=""):
         self.filename = filename
         self.display_name = display_name
+        self.version = version
+        self.installed = True
 
 
 class _DetailsCase(BigPictureCase):
@@ -491,6 +493,16 @@ class TheStatusRow(_DetailsCase):
 
 @needs_display
 class TheSettingsRows(_DetailsCase):
+    def test_the_core_row_and_chooser_carry_the_version(self):
+        # Issue 1405.
+        self.cores[:] = [_Core("snes9x_libretro.so", "Snes9x", "1.61"), _Core("bsnes_libretro.so", "bsnes", "v115")]
+        page = self.open()
+        self.assertEqual(page.core_row.value_label.get_label(), "Snes9x v1.61")
+        page.core_row.emit("clicked")
+        labels = [option["label"] for option in self.choosers[-1]["options"]]
+        self.assertEqual(labels[1:], ["Snes9x v1.61", "bsnes v115"])
+        self.assertEqual(labels[0], self.said("details.console_default", value="Snes9x v1.61"))
+
     def test_the_core_chooser_writes_the_per_game_core(self):
         page = self.open()
         self.assertEqual(page.core_row.value_label.get_label(), "Snes9x")
@@ -523,7 +535,7 @@ class TheSettingsRows(_DetailsCase):
 
     def test_an_optional_core_is_offered_and_saved_once_downloaded(self):
         # Issue 1025.
-        offered = [mock.Mock(filename="pokedaisy_libretro.so", display_name="PokeDaisy · download")]
+        offered = [mock.Mock(filename="pokedaisy_libretro.so", display_name="PokeDaisy · download", installed=False)]
         page = self.open()
         with mock.patch.object(self.win.core_catalog, "downloadable_for_console", return_value=offered):
             page.core_row.emit("clicked")

@@ -441,7 +441,7 @@ class TheConsoleMenuTests(_SidebarCase):
         self.assertNotIn(self.said("context.console.core"), labels)
 
     def test_a_console_with_cores_gets_the_core_submenu(self):
-        core = mock.Mock(filename="snes9x_libretro.so", display_name="Snes9x")
+        core = mock.Mock(filename="snes9x_libretro.so", display_name="Snes9x", version="", installed=True)
         with mock.patch.object(
             self.win.core_catalog, "cores_for_console", return_value=[core]
         ):
@@ -526,7 +526,7 @@ class TheConsoleMenuTests(_SidebarCase):
 class TheCoreSubmenuTests(_SidebarCase):
     def setUp(self):
         super().setUp()
-        self.core = mock.Mock(filename="snes9x_libretro.so", display_name="Snes9x")
+        self.core = mock.Mock(filename="snes9x_libretro.so", display_name="Snes9x", version="", installed=True)
         patcher = mock.patch.object(
             self.win.core_catalog, "cores_for_console", return_value=[self.core]
         )
@@ -541,6 +541,13 @@ class TheCoreSubmenuTests(_SidebarCase):
     def test_automatic_carries_the_check_while_there_is_no_override(self):
         submenu = self.sidebar._core_submenu("SFC")
         self.assertEqual(submenu.entries[0][2], "emblem-ok-symbolic")
+
+    def test_automatic_and_each_core_carry_the_version(self):
+        # Issue 1405.
+        self.core.version = "1.61"
+        submenu = self.sidebar._core_submenu("SFC")
+        self.assertEqual(submenu.entries[0][0], self.said("context.core.automatic", core="Snes9x v1.61"))
+        self.assertEqual(submenu.entries[-1][0], "Snes9x v1.61")
 
     def test_the_chosen_core_carries_the_check_instead(self):
         self.config.set_console_core_override("SFC", "snes9x_libretro.so")
@@ -562,7 +569,7 @@ class TheCoreSubmenuTests(_SidebarCase):
 
     def test_optional_cores_not_downloaded_yet_close_the_list(self):
         # Issue 1025: PokeDaisy is offered before it is downloaded.
-        offered = [mock.Mock(filename="pokedaisy_libretro.so", display_name="PokeDaisy · download")]
+        offered = [mock.Mock(filename="pokedaisy_libretro.so", display_name="PokeDaisy · download", installed=False)]
         with mock.patch.object(self.win.core_catalog, "downloadable_for_console", return_value=offered):
             submenu = self.sidebar._core_submenu("SFC")
         self.assertEqual(submenu.entries[-1][0], "PokeDaisy · download")
