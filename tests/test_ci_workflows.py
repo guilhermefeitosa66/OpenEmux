@@ -405,7 +405,8 @@ class MacosToolchainWorkflowTests(unittest.TestCase):
         self.assertEqual(self.data["permissions"], {"contents": "read"})
         self.assertNotIn("permissions", self.data["jobs"]["build"])
         publish = self.data["jobs"]["publish"]
-        self.assertEqual(publish["permissions"], {"contents": "write"})
+        # actions: read lets it download the build job's artifact.
+        self.assertEqual(publish["permissions"], {"actions": "read", "contents": "write"})
         self.assertEqual(publish["needs"], "build")
         self.assertTrue(publish["runs-on"].startswith("ubuntu"))
         self.assertNotIn("uses", "".join(str(s) for s in publish["steps"]),
@@ -534,6 +535,9 @@ class MacportsToolchainScriptTests(unittest.TestCase):
         recipe = (REPO_ROOT / "packaging/macos/install-macports.sh").read_text()
         self.assertRegex(recipe, r'MACPORTS_PORTS_REF="\$\{MACPORTS_PORTS_REF:-[0-9a-f]{40}\}"')
         self.assertNotIn("refs/heads/master", recipe)
+        # A tree indexed from another commit is fetched again, not reused.
+        self.assertIn('"$(cat "$PORTS_MARK" 2>/dev/null)" != "$MACPORTS_PORTS_REF"', recipe)
+        self.assertIn('| sudo tee "$PORTS_MARK"', recipe)
         self.assertRegex(recipe, r'MACPORTS_VERSION="\$\{MACPORTS_VERSION:-\d+\.\d+\.\d+\}"')
 
     def test_pack_leaves_the_build_scratch_out_and_writes_a_checkable_hash(self):

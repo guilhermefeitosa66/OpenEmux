@@ -53,12 +53,17 @@ export PATH="$PREFIX/bin:$PREFIX/sbin:$PATH"
 printf '%s\n' '-x11 +quartz' | sudo tee "$PREFIX/etc/macports/variants.conf" >/dev/null
 # The ports tree from GitHub, at the pinned commit, indexed here: MacPorts' rsync and its HTTPS
 # tarball both fail from GitHub's runners.
+# A tree indexed from another commit (an older run, master) is replaced: the
+# key says the prefix was built from MACPORTS_PORTS_REF.
 PORTS_TREE="$PREFIX/var/macports/sources/macports-ports"
-if [ ! -f "$PORTS_TREE/PortIndex" ]; then
+PORTS_MARK="$PORTS_TREE/.openemux-ports-ref"
+if [ ! -f "$PORTS_TREE/PortIndex" ] || [ "$(cat "$PORTS_MARK" 2>/dev/null)" != "$MACPORTS_PORTS_REF" ]; then
+    sudo rm -rf "$PORTS_TREE"
     sudo mkdir -p "$PORTS_TREE"
     curl -fsSL --retry 5 "https://github.com/macports/macports-ports/archive/$MACPORTS_PORTS_REF.tar.gz" \
         | sudo tar -xzf - -C "$PORTS_TREE" --strip-components 1
     (cd "$PORTS_TREE" && sudo "$PREFIX/bin/portindex" >/dev/null)
+    printf '%s\n' "$MACPORTS_PORTS_REF" | sudo tee "$PORTS_MARK" >/dev/null
 fi
 printf '%s\n' "file://$PORTS_TREE [default]" | sudo tee "$PREFIX/etc/macports/sources.conf" >/dev/null
 
