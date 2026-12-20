@@ -607,6 +607,40 @@ class StartupFailureTests(unittest.TestCase):
         self.assertEqual(result["failure_key"], "launch_failure.core_cannot_run")
         self.assertIn("executable stack", result["failure_reason"])
 
+    def test_a_3ds_file_azahar_could_not_open_says_what_it_needs(self):
+        # Issue 1392: whatever the exit code, and only for a 3DS game.
+        for console, code, key in (
+            ("N3DS", 1, "launch_failure.needs_decrypted_dump"),
+            ("N3DS", 0, "launch_failure.needs_decrypted_dump"),
+            ("PS", 1, None),
+        ):
+            with self.subTest(console=console, code=code), TemporaryDirectory() as tmp_dir:
+                log_path = Path(tmp_dir) / "launch.log"
+                log_path.write_text(
+                    "[INFO] [Environ] SET_MESSAGE: Failed to load ROM metadata.\n"
+                    "[ERROR] [Content] Failed to load content.\n",
+                    encoding="utf-8",
+                )
+                clock = _Clock()
+                manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+                manager.active_rom = {"path": "/roms/game", "console": console}
+                clock.advance(0.4)
+                proc.exit_code = code
+                with self.assertLogs("openemux.core.runtime_manager", "WARNING"):
+                    result = manager.poll_active()
+                self.assertEqual(result.get("failure_key"), key)
+
+    def test_a_3ds_game_that_ran_has_no_failure(self):
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text("[INFO] running\n", encoding="utf-8")
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+            manager.active_rom = {"path": "/roms/game.3ds", "console": "N3DS"}
+            clock.advance(60)
+            proc.exit_code = 0
+            self.assertNotIn("failure_key", manager.poll_active())
+
     def test_an_arcade_set_finalburn_neo_could_not_run_comes_back_with_the_result(self):
         # Issue 1142: the core keeps running over its own error screen, so
         # the game ends like any other; the log tells the two apart.
