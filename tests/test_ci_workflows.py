@@ -224,9 +224,31 @@ class MacosWorkflowTests(unittest.TestCase):
                 continue
             with self.subTest(workflow=path.name):
                 text = path.read_text(encoding="utf-8")
-                self.assertNotRegex(text, r"macos-\d", "a macOS runner outside macos.yml")
                 self.assertNotIn("make dmg", text)
                 self.assertNotIn("build.sh macos", text)
+                if path.name == "macos-toolchain.yml":
+                    # The Intel toolchain is built on a macOS runner too, and
+                    # MacosToolchainWorkflowTests holds it to a manual dispatch.
+                    continue
+                self.assertNotRegex(text, r"macos-\d", "a macOS runner outside macos.yml")
+
+    def test_only_the_intel_leg_takes_the_prebuilt_toolchain(self):
+        steps = self.data["jobs"]["build"]["steps"]
+        macports = next(s for s in steps if "(MacPorts)" in s.get("name", ""))
+        self.assertEqual(macports["if"], "matrix.deps == 'macports'")
+        self.assertEqual(macports["run"].strip(), "packaging/macos/macports-toolchain.sh install")
+        self.assertEqual(macports["env"]["GH_TOKEN"], "${{ github.token }}")
+        # Every version pin lives in install-macports.sh, which the key hashes:
+        # a pin in the workflow would build something the key does not describe.
+        self.assertNotIn("MACPORTS_VERSION", self.text)
+        legs = {leg["arch"]: leg["deps"] for leg in self.data["jobs"]["build"]["strategy"]["matrix"]["include"]}
+        self.assertEqual(legs, {"arm64": "homebrew", "x86_64": "macports"})
+
+    def test_the_log_lists_the_bundled_libraries(self):
+        steps = self.data["jobs"]["build"]["steps"]
+        listing = next(s for s in steps if s.get("name") == "List the bundled libraries")
+        self.assertEqual(listing["if"], "always()")
+        self.assertIn("OpenEmux.app -name '*.dylib'", listing["run"])
 
     def test_packages_yml_has_no_macos_target(self):
         _, text = _workflow("packages.yml")
@@ -343,6 +365,254 @@ class MacosWorkflowTests(unittest.TestCase):
         for job_id, job in self.data["jobs"].items():
             with self.subTest(job=job_id):
                 self.assertIsInstance(job.get("timeout-minutes"), int)
+
+
+class MacosToolchainWorkflowTests(unittest.TestCase):
+    """The prebuilt Intel toolchain (issue 1407): /opt/local compiled once.
+
+    Dispatched by hand like macos.yml, and the archive it publishes is used
+    only when it matches the hash pinned in the repository.
+    """
+
+    def setUp(self):
+        self.data, self.text = _workflow("macos-toolchain.yml")
+        self.triggers = self.data.get("on", self.data.get(True))
+
+    def test_only_a_manual_dispatch_starts_it(self):
+        self.assertEqual(set(self.triggers), {"workflow_dispatch"})
+        self.assertFalse(self.triggers["workflow_dispatch"], "it takes no input")
+
+    def test_it_builds_on_the_runner_of_the_intel_leg(self):
+        _, macos = _workflow("macos.yml")
+        macos = yaml.safe_load(macos)
+        intel = next(
+            leg for leg in macos["jobs"]["build"]["strategy"]["matrix"]["include"]
+            if leg["arch"] == "x86_64"
+        )
+        self.assertEqual(self.data["jobs"]["build"]["runs-on"], intel["runner"])
+
+    def test_it_compiles_with_the_same_recipe_and_packs_it(self):
+        runs = [str(s.get("run", "")) for s in self.data["jobs"]["build"]["steps"]]
+        compile_ = next(i for i, r in enumerate(runs) if "make install-sys-deps-macports" in r)
+        pack = next(i for i, r in enumerate(runs) if "macports-toolchain.sh pack" in r)
+        self.assertLess(compile_, pack)
+        self.assertNotIn("MACPORTS_VERSION", self.text)
+        self.assertEqual(
+            self.data["jobs"]["build"]["outputs"]["key"], "${{ steps.key.outputs.key }}"
+        )
+
+    def test_only_the_publish_job_can_write_to_a_release(self):
+        self.assertEqual(self.data["permissions"], {"contents": "read"})
+        self.assertNotIn("permissions", self.data["jobs"]["build"])
+        publish = self.data["jobs"]["publish"]
+        self.assertEqual(publish["permissions"], {"contents": "write"})
+        self.assertEqual(publish["needs"], "build")
+        self.assertTrue(publish["runs-on"].startswith("ubuntu"))
+        self.assertNotIn("uses", "".join(str(s) for s in publish["steps"]),
+                         "the job holding contents: write runs no third-party action")
+
+    def test_it_publishes_a_pre_release_that_is_never_latest_or_replaced(self):
+        run = "\n".join(str(s.get("run", "")) for s in self.data["jobs"]["publish"]["steps"])
+        self.assertIn('TAG="macos-toolchain-$KEY"', run)
+        self.assertIn("--prerelease --latest=false", run)
+        self.assertIn('sha256sum -c "$ASSET.sha256"', run)
+        self.assertIn('gh release view "$TAG"', run)
+        self.assertNotIn("--clobber", run)
+        self.assertIn("GITHUB_STEP_SUMMARY", run)
+
+    def test_every_job_has_a_time_limit(self):
+        for job_id, job in self.data["jobs"].items():
+            with self.subTest(job=job_id):
+                self.assertIsInstance(job.get("timeout-minutes"), int)
+
+
+class MacportsToolchainScriptTests(unittest.TestCase):
+    """packaging/macos/macports-toolchain.sh, run for real against a fake root.
+
+    `gh` and the from-source installer are faked; tar and zstd are the real
+    ones. The case the script exists for: an archive whose hash is not the one
+    pinned in the repository is never unpacked.
+    """
+
+    SCRIPT = REPO_ROOT / "packaging/macos/macports-toolchain.sh"
+
+    def setUp(self):
+        import shutil
+        import sys
+        import tempfile
+
+        if sys.platform == "win32" or not shutil.which("sh") or not shutil.which("zstd") \
+                or not shutil.which("tar"):
+            self.skipTest("runs the script as on its macOS runner: needs sh, tar and zstd")
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        self.root = self.tmp / "root"
+        self.lock = self.tmp / "toolchain.lock"
+        self.releases = self.tmp / "releases"
+        self.releases.mkdir()
+        # gh release download <tag> --pattern <name> --dir <dir>: copies from
+        # releases/<tag>/<name>, fails when there is none, logs its call.
+        (self.bin / "gh").write_text(
+            "#!/bin/sh\n"
+            'echo "$@" >> "$FAKE_LOG"\n'
+            'cp "$FAKE_RELEASES/$3/$5" "$7/$5"\n'
+        )
+        self.from_source = self.tmp / "from-source.sh"
+        self.from_source.write_text('#!/bin/sh\necho compiled >> "$FAKE_LOG"\n')
+        for exe in (self.bin / "gh", self.from_source):
+            exe.chmod(0o755)
+        self.log = self.tmp / "log"
+
+    def _run(self, *args, check=True, **extra):
+        import os
+        import subprocess
+
+        env = {
+            "PATH": f"{self.bin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "MACPORTS_ROOT": str(self.root),
+            "MACPORTS_TOOLCHAIN_LOCK": str(self.lock),
+            "MACPORTS_FROM_SOURCE": str(self.from_source),
+            "MACPORTS_ARCH": "x86_64",
+            "MACPORTS_MACOS_MAJOR": "15",
+            "SUDO": "",
+            "FAKE_LOG": str(self.log),
+            "FAKE_RELEASES": str(self.releases),
+        }
+        env.update(extra)
+        return subprocess.run(
+            ["sh", str(self.SCRIPT), *args], env=env, capture_output=True, text=True, check=check
+        )
+
+    def _log(self):
+        return self.log.read_text() if self.log.exists() else ""
+
+    def _key(self, **extra):
+        return self._run("key", **extra).stdout.strip()
+
+    def _packed(self):
+        """A fake /opt/local packed by the script; returns (key, archive, sha)."""
+        prefix = self.root / "opt/local"
+        (prefix / "bin").mkdir(parents=True)
+        (prefix / "bin/port").write_text("#!/bin/sh\n")
+        (prefix / "bin/port").chmod(0o755)
+        (prefix / "lib").mkdir()
+        (prefix / "lib/libgtk-4.1.dylib").write_bytes(b"gtk")
+        for scratch in ("distfiles", "build"):
+            (prefix / "var/macports" / scratch).mkdir(parents=True)
+            (prefix / "var/macports" / scratch / "junk").write_bytes(b"x" * 100)
+        out = self.tmp / "out"
+        printed = self._run("pack", str(out)).stdout
+        key = self._key()
+        archive = out / f"openemux-macports-{key}.tar.zst"
+        sha = archive.with_name(archive.name + ".sha256").read_text().split()[0]
+        self.assertIn(f"key={key}\n", printed)
+        self.assertIn(f"sha256={sha}\n", printed)
+        import shutil
+
+        shutil.rmtree(self.root)
+        return key, archive, sha
+
+    def _publish(self, key, archive):
+        release = self.releases / f"macos-toolchain-{key}"
+        release.mkdir()
+        (release / archive.name).write_bytes(archive.read_bytes())
+
+    def _pin(self, key, sha):
+        self.lock.write_text(f"# comment\nkey={key}\nsha256={sha}\n")
+
+    def test_the_key_names_the_arch_the_macos_and_the_recipe(self):
+        key = self._key()
+        self.assertRegex(key, r"^x86_64-macos15-[0-9a-f]{12}$")
+        self.assertEqual(self._key(), key, "the same recipe gives the same key")
+        self.assertNotEqual(self._key(MACPORTS_MACOS_MAJOR="16"), key)
+        self.assertNotEqual(self._key(MACPORTS_PORTS_REF="0" * 40), key)
+        self.assertNotEqual(self._key(MACPORTS_VERSION="9.9.9"), key)
+
+    def test_the_recipe_pins_the_ports_tree_to_a_commit(self):
+        recipe = (REPO_ROOT / "packaging/macos/install-macports.sh").read_text()
+        self.assertRegex(recipe, r'MACPORTS_PORTS_REF="\$\{MACPORTS_PORTS_REF:-[0-9a-f]{40}\}"')
+        self.assertNotIn("refs/heads/master", recipe)
+        self.assertRegex(recipe, r'MACPORTS_VERSION="\$\{MACPORTS_VERSION:-\d+\.\d+\.\d+\}"')
+
+    def test_pack_leaves_the_build_scratch_out_and_writes_a_checkable_hash(self):
+        import subprocess
+
+        key, archive, sha = self._packed()
+        listing = subprocess.run(
+            f"zstd -dc '{archive}' | tar -tf -", shell=True, capture_output=True, text=True,
+            check=True,
+        ).stdout
+        self.assertIn("opt/local/lib/libgtk-4.1.dylib", listing)
+        self.assertNotIn("distfiles", listing)
+        self.assertNotIn("var/macports/build", listing)
+        self.assertRegex(sha, r"^[0-9a-f]{64}$")
+        if __import__("shutil").which("sha256sum"):
+            subprocess.run(["sha256sum", "-c", archive.name + ".sha256"], cwd=archive.parent,
+                           check=True, capture_output=True)
+
+    def test_pack_needs_a_macports_prefix(self):
+        result = self._run("pack", str(self.tmp / "out"), check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no MacPorts", result.stderr)
+
+    def test_install_unpacks_the_pinned_toolchain_without_compiling(self):
+        key, archive, sha = self._packed()
+        self._publish(key, archive)
+        self._pin(key, sha)
+        github_path = self.tmp / "github_path"
+        result = self._run("install", GITHUB_PATH=str(github_path))
+        self.assertEqual((self.root / "opt/local/lib/libgtk-4.1.dylib").read_bytes(), b"gtk")
+        self.assertNotIn("compiled", self._log())
+        self.assertIn(f"release download macos-toolchain-{key} --pattern {archive.name}", self._log())
+        self.assertIn("SHA256 checked against the lock", result.stdout)
+        self.assertEqual(
+            github_path.read_text().split(),
+            [f"{self.root}/opt/local/bin", f"{self.root}/opt/local/sbin"],
+        )
+
+    def test_install_never_unpacks_an_archive_the_lock_does_not_pin(self):
+        key, archive, sha = self._packed()
+        self._publish(key, archive)
+        self._pin(key, "0" * 64)
+        result = self._run("install", check=False)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("::error", result.stdout)
+        self.assertFalse((self.root / "opt/local").exists(), "nothing unpacked")
+        self.assertNotIn("compiled", self._log(), "and nothing compiled over it")
+
+    def test_install_compiles_when_the_lock_is_empty(self):
+        self.lock.write_text("key=\nsha256=\n")
+        result = self._run("install")
+        self.assertIn("::warning", result.stdout)
+        self.assertIn("lock is empty", result.stdout)
+        self.assertEqual(self._log(), "compiled\n", "no download attempted")
+
+    def test_install_compiles_when_the_lock_is_for_another_recipe(self):
+        self._pin("x86_64-macos15-000000000000", "a" * 64)
+        result = self._run("install")
+        self.assertIn(f"this recipe is {self._key()}", result.stdout)
+        self.assertEqual(self._log(), "compiled\n")
+
+    def test_install_compiles_when_the_toolchain_cannot_be_downloaded(self):
+        key = self._key()
+        self._pin(key, "a" * 64)
+        result = self._run("install")
+        self.assertIn("Could not download", result.stdout)
+        self.assertTrue(self._log().endswith("compiled\n"))
+        self.assertFalse((self.root / "opt/local").exists())
+
+    def test_it_says_how_to_use_it(self):
+        result = self._run("nonsense", check=False)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("usage:", result.stderr)
+
+    def test_the_lock_starts_with_its_two_keys(self):
+        lock = (REPO_ROOT / "packaging/macos/macports-toolchain.lock").read_text()
+        keys = [line.split("=", 1)[0] for line in lock.splitlines()
+                if line and not line.startswith("#")]
+        self.assertEqual(keys, ["key", "sha256"])
 
 
 class TestsWorkflowTests(unittest.TestCase):
