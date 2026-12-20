@@ -30620,7 +30620,7 @@ content of the zip does not matter.
 
 ## Nintendo 3DS (issue 1392)
 
-### RT-2639 — The Nintendo 3DS is a console, with its icon, its folders and Azahar
+### RT-2640 — The Nintendo 3DS is a console, with its icon, its folders and Azahar
 - **Area:** Nintendo 3DS
 - **Mode:** AUTO-PROBE
 - **Preconditions:** none.
@@ -30643,10 +30643,10 @@ content of the zip does not matter.
   for name in ('N3DS', '3DS', 'Nintendo 3DS'):
       assert console_for_folder_name(name) == 'N3DS', name
   assert CONSOLE_ICON_FILES['N3DS'] == 'nintendo_3ds__n3ds_library@2x.png'
-  print('RT-2639 OK')"
+  print('RT-2640 OK')"
   ```
 
-### RT-2640 — Nintendo 3DS games are found by their extension; installers and loose parts are not
+### RT-2641 — Nintendo 3DS games are found by their extension; installers and loose parts are not
 - **Area:** Nintendo 3DS
 - **Mode:** AUTO-SUITE
 - **Preconditions:** a throwaway library with placeholder files (a few bytes each) `One.3ds`,
@@ -30658,7 +30658,7 @@ content of the zip does not matter.
   files are not listed.
 - **Check:** suite file `tests/test_n3ds.py` (`TheEntryTests`).
 
-### RT-2641 — Nintendo 3DS games show as cartridges and on the Big Picture shelf
+### RT-2642 — Nintendo 3DS games show as cartridges and on the Big Picture shelf
 - **Area:** Nintendo 3DS
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app with a few empty `.3ds` files in the ROMs folder's `N3DS/`,
@@ -30676,7 +30676,7 @@ content of the zip does not matter.
   `tests/test_controller_layouts.py`, `tests/test_n3ds.py`.
 - **Restore:** delete the files and put the color back.
 
-### RT-2642 — "Screen layout" for the Nintendo 3DS is the Nintendo DS's, on both surfaces
+### RT-2643 — "Screen layout" for the Nintendo 3DS is the Nintendo DS's, on both surfaces
 - **Area:** Nintendo 3DS
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app running, English, the Azahar core installed.
@@ -30691,7 +30691,7 @@ content of the zip does not matter.
   (`test_the_3ds_screen_layout_is_the_same_choice`).
 - **Restore:** "Screen layout" back to "Top and bottom".
 
-### RT-2643 — A Nintendo 3DS launch carries the OpenGL driver, the touch and the layout
+### RT-2644 — A Nintendo 3DS launch carries the OpenGL driver, the touch and the layout
 - **Area:** Nintendo 3DS
 - **Mode:** AUTO-SUITE
 - **Preconditions:** none.
@@ -30705,7 +30705,7 @@ content of the zip does not matter.
   for example) are kept.
 - **Check:** suite file `tests/test_n3ds.py` (`TheCoreOptionsTests`, `TheLaunchTests`).
 
-### RT-2644 — A Nintendo 3DS game plays, and a click touches its bottom screen
+### RT-2645 — A Nintendo 3DS game plays, and a click touches its bottom screen
 - **Area:** Nintendo 3DS
 - **Mode:** MANUAL
 - **Preconditions:** A decrypted dump of a game the tester owns, in `N3DS/`; a gamepad.
@@ -30721,7 +30721,7 @@ content of the zip does not matter.
 - **Check:** human only.
 - **Restore:** "Screen layout" back to "Top and bottom".
 
-### RT-2645 — A Nintendo 3DS file Azahar cannot open says what the game needs
+### RT-2646 — A Nintendo 3DS file Azahar cannot open says what the game needs
 - **Area:** Nintendo 3DS
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app with the Azahar core installed and a synthetic
@@ -30735,7 +30735,7 @@ content of the zip does not matter.
   (`TheFileItCannotOpenTests`), `tests/test_runtime_manager.py`, `tests/test_game_session.py`.
 - **Restore:** delete the file.
 
-### RT-2646 — The Nintendo 3DS offers no cheats, no playing together and no achievements
+### RT-2647 — The Nintendo 3DS offers no cheats, no playing together and no achievements
 - **Area:** Nintendo 3DS
 - **Mode:** AUTO-UI
 - **Preconditions:** The devbox app with a placeholder `.3ds` game and one for the Super Nintendo.
@@ -30750,10 +30750,10 @@ content of the zip does not matter.
   (`test_what_is_off`), `tests/test_game_details.py`
   (`test_the_cheats_row_is_hidden_where_the_core_takes_none`).
 
-### RT-2647 — Nintendo 3DS saves are in the save history, and its files are not checked against the dump list
+### RT-2648 — Nintendo 3DS saves are in the save history, and its files are not checked against the dump list
 - **Area:** Nintendo 3DS
 - **Mode:** MANUAL
-- **Preconditions:** As RT-2644, with a game that has saved at least once.
+- **Preconditions:** As RT-2645, with a game that has saved at least once.
 - **Steps:**
   1. Play for a minute, save inside the game and quit. Open the game's details, "Save history".
   2. Open the "File" tab of the same game.
