@@ -26461,7 +26461,8 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
   1. Open the NES game's page; open the GBA game's page.
   2. Open the page of the NES game whose core does not play together; press "Play together", then
      "Host on this network" (issue 1278; "Host a game" before it).
-  3. Press "Use FCEUmm for this game" (or the core the sheet names).
+  3. Press "Use FCEUmm v<version> for this game" (or the core the sheet names; since issue 1406 each
+     core is named with its version, RT-2654).
   4. Turn Wi-Fi off and press "Play together", then "Host on this network".
 - **Expected:** 1: the NES page has a full-width "Play together" button with a two-people icon under
   "Play"; the GBA page has none. 2: a sheet "Play together" says which cores play together on
@@ -30835,3 +30836,131 @@ content of the zip does not matter.
 - **Check:** suite files `tests/test_n3ds.py` (`TheSavesTests`), `tests/test_identity.py`
   (`test_a_console_the_list_has_nothing_for_is_never_read`), `tests/test_runtime_manager.py`; the
   human confirms with a real game.
+
+---
+
+## Android — Core versions (issue 1406)
+
+Wherever the Android app lets the player choose a core, or tells which core a game uses, the core's
+name is followed by its version from its libretro `.info` (`display_version`): "mGBA v0.10.5" (the
+name, one space, a lowercase "v", the version). A version that already starts with "v" or "V" is not
+prefixed again; one that does not start with a digit ("Git", "SVN") is shown as given; one longer
+than 16 characters is cut with "…"; a core with no `.info`, or one without a version, shows its name
+alone. One helper writes it (`data/CoreVersions.kt`, `coreLabel`), and the versions are read again
+whenever a core or the info files change, so an update shows without a restart. Places that name a
+core in passing next to other facts keep the name alone: the console row in Settings ("core ·
+shader"), the eyebrows of the library and game details, the launching overlay, the toasts, the
+licenses and the "Update emulators" sheet. The runner has no Android device, so these are `MANUAL`;
+the formatting and the refresh are covered by `./gradlew testDebugUnitTest --no-daemon`
+(`CoreVersionsTest.kt`). Read a core's version with
+`adb shell run-as com.openemux.mobile cat files/info/<core>_libretro.info | grep display_version`.
+Run on a phone in portrait and once with a gamepad (or a tablet in landscape, the list | detail
+layout).
+
+### RT-2649 — A console's "Default core" list names each core with its version
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** First-run setup done (the info files are on the device), Game Boy Advance games
+  imported and its emulators downloaded.
+- **Steps:**
+  1. "Settings" › "Game Boy Advance"; read the "Default core" list.
+  2. Compare each row with the `display_version` of its `.info` (command above).
+  3. Repeat with a gamepad (or on a tablet, the list | detail layout).
+- **Expected:** 1–2: "mGBA v<its version>" with the "Recommended" tag after it, "gpSP v<its
+  version>", and PokeDaisy with its version only once it is downloaded (its `.info` comes with it;
+  before that, "PokeDaisy (Game Boy Advance)" alone). Never "null", "()", "vv" or a name followed by
+  a stray space or dot. 3: the same text; the focused row reads the same.
+- **Check:** human only; `CoreVersionsTest.theVersionComesFromTheCoresInfo`,
+  `CoreVersionsTest.aMissingInfoOrOneWithoutAVersionGivesTheNameAlone`.
+
+### RT-2650 — The game's core sheet names each core and the console default with versions
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2649, with a Game Boy Advance game in the library.
+- **Steps:**
+  1. Open the game's details; read the "Core" setting.
+  2. Tap it; read the "Console default" row and the rows under "Pin for this ROM".
+  3. Pin gpSP; read the details again.
+  4. With a save state of the game present, open the sheet again and read the warning.
+- **Expected:** 1: "mGBA v<version>". 2: "Currently mGBA v<version>. If the GBA default changes,
+  this ROM follows it."; each core row "<name> v<version>", the default one described "Stays on
+  mGBA v<version> even if the default changes." 3: the "Core" setting reads "gpSP v<version>". 4:
+  the warning names the game's core with its version.
+- **Check:** human only.
+
+### RT-2651 — "Games with their own core" shows each game's core with its version
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** RT-2650 done (a game pinned to gpSP).
+- **Steps:**
+  1. "Settings" › "Game Boy Advance"; open the games with their own core.
+- **Expected:** The pinned game's row has "gpSP v<version>" as its value.
+- **Check:** human only.
+
+### RT-2652 — The pause menu says which core and version the game is playing on
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2649.
+- **Steps:**
+  1. Start a Game Boy Advance game; open the pause menu right away, then again after two minutes.
+  2. On a tablet in landscape (the tabletop card), open it once more.
+- **Expected:** 1: "Playing on mGBA v<version>", then "Playing for 2 min on mGBA v<version>" (the
+  wording of the locale, the core label as in Settings). 2: the same label.
+- **Check:** human only.
+
+### RT-2653 — A core with no version, or a long one, keeps its row tidy
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2649, on the narrowest phone (or an emulator at 320dp wide).
+- **Steps:**
+  1. `adb shell run-as com.openemux.mobile sed -i '/display_version/d' files/info/gpsp_libretro.info`,
+     force-stop the app and open "Settings" › "Game Boy Advance".
+  2. Set it to a long one: `adb shell run-as com.openemux.mobile sh -c "echo 'display_version =
+     \"0.11-dev-a1b2c3d4e5f6\"' >> files/info/gpsp_libretro.info"`; force-stop and open it again.
+  3. Read the PokeDaisy row (the longest name) once it is downloaded.
+- **Expected:** 1: "gpSP" alone, no trailing space, dot or "v". 2: "gpSP v0.11-dev-a1b…" (16
+  characters after the name, the last one "…"). 3: the name and version wrap inside the card; the
+  radio and the "Recommended" tag of the other row stay in place, nothing is clipped. Restore the
+  file afterwards with "Update emulators" or a reinstall.
+- **Check:** human only; `CoreVersionsTest.noVersionLeavesTheNameAloneWithNothingTrailing`,
+  `CoreVersionsTest.aLongVersionIsCutSoTheRowKeepsItsShape`; lookbook image
+  `docs/design/img/android/core-picker.webp`.
+
+### RT-2654 — The "wrong core" sheet of Play together names the cores with versions
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** A NES game pinned to a core that cannot play together (as RT-1382).
+- **Steps:**
+  1. Open the game's details and press "Play together".
+- **Expected:** The sheet lists the cores that can play together and the game's current core, each
+  "<name> v<version>", and the button reads "Use <name> v<version> for this game".
+- **Check:** human only.
+
+### RT-2655 — After an update, the new version shows without restarting the app
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2649, with an older build of one core and of the info files: edit its
+  `display_version` down (`sed -i 's/display_version = .*/display_version = "0.1"/'` on its `.info`
+  with `run-as`) and replace the core file with any other build so "Update emulators" offers it.
+- **Steps:**
+  1. Open "Settings" › the console: the row reads "<name> v0.1".
+  2. Without leaving the app, "Settings" › "Update emulators"; update everything on offer.
+  3. Back on the console's settings, and on a game's core sheet.
+- **Expected:** 3: the row reads the version of the new `.info`, with no restart. A PokeDaisy core
+  rebuilt by a new openemux-cores release shows its new version after the next start, the same way.
+- **Check:** human only; `CoreVersionsTest.anUpdateOfTheCoresAndTheirInfoShowsTheNewVersion`,
+  `CoreVersionsTest.aPokeDaisyCoreReplacedAtStartShowsItsNewVersion`,
+  `CoreVersionsTest.theInfoPackComingDownAtFirstRunRefreshesTheLabels`.
+
+### RT-2656 — A core named in passing keeps its name alone
+- **Area:** Android — Core versions
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2649.
+- **Steps:**
+  1. Read the Game Boy Advance row of the "Settings" list, the console's eyebrow on its library page
+     and on a game's details.
+  2. Launch a game whose core is not downloaded yet (pick FCEUmm for a NES game after removing it).
+- **Expected:** 1: "mGBA · <shader>" and "GBA · mGBA": the name without the version. 2: the
+  launching overlay names the core without a version; the pause menu of that game then shows it
+  with its version (RT-2652).
+- **Check:** human only.
