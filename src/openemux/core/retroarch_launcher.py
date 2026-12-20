@@ -155,16 +155,26 @@ def x11_display_available(env=None):
     return bool(((env if env is not None else os.environ).get("DISPLAY") or "").strip())
 
 
-def x11_only_env(env):
-    """A copy of ``env`` with every Wayland pointer removed.
+#: A Wayland socket name nothing listens on: what RetroArch is told to connect
+#: to so that it cannot (see ``x11_only_env``).
+NO_WAYLAND_DISPLAY = "openemux-no-wayland"
 
-    ``WAYLAND_DISPLAY`` goes unconditionally -- its mere presence is what
-    makes RetroArch's wayland context succeed. ``SDL_VIDEODRIVER`` only goes
-    when it names wayland: a user who set it to ``x11`` already agrees with
-    us, and unsetting it would just make SDL guess again.
+
+def x11_only_env(env):
+    """A copy of ``env`` in which no Wayland connection can succeed.
+
+    ``WAYLAND_DISPLAY`` is pointed at a socket that does not exist, not
+    removed: with it unset, ``wl_display_connect(NULL)`` tries ``wayland-0``,
+    which is the session's real socket on several desktops, and the game came
+    up as a native Wayland window with no title bar (issue #1398).
+    ``WAYLAND_SOCKET``, an already connected descriptor, outranks the name and
+    goes. ``SDL_VIDEODRIVER`` only goes when it names wayland: a user who set
+    it to ``x11`` already agrees with us, and unsetting it would just make SDL
+    guess again.
     """
     cleaned = dict(env)
-    cleaned.pop("WAYLAND_DISPLAY", None)
+    cleaned["WAYLAND_DISPLAY"] = NO_WAYLAND_DISPLAY
+    cleaned.pop("WAYLAND_SOCKET", None)
     if (cleaned.get("SDL_VIDEODRIVER") or "").strip().lower() == "wayland":
         cleaned.pop("SDL_VIDEODRIVER", None)
     return cleaned
@@ -225,9 +235,11 @@ class RetroArchLauncher:
                 "--die-with-parent",
             ]
             if x11_display_available():
-                # Stripping WAYLAND_DISPLAY from *our* environment does not
-                # reach the sandbox -- `flatpak run` builds its own. Denying
-                # the socket does, and it is what makes the RetroArch
+                # What we do to WAYLAND_DISPLAY in *our* environment does not
+                # reach the sandbox -- flatpak-spawn runs `flatpak run` with
+                # the host's. Denying the socket does: libwayland's fallback
+                # to "wayland-0" finds nothing in there either (#1398). It is
+                # also what makes the RetroArch
                 # Flatpak's --socket=fallback-x11 actually hand out X11, so
                 # the game runs as the X client the bar expects (#267, #469).
                 prefix.append("--nosocket=wayland")
@@ -1193,10 +1205,10 @@ class RetroArchLauncher:
             "log_to_file": '"false"',
         }
         if x11_display_available():
-            # Dropping the Wayland socket from its environment (see
-            # launch_process) is what lands RetroArch on X11/XWayland, but a
-            # retroarch.cfg that *names* the wayland context would override
-            # that. Empty is RetroArch's own written default and means
+            # A Wayland socket it cannot connect to (see x11_only_env) is what
+            # lands RetroArch on X11/XWayland: the probe tries wayland, fails,
+            # and goes on to X. A retroarch.cfg that *names* a context would
+            # skip the probe. Empty is RetroArch's own written default and means
             # "probe" -- so this neutralizes a saved pin without imposing one.
             # Not "x11": that is not a registered ident (the real one is "x"),
             # and naming a context a build lacks would leave the game with no
@@ -1621,9 +1633,10 @@ class RetroArchLauncher:
             # unwrapped RetroArch loading its own (issue #328).
             env = host_env(os.environ)
             # On a Wayland session RetroArch would pick its native wayland
-            # driver. Stripped of the Wayland pointers it falls back to X11
-            # and lands on XWayland, where the bar's clicks and the window
-            # title work the way they were validated (issue #469).
+            # driver. With no Wayland socket it can connect to, it falls back
+            # to X11 and lands on XWayland, where the window manager draws the
+            # title bar and the bar's clicks and the window title work the way
+            # they were validated (issues #469, #1398).
             if x11_display_available(env):
                 env = x11_only_env(env)
             proc = subprocess.Popen(

@@ -3125,6 +3125,31 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** human only; `xprop -id "$(xdotool search --class retroarch | tail -1)" _NET_WM_NAME`
   prints the game's title. Suite files `tests/test_window_title.py`, `tests/test_x11_windows.py`.
 
+### RT-2639 — On a Wayland session the game window has the desktop's title bar
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** A Wayland session with XWayland (`echo "$WAYLAND_DISPLAY $DISPLAY"` prints both),
+  best one whose socket is `wayland-0`, on a desktop that does not decorate Wayland clients: Cinnamon
+  or GNOME. A game on any console; a Nintendo DS one for step 5.
+- **Steps:**
+  1. Launch a game. Look at the window's title bar, and drag the window by it.
+  2. Click the in-game bar's pause button, twice.
+  3. Enter fullscreen with the in-game bar's button and leave it the same way.
+  4. Minimize the window and bring it back, maximize and restore it, then close it with the title
+     bar's close button.
+  5. Launch a Nintendo DS game and click on its touch screen.
+  6. Quit OpenEmux, set `runtime.retroarch.video_driver` in `~/.openemux/config.yaml` to `gl`, and
+     repeat 1–3; then `glcore`, then `vulkan`.
+- **Expected:** The window has the same title bar as the desktop's other X11 windows, with the game's
+  name and working buttons, and follows the drag. The pause button pauses and resumes. The title bar
+  is back after fullscreen. The DS touch lands under the pointer. The game used to open as a native
+  Wayland window with no title bar, because RetroArch connected to `wayland-0` even with
+  `WAYLAND_DISPLAY` unset (issue 1398).
+- **Check:** human only; `grep -E 'GL context|display server' <launch log>` says `"x"` and `"x11"`,
+  never `"wayland"`. Suite file `tests/test_retroarch_launcher.py` (`X11OnlyEnvTests`,
+  `test_retroarch_is_handed_a_wayland_display_that_does_not_exist`).
+- **Restore:** put `runtime.retroarch.video_driver` back to what it was (`auto` by default).
+
 ### RT-332 — The bar's turbo button fires the turbo button by itself
 - **Area:** Launch
 - **Mode:** MANUAL
