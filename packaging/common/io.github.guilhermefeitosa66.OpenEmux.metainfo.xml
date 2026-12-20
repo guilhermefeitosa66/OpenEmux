@@ -60,6 +60,8 @@
     <mediatype>application/x-neo-geo-pocket-color-rom</mediatype>
     <mediatype>application/x-neo-geo-pocket-rom</mediatype>
     <mediatype>application/x-nes-rom</mediatype>
+    <mediatype>application/x-nintendo-3ds-executable</mediatype>
+    <mediatype>application/x-nintendo-3ds-rom</mediatype>
     <mediatype>application/x-pc-engine-rom</mediatype>
     <mediatype>application/x-sg1000-rom</mediatype>
     <mediatype>application/x-sms-rom</mediatype>

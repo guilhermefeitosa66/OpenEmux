@@ -610,6 +610,7 @@ TRANSLATIONS = {
     "toast.launch.already_running": "Ya hay un juego en ejecución. Ciérralo antes de iniciar otro.",
     "toast.launch_died": "{name} se cerró de inmediato — {reason}",
     "launch_failure.core_cannot_run": "Este núcleo no puede ejecutarse en este sistema. Elige otro núcleo para este juego o consola.",
+    "launch_failure.needs_decrypted_dump": "El núcleo no pudo abrir este archivo. Necesita un volcado descifrado.",
     "toast.arcade_set.unknown": "{name} no se inició: FinalBurn Neo no conoce este set de ROM.",
     "toast.arcade_set.missing": "{name} no se inició: su set de ROM no coincide con FinalBurn Neo. Falta: {sets}",
     "toast.arcade_set.mismatch": "{name} no se inició: algunos archivos de su set de ROM no coinciden con FinalBurn Neo.",

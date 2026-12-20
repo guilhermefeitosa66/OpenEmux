@@ -610,6 +610,7 @@ TRANSLATIONS = {
     "toast.launch.already_running": "已有游戏在运行。请先关闭它，再启动其他游戏。",
     "toast.launch_died": "{name} 立刻就退出了 — {reason}",
     "launch_failure.core_cannot_run": "此核心无法在本系统上运行。请为此游戏或主机选择其他核心。",
+    "launch_failure.needs_decrypted_dump": "核心无法打开此文件。它需要已解密的转储文件。",
     "toast.arcade_set.unknown": "{name} 未能启动：FinalBurn Neo 不认识这个 ROM 集。",
     "toast.arcade_set.missing": "{name} 未能启动：它的 ROM 集与 FinalBurn Neo 不符。缺少：{sets}",
     "toast.arcade_set.mismatch": "{name} 未能启动：它的 ROM 集中有些文件与 FinalBurn Neo 不符。",

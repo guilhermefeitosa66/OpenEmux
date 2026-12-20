@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the console icons OpenEmu has no art for: Dreamcast and Arcade.
+"""Draw the console icons OpenEmu has no art for: Dreamcast, Arcade and 3DS.
 
 OpenEmu has no Dreamcast icon (its ``dc_library.png`` is a copy of the arcade
 one), and its arcade icon exists only at 16 px. Both are drawn here in its
@@ -13,7 +13,8 @@ gen-console-dc-arcade.py`` in openemux-android, issue 1194), so both apps show
 the same icon for each console: the 32 px ``@2x`` file here is the Android
 ``console_*.png`` pixel for pixel, and the 16 px file is the same art reduced
 to 16 px and outlined at that size (the Dreamcast's swirl placed again pixel by
-pixel, so it does not blur away).
+pixel, so it does not blur away). The Nintendo 3DS (issue 1392) is
+``gen-console-n3ds.py``'s, the same way.
 
 Only the consoles ``CONSOLE_ICON_FILES`` (``src/openemux/ui/console_icons.py``)
 names are written, so the tool never adds a file the UI cannot ask for; the
@@ -214,10 +215,59 @@ def arcade_art_16():
     return shrink(arcade_art(), SIZE // 2)
 
 
+def n3ds_art():
+    """The open Nintendo 3DS from the front, in its launch color, before its outline."""
+    shell = ((92, 178, 222), (40, 112, 168))
+    bezel, control = (24, 26, 32, 255), (34, 36, 42, 255)
+    screen = ((86, 92, 104), (52, 56, 66))
+
+    def mask(*rect, radius, **kwargs):
+        m = Image.new("L", (SIZE * S, SIZE * S), 0)
+        ImageDraw.Draw(m).rounded_rectangle(box(*rect), radius=radius * S, **kwargs)
+        return m
+
+    img = canvas()
+    d = ImageDraw.Draw(img)
+    # The lid over the base, the hinge between them.
+    halves = ((1, 1, 31, 15.5), (1, 16.5, 31, 31))
+    for half in halves:
+        vgradient(img, half, *shell, mask(*half, radius=3, fill=255))
+    vgradient(img, (3, 15, 29, 17), (30, 84, 130), (22, 62, 98))
+    for half in halves:
+        # A light rim around each half.
+        vgradient(img, half, (170, 220, 244), (60, 130, 180), mask(*half, radius=3, outline=255, width=S // 2))
+    # The wide top screen.
+    d.rounded_rectangle(box(4.5, 2.6, 27.5, 14), radius=S, fill=bezel)
+    vgradient(img, (6, 3.8, 26, 12.8), *screen)
+    # The base's inner panel and the touch screen.
+    panel = (2.4, 17.6, 29.6, 30)
+    vgradient(img, panel, (58, 136, 190), (30, 88, 140), mask(*panel, radius=2, fill=255))
+    d.rounded_rectangle(box(9.5, 18.2, 22.5, 28.4), radius=S, fill=bezel)
+    vgradient(img, (10.6, 19.2, 21.4, 27.4), *screen)
+    # The Circle Pad over the D-pad.
+    d.ellipse(box(3.2, 18.4, 8.4, 23.6), fill=control)
+    d.ellipse(box(4.2, 19.4, 7.4, 22.6), fill=(96, 100, 110, 255))
+    d.rectangle(box(5.1, 24.2, 6.5, 29), fill=control)
+    d.rectangle(box(3.4, 25.9, 8.2, 27.3), fill=control)
+    # The four face buttons, Start and Select, the power light.
+    for cx, cy in ((26.2, 20.2), (28.1, 22.2), (26.2, 24.2), (24.3, 22.2)):
+        d.ellipse(box(cx - 0.95, cy - 0.95, cx + 0.95, cy + 0.95), fill=control)
+    for x in (24, 26.6):
+        d.rounded_rectangle(box(x, 27.2, x + 1.8, 28.2), radius=S // 2, fill=control)
+    d.ellipse(box(27.6, 15.4, 28.6, 16.4), fill=(70, 200, 255, 255))
+    return shrink(img)
+
+
+def n3ds_art_16():
+    """The 3DS at 16 px, before its outline: the 32 px art reduced."""
+    return shrink(n3ds_art(), SIZE // 2)
+
+
 #: console id -> (icon file slug, its art at 32 px and at 16 px, unoutlined).
 ICONS = {
     "DC": ("dreamcast__dreamcast_library", dreamcast_art, dreamcast_art_16),
     "ARCADE": ("arcade__arcade_library", arcade_art, arcade_art_16),
+    "N3DS": ("nintendo_3ds__n3ds_library", n3ds_art, n3ds_art_16),
 }
 
 

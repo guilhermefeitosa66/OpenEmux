@@ -34,7 +34,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
-from openemux.core import cartridge_render, play_status, rom_naming, save_states, screenshots
+from openemux.core import cartridge_render, cheats, play_status, rom_naming, save_states, screenshots
 from openemux.core.rom_actions import can_rename
 from openemux.core.captures import KIND_SCREENSHOTS
 from openemux.core.collections import KIND_SMART
@@ -679,6 +679,8 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.cheats_row.add_prefix(Gtk.Image.new_from_icon_name("applications-games-symbolic"))
         self.cheats_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
         self.cheats_row.connect("activated", lambda _r: self._on_cheats())
+        # Not offered where the core takes none (issue 1392).
+        self.cheats_row.set_visible(cheats.offered(self.rom["console"]))
         group.add(self.cheats_row)
         self._sync_cheats()
         self._sync_settings()

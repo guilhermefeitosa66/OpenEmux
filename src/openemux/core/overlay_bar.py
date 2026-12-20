@@ -73,12 +73,12 @@ MARGIN = 60.0 / 720.0
 #: (issue 1306). RetroArch maps the pointer to the viewport it computed, not
 #: to what the last shader pass draws: under the margin pass a click lands
 #: ``y * MARGIN`` higher than the pointer and is pulled toward the middle,
-#: and the top of the DS touchscreen cannot be touched at all. A custom
+#: and the top of the DS or 3DS touchscreen cannot be touched at all. A custom
 #: viewport would map it right, but keeps one size through resizes and
 #: fullscreen, and cannot follow the bar's hide button, which swaps shaders
 #: inside RetroArch. So the touchscreen keeps its full size and the bar sits
 #: over its bottom edge until hidden; side by side, it covers nothing.
-NO_MARGIN_CONSOLES = frozenset({"NDS"})
+NO_MARGIN_CONSOLES = frozenset({"NDS", "N3DS"})
 
 
 def keeps_strip(console):

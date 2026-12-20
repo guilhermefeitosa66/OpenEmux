@@ -150,6 +150,18 @@ SYSTEMS = [
         "icon_name": "applications-games-symbolic",
     },
     {
+        "id": "N3DS",
+        "display_name": "Nintendo 3DS",
+        "aliases": ["3ds", "nintendo3ds"],
+        # What Azahar plays as it is, decrypted (issue 1392). Left out on
+        # purpose: .app, .elf and .axf are too generic to claim, and a .cia is
+        # an installer the core does not run.
+        "extensions": [".3ds", ".cci", ".cxi", ".3dsx", ".zcci", ".zcxi", ".z3dsx"],
+        "thumbnail_system": "Nintendo - Nintendo 3DS",
+        "runtime_core_candidates": ["azahar_libretro.so"],
+        "icon_name": "applications-games-symbolic",
+    },
+    {
         "id": "GC",
         "display_name": "Nintendo GameCube",
         "aliases": [],
@@ -343,6 +355,7 @@ FOLDER_ALIASES = {
     "NGP": ("ngp", "ngpc", "neogeopocket", "neogeopocketcolor"),
     "N64": ("n64", "nintendo64"),
     "NDS": ("nds", "nintendods"),
+    "N3DS": ("n3ds", "3ds", "nintendo3ds", "nintendo3dsfamily"),
     "GC": ("gc", "gamecube", "nintendogamecube"),
     "O2": ("o2", "odyssey2", "magnavoxodyssey2", "videopac", "philipsvideopac"),
     "SG1000": ("sg1000", "segasg1000"),

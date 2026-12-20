@@ -112,6 +112,8 @@ BOARDS = {
     "MD": Board(0.76, 0.60, 32, 0.97, 0.71, ("rom", "rom", "chip")),
     "N64": Board(0.75, 0.76, 25, 0.72, 0.75, ("rom", "chip", "small")),
     "NDS": Board(0.90, 0.85, 0, 0.0, 0.0, ("rom", "small"), "centre"),
+    # A 3DS card is a DS card inside: the chip, and pads on the back.
+    "N3DS": Board(0.88, 0.85, 0, 0.0, 0.0, ("rom", "small"), "centre"),
     "NGP": Board(0.90, 0.60, 40, 0.90, 0.67, ("rom",)),
     "O2": Board(0.82, 0.36, 15, 0.85, 0.67, ("rom",)),
     # The HuCard's pads are in the card art, along its top edge.

@@ -252,6 +252,40 @@ def read_arcade_set_problem(log_path, limit=HEAD_LIMIT_BYTES):
     return arcade_set_problem(raw.decode("utf-8", errors="replace"))
 
 
+# -- a 3DS file the core could not open (issue 1392) ------------------------
+
+#: What Azahar says, as a RetroArch message and in its own log, when it cannot
+#: open the game: an encrypted dump, or a file that is not a 3DS game. Its
+#: wordings, read from the core; only ever looked for in a 3DS launch's log.
+DUMP_PROBLEM_RE = re.compile(
+    r"must be decrypted before"
+    r"|Failed to load ROM"
+    r"|ROM format is not supported"
+    r"|Failed to obtain loader for"
+    r"|Failed to determine system mode"
+)
+
+DUMP_PROBLEM_KEY = "launch_failure.needs_decrypted_dump"
+
+
+def read_dump_problem_key(log_path, limit=HEAD_LIMIT_BYTES):
+    """The i18n key for a 3DS file the core could not open, or ``None``.
+
+    Never raises: a log we cannot read has nothing to say.
+    """
+    if not log_path:
+        return None
+    try:
+        with open(log_path, "rb") as handle:
+            raw = handle.read(limit)
+    except OSError as exc:
+        logger.debug("3DS launch: cannot read RetroArch log %s: %s", log_path, exc)
+        return None
+    if DUMP_PROBLEM_RE.search(raw.decode("utf-8", errors="replace")):
+        return DUMP_PROBLEM_KEY
+    return None
+
+
 # -- the volume a game ended at (issue 939) --------------------------------
 #
 # OpenEmux launches RetroArch with config_save_on_exit off, so a user's own

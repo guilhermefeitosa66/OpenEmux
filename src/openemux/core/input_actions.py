@@ -123,16 +123,17 @@ ANALOG_STICK_DIRECTION_ACTIONS = ["l_up", "l_down", "l_left", "l_right"]
 
 #: Consoles whose core actually reads an analog stick. Elsewhere the rows
 #: would be a dead end: the core has no analog input for them to reach.
-ANALOG_STICK_CONSOLES = {"N64", "PS", "PSP", "GC", "SATURN", "DC"}
+ANALOG_STICK_CONSOLES = {"N64", "PS", "PSP", "GC", "SATURN", "DC", "N3DS"}
 
 #: The right stick, the same way (issue 816). Never auto-filled: see
 #: OPTIONAL_ACTIONS.
 RIGHT_STICK_DIRECTION_ACTIONS = ["r_up", "r_down", "r_left", "r_right"]
 
 #: Consoles whose core reads a right stick: the PlayStation's DualShock, the
-#: GameCube's C stick, and the Nintendo 64, whose four C buttons Mupen64Plus
-#: reads from it. Without these a keyboard cannot press a C button at all.
-RIGHT_STICK_CONSOLES = {"N64", "PS", "GC"}
+#: GameCube's C stick, the New 3DS's C-stick (which also moves Azahar's touch
+#: pointer), and the Nintendo 64, whose four C buttons Mupen64Plus reads from
+#: it. Without these a keyboard cannot press a C button at all.
+RIGHT_STICK_CONSOLES = {"N64", "PS", "GC", "N3DS"}
 
 GAMEPLAY_ACTIONS_FULL = [
     "up",
@@ -217,6 +218,10 @@ CONSOLE_GAMEPLAY_ACTIONS = {
     # Mupen64Plus: the Z trigger on L2.
     "N64": _gameplay("a", "b", "x", "y", "l1", "r1", "l2"),
     "NDS": GAMEPLAY_ACTIONS_4BTN_SHOULDER,
+    # Azahar: ZL and ZR on L2 and R2; R3 touches the bottom screen at the
+    # pointer the right stick moves, the only way to touch from a pad. Its L3
+    # (Home, or swap the screens) is left out: the layout is a setting here.
+    "N3DS": _gameplay("a", "b", "x", "y", "l1", "r1", "l2", "r2", "r3"),
     "A2600": GAMEPLAY_ACTIONS_2BTN,
     "A5200": GAMEPLAY_ACTIONS_2BTN,
     # ProSystem pauses the console on X.
