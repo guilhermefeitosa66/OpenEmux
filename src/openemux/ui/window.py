@@ -326,6 +326,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             cache_file=self.config_manager.config_dir / "cores_catalog.json",
         )
         self.core_catalog.downloadable_label = lambda name: self.t("core.extra.pending", name=name)
+        self.core_catalog.version_label = lambda name, version: self.t(
+            "core.label_with_version", name=name, version=version
+        )
         self.core_catalog.offer_downloads = self._extra_core_installer().available()
         # The latest choice asked for per console or game: a download that
         # ends after the user picked something else must not overwrite it.
@@ -538,7 +541,25 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def _warm_core_catalog(self):
         """Scan the core directories on a worker, so the first menu finds them scanned."""
-        Thread(target=self.core_catalog.warm_up, daemon=True, name="openemux-core-catalog").start()
+        Thread(
+            target=self._warm_core_catalog_worker, daemon=True, name="openemux-core-catalog"
+        ).start()
+
+    def _warm_core_catalog_worker(self):
+        self.core_catalog.warm_up()
+        GLib.idle_add(self._on_core_catalog_warm, priority=GLib.PRIORITY_DEFAULT)
+
+    def _on_core_catalog_warm(self):
+        """The rescan is done: an open Preferences relabels its core pickers.
+
+        Menus and choosers are built each time they open, so they read the new
+        scan by themselves; the Cores page is built once per dialog, and after
+        "Update cores" it would go on naming the old versions (issue 1405).
+        """
+        dialog = self._open_preferences_dialog()
+        if dialog is not None:
+            dialog.relabel_core_rows()
+        return GLib.SOURCE_REMOVE
 
     def _on_assets_banner_clicked(self, _banner):
         self.assets_banner.set_revealed(False)

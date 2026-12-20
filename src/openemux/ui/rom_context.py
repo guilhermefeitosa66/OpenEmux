@@ -287,7 +287,7 @@ class RomContextMenuServices:
             checked = override == core.filename
             entries.append(
                 (
-                    core.display_name,
+                    catalog.label(core),
                     (lambda r=rom, f=core.filename: self.win.set_rom_core(r, f)),
                     "emblem-ok-symbolic" if checked else None,
                 )
@@ -300,9 +300,9 @@ class RomContextMenuServices:
         catalog = self.win.core_catalog
         console_override = config.get_console_core_override(console)
         if console_override:
-            return catalog.display_name_for(console_override)
+            return catalog.label_for(console_override)
         for core in catalog.cores_for_console(console):
-            return core.display_name
+            return catalog.label(core)
         return self.win.t("context.core.none")
 
     def _cartridge_color_submenu(self, rom):

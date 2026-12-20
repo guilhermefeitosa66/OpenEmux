@@ -451,3 +451,97 @@ class CoreIdentityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheVersionAPickerShowsTests(unittest.TestCase):
+    """A core's version beside its name, "melonDS v1.1" (issue 1405)."""
+
+    def test_a_number_gets_a_lowercase_v(self):
+        self.assertEqual(cores_module.shown_core_version("1.61"), "v1.61")
+        self.assertEqual(cores_module.shown_core_version("0.10-dev"), "v0.10-dev")
+
+    def test_a_v_the_core_wrote_is_never_doubled(self):
+        self.assertEqual(cores_module.shown_core_version("v1.7.4"), "v1.7.4")
+        self.assertEqual(cores_module.shown_core_version("V2.0"), "v2.0")
+
+    def test_any_other_spelling_is_shown_as_given(self):
+        self.assertEqual(cores_module.shown_core_version("r24"), "r24")
+        self.assertEqual(cores_module.shown_core_version("Version X"), "Version X")
+
+    def test_whitespace_is_collapsed(self):
+        self.assertEqual(cores_module.shown_core_version("  1.0 \t (a1b2c3) "), "v1.0 (a1b2c3)")
+
+    def test_placeholders_and_nothing_are_no_version(self):
+        for value in ("", None, "   ", "Git", "git", "GIT", "SVN", "hg", "Unknown", "N/A", "-"):
+            with self.subTest(value=value):
+                self.assertEqual(cores_module.shown_core_version(value), "")
+
+    def test_a_long_version_ends_in_an_ellipsis(self):
+        shown = cores_module.shown_core_version("v105 (Super Famicom Balanced)")
+        self.assertEqual(len(shown), cores_module.MAX_SHOWN_VERSION)
+        self.assertEqual(shown, "v105 (Super Famicom\u2026")
+
+
+class TheCoreLabelTests(unittest.TestCase):
+    """One helper names a core in every picker (issue 1405)."""
+
+    def _catalog(self, base, fields):
+        _write_core(base, _core_name("snes9x"), fields)
+        return CoreCatalog(core_dirs=[base])
+
+    def test_the_label_is_the_name_and_the_version(self):
+        with TemporaryDirectory() as tmp_dir:
+            catalog = self._catalog(Path(tmp_dir), {"corename": "Snes9x", "display_version": "1.61"})
+            core = catalog.installed()[_core_name("snes9x")]
+            self.assertEqual(catalog.label(core), "Snes9x v1.61")
+            self.assertEqual(catalog.label_for(_core_name("snes9x")), "Snes9x v1.61")
+
+    def test_the_window_sets_the_pattern(self):
+        with TemporaryDirectory() as tmp_dir:
+            catalog = self._catalog(Path(tmp_dir), {"corename": "Snes9x", "display_version": "1.61"})
+            catalog.version_label = lambda name, version: f"{version} / {name}"
+            self.assertEqual(catalog.label_for(_core_name("snes9x")), "v1.61 / Snes9x")
+
+    def test_no_usable_version_is_the_name_alone(self):
+        for fields in ({"corename": "Snes9x"}, {"corename": "Snes9x", "display_version": "Git"}):
+            with self.subTest(fields=fields), TemporaryDirectory() as tmp_dir:
+                catalog = self._catalog(Path(tmp_dir), fields)
+                self.assertEqual(catalog.label_for(_core_name("snes9x")), "Snes9x")
+
+    def test_no_info_file_is_the_humanized_name_alone(self):
+        with TemporaryDirectory() as tmp_dir:
+            catalog = self._catalog(Path(tmp_dir), None)
+            self.assertEqual(catalog.label_for(_core_name("snes9x")), "Snes9X")
+
+    def test_a_core_not_on_disk_is_named_as_before(self):
+        with TemporaryDirectory() as tmp_dir:
+            catalog = CoreCatalog(core_dirs=[Path(tmp_dir)])
+            self.assertEqual(catalog.label_for(""), "")
+            self.assertEqual(
+                catalog.label_for("pokedaisy_gba_libretro" + CORE_SUFFIX), "PokeDaisy (Game Boy Advance)"
+            )
+
+    def test_a_downloadable_core_has_no_version(self):
+        with TemporaryDirectory() as tmp_dir:
+            catalog = CoreCatalog(core_dirs=[Path(tmp_dir)])
+            offered = catalog.downloadable_for_console("GBA")[0]
+            offered.version = "1.0"
+            self.assertEqual(catalog.label(offered), offered.display_name)
+
+    def test_an_updated_core_shows_its_new_version_after_a_refresh(self):
+        with TemporaryDirectory() as tmp_dir, TemporaryDirectory() as cache_dir:
+            base = Path(tmp_dir)
+            _write_core(base, _core_name("snes9x"), {"corename": "Snes9x", "display_version": "1.61"})
+            catalog = CoreCatalog(core_dirs=[base], cache_file=Path(cache_dir) / "catalog.json")
+            self.assertEqual(catalog.label_for(_core_name("snes9x")), "Snes9x v1.61")
+            # An update renames the new build in and rewrites its .info.
+            (base / "snes9x_libretro.info").write_text(
+                'corename = "Snes9x"\ndisplay_version = "1.62"', encoding="utf-8"
+            )
+            new_build = base / "incoming.tmp"
+            new_build.write_bytes(b"new")
+            os.replace(new_build, base / _core_name("snes9x"))
+            stat = base.stat()
+            os.utime(base, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+            catalog.refresh()
+            self.assertEqual(catalog.label_for(_core_name("snes9x")), "Snes9x v1.62")

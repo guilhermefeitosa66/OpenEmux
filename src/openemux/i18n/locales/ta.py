@@ -268,6 +268,7 @@ TRANSLATIONS = {
     "about.ack.optional_cores": "விருப்பக் கோர்கள்",
     "about.legal.pokedaisy": "நீங்கள் தேர்ந்தெடுக்கும்போது மட்டும் பதிவிறக்கப்படும் விருப்பக் கோர்கள். GNU பொது உரிமம் பதிப்பு 3, மேலே உள்ள பெயர்க்குறிப்பைக் கூடுதல் நிபந்தனையாகக் கொண்டு (பிரிவு 7(b)). RetroArch அவற்றைத் தனி நிரலாக இயக்குகிறது.",
     "core.extra.pending": "{name} · பதிவிறக்கு",
+    "core.label_with_version": "{name} {version}",
     "status.extra_core.downloading": "{core} பதிவிறக்கப்படுகிறது…",
     "toast.extra_core.installed": "{core} நிறுவப்பட்டது",
     "toast.extra_core.failed": "{core} ஐப் பதிவிறக்க முடியவில்லை. விளையாட்டு முந்தைய கோரையே வைத்திருக்கும்.",

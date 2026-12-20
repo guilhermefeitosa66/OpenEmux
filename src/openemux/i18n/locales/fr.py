@@ -267,6 +267,7 @@ TRANSLATIONS = {
     "about.ack.optional_cores": "Cœurs optionnels",
     "about.legal.pokedaisy": "Cœurs optionnels, téléchargés seulement quand vous les choisissez. Licence publique générale GNU version 3, avec l’attribution ci-dessus comme condition supplémentaire (section 7(b)). RetroArch les exécute comme un programme séparé.",
     "core.extra.pending": "{name} · télécharger",
+    "core.label_with_version": "{name} {version}",
     "status.extra_core.downloading": "Téléchargement de {core}…",
     "toast.extra_core.installed": "{core} installé",
     "toast.extra_core.failed": "Impossible de télécharger {core}. Le jeu garde son cœur précédent.",

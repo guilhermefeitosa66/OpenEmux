@@ -2537,11 +2537,11 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         )
         page.add(group)
 
+        self._core_rows = {}
         for console_id in SYSTEM_IDS:
-            cores = self.win.core_catalog.cores_for_console(console_id)
-            downloadable = self.win.core_catalog.downloadable_for_console(console_id)
             title = f"{console_id} — {get_system_display_name(console_id)}"
-            if not cores and not downloadable:
+            choice = self._core_row_choices(console_id)
+            if choice is None:
                 # Nothing installed: say so rather than offer an empty picker.
                 row = Adw.ActionRow(title=title, subtitle=self.t("settings.cores.none"))
                 row.add_prefix(console_icon(console_id))
@@ -2549,28 +2549,15 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 group.add(row)
                 continue
 
-            # Optional cores not downloaded yet go last (issue 1025).
-            choices = cores + downloadable
-            filenames = [None] + [core.filename for core in choices]
-            if cores:
-                auto_label = cores[0].display_name
-                labels = [self.t("settings.cores.automatic", core=auto_label)]
-                subtitle = self.t("settings.cores.auto_resolves", core=auto_label)
-            else:
-                # Only a core the user fetches on purpose runs it (issue
-                # 1142): nothing to resolve yet, and its license said.
-                labels = [self.t("settings.cores.none")]
-                opt_in = opt_in_core_name(downloadable[0].filename)
-                subtitle = self.t("settings.cores.opt_in", core=opt_in) if opt_in else labels[0]
-            labels += [core.display_name for core in choices]
-
+            filenames, labels, subtitle = choice
             row = Adw.ComboRow(title=title, subtitle=subtitle)
             row.add_prefix(console_icon(console_id))
             row.set_model(Gtk.StringList.new(labels))
             override = self.config.get_console_core_override(console_id)
             row.set_selected(filenames.index(override) if override in filenames else 0)
             row._core_filenames = filenames
-            row.connect("notify::selected", self._on_core_changed, console_id)
+            row._core_handler = row.connect("notify::selected", self._on_core_changed, console_id)
+            self._core_rows[console_id] = row
             group.add(row)
 
         # The deferred sweep after the first boot fetches only the cores some
@@ -2603,6 +2590,58 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._core_options_rows = []
         self._refresh_core_options()
         return page
+
+    def _core_row_choices(self, console_id):
+        """``(filenames, labels, subtitle)`` of a console's core row, or None with no core.
+
+        Each core is named by the catalog's :meth:`~CoreCatalog.label`, its
+        version included (issue 1405).
+        """
+        catalog = self.win.core_catalog
+        cores = catalog.cores_for_console(console_id)
+        downloadable = catalog.downloadable_for_console(console_id)
+        if not cores and not downloadable:
+            return None
+        # Optional cores not downloaded yet go last (issue 1025).
+        choices = cores + downloadable
+        filenames = [None] + [core.filename for core in choices]
+        if cores:
+            auto_label = catalog.label(cores[0])
+            labels = [self.t("settings.cores.automatic", core=auto_label)]
+            subtitle = self.t("settings.cores.auto_resolves", core=auto_label)
+        else:
+            # Only a core the user fetches on purpose runs it (issue
+            # 1142): nothing to resolve yet, and its license said.
+            labels = [self.t("settings.cores.none")]
+            opt_in = opt_in_core_name(downloadable[0].filename)
+            subtitle = self.t("settings.cores.opt_in", core=opt_in) if opt_in else labels[0]
+        labels += [catalog.label(core) for core in choices]
+        return filenames, labels, subtitle
+
+    def relabel_core_rows(self):
+        """Name the cores again after a rescan, keeping each row's choice.
+
+        After "Update cores" the versions change while the dialog is open
+        (issue 1405). The model is replaced with the row's handler blocked:
+        a rebuild must never run through ``notify::selected``, which would
+        save the echo as a choice (and looped on GTK 4.22).
+        """
+        for console_id, row in getattr(self, "_core_rows", {}).items():
+            choice = self._core_row_choices(console_id)
+            if choice is None:
+                continue
+            filenames, labels, subtitle = choice
+            old_filenames = row._core_filenames
+            index = row.get_selected()
+            selected = old_filenames[index] if 0 <= index < len(old_filenames) else None
+            row.handler_block(row._core_handler)
+            try:
+                row.set_subtitle(subtitle)
+                row.set_model(Gtk.StringList.new(labels))
+                row._core_filenames = filenames
+                row.set_selected(filenames.index(selected) if selected in filenames else 0)
+            finally:
+                row.handler_unblock(row._core_handler)
 
     def _resolved_core_for(self, console_id):
         """The core this console would launch with right now."""
@@ -2689,7 +2728,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             return
         if chosen:
             self.win._warn_missing_bios_for_core(console_id, chosen)
-            label = self.win.core_catalog.display_name_for(chosen)
+            label = self.win.core_catalog.label_for(chosen)
             model = row.get_model()
             index = filenames.index(chosen)
             if model.get_string(index) != label:

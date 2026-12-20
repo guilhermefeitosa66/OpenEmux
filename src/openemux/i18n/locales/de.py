@@ -267,6 +267,7 @@ TRANSLATIONS = {
     "about.ack.optional_cores": "Optionale Cores",
     "about.legal.pokedaisy": "Optionale Cores, die nur heruntergeladen werden, wenn du sie auswählst. GNU General Public License Version 3, mit der obigen Namensnennung als zusätzlicher Bedingung (Abschnitt 7(b)). RetroArch führt sie als eigenes Programm aus.",
     "core.extra.pending": "{name} · herunterladen",
+    "core.label_with_version": "{name} {version}",
     "status.extra_core.downloading": "{core} wird heruntergeladen…",
     "toast.extra_core.installed": "{core} installiert",
     "toast.extra_core.failed": "{core} konnte nicht heruntergeladen werden. Das Spiel behält seinen bisherigen Core.",

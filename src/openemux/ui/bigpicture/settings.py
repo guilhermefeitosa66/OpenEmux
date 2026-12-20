@@ -900,14 +900,14 @@ class CoresSection(Section):
     def _core_options(self, console):
         cores = self.win.core_catalog.cores_for_console(console)
         if cores:
-            first = self.t("settings.cores.automatic", core=cores[0].display_name)
+            first = self.t("settings.cores.automatic", core=self.win.core_catalog.label(cores[0]))
         else:
             # Only a core the user fetches on purpose runs it (issue 1142).
             first = self.t("settings.cores.none")
         options = [{"id": "", "label": first}]
         # Optional cores not downloaded yet go last (issue 1025).
         downloadable = self.win.core_catalog.downloadable_for_console(console)
-        options += [{"id": core.filename, "label": core.display_name} for core in cores + downloadable]
+        options += [{"id": core.filename, "label": self.win.core_catalog.label(core)} for core in cores + downloadable]
         return options
 
     def _current_core(self, console, options):
@@ -1599,7 +1599,7 @@ class ConsoleSection(VideoSection, CoresSection):
         cores = self.win.core_catalog.cores_for_console(console)
         downloadable = self.win.core_catalog.downloadable_for_console(console)
         if cores:
-            self.add(f"core:{console}", Row(t("context.core"), t("settings.cores.auto_resolves", core=cores[0].display_name),
+            self.add(f"core:{console}", Row(t("context.core"), t("settings.cores.auto_resolves", core=self.win.core_catalog.label(cores[0])),
                                             kind=ROW_CHOICE, value=self._core_label(console),
                                             on_activate=lambda: self._pick_core(console)), cores_box)
         elif downloadable:

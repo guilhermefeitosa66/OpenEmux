@@ -267,6 +267,7 @@ TRANSLATIONS = {
     "about.ack.optional_cores": "Núcleos opcionales",
     "about.legal.pokedaisy": "Núcleos opcionales, que solo se descargan cuando los eliges. Licencia Pública General de GNU versión 3, con la atribución de arriba como término adicional (sección 7(b)). RetroArch los ejecuta como un programa aparte.",
     "core.extra.pending": "{name} · descargar",
+    "core.label_with_version": "{name} {version}",
     "status.extra_core.downloading": "Descargando {core}…",
     "toast.extra_core.installed": "{core} instalado",
     "toast.extra_core.failed": "No se pudo descargar {core}. El juego mantiene su núcleo anterior.",

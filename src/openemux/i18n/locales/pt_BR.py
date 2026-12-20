@@ -268,6 +268,7 @@ TRANSLATIONS = {
     "about.ack.optional_cores": "Cores opcionais",
     "about.legal.pokedaisy": "Cores opcionais, baixados só quando você os escolhe. Licença Pública Geral GNU versão 3, com a atribuição acima como termo adicional (seção 7(b)). O RetroArch os executa como um programa separado.",
     "core.extra.pending": "{name} · baixar",
+    "core.label_with_version": "{name} {version}",
     "status.extra_core.downloading": "Baixando {core}…",
     "toast.extra_core.installed": "{core} instalado",
     "toast.extra_core.failed": "Não foi possível baixar {core}. O jogo continua com o core anterior.",

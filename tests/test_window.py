@@ -1917,9 +1917,32 @@ class TheRomsFolderPickerTests(WindowCase):
     def test_the_core_catalog_is_warmed_on_a_worker(self):
         with mock.patch.object(window_module, "Thread") as thread:
             self.win._warm_core_catalog()
-        self.assertEqual(thread.call_args.kwargs["target"], self.win.core_catalog.warm_up)
+        self.assertEqual(thread.call_args.kwargs["target"], self.win._warm_core_catalog_worker)
         self.assertTrue(thread.call_args.kwargs["daemon"])
         thread.return_value.start.assert_called_once()
+
+    def test_the_warm_up_worker_scans_then_tells_the_main_loop(self):
+        # Issue 1405: an open Preferences relabels its cores after a rescan.
+        with mock.patch.object(self.win.core_catalog, "warm_up") as warm, mock.patch.object(
+            window_module.GLib, "idle_add"
+        ) as idle:
+            self.win._warm_core_catalog_worker()
+        warm.assert_called_once_with()
+        self.assertEqual(idle.call_args.args[0], self.win._on_core_catalog_warm)
+
+    def test_a_finished_rescan_relabels_an_open_preferences_dialog(self):
+        dialog = mock.Mock()
+        with mock.patch.object(self.win, "_open_preferences_dialog", return_value=dialog):
+            result = self.win._on_core_catalog_warm()
+        dialog.relabel_core_rows.assert_called_once_with()
+        self.assertEqual(result, window_module.GLib.SOURCE_REMOVE)
+
+    def test_a_finished_rescan_with_preferences_closed_does_nothing(self):
+        with mock.patch.object(self.win, "_open_preferences_dialog", return_value=None):
+            self.assertEqual(self.win._on_core_catalog_warm(), window_module.GLib.SOURCE_REMOVE)
+
+    def test_the_core_version_label_is_translated(self):
+        self.assertEqual(self.win.core_catalog.version_label("Snes9x", "1.61"), "Snes9x 1.61")
 
     def test_the_incremental_flag_reaches_the_playlist_rebuild(self):
         with mock.patch.object(

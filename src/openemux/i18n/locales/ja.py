@@ -267,6 +267,7 @@ TRANSLATIONS = {
     "about.ack.optional_cores": "オプションのコア",
     "about.legal.pokedaisy": "選んだときだけダウンロードされるオプションのコアです。GNU 一般公衆利用許諾書 バージョン 3 に、上記の帰属表示を追加条項（第 7 条 (b)）として加えたものです。RetroArch が別のプログラムとして実行します。",
     "core.extra.pending": "{name} · ダウンロード",
+    "core.label_with_version": "{name} {version}",
     "status.extra_core.downloading": "{core} をダウンロード中…",
     "toast.extra_core.installed": "{core} をインストールしました",
     "toast.extra_core.failed": "{core} をダウンロードできませんでした。ゲームは以前のコアのままです。",

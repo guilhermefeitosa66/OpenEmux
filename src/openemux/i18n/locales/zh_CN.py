@@ -267,6 +267,7 @@ TRANSLATIONS = {
     "about.ack.optional_cores": "可选核心",
     "about.legal.pokedaisy": "可选核心，仅在你选择时下载。GNU 通用公共许可证第 3 版，并以上方的署名作为附加条款（第 7(b) 节）。由 RetroArch 作为独立程序运行。",
     "core.extra.pending": "{name} · 下载",
+    "core.label_with_version": "{name} {version}",
     "status.extra_core.downloading": "正在下载 {core}…",
     "toast.extra_core.installed": "已安装 {core}",
     "toast.extra_core.failed": "无法下载 {core}。游戏仍使用之前的核心。",
