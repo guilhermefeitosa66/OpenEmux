@@ -10677,8 +10677,10 @@ values read from RetroArch's input display or a game's walk/run. `$PKG` is `com.
   3. Turn the phone to landscape and repeat step 2.
   4. Repeat steps 1–3 on PlayStation (both sticks), Nintendo 64 and GameCube (main and "C" stick).
 - **Expected:** At rest one knob sits centred in the well (no second, painted knob under it). While
-  dragging, the knob moves with the thumb and stops at the end of its travel, inside the well; on
-  release it snaps back to the centre. The GameCube C stick's "C" is on its yellow knob and moves
+  dragging, the knob moves with the thumb, leaves the well and stops at the end of its travel (1.2
+  times the well's radius from its centre, or 48 dp where that is more), drawn over any control it
+  reaches; on release it snaps back to the centre. Near the edge of the screen it stops before it is
+  cut (issue 1400). The GameCube C stick's "C" is on its yellow knob and moves
   with it.
 - **Check:** human only (a screenshot at rest and one mid-drag, per console and orientation:
   `adb exec-out screencap -p > shot.png`).
@@ -10695,14 +10697,16 @@ values read from RetroArch's input display or a game's walk/run. `$PKG` is `com.
   shows the axis) and the knob follows the thumb.
 - **Check:** human only, plus the generated config:
   ```bash
-  adb exec-out run-as $PKG sh -c 'cat files/launch/current/skin/skin.cfg' | grep -E 'analog_(left|right)|_reach_|_range_mod|_movable|_saturate_pct|desc[0-9]+_overlay'
-  adb exec-out run-as $PKG ls files/launch/current/skin   # oe-portrait.png, oe-landscape.png and one oe-*-knob<N>.png per stick
+  SKIN=$(adb exec-out run-as $PKG cat files/launch/current/retroarch.cfg | sed -n 's/^input_overlay = "\(.*\)"/\1/p')
+  adb exec-out run-as $PKG cat "$SKIN" | grep -E 'analog_(left|right)|_reach_|_range_mod|_movable|_saturate_pct|_stick_travel|_arrow|desc[0-9]+_overlay'
+  adb exec-out run-as $PKG ls "$(dirname "$SKIN")"   # oe-portrait.png, oe-landscape.png and one oe-*-knob<N>.png per stick
   unzip -l pkg/android/openemux/src/main/assets/skins/PSP.zip | grep -- -knob   # in openemux-android: the stick's knob image in each of the six layouts
   ```
   Each `analog_left`/`analog_right` desc has `_overlay = "oe-<orientation>-knob<N>.png"`
   (`<orientation>-knob<N>.png` on a Delta/Manic package),
-  `_movable = true`, `_saturate_pct = 1.0`, `_range_mod = 2.0`, `_range_mod_exclusive = true` and
-  four `_reach_*` values between 1.0 and 2.0.
+  `_movable = true`, a `_stick_travel` of 1.8462 or more, `_range_mod = 20.0`,
+  `_range_mod_exclusive = true`, four `_reach_*` values and no `_saturate_pct`; a `nul` desc with
+  `_arrow = "analog_left"` (or `"analog_right"`) follows for each stick (issue 1400).
 
 ### RT-396 — Sliding past the rim keeps full deflection
 - **Area:** Android — On-screen analog stick
@@ -10714,7 +10718,7 @@ values read from RetroArch's input display or a game's walk/run. `$PKG` is `com.
   2. Lift the thumb, then press the D-pad.
   3. Repeat in landscape.
 - **Expected:** While the thumb stays down, the stick keeps full deflection in the direction of the
-  thumb and the D-pad does not fire. After lifting, the D-pad works as before.
+  thumb, however far it goes, and the D-pad does not fire. After lifting, the D-pad works as before.
 - **Check:** human only.
 
 ### RT-397 — A small push still gives a small analog value
@@ -10724,9 +10728,11 @@ values read from RetroArch's input display or a game's walk/run. `$PKG` is `com.
   far the stick is pushed.
 - **Steps:**
   1. Push the stick about a third of the way to the rim and hold.
-  2. Push it all the way and hold.
-- **Expected:** A third of the way walks (a small value on the input display); all the way runs (the
-  full value), the same response as before #546.
+  2. Push it to the rim and hold.
+  3. Push it as far as the knob goes and hold.
+- **Expected:** A third of the way to the rim walks (a small value on the input display); at the rim
+  the value is large but not full; the full value comes at the end of the knob's travel, past the
+  rim (issue 1400). The three are easy to tell apart and to hold.
 - **Check:** human only.
 
 ### RT-398 — The PSP stick is larger and clear of the other controls
@@ -10764,13 +10770,15 @@ values read from RetroArch's input display or a game's walk/run. `$PKG` is `com.
   1. Open the Nintendo 64 game and push the stick in each direction, a little and all the way.
   2. Remove the skin from `files/skins/N64/` and open the game again.
 - **Expected:** With the user's skin, the stick steers over the item's frame as before #546 (the
-  knob is whatever the skin's art paints, it does not move) and nothing else changes. Without it,
+  knob is whatever the skin's art paints, it does not move), with no arrow, and nothing else changes. Without it,
   the bundled skin is back, with its moving knob.
 - **Check:** human only, plus the generated config with the user's skin: the stick's desc has
-  `_saturate_pct = 0.65` and neither `_overlay` nor `_movable`; it has the same `_reach_*`,
-  `_hitbox_rect` and `_range_mod` as a stick with a knob (issue 826):
+  `_saturate_pct = 0.65`, `_range_mod = 2.0` and none of `_overlay`, `_movable`, `_stick_travel`
+  and `_arrow`; it has the same `_reach_*` and `_hitbox_rect` as a stick with a knob (issues 826 and
+  1400):
   ```bash
-  adb exec-out run-as $PKG sh -c 'cat files/launch/current/skin/skin.cfg' | grep -E 'analog_(left|right)|_saturate_pct|_movable|_reach_'
+  SKIN=$(adb exec-out run-as $PKG cat files/launch/current/retroarch.cfg | sed -n 's/^input_overlay = "\(.*\)"/\1/p')
+  adb exec-out run-as $PKG cat "$SKIN" | grep -E 'analog_(left|right)|_saturate_pct|_range_mod|_movable|_reach_|_stick_travel|_arrow'
   ```
 
 ### RT-939 — A touch beside the stick grabs it
@@ -10794,6 +10802,41 @@ values read from RetroArch's input display or a game's walk/run. `$PKG` is `com.
   ```bash
   adb exec-out run-as $PKG sh -c 'cat files/launch/current/skin/skin.cfg' | grep -E 'analog_(left|right)|_hitbox_rect|_reach_'
   ```
+
+### RT-2640 — An arrow beside the knob shows where the stick is pushed
+- **Area:** Android — On-screen analog stick
+- **Mode:** MANUAL
+- **Preconditions:** As RT-394, plus a Nintendo 64 skin package with a knob image, picked as the
+  console's skin.
+- **Steps:**
+  1. Open the Nintendo 64 game and look at the stick at rest.
+  2. Drag the stick a little, then to the end of its travel, and turn the push all the way round.
+  3. Lift the finger.
+  4. Push the D-pad, then connect a gamepad and move its stick.
+  5. Repeat steps 1–3 in landscape, on PlayStation (a light skin) and with the skin package.
+- **Expected:** No arrow at rest. While the stick is pushed, one small white arrow with a dark outline
+  sits just outside the knob, points the way of the push and turns with it, whole and not stretched,
+  over the other controls without pressing them. It goes when the finger lifts. The D-pad and the
+  gamepad show none (issue 1400).
+- **Check:** human only (screenshots at rest and mid-drag). Geometry in `openemux-android`:
+  `cd samples/tasks/overlay && make -f Makefile.stick check`.
+
+### RT-2641 — Two sticks at once, and a stick keeps the finger that holds it
+- **Area:** Android — On-screen analog stick
+- **Mode:** MANUAL
+- **Preconditions:** As RT-394, the PlayStation game open, in landscape.
+- **Steps:**
+  1. Push the left stick left and the right stick up at the same time, and hold both.
+  2. Lift only the right thumb.
+  3. With the left stick held to the left, touch beside its well with another finger and slide it to
+     the right.
+  4. Push the left stick towards the nearest edge of the screen as far as the thumb goes.
+  5. Turn the phone to portrait and repeat.
+- **Expected:** Each stick follows its own thumb, with its own arrow. Lifting one leaves the other
+  pushed. The second finger of step 3 does not move the held stick. Towards the edge the full value
+  is reached before the thumb runs out of screen, and the knob and its arrow stay whole on it
+  (issue 1400).
+- **Check:** human only, plus `make -f Makefile.stick check` as in RT-2640.
 
 ## Android — On-screen D-pad
 

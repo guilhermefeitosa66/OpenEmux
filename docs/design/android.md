@@ -20,12 +20,13 @@ Paths below are relative to `openemux-android/pkg/android/openemux/src/main/java
 10. [Share nearby](#share-nearby)
 11. [Play together (netplay)](#play-together-netplay)
 12. [In-game pause sheet](#in-game-pause-sheet)
-13. [Sheets, dialogs, toasts and banners](#sheets-dialogs-toasts-and-banners)
-14. [Empty, loading and error states](#empty-loading-and-error-states)
-15. [Gamepad layout](#gamepad-layout): focus, D-pad, hint bar, TV, how it mirrors Big Picture
-16. [Touch targets](#touch-targets)
-17. [Internationalization](#internationalization)
-18. [Differences from desktop](#differences-from-desktop)
+13. [On-screen controls](#on-screen-controls): analog sticks
+14. [Sheets, dialogs, toasts and banners](#sheets-dialogs-toasts-and-banners)
+15. [Empty, loading and error states](#empty-loading-and-error-states)
+16. [Gamepad layout](#gamepad-layout): focus, D-pad, hint bar, TV, how it mirrors Big Picture
+17. [Touch targets](#touch-targets)
+18. [Internationalization](#internationalization)
+19. [Differences from desktop](#differences-from-desktop)
 
 ---
 
@@ -400,6 +401,22 @@ Signed in to RetroAchievements without a Web API key, the achievements slot show
 - Action tiles (`pauseTiles`, `game/PauseTiles.kt:32`), 4 columns upright, 5 otherwise: Fast forward, Slow motion, Screenshot, Shader, Screens (NDS), Audio, Change skin, Edit skin, Touch controls, RetroArch menu, Quit (no speed, skin edit or RetroArch menu while playing together). Each `ActionTile` (`:1116`): a 60dp face, 18dp radius, `Surface2` (on: `AccentSoft` + 1.5dp `AccentBright`; warn, muted audio or Quit: `DangerBg` + `Danger`), 22dp icon, a label on up to two lines that shrinks to 8sp rather than break a word.
 - Sub-pages: States, state options and delete, Shader, Screens, Skin. Warnings (hardcore, netplay pause off) in `WarnBg` banners.
 *No screenshot: the pause sheet needs a game running, which the capture emulator (an x86_64 AVD running the release build's ARM cores through translation) could not start. Capture it on a device when this entry is next touched.*
+
+---
+
+## On-screen controls
+
+The controls of a skin are drawn by the skin renderers (`launch/OpenEmuxSkinRenderer.kt`, `SkinRenderer.kt`, `ImportedSkinRenderer.kt`), written as a RetroArch overlay by `launch/OverlayWriter.kt` and moved by the engine, not by Compose.
+
+### Analog stick
+
+**For:** steering with a thumb. **Use when:** a console has a stick; every skin whose stick has a knob gets this, with nothing in the skin file. **Built from:** `StickTravel` and `OverlayWriter.staged` / `arrow`; the engine's `input/input_overlay_stick.c`.
+- **Rest:** the knob centered in its well, no arrow.
+- **Held:** the knob follows the thumb past the well, up to 1.2 times the well's radius (at least 48dp, at most twice the radius), and the analog value peaks there. It is drawn over the controls it reaches and does not press them. Near the screen's edge it stops before it is cut.
+- **Arrow:** shown from 12% of the travel on, just outside the knob, turned to the push: a white notched arrowhead with a dark outline, so it reads on light and dark skins, 0.46 of the well's radius across. It belongs to the app, not to the skin, and has no animation.
+- **No knob image:** the stick steers inside its frame, with no moving knob and no arrow.
+
+![Nintendo 64 stick at rest, pushed a little, at the limit, past it, at the screen's edge and up](img/android/on-screen-stick.webp)
 
 ---
 
