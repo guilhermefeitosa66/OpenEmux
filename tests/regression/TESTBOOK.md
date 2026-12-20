@@ -686,27 +686,105 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   rules in `tests/test_retroarch_buildbot_updater.py` (`UpdatingTheInstalledCoresTests`:
   `test_a_failed_download_keeps_the_old_core`, `test_a_cancel_before_the_downloads_keeps_every_core`).
 
-### RT-2605 — After an OpenEmux update, outdated cores are offered once
+### RT-2633 — A console page with games and no core offers to download that console's cores
 - **Area:** Startup
 - **Mode:** AUTO-UI
-- **Preconditions:** As RT-2603, with one core made outdated, and "Check for updates at startup" on.
+- **Preconditions:** As RT-2603 (throwaway `HOME`, completed first boot, updater on, network,
+  "Check for updates at startup" on), with games for "Super Nintendo" in the library. Not inside
+  Flatpak.
 - **Steps:**
-  1. With the app closed, set `setup.bootstrap.cores_update_checked` in
-     `$DEVBOX_HOME/.openemux/config.yaml` to an older version (`"1.0.0"`), or delete the key.
-  2. Start the app and wait a few seconds.
-  3. Press "Update" on the toast.
-  4. Quit and start the app again.
-- **Expected:** 2: a toast "A newer build of 1 core is available" (or "Newer builds of N cores are
-  available") with an "Update" button; nothing is downloaded yet. 3: the update of RT-2603 runs.
-  4: no toast: the check runs once per OpenEmux version, and
-  `setup.bootstrap.cores_update_checked` now holds the running version. With "Check for updates at
-  startup" off, inside Flatpak, with the updater off or before the first boot completes, nothing is
-  asked of the buildbot. Started offline, nothing is shown and the next start asks again. A new
-  install never shows it: the first boot records its own version, since its cores were just
-  downloaded.
-- **Check:** screenshots of steps 2 and 4; `grep cores_update_checked
-  "$DEVBOX_HOME/.openemux/config.yaml"`. The rules in `tests/test_window.py`
-  (`UpdatingTheInstalledCoresTests`, the hint tests).
+  1. With the app closed, delete every Super Nintendo core from OpenEmux's folder:
+     `rm -f "$DEVBOX_HOME/.config/retroarch/cores/"{snes9x,bsnes,bsnes_hd_beta,snes9x2010,mesen-s}_libretro.so`
+     (and make sure no system RetroArch provides one).
+  2. Start the app and select "Super Nintendo" in the sidebar.
+  3. Press "Download" on the banner.
+  4. Launch a Super Nintendo game.
+- **Expected:** 2: a banner at the top of the content reads "No core for Super Nintendo yet" with a
+  "Download" button; other console pages whose cores are there show no such banner. 3: the banner
+  goes, the progress banner reads "Downloading cores for Super Nintendo (n/total)" with "Cancel",
+  then a toast "Downloaded N missing cores"; every Super Nintendo core the buildbot builds for this
+  machine is back in the folder (not only the default one), and the cores banner does not come back.
+  4: the game starts without opening Preferences. A cancelled download says nothing and leaves the
+  banner for the next look; a failed one says "Could not download N cores: …" and the installed
+  cores stay usable.
+- **Check:** screenshots of steps 2 and 3; `ls "$DEVBOX_HOME/.config/retroarch/cores" | grep -c
+  snes`. The rules in `tests/test_core_offers.py` and `tests/test_core_offers_ui.py`
+  (`TheBanner`, `TheActions`).
+
+### RT-2634 — The library offers the cores of exactly the consoles that have games and none
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2633, with games for two consoles (for example Super Nintendo and Mega
+  Drive) whose cores were deleted the way RT-2633's step 1 does, and a third console with games
+  whose cores are there.
+- **Steps:**
+  1. Start the app offline (no network) and look at "All Games".
+  2. Quit, reconnect, start again. Wait for any background core download to end (the progress
+     banner goes), or press its "Cancel".
+  3. On "All Games" (and on "Favorites" or a collection), read the cores banner; press "Download".
+- **Expected:** 1: no cores banner and no error: offline, nothing that cannot work is offered. 2–3:
+  while a core download runs, only the progress banner shows. Then "All Games" reads "2 consoles
+  have games but no core" (one console: "Super Nintendo has games but no core") with "Download";
+  it fetches the cores of exactly those two consoles, then "Downloaded N missing cores", and the
+  banner goes. The third console's cores are not downloaded again. When the "Some cores and
+  shaders could not be downloaded" banner is up, the cores banner waits behind it.
+- **Check:** screenshots of steps 1 and 3; `ls -t "$DEVBOX_HOME/.config/retroarch/cores" | head`.
+  The rules in `tests/test_core_offers.py` (`OfferForTests`) and `tests/test_core_offers_ui.py`.
+
+### RT-2635 — Every start offers "Update all" for outdated cores, and a console page its own
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2603, with games for "Super Nintendo" and "Nintendo (NES)", and one
+  Super Nintendo core made outdated the way RT-2603's step 1 does
+  (`printf old > "$DEVBOX_HOME/.config/retroarch/cores/snes9x_libretro.so"`).
+- **Steps:**
+  1. Start the app and wait a few seconds on "All Games".
+  2. Select "Super Nintendo", then "Nintendo (NES)".
+  3. Quit and start again without updating.
+  4. Press "Update" on the Super Nintendo page.
+  5. Quit and start again.
+- **Expected:** 1: the banner reads "A newer build of 1 core is available" (or "Newer builds of N
+  cores are available") with "Update all"; nothing is downloaded yet. 2: Super Nintendo reads "A
+  newer build of 1 Super Nintendo core is available" with "Update"; Nintendo (NES) shows no cores
+  banner. 3: the same offer again: the check runs at every start, not once per OpenEmux version.
+  4: the update of RT-2603 runs for that console's cores only ("Updating cores (n/total)"), then
+  "Updated 1 core", and the banner goes. 5: no cores banner, and no core file changes its
+  modification time: up-to-date cores are not downloaded again.
+- **Check:** screenshots of steps 1, 2 and 5; the CRC check of RT-2603 on `snes9x_libretro.so`.
+  The rules in `tests/test_core_offers_ui.py` (`TheStartUpCheck`, `TheBanner`) and
+  `tests/test_retroarch_buildbot_updater.py` (`test_only_limits_the_update_to_those_cores`).
+
+### RT-2636 — Offline, with checks off, with the updater off or in Flatpak, nothing unworkable is offered
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2635 (one outdated core) and RT-2633 (one console without cores).
+- **Steps:**
+  1. Start the app with the network off.
+  2. Turn "Check for updates at startup" off in "Preferences", restart (network on).
+  3. Turn the core updater off (`runtime.retroarch.updater.enabled: false` in
+     `$DEVBOX_HOME/.openemux/config.yaml`), restart.
+  4. Run the Flatpak build.
+- **Expected:** 1: no cores banner, no toast, no error in the log beyond an INFO line
+  `core offers: no check: …`. 2: no update offer and no request to the buildbot at start; the
+  console without cores still reads "No core for … yet" (a launch would fetch the same core). 3 and
+  4: no cores banner at all.
+- **Check:** screenshots; `grep "core offers" "$DEVBOX_HOME/.devbox/app.log"`. The rules in
+  `tests/test_core_offers_ui.py` (`WhenItApplies`, `TheStartUpCheck`).
+
+### RT-2637 — Big Picture shows the same cores offers
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2635, plus a console without cores as in RT-2633.
+- **Steps:**
+  1. Start with `--big-picture` and look at the Shelf.
+  2. Open the console without cores, then the console with the outdated core.
+  3. Press A on the cores banner.
+- **Expected:** 1: under the progress and update banners, a banner with a download icon reads the
+  library's offer ("Super Nintendo has games but no core · Download"). 2: each console's games page
+  shows that console's offer (download, or "A newer build of 1 … core is available · Update" with
+  the update icon). 3: the same download or update as the desktop's button.
+- **Check:** screenshots of steps 1 and 2. The rules in `tests/test_core_offers_ui.py`
+  (`TheBigPictureBanner`).
 
 ### RT-319 — The core info files are installed, so cores show their real names
 - **Area:** Startup
@@ -2933,6 +3011,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** A flat, full-width bar is glued to the bottom edge at every size and in fullscreen
   (16:9 and 16:10 alike); its buttons keep their shape and stay together — none drift away from the
   bar. The game image ends where the bar begins: nothing of the game is under it (issue #469).
+  A Nintendo DS game is the exception: its bar is drawn over the game, so a click still touches
+  the screen under the pointer (RT-2617, issue 1306).
 - **Check:** human only. The geometry rules themselves: `tests/test_overlay_bar.py`.
 
 ### RT-328 — Every button on the bar does what it says, and toggles show their state
@@ -3044,6 +3124,31 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   fae2fea". It is still the game's title after the fullscreen round trip.
 - **Check:** human only; `xprop -id "$(xdotool search --class retroarch | tail -1)" _NET_WM_NAME`
   prints the game's title. Suite files `tests/test_window_title.py`, `tests/test_x11_windows.py`.
+
+### RT-2639 — On a Wayland session the game window has the desktop's title bar
+- **Area:** Launch
+- **Mode:** MANUAL
+- **Preconditions:** A Wayland session with XWayland (`echo "$WAYLAND_DISPLAY $DISPLAY"` prints both),
+  best one whose socket is `wayland-0`, on a desktop that does not decorate Wayland clients: Cinnamon
+  or GNOME. A game on any console; a Nintendo DS one for step 5.
+- **Steps:**
+  1. Launch a game. Look at the window's title bar, and drag the window by it.
+  2. Click the in-game bar's pause button, twice.
+  3. Enter fullscreen with the in-game bar's button and leave it the same way.
+  4. Minimize the window and bring it back, maximize and restore it, then close it with the title
+     bar's close button.
+  5. Launch a Nintendo DS game and click on its touch screen.
+  6. Quit OpenEmux, set `runtime.retroarch.video_driver` in `~/.openemux/config.yaml` to `gl`, and
+     repeat 1–3; then `glcore`, then `vulkan`.
+- **Expected:** The window has the same title bar as the desktop's other X11 windows, with the game's
+  name and working buttons, and follows the drag. The pause button pauses and resumes. The title bar
+  is back after fullscreen. The DS touch lands under the pointer. The game used to open as a native
+  Wayland window with no title bar, because RetroArch connected to `wayland-0` even with
+  `WAYLAND_DISPLAY` unset (issue 1398).
+- **Check:** human only; `grep -E 'GL context|display server' <launch log>` says `"x"` and `"x11"`,
+  never `"wayland"`. Suite file `tests/test_retroarch_launcher.py` (`X11OnlyEnvTests`,
+  `test_retroarch_is_handed_a_wayland_display_that_does_not_exist`).
+- **Restore:** put `runtime.retroarch.video_driver` back to what it was (`auto` by default).
 
 ### RT-332 — The bar's turbo button fires the turbo button by itself
 - **Area:** Launch
@@ -5287,6 +5392,97 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite files `tests/test_core_options.py`, `tests/test_retroarch_launcher.py`; the
   human confirms the picture.
 - **Restore:** "Colors" back to "Off" (step 4 does it).
+
+### RT-2615 — "Screen layout" appears under Nintendo DS, and nowhere else
+- **Area:** Shaders
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running (`make devbox-app`), English, "Nintendo DS" on its
+  default core, DeSmuME.
+- **Steps:**
+  1. Open "Settings" → "Cores" and look at the "Advanced" group.
+  2. Open the "Screen layout" row under "NDS — Nintendo DS" and look at its choices.
+  3. In "Cores per Console", pick melonDS for "Nintendo DS" and look at "Advanced" again.
+- **Expected:** Step 1: "Advanced" has one "Screen layout" row, subtitle "NDS — Nintendo DS", with
+  "Top and bottom" selected; no other console has a "Screen layout" row. Step 2: the choices are
+  "Top and bottom", "Side by side", "Top screen only" and "Bottom screen only", in the app's
+  language. Step 3: the row is still there, with the same four choices (issue 1306).
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_core_options.py`
+  (`NintendoDsScreenLayoutTests`), `tests/test_preferences.py` (`TheDsScreenLayoutRowTests`).
+- **Restore:** Put "Nintendo DS" back on its default core.
+
+### RT-2616 — Big Picture offers the same DS screen layout as the desktop
+- **Area:** Shaders
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running, "Nintendo DS" on DeSmuME, "Screen layout" under
+  "NDS — Nintendo DS" set to "Side by side" in the desktop's "Settings" → "Cores" → "Advanced".
+- **Steps:**
+  1. Open Big Picture, then "Settings" → "Consoles" → "Nintendo DS", and look at "Screen layout".
+  2. Press A on it, pick "Top and bottom", then go back to the desktop's "Advanced" group.
+- **Expected:** Step 1: the row shows "Side by side". Step 2: the chooser lists the same four
+  choices with "Side by side" marked; afterwards the row shows "Top and bottom", and so does the
+  desktop row (issue 1306).
+- **Check:** one `make devbox-shot` per step; suite file `tests/test_bigpicture_settings.py`
+  (`test_the_ds_screen_layout_is_a_choice_shared_with_the_desktop`).
+- **Restore:** "Screen layout" back to "Top and bottom" (step 2 does it).
+
+### RT-2617 — A click on the DS touchscreen touches under the pointer, bar shown or hidden
+- **Area:** Shaders
+- **Mode:** MANUAL
+- **Preconditions:** A Nintendo DS game with a button drawn on the bottom screen, DeSmuME, no
+  setting changed (bar opaque, "Screen layout" on "Top and bottom").
+- **Steps:**
+  1. Launch the game and look at the bottom of the window.
+  2. With the bar shown, click a button drawn on the bottom screen, then one near the bottom
+     screen's top edge.
+  3. Hide the bar and click the same buttons again, and one in the bottom strip the bar covered.
+  4. Show the bar again and click its save state button, over the bottom of the touchscreen.
+  5. Read the newest `coreopts_nds_*.cfg` in `~/.openemux/runtime/`.
+- **Expected:** Step 1: the picture fills the window's height and the bar sits over the bottom
+  of the touchscreen (unlike other consoles, which keep a strip clear for it). Steps 2 and 3:
+  every click presses what is under the pointer; no crosshair has to be moved first. Step 4: the
+  state is saved and the game does not also register a touch under the button (if it does, note
+  which button and file a bug against issue 1306). Step 5: the file has
+  `desmume_pointer_type = "touch"` (issue 1306).
+- **Check:** suite files `tests/test_overlay_bar.py` (`NintendoDsTouchscreenTests`),
+  `tests/test_retroarch_launcher.py` (`NintendoDsLaunchTests`); the human confirms the touches.
+
+### RT-2618 — "Side by side" launches the two DS screens next to each other
+- **Area:** Shaders
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2617.
+- **Steps:**
+  1. Set "Screen layout" under "NDS — Nintendo DS" to "Side by side", launch the game.
+  2. Click a button drawn on the right-hand (touch) screen.
+  3. Read the newest `coreopts_nds_*.cfg` in `~/.openemux/runtime/`.
+- **Expected:** Step 1: the two screens sit left and right across the window's width, and the bar
+  covers neither. Step 2: the button under the pointer is pressed. Step 3: the file has
+  `desmume_screens_layout = "left/right"` (issue 1306).
+- **Check:** suite file `tests/test_retroarch_launcher.py`; the human confirms the picture.
+- **Restore:** "Screen layout" back to "Top and bottom".
+
+### RT-2619 — "Top and bottom" writes no layout, and the touch mode is always written
+- **Area:** Shaders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a DS game on DeSmuME with "Screen layout" on "Top and
+  bottom", then on "Side by side", and read the launch's core-options file each time.
+- **Expected:** The first file has `desmume_pointer_type = "touch"` and no
+  `desmume_screens_layout`; the second has both, the layout as `"left/right"`. melonDS gets
+  `melonds_touch_mode = "Touch"` the same way (issue 1306).
+- **Check:** suite files `tests/test_core_options.py`, `tests/test_retroarch_launcher.py`
+  (`NintendoDsLaunchTests`).
+
+### RT-2620 — A DS touch mode chosen inside RetroArch is kept
+- **Area:** Shaders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: give RetroArch's own melonDS options file `melonds_touch_mode =
+  "Joystick"`, then `"Mouse"`, and launch a DS game on melonDS each time.
+- **Expected:** With "Joystick" the launch keeps `"Joystick"`. With "Mouse", the core's own default,
+  which RetroArch writes by itself, the launch writes `"Touch"`. DeSmuME has only "mouse" and
+  "touch", so it always gets "touch" (issue 1306).
+- **Check:** suite files `tests/test_core_options.py` (`NintendoDsTouchscreenTests`),
+  `tests/test_retroarch_launcher.py` (`NintendoDsLaunchTests`).
 
 ### RT-227 — A shader pack can only write inside the shader folder
 - **Area:** Shaders
@@ -10481,8 +10677,10 @@ values read from RetroArch's input display or a game's walk/run. `$PKG` is `com.
   3. Turn the phone to landscape and repeat step 2.
   4. Repeat steps 1–3 on PlayStation (both sticks), Nintendo 64 and GameCube (main and "C" stick).
 - **Expected:** At rest one knob sits centred in the well (no second, painted knob under it). While
-  dragging, the knob moves with the thumb and stops at the end of its travel, inside the well; on
-  release it snaps back to the centre. The GameCube C stick's "C" is on its yellow knob and moves
+  dragging, the knob moves with the thumb, leaves the well and stops at the end of its travel (1.2
+  times the well's radius from its centre, or 48 dp where that is more), drawn over any control it
+  reaches; on release it snaps back to the centre. Near the edge of the screen it stops before it is
+  cut (issue 1400). The GameCube C stick's "C" is on its yellow knob and moves
   with it.
 - **Check:** human only (a screenshot at rest and one mid-drag, per console and orientation:
   `adb exec-out screencap -p > shot.png`).
@@ -10499,14 +10697,16 @@ values read from RetroArch's input display or a game's walk/run. `$PKG` is `com.
   shows the axis) and the knob follows the thumb.
 - **Check:** human only, plus the generated config:
   ```bash
-  adb exec-out run-as $PKG sh -c 'cat files/launch/current/skin/skin.cfg' | grep -E 'analog_(left|right)|_reach_|_range_mod|_movable|_saturate_pct|desc[0-9]+_overlay'
-  adb exec-out run-as $PKG ls files/launch/current/skin   # oe-portrait.png, oe-landscape.png and one oe-*-knob<N>.png per stick
+  SKIN=$(adb exec-out run-as $PKG cat files/launch/current/retroarch.cfg | sed -n 's/^input_overlay = "\(.*\)"/\1/p')
+  adb exec-out run-as $PKG cat "$SKIN" | grep -E 'analog_(left|right)|_reach_|_range_mod|_movable|_saturate_pct|_stick_travel|_arrow|desc[0-9]+_overlay'
+  adb exec-out run-as $PKG ls "$(dirname "$SKIN")"   # oe-portrait.png, oe-landscape.png and one oe-*-knob<N>.png per stick
   unzip -l pkg/android/openemux/src/main/assets/skins/PSP.zip | grep -- -knob   # in openemux-android: the stick's knob image in each of the six layouts
   ```
   Each `analog_left`/`analog_right` desc has `_overlay = "oe-<orientation>-knob<N>.png"`
   (`<orientation>-knob<N>.png` on a Delta/Manic package),
-  `_movable = true`, `_saturate_pct = 1.0`, `_range_mod = 2.0`, `_range_mod_exclusive = true` and
-  four `_reach_*` values between 1.0 and 2.0.
+  `_movable = true`, a `_stick_travel` of 1.8462 or more, `_range_mod = 20.0`,
+  `_range_mod_exclusive = true`, four `_reach_*` values and no `_saturate_pct`; a `nul` desc with
+  `_arrow = "analog_left"` (or `"analog_right"`) follows for each stick (issue 1400).
 
 ### RT-396 — Sliding past the rim keeps full deflection
 - **Area:** Android — On-screen analog stick
@@ -10518,7 +10718,7 @@ values read from RetroArch's input display or a game's walk/run. `$PKG` is `com.
   2. Lift the thumb, then press the D-pad.
   3. Repeat in landscape.
 - **Expected:** While the thumb stays down, the stick keeps full deflection in the direction of the
-  thumb and the D-pad does not fire. After lifting, the D-pad works as before.
+  thumb, however far it goes, and the D-pad does not fire. After lifting, the D-pad works as before.
 - **Check:** human only.
 
 ### RT-397 — A small push still gives a small analog value
@@ -10528,9 +10728,11 @@ values read from RetroArch's input display or a game's walk/run. `$PKG` is `com.
   far the stick is pushed.
 - **Steps:**
   1. Push the stick about a third of the way to the rim and hold.
-  2. Push it all the way and hold.
-- **Expected:** A third of the way walks (a small value on the input display); all the way runs (the
-  full value), the same response as before #546.
+  2. Push it to the rim and hold.
+  3. Push it as far as the knob goes and hold.
+- **Expected:** A third of the way to the rim walks (a small value on the input display); at the rim
+  the value is large but not full; the full value comes at the end of the knob's travel, past the
+  rim (issue 1400). The three are easy to tell apart and to hold.
 - **Check:** human only.
 
 ### RT-398 — The PSP stick is larger and clear of the other controls
@@ -10568,13 +10770,15 @@ values read from RetroArch's input display or a game's walk/run. `$PKG` is `com.
   1. Open the Nintendo 64 game and push the stick in each direction, a little and all the way.
   2. Remove the skin from `files/skins/N64/` and open the game again.
 - **Expected:** With the user's skin, the stick steers over the item's frame as before #546 (the
-  knob is whatever the skin's art paints, it does not move) and nothing else changes. Without it,
+  knob is whatever the skin's art paints, it does not move), with no arrow, and nothing else changes. Without it,
   the bundled skin is back, with its moving knob.
 - **Check:** human only, plus the generated config with the user's skin: the stick's desc has
-  `_saturate_pct = 0.65` and neither `_overlay` nor `_movable`; it has the same `_reach_*`,
-  `_hitbox_rect` and `_range_mod` as a stick with a knob (issue 826):
+  `_saturate_pct = 0.65`, `_range_mod = 2.0` and none of `_overlay`, `_movable`, `_stick_travel`
+  and `_arrow`; it has the same `_reach_*` and `_hitbox_rect` as a stick with a knob (issues 826 and
+  1400):
   ```bash
-  adb exec-out run-as $PKG sh -c 'cat files/launch/current/skin/skin.cfg' | grep -E 'analog_(left|right)|_saturate_pct|_movable|_reach_'
+  SKIN=$(adb exec-out run-as $PKG cat files/launch/current/retroarch.cfg | sed -n 's/^input_overlay = "\(.*\)"/\1/p')
+  adb exec-out run-as $PKG cat "$SKIN" | grep -E 'analog_(left|right)|_saturate_pct|_range_mod|_movable|_reach_|_stick_travel|_arrow'
   ```
 
 ### RT-939 — A touch beside the stick grabs it
@@ -10598,6 +10802,44 @@ values read from RetroArch's input display or a game's walk/run. `$PKG` is `com.
   ```bash
   adb exec-out run-as $PKG sh -c 'cat files/launch/current/skin/skin.cfg' | grep -E 'analog_(left|right)|_hitbox_rect|_reach_'
   ```
+
+### RT-2640 — An arrow beside the knob shows where the stick is pushed
+- **Area:** Android — On-screen analog stick
+- **Mode:** MANUAL
+- **Preconditions:** As RT-394, plus a Nintendo 64 skin package with a knob image, picked as the
+  console's skin.
+- **Steps:**
+  1. Open the Nintendo 64 game and look at the stick at rest.
+  2. Drag the stick a little, then to the end of its travel, and turn the push all the way round.
+  3. Lift the finger.
+  4. Push the D-pad, then connect a gamepad and move its stick.
+  5. Repeat steps 1–3 in landscape, on PlayStation (a light skin) and with the skin package.
+- **Expected:** No arrow at rest. While the stick is pushed, one small white arrow with a dark outline
+  sits just outside the knob, points the way of the push and turns with it, whole and not stretched,
+  over the other controls without pressing them. It goes when the finger lifts. The D-pad and the
+  gamepad show none (issue 1400).
+- **Check:** human only (screenshots at rest and mid-drag). Geometry in `openemux-android`:
+  `cd samples/tasks/overlay && make -f Makefile.stick check`.
+
+### RT-2641 — Two sticks at once, and a stick keeps the finger that holds it
+- **Area:** Android — On-screen analog stick
+- **Mode:** MANUAL
+- **Preconditions:** As RT-394, the PlayStation game open, in landscape.
+- **Steps:**
+  1. Push the left stick left and the right stick up at the same time, and hold both.
+  2. Lift only the right thumb.
+  3. With the left stick held to the left, touch beside its well with another finger and slide it to
+     the right.
+  4. Push the left stick towards the nearest edge of the screen as far as the thumb goes.
+  5. Press ✕, slide over the edge of the right stick and on to ○ without lifting.
+  6. Hold a stick and lift it at the moment another finger taps a button far from it.
+  7. Turn the phone to portrait and repeat.
+- **Expected:** Each stick follows its own thumb, with its own arrow. Lifting one leaves the other
+  pushed. The second finger of step 3 does not move the held stick. Towards the edge the full value
+  is reached before the thumb runs out of screen, and the knob and its arrow stay whole on it. In step
+  5 the stick does not move and ○ is pressed; in step 6 the button is pressed and the stick stays
+  centred (issue 1400).
+- **Check:** human only, plus `make -f Makefile.stick check` as in RT-2640.
 
 ## Android — On-screen D-pad
 
@@ -18371,6 +18613,30 @@ under `/sdcard/Android/data/$PKG/files/`. The scan rules are unit-tested in `Lib
 Scenarios move here instead of being deleted: the ID is kept, never reused, with the reason and
 the date.
 
+### RT-2605 — After an OpenEmux update, outdated cores are offered once
+- **Retired:** 2026-12-17 (issue 1394).
+- **Reason:** The core-update check runs at every start, and its result stays on the library as a banner instead of a toast once per OpenEmux version; see RT-2635 and RT-2636.
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2603, with one core made outdated, and "Check for updates at startup" on.
+- **Steps:**
+  1. With the app closed, set `setup.bootstrap.cores_update_checked` in
+     `$DEVBOX_HOME/.openemux/config.yaml` to an older version (`"1.0.0"`), or delete the key.
+  2. Start the app and wait a few seconds.
+  3. Press "Update" on the toast.
+  4. Quit and start the app again.
+- **Expected:** 2: a toast "A newer build of 1 core is available" (or "Newer builds of N cores are
+  available") with an "Update" button; nothing is downloaded yet. 3: the update of RT-2603 runs.
+  4: no toast: the check runs once per OpenEmux version, and
+  `setup.bootstrap.cores_update_checked` now holds the running version. With "Check for updates at
+  startup" off, inside Flatpak, with the updater off or before the first boot completes, nothing is
+  asked of the buildbot. Started offline, nothing is shown and the next start asks again. A new
+  install never shows it: the first boot records its own version, since its cores were just
+  downloaded.
+- **Check:** screenshots of steps 2 and 4; `grep cores_update_checked
+  "$DEVBOX_HOME/.openemux/config.yaml"`. The rules in `tests/test_window.py`
+  (`UpdatingTheInstalledCoresTests`, the hint tests).
+
 ### RT-516 — Conflicts: "Keep Newest" never replaces a newer local save
 - **Retired:** 2026-12-08 (issue 1222, save sync).
 - **Reason:** A battery save is no longer placed by its date: it is compared by content with the last version both devices agreed on, and a save both changed waits for the user on "Save Conflicts"; see RT-2184 to RT-2186.
@@ -21627,38 +21893,40 @@ Cancel a second in; the game shows the cartridge over the black until the engine
 Issue 922 (`data/Setup.kt`, `ui/SetupScreen.kt`, `ui/AppNav.kt`, `launch/GameLauncher.kt`): the app opens
 on the shelf at once; the core info files come down quietly at first run, each console's core the first
 time one of its games is launched (inside the launch overlay, with progress and Cancel), and "Download all
-emulators" (Settings, or the shelf's pill) fetches the rest, three at a time. `MANUAL`, a fresh install
+emulators" (Settings) fetches the rest, three at a time. Since issue 1393 the shelf's pill is gone: the shelf
+and the console pages show the emulators' banner instead (see "Android — Emulators where the games are"). `MANUAL`, a fresh install
 (`adb uninstall com.openemux.mobile` first) on a phone or the headless emulator.
 
-### RT-1127 — A fresh install opens on the shelf, with the downloads in a pill
+### RT-1127 — A fresh install opens on the shelf, with nothing to download yet
 - **Area:** Android — First run without a gate
 - **Mode:** MANUAL
 - **Preconditions:** A fresh install, online.
 - **Steps:**
   1. Open the app and time it.
   2. Read the shelf.
-  3. Tap the pill.
+  3. Settings › General: read "Download all emulators".
 - **Expected:** Step 1: the shelf (empty state, "Import games") within a few seconds, no "Getting
-  OpenEmux ready" screen. Step 2: under the header a pill "Emulators download when you first play a
-  game". Step 3: a sheet with the explanation (each console's emulator on first play, download all for
-  offline, about 160 MB), the three steps, "N emulators still to download", "Download all emulators" and
-  "Later".
+  OpenEmux ready" screen. Step 2: no banner and no pill under the header: with no game there is
+  nothing to play yet (the emulators' banner comes with the first import, RT-2633). Step 3: "About
+  160 MB, so every console is ready offline".
 - **Check:** `adb logcat -d | grep "Fully drawn"` within a few seconds of the start;
   `adb shell run-as $PKG ls files/info | wc -l` grows past 0 within a minute (the info files).
 
 ### RT-1128 — Importing works while the emulators download
 - **Area:** Android — First run without a gate
 - **Mode:** MANUAL
-- **Preconditions:** RT-1127, the sheet open.
+- **Preconditions:** RT-1127.
 - **Steps:**
-  1. Tap "Download all emulators".
+  1. Settings › General › "Download all emulators"; go back to the shelf.
   2. Go to "Import" and import a folder of ROMs.
-  3. Back on the shelf, read the pill; wait for it to go.
-- **Expected:** Step 1: the pill says "Downloading emulators · N of M" with a thin bar filling, the
-  app usable throughout. Step 2: the import runs and the games appear. Step 3: the count climbs,
-  three downloads at a time (`adb logcat` shows overlapping fetches), then the pill disappears and
-  Settings › "Download all emulators" says "Every emulator is on the device".
-- **Check:** human only; `adb shell run-as $PKG cat files/setup.done` reads `1/<abi>` at the end.
+  3. Back on the shelf, read the banner; wait for it to go.
+- **Expected:** Step 1: the shelf's banner says "Downloading emulators · N of M" over "Downloading
+  <emulator>", with a spinner and a thin bar filling along its bottom, the app usable throughout.
+  Step 2: the import runs and the games appear. Step 3: the count climbs, three downloads at a time
+  (`adb logcat` shows overlapping fetches), then the banner disappears and Settings › "Download all
+  emulators" says "Every emulator is on the device".
+- **Check:** human only; `adb shell run-as $PKG ls files/cores | wc -l` equals the number of
+  buildbot cores at the end (no `setup.done` is needed any more, issue 1393).
 
 ### RT-1129 — The first launch of a console fetches its core inside the overlay
 - **Area:** Android — First run without a gate
@@ -21679,11 +21947,11 @@ emulators" (Settings, or the shelf's pill) fetches the rest, three at a time. `M
 - **Mode:** MANUAL
 - **Preconditions:** A fresh install; airplane mode on.
 - **Steps:**
-  1. Open the app; tap the pill.
+  1. Open the app.
   2. Import a game; tap "Play".
   3. Go online; tap "Play" again.
-- **Expected:** Step 1: the shelf, the pill, the sheet explaining the emulators come down at first play.
-  Step 2: the overlay tries the download and a sheet "The game could not start" says "No internet
+- **Expected:** Step 1: the shelf, no error. Step 2: the shelf shows the emulators' banner (RT-2633);
+  the overlay tries the download and a sheet "The game could not start" says "No internet
   connection." Step 3: the core downloads and the game opens.
 - **Check:** human only.
 
@@ -25048,13 +25316,68 @@ openemux-android's `ExtraCoresTest`, `CorePicksTest` and `SetupTest`).
   and the Collections groups follow right after, with no achievement list in between (issue 1040). 2: a spinner turns
   while the list is asked for
   again. 3: a page titled "Achievements" with the game's name slides in, with a back button: the
-  same summary and bar, then one row per achievement with its badge, title, description,
-  "N points" ("· Hardcore" when unlocked in hardcore) and the unlock date or "Locked"; locked
-  badges are dimmed. 4: the spinner turns there too and the list redraws; back returns to the
+  bar first and the summary under it, above the list (issue 1381), then one row per achievement
+  with its badge, title, description, "N points" ("· Hardcore" when unlocked in hardcore), the
+  unlock date or "Locked" and the share of players who have it (RT-2632); the newest unlocks come
+  first, then the locked ones (RT-2630), and a sort button sits beside the refresh button
+  (RT-2631); locked badges are dimmed. Every badge, in the section and on this page, is the same
+  size (44 px), with rounded corners; on the page it is centred in its row with space above and
+  below it, also in a row whose description wraps, and the rows' titles line up (issue 1379). 4: the spinner turns there too and the list redraws; back returns to the
   details, on the "Summary" tab. A recognized game whose set is empty says "RetroAchievements has
   no achievements for this game." and has no "See All"; a game RetroAchievements does not
   recognize says why instead (RT-1640 to RT-1646, issue 1172).
 - **Check:** `tests/test_achievements_ui.py` (`DetailsTests`), `tests/test_achievements_badges.py`.
+
+### RT-2630 — The full achievement list opens with the newest unlocks first
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-1316; a game with at least two unlocked achievements, unlocked on
+  different days, and some locked ones; the sort menu never used (or "Recently Unlocked" picked).
+- **Steps:**
+  1. Open the game's details and click "See All (M)".
+- **Expected:** 1: the rows start with the most recent unlock, then the older unlocks, newest to
+  oldest, then every locked achievement in RetroAchievements' order (issue 1380). The badge row in
+  the details shows the same order, cut to the badges that fit.
+- **Check:** `tests/test_achievements_order.py`, `tests/test_achievements_ui.py`
+  (`test_see_all_pushes_the_whole_list`), `tests/test_achievements_badges.py`.
+
+### RT-2631 — The sort menu offers the set's order and the rarest first, and remembers the pick
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2630.
+- **Steps:**
+  1. On the "Achievements" page, hover the sort button (`view-sort-descending-symbolic`) left of
+     the refresh button, then click it.
+  2. Choose "Set Order".
+  3. Open the menu again and choose "Rarest First".
+  4. Go back, open another game's details and click "See All (M)".
+- **Expected:** 1: the tooltip says "Sort"; a menu lists "Recently Unlocked" (selected), "Set
+  Order" and "Rarest First" as radio items. 2: the rows redraw in RetroAchievements' order,
+  unlocked and locked mixed. 3: the rows redraw with the achievement the fewest players have on
+  top and the most common last; an achievement with no share (RT-2632) goes after the others.
+  4: that game's list opens in "Rarest First" too, and the menu shows it selected (issue 1380).
+  Restarting OpenEmux keeps the choice.
+- **Check:** `tests/test_achievements_ui.py` (`test_the_sort_menu_reorders_and_is_remembered`,
+  `test_a_pick_before_the_list_arrived_only_remembers`), `tests/test_config_accessors.py`
+  (`TheAchievementsOrderTests`).
+
+### RT-2632 — Each achievement says what share of players has it
+- **Area:** RetroAchievements library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2630; hardcore mode off in Settings > Accounts > RetroAchievements.
+- **Steps:**
+  1. On the "Achievements" page, look under each row's points and date.
+  2. Turn hardcore mode on, reopen the game's details, press refresh and click "See All (M)".
+- **Expected:** 1: a third line, dimmed, says "N% of players" (whole percent; one decimal under
+  1%, never "0%" for an achievement somebody has), the share of everyone who played the game on
+  RetroAchievements (issue 1380). A screen reader reads the line with the row. 2: the line says
+  "N% of hardcore players" and counts hardcore unlocks among hardcore players. A list cached
+  before 1380, or one RetroAchievements sends without player counts, shows no line until it is
+  refreshed.
+- **Check:** `tests/test_achievements_ui.py` (`test_each_row_says_how_many_players_have_it`,
+  `test_in_hardcore_the_rate_counts_hardcore_players`, `test_an_older_list_has_no_rate`),
+  `tests/test_achievements_order.py` (`RateTests`), `tests/test_retroachievements_web.py`
+  (`test_the_unlock_counts`).
 
 ### RT-1317 — Offline, the library keeps the last answer
 - **Area:** RetroAchievements library
@@ -30142,33 +30465,145 @@ simulated on a debug build: the cores live in the app's private files
   4. Airplane mode off; on the sheet press "Try again".
 - **Expected:** 1: the sheet goes back to the list of updates; nothing changed on the device. 2:
   an amber "No internet connection." with "What was already updated stays; the rest keeps the
-  version it had." and "Try again"; the shelf shows "The emulator update stopped. Tap for details."
+  version it had." and "Try again"; the shelf's banner shows the same words in amber, with "Try
+  again" (issue 1393).
   3: both games run (PPSSPP still the old one). 4: the update finishes as in RT-2604.
 - **Check:** human only; `SetupUpdatesTest.aCancelledUpdateKeepsTheOldCore`,
   `aFailedDownloadKeepsTheOldCoreAndWhatIsLeft`.
 
-### RT-2606 — After an app update, a pill on the shelf; never a silent download
+### RT-2606 — At every start, a banner on the shelf; never a silent download
 - **Area:** Android — Update emulators
 - **Mode:** MANUAL
-- **Preconditions:** RT-2604's preconditions; an APK of this build with a higher version code than
-  the one installed; Settings › "Check for updates" on.
+- **Preconditions:** RT-2604's preconditions (an old PPSSPP); Settings › "Check for updates" on.
 - **Steps:**
-  1. Install the newer APK over the old one; open the app on the shelf.
-  2. Tap the pill; press "Not now".
+  1. Close the app (swipe it away from the recent apps); open it on the shelf.
+  2. Press "Not now".
   3. Close and reopen the app.
-  4. Turn "Check for updates" off; install a still newer APK (or, on a debug build, delete
-     `files/setup/updates-checked` with `run-as`); reopen.
+  4. Turn "Check for updates" off; close and reopen.
   5. A fresh install (app data cleared): Settings › General.
-- **Expected:** 1: under the shelf's other pills, "Emulator updates available · 2", with a download
-  icon and a chevron; nothing was downloaded. 2: the sheet of RT-2604; after "Not now" the pill is
-  gone. 3: it stays gone. 4: no pill and no request to the buildbot at start-up; the Settings row
-  still checks when tapped. 5: the row says "No emulators downloaded yet" and does nothing until a
-  game was played once. Had step 2 pressed "Update" instead of "Not now", a still newer APK
-  shows no pill for PPSSPP: a core updated against the index entry the buildbot still lists is
-  current, even when that entry's CRC is not the served file's (issue 1370).
+- **Expected:** 1: under the header, the emulators' banner "Emulator updates available" / "2 updates ·
+  N MB" with "Not now" and "Update all"; nothing was downloaded. Until issue 1393 this was checked
+  only after an app update. 2: the banner goes. 3: it is back: the check runs at every start. 4: no
+  banner and no request to the buildbot at start-up; the Settings row still checks when tapped. 5:
+  the row says "No emulators downloaded yet" and does nothing until a game was played once. Had
+  step 1 pressed "Update all", the next start shows no banner for PPSSPP: a core updated against
+  the index entry the buildbot still lists is current, even when that entry's CRC is not the served
+  file's (issue 1370).
 - **Check:** human only;
-  `SetupUpdatesTest.afterAnAppUpdateTheCheckRunsOncePerVersionAndRaisesThePrompt`,
-  `afterAnAppUpdateACoreUpdatedAgainstTheCurrentEntryRaisesNoPrompt`.
+  `SetupUpdatesTest.theCheckRunsAtEveryStartAndRaisesThePromptWithTheCoresId`,
+  `atStartACoreUpdatedAgainstTheCurrentEntryRaisesNoPrompt`.
+
+## Android — Emulators where the games are (issue 1393)
+
+A player who imports games on a device with no emulator meets the download where the games are, in
+one banner (`ui/CoreBanner.kt`, the look of the app's update banner): on the shelf for the consoles
+with games and no emulator, on a console page while that console cannot play (it downloads every
+buildbot core it lists, never FinalBurn Neo, which comes only on request) and for its cores'
+updates. A game launched or a core picked anywhere updates both banners at once. The emulator update check runs at every start, quiet offline. The shelf's former setup
+pill hid on a tablet restored from another device's backup: the `setup.done` stamp came back
+without the cores. The stamp is no longer trusted and the emulators stay out of Android's backup.
+The runner has no Android device, so these are `MANUAL`. A fresh install: `adb uninstall
+com.openemux.mobile` first; the cores live in `files/cores` (`adb shell run-as com.openemux.mobile
+ls files/cores`). Run on a phone in portrait and a tablet in landscape.
+
+### RT-2633 — After an import, the shelf offers the emulators of exactly those consoles
+- **Area:** Android — Emulators where the games are
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install, online; a folder with games of two consoles (for example NES
+  and PSP), synthetic placeholders are enough.
+- **Steps:**
+  1. Import the folder; back on the shelf, read under the header.
+  2. Press "Download"; wait.
+  3. `adb shell run-as com.openemux.mobile ls files/cores`.
+- **Expected:** 1: the banner "Download emulators to play" / "2 consoles with games have no emulator
+  yet." (with one console: "<console> has games but no emulator yet.") and a "Download" button. 2:
+  the banner turns into "Downloading emulators · n of t" with a spinner and a bar, then disappears.
+  3: every buildbot core of those two consoles (NES: its three; PSP: PPSSPP) and nothing else;
+  `files/system/PPSSPP` is there.
+- **Check:** human only; `SetupUpdatesTest.aConsolesDownloadFetchesExactlyItsCoresTheInfoAndItsSystemPack`,
+  `SetupTest.onlyConsolesThatCannotPlayAtAllNeedAnEmulator`.
+
+### RT-2634 — A console page offers every emulator it lists
+- **Area:** Android — Emulators where the games are
+- **Mode:** MANUAL
+- **Preconditions:** A fresh install with games of one console imported (Game Boy Advance), online.
+- **Steps:**
+  1. Open the console from the shelf; read under its title.
+  2. Press "Download"; wait.
+  3. Open the console's settings › core.
+  4. Back on the page; open the Favorites, All games and search pages.
+- **Expected:** 1: "This console's emulators aren't downloaded" / "2 emulators to download, from the
+  libretro buildbot." and "Download". 2: progress in the banner, then it goes, and the shelf's banner
+  is gone too. 3: mGBA and gpSP both installed (PokeDaisy is not downloaded: it is OpenEmux's own,
+  chosen in the settings). 4: no banner on those pages. A console that already plays (any one of
+  its cores there, PokeDaisy included) shows no download banner: the other cores are a choice in its
+  settings. Arcade never shows a banner.
+- **Check:** human only; `SetupTest.aConsoleDownloadsItsBuildbotCoresButNotThoseOnRequestOrOpenEmuxsOwn`,
+  `aConsolePageOffersItsCoresOnlyWhileItCannotPlay`.
+
+### RT-2635 — A game of a console downloaded this way starts at once
+- **Area:** Android — Emulators where the games are
+- **Mode:** MANUAL
+- **Preconditions:** RT-2633 or RT-2634 done.
+- **Steps:**
+  1. Play a game of that console.
+- **Expected:** The launch shows no "Downloading …" step and the game opens; Settings was never
+  opened.
+- **Check:** human only.
+
+### RT-2636 — Outdated emulators: "Update all" on the shelf, "Update" on the console page
+- **Area:** Android — Emulators where the games are
+- **Mode:** MANUAL
+- **Preconditions:** An old PPSSPP as in the "Update emulators" section; a PSP game imported;
+  "Check for updates" on.
+- **Steps:**
+  1. Close and reopen the app; read the shelf.
+  2. Open the PSP console page; then a console whose cores are current.
+  3. On the PSP page press "Update"; wait.
+  4. Close and reopen the app.
+- **Expected:** 1: "Emulator updates available" / "N updates · x MB", "Not now" and "Update all".
+  2: the PSP page says "Updates for this console's emulators" with "Not now" and "Update" (only
+  PPSSPP counted); the other console shows nothing. 3: "Updating emulators · 1 of 1", then the PSP
+  banner goes; the shelf's banner no longer counts PPSSPP but still offers the other outdated
+  emulators, if any. 4: no banner for PPSSPP: current cores are not downloaded again.
+- **Check:** human only; `SetupTest.aCheckFindsUpdatesForAConsolesOwnCoresOnly`,
+  `SetupUpdatesTest.updatingOneConsolesCoresLeavesTheOthersOnOffer`,
+  `SetupUpdatesTest.theCheckRunsAtEveryStartAndRaisesThePromptWithTheCoresId`.
+
+### RT-2637 — Offline: no error at start, a failed download keeps what is installed
+- **Area:** Android — Emulators where the games are
+- **Mode:** MANUAL
+- **Preconditions:** RT-2633's games, one of the consoles' cores installed, the other not; airplane
+  mode on.
+- **Steps:**
+  1. Close and reopen the app.
+  2. On the shelf press "Download".
+  3. Play a game of the console whose cores are installed.
+  4. Airplane mode off; press "Try again".
+- **Expected:** 1: the shelf, no error, no update banner. 2: the banner turns amber: "No internet
+  connection." / "What was already downloaded is kept; trying again picks up where it stopped." and
+  "Try again". 3: the game runs. 4: the download finishes and the banner goes.
+- **Check:** human only; `SetupUpdatesTest.aFailedConsoleDownloadKeepsTheInstalledCoresAndTryAgainRepeatsIt`,
+  `atStartOfflineOrWithNoEmulatorNothingIsShownOrKept`.
+
+### RT-2638 — A stamp restored without its cores no longer hides the download
+- **Area:** Android — Emulators where the games are
+- **Mode:** MANUAL
+- **Preconditions:** A debug build with every emulator downloaded ("Download all emulators") and
+  games imported.
+- **Steps:**
+  1. `adb shell run-as com.openemux.mobile sh -c 'rm files/cores/*_libretro_android.so; echo 2/arm64-v8a > files/setup.done'`
+     (use the device's ABI), then close and reopen the app.
+  2. Settings › General: read "Download all emulators".
+  3. With a gamepad only: from the first shelf press Up until the banner's buttons are focused;
+     press A on "Download".
+- **Expected:** 1: the shelf's banner offers the emulators of the consoles with games (before issue
+  1393 nothing showed: the stamp said every emulator was there). 2: "About 160 MB, so every console
+  is ready offline", not "Every emulator is on the device". 3: the D-pad reaches the banner's
+  buttons, A starts the download, and focus moves to the shelf below when the buttons go. Android's
+  backup and device transfer no longer carry `cores`, `info`, `setup` or `setup.done`.
+- **Check:** human only; `SetupTest.aStampWithoutItsCoresIsNotDone_theTabletRestoredFromABackup`,
+  `EmulatorsBackupTest`.
 
 ---
 
@@ -30232,3 +30667,171 @@ content of the zip does not matter.
   is back on the library with no "did not start" or "stopped" sheet; the auto save state is
   written as before (when auto save is on).
 - **Check:** human only.
+
+### RT-2614 — A core this system cannot load says to choose another core
+- **Area:** Launch
+- **Mode:** AUTO-UI
+- **Preconditions:** A **throwaway** `HOME` whose `runtime.retroarch.binary` points at a script
+  that prints `Error(s): <core path>: cannot enable executable stack as shared object requires:
+  Invalid argument` and exits 1, with a matching core file under
+  `<HOME>/.config/retroarch/cores/` and a synthetic `.nds` file (`head -c 4096 /dev/zero`) in
+  the DS folder. Never the real home, ROMs or BIOS.
+- **Steps:**
+  1. Launch the app against that `HOME`, open Nintendo DS and start the game.
+  2. Read the toast.
+- **Expected:** *&lt;game&gt; closed straight away — This core can't run on this system. Choose
+  another core for this game or console.* glibc 2.41 and newer refuse to load a core built with
+  an executable stack (the libretro melonDS core is), and the loader's own line meant nothing to a
+  user (issue 1304). The launch log still has the loader's line: `grep "executable stack"` finds
+  it in the "died on startup" warning.
+- **Check:** screenshot of the toast; `grep "died on startup" <launch log>`; suite files
+  `tests/test_retroarch_log.py` (`FailureKeyTests`), `tests/test_runtime_manager.py`
+  (`StartupFailureTests`), `tests/test_game_session.py`.
+- **Restore:** delete the throwaway `HOME`.
+
+## Nintendo 3DS (issue 1392)
+
+### RT-2640 — The Nintendo 3DS is a console, with its icon, its folders and Azahar
+- **Area:** Nintendo 3DS
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Look at the console list in the sidebar, and at "Settings" → "Cores".
+- **Expected:** "N3DS — Nintendo 3DS" is listed after the Nintendo DS with an icon of its own (a blue
+  clamshell with a wide top screen), and its core is Azahar, which the first boot downloads with the
+  other playable cores. Its games are `.3ds`, `.cci`, `.cxi`, `.3dsx`, `.zcci`, `.zcxi` and `.z3dsx`;
+  folders named `N3DS`, `3DS` and "Nintendo 3DS" are its folders.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core.systems import get_system, curated_core_filenames, get_runtime_core_candidates
+  from openemux.core.library_layout import console_for_folder_name
+  from openemux.ui.console_icons import CONSOLE_ICON_FILES
+  s = get_system('3ds')
+  assert s['id'] == 'N3DS' and s['display_name'] == 'Nintendo 3DS', s
+  assert s['extensions'] == ['.3ds', '.cci', '.cxi', '.3dsx', '.zcci', '.zcxi', '.z3dsx'], s['extensions']
+  assert get_runtime_core_candidates('N3DS')[0] in curated_core_filenames()
+  for name in ('N3DS', '3DS', 'Nintendo 3DS'):
+      assert console_for_folder_name(name) == 'N3DS', name
+  assert CONSOLE_ICON_FILES['N3DS'] == 'nintendo_3ds__n3ds_library@2x.png'
+  print('RT-2640 OK')"
+  ```
+
+### RT-2641 — Nintendo 3DS games are found by their extension; installers and loose parts are not
+- **Area:** Nintendo 3DS
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a throwaway library with placeholder files (a few bytes each) `One.3ds`,
+  `Two.cci`, `No.cia`, `No.app` and `No.elf` in a folder named "3DS", then in one named
+  "Nintendo 3DS".
+- **Steps:**
+  1. Rescan the library and look at "Nintendo 3DS".
+- **Expected:** Two games, "One" and "Two", whichever the folder's name. The `.cia`, `.app` and `.elf`
+  files are not listed.
+- **Check:** suite file `tests/test_n3ds.py` (`TheEntryTests`).
+
+### RT-2642 — Nintendo 3DS games show as cartridges and on the Big Picture shelf
+- **Area:** Nintendo 3DS
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with a few empty `.3ds` files in the ROMs folder's `N3DS/`,
+  English.
+- **Steps:**
+  1. Select "Nintendo 3DS" in the sidebar and switch to the cartridge view.
+  2. Right-click a game, pick another "Cartridge color", then "Clear".
+  3. Open Big Picture and look at the shelf.
+  4. Back on the desktop, open "Settings" → "Input" with "Console" on "N3DS — Nintendo 3DS".
+- **Expected:** 1: each game is drawn as a 3DS card: a square card with a tab on its right edge and
+  no logo. 2: the shell takes the color; "Clear" shows the board inside it. 3: a blue "3DS /
+  Nintendo 3DS" card with the console's icon and its game count. 4: the drawing shows the Circle Pad, the D-pad, the C-Stick, A, B, X, Y, L, R, ZL, ZR, "Start" and "Select", and
+  clicking one starts its capture.
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_cartridge_render.py`,
+  `tests/test_controller_layouts.py`, `tests/test_n3ds.py`.
+- **Restore:** delete the files and put the color back.
+
+### RT-2643 — "Screen layout" for the Nintendo 3DS is the Nintendo DS's, on both surfaces
+- **Area:** Nintendo 3DS
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running, English, the Azahar core installed.
+- **Steps:**
+  1. Open "Settings" → "Cores" → "Advanced" and open "Screen layout" under "N3DS — Nintendo 3DS".
+  2. Pick "Bottom screen only".
+  3. In Big Picture, open "Settings" → "Consoles" → "Nintendo 3DS" and look at "Screen layout".
+- **Expected:** 1: "Top and bottom" is selected, and the choices are "Top and bottom", "Side by side",
+  "Top screen only" and "Bottom screen only". 3: the row shows "Bottom screen only".
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_preferences.py`
+  (`test_the_3ds_gets_the_same_row`), `tests/test_bigpicture_settings.py`
+  (`test_the_3ds_screen_layout_is_the_same_choice`).
+- **Restore:** "Screen layout" back to "Top and bottom".
+
+### RT-2644 — A Nintendo 3DS launch carries the OpenGL driver, the touch and the layout
+- **Area:** Nintendo 3DS
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a 3DS game with "Screen layout" on "Top and bottom", then on
+  "Bottom screen only", and read the newest `coreopts_n3ds_*.cfg` and `override` files in
+  `~/.openemux/runtime/`.
+- **Expected:** Both files have `citra_graphics_api = "OpenGL"` and
+  `citra_enable_mouse_touchscreen = "enabled"`, and the launch's `video_driver` is `"glcore"`. The
+  first names no layout; the second has `citra_layout_option = "single_screen"` and
+  `citra_swap_screen = "Bottom"`. Options set inside RetroArch for Azahar (the internal resolution,
+  for example) are kept.
+- **Check:** suite file `tests/test_n3ds.py` (`TheCoreOptionsTests`, `TheLaunchTests`).
+
+### RT-2645 — A Nintendo 3DS game plays, and a click touches its bottom screen
+- **Area:** Nintendo 3DS
+- **Mode:** MANUAL
+- **Preconditions:** A decrypted dump of a game the tester owns, in `N3DS/`; a gamepad.
+- **Steps:**
+  1. Launch the game and play with the Circle Pad, A, B, X, Y, L and R; press L2 and R2 where the
+     game uses ZL and ZR.
+  2. Click a button drawn on the bottom screen, with the in-game bar shown and then hidden.
+  3. Set "Screen layout" to "Side by side", launch again and click the same button.
+  4. Save a state from the bar, quit, and load it from the game's details.
+- **Expected:** 1: the game runs and every control answers. 2 and 3: what is under the pointer is
+  pressed, with both layouts; the picture fills the window behind the bar. 4: the state loads where
+  it was saved.
+- **Check:** human only.
+- **Restore:** "Screen layout" back to "Top and bottom".
+
+### RT-2646 — A Nintendo 3DS file Azahar cannot open says what the game needs
+- **Area:** Nintendo 3DS
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with the Azahar core installed and a synthetic
+  `Broken Game.3ds` (`head -c 4096 /dev/zero`) in `N3DS/`, English.
+- **Steps:**
+  1. Launch "Broken Game" and read the toast.
+- **Expected:** The app stays up and the toast says *Broken Game closed straight away — The
+  core could not open this file. It needs a decrypted dump.* Nothing explains how to make one, and nothing links anywhere.
+  Another failure (no core, a driver error) keeps its own message.
+- **Check:** screenshot of the toast; suite files `tests/test_n3ds.py`
+  (`TheFileItCannotOpenTests`), `tests/test_runtime_manager.py`, `tests/test_game_session.py`.
+- **Restore:** delete the file.
+
+### RT-2647 — The Nintendo 3DS offers no cheats, no playing together and no achievements
+- **Area:** Nintendo 3DS
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with a placeholder `.3ds` game and one for the Super Nintendo.
+- **Steps:**
+  1. Open the 3DS game's details and look at its settings; open its right-click menu.
+  2. Do the same with the Super Nintendo game.
+  3. Open "Settings" → "BIOS".
+- **Expected:** 1: no "Cheats" row, no "Achievements" section asking to sign in and no
+  way to play together. 2: all three are there. 3: no file is
+  listed for the Nintendo 3DS.
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_n3ds.py`
+  (`test_what_is_off`), `tests/test_game_details.py`
+  (`test_the_cheats_row_is_hidden_where_the_core_takes_none`).
+
+### RT-2648 — Nintendo 3DS saves are in the save history, and its files are not checked against the dump list
+- **Area:** Nintendo 3DS
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2645, with a game that has saved at least once.
+- **Steps:**
+  1. Play for a minute, save inside the game and quit. Open the game's details, "Save history".
+  2. Open the "File" tab of the same game.
+- **Expected:** 1: under "Memory card shared by every Nintendo 3DS game" there is a copy from this
+  session; it holds every 3DS game's saves, and no installed update or system data. The game's
+  play time went up. 2: no "Not recognized" line: OpenEmux has no dump list for this console, so
+  it never reads the file to check it.
+- **Check:** suite files `tests/test_n3ds.py` (`TheSavesTests`), `tests/test_identity.py`
+  (`test_a_console_the_list_has_nothing_for_is_never_read`), `tests/test_runtime_manager.py`; the
+  human confirms with a real game.

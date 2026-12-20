@@ -94,6 +94,51 @@ def read_failure_reason(log_path, limit=TAIL_LIMIT_BYTES):
     return failure_reason(raw.decode("utf-8", errors="replace"))
 
 
+#: The dynamic loader refusing a core that asks for an executable stack.
+#: glibc 2.41 and newer fail the ``dlopen`` instead of granting it, so the
+#: core can never load on this system, whatever the game (issue 1304; the
+#: libretro melonDS core is built that way). Only the line that names a
+#: libretro core counts: another library refused the same way is not the
+#: core's fault, and choosing another core would not help.
+EXECSTACK_FAILURE_RE = re.compile(
+    r"_libretro\.(?:so|dylib|dll)\S*: cannot enable executable stack", re.IGNORECASE
+)
+
+#: Failures the user can only get past by choosing something else, each with
+#: the i18n key of the sentence that says so. The loader's own line stays in
+#: :func:`failure_reason` for the log; this is what the toast shows instead.
+_FAILURE_KEYS = ((EXECSTACK_FAILURE_RE, "launch_failure.core_cannot_run"),)
+
+
+def failure_key(text):
+    """The i18n key explaining a known launch failure, or None (issue 1304)."""
+    if not text:
+        return None
+    for pattern, key in _FAILURE_KEYS:
+        if pattern.search(text):
+            return key
+    return None
+
+
+def read_failure_key(log_path, limit=TAIL_LIMIT_BYTES):
+    """:func:`failure_key` for the tail of a finished launch log.
+
+    Never raises: a log we cannot read has no key to give.
+    """
+    if not log_path:
+        return None
+    try:
+        with open(log_path, "rb") as handle:
+            handle.seek(0, 2)
+            size = handle.tell()
+            handle.seek(max(0, size - limit))
+            raw = handle.read()
+    except OSError as exc:
+        logger.debug("launch failure: cannot read RetroArch log %s: %s", log_path, exc)
+        return None
+    return failure_key(raw.decode("utf-8", errors="replace"))
+
+
 def is_fuse_failure(text):
     """Did this launch die because the AppImage runtime could not mount?
 
@@ -205,6 +250,41 @@ def read_arcade_set_problem(log_path, limit=HEAD_LIMIT_BYTES):
         logger.debug("arcade set: cannot read RetroArch log %s: %s", log_path, exc)
         return None
     return arcade_set_problem(raw.decode("utf-8", errors="replace"))
+
+
+# -- a 3DS file the core could not open (issue 1392) ------------------------
+
+#: What Azahar says, as a RetroArch message and in its own log, when it cannot
+#: open the game: an encrypted dump, or a file that is not a 3DS game. Its
+#: wordings, read from the core; only ever looked for in a 3DS launch's log.
+#: Its generic lines ("Failed to load ROM!", "Failed to determine system
+#: mode!") are left out: they may have another cause.
+DUMP_PROBLEM_RE = re.compile(
+    r"must be decrypted before"
+    r"|Failed to load ROM metadata"
+    r"|ROM format is not supported"
+    r"|Failed to obtain loader for"
+)
+
+DUMP_PROBLEM_KEY = "launch_failure.needs_decrypted_dump"
+
+
+def read_dump_problem_key(log_path, limit=HEAD_LIMIT_BYTES):
+    """The i18n key for a 3DS file the core could not open, or ``None``.
+
+    Never raises: a log we cannot read has nothing to say.
+    """
+    if not log_path:
+        return None
+    try:
+        with open(log_path, "rb") as handle:
+            raw = handle.read(limit)
+    except OSError as exc:
+        logger.debug("3DS launch: cannot read RetroArch log %s: %s", log_path, exc)
+        return None
+    if DUMP_PROBLEM_RE.search(raw.decode("utf-8", errors="replace")):
+        return DUMP_PROBLEM_KEY
+    return None
 
 
 # -- the volume a game ended at (issue 939) --------------------------------

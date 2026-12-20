@@ -583,6 +583,75 @@ class StartupFailureTests(unittest.TestCase):
 
         self.assertEqual(result["exit_code"], 1)
         self.assertIn("libfuse2", result["failure_reason"])
+        self.assertNotIn("failure_key", result)
+
+    def test_a_core_the_loader_refuses_carries_the_key_that_explains_it(self):
+        # Issue 1304: glibc 2.41+ refuses a core built with an executable
+        # stack. The toast says so in words; the log keeps the loader's line.
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text(
+                "[ERROR] [Core] Failed to open libretro core: \"/cores/melonds_libretro.so\"\n"
+                "Error(s): /cores/melonds_libretro.so: cannot enable executable stack "
+                "as shared object requires: Invalid argument\n",
+                encoding="utf-8",
+            )
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+
+            clock.advance(0.1)
+            proc.exit_code = 1
+            with self.assertLogs("openemux.core.runtime_manager", "WARNING"):
+                result = manager.poll_active()
+
+        self.assertEqual(result["failure_key"], "launch_failure.core_cannot_run")
+        self.assertIn("executable stack", result["failure_reason"])
+
+    def test_a_3ds_file_azahar_could_not_open_says_what_it_needs(self):
+        # Issue 1392: whatever the exit code, and only for a 3DS game.
+        for console, code, key in (
+            ("N3DS", 1, "launch_failure.needs_decrypted_dump"),
+            ("N3DS", 0, "launch_failure.needs_decrypted_dump"),
+            ("PS", 1, None),
+        ):
+            with self.subTest(console=console, code=code), TemporaryDirectory() as tmp_dir:
+                log_path = Path(tmp_dir) / "launch.log"
+                log_path.write_text(
+                    "[INFO] [Environ] SET_MESSAGE: Failed to load ROM metadata.\n"
+                    "[ERROR] [Content] Failed to load content.\n",
+                    encoding="utf-8",
+                )
+                clock = _Clock()
+                manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+                manager.active_rom = {"path": "/roms/game", "console": console}
+                clock.advance(0.4)
+                proc.exit_code = code
+                with self.assertLogs("openemux.core.runtime_manager", "WARNING"):
+                    result = manager.poll_active()
+                self.assertEqual(result.get("failure_key"), key)
+
+    def test_a_3ds_game_that_was_played_never_failed_to_open(self):
+        # Whatever its log says, the session keeps its play time and saves.
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text("Failed to load ROM metadata.\n", encoding="utf-8")
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+            manager.active_rom = {"path": "/roms/game.3ds", "console": "N3DS"}
+            clock.advance(2400)
+            proc.exit_code = 0
+            self.assertNotIn("failure_key", manager.poll_active())
+
+    def test_a_3ds_game_that_ran_has_no_failure(self):
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text("[INFO] running\n", encoding="utf-8")
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock, log_path=log_path)
+            manager.active_rom = {"path": "/roms/game.3ds", "console": "N3DS"}
+            clock.advance(60)
+            proc.exit_code = 0
+            self.assertNotIn("failure_key", manager.poll_active())
 
     def test_an_arcade_set_finalburn_neo_could_not_run_comes_back_with_the_result(self):
         # Issue 1142: the core keeps running over its own error screen, so

@@ -757,6 +757,39 @@ class NoticingTheGameEndedTests(_SessionCase):
             self.toasts,
         )
 
+    def test_a_core_this_system_cannot_run_says_so_in_words(self):
+        # Issue 1304: the sentence for the key, not the loader's line.
+        self.runtime.poll_result = {
+            "rom": {"path": "/roms/NDS/x.nds"},
+            "exit_code": 1,
+            "failure_reason": "Error(s): melonds_libretro.so: cannot enable executable stack",
+            "failure_key": "launch_failure.core_cannot_run",
+        }
+        self.session.poll()
+        self.assertIn(
+            self.said(
+                "toast.launch_died", name="x", reason=self.said("launch_failure.core_cannot_run")
+            ),
+            self.toasts,
+        )
+
+    def test_a_3ds_file_the_core_could_not_open_says_what_it_needs(self):
+        # Issue 1392: also when RetroArch ended with a clean code, which adds
+        # no play time either.
+        self.runtime.poll_result = {
+            "rom": {"path": "/roms/N3DS/x.3ds", "console": "N3DS"},
+            "exit_code": 0,
+            "ran_for": 0.5,
+            "failure_key": "launch_failure.needs_decrypted_dump",
+        }
+        self.session.poll()
+        self.assertIn(
+            self.said(
+                "toast.launch_died", name="x", reason=self.said("launch_failure.needs_decrypted_dump")
+            ),
+            self.toasts,
+        )
+
     def test_an_arcade_set_finalburn_neo_could_not_run_says_what_is_missing(self):
         # Issue 1142: FinalBurn Neo keeps running with its own error screen,
         # so the end of the game names the set files it found nowhere, and the

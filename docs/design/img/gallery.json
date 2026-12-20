@@ -177,6 +177,96 @@
    "surface": "android",
    "theme": "dark"
   },
+  "android/core-banner.console.light.webp": {
+   "component": "ConsoleCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "console",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/core-banner.console.webp": {
+   "component": "ConsoleCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "console",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/core-banner.failed.light.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "failed",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/core-banner.failed.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "failed",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/core-banner.running.light.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "running",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/core-banner.running.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "running",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/core-banner.shelf.light.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "shelf",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/core-banner.shelf.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "shelf",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/core-banner.updates.light.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "updates",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/core-banner.updates.webp": {
+   "component": "ShelfCoreBanner",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CoreBanner.kt",
+   "state": "updates",
+   "surface": "android",
+   "theme": "dark"
+  },
   "android/cover-art.light.webp": {
    "component": "CoverArt",
    "generator": "compose",
@@ -278,42 +368,6 @@
    "generator": "compose",
    "layout": "phone",
    "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/Components.kt",
-   "state": "default",
-   "surface": "android",
-   "theme": "dark"
-  },
-  "android/emulator-updates-pill.light.webp": {
-   "component": "EmulatorUpdatesPill",
-   "generator": "compose",
-   "layout": "phone",
-   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
-   "state": "default",
-   "surface": "android",
-   "theme": "light"
-  },
-  "android/emulator-updates-pill.running.light.webp": {
-   "component": "EmulatorUpdatesPill",
-   "generator": "compose",
-   "layout": "phone",
-   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
-   "state": "running",
-   "surface": "android",
-   "theme": "light"
-  },
-  "android/emulator-updates-pill.running.webp": {
-   "component": "EmulatorUpdatesPill",
-   "generator": "compose",
-   "layout": "phone",
-   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
-   "state": "running",
-   "surface": "android",
-   "theme": "dark"
-  },
-  "android/emulator-updates-pill.webp": {
-   "component": "EmulatorUpdatesPill",
-   "generator": "compose",
-   "layout": "phone",
-   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/EmulatorUpdatesScreen.kt",
    "state": "default",
    "surface": "android",
    "theme": "dark"
@@ -848,6 +902,11 @@
    "state": "wrong",
    "surface": "android",
    "theme": "dark"
+  },
+  "android/on-screen-stick.webp": {
+   "generator": "capture",
+   "reason": "drawn by the RetroArch overlay over a running game, not by Compose (emulator capture, cropped to the controls)",
+   "surface": "android"
   },
   "android/pane-placeholder.tablet.light.webp": {
    "component": "PanePlaceholder",
@@ -1828,10 +1887,24 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/shelf-3ds.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/shelf-3ds",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/shelf-banner.webp": {
    "generator": "gallery",
    "scene": "big-picture/shelf-banner",
    "state": "task",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/shelf-cores-banner.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/shelf-cores-banner",
+   "state": "update",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -1940,6 +2013,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/cartridge-grid-3ds.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-3ds",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/cartridge-grid-3ds.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-3ds",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/cartridge-grid.light.webp": {
    "generator": "gallery",
    "scene": "desktop/cartridge-grid",
@@ -1968,6 +2055,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/cores-banner.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cores-banner",
+   "state": "missing",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/cores-banner.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cores-banner",
+   "state": "missing",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/cover-grid-hover.light.webp": {
    "generator": "gallery",
    "scene": "desktop/cover-grid-hover",
@@ -1979,6 +2080,34 @@
    "generator": "gallery",
    "scene": "desktop/cover-grid-hover",
    "state": "hover",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/details-achievements-list.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-achievements-list",
+   "state": "See All",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/details-achievements-list.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-achievements-list",
+   "state": "See All",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/details-achievements-sort.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-achievements-sort",
+   "state": "sort menu open",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/details-achievements-sort.webp": {
+   "generator": "gallery",
+   "scene": "desktop/details-achievements-sort",
+   "state": "sort menu open",
    "surface": "desktop",
    "theme": "dark"
   },
@@ -2147,6 +2276,20 @@
    "generator": "gallery",
    "scene": "desktop/netplay-join-invite",
    "state": "invite pasted",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/prefs-input-3ds.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-3ds",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-input-3ds.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-3ds",
+   "state": "default",
    "surface": "desktop",
    "theme": "dark"
   },

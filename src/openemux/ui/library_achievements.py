@@ -23,7 +23,7 @@ from pathlib import Path
 
 from gi.repository import GLib
 
-from openemux.core import achievements_match, achievements_sync, cheevos_hash, metadata_sources
+from openemux.core import achievements_match, achievements_order, achievements_sync, cheevos_hash, metadata_sources
 from openemux.core.achievements_cache import KNOWN, PENDING, UNKNOWN, AchievementsCache
 from openemux.core.library_view import SORT_ACHIEVEMENTS, parse_metadata_sort
 from openemux.core.retroachievements_web import fetch_badge
@@ -458,22 +458,13 @@ def _once(callback, *args):
     return False
 
 
-def unlocked_at(item):
-    """When ``item`` was unlocked (the hardcore date first), or None."""
-    return item.get("earned_hardcore") or item.get("earned") or None
-
-
 def compact_badges(items, limit):
     """The few achievements the details show side by side (issue 1040).
 
     The latest unlocks first, then the locked ones in RetroAchievements'
-    order, ``limit`` at most. A stable sort keeps unlocks of the same moment
-    in the set's own order.
+    order, ``limit`` at most: the full list's default order (issue 1380).
     """
-    unlocked = [item for item in items if unlocked_at(item)]
-    unlocked.sort(key=lambda item: str(unlocked_at(item)), reverse=True)
-    locked = [item for item in items if not unlocked_at(item)]
-    return (unlocked + locked)[: max(0, int(limit))]
+    return achievements_order.ordered(items, achievements_order.RECENT)[: max(0, int(limit))]
 
 
 def format_date(value):

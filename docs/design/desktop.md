@@ -11,7 +11,7 @@ Where the code breaks its own rule, a gap (`D-NN`) says what and recommends a fi
 - [Structure](#structure): window, split view, sidebar, header bars, primary menu, search bar, banners, toasts, tip bar, log panel, selection bar
 - [Library](#library): view modes, card sizes and zoom, ROM card, overlays and badges, cartridge grid, Table, grouped pages, selection, drag and drop, capture pages
 - [Menus](#menus): context menus, view-mode menu, import menu
-- [Game details](#game-details)
+- [Game details](#game-details): the details dialog, the achievements list
 - [Dialogs](#dialogs): alert dialogs, import flow, artwork, share, netplay, cheats, setup import, bulk metadata, cartridge color, smart playlist, bug report, about, shortcuts
 - [Settings](#settings): the preferences dialog, its pages and row types, adding a setting
 - [Themes](#themes): theme picker, ready-made theme cards, wallpaper rows, theme editor and preview, what a user theme may change
@@ -75,18 +75,21 @@ Virtual rows appear only when they have content, or while the user stands on the
 ![Search with no match](img/desktop/search-no-match.webp)
 
 ### Banners
-**For:** something still true or still running: a scan, a cover sync, an import, a game being started or played, an available update, covers to fetch after the first scan, assets that failed to download. **Use when / not when:** use a banner for an ongoing state with at most one action; a one-off event is a toast; a decision is an alert dialog.
-**Built from:** four `Adw.Banner`s stacked as top bars of the content toolbar (`window.py` 1170-1199):
+**For:** something still true or still running: a scan, a cover sync, an import, a game being started or played, an available update, covers to fetch after the first scan, assets that failed to download, cores missing or outdated. **Use when / not when:** use a banner for an ongoing state with at most one action; a one-off event is a toast; a decision is an alert dialog.
+**Built from:** five `Adw.Banner`s stacked as top bars of the content toolbar (`window.py`, `_build_content`):
 - the progress banner, driven by `TaskRegistry` (`src/openemux/ui/task_banner.py`): shows the first running task and counts the rest, with "Cancel" (or a task's own label such as "Stop") only while the task can be interrupted; also shows the drop hint "Drop the files here to import them" during a file drag;
 - the update banner ("OpenEmux {version} is available", button "Download");
 - the covers banner ("Fetch covers for {count} games?", button "Fetch covers", issue 909);
-- the assets banner (cores and shaders not downloaded, button "Retry", issue 909).
+- the assets banner (cores and shaders not downloaded, button "Retry", issue 909);
+- the cores banner (`src/openemux/ui/core_offers_ui.py`, issue 1394), about the scope on screen: on a console page "No core for {console} yet" (button "Download", every buildbot core of that console) or "Newer builds of {count} {console} cores are available" (button "Update", that console's cores); on every other view "{count} consoles have games but no core" / "{console} has games but no core" (button "Download") or "Newer builds of {count} cores are available" (button "Update all"). A download comes before an update. It stays hidden while a job writes the core folder (the progress banner speaks then), while the assets banner is up, before the start-up check answered, offline and in Flatpak.
 Elsewhere: `Adw.Banner` in Preferences > Input while a game runs, in Cheats while hardcore mode is on, and in the save history page.
 **States:** revealed / hidden (`set_revealed`); with or without button.
 
 ![Progress banner during a cover sync, with Cancel](img/desktop/task-banner.webp)
 
-> **Gap D-04.** The four content banners are independent, so two or more can be revealed at the same time (for example the update and the covers offers), and nothing decides their order beyond pack order, while [patterns.md](patterns.md#telling-the-user-something) treats the banner as one surface. **Recommended:** write down a precedence (progress first, then one notice at a time) and route the three notice banners through one owner like `TaskRegistry`.
+![Cores banner on a console page with no core](img/desktop/cores-banner.webp)
+
+> **Gap D-04.** The update, covers and assets banners are independent (only the cores banner defers, to the progress and assets banners), so two or more can be revealed at the same time (for example the update and the covers offers), and nothing decides their order beyond pack order, while [patterns.md](patterns.md#telling-the-user-something) treats the banner as one surface. **Recommended:** write down a precedence (progress first, then one notice at a time) and route the three notice banners through one owner like `TaskRegistry`.
 
 ### BIOS banner
 **For:** telling the user, on a console page, that its core needs system files the BIOS folder lacks (issue 911), one step from the fix.
@@ -196,6 +199,8 @@ Every badge has a tooltip and an accessible label (`update_property`, issue 915)
 **States:** as the ROM card; the play overlay has no dark layer here (`.play-overlay.cartridge`).
 
 ![Cartridge Grid on a SNES page](img/desktop/cartridge-grid.webp)
+A console's frame is the shape of its real cartridge, with no logo or wordmark, and comes in the same colors as the others. The Nintendo 3DS card (issue 1392) is the Nintendo DS's with the tab on its right edge; the first four below are default, black, red and blue, and the console's icon is in the sidebar.
+![Nintendo 3DS cartridges in four shell colors, the console's icon in the sidebar](img/desktop/cartridge-grid-3ds.webp)
 
 ### Table
 **For:** a dense list with sortable, resizable metadata columns. **Use when / not when:** the layout for large libraries and metadata work; not a separate widget from the grid.
@@ -264,6 +269,22 @@ Every badge has a tooltip and an accessible label (`update_property`, issue 915)
 ![Game details, Artwork tab: the Steam artwork the game keeps](img/desktop/details-artwork-steam.webp)
 
 > **Gap D-09.** Two star colors: the favorite star is the fixed gold `#f6c90e` (`style.css` 199, 214, 269, 465, `.favorites-sidebar-icon`), the rating stars are `@warning_color` (`style.css` 716-719), and they sit side by side in the Summary hero. **Recommended:** one star color for both, recorded as a token in `foundations.md`.
+
+### Achievements list
+**For:** every achievement of a game, pushed over the details by "See All" in the Achievements section (issues 1040, 1379, 1380, 1381). **Use when / not when:** the section keeps the short form (progress, one strip of badges, "See All"); the full list is only ever this page.
+**Built from:** `AchievementsListPage` (`src/openemux/ui/achievements_section.py`), an `Adw.NavigationPage` in the dialog's `Adw.NavigationView`: header with an `Adw.WindowTitle` (the title and the game's name), refresh button, sort menu and spinner; content an `Adw.Clamp` (max 560 px, margins 18/24/18) around a vertical `Gtk.Box` (6 px spacing): first the progress bar (`.achievements-details-bar`), then an `Adw.PreferencesGroup` whose description is the summary and the median times, so the bar sits above the summary and the list. The bar stays outside the group on purpose: `Adw.PreferencesGroup.add()` puts any widget that is not a row after its list, which drew the bar under the last row (issue 1381). One `Adw.ActionRow` per achievement: title, description (`set_subtitle_lines(0)`, it wraps), prefix the badge, suffix the points (`.caption-heading`, "· Hardcore" when unlocked in hardcore) over the date or "Locked" and the share of players who have it, "N% of players" (`.caption .dim-label` both; "of hardcore players" while the user plays in hardcore). The row's accessible description reads the description, the date and the share.
+- Order (issue 1380): the newest unlocks first, then the locked ones in RetroAchievements' order, the same order as the section's badge strip (`achievements_order.ordered`). The sort menu is a `Gtk.MenuButton` (`view-sort-descending-symbolic`, tooltip "Sort") with a `Gio.Menu` of radio items on the stateful action `achievements.order`, like the header's "Sort by": "Recently Unlocked", "Set Order", "Rarest First". One choice for every game, kept in the config (`ui.achievements_order`).
+- Badge: `_badge_holder()`, a 44 × 44 `Gtk.Box` (`BADGE_SIZE`) with `.achievement-badge` (6 px radius) and `set_overflow(HIDDEN)`, which is what clips its child to the radius (a CSS radius does not). It shows the 22 px trophy icon until the image arrives, then the image as a `Gtk.Image` at pixel size 44, never a `Gtk.Picture`: a picture keeps its natural size (RetroAchievements' badges are 64 px) and grows with a tall row. The same holder makes the section's badge strip.
+**States:**
+- Locked: the row has `.achievement-locked`, the badge is dimmed (opacity 0.55).
+- Waiting for a badge, or a badge file that cannot be read: the trophy icon.
+- Refreshing: the header's spinner turns and the refresh button is insensitive.
+- Empty set after a refresh: one row, "RetroAchievements has no achievements for this game." The progress bar is hidden.
+- No player counts (a list cached before issue 1380, or an answer without them): no share line; "Rarest First" keeps those achievements last, in set order.
+
+![Achievements list with made-up badges: short, wrapping and missing descriptions, the newest unlock first, locked last, the share of players under each](img/desktop/details-achievements-list.webp)
+
+![The achievements list's sort menu open: Recently Unlocked, Set Order, Rarest First](img/desktop/details-achievements-sort.webp)
 
 ---
 
@@ -371,6 +392,7 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 
 ![Preferences, Library page](img/desktop/prefs-library.webp)
 ![Preferences, Input page with the controller drawing](img/desktop/prefs-input.webp)
+![Preferences, Input page scrolled to the Nintendo 3DS drawing](img/desktop/prefs-input-3ds.webp)
 
 ### Adding a setting
 The order: a row in an existing group before a new group, a new group before a new page. In practice:
@@ -489,7 +511,7 @@ Rule: an `Adw.StatusPage` with an icon, one line saying what is missing, and the
 | D-01 | Library empty states without an action; console page shows a file path |
 | D-02 | Unloaded console page is a dim label, not a status page |
 | D-03 | BIOS notice is a custom box, not an `Adw.Banner` |
-| D-04 | Four content banners can show at once, with no precedence |
+| D-04 | Three content banners can show at once, with no precedence |
 | D-06 | Keyboard hint labels are hard-coded English and not macOS-aware |
 | D-07 | Play glyph on hover, but a click opens details |
 | D-08 | `starred-symbolic` means favorite, Play from and Personal |

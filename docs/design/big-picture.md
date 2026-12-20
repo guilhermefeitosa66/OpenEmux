@@ -238,10 +238,11 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 > **Gap BP-07.** The on-screen back links (`.bp-back-link` in `games.py` and `details.py`) are focusable, so A on them means "back". The Android app makes on-screen back arrows touch-only for exactly that reason (`Gamepad.kt` `touchOnly()`: "focused, they turned A into 'back' against the hint bar"). **Recommended:** take the back links out of the pad's focus chain (`set_focusable(False)`), keep them clickable.
 
 ### Task banner
-**For:** a running background task (with progress) or a newer release, over the Shelf and the games. **Use when / not when:** mirrors `win.tasks` and `win.update_banner`; never for one-off messages (use a toast).
-**Built from:** `TaskBanners` (`banners.py`) holding two `Banner` (`Gtk.Button` `.bp-banner`: icon, `.bp-banner-title`, `.bp-banner-detail` "· 19 of 133", chevron, `Gtk.ProgressBar`); `widgets.py`. Min height 66, radius 16, `surface` + border, progress `accent_bright`, bar height `max(4, gap // 3)`.
-**States:** hidden (no task); indeterminate (no progress bar); determinate (bar shown); focus (`focus_fill`). A on the task banner asks to stop it (`shell.run_task_action`, a confirmation); A on the update banner does what the desktop banner's button does.
+**For:** a running background task (with progress), a newer release, or cores to download or update, over the Shelf and the games. **Use when / not when:** mirrors `win.tasks`, `win.update_banner` and the desktop's cores banner (`win.core_offers`, issue 1394); never for one-off messages (use a toast).
+**Built from:** `TaskBanners` (`banners.py`) holding three `Banner` (`Gtk.Button` `.bp-banner`: icon, `.bp-banner-title`, `.bp-banner-detail` "· 19 of 133", chevron, `Gtk.ProgressBar`); `widgets.py`. Min height 66, radius 16, `surface` + border, progress `accent_bright`, bar height `max(4, gap // 3)`.
+**States:** hidden (no task); indeterminate (no progress bar); determinate (bar shown); focus (`focus_fill`). A on the task banner asks to stop it (`shell.run_task_action`, a confirmation); A on the update banner does what the desktop banner's button does. The cores banner (icon `folder-download-symbolic` for a download, `software-update-available-symbolic` for an update, the button's word as its detail: "· Download", "· Update all") says on the Shelf what the desktop says over the library, and on the games page what it says for that scope; A runs the same download or update.
 ![Shelf with a running task banner](img/big-picture/shelf-banner.webp)
+![Shelf with the cores banner offering Update all](img/big-picture/shelf-cores-banner.webp)
 
 ### Empty state
 **For:** a page or pane with nothing to show. **Built from:** `empty_state(icon, text)` (`.bp-empty` with an `.bp-empty-icon` tile 88 px on `surface2`, radius 18, icon 36 px, and a centered wrapped label); `widgets.py`. Used by Recent ("Nothing played yet"), the file browser ("Nothing to import here"), Settings ("Choose a setting on the left").
@@ -252,6 +253,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 **Built from:** `ShelfPage` and `ShelfCard` (`Gtk.Button` `.bp-shelf-card` + `bp-shelf-<console>` or `bp-shelf-all`; `.bp-shelf-art` with the console's pixel art (`PixelIcon`) or an icon, `.bp-shelf-eyebrow` short code, `.bp-shelf-name` up to two lines, `.bp-shelf-count`); `src/openemux/ui/bigpicture/shelf.py`. Grid of `COLUMNS` = 3, spacing `GRID_SPACING` = 24 (unscaled). Card min height 150, radius 24, padding `16 24`, art 76 (icon 38; the 32 px art at 2x with the soft pixel grid at 1080p), text white, eyebrow white 72 %, count white 78 %.
 **States:** default (console color); focus (9 px `focus_fill` plate outside the card); refresh keeps the focused card. Hints: Open, Order (Y opens Settings › ROM folder), Search, Tabs.
 ![Shelf, first card focused](img/big-picture/shelf.webp)
+![Shelf with Nintendo 3DS games, its card focused](img/big-picture/shelf-3ds.webp)
 > **Gap BP-05.** Card text is hard-coded white (`color: #ffffff`, eyebrow and count `rgba(255,255,255,…)`) while Favorites and playlist cards have no console color and sit on `surface2`. Under a light custom theme `surface2` is the theme's `popover_bg`, so those cards get white text on a light background (no contrast floor is applied to them). **Recommended:** derive the card ink from the card's background (`readable_on`), as the palette already does for the other roles.
 
 ### Games page

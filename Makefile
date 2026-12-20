@@ -55,7 +55,7 @@ VENV_PYTHON ?= $(if $(wildcard /usr/bin/python3),/usr/bin/python3,python3)
 PIP := $(PYTHON) -m pip
 
 .PHONY: all setup setup-dev venv dev-ready run test test-affected coverage smoke lint icons lookbook lookbook-shots lookbook-check lookbook-android name-db game-facts identity-db clean install-sys-deps bootstrap check-retroarch lock-deps
-.PHONY: install-sys-deps-windows install-sys-deps-macos vendor-retroarch vendor-retroarch-win64 verify-vendors
+.PHONY: install-sys-deps-windows install-sys-deps-macos install-sys-deps-macports vendor-retroarch vendor-retroarch-win64 verify-vendors
 .PHONY: appimage appimage-clean deb rpm flatpak windows windows-clean dmg dmg-clean checksums packages packages-clean aur-git aur-release aur-publish
 .PHONY: distrobox-install testenv-matrix testenv-list testenv-status testenv-rm-all
 .PHONY: ubuntu-x11 ubuntu-wayland debian-x11 debian-wayland fedora-x11 fedora-wayland
@@ -99,6 +99,11 @@ install-sys-deps-macos:
 	$(BREW_INSTALL) python gtk4 libadwaita pygobject3 py3cairo librsvg \
 		adwaita-icon-theme gsettings-desktop-schemas webp-pixbuf-loader sdl2
 	@echo "RetroArch: 'make vendor-retroarch' (or RetroArch.app in /Applications)."
+
+# The same stack from MacPorts in /opt/local, for Intel Macs, where Homebrew no
+# longer pours bottles; `make dmg OPENEMUX_MACOS_DEPS=macports` builds from it.
+install-sys-deps-macports:
+	MACPORTS_VERSION="$(MACPORTS_VERSION)" ./packaging/macos/install-macports.sh
 
 # System dependencies for Windows, from inside an MSYS2 UCRT64 shell.
 # scripts/windows/setup-dev.ps1 installs MSYS2 itself and then runs this list;

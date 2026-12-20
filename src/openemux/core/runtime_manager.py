@@ -498,6 +498,11 @@ class RuntimeManager:
                 return None
             reason = retroarch_log.read_failure_reason(log_path)
             result["failure_reason"] = reason
+            key = retroarch_log.read_failure_key(log_path)
+            if key:
+                # A failure only another core gets past: the toast says that
+                # in words, the loader's line stays in the log (issue 1304).
+                result["failure_key"] = key
             logger.warning(
                 "game died on startup: exit_code=%s ran_for=%.2fs reason=%s log=%s",
                 exit_code,
@@ -522,7 +527,27 @@ class RuntimeManager:
         # can end RetroArch straight away too, and FinalBurn Neo's own account
         # says more than the last generic error line does.
         self._read_arcade_problem(result)
+        self._read_dump_problem(result)
         return result
+
+    @staticmethod
+    def _read_dump_problem(result):
+        """Whether Azahar could not open a 3DS file (issue 1392).
+
+        An encrypted dump, usually. RetroArch ends with an error code, or a
+        clean one when the core asks to shut down, so the log decides and not
+        the code. The toast then says what the file has to be. Only for a
+        launch that ended at once: a game that was played opened its file.
+        """
+        rom = result.get("rom") or {}
+        if result.get("ran_for", 0) >= STARTUP_FAILURE_SECONDS:
+            return
+        if resolve_system_id(rom.get("console")) != "N3DS":
+            return
+        key = retroarch_log.read_dump_problem_key(result.get("log_path"))
+        if key is not None:
+            logger.warning("the core could not open the 3DS file: path=%s", rom.get("path"))
+            result["failure_key"] = key
 
     @staticmethod
     def _read_arcade_problem(result):
@@ -547,6 +572,7 @@ class RuntimeManager:
             result["arcade_problem"] = problem
             # The core's reason wins over the generic line read from the tail.
             result.pop("failure_reason", None)
+            result.pop("failure_key", None)
 
     def _vmu_cards(self):
         """The Dreamcast card store, or ``None`` (a stand-in config in tests)."""

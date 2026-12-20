@@ -19,6 +19,14 @@
   <mime-type type="application/x-gamecube-rom">
     <glob pattern="*.gcm"/>
   </mime-type>
+  <mime-type type="application/x-nintendo-3ds-executable">
+    <glob pattern="*.z3dsx"/>
+  </mime-type>
+  <mime-type type="application/x-nintendo-3ds-rom">
+    <glob pattern="*.cxi"/>
+    <glob pattern="*.zcci"/>
+    <glob pattern="*.zcxi"/>
+  </mime-type>
   <mime-type type="application/x-pc-engine-rom">
     <glob pattern="*.sgx"/>
   </mime-type>

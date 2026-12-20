@@ -39,6 +39,12 @@ a port of `pkg/android/openemux/tools/gen-console-dc-arcade.py` in
 for pixel, and the 16 px file is the same drawing reduced. They fall under the
 project's MIT terms, not the ones below.
 
+Another is the Nintendo 3DS, `nintendo_3ds__n3ds_library.png` and its `@2x`
+(issue 1392): OpenEmu has no 3DS icon. The same tool draws it, as a port of
+`pkg/android/openemux/tools/gen-console-n3ds.py`, which OpenEmux wrote too: the
+`@2x` file is the Android app's `console_n3ds.png` pixel for pixel, and the
+16 px file is the same drawing reduced. No logo and no wordmark. MIT as well.
+
 The Arcade icon (issue 1142) is OpenEmu's own: `arcade__arcade_library.png` is
 `OpenEmu/SystemPlugins/Arcade/Images.xcassets/arcade_library.imageset/arcade_library.png`
 at the commit above, byte for byte. OpenEmu ships it at 16 px only, so its

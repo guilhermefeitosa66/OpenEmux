@@ -34,14 +34,14 @@ gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Adw, Gdk, GLib, Gtk, Pango
 
-from openemux.core import cartridge_render, play_status, rom_naming, save_states, screenshots
+from openemux.core import cartridge_render, cheats, cheevos_hash, play_status, rom_naming, save_states, screenshots
 from openemux.core.rom_actions import can_rename
 from openemux.core.captures import KIND_SCREENSHOTS
 from openemux.core.collections import KIND_SMART
 from openemux.core.game_metadata import display_title, is_rom_hack
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, resolve_local_art
-from openemux.core.systems import get_system_display_name
+from openemux.core.systems import get_system_display_name, resolve_system_id
 from openemux.ui.box_art import BoxArt
 from openemux.ui.cheats_dialog import summary as cheats_summary
 from openemux.ui.game_details_artwork import GameDetailsArtwork
@@ -464,6 +464,11 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
             self.achievements_setup = AchievementsSetupHint(
                 self.win, on_settings_closed=self._on_achievements_settings_closed
             )
+            # Signing in would show nothing on a console RetroAchievements has
+            # no sets for (issue 1392).
+            self.achievements_setup.set_visible(
+                cheevos_hash.RA_CONSOLE_IDS.get(resolve_system_id(self.rom["console"])) is not None
+            )
             return self.achievements_setup
         from openemux.ui.achievements_section import AchievementsSection
 
@@ -679,6 +684,8 @@ class GameDetailsDialog(GameDetailsForm, GameDetailsArtwork, Adw.Dialog):
         self.cheats_row.add_prefix(Gtk.Image.new_from_icon_name("applications-games-symbolic"))
         self.cheats_row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
         self.cheats_row.connect("activated", lambda _r: self._on_cheats())
+        # Not offered where the core takes none (issue 1392).
+        self.cheats_row.set_visible(cheats.offered(self.rom["console"]))
         group.add(self.cheats_row)
         self._sync_cheats()
         self._sync_settings()

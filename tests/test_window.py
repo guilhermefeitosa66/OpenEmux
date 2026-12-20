@@ -21,7 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests.gtk_display import HAVE_DISPLAY, needs_display
-from tests.window_harness import REAL_CORE_REPAIR, REAL_CORE_UPDATE_HINT, REAL_STARTUP_SCAN, WindowCase
+from tests.window_harness import REAL_CORE_REPAIR, REAL_STARTUP_SCAN, WindowCase
 from tests.platform_marks import pin_not_macos
 
 # Written as "IS_WINDOWS False means Linux"; macOS has its own tests.
@@ -4559,7 +4559,7 @@ class UpdatingTheInstalledCoresTests(WindowCase):
         labels = []
         real_update = self.win.tasks.update
 
-        def _update_cores(on_progress=None, on_outdated=None, cancel_event=None):
+        def _update_cores(on_progress=None, on_outdated=None, cancel_event=None, only=None):
             fake.cancel_event = cancel_event
             labels.append(self.win.banner.get_title())
             if outdated:
@@ -4680,105 +4680,3 @@ class UpdatingTheInstalledCoresTests(WindowCase):
         for summary, expected in cases:
             with self.subTest(summary=summary):
                 self.assertEqual(say(summary), expected)
-
-    # -- the hint after an app update ----------------------------------------
-    def _ready_for_hint(self):
-        self.config.finish_bootstrap_success()
-        self.config.set_update_check_on_startup(True)
-        # As after an app update: the first boot recorded an older version.
-        self.config.set_cores_update_checked_version("0.0.1")
-
-    def _hint(self, outdated=None, error=None):
-        """Run the start-up check with the updater faked; return the toasts' objects."""
-        fake = mock.Mock()
-        if error:
-            fake.check_core_updates.side_effect = error
-        else:
-            fake.check_core_updates.return_value = list(outdated or [])
-        shown = []
-        with mock.patch.object(
-            window_module, "RetroArchBuildbotUpdater", return_value=fake
-        ), mock.patch.object(window_module, "Thread") as thread, mock.patch.object(
-            self.win, "add_toast", shown.append
-        ):
-            self.assertTrue(REAL_CORE_UPDATE_HINT(self.win))
-            thread.call_args.kwargs["target"]()
-            self.pump()
-        return shown
-
-    def test_after_an_app_update_outdated_cores_are_offered_once(self):
-        self._ready_for_hint()
-        shown = self._hint(outdated=["ppsspp_libretro.so"])
-        self.assertEqual(
-            [toast.get_title() for toast in shown],
-            [self.said("toast.cores.update.available.one")],
-        )
-        self.assertEqual(shown[0].get_button_label(), self.said("toast.cores.update.action"))
-        self.assertEqual(
-            self.config.get_cores_update_checked_version(), window_module.__version__
-        )
-        with mock.patch.object(window_module, "Thread") as thread:
-            self.assertFalse(REAL_CORE_UPDATE_HINT(self.win))
-        thread.assert_not_called()
-        with mock.patch.object(self.win, "_start_core_update") as start:
-            shown[0].emit("button-clicked")
-        start.assert_called_once_with()
-
-    def test_several_outdated_cores_are_counted(self):
-        self._ready_for_hint()
-        shown = self._hint(outdated=["a_libretro.so", "b_libretro.so"])
-        self.assertEqual(
-            [toast.get_title() for toast in shown],
-            [self.said("toast.cores.update.available", count=2)],
-        )
-
-    def test_a_running_core_job_does_not_hold_the_check_back(self):
-        # The start-up repair always runs one while it looks at the disk.
-        self._ready_for_hint()
-        self.win._core_job_running = True
-        self.addCleanup(setattr, self.win, "_core_job_running", False)
-        shown = self._hint(outdated=["a_libretro.so"])
-        self.assertEqual(len(shown), 1)
-
-    def test_up_to_date_cores_are_not_mentioned_but_remembered(self):
-        self._ready_for_hint()
-        self.assertEqual(self._hint(outdated=[]), [])
-        self.assertEqual(
-            self.config.get_cores_update_checked_version(), window_module.__version__
-        )
-
-    def test_an_offline_start_asks_again_next_time(self):
-        self._ready_for_hint()
-        with self.assertLogs("openemux.ui.window", "INFO"):
-            self.assertEqual(self._hint(error=RuntimeError("offline")), [])
-        self.assertEqual(self.config.get_cores_update_checked_version(), "0.0.1")
-
-    def test_the_hint_does_not_start_when_it_should_not(self):
-        cases = {
-            "first boot": lambda: self.config.start_bootstrap_run(),
-            "updater off": lambda: self.config.config.setdefault("runtime", {}).setdefault(
-                "retroarch", {}
-            ).__setitem__("updater", {"enabled": False}),
-            "no start-up check": lambda: self.config.set_update_check_on_startup(False),
-            "already checked": lambda: self.config.set_cores_update_checked_version(
-                window_module.__version__
-            ),
-        }
-        for name, spoil in cases.items():
-            with self.subTest(name):
-                self._ready_for_hint()
-                self.config.set_cores_update_checked_version(None)
-                self.win._core_job_running = False
-                self.config.config.setdefault("runtime", {}).setdefault("retroarch", {}).pop(
-                    "updater", None
-                )
-                spoil()
-                with mock.patch.object(window_module, "Thread") as thread:
-                    self.assertFalse(REAL_CORE_UPDATE_HINT(self.win))
-                thread.assert_not_called()
-        self.win._core_job_running = False
-        with mock.patch.object(
-            window_module, "is_running_in_flatpak", return_value=True
-        ), mock.patch.object(window_module, "Thread") as thread:
-            self.assertFalse(REAL_CORE_UPDATE_HINT(self.win))
-        thread.assert_not_called()

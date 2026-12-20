@@ -362,3 +362,84 @@ class GameBoyColorsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+DESMUME = "desmume_libretro.so"
+MELONDS = "melonds_libretro.so"
+
+
+class NintendoDsScreenLayoutTests(unittest.TestCase):
+    """Issue 1306: the two DS cores' screen layout, with Android's four."""
+
+    def test_both_ds_cores_offer_the_same_four_layouts(self):
+        [desmume] = core_options.options_for_core(DESMUME, "NDS")
+        [melonds] = core_options.options_for_core(MELONDS, "NDS")
+        self.assertEqual(desmume.key, "desmume_screens_layout")
+        self.assertEqual(desmume.values, ["top/bottom", "left/right", "top only", "bottom only"])
+        self.assertEqual(desmume.default, "top/bottom")
+        self.assertEqual(melonds.key, "melonds_screen_layout")
+        self.assertEqual(melonds.values, ["Top/Bottom", "Left/Right", "Top Only", "Bottom Only"])
+        self.assertEqual(melonds.default, "Top/Bottom")
+        self.assertEqual(desmume.label_key, melonds.label_key)
+        said = [[core_options.value_label(v, o, lambda key: key) for v in o.values]
+                for o in (desmume, melonds)]
+        self.assertEqual(said[0], said[1])
+        self.assertEqual(said[0], [
+            "core_options.ds_layout.top_bottom",
+            "core_options.ds_layout.side_by_side",
+            "core_options.ds_layout.top_only",
+            "core_options.ds_layout.bottom_only",
+        ])
+
+    def test_top_and_bottom_is_never_written(self):
+        self.assertEqual(core_options.sanitize(DESMUME, {"desmume_screens_layout": "top/bottom"}, "NDS"), {})
+        self.assertEqual(
+            core_options.sanitize(DESMUME, {"desmume_screens_layout": "left/right"}, "NDS"),
+            {"desmume_screens_layout": "left/right"},
+        )
+
+    def test_the_layouts_left_out_are_refused(self):
+        for value in ("bottom/top", "right/left", "hybrid/top"):
+            self.assertEqual(core_options.sanitize(DESMUME, {"desmume_screens_layout": value}, "NDS"), {})
+
+    def test_the_option_prefix_finds_each_cores_options_file(self):
+        self.assertEqual(core_options.option_prefix(DESMUME), "desmume_screens_layout")
+        self.assertEqual(core_options.option_prefix(MELONDS), "melonds_screen_layout")
+
+    def test_each_ds_core_is_found_by_its_own_folder(self):
+        self.assertEqual(core_options.options_folder(DESMUME), "DeSmuME")
+        self.assertEqual(core_options.options_folder(MELONDS), "melonDS")
+        self.assertIsNone(core_options.options_folder("gambatte_libretro.so"))
+
+
+class NintendoDsTouchscreenTests(unittest.TestCase):
+    """Issue 1306: a click touches the DS screen under the pointer."""
+
+    def test_desmume_gets_touch_when_the_user_never_chose(self):
+        expected = {"desmume_pointer_type": "touch"}
+        self.assertEqual(core_options.launch_defaults(DESMUME, "NDS", {}), expected)
+        # RetroArch writes the core's own default into the .opt by itself.
+        self.assertEqual(
+            core_options.launch_defaults(DESMUME, "nds", {"desmume_pointer_type": "mouse"}), expected
+        )
+
+    def test_melonds_gets_touch_unless_another_mode_was_chosen(self):
+        self.assertEqual(
+            core_options.launch_defaults(MELONDS, "NDS", {"melonds_touch_mode": "Mouse"}),
+            {"melonds_touch_mode": "Touch"},
+        )
+        self.assertEqual(
+            core_options.launch_defaults(MELONDS, "NDS", {"melonds_touch_mode": "Joystick"}), {}
+        )
+
+    def test_other_cores_and_consoles_get_nothing(self):
+        self.assertEqual(core_options.launch_defaults("mgba_libretro.so", "GBA", {}), {})
+        self.assertEqual(core_options.launch_defaults(DESMUME, "GBA", {}), {})
+        self.assertTrue(core_options.has_launch_defaults(DESMUME, "NDS"))
+        self.assertTrue(core_options.has_launch_defaults(MELONDS, "nds"))
+        self.assertFalse(core_options.has_launch_defaults(FLYCAST, "DC"))
+        self.assertFalse(core_options.has_launch_defaults(None, "NDS"))
+
+    def test_it_is_not_a_choice_the_user_sees(self):
+        keys = [option.key for option in core_options.options_for_core(DESMUME, "NDS")]
+        self.assertNotIn("desmume_pointer_type", keys)

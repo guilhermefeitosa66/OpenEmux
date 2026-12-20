@@ -136,7 +136,7 @@ DEFAULT_NOTIFICATION_OVERRIDES = {
 #: rewind, which on these costs frames and memory. Rewind is left as the
 #: user's retroarch.cfg has it there (off unless they turned it on). Flycast
 #: (DC) cannot rewind at all, so turning it on there would only cost memory.
-REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "SATURN", "DC", "GC", "PSP", "NDS"})
+REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "SATURN", "DC", "GC", "PSP", "NDS", "N3DS"})
 
 
 def x11_display_available(env=None):
@@ -155,16 +155,26 @@ def x11_display_available(env=None):
     return bool(((env if env is not None else os.environ).get("DISPLAY") or "").strip())
 
 
-def x11_only_env(env):
-    """A copy of ``env`` with every Wayland pointer removed.
+#: A Wayland socket name nothing listens on: what RetroArch is told to connect
+#: to so that it cannot (see ``x11_only_env``).
+NO_WAYLAND_DISPLAY = "openemux-no-wayland"
 
-    ``WAYLAND_DISPLAY`` goes unconditionally -- its mere presence is what
-    makes RetroArch's wayland context succeed. ``SDL_VIDEODRIVER`` only goes
-    when it names wayland: a user who set it to ``x11`` already agrees with
-    us, and unsetting it would just make SDL guess again.
+
+def x11_only_env(env):
+    """A copy of ``env`` in which no Wayland connection can succeed.
+
+    ``WAYLAND_DISPLAY`` is pointed at a socket that does not exist, not
+    removed: with it unset, ``wl_display_connect(NULL)`` tries ``wayland-0``,
+    which is the session's real socket on several desktops, and the game came
+    up as a native Wayland window with no title bar (issue #1398).
+    ``WAYLAND_SOCKET``, an already connected descriptor, outranks the name and
+    goes. ``SDL_VIDEODRIVER`` only goes when it names wayland: a user who set
+    it to ``x11`` already agrees with us, and unsetting it would just make SDL
+    guess again.
     """
     cleaned = dict(env)
-    cleaned.pop("WAYLAND_DISPLAY", None)
+    cleaned["WAYLAND_DISPLAY"] = NO_WAYLAND_DISPLAY
+    cleaned.pop("WAYLAND_SOCKET", None)
     if (cleaned.get("SDL_VIDEODRIVER") or "").strip().lower() == "wayland":
         cleaned.pop("SDL_VIDEODRIVER", None)
     return cleaned
@@ -225,9 +235,11 @@ class RetroArchLauncher:
                 "--die-with-parent",
             ]
             if x11_display_available():
-                # Stripping WAYLAND_DISPLAY from *our* environment does not
-                # reach the sandbox -- `flatpak run` builds its own. Denying
-                # the socket does, and it is what makes the RetroArch
+                # What we do to WAYLAND_DISPLAY in *our* environment does not
+                # reach the sandbox -- flatpak-spawn runs `flatpak run` with
+                # the host's. Denying the socket does: libwayland's fallback
+                # to "wayland-0" finds nothing in there either (#1398). It is
+                # also what makes the RetroArch
                 # Flatpak's --socket=fallback-x11 actually hand out X11, so
                 # the game runs as the X client the bar expects (#267, #469).
                 prefix.append("--nosocket=wayland")
@@ -496,7 +508,8 @@ class RetroArchLauncher:
         """The bar with the console's bezel under it, or ``None`` (issue #507).
 
         The bezel shrinks with the game only where the margin pass runs: a
-        shader pipeline to run it in (``shader_dir``), and an opaque bar.
+        shader pipeline to run it in (``shader_dir``), an opaque bar, and a
+        console that keeps the strip (``overlay_bar.keeps_strip``).
         """
         get_settings = getattr(self.config_manager, "get_bezel_settings", None)
         if get_settings is None:
@@ -510,7 +523,8 @@ class RetroArchLauncher:
         if image is None:
             return None
         translucent = self._translucent_bar()
-        margin_active = shader_dir is not None and not translucent
+        margin_active = (shader_dir is not None and not translucent
+                         and overlay_bar.keeps_strip(console))
         logger.info(
             "bezel: console=%s mode=%s image=%s margin=%s",
             console,
@@ -1191,10 +1205,10 @@ class RetroArchLauncher:
             "log_to_file": '"false"',
         }
         if x11_display_available():
-            # Dropping the Wayland socket from its environment (see
-            # launch_process) is what lands RetroArch on X11/XWayland, but a
-            # retroarch.cfg that *names* the wayland context would override
-            # that. Empty is RetroArch's own written default and means
+            # A Wayland socket it cannot connect to (see x11_only_env) is what
+            # lands RetroArch on X11/XWayland: the probe tries wayland, fails,
+            # and goes on to X. A retroarch.cfg that *names* a context would
+            # skip the probe. Empty is RetroArch's own written default and means
             # "probe" -- so this neutralizes a saved pin without imposing one.
             # Not "x11": that is not a registered ident (the real one is "x"),
             # and naming a context a build lacks would leave the game with no
@@ -1307,7 +1321,8 @@ class RetroArchLauncher:
         Written only when the user actually chose something, or OpenEmux sets
         an option itself (``core_options.fixed_options``: Flycast's per-game
         memory card, issue 1213; ``extra``: what this launch needs, the
-        GameCube IPL, issue 1163): pointing RetroArch at our file replaces the
+        GameCube IPL, issue 1163; ``core_options.launch_defaults``: the DS
+        and 3DS touchscreen, issues 1306 and 1392): pointing RetroArch at our file replaces the
         one it would have read, and doing that for a console nobody configured
         would quietly drop whatever they set inside RetroArch itself. What
         they set there is carried over anyway -- ours go on top of it, not
@@ -1321,9 +1336,17 @@ class RetroArchLauncher:
             if store is not None else {}
         )
         chosen = {**chosen, **core_options.fixed_options(core_filename, console), **(extra or {})}
-        if not chosen:
+        if not chosen and not core_options.has_launch_defaults(core_filename, console):
             return None
         inherited = self._inherited_core_options(core_filename, launch_prefix)
+        # The DS touchscreen under the pointer, unless the user chose another
+        # mode inside RetroArch (issue 1306).
+        chosen = {
+            **core_options.launch_defaults(core_filename, console, inherited),
+            **core_options.expand(core_filename, chosen, console),
+        }
+        if not chosen:
+            return None
         path = runtime_dir / f"coreopts_{resolve_system_id(console).lower()}_{timestamp}.cfg"
         try:
             path.write_text(
@@ -1364,8 +1387,13 @@ class RetroArchLauncher:
             candidates = sorted(config_root.glob("*/*.opt"))
         except OSError:
             return {}
+        # A core whose keys a sibling core shares is found by its folder
+        # (``core_options.OPTIONS_FOLDERS``, issue 1306).
+        folder = core_options.options_folder(core_filename)
         for candidate in candidates:
             if candidate.stem != candidate.parent.name:
+                continue
+            if folder is not None and candidate.parent.name != folder:
                 continue
             values = core_options.read_options_file(candidate)
             if any(key.startswith(prefix) for key in values):
@@ -1524,6 +1552,8 @@ class RetroArchLauncher:
             self.config_manager.get_runtime_dir(),
             overlay_dir,
             translucent=self._translucent_bar(),
+            # A touchscreen needs the picture where the pointer maps to it.
+            keep_strip=overlay_bar.keeps_strip(system_id),
         )
         overlay_cfg = self._bezel_overlay(system_id, overlay_dir, shader_dir)
         if netplay is not None:
@@ -1603,9 +1633,10 @@ class RetroArchLauncher:
             # unwrapped RetroArch loading its own (issue #328).
             env = host_env(os.environ)
             # On a Wayland session RetroArch would pick its native wayland
-            # driver. Stripped of the Wayland pointers it falls back to X11
-            # and lands on XWayland, where the bar's clicks and the window
-            # title work the way they were validated (issue #469).
+            # driver. With no Wayland socket it can connect to, it falls back
+            # to X11 and lands on XWayland, where the window manager draws the
+            # title bar and the bar's clicks and the window title work the way
+            # they were validated (issues #469, #1398).
             if x11_display_available(env):
                 env = x11_only_env(env)
             proc = subprocess.Popen(

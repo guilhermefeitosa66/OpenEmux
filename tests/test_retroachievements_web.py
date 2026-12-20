@@ -299,6 +299,30 @@ class GameProgressTests(unittest.TestCase):
         api, _net = _api({"GetGameInfoAndUserProgress": {"Achievements": [{"ID": 1}]}})
         detail = api.game_progress(1)
         self.assertEqual(detail["total"], 1)
+        # No counts: nobody to compare with (issue 1380).
+        self.assertEqual((detail["players"], detail["players_hardcore"]), (0, 0))
+        self.assertEqual(detail["achievements"][0]["awarded_by"], 0)
+
+    def test_the_unlock_counts(self):
+        """How many players have each achievement, and how many played (issue 1380)."""
+        api, _net = _api({"GetGameInfoAndUserProgress": {
+            "NumDistinctPlayers": 200, "NumDistinctPlayersHardcore": 80,
+            "Achievements": [{"ID": 1, "NumAwarded": "50", "NumAwardedHardcore": 20}],
+        }})
+        detail = api.game_progress(1)
+        self.assertEqual((detail["players"], detail["players_hardcore"]), (200, 80))
+        item = detail["achievements"][0]
+        self.assertEqual((item["awarded_by"], item["awarded_by_hardcore"]), (50, 20))
+
+    def test_the_unlock_counts_in_camel_case_and_the_casual_total(self):
+        api, _net = _api({"GetGameInfoAndUserProgress": {
+            "numDistinctPlayersCasual": 496, "numDistinctPlayersHardcore": 350,
+            "Achievements": [{"ID": 1, "numAwarded": 9, "numAwardedHardcore": 4}],
+        }})
+        detail = api.game_progress(1)
+        self.assertEqual((detail["players"], detail["players_hardcore"]), (496, 350))
+        item = detail["achievements"][0]
+        self.assertEqual((item["awarded_by"], item["awarded_by_hardcore"]), (9, 4))
 
     def test_an_unexpected_answer(self):
         api, _net = _api({"GetGameInfoAndUserProgress": []})

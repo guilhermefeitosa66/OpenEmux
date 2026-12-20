@@ -62,6 +62,8 @@ CONSOLE_ICON_FILES = {
     "NGP": "neogeopocket__neogeopocket_library@2x.png",
     "N64": "n64__n64_library@2x.png",
     "NDS": "nds__nds_library@2x.png",
+    # OpenEmux's own drawing: OpenEmu has no 3DS icon (see ATTRIBUTION.md).
+    "N3DS": "nintendo_3ds__n3ds_library@2x.png",
     "GC": "gamecube__gamecube_library@2x.png",
     "O2": "odyssey2__odyssey2_library@2x.png",
     "SG1000": "sg_1000__sg1000_library@2x.png",

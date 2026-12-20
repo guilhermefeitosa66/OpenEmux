@@ -10,7 +10,7 @@ from tests.gtk_display import HAVE_DISPLAY, needs_display
 from tests.window_harness import WindowCase
 
 if HAVE_DISPLAY:
-    from gi.repository import Gtk
+    from gi.repository import GLib, Gtk
 
     from openemux.core import achievements_sync, cheevos_hash
     from openemux.core.achievements_cache import Progress
@@ -76,6 +76,19 @@ DETAIL = {
          "earned": "", "earned_hardcore": ""},
     ],
 }
+
+
+#: DETAIL with how many players have each achievement (issue 1380).
+RATED = dict(
+    DETAIL,
+    players=1000,
+    players_hardcore=100,
+    achievements=[
+        dict(DETAIL["achievements"][0], awarded_by=800, awarded_by_hardcore=50),
+        dict(DETAIL["achievements"][1], awarded_by=300, awarded_by_hardcore=20),
+        dict(DETAIL["achievements"][2], awarded_by=5, awarded_by_hardcore=1),
+    ],
+)
 
 
 class _Case(WindowCase):
@@ -621,7 +634,7 @@ class DetailsTests(_Case):
         )
         self.assertTrue(group.badges[2].has_css_class("achievement-badge-locked"))
         self.assertFalse(group.badges[0].has_css_class("achievement-badge-locked"))
-        self.assertIsInstance(group.badges[0].get_first_child(), Gtk.Picture)
+        self.assertIsInstance(group.badges[0].get_first_child(), Gtk.Image)
         from gi.repository import Gdk
         self.assertIsInstance(group.badges[0].get_first_child().get_paintable(), Gdk.Texture)
         self.assertFalse(group._on_badge(99, badge))
@@ -678,8 +691,18 @@ class DetailsTests(_Case):
         self.assertIsNone(badge.get_parent())
         self.assertEqual(strip.badges, [])
 
+    def _badge_file(self, size=64):
+        """A plain square PNG the size of a RetroAchievements badge."""
+        from gi.repository import GdkPixbuf
+
+        badge = Path(self.tmp) / f"badge-{size}.png"
+        pixbuf = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, size, size)
+        pixbuf.fill(0x336699FF)
+        pixbuf.savev(str(badge), "png", [], [])
+        return badge
+
     def test_see_all_pushes_the_whole_list(self):
-        badge = Path(self.tmp) / "b.png"
+        badge = self._badge_file()
         with mock.patch.object(module, "fetch_badge", return_value=badge):
             dialog = GameDetailsDialog(self.win, self.sfc)
             self.pump()
@@ -690,17 +713,136 @@ class DetailsTests(_Case):
         self.assertIs(page, dialog.achievements_group.list_page)
         self.assertEqual(page.group.get_description(), self.said(
             "achievements.details.summary", unlocked=2, total=3, earned=15, points=40))
-        # The bar, then one row per achievement, in the set's order.
-        self.assertEqual(len(page._rows), 4)
+        # The bar (above the group, issue 1381), then one row per
+        # achievement: the newest unlock first, then the locked ones (issue 1380).
         self.assertAlmostEqual(page.bar.get_fraction(), 2 / 3)
-        self.assertEqual(page._rows[1].get_title(), "First")
-        self.assertTrue(page._rows[3].has_css_class("achievement-locked"))
-        self.assertFalse(page._rows[2].has_css_class("achievement-locked"))
-        self.assertIsInstance(page.badges[0].get_first_child(), Gtk.Picture)
+        self.assertEqual(len(page._rows), 3)
+        self.assertEqual([row.get_title() for row in page._rows], ["Second", "First", "Third"])
+        self.assertTrue(page._rows[2].has_css_class("achievement-locked"))
+        self.assertFalse(page._rows[1].has_css_class("achievement-locked"))
+        self.assertIsInstance(page.badges[0].get_first_child(), Gtk.Image)
         # Back to the details.
         dialog.navigation.pop()
         self.pump()
         self.assertEqual(dialog.navigation.get_visible_page().get_tag(), "details")
+
+    def test_the_list_page_puts_the_bar_above_the_rows(self):
+        # Issue 1381: inside the group the bar sat under the last row, since
+        # the group puts anything that is not a row after its list.
+        with mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+            page = section.open_list()
+        self.assertTrue(page.bar.get_visible())
+        self.assertFalse(page.bar.is_ancestor(page.group))
+        self.assertIs(page.bar.get_next_sibling(), page.group)
+
+    def test_list_badges_keep_their_size_in_every_row(self):
+        # Issue 1379: a 64 px badge stays 44 px, clipped to its rounded
+        # corners, whether the row's description is short or wraps.
+        long_text = "Clear every stage of the second world without losing a life " * 4
+        self.client.detail = dict(DETAIL, achievements=[
+            dict(DETAIL["achievements"][0], description="Start"),
+            dict(DETAIL["achievements"][1], description=long_text),
+            DETAIL["achievements"][2],
+        ])
+        badge = self._badge_file()
+        with mock.patch.object(module, "fetch_badge", return_value=badge):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+            page = section.open_list()
+            self.pump()
+        size = section_module.BADGE_SIZE
+        self.assertEqual(len(page.badges), 3)
+        for holder in page.badges + section.badges:
+            child = holder.get_first_child()
+            self.assertIsInstance(child, Gtk.Image)
+            self.assertEqual(child.get_pixel_size(), size)
+            self.assertEqual(holder.get_overflow(), Gtk.Overflow.HIDDEN)
+            self.assertEqual(holder.measure(Gtk.Orientation.HORIZONTAL, -1)[:2], (size, size))
+            self.assertEqual(holder.measure(Gtk.Orientation.VERTICAL, -1)[:2], (size, size))
+            # A wide row asks no more of it.
+            self.assertEqual(holder.measure(Gtk.Orientation.VERTICAL, 400)[:2], (size, size))
+
+    def test_an_unreadable_badge_keeps_the_trophy(self):
+        broken = Path(self.tmp) / "broken.png"
+        broken.write_bytes(b"not an image")
+        with mock.patch.object(module, "fetch_badge", return_value=broken):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+        trophy = section.badges[0].get_first_child()
+        self.assertIsInstance(trophy, Gtk.Image)
+        self.assertEqual(trophy.get_icon_name(), section_module.TROPHY_ICON)
+        self.assertFalse(section._on_badge(0, Path(self.tmp) / "missing.png"))
+        self.assertIs(section.badges[0].get_first_child(), trophy)
+
+    def _list_page(self, detail):
+        self.client.detail = detail
+        with mock.patch.object(module, "fetch_badge", return_value=None):
+            section = AchievementsSection(self.win, self.sfc)
+            self.pump()
+            return section.open_list()
+
+    @staticmethod
+    def _facts(row):
+        """The labels under a row's points: date or "Locked", then the rate."""
+        labels = []
+        stack = [row]
+        while stack:
+            child = stack.pop()
+            if isinstance(child, Gtk.Label) and child.has_css_class("caption"):
+                labels.append(child.get_label())
+            item = child.get_last_child()
+            while item is not None:
+                stack.append(item)
+                item = item.get_prev_sibling()
+        return labels
+
+    def test_the_sort_menu_reorders_and_is_remembered(self):
+        """Recently Unlocked, Set Order and Rarest First (issue 1380)."""
+        page = self._list_page(RATED)
+        self.assertEqual(page.order_button.get_tooltip_text(), self.said("achievements.details.order"))
+        menu = page.order_button.get_menu_model()
+        self.assertEqual(
+            [menu.get_item_attribute_value(i, "label").get_string() for i in range(menu.get_n_items())],
+            [self.said(key) for _order, key in section_module.ORDER_KEYS],
+        )
+        titles = lambda: [row.get_title() for row in page._rows]  # noqa: E731
+        self.assertEqual(titles(), ["Second", "First", "Third"])
+        page.activate_action("achievements.order", GLib.Variant.new_string("set"))
+        self.assertEqual(titles(), ["First", "Second", "Third"])
+        self.assertEqual(self.config.get_achievements_order(), "set")
+        page.activate_action("achievements.order", GLib.Variant.new_string("rarest"))
+        self.assertEqual(titles(), ["Third", "Second", "First"])
+        # The next list opens in the order last picked.
+        again = self._list_page(RATED)
+        self.assertEqual(again.order, "rarest")
+        self.assertEqual(again.order_action.get_state().get_string(), "rarest")
+        self.assertEqual([row.get_title() for row in again._rows], ["Third", "Second", "First"])
+
+    def test_a_pick_before_the_list_arrived_only_remembers(self):
+        page = section_module.AchievementsListPage(AchievementsSection(self.win, self.sfc))
+        page.activate_action("achievements.order", GLib.Variant.new_string("set"))
+        self.assertEqual(page._rows, [])
+        self.assertEqual(self.config.get_achievements_order(), "set")
+
+    def test_each_row_says_how_many_players_have_it(self):
+        page = self._list_page(RATED)
+        rows = {row.get_title(): row for row in page._rows}
+        self.assertIn(self.said("achievements.details.rate", percent="80"), self._facts(rows["First"]))
+        self.assertIn(self.said("achievements.details.rate", percent="0.5"), self._facts(rows["Third"]))
+
+    def test_in_hardcore_the_rate_counts_hardcore_players(self):
+        self.store.set_enabled(True)
+        self.store.set_hardcore(True)
+        page = self._list_page(RATED)
+        rows = {row.get_title(): row for row in page._rows}
+        self.assertIn(self.said("achievements.details.rate_hardcore", percent="50"), self._facts(rows["First"]))
+
+    def test_an_older_list_has_no_rate(self):
+        page = self._list_page(DETAIL)
+        for row in page._rows:
+            self.assertEqual(len(self._facts(row)), 1)
 
     def test_see_all_before_anything_arrived_opens_nothing(self):
         with mock.patch.object(self.ach, "refresh_game", return_value=True):
@@ -745,6 +887,8 @@ class DetailsTests(_Case):
         page.show({"total": 0, "awarded": 0, "achievements": []})
         self.assertEqual(len(page._rows), 1)
         self.assertEqual(page._rows[0].get_title(), self.said("achievements.details.none"))
+        # No bar over a set with nothing in it (issue 1381).
+        self.assertFalse(page.bar.get_visible())
 
     def test_a_page_opened_mid_refresh_shows_it_busy(self):
         self.ach.cache.set_details(100, DETAIL, now=1)

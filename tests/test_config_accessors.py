@@ -727,3 +727,20 @@ class MetadataSourcesTests(_ConfigCase):
         self.assertEqual(len(self.config.get_metadata_sources()), 3)
         self.config.set_metadata_sources([])
         self.assertIsInstance(self.config.config["metadata"], dict)
+
+
+class TheAchievementsOrderTests(_ConfigCase):
+    """One sort for every game's full achievement list (issue 1380)."""
+
+    def test_recent_by_default_and_kept(self):
+        self.assertEqual(self.config.get_achievements_order(), "recent")
+        self.assertEqual(self.config.set_achievements_order("rarest"), "rarest")
+        self.assertEqual(self.config.get_achievements_order(), "rarest")
+        self.config.flush()
+        reloaded = ConfigManager(self.tmp / "config.yaml")
+        self.assertEqual(reloaded.get_achievements_order(), "rarest")
+
+    def test_an_odd_value_is_the_default(self):
+        self.assertEqual(self.config.set_achievements_order("loudest"), "recent")
+        self.config.config["ui"]["achievements_order"] = 3
+        self.assertEqual(self.config.get_achievements_order(), "recent")

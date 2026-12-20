@@ -12,9 +12,11 @@ from openemux.core.retroarch_log import (
     arcade_set_problem,
     clamp_volume_db,
     read_arcade_set_problem,
+    failure_key,
     failure_reason,
     is_fuse_failure,
     last_volume_db,
+    read_failure_key,
     read_failure_reason,
     read_is_fuse_failure,
     read_last_volume_db,
@@ -123,6 +125,49 @@ class ReadFailureReasonTests(unittest.TestCase):
         with TemporaryDirectory() as tmp_dir:
             self.assertIsNone(read_failure_reason(Path(tmp_dir) / "nope.log"))
         self.assertIsNone(read_failure_reason(None))
+
+
+_EXECSTACK_LINE = (
+    "Error(s): /cores/melonds_libretro.so: cannot enable executable stack "
+    "as shared object requires: Invalid argument\n"
+)
+
+
+class FailureKeyTests(unittest.TestCase):
+    """A core the loader refuses, named in the user's words (issue 1304)."""
+
+    def test_a_core_that_needs_an_executable_stack_cannot_run(self):
+        self.assertEqual(failure_key(_EXECSTACK_LINE), "launch_failure.core_cannot_run")
+
+    def test_the_loaders_line_is_still_the_reason_for_the_log(self):
+        # The key replaces it on screen only; the log keeps what glibc said.
+        self.assertIn("executable stack", failure_reason(_EXECSTACK_LINE))
+
+    def test_another_library_refused_the_same_way_is_not_the_cores_fault(self):
+        # Only the core's own line blames the core (review of issue 1304).
+        self.assertIsNone(
+            failure_key(
+                "Error(s): /usr/lib/libsomeplugin.so: cannot enable executable stack "
+                "as shared object requires: Invalid argument\n"
+            )
+        )
+
+    def test_any_other_failure_has_no_key(self):
+        self.assertIsNone(failure_key("dlopen(): error loading libfuse.so.2\n"))
+        self.assertIsNone(failure_key("[ERROR] Failed to open libretro core: /x/y.so\n"))
+        self.assertIsNone(failure_key(""))
+        self.assertIsNone(failure_key(None))
+
+    def test_it_reads_the_tail_of_a_file(self):
+        with TemporaryDirectory() as tmp_dir:
+            log_path = Path(tmp_dir) / "launch.log"
+            log_path.write_text("[INFO] noise\n" * 5000 + _EXECSTACK_LINE, encoding="utf-8")
+            self.assertEqual(read_failure_key(log_path), "launch_failure.core_cannot_run")
+
+    def test_a_missing_log_has_no_key(self):
+        with TemporaryDirectory() as tmp_dir:
+            self.assertIsNone(read_failure_key(Path(tmp_dir) / "nope.log"))
+        self.assertIsNone(read_failure_key(None))
 
 
 class TheVolumeAGameEndedAtTests(unittest.TestCase):

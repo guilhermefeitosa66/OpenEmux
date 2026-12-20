@@ -40,15 +40,21 @@ class CoreOption:
     ``value_label_keys`` maps a value to the i18n key of what the picker shows
     for it, for values that need translating ("disabled" -> "Off"). A value
     with no key falls back to ``VALUE_LABELS``, then to itself.
+
+    ``writes`` maps a value to the core's own options it stands for, for a
+    choice the core splits over several keys (Azahar's "one screen" and
+    "which one"). Such a value is a name of ours: ``expand`` replaces it
+    before anything reaches the core. A value not there is the core's own.
     """
 
-    def __init__(self, key, label_key, values, default, consoles=None, value_label_keys=None):
+    def __init__(self, key, label_key, values, default, consoles=None, value_label_keys=None, writes=None):
         self.key = key
         self.label_key = label_key
         self.values = list(values)
         self.default = default
         self.consoles = None if consoles is None else frozenset(consoles)
         self.value_label_keys = dict(value_label_keys or {})
+        self.writes = {value: dict(options) for value, options in (writes or {}).items()}
 
     def is_valid(self, value):
         return value in self.values
@@ -145,17 +151,136 @@ CORE_OPTIONS = {
             },
         ),
     ],
+    # Nintendo DS: how the two screens are laid out (issue 1306), with the
+    # four layouts the Android app offers and their names. Keys, values and
+    # defaults read from the buildbot's desmume_libretro.so and
+    # melonds_libretro.so and from each core's libretro_core_options.h; the
+    # cores also offer the reversed and hybrid layouts, left out.
+    "desmume": [
+        CoreOption(
+            "desmume_screens_layout",
+            "core_options.ds_layout",
+            ["top/bottom", "left/right", "top only", "bottom only"],
+            "top/bottom",
+            value_label_keys={
+                "top/bottom": "core_options.ds_layout.top_bottom",
+                "left/right": "core_options.ds_layout.side_by_side",
+                "top only": "core_options.ds_layout.top_only",
+                "bottom only": "core_options.ds_layout.bottom_only",
+            },
+        ),
+    ],
+    "melonds": [
+        CoreOption(
+            "melonds_screen_layout",
+            "core_options.ds_layout",
+            ["Top/Bottom", "Left/Right", "Top Only", "Bottom Only"],
+            "Top/Bottom",
+            value_label_keys={
+                "Top/Bottom": "core_options.ds_layout.top_bottom",
+                "Left/Right": "core_options.ds_layout.side_by_side",
+                "Top Only": "core_options.ds_layout.top_only",
+                "Bottom Only": "core_options.ds_layout.bottom_only",
+            },
+        ),
+    ],
+    # Nintendo 3DS (issue 1392): the DS's four choices. Azahar has one option
+    # for the layout and another for which screen a single one shows, so the
+    # two "only" choices write both. Keys, values and defaults read from the
+    # buildbot's azahar_libretro.so; its "large_screen" is left out.
+    "azahar": [
+        CoreOption(
+            "citra_layout_option",
+            "core_options.ds_layout",
+            ["default", "side_by_side", "top_only", "bottom_only"],
+            "default",
+            value_label_keys={
+                "default": "core_options.ds_layout.top_bottom",
+                "side_by_side": "core_options.ds_layout.side_by_side",
+                "top_only": "core_options.ds_layout.top_only",
+                "bottom_only": "core_options.ds_layout.bottom_only",
+            },
+            writes={
+                "top_only": {"citra_layout_option": "single_screen", "citra_swap_screen": "Top"},
+                "bottom_only": {"citra_layout_option": "single_screen", "citra_swap_screen": "Bottom"},
+            },
+        ),
+    ],
 }
+
+
+#: Options OpenEmux sets on every launch unless the user picked another value
+#: inside RetroArch, as ``{key: (value, core's own default)}`` per core stem,
+#: then console. RetroArch writes every option a core declares into its
+#: ``.opt``, the defaults included, so a value equal to the core's default
+#: says nothing about the user's wish and is replaced; any other value was a
+#: choice and is kept.
+#:
+#: The DS cores' touchscreen (issue 1306): both default to a *relative*
+#: mouse, which moves the core's own crosshair by mouse motion and only works
+#: once the mouse is grabbed; their touch mode puts a touch under the pointer.
+#: DeSmuME has only the two modes; melonDS also has a stick-driven cursor,
+#: kept for whoever chose it. Azahar's mouse touch is on by default and reads
+#: the pointer's position (issue 1392); written anyway, so a launch always
+#: says it, unless the user turned it off.
+POINTER_DEFAULTS = {
+    "desmume": {"NDS": {"desmume_pointer_type": ("touch", "mouse")}},
+    "melonds": {"NDS": {"melonds_touch_mode": ("Touch", "Mouse")}},
+    "azahar": {"N3DS": {"citra_enable_mouse_touchscreen": ("enabled", "enabled")}},
+}
+
+
+#: The folder RetroArch keeps a core's own ``.opt`` in, for cores that share
+#: their option keys with a sibling core: DeSmuME 2015 declares DeSmuME's
+#: ``desmume_screens_layout``, and melonDS DS names its options ``melonds_*``
+#: too; Azahar keeps Citra's ``citra_*``, which every fork of it declares.
+#: The DS pair sort before the core they shadow (``"DeSmuME 2015/"`` <
+#: ``"DeSmuME/"``), so recognising the file by its keys alone would take the
+#: sibling's settings for the launched core's. Values are the cores' display
+#: names, which RetroArch uses for the folder.
+OPTIONS_FOLDERS = {
+    "desmume": "DeSmuME",
+    "melonds": "melonDS",
+    "azahar": "Azahar",
+}
+
+
+def options_folder(core_filename):
+    """The folder of this core's own ``.opt``, or ``None`` to go by its keys."""
+    return OPTIONS_FOLDERS.get(core_stem(core_filename))
+
+
+def launch_defaults(core_filename, console, inherited):
+    """The ``POINTER_DEFAULTS`` this launch writes, given the user's ``.opt``."""
+    by_console = POINTER_DEFAULTS.get(core_stem(core_filename), {})
+    defaults = by_console.get(resolve_system_id(console), {})
+    return {
+        key: value
+        for key, (value, core_default) in defaults.items()
+        if inherited.get(key, core_default) == core_default
+    }
+
+
+def has_launch_defaults(core_filename, console):
+    """Whether this core has ``POINTER_DEFAULTS`` for this console."""
+    by_console = POINTER_DEFAULTS.get(core_stem(core_filename), {})
+    return bool(by_console.get(resolve_system_id(console)))
 
 
 #: Options OpenEmux sets on every launch of a console, whatever the user
 #: chose: they are how a feature works, not a preference. Per core stem, then
 #: console. Flycast gives each Dreamcast game a memory card of its own in
 #: slot A1 (issue 1213, ``core/dreamcast_vmu.py``); the value was read from
-#: Flycast's ``libretro_core_options.h``.
+#: Flycast's ``libretro_core_options.h``. Azahar draws with OpenGL (issue
+#: 1392): its "Auto" follows RetroArch's driver, and a Vulkan pick would switch
+#: away from the ``glcore`` the launch starts on (``hw_driver``), where the
+#: in-game bar's shader would not load.
 FIXED_OPTIONS = {
     "flycast": {
         "DC": {dreamcast_vmu.PER_GAME_OPTION: dreamcast_vmu.PER_GAME_VALUE},
+    },
+    "azahar": {
+        "N3DS": {"citra_graphics_api": "OpenGL"},
     },
 }
 
@@ -252,6 +377,16 @@ def sanitize(core_filename, chosen, console):
             continue
         clean[key] = value
     return clean
+
+
+def expand(core_filename, chosen, console):
+    """``chosen`` in the core's own keys and values (``CoreOption.writes``)."""
+    expanded = {}
+    for key, value in chosen.items():
+        option = option_for_key(core_filename, key, console)
+        writes = option.writes.get(value) if option is not None else None
+        expanded.update(writes or {key: value})
+    return expanded
 
 
 def render_options_file(chosen, inherited=None):

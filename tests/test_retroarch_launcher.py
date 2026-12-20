@@ -1336,12 +1336,26 @@ class X11DisplayTests(unittest.TestCase):
 class X11OnlyEnvTests(unittest.TestCase):
     """What RetroArch's environment must not say for it to land on X11."""
 
-    def test_the_wayland_socket_pointer_always_goes(self):
-        # Its mere presence is what makes RetroArch's wayland context
-        # succeed.
-        cleaned = x11_only_env({"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"})
-        self.assertNotIn("WAYLAND_DISPLAY", cleaned)
-        self.assertEqual(cleaned["DISPLAY"], ":0")
+    @staticmethod
+    def _socket_libwayland_would_open(env):
+        """The path ``wl_display_connect(NULL)`` resolves to, its fallback included."""
+        return Path(env["XDG_RUNTIME_DIR"]) / env.get("WAYLAND_DISPLAY", "wayland-0")
+
+    def test_no_wayland_socket_is_reachable_whatever_its_name(self):
+        # Unset is not enough: libwayland then tries "wayland-0", the real
+        # socket on many sessions (issue #1398).
+        for name in ("wayland-0", "wayland-1"):
+            for declared in ({"WAYLAND_DISPLAY": name}, {}):
+                with self.subTest(socket=name, declared=declared), TemporaryDirectory() as run:
+                    (Path(run) / name).touch()
+                    cleaned = x11_only_env({"DISPLAY": ":0", "XDG_RUNTIME_DIR": run, **declared})
+                    self.assertFalse(self._socket_libwayland_would_open(cleaned).exists())
+                    self.assertEqual(cleaned["DISPLAY"], ":0")
+
+    def test_an_inherited_wayland_connection_goes(self):
+        # WAYLAND_SOCKET is a connected descriptor and outranks the name.
+        cleaned = x11_only_env({"DISPLAY": ":0", "WAYLAND_SOCKET": "7"})
+        self.assertNotIn("WAYLAND_SOCKET", cleaned)
 
     def test_an_sdl_driver_pinned_to_wayland_goes(self):
         cleaned = x11_only_env({"DISPLAY": ":0", "SDL_VIDEODRIVER": "wayland"})
@@ -1356,7 +1370,7 @@ class X11OnlyEnvTests(unittest.TestCase):
     def test_the_callers_environment_is_not_mutated(self):
         original = {"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"}
         x11_only_env(original)
-        self.assertIn("WAYLAND_DISPLAY", original)
+        self.assertEqual(original, {"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"})
 
 
 class StoppingAGameTests(unittest.TestCase):
@@ -1416,8 +1430,8 @@ class StoppingAGameTests(unittest.TestCase):
                 return launcher._launch_prefix()
 
     def test_the_flatpak_prefix_denies_the_wayland_socket_where_x_exists(self):
-        # Popping WAYLAND_DISPLAY from *our* environment never reaches the
-        # sandbox -- `flatpak run` builds its own. Denying the socket does,
+        # What we do to WAYLAND_DISPLAY in *our* environment never reaches the
+        # sandbox -- `flatpak run` gets the host's. Denying the socket does,
         # and it is what makes --socket=fallback-x11 hand out X11, so the
         # game runs as the X client the bar expects (issues #267, #469).
         prefix, error = self._flatpak_prefix(x11=True)
@@ -2247,6 +2261,30 @@ class TheLastResortLookupsTests(_ResolutionCase):
             _proc, error = self.launcher._launch_process("/roms/SFC/a.sfc", "SFC")
         self.assertIn("aarch64", error)
 
+    def _launch_env(self, environ):
+        core = self.base / f"mgba_libretro{CORE_SUFFIX}"
+        core.write_bytes(b"core")
+        (self.base / "retroarch").write_text("#!/bin/sh\n", encoding="utf-8")
+        with patch.object(retroarch_launcher, "IS_WINDOWS", False), patch.object(
+            retroarch_launcher, "IS_MACOS", False
+        ), patch.dict(retroarch_launcher.os.environ, environ), patch(
+            "openemux.core.retroarch_launcher.subprocess.Popen"
+        ) as popen:
+            popen.return_value = Mock(pid=1)
+            self.launcher._launch_process("/roms/SFC/a.sfc", "SFC")
+        _close_log(popen.return_value)
+        return popen.call_args.kwargs["env"]
+
+    def test_retroarch_is_handed_a_wayland_display_that_does_not_exist(self):
+        # Issue #1398: with the name merely unset it connected to wayland-0.
+        env = self._launch_env({"DISPLAY": ":1", "WAYLAND_DISPLAY": "wayland-0"})
+        self.assertEqual(env["WAYLAND_DISPLAY"], retroarch_launcher.NO_WAYLAND_DISPLAY)
+        self.assertEqual(env["DISPLAY"], ":1")
+
+    def test_retroarch_keeps_the_wayland_session_when_there_is_no_x_display(self):
+        env = self._launch_env({"DISPLAY": "", "WAYLAND_DISPLAY": "wayland-0"})
+        self.assertEqual(env["WAYLAND_DISPLAY"], "wayland-0")
+
     def _strip_calls(self, x11):
         core = self.base / f"mgba_libretro{CORE_SUFFIX}"
         core.write_bytes(b"core")
@@ -2751,3 +2789,124 @@ class RomPatchLaunchTests(unittest.TestCase):
             with patch.object(retroarch_launcher.rom_patches, "BLOCK_SAME_NAME_PATCH", False):
                 _proc, _error, cmd, _cfg = self._launch(base, "/tmp/Game.sfc")
         self.assertNotIn("--no-patch", cmd)
+
+
+class NintendoDsLaunchTests(unittest.TestCase):
+    """Issue 1306: a DS launch's layout, touchscreen and bar."""
+
+    DESMUME = f"desmume_libretro{CORE_SUFFIX}"
+    MELONDS = f"melonds_libretro{CORE_SUFFIX}"
+
+    def setUp(self):
+        self._dir = TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.base = Path(self._dir.name)
+        # The XDG RetroArch under a throwaway home, never the machine's own.
+        for patcher in (
+            patch("openemux.core.retroarch_launcher.IS_WINDOWS", False),
+            patch("openemux.core.retroarch_launcher.IS_MACOS", False),
+            patch.dict("openemux.core.retroarch_launcher.os.environ", {}, clear=True),
+            patch.object(Path, "home", classmethod(lambda _cls: self.base)),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _launcher(self, core, layout=None):
+        cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / core)
+        cfg.core_options = CoreOptionsStore(self.base / "core_options.config")
+        if layout is not None:
+            key = "desmume_screens_layout" if core == self.DESMUME else "melonds_screen_layout"
+            cfg.core_options.set_for_console("NDS", core, key, layout)
+        return cfg, RetroArchLauncher(self.base, cfg)
+
+    def _user_opt(self, name, text):
+        opt = self.base / ".config" / "retroarch" / "config" / name / f"{name}.opt"
+        opt.parent.mkdir(parents=True)
+        opt.write_text(text, encoding="utf-8")
+
+    def _options(self, core, layout=None):
+        _cfg, launcher = self._launcher(core, layout)
+        override = launcher._write_runtime_override("NDS", core_filename=core)
+        lines = Path(override).read_text(encoding="utf-8").splitlines()
+        [named] = [line for line in lines if line.startswith("core_options_path")]
+        self.assertIn('global_core_options = "true"', lines)
+        return Path(named.split("=", 1)[1].strip().strip('"')).read_text(encoding="utf-8")
+
+    def test_nothing_chosen_touches_under_the_pointer_in_top_and_bottom(self):
+        written = self._options(self.DESMUME)
+        self.assertIn('desmume_pointer_type = "touch"', written)
+        self.assertNotIn("desmume_screens_layout", written)
+
+    def test_side_by_side_is_written_with_the_touchscreen(self):
+        written = self._options(self.DESMUME, "left/right")
+        self.assertIn('desmume_screens_layout = "left/right"', written)
+        self.assertIn('desmume_pointer_type = "touch"', written)
+
+    def test_the_mouse_retroarch_wrote_by_itself_becomes_touch(self):
+        self._user_opt("DeSmuME", 'desmume_screens_layout = "top/bottom"\n'
+                                  'desmume_pointer_type = "mouse"\n')
+        self.assertIn('desmume_pointer_type = "touch"', self._options(self.DESMUME))
+
+    def test_a_mode_the_user_chose_in_retroarch_is_kept(self):
+        self._user_opt("melonDS", 'melonds_screen_layout = "Top/Bottom"\n'
+                                  'melonds_touch_mode = "Joystick"\n')
+        written = self._options(self.MELONDS, "Bottom Only")
+        self.assertIn('melonds_touch_mode = "Joystick"', written)
+        self.assertIn('melonds_screen_layout = "Bottom Only"', written)
+
+    def test_melonds_gets_its_own_touch_mode(self):
+        self.assertIn('melonds_touch_mode = "Touch"', self._options(self.MELONDS))
+
+    def test_melonds_ds_options_are_not_taken_for_melonds(self):
+        # melonDS DS names its options melonds_* too, and its folder sorts first.
+        self._user_opt("melonDS DS", 'melonds_screen_layout = "Left/Right"\n'
+                                     'melonds_touch_mode = "auto"\n')
+        self._user_opt("melonDS", 'melonds_screen_layout = "Top/Bottom"\n'
+                                  'melonds_touch_mode = "Mouse"\n')
+        written = self._options(self.MELONDS)
+        self.assertIn('melonds_touch_mode = "Touch"', written)
+        self.assertNotIn("auto", written)
+        self.assertNotIn("Left/Right", written)
+
+    def test_desmume_2015_options_are_not_taken_for_desmume(self):
+        # DeSmuME 2015 declares DeSmuME's own layout key, and sorts first.
+        self._user_opt("DeSmuME 2015", 'desmume_screens_layout = "left/right"\n'
+                                       'desmume_internal_resolution = "512x384"\n')
+        written = self._options(self.DESMUME)
+        self.assertNotIn("left/right", written)
+        self.assertNotIn("512x384", written)
+        self.assertIn('desmume_pointer_type = "touch"', written)
+
+    def test_with_nothing_to_write_no_file_is_named(self):
+        # Every default the user already overrode, and nothing chosen.
+        self._user_opt("melonDS", 'melonds_screen_layout = "Top/Bottom"\n'
+                                  'melonds_touch_mode = "Joystick"\n')
+        _cfg, launcher = self._launcher(self.MELONDS)
+        self.assertIsNone(launcher._write_core_options(
+            "NDS", self.MELONDS, self.base / "runtime", "stamp"))
+
+    def test_the_bezel_does_not_shrink_on_the_ds(self):
+        cfg, launcher = self._launcher(self.DESMUME)
+        cfg.get_bezel_settings = lambda: {
+            "console_overrides": {"NDS": "simple"}, "custom_names": {},
+            "custom_dir": self.base / "bezels"}
+        with patch.object(retroarch_launcher.bezels, "resolve_image",
+                          return_value=self.base / "b.png"), \
+                patch.object(overlay_bar, "write_bezel_overlay", return_value="x") as write:
+            self.assertEqual(launcher._bezel_overlay("NDS", self.base, self.base / "pair"), "x")
+        self.assertFalse(write.call_args.kwargs["margin_active"])
+
+    def test_a_ds_launch_draws_the_bar_over_a_full_size_picture(self):
+        cfg, launcher = self._launcher(self.DESMUME)
+        (self.base / "retroarch").write_text("", encoding="utf-8")
+        (self.base / self.DESMUME).write_text("", encoding="utf-8")
+        cfg.video_driver = "gl"
+        with patch("openemux.core.retroarch_launcher.subprocess.Popen") as popen_mock:
+            popen_mock.return_value = Mock()
+            proc, error = launcher.launch_process("/tmp/game.nds", "NDS")
+            _close_log(proc)
+            cmd = popen_mock.call_args[0][0]
+        self.assertIsNone(error)
+        shown = Path(cmd[cmd.index("--set-shader") + 1])
+        hidden = shown.with_name(f"{overlay_bar.HIDDEN_PRESET}{shown.suffix}")
+        self.assertEqual(shown.read_text(encoding="utf-8"), hidden.read_text(encoding="utf-8"))

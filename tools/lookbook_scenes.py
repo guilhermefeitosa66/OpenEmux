@@ -103,6 +103,32 @@ scene("desktop/task-banner", state="progress")(_task_banner)
 scene("patterns/task-banner-cancel", state="progress", themes=("dark",))(_task_banner)
 
 
+def _cores_offer(ctx, state):
+    """The cores banner (issue 1394) with ``state``, as if the start-up check answered."""
+    from openemux.core.core_offers import CHECK_OK
+
+    offers = ctx.win.core_offers
+    saved = (offers.active, offers._check, offers.state)
+    offers.active = True
+    offers._check = (CHECK_OK, None, list(state.outdated))
+    offers.state = state
+
+    def _restore():
+        offers.active, offers._check, offers.state = saved
+        offers.sync()
+
+    ctx.cleanups.append(_restore)
+    offers.sync()
+
+
+@scene("desktop/cores-banner", state="missing")
+def cores_banner(ctx):
+    from openemux.core.core_offers import CoreOfferState
+
+    ctx.show("SFC", view_mode="cover")
+    _cores_offer(ctx, CoreOfferState(missing={"SFC": ["snes9x_libretro.so", "bsnes_libretro.so"]}))
+
+
 @scene("desktop/bios-banner", state="warning")
 def bios_banner(ctx):
     ctx.show("PS", view_mode="cover")
@@ -256,6 +282,50 @@ def cartridge_grid(ctx):
     ctx.show("GBA", view_mode="cartridge")
 
 
+def _add_3ds_games(ctx, count=6):
+    """Nintendo 3DS games for one scene (issue 1392).
+
+    Not in ``demo_library``: a console more there would move the sidebar and
+    the shelf of every other picture. Same made-up titles and drawings as its
+    Nintendo DS shelf, empty files.
+    """
+    import shutil
+
+    import demo_library
+    from openemux.core.scraper import COVER_ART, LABEL_ART, get_art_path_candidates
+
+    folder = ctx.stage.roms / "N3DS"
+    ctx.cleanups.append(lambda: shutil.rmtree(folder, ignore_errors=True))
+    aspect = demo_library.label_aspect("N3DS")
+    for index, title in enumerate(demo_library.TITLES["NDS"][:count]):
+        rom = folder / demo_library.rom_filename(title, "N3DS")
+        rom.parent.mkdir(parents=True, exist_ok=True)
+        rom.write_bytes(b"")
+        for kind, svg in (
+            (COVER_ART, demo_library.cover_svg("NDS", index, title)),
+            (LABEL_ART, demo_library.label_svg("NDS", index, title, aspect)),
+        ):
+            path = get_art_path_candidates(ctx.stage.roms, "N3DS", rom.stem, kind)[0]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(demo_library.render_png(svg))
+    done = []
+    ctx.win._rescan_all_consoles(show_toast=False)
+    ctx.win.run_after_rescan(lambda: done.append(True))
+    for _ in range(200):
+        if done:
+            break
+        ctx.pump(0.05)
+
+
+@scene("desktop/cartridge-grid-3ds", settle=1.5)
+def cartridge_grid_3ds(ctx):
+    _add_3ds_games(ctx)
+    games = ctx.win.playlist_manager.load_playlist("N3DS")
+    for game, color in zip(games, ("default", "black", "red", "blue")):
+        ctx.win.config_manager.cartridge_colors.set_rom_color(game["path"], "N3DS", color)
+    ctx.show("N3DS", view_mode="cartridge")
+
+
 @scene("desktop/table-view")
 def table_view(ctx):
     ctx.show("SFC", view_mode="list")
@@ -374,6 +444,86 @@ def details_play_together(ctx):
     details = ctx.win.get_visible_dialog()
     details._on_play_together(details.play_together_button)
     ctx.dialog_cleanup()
+
+
+def _achievement_badge(path, hue):
+    """A made-up achievement badge, 64 px like RetroAchievements' own."""
+    import cairo
+
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 64, 64)
+    cr = cairo.Context(surface)
+    cr.set_source_rgb(*hue)
+    cr.paint()
+    cr.set_source_rgba(1, 1, 1, 0.85)
+    cr.arc(32, 32, 14, 0, 6.2832)
+    cr.fill()
+    surface.write_to_png(str(path))
+
+
+@scene("desktop/details-achievements-list", state="See All", settle=1.0)
+def details_achievements_list(ctx):
+    _achievements_list_page(ctx)
+
+
+@scene("desktop/details-achievements-sort", state="sort menu open", settle=1.0)
+def details_achievements_sort(ctx):
+    # The list's sort menu (issue 1380), "Recently Unlocked" picked.
+    page = _achievements_list_page(ctx)
+    page.order_button.popup()
+    ctx.cleanups.append(page.order_button.popdown)
+
+
+def _achievements_list_page(ctx):
+    # The full list a game's "See All" pushes (issues 1040, 1379): made-up
+    # achievements and badges, one description short, one that wraps, one
+    # with none, the newest unlock first with the share of players under
+    # each (issue 1380). The page is fed directly: the gallery has no account.
+    import shutil
+    import tempfile
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from openemux.ui.achievements_section import AchievementsListPage
+
+    folder = Path(tempfile.mkdtemp(prefix="lookbook-badges-"))
+    ctx.cleanups.append(lambda: shutil.rmtree(folder, ignore_errors=True))
+    hues = ((0.75, 0.26, 0.20), (0.18, 0.45, 0.68), (0.20, 0.55, 0.34), (0.50, 0.30, 0.60))
+    badges = []
+    for index, hue in enumerate(hues):
+        badges.append(folder / f"badge-{index}.png")
+        _achievement_badge(badges[-1], hue)
+    achievements = [
+        {"id": 1, "title": "First Steps", "description": "Finish the first stage", "points": 5,
+         "earned": "2026-11-28 10:00:00", "earned_hardcore": "2026-11-28 10:00:00", "awarded_by": 960},
+        {"id": 2, "title": "Clean Sweep", "points": 10, "earned": "2026-11-29 11:00:00", "awarded_by": 300,
+         "description": "Clear every stage of the second world without losing a life, "
+                        "collecting each hidden token on the way"},
+        {"id": 3, "title": "Collector", "description": "", "points": 25, "earned": "", "awarded_by": 42},
+        {"id": 4, "title": "Untouchable", "description": "Beat the final boss without taking a hit",
+         "points": 50, "earned": "", "awarded_by": 5},
+    ]
+    detail = {"total": 4, "awarded": 2, "players": 1200, "achievements": achievements}
+    ctx.show("SFC", view_mode="cover")
+    game = ctx.game("SFC", 0)
+    ctx.win.open_game_details(game, tab="summary")
+    ctx.dialog_cleanup()
+    ctx.pump(0.5)
+    details = ctx.win.get_visible_dialog()
+    win = ctx.win
+
+    def load_badges(items, done):
+        for index in range(len(items)):
+            done(index, badges[index])
+
+    section = SimpleNamespace(
+        t=win.t, rom=game, refresh_all=lambda: None,
+        win=SimpleNamespace(t=win.t, achievements=SimpleNamespace(load_badges=load_badges)),
+    )
+    page = AchievementsListPage(section)
+    details.navigation.set_animate_transitions(False)
+    details.navigation_push(page)
+    page.show(detail)
+    return page
 
 
 def _alert_delete(ctx):
@@ -565,6 +715,22 @@ scene("desktop/prefs-library", settle=0.5)(_prefs("library"))
 scene("desktop/prefs-input", settle=0.5)(_prefs("input", "SFC"))
 
 
+@scene("desktop/prefs-input-3ds", settle=1.0)
+def prefs_input_3ds(ctx):
+    from gi.repository import Graphene, Gtk
+
+    ctx.show("SFC", view_mode="cover")
+    prefs = ctx.win._open_preferences(page="input", console="N3DS")
+    ctx.dialog_cleanup()
+    ctx.pump(1.0)
+    group = prefs._drawing_group
+    scroller = group.get_ancestor(Gtk.ScrolledWindow)
+    # The drawing's heading at the top of the page: the page opens above it.
+    _ok, point = group.compute_point(scroller, Graphene.Point())
+    adjustment = scroller.get_vadjustment()
+    adjustment.set_value(adjustment.get_value() + point.y - 70)
+
+
 @scene("desktop/theme-picker", settle=0.5, themes=("dark", "light", "nord"))
 def theme_picker(ctx):
     ctx.show("SFC", view_mode="cover")
@@ -641,6 +807,15 @@ BP_THEMED = dict(size=BIG_PICTURE, themes=("dark", "nord", "gruvbox-light"))
 def bp_shelf(ctx):
     shell = ctx.big_picture()
     shell.shelf.cards[0].grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/shelf-3ds", state="focus", **BP)
+def bp_shelf_3ds(ctx):
+    _add_3ds_games(ctx)
+    shell = ctx.big_picture()
+    card = next(card for card in shell.shelf.cards if card.has_css_class("bp-shelf-n3ds"))
+    card.grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
 
 
@@ -875,6 +1050,17 @@ def _bp_task_banner(ctx):
 
 scene("big-picture/shelf-banner", state="task", **BP)(_bp_task_banner)
 scene("patterns/bp-task-banner", state="task", **BP)(_bp_task_banner)
+
+
+@scene("big-picture/shelf-cores-banner", state="update", **BP)
+def bp_cores_banner(ctx):
+    from openemux.core.core_offers import CoreOfferState
+
+    shell = ctx.big_picture()
+    outdated = ["snes9x_libretro.so", "genesis_plus_gx_libretro.so", "mgba_libretro.so"]
+    _cores_offer(ctx, CoreOfferState(outdated=outdated, outdated_by_console={"SFC": outdated[:1]}))
+    shell.sync_status()
+    shell.shelf.cards[0].grab_focus()
 
 
 @scene("big-picture/splash-error", state="error", **BP)

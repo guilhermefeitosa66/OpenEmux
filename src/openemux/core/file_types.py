@@ -33,6 +33,15 @@ REGISTERED = {
     ".gbc": "application/x-gameboy-color-rom",
     ".gba": "application/x-gba-rom",
     ".nds": "application/vnd.nintendo.nitro.rom",
+    # A 3D Studio model is a .3ds too, under a type of its own (image/x-3ds):
+    # the content tells them apart, and only the game's type is claimed.
+    ".3ds": "application/x-nintendo-3ds-rom",
+    ".cci": "application/x-nintendo-3ds-rom",
+    ".cxi": "application/x-nintendo-3ds-rom",
+    ".zcci": "application/x-nintendo-3ds-rom",
+    ".zcxi": "application/x-nintendo-3ds-rom",
+    ".3dsx": "application/x-nintendo-3ds-executable",
+    ".z3dsx": "application/x-nintendo-3ds-executable",
     ".vb": "application/x-virtual-boy-rom",
     ".vboy": "application/x-virtual-boy-rom",
     ".gen": "application/x-genesis-rom",
@@ -57,8 +66,8 @@ REGISTERED = {
 #: Extensions shared-mime-info has no glob for: the app's MIME definitions
 #: (``packaging/common/io.github.guilhermefeitosa66.OpenEmux.xml``) add them.
 #: ``application/x-atari-5200-rom`` is the one type it defines outright; the
-#: other three are globs added to types freedesktop already has.
-OWN_GLOBS = (".a52", ".gcm", ".sgx", ".vboy")
+#: others are globs added to types freedesktop already has.
+OWN_GLOBS = (".a52", ".cxi", ".gcm", ".sgx", ".vboy", ".z3dsx", ".zcci", ".zcxi")
 
 #: The one type the app defines itself, rather than adding a glob to.
 OWN_TYPES = ("application/x-atari-5200-rom",)
