@@ -199,6 +199,8 @@ Every badge has a tooltip and an accessible label (`update_property`, issue 915)
 **States:** as the ROM card; the play overlay has no dark layer here (`.play-overlay.cartridge`).
 
 ![Cartridge Grid on a SNES page](img/desktop/cartridge-grid.webp)
+A console's frame is the shape of its real cartridge, with no logo or wordmark, and comes in the same colors as the others. The Nintendo 3DS card (issue 1392) is the Nintendo DS's with the tab on its right edge; the first four below are default, black, red and blue, and the console's icon is in the sidebar.
+![Nintendo 3DS cartridges in four shell colors, the console's icon in the sidebar](img/desktop/cartridge-grid-3ds.webp)
 
 ### Table
 **For:** a dense list with sortable, resizable metadata columns. **Use when / not when:** the layout for large libraries and metadata work; not a separate widget from the grid.
@@ -390,6 +392,7 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 
 ![Preferences, Library page](img/desktop/prefs-library.webp)
 ![Preferences, Input page with the controller drawing](img/desktop/prefs-input.webp)
+![Preferences, Input page scrolled to the Nintendo 3DS drawing](img/desktop/prefs-input-3ds.webp)
 
 ### Adding a setting
 The order: a row in an existing group before a new group, a new group before a new page. In practice:

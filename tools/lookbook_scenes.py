@@ -282,6 +282,50 @@ def cartridge_grid(ctx):
     ctx.show("GBA", view_mode="cartridge")
 
 
+def _add_3ds_games(ctx, count=6):
+    """Nintendo 3DS games for one scene (issue 1392).
+
+    Not in ``demo_library``: a console more there would move the sidebar and
+    the shelf of every other picture. Same made-up titles and drawings as its
+    Nintendo DS shelf, empty files.
+    """
+    import shutil
+
+    import demo_library
+    from openemux.core.scraper import COVER_ART, LABEL_ART, get_art_path_candidates
+
+    folder = ctx.stage.roms / "N3DS"
+    ctx.cleanups.append(lambda: shutil.rmtree(folder, ignore_errors=True))
+    aspect = demo_library.label_aspect("N3DS")
+    for index, title in enumerate(demo_library.TITLES["NDS"][:count]):
+        rom = folder / demo_library.rom_filename(title, "N3DS")
+        rom.parent.mkdir(parents=True, exist_ok=True)
+        rom.write_bytes(b"")
+        for kind, svg in (
+            (COVER_ART, demo_library.cover_svg("NDS", index, title)),
+            (LABEL_ART, demo_library.label_svg("NDS", index, title, aspect)),
+        ):
+            path = get_art_path_candidates(ctx.stage.roms, "N3DS", rom.stem, kind)[0]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(demo_library.render_png(svg))
+    done = []
+    ctx.win._rescan_all_consoles(show_toast=False)
+    ctx.win.run_after_rescan(lambda: done.append(True))
+    for _ in range(200):
+        if done:
+            break
+        ctx.pump(0.05)
+
+
+@scene("desktop/cartridge-grid-3ds", settle=1.5)
+def cartridge_grid_3ds(ctx):
+    _add_3ds_games(ctx)
+    games = ctx.win.playlist_manager.load_playlist("N3DS")
+    for game, color in zip(games, ("default", "black", "red", "blue")):
+        ctx.win.config_manager.cartridge_colors.set_rom_color(game["path"], "N3DS", color)
+    ctx.show("N3DS", view_mode="cartridge")
+
+
 @scene("desktop/table-view")
 def table_view(ctx):
     ctx.show("SFC", view_mode="list")
@@ -671,6 +715,22 @@ scene("desktop/prefs-library", settle=0.5)(_prefs("library"))
 scene("desktop/prefs-input", settle=0.5)(_prefs("input", "SFC"))
 
 
+@scene("desktop/prefs-input-3ds", settle=1.0)
+def prefs_input_3ds(ctx):
+    from gi.repository import Graphene, Gtk
+
+    ctx.show("SFC", view_mode="cover")
+    prefs = ctx.win._open_preferences(page="input", console="N3DS")
+    ctx.dialog_cleanup()
+    ctx.pump(1.0)
+    group = prefs._drawing_group
+    scroller = group.get_ancestor(Gtk.ScrolledWindow)
+    # The drawing's heading at the top of the page: the page opens above it.
+    _ok, point = group.compute_point(scroller, Graphene.Point())
+    adjustment = scroller.get_vadjustment()
+    adjustment.set_value(adjustment.get_value() + point.y - 70)
+
+
 @scene("desktop/theme-picker", settle=0.5, themes=("dark", "light", "nord"))
 def theme_picker(ctx):
     ctx.show("SFC", view_mode="cover")
@@ -747,6 +807,15 @@ BP_THEMED = dict(size=BIG_PICTURE, themes=("dark", "nord", "gruvbox-light"))
 def bp_shelf(ctx):
     shell = ctx.big_picture()
     shell.shelf.cards[0].grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/shelf-3ds", state="focus", **BP)
+def bp_shelf_3ds(ctx):
+    _add_3ds_games(ctx)
+    shell = ctx.big_picture()
+    card = next(card for card in shell.shelf.cards if card.has_css_class("bp-shelf-n3ds"))
+    card.grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
 
 

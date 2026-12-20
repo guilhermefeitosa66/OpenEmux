@@ -30617,3 +30617,134 @@ content of the zip does not matter.
   `tests/test_retroarch_log.py` (`FailureKeyTests`), `tests/test_runtime_manager.py`
   (`StartupFailureTests`), `tests/test_game_session.py`.
 - **Restore:** delete the throwaway `HOME`.
+
+## Nintendo 3DS (issue 1392)
+
+### RT-2639 — The Nintendo 3DS is a console, with its icon, its folders and Azahar
+- **Area:** Nintendo 3DS
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Look at the console list in the sidebar, and at "Settings" → "Cores".
+- **Expected:** "N3DS — Nintendo 3DS" is listed after the Nintendo DS with an icon of its own (a blue
+  clamshell with a wide top screen), and its core is Azahar, which the first boot downloads with the
+  other playable cores. Its games are `.3ds`, `.cci`, `.cxi`, `.3dsx`, `.zcci`, `.zcxi` and `.z3dsx`;
+  folders named `N3DS`, `3DS` and "Nintendo 3DS" are its folders.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core.systems import get_system, curated_core_filenames, get_runtime_core_candidates
+  from openemux.core.library_layout import console_for_folder_name
+  from openemux.ui.console_icons import CONSOLE_ICON_FILES
+  s = get_system('3ds')
+  assert s['id'] == 'N3DS' and s['display_name'] == 'Nintendo 3DS', s
+  assert s['extensions'] == ['.3ds', '.cci', '.cxi', '.3dsx', '.zcci', '.zcxi', '.z3dsx'], s['extensions']
+  assert get_runtime_core_candidates('N3DS')[0] in curated_core_filenames()
+  for name in ('N3DS', '3DS', 'Nintendo 3DS'):
+      assert console_for_folder_name(name) == 'N3DS', name
+  assert CONSOLE_ICON_FILES['N3DS'] == 'nintendo_3ds__n3ds_library@2x.png'
+  print('RT-2639 OK')"
+  ```
+
+### RT-2640 — Nintendo 3DS games are found by their extension; installers and loose parts are not
+- **Area:** Nintendo 3DS
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a throwaway library with placeholder files (a few bytes each) `One.3ds`,
+  `Two.cci`, `No.cia`, `No.app` and `No.elf` in a folder named "3DS", then in one named
+  "Nintendo 3DS".
+- **Steps:**
+  1. Rescan the library and look at "Nintendo 3DS".
+- **Expected:** Two games, "One" and "Two", whichever the folder's name. The `.cia`, `.app` and `.elf`
+  files are not listed.
+- **Check:** suite file `tests/test_n3ds.py` (`TheEntryTests`).
+
+### RT-2641 — Nintendo 3DS games show as cartridges and on the Big Picture shelf
+- **Area:** Nintendo 3DS
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with a few empty `.3ds` files in the ROMs folder's `N3DS/`,
+  English.
+- **Steps:**
+  1. Select "Nintendo 3DS" in the sidebar and switch to the cartridge view.
+  2. Right-click a game, pick another "Cartridge color", then "Clear".
+  3. Open Big Picture and look at the shelf.
+  4. Back on the desktop, open "Settings" → "Input" with "Console" on "N3DS — Nintendo 3DS".
+- **Expected:** 1: each game is drawn as a 3DS card: a square card with a tab on its right edge and
+  no logo. 2: the shell takes the color; "Clear" shows the board inside it. 3: a blue "3DS /
+  Nintendo 3DS" card with the console's icon and its game count. 4: the drawing shows the Circle Pad, the D-pad, the C-Stick, A, B, X, Y, L, R, ZL, ZR, "Start" and "Select", and
+  clicking one starts its capture.
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_cartridge_render.py`,
+  `tests/test_controller_layouts.py`, `tests/test_n3ds.py`.
+- **Restore:** delete the files and put the color back.
+
+### RT-2642 — "Screen layout" for the Nintendo 3DS is the Nintendo DS's, on both surfaces
+- **Area:** Nintendo 3DS
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app running, English, the Azahar core installed.
+- **Steps:**
+  1. Open "Settings" → "Cores" → "Advanced" and open "Screen layout" under "N3DS — Nintendo 3DS".
+  2. Pick "Bottom screen only".
+  3. In Big Picture, open "Settings" → "Consoles" → "Nintendo 3DS" and look at "Screen layout".
+- **Expected:** 1: "Top and bottom" is selected, and the choices are "Top and bottom", "Side by side",
+  "Top screen only" and "Bottom screen only". 3: the row shows "Bottom screen only".
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_preferences.py`
+  (`test_the_3ds_gets_the_same_row`), `tests/test_bigpicture_settings.py`
+  (`test_the_3ds_screen_layout_is_the_same_choice`).
+- **Restore:** "Screen layout" back to "Top and bottom".
+
+### RT-2643 — A Nintendo 3DS launch carries the OpenGL driver, the touch and the layout
+- **Area:** Nintendo 3DS
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a 3DS game with "Screen layout" on "Top and bottom", then on
+  "Bottom screen only", and read the newest `coreopts_n3ds_*.cfg` and `override` files in
+  `~/.openemux/runtime/`.
+- **Expected:** Both files have `citra_graphics_api = "OpenGL"` and
+  `citra_enable_mouse_touchscreen = "enabled"`, and the launch's `video_driver` is `"glcore"`. The
+  first names no layout; the second has `citra_layout_option = "single_screen"` and
+  `citra_swap_screen = "Bottom"`. Options set inside RetroArch for Azahar (the internal resolution,
+  for example) are kept.
+- **Check:** suite file `tests/test_n3ds.py` (`TheCoreOptionsTests`, `TheLaunchTests`).
+
+### RT-2644 — A Nintendo 3DS game plays, and a click touches its bottom screen
+- **Area:** Nintendo 3DS
+- **Mode:** MANUAL
+- **Preconditions:** A decrypted dump of a game the tester owns, in `N3DS/`; a gamepad.
+- **Steps:**
+  1. Launch the game and play with the Circle Pad, A, B, X, Y, L and R; press L2 and R2 where the
+     game uses ZL and ZR.
+  2. Click a button drawn on the bottom screen, with the in-game bar shown and then hidden.
+  3. Set "Screen layout" to "Side by side", launch again and click the same button.
+  4. Save a state from the bar, quit, and load it from the game's details.
+- **Expected:** 1: the game runs and every control answers. 2 and 3: what is under the pointer is
+  pressed, with both layouts; the picture fills the window behind the bar. 4: the state loads where
+  it was saved.
+- **Check:** human only.
+- **Restore:** "Screen layout" back to "Top and bottom".
+
+### RT-2645 — A Nintendo 3DS file Azahar cannot open says what the game needs
+- **Area:** Nintendo 3DS
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with the Azahar core installed and a synthetic
+  `Broken Game.3ds` (`head -c 4096 /dev/zero`) in `N3DS/`, English.
+- **Steps:**
+  1. Launch "Broken Game" and read the toast.
+- **Expected:** The app stays up and the toast says *Broken Game closed straight away — The
+  core could not open this file. It needs a decrypted dump.* Nothing explains how to make one, and nothing links anywhere.
+  Another failure (no core, a driver error) keeps its own message.
+- **Check:** screenshot of the toast; suite files `tests/test_n3ds.py`
+  (`TheFileItCannotOpenTests`), `tests/test_runtime_manager.py`, `tests/test_game_session.py`.
+- **Restore:** delete the file.
+
+### RT-2646 — The Nintendo 3DS offers no cheats, no playing together and no achievements
+- **Area:** Nintendo 3DS
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with a placeholder `.3ds` game and one for the Super Nintendo.
+- **Steps:**
+  1. Open the 3DS game's details and look at its settings; open its right-click menu.
+  2. Do the same with the Super Nintendo game.
+  3. Open "Settings" → "BIOS".
+- **Expected:** 1: no "Cheats" row and no way to play together. 2: both are there. 3: no file is
+  listed for the Nintendo 3DS.
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_n3ds.py`
+  (`test_what_is_off`), `tests/test_game_details.py`
+  (`test_the_cheats_row_is_hidden_where_the_core_takes_none`).
