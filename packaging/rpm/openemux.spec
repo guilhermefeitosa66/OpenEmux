@@ -193,6 +193,13 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Sun Dec 20 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.29.0-1
+- Nintendo 3DS, played with the Azahar core
+- The library offers a console's missing cores and core updates with one button
+- Nintendo DS: choose the screen layout, and a click touches where you click
+- Achievements: newest unlocks first, a sort menu and how rare each one is
+- On Wayland the game window has its title bar again
+
 * Sat Dec 12 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.28.9-1
 - An emulator updated once is no longer offered again on every check
 - A core that shuts itself down ends the game instead of leaving RetroArch's menu
