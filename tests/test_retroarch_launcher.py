@@ -1336,12 +1336,26 @@ class X11DisplayTests(unittest.TestCase):
 class X11OnlyEnvTests(unittest.TestCase):
     """What RetroArch's environment must not say for it to land on X11."""
 
-    def test_the_wayland_socket_pointer_always_goes(self):
-        # Its mere presence is what makes RetroArch's wayland context
-        # succeed.
-        cleaned = x11_only_env({"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"})
-        self.assertNotIn("WAYLAND_DISPLAY", cleaned)
-        self.assertEqual(cleaned["DISPLAY"], ":0")
+    @staticmethod
+    def _socket_libwayland_would_open(env):
+        """The path ``wl_display_connect(NULL)`` resolves to, its fallback included."""
+        return Path(env["XDG_RUNTIME_DIR"]) / env.get("WAYLAND_DISPLAY", "wayland-0")
+
+    def test_no_wayland_socket_is_reachable_whatever_its_name(self):
+        # Unset is not enough: libwayland then tries "wayland-0", the real
+        # socket on many sessions (issue #1398).
+        for name in ("wayland-0", "wayland-1"):
+            for declared in ({"WAYLAND_DISPLAY": name}, {}):
+                with self.subTest(socket=name, declared=declared), TemporaryDirectory() as run:
+                    (Path(run) / name).touch()
+                    cleaned = x11_only_env({"DISPLAY": ":0", "XDG_RUNTIME_DIR": run, **declared})
+                    self.assertFalse(self._socket_libwayland_would_open(cleaned).exists())
+                    self.assertEqual(cleaned["DISPLAY"], ":0")
+
+    def test_an_inherited_wayland_connection_goes(self):
+        # WAYLAND_SOCKET is a connected descriptor and outranks the name.
+        cleaned = x11_only_env({"DISPLAY": ":0", "WAYLAND_SOCKET": "7"})
+        self.assertNotIn("WAYLAND_SOCKET", cleaned)
 
     def test_an_sdl_driver_pinned_to_wayland_goes(self):
         cleaned = x11_only_env({"DISPLAY": ":0", "SDL_VIDEODRIVER": "wayland"})
@@ -1356,7 +1370,7 @@ class X11OnlyEnvTests(unittest.TestCase):
     def test_the_callers_environment_is_not_mutated(self):
         original = {"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"}
         x11_only_env(original)
-        self.assertIn("WAYLAND_DISPLAY", original)
+        self.assertEqual(original, {"DISPLAY": ":0", "WAYLAND_DISPLAY": "wayland-0"})
 
 
 class StoppingAGameTests(unittest.TestCase):
@@ -1416,8 +1430,8 @@ class StoppingAGameTests(unittest.TestCase):
                 return launcher._launch_prefix()
 
     def test_the_flatpak_prefix_denies_the_wayland_socket_where_x_exists(self):
-        # Popping WAYLAND_DISPLAY from *our* environment never reaches the
-        # sandbox -- `flatpak run` builds its own. Denying the socket does,
+        # What we do to WAYLAND_DISPLAY in *our* environment never reaches the
+        # sandbox -- `flatpak run` gets the host's. Denying the socket does,
         # and it is what makes --socket=fallback-x11 hand out X11, so the
         # game runs as the X client the bar expects (issues #267, #469).
         prefix, error = self._flatpak_prefix(x11=True)
@@ -2246,6 +2260,30 @@ class TheLastResortLookupsTests(_ResolutionCase):
         ), patch("openemux.core.retroarch_launcher.MACHINE", "aarch64"):
             _proc, error = self.launcher._launch_process("/roms/SFC/a.sfc", "SFC")
         self.assertIn("aarch64", error)
+
+    def _launch_env(self, environ):
+        core = self.base / f"mgba_libretro{CORE_SUFFIX}"
+        core.write_bytes(b"core")
+        (self.base / "retroarch").write_text("#!/bin/sh\n", encoding="utf-8")
+        with patch.object(retroarch_launcher, "IS_WINDOWS", False), patch.object(
+            retroarch_launcher, "IS_MACOS", False
+        ), patch.dict(retroarch_launcher.os.environ, environ), patch(
+            "openemux.core.retroarch_launcher.subprocess.Popen"
+        ) as popen:
+            popen.return_value = Mock(pid=1)
+            self.launcher._launch_process("/roms/SFC/a.sfc", "SFC")
+        _close_log(popen.return_value)
+        return popen.call_args.kwargs["env"]
+
+    def test_retroarch_is_handed_a_wayland_display_that_does_not_exist(self):
+        # Issue #1398: with the name merely unset it connected to wayland-0.
+        env = self._launch_env({"DISPLAY": ":1", "WAYLAND_DISPLAY": "wayland-0"})
+        self.assertEqual(env["WAYLAND_DISPLAY"], retroarch_launcher.NO_WAYLAND_DISPLAY)
+        self.assertEqual(env["DISPLAY"], ":1")
+
+    def test_retroarch_keeps_the_wayland_session_when_there_is_no_x_display(self):
+        env = self._launch_env({"DISPLAY": "", "WAYLAND_DISPLAY": "wayland-0"})
+        self.assertEqual(env["WAYLAND_DISPLAY"], "wayland-0")
 
     def _strip_calls(self, x11):
         core = self.base / f"mgba_libretro{CORE_SUFFIX}"
