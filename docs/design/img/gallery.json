@@ -267,6 +267,24 @@
    "surface": "android",
    "theme": "dark"
   },
+  "android/core-picker.light.webp": {
+   "component": "RadioCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/SettingsScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/core-picker.webp": {
+   "component": "RadioCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/SettingsScreens.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
   "android/cover-art.light.webp": {
    "component": "CoverArt",
    "generator": "compose",
