@@ -30665,7 +30665,8 @@ ls files/cores`). Run on a phone in portrait and a tablet in landscape.
 - **Area:** Android — Emulators where the games are
 - **Mode:** MANUAL
 - **Preconditions:** An old PPSSPP as in the "Update emulators" section; a PSP game imported;
-  "Check for updates" on.
+  "Check for updates" on; no online check in the last week (a debug build:
+  `adb shell run-as com.openemux.mobile rm -f files/online_checks.json`; RT-2678).
 - **Steps:**
   1. Close and reopen the app; read the shelf.
   2. Open the PSP console page; then a console whose cores are current.
@@ -30675,7 +30676,8 @@ ls files/cores`). Run on a phone in portrait and a tablet in landscape.
   2: the PSP page says "Updates for this console's emulators" with "Not now" and "Update" (only
   PPSSPP counted); the other console shows nothing. 3: "Updating emulators · 1 of 1", then the PSP
   banner goes; the shelf's banner no longer counts PPSSPP but still offers the other outdated
-  emulators, if any. 4: no banner for PPSSPP: current cores are not downloaded again.
+  emulators, if any. 4: no banner for PPSSPP: current cores are not downloaded again (within the
+  week the offer comes from the step-1 check, minus what step 3 updated; RT-2678).
 - **Check:** human only; `SetupTest.aCheckFindsUpdatesForAConsolesOwnCoresOnly`,
   `SetupUpdatesTest.updatingOneConsolesCoresLeavesTheOthersOnOffer`,
   `SetupUpdatesTest.theCheckRunsAtEveryStartAndRaisesThePromptWithTheCoresId`.
@@ -31345,3 +31347,57 @@ so the screens are `MANUAL`; the order itself is covered by `./gradlew testDebug
   `tests/test_bigpicture_settings.py` (`test_a_check_that_failed_says_why`),
   `tests/test_retroarch_buildbot_updater.py`
   (`test_a_retry_after_holds_the_index_the_player_asked_for_too`).
+
+## Android — Online checks at start (issue 1423)
+
+The update check (GitHub), the PokeDaisy core update (the `openemux-cores` manifest) and the
+emulator update check (the buildbot's core index) used to run at every start. They now run at most
+once a week, each recording when it last ran (success or failure) in `files/online_checks.json`,
+honour a server's `Retry-After`, and nothing they throw can take the app down. The desktop has the
+same rules (RT-2670 to RT-2672).
+
+### RT-2677 — The app opens normally when every check fails
+- **Area:** Android — Online checks at start
+- **Mode:** MANUAL
+- **Preconditions:** A debug build with a library, a buildbot core and a PokeDaisy core installed,
+  "Check for updates" on; `adb shell run-as com.openemux.mobile rm -f files/online_checks.json`.
+- **Steps:**
+  1. `adb shell cmd connectivity airplane-mode enable`; `adb shell am force-stop $PKG`; open the app.
+  2. Browse the shelf, open a console page and a game's details.
+- **Expected:** The shelf opens at once and stays usable; no crash, no error dialog, no banner about
+  the failed checks. `files/online_checks.json` holds `app_update`, `optional_cores` and
+  `core_index`, each with a `last_run` and `"ok":false`.
+- **Check:** `adb logcat -d -b crash` is empty;
+  `adb shell run-as com.openemux.mobile cat files/online_checks.json`; `CheckScheduleTest`
+  (`aStartUpCheckNeverTakesTheAppDown`).
+- **Restore:** `adb shell cmd connectivity airplane-mode disable`.
+
+### RT-2678 — The checks run at most once a week, and the offers stay in between
+- **Area:** Android — Online checks at start
+- **Mode:** MANUAL
+- **Preconditions:** As RT-2636 (an outdated PPSSPP), RT-400 (an older installed version), network
+  on, no `files/online_checks.json`.
+- **Steps:**
+  1. `adb logcat -c`; cold-start the app; note the banners.
+  2. `adb logcat -c`; force-stop and cold-start again.
+  3. Edit the record so every `last_run` is 8 days old (or delete the file); cold-start again.
+- **Expected:** 1: the update banner and "Emulator updates available"; logcat shows
+  `update: checking for a newer release`. 2: the same two banners, and **no** request: logcat has no
+  `checking for a newer release`. 3: the checks run once more.
+- **Check:** `adb logcat -d -s OpenEmuxUpdate | grep -c checking` prints 1, then 0, then 1;
+  `UpdateStoreTest.atMostOnceAWeekWithTheLastReleaseInBetween`,
+  `SetupUpdatesTest.atStartTheCheckRunsAtMostOnceAWeekAndOffersWhatItFoundInBetween`,
+  `ExtraCoresTest.theStartUpUpdateAsksAtMostOnceAWeekAndHonoursRetryAfter`.
+
+### RT-2679 — A server's Retry-After holds even the player's own check
+- **Area:** Android — Online checks at start
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The buildbot answers the core index with `429` and `Retry-After: 3600`.
+- **Steps:**
+  1. Open "Update emulators"; close it and open it again.
+- **Expected:** Both times the check fails with the server's answer (HTTP 429); the second time no
+  request is made before the hour is over, and the refusal is not counted as a check: the next
+  automatic one waits a week from the first.
+- **Check:** `SetupUpdatesTest.theBuildbotsRetryAfterHoldsTheSheetsCheckToo`,
+  `SetupUpdatesTest.aWaitAskedOnACoresSizeFailsTheCheckAndHoldsIt`,
+  `CheckScheduleTest.retryAfterHoldsEvenTheRequestsThePlayerMakes`.
