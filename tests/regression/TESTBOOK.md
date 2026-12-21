@@ -2365,7 +2365,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   only "Move down" — an entry that can only do nothing is worse than no entry. Step 3 shows the
   same order, edits it (no up/down arrows any more: a drag handle, `Alt+Up`/`Alt+Down` and the row
   menu, issue 1048, RT-1366), and the sidebar follows immediately with no restart and no rescan;
-  "Restore default order" brings back the `SYSTEMS` order.
+  "Restore default order" brings back the canonical console order (issue 1420, RT-2681).
 - **Check:** a screenshot per step; `ui.console_order` after step 3 is `[]`; suite file
   `tests/test_console_order.py`.
 - **Restore:** step 3 ends on the default order.
@@ -31420,3 +31420,52 @@ same rules (RT-2670 to RT-2672).
 - **Check:** `grep openemux.glib "$DEVBOX_HOME/.openemux/runtime/openemux_startup.log"`; compare with
   the terminal output. The rules in `tests/test_startup_logging.py`
   (`GlibMessagesReachTheLogTests`) and `tests/test_startup_preparation.py`.
+
+## Desktop — Console order (issue 1420)
+
+Every console list on the desktop follows one canonical order, grouped by maker; the player's own
+shelf order is kept, and the settings never follow it. The Android side is RT-2667 and RT-2668.
+
+### RT-2681 — Every console list in the settings and the pickers follows the canonical order
+- **Area:** Settings
+- **Mode:** AUTO-UI
+- **Preconditions:** App running on the demo library, no custom console order
+  (`ui.console_order` is `[]`).
+- **Steps:**
+  1. Open Settings → "BIOS", then "Cores", "Shaders" and "Input"; read the console rows top to
+     bottom.
+  2. Drag "Mega Drive" above "NES" in the sidebar; open Settings → "BIOS" again.
+  3. Open the "Scan ROMs" scope dropdown and the import dialog's console picker.
+  4. Open Big Picture → Settings: read the console entries and the "BIOS" list; open the Import
+     page and Settings → Controllers.
+- **Expected:** Every list is grouped by maker (issue 1420): Nintendo (NES, Famicom Disk System,
+  SNES, Nintendo 64, GameCube, Game Boy, Virtual Boy, Game Boy Color, Game Boy Advance, Nintendo
+  DS, Nintendo 3DS), Sega (SG-1000, Master System, Mega Drive, Mega-CD, 32X, Saturn, Dreamcast,
+  Game Gear), Sony (PlayStation, PSP), Arcade, NEC (PC Engine, PC Engine CD), SNK (Neo Geo
+  Pocket), Bandai (WonderSwan), Atari (2600, 5200, 7800, Lynx), then Odyssey², Intellivision,
+  ColecoVision and Vectrex. A list that only shows some consoles keeps that relative order. Step 2
+  changes the sidebar only: the settings stay in the canonical order. In step 3 the order comes
+  after "All" / "Detect automatically".
+- **Check:** a screenshot per page; suite files `tests/test_systems.py` (`CanonicalOrderTests`),
+  `tests/test_preferences.py` (`test_the_consoles_are_in_the_canonical_order`) and
+  `tests/test_bigpicture_settings.py`.
+- **Restore:** Settings → Library → "Restore default order".
+
+### RT-2682 — The shelf starts in the canonical order and keeps the player's own
+- **Area:** Views
+- **Mode:** AUTO-UI
+- **Preconditions:** App running on the demo library, `ui.console_order` is `[]`.
+- **Steps:**
+  1. Read the console rows of the sidebar, and the console groups on "All".
+  2. Drag "PlayStation" to the top; restart the app.
+  3. Settings → Library → "Restore default order".
+  4. Sort a console's game list by "Platform" on "All".
+- **Expected:** Step 1 shows the consoles with games in the canonical order of RT-2681 (Nintendo
+  first, then Sega, Sony, Arcade...). Step 2 keeps PlayStation on top after the restart, with the
+  rest in the canonical order below it; the saved order is never rewritten by the app. Step 3
+  brings back the canonical order. Step 4 lists the Nintendo games before the Sega ones, then
+  Sony's.
+- **Check:** a screenshot per step; `ui.console_order` in `config.yaml` after step 2 starts with
+  `PS` and is `[]` after step 3; suite files `tests/test_console_order.py` and
+  `tests/test_library_view.py` (`test_platform_groups_consoles_and_sorts_inside_each`).
+- **Restore:** step 3.
