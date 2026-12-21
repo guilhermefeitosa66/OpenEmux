@@ -136,10 +136,22 @@ class RetryAfter(ScheduleCase):
         self.assertIsNone(self.schedule.blocked_until(APP_UPDATE))
         self.assertFalse(self.schedule.due(APP_UPDATE))
 
-    def test_a_refusal_before_asking_keeps_the_wait(self):
+    def test_a_refusal_before_asking_is_no_run(self):
         self.schedule.record(APP_UPDATE, error=http_error(retry_after="3600"))
+        self.clock.now += 600
         self.schedule.record(APP_UPDATE, error=RateLimited(NOW + 3600))
         self.assertEqual(self.schedule.blocked_until(APP_UPDATE), NOW + 3600)
+        # The week still counts from the check that was answered.
+        self.assertEqual(self.schedule.last_run(APP_UPDATE), NOW)
+
+    def test_a_failure_without_a_wait_keeps_the_one_it_was_under(self):
+        self.schedule.record(APP_UPDATE, error=http_error(retry_after="3600"))
+        self.schedule.record(APP_UPDATE, error=OSError("offline"))
+        self.assertEqual(self.schedule.blocked_until(APP_UPDATE), NOW + 3600)
+
+    def test_githubs_secondary_rate_limit_is_a_403_with_a_wait(self):
+        self.assertEqual(retry_after_seconds(http_error(code=403, retry_after="60"), clock=self.clock), 60)
+        self.assertIsNone(retry_after_seconds(http_error(code=403), clock=self.clock))
 
     def test_a_good_check_clears_the_wait(self):
         self.schedule.record(APP_UPDATE, error=http_error(retry_after="3600"))

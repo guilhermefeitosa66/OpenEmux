@@ -40,8 +40,9 @@ CHECK_INTERVAL_SECONDS = 7 * 24 * 60 * 60
 #: server, or a clock set back after it was recorded) is capped to this.
 MAX_RETRY_AFTER_SECONDS = 30 * 24 * 60 * 60
 
-#: The statuses whose ``Retry-After`` says when to come back.
-RETRY_AFTER_STATUSES = (429, 503)
+#: The statuses whose ``Retry-After`` says when to come back. GitHub answers
+#: its secondary rate limit with a 403 that carries one.
+RETRY_AFTER_STATUSES = (403, 429, 503)
 
 #: The checks, by the name their record is kept under.
 APP_UPDATE = "app_update"
@@ -189,9 +190,13 @@ class CheckSchedule:
         A failure counts as a run: a check that failed does not ask again at
         every start. A ``Retry-After`` in ``error`` holds the check until then.
         ``result`` replaces what the last run kept, unless ``keep_result``.
-        Never raises: a record that cannot be written only means one more
-        check next time.
+        A refusal made before asking (``RateLimited``) is no run and changes
+        nothing: a player's check refused under a wait must not push the next
+        automatic one back. Never raises: a record that cannot be written only
+        means one more check next time.
         """
+        if isinstance(error, RateLimited):
+            return
         now = self.clock()
         wait = retry_after_seconds(error, self.clock) if error is not None else None
 
@@ -201,8 +206,7 @@ class CheckSchedule:
             if wait:
                 entry["retry_until"] = _iso(now + min(wait, MAX_RETRY_AFTER_SECONDS))
             elif error is None:
-                # A failure keeps the wait it was under: a refusal made
-                # before asking (RateLimited) must not erase it.
+                # A failure without a wait of its own keeps the one it was under.
                 entry.pop("retry_until", None)
             if not keep_result:
                 _set_result(entry, result)
