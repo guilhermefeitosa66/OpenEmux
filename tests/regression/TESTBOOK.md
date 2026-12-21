@@ -31058,3 +31058,64 @@ layout).
 - **Expected:** No row is wider than the window; a long label is cut with "…" and no control is
   pushed off the edge. A version longer than 20 characters ends in "…" itself.
 - **Check:** one `make devbox-shot` per step.
+
+## Share Nearby play time (issue 1336)
+
+### RT-2662 — The first share between two computers gives both the larger play time
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL (pipeline variant by address)
+- **Preconditions:** Two instances (RT-2191) with the same SFC game; its "Play time" in Game details
+  is 1 h on A and 30 min on B; the two never shared it.
+- **Steps:**
+  1. On A, "Share Nearby…" the game to B and accept on B.
+  2. Open the game's details on both.
+- **Expected:** 2: both show 1 h. The ROM is not sent again (it is already on B).
+- **Check:** human; the merge is in `tests/test_share_transfer.py`
+  (`LoopbackPlayTimeTests.test_first_share_then_both_played_then_back`).
+
+### RT-2663 — After both computers played, a share adds what each played since, once
+- **Area:** Share nearby (desktop)
+- **Mode:** MANUAL (pipeline variant by address)
+- **Preconditions:** RT-2662 done (both at 1 h). Then 10 min more played on A (1 h 10 min) and
+  20 min more on B (1 h 20 min).
+- **Steps:**
+  1. Share the game from A to B and accept on B.
+  2. Right after, share it from B to A and accept on A.
+- **Expected:** 1: both show 1 h 30 min. 2: both still show 1 h 30 min (nothing played since).
+- **Check:** human; `tests/test_share_transfer.py`
+  (`LoopbackPlayTimeTests.test_first_share_then_both_played_then_back`: 5 h, +3 h / +2 h → 10 h on
+  both, then back unchanged) and `tests/test_share_save_sync.py` (`PlayTimeTests`).
+
+### RT-2664 — A game the receiver did not have arrives with the sender's play time
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A has a game with 45 min of play time; B does not have it.
+- **Steps:**
+  1. Share it from A to B and accept on B.
+- **Expected:** The game's details on B show 45 min; A still shows 45 min.
+- **Check:** `tests/test_share_transfer.py` (`LoopbackPlayTimeTests.test_a_new_game_gets_the_senders_time`).
+
+### RT-2665 — Saves alone, a running game and an unchecked game keep their play time
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A and B have the same game with different play times.
+- **Steps:**
+  1. "Send Saves Nearby…" the game from A to B.
+  2. Start the game on B; share it from A to B.
+  3. Share it from A to B, unchecking the game on B's offer.
+  4. On B, rename another version of the game to the same file name; share A's game to B and skip
+     the ROM collision.
+- **Expected:** In every case neither side's play time changes.
+- **Check:** `tests/test_share_placement.py` (`PlayTimeTests.test_games_that_do_not_merge`,
+  `test_a_saves_only_game_does_not_merge`, `test_another_rom_that_only_shares_the_name_keeps_its_time`), `tests/test_share_coordinator.py`
+  (`test_play_time_travels_except_for_a_game_running_here`).
+
+### RT-2666 — A peer from before play-time sync still shares games
+- **Area:** Share nearby (desktop)
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A receiver that answers no `games` in its accept (an older desktop build, or
+  the Android app before its follow-up).
+- **Steps:**
+  1. Share a game to it.
+- **Expected:** The transfer finishes as before; the sender's play time does not change.
+- **Check:** `tests/test_share_send.py` (`PlayTimeTests.test_unusable_answers_merge_nothing`).

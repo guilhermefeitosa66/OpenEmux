@@ -80,6 +80,9 @@ class BuiltManifest:
     saves: dict = field(default_factory=dict)
     #: ``{item id: sync record key}``, once :func:`save_sync_keys` ran.
     save_keys: dict = field(default_factory=dict)
+    #: ``{game id: play time record key}`` for every game whose play time
+    #: travels (issue 1336), once :func:`save_sync_keys` ran.
+    play_keys: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -226,8 +229,12 @@ def state_core(state_path, console_states, effective):
     return effective["core"], effective["version"]
 
 
-def _metadata(rom_path, config, playlists, catalog, game_info=None):
+def _metadata(rom_path, config, playlists, catalog, game_info=None, play_history=None):
     metadata = {}
+    if play_history is not None:
+        # Whole seconds, 0 included: the receiver answers with its own time,
+        # and the two merge it (issue 1336).
+        metadata["playtime_seconds"] = int(play_history.play_seconds(rom_path))
     # What the user knows about the game (issue 1023): only the fields that
     # have a value, cleaned and capped as the store keeps them.
     info = clean_fields(game_info.get(rom_path)) if game_info is not None else {}
@@ -349,13 +356,15 @@ def _sha256(path, on_bytes, cancel):
 
 def build_manifest(roms, *, roms_dir, states_dir, catalog, resolve_core, config, playlists=None,
                    hash_limit=HASH_LIMIT, on_progress=None, cancel=None, game_info=None,
-                   save_cards=None, saves_only=()):
+                   save_cards=None, saves_only=(), play_history=None):
     """The manifest for ``roms``, the source of every item, and what was left out.
 
     ``game_info`` is the sender's ``MetadataStore``: each game's metadata
     travels in ``metadata.info`` (issue 1023). ``save_cards(rom_path)`` lists
     a game's saves not named after it (``VmuCardStore.card_paths``: a
-    Dreamcast memory card, issue 1213).
+    Dreamcast memory card, issue 1213). ``play_history`` (the sender's
+    ``PlayHistory``) puts each game's play time in
+    ``metadata.playtime_seconds`` (issue 1336).
 
     ``saves_only`` names (by path) the games that go as their saves alone
     (issue 1222): no ROM, art, BIOS or details, and a ``match`` describing
@@ -424,7 +433,8 @@ def build_manifest(roms, *, roms_dir, states_dir, catalog, resolve_core, config,
         game_id = f"g{len(built.manifest['games']) + 1}"
         game = {"id": game_id, "console": console, "title": rom.get("name") or unit.main.stem, "items": []}
         built.keys[game_id] = str(unit.main)
-        metadata = None if only_saves else _metadata(rom["path"], config, playlists, catalog, game_info)
+        metadata = None if only_saves else _metadata(
+            rom["path"], config, playlists, catalog, game_info, play_history)
         if metadata:
             game["metadata"] = metadata
         if only_saves:
@@ -580,6 +590,11 @@ def save_sync_keys(built, sync, peer_id):
     hash this device last agreed on with ``peer_id`` for that save. A ROM
     that cannot be read leaves its saves without a key, which only means
     the receiver asks the user.
+
+    A game whose play time travels gets its play time key the same way, and
+    ``metadata.playtime_base_seconds``, the play time last agreed on with
+    ``peer_id`` (issue 1336). Without a key it carries no base, and the two
+    sides merge by the larger value.
     """
     identities = {}
     roms = {}
@@ -589,22 +604,35 @@ def save_sync_keys(built, sync, peer_id):
             roms[game["id"]] = (main["size"], main.get("sha256"))
         elif "match" in game:
             roms[game["id"]] = (game["match"]["size"], game["match"].get("sha256"))
+
+    def identity_of(game, rom):
+        path = str(rom)
+        if path not in identities:
+            size, sha = roms.get(game["id"], (None, None))
+            try:
+                if size is None:
+                    size = rom.stat().st_size
+                identities[path] = save_sync.rom_identity(rom, size, sha)
+            except OSError as exc:
+                logger.warning("share: no sync key for %s: %s", path, exc)
+                identities[path] = None
+        return identities[path]
+
     for game in built.manifest["games"]:
+        metadata = game.get("metadata") or {}
+        if "playtime_seconds" in metadata and game["id"] in built.keys:
+            identity = identity_of(game, Path(built.keys[game["id"]]))
+            if identity is not None:
+                key = save_sync.play_key(game["console"], identity)
+                built.play_keys[game["id"]] = key
+                base = sync.play_base(peer_id, key) if sync is not None else None
+                if base is not None:
+                    metadata["playtime_base_seconds"] = base
         for item in game["items"]:
             source = built.saves.get(item["id"])
             if source is None:
                 continue
-            path = str(source.rom)
-            if path not in identities:
-                size, sha = roms.get(game["id"], (None, None))
-                try:
-                    if size is None:
-                        size = source.rom.stat().st_size
-                    identities[path] = save_sync.rom_identity(source.rom, size, sha)
-                except OSError as exc:
-                    logger.warning("share: no sync key for %s: %s", path, exc)
-                    identities[path] = None
-            identity = identities[path]
+            identity = identity_of(game, source.rom)
             if identity is None:
                 continue
             key = save_sync.record_key(source.console, identity, source.suffix)

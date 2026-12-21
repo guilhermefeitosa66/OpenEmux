@@ -346,6 +346,21 @@ class SendTests(WindowCase):
         self.assertEqual(built.manifest["file_count"], 3)
         callbacks["on_done"]({"status": "done", "sent": [], "skipped": []})
 
+    def test_play_time_travels_except_for_a_game_running_here(self):
+        """Issue 1336: each whole game carries its play time; a running one keeps it back."""
+        rom, other = self.rom("SFC", 0), self.rom("SFC", 1)
+        self.win.play_history.record_play_time(other["path"], 90.5)
+        self.run_game(rom)
+        self.share.send(peer(), [rom, other], set(), self.listener)
+        _target, built, callbacks = self.service.sent
+        self.assertEqual([g.get("metadata", {}).get("playtime_seconds") for g in built.manifest["games"]],
+                         [None, 90])
+        self.assertIs(callbacks["on_play_time"].__func__, ShareCoordinator._on_play_time)
+        callbacks["on_play_time"](Path(other["path"]), 200, 90)
+        self.pump()
+        self.assertAlmostEqual(self.win.play_history.play_seconds(other["path"]), 200.5)
+        callbacks["on_done"]({"status": "done", "sent": [], "skipped": []})
+
     def test_a_running_game_sent_as_its_saves_alone_is_left_out_with_why(self):
         rom = self.rom("SFC", 0)
         Path(rom["path"]).with_suffix(".srm").write_bytes(b"save")
@@ -547,6 +562,14 @@ class ReceiveTests(WindowCase):
             hooks.on_game_info("/roms/SFC/Game.sfc")
             self.pump()
         refresh.assert_called_once_with({"path": "/roms/SFC/Game.sfc"})
+        # Issue 1336: the merged play time reaches the history on the main loop.
+        hooks.set_play_time(Path("/roms/SFC/Game.sfc"), 120, 0)
+        self.pump()
+        self.assertEqual(self.win.play_history.play_seconds("/roms/SFC/Game.sfc"), 120.0)
+        self.assertIsNotNone(self.share._play_seconds())
+        with mock.patch.object(self.win, "play_history", None):
+            self.assertIsNone(self.share._play_seconds())
+            self.share._merge_play_time("/roms/SFC/Game.sfc", 1, 0)
         self.assertIn("shader_ids", kwargs)
         kwargs["on_progress"]({"done_bytes": 3})
         self.assertEqual(self.listener.progress, [{"done_bytes": 3}])

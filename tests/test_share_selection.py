@@ -81,6 +81,21 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual((summary["games"], summary["files"]), (2, 5))
         self.assertEqual(summary["size"], sum(i["size"] for g in picked.manifest["games"] for i in g["items"]))
 
+    def test_play_time_is_no_library_detail(self):
+        """Issue 1336: play time lists no "details" group and stays when it is unchecked."""
+        built = self.build([self.full, self.bare], favorites=[self.full["path"]])
+        for game in built.manifest["games"]:
+            game.setdefault("metadata", {})["playtime_seconds"] = 60
+        full, bare = selection.inventory(built)[0]
+        self.assertIn(selection.DETAILS, full["groups"])
+        self.assertNotIn(selection.DETAILS, bare["groups"])
+        picked = selection.apply_selection(built, {(self.full["path"], "details"), (self.bare["path"], "details")})
+        self.assertEqual([g["metadata"] for g in picked.manifest["games"]],
+                         [{"playtime_seconds": 60}, {"playtime_seconds": 60}])
+        built.manifest["games"][1].pop("metadata")
+        picked = selection.apply_selection(built, {(self.bare["path"], "details")})
+        self.assertNotIn("metadata", picked.manifest["games"][1])
+
     def whole(self, rom):
         return {(rom["path"], category) for category in selection.CATEGORIES}
 

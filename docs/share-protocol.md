@@ -294,6 +294,12 @@ The sender polls this every second until the status is final.
   into its save history) or `identical`. A sender MAY show it and MUST ignore
   an outcome it does not know. An entry with `action: send` and
   `outcome: kept_local` is still uploaded.
+- A receiver that merges play time (§10, "Play time") adds `games` to an
+  accepted answer: one entry per game it merges,
+  `{"id": "g1", "playtime_seconds": 25200, "playtime_base_seconds": 18000}`,
+  with its own play time of that game and, when it has one, the play time
+  it last agreed on with the sender. A sender MUST ignore `games` when it
+  does not merge play time, and an entry whose values are not valid.
 - A finished offer is kept for at least 5 minutes so the last poll can read
   it; afterwards `404 not_found`.
 
@@ -412,7 +418,7 @@ builds on these rules.
 | `console` | string, required | The canonical console id, from the table below. |
 | `title` | string, required | Display only. |
 | `items` | array, required | The game's files. |
-| `metadata` | object, optional | `favorite` (bool), `cartridge_color` (string), `core` (string), `shader` (string), `playtime_seconds` (integer), `info` (object, below). Every key optional. |
+| `metadata` | object, optional | `favorite` (bool), `cartridge_color` (string), `core` (string), `shader` (string), `playtime_seconds` (integer), `playtime_base_seconds` (integer), `info` (object, below). Every key optional. `playtime_*`: see "Play time" below. |
 | `match` | object, optional | Only in a game sent as its saves alone (below): `{"name", "size", "sha256"}` of the sender's main ROM file. |
 
 **Game info** (`metadata.info`, added to protocol v1 without a version bump: a
@@ -531,6 +537,47 @@ received from, that device (by `sender.id`), else the item's `base_sha256`:
 - The saves and states of a game running on the receiver are answered
   `skip` / `game_running`. A sender leaves out those of a game running on
   its side (it may not have written them yet).
+
+**Play time.** `metadata.playtime_seconds` is the sender's play time of the
+game, in whole seconds (added to protocol v1 without a version bump; the
+rules below are the desktop app's since issue 1336). When a whole game
+travels, both devices end up with the time played on both, counted once.
+
+- A value is valid when it is a JSON integer (not a boolean) from 0 to
+  3 153 600 000 (a century). Anything else is ignored: the game is not
+  merged.
+- The sender puts `playtime_seconds` on every game sent whole (0 included),
+  and `playtime_base_seconds` when it has an agreed value for the game with
+  that receiver (below). A game sent as its saves alone carries neither, and
+  a game running on the sender carries no `playtime_seconds`.
+- The receiver merges a game whose `playtime_seconds` is valid, that its user
+  takes (the game not unchecked), whose ROM is on its side once received
+  (new, kept beside, replaced, or already there with the same content: a
+  different file that only shares the name is another game, and keeps its
+  time) and that is not running there. It answers each such game in `games` (§8, `GET /offer`) with its
+  own play time and its own agreed value.
+- Both sides compute the same value from the sender's play time `S` and
+  agreed value `Bs` and the receiver's `R` and `Br`: when `Bs` and `Br` are
+  both present and equal (call it `B`),
+  `merged = B + max(0, S − B) + max(0, R − B)`; otherwise
+  `merged = max(S, R)`. Time played on each side since the last sync is
+  thus added once; with no agreed value (the first share, a record lost,
+  an older peer) the larger value never counts anything twice.
+- Once the transfer succeeds -- the receiver's commit, the sender's last
+  upload answered (or the accept, when nothing is uploaded) -- each side sets
+  the game's play time to `merged`, plus whatever it played since it sent
+  or answered its value, and records `merged` as the agreed value. A
+  transfer that fails merges nothing.
+- The agreed values live in the same sync record as the saves' (§10, "Save
+  sync"), in a `play_time` section keyed by console and the game's ROM
+  (`<console>|sha256:<hex>`, or `<console>|name:<lowercase stem>:<size>`
+  above 64 MiB), then by the other device's id:
+  `{"seconds": <integer>, "time": <unix seconds>}`. A record that cannot be
+  read is empty: the next merge takes the larger value.
+- An older peer ignores the keys it does not know: a desktop app from
+  before this sends and reads no play time, and an Android app from before
+  this sets the received value on a game it did not have. Neither answers
+  `games`, so the sender merges nothing.
 
 **Controller skins.** An item of kind `skin` is a controller skin of the
 Android app (added to protocol v1 without a version bump, as `bios` was). Only
