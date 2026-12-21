@@ -31119,3 +31119,60 @@ layout).
   1. Share a game to it.
 - **Expected:** The transfer finishes as before; the sender's play time does not change.
 - **Check:** `tests/test_share_send.py` (`PlayTimeTests.test_unusable_answers_merge_nothing`).
+
+## Android — Console order (issue 1421)
+
+Every console list in the Android app follows one canonical order, the same as the desktop's (issue
+1420): grouped by maker in the order players look for them most, within a maker the home consoles
+in release order and then the handhelds in release order. Nintendo (NES, Famicom Disk System, SNES,
+Nintendo 64, GameCube, Game Boy, Virtual Boy, Game Boy Color, Game Boy Advance, Nintendo DS,
+Nintendo 3DS), Sega (SG-1000, Master System, Mega Drive, Mega-CD, 32X, Saturn, Dreamcast, Game
+Gear), Sony (PlayStation, PlayStation 2, PSP), Arcade, NEC (PC Engine, PC Engine CD), SNK (Neo Geo
+Pocket), Bandai (WonderSwan), Atari (2600, 5200, 7800, Lynx), then Odyssey², Intellivision,
+ColecoVision and Vectrex. The order is the declaration order of the `Console` enum
+(`data/Console.kt`). The only list that may differ is the shelf (with its chips and L1/R1), when the
+player has reordered it; Settings always uses the canonical order. The runner has no Android device,
+so the screens are `MANUAL`; the order itself is covered by `./gradlew testDebugUnitTest --no-daemon`
+(`ConsoleOrderTest.kt`).
+
+### RT-2667 — Settings lists the consoles in the canonical order
+- **Area:** Android — Console order
+- **Mode:** MANUAL
+- **Preconditions:** First-run setup done.
+- **Steps:**
+  1. Open "Settings"; read the "Consoles" section from top to bottom.
+  2. Open "Settings" › "BIOS"; read the consoles listed.
+  3. Open the import settings; read "Accepted formats".
+- **Expected:** 1: "FC - NES" first, then the Famicom Disk System, SNES, … Nintendo 3DS, the Sega
+  consoles from SG-1000 to Game Gear, PS1, PS2, PSP, Arcade, PC Engine, PC Engine CD, Neo Geo Pocket,
+  WonderSwan, Atari 2600, 5200, 7800, Lynx, and last Odyssey², Intellivision, ColecoVision, Vectrex.
+  2–3: the consoles shown keep the same relative order.
+- **Check:** human only; `ConsoleOrderTest.everyConsoleIsInTheCanonicalOrder`.
+
+### RT-2668 — The shelf keeps the player's order; Settings does not follow it
+- **Area:** Android — Console order
+- **Mode:** MANUAL
+- **Preconditions:** Games of at least three consoles imported (for example NES, Game Boy Advance and
+  Atari 2600); the shelf never reordered (long-press a console card › "Restore default order" if it was).
+- **Steps:**
+  1. Read the shelf and the console chips.
+  2. Long-press the Game Boy Advance card › "Move up" until it is first; then the Atari 2600 card ›
+     "Move up" until it is second.
+  3. Read the shelf and the chips again; press R1 from "All games" a few times.
+  4. Open "Settings"; read the "Consoles" section.
+  5. Restart the app; read the shelf.
+- **Expected:** 1: NES, Game Boy Advance, Atari 2600 (canonical order). 3: Game Boy Advance, Atari
+  2600, NES, and R1 steps through them in that order. 4: still "FC - NES" first, in the order of
+  RT-2667. 5: the order of step 3 is kept.
+- **Check:** human only; `ConsoleOrderTest.aShelfOrderComesFirstAndTheRestFollowTheCanonicalOrder`.
+
+### RT-2669 — An ambiguous file keeps its default console when imported
+- **Area:** Android — Console order
+- **Mode:** MANUAL
+- **Preconditions:** A synthetic `.bin` file made for the test (a few bytes of filler).
+- **Steps:**
+  1. Import the `.bin` file; read the "which console?" choices.
+- **Expected:** Mega Drive is the first (default) choice, then PlayStation, PlayStation 2, Atari
+  2600, Master System and PC Engine; the remaining consoles follow in the canonical order.
+- **Check:** human only; `ConsoleOrderTest.anAmbiguousExtensionKeepsItsDefaultConsole`,
+  `ConsoleOrderTest.theRestOfAnAmbiguousExtensionFollowsTheCanonicalOrder`.
