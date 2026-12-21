@@ -17,7 +17,11 @@ from openemux.core.paths import (
 )
 from openemux.core.platform import IS_MACOS, IS_WINDOWS
 from openemux.core.portable import apply_portable_environment
-from openemux.core.startup_logging import append_startup_error, configure_startup_logging
+from openemux.core.startup_logging import (
+    append_startup_error,
+    configure_startup_logging,
+    route_glib_messages,
+)
 
 
 def _ensure_gtk_typelibs():
@@ -287,6 +291,10 @@ def prepare_process():
     _declare_windows_app_id()
     _ensure_gtk_typelibs()
     _ensure_pixbuf_loaders()
+    # GDK's own messages in the log too: its Wayland backend says why before
+    # it calls exit(1), and only on the terminal (issue 1425). Last, once the
+    # typelibs are found; still before GTK picks a display.
+    route_glib_messages()
 
 
 def _apply_pending_portable_import():
