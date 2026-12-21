@@ -97,6 +97,18 @@ class InferenceTests(unittest.TestCase):
             self.assertIn("PS", candidates)
             self.assertIn("SATURN", candidates)
 
+    def test_a_tie_keeps_the_most_likely_console_first(self):
+        # Every .bin console ties; the curated detection order breaks it,
+        # not the canonical list order (issue 1420), which would put the
+        # Virtual Boy first.
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            _touch(folder / "one.bin")
+            _touch(folder / "two.bin")
+            console, candidates = infer_folder_console(folder)
+            self.assertIsNone(console)
+            self.assertEqual(candidates[:5], ["MD", "PS", "A2600", "SMS", "PCE"])
+
     def test_a_zip_votes_with_what_it_holds(self):
         with TemporaryDirectory() as tmp:
             folder = Path(tmp)
