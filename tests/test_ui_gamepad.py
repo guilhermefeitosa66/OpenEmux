@@ -707,6 +707,42 @@ class TheReaderLoopTests(unittest.TestCase):
             self.nav._run()
         self.assertEqual(self.connected, ["Pad One"])
 
+    def test_every_pad_the_scan_finds_is_announced_by_name(self):
+        # Two pads on one machine: announcing only the first in /proc order
+        # showed the wrong name in the toast and never named the other one.
+        pads = {
+            7: OpenPad(make_tracker(), "Pad One", "/dev/input/event20"),
+            8: OpenPad(make_tracker(), "Pad Two", "/dev/input/event21"),
+        }
+        with self._pads_once(pads), self._select_once([]):
+            self.nav._run()
+        self.assertEqual(self.connected, ["Pad One", "Pad Two"])
+
+    def test_a_pad_plugged_in_next_to_a_working_one_is_announced(self):
+        # The hotplug the rescan exists for (#223): the first pad is already
+        # open and announced when the second one appears.
+        found = [
+            {7: OpenPad(make_tracker(), "Pad One", "/dev/input/event20")},
+            {8: OpenPad(make_tracker(), "Pad Two", "/dev/input/event21")},
+        ]
+
+        def _open(_navigator, _already_open):
+            return found.pop(0) if found else {}
+
+        selects = []
+
+        def _select(_r, _w, _x, _timeout):
+            selects.append(1)
+            if len(selects) >= 2:
+                self.nav._cancel.set()
+            return ([], [], [])
+
+        with patch.object(GamepadNavigator, "_open_pads", _open), patch(
+            "openemux.core.ui_gamepad.select.select", _select
+        ), patch("openemux.core.ui_gamepad.RESCAN_INTERVAL", 0):
+            self.nav._run()
+        self.assertEqual(self.connected, ["Pad One", "Pad Two"])
+
     def test_a_select_that_fails_drops_every_descriptor(self):
         pads = {7: OpenPad(make_tracker(), "Pad One", "/dev/input/event20")}
 

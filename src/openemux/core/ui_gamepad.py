@@ -286,8 +286,9 @@ class NavigatorCore:
     ``_run`` and call ``_dispatch`` for every transition.
 
     ``on_action(action)`` fires for each press (and for repeats of held
-    directions). ``on_connected(name)`` / ``on_disconnected()`` report hotplug.
-    All callbacks run on the reader thread; marshal with ``GLib.idle_add``.
+    directions). ``on_connected(name)`` fires once per pad as it appears,
+    ``on_disconnected()`` when the last one goes. All callbacks run on the
+    reader thread; marshal with ``GLib.idle_add``.
 
     ``should_suspend()`` is polled continuously; while it returns True events
     are drained and dropped (a running game owns the pad, and the preferences
@@ -475,6 +476,17 @@ class GamepadNavigator(NavigatorCore):
                     found = self._open_pads({pad.path for pad in pads.values()})
                     if found:
                         pads.update(found)
+                        # Every pad the scan added, not only the first one in
+                        # /proc order. A single announcement named whichever
+                        # device happened to be listed first -- with two pads
+                        # present the toast showed the wrong one and the glyph
+                        # family followed it -- and a pad plugged in next to a
+                        # pad already open announced nothing at all, since the
+                        # flag below was already set. The SDL backend
+                        # broadcasts per pad (#223).
+                        connected_announced = True
+                        for pad in found.values():
+                            self._emit(self._on_connected, pad.name)
                 if not pads:
                     if connected_announced:
                         connected_announced = False
@@ -482,9 +494,6 @@ class GamepadNavigator(NavigatorCore):
                         self._emit(self._on_disconnected)
                     self._cancel.wait(RESCAN_INTERVAL)
                     continue
-                if not connected_announced:
-                    connected_announced = True
-                    self._emit(self._on_connected, next(iter(pads.values())).name)
 
                 suspended = self._suspended()
                 if suspended and not was_suspended:
