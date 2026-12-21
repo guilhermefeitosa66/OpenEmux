@@ -547,11 +547,24 @@ class PlayTimeTests(PlacementTestCase):
         # The ROM item unchecked and no copy here: nothing to give the time to.
         self.assertIsNone(self.plan_with(self.timed(), unchecked={"r"}).games[0].play_time)
 
-    def test_only_the_rom_unchecked_still_merges_into_the_copy_here(self):
-        rom = self.lib.file("roms/SFC/Game.sfc", b"old")
+    def test_only_the_rom_unchecked_still_merges_into_the_same_rom_here(self):
+        rom = self.lib.file("roms/SFC/Game.sfc", b"rom")
         self.played(rom, 60)
         play = self.plan_with(self.timed(), unchecked={"r"}).games[0].play_time
         self.assertEqual(play.receiver, 60)
+
+    def test_another_rom_that_only_shares_the_name_keeps_its_time(self):
+        """A collision skipped (or the ROM unchecked) leaves a different game here."""
+        self.lib.file("roms/SFC/Game.sfc", b"another version")
+        skipped = self.plan_with(self.timed(), overrides={"r": "skip"})
+        self.assertEqual(skipped.games[0].rom_status, ROM_EXISTING)
+        self.assertIsNone(skipped.games[0].play_time)
+        self.assertIsNone(self.plan_with(self.timed(), unchecked={"r"}).games[0].play_time)
+        unhashed = manifest(game([item("r", "rom", "Game.sfc", b"another version", hashed=False)],
+                                 metadata={"playtime_seconds": 60}))
+        plan = self.plan_with(unhashed)
+        self.assertEqual(plan.games[0].rom_status, ROM_EXISTING)
+        self.assertIsNone(plan.games[0].play_time)
 
 
 class ConflictPolicyTests(PlacementTestCase):

@@ -552,8 +552,9 @@ travels, both devices end up with the time played on both, counted once.
   a game running on the sender carries no `playtime_seconds`.
 - The receiver merges a game whose `playtime_seconds` is valid, that its user
   takes (the game not unchecked), whose ROM is on its side once received
-  (new, kept beside, replaced or already there) and that is not running
-  there. It answers each such game in `games` (§8, `GET /offer`) with its
+  (new, kept beside, replaced, or already there with the same content: a
+  different file that only shares the name is another game, and keeps its
+  time) and that is not running there. It answers each such game in `games` (§8, `GET /offer`) with its
   own play time and its own agreed value.
 - Both sides compute the same value from the sender's play time `S` and
   agreed value `Bs` and the receiver's `R` and `Br`: when `Bs` and `Br` are

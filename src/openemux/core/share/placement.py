@@ -422,6 +422,7 @@ class _Planner:
                 return plan
             stem, rom_dir, final_stem = self.plan_rom(plan, console, main, roms)
             plan.identity = self._identity(plan, main)
+            sender_identity = self._sender_identity(main)
         running = plan.rom_path is not None and str(plan.rom_path) in self.running
         art_title = validated.title
         if plan.rom_status == ROM_KEPT_BOTH and Path(main["name"]).suffix.lower() not in ARCHIVE_EXTENSIONS:
@@ -449,18 +450,29 @@ class _Planner:
             else:
                 self.plan_art(plan, console, item, art_title)
         if validated.match is None and validated.game_id not in self.unchecked and not running:
-            plan.play_time = self._play_time(plan, validated.metadata)
+            plan.play_time = self._play_time(plan, validated.metadata, sender_identity)
         return plan
 
-    def _play_time(self, plan, metadata):
+    @staticmethod
+    def _sender_identity(main):
+        """The sync record's name for the sender's ROM, or ``None`` when it cannot be told."""
+        if main["size"] > save_sync.IDENTITY_HASH_LIMIT or main.get("sha256"):
+            return save_sync.rom_identity(Path(main["name"]), main["size"], main.get("sha256"))
+        return None
+
+    def _play_time(self, plan, metadata, sender_identity):
         """What merging the game's play time takes, or ``None`` when it is not merged.
 
         Only a whole game the user takes, whose ROM is here once received,
         with a valid ``playtime_seconds``; a game running here (left out by
-        the caller) keeps its own.
+        the caller) keeps its own. A file already here is merged only when
+        it is the sender's ROM: one that merely shares its name (a collision
+        skipped, the ROM unchecked) is another game, and keeps its time.
         """
         sender = metadata.get("playtime_seconds")
         if self.play_seconds is None or plan.rom_path is None or not save_sync.valid_play_seconds(sender):
+            return None
+        if plan.rom_status == ROM_EXISTING and (sender_identity is None or plan.identity != sender_identity):
             return None
         sender_base = metadata.get("playtime_base_seconds")
         if not save_sync.valid_play_seconds(sender_base):
@@ -477,9 +489,7 @@ class _Planner:
             return None
         if plan.rom_status in ROM_PLACED + (ROM_REPLACED,):
             # The file here will be the incoming one.
-            if main["size"] > save_sync.IDENTITY_HASH_LIMIT or main.get("sha256"):
-                return save_sync.rom_identity(Path(main["name"]), main["size"], main.get("sha256"))
-            return None
+            return _Planner._sender_identity(main)
         try:
             return save_sync.rom_identity(plan.rom_path, plan.rom_path.stat().st_size)
         except OSError:

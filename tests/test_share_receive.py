@@ -310,11 +310,11 @@ class PlayTimeReceiveTests(ReceiveTestCase):
         self.assertIsNone(self.sync.play_base("peer", self.key))
 
     def test_without_a_sync_record_or_a_key_the_library_still_gets_it(self):
-        self.lib.file("roms/SFC/Game.sfc", DATA["r"])
+        # A new game sent unhashed: no ROM identity, so nothing to record it under.
         m = self.timed(60)
         m["games"][0]["items"][0].pop("sha256")
         transfer = self.receive(m, sync=None)
-        transfer.start()
+        self.put(transfer, "r")
         self.assertIn(("play_time", "Game.sfc", 60, 0), self.hooks.calls)
 
     def test_the_default_hooks_take_it_without_a_word(self):

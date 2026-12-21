@@ -31103,9 +31103,11 @@ layout).
   1. "Send Saves Nearby…" the game from A to B.
   2. Start the game on B; share it from A to B.
   3. Share it from A to B, unchecking the game on B's offer.
+  4. On B, rename another version of the game to the same file name; share A's game to B and skip
+     the ROM collision.
 - **Expected:** In every case neither side's play time changes.
 - **Check:** `tests/test_share_placement.py` (`PlayTimeTests.test_games_that_do_not_merge`,
-  `test_a_saves_only_game_does_not_merge`), `tests/test_share_coordinator.py`
+  `test_a_saves_only_game_does_not_merge`, `test_another_rom_that_only_shares_the_name_keeps_its_time`), `tests/test_share_coordinator.py`
   (`test_play_time_travels_except_for_a_game_running_here`).
 
 ### RT-2666 — A peer from before play-time sync still shares games
