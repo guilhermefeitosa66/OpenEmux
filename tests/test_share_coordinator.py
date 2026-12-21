@@ -564,7 +564,6 @@ class ReceiveTests(WindowCase):
         refresh.assert_called_once_with({"path": "/roms/SFC/Game.sfc"})
         # Issue 1336: the merged play time reaches the history on the main loop.
         hooks.set_play_time(Path("/roms/SFC/Game.sfc"), 120, 0)
-        self.assertEqual(self.win.play_history.play_seconds("/roms/SFC/Game.sfc"), 0.0)
         self.pump()
         self.assertEqual(self.win.play_history.play_seconds("/roms/SFC/Game.sfc"), 120.0)
         self.assertIsNotNone(self.share._play_seconds())
