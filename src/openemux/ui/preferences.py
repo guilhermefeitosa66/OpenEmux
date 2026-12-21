@@ -80,6 +80,7 @@ from openemux.core.systems import (
     get_system_display_name,
     opt_in_core_name,
     resolve_system_id,
+    sort_consoles,
 )
 from openemux.core.bios_importer import (
     REASON_ERROR,
@@ -877,7 +878,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
             self._bios_rows.append(empty)
             return
 
-        for console_id in sorted(status_by_console.keys()):
+        for console_id in sort_consoles(status_by_console):
             status = status_by_console[console_id]
             present = sum(
                 1 for e in status["required"] + status["optional"] if e["present"]

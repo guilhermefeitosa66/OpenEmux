@@ -321,6 +321,56 @@ SYSTEMS = [
     },
 ]
 
+#: The one order every console list follows (issue 1420): settings pages,
+#: pickers, Big Picture lists, the default shelf. Grouped by maker; within a
+#: maker, home consoles in release order, then handhelds in release order.
+#: Makers in the order players look for them most (the maintainer's call):
+#: Nintendo, Sega, Sony, Arcade, NEC, SNK, Bandai, Atari, and last the other
+#: makers' consoles together in release order. ``SYSTEMS`` is sorted by it below, so the declaration
+#: order above means nothing. A new console goes into its maker's group at
+#: its release position, never at the end (``tests/test_systems.py`` fails
+#: until it is here). An id with no system yet is skipped: ``PS2`` is waiting
+#: for issue 1415.
+CONSOLE_ORDER = (
+    # Nintendo
+    "FC", "FDS", "SFC", "N64", "GC",
+    "GB", "VB", "GBC", "GBA", "NDS", "N3DS",
+    # Sega
+    "SG1000", "SMS", "MD", "MCD", "S32X", "SATURN", "DC",
+    "GG",
+    # Sony
+    "PS", "PS2",
+    "PSP",
+    # Arcade
+    "ARCADE",
+    # NEC
+    "PCE", "PCECD",
+    # SNK
+    "NGP",
+    # Bandai
+    "WS",
+    # Atari
+    "A2600", "A5200", "A7800",
+    "LYNX",
+    # Others
+    "O2", "INTV", "CV", "VECTREX",
+)
+
+_ORDER_INDEX = {console: index for index, console in enumerate(CONSOLE_ORDER)}
+
+
+def console_sort_key(console):
+    """Where ``console`` sits in :data:`CONSOLE_ORDER`; unknown ids go last."""
+    return _ORDER_INDEX.get(console, len(CONSOLE_ORDER))
+
+
+def sort_consoles(consoles):
+    """``consoles`` as a list in the canonical order (unknown ids last, as given)."""
+    return sorted(consoles, key=console_sort_key)
+
+
+SYSTEMS.sort(key=lambda system: console_sort_key(system["id"]))
+
 SYSTEMS_BY_ID = {system["id"]: system for system in SYSTEMS}
 SYSTEM_IDS = [system["id"] for system in SYSTEMS]
 

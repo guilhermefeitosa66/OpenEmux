@@ -50,6 +50,19 @@ class ApplyTests(unittest.TestCase):
         expected = [c for c in SYSTEM_IDS if c in set(consoles)]
         self.assertEqual(apply_console_order(consoles), expected)
 
+    def test_the_default_is_the_canonical_order_grouped_by_maker(self):
+        # Issue 1420: Nintendo, Sega, Sony, Arcade, ..., Atari, then the rest.
+        self.assertEqual(
+            apply_console_order(["CV", "ARCADE", "A2600", "PS", "GG", "MD", "GBA", "FC"]),
+            ["FC", "GBA", "MD", "GG", "PS", "ARCADE", "A2600", "CV"],
+        )
+
+    def test_a_custom_order_is_kept_and_the_rest_follow_in_canonical_order(self):
+        self.assertEqual(
+            apply_console_order(["FC", "PS", "MD", "ARCADE", "SFC"], ["PS", "MD"]),
+            ["PS", "MD", "FC", "SFC", "ARCADE"],
+        )
+
     def test_the_stored_order_wins(self):
         self.assertEqual(
             apply_console_order(["FC", "MD", "SFC"], ["SFC", "MD", "FC"]),

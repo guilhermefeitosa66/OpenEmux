@@ -216,7 +216,8 @@ class SortOrderTests(unittest.TestCase):
     def test_platform_groups_consoles_and_sorts_inside_each(self):
         self.assertEqual(
             self.names(sort_roms(self.LIBRARY, SORT_PLATFORM)),
-            ["Mega Man", "Astérix", "chrono trigger", "Zelda"],
+            # The canonical console order (issue 1420): NES, SNES, Mega Drive.
+            ["Mega Man", "chrono trigger", "Zelda", "Astérix"],
         )
 
     def test_file_size_is_largest_first(self):

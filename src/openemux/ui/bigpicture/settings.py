@@ -49,7 +49,7 @@ from openemux.core.paths import is_running_in_flatpak
 from openemux.core.shaders import normalize_shader_id
 from openemux.core.share.identity import default_device_name
 from openemux.core.big_picture_shelf import full_name
-from openemux.core.systems import SYSTEM_IDS, get_system_display_name, opt_in_core_name
+from openemux.core.systems import SYSTEM_IDS, get_system_display_name, opt_in_core_name, sort_consoles
 from openemux.core.check_schedule import schedule_for
 from openemux.core.update_checker import check_for_update_async
 from openemux import __version__
@@ -680,7 +680,7 @@ class BiosSection(Section):
         if not status_by_console:
             self.add("bios:none", Row(t("bios.no_requirements"), kind=ROW_INFO), self.list_box)
             return
-        for console_id in sorted(status_by_console):
+        for console_id in sort_consoles(status_by_console):
             status = status_by_console[console_id]
             entries = status["required"] + status["optional"]
             present = sum(1 for entry in entries if entry["present"])
@@ -1734,7 +1734,9 @@ class SettingsPage(BigPage):
         self.sync_entries()
 
     def _consoles(self):
-        consoles = list(getattr(self.win, "visible_consoles", []) or [])
+        # The consoles with games, in the canonical order: settings never
+        # follow the player's shelf arrangement (issue 1420).
+        consoles = sort_consoles(getattr(self.win, "visible_consoles", []) or [])
         return consoles or list(SYSTEM_IDS)
 
     def _add_entry(self, name, title):

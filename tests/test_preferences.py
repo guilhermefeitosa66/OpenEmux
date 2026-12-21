@@ -708,6 +708,15 @@ class TheBiosPageTests(_PreferencesCase):
         self.assertTrue(any("—" in title for title in titles))
         self.assertRegex(rows[0].get_subtitle(), r"^\d+/\d+$")
 
+    def test_the_consoles_are_in_the_canonical_order(self):
+        # Grouped by maker (issue 1420), not by the ids' spelling.
+        from openemux.core.systems import console_sort_key
+
+        consoles = [row._bios_console for row in self.prefs._bios_rows]
+        self.assertGreater(len(consoles), 1)
+        self.assertEqual(consoles, sorted(consoles, key=console_sort_key))
+        self.assertNotEqual(consoles, sorted(consoles))
+
     def test_reloading_says_so_when_the_user_asked_for_it(self):
         self.setUpToastCapture()
         self.prefs._reload_bios(show_toast=True)

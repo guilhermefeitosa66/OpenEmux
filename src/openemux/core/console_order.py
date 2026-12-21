@@ -2,7 +2,8 @@
 
 The sidebar walked ``SYSTEM_IDS`` and kept the consoles that had ROMs, so the
 order was the declaration order of ``SYSTEMS`` -- an implementation detail of a
-Python list that nobody chose and nobody could change. The user's arrangement
+Python list that nobody chose and nobody could change. Since issue 1420 the
+default is ``systems.CONSOLE_ORDER``, grouped by maker. The user's arrangement
 is a list of console ids in ``ui.console_order``, and this is the one place
 that turns it into an order.
 
@@ -43,7 +44,7 @@ def apply_console_order(consoles, stored_order=()):
     """``consoles`` arranged the way the user asked.
 
     The ids the stored order mentions come first, in that order; the ones it
-    does not come after them, in ``SYSTEMS`` order. So a console imported after
+    does not come after them, in the canonical order. So a console imported after
     the order was saved lands at the end instead of at a position nobody chose,
     and stays there until the user moves it.
 

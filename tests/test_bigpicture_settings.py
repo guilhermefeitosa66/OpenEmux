@@ -26,7 +26,7 @@ if HAVE_DISPLAY:
     from openemux.core import bezels, retroachievements, save_backup
     from openemux.core.bios_importer import console_bios_names
     from openemux.core.bios_manager import get_console_bios_dir
-    from openemux.core.systems import SYSTEM_IDS
+    from openemux.core.systems import SYSTEM_IDS, sort_consoles
     from openemux.ui.bigpicture import settings as settings_module
     from openemux.ui.bigpicture.widgets import ROW_CHOICE, ROW_INFO, ROW_NUMBER, ROW_SWITCH, Row
 
@@ -367,6 +367,9 @@ class ThePage(SettingsCase):
         self.assertNotIn("updates", page.entries)
         with mock.patch.object(page.win, "visible_consoles", []):
             self.assertEqual(page._consoles(), list(SYSTEM_IDS))
+        # Settings never follow the player's shelf arrangement (issue 1420).
+        with mock.patch.object(page.win, "visible_consoles", ["MD", "PS", "FC"]):
+            self.assertEqual(page._consoles(), ["FC", "MD", "PS"])
 
     def test_the_roms_path_row_follows_the_window(self):
         page = self.open_settings("roms")
@@ -616,8 +619,10 @@ class TheBiosSection(SettingsCase):
     def test_a_console_row_opens_its_files_and_the_status_reloads(self):
         page = self.open_settings("bios")
         bios = page.sections["bios"]
-        keys = [key for key in bios.rows if key.startswith("bios:")]
-        self.assertEqual(keys, sorted(keys))
+        keys = [key[len("bios:"):] for key in bios.rows if key.startswith("bios:")]
+        # The canonical order (issue 1420): Nintendo first, not "A2600".
+        self.assertEqual(keys, sort_consoles(keys))
+        self.assertNotEqual(keys, sorted(keys))
         row = bios.rows["bios:PS"]
         self.assertEqual(row.title_label.get_label(), settings_module.console_title("PS"))
         self.assertTrue(row.subtitle_label.get_label().startswith("0/"))
