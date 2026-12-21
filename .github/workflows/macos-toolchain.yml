@@ -1,0 +1,106 @@
+name: macOS toolchain
+
+# The Intel toolchain (issue 1407): /opt/local as
+# packaging/macos/install-macports.sh builds it, compiled once here instead of
+# at every release. MacPorts has no binaries for the +quartz -x11 variants the
+# app needs, so building GTK 4, cairo, pango and their dependencies takes well
+# over an hour; macos.yml's Intel leg downloads this archive instead.
+#
+#   gh workflow run macos-toolchain.yml        # then pin what the summary prints
+#
+# Dispatched by hand, and only by hand, when the recipe changes: a MacPorts
+# version, the pinned ports tree, a port or a variant (anything in
+# install-macports.sh), or the runner's macOS major. The key of the recipe names
+# the pre-release, macos-toolchain-<key>, that holds the archive; the run's
+# summary gives the two lines for packaging/macos/macports-toolchain.lock,
+# which go in a PR. Until they do, macos.yml keeps compiling from source.
+# docs/DEVELOPMENT.md, "Refreshing the Intel toolchain".
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: macos-toolchain
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build /opt/local (x86_64)
+    # The runner of macos.yml's Intel leg: the archive is unpacked there.
+    runs-on: macos-15-intel
+    timeout-minutes: 300
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The recipe's key
+        id: key
+        run: |
+          sw_vers
+          test "$(uname -m)" = x86_64
+          echo "key=$(packaging/macos/macports-toolchain.sh key)" >> "$GITHUB_OUTPUT"
+
+      - name: Compile the MacPorts stack
+        run: make install-sys-deps-macports
+
+      - name: Pack /opt/local
+        run: packaging/macos/macports-toolchain.sh pack toolchain
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macports-toolchain
+          path: toolchain/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    # Its own job, so `contents: write` is never held by a job that runs a
+    # build, and it runs no third-party action.
+    name: Publish macos-toolchain-${{ needs.build.outputs.key }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      # actions: read for `gh run download` of the build job's artifact.
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      KEY: ${{ needs.build.outputs.key }}
+    steps:
+      - name: Download the archive
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name macports-toolchain --dir toolchain
+          ls -l toolchain/
+
+      - name: Publish it as a pre-release
+        run: |
+          TAG="macos-toolchain-$KEY"
+          ASSET="openemux-macports-$KEY.tar.zst"
+          test -f "toolchain/$ASSET"
+          (cd toolchain && sha256sum -c "$ASSET.sha256")
+          # Never replaced: the lock pins the hash of what is there. To rebuild
+          # the same key, delete that release first.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::$TAG already exists; delete it first to publish a new build of the same recipe."
+            exit 1
+          fi
+          gh release create "$TAG" "toolchain/$ASSET" "toolchain/$ASSET.sha256" \
+            --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "macOS Intel toolchain $KEY" \
+            --notes "Build infrastructure, not a release of OpenEmux: /opt/local (MacPorts) for the Intel leg of macos.yml, built by run $GITHUB_RUN_ID from $GITHUB_SHA. See docs/DEVELOPMENT.md, \"Refreshing the Intel toolchain\"."
+          {
+            echo "### Pin it in packaging/macos/macports-toolchain.lock"
+            echo
+            echo '```'
+            echo "key=$KEY"
+            echo "sha256=$(cut -d' ' -f1 "toolchain/$ASSET.sha256")"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
