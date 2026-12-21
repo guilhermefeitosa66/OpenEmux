@@ -337,6 +337,10 @@ Then proposed and designed playing together over the internet through libretro's
 ([#1210](https://github.com/guilhermefeitosa66/OpenEmux/issues/1210)), and wrote its first part,
 the relay transport and the invite format; the host dialog's "Over the internet" and the invite a
 joiner pastes followed ([#1283](https://github.com/guilhermefeitosa66/OpenEmux/issues/1283)).
+Then proposed and designed merging a game's play time when it travels over Share Nearby
+([#1336](https://github.com/guilhermefeitosa66/OpenEmux/issues/1336)): each computer remembers the
+play time it last agreed on with the other, so the time played on both since is added once and
+never twice, and both end up with the same total.
 
 ### laurorual ([@laurorual](https://github.com/laurorual))
 

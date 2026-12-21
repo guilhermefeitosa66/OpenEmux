@@ -28,7 +28,7 @@ from openemux.core.share.discovery import local_ipv4_addresses
 from openemux.core.share.display import PROBE_POLICIES, plural
 from openemux.core.share.identity import default_device_name
 from openemux.core.dreamcast_vmu import VmuCardStore
-from openemux.core.share.library_hooks import ManagerLibraryHooks
+from openemux.core.share.library_hooks import ManagerLibraryHooks, merge_into_history
 from openemux.core.share.manifest import build_manifest, save_sync_keys
 from openemux.core.share.placement import ACTION_SEND, find_local_rom
 from openemux.core.share.protocol import KIND_BATTERY_SAVE, KIND_STATE, ErrorCode, ShareError, SkipReason
@@ -110,6 +110,21 @@ class ShareCoordinator:
     def _show_game_info(self, path):
         """A received game's metadata changed: its row and search follow."""
         self.win.metadata.refresh_rom({"path": path})
+
+    def _merge_play_time(self, rom_path, seconds, offered):
+        """Both devices' play time of a shared game, on the main loop (issue 1336)."""
+        history = getattr(self.win, "play_history", None)
+        if history is not None:
+            merge_into_history(history, rom_path, seconds, offered)
+
+    def _on_play_time(self, rom_path, seconds, offered):
+        """``on_play_time`` for the transfers, called from their threads."""
+        self._dispatch(self._merge_play_time, rom_path, seconds, offered)
+
+    def _play_seconds(self):
+        """How the receive plan reads a game's play time here, or ``None``."""
+        history = getattr(self.win, "play_history", None)
+        return history.play_seconds if history is not None else None
 
     # -- visibility ------------------------------------------------------
 
@@ -288,6 +303,7 @@ class ShareCoordinator:
             resolve_core=win.runtime_manager.retroarch_launcher.resolve_core_path,
             config=self.config, playlists=win.playlist_manager,
             game_info=getattr(win, "game_metadata", None),
+            play_history=getattr(win, "play_history", None),
             save_cards=self._save_cards(), **kwargs,
         )
 
@@ -343,6 +359,7 @@ class ShareCoordinator:
                 # that says which games were offered, and which were dropped.
                 on_done=lambda result: self._dispatch(
                     self._send_done, transfer, result, send_report(built, result)),
+                on_play_time=self._on_play_time,
             )
             if transfer.cancelled.is_set():
                 # Cancelled while the send was starting, when there was no
@@ -428,7 +445,7 @@ class ShareCoordinator:
         and answers to save conflicts (issue 1222)."""
         return self.service.prepare_receive(
             offer, overrides=dict(overrides or {}), choices=dict(choices or {}), running=self._running(),
-            find_rom=self._find_rom(offer))
+            find_rom=self._find_rom(offer), play_seconds=self._play_seconds())
 
     def probe(self, offer):
         """The plan that names every file a conflict would replace."""
@@ -468,14 +485,17 @@ class ShareCoordinator:
 
     @staticmethod
     def _hold_running(built, running):
-        """Leave the saves and states of a game running here out of ``built``.
+        """Leave the saves, states and play time of a game running here out of ``built``.
 
-        The game may not have written its save yet. A game left with nothing
-        to send is listed as excluded, so the result says why.
+        The game may not have written its save yet, nor counted its session.
+        A game left with nothing to send is listed as excluded, so the
+        result says why.
         """
         for game in built.manifest["games"]:
             if built.keys.get(game["id"]) not in running:
                 continue
+            metadata = game.get("metadata") or {}
+            metadata.pop("playtime_seconds", None)
             dropped = [item for item in game["items"] if item["kind"] in (KIND_BATTERY_SAVE, KIND_STATE)]
             game["items"] = [item for item in game["items"] if item not in dropped]
             for item in dropped:
@@ -528,6 +548,7 @@ class ShareCoordinator:
             getattr(self.win, "game_metadata", None),
             on_game_info=lambda path: self._dispatch(self._show_game_info, path),
             save_cards=getattr(self.config, "vmu_cards", None),
+            on_play_time=self._on_play_time,
         )
         shader_ids = [shader_id for shader_id, _label in self.win.shader_catalog.get_options(show_all=True)]
         # Registered first: a transfer with nothing to upload ends inside accept().
