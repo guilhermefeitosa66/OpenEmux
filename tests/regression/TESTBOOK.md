@@ -736,7 +736,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Mode:** AUTO-UI
 - **Preconditions:** As RT-2603, with games for "Super Nintendo" and "Nintendo (NES)", and one
   Super Nintendo core made outdated the way RT-2603's step 1 does
-  (`printf old > "$DEVBOX_HOME/.config/retroarch/cores/snes9x_libretro.so"`).
+  (`printf old > "$DEVBOX_HOME/.config/retroarch/cores/snes9x_libretro.so"`). No online check in
+  the last week: `rm -f "$DEVBOX_HOME/.openemux/online_checks.json"` (RT-2671).
 - **Steps:**
   1. Start the app and wait a few seconds on "All Games".
   2. Select "Super Nintendo", then "Nintendo (NES)".
@@ -746,7 +747,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** 1: the banner reads "A newer build of 1 core is available" (or "Newer builds of N
   cores are available") with "Update all"; nothing is downloaded yet. 2: Super Nintendo reads "A
   newer build of 1 Super Nintendo core is available" with "Update"; Nintendo (NES) shows no cores
-  banner. 3: the same offer again: the check runs at every start, not once per OpenEmux version.
+  banner. 3: the same offer again, from what the step-1 check recorded: no request to the buildbot
+  within a week of it (RT-2671), and not once per OpenEmux version either.
   4: the update of RT-2603 runs for that console's cores only ("Updating cores (n/total)"), then
   "Updated 1 core", and the banner goes. 5: no cores banner, and no core file changes its
   modification time: up-to-date cores are not downloaded again.
@@ -758,6 +760,7 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Area:** Startup
 - **Mode:** AUTO-UI
 - **Preconditions:** As RT-2635 (one outdated core) and RT-2633 (one console without cores).
+  Before each step, `rm -f "$DEVBOX_HOME/.openemux/online_checks.json"`, so the weekly check is due.
 - **Steps:**
   1. Start the app with the network off.
   2. Turn "Check for updates at startup" off in "Preferences", restart (network on).
@@ -25071,7 +25074,8 @@ downloaded only when a user chooses one. Never Automatic, never fetched at first
 - **Steps:**
   1. Start OpenEmux online.
 - **Expected:** In the background, the core is replaced by the build the latest manifest names
-  (verified first); with no PokeDaisy core installed, no request is made.
+  (verified first); with no PokeDaisy core installed, no request is made. The manifest is asked for
+  at most once a week (RT-2671).
 - **Check:** `tests/test_extra_cores.py` (`RecordAndUpdateTests`), `tests/test_window_extra_cores.py`
   (`KeepingThemUpToDateTests`).
 
@@ -30835,3 +30839,64 @@ content of the zip does not matter.
 - **Check:** suite files `tests/test_n3ds.py` (`TheSavesTests`), `tests/test_identity.py`
   (`test_a_console_the_list_has_nothing_for_is_never_read`), `tests/test_runtime_manager.py`; the
   human confirms with a real game.
+
+### RT-2670 — The app opens when every online check fails (429 or no network)
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** A devbox with a completed first boot, "Check for updates at startup" on
+  (`updates.check_on_startup: true` in `$DEVBOX_HOME/.openemux/config.yaml`), a PokeDaisy core in
+  `$DEVBOX_HOME/.openemux/extra_cores.json`, no `$DEVBOX_HOME/.openemux/online_checks.json`, and the
+  network mocked inside the devbox so every request answers `429 Too Many Requests` with
+  `Retry-After: 3600` (a `usercustomize.py` in the devbox home that replaces `urllib.request.urlopen`;
+  nothing on the host changes).
+- **Steps:**
+  1. `make devbox-app`; wait 10 seconds; select a console and open a game's details.
+  2. Quit. Mock the network as down instead (a DNS failure), remove `online_checks.json`, start again.
+- **Expected:** Both times the window opens at once and stays open, the library is usable, and no
+  toast or banner speaks of the failed checks. The log has one INFO line per check
+  (`update check failed: HTTP Error 429…`, `optional cores: no update check: …`,
+  `core offers: no check: …`) and nothing else about them. In step 1 the file
+  `online_checks.json` holds `app_update`, `optional_cores` and `core_index`, each with a
+  `last_run`, `"ok": false` and a `retry_until` an hour ahead.
+- **Check:** `make devbox-app ACTION=status` says running after 10 s; `cat
+  "$DEVBOX_HOME/.openemux/online_checks.json"`. The rules in `tests/test_check_schedule.py`,
+  `tests/test_update_checker.py` (`WeeklyChecks`), `tests/test_extra_cores.py`
+  (`WeeklyUpdateCheck`).
+
+### RT-2671 — The automatic online checks run at most once a week
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2667, with a request counter in the mock (each request appended to a
+  file) and the mock answering normally or with 429 alike.
+- **Steps:**
+  1. Remove `online_checks.json`, start the app, wait 10 seconds, quit. Count the requests.
+  2. Start again, wait 10 seconds, quit. Count the requests.
+  3. Edit `online_checks.json` and move every `last_run` back 8 days; start again.
+  4. Write garbage into `online_checks.json` (`echo '{' > …`); start again.
+  5. Move every `last_run` a day into the future (a clock set back); start again.
+- **Expected:** 1: one request each to GitHub's latest release, the optional cores' manifest and
+  the buildbot's core index (plus whatever download the library still owes). 2: none of those
+  three. 3: each of the three once more. 4: the app opens, the broken file is set aside as
+  `online_checks.json.broken-…` and the three checks run once. 5: the three checks run once. Between
+  checks the update banner and the cores banner still show what the last check found.
+- **Check:** the request counter after each step; `ls "$DEVBOX_HOME/.openemux" | grep online_checks`.
+  The rules in `tests/test_check_schedule.py` (`WhenACheckIsDue`, `AnUnreadableRecord`),
+  `tests/test_core_offers_ui.py` (`OnceAWeek`), `tests/test_window.py` (`TheUpdateBannerTests`).
+
+### RT-2672 — A check asked for by hand ignores the week, says why it failed, and honours Retry-After
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2667, the checks recorded today.
+- **Steps:**
+  1. Big Picture › "Settings" › "Updates" › "Check for updates", with the network mocked down.
+  2. The same with the mock answering 429 and `Retry-After: 3600`; then once more.
+  3. "Preferences" › "Update cores" with the buildbot answering 429 and `Retry-After: 3600`, twice.
+- **Expected:** 1: the row reads "Could not check for updates: …" (never "You have the latest
+  version"), and a request was made although the last check was today. 2: first "Could not check
+  for updates: HTTP Error 429: Too Many Requests", then "Could not check for updates: rate limited,
+  retry after <time>" with no request made. 3: first "Could not check for core updates: HTTP Error
+  429…", then "Could not check for core updates: rate limited, retry after <time>" with no request.
+- **Check:** screenshots of each row; the request counter. The rules in
+  `tests/test_bigpicture_settings.py` (`test_a_check_that_failed_says_why`),
+  `tests/test_retroarch_buildbot_updater.py`
+  (`test_a_retry_after_holds_the_index_the_player_asked_for_too`).

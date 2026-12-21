@@ -120,6 +120,15 @@
   </keywords>
 
   <releases>
+    <release version="1.29.3" date="2026-12-21">
+      <description>
+        <p>Online checks no longer run at every start.</p>
+        <ul>
+          <li>The update check and the core checks run at most once a week and never hold the app back</li>
+          <li>A server asking to wait (Retry-After) is honoured, also by a check you start yourself</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.29.0" date="2026-12-20">
       <description>
         <p>Nintendo 3DS, missing emulators offered over the library, and Nintendo DS screen layouts.</p>

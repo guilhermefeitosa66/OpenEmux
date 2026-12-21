@@ -1322,6 +1322,20 @@ class TheUpdatesAndAbout(SettingsCase):
         page.sections["updates"].rows.pop("check")
         self.assertEqual(page.sections["updates"]._on_checked(None), GLib.SOURCE_REMOVE)
 
+    def test_a_check_that_failed_says_why(self):
+        # Issue 1423: a check the player asked for shows its error.
+        page = self.open_settings("updates")
+        rows = page.sections["updates"].rows
+        with mock.patch.object(settings_module, "check_for_update_async") as check:
+            rows["check"].emit("clicked")
+        self.assertIsNotNone(check.call_args.kwargs["schedule"])
+        check.call_args.kwargs["on_error"](OSError("offline"))
+        self.pump()
+        self.assertEqual(rows["check"].subtitle_label.get_label(),
+                         self.said("big_picture.settings.updates.failed", error="offline"))
+        page.sections["updates"].rows.pop("check")
+        self.assertEqual(page.sections["updates"]._on_check_failed(OSError("x")), GLib.SOURCE_REMOVE)
+
     def test_a_flatpak_says_where_its_updates_come_from(self):
         page = self.open_settings("updates")
         with mock.patch.object(settings_module, "is_running_in_flatpak", return_value=True):

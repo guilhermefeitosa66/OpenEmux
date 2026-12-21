@@ -1,5 +1,6 @@
 import json
 import unittest
+import unittest.mock
 import urllib.error
 from unittest.mock import patch
 
@@ -150,6 +151,92 @@ class TheStartupCheckOnItsOwnThreadTests(unittest.TestCase):
         ) as check:
             check_for_update_async("1.0.0", None)
         check.assert_called_once()
+
+
+
+class WeeklyChecks(unittest.TestCase):
+    """The run is recorded, and a Retry-After holds the next one (issue 1423)."""
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+
+        from openemux.core.check_schedule import CheckSchedule
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.schedule = CheckSchedule(Path(tmp.name) / "online_checks.json")
+        thread = patch.object(update_checker, "Thread", _InlineThread)
+        thread.start()
+        self.addCleanup(thread.stop)
+
+    def run_check(self, urlopen, **kwargs):
+        told, failed = [], []
+        with patch("urllib.request.urlopen", **urlopen):
+            check_for_update_async(
+                "1.0.0", told.append, schedule=self.schedule, on_error=failed.append, **kwargs
+            )
+        return told, failed
+
+    def test_a_good_check_is_recorded_with_the_release_it_read(self):
+        payload = {"tag_name": "v1.0.0", "html_url": "https://example.test/r"}
+        told, failed = self.run_check({"return_value": FakeResponse(payload)})
+        self.assertEqual((told, failed), ([None], []))
+        self.assertEqual(self.schedule.result("app_update"), {"version": "v1.0.0", "url": "https://example.test/r"})
+        self.assertFalse(self.schedule.due("app_update"))
+
+    def test_a_429_is_recorded_reported_and_holds_the_next_request(self):
+        import email.message
+        import io
+
+        headers = email.message.Message()
+        headers["Retry-After"] = "3600"
+        error = urllib.error.HTTPError("u", 429, "Too Many Requests", headers, io.BytesIO(b""))
+        self.schedule.record("app_update", result={"version": "v9.0.0", "url": "https://example.test/9"})
+        with self.assertLogs("openemux", level="INFO"):
+            told, failed = self.run_check({"side_effect": error})
+        self.assertEqual(told, [])
+        self.assertIs(failed[0], error)
+        # The last good answer is kept for the banner.
+        self.assertEqual(update_checker.cached_update(self.schedule, "1.0.0")["version"], "v9.0.0")
+        # Even asked by hand, nothing goes out before the Retry-After.
+        with patch("urllib.request.urlopen") as urlopen, self.assertLogs("openemux", level="INFO"):
+            told, failed = [], []
+            check_for_update_async("1.0.0", told.append, schedule=self.schedule, on_error=failed.append)
+        urlopen.assert_not_called()
+        self.assertIn("retry after", str(failed[0]))
+
+    def test_without_on_error_a_failure_is_no_update(self):
+        told = []
+        with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("offline")):
+            with self.assertLogs("openemux.core.update_checker", level="INFO"):
+                check_for_update_async("1.0.0", told.append, schedule=self.schedule)
+        self.assertEqual(told, [None])
+        self.assertFalse(self.schedule.due("app_update"))
+
+
+class CachedUpdate(unittest.TestCase):
+    def test_only_a_still_newer_release_is_shown(self):
+        schedule = unittest.mock.Mock()
+        cases = [
+            (None, None),
+            ({"version": 5}, None),
+            ({"version": "v1.0.0"}, None),
+            ({"version": "v2.0.0"}, {"version": "v2.0.0", "url": update_checker.DEFAULT_DOWNLOAD_URL}),
+            ({"version": "v2.0.0", "url": "https://x.test"}, {"version": "v2.0.0", "url": "https://x.test"}),
+        ]
+        for kept, expected in cases:
+            with self.subTest(kept=kept):
+                schedule.result.return_value = kept
+                self.assertEqual(update_checker.cached_update(schedule, "1.0.0"), expected)
+
+
+class _InlineThread:
+    def __init__(self, target=None, daemon=None):
+        self._target = target
+
+    def start(self):
+        self._target()
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from openemux.core.atomic_write import atomic_write_text
+from openemux.core.check_schedule import CORE_INDEX, retry_after_seconds
 from openemux.core.extra_cores import is_extra_core
 from openemux.core.paths import get_project_root
 from openemux.core.platform import CORE_SUFFIX
@@ -151,8 +152,11 @@ def has_menu_assets(directory):
 
 
 class RetroArchBuildbotUpdater:
-    def __init__(self, config_manager):
+    def __init__(self, config_manager, schedule=None):
         self.config_manager = config_manager
+        #: The online-check record (issue 1423): a Retry-After the buildbot
+        #: asked for holds every read of the core index, the player's too.
+        self.schedule = schedule
         self.settings = self.config_manager.get_retroarch_updater_settings()
         self.runtime_dir = self.config_manager.get_runtime_dir()
         self.cache_dir = self.runtime_dir / "buildbot_cache"
@@ -848,7 +852,14 @@ class RetroArchBuildbotUpdater:
         base_url = self.settings.get("cores_base_url", "")
         if not base_url:
             raise RuntimeError("no cores_base_url configured")
-        text = self._fetch_text(urllib.parse.urljoin(base_url, CORE_INDEX_NAME))
+        if self.schedule is not None:
+            self.schedule.ensure_allowed(CORE_INDEX)
+        try:
+            text = self._fetch_text(urllib.parse.urljoin(base_url, CORE_INDEX_NAME))
+        except Exception as exc:
+            if self.schedule is not None and retry_after_seconds(exc):
+                self.schedule.record(CORE_INDEX, error=exc, keep_result=True)
+            raise
         index = {}
         for line in text.splitlines():
             parts = line.split()

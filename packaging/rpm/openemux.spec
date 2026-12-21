@@ -193,6 +193,10 @@ if [ $1 -eq 0 ]; then
 fi
 
 %changelog
+* Mon Dec 21 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.29.3-1
+- Automatic online checks run at most once a week and never hold the app back
+- A server asking to wait (Retry-After) is honoured
+
 * Sun Dec 20 2026 Guilherme Feitoza <guilhermefeitosa66@gmail.com> - 1.29.0-1
 - Nintendo 3DS, played with the Azahar core
 - The library offers a console's missing cores and core updates with one button

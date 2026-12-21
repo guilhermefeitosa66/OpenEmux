@@ -86,13 +86,17 @@ jobs:
       - name: Install the macOS build stack (MacPorts)
         # The same stack from MacPorts, in /opt/local. GTK 4 is built +quartz
         # (with cairo and pango to match): MacPorts' binaries are the X11 build,
-        # which would need XQuartz on the user's Mac. The runner's Homebrew in
-        # /usr/local is moved aside while ports compile, so no header or
-        # library of it is picked up, and put back afterwards.
+        # which would need XQuartz on the user's Mac. Compiling it takes well
+        # over an hour, so it is compiled once by macos-toolchain.yml and
+        # unpacked here, checked against the SHA256 pinned in
+        # packaging/macos/macports-toolchain.lock (issue 1407). With no
+        # toolchain pinned for the current recipe it compiles from source, as
+        # `make install-sys-deps-macports` does, and says so in a warning.
         if: matrix.deps == 'macports'
         env:
-          MACPORTS_VERSION: '2.12.7'
-        run: make install-sys-deps-macports MACPORTS_VERSION="$MACPORTS_VERSION"
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: packaging/macos/macports-toolchain.sh install
 
       - name: Restore the vendored RetroArch download
         # Keyed on the manifest: a RetroArch bump re-downloads, nothing else does.
@@ -117,6 +121,14 @@ jobs:
       - name: Show what was produced
         if: always()
         run: ls -lh dist/ || true
+
+      - name: List the bundled libraries
+        # What the app carries from the build stack, sorted, so two builds (a
+        # prebuilt toolchain and a compiled one) can be compared from the log.
+        if: always()
+        run: |
+          find build/macos/dist/OpenEmux.app -name '*.dylib' -o -name '*.so' 2>/dev/null \
+            | sed 's|.*/OpenEmux.app/||' | sort || true
 
       - name: Upload the .dmg
         if: always()
