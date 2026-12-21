@@ -191,6 +191,33 @@ class OnceAWeek(OffersCase):
         self.assertFalse(self.schedule().due("core_index"))
         self.assertEqual(self.schedule().result("core_index"), {"index": ["b"], "outdated": []})
 
+    def test_an_older_check_answering_late_records_nothing(self):
+        self.offers.active = True
+        fake = mock.Mock()
+
+        def _newer_check_meanwhile():
+            # An update asked again while this check was out.
+            self.offers._check_generation += 1
+            return {"a_libretro.so": "0"}
+
+        fake.fetch_core_index.side_effect = _newer_check_meanwhile
+        fake.outdated_cores.return_value = ["a_libretro.so"]
+        with mock.patch.object(core_offers_ui, "RetroArchBuildbotUpdater", return_value=fake), self.every_core():
+            self.offers._check_now()
+            self.pump()
+        self.assertIsNone(self.schedule().last_run("core_index"))
+
+    def test_an_update_drops_what_it_replaced_from_the_record(self):
+        self.schedule().record("core_index", result={"index": ["a", "b", "c"], "outdated": ["a", "b", "c"]})
+        summary = {"downloaded": 1, "outdated": ["a", "b"], "failures": [{"artifact": "b.zip"}]}
+        self.assertTrue(self.offers._forget_updated(summary))
+        self.assertEqual(self.schedule().result("core_index")["outdated"], ["b", "c"])
+        for summary in ({"error": "x", "downloaded": 1}, {"cancelled": True, "downloaded": 1}, {"downloaded": 0}):
+            with self.subTest(summary=summary):
+                self.assertFalse(self.offers._forget_updated(summary))
+        self.schedule().keep("core_index", None)
+        self.assertFalse(self.offers._forget_updated({"downloaded": 1, "outdated": ["a"]}))
+
     def test_what_a_record_stands_for(self):
         cases = [
             (None, (CHECK_OFF, None, [])),

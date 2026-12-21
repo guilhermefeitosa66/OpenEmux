@@ -170,6 +170,7 @@ class RetryAfter(ScheduleCase):
         cases = {
             "no header": http_error(),
             "garbage": http_error(retry_after="soon"),
+            "a digit int() refuses": http_error(retry_after="\u00b3"),
             "a 404": http_error(code=404, retry_after="60"),
             "no http error": OSError("offline"),
             "no headers at all": type("E", (Exception,), {"code": 429, "headers": None})(),
@@ -202,6 +203,15 @@ class WhatACheckKeeps(ScheduleCase):
         self.schedule.record(APP_UPDATE, error=OSError("offline"), keep_result=True)
         self.assertEqual(self.schedule.result(APP_UPDATE), {"version": "9.9.9"})
         self.schedule.record(APP_UPDATE)
+        self.assertIsNone(self.schedule.result(APP_UPDATE))
+
+    def test_keep_changes_the_result_and_not_the_run(self):
+        self.schedule.record(APP_UPDATE, result={"version": "1"})
+        self.clock.now += DAY
+        self.schedule.keep(APP_UPDATE, {"version": "2"})
+        self.assertEqual(self.schedule.result(APP_UPDATE), {"version": "2"})
+        self.assertEqual(self.schedule.last_run(APP_UPDATE), NOW)
+        self.schedule.keep(APP_UPDATE, None)
         self.assertIsNone(self.schedule.result(APP_UPDATE))
 
 

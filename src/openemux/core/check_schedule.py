@@ -101,7 +101,8 @@ def _parse_retry_after(value, clock):
     if value is None:
         return None
     value = str(value).strip()
-    if value.isdigit():
+    # isascii too: isdigit() alone accepts "³", which int() refuses.
+    if value.isascii() and value.isdigit():
         return int(value)
     # Here, not at the top: the module is imported on every start, and an
     # HTTP date is the rare case (issue #364 counts start-up imports).
@@ -193,9 +194,8 @@ class CheckSchedule:
         """
         now = self.clock()
         wait = retry_after_seconds(error, self.clock) if error is not None else None
-        with _lock:
-            checks = self._load()
-            entry = dict(checks.get(name, {}))
+
+        def _change(entry):
             entry["last_run"] = _iso(now)
             entry["ok"] = error is None
             if wait:
@@ -205,10 +205,21 @@ class CheckSchedule:
                 # before asking (RateLimited) must not erase it.
                 entry.pop("retry_until", None)
             if not keep_result:
-                if result is None:
-                    entry.pop("result", None)
-                else:
-                    entry["result"] = result
+                _set_result(entry, result)
+
+        self._update(name, _change)
+        if wait:
+            logger.info("online check %s: the server asked to wait %ss", name, wait)
+
+    def keep(self, name, result):
+        """Replace what ``name`` keeps without counting a run (what an update left)."""
+        self._update(name, lambda entry: _set_result(entry, result))
+
+    def _update(self, name, change):
+        with _lock:
+            checks = self._load()
+            entry = dict(checks.get(name, {}))
+            change(entry)
             checks[name] = entry
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -218,8 +229,13 @@ class CheckSchedule:
                 )
             except OSError as exc:
                 logger.warning("online checks: record not written: %s", exc)
-        if wait:
-            logger.info("online check %s: the server asked to wait %ss", name, wait)
+
+
+def _set_result(entry, result):
+    if result is None:
+        entry.pop("result", None)
+    else:
+        entry["result"] = result
 
 
 def schedule_for(config_manager, clock=time.time):

@@ -131,13 +131,16 @@ class CoreOffers:
                 index = updater.fetch_core_index()
                 outdated = updater.outdated_cores(index)
                 result = (CHECK_OK, frozenset(index), list(outdated))
-                schedule.record(
-                    CORE_INDEX, result={"index": sorted(index), "outdated": list(outdated)}
-                )
+                kept = {"index": sorted(index), "outdated": list(outdated)}
+                error = None
             except Exception as exc:  # noqa: BLE001 - offline is not an error here
                 logger.info("core offers: no check: %s", exc)
                 result = (CHECK_OFFLINE, None, [])
-                schedule.record(CORE_INDEX, error=exc, keep_result=True)
+                kept, error = None, exc
+            # An older check answering after a newer one (an update asked
+            # again meanwhile) must not overwrite what the newer one recorded.
+            if generation == self._check_generation:
+                schedule.record(CORE_INDEX, error=error, result=kept, keep_result=error is not None)
             GLib.idle_add(self._on_checked, result, generation)
 
         Thread(target=_worker, daemon=True, name="openemux-core-check").start()
@@ -380,6 +383,7 @@ class CoreOffers:
         Which cores it replaced is only certain from a new look at the index;
         one request, and only where the start-up check is allowed to ask.
         """
+        self._forget_updated(summary)
         # Pending too: a start-up check still in flight would answer with
         # what was outdated before the update.
         if not self.active or self._check[0] not in (CHECK_OK, CHECK_PENDING):
@@ -389,5 +393,27 @@ class CoreOffers:
         self._check_now()
         return True
 
+    def _forget_updated(self, summary):
+        """Drop the cores an update replaced from the recorded check (issue 1423).
+
+        Between weekly checks the offers come from that record, so a core
+        updated meanwhile would be offered again for the rest of the week.
+        A cancelled update is left alone: which cores landed is not known,
+        and offering one already current only finds nothing to do. Returns
+        whether the record changed.
+        """
+        if summary.get("error") or summary.get("cancelled") or not summary.get("downloaded"):
+            return False
+        failed = {str(item.get("artifact", "")) for item in summary.get("failures") or []}
+        replaced = {
+            name for name in summary.get("outdated") or []
+            if name not in failed and f"{name}.zip" not in failed
+        }
+        schedule = schedule_for(self.win.config_manager)
+        kept = schedule.result(CORE_INDEX)
+        if not isinstance(kept, dict) or not isinstance(kept.get("outdated"), list):
+            return False
+        schedule.keep(CORE_INDEX, dict(kept, outdated=[n for n in kept["outdated"] if n not in replaced]))
+        return True
 
 __all__ = ["CHECK_PENDING", "CoreOffers"]
