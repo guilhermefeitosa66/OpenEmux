@@ -3,10 +3,10 @@
 One throwaway home with the fictional demo library, one registered
 application, and per scene a fresh ``OpenEmuxWindow`` built the way
 ``tests/window_harness.py`` builds it: no gamepad navigator thread, no startup
-scan, no core repair, no RetroArch asset fetch, no update check. A scene gets a
-:class:`Context` to put the window in its state; the stage then lets the idle
-loop settle and captures the window's region of the display (popovers and menus
-included) into a lossless WebP.
+scan, no core repair, no cores offer, no RetroArch asset fetch, no update
+check. A scene gets a :class:`Context` to put the window in its state; the
+stage then lets the idle loop settle and captures the window's region of the
+display (popovers and menus included) into a lossless WebP.
 
 Imported by ``tools/lookbook_gallery.py`` after it has pointed ``DISPLAY`` at
 the devbox's own X server.
@@ -205,10 +205,14 @@ class Stage:
 
     def _hold_back(self):
         from openemux.ui import window as window_module
+        from openemux.ui.core_offers_ui import CoreOffers
         from openemux.ui.window import OpenEmuxWindow
 
         for patch in (
             mock.patch.object(window_module, "make_navigator", lambda **kwargs: mock.Mock()),
+            # The throwaway home has no cores, so the start-up offer would put
+            # "no core" banners on every scene; the cores-banner scenes set it.
+            mock.patch.object(CoreOffers, "start", return_value=False),
             mock.patch.object(OpenEmuxWindow, "_start_startup_scan"),
             mock.patch.object(OpenEmuxWindow, "_start_core_repair", return_value=False),
             mock.patch("openemux.ui.window.menu_assets_owed", return_value=False),
