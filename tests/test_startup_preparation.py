@@ -306,6 +306,7 @@ class ThePreparationRunsOnceTests(unittest.TestCase):
             "_declare_windows_app_id",
             "_ensure_gtk_typelibs",
             "_ensure_pixbuf_loaders",
+            "route_glib_messages",
         ):
             patcher = mock.patch.object(
                 main_module, name, lambda n=name: self.calls.append(n)
@@ -332,6 +333,8 @@ class ThePreparationRunsOnceTests(unittest.TestCase):
                 "_declare_windows_app_id",
                 "_ensure_gtk_typelibs",
                 "_ensure_pixbuf_loaders",
+                # Last: GLib needs the typelibs found (issue 1425).
+                "route_glib_messages",
             ],
         )
 
@@ -340,7 +343,7 @@ class ThePreparationRunsOnceTests(unittest.TestCase):
         # swap the root handlers out from under the running app.
         main_module.prepare_process()
         main_module.prepare_process()
-        self.assertEqual(len(self.calls), 9)
+        self.assertEqual(len(self.calls), 10)
 
     def test_an_import_swapped_in_at_start_up_is_logged(self):
         with mock.patch.object(

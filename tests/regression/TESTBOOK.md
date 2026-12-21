@@ -31401,3 +31401,22 @@ same rules (RT-2670 to RT-2672).
 - **Check:** `SetupUpdatesTest.theBuildbotsRetryAfterHoldsTheSheetsCheckToo`,
   `SetupUpdatesTest.aWaitAskedOnACoresSizeFailsTheCheckAndHoldsIt`,
   `CheckScheduleTest.retryAfterHoldsEvenTheRequestsThePlayerMakes`.
+
+## Start-up log — GLib and GDK messages (issue 1425)
+
+### RT-2680 — GLib and GDK messages reach the start-up log
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the app built from this checkout.
+- **Steps:**
+  1. Start the app on Wayland (`WAYLAND=1`) and use it for a minute: open a console, a game's
+     details, Preferences.
+  2. Read `openemux_startup.log` and the terminal output of the same run.
+- **Expected:** Every `Gtk-WARNING`, `Gdk-WARNING`, `Gdk-Message` or `GLib-…-CRITICAL` line the
+  terminal shows is in the log too, under the `openemux.glib` logger (a native exit such as
+  "Error 71 (Protocol error) dispatching to Wayland display" would now be the log's last line). The
+  terminal still shows each of them, once, in the log's format. GTK criticals are logged as
+  warnings: they do not light the log panel's error badge.
+- **Check:** `grep openemux.glib "$DEVBOX_HOME/.openemux/runtime/openemux_startup.log"`; compare with
+  the terminal output. The rules in `tests/test_startup_logging.py`
+  (`GlibMessagesReachTheLogTests`) and `tests/test_startup_preparation.py`.
