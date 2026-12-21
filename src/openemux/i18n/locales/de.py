@@ -1614,6 +1614,7 @@ TRANSLATIONS = {
     "big_picture.settings.updates.check": "Jetzt prüfen",
     "big_picture.settings.updates.checking": "Wird geprüft…",
     "big_picture.settings.updates.current": "Du hast die neueste Version",
+    "big_picture.settings.updates.failed": "Konnte nicht nach Updates suchen: {error}",
     "big_picture.settings.updates.flatpak": "Flatpak-Updates kommen aus deiner Softwareverwaltung",
     "big_picture.settings.about.open": "Über OpenEmux",
     "big_picture.settings.about.subtitle": "Mitwirkende und Lizenzen",

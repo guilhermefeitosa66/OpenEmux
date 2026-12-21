@@ -15,6 +15,7 @@ from gi.repository import Gtk, Adw, Gdk, GLib, Gio, GObject, Pango
 
 from openemux.core.appimage_env import host_env
 from openemux.core.bios_manager import find_missing_required_for_core, get_console_bios_dir
+from openemux.core.check_schedule import APP_UPDATE, schedule_for
 from openemux.core.cores import CoreCatalog
 from openemux.core.extra_cores import (
     CANCELLED as EXTRA_CANCELLED,
@@ -70,7 +71,11 @@ from openemux.core.paths import display_text, get_project_root, is_running_in_fl
 from openemux.core.rom_actions import RomActionError, can_rename, delete_rom, rename_rom
 from openemux.core.runtime_manager import RuntimeManager
 from openemux.core.theme import toggled_theme
-from openemux.core.update_checker import DEFAULT_DOWNLOAD_URL, check_for_update_async
+from openemux.core.update_checker import (
+    DEFAULT_DOWNLOAD_URL,
+    cached_update,
+    check_for_update_async,
+)
 from openemux.core.scraper import (
     COVER_ART,
     LABEL_ART,
@@ -651,7 +656,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _extra_core_installer(self):
         """Installs optional cores where the buildbot's go (issue 1025)."""
         core_dir = RetroArchBuildbotUpdater(self.config_manager).core_dir
-        return ExtraCoreInstaller(self.config_manager, core_dir)
+        return ExtraCoreInstaller(
+            self.config_manager, core_dir, schedule=schedule_for(self.config_manager)
+        )
 
     def install_extra_core(self, filename, on_done=None):
         """Download an optional core under the task banner, then ``on_done(state)``.
@@ -754,7 +761,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def _start_extra_core_update(self):
         """Bring installed optional cores up to their latest build, in the background.
 
-        Asks the network nothing when none is installed (issue 1025).
+        Asks the network nothing when none is installed (issue 1025), and at
+        most once a week (issue 1423, :meth:`ExtraCoreInstaller.update_installed`).
         """
         installer = self._extra_core_installer()
         if not installer.available() or not installer.load_record():
@@ -1027,7 +1035,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         def _worker():
             try:
-                summary = RetroArchBuildbotUpdater(self.config_manager).update_installed_cores(
+                updater = RetroArchBuildbotUpdater(
+                    self.config_manager, schedule=schedule_for(self.config_manager)
+                )
+                summary = updater.update_installed_cores(
                     on_progress=_on_progress,
                     on_outdated=lambda outdated: GLib.idle_add(
                         _relabel, outdated, priority=GLib.PRIORITY_DEFAULT
@@ -1114,10 +1125,20 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             dialog.set_core_job_running(running)
 
     def _start_update_check(self):
+        """Ask GitHub for a newer release, at most once a week (issue 1423).
+
+        In between, the banner shows what the last check found, if that is
+        still newer than this version. Never waits: the request runs on its
+        own thread and a failure only means no banner.
+        """
         settings = self.config_manager.get_update_settings()
         self._update_download_url = settings["download_url"]
         if not settings["check_on_startup"]:
             logger.info("update check: disabled by config")
+            return
+        schedule = schedule_for(self.config_manager)
+        if not schedule.due(APP_UPDATE):
+            self._on_update_check_done(cached_update(schedule, __version__))
             return
 
         def _on_done(release):
@@ -1128,6 +1149,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             _on_done,
             api_url=settings["api_url"],
             timeout=settings["timeout_seconds"],
+            schedule=schedule,
         )
 
     def _on_update_check_done(self, release):

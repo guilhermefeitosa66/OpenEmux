@@ -2646,6 +2646,30 @@ class TheUpdateBannerTests(WindowCase):
             self.win._start_update_check()
         check.assert_called_once()
 
+    def test_within_the_week_github_is_not_asked_and_the_last_answer_shows(self):
+        # Issue 1423: at most one automatic check a week.
+        from openemux.core.check_schedule import schedule_for
+
+        settings = self.config.get_update_settings()
+        settings["check_on_startup"] = True
+        schedule_for(self.config).record("app_update", result={"version": "v99.0.0", "url": "https://x.invalid"})
+        with mock.patch.object(
+            self.config, "get_update_settings", return_value=settings
+        ), mock.patch.object(window_module, "check_for_update_async") as check:
+            self.win._start_update_check()
+        check.assert_not_called()
+        self.assertTrue(self.win.update_banner.get_revealed())
+        self.assertEqual(self.win._update_download_url, "https://x.invalid")
+
+    def test_a_due_check_is_recorded(self):
+        settings = self.config.get_update_settings()
+        settings["check_on_startup"] = True
+        with mock.patch.object(
+            self.config, "get_update_settings", return_value=settings
+        ), mock.patch.object(window_module, "check_for_update_async") as check:
+            self.win._start_update_check()
+        self.assertEqual(check.call_args.kwargs["schedule"].path, self.config.store_path("online_checks"))
+
     def test_no_newer_release_leaves_the_banner_down(self):
         self.assertFalse(self.win._on_update_check_done(None))
         self.assertFalse(self.win.update_banner.get_revealed())

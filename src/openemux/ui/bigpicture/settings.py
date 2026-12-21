@@ -50,6 +50,7 @@ from openemux.core.shaders import normalize_shader_id
 from openemux.core.share.identity import default_device_name
 from openemux.core.big_picture_shelf import full_name
 from openemux.core.systems import SYSTEM_IDS, get_system_display_name, opt_in_core_name
+from openemux.core.check_schedule import schedule_for
 from openemux.core.update_checker import check_for_update_async
 from openemux import __version__
 from openemux.i18n import LANGUAGE_META, SUPPORTED_LOCALES, normalize_locale
@@ -1557,9 +1558,22 @@ class UpdatesSection(Section):
         def _on_done(release):
             GLib.idle_add(self._on_checked, release)
 
+        def _on_error(error):
+            GLib.idle_add(self._on_check_failed, error)
+
+        # By hand: whatever the weekly interval, but recorded, and not while a
+        # Retry-After GitHub sent holds (issue 1423).
         check_for_update_async(__version__, _on_done, api_url=settings["api_url"],
-                               timeout=settings["timeout_seconds"])
+                               timeout=settings["timeout_seconds"],
+                               schedule=schedule_for(self.config), on_error=_on_error)
         return True
+
+    def _on_check_failed(self, error):
+        """A check the player asked for says why it could not tell."""
+        row = self.rows.get("check")
+        if row is not None:
+            row.set_subtitle(self.t("big_picture.settings.updates.failed", error=str(error)))
+        return GLib.SOURCE_REMOVE
 
     def _on_checked(self, release):
         row = self.rows.get("check")

@@ -1614,6 +1614,7 @@ TRANSLATIONS = {
     "big_picture.settings.updates.check": "立即检查",
     "big_picture.settings.updates.checking": "正在检查…",
     "big_picture.settings.updates.current": "已是最新版本",
+    "big_picture.settings.updates.failed": "无法检查更新：{error}",
     "big_picture.settings.updates.flatpak": "Flatpak 更新来自你的软件中心",
     "big_picture.settings.about.open": "关于 OpenEmux",
     "big_picture.settings.about.subtitle": "致谢与许可",
