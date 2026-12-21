@@ -1,0 +1,7 @@
+# The prebuilt Intel toolchain (/opt/local) that .github/workflows/macos.yml
+# uses, pinned: packaging/macos/macports-toolchain.sh downloads the asset of
+# the pre-release macos-toolchain-<key> only when <key> is the current recipe's,
+# and uses it only when it matches this SHA256. The "macOS toolchain" workflow
+# prints both lines in its summary. Empty: the Intel leg compiles from source.
+key=
+sha256=

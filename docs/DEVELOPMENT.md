@@ -784,8 +784,8 @@ make dmg                # dist/OpenEmux-<version>-macos-<arm64|x86_64>.dmg, for 
 ```
 
 `packaging/macos/build.sh` (reached through `packaging/build.sh macos`) runs
-natively, not in Docker. PyInstaller turns the app plus Homebrew's GTK 4,
-libadwaita, typelibs, pixbuf loaders (WebP included), schemas, icon themes and
+natively, not in Docker. PyInstaller turns the app plus Homebrew's GTK 4 (MacPorts'
+on Intel), libadwaita, typelibs, pixbuf loaders (WebP included), schemas, icon themes and
 SDL2/SDL3 into `OpenEmux.app`, with every dylib repointed into the bundle;
 the build tools are pinned in `packaging/macos/requirements.txt`. The
 `openemux` package ships as plain `.py` files so `Path(__file__)` lookups
@@ -817,6 +817,48 @@ back to `/Applications/RetroArch.app`; the release build sets
   refreshed `SHA256SUMS` (step 9 of [Cutting a release](#cutting-a-release)).
   Dispatched without it, on a branch, it only uploads them as workflow
   artifacts. CI builds carry no ScreenScraper credential.
+- **Intel takes its stack from MacPorts**, not Homebrew, which stopped pouring
+  Intel bottles in September 2026 (`make install-sys-deps-macports`,
+  `packaging/macos/install-macports.sh`, then
+  `make dmg OPENEMUX_MACOS_DEPS=macports`). MacPorts has no binaries for the
+  `+quartz -x11` variants the app needs, so compiling that stack takes well over
+  an hour; the release workflow uses a prebuilt one instead (below).
+
+#### Refreshing the Intel toolchain
+
+The Intel leg of `macos.yml` does not compile MacPorts: it downloads `/opt/local`
+as `.github/workflows/macos-toolchain.yml` built it, from the pre-release
+`macos-toolchain-<key>` of this repository, checks it against the SHA256 pinned
+in `packaging/macos/macports-toolchain.lock` and unpacks it
+(`packaging/macos/macports-toolchain.sh install`, issue 1407). The hash fetched
+next to the file is never used; a file that does not match the lock fails the
+job and is never unpacked.
+
+The **key** is `x86_64-macos<major>-<hash>`: the runner's macOS major and a hash
+of `install-macports.sh`, which pins everything that decides the prefix (the
+MacPorts version and its tarball hash, the ports-tree commit
+`MACPORTS_PORTS_REF`, the ports and the variants). The runner image's weekly
+version is not part of it. `packaging/macos/macports-toolchain.sh key` prints it.
+
+When the lock has no toolchain for the current key, the job does not fail: it
+compiles from source as before, an hour and more, with a warning in the run
+saying which key it expected. That happens after any change to
+`install-macports.sh` (a MacPorts or ports-tree bump, a new port) and when
+`macos-15-intel` moves to a new macOS. To refresh:
+
+1. Land the recipe change on `develop` (the workflow can only be dispatched from
+   there).
+2. `gh workflow run macos-toolchain.yml` and wait for it (it is the long
+   compile, done once). It refuses to replace an existing
+   `macos-toolchain-<key>` release: delete that one first to rebuild the same key.
+3. Copy the `key=` and `sha256=` lines from the run's summary into
+   `packaging/macos/macports-toolchain.lock`, in a PR.
+4. Check it with `gh workflow run macos.yml --ref <that branch>` (artifacts
+   only): the Intel MacPorts step says "prebuilt toolchain" and takes minutes,
+   and its "List the bundled libraries" step matches a from-source build's.
+
+Old `macos-toolchain-*` pre-releases can be deleted once no release branch pins
+them.
 
 ### Building for ARM without an ARM machine
 
@@ -1310,7 +1352,9 @@ starts from `develop` and lands on `main`.
    on two macOS runners and attaches `OpenEmux-X.Y.Z-macos-arm64.dmg` and
    `OpenEmux-X.Y.Z-macos-x86_64.dmg` with an updated `SHA256SUMS`; check that
    the three jobs pass and that the release lists both `.dmg` files and a
-   `SHA256SUMS` naming them.
+   `SHA256SUMS` naming them. If the Intel job warns that no toolchain is
+   pinned for its key, the release is still good, only slower: refresh the
+   toolchain afterwards ([Refreshing the Intel toolchain](#refreshing-the-intel-toolchain)).
 10. Merge `main` back into `develop` and push, so the version bump is not
     stranded on the release branch.
 
