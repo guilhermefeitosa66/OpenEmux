@@ -158,7 +158,7 @@ class TheLayoutTests(unittest.TestCase):
         )
         self.assertEqual([entry.name for entry in layout.unassigned], ["Discs"])
         self.assertEqual(layout.new_detections, {"Random": "SFC"})
-        self.assertEqual(layout.consoles(), ["GBA", "MD", "SFC"])
+        self.assertEqual(layout.consoles(), ["SFC", "GBA", "MD"])
         self.assertEqual(layout.all_names(), ["GBA", "Genesis", "Random", "SNES", "Discs"])
 
     def test_the_primary_folder_order(self):

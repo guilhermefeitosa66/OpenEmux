@@ -456,7 +456,7 @@ DEFAULT_CONFIG = {
         "theme_light": THEME_LIGHT,
         "theme_dark": THEME_DARK,
         # The user's own order for the console rows (issue #386). Empty means
-        # the SYSTEMS order, which is what everyone had before.
+        # the canonical order (systems.CONSOLE_ORDER, issue 1420).
         "console_order": [],
         # The in-game bar drawn over the game, see-through, instead of in a
         # strip of its own below it (issue #477).
@@ -1690,8 +1690,8 @@ class ConfigManager:
     def get_console_order(self):
         """The user's console order, cleaned (issue #386).
 
-        A list of console ids. Empty means "the SYSTEMS order" -- the arrangement
-        nobody chose, which is still the right default.
+        A list of console ids. Empty means the canonical order (``CONSOLE_ORDER``, grouped by
+        maker), which is still the right default.
         """
         return normalize_console_order(self.config.get("ui", {}).get("console_order"))
 
@@ -1708,7 +1708,7 @@ class ConfigManager:
         return cleaned
 
     def clear_console_order(self):
-        """Back to the SYSTEMS order ("Restore default order")."""
+        """Back to the canonical order ("Restore default order")."""
         ui = self.config.setdefault("ui", {})
         ui["console_order"] = []
         self.save_config()

@@ -11,6 +11,7 @@ import math
 from openemux.core import play_status
 from openemux.core.game_metadata import TABLE_FIELDS, default_name
 from openemux.core.library_search import fold
+from openemux.core.systems import console_sort_key
 
 #: Full box art on a card, laid out on a grid.
 VIEW_MODE_COVER = "cover"
@@ -304,7 +305,9 @@ def sort_roms(roms, order, file_stat=None, last_played=None, metadata=None, achi
         return sorted(entries, key=title, reverse=True)
 
     if order == SORT_PLATFORM:
-        return sorted(entries, key=lambda rom: ((rom.get("console") or ""), title(rom)))
+        # The canonical console order (issue 1420): Nintendo, Sega, Sony...,
+        # not the ids' spelling, which never matched the names shown.
+        return sorted(entries, key=lambda rom: (console_sort_key(rom.get("console")), title(rom)))
 
     if order == SORT_RECENTLY_PLAYED:
         played = last_played or (lambda _path: 0.0)
