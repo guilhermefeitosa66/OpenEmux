@@ -268,6 +268,7 @@ TRANSLATIONS = {
     "about.ack.optional_cores": "Optional cores",
     "about.legal.pokedaisy": "Optional cores, downloaded only when you choose them. GNU General Public License version 3, with the attribution above as an additional term (section 7(b)). RetroArch runs them as a separate program.",
     "core.extra.pending": "{name} · download",
+    "core.label_with_version": "{name} {version}",
     "status.extra_core.downloading": "Downloading {core}…",
     "toast.extra_core.installed": "{core} installed",
     "toast.extra_core.failed": "Could not download {core}. The game keeps its previous core.",

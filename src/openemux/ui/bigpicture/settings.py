@@ -900,14 +900,14 @@ class CoresSection(Section):
     def _core_options(self, console):
         cores = self.win.core_catalog.cores_for_console(console)
         if cores:
-            first = self.t("settings.cores.automatic", core=cores[0].display_name)
+            first = self.t("settings.cores.automatic", core=self.win.core_catalog.label(cores[0]))
         else:
             # Only a core the user fetches on purpose runs it (issue 1142).
             first = self.t("settings.cores.none")
         options = [{"id": "", "label": first}]
         # Optional cores not downloaded yet go last (issue 1025).
         downloadable = self.win.core_catalog.downloadable_for_console(console)
-        options += [{"id": core.filename, "label": core.display_name} for core in cores + downloadable]
+        options += [{"id": core.filename, "label": self.win.core_catalog.label(core)} for core in cores + downloadable]
         return options
 
     def _current_core(self, console, options):
@@ -1599,7 +1599,7 @@ class ConsoleSection(VideoSection, CoresSection):
         cores = self.win.core_catalog.cores_for_console(console)
         downloadable = self.win.core_catalog.downloadable_for_console(console)
         if cores:
-            self.add(f"core:{console}", Row(t("context.core"), t("settings.cores.auto_resolves", core=cores[0].display_name),
+            self.add(f"core:{console}", Row(t("context.core"), t("settings.cores.auto_resolves", core=self.win.core_catalog.label(cores[0])),
                                             kind=ROW_CHOICE, value=self._core_label(console),
                                             on_activate=lambda: self._pick_core(console)), cores_box)
         elif downloadable:
@@ -1622,6 +1622,19 @@ class ConsoleSection(VideoSection, CoresSection):
         self.options_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.options_group.append(self.options_box)
         self._build_option_rows()
+
+    def relabel_core(self):
+        """Name the core again on the page as built, after a rescan (issue 1405).
+
+        Only the labels: a console that gained or lost its cores is rebuilt
+        the next time it is opened (it was marked stale).
+        """
+        cores = self.win.core_catalog.cores_for_console(self.console)
+        if not cores:
+            return
+        row = self.rows[f"core:{self.console}"]
+        row.set_value(self._core_label(self.console))
+        row.set_subtitle(self.t("settings.cores.auto_resolves", core=self.win.core_catalog.label(cores[0])))
 
     def summary(self):
         """``Snes9x · CRT Geom``: what the left column says under the console."""
@@ -1757,6 +1770,14 @@ class SettingsPage(BigPage):
             self.sections[name] = section
             self.stack.add_named(section.widget, name)
         return section
+
+    def cores_changed(self):
+        """After a rescan: the console on screen relabels its core, the others rebuild when opened."""
+        self.mark_consoles_stale()
+        if self.current is not None and self.current.startswith(CONSOLE_PREFIX):
+            # On screen, so built: only its labels change, the focus stays put.
+            self.sections[self.current].relabel_core()
+        self.sync_entries()
 
     def mark_consoles_stale(self):
         self._stale |= {name for name in self.sections if name.startswith(CONSOLE_PREFIX)}

@@ -750,6 +750,13 @@ class BigPictureShell(Gtk.Box):
         if self._details is not None and self._details.detail.rom is not None:
             self._details.detail.build_starting_points()
 
+    def cores_changed(self):
+        """The core catalog was rescanned: rows naming a core read it again (issue 1405)."""
+        if self._settings is not None:
+            self._settings.cores_changed()
+        if self._details is not None and self._details.detail.rom is not None:
+            self._details.detail.sync_core_row()
+
     def refresh_save_history(self, _rom=None):
         """A save history copy was taken or restored (issue 1168)."""
         if self._details is not None:

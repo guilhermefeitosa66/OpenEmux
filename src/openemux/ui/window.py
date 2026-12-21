@@ -326,6 +326,9 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             cache_file=self.config_manager.config_dir / "cores_catalog.json",
         )
         self.core_catalog.downloadable_label = lambda name: self.t("core.extra.pending", name=name)
+        self.core_catalog.version_label = lambda name, version: self.t(
+            "core.label_with_version", name=name, version=version
+        )
         self.core_catalog.offer_downloads = self._extra_core_installer().available()
         # The latest choice asked for per console or game: a download that
         # ends after the user picked something else must not overwrite it.
@@ -538,7 +541,31 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
     def _warm_core_catalog(self):
         """Scan the core directories on a worker, so the first menu finds them scanned."""
-        Thread(target=self.core_catalog.warm_up, daemon=True, name="openemux-core-catalog").start()
+        Thread(
+            target=self._warm_core_catalog_worker, daemon=True, name="openemux-core-catalog"
+        ).start()
+
+    def _warm_core_catalog_worker(self):
+        self.core_catalog.warm_up()
+        GLib.idle_add(self._on_core_catalog_warm)
+
+    def _on_core_catalog_warm(self):
+        """The rescan is done: what is on screen names the cores again.
+
+        Menus and choosers are built each time they open, so they read the new
+        scan by themselves. The rows already built do not: Preferences › Cores,
+        an open game details dialog, Big Picture's console settings and game
+        details would go on naming the old versions after "Update cores"
+        (issue 1405).
+        """
+        dialog = self._open_preferences_dialog()
+        if dialog is not None:
+            dialog.relabel_core_rows()
+        if self.game_details is not None:
+            self.game_details.sync_core_row()
+        if self.big_picture_shell is not None:
+            self.big_picture_shell.cores_changed()
+        return GLib.SOURCE_REMOVE
 
     def _on_assets_banner_clicked(self, _banner):
         self.assets_banner.set_revealed(False)

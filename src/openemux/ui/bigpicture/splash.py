@@ -32,9 +32,9 @@ def core_label(win, rom):
         rom.get("console", "")
     )
     if core:
-        return catalog.display_name_for(core)
+        return catalog.label_for(core)
     cores = catalog.cores_for_console(rom.get("console", ""))
-    return cores[0].display_name if cores else ""
+    return catalog.label(cores[0]) if cores else ""
 
 
 class LaunchSplash(Gtk.Box):

@@ -392,6 +392,7 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 
 ![Preferences, Library page](img/desktop/prefs-library.webp)
 ![Preferences, Input page with the controller drawing](img/desktop/prefs-input.webp)
+![Preferences, Cores page: each core named with its version](img/desktop/prefs-cores.webp)
 ![Preferences, Input page scrolled to the Nintendo 3DS drawing](img/desktop/prefs-input-3ds.webp)
 
 ### Adding a setting

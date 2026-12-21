@@ -8269,7 +8269,8 @@ desk. Anything needing a real ARM machine is `MANUAL`.
   1. On an arm64 Debian or Ubuntu with a packaged core installed (`sudo apt install
      libretro-snes9x`), open "Settings" → "Cores" and look at "Super Nintendo"; then the console's
      row in the sidebar ("Core") and a ROM's context menu ("Core").
-- **Expected:** All three list the installed core by name ("Snes9x"), the same core Automatic
+- **Expected:** All three list the installed core by name ("Snes9x", followed by its version when
+  its `.info` gives one, RT-2657), the same core Automatic
   launches. The cores the distribution packages live in `/usr/lib/<triplet>/libretro`, and the
   triplet is `aarch64-linux-gnu` there -- a picker looking under `x86_64-linux-gnu` finds nothing
   and offers "Automatic" alone, for a console that plays games perfectly well.
@@ -30964,3 +30965,96 @@ layout).
   launching overlay names the core without a version; the pause menu of that game then shows it
   with its version (RT-2652).
 - **Check:** human only.
+
+## Core versions in the pickers (issue 1405)
+
+### RT-2657 — Every desktop core picker names each core with its version
+- **Area:** Core versions
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app, English, with the Snes9x core installed and its `.info`
+  saying `display_version = "1.61"` (or whatever the installed build says), and a Super Nintendo
+  placeholder game.
+- **Steps:**
+  1. Open "Settings" › "Cores" and open the "SFC — Super Nintendo" row.
+  2. Right-click the Super Nintendo game › "Core".
+  3. Right-click "Super Nintendo" in the sidebar › "Core".
+  4. Open the game's details and the "Core" row.
+  5. Select two Super Nintendo games, open their shared settings and the "Core" row.
+  6. Open a smart playlist's rules, add a "Core" rule, and open its choices (after step 2 set the
+     game to Snes9x).
+- **Expected:** Every list names the core "Snes9x v1.61": the core name, one space, a lowercase
+  "v", the version. The "Automatic (…)" and "Console default (…)" entries name the core they
+  resolve to the same way, and the row's subtitle "Automatic uses Snes9x v1.61" too. A version the
+  core already writes with a "v" ("v1.7.4") is never doubled; one that starts with neither a digit
+  nor a "v" ("r24") is shown as the core gives it. The smart playlist lists "Snes9x v1.61", not
+  `snes9x_libretro`.
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_cores.py`
+  (`TheVersionAPickerShowsTests`, `TheCoreLabelTests`), `tests/test_preferences.py`
+  (`test_each_core_is_named_with_its_version`), `tests/test_rom_context.py`,
+  `tests/test_console_sidebar.py`, `tests/test_game_details.py`, `tests/test_bulk_metadata_ui.py`,
+  `tests/test_smart_playlists_ui.py`.
+
+### RT-2658 — A core with no usable version shows its name alone
+- **Area:** Core versions
+- **Mode:** AUTO-PROBE
+- **Preconditions:** None.
+- **Steps:**
+  1. Look at a core whose `.info` has no `display_version`, one whose `display_version` is "Git"
+     or "SVN" (melonDS, DeSmuME, Azahar ship like that), and a core with no `.info` at all, in
+     "Settings" › "Cores".
+- **Expected:** Each shows its name alone ("melonDS"): no "None", no "Git", no empty parentheses,
+  no trailing space or separator.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "from openemux.core.cores import shown_core_version as v; assert [v(x) for x in ('', None, 'Git', 'SVN', 'git', ' ')] == ['']*6; assert v('1.61') == 'v1.61' and v('v1.7.4') == 'v1.7.4' and v('V2.0') == 'v2.0' and v('r24') == 'r24'; print('RT-2658 OK')"`
+
+### RT-2659 — Big Picture names each core with its version
+- **Area:** Core versions
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2657, in Big Picture.
+- **Steps:**
+  1. Open the game's details: read the "Core" row, then press A on it.
+  2. Open "Settings" › the Super Nintendo console page and its "Core" row.
+  3. Start the game and open the pause menu.
+- **Expected:** 1: the row and every chooser entry say "Snes9x v1.61", "Console default (Snes9x
+  v1.61)" first. 2: "Automatic (Snes9x v1.61)", the subtitle "Automatic uses Snes9x v1.61". 3: the
+  line under the title reads "Playing for … · Snes9x v1.61". Long names do not push the row's
+  value off screen.
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_bigpicture_details.py`
+  (`test_the_core_row_and_chooser_carry_the_version`), `tests/test_bigpicture_settings.py`,
+  `tests/test_bigpicture_pause.py` (`test_the_core_name_carries_its_version`).
+
+### RT-2660 — After "Update cores" the pickers show the new version without a restart
+- **Area:** Core versions
+- **Mode:** MANUAL
+- **Preconditions:** A real installation online with an outdated core (the cores banner offers
+  "Update").
+- **Steps:**
+  1. Open "Settings" › "Cores", note the version an outdated core shows, and pick it for its
+     console.
+  2. Leave the window open and start "Update cores" from the same page (or the banner).
+  3. When the toast says the cores were updated, look at the row again; right-click a game of that
+     console › "Core".
+  4. Repeat with a game's details open (desktop), then in Big Picture with the console's settings
+     page open and with a game's details open.
+- **Expected:** 3: without closing anything, the row and the menu show the version of the new
+  build (when its `.info` changed), and the core picked in step 1 is still the selected one.
+  Nothing was saved by the relabel itself. A console that had "No core installed for this system"
+  and just got its first core (the first-boot downloads finishing with the window open) now offers
+  the picker. 4: each open page names the new version too.
+- **Check:** the human compares the versions; suite files `tests/test_cores.py`
+  (`test_an_updated_core_shows_its_new_version_after_a_refresh`), `tests/test_preferences.py`
+  (`test_a_rescan_relabels_the_rows_and_keeps_the_choice_without_saving`,
+  `test_a_console_that_gets_its_first_core_offers_the_picker`), `tests/test_window.py`
+  (`test_a_finished_rescan_relabels_what_is_on_screen`), `tests/test_bigpicture_settings.py`,
+  `tests/test_bigpicture_details.py`, `tests/test_game_details.py` (`test_a_rescan_relabels_*`).
+
+### RT-2661 — Long core names with versions keep the narrow layout
+- **Area:** Core versions
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app, English.
+- **Steps:**
+  1. `make devbox-res RES=520x900`, open "Settings" › "Cores" and scroll the list.
+  2. Open game details on a game whose console has a long core name ("Genesis Plus GX v1.7.4",
+     "Mupen64Plus-Next v1.0").
+- **Expected:** No row is wider than the window; a long label is cut with "…" and no control is
+  pushed off the edge. A version longer than 20 characters ends in "…" itself.
+- **Check:** one `make devbox-shot` per step.

@@ -96,7 +96,11 @@ class SmartPlaylists:
         """The console's own core, then every core a game was set to use."""
         config = self.win.config_manager
         cores = sorted({config.get_rom_core_override(rom.get("path", "")) or "" for rom in roms} - {""})
-        return [("", self.win.t("smart.core.default"))] + [(core, Path(core).stem) for core in cores]
+        catalog = self.win.core_catalog
+        # Named as every other core picker names them (issue 1405).
+        return [("", self.win.t("smart.core.default"))] + [
+            (core, catalog.label_for(Path(core).name)) for core in cores
+        ]
 
     def dump_choices(self):
         """The dump check's answers (issue 1272), as the Table's Dump cell says them."""

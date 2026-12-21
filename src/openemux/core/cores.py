@@ -117,6 +117,36 @@ def parse_core_info(path):
     return fields
 
 
+# What a ``.info`` ``display_version`` says when it names no version at all:
+# about one core in six says "Git" or "SVN" (melonDS, DeSmuME, Azahar...), and
+# "melonDS Git" tells the person choosing nothing (issue 1405).
+PLACEHOLDER_VERSIONS = frozenset({"", "git", "svn", "hg", "unknown", "n/a", "-"})
+# The longest version a picker shows whole; longer ones end in an ellipsis,
+# so a row's width stays bounded ("v105 (Super Famicom Balanced)").
+MAX_SHOWN_VERSION = 20
+
+
+def shown_core_version(version):
+    """``version`` as a picker shows it, or ``""`` when it says nothing.
+
+    The maintainer's format (issue 1405) is "melonDS v1.1": a lowercase ``v``
+    before a version that starts with a digit, and a ``v``/``V`` the core
+    already wrote kept as one lowercase ``v``, never doubled. Any other
+    spelling (``r24``) is shown as the core gives it, whitespace collapsed;
+    a placeholder such as ``Git`` counts as no version.
+    """
+    text = " ".join(str(version or "").split())
+    if text.lower() in PLACEHOLDER_VERSIONS:
+        return ""
+    if text[0] in "vV" and text[1:2].isdigit():
+        text = "v" + text[1:]
+    elif text[0].isdigit():
+        text = "v" + text
+    if len(text) > MAX_SHOWN_VERSION:
+        return text[: MAX_SHOWN_VERSION - 1].rstrip() + "\u2026"
+    return text
+
+
 class CoreInfo:
     def __init__(
         self, filename, path, display_name, database="", core_name="", version="", installed=True
@@ -190,6 +220,9 @@ class CoreCatalog:
         # How a picker names an optional core that is not downloaded yet; the
         # window sets a translated one (issue 1025).
         self.downloadable_label = lambda name: name
+        # How a picker joins a core's name and version (issue 1405); the
+        # window sets the translated pattern.
+        self.version_label = lambda name, version: f"{name} {version}"
         # False where nothing can be downloaded (Flatpak, the updater off):
         # the pickers then offer only what is installed.
         self.offer_downloads = True
@@ -329,6 +362,25 @@ class CoreCatalog:
         if opt_in_core_name(core_filename):
             return opt_in_core_name(core_filename)
         return humanize_core_filename(core_filename) if core_filename else ""
+
+    def label(self, core):
+        """What a picker lists ``core`` (a :class:`CoreInfo`) as: its name and version.
+
+        The one place a core's label is built, so every picker says the same
+        (issue 1405). A core with no shown version -- none in its ``.info``,
+        a placeholder, or not downloaded yet -- is its name alone.
+        """
+        version = shown_core_version(core.version) if core.installed else ""
+        if not version:
+            return core.display_name
+        return self.version_label(core.display_name, version)
+
+    def label_for(self, core_filename):
+        """:meth:`label` of the core with this filename, installed or not."""
+        core = self.installed().get(core_filename) if core_filename else None
+        if core is None:
+            return self.display_name_for(core_filename)
+        return self.label(core)
 
     def identity_for(self, core_filename):
         """``(core_name, version)`` of an installed core; empty strings when unknown."""

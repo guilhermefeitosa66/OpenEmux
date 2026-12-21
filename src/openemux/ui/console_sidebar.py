@@ -774,7 +774,7 @@ class ConsoleSidebar:
             return None
 
         override = self.win.config_manager.get_console_core_override(console)
-        automatic = cores[0].display_name
+        automatic = self.win.core_catalog.label(cores[0])
         entries = [
             (
                 t("context.core.automatic", core=automatic),
@@ -787,7 +787,7 @@ class ConsoleSidebar:
         for core in cores + self.win.core_catalog.downloadable_for_console(console):
             entries.append(
                 (
-                    core.display_name,
+                    self.win.core_catalog.label(core),
                     (lambda c=console, f=core.filename: self.set_console_core(c, f)),
                     "emblem-ok-symbolic" if override == core.filename else None,
                 )

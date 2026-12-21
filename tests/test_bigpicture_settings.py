@@ -34,9 +34,11 @@ INPUT_MODULE = "openemux.ui.bigpicture.settings_input"
 
 
 class _Core:
-    def __init__(self, filename, display_name):
+    def __init__(self, filename, display_name, version=""):
         self.filename = filename
         self.display_name = display_name
+        self.version = version
+        self.installed = True
 
 
 class _FakeInputSection:
@@ -926,6 +928,43 @@ class TheConsoleSection(SettingsCase):
             {"citra_layout_option": "bottom_only"},
         )
         self.assertEqual(row.value_label.get_label(), self.said("core_options.ds_layout.bottom_only"))
+
+    def test_the_core_row_and_its_chooser_carry_the_version(self):
+        # Issue 1405.
+        installed = [_Core("snes9x_libretro.so", "Snes9x", "1.61"), _Core("bsnes_libretro.so", "bsnes")]
+        patcher = mock.patch.object(
+            self.win.core_catalog, "cores_for_console", side_effect=lambda c: list(installed) if c == "SFC" else []
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        page = self.open_settings("console:SFC")
+        row = page.sections["console:SFC"].rows["core:SFC"]
+        self.assertEqual(row.value_label.get_label(), self.said("settings.cores.automatic", core="Snes9x v1.61"))
+        self.assertEqual(row.subtitle_label.get_label(), self.said("settings.cores.auto_resolves", core="Snes9x v1.61"))
+        options = page.sections["console:SFC"]._core_options("SFC")
+        self.assertEqual([option["label"] for option in options][1:], ["Snes9x v1.61", "bsnes"])
+
+    def test_a_rescan_relabels_the_console_on_screen(self):
+        # Code review of PR 1409: "Update cores" ends while the page is open.
+        installed = [_Core("snes9x_libretro.so", "Snes9x", "1.61")]
+        patcher = mock.patch.object(
+            self.win.core_catalog, "cores_for_console", side_effect=lambda c: list(installed) if c == "SFC" else []
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        page = self.open_settings("console:SFC")
+        section = page.sections["console:SFC"]
+        row = section.rows["core:SFC"]
+        installed[0] = _Core("snes9x_libretro.so", "Snes9x", "1.62")
+        self.shell.cores_changed()
+        self.assertEqual(row.value_label.get_label(), self.said("settings.cores.automatic", core="Snes9x v1.62"))
+        self.assertEqual(row.subtitle_label.get_label(), self.said("settings.cores.auto_resolves", core="Snes9x v1.62"))
+        self.assertIn("console:SFC", page._stale)
+        self.assertIn("Snes9x v1.62", page.entries["console:SFC"].subtitle_label.get_label())
+        # Its last core gone: the labels stay until the page is opened again.
+        installed.clear()
+        page.cores_changed()
+        self.assertEqual(row.value_label.get_label(), self.said("settings.cores.automatic", core="Snes9x v1.62"))
 
     def test_a_console_with_cores_gets_a_picker_and_its_core_options(self):
         installed = [_Core("mednafen_psx_hw_libretro.so", "Beetle PSX HW"), _Core("pcsx_rearmed_libretro.so", "PCSX")]

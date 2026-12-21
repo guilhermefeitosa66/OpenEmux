@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from openemux.core.cores import CoreCatalog
 from openemux.core.scraper import COVER_ART, LABEL_ART
 from openemux.ui.context_menu import SEPARATOR, Submenu
 from openemux.ui.rom_context import RomContextMenuServices, card_menu_entries
@@ -21,9 +22,11 @@ CHECK = "emblem-ok-symbolic"
 
 
 class _Core:
-    def __init__(self, filename, display_name):
+    def __init__(self, filename, display_name, version=""):
         self.filename = filename
         self.display_name = display_name
+        self.version = version
+        self.installed = True
 
 
 class _CoreCatalog:
@@ -42,6 +45,18 @@ class _CoreCatalog:
             if core.filename == filename:
                 return core.display_name
         return filename
+
+    # The real labels (issue 1405), over these cores.
+    version_label = staticmethod(lambda name, version: f"{name} {version}")
+
+    def label(self, core):
+        return CoreCatalog.label(self, core)
+
+    def label_for(self, filename):
+        for core in self._cores:
+            if core.filename == filename:
+                return self.label(core)
+        return self.display_name_for(filename)
 
 
 class _ShaderCatalog:
@@ -342,6 +357,18 @@ class CoreSubmenuTests(unittest.TestCase):
 
     def test_otherwise_it_names_the_first_resolvable_core(self):
         self.assertEqual(self._services()._auto_core_label("SFC"), "Snes9x")
+
+    def test_each_core_and_automatic_carry_the_version(self):
+        # Issue 1405: "Snes9x v1.61"; a core whose .info says "Git" is its name alone.
+        cores = [_Core("snes9x_libretro.so", "Snes9x", "1.61"), _Core("bsnes_libretro.so", "bsnes", "Git")]
+        services = self._services(core_catalog=_CoreCatalog(cores))
+        submenu = _by_title(services.build_submenus(ROM), "context.core")
+        self.assertEqual(_labels(submenu)[1:], ["Snes9x v1.61", "bsnes"])
+        self.assertEqual(services._auto_core_label("SFC"), "Snes9x v1.61")
+        services = self._services(
+            core_catalog=_CoreCatalog(cores), config=_Config(console_core={"SFC": "snes9x_libretro.so"})
+        )
+        self.assertEqual(services._auto_core_label("SFC"), "Snes9x v1.61")
 
     def test_and_says_so_when_nothing_would_run(self):
         services = RomContextMenuServices(_Window(core_catalog=_CoreCatalog([])))

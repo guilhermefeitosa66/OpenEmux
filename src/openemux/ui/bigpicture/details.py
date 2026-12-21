@@ -417,7 +417,7 @@ class GameDetail(Gtk.Box):
     def _effective_core_label(self):
         core = self.win.config_manager.get_rom_core_override(self.rom["path"])
         if core:
-            return self.win.core_catalog.display_name_for(core)
+            return self.win.core_catalog.label_for(core)
         return self._auto_core_label()
 
     def _sync_play_rows(self):
@@ -431,6 +431,10 @@ class GameDetail(Gtk.Box):
             self.play_button.grab_focus()
         self.play_together_button.set_visible(together)
 
+    def sync_core_row(self):
+        """Name the core again after a rescan (issue 1405)."""
+        self._sync_settings()
+
     def _sync_settings(self):
         """The three per-game settings, each saying where its value comes from."""
         rom, config = self.rom, self.win.config_manager
@@ -439,7 +443,7 @@ class GameDetail(Gtk.Box):
         core = config.get_rom_core_override(path)
         self._show_choice(
             self.core_row,
-            catalog.display_name_for(core) if core else None,
+            catalog.label_for(core) if core else None,
             self._auto_core_label(),
         )
         shaders = self.win.shader_catalog
@@ -474,10 +478,10 @@ class GameDetail(Gtk.Box):
         catalog = self.win.core_catalog
         console_core = self.win.config_manager.get_console_core_override(console)
         if console_core:
-            return catalog.display_name_for(console_core)
+            return catalog.label_for(console_core)
         cores = catalog.cores_for_console(console)
         if cores:
-            return cores[0].display_name
+            return catalog.label(cores[0])
         return self.t("context.core.none")
 
     def _color_label(self, color_id):
@@ -802,7 +806,7 @@ class GameDetail(Gtk.Box):
         options = [{"id": CONSOLE_DEFAULT, "label": t("details.console_default", value=self._auto_core_label())}]
         # Optional cores not downloaded yet go last (issue 1025).
         downloadable = self.win.core_catalog.downloadable_for_console(self.rom["console"]) if cores else []
-        options += [{"id": core.filename, "label": core.display_name} for core in cores + downloadable]
+        options += [{"id": core.filename, "label": self.win.core_catalog.label(core)} for core in cores + downloadable]
         current = self.win.config_manager.get_rom_core_override(self.rom["path"]) or CONSOLE_DEFAULT
         self.shell.open_chooser(
             t("context.core"), options, current, self._pick_core, crumbs=self._crumbs(t("context.core"))
