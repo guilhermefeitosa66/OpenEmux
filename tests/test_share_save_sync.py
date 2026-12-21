@@ -18,9 +18,14 @@ from openemux.core.share.save_sync import (
     SyncStore,
     classify,
     is_sha,
+    merge_play_time,
+    play_key,
     record_key,
     rom_identity,
+    valid_play_seconds,
 )
+
+HOUR = 3600
 
 A, B, C = ("a" * 64, "b" * 64, "c" * 64)
 
@@ -72,8 +77,9 @@ class StoreTests(unittest.TestCase):
         store.record("peer", {"k": A})
         store.record("other", {"k": B})
         data = json.loads(self.path.read_text())
-        self.assertEqual(data, {"version": 1, "saves": {"k": {"other": {"sha256": B, "time": 1234},
-                                                              "peer": {"sha256": A, "time": 1234}}}})
+        self.assertEqual(data, {"version": 1, "play_time": {},
+                                "saves": {"k": {"other": {"sha256": B, "time": 1234},
+                                                "peer": {"sha256": A, "time": 1234}}}})
         again = SyncStore(self.path)
         self.assertEqual((again.base("peer", "k"), again.base("other", "k")), (A, B))
 
@@ -103,6 +109,85 @@ class StoreTests(unittest.TestCase):
             store.record("peer", {"k": A})
         self.assertIn("not written", logs.output[0])
         self.assertEqual(store.base("peer", "k"), A)  # still known for this run
+
+
+class PlayTimeTests(unittest.TestCase):
+    """Issue 1336: the play time two devices keep after a transfer."""
+
+    def test_both_played_since_the_last_sync_adds_each_side_once(self):
+        # The issue's example: both at 5 h, the sender played to 8 h, the receiver to 7 h.
+        self.assertEqual(merge_play_time(8 * HOUR, 7 * HOUR, 5 * HOUR, 5 * HOUR), 10 * HOUR)
+
+    def test_without_an_agreed_value_both_share_the_larger_one(self):
+        for sender_base, receiver_base in ((None, None), (5 * HOUR, None), (None, 5 * HOUR),
+                                           (5 * HOUR, 4 * HOUR)):
+            self.assertEqual(merge_play_time(8 * HOUR, 7 * HOUR, sender_base, receiver_base), 8 * HOUR)
+            self.assertEqual(merge_play_time(7 * HOUR, 8 * HOUR, sender_base, receiver_base), 8 * HOUR)
+
+    def test_a_game_the_receiver_did_not_have_gets_the_senders_time(self):
+        self.assertEqual(merge_play_time(3 * HOUR, 0, None, None), 3 * HOUR)
+
+    def test_nothing_played_since_keeps_the_agreed_value(self):
+        self.assertEqual(merge_play_time(5 * HOUR, 5 * HOUR, 5 * HOUR, 5 * HOUR), 5 * HOUR)
+
+    def test_a_side_below_the_agreed_value_adds_nothing(self):
+        # The receiver's count was reset: only the sender's new time is added.
+        self.assertEqual(merge_play_time(6 * HOUR, HOUR, 5 * HOUR, 5 * HOUR), 6 * HOUR)
+        self.assertEqual(merge_play_time(0, 0, 5 * HOUR, 5 * HOUR), 5 * HOUR)
+
+    def test_valid_play_seconds(self):
+        for value in (0, 1, 5400, save_sync.MAX_PLAY_SECONDS):
+            self.assertTrue(valid_play_seconds(value), value)
+        for value in (None, True, False, -1, 1.5, 5400.0, "5400", save_sync.MAX_PLAY_SECONDS + 1, [1]):
+            self.assertFalse(valid_play_seconds(value), value)
+
+    def test_play_key(self):
+        self.assertEqual(play_key("SFC", f"sha256:{A}"), f"SFC|sha256:{A}")
+
+
+class PlayTimeStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.path = self.dir / "share" / "sync.json"
+
+    def test_record_then_read_back_beside_the_saves(self):
+        store = SyncStore(self.path, clock=lambda: 99.9)
+        self.assertIsNone(store.play_base("peer", "g"))
+        store.record("peer", {"k": A})
+        store.record_play_time("peer", {"g": 5 * HOUR})
+        data = json.loads(self.path.read_text())
+        self.assertEqual(data["play_time"], {"g": {"peer": {"seconds": 5 * HOUR, "time": 99}}})
+        self.assertEqual(data["saves"], {"k": {"peer": {"sha256": A, "time": 99}}})
+        again = SyncStore(self.path)
+        self.assertEqual((again.play_base("peer", "g"), again.base("peer", "k")), (5 * HOUR, A))
+        self.assertIsNone(again.play_base("other", "g"))
+        self.assertIsNone(again.play_base("", "g"))
+
+    def test_nothing_without_a_peer_or_anything_agreed(self):
+        store = SyncStore(self.path)
+        store.record_play_time("", {"g": 1})
+        store.record_play_time("peer", {})
+        store.record_play_time("peer", None)
+        self.assertFalse(self.path.exists())
+
+    def test_an_unusable_play_time_entry_reads_as_none(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text(json.dumps({"version": 1, "play_time": {
+            "a": {"peer": {"seconds": -1}}, "b": {"peer": "x"}, "c": {"peer": {"seconds": 1.5}},
+            "d": "x",
+        }}))
+        store = SyncStore(self.path)
+        for key in "abcd":
+            self.assertIsNone(store.play_base("peer", key), key)
+
+    def test_a_record_from_before_play_time_keeps_its_saves(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text(json.dumps({"version": 1, "saves": {"k": {"peer": {"sha256": A, "time": 1}}}}))
+        store = SyncStore(self.path)
+        self.assertIsNone(store.play_base("peer", "g"))
+        store.record_play_time("peer", {"g": 60})
+        self.assertEqual(SyncStore(self.path).base("peer", "k"), A)
 
 
 if __name__ == "__main__":

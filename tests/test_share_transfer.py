@@ -14,7 +14,9 @@ from unittest import mock
 from openemux.core.config import ConfigManager
 from openemux.core.cores import CoreCatalog
 from openemux.core.share import send as send_module
-from openemux.core.share.manifest import BuiltManifest, build_manifest
+from openemux.core.play_history import PlayHistory
+from openemux.core.share.library_hooks import ManagerLibraryHooks, merge_into_history
+from openemux.core.share.manifest import BuiltManifest, build_manifest, save_sync_keys
 from openemux.core.share.protocol import ErrorCode, ShareError
 from openemux.core.share.service import ShareService
 from openemux.core.share.session import IncomingOffer, ShareServer
@@ -88,7 +90,7 @@ class ServiceFacadeTests(unittest.TestCase):
         plan = service.prepare_receive(self.offer(), states_dir=self.lib.states)
         done = []
         transfer = service.accept("offer1", plan, watchdog=False, on_done=done.append)
-        self.assertEqual(self.server.calls, [("answer", "offer1", True, [{"id": "r", "action": "send"}])])
+        self.assertEqual(self.server.calls, [("answer", "offer1", True, [{"id": "r", "action": "send"}], [])])
         offer = SimpleNamespace(offer_id="offer1")
         service._route_file(offer, "r", io.BytesIO(b"abc"), 3)
         self.assertEqual((self.lib.roms / "SFC" / "Game.sfc").read_bytes(), b"abc")
@@ -178,7 +180,7 @@ class ServiceFacadeTests(unittest.TestCase):
         self.assertIs(service.catalog, service.catalog)
 
 
-class LoopbackTransferTests(unittest.TestCase):
+class LoopbackTestCase(unittest.TestCase):
     """Two real services on 127.0.0.1 by manual address: real TLS, no discovery."""
 
     CORES = {"mednafen_psx": ("Beetle PSX", "0.9.44.1"), "snes9x": ("Snes9x", "1.62.3")}
@@ -215,6 +217,9 @@ class LoopbackTransferTests(unittest.TestCase):
         os.utime(path, (mtime, mtime))
         return path
 
+
+
+class LoopbackTransferTests(LoopbackTestCase):
     def library(self):
         a = self.sender
         self.write(a, "roms/PS/Quest (Track 1).bin", os.urandom(700_000))
@@ -306,6 +311,70 @@ class LoopbackTransferTests(unittest.TestCase):
         landed = [p for p in (b.root / "states/PS").glob("Quest.state*")
                   if p.read_bytes() == b"newer state there"]
         self.assertEqual([p.name for p in landed], ["Quest.state3"])  # the first free slot
+
+
+class LoopbackPlayTimeTests(LoopbackTestCase):
+    """Issue 1336: both desktops end with the time played on both, counted once."""
+
+    HOUR = 3600
+
+    def setUp(self):
+        super().setUp()
+        self.game = {}
+        for side in (self.sender, self.receiver):
+            path = self.write(side, "roms/SFC/Plain.sfc", b"the same rom" * 100)
+            side.rom = {"name": "Plain", "path": str(path), "console": "SFC"}
+            side.history = PlayHistory(side.root / "home" / "play_history.json")
+
+    def send(self, a, b):
+        built = build_manifest([a.rom], roms_dir=a.roms, states_dir=a.states, catalog=a.catalog,
+                               config=FakeConfig(), resolve_core=lambda console, path: None,
+                               play_history=a.history)
+        peer = SimpleNamespace(id=b.service.identity.id, addresses=("127.0.0.1",), port=b.service.server.port,
+                               fp=b.service.identity.fingerprint)
+        save_sync_keys(built, a.service.sync, peer.id)
+        received, sent = [], []
+        handled = len(b.offers)
+
+        def accept_when_offered():
+            wait_for(lambda: len(b.offers) > handled)
+            offer = b.offers[-1]
+            plan = b.service.prepare_receive(offer, roms_dir=b.roms, states_dir=b.states,
+                                             play_seconds=b.history.play_seconds)
+            hooks = ManagerLibraryHooks(None, None, on_play_time=lambda *args: merge_into_history(b.history, *args))
+            b.service.accept(offer.offer_id, plan, hooks, on_done=received.append)
+
+        threading.Thread(target=accept_when_offered, daemon=True).start()
+        a.service.send(peer, built, on_done=sent.append,
+                       on_play_time=lambda *args: merge_into_history(a.history, *args))
+        wait_for(lambda: sent and received, timeout=30)
+        self.assertEqual((sent[0]["status"], received[0]["status"]), ("done", "done"))
+
+    def hours(self, side):
+        return side.history.play_seconds(side.rom["path"]) / self.HOUR
+
+    def played(self, side, hours):
+        side.history.record_play_time(side.rom["path"], hours * self.HOUR)
+
+    def test_first_share_then_both_played_then_back(self):
+        a, b = self.sender, self.receiver
+        self.played(a, 5)
+        self.played(b, 3)
+        self.send(a, b)                       # never synced: the larger value
+        self.assertEqual((self.hours(a), self.hours(b)), (5, 5))
+        self.played(a, 3)
+        self.played(b, 2)
+        self.send(a, b)                       # 5 + 3 + 2
+        self.assertEqual((self.hours(a), self.hours(b)), (10, 10))
+        self.send(b, a)                       # nothing played since: unchanged
+        self.assertEqual((self.hours(a), self.hours(b)), (10, 10))
+
+    def test_a_new_game_gets_the_senders_time(self):
+        a, b = self.sender, self.receiver
+        (b.roms / "SFC" / "Plain.sfc").unlink()
+        self.played(a, 2)
+        self.send(a, b)
+        self.assertEqual((self.hours(a), self.hours(b)), (2, 2))
 
 
 if __name__ == "__main__":

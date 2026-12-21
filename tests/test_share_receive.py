@@ -50,6 +50,9 @@ class RecordingHooks(LibraryHooks):
     def link_save_card(self, rom_path, card_path):
         self.calls.append(("card", rom_path.name, card_path.name))
 
+    def set_play_time(self, rom_path, seconds, answered):
+        self.calls.append(("play_time", rom_path.name, seconds, answered))
+
 
 class Body:
     """An upload body; ``at_end`` runs when the last byte has been read."""
@@ -245,6 +248,80 @@ class MetadataTests(ReceiveTestCase):
         plan = plan_receive(manifest(game([])), roms_dir=self.lib.roms, states_dir=self.lib.states,
                             catalog=self.catalog)
         self.assertIsInstance(IncomingTransfer("o", plan, catalog=self.catalog).hooks, LibraryHooks)
+
+
+class PlayTimeReceiveTests(ReceiveTestCase):
+    """Issue 1336: the merged play time is given to the library and recorded, once received."""
+
+    HOUR = 3600
+
+    def setUp(self):
+        super().setUp()
+        self.sync = SyncStore(self.lib.root / "sync.json")
+        self.key = f"SFC|sha256:{hashlib.sha256(DATA['r']).hexdigest()}"
+        self.seconds = {}
+
+    def timed(self, sender, base=None):
+        metadata = {"playtime_seconds": sender}
+        if base is not None:
+            metadata["playtime_base_seconds"] = base
+        return manifest(game([item("r", "rom", "Game.sfc", DATA["r"], mtime=1500)], metadata=metadata))
+
+    def receive(self, m, **kwargs):
+        plan_kwargs = {"sync": self.sync, "peer_id": "peer",
+                       "play_seconds": lambda path: self.seconds.get(path.name, 0.0)}
+        kwargs.setdefault("sync", self.sync)
+        return self.transfer(m, plan_kwargs=plan_kwargs, **kwargs)
+
+    def test_a_game_here_both_played_since_the_last_sync(self):
+        self.lib.file("roms/SFC/Game.sfc", DATA["r"])
+        self.seconds["Game.sfc"] = 7 * self.HOUR
+        self.sync.record_play_time("peer", {self.key: 5 * self.HOUR})
+        transfer = self.receive(self.timed(8 * self.HOUR, 5 * self.HOUR))
+        transfer.start()
+        self.assertEqual(self.done[0]["status"], "done")
+        self.assertIn(("play_time", "Game.sfc", 10 * self.HOUR, 7 * self.HOUR), self.hooks.calls)
+        self.assertEqual(SyncStore(self.sync.path).play_base("peer", self.key), 10 * self.HOUR)
+
+    def test_a_new_game_gets_the_senders_time_once_it_has_arrived(self):
+        transfer = self.receive(self.timed(3 * self.HOUR))
+        transfer.start()
+        self.assertFalse([call for call in self.hooks.calls if call[0] == "play_time"])
+        self.put(transfer, "r")
+        self.assertIn(("play_time", "Game.sfc", 3 * self.HOUR, 0), self.hooks.calls)
+        self.assertEqual(self.sync.play_base("peer", self.key), 3 * self.HOUR)
+
+    def test_a_failed_commit_merges_nothing(self):
+        transfer = self.receive(self.timed(3 * self.HOUR))
+        # The ROM's name is taken after the plan: the commit fails.
+        self.lib.file("roms/SFC/Game.sfc", b"someone else's")
+        with self.assertLogs(receive.logger, "WARNING"):
+            self.assertShareError(ErrorCode.INTERNAL, self.put, transfer, "r")
+        self.assertFalse([call for call in self.hooks.calls if call[0] == "play_time"])
+        self.assertIsNone(self.sync.play_base("peer", self.key))
+
+    def test_a_hook_that_fails_is_logged_and_not_recorded(self):
+        self.lib.file("roms/SFC/Game.sfc", DATA["r"])
+        transfer = self.receive(self.timed(60))
+        with mock.patch.object(self.hooks, "set_play_time", side_effect=RuntimeError("boom")), \
+                self.assertLogs(receive.logger, "ERROR"):
+            transfer.start()
+        self.assertEqual(self.done[0]["status"], "done")
+        self.assertIsNone(self.sync.play_base("peer", self.key))
+
+    def test_without_a_sync_record_or_a_key_the_library_still_gets_it(self):
+        self.lib.file("roms/SFC/Game.sfc", DATA["r"])
+        m = self.timed(60)
+        m["games"][0]["items"][0].pop("sha256")
+        transfer = self.receive(m, sync=None)
+        transfer.start()
+        self.assertIn(("play_time", "Game.sfc", 60, 0), self.hooks.calls)
+
+    def test_the_default_hooks_take_it_without_a_word(self):
+        self.hooks = LibraryHooks()
+        self.lib.file("roms/SFC/Game.sfc", DATA["r"])
+        self.receive(self.timed(60)).start()
+        self.assertEqual(self.sync.play_base("peer", self.key), 60)
 
 
 class DreamcastCardReceiveTests(ReceiveTestCase):

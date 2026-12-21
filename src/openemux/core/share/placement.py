@@ -160,6 +160,31 @@ class Conflict:
 
 
 @dataclass
+class PlayTime:
+    """A game's play time on both sides of a transfer (issue 1336).
+
+    ``sender`` and ``sender_base`` come from the manifest, ``receiver`` and
+    ``receiver_base`` from this device; ``key`` names the game in the sync
+    record (``None``: nothing is recorded).
+    """
+
+    sender: int
+    sender_base: int
+    receiver: int
+    receiver_base: int
+    key: str = None
+
+    def merged(self):
+        return save_sync.merge_play_time(self.sender, self.receiver, self.sender_base, self.receiver_base)
+
+    def answer(self, game_id):
+        entry = {"id": game_id, "playtime_seconds": self.receiver}
+        if self.receiver_base is not None:
+            entry["playtime_base_seconds"] = self.receiver_base
+        return entry
+
+
+@dataclass
 class GamePlan:
     game_id: str
     console: str
@@ -175,6 +200,8 @@ class GamePlan:
     rom_mismatch: bool = False
     #: The sync record's name for the game's ROM, once known.
     identity: str = None
+    #: The game's play time, merged once received; ``None`` when it is not.
+    play_time: PlayTime = None
 
 
 def state_compatible(state, catalog):
@@ -254,6 +281,10 @@ class ReceivePlan:
         """The conflicts still without an answer; Accept waits for them."""
         return [d for d in self.decisions() if d.reason == REASON_UNDECIDED]
 
+    def answer_games(self):
+        """This device's play time of every game that merges it (issue 1336)."""
+        return [game.play_time.answer(game.game_id) for game in self.games if game.play_time is not None]
+
     def answer_items(self):
         answer = []
         for decision in self.decisions():
@@ -320,8 +351,9 @@ def _hash_or_none(path):
 
 class _Planner:
     def __init__(self, roms_dir, states_dir, catalog, policies, overrides, unchecked,
-                 sync=None, peer_id=None, running=(), choices=None, find_rom=None):
+                 sync=None, peer_id=None, running=(), choices=None, find_rom=None, play_seconds=None):
         self.roms_dir = Path(roms_dir)
+        self.play_seconds = play_seconds
         self.states_dir = Path(states_dir)
         self.catalog = catalog
         self.sync = sync
@@ -416,7 +448,27 @@ class _Planner:
                 self.plan_state(plan, console, item, final_stem)
             else:
                 self.plan_art(plan, console, item, art_title)
+        if validated.match is None and validated.game_id not in self.unchecked and not running:
+            plan.play_time = self._play_time(plan, validated.metadata)
         return plan
+
+    def _play_time(self, plan, metadata):
+        """What merging the game's play time takes, or ``None`` when it is not merged.
+
+        Only a whole game the user takes, whose ROM is here once received,
+        with a valid ``playtime_seconds``; a game running here (left out by
+        the caller) keeps its own.
+        """
+        sender = metadata.get("playtime_seconds")
+        if self.play_seconds is None or plan.rom_path is None or not save_sync.valid_play_seconds(sender):
+            return None
+        sender_base = metadata.get("playtime_base_seconds")
+        if not save_sync.valid_play_seconds(sender_base):
+            sender_base = None
+        key = save_sync.play_key(plan.console, plan.identity) if plan.identity else None
+        receiver_base = self.sync.play_base(self.peer_id, key) if self.sync is not None and key else None
+        receiver = int(self.play_seconds(plan.rom_path))
+        return PlayTime(sender, sender_base, receiver, receiver_base, key)
 
     @staticmethod
     def _identity(plan, main):
@@ -710,7 +762,7 @@ def _state_name(stem, slot):
 
 def plan_receive(manifest, *, roms_dir, states_dir, catalog, policies=None, overrides=None,
                  unchecked=(), reserve=SPACE_RESERVE, sync=None, peer_id=None, running=(),
-                 choices=None, find_rom=None):
+                 choices=None, find_rom=None, play_seconds=None):
     """Decide every item of ``manifest``; nothing is written.
 
     ``policies`` (``{kind: policy}``) replaces the defaults for a kind,
@@ -723,16 +775,18 @@ def plan_receive(manifest, *, roms_dir, states_dir, catalog, policies=None, over
     each battery save was last agreed on; ``running`` names the ROMs whose
     saves are left alone; ``choices`` (``{item_id: CHOICE_*}``) answers the
     conflicts; ``find_rom(console, match)`` finds a saves-only game here.
+    ``play_seconds(rom_path)`` reads a game's play time here: with it, each
+    whole game's play time is merged once received (issue 1336).
     """
     planner = _Planner(roms_dir, states_dir, catalog, policies, overrides, unchecked,
-                       sync, peer_id, running, choices, find_rom)
+                       sync, peer_id, running, choices, find_rom, play_seconds)
     games = [planner.plan_game(validated) for validated in validate_items(manifest)]
     return ReceivePlan(games, reserve, peer_id)
 
 
 __all__ = [
     "ACTION_SEND", "ACTION_SKIP", "CHOICES", "CHOICE_KEEP_BOTH", "CHOICE_KEEP_MINE", "CHOICE_TAKE_THEIRS",
-    "Conflict", "DEFAULT_POLICIES", "Decision", "GamePlan", "ReceivePlan", "REASON_UNDECIDED",
+    "Conflict", "DEFAULT_POLICIES", "Decision", "GamePlan", "PlayTime", "ReceivePlan", "REASON_UNDECIDED",
     "ON_COLLISION_KEEP_BOTH", "ON_COLLISION_NEWEST", "ON_COLLISION_OVERWRITE", "ON_COLLISION_SKIP",
     "free_name", "free_stem", "plan_receive", "state_compatible",
 ]

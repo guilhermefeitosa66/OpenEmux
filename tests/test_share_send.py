@@ -283,5 +283,92 @@ class SaveSyncTests(unittest.TestCase):
         self.assertEqual(result["outcomes"], {})
 
 
+class PlayTimeTests(unittest.TestCase):
+    """Issue 1336: the receiver's play time comes back in its answer and is merged here."""
+
+    def setUp(self):
+        self.lib = temp_library(self)
+        self.rom = self.lib.file("roms/SFC/Game.sfc", b"rom")
+        other = self.lib.file("roms/SFC/Other.sfc", b"other")
+        mtime = int(self.rom.stat().st_mtime)
+        games = [
+            {"id": "g1", "console": "SFC", "title": "Game",
+             "metadata": {"playtime_seconds": 8 * 3600, "playtime_base_seconds": 5 * 3600},
+             "items": [{"id": "r", "kind": "rom", "name": "Game.sfc", "size": 3, "mtime": mtime}]},
+            {"id": "g2", "console": "SFC", "title": "Other",
+             "items": [{"id": "o", "kind": "rom", "name": "Other.sfc", "size": 5, "mtime": mtime}]},
+        ]
+        self.built = BuiltManifest({"games": games, "total_size": 8, "file_count": 2},
+                                   {"r": self.rom, "o": other}, keys={"g1": str(self.rom), "g2": str(other)})
+        self.built.play_keys = {"g1": "SFC|game"}
+        self.sync = SyncStore(self.lib.root / "sync.json")
+        self.merged = []
+
+    def run_with(self, games, answers=None, **kwargs):
+        answer = {"status": "accepted", "items": [{"id": "r", "action": "skip", "reason": "exists_skip"},
+                                                  {"id": "o", "action": "send"}]}
+        if games is not None:
+            answer["games"] = games
+        kwargs.setdefault("on_play_time", lambda *args: self.merged.append(args))
+        client = FakeClient(answers or [answer])
+        return OutgoingTransfer(client, {}, self.built, poll_interval=0, sync=self.sync, peer_id="peer",
+                                **kwargs).run()
+
+    def test_both_played_since_the_last_sync(self):
+        result = self.run_with([{"id": "g1", "playtime_seconds": 7 * 3600, "playtime_base_seconds": 5 * 3600}])
+        self.assertEqual(result["status"], "done")
+        self.assertEqual(self.merged, [(self.rom, 10 * 3600, 8 * 3600)])
+        self.assertEqual(self.sync.play_base("peer", "SFC|game"), 10 * 3600)
+
+    def test_records_that_differ_merge_by_the_larger_value(self):
+        self.run_with([{"id": "g1", "playtime_seconds": 9 * 3600, "playtime_base_seconds": 4 * 3600}])
+        self.assertEqual(self.merged, [(self.rom, 9 * 3600, 8 * 3600)])
+
+    def test_a_receiver_with_no_record_merges_by_the_larger_value(self):
+        self.run_with([{"id": "g1", "playtime_seconds": 7 * 3600, "playtime_base_seconds": "x"}])
+        self.assertEqual(self.merged, [(self.rom, 8 * 3600, 8 * 3600)])
+
+    def test_unusable_answers_merge_nothing(self):
+        self.run_with(["junk", {"id": "zz", "playtime_seconds": 1}, {"id": "g2", "playtime_seconds": 1},
+                       {"id": "g1", "playtime_seconds": -1}, {"id": "g1", "playtime_seconds": True}])
+        self.run_with("junk")
+        self.run_with(None)
+        self.assertEqual(self.merged, [])
+        self.assertIsNone(self.sync.play_base("peer", "SFC|game"))
+
+    def test_a_game_without_a_play_key_is_merged_but_not_recorded(self):
+        self.built.play_keys = {}
+        self.run_with([{"id": "g1", "playtime_seconds": 0}])
+        self.assertEqual(self.merged, [(self.rom, 8 * 3600, 8 * 3600)])
+        self.assertIsNone(self.sync.play_base("peer", "SFC|game"))
+
+    def test_without_the_library_hook_nothing_is_merged_or_recorded(self):
+        self.run_with([{"id": "g1", "playtime_seconds": 7 * 3600}], on_play_time=None)
+        self.assertIsNone(self.sync.play_base("peer", "SFC|game"))
+
+    def test_a_hook_that_fails_is_logged_and_not_recorded(self):
+        def fail(*args):
+            raise RuntimeError("boom")
+
+        with self.assertLogs(send.logger, "ERROR"):
+            result = self.run_with([{"id": "g1", "playtime_seconds": 1}], on_play_time=fail)
+        self.assertEqual(result["status"], "done")
+        self.assertIsNone(self.sync.play_base("peer", "SFC|game"))
+
+    def test_a_failed_upload_merges_nothing(self):
+        answer = {"status": "accepted", "items": [{"id": "o", "action": "send"}],
+                  "games": [{"id": "g1", "playtime_seconds": 1}]}
+        client = FakeClient([answer], put_error=ShareError(ErrorCode.INTERNAL, "commit failed"))
+        result = OutgoingTransfer(client, {}, self.built, poll_interval=0, sync=self.sync, peer_id="peer",
+                                  on_play_time=lambda *args: self.merged.append(args)).run()
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(self.merged, [])
+
+    def test_without_a_sync_record_the_library_still_gets_it(self):
+        self.sync = None
+        self.run_with([{"id": "g1", "playtime_seconds": 1}])
+        self.assertEqual(self.merged, [(self.rom, 8 * 3600, 8 * 3600)])
+
+
 if __name__ == "__main__":
     unittest.main()
