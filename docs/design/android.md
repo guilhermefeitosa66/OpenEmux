@@ -224,6 +224,13 @@ Tabletop (half open, fold across, both halves ≥ 200dp): content on the top hal
 ![SwitchRow](img/android/switch-row.webp)
 ![SettingTile](img/android/setting-tile.webp)
 
+### CollapsibleCard
+**For:** a long list of groups where the player comes for one (issue 1422; today Settings › BIOS, one card per console). **Use when:** each group has several rows and the list would otherwise take many screens. **Not when:** a group has one or two rows, or the rows must be seen side by side (use a `Card` of `ListRow`s).
+**Built from:** `CollapsibleCard` (`ui/CollapsibleCard.kt`): a `Card` whose header row is built like a clickable `ListRow` (min 60dp, padding 14 x 6dp, 10dp gaps, `gamepadFocus`, `rowFocus`): a 16dp `Chevron` in `Chevron` color first, pointing right when folded and turned 90° to point down when open, then the caller's leading (the console icon), the `Body` title over a `Small` subtitle (one line each, cut with "…"), and the caller's trailing (a check in `Ok` or an alert in `Warn`). Open, the body follows under the header: rows with a 1dp `Divider` before each, and the group's action as a full-width `SecondaryButton` (44dp) at the end. Motion: open 220 ms, fold 180 ms (the anchor card's durations, [foundations](foundations.md#6-motion)), the chevron turning and the body expanding/fading; Compose follows the system animator scale.
+**States:** folded (default: a screen starts with every card folded, except the one it was opened for, such as `bios?console=<ID>`); open (an import keeps its card open); focus (gamepad): `AccentSoft` fill on the header, A toggles, D-pad down goes header to header while folded and into the body when open; folding with the focus inside gives it to the header. TalkBack reads the header as one button with its state, "Expanded" / "Collapsed" (`settings_section_expanded` / `_collapsed`). The open set lasts for the visit (`rememberSaveable`), never saved.
+![CollapsibleCard, every card folded as the BIOS screen opens](img/android/collapsible-card.webp)
+![CollapsibleCard with one card open: its files, then Import](img/android/collapsible-card.expanded.webp)
+
 ### RadioCard
 **For:** one choice among few (theme, button labels, controller layout). **Built from:** `RadioCard` (`ui/Components.kt:691`): 16dp radius, 1.5dp `Border` outline, 22dp radio ring (selected: `AccentBright` ring + 10dp dot, `AccentTint` fill and `AccentBright` outline), `Section` title, optional `Tag` badge, `Small` description.
 ![RadioCard](img/android/radio-card.webp)
@@ -356,6 +363,7 @@ Signed in to RetroAchievements without a Web API key, the achievements slot show
 ![Settings list on a phone](img/android/settings-phone.webp)
 ![Theme sheet](img/android/settings-theme-sheet.webp)
 ![Theme sheet with the Wallpaper row](img/android/theme-wallpaper.webp)
+- BIOS (`BiosScreen`, `ui/SettingsScreens.kt`): the intro, a `SectionHeader` "Consoles with BIOS" with "n of m ready", then one [`CollapsibleCard`](#collapsiblecard) per console in the canonical order (issue 1421), all folded (issue 1422): chevron, `ConsoleIcon`, full name over "x of y", a ready check or a missing alert. Open: each file as a `ListRow` (check or alert, the name or "One of these" with the alternatives, a "Required"/"Optional" `Tag`) and the console's "Import" button. Opened for one console (`bios?console=<ID>`), that card starts open, scrolled into view, the pad's focus on its "Import".
 ![SectionHeader, the title over a group of settings](img/android/section-header.webp)
 ![A console's "Default core" list, each core with its version: numeric, none, already with a "v", and a long nightly cut short](img/android/core-picker.webp)
 
