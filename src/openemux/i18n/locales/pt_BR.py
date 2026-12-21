@@ -1620,6 +1620,7 @@ TRANSLATIONS = {
     "big_picture.settings.updates.check": "Verificar agora",
     "big_picture.settings.updates.checking": "Verificando…",
     "big_picture.settings.updates.current": "Você tem a versão mais recente",
+    "big_picture.settings.updates.failed": "Não foi possível verificar se há atualizações: {error}",
     "big_picture.settings.updates.flatpak": "As atualizações do Flatpak vêm da sua central de programas",
     "big_picture.settings.about.open": "Sobre o OpenEmux",
     "big_picture.settings.about.subtitle": "Créditos e licenças",

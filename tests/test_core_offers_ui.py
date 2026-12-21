@@ -153,6 +153,57 @@ class TheStartUpCheck(OffersCase):
 
 
 @unittest.skipUnless(HAVE_DISPLAY, "needs a display")
+class OnceAWeek(OffersCase):
+    """The buildbot is asked at most once a week; in between, the last answer (issue 1423)."""
+
+    def schedule(self):
+        from openemux.core.check_schedule import schedule_for
+
+        return schedule_for(self.config)
+
+    def test_a_second_start_reuses_the_last_check(self):
+        with self.updater(outdated=["a_libretro.so"]), self.every_core():
+            REAL_CORE_OFFERS_START(self.offers)
+            self.pump()
+        self.assertEqual(
+            self.schedule().result("core_index"), {"index": ["a_libretro.so"], "outdated": ["a_libretro.so"]}
+        )
+        with self.updater() as made, self.every_core(), self.assertLogs(
+            "openemux.ui.core_offers_ui", "INFO"
+        ):
+            self.assertTrue(REAL_CORE_OFFERS_START(self.offers))
+            self.pump()
+        made.assert_not_called()
+        self.assertEqual(self.offers._check, (CHECK_OK, frozenset({"a_libretro.so"}), ["a_libretro.so"]))
+        self.assertTrue(self.offers.banner.get_revealed())
+
+    def test_a_failed_check_is_recorded_and_keeps_the_last_answer(self):
+        import json
+
+        # Checked long ago: due again, with what that check found.
+        self.schedule().path.write_text(json.dumps({"checks": {"core_index": {
+            "last_run": "2000-01-01T00:00:00Z", "result": {"index": ["b"], "outdated": []}}}}))
+        with self.updater(error=OSError("offline")), self.no_cores(), self.assertLogs(
+            "openemux.ui.core_offers_ui", "INFO"
+        ):
+            REAL_CORE_OFFERS_START(self.offers)
+            self.pump()
+        self.assertFalse(self.schedule().due("core_index"))
+        self.assertEqual(self.schedule().result("core_index"), {"index": ["b"], "outdated": []})
+
+    def test_what_a_record_stands_for(self):
+        cases = [
+            (None, (CHECK_OFF, None, [])),
+            ({"index": "x", "outdated": []}, (CHECK_OFF, None, [])),
+            ({"index": [], "outdated": None}, (CHECK_OFF, None, [])),
+            ({"index": ["a", 3], "outdated": ["a", "gone"]}, (CHECK_OK, frozenset({"a"}), ["a"])),
+        ]
+        for kept, expected in cases:
+            with self.subTest(kept=kept):
+                self.assertEqual(core_offers_ui._cached_check(kept), expected)
+
+
+@unittest.skipUnless(HAVE_DISPLAY, "needs a display")
 class TheState(OffersCase):
     def test_missing_and_outdated_cores_are_worked_out_per_console(self):
         self.offers.active = True

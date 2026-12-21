@@ -326,5 +326,59 @@ class RecordAndUpdateTests(InstallerTestBase):
         self.assertEqual(self.installer(net).update_installed(), [])
 
 
+
+class WeeklyUpdateCheck(InstallerTestBase):
+    """At most once a week, and never while GitHub asked to wait (issue 1423)."""
+
+    def setUp(self):
+        super().setUp()
+        from openemux.core.check_schedule import CheckSchedule
+
+        self.schedule = CheckSchedule(self.root / "online_checks.json")
+        core = self.core_dir / ("pokedaisy_gba_libretro" + CORE_SUFFIX)
+        core.parent.mkdir(parents=True, exist_ok=True)
+        core.write_bytes(CORE_BYTES)
+        self.record.write_text(
+            json.dumps({"version": 1, "cores": {"pokedaisy_gba_libretro": {"release": "r", "sha256": _sha(CORE_BYTES)}}})
+        )
+
+    def installer(self, net, enabled=True):
+        return ExtraCoreInstaller(
+            _Config(enabled), self.core_dir, record_file=self.record, opener=net, schedule=self.schedule
+        )
+
+    def test_a_second_start_within_the_week_asks_nothing(self):
+        net = _Net(_manifest())
+        self.assertEqual(self.installer(net).update_installed(), [])
+        self.assertEqual(self.installer(net).update_installed(), [])
+        self.assertEqual(net.urls, [MANIFEST_URL])
+
+    def test_a_failed_check_also_waits_the_week(self):
+        net = _Net(_manifest(), fail=["manifest.json"])
+        with self.assertLogs("openemux.core.extra_cores", level="INFO"):
+            self.installer(net).update_installed()
+        self.installer(net).update_installed()
+        self.assertEqual(net.urls, [MANIFEST_URL])
+
+    def test_a_429_holds_even_a_download_the_player_asked_for(self):
+        import email.message
+        import urllib.error
+
+        headers = email.message.Message()
+        headers["Retry-After"] = "3600"
+
+        def rate_limited(url, timeout=None):
+            raise urllib.error.HTTPError(url, 429, "Too Many Requests", headers, io.BytesIO(b""))
+
+        with self.assertLogs("openemux", level="INFO"):
+            self.assertEqual(self.installer(rate_limited).update_installed(), [])
+        self.assertIsNotNone(self.schedule.blocked_until("optional_cores"))
+        net = _Net(_manifest())
+        with self.assertRaises(ManifestError) as caught:
+            self.installer(net).fetch_manifest()
+        self.assertIn("retry after", str(caught.exception))
+        self.assertEqual(net.urls, [])
+
+
 if __name__ == "__main__":
     unittest.main()

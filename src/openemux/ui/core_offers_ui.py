@@ -33,6 +33,7 @@ from openemux.core.core_offers import (
     offer_for,
     outdated_by_console,
 )
+from openemux.core.check_schedule import CORE_INDEX, schedule_for
 from openemux.core.first_boot import FirstBootBootstrapper, _first_failure_reason
 from openemux.core.paths import is_running_in_flatpak
 from openemux.core.retroarch_buildbot_updater import RetroArchBuildbotUpdater
@@ -42,6 +43,21 @@ logger = logging.getLogger(__name__)
 
 #: The start-up check asked and has not answered yet: nothing is offered.
 CHECK_PENDING = "pending"
+
+
+def _cached_check(cached):
+    """The check a recorded result stands for; nothing known is ``CHECK_OFF``.
+
+    ``CHECK_OFF`` offers downloads on what is known locally and no update,
+    the same as a start with the check switched off.
+    """
+    if not isinstance(cached, dict):
+        return (CHECK_OFF, None, [])
+    index, outdated = cached.get("index"), cached.get("outdated")
+    if not isinstance(index, list) or not isinstance(outdated, list):
+        return (CHECK_OFF, None, [])
+    names = frozenset(name for name in index if isinstance(name, str))
+    return (CHECK_OK, names, [name for name in outdated if name in names])
 
 
 class CoreOffers:
@@ -77,11 +93,13 @@ class CoreOffers:
         return bool(config.get_retroarch_updater_settings()["enabled"])
 
     def start(self):
-        """At every start: ask the buildbot once, then work out the offers.
+        """At start: ask the buildbot at most once a week, then work out the offers.
 
         The request is the buildbot's core index, and only with "Check for
         updates at startup" on; offline it fails quietly and nothing is
-        offered this session. Returns whether anything started.
+        offered this session. Within a week of the last check (issue 1423)
+        nothing is asked and the offers come from what that check found.
+        Returns whether anything started.
         """
         if not self.available():
             return False
@@ -90,24 +108,36 @@ class CoreOffers:
             self._check = (CHECK_OFF, None, [])
             self.refresh()
             return True
-        self._check_now()
+        schedule = schedule_for(self.win.config_manager)
+        if schedule.due(CORE_INDEX):
+            self._check_now()
+            return True
+        self._check = _cached_check(schedule.result(CORE_INDEX))
+        logger.info("core offers: last check reused, check=%s", self._check[0])
+        self.refresh()
         return True
 
     def _check_now(self):
+        """Read the buildbot's index now, whatever the interval; the run is recorded."""
         self._check = (CHECK_PENDING, None, [])
         self._check_generation += 1
         generation = self._check_generation
         config = self.win.config_manager
+        schedule = schedule_for(config)
 
         def _worker():
             try:
-                updater = RetroArchBuildbotUpdater(config)
+                updater = RetroArchBuildbotUpdater(config, schedule=schedule)
                 index = updater.fetch_core_index()
                 outdated = updater.outdated_cores(index)
                 result = (CHECK_OK, frozenset(index), list(outdated))
+                schedule.record(
+                    CORE_INDEX, result={"index": sorted(index), "outdated": list(outdated)}
+                )
             except Exception as exc:  # noqa: BLE001 - offline is not an error here
                 logger.info("core offers: no check: %s", exc)
                 result = (CHECK_OFFLINE, None, [])
+                schedule.record(CORE_INDEX, error=exc, keep_result=True)
             GLib.idle_add(self._on_checked, result, generation)
 
         Thread(target=_worker, daemon=True, name="openemux-core-check").start()

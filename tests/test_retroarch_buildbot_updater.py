@@ -1359,6 +1359,39 @@ class UpdatingTheInstalledCoresTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "no cores_base_url"):
                 updater.fetch_core_index()
 
+    def test_a_retry_after_holds_the_index_the_player_asked_for_too(self):
+        # Issue 1423: a 429 with Retry-After is recorded, and nothing is
+        # asked of the buildbot before that time.
+        import email.message
+        import io
+
+        from openemux.core.check_schedule import CheckSchedule, RateLimited
+
+        headers = email.message.Message()
+        headers["Retry-After"] = "3600"
+        refused = urllib.error.HTTPError("u", 429, "Too Many Requests", headers, io.BytesIO(b""))
+        with TemporaryDirectory() as tmp_dir:
+            updater = self._updater(tmp_dir)
+            updater.schedule = CheckSchedule(Path(tmp_dir) / "online_checks.json")
+            updater.schedule.record("core_index", result={"index": [], "outdated": []})
+            with patch("urllib.request.urlopen", side_effect=refused), self.assertLogs(
+                "openemux.core.check_schedule", level="INFO"
+            ):
+                with self.assertRaises(urllib.error.HTTPError):
+                    updater.fetch_core_index()
+            # What the last good check found is kept.
+            self.assertEqual(updater.schedule.result("core_index"), {"index": [], "outdated": []})
+            with patch("urllib.request.urlopen") as urlopen:
+                with self.assertRaises(RateLimited):
+                    updater.fetch_core_index()
+            urlopen.assert_not_called()
+            # A failure without Retry-After is only raised.
+            updater.schedule.record("core_index")
+            with patch("urllib.request.urlopen", side_effect=OSError("offline")):
+                with self.assertRaises(OSError):
+                    updater.fetch_core_index()
+            self.assertIsNone(updater.schedule.blocked_until("core_index"))
+
     # -- what is outdated -----------------------------------------------------
     def test_only_a_listed_core_whose_build_changed_is_outdated(self):
         installed = {

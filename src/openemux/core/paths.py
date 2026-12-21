@@ -60,6 +60,9 @@ STORE_FILENAMES = {
     # Which optional cores (issue 1025) came from which openemux-cores
     # release, and their SHA-256: how a start knows one is out of date.
     "extra_cores": "extra_cores.json",
+    # When each automatic online check last ran, and any Retry-After a
+    # server asked for (issue 1423): a start asks again only once a week.
+    "online_checks": "online_checks.json",
     "cartridge_colors": "cartridge_colors.config",
     "core_options": "core_options.config",
     "achievements": "cheevos.config",
