@@ -118,6 +118,78 @@
    "reason": "Needs the app running with seeded data (a starting point, a state, the downloaded cheat database, a signed-in account); captured on the pipeline emulator with synthetic files (issue 1261)",
    "surface": "android"
   },
+  "android/collapsible-card.expanded.light.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "expanded",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/collapsible-card.expanded.tablet.light.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "expanded",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/collapsible-card.expanded.tablet.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "tablet",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "expanded",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/collapsible-card.expanded.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "expanded",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/collapsible-card.light.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/collapsible-card.pad.light.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "light"
+  },
+  "android/collapsible-card.pad.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "pad",
+   "surface": "android",
+   "theme": "dark"
+  },
+  "android/collapsible-card.webp": {
+   "component": "CollapsibleCard",
+   "generator": "compose",
+   "layout": "phone",
+   "source": "pkg/android/openemux/src/main/java/com/openemux/mobile/ui/CollapsibleCard.kt",
+   "state": "default",
+   "surface": "android",
+   "theme": "dark"
+  },
   "android/compact-shelf-card.light.webp": {
    "component": "CompactShelfCard",
    "generator": "compose",

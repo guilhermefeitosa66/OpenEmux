@@ -17348,12 +17348,12 @@ logic is unit-tested in `src/test/java/com/openemux/mobile/data/BiosImportTest.k
 - **Preconditions:** `scph5501.bin` and `SCPH1001.BIN` in `/sdcard/Download/bios-qa/`; no
   PlayStation BIOS imported yet.
 - **Steps:**
-  1. Open Settings → "BIOS". Look at the "Sony PlayStation" card.
+  1. Open Settings → "BIOS". Tap the "Sony PlayStation" card's header to open it.
   2. Tap its "Import" button and pick `scph5501.bin` and `SCPH1001.BIN` in the file picker.
   3. Tap "Done".
 - **Expected:** The screen has no "Import from device" button; under the intro a paragraph says to
-  use Import on a console. Each console card shows the "x of y" count under its name and an "Import"
-  button at the end of its header. After the pick, one sheet titled "2 files imported" lists both
+  use Import on a console. Each console card shows the "x of y" count under its name; the "Import"
+  button is inside the card, under its files, once the card is open (issue 1422). After the pick, one sheet titled "2 files imported" lists both
   files under "Imported"; `SCPH1001.BIN` reads "Saved as scph1001.bin". "Sony PlayStation expects"
   lists all eight names. Behind the sheet, the card already reads "1 of 1" with a green check.
 - **Check:** human only (a screenshot of the screen and of the sheet); the system folder has
@@ -17408,10 +17408,12 @@ logic is unit-tested in `src/test/java/com/openemux/mobile/data/BiosImportTest.k
 - **Steps:**
   1. Open Settings → "BIOS" with the D-pad (`adb shell input keyevent KEYCODE_DPAD_DOWN`,
      `KEYCODE_BUTTON_A`).
-  2. Move down with the D-pad to the "Sega CD" card's "Import" button and press A; pick the file.
+  2. Move down with the D-pad to the "Sega CD" card's header and press A to open it; move down to its
+     "Import" button and press A; pick the file.
   3. Press A on the sheet.
-- **Expected:** The hint bar shows "A Import" and "B Back". D-pad down moves from one "Import" button
-  to the next, with the focus highlight on the button. A opens the picker. The sheet opens with the focus
+- **Expected:** The hint bar shows "A Select" and "B Back". D-pad down moves from one console header
+  to the next while they are folded, and from an open card's header to its "Import" button, with the
+  focus highlight on each (issue 1422). A on "Import" opens the picker. The sheet opens with the focus
   on "Done"; A closes it and the focus is back on the Sega CD "Import" button.
 - **Check:** human only (a screenshot with the focus highlight on the button and on "Done").
 
@@ -17437,6 +17439,108 @@ logic is unit-tested in `src/test/java/com/openemux/mobile/data/BiosImportTest.k
 - **Expected:** The BIOS screen comes back with no sheet and no change; its "Import" buttons still
   work.
 - **Check:** human only.
+## Android — Collapsible BIOS consoles
+
+Settings → BIOS on the Android app (issue 1422;
+[openemux-android](https://github.com/guilhermefeitosa66/openemux-android), `pkg/android/openemux`,
+`ui/CollapsibleCard.kt`) shows each console as a card that folds to its header: a chevron (right
+when folded, down when open), the console icon, its name over the "x of y" count, and a green check
+or an amber alert at the end. Open, the card lists the console's files and its "Import" button.
+`MANUAL`, like the other Android sections: a phone or a headless emulator with `adb`, the
+placeholder files and folders of "Android — BIOS import" above. The open/fold logic and the strings
+are unit-tested in `src/test/java/com/openemux/mobile/ui/CollapsibleSectionTest.kt` and
+`StringsCollapsibleSectionTest.kt`.
+
+### RT-2670 — The BIOS screen opens with every console folded
+- **Area:** Android — Collapsible BIOS consoles
+- **Mode:** MANUAL
+- **Preconditions:** A PlayStation BIOS imported (`scph5501.bin`), no Sega Saturn BIOS.
+- **Steps:**
+  1. Open Settings → "BIOS".
+- **Expected:** Under the intro, "Consoles with BIOS" lists one card per console in the same order
+  as the Settings console list, each one header only: a right-pointing chevron first, the console
+  icon, its name over "x of y". "PS1 - Sony PlayStation" ends in a green check, "SATURN - Sega Saturn"
+  in an amber alert. No file names and no "Import" button are shown; the whole list fits in a few
+  screens.
+- **Check:** human only (a screenshot).
+
+### RT-2671 — Tapping a header opens and folds its card
+- **Area:** Android — Collapsible BIOS consoles
+- **Mode:** MANUAL
+- **Preconditions:** None.
+- **Steps:**
+  1. Settings → "BIOS"; tap the "SATURN - Sega Saturn" header (anywhere on it: the name, the icon or
+     the empty space).
+  2. Tap the "PS1 - Sony PlayStation" header.
+  3. Tap the Saturn header again.
+- **Expected:** Step 1: the chevron turns to point down and the Saturn files slide in under the
+  header, each with its "Required" or "Optional" tag, then a full-width "Import" button. Step 2: the
+  PlayStation card opens too; Saturn stays open. Step 3: the Saturn card folds back to its header,
+  the chevron points right again, and the PlayStation card stays open. With "Remove animations" on
+  in the system's accessibility settings, the cards open and fold at once.
+- **Check:** human only (a screenshot folded and open).
+
+### RT-2672 — The screen opened for one console shows that card open
+- **Area:** Android — Collapsible BIOS consoles
+- **Mode:** MANUAL
+- **Preconditions:** A Sega Saturn game in the library, no Saturn BIOS.
+- **Steps:**
+  1. Start the Saturn game and, on the missing-BIOS message, take the way to the BIOS screen.
+- **Expected:** The BIOS screen opens scrolled to "SATURN - Sega Saturn", whose card is already open
+  with its files and "Import" button; every other card is folded.
+- **Check:** human only (a screenshot).
+
+### RT-2673 — A console stays open after an import
+- **Area:** Android — Collapsible BIOS consoles
+- **Mode:** MANUAL
+- **Preconditions:** `scph5501.bin` in `/sdcard/Download/bios-qa/`, no PlayStation BIOS.
+- **Steps:**
+  1. Settings → "BIOS"; open "PS1 - Sony PlayStation", tap "Import" and pick `scph5501.bin`.
+  2. Tap "Done" on the sheet.
+- **Expected:** Behind the sheet and after it closes, the PlayStation card is still open; its header
+  reads "1 of 1" and ends in a green check, and the file's row has a green check.
+- **Check:** human only (a screenshot after "Done").
+
+### RT-2674 — Opening and folding with a gamepad
+- **Area:** Android — Collapsible BIOS consoles
+- **Mode:** MANUAL
+- **Preconditions:** A debug APK, a pad said to be connected (`adb shell am broadcast -a
+  com.openemux.mobile.DEBUG_GAMEPAD --ez connected true`).
+- **Steps:**
+  1. Open Settings → "BIOS" with the D-pad (`adb shell input keyevent KEYCODE_DPAD_DOWN`,
+     `KEYCODE_BUTTON_A`).
+  2. Press D-pad down a few times.
+  3. Press A on the "SATURN - Sega Saturn" header, then D-pad down twice, then D-pad up back to the
+     header and press A.
+- **Expected:** The hint bar shows "A Select" and "B Back". Step 2: the focus highlight moves from
+  header to header (folded cards have nothing else to stop on). Step 3: A opens the card; down goes
+  to its "Import" button, then to the next console's header; A on the Saturn header folds it and the
+  highlight stays on that header, never lost or jumping to the top.
+- **Check:** human only (a screenshot with the highlight on a header and on "Import").
+
+### RT-2675 — TalkBack reads each card's state
+- **Area:** Android — Collapsible BIOS consoles
+- **Mode:** MANUAL
+- **Preconditions:** TalkBack on.
+- **Steps:**
+  1. Settings → "BIOS"; move to the "PS1 - Sony PlayStation" header and double-tap.
+  2. Switch the app to Português (Brasil) and repeat.
+- **Expected:** The header is read as one button with the console's name, its count and
+  "Collapsed"; after the double-tap, "Expanded". In Portuguese: "Recolhido" / "Expandido". The
+  "Import" button reads "Import BIOS for PS1 - Sony PlayStation".
+- **Check:** human only.
+
+### RT-2676 — The same cards in the tablet two-pane layout
+- **Area:** Android — Collapsible BIOS consoles
+- **Mode:** MANUAL
+- **Preconditions:** Tablet size (`adb shell wm size 1600x2560`, `adb shell wm density 320`).
+- **Steps:**
+  1. Open Settings and tap the "BIOS" tile, which opens beside the list.
+  2. Repeat RT-2670, RT-2671 and RT-2673 in the detail pane.
+- **Expected:** The same results as on a phone, at the pane's width; long console names end in "…"
+  before the check or alert mark.
+- **Check:** human only (a screenshot).
+- **Restore:** `adb shell wm size reset`, `adb shell wm density reset`.
 ## Android — OpenEmux-format skins
 
 Skins in OpenEmux's own format (a folder with `skin.json`, issue 775) drawn in game (issue 776).
