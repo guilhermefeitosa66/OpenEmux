@@ -1613,6 +1613,7 @@ TRANSLATIONS = {
     "big_picture.settings.updates.check": "今すぐ確認",
     "big_picture.settings.updates.checking": "確認中…",
     "big_picture.settings.updates.current": "最新バージョンです",
+    "big_picture.settings.updates.failed": "アップデートを確認できませんでした: {error}",
     "big_picture.settings.updates.flatpak": "Flatpak のアップデートはソフトウェアセンターから届きます",
     "big_picture.settings.about.open": "OpenEmux について",
     "big_picture.settings.about.subtitle": "クレジットとライセンス",

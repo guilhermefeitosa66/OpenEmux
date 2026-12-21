@@ -61,7 +61,10 @@ already have RetroArch, and OpenEmux never stands between them and it.
   playing together over the internet, only after the user picks it and
   accepts its warning (libretro's lobby, asked over plain HTTP which relay
   to use, and libretro's relay servers, which carry the game). The
-  library, the config and the play history stay on the machine.
+  library, the config and the play history stay on the machine. The
+  automatic checks (a newer OpenEmux, rebuilt cores) never hold the app
+  back from opening, run at most once a week, and honour a server's
+  `Retry-After`.
 - **RetroArch/libretro is the only emulation backend.** OpenEmux launches
   RetroArch (bundled or the system's) with a libretro core. Plans for embedded
   cores were evaluated and dropped; optimizing how RetroArch is used is the

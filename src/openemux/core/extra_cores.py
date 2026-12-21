@@ -29,6 +29,7 @@ import threading
 from pathlib import Path
 
 from openemux.core.atomic_write import atomic_write_text
+from openemux.core.check_schedule import OPTIONAL_CORES, RateLimited, retry_after_seconds
 from openemux.core.paths import is_running_in_flatpak, store_path
 from openemux.core.platform import BUILDBOT_OS, CORE_SUFFIX, MACHINE, core_stem
 from openemux.core.state_recovery import quarantine_state_file
@@ -135,8 +136,11 @@ class ExtraCoreInstaller:
     the pickers find these the same way.
     """
 
-    def __init__(self, config_manager, core_dir, record_file=None, opener=None):
+    def __init__(self, config_manager, core_dir, record_file=None, opener=None, schedule=None):
         self.config_manager = config_manager
+        #: The online-check record (issue 1423): the weekly start-up check and
+        #: any Retry-After GitHub asked for. None: no record, as in most tests.
+        self.schedule = schedule
         self.core_dir = Path(core_dir)
         self.record_file = Path(record_file) if record_file is not None else store_path("extra_cores")
         self._opener = opener
@@ -162,10 +166,22 @@ class ExtraCoreInstaller:
         return self.enabled and not is_running_in_flatpak()
 
     def fetch_manifest(self):
+        """The latest release's manifest; raises :class:`ManifestError`.
+
+        Not while GitHub's ``Retry-After`` holds, even for a download the
+        player asked for; a 429 that carries one is recorded (issue 1423).
+        """
+        if self.schedule is not None:
+            try:
+                self.schedule.ensure_allowed(OPTIONAL_CORES)
+            except RateLimited as exc:
+                raise ManifestError(str(exc)) from exc
         try:
             with self._open(MANIFEST_URL) as response:
                 raw = response.read()
         except Exception as exc:
+            if self.schedule is not None and retry_after_seconds(exc):
+                self.schedule.record(OPTIONAL_CORES, error=exc)
             raise ManifestError(f"download failed: {exc}") from exc
         return parse_manifest(raw)
 
@@ -311,19 +327,28 @@ class ExtraCoreInstaller:
                 stale.append(filename)
         return stale
 
+    def _record_check(self, error):
+        if self.schedule is not None:
+            self.schedule.record(OPTIONAL_CORES, error=error)
+
     def update_installed(self, cancel_event=None):
         """Bring every installed optional core up to the manifest's build.
 
-        Asks the network nothing when none is installed. Returns the filenames
-        updated; never raises.
+        Asks the network nothing when none is installed, nor before a week has
+        passed since the last check (issue 1423), whose run is recorded failed
+        or not. Returns the filenames updated; never raises.
         """
         if not self.available() or not self.load_record():
+            return []
+        if self.schedule is not None and not self.schedule.due(OPTIONAL_CORES):
             return []
         try:
             manifest = self.fetch_manifest()
         except ManifestError as exc:
             logger.info("optional cores: no update check: %s", exc)
+            self._record_check(exc)
             return []
+        self._record_check(None)
         updated = []
         for filename in self.outdated(manifest):
             if self.install(filename, cancel_event=cancel_event, manifest=manifest) == READY:

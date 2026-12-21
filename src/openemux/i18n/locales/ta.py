@@ -1619,6 +1619,7 @@ TRANSLATIONS = {
     "big_picture.settings.updates.check": "இப்போது சரிபார்",
     "big_picture.settings.updates.checking": "சரிபார்க்கிறது…",
     "big_picture.settings.updates.current": "உங்களிடம் சமீபத்திய பதிப்பு உள்ளது",
+    "big_picture.settings.updates.failed": "புதுப்பிப்புகளைச் சரிபார்க்க முடியவில்லை: {error}",
     "big_picture.settings.updates.flatpak": "Flatpak புதுப்பிப்புகள் உங்கள் மென்பொருள் மையத்திலிருந்து வரும்",
     "big_picture.settings.about.open": "OpenEmux பற்றி",
     "big_picture.settings.about.subtitle": "நன்றிகள் மற்றும் உரிமங்கள்",
