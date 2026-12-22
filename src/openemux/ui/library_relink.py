@@ -42,7 +42,18 @@ class LibraryRelink:
         if known is None:
             return None
         try:
-            return plan_relink(self.store, known, self.win.playlist_manager.indexed_roms())
+            index = self.win.playlist_manager.indexed_roms()
+            plan = plan_relink(self.store, known, index)
+            # The games of a restored backup that had no file here (issue 1461).
+            waiting = self.win.config_manager.waiting_games
+            taken = {path for move in plan.moves for path in (move.old_path, move.new_path)}
+            plan.moves.extend(
+                move for move in waiting.find(known, index)
+                if move.old_path not in taken and move.new_path not in taken
+            )
+            # A favorite still waited for is not a deleted one.
+            plan.ambiguous.update(waiting.paths())
+            return plan
         except Exception:
             # A failed re-link must never fail the scan that ran it.
             logger.exception("relink: matching failed")

@@ -38,6 +38,11 @@ DYNAMIC_PREFIXES = (
     # Why an old setup's game was not imported (issue 1173), built from the
     # matching's reason.
     "setup_import.reason.",
+    # The rows of the library backup, what a restore counts and why one is
+    # refused (issue 1461), built from the row's name and the reason.
+    "settings.system.library_backup.",
+    "library_backup.count.",
+    "library_backup.reason.",
     # Smart playlists (issue 1170): the editor walks every field, operator,
     # unit, limit order, match and template of core.smart_collections.
     "smart.field.",

@@ -51,7 +51,8 @@ class TaskBanners(Gtk.Box):
         if task is not None:
             total = task.get("total") or 0
             current = task.get("current") or 0
-            detail = t("big_picture.banner.progress", current=current, total=total) if total else None
+            counted = total and task.get("counted", True)
+            detail = t("big_picture.banner.progress", current=current, total=total) if counted else None
             self.task.show(task.get("label") or win.banner.get_title(), detail, current / total if total else None)
             self.task.set_visible(True)
         else:

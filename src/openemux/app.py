@@ -49,7 +49,7 @@ from openemux.core.first_boot import FirstBootBootstrapper
 from openemux.core.housekeeping import run_startup_housekeeping
 from openemux.core.portable_import import apply_pending_import, should_offer_on_first_start
 from openemux.core.startup_logging import close_startup_log, configure_startup_logging
-from openemux.core import cover_cache, win32_shell
+from openemux.core import cover_cache, library_restore, win32_shell
 
 
 class OpenEmuxApplication(Adw.Application):
@@ -86,6 +86,8 @@ class OpenEmuxApplication(Adw.Application):
         # app opens straight into the mode; None the rest of the time.
         self._bootstrap_css = None
         self._housekeeping_done = False
+        #: How the library restore this start finished went (issue 1461).
+        self._restore_result = None
         self.main_window = None
         # Files opened before the main window exists (a cold start, the
         # first-boot setup, the portable-import offer): handed over once it
@@ -137,6 +139,28 @@ class OpenEmuxApplication(Adw.Application):
             return
         self.main_window.present()
         self.main_window._toast(self.main_window.t("play.already_open"), timeout=8)
+
+    def do_startup(self):
+        """Only in the process that is the app, before any window or store.
+
+        A second ``openemux`` hands over to the first and must not swap the
+        library under it. ``--play`` starts one game and leaves a waiting
+        restore to a start that can say how it went.
+        """
+        Adw.Application.do_startup(self)
+        if self.play_path is None:
+            self._finish_library_restore()
+
+    def _finish_library_restore(self):
+        try:
+            self._restore_result = library_restore.apply_pending(self.config_manager)
+        except Exception:
+            # Whatever is wrong with the note, the app must start.
+            logging.getLogger(__name__).exception("library restore could not be read")
+            return
+        if self._restore_result is not None:
+            # The stores were written under this one.
+            self.config_manager = ConfigManager()
 
     def do_activate(self):
         # Register the vendored symbolic icons before any window exists, so
@@ -271,6 +295,10 @@ class OpenEmuxApplication(Adw.Application):
             runtime.stop_active(block=True)
         # So does the AI agents' bridge (issue 1031): Ctrl+Q never emits the
         # window's close-request, which is where it stops otherwise.
+        backup = getattr(self.main_window, "library_backup", None)
+        if backup is not None:
+            # A backup or a restore being copied removes its files (issue 1461).
+            backup.stop()
         agents = getattr(self.main_window, "agents", None)
         if agents is not None:
             agents.stop()
@@ -380,6 +408,7 @@ class OpenEmuxApplication(Adw.Application):
         self._settle_renderer_probe(self.main_window)
         self.main_window.maybe_show_welcome()
         self.main_window.maybe_report_recovered_state()
+        self.main_window.library_backup.report(self._restore_result)
         self._deliver_opened_files()
 
     def _settle_probe_on_map(self, window):

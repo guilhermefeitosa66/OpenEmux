@@ -2962,6 +2962,32 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         saves_group.add(import_row)
         page.add(saves_group)
 
+        self._library_backup_group = Adw.PreferencesGroup(
+            title=self.t("prefs.group.library_backup"), description=self.t("prefs.library_backup.description")
+        )
+        self._library_backup_rows = {}
+        flow = self.win.library_backup
+        for name, icon, action in (
+            ("backup", "media-floppy-symbolic", flow.back_up),
+            ("restore", "folder-download-symbolic", flow.restore),
+            ("undo", "edit-undo-symbolic", flow.undo),
+            ("cancel", "window-close-symbolic", flow.cancel_pending),
+        ):
+            row = Adw.ActionRow(
+                title=self.t(f"settings.system.library_backup.{name}.title"),
+                subtitle=self.t(f"settings.system.library_backup.{name}.subtitle"),
+            )
+            row.set_activatable(True)
+            row.add_prefix(Gtk.Image.new_from_icon_name(icon))
+            row.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+            row.connect("activated", lambda _row, action=action: action())
+            self._library_backup_group.add(row)
+            self._library_backup_rows[name] = row
+        # Again each time it shows: the restore may have ended meanwhile.
+        self._library_backup_group.connect("map", self._sync_library_backup_rows)
+        self._sync_library_backup_rows()
+        page.add(self._library_backup_group)
+
         # Only a portable Windows install has a profile to import (issue #768).
         portable_group = PortableImportGroup.build(self.win.locale, self._toast)
         if portable_group is not None:
@@ -3431,6 +3457,14 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         self._refresh_achievements()
         self.win.achievements.account_changed()
         self._toast(self.t("toast.achievements.signed_out"))
+
+    def _sync_library_backup_rows(self, *_args):
+        """One of the last two rows, or neither: what waits, else what was done."""
+        flow = self.win.library_backup
+        flow.on_change = self._sync_library_backup_rows
+        pending = flow.has_pending()
+        self._library_backup_rows["cancel"].set_visible(pending)
+        self._library_backup_rows["undo"].set_visible(not pending and flow.can_undo())
 
     # ----- saves backup (issue #293) --------------------------------------
     def _saves_filter(self):
