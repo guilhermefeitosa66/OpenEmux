@@ -704,7 +704,7 @@ TOOLS = (
     Tool(
         "update_theme",
         "Edit a theme",
-        "Change a custom theme's name or settings. A theme in use repaints at once.",
+        "Change a custom theme's name or settings. A theme on screen (in use, or in the System look's light or dark slot) repaints at once.",
         {
             "theme": THEME_ID,
             "name": {"type": "string", "minLength": 1, "maxLength": 64},
@@ -717,7 +717,7 @@ TOOLS = (
     Tool(
         "delete_theme",
         "Delete a theme",
-        "Delete a custom theme. When in use, OpenEmux goes back to the system look.",
+        "Delete a custom theme. When in use, OpenEmux goes back to the system look; a light or dark slot that held it goes back to its default.",
         {"theme": THEME_ID},
         ("theme",),
         area="theme",

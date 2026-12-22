@@ -1,6 +1,7 @@
 """The interface theme setting (issue #198)."""
 
 import unittest
+from unittest import mock
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -139,6 +140,56 @@ class ThemeSlotConfigTests(unittest.TestCase):
         with TemporaryDirectory() as tmp_dir:
             with self.assertRaises(ValueError):
                 self._manager(tmp_dir).set_theme_slot(THEME_SYSTEM, THEME_LIGHT)
+
+
+class DeleteThemeConfigTests(unittest.TestCase):
+    """Deleting a user theme forgets it everywhere (issue 1441)."""
+
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.manager = ConfigManager(config_file=Path(tmp.name) / "config.yaml")
+        self.day = self.manager.themes.create("Day", THEME_LIGHT, {}).id
+        self.night = self.manager.themes.create("Night", THEME_DARK, {}).id
+
+    def ui(self):
+        return self.manager.get_ui_settings()
+
+    def test_on_screen_is_the_theme_in_use_or_a_slot_under_system(self):
+        self.manager.set_theme_slot(THEME_DARK, self.night)
+        self.assertTrue(self.manager.theme_on_screen(self.night))
+        self.assertFalse(self.manager.theme_on_screen(self.day))
+        self.manager.set_theme(self.day)
+        self.assertTrue(self.manager.theme_on_screen(self.day))
+        self.assertFalse(self.manager.theme_on_screen(self.night))
+
+    def test_the_theme_in_use_goes_back_to_system(self):
+        self.manager.set_theme(self.night)
+        self.assertTrue(self.manager.delete_theme(self.night))
+        self.assertIsNone(self.manager.themes.get(self.night))
+        self.assertEqual(self.ui()["theme"], THEME_SYSTEM)
+
+    def test_a_slot_under_system_goes_back_to_its_default(self):
+        self.manager.set_theme_slot(THEME_LIGHT, self.day)
+        self.manager.set_theme_slot(THEME_DARK, self.night)
+        self.assertTrue(self.manager.delete_theme(self.night))
+        self.assertEqual((self.ui()["theme_light"], self.ui()["theme_dark"]), (self.day, THEME_DARK))
+        self.assertEqual(self.ui()["theme"], THEME_SYSTEM)
+
+    def test_a_slot_under_a_pinned_theme_is_reset_without_a_repaint(self):
+        self.manager.set_theme_slot(THEME_DARK, self.night)
+        self.manager.set_theme(self.day)
+        self.assertFalse(self.manager.delete_theme(self.night))
+        self.assertEqual(self.ui()["theme_dark"], THEME_DARK)
+        self.assertEqual(self.ui()["theme"], self.day)
+
+    def test_a_failed_delete_changes_no_setting(self):
+        self.manager.set_theme(self.night)
+        self.manager.set_theme_slot(THEME_DARK, self.night)
+        with mock.patch.object(self.manager.themes, "delete", side_effect=OSError("busy")):
+            with self.assertRaises(OSError):
+                self.manager.delete_theme(self.night)
+        self.assertEqual((self.ui()["theme"], self.ui()["theme_dark"]), (self.night, self.night))
 
 
 class ThemeConfigTests(unittest.TestCase):
