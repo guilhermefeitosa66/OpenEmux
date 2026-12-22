@@ -478,6 +478,11 @@ class NetplayCoordinator:
         if not done.wait(HOST_START_TIMEOUT) or not outcome.get("ok"):
             return None
         if not self._wait_listening(netplay.NETPLAY_PORT, stopped=lambda: self.server is None):
+            if self.server is None:
+                # The host cancelled while the game started: its dialog's
+                # close already stops the game, and nothing failed (issue 1438).
+                logger.info("netplay: the host cancelled while its game started")
+                return None
             logger.warning("netplay: the host's game never listened on %s", netplay.NETPLAY_PORT)
             self._idle(self._fail_session)
             return None
