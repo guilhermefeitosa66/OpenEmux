@@ -38,7 +38,7 @@ from openemux.ui.bigpicture.rail import (
     NavRail,
 )
 from openemux.ui.bigpicture.widgets import HintBar, once, reveal_whole
-from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, collection_slug, is_capture_scope, is_collection_scope
+from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID, RECENT_ID, collection_slug, is_capture_scope, is_collection_scope
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ CTX_PAGE = "bp-page"
 
 
 def scope_kind(scope_id):
-    """What a library scope is: all, favorites, recent, a playlist, a console.
+    """What a library scope is: all, favorites, recent, hidden, a playlist, a console.
 
     A smart playlist (issue 1170) is a "collection" here too: everything a
     playlist card does, it does.
@@ -64,6 +64,8 @@ def scope_kind(scope_id):
         return "favorites"
     if scope_id == RECENT_ID:
         return "recent"
+    if scope_id == HIDDEN_ID:
+        return "hidden"
     if is_collection_scope(scope_id):
         return "collection"
     return "console"
@@ -422,21 +424,25 @@ class BigPictureShell(Gtk.Box):
         return ids
 
     def game_count(self, scope_id):
-        """How many games a scope holds."""
+        """How many games a scope lists; the hidden ones count on their own
+        page only (issue 1459)."""
         win = self.win
+        hidden = win.hidden_games
         kind = scope_kind(scope_id)
         if kind == "console":
             roms = win._initial_roms.get(scope_id)
             if roms is None:
                 roms = win.playlist_manager.load_playlist(scope_id)
-            return len(roms)
+            return len(hidden.listed(roms))
+        if kind == "hidden":
+            return len(hidden.entries())
         if kind == "all":
             return sum(self.game_count(console) for console in win.visible_consoles)
         if kind == "recent":
-            return len(win.play_history.recent())
+            return len(hidden.listed_paths(win.play_history.recent()))
         if kind == "favorites":
-            return len(win.playlist_manager.load_favorites_playlist())
-        return len(win.collection_manager.paths(collection_slug(scope_id)))
+            return len(hidden.listed(win.playlist_manager.load_favorites_playlist()))
+        return len(hidden.listed_paths(win.collection_manager.paths(collection_slug(scope_id))))
 
     def on_library_changed(self):
         """The window rebuilt its library: the shelf, the chips and the recent list follow."""

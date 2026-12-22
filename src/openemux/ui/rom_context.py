@@ -18,6 +18,7 @@ from openemux.core.library_view import renders_cartridge
 from openemux.core.rom_actions import can_rename
 from openemux.core.scraper import COVER_ART, LABEL_ART
 from openemux.ui.context_menu import SEPARATOR, Submenu
+from openemux.ui.console_icons import HIDDEN_ICON
 from openemux.ui.icons import SHARE_ICON
 from openemux.core.collections import KIND_SMART
 from openemux.ui.scopes import collection_slug, is_collection_scope
@@ -140,6 +141,7 @@ class RomContextMenuServices:
         remove = self._remove_from_collection_entry(rom)
         if remove is not None:
             entries.append(remove)
+        entries.append(self._hide_entry(rom))
         entries.append(self._share_entry(rom))
         entries.append(self._send_saves_entry(rom))
         steam = self._steam_submenu(rom)
@@ -172,6 +174,21 @@ class RomContextMenuServices:
     def selection_count(self, rom):
         """How many games the menu acts on: the selection ``rom`` is part of, or 1."""
         return len(self.win._target_roms_for(rom))
+
+    def _hide_entry(self, rom):
+        """Hide the game, or the selection it is part of; on the Hidden page,
+        show it again (issue 1459)."""
+        targets = self.win._target_roms_for(rom)
+        hide = not self.win.hidden_games.is_hidden(rom)
+        if len(targets) > 1:
+            text = self.win.t("context.hide.many" if hide else "context.unhide.many", count=len(targets))
+        else:
+            text = self.win.t("context.hide" if hide else "context.unhide")
+        return (
+            text,
+            (lambda r=targets: self.win.hidden_games.set_hidden(r, hide)),
+            HIDDEN_ICON if hide else "view-reveal-symbolic",
+        )
 
     def _share_entry(self, rom):
         # Always offered: when sharing cannot work here, the dialog says why.

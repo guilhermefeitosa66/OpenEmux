@@ -58,35 +58,39 @@ def _roms_by_stem(roms):
     return {save_states.rom_state_stem(rom["path"]): rom for rom in roms or () if rom.get("path")}
 
 
-def _groups(root, list_console, roms_for):
+def _groups(root, list_console, roms_for, hidden):
     groups = []
     for console, folder in _console_dirs(root):
         by_stem = list_console(folder)
         if not by_stem:
             continue
-        roms = _roms_by_stem(roms_for(console))
+        # Two games can share a stem, and so their captures: the last one takes
+        # them, which a hidden game never is.
+        roms = _roms_by_stem(sorted(roms_for(console) or (), key=lambda rom: rom.get("path") not in hidden))
         for stem, items in by_stem.items():
-            if items:
+            if items and (roms.get(stem) or {}).get("path") not in hidden:
                 groups.append(CaptureGroup(console, stem, roms.get(stem), items))
     # Newest game first; the title breaks ties so the order is stable.
     groups.sort(key=lambda group: (-group.newest, group.title.casefold()))
     return groups
 
 
-def collect(kind, root, roms_for, include_auto=False):
+def collect(kind, root, roms_for, include_auto=False, hidden=()):
     """Every group of ``kind`` under ``root``, the newest game first.
 
     ``roms_for(console)`` gives the library's ROM dicts for a console.
     ``include_auto`` lists the automatic save state too (only when Play
-    would resume it, as in Game details).
+    would resume it, as in Game details). A game whose path is in ``hidden``
+    is left out with its captures (issue 1459).
     """
     if kind == KIND_STATES:
         return _groups(
             root,
             lambda folder: save_states.list_console_states(folder, include_auto=include_auto),
             roms_for,
+            hidden,
         )
-    return _groups(root, screenshots.list_console, roms_for)
+    return _groups(root, screenshots.list_console, roms_for, hidden)
 
 
 def any_present(kind, root, include_auto=False):

@@ -192,9 +192,22 @@ When a field is touched in more than one way, what you typed in the form wins,
 then the file name, then the lookup. **Apply** asks first and writes the whole
 batch at once; the toast that follows has an **Undo** for all of it.
 
+## Hidden games
+
+"Hide" in a game's right-click menu (or in Big Picture's game details) keeps
+the game out of the library: it is listed on the "Hidden" page and nowhere else,
+until "Unhide" there (issue 1459). The game's entry holds `"hidden": "1"`; a
+game that is not hidden has no such key. It is not one of the fields above: no
+form, Table column, bulk edit or lookup shows or changes it, and **Share** does
+not send it. Nothing else about the game changes: its file, artwork, favorite
+star, playlists, play time and saves stay, and scans, cover sync and lookups
+still cover it.
+
+## Renamed, moved and deleted games
+
 Renaming a game in the app keeps its metadata; deleting it removes it. A file
 moved or renamed outside the app keeps it too, when the game has a rating or
-notes (issue 1209): OpenEmux keeps a fingerprint of every game holding
+notes or is hidden (issue 1209): OpenEmux keeps a fingerprint of every game holding
 something of yours -- its size and a SHA-1 of its first and last 64 KB, in
 `~/.openemux/rom_fingerprints.json` -- and after a scan a game whose file is
 gone is matched with the file that took its place. A game with only looked-up

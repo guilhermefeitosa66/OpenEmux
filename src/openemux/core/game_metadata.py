@@ -150,6 +150,12 @@ MAX_ID_LENGTH = 64
 #: suggestion may only replace a status that was itself suggested.
 STATUS_KEY = "_status"
 
+#: ``"1"`` on a game the user hid from the library (issue 1459), absent on
+#: every other. One of the user's personal values, but not one of ``FIELDS``:
+#: no form, Table column, bulk edit, lookup or Share nearby transfer reads or
+#: writes it, only :meth:`MetadataStore.set_hidden`.
+HIDDEN_KEY = "hidden"
+
 #: A field is a line of text; the notes may be a few paragraphs. The caps keep
 #: a hand-edited or shared file from growing without bound (a Share manifest
 #: is limited to 1 MB).
@@ -171,7 +177,7 @@ def clean_value(field, value):
     text = text.strip()
     if field == "rating":
         return text if text in RATINGS else ""
-    if field == "rom_hack":
+    if field in ("rom_hack", HIDDEN_KEY):
         return "1" if text.lower() in ("1", "true", "yes") else ""
     if field == "status":
         return play_status.clean(text)
@@ -422,6 +428,8 @@ class MetadataStore:
             record = _clean_status_record(raw.get(STATUS_KEY))
             if record and entry.get("status"):
                 entry[STATUS_KEY] = record
+            if clean_value(HIDDEN_KEY, raw.get(HIDDEN_KEY)):
+                entry[HIDDEN_KEY] = "1"
             if entry:
                 entries[from_stored_path(str(path))] = entry
         return entries
@@ -481,6 +489,12 @@ class MetadataStore:
             record = entry.get(STATUS_KEY) if entry else None
             return dict(record) if record else None
 
+    def hidden_paths(self):
+        """The games the user hid (issue 1459), whether or not their files are
+        there now."""
+        with self._lock:
+            return frozenset(path for path, entry in self._entries.items() if entry.get(HIDDEN_KEY))
+
     def _user_record(self):
         return {"by": play_status.BY_USER, "at": time.strftime("%Y-%m-%d", time.localtime(self._clock()))}
 
@@ -516,6 +530,8 @@ class MetadataStore:
             _drop_sources(cleaned, [f for f in FIELDS if old.get(f, "") != cleaned.get(f, "")])
             if STATUS_KEY in old:
                 cleaned[STATUS_KEY] = old[STATUS_KEY]
+            if HIDDEN_KEY in old:
+                cleaned[HIDDEN_KEY] = old[HIDDEN_KEY]
             _follow_status(cleaned, old.get("status", ""), self._user_record())
             if cleaned:
                 self._entries[key] = cleaned
@@ -635,14 +651,38 @@ class MetadataStore:
             self._changed()
         return changed
 
+    def set_hidden(self, paths, hidden):
+        """Hide games, or show them again (issue 1459), in one write.
+
+        Returns the paths that changed. A game renamed or deleted since is
+        skipped, as in :meth:`update_many`.
+        """
+        changed = []
+        with self._lock:
+            for path in dict.fromkeys(str(path) for path in paths):
+                entry = self._entries.get(path) or {}
+                if path in self._gone or bool(entry.get(HIDDEN_KEY)) == bool(hidden):
+                    continue
+                if hidden:
+                    self._entries[path] = {**entry, HIDDEN_KEY: "1"}
+                elif len(entry) == 1:
+                    del self._entries[path]
+                else:
+                    del entry[HIDDEN_KEY]
+                changed.append(path)
+            if changed:
+                self._changed()
+        return changed
+
     def personal_paths(self):
-        """The games whose personal fields (rating, notes...) are filled in.
+        """The games whose personal fields (rating, notes...) are filled in,
+        and the hidden ones.
 
         What a moved game must not lose (issue 1209). The other fields can
         come back from a lookup, so they alone do not make a game worth
         following.
         """
-        personal = [name for name, group in FIELD_GROUPS if group == GROUP_PERSONAL]
+        personal = [name for name, group in FIELD_GROUPS if group == GROUP_PERSONAL] + [HIDDEN_KEY]
         with self._lock:
             return [
                 path

@@ -31838,3 +31838,116 @@ list with stray items must never break a launch.
 - **Check:** `grep -- '--fullscreen' "$DEVBOX_HOME/.openemux/runtime/"*.log`; the rules in
   `tests/test_config_accessors.py` (`HandEditedExtraFlagsTests`).
 - **Restore:** set `extra_flags: []` again.
+
+## Hidden games (issue 1459)
+
+"Hide" keeps a game out of the library without touching its file. One rule: a hidden game is listed
+on the "Hidden" page and nowhere else.
+
+### RT-2830 — Hiding a game takes it off every page, and Undo brings it back
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library; no hidden game (no "Hidden" row in the sidebar).
+- **Steps:**
+  1. Add a Super Nintendo game to the favorites and to a playlist.
+  2. On the Super Nintendo page, scroll down, right-click that game and choose "Hide".
+  3. Open "All", "Favorites", the playlist and "Hidden", and search for its name in "All".
+  4. Hide another game and click "Undo" on the toast.
+- **Expected:** 2: no question; the game leaves the page, which does not jump to its top, the count
+  in the title drops by one, and a toast says "<name> hidden" with "Undo". "Hidden" appears in the
+  sidebar after "Favorites" (after "Screenshots" when that row is there). 3: only "Hidden" lists the
+  game; the search finds nothing in "All". 4: the game is back where it was.
+- **Check:** `make devbox-shot OUT=/tmp/rt2830.png WIN=1`;
+  `grep -c '"hidden": "1"' "$DEVBOX_HOME/.openemux/game_metadata.json"` prints 1;
+  `tests/test_hidden_games.py` (`WhatThePagesListTests`, `KeepingThePlaceTests`).
+- **Restore:** unhide the game; remove the favorite and the playlist.
+
+### RT-2831 — Unhide gives the game back with everything it had
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** RT-2830 up to step 3: a hidden game that is a favorite and in a playlist.
+- **Steps:**
+  1. On "Hidden", open the game's details, then close them; start it with Play and quit it.
+  2. Right-click it and choose "Unhide".
+  3. Click "All", then "Favorites" and the playlist.
+- **Expected:** 1: details and Play work as on any page. 2: a toast says "<name> is back in the
+  library"; the page says "No hidden games". 3: the "Hidden" row leaves the sidebar; both pages list
+  the game again, with its play time.
+- **Check:** `make devbox-shot OUT=/tmp/rt2831.png WIN=1`; `grep -c '"hidden"'
+  "$DEVBOX_HOME/.openemux/game_metadata.json"` prints 0.
+
+### RT-2832 — A selection is hidden at once, with one Undo
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library.
+- **Steps:**
+  1. Ctrl+click three games of one page and right-click one of them.
+  2. Choose "Hide 3 games", then "Undo" on the toast.
+- **Expected:** One toast, "3 games hidden"; "Undo" brings all three back.
+- **Check:** `tests/test_hidden_games.py` (`HidingTests`).
+
+### RT-2833 — A console with every game hidden leaves the sidebar, and so does the whole library
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library.
+- **Steps:**
+  1. On a console's page press Ctrl+A, right-click a game and choose "Hide N games". Click "Undo".
+  2. On "All", press Ctrl+A and hide every game. Close the app and start it again.
+  3. Click "Show hidden games", press Ctrl+A and choose "Unhide N games".
+- **Expected:** 1: the console leaves the sidebar and "All" opens; "Undo" brings the console back and
+  opens its page. 2: the sidebar keeps "All" and "Hidden"; "All" says "Every game is hidden", also
+  after the restart, never the page that asks to choose a ROM folder. 3: "Hidden" opens; the library
+  is whole again.
+- **Check:** `make devbox-shot OUT=/tmp/rt2833.png WIN=1`; `tests/test_hidden_games.py`
+  (`EverythingHiddenTests`).
+
+### RT-2834 — Limits, captures and a console's Share skip hidden games
+- **Area:** Library
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Run `make devbox-tests CMD=tests.test_hidden_games`.
+- **Expected:** A smart playlist limited to N games and "Recently played" still list as many games as
+  they would without the hidden one; "Save States" and "Screenshots" do not show the hidden game's
+  captures, nor say "Not in your library" about them; "Share Nearby…" on a console sends only the
+  games its page lists.
+- **Check:** the suite's exit code; `tests/test_captures.py`
+  (`test_a_hidden_game_is_left_out_with_its_captures`).
+
+### RT-2835 — The flag follows a renamed or moved game and dies with a deleted one
+- **Area:** Library
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library and two hidden games.
+- **Steps:**
+  1. On "Hidden", rename the first game (F2).
+  2. In a terminal, move the second game's file to a new name in the same folder, then refresh the
+     library.
+- **Expected:** Both games are still on "Hidden", under their new names, and on no other page.
+- **Check:** `grep -c '"hidden": "1"' "$DEVBOX_HOME/.openemux/game_metadata.json"` prints 2;
+  `tests/test_game_metadata.py` (`HiddenTests`).
+- **Restore:** rename both back; unhide them.
+
+### RT-2836 — Big Picture hides a game from its details and has a Hidden card
+- **Area:** Big Picture
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library, Big Picture on, no hidden game.
+- **Steps:**
+  1. Open a game's details, go down to "Hide" and press A. Press B.
+  2. Go back to the Shelf and open "Hidden", then the game, and press A on "Unhide".
+- **Expected:** 1: the row reads "Unhide" and the page stays open; back on the games, the game is
+  gone and the focus is on the next one. 2: the Shelf has a "Hidden" card with "1 game", and the "All
+  games" and console cards count one game less; after "Unhide" the row reads "Hide" again.
+- **Check:** `make devbox-shot OUT=/tmp/rt2836.png WIN=1`; `tests/test_hidden_games.py`
+  (`BigPictureTests`).
+
+### RT-2837 — An agent hides a game over MCP and still finds it by id
+- **Area:** AI agents
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library and AI agents turned on.
+- **Steps:**
+  1. Call `set_hidden` with one game and `hidden: true`, then `list_games`, `list_games` with
+     `scope: "hidden"`, and `get_game` with its id.
+  2. Call `set_hidden` with `hidden: false`.
+- **Expected:** 1: `{"changed": 1}`; the full list leaves the game out, the hidden scope lists only
+  it, and `get_game` says `"hidden": true`. The app's window follows. 2: the game is back.
+- **Check:** `tests/test_agent_actions.py` (`HiddenGamesTests`).

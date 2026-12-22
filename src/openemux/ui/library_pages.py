@@ -36,7 +36,7 @@ from openemux.core.paths import display_text
 from openemux.core.play_history import RECENT_LIMIT
 from openemux.core.systems import get_system_display_name
 from openemux.core.game_metadata import display_title
-from openemux.ui.console_icons import PLAYLIST_ICON, SMART_PLAYLIST_ICON, console_icon
+from openemux.ui.console_icons import HIDDEN_ICON, PLAYLIST_ICON, SMART_PLAYLIST_ICON, console_icon
 from openemux.ui.card_layout import FixedWidthCell
 from openemux.ui.grid import GRID_MARGIN, LIST_MARGIN, RomGrid
 from openemux.ui.grid_group import GridGroup, GridSection
@@ -46,6 +46,7 @@ from openemux.ui.grouped_scroll import GroupedScroll
 from openemux.ui.scopes import (
     ALL_CONSOLES_ID,
     FAVORITES_ID,
+    HIDDEN_ID,
     RECENT_ID,
     collection_scope,
     collection_slug,
@@ -56,11 +57,11 @@ from openemux.ui.scopes import (
 def is_mixed_scope(scope):
     """Whether ``scope`` is a page that draws games from several consoles.
 
-    "All", "Favorites" and every collection. They are the pages grouped by
+    "All", "Favorites", "Hidden" and every collection. They are the pages grouped by
     console (issue #384); a console page has one group by definition and is
     left exactly as it was.
     """
-    return scope in (ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID) or is_collection_scope(scope)
+    return scope in (ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, HIDDEN_ID) or is_collection_scope(scope)
 
 logger = logging.getLogger(__name__)
 
@@ -197,6 +198,11 @@ class LibraryPages:
 
     def page_for(self, scope):
         return self._pages.get(scope)
+
+    def scroll_for(self, scope):
+        """The page's scroller, or None for a scope without a page."""
+        page = self._pages.get(scope)
+        return page.scroll if page is not None else None
 
     def grid_for(self, scope):
         return self._grids.get(scope)
@@ -423,6 +429,9 @@ class LibraryPages:
         if console == RECENT_ID:
             self.ensure_recent_loaded()
             return
+        if console == HIDDEN_ID:
+            self.ensure_hidden_loaded()
+            return
         if is_collection_scope(console):
             self.ensure_collection_loaded(collection_slug(console))
             return
@@ -471,7 +480,8 @@ class LibraryPages:
         """
         if not self.has(RECENT_ID):
             return
-        paths = self.win.play_history.recent()
+        # Hidden games first out, so the page is still full (issue 1459).
+        paths = self.win.hidden_games.listed_paths(self.win.play_history.recent())
         resolve = self.win.playlist_manager.entries_for_paths
         entries = []
         # Two history keys can spell the same file (a stray space, a doubled
@@ -496,6 +506,11 @@ class LibraryPages:
         entries = entries[:RECENT_LIMIT]
         self.render(RECENT_ID, entries)
         self.mark_loaded(RECENT_ID)
+
+    def ensure_hidden_loaded(self):
+        """The games the user hid (issue 1459), grouped by console like All."""
+        self.render(HIDDEN_ID, self.win.hidden_games.entries())
+        self.mark_loaded(HIDDEN_ID)
 
     def ensure_all_loaded(self, force_rescan=False):
         if not self.has(ALL_CONSOLES_ID):
@@ -545,6 +560,9 @@ class LibraryPages:
 
     def render(self, console, roms):
         win = self.win
+        if console != HIDDEN_ID:
+            # The one rule of issue 1459, for every page at once.
+            roms = win.hidden_games.listed(roms)
         page = self._pages[console]
         scroll = page.scroll
         # Each page follows its own scope's layout, not the one on screen now
@@ -713,7 +731,7 @@ class LibraryPages:
             # game was last (issue 910). The caption under each card says
             # when and for how long.
             return self._build_recent(scope, roms, display_settings, body, group)
-        for console, group_roms in group_roms_by_console(roms, win.visible_consoles):
+        for console, group_roms in group_roms_by_console(roms, win.library_consoles):
             # Asleep until the page lays it out near the viewport (issue
             # 899): a group built awake would realize up to thirty rows of
             # cards in the first allocation, whether on screen or not.
@@ -824,6 +842,26 @@ class LibraryPages:
                 title=t("recent.empty.title"),
                 description=t("recent.empty.body"),
             )
+        if console == HIDDEN_ID:
+            return Adw.StatusPage(
+                icon_name=HIDDEN_ICON,
+                title=t("hidden.empty.title"),
+                description=t("hidden.empty.body"),
+            )
+        if console == ALL_CONSOLES_ID and self.win.hidden_games.wants_row():
+            # Every game is hidden (issue 1459): the way back is their page.
+            status = Adw.StatusPage(
+                icon_name=HIDDEN_ICON,
+                title=t("hidden.all.title"),
+                description=t("hidden.all.body"),
+            )
+            button = Gtk.Button(label=t("hidden.all.action"))
+            button.add_css_class("pill")
+            button.add_css_class("suggested-action")
+            button.set_halign(Gtk.Align.CENTER)
+            button.connect("clicked", lambda _b: self.win.sidebar.select(HIDDEN_ID))
+            status.set_child(button)
+            return status
         if console == ALL_CONSOLES_ID:
             return Adw.StatusPage(
                 icon_name="folder-open-symbolic",

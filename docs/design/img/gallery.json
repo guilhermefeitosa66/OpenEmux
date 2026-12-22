@@ -1837,6 +1837,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/details-hidden.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/details-hidden",
+   "state": "Unhide row focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/details-play-together.webp": {
    "generator": "gallery",
    "scene": "big-picture/details-play-together",
@@ -2309,6 +2316,34 @@
   "desktop/first-boot.webp": {
    "generator": "gallery",
    "scene": "desktop/first-boot",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/hidden-everything.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/hidden-everything",
+   "state": "empty",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/hidden-everything.webp": {
+   "generator": "gallery",
+   "scene": "desktop/hidden-everything",
+   "state": "empty",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/hidden-page.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/hidden-page",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/hidden-page.webp": {
+   "generator": "gallery",
+   "scene": "desktop/hidden-page",
    "state": "default",
    "surface": "desktop",
    "theme": "dark"

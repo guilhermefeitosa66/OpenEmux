@@ -252,6 +252,8 @@ class GamesPage(BigPage):
             eyebrow, title = t("big_picture.games.eyebrow.all"), t("big_picture.shelf.all_games")
         elif kind == "favorites":
             eyebrow, title = t("big_picture.games.eyebrow.favorites"), win.sidebar.label_for(scope)
+        elif kind == "hidden":
+            eyebrow, title = t("big_picture.shelf.library"), win.sidebar.label_for(scope)
         elif kind == "collection":
             eyebrow, title = t("big_picture.shelf.playlist"), win.sidebar.label_for(scope)
         else:

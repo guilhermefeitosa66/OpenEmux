@@ -23,7 +23,7 @@ gi.require_version("Graphene", "1.0")
 from gi.repository import Gdk, GLib, Graphene, Gsk, Gtk
 
 from openemux.core.systems import get_icon_name
-from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, SAVE_STATES_ID, SCREENSHOTS_ID, is_collection_scope
+from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID, RECENT_ID, SAVE_STATES_ID, SCREENSHOTS_ID, is_collection_scope
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +146,8 @@ def console_texture_1x(console_id):
 #: The glyph of a hand-made playlist, and of a smart one (issue 1170).
 PLAYLIST_ICON = "user-bookmarks-symbolic"
 SMART_PLAYLIST_ICON = "folder-saved-search-symbolic"
+#: Hiding a game, and the page of the hidden ones (issue 1459).
+HIDDEN_ICON = "view-conceal-symbolic"
 
 
 def scope_icon_name(scope_id, smart=False):
@@ -165,6 +167,8 @@ def scope_icon_name(scope_id, smart=False):
         return "media-floppy-symbolic"
     if scope_id == SCREENSHOTS_ID:
         return "camera-photo-symbolic"
+    if scope_id == HIDDEN_ID:
+        return HIDDEN_ICON
     if is_collection_scope(scope_id):
         return SMART_PLAYLIST_ICON if smart else PLAYLIST_ICON
     return None

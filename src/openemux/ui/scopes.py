@@ -25,6 +25,9 @@ RECENT_ID = "__recent__"
 SAVE_STATES_ID = "__states__"
 SCREENSHOTS_ID = "__screenshots__"
 CAPTURE_SCOPES = (SAVE_STATES_ID, SCREENSHOTS_ID)
+#: The "Hidden" view: the games the user hid (issue 1459), listed nowhere
+#: else. Absent until there is one, like Favorites.
+HIDDEN_ID = "__hidden__"
 #: The onboarding page a library with nothing in it lands on (issue #224).
 LIBRARY_EMPTY_ID = "library-empty"
 #: A collection's sidebar/scope id is this prefix plus its slug.
@@ -55,6 +58,7 @@ def sidebar_row_ids(
     has_recent=False,
     has_states=False,
     has_screenshots=False,
+    has_hidden=False,
 ):
     """The rows the sidebar shows for this library, in order.
 
@@ -76,8 +80,12 @@ def sidebar_row_ids(
     A collection is not the same case: the *user* made it, and it shows
     while empty because they would otherwise have nowhere to drop games.
     Favorites is built in; nobody asked for it.
+
+    ``consoles`` are the ones with a game to list. With every game hidden
+    (issue 1459) there are none, and ``has_hidden`` is what tells that library
+    from an empty one: "All" and "Hidden" stay, the way back.
     """
-    if not consoles:
+    if not consoles and not has_hidden:
         return []
     return [
         ALL_CONSOLES_ID,
@@ -89,6 +97,7 @@ def sidebar_row_ids(
         # captures, not the ROMs, so after the views over the library.
         *([SAVE_STATES_ID] if has_states else []),
         *([SCREENSHOTS_ID] if has_screenshots else []),
+        *([HIDDEN_ID] if has_hidden else []),
         # Collections sit between Favorites and the consoles: user groupings
         # above the hardware, mixing consoles like All does.
         *[collection_scope(slug) for slug in collection_slugs],
@@ -119,6 +128,7 @@ def landing_view(
     has_recent=False,
     has_states=False,
     has_screenshots=False,
+    has_hidden=False,
 ):
     """Which page a rebuilt library lands on.
 
@@ -134,8 +144,11 @@ def landing_view(
     "Favorites" is only a destination while the row exists, so a target of
     ``FAVORITES_ID`` over an empty favorites list falls back like any other
     view that is gone (issue #382).
+
+    A library with every game hidden (issue 1459) is not an empty one: it
+    lands on "All", which leads to "Hidden".
     """
-    if not visible_consoles:
+    if not visible_consoles and not has_hidden:
         return LIBRARY_EMPTY_ID
     fallback = default_landing_view(has_favorites, has_recent)
     if is_collection_scope(target_view):
@@ -155,6 +168,8 @@ def landing_view(
         known.add(SAVE_STATES_ID)
     if has_screenshots:
         known.add(SCREENSHOTS_ID)
+    if has_hidden:
+        known.add(HIDDEN_ID)
     if target_view in known:
         return target_view
     return fallback

@@ -343,6 +343,31 @@ def all_grouped(ctx):
     ctx.show("all", view_mode="cover")
 
 
+def _hide(ctx, *games, scope=None):
+    """Hide ``games`` (issue 1459) for this scene, the toast not in the picture."""
+    paths = [game["path"] for game in games]
+    ctx.cleanups.append(lambda: ctx.win.game_metadata.set_hidden(paths, False))
+    ctx.patch_object(ctx.win, "add_toast")
+    ctx.win.hidden_games.set_hidden(games, True)
+    if scope is not None:
+        ctx.win.sidebar.select(scope)
+    ctx.pump(0.5)
+
+
+@scene("desktop/hidden-page", settle=1.0)
+def hidden_page(ctx):
+    from openemux.ui.scopes import HIDDEN_ID
+
+    ctx.show("all", view_mode="cover")
+    _hide(ctx, ctx.game("SFC", 0), ctx.game("SFC", 2), ctx.game("GBA", 0), scope=HIDDEN_ID)
+
+
+@scene("desktop/hidden-everything", state="empty")
+def hidden_everything(ctx):
+    ctx.show("all", view_mode="cover")
+    _hide(ctx, *ctx.win._library_roms())
+
+
 def _details(tab):
     def setup(ctx):
         ctx.show("SFC", view_mode="cover")
@@ -957,6 +982,17 @@ def bp_details_rows(ctx):
     shell.open_details(ctx.game("GBA", 0))
     ctx.pump(0.8)
     shell._details.detail.core_row.grab_focus()
+    ctx.win.navigation.refresh_hints(force=True)
+
+
+@scene("big-picture/details-hidden", state="Unhide row focus", **BP, settle=0.5)
+def bp_details_hidden(ctx):
+    shell = ctx.big_picture()
+    game = ctx.game("GBA", 0)
+    _hide(ctx, game)
+    shell.open_details(game)
+    ctx.pump(0.8)
+    shell._details.detail.hide_row.grab_focus()
     ctx.win.navigation.refresh_hints(force=True)
 
 

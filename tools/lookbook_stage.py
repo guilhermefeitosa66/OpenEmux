@@ -216,6 +216,8 @@ class Stage:
             mock.patch.object(OpenEmuxWindow, "_start_startup_scan"),
             mock.patch.object(OpenEmuxWindow, "_start_core_repair", return_value=False),
             mock.patch("openemux.ui.window.menu_assets_owed", return_value=False),
+            # Nor PPSSPP's system files (issue 1359): a download and its banner.
+            mock.patch("openemux.ui.window.owed_packs", return_value=[]),
             mock.patch("time.time", return_value=FIXED_NOW),
         ):
             patch.start()
