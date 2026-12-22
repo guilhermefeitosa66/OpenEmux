@@ -5516,7 +5516,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** The changed option lands in `DeSmuME/DeSmuME.opt`, created if missing, with every
   other line of the file left as it was, and the next launch's file carries it. An option OpenEmux
   set is not written back. A core whose options folder is unknown, or a file that cannot be
-  written, leaves the `.opt` alone and says so in the log (issue 1434).
+  read or written (not UTF-8, a folder that cannot be listed), leaves the `.opt` alone and says
+  so in the log (issue 1434).
 - **Check:** suite files `tests/test_core_options.py` (`KeepingInGameChangesTests`),
   `tests/test_retroarch_launcher.py` (`QuickMenuCoreOptionsTests`), `tests/test_runtime_manager.py`
   (`test_the_core_options_changed_in_game_are_kept`).
