@@ -2,6 +2,7 @@ import functools
 import os
 import shutil
 from pathlib import Path
+from urllib.parse import quote
 
 from openemux.core.atomic_write import atomic_write_lines, atomic_write_text
 from openemux.core.platform import IS_WINDOWS
@@ -343,7 +344,22 @@ def sqlite_readonly_uri(path):
     name ends the path early, ``mode=ro`` is lost with the rest, and SQLite
     creates the shortened path read-write beside the real one (issue 1435).
     """
-    return f"{Path(path).absolute().as_uri()}?mode=ro"
+    return _sqlite_readonly_uri(Path(path).absolute())
+
+
+def _sqlite_readonly_uri(absolute_path):
+    """The URI of an absolute path, always with an empty authority.
+
+    ``Path.as_uri()`` turns a Windows share (``\\\\nas\\home\\x.db``) into
+    ``file://nas/home/x.db``, and SQLite refuses any authority but an empty
+    one or ``localhost`` ("invalid uri authority"). Written after ``file://``
+    with a leading ``/``, a share keeps its server in the path
+    (``file:////nas/home/x.db``) and a drive reads ``file:///C:/x.db``.
+    """
+    posix = absolute_path.as_posix()
+    if not posix.startswith("/"):
+        posix = "/" + posix
+    return f"file://{quote(posix, safe='/:')}?mode=ro"
 
 
 def bytecode_cache_dir():
