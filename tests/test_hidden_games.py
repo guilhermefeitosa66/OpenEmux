@@ -463,6 +463,49 @@ class BigPictureTests(BigPictureCase):
         self.pump()
         self.assertFalse(self.win.hidden_games.is_hidden(rom))
 
+    def test_the_shoulders_still_step_from_a_game_just_hidden(self):
+        self.shell.open_library("SFC")
+        self.pump()
+        grid = self.win.pages.grid_for("SFC")
+        first, second = [entry.rom for entry in grid.visible_entries()]
+        detail = self.shell.open_details(first).detail
+        self.pump()
+        detail.hide_row.emit("clicked")
+        self.pump()
+        shown = self.win._visible_grid().visible_entries()
+        self.assertEqual([entry.rom["path"] for entry in shown], [second["path"]])
+        # Its old place holds the next game; LB goes to the one before it.
+        self.assertTrue(detail.step_game(1))
+        self.assertEqual(detail.rom["path"], second["path"])
+        detail.load(first)
+        self.assertTrue(detail.step_game(-1))
+        self.assertEqual(detail.rom["path"], second["path"])
+        # Another game off the page has no place to step from.
+        detail.load(self.rom("FC"))
+        self.assertFalse(detail.step_game(1))
+        # Unhiding forgets the place: the game is back in the grid.
+        detail.load(first)
+        detail.hide_row.emit("clicked")
+        self.pump()
+        self.assertIsNone(detail._step_anchor)
+        self.assertTrue(detail.step_game(1))
+        self.assertEqual(detail.rom["path"], second["path"])
+
+    def test_hiding_a_game_off_the_page_or_with_no_grid_keeps_no_place(self):
+        self.shell.open_library("FC")
+        self.pump()
+        detail = self.shell.open_details(self.rom("SFC")).detail
+        self.pump()
+        detail.hide_row.emit("clicked")
+        self.pump()
+        self.assertIsNone(detail._step_anchor)
+        self.assertFalse(detail.step_game(1))
+        detail.load(self.rom("SFC", 1))
+        with mock.patch.object(self.win, "_visible_grid", return_value=None):
+            detail.hide_row.emit("clicked")
+        self.pump()
+        self.assertIsNone(detail._step_anchor)
+
 
 if __name__ == "__main__":
     unittest.main()

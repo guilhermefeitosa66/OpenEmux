@@ -4193,11 +4193,14 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
     def has_captures(self, scope):
         """Whether anything for the ``scope`` capture page is on disk."""
         page = self.capture_pages[scope]
-        if self.hidden_games.paths():
-            # Those of a hidden game are listed nowhere (issue 1459), so
-            # each has to be matched to its game.
-            return bool(page.collect())
-        return captures_present(page.kind, page.root(), include_auto=self.config_manager.get_auto_resume())
+        # Those of a hidden game are listed nowhere (issue 1459): they do not count.
+        return captures_present(
+            page.kind,
+            page.root(),
+            include_auto=self.config_manager.get_auto_resume(),
+            roms_for=self.roms_for_console,
+            hidden=self.hidden_games.paths(),
+        )
 
     def _refresh_captures(self):
         """Bring the capture rows and the capture page on screen up to date."""

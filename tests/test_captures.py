@@ -105,6 +105,22 @@ class AnyPresentTests(unittest.TestCase):
             _file(root / "SFC" / "Chrono Trigger-261201-100000.png", 1)
             self.assertTrue(captures.any_present(KIND_SCREENSHOTS, root))
 
+    def test_a_hidden_games_captures_do_not_count(self):
+        # Issue 1459: the sidebar row goes when only a hidden game has any.
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "FC").mkdir()
+            (root / "SFC").mkdir()
+            chrono = {"path": "/roms/SFC/Chrono Trigger.sfc"}
+            metroid = {"path": "/roms/FC/Metroid.nes"}
+            roms = {"SFC": [chrono], "FC": [metroid]}
+            _file(root / "SFC" / "Chrono Trigger-261201-100000.png", 1)
+            hidden = {chrono["path"]}
+            self.assertTrue(captures.any_present(KIND_SCREENSHOTS, root, roms_for=roms.get))
+            self.assertFalse(captures.any_present(KIND_SCREENSHOTS, root, roms_for=roms.get, hidden=hidden))
+            _file(root / "FC" / "Metroid-261201-100000.png", 2)
+            self.assertTrue(captures.any_present(KIND_SCREENSHOTS, root, roms_for=roms.get, hidden=hidden))
+
 
 class FilterTests(unittest.TestCase):
     def test_by_title_case_insensitively(self):
