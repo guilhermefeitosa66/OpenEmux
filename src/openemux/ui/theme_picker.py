@@ -643,18 +643,11 @@ class ThemePicker:
         if response != "delete":
             return
         try:
-            self.store.delete(dialog.theme_id)
+            repaint = self.config.delete_theme(dialog.theme_id)
         except OSError as exc:
             self._failed(exc)
             return
-        ui = self.config.get_ui_settings()
-        # A slot that held it goes back to its own default.
-        emptied = [slot for slot in SLOTS if ui[f"theme_{slot}"] == dialog.theme_id]
-        for slot in emptied:
-            self.config.set_theme_slot(slot, slot)
-        if ui["theme"] == dialog.theme_id:
-            self._select_and_apply(THEME_SYSTEM)
-        elif emptied and ui["theme"] == THEME_SYSTEM:
-            self._select_and_apply(THEME_SYSTEM)
+        if repaint:
+            self._select_and_apply(self.config.get_ui_settings()["theme"])
         else:
             self.reload()
