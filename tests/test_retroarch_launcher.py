@@ -2993,12 +2993,20 @@ class QuickMenuCoreOptionsTests(unittest.TestCase):
         self.assertEqual(
             self.launcher._core_options_file("mednafen_psx_hw_libretro.so", ["retroarch"]), (None, {}))
 
-    def test_a_folder_that_cannot_be_listed_still_names_the_ds_file(self):
+    def test_a_folder_that_cannot_be_listed_names_no_file_to_write(self):
         self.config_root.mkdir(parents=True)
         with patch.object(Path, "glob", side_effect=OSError("permission denied")):
             self.assertEqual(
-                self.launcher._core_options_file(self.DESMUME, ["retroarch"]), (self.opt, {}))
+                self.launcher._core_options_file(self.DESMUME, ["retroarch"]), (None, {}))
 
+    def test_an_unreadable_options_file_is_never_written_over(self):
+        # Not UTF-8: read as nothing at launch, so the defaults RetroArch
+        # saves at the end must not replace the user's values in it.
+        self.opt.parent.mkdir(parents=True)
+        self.opt.write_bytes(b'desmume_cpu_mode = "jit\xff"\n')
+        with self.assertLogs("openemux.core.retroarch_launcher", level="WARNING"):
+            self.assertEqual(
+                self.launcher._core_options_file(self.DESMUME, ["retroarch"]), (None, {}))
 
     def test_the_game_process_carries_what_its_launch_wrote(self):
         rom = self.base / "Game.sfc"

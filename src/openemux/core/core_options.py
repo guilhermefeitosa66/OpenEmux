@@ -476,7 +476,11 @@ class LaunchOptionsFile:
 
     def write_back(self):
         """Keep the in-game changes in the core's ``.opt``; returns them."""
-        changes = self.changes()
+        try:
+            changes = self.changes()
+        except ValueError as exc:  # the file RetroArch saved is not UTF-8
+            logger.warning("core options: cannot read the game's options in %s: %s", self.path, exc)
+            return {}
         if not changes:
             return {}
         if self.opt_path is None:
@@ -484,7 +488,8 @@ class LaunchOptionsFile:
             return {}
         try:
             update_options_file(self.opt_path, changes)
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
+            # ValueError: a ``.opt`` that is not UTF-8 is left as it is.
             logger.warning("core options: cannot keep in-game changes in %s: %s", self.opt_path, exc)
             return {}
         logger.info(
