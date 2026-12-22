@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
-from openemux.core import overlay_bar, retroarch_command, retroarch_launcher
+from openemux.core import core_options, overlay_bar, retroarch_command, retroarch_launcher
 from openemux.core.input_actions import ANALOG_STICK_BINDINGS
 from openemux.core.core_options import CoreOptionsStore
 from openemux.core.platform import CORE_SUFFIX, VENDORED_RETROARCH
@@ -2910,3 +2910,99 @@ class NintendoDsLaunchTests(unittest.TestCase):
         shown = Path(cmd[cmd.index("--set-shader") + 1])
         hidden = shown.with_name(f"{overlay_bar.HIDDEN_PRESET}{shown.suffix}")
         self.assertEqual(shown.read_text(encoding="utf-8"), hidden.read_text(encoding="utf-8"))
+
+
+class QuickMenuCoreOptionsTests(unittest.TestCase):
+    """Issue 1434: what the user changes in RetroArch's menu outlives the game.
+
+    With ``global_core_options`` on, RetroArch saves every option to the file
+    ``core_options_path`` names when the game unloads; ``_ended`` does that
+    here, the way ``runloop_deinit_core_options`` does.
+    """
+
+    DESMUME = f"desmume_libretro{CORE_SUFFIX}"
+
+    def setUp(self):
+        self._dir = TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.base = Path(self._dir.name)
+        self.runtime = self.base / "runtime"
+        self.runtime.mkdir()
+        self.config_root = self.base / ".config" / "retroarch" / "config"
+        self.opt = self.config_root / "DeSmuME" / "DeSmuME.opt"
+        for patcher in (
+            patch("openemux.core.retroarch_launcher.IS_WINDOWS", False),
+            patch("openemux.core.retroarch_launcher.IS_MACOS", False),
+            patch.dict("openemux.core.retroarch_launcher.os.environ", {}, clear=True),
+            patch.object(Path, "home", classmethod(lambda _cls: self.base)),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.cfg = _DummyConfig(self.base, self.base / "retroarch", self.base / self.DESMUME)
+        self.cfg.core_options = CoreOptionsStore(self.base / "core_options.config")
+        self.launcher = RetroArchLauncher(self.base, self.cfg)
+
+    def _launch(self, stamp):
+        path = self.launcher._write_core_options(
+            "NDS", self.DESMUME, self.runtime, stamp, launch_prefix=["retroarch"])
+        return path, self.launcher.last_core_options
+
+    def _ended(self, path, **changes):
+        values = core_options.read_options_file(path)
+        values.update(changes)
+        Path(path).write_text(core_options.render_options_file(values), encoding="utf-8")
+
+    def test_a_change_made_in_game_reaches_the_next_launch(self):
+        self.opt.parent.mkdir(parents=True)
+        self.opt.write_text('desmume_cpu_mode = "interpreter"\n'
+                            'desmume_pointer_type = "mouse"\n'
+                            'desmume_screens_layout = "top/bottom"\n', encoding="utf-8")
+        path, launch = self._launch("20261222000001")
+        self._ended(path, desmume_cpu_mode="jit")
+        self.assertEqual(launch.write_back(), {"desmume_cpu_mode": "jit"})
+        kept = core_options.read_options_file(self.opt)
+        self.assertEqual(kept["desmume_cpu_mode"], "jit")
+        # OpenEmux's touchscreen stays out of RetroArch's own file.
+        self.assertEqual(kept["desmume_pointer_type"], "mouse")
+        second, _launch = self._launch("20261222000002")
+        self.assertEqual(core_options.read_options_file(second)["desmume_cpu_mode"], "jit")
+
+    def test_with_no_options_file_yet_it_goes_where_retroarch_would_put_it(self):
+        self.config_root.mkdir(parents=True)
+        path, launch = self._launch("20261222000001")
+        self.assertEqual(launch.opt_path, self.opt)
+        self._ended(path, desmume_cpu_mode="jit")
+        launch.write_back()
+        self.assertEqual(core_options.read_options_file(self.opt), {"desmume_cpu_mode": "jit"})
+
+    def test_options_openemux_sets_itself_are_never_written_back(self):
+        self.config_root.mkdir(parents=True)
+        self.cfg.core_options.set_for_console("NDS", self.DESMUME, "desmume_screens_layout", "left/right")
+        path, launch = self._launch("20261222000001")
+        self._ended(path, desmume_screens_layout="top/bottom")
+        self.assertEqual(launch.write_back(), {})
+        self.assertFalse(self.opt.exists())
+
+    def test_a_launch_with_no_options_file_leaves_nothing_to_keep(self):
+        self.launcher.last_core_options = object()
+        self.assertIsNone(self.launcher._write_core_options("NDS", "", self.runtime, "stamp"))
+        self.assertIsNone(self.launcher.last_core_options)
+
+    def test_a_core_whose_folder_is_unknown_has_nowhere_to_keep_them(self):
+        self.config_root.mkdir(parents=True)
+        self.assertEqual(
+            self.launcher._core_options_file("mednafen_psx_hw_libretro.so", ["retroarch"]), (None, {}))
+
+    def test_a_folder_that_cannot_be_listed_still_names_the_ds_file(self):
+        self.config_root.mkdir(parents=True)
+        with patch.object(Path, "glob", side_effect=OSError("permission denied")):
+            self.assertEqual(
+                self.launcher._core_options_file(self.DESMUME, ["retroarch"]), (self.opt, {}))
+
+
+    def test_the_game_process_carries_what_its_launch_wrote(self):
+        rom = self.base / "Game.sfc"
+        rom.write_bytes(b"rom")
+        _proc, error, _cmd, _cfg = RomPatchLaunchTests()._launch(self.base, str(rom))
+        self.assertIsNone(error)
+        self.assertIsNone(_proc._openemux_core_options)
