@@ -204,7 +204,7 @@ class ThePage(_DetailsCase):
         self.assertEqual(content.get_last_child().get_label(), self.said("netplay.menu.play_together"))
         # The fresh start stays under the pair.
         self.assertIs(page.play_line.get_next_sibling(), page.fresh_row)
-        self.pump()
+        self.wait_for_layout(page.play_button, page.play_together_button)
         page.play_button.grab_focus()
         self.pump()
         # Through the navigator, as the pad does.
