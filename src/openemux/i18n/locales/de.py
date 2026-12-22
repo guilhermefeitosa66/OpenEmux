@@ -1135,6 +1135,8 @@ TRANSLATIONS = {
     "sort_order.name_desc": "Name (Z-A)",
     "sort_order.recently_played": "Zuletzt gespielt",
     "sort_order.recently_added": "Zuletzt hinzugefügt",
+    "sort_order.most_played": "Am meisten gespielt",
+    "sort_order.highest_rated": "Am besten bewertet",
     "sort_order.file_size": "Dateigröße",
     "sort_order.platform": "Plattform",
     "view_mode.cover": "Cover-Raster",

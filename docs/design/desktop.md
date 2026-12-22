@@ -241,7 +241,10 @@ A console's frame is the shape of its real cartridge, with no logo or wordmark, 
 **Built from:** `Gio.Menu` models in `Gtk.MenuButton` / `Adw.SplitButton` (`window.py` `_populate_view_mode_menu`, line 1362), with two custom children registered into the popover (`zoom`, `table-columns`). The smart playlist entry is a bare `Gtk.Popover` holding one flat button (`console_sidebar.py` 151-158).
 **States:** stateful actions draw radios and checks (`view-mode`, `sort-order`, `layout-follow-global`).
 
+"Sort by" lists the orders in this sequence: name both ways, "Recently played", "Recently added", "Most played" (play time, not launches), "Highest rated", then "File size", "Platform" (not on a page grouped by console), "Status" and "Achievement progress" (only with achievements on). An order that ranks games puts the ones with nothing to rank last, and ties go A to Z (issue 1460). "Sort games by" in Settings has the same list.
+
 ![View mode menu open](img/desktop/view-mode-menu.webp)
+![The "Sort by" list](img/desktop/sort-by-menu.webp)
 
 > **Gap D-11.** Three menu builds coexist: icon rows hand-built in `context_menu.py`, icon-less `Gio.Menu` popovers in the header and primary menu, and a lone `Gtk.Popover` with one button for "New smart playlist…". The same kind of choice (for example "Sort by" versus a context submenu) looks different by where it opens. **Recommended:** document when each is used (model menus for app and view choices, icon menus for object actions) and make the smart-playlist entry a `Gio.Menu` item like the Import button's.
 

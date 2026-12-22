@@ -258,7 +258,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 
 ### Games page
 **For:** the games of one scope across the whole width. **Use when / not when:** pushed from a shelf card; the grid itself is the desktop's page, borrowed.
-**Built from:** `GamesPage` (`games.py`): back link "‹ Shelf" with search and filter icon buttons; eyebrow (scope short code), `.bp-page-title`, count; `TaskBanners`; console chips and filter chips each in a horizontal `bp_scroller`; the view name (`.bp-section-title`) with `Segments`; then `win.content_overlay` moved in (`attach_content`). Grid cards at zoom 2.0; `.rom-title` 22, `.rom-console` 18, `gridview` padding `16 0`.
+**Built from:** `GamesPage` (`games.py`): back link "‹ Shelf" with search and filter icon buttons; eyebrow (scope short code), `.bp-page-title`, count; `TaskBanners`; console chips and filter chips each in a horizontal `bp_scroller`; the view name (`.bp-section-title`) with `Segments`; then `win.content_overlay` moved in (`attach_content`). Grid cards at zoom 2.0; `.rom-title` 22, `.rom-console` 18, `gridview` padding `16 0`. The games are in the order saved for the page on the desktop, "Most played" and "Highest rated" included; there is no control for it here (issue 1460).
 **States:** cartridges, covers, list views; focus on a card (`focus_fill` behind and a 9 px plate); search active (`.bp-pane-meta` label shows the query); filters on; multi-select (`bp-selection`: A toggles, X select all, Y remove, View share, B done); empty (the desktop's status pages, `statuspage` title 36, icon 72).
 ![Games, cartridge view, first card focused](img/big-picture/games-cartridges.webp)
 ![Games, cover view](img/big-picture/games-covers.webp)

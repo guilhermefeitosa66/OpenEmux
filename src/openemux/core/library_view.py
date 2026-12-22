@@ -59,6 +59,11 @@ SORT_NAME_ASC = "name_asc"
 SORT_NAME_DESC = "name_desc"
 SORT_RECENTLY_PLAYED = "recently_played"
 SORT_RECENTLY_ADDED = "recently_added"
+#: Longest play time first, as on Android (issue 1460): not the number of
+#: launches, which is what the "Most played" smart playlist counts.
+SORT_MOST_PLAYED = "most_played"
+#: Five stars first, unrated games last (issue 1460).
+SORT_HIGHEST_RATED = "highest_rated"
 SORT_FILE_SIZE = "file_size"
 SORT_PLATFORM = "platform"
 #: Most complete first (issue 1026). Offered only while the library shows
@@ -72,6 +77,8 @@ SORT_ORDERS = (
     SORT_NAME_DESC,
     SORT_RECENTLY_PLAYED,
     SORT_RECENTLY_ADDED,
+    SORT_MOST_PLAYED,
+    SORT_HIGHEST_RATED,
     SORT_FILE_SIZE,
     SORT_PLATFORM,
     SORT_STATUS,
@@ -84,7 +91,7 @@ DEFAULT_SORT_ORDER = SORT_NAME_ASC
 #: Orders that need something the ROM entry does not carry. The UI uses this to
 #: know when it has to hand sort_roms() a stat/history lookup.
 SORT_ORDERS_NEEDING_FILE_STAT = (SORT_RECENTLY_ADDED, SORT_FILE_SIZE)
-SORT_ORDERS_NEEDING_HISTORY = (SORT_RECENTLY_PLAYED,)
+SORT_ORDERS_NEEDING_HISTORY = (SORT_RECENTLY_PLAYED, SORT_MOST_PLAYED)
 
 
 #: A Table column sorts by its field (issue 1023): ``meta_<field>_asc`` or
@@ -266,14 +273,17 @@ def _title(rom, metadata=None):
     return (title or default_name(rom) or "").casefold()
 
 
-def sort_roms(roms, order, file_stat=None, last_played=None, metadata=None, achievements=None):
+def sort_roms(
+    roms, order, file_stat=None, last_played=None, metadata=None, achievements=None, play_seconds=None
+):
     """Order a page's ROM entries.
 
-    ``file_stat(path)`` returns ``(size_bytes, added_epoch)`` and
-    ``last_played(path)`` returns epoch seconds; both are injected so this stays
-    pure and testable, and so the caller decides whether hitting the filesystem
-    is worth it for the order in use. A missing lookup sorts as 0, which puts
-    unknown entries last in the descending orders where they belong.
+    ``file_stat(path)`` returns ``(size_bytes, added_epoch)``,
+    ``last_played(path)`` epoch seconds and ``play_seconds(path)`` the time
+    played; all are injected so this stays pure and testable, and so the caller
+    decides whether hitting the filesystem is worth it for the order in use. A
+    missing lookup sorts as 0, which puts unknown entries last in the descending
+    orders where they belong.
     ``achievements(path)`` returns a game's RetroAchievements progress
     (``.total``, ``.awarded``) or None.
 
@@ -309,8 +319,11 @@ def sort_roms(roms, order, file_stat=None, last_played=None, metadata=None, achi
         # not the ids' spelling, which never matched the names shown.
         return sorted(entries, key=lambda rom: (console_sort_key(rom.get("console")), title(rom)))
 
-    if order == SORT_RECENTLY_PLAYED:
-        played = last_played or (lambda _path: 0.0)
+    if order == SORT_HIGHEST_RATED:
+        return _sort_by_metadata(entries, "rating", True, metadata=metadata)
+
+    if order in SORT_ORDERS_NEEDING_HISTORY:
+        played = (last_played if order == SORT_RECENTLY_PLAYED else play_seconds) or (lambda _path: 0.0)
         return sorted(
             entries,
             key=lambda rom: (-played(rom.get("path", "")), title(rom)),

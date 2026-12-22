@@ -1135,6 +1135,8 @@ TRANSLATIONS = {
     "sort_order.name_desc": "名前 (Z-A)",
     "sort_order.recently_played": "最近プレイした順",
     "sort_order.recently_added": "最近追加した順",
+    "sort_order.most_played": "よく遊ぶ",
+    "sort_order.highest_rated": "評価の高い順",
     "sort_order.file_size": "ファイルサイズ",
     "sort_order.platform": "プラットフォーム",
     "view_mode.cover": "カバーのグリッド",
