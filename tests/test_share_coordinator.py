@@ -359,6 +359,8 @@ class SendTests(WindowCase):
         callbacks["on_play_time"](Path(other["path"]), 200, 90)
         self.pump()
         self.assertAlmostEqual(self.win.play_history.play_seconds(other["path"]), 200.5)
+        # Time from another device has no dates: the log is as it was (issue 1457).
+        self.assertEqual(self.win.play_sessions.paths(), [])
         callbacks["on_done"]({"status": "done", "sent": [], "skipped": []})
 
     def test_a_running_game_sent_as_its_saves_alone_is_left_out_with_why(self):
@@ -566,6 +568,7 @@ class ReceiveTests(WindowCase):
         hooks.set_play_time(Path("/roms/SFC/Game.sfc"), 120, 0)
         self.pump()
         self.assertEqual(self.win.play_history.play_seconds("/roms/SFC/Game.sfc"), 120.0)
+        self.assertEqual(self.win.play_sessions.paths(), [])
         self.assertIsNotNone(self.share._play_seconds())
         with mock.patch.object(self.win, "play_history", None):
             self.assertIsNone(self.share._play_seconds())

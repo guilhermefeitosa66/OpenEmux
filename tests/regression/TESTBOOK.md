@@ -4709,6 +4709,57 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   names it (issue 1463).
 - **Check:** suite file `tests/test_game_session_play_time.py` (`BeforeThePollNoticesTests`).
 
+### RT-2820 — Every play session is logged with its start and length
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A game whose play time you noted in its details.
+- **Steps:**
+  1. Note the time, play the game for two minutes and quit it.
+  2. Play it for two more minutes, remap a control for its console in "Settings" → "Input" and
+     save. When the game is back, play one more minute and quit it.
+  3. Play it for two minutes and close the library window with the game still running.
+  4. Open `~/.openemux/play_sessions.json` in a text editor.
+- **Expected:** The game's path has its console and three new `[start, seconds]` pairs: about 120,
+  180 and 120 seconds, each start being when that game was launched (`date -d @<start>` shows it).
+  The remap made one session, not two. Together they are what the play time in the game's details
+  grew by (issue 1457).
+- **Check:** the human confirms with a real game; suite files `tests/test_play_sessions.py` and
+  `tests/test_game_session_play_time.py`, where every test compares the log with the total.
+
+### RT-2821 — The session log follows a renamed, moved or deleted game
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: play a game, then rename it in OpenEmux, rename its console folder, or
+  move its file in the file manager and rescan. Then delete the game in OpenEmux.
+- **Expected:** `play_sessions.json` lists the sessions under the new path each time, and no longer
+  has them once the game is deleted (issue 1457).
+- **Check:** suite files `tests/test_play_sessions.py` (`FollowingTests`), `tests/test_game_data.py`,
+  `tests/test_library_relink.py`, `tests/test_console_folder_paths.py` and
+  `tests/test_portable_import.py`.
+
+### RT-2822 — A damaged session log never stops a game
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, on a test profile: with OpenEmux closed, replace the content of
+  `play_sessions.json` with `{not json`. Start OpenEmux, play a game and quit it.
+- **Expected:** At start, the usual notice says which file was set aside, as for any damaged file.
+  The game runs and its play time grows, with no error. The damaged file is kept as
+  `play_sessions.json.broken-<date>`, and a new `play_sessions.json` has the session (issue 1457).
+- **Check:** suite files `tests/test_play_sessions.py` (`DamageTests`) and
+  `tests/test_game_session_play_time.py` (`test_a_log_that_cannot_be_written_does_not_stop_the_total`).
+
+### RT-2823 — Play time from an import or another device adds no session
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: import play time from another setup, and receive a game with play time
+  through Share Nearby.
+- **Expected:** The totals grow and `play_sessions.json` does not change: these totals have no
+  session dates (issue 1457).
+- **Check:** suite files `tests/test_setup_import_dialog.py` and `tests/test_share_coordinator.py`.
+
 ## Input
 
 ### RT-070 — Input profiles on disk are valid

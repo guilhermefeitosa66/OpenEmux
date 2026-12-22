@@ -150,7 +150,7 @@ class TheStoreRewriteTests(unittest.TestCase):
             # absolute on Windows, and remap_path leaves those alone.
             old = paths.to_stored_path(config / "roms" / "SFC" / "A.sfc")
             new = paths.to_stored_path(config / "roms" / "snes" / "A.sfc")
-            for name in ("game_metadata.json", "cheats.json", "play_history.json"):
+            for name in ("game_metadata.json", "cheats.json", "play_history.json", "play_sessions.json"):
                 (config / name).write_text(json.dumps({old: {"x": 1}}), encoding="utf-8")
             (config / "achievements.json").write_text(json.dumps({"roms": {old: 1}}), encoding="utf-8")
             # Each Dreamcast game's memory card (issue 1213).
@@ -160,7 +160,7 @@ class TheStoreRewriteTests(unittest.TestCase):
             (config / "playlists" / "x.meta.json").write_text(json.dumps({"roms": []}), encoding="utf-8")
             (config / "playlists" / "SFC.list").write_text(old + "\n", encoding="utf-8")
             rewrite_rom_paths(config, [(old, new)])
-            for name in ("game_metadata.json", "cheats.json", "play_history.json"):
+            for name in ("game_metadata.json", "cheats.json", "play_history.json", "play_sessions.json"):
                 self.assertEqual(list(json.loads((config / name).read_text())), [new], name)
             self.assertEqual(list(json.loads((config / "achievements.json").read_text())["roms"]), [new])
             self.assertEqual(list(json.loads((config / "vmu_cards.json").read_text())["games"]), [new])

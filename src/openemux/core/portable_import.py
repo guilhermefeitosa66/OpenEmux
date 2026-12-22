@@ -65,7 +65,7 @@ ROM_KEYED_YAML = ("cores", "shaders", "cartridge_colors")
 
 #: The JSON stores keyed by ROM path at the top level.
 ROM_KEYED_JSON = (
-    "game_metadata", "cheats", "cheat_picks", "rom_files",
+    "play_sessions", "game_metadata", "cheats", "cheat_picks", "rom_files",
     # A profile from before issue 1272: moved into rom_files on first start.
     "rom_fingerprints", "rom_identity",
 )

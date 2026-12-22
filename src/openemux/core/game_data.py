@@ -1,6 +1,6 @@
 """Every store that keeps something about a game under its path (issue 1209).
 
-Play history, favorites, metadata, collections, cheats, per-game settings,
+Play history, play sessions, favorites, metadata, collections, cheats, per-game settings,
 the achievements cache and the save history all key a game by its ROM path.
 When that path changes -- a rename in the app, a console folder renamed
 (issue 1147), a file moved in the file manager and found again after a scan
@@ -100,7 +100,7 @@ class GameData:
 
 
 def library_game_data(
-    playlists, play_history, config, collections, metadata, achievements, save_history,
+    playlists, play_history, play_sessions, config, collections, metadata, achievements, save_history,
     patch_bases, steam_store, starting_points, trash,
 ):
     """The stores of a library, in the order a rename has always moved them.
@@ -146,6 +146,13 @@ def library_game_data(
                 _no_console(play_history.repath),
                 _no_console(play_history.forget),
                 play_history.paths,
+            ),
+            # The dates behind the play time (issue 1457).
+            PathStore(
+                "play_sessions",
+                play_sessions.repath,
+                _no_console(play_sessions.forget),
+                play_sessions.paths,
             ),
             PathStore(
                 "shaders",

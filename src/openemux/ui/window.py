@@ -55,6 +55,7 @@ from openemux.core.library_view import (
 from openemux.core.platform import IS_MACOS, IS_WINDOWS
 from openemux.core import file_trash, save_states
 from openemux.core.play_history import PlayHistory, format_play_time
+from openemux.core.play_sessions import PlaySessions
 from openemux.core import artwork_sources, cartridge_render
 from openemux.core.config import COVER_ART_TYPE_CARTRIDGE_LABEL
 from openemux.core.screenscraper import PROBLEM_QUOTA, PROBLEM_REFUSED, PROBLEM_UNREACHABLE
@@ -260,6 +261,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         }
         self.connect("notify::is-active", self._on_active_changed)
         self.play_history = PlayHistory(self.config_manager.get_play_history_file())
+        # The start and length of every session (issue 1457).
+        self.play_sessions = PlaySessions(self.config_manager.get_play_sessions_file())
         # Copies of each game's save after every session (issue 1168).
         self.save_history = SaveHistory(
             self.config_manager.get_save_history_dir(),
@@ -4414,6 +4417,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         data = library_game_data(
             self.playlist_manager,
             self.play_history,
+            self.play_sessions,
             self.config_manager,
             self.collection_manager,
             self.metadata,

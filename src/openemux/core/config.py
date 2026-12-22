@@ -679,6 +679,10 @@ class ConfigManager:
         """
         return self.store_path("play_history")
 
+    def get_play_sessions_file(self):
+        """Where the log of play sessions lives (issue 1457)."""
+        return self.store_path("play_sessions")
+
     def get_game_metadata_file(self):
         """Where each game's metadata lives (issue 1023)."""
         return self.store_path("game_metadata")
