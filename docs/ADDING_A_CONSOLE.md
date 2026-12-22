@@ -1,112 +1,102 @@
 # Adding a console
 
-This is the step by step guide for adding a new console to OpenEmux. It covers both apps — the desktop one here and the Android one in `guilhermefeitosa66/openemux-android` — because every console lives in both.
+This is the step by step checklist for adding a console to OpenEmux. It covers both apps, the desktop one here and the Android one in [`openemux-android`](https://github.com/guilhermefeitosa66/openemux-android), because every console lives in both.
 
-It was written because every new console (Dreamcast, Arcade, 3DS, now PlayStation 2) kept rediscovering the same list from the last one. If you are about to add one, read this first and tick every box before you open the PR.
+Each console so far (Dreamcast, Arcade, Nintendo 3DS, PlayStation 2) rediscovered the same list from the previous one. Copy the boxes below into the issue and tick them as you go.
 
-The order of steps matters. The Android app goes first because it makes the art — the game-case frame, the console icon, the controller skin — and the desktop tools import that art as-is.
+The order matters. **Android goes first because it makes the art**: the frame, the console icon and the controller skin. The desktop takes that art from there and never designs its own version. The two parts are two pull requests, one per repository, and the desktop one starts after the Android one is merged.
 
-## Before you touch any code
+A new console needs an issue first (see [`PRODUCT.md`](PRODUCT.md), "Contribution fit"). The Nintendo 3DS is the best example to read next to this list: issue 1392, commit `a7245d9e` here, and issue 1391 in `openemux-android`.
 
-1. **Pick an ID.** Short uppercase id like `PS2` or `N3DS`. Check `core/systems.py` first so you do not pick one that is already taken.
+## 0. Decide, in the issue, before any code
 
-2. **Pick a display name.** The name players see. Keep it the common one (PlayStation 2, not PS2), because search and aliases cover the short forms.
+- [ ] **ID**: short and uppercase, like `PS2` or `N3DS`. Android uses the same one as a Kotlin enum name, so it cannot start with a digit.
+- [ ] **Display name**, the common one ("PlayStation 2"), and the folder names people use for it ("PS2", "PlayStation 2", "Sony PlayStation 2").
+- [ ] **Core**: one libretro core from the RetroArch Buildbot, unless there is a reason for two. Check that it exists for Linux, Windows, macOS and Android arm64, and note its licence. It runs inside RetroArch as a separate program: no code from it is copied here.
+- [ ] **Extensions**, from the core's `.info` file. Leave out generic ones that other programs use (`.elf`, `.img`, `.app`).
+- [ ] **BIOS**: required, optional or none. The app only names the file or folder and says where it goes. Never ship one, link to one or explain how to get one, and never add keys.
+- [ ] **Rules to carry over**: pick the closest console the app already has and go through every place that names its ID, in both repositories. Write in the issue which rules apply to the new console and which do not. Section 2 lists the desktop ones.
 
-3. **Pick aliases.** Any name a folder or a file might use — `ps2`, `playstation2`, `ps two`. They live in `core/systems.py` next to the entry. Names that could mean several consoles (nintendo, sega, atari) are left out on purpose: a folder with one of those names is assigned by hand, never guessed.
+## 1. Android (`openemux-android`, branch `openemux-mobile`)
 
-4. **Pick the core.** Look at the RetroArch buildbot or the cores the desktop already downloads, and write down which libretro core runs this console. The desktop's core list lives in `core/cores.py`.
+Paths are relative to `pkg/android/openemux/`.
 
-5. **Pick extensions.** Read the core's `.info` file for its supported extensions, and add them to the table in `core/systems.py`. If several consoles share an extension (`.bin`, `.iso`, `.chd`), make sure the preferred-by-extension table in `core/rom_importer.py` still picks the right console first.
+- [ ] **Console entry** in `src/main/java/com/openemux/mobile/data/Console.kt`: extensions, artwork folder, frame, shelf color, aspect, core and ScreenScraper system. Put it **in its maker's group at its release position**: there the declaration order is the order of every list, and `ConsoleOrderTest.kt` pins it.
+- [ ] **Shared extensions**: the lists in `Console.kt` that say which console comes first for `.iso`, `.chd`, `.bin` and the like.
+- [ ] **BIOS**, if the core needs one: what is missing and where it goes.
+- [ ] **Frame**, for a console drawn as a cartridge or a case: model it in `tools/render-cartridge-frames.py`, which writes the neutral one and the colors. "Clear" comes from `tools/make-clear-frames.py`. A picture of the real thing is a reference only and is never committed. No logo and no wordmark.
+- [ ] **Console icon** `console_<id>.png`, drawn by a script of its own, `tools/gen-console-<id>.py`, in OpenEmu's style: seen from the front and a little above, soft shading, a 1 px translucent outline.
+- [ ] **Controller skin** `<ID>.zip`, built by `tools/skins/build.py` (see `tools/skins/README.md`), with every layout the closest console has. In `phone-portrait` every control stays below the screen, because the desktop crops its drawing from there.
+- [ ] **Skin colors**, from the colors the console was sold in, with plain names ("Blue", not "Midnight Blue"). The launch color is the default. The build writes `variants.json`.
+- [ ] **Tests** like the closest console's, with synthetic files. Strings in all eight languages. Compose previews for the lookbook.
 
-6. **Decide on a BIOS.** Some consoles need a BIOS file before any game runs. Check `core/bios_catalog.py` and add the BIOS names and expected hashes if needed. If no BIOS is needed, say so explicitly so nobody wonders later.
+## 2. Desktop (this repository)
 
-7. **Pick rules to copy.** Look at the console most like the new one and grep for its id — every place that mentions `"PS"` or `"GC"` is a place the new console might need to be added. Examples: rewind, cheevos, screen aspect, input actions, the controller drawing on the input page.
+Paths starting with `core/` and `ui/` are under `src/openemux/`.
 
-## Step 1: Android (openemux-android), first
+### The console
 
-The Android repo makes the art, so start there on its `openemux-mobile` branch. None of these files live in this repository.
+- [ ] **Entry in `SYSTEMS`** (`core/systems.py`): `id`, `display_name`, `aliases`, `extensions`, `thumbnail_system` (the libretro name, "Sony - PlayStation 2"), `runtime_core_candidates` (this is where the core is chosen) and `icon_name`.
+- [ ] **Place in `CONSOLE_ORDER`** (same file): **in its maker's group at its release position**, home consoles first and then handhelds, never at the end. The makers go Nintendo, Sega, Sony, Arcade, NEC, SNK, Bandai, Atari, then the others. `SYSTEMS` is sorted by this list, so where the entry sits in `SYSTEMS` means nothing. Add the ID to `EXPECTED` in `tests/test_systems.py` (`CanonicalOrderTests`) too. Every list follows this order except a shelf the player rearranged, which keeps the player's.
+- [ ] **Folder names in `FOLDER_ALIASES`** (same file): the names other frontends give the folder. Write them normalized, in lowercase with no spaces, dashes, underscores, dots or apostrophes: `playstation2`, not `playstation 2`. The entry's `aliases` are for ID strings and do not match folders. Leave out names that could be several consoles (`nintendo`, `sega`, `atari`).
+- [ ] **Shared extensions**: if another console uses the same one, add the new ID to `_PREFERRED_BY_EXTENSION` in `core/rom_importer.py`, which says what the import offers first.
+- [ ] **Extensions only this console uses**: each needs a decision in `core/file_types.py`, registered or left out with the reason. A registered one also goes in the desktop entry, the MIME definitions and the metainfo in `packaging/common/`. `tests/test_file_types.py` checks all of them.
+- [ ] **BIOS**: an entry in `CONSOLE_BIOS_REQUIREMENTS` (`core/bios_catalog.py`) with the file names the core looks for. File names only, no hashes. If there is no BIOS, add nothing.
 
-1. Add a `Console.kt` entry — the id, display name, aliases, extensions and core candidates.
-2. Draw the game-case frame (`render-cartridge-frames.py` produces it).
-3. Draw the console icon (`gen-console-ps2.py` is the PS2 example).
-4. Add the controller skin for the input page, including colour variants if the console has them.
-5. Regenerate the ready themes (`gen-ready-themes.py`) so the new console shows up everywhere.
+### The rules carried over
 
-When that PR merges, the art exists and the desktop tools can import it.
+Answer each question for the new console. "No" is a fine answer when it is written in the issue.
 
-## Step 2: Desktop (this repository)
+| Question | Where |
+|---|---|
+| Which buttons does it have? | `CONSOLE_GAMEPLAY_ACTIONS` in `core/input_actions.py`; without a row, the console gets every button |
+| Does it have a left stick? A right one? | `ANALOG_STICK_CONSOLES` and `RIGHT_STICK_CONSOLES` in `core/input_actions.py`; without them the sticks cannot be mapped |
+| Does its core read the analog stick itself? | `ANALOG_NATIVE_CONSOLES` in `core/input_profiles.py` |
+| Is it too heavy for rewind? | `REWIND_HEAVY_SYSTEMS` in `core/retroarch_launcher.py` |
+| Must a zipped game be extracted on import? | `EXTRACT_ON_IMPORT_SYSTEMS` in `core/archives.py` |
+| Does it have a touch screen? | `NO_MARGIN_CONSOLES` in `core/overlay_bar.py`, so touches land where they should |
+| Is it a handheld, for shaders? Does a bezel fit? | `HANDHELD_SHADER_CONSOLES` in `core/shaders.py`; `core/bezels.py` |
+| Does the core need options of its own? | `core/core_options.py` |
+| Does the core keep saves in a folder shared by every game? | `SHARED_SAVE_DIRS` in `core/save_history.py` |
+| Does the core take cheats? | `NO_CHEAT_CONSOLES` in `core/cheats.py`, when it does not |
+| Does RetroAchievements support it with this core? | `RA_CONSOLE_IDS` in `core/cheevos_hash.py`, when it does |
+| Does "Play together" work with this core? | `ALLOWED_CORES` in `core/netplay.py`, when it does |
+| Is it in the dump list that identifies games? | `UNLISTED_SYSTEMS` in `core/identity.py`, when it is not |
+| Which system is it on ScreenScraper? | the table in `core/screenscraper.py` |
+| What shape is its box art? | `CONSOLE_COVER_ASPECTS` in `ui/card_layout.py`, measured on real covers |
 
-### The console table
+The input page builds its rows from these tables, so it needs no change of its own.
 
-1. Open `core/systems.py`.
-2. Add one entry for the console — id, display name, aliases, extensions, runtime core candidates, icon name, thumbnail system.
-3. **Place it in its maker's group at its release position, never at the end.** The list is grouped by maker — Nintendo, Sega, Sony, Arcade, NEC, SNK, Bandai, Atari, then the rest — and within a maker home consoles come in release order, then handhelds. A test (`tests/test_systems.py`) pins this order and fails if you append at the bottom. The `SYSTEMS` declaration order is what every list in the app shows: settings pages, console pickers, filters, Big Picture, the import page and the shelf for players who never rearranged it.
+### Art, taken from Android
 
-### BIOS
-
-1. If the console needs a BIOS, add it to `core/bios_catalog.py` with the expected file names and hashes.
-2. Otherwise write "no BIOS needed" next to the entry so it stays deliberate.
-
-### Art
-
-The desktop imports the Android art pixel for pixel — nothing is redrawn here.
-
-1. Run `tools/import_cartridge_frames.py` to put the game-case frame SVG into `src/openemux/ui/assets/images/cartridges`.
-2. If there is no OpenEmu icon for this console, run `tools/draw_console_icons.py` to draw one (Dreamcast, Arcade and 3DS were done this way).
-3. Run `tools/export_controller_art.py` to put the controller drawing on the input page.
-
-### Input
-
-1. Add any console-specific input actions (L2, R2, L3, R3 for PlayStation 2, for example) to `core/input_actions.py`.
-2. Add them to the input page so players can map them.
+- [ ] **Frame**, if the console has one:
+  1. Create `<ID>.svg` in `ui/assets/images/cartridges/` from the closest console's file. Set the `viewBox` and the green `label-clip` area to the size and window of the Android `CartFrame`.
+  2. Copy it to one file per color: `<ID>-black.svg`, `<ID>-white.svg` and so on, the same colors as the other consoles. There is no `clear` file.
+  3. Run `tools/import_cartridge_frames.py <ID>`. It puts the Android art into those files, and stops if one is missing.
+  4. Add the ID to `BASE_FRAMES` in `tools/gen_cartridge_colors.py` and to `BOARDS` in `tools/make_see_through_layers.py`, then run `tools/make_see_through_layers.py <ID>` for the "Clear" color.
+- [ ] **Icon**: name the file in `CONSOLE_ICON_FILES` (`ui/console_icons.py`). If OpenEmu has no icon for the console, port the Android drawing to `tools/draw_console_icons.py`, add it to `ICONS` there and run the tool. It only draws the consoles it has code for.
+- [ ] **Controller on the input page**: `tools/export_controller_art.py <ID>`, which reads the Android skin and writes `ui/assets/controllers/<ID>/`.
+- [ ] **Credits**: a new icon goes in `ui/assets/icons/ATTRIBUTION.md` and `packaging/common/copyright`.
 
 ### Big Picture
 
-1. The import page and the console rail already read `SYSTEM_IDS`, so once the table entry is in place the new console shows up in the right group with no extra work.
-2. Check `ui/bigpicture/shelf.py` — players who never rearranged see the canonical maker order, and their own order is kept if they have one.
+- [ ] The console's card color and short name ("PS2") in `core/big_picture_shelf.py`, the same as in Android's `Console.kt`. The lists follow the canonical order on their own.
 
-### Tests
+### Before the pull request
 
-Add tests for the new console:
+- [ ] **Tests** with 100% coverage of the new code. Game files are synthetic: a made-up name and a few bytes. `tests/test_n3ds.py` is a good model. A few tests count the consoles or the frames and need the new number.
+- [ ] **Regression book** (`tests/regression/TESTBOOK.md`): scenarios for scanning a folder, launching a game, the missing BIOS message, the controller on the input page and the place in the lists.
+- [ ] **Strings** in all eight files of `src/openemux/i18n/locales/`, if there is any new text.
+- [ ] **Lookbook**: scenes in `tools/lookbook_scenes.py` for the frame, the icon and the controller, with the images from `make lookbook-shots`, and screenshots on the pull request.
+- [ ] **Share protocol**: the ID in the console table of [`share-protocol.md`](share-protocol.md).
 
-1. `tests/test_systems.py` — the entry has every field the app reads, and the id is unique.
-2. `tests/test_console_order.py` — no stored order means canonical maker order.
-3. `tests/test_library_layout.py` — folders resolve to the right console id.
-4. Any test that pins an order needs updating if the console changes the canonical list.
+## 3. Around the apps
 
-### Locales
+- [ ] **Artwork mirror** (`openemux-artwork`): add the console to `systems.json` and to the list in `.github/workflows/sync.yml`.
+- [ ] **README, manual and AppStream description**: the maintainer adds the console when it is released.
 
-Add user-facing strings to all eight locales:
+## Never
 
-`en.py`, `pt_BR.py`, `zh_CN.py`, `de.py`, `ja.py`, `fr.py`, `es.py`, `ta.py`
-
-If you only add English, the other seven locales fall back to English — but the rule is all eight, so add them all.
-
-### Credits
-
-1. Add the console icon to the matching `CREDITS.md` or `ATTRIBUTION.md` under `src/openemux/ui/assets/` if the art is not OpenEmu's.
-2. Everything else committed (code, docs, tests) is English per the project rule.
-
-### Regression book
-
-1. Add a scenario to `tests/regression/TESTBOOK.md` covering: where the console shows in settings, that the shelf keeps a custom order, and that a brand-new console lands in canonical position.
-
-## Step 3: Around the apps
-
-At release time (maintainer only):
-
-1. Check the artwork mirror repo for any console art the apps fetch at run time.
-2. README, manual and AppStream metadata get updated by the maintainer.
-
-## What not to do
-
-- Do not commit ROMs, BIOS files, box art, logos or sounds of commercial games or consoles. Cover art is fetched at run time from the sources in `docs/PRODUCT.md`; nothing of it goes in the repository.
-- Do not change a player's saved shelf order. Their order wins; settings always show canonical.
-- Do not append consoles at the end of `SYSTEMS`. Put them in their maker's group at their release position.
-
-## Related
-
-- `docs/PRODUCT.md` — what OpenEmux is and is not
-- `CONTRIBUTING.md` — how a pull request should look
-- `docs/design/LOOKBOOK.md` — how the interface should look
-- Issue 1415 — PlayStation 2 support, and this checklist
+- Never commit ROMs, BIOS files, keys, box art, logos or sounds of commercial games or consoles, not even in a test. The full rules are in [`CLAUDE.md`](../CLAUDE.md), "Never in the repository".
+- Never copy code from a GPL core, from RetroArch or from the RetroArch code in the Android repository: this repository is MIT. The art and icon drawings OpenEmux made itself are fine.
+- Never change the order a player gave their own shelf.
