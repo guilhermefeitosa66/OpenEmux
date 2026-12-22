@@ -1136,7 +1136,7 @@ TRANSLATIONS = {
     "sort_order.recently_played": "最近游玩",
     "sort_order.recently_added": "最近添加",
     "sort_order.most_played": "玩得最多",
-    "sort_order.highest_rated": "评分最高的",
+    "sort_order.highest_rated": "评分最高",
     "sort_order.file_size": "文件大小",
     "sort_order.platform": "平台",
     "view_mode.cover": "封面网格",
