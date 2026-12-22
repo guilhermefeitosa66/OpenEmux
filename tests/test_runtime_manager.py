@@ -744,6 +744,17 @@ class StartupFailureTests(unittest.TestCase):
             manager.poll_active()
         self.assertEqual(stored, [-2.0])
 
+    def test_the_core_options_changed_in_game_are_kept(self):
+        # Issue 1434: RetroArch saved them to the launch's options file.
+        with TemporaryDirectory() as tmp_dir:
+            clock = _Clock()
+            manager, proc = self._running(tmp_dir, clock)
+            proc._openemux_core_options = mock.Mock()
+            clock.advance(600.0)
+            proc.exit_code = 0
+            manager.poll_active()
+        proc._openemux_core_options.write_back.assert_called_once_with()
+
     def test_a_game_that_left_the_volume_alone_changes_nothing(self):
         with TemporaryDirectory() as tmp_dir:
             log_path = Path(tmp_dir) / "launch.log"
