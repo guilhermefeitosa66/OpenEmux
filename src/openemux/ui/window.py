@@ -1129,7 +1129,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
 
         In between, the banner shows what the last check found, if that is
         still newer than this version. Never waits: the request runs on its
-        own thread and a failure only means no banner.
+        own thread. A failed check (offline, rate limited) keeps showing what
+        the last good one found (issue 1442).
         """
         settings = self.config_manager.get_update_settings()
         self._update_download_url = settings["download_url"]
@@ -1142,6 +1143,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return
 
         def _on_done(release):
+            # The run is already recorded: after a failure the schedule still
+            # holds the last good release, after a success the one just read.
+            if not release:
+                release = cached_update(schedule, __version__)
             GLib.idle_add(self._on_update_check_done, release)
 
         check_for_update_async(
