@@ -2,7 +2,6 @@
 
 import errno
 import json
-import os
 import re
 import stat
 import unittest
@@ -14,6 +13,7 @@ from unittest import mock
 from openemux.core import library_backup as lb, library_layout
 from openemux.core.library_match import WaitingGames
 from tests.library_backup_case import BIG, LibraryCase, stop_after
+from tests.platform_marks import raw_byte_names
 
 NOW = datetime(2026, 12, 22, 12, 0)
 
@@ -135,13 +135,10 @@ class ContentsTests(LibraryCase):
             "SFC": {"console": "SFC", "primary": True}, "SNES": {"console": "SFC", "primary": False},
         })
 
-    @unittest.skipIf(os.name == "nt", "file names are bytes only on POSIX")
+    @raw_byte_names("a ROM whose name is not valid UTF-8")
     def test_a_name_that_is_not_text_keeps_its_bytes_in_the_document(self):
         old = self.computer("old")
-        try:
-            old.add("SFC/Caf\udce9.sfc", b"odd")
-        except OSError:  # pragma: no cover - macOS refuses such a name
-            self.skipTest("this disk only takes UTF-8 names")
+        old.add("SFC/Caf\udce9.sfc", b"odd")
         old.add("SFC/Caf%E9.sfc", b"plain")
         old.add("SFC/back\\slash.sfc", b"slash")
         path = old.back_up()

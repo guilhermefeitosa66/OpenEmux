@@ -14,6 +14,7 @@ from openemux.core import library_backup as lb
 from openemux.core import library_restore as lr
 from openemux.core.state_recovery import reset_quarantine_log
 from tests.library_backup_case import BIG, LibraryCase, relocated, stop_after
+from tests.platform_marks import posix_only
 
 
 def rewrite(source, target, change=None, members=None, compress=False):
@@ -766,7 +767,7 @@ class SameFileTests(LibraryCase):
         self.assertFalse(lr._same_file(self.tmp / "gone", {"size": 1}, lb.KIND_BIOS, None, 0))
 
 
-@unittest.skipIf(os.name == "nt", "a file size limit is a POSIX thing")
+@posix_only("a file size limit (RLIMIT_FSIZE)")
 class RealWriteErrorTests(LibraryCase):
     """The disk refusing the bytes for real: a file size limit gives EFBIG."""
 

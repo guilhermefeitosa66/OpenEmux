@@ -40,6 +40,7 @@ if HAVE_DISPLAY:
     from openemux.core.shaders import ShaderCatalog
     from openemux.ui import preferences as prefs_module
     from openemux.ui.console_folders import ConsoleFolderActions
+    from openemux.ui.library_backup import LibraryBackupFlow
     from openemux.ui.preferences import OpenEmuxPreferences
 
 
@@ -147,6 +148,7 @@ class _Window:
         self._scan_running = False
         self._share_coordinator = None
         self.folder_actions = ConsoleFolderActions(self)
+        self.library_backup = LibraryBackupFlow(self)
 
     def t(self, key, **kwargs):
         return key
