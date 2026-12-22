@@ -49,7 +49,7 @@ from openemux.core import rom_patches
 from openemux.core.rom_importer import collect_ambiguous_extensions
 from openemux.core.scraper import COVER_ART, LABEL_ART, SUPPORTED_COVER_EXTS
 from openemux.core.systems import SYSTEM_IDS, get_system_display_name, resolve_system_id
-from openemux.core.theme import READY_MADE, THEMES, THEME_SYSTEM
+from openemux.core.theme import READY_MADE, THEMES
 from openemux.ui.scopes import (
     ALL_CONSOLES_ID,
     FAVORITES_ID,
@@ -844,18 +844,18 @@ class AgentActions:
             self.themes.save(theme.copy(**changes))
         except OSError as exc:
             raise AgentError(f"Could not save the theme: {exc}") from exc
-        if self.config.get_ui_settings()["theme"] == theme.id:
-            self._use_theme(theme.id)
+        if self.config.theme_on_screen(theme.id):
+            self._use_theme(self.config.get_ui_settings()["theme"])
         return {"id": theme.id}
 
     def tool_delete_theme(self, args):
         theme = self._custom_theme(args["theme"])
         try:
-            self.themes.delete(theme.id)
+            repaint = self.config.delete_theme(theme.id)
         except OSError as exc:
             raise AgentError(f"Could not delete the theme: {exc}") from exc
-        if self.config.get_ui_settings()["theme"] == theme.id:
-            self._use_theme(THEME_SYSTEM)
+        if repaint:
+            self._use_theme(self.config.get_ui_settings()["theme"])
         return {"deleted": theme.id}
 
     def tool_export_theme(self, args):

@@ -63,7 +63,9 @@ from openemux.core.shaders import ShaderConfigStore
 from openemux.core import library_layout
 from openemux.core.systems import LEGACY_ID_MAP, SYSTEM_IDS, resolve_system_id
 from openemux.core.custom_themes import ThemeStore
-from openemux.core.theme import DEFAULT_THEME, THEME_DARK, THEME_LIGHT, normalize_slot, normalize_theme
+from openemux.core.theme import (
+    DEFAULT_THEME, SLOTS, THEME_DARK, THEME_LIGHT, THEME_SYSTEM, normalize_slot, normalize_theme,
+)
 from openemux.core.pause_trigger import normalize_mode as normalize_pause_trigger
 from openemux.core.update_checker import (
     DEFAULT_API_URL as DEFAULT_UPDATE_API_URL,
@@ -1275,6 +1277,32 @@ class ConfigManager:
         ui[key] = normalize_slot(theme, slot)
         self.save_config_soon()
         return ui[key]
+
+    def theme_on_screen(self, theme_id):
+        """Whether ``theme_id`` is what the app paints: the theme in use, or
+        one of System mode's slots while System is in use."""
+        ui = self.get_ui_settings()
+        if ui["theme"] == theme_id:
+            return True
+        return ui["theme"] == THEME_SYSTEM and theme_id in (ui[f"theme_{slot}"] for slot in SLOTS)
+
+    def delete_theme(self, theme_id):
+        """Delete the user's theme ``theme_id`` and every setting that names it.
+
+        The theme in use goes back to System, and a slot that held it to its
+        own default. Returns whether the screen has to be painted again.
+        Raises ``OSError`` when the theme's folder cannot be removed; nothing
+        in the config has changed then.
+        """
+        repaint = self.theme_on_screen(theme_id)
+        self.themes.delete(theme_id)
+        ui = self.get_ui_settings()
+        for slot in SLOTS:
+            if ui[f"theme_{slot}"] == theme_id:
+                self.set_theme_slot(slot, slot)
+        if ui["theme"] == theme_id:
+            self.set_theme(THEME_SYSTEM)
+        return repaint
 
     def get_update_settings(self):
         updates = self.config.get("updates", {})
