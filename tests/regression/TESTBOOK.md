@@ -6415,6 +6415,22 @@ up its own setup in a temporary folder; none reads the real home.
   (`ApplyAndUndoTests.test_import_writes_refreshes_and_undo_puts_it_back`,
   `PreviewTests.test_the_not_imported_list_and_saving_it`, `LabelTests`).
 
+### RT-2700 — A "#" in a RetroArch path does not lose the game
+- **Area:** Import from another app
+- **Mode:** AUTO
+- **Preconditions:** None (synthetic paths only).
+- **Steps:**
+  1. In a RetroArch setup, a playlist lists `/r/My #1 games/Game #2 (USA).sfc` and the favorites
+     list the same path; a runtime log is called `Game #2 (USA).lrtl`.
+  2. "Import…" → "Look for games".
+- **Expected:** The play time and the favorite both point at `/r/My #1 games/Game #2 (USA).sfc`
+  and the game is named "Game #2 (USA)". Only the `#` right after `.zip`, `.7z` or `.apk` marks a
+  file inside an archive: `/r/My #1 games/a.zip#Game.sfc` is the game "Game" in
+  `/r/My #1 games/a.zip`. Issue 1440.
+- **Check:** `PYTHONPATH=src .venv/bin/python -c "from openemux.core.setup_import.retroarch import split_content_path as s; assert s('/r/My #1 games/Game #2 (USA).sfc') == ('/r/My #1 games/Game #2 (USA).sfc', 'Game #2 (USA)'); assert s('/r/My #1 games/a.zip#Game.sfc') == ('/r/My #1 games/a.zip', 'Game'); print('RT-2700 OK')"`;
+  suite file `tests/test_setup_import.py`
+  (`test_a_hash_in_a_path_keeps_the_log_and_the_favorite_tied_to_it`).
+
 ## Help
 
 ### RT-130 — The shortcuts overlay opens
