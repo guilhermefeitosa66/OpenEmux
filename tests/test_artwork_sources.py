@@ -344,5 +344,41 @@ class BatchTests(_Case):
         self.assertEqual(sorted(_entries(self.roms, "GB")), sorted(names))
 
 
+class NonUtf8NameTests(_Case):
+    """A ROM name that is not valid UTF-8 is recorded like any other (issue 1436)."""
+
+    BAD = os.fsdecode(b"Caf\xe9 Game")
+
+    def test_a_batch_with_such_a_name_writes_every_record(self):
+        good = _art(self.roms, "FC", "Good Game")
+        bad = _art(self.roms, "FC", self.BAD)
+        with batch(self.roms) as sources:
+            sources.record("FC", COVER_ART, "Good Game", good, SOURCE_SYNCED)
+            sources.record("FC", COVER_ART, self.BAD, bad, SOURCE_SYNCED)
+        for name in ("Good Game", self.BAD):
+            self.assertEqual(describe(self.roms, "FC", name, COVER_ART).source, SOURCE_SYNCED)
+        # The name is stored as the very bytes the file system has.
+        raw = sources_path(self.roms, "FC", COVER_ART).read_bytes()
+        self.assertIn(b'"Caf\xe9 Game"', raw)
+
+    def test_record_rename_and_forget_take_such_a_name(self):
+        art = _art(self.roms, "FC", self.BAD)
+        record(self.roms, "FC", COVER_ART, self.BAD, art, SOURCE_MANUAL)
+        self.assertEqual(describe(self.roms, "FC", self.BAD, COVER_ART).source, SOURCE_MANUAL)
+        rename(self.roms, "FC", self.BAD, "Renamed")
+        self.assertEqual(list(_entries(self.roms, "FC")), ["Renamed"])
+        record(self.roms, "FC", COVER_ART, self.BAD, art, SOURCE_MANUAL)
+        forget(self.roms, "FC", COVER_ART, self.BAD)
+        self.assertEqual(list(_entries(self.roms, "FC")), ["Renamed"])
+
+    def test_a_name_no_file_name_can_carry_is_logged_not_raised(self):
+        art = _art(self.roms, "FC", "Good Game")
+        with self.assertLogs(artwork_sources.logger, "WARNING"):
+            with batch(self.roms) as sources:
+                sources.record("FC", COVER_ART, "Good Game", art, SOURCE_SYNCED)
+                sources.record("FC", COVER_ART, "Bad \ud800", art, SOURCE_SYNCED)
+        self.assertFalse(sources_path(self.roms, "FC", COVER_ART).exists())
+
+
 if __name__ == "__main__":
     unittest.main()

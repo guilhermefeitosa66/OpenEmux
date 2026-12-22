@@ -18,6 +18,12 @@ and ``st_mtime_ns``): art replaced by hand reads as a plain local file again.
 Provenance is a nicety. Nothing here may break a save or a sync, so every
 read failure reads as "no records" and every write failure is logged and
 swallowed.
+
+ROM names are file names, and a file name that is not valid UTF-8 reaches us
+with its bad bytes as lone surrogates (``'Caf\\udce9 Game'``). The file is read
+and written with :data:`~openemux.core.paths.PATH_ERRORS`, as the playlists
+are (issue #214), so such a name round-trips byte for byte instead of failing
+the write -- and with it every other record of the sync (issue 1436).
 """
 
 import json
@@ -29,6 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from openemux.core.atomic_write import atomic_write_text
+from openemux.core.paths import PATH_ERRORS
 from openemux.core.scraper import COVER_ART, LABEL_ART, art_dir, find_local_art
 
 logger = logging.getLogger(__name__)
@@ -62,7 +69,7 @@ def sources_path(roms_dir, console, kind):
 def _load(path):
     """The entries in ``path``; an absent or damaged file reads as none."""
     try:
-        raw = path.read_text(encoding="utf-8")
+        raw = path.read_text(encoding="utf-8", errors=PATH_ERRORS)
     except FileNotFoundError:
         return {}
     except OSError as exc:
@@ -85,8 +92,14 @@ def _load(path):
 def _store(path, entries):
     payload = {"version": SCHEMA_VERSION, "entries": entries}
     try:
-        atomic_write_text(path, json.dumps(payload, indent=1, sort_keys=True, ensure_ascii=False))
-    except OSError as exc:
+        atomic_write_text(
+            path,
+            json.dumps(payload, indent=1, sort_keys=True, ensure_ascii=False),
+            errors=PATH_ERRORS,
+        )
+    except (OSError, ValueError) as exc:
+        # ValueError: a name with a surrogate no file name can carry (only
+        # U+DC80..U+DCFF stand for a byte), which even PATH_ERRORS refuses.
         logger.warning("artwork sources not written: path=%s error=%s", path, exc)
 
 
