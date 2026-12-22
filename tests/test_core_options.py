@@ -494,6 +494,22 @@ class KeepingInGameChangesTests(unittest.TestCase):
         with self.assertLogs("openemux.core.core_options", level="INFO"):
             self.assertEqual(launch.write_back(), {})
 
+    def test_a_core_file_that_is_not_utf8_is_reported_not_raised(self):
+        self.opt.parent.mkdir(parents=True)
+        self.opt.write_bytes(b'core_a = "\xff"\n')
+        launch = self._launch({"core_a": "1"})
+        self._ended({"core_a": "2"})
+        with self.assertLogs("openemux.core.core_options", level="WARNING"):
+            self.assertEqual(launch.write_back(), {})
+        self.assertEqual(self.opt.read_bytes(), b'core_a = "\xff"\n')
+
+    def test_a_game_file_that_is_not_utf8_is_reported_not_raised(self):
+        launch = self._launch({"core_a": "1"})
+        self.runtime.write_bytes(b'core_a = "\xff"\n')
+        with self.assertLogs("openemux.core.core_options", level="WARNING"):
+            self.assertEqual(launch.write_back(), {})
+        self.assertFalse(self.opt.exists())
+
     def test_a_file_that_cannot_be_written_is_reported_not_raised(self):
         launch = self._launch({"core_a": "1"})
         self._ended({"core_a": "2"})
