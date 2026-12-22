@@ -1951,7 +1951,22 @@ class ConfigManager:
                 logger.warning("ignoring runtime.retroarch.extra_flags: %r", value)
                 return []
         if isinstance(value, list):
-            return [item for item in value if isinstance(item, str)]
+            flags = []
+            for item in value:
+                if isinstance(item, bool):
+                    # YAML reads an unquoted true/false as a bool: give the
+                    # word back the way it was written.
+                    flags.append("true" if item else "false")
+                elif isinstance(item, (str, int, float)):
+                    # An unquoted number is a flag's value (``--max-frames,
+                    # 600``): dropping it would shift the next argument into
+                    # its place.
+                    flags.append(str(item))
+                else:
+                    logger.warning(
+                        "ignoring an item of runtime.retroarch.extra_flags: %r", item
+                    )
+            return flags
         return []
 
     def get_retroarch_audio_driver(self):

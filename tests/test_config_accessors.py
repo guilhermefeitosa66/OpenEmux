@@ -245,40 +245,6 @@ class TheRuntimeSettingsTests(_ConfigCase):
     def test_the_extra_retroarch_flags_default_to_none_at_all(self):
         self.assertEqual(self.config.get_retroarch_extra_flags(), [])
 
-
-class HandEditedExtraFlagsTests(_ConfigCase):
-    """``extra_flags`` as a person may leave it in config.yaml (issue #1439)."""
-
-    def _flags_from(self, value_yaml):
-        path = self.tmp / "edited.yaml"
-        path.write_text(
-            "runtime:\n  retroarch:\n    extra_flags:" + value_yaml + "\n", encoding="utf-8"
-        )
-        return ConfigManager(path).get_retroarch_extra_flags()
-
-    def test_an_empty_value_means_no_flags(self):
-        self.assertEqual(self._flags_from(""), [])
-
-    def test_a_string_is_split_like_a_command_line(self):
-        self.assertEqual(
-            self._flags_from(' "--fullscreen --config \'/tmp/my dir/x.cfg\'"'),
-            ["--fullscreen", "--config", "/tmp/my dir/x.cfg"],
-        )
-
-    def test_a_string_with_an_open_quote_is_ignored_with_a_warning(self):
-        with self.assertLogs("openemux.core.config", level="WARNING"):
-            self.assertEqual(self._flags_from(' "--config \'/tmp/x"'), [])
-
-    def test_a_list_keeps_only_its_strings(self):
-        self.assertEqual(
-            self._flags_from(" ['--fullscreen', 3, null, '--verbose']"),
-            ["--fullscreen", "--verbose"],
-        )
-
-    def test_any_other_value_means_no_flags(self):
-        self.assertEqual(self._flags_from(" {fullscreen: true}"), [])
-        self.assertEqual(self._flags_from(" 7"), [])
-
     def test_the_audio_and_video_drivers_are_reported_raw(self):
         retroarch = self.config.config.setdefault("runtime", {}).setdefault(
             "retroarch", {}
@@ -778,3 +744,44 @@ class TheAchievementsOrderTests(_ConfigCase):
         self.assertEqual(self.config.set_achievements_order("loudest"), "recent")
         self.config.config["ui"]["achievements_order"] = 3
         self.assertEqual(self.config.get_achievements_order(), "recent")
+
+
+class HandEditedExtraFlagsTests(_ConfigCase):
+    """``extra_flags`` as a person may leave it in config.yaml (issue #1439)."""
+
+    def _flags_from(self, value_yaml):
+        path = self.tmp / "edited.yaml"
+        path.write_text(
+            "runtime:\n  retroarch:\n    extra_flags:" + value_yaml + "\n", encoding="utf-8"
+        )
+        return ConfigManager(path).get_retroarch_extra_flags()
+
+    def test_an_empty_value_means_no_flags(self):
+        self.assertEqual(self._flags_from(""), [])
+
+    def test_a_string_is_split_like_a_command_line(self):
+        self.assertEqual(
+            self._flags_from(' "--fullscreen --config \'/tmp/my dir/x.cfg\'"'),
+            ["--fullscreen", "--config", "/tmp/my dir/x.cfg"],
+        )
+
+    def test_a_string_with_an_open_quote_is_ignored_with_a_warning(self):
+        with self.assertLogs("openemux.core.config", level="WARNING"):
+            self.assertEqual(self._flags_from(' "--config \'/tmp/x"'), [])
+
+    def test_a_list_keeps_its_scalars_as_text_and_drops_the_rest(self):
+        with self.assertLogs("openemux.core.config", level="WARNING") as logs:
+            flags = self._flags_from(
+                " ['--max-frames', 600, '--scale', 1.5, '--x', true, '--y', false,"
+                " null, [nested], {a: 1}, '--verbose']"
+            )
+        self.assertEqual(
+            flags,
+            ["--max-frames", "600", "--scale", "1.5", "--x", "true", "--y", "false",
+             "--verbose"],
+        )
+        self.assertEqual(len(logs.records), 3)
+
+    def test_any_other_value_means_no_flags(self):
+        self.assertEqual(self._flags_from(" {fullscreen: true}"), [])
+        self.assertEqual(self._flags_from(" 7"), [])
