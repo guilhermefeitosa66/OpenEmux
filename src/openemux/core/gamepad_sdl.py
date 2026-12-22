@@ -394,23 +394,23 @@ class SdlJoystickPump:
         caller can report it the way it reports "no gamepad".
         """
         ready = None
-        announce = None
+        announce = ()
         with self._lock:
             self._listeners.append(listener)
             if self._thread is None:
                 ready = self._spawn_locked()
             elif self._announced:
-                # Joining a pump that already found a pad: say so straight
+                # Joining a pump that already found pads: name them straight
                 # away, or the UI would wait for a hotplug that will not come.
-                announce = next(iter(self._pads.values())).name if self._pads else "Gamepad"
+                announce = [pad.name for pad in self._pads.values()]
         if ready is not None:
             # Waited for *outside* the lock. The reader thread takes the same
             # lock to record a start-up failure, so holding it here would keep
             # it from ever setting the flag we are waiting on: SDL2 missing
             # would surface as a five-second stall and then no error at all.
             ready.wait(timeout=self.START_TIMEOUT)
-        elif announce is not None:
-            _call(listener, "on_connected", announce)
+        for name in announce:
+            _call(listener, "on_connected", name)
         error = self._start_error
         if error is not None:
             self.unsubscribe(listener)
@@ -521,10 +521,8 @@ class SdlJoystickPump:
         with self._lock:
             self._pads[instance] = pad
             self._handles[instance] = handle
-            announce = not self._announced
             self._announced = True
-        if announce:
-            self._broadcast("on_connected", pad.name)
+        self._broadcast("on_connected", pad.name)
 
     def _close(self, sdl, instance):
         with self._lock:
@@ -818,7 +816,7 @@ class SdlNavigator(NavigatorCore):
 
     # -- pump listener
     def on_transition(self, pad, token, pressed):
-        self._queue.append((token, pressed))
+        self._queue.append((pad, token, pressed))
 
     def on_connected(self, name):
         self._emit(self._on_connected, name)
@@ -866,9 +864,13 @@ class SdlNavigator(NavigatorCore):
                 was_suspended = suspended
 
                 while self._queue:
-                    token, pressed = self._queue.popleft()
+                    pad, token, pressed = self._queue.popleft()
+                    if pressed and not suspended:
+                        self._set_active(pad)
                     self._dispatch(token, pressed, repeat, hold, suspended)
 
+                # After the queue: a pad unplugged mid-press is still in it.
+                self._keep_active(self._pump.connected_pads())
                 if self._reset_clocks:
                     self._reset_clocks = False
                     repeat.clear()

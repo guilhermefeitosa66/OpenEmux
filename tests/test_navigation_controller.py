@@ -246,6 +246,18 @@ class WhichInputIsDrivingTests(_NavigationCase):
             self.said("toast.gamepad.connected", name="Pro Controller"), self.toasts
         )
 
+    def test_a_second_pad_is_announced_and_leaves_the_hints_to_the_one_in_hand(self):
+        self.nav.on_gamepad_connected("Xbox Wireless Controller")
+        self.nav.on_gamepad_connected("DualSense Wireless Controller")
+        self.assertIn(
+            self.said("toast.gamepad.connected", name="DualSense Wireless Controller"), self.toasts
+        )
+        self.assertEqual(self.nav.glyphs()["confirm"], "A")
+        with mock.patch.object(self.nav, "refresh_hints") as refresh:
+            self.assertFalse(self.nav.on_gamepad_active("DualSense Wireless Controller"))
+        refresh.assert_called_once_with(force=True)
+        self.assertEqual(self.nav.glyphs()["confirm"], "✕")
+
     def test_a_pad_being_unplugged_hands_the_hints_back_to_the_mouse(self):
         self.nav.on_gamepad_connected("Pro Controller")
         self.nav._set_source(SOURCE_GAMEPAD)

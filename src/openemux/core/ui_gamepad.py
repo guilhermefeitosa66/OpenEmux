@@ -287,8 +287,10 @@ class NavigatorCore:
 
     ``on_action(action)`` fires for each press (and for repeats of held
     directions). ``on_connected(name)`` fires once per pad as it appears,
-    ``on_disconnected()`` when the last one goes. All callbacks run on the
-    reader thread; marshal with ``GLib.idle_add``.
+    ``on_disconnected()`` when the last one goes. ``on_active(name)`` names the
+    pad in hand, whose letters the hints draw: the first one found, then
+    whichever was pressed last, then one still connected when that one goes.
+    Callbacks run on a reader thread; marshal with ``GLib.idle_add``.
 
     ``should_suspend()`` is polled continuously; while it returns True events
     are drained and dropped (a running game owns the pad, and the preferences
@@ -299,9 +301,11 @@ class NavigatorCore:
     THREAD_NAME = "gamepad-nav"
 
     def __init__(self, on_action, on_connected=None, on_disconnected=None, should_suspend=None,
-                 watch_game=None):
+                 watch_game=None, on_active=None):
         self._on_action = on_action
         self._on_connected = on_connected
+        self._on_active = on_active
+        self._active = None
         self._on_disconnected = on_disconnected
         self._should_suspend = should_suspend or (lambda: False)
         #: While suspended for a running game, whether to watch for the pause
@@ -347,6 +351,17 @@ class NavigatorCore:
     def _emit(self, callback, *args):
         if callback and not self._cancel.is_set():
             callback(*args)
+
+    def _set_active(self, pad):
+        """Make ``pad`` the one in hand, saying so when its name is another."""
+        previous, self._active = self._active, pad
+        if pad is not None and (previous is None or pad.name != previous.name):
+            self._emit(self._on_active, pad.name)
+
+    def _keep_active(self, pads):
+        """Once per loop: a pad in hand that went away hands over to the first left."""
+        if not any(pad is self._active for pad in pads):
+            self._set_active(next(iter(pads), None))
 
     def _suspended(self):
         """The suspend flag, with a failure counted as "suspended".
@@ -418,6 +433,9 @@ class NavigatorCore:
 class GamepadNavigator(NavigatorCore):
     """Reads every connected gamepad through evdev (Linux)."""
 
+    #: ``(path, name)`` of every pad the last scan saw, open or not.
+    _listed = frozenset()
+
     def _open_pads(self, already_open=()):
         """Open every readable pad not already open; returns {fd: OpenPad}.
 
@@ -426,7 +444,9 @@ class GamepadNavigator(NavigatorCore):
         second descriptor onto the same device.
         """
         opened = {}
-        for device in list_gamepads():
+        devices = list_gamepads()
+        self._listed = {(device.event_path, device.name) for device in devices}
+        for device in devices:
             if not device.event_path or device.event_path in already_open:
                 continue
             try:
@@ -465,6 +485,7 @@ class GamepadNavigator(NavigatorCore):
         repeat = RepeatClock()
         hold = HoldClock()
         connected_announced = False
+        announced = set()
         was_suspended = False
         next_rescan = 0.0
         try:
@@ -476,20 +497,21 @@ class GamepadNavigator(NavigatorCore):
                     found = self._open_pads({pad.path for pad in pads.values()})
                     if found:
                         pads.update(found)
-                        # Every pad the scan added, not only the first one in
-                        # /proc order. A single announcement named whichever
-                        # device happened to be listed first -- with two pads
-                        # present the toast showed the wrong one and the glyph
-                        # family followed it -- and a pad plugged in next to a
-                        # pad already open announced nothing at all, since the
-                        # flag below was already set. The SDL backend
-                        # broadcasts per pad (#223).
+                    # Every new pad is announced, not only the first one in
+                    # /proc order: a pad plugged in next to a working one used
+                    # to say nothing. One reopened after a failed read never
+                    # left, so it is not announced again.
+                    announced &= self._listed
+                    for pad in found.values():
                         connected_announced = True
-                        for pad in found.values():
+                        if (pad.path, pad.name) not in announced:
+                            announced.add((pad.path, pad.name))
                             self._emit(self._on_connected, pad.name)
+                self._keep_active(pads.values())
                 if not pads:
                     if connected_announced:
                         connected_announced = False
+                        announced.clear()
                         repeat.clear()
                         self._emit(self._on_disconnected)
                     self._cancel.wait(RESCAN_INTERVAL)
@@ -581,5 +603,7 @@ class GamepadNavigator(NavigatorCore):
             chunk = data[offset:offset + INPUT_EVENT_SIZE]
             _sec, _usec, ev_type, code, value = struct.unpack(INPUT_EVENT_FORMAT, chunk)
             for token, pressed in tracker.feed(ev_type, code, value):
+                if pressed and not suspended:
+                    self._set_active(pads[fd])
                 self._dispatch(token, pressed, repeat, hold, suspended)
         return True

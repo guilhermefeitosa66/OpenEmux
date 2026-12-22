@@ -4843,14 +4843,22 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 ### RT-177 — A second gamepad plugged in next to a working one is picked up
 - **Area:** Input
 - **Mode:** MANUAL
-- **Preconditions:** Two physical controllers.
+- **Preconditions:** Two physical controllers of different makes (an Xbox and a PlayStation one, for
+  example); "Controller button labels" on "Follow the connected pad". Run it on Linux and on Windows or macOS, which read
+  controllers another way.
 - **Steps:**
   1. With the app open and one controller already connected and navigating, plug in a second one.
   2. Navigate the grid with the **second** controller.
-- **Expected:** The second pad steers the UI within about a second. It used to be ignored until the
-  first was unplugged, because the device scan only ran while nothing was open.
-- **Check:** human only (hardware); `tests/test_ui_gamepad.py` (`HotplugScanTests`) covers the
-  scan itself.
+  3. Unplug the second controller and look at the hint bar.
+  4. Close the app, connect both controllers and open it again.
+- **Expected:** 1: a "Controller connected" toast names the second controller; the hint bar keeps the
+  first one's button names. 2: the second pad steers the UI within about a second, and the hint bar
+  changes to its button names on the first press. 3: the hint bar goes back to the first one's, with
+  no "Controller disconnected" toast while a controller is left. 4: one toast per controller, each
+  with its own name. It used to name only one controller, and to say nothing about a second one.
+- **Check:** human only (hardware); `tests/test_ui_gamepad.py` (`HotplugScanTests`,
+  `TheReaderLoopTests`) and `tests/test_gamepad_sdl.py` (`PumpTests`, `NavigatorTests`) cover the
+  scan, the announcements and the pad in hand on both backends.
 
 ### RT-073 — A console's context menu opens its own controller settings
 - **Area:** Input
