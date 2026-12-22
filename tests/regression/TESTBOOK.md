@@ -26897,6 +26897,21 @@ B" joins. The consoles of v1 are NES, Super Nintendo, Mega Drive and Master Syst
 - **Check:** `tests/test_netplay.py` (`LaunchTests`), `tests/test_netplay_launch.py`
   (`LaunchingASessionTests`).
 
+### RT-2760 — Cancelling the host while its game starts is not a failure
+- **Area:** Playing together
+- **Mode:** MANUAL
+- **Preconditions:** RT-1391's two computers.
+- **Steps:**
+  1. On A, "Play together" > "Host a game" on the game.
+  2. On B, join A with the right address and code.
+  3. As soon as A's dialog reads "Starting the game for you and <B's name>…", press "Cancel" on A,
+     before the emulator's window opens.
+- **Expected:** 3: A's dialog closes and A's game stops (or never shows its window). No alert
+  "Couldn't connect to the game" appears on A, and nothing asks to check the network or the
+  firewall (issue 1438). B shows "The game didn't start on the other computer."
+- **Check:** human only; `tests/test_netplay_ui.py`
+  (`test_cancel_while_the_host_game_starts_is_not_a_failure`).
+
 ### RT-1442 — "Play together" asks Host or Join; the main menu has no "Join a game"
 - **Area:** Playing together
 - **Mode:** AUTO-UI
