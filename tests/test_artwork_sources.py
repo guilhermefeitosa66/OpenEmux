@@ -375,13 +375,15 @@ class NonUtf8NameTests(_Case):
         forget(self.roms, "FC", COVER_ART, self.BAD)
         self.assertEqual(list(_entries(self.roms, "FC")), ["Renamed"])
 
-    def test_a_name_no_file_name_can_carry_is_logged_not_raised(self):
+    def test_a_name_no_file_name_can_carry_is_logged_and_the_rest_written(self):
         art = _art(self.roms, "FC", "Good Game")
-        with self.assertLogs(artwork_sources.logger, "WARNING"):
+        with self.assertLogs(artwork_sources.logger, "WARNING") as logs:
             with batch(self.roms) as sources:
                 sources.record("FC", COVER_ART, "Good Game", art, SOURCE_SYNCED)
                 sources.record("FC", COVER_ART, "Bad \ud800", art, SOURCE_SYNCED)
-        self.assertFalse(sources_path(self.roms, "FC", COVER_ART).exists())
+        self.assertIn("entry not written", logs.output[0])
+        # Only the name that cannot be written is left out, not the batch.
+        self.assertEqual(list(_entries(self.roms, "FC")), ["Good Game"])
 
 
 if __name__ == "__main__":
