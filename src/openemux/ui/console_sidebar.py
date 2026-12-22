@@ -36,6 +36,7 @@ from openemux.ui.context_menu import (
 from openemux.ui.scopes import (
     ALL_CONSOLES_ID,
     FAVORITES_ID,
+    HIDDEN_ID,
     RECENT_ID,
     SAVE_STATES_ID,
     SCREENSHOTS_ID,
@@ -50,7 +51,7 @@ logger = logging.getLogger(__name__)
 
 #: The views over the library that are not a console (issue 910 added the
 #: third): no folder, no per-console actions, no drag.
-VIRTUAL_VIEWS = (ALL_CONSOLES_ID, RECENT_ID, FAVORITES_ID)
+VIRTUAL_VIEWS = (ALL_CONSOLES_ID, RECENT_ID, FAVORITES_ID, HIDDEN_ID)
 
 
 class ConsoleSidebar:
@@ -194,6 +195,8 @@ class ConsoleSidebar:
             return t("sidebar.states")
         if console_id == SCREENSHOTS_ID:
             return t("sidebar.screenshots")
+        if console_id == HIDDEN_ID:
+            return t("sidebar.hidden")
         if is_collection_scope(console_id):
             slug = collection_slug(console_id)
             return self.win.collection_manager.get_name(slug) or slug
@@ -227,6 +230,7 @@ class ConsoleSidebar:
             self._wants_recent_row(),
             has_states=self._wants_capture_row(SAVE_STATES_ID),
             has_screenshots=self._wants_capture_row(SCREENSHOTS_ID),
+            has_hidden=self.win.hidden_games.wants_row(),
         ):
             self._append_row(row_id)
 
@@ -238,7 +242,7 @@ class ConsoleSidebar:
         row out from under them -- the empty state is what explains what just
         happened. The row goes on the next navigation away.
         """
-        if self.win.playlist_manager.has_favorites():
+        if self.win.hidden_games.has_favorites():
             return True
         return self.win.current_console == FAVORITES_ID
 
@@ -248,7 +252,7 @@ class ConsoleSidebar:
         Once anything was launched; and while the user stands on the page,
         as with Favorites.
         """
-        if self.win.play_history.has_history():
+        if self.win.hidden_games.has_recent():
             return True
         return self.win.current_console == RECENT_ID
 
@@ -286,6 +290,19 @@ class ConsoleSidebar:
                     break
                 position += 1
             self._append_row(scope, position=position)
+
+    def sync_hidden_row(self):
+        """Insert or remove just the "Hidden" row (issue 1459), which sits
+        after the capture rows."""
+        wanted = self.win.hidden_games.wants_row()
+        row = self.find_row(HIDDEN_ID)
+        if wanted == (row is not None):
+            return
+        if not wanted:
+            self.list_box.remove(row)
+            return
+        before = (ALL_CONSOLES_ID, RECENT_ID, FAVORITES_ID, SAVE_STATES_ID, SCREENSHOTS_ID)
+        self._append_row(HIDDEN_ID, position=sum(self.find_row(scope) is not None for scope in before))
 
     def sync_recent_row(self):
         """Insert or remove just the "Recently played" row, keeping the selection."""
@@ -613,7 +630,7 @@ class ConsoleSidebar:
             (t("header.import"), "sidebar.import", "document-open-symbolic"),
             (t("header.sync_covers"), "sidebar.sync-covers", "image-x-generic-symbolic"),
         ]
-        console_roms = roms_for_console(self.win.playlist_manager, console_id)
+        console_roms = self._listed_roms(console_id)
         if console_roms:
             entries.append((t("share.menu.console"), "sidebar.share", SHARE_ICON))
             entries.append((t("share.menu.saves_console"), "sidebar.share-saves", SHARE_ICON))
@@ -645,6 +662,11 @@ class ConsoleSidebar:
             entries.append(SEPARATOR)
             entries.extend(move_entries)
         self._present(build_context_popover(entries), row, x, y)
+
+    def _listed_roms(self, console_id):
+        """The console's games its page lists: what acting on the whole
+        console acts on. A hidden game is not one (issue 1459)."""
+        return self.win.hidden_games.listed(roms_for_console(self.win.playlist_manager, console_id))
 
     def _move_entries(self, console_id):
         """"Move up" / "Move down", when there is anywhere to move to.
@@ -726,7 +748,9 @@ class ConsoleSidebar:
                 (lambda s=slug: self.win.smart_playlists.confirm_convert(s)),
                 "view-list-symbolic",
             ))
-        steam_entry = self._steam_entry(self.win.collection_manager.load_entries(slug))
+        steam_entry = self._steam_entry(
+            self.win.hidden_games.listed(self.win.collection_manager.load_entries(slug))
+        )
         if steam_entry is not None:
             entries.append(steam_entry)
         entries += [
@@ -948,12 +972,12 @@ class ConsoleSidebar:
     def _act_share(self, _action, _param):
         console = self._menu_console
         logger.info("sidebar context action: share console=%s", console)
-        self.win.share_roms(roms_for_console(self.win.playlist_manager, console))
+        self.win.share_roms(self._listed_roms(console))
 
     def _act_share_saves(self, _action, _param):
         console = self._menu_console
         logger.info("sidebar context action: share saves console=%s", console)
-        self.win.share_roms(roms_for_console(self.win.playlist_manager, console), saves_only=True)
+        self.win.share_roms(self._listed_roms(console), saves_only=True)
 
     def _act_controller(self, _action, _param):
         console = self._menu_console

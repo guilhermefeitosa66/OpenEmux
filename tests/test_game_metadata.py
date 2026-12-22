@@ -360,6 +360,64 @@ class StoreTests(unittest.TestCase):
 
 
 
+class HiddenTests(unittest.TestCase):
+    """The hidden flag (issue 1459): beside the fields, not one of them."""
+
+    A, B = "/roms/SFC/A.sfc", "/roms/SFC/B.sfc"
+
+    def setUp(self):
+        self._tmp = TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.path = Path(self._tmp.name) / "game_metadata.json"
+        self.store = MetadataStore(self.path)
+
+    def test_only_what_changes_is_written_and_reported(self):
+        self.assertEqual(self.store.set_hidden([self.A, self.B, self.A], True), [self.A, self.B])
+        self.assertEqual(self.store.hidden_paths(), {self.A, self.B})
+        revision = self.store.revision
+        self.assertEqual(self.store.set_hidden([self.A], True), [])
+        self.assertEqual(self.store.revision, revision)
+        self.assertEqual(self.store.set_hidden([self.A, "/roms/SFC/C.sfc"], False), [self.A])
+        self.assertEqual(MetadataStore(self.path).hidden_paths(), {self.B})
+
+    def test_the_file_says_it_plainly_and_a_junk_value_is_not_hidden(self):
+        self.store.set_fields(self.A, {"genre": "RPG"})
+        self.store.set_hidden([self.A], True)
+        saved = json.loads(self.path.read_text())
+        self.assertEqual(saved[self.A]["hidden"], "1")
+        saved[self.B] = {"hidden": "0", "genre": "Action"}
+        self.path.write_text(json.dumps(saved))
+        self.assertEqual(MetadataStore(self.path).hidden_paths(), {self.A})
+
+    def test_no_field_edit_shows_or_drops_it(self):
+        self.store.set_fields(self.A, {"genre": "RPG"})
+        self.store.set_hidden([self.A], True)
+        self.assertNotIn("hidden", self.store.get(self.A))
+        self.store.set_fields(self.A, {"genre": "Action", "hidden": ""})
+        self.store.set_fields(self.A, {})
+        self.assertEqual(self.store.hidden_paths(), {self.A})
+        self.store.set_hidden([self.A], False)
+        self.store.set_fields(self.B, {"genre": "RPG", "hidden": "1"})
+        self.assertEqual(self.store.hidden_paths(), frozenset())
+        self.assertEqual(self.store.get(self.B)["genre"], "RPG")
+
+    def test_unhiding_keeps_the_rest_of_the_entry(self):
+        self.store.set_fields(self.A, {"rating": "4"})
+        self.store.set_hidden([self.A], True)
+        self.store.set_hidden([self.A], False)
+        self.assertEqual(self.store.get(self.A)["rating"], "4")
+
+    def test_it_follows_a_moved_game_and_dies_with_a_deleted_one(self):
+        self.store.set_hidden([self.A, self.B], True)
+        # What finds a game moved in the file manager keeps an eye on it.
+        self.assertIn(self.A, self.store.personal_paths())
+        self.store.repath(self.A, "/roms/SFC/New.sfc")
+        self.store.forget(self.B)
+        self.assertEqual(self.store.hidden_paths(), {"/roms/SFC/New.sfc"})
+        # A late change to a path that is gone starts no entry of its own.
+        self.assertEqual(self.store.set_hidden([self.A, self.B], True), [])
+
+
 class SourceRecordTests(unittest.TestCase):
     """Issue 1217: each source's lookup, the sources' ids, and which source
     filled each field."""

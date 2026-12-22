@@ -53,6 +53,7 @@ from openemux.core.theme import READY_MADE, THEMES
 from openemux.ui.scopes import (
     ALL_CONSOLES_ID,
     FAVORITES_ID,
+    HIDDEN_ID,
     RECENT_ID,
     collection_scope,
     collection_slug,
@@ -99,9 +100,10 @@ class AgentActions:
             return str(path)
 
     def library(self):
-        """Every game of every console in the library, by id."""
+        """Every game of every console in the library, by id; the hidden ones
+        too, which an id still finds (issue 1459)."""
         games = {}
-        for console in self.win.visible_consoles:
+        for console in self.win.library_consoles:
             for rom in self.win.playlist_manager.load_playlist(console):
                 games[self.game_id(rom)] = rom
         return games
@@ -173,6 +175,8 @@ class AgentActions:
             return FAVORITES_ID
         if scope == "recent":
             return RECENT_ID
+        if scope == "hidden":
+            return HIDDEN_ID
         if scope.startswith("collection:"):
             slug = scope[len("collection:"):]
             if self.win.collection_manager.get_name(slug) is None:
@@ -181,7 +185,7 @@ class AgentActions:
         if scope in SYSTEM_IDS:
             return scope
         raise AgentError(
-            f"Unknown scope {scope!r}: use all, favorites, recent, a console id or collection:<id>."
+            f"Unknown scope {scope!r}: use all, favorites, recent, hidden, a console id or collection:<id>."
         )
 
     def scope_word(self, scope_id):
@@ -191,12 +195,21 @@ class AgentActions:
             return "favorites"
         if scope_id == RECENT_ID:
             return "recent"
+        if scope_id == HIDDEN_ID:
+            return "hidden"
         if is_collection_scope(scope_id):
             return f"collection:{collection_slug(scope_id)}"
         return scope_id
 
-    def scope_games(self, scope_id):
+    def scope_games(self, scope_id, with_hidden=False):
+        """The games of a scope. Hidden ones are in "hidden" alone, unless
+        ``with_hidden``: a cover sync or a lookup covers them (issue 1459)."""
         library = self.library()
+        hidden = self.win.hidden_games.paths()
+        if scope_id == HIDDEN_ID:
+            return [rom for rom in library.values() if str(rom["path"]) in hidden]
+        if not with_hidden:
+            library = {key: rom for key, rom in library.items() if str(rom["path"]) not in hidden}
         if scope_id == ALL_CONSOLES_ID:
             return list(library.values())
         if scope_id == FAVORITES_ID:
@@ -240,7 +253,7 @@ class AgentActions:
             result.append({
                 "id": console,
                 "name": get_system_display_name(console),
-                "games": len(self.win.playlist_manager.load_playlist(console)),
+                "games": len(self.win.hidden_games.listed(self.win.playlist_manager.load_playlist(console))),
                 "core": Path(core_path).name if core_path else None,
                 "missing_bios": self.win.missing_bios_for_console(console),
             })
@@ -283,6 +296,7 @@ class AgentActions:
         ]
         details = self.summary(rom)
         details.update({
+            "hidden": self.win.hidden_games.is_hidden(rom),
             # The name it is shown under (issue 1082): its metadata title, else the file's.
             "title": display_title(rom, self.win.metadata.store),
             "metadata": self.win.metadata.store.get(path),
@@ -363,6 +377,10 @@ class AgentActions:
                 changed += 1
         return {"changed": changed}
 
+    def tool_set_hidden(self, args):
+        roms = self.resolve_many(args["games"])
+        return {"changed": len(self.win.hidden_games.set_hidden(roms, bool(args["hidden"])))}
+
     def tool_list_collections(self, _args):
         manager = self.win.collection_manager
         collections = []
@@ -370,7 +388,7 @@ class AgentActions:
             item = {
                 "id": entry["slug"],
                 "name": entry["name"],
-                "games": len(manager.paths(entry["slug"])),
+                "games": len(self.win.hidden_games.listed_paths(manager.paths(entry["slug"]))),
                 "kind": entry["kind"],
             }
             if entry["kind"] == KIND_SMART:
@@ -498,7 +516,7 @@ class AgentActions:
         if args.get("games"):
             roms = self.resolve_many(args["games"])
         else:
-            roms = self.scope_games(self.scope_id(args.get("scope")))
+            roms = self.scope_games(self.scope_id(args.get("scope")), with_hidden=True)
         if not roms:
             raise AgentError("No games to look up.")
         if not self.win.metadata.start_lookup(roms):
@@ -1002,7 +1020,7 @@ class AgentActions:
         if chosen:
             roms = self.resolve_many(args["games"])
         else:
-            roms = self.scope_games(self.scope_id(args.get("scope")))
+            roms = self.scope_games(self.scope_id(args.get("scope")), with_hidden=True)
         library = {}
         for rom in roms:
             library.setdefault(rom["console"], []).append(rom)
@@ -1211,7 +1229,7 @@ class AgentActions:
     # ----- resources -------------------------------------------------------------------
     def resource_library(self):
         consoles = {}
-        for rom in self.library().values():
+        for rom in self.scope_games(ALL_CONSOLES_ID):
             consoles.setdefault(rom["console"], []).append(self.summary(rom))
         return {"consoles": consoles}
 

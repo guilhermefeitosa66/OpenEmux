@@ -47,11 +47,12 @@ class SmartPlaylists:
 
     # ----- what the rules read ------------------------------------------------
     def library_roms(self):
-        """Every game of the library, console by console."""
+        """Every game the library lists, console by console: a hidden one
+        (issue 1459) matches no rules and takes no place in a limit."""
         roms = []
         for console in self.win.visible_consoles:
             roms.extend(self.win.roms_for_console(console))
-        return roms
+        return self.win.hidden_games.listed(roms)
 
     def achievements_on(self):
         achievements = getattr(self.win, "achievements", None)

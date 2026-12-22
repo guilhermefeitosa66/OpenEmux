@@ -25,7 +25,7 @@ if HAVE_DISPLAY:
     from gi.repository import Gdk, Gio, GLib, Gtk
 
     from openemux.ui import import_flow as import_module
-    from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID
+    from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID
 
 
 def _local_path(path):
@@ -82,7 +82,7 @@ class StartingAnImportTests(_ImportCase):
         self.assertEqual(self.toasts, [self.said("import.running")])
 
     def test_a_mixed_page_asks_which_console_to_import_into(self):
-        for scope in (ALL_CONSOLES_ID, FAVORITES_ID, None):
+        for scope in (ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID, None):
             self.win.current_console = scope
             with mock.patch.object(self.flow, "_ask_target_console") as ask:
                 self.flow.begin(["/tmp/a.sfc"])

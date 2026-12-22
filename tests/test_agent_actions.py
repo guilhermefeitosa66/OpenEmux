@@ -226,6 +226,36 @@ class LibraryTests(_AgentCase):
         self.assertEqual(result, {"moved_to_trash": [self.CT], "failed": [self.SM]})
 
 
+class HiddenGamesTests(_AgentCase):
+    """Issue 1459: listed in the "hidden" scope alone, found by id anywhere."""
+
+    def test_hiding_takes_a_game_out_of_every_scope_but_hidden(self):
+        self.ok("set_favorite", games=[self.CT], favorite=True)
+        slug = self.ok("create_collection", name="Mine", games=[self.CT, self.SM])["id"]
+        self.assertEqual(self.ok("set_hidden", games=[self.CT], hidden=True), {"changed": 1})
+        self.assertEqual(self.ok("set_hidden", games=[self.CT], hidden=True), {"changed": 0})
+        for scope, total in (("all", 2), ("SFC", 1), ("favorites", 0), ("hidden", 1), (f"collection:{slug}", 1)):
+            self.assertEqual(self.ok("list_games", scope=scope)["total"], total, scope)
+        self.assertEqual(self.ok("list_games", scope="hidden")["games"][0]["id"], self.CT)
+        consoles = {c["id"]: c["games"] for c in self.ok("list_consoles")["consoles"]}
+        self.assertEqual(consoles["SFC"], 1)
+        mine = next(c for c in self.ok("list_collections")["collections"] if c["id"] == slug)
+        self.assertEqual(mine["games"], 1)
+
+    def test_an_id_still_finds_it_and_says_so(self):
+        self.assertFalse(self.ok("get_game", game=self.CT)["hidden"])
+        self.ok("set_hidden", games=[self.CT], hidden=True)
+        self.assertTrue(self.ok("get_game", game=self.CT)["hidden"])
+        self.assertEqual(self.ok("set_hidden", games=[self.CT], hidden=False), {"changed": 1})
+
+    def test_the_page_can_be_shown_and_library_wide_work_covers_it(self):
+        self.ok("set_hidden", games=[self.CT], hidden=True)
+        self.ok("show_scope", scope="hidden")
+        self.assertEqual(self.ok("get_status")["showing"], "hidden")
+        self.assertEqual(len(self.actions.scope_games(ALL_CONSOLES_ID, with_hidden=True)), 3)
+        self.assertEqual(sum(map(len, self.actions.resource_library()["consoles"].values())), 2)
+
+
 class CollectionTests(_AgentCase):
     def test_favorites(self):
         self.assertEqual(self.ok("set_favorite", games=[self.CT, self.SM], favorite=True), {"changed": 2})

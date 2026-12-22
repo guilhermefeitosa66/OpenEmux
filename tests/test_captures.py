@@ -53,6 +53,22 @@ class CollectTests(unittest.TestCase):
             groups = captures.collect(KIND_STATES, root, ROMS.get, include_auto=True)
         self.assertEqual(groups[0].items[0].slot, save_states.AUTO_SLOT)
 
+    def test_a_hidden_game_is_left_out_with_its_captures(self):
+        # Issue 1459: gone, not "not in your library".
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _file(root / "SFC" / "Chrono Trigger.state", 100)
+            _file(root / "FC" / "Metroid.state1", 300)
+            groups = captures.collect(KIND_STATES, root, ROMS.get, hidden={"/roms/FC/Metroid.nes"})
+            self.assertEqual([g.stem for g in groups], ["Chrono Trigger"])
+            # The captures two games of one name share stay with the listed one.
+            twins = {"FC": [{"name": "Metroid", "path": "/roms/FC/Metroid.nes"},
+                            {"name": "Metroid", "path": "/roms/FC/Metroid.zip"}]}
+            for hidden in twins["FC"]:
+                groups = captures.collect(KIND_STATES, root, twins.get, hidden={hidden["path"]})
+                shown = next(g.rom["path"] for g in groups if g.console == "FC")
+                self.assertNotEqual(shown, hidden["path"])
+
     def test_screenshots_are_grouped_the_same_way(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

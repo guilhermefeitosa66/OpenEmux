@@ -131,8 +131,8 @@ SCOPE = {
     "minLength": 1,
     "maxLength": 200,
     "description": (
-        "Which part of the library: \"all\", \"favorites\", \"recent\", a console "
-        "id, or \"collection:<id>\" with an id from list_collections."
+        "Which part of the library: \"all\", \"favorites\", \"recent\", \"hidden\" "
+        "(the games the user hid, listed in no other scope), a console id, or \"collection:<id>\" with an id from list_collections."
     ),
 }
 COLLECTION = {
@@ -265,7 +265,7 @@ TOOLS = (
         "Games in a part of the library, optionally filtered with the library's "
         "search (words match the name and the game details) and sorted. Returns "
         "each game's id (its path in the ROMs folder), name, console and whether "
-        "it is a favorite. Use get_game for everything about one game.",
+        "it is a favorite. Games the user hid are only in the \"hidden\" scope. Use get_game for everything about one game.",
         {
             "scope": SCOPE,
             "query": {"type": "string", "maxLength": 200},
@@ -282,7 +282,7 @@ TOOLS = (
         "get_game",
         "Game details",
         "Everything about one game: its details (metadata), favorite and "
-        "collections, play history, save states, and its core, shader and "
+        "collections, whether it is hidden, play history, save states, and its core, shader and "
         "cartridge color choices.",
         {"game": GAME},
         ("game",),
@@ -333,6 +333,16 @@ TOOLS = (
         "Add games to Favorites or take them out.",
         {"games": GAMES, "favorite": {"type": "boolean"}},
         ("games", "favorite"),
+        area="collections",
+        idempotent=True,
+    ),
+    Tool(
+        "set_hidden",
+        "Hide or unhide",
+        "Hide games from the library, or show them again. A hidden game is listed only "
+        "on the Hidden page; its file, favorite, collections, play time and saves stay.",
+        {"games": GAMES, "hidden": {"type": "boolean"}},
+        ("games", "hidden"),
         area="collections",
         idempotent=True,
     ),

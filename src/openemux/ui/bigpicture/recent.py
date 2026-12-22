@@ -96,7 +96,7 @@ class RecentPage(BigPage):
             self.list_box.remove(child)
             child = following
         self.rows = []
-        paths = win.play_history.recent(RECENT_LIMIT)
+        paths = win.hidden_games.listed_paths(win.play_history.recent())[:RECENT_LIMIT]
         roms = win.playlist_manager.entries_for_paths(paths) if paths else []
         for rom in roms[:RECENT_LIMIT]:
             console = win.sidebar.label_for(rom.get("console", ""))

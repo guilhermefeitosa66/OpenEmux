@@ -317,13 +317,17 @@ class GameDetail(Gtk.Box):
         self.steam_art_row = Row(
             t("steam.menu.artwork"), kind=ROW_ACTION, on_activate=self._open_steam_artwork
         )
+        # Out of the library, or back in it (issue 1459).
+        self.hide_row = Row(
+            t("context.hide"), t("big_picture.details.hide.subtitle"), kind=ROW_ACTION, on_activate=self._toggle_hidden
+        )
         # The in-game save's history (issue 1168): the copies in a list, A on
         # one asks, then restores it.
         self.save_history_row = Row(
             t("details.save_history.row"), kind=ROW_ACTION, on_activate=self._open_save_history
         )
         for row in (self.status_row, self.core_row, self.shader_row, self.color_row, self.playlists_row,
-                    self.save_history_row, self.steam_row, self.steam_art_row):
+                    self.hide_row, self.save_history_row, self.steam_row, self.steam_art_row):
             rows.append(row)
         steam = steam_flow.flow_for(self.win)
         if steam is not None:
@@ -410,6 +414,12 @@ class GameDetail(Gtk.Box):
             self.favorite_button.add_css_class("bp-on")
         else:
             self.favorite_button.remove_css_class("bp-on")
+
+        hidden = win.hidden_games.is_hidden(rom)
+        self.hide_row.title_label.set_label(t("context.unhide") if hidden else t("context.hide"))
+        self.hide_row.set_subtitle(
+            t("big_picture.details.unhide.subtitle") if hidden else t("big_picture.details.hide.subtitle")
+        )
 
     def is_favorite(self):
         return self.favorite_button.has_css_class("bp-on")
@@ -735,6 +745,11 @@ class GameDetail(Gtk.Box):
     def _toggle_favorite(self):
         self.win._toggle_favorite_from_ui(self.rom)
         # The window is the one that knows; the star follows it, never leads.
+        self._sync_meta()
+
+    def _toggle_hidden(self):
+        hidden = self.win.hidden_games
+        hidden.set_hidden([self.rom], not hidden.is_hidden(self.rom))
         self._sync_meta()
 
     def on_pad_action(self, action):

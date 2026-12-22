@@ -3,7 +3,7 @@
 "Shelf" in big letters, "10 consoles · 145 games" under it, a "Search all
 consoles" field and an accent "Import ROMs" button on the right; the task
 banners; then the console cards, three to a row. "All games" comes first,
-then Favorites and the playlists, then one card per console that has games,
+then Favorites, Hidden (while a game is) and the playlists, then one card per console that has games,
 each in the console's own color (``core.big_picture_shelf``) with its pixel
 art, its short code over its name, and how many games it holds. A on a card
 opens its games; Y opens the console order; View searches every console.
@@ -19,7 +19,7 @@ from openemux.core.big_picture_shelf import css_class, short_name
 from openemux.ui.bigpicture.banners import TaskBanners
 from openemux.ui.bigpicture.widgets import BigPage, PixelIcon, button_content, page_heading
 from openemux.ui.console_icons import console_texture, console_texture_1x, scope_icon_name
-from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, RECENT_ID, collection_slug
+from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID, RECENT_ID, collection_slug
 
 #: Cards in a row, as on Android's landscape shelf.
 COLUMNS = 3
@@ -185,6 +185,9 @@ class ShelfPage(BigPage):
         elif kind == "favorites" or scope_id == FAVORITES_ID:
             card = ShelfCard(scope_id, t("big_picture.shelf.library"), name, count,
                              icon_name="starred-symbolic")
+        elif scope_id == HIDDEN_ID:
+            card = ShelfCard(scope_id, t("big_picture.shelf.library"), name, count,
+                             icon_name=scope_icon_name(scope_id))
         elif kind == "collection":
             smart = win.collection_manager.is_smart(collection_slug(scope_id))
             card = ShelfCard(scope_id, t("big_picture.shelf.playlist"), name, count,

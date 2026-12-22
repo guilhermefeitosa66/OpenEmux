@@ -37,10 +37,10 @@ Where the code breaks its own rule, a gap (`D-NN`) says what and recommends a fi
 ![The window collapsed below 550sp (captured on a 520 px wide screen: see Gap D-19)](img/desktop/window-narrow.webp)
 
 ### Split view and console sidebar
-**For:** choosing where you are in the library: All, Recently played, Favorites, Save States, Screenshots, playlists and one row per console with games. **Use when / not when:** a new place in the library is a sidebar row (a scope), not a tab or a header button.
+**For:** choosing where you are in the library: All, Recently played, Favorites, Save States, Screenshots, Hidden, playlists and one row per console with games. **Use when / not when:** a new place in the library is a sidebar row (a scope), not a tab or a header button.
 **Built from:** `Adw.NavigationSplitView` with sidebar width 260-360 px at fraction 0.28 (`DEFAULT_SIDEBAR_WIDTHS`, `DEFAULT_SIDEBAR_FRACTION`, `window.py` lines 162-163); a custom theme with `sidebar_width` sets min `min(width, 200)`, max `width`, fraction 0.4 (lines 166-167, 1321-1327). The sidebar page is an `Adw.NavigationPage` → `Adw.ToolbarView` with an `Adw.HeaderBar` (title "Library", primary menu at the end), a `Gtk.ListBox` with `.navigation-sidebar`, and a footer `Adw.Bin` with two flat buttons: "Import ROMs" (`Adw.ButtonContent`) and "New playlist" (`Adw.SplitButton` whose arrow offers "New smart playlist…"), `src/openemux/ui/console_sidebar.py` (`ConsoleSidebar._build`, `_append_row`). The page carries `.console-sidebar-pane` (what a theme's sidebar picture paints).
 A row: `Gtk.ListBoxRow` → box with margins 10/16 px, spacing 12: console icon (`console_icons.console_icon`), name (ellipsized), a hidden `dialog-warning-symbolic` with `.warning` for missing BIOS, and on non-virtual rows a flat `view-more-symbolic` button with `.sidebar-menu-button`.
-Virtual rows appear only when they have content, or while the user stands on them: Favorites once something is favorited, Recently played once something was launched, Save States and Screenshots once a capture exists (`_wants_favorites_row`, `_wants_recent_row`, `_wants_capture_row`).
+Virtual rows appear only when they have content, or while the user stands on them: Favorites once something is favorited, Recently played once something was launched, Save States and Screenshots once a capture exists, Hidden once a game is hidden (`_wants_favorites_row`, `_wants_recent_row`, `_wants_capture_row`, `HiddenGames.wants_row`).
 **States:**
 - Selected: Adwaita's `.navigation-sidebar` selection.
 - Hover: the "⋯" button fades in (`set_opacity(1)`, `set_can_target(True)`), out on leave (`_show_menu_button`, `_hide_menu_button`).
@@ -210,11 +210,19 @@ A console's frame is the shape of its real cartridge, with no logo or wordmark, 
 ![Table view with striped rows, columns and the header](img/desktop/table-view.webp)
 
 ### Grouped pages
-**For:** All, Favorites, Recently played and playlists, which mix consoles: games grouped under one heading per console.
+**For:** All, Favorites, Recently played, Hidden and playlists, which mix consoles: games grouped under one heading per console.
 **Built from:** `library_pages.LibraryPages._build_grouped` and `_group_header` (line 748): a row with `.console-group-header` (margin-bottom 2 px, `style.css` 75-81), the console icon, the name as `.heading` (forced to weight 700) and the count as `.dim-label .caption` ("9 games"), margins `GRID_MARGIN` or `LIST_MARGIN`, top 12 px. The count follows the search. `src/openemux/ui/grid_group.py` holds the sections.
 **States:** count updated by search; empty groups hidden.
 
 ![All page grouped by console](img/desktop/all-grouped.webp)
+
+### Hidden page
+**For:** the games the user hid (issue 1459), listed here and on no other page. **Use when / not when:** "Hide" is for a game the user keeps but does not want to see; removing it is "Delete ROM…". No confirmation: hiding is undone from its toast.
+**Built from:** a [grouped page](#grouped-pages) under the sidebar row "Hidden" (`view-conceal-symbolic`, after Screenshots); `src/openemux/ui/hidden_games.py` (`HiddenGames`) says what every other page, count and row leaves out. The game menu's "Hide" reads "Unhide" (`view-reveal-symbolic`) there, "Hide N games" on a selection. Hiding keeps the page's scroll, and the focus goes to the next game.
+**States:** no hidden game while the user stands on the page (`Adw.StatusPage` "No hidden games"); every game hidden: the consoles leave the sidebar, and All is an `Adw.StatusPage` "Every game is hidden" with a `.pill .suggested-action` button "Show hidden games".
+
+![The Hidden page, its row selected](img/desktop/hidden-page.webp)
+![All with every game hidden](img/desktop/hidden-everything.webp)
 
 ### Selection
 **For:** acting on many games. **Use when / not when:** selection never launches a game.
@@ -231,7 +239,7 @@ A console's frame is the shape of its real cartridge, with no logo or wordmark, 
 
 ### Context menus
 **For:** the actions on one game, a selection, a console row, a playlist row, the sidebar's empty area or a theme card. **Use when / not when:** every right-click, Menu key and gamepad context menu uses these helpers; a menu of app-level choices uses a `Gio.Menu` instead (see the gap).
-**Built from:** `build_context_popover(entries)` in `src/openemux/ui/context_menu.py`: a `Gtk.Popover` subclass with `.menu`, no arrow, holding a `.context-menu-box` (padding 6 px) of flat buttons `.context-menu-item` (padding 6/10 px, min-height 22 px, radius 6 px, icon 16 px at opacity 0.75, `style.css` 418-434). The rows are hand-built because GTK 4 hides icons on menu-model items. Entries are a leaf `(label, action, icon)`, a leaf with a 14 px color swatch (cartridge colors), `SEPARATOR`, or a `Submenu` that opens a nested popover on hover or focus. One context menu may be open at a time (`present_context_popover`). The ROM menu's entries: `rom_context.card_menu_entries` (Game details…, favorite, Play from, Load state, Start fresh, Play together, Core, Shader, Cartridge color, Status, playlists, Share, Steam, Show in file manager, Rename…, Delete ROM…).
+**Built from:** `build_context_popover(entries)` in `src/openemux/ui/context_menu.py`: a `Gtk.Popover` subclass with `.menu`, no arrow, holding a `.context-menu-box` (padding 6 px) of flat buttons `.context-menu-item` (padding 6/10 px, min-height 22 px, radius 6 px, icon 16 px at opacity 0.75, `style.css` 418-434). The rows are hand-built because GTK 4 hides icons on menu-model items. Entries are a leaf `(label, action, icon)`, a leaf with a 14 px color swatch (cartridge colors), `SEPARATOR`, or a `Submenu` that opens a nested popover on hover or focus. One context menu may be open at a time (`present_context_popover`). The ROM menu's entries: `rom_context.card_menu_entries` (Game details…, favorite, Play from, Load state, Start fresh, Play together, Core, Shader, Cartridge color, Status, playlists, Hide, Share, Steam, Show in file manager, Rename…, Delete ROM…).
 **States:** insensitive row (`action=None`, for example an empty save slot); radio-like rows marked by an icon on the chosen entry only; submenu open.
 
 ![ROM context menu with the Cartridge color submenu open](img/desktop/context-menu.webp)
