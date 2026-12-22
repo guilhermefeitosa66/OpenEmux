@@ -110,6 +110,11 @@ class GameSession:
         #: True while a relaunch is walking the stop/start dance, so the
         #: runtime poll does not announce the game as finished mid-relaunch.
         self._relaunch_in_flight = False
+        #: The result of the game a relaunch stopped, when the poll saw it
+        #: end first; and the seconds played before the session's relaunches,
+        #: added when the game really ends (issue 1463).
+        self._relaunch_ended = None
+        self._carried_seconds = 0.0
         #: The ROM whose launch is on the worker right now, or None (issue
         #: 904); the banner task that says "Starting…" and then "Playing";
         #: and whether Stop was pressed before the process was even up.
@@ -306,6 +311,7 @@ class GameSession:
         ``on_failed(message)`` takes over from the toast when the launch does
         not start; ``prepare=False`` skips fetching the console's core.
         """
+        self._settle_ended_game(starting_netplay=bool(kwargs.get("netplay_launch")))
         self._launching = rom
         self._stop_requested = False
         self._session_netplay = bool(kwargs.get("netplay_launch"))
@@ -481,6 +487,10 @@ class GameSession:
             self._stop_requested = True
             if self._cancel_event is not None:
                 self._cancel_event.set()
+            return
+        if not self.win.runtime_manager.is_running():
+            # It ended by itself and the poll has not said so yet.
+            self._settle_ended_game()
             return
         self.win.runtime_manager.stop_active()
 
@@ -709,6 +719,9 @@ class GameSession:
             return False
 
         def _launch_when_free():
+            if not self._relaunch_in_flight:
+                # The app is closing, or another game took over (issue 1463).
+                return False
             if runtime.is_running():
                 remaining[0] -= 1
                 if remaining[0] > 0:
@@ -716,10 +729,17 @@ class GameSession:
                 self._relaunch_in_flight = False
                 self.win._toast(self.win.t("toast.relaunch_failed"), timeout=5)
                 return False
-            self._relaunch_in_flight = False
+            # Taken before the launch, which starts the clock again.
+            ended = self._take_ended()
             success, launch_error = runtime.relaunch_rom(rom)
             if not success and launch_error:
                 self.win._toast(launch_error, timeout=5)
+            if ended is not None:
+                if success:
+                    self._carried_seconds += self._seconds_ran(ended)
+                else:
+                    # Nothing came back: the game ended when it was stopped.
+                    self._game_ended(ended)
             if success and resume_marker is not None:
                 GLib.timeout_add_seconds(RESUME_LOAD_DELAY_S, _resume_when_up)
             return False
@@ -782,73 +802,130 @@ class GameSession:
             netplay.poll_session()
         result = self.win.runtime_manager.poll_active()
         if result is not None and self._relaunch_in_flight:
+            self._relaunch_ended = result
             return True
         if result is not None:
-            rom = result.get("rom") or {}
-            name = self._game_name(rom)
-            reason = result.get("failure_reason")
-            if result.get("failure_key"):
-                # A failure the log names, in the user's words (issue 1304).
-                reason = self.win.t(result["failure_key"])
-            arcade_problem = result.get("arcade_problem")
-            if self._launch_task is not None:
-                self.win.tasks.finish(self._launch_task)
-                self._launch_task = None
-            point_session = self._end_starting_point()
-            if rom.get("path") and not reason and arcade_problem is None:
-                # The session's length goes on the game's play time (issue
-                # 910); a launch that died never ran, so it adds nothing.
-                self.win.play_history.record_play_time(rom["path"], result.get("ran_for"))
-                if point_session is None:
-                    self._copy_saves_after(rom, result.get("ran_for"))
-                elif point_session["changed"]:
-                    # Saved in game during a starting point: not kept (issue 1215).
-                    self._toast_now(self.win.t("starting_points.toast.save_discarded"), 8)
-                # The first real session makes a game with no status Playing (issue 1171).
-                self.win.metadata.suggest_playing(rom, result.get("ran_for"))
-            if netplay is not None and netplay.on_game_ended(result):
-                # A session that ended on the other side: its own message,
-                # over the library, instead of "played for" (issue 1075).
-                pass
-            elif reason or arcade_problem is not None:
-                # It never started. Say so, and say what the log said -- the
-                # exit code alone reads exactly like a clean quit (#226).
-                if reason:
-                    title = self.win.t("toast.launch_died", name=name, reason=reason)
-                else:
-                    title = self._arcade_problem_text(name, arcade_problem)
-                splash = self._splash()
-                if splash is not None and splash.rom is not None:
-                    # Big Picture: on the splash, with the log a button away (issue 957).
-                    splash.show_error(title)
-                else:
-                    self._toast_now(title, 10, show_log=True)
-            else:
-                splash = self._splash()
-                if splash is not None and splash.shown:
-                    # Over before its window ever took the screen: the splash
-                    # must not wait out its ceiling over the library (issue 957).
-                    splash.close()
-                # What the player did, in their words (issue 904): the game's
-                # title and the time; the exit code only when it is not zero,
-                # with the log one click away.
-                played = self._duration_text(result.get("ran_for"))
-                code = result.get("exit_code") or 0
-                if code:
-                    title = self.win.t("toast.played.code", name=name, time=played, code=code)
-                    self._toast_now(title, 8, show_log=True)
-                else:
-                    self._toast_now(self.win.t("toast.played", name=name, time=played), 4)
-            if rom.get("path"):
-                self.win.on_game_ended(rom)
-            if self._quit_when_over:
-                self._quit_when_over = False
-                if reason:
-                    # It never ran: the user is told on the library instead.
-                    self.win.present()
-                else:
-                    self.win.get_application().quit()
+            self._game_ended(result, netplay)
         return True
+
+    def _take_ended(self):
+        """The result of a game that is over and not reported yet, or None.
+
+        Taking it also ends a relaunch still waiting to start the game again.
+        """
+        self._relaunch_in_flight = False
+        ended, self._relaunch_ended = self._relaunch_ended, None
+        return ended or self.win.runtime_manager.poll_active(retry=False)
+
+    def _settle_ended_game(self, starting_netplay=False):
+        """Report a game that ended since the last poll, before what comes next.
+
+        A launch replaces the finished process, and with it the only record
+        of how long it ran (issue 1463). ``starting_netplay``: the coordinator
+        already holds the session about to start, which is not the ended game's.
+        """
+        if self.win.runtime_manager.is_running():
+            return
+        netplay = None if starting_netplay else getattr(self.win, "_netplay_coordinator", None)
+        if netplay is not None:
+            netplay.poll_session()
+        ended = self._take_ended()
+        if ended is not None:
+            self._game_ended(ended, netplay)
+
+    @staticmethod
+    def _never_ran(result):
+        """Whether the launch died, or the core could not run the game."""
+        return bool(
+            result.get("failure_reason")
+            or result.get("failure_key")
+            or result.get("arcade_problem") is not None
+        )
+
+    def _seconds_ran(self, result):
+        """How long the process ran; 0 for a launch that never ran the game."""
+        return 0.0 if self._never_ran(result) else float(result.get("ran_for") or 0.0)
+
+    def _end_session(self, result, copy_saves):
+        """Put a finished session on record: play time, saves and status.
+
+        The one place that does, for the poll and for the app closing, so no
+        way a game can end skips a part (issue 1463). ``copy_saves(rom,
+        seconds)`` takes the after-session copy. Returns the seconds played,
+        with the part before a relaunch.
+        """
+        rom = result.get("rom") or {}
+        carried, self._carried_seconds = self._carried_seconds, 0.0
+        seconds = carried + self._seconds_ran(result)
+        point_session = self._end_starting_point()
+        if rom.get("path") and (carried or not self._never_ran(result)):
+            # The session's length goes on the game's play time (issue
+            # 910); a launch that died never ran, so it adds nothing.
+            self.win.play_history.record_play_time(rom["path"], seconds)
+            if point_session is None:
+                copy_saves(rom, seconds)
+            elif point_session["changed"]:
+                # Saved in game during a starting point: not kept (issue 1215).
+                self._toast_now(self.win.t("starting_points.toast.save_discarded"), 8)
+            # The first real session makes a game with no status Playing (issue 1171).
+            self.win.metadata.suggest_playing(rom, seconds)
+        return seconds
+
+    def _game_ended(self, result, netplay=None):
+        """The game is over: record the session and tell the player."""
+        rom = result.get("rom") or {}
+        name = self._game_name(rom)
+        reason = result.get("failure_reason")
+        if result.get("failure_key"):
+            # A failure the log names, in the user's words (issue 1304).
+            reason = self.win.t(result["failure_key"])
+        arcade_problem = result.get("arcade_problem")
+        if self._launch_task is not None:
+            self.win.tasks.finish(self._launch_task)
+            self._launch_task = None
+        seconds = self._end_session(result, self._copy_saves_after)
+        if netplay is not None and netplay.on_game_ended(result):
+            # A session that ended on the other side: its own message,
+            # over the library, instead of "played for" (issue 1075).
+            pass
+        elif reason or arcade_problem is not None:
+            # It never started. Say so, and say what the log said -- the
+            # exit code alone reads exactly like a clean quit (#226).
+            if reason:
+                title = self.win.t("toast.launch_died", name=name, reason=reason)
+            else:
+                title = self._arcade_problem_text(name, arcade_problem)
+            splash = self._splash()
+            if splash is not None and splash.rom is not None:
+                # Big Picture: on the splash, with the log a button away (issue 957).
+                splash.show_error(title)
+            else:
+                self._toast_now(title, 10, show_log=True)
+        else:
+            splash = self._splash()
+            if splash is not None and splash.shown:
+                # Over before its window ever took the screen: the splash
+                # must not wait out its ceiling over the library (issue 957).
+                splash.close()
+            # What the player did, in their words (issue 904): the game's
+            # title and the time; the exit code only when it is not zero,
+            # with the log one click away.
+            played = self._duration_text(seconds)
+            code = result.get("exit_code") or 0
+            if code:
+                title = self.win.t("toast.played.code", name=name, time=played, code=code)
+                self._toast_now(title, 8, show_log=True)
+            else:
+                self._toast_now(self.win.t("toast.played", name=name, time=played), 4)
+        if rom.get("path"):
+            self.win.on_game_ended(rom)
+        if self._quit_when_over:
+            self._quit_when_over = False
+            if reason:
+                # It never ran: the user is told on the library instead.
+                self.win.present()
+            else:
+                self.win.get_application().quit()
 
     # ----- save history (issue 1168) ------------------------------------------
     def copy_saves(self, rom, reason, session_seconds=None):
@@ -890,28 +967,33 @@ class GameSession:
         return self._launching is not None or self._copying_after
 
     def stop_for_exit(self):
-        """The app is closing: stop the game and keep its after-session copy.
+        """The app is closing: stop the game and put its session on record.
 
-        No poll follows the app's own blocking stop, so the copy the poll
-        would have taken is taken here, on this thread, before the process
-        goes. Returns whether a game was running.
+        No poll follows the app's own blocking stop, so what the poll would
+        have recorded is recorded here, on this thread, before the process
+        goes. It runs twice, for the window and then for the app: the first
+        call takes the ended game, so the second finds nothing. Returns
+        whether there was a game to end.
         """
         runtime = self.win.runtime_manager
-        if not runtime.is_running():
-            return False
-        rom = runtime.active_rom or {}
-        ran_for = runtime.active_seconds()
-        runtime.stop_active(block=True)
-        if self._end_starting_point() is not None:
-            # Nothing of a starting point's session is a save to keep (issue 1215).
-            return True
-        if not runtime.is_running():
-            reason = (
-                save_history.REASON_AFTER_NETPLAY if self._session_netplay
-                else save_history.REASON_AFTER_SESSION
-            )
-            self.copy_saves(rom, reason, session_seconds=ran_for)
-        return True
+        running = runtime.is_running()
+        if running:
+            runtime.stop_active(block=True)
+        ended = self._take_ended()
+        if ended is not None:
+            self._end_session(ended, self._copy_saves_now)
+        elif running:
+            # It would not stop: nothing is over, but its sandbox goes.
+            self._end_starting_point()
+        return running or ended is not None
+
+    def _copy_saves_now(self, rom, seconds):
+        """The copy after a session, on this thread: no worker outlives the app."""
+        reason = (
+            save_history.REASON_AFTER_NETPLAY if self._session_netplay
+            else save_history.REASON_AFTER_SESSION
+        )
+        self.copy_saves(rom, reason, session_seconds=seconds)
 
     def _core_name(self, rom):
         """The name of the core the user chose for ``rom``, for a message."""

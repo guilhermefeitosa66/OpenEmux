@@ -4671,6 +4671,44 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite files `tests/test_agent_actions.py` (`StartingPointToolTests`),
   `tests/test_mcp_catalog.py`.
 
+### RT-2810 — Closing OpenEmux during a game keeps the session's play time
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A game whose play time you noted in its details.
+- **Steps:**
+  1. Play it for three minutes, then close the library window with the game still running.
+  2. Start OpenEmux and open the game's details.
+  3. Play it for three minutes again and press `Ctrl+Q` in the library instead.
+  4. Repeat step 1 with one of the game's starting points.
+- **Expected:** Each time the game closes with the app, and its play time grew by the three minutes,
+  once. A game with no status is now "Playing". It used to stay as it was (issue 1463).
+- **Check:** the human confirms with a real game; suite file `tests/test_game_session_play_time.py`
+  (`ClosingTheAppTests`).
+
+### RT-2811 — Remapping a control during a game keeps the time played before it
+- **Area:** Launch & runtime
+- **Mode:** MANUAL
+- **Preconditions:** A game whose core has save states, and its play time and launch count noted.
+- **Steps:**
+  1. Play it for three minutes. In "Settings" → "Input", remap a control for its console and save:
+     the game comes back where it was.
+  2. Play one more minute and quit the game.
+- **Expected:** The toast and the game's details both count about four minutes, not one. The
+  launch count grew by one, not two (issue 1463).
+- **Check:** the human confirms with a real game; suite file `tests/test_game_session_play_time.py`
+  (`RemappingDuringAGameTests`), which also covers a relaunch that does not start: the time is
+  kept and the "Playing" banner goes away.
+
+### RT-2812 — A game that has just ended still counts, whatever happens next
+- **Area:** Launch & runtime
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: play a game for a few minutes and quit it, then within a second start
+  another game, press "Stop" on the banner, or close OpenEmux.
+- **Expected:** The first game's play time grew by its session, once, and the banner no longer
+  names it (issue 1463).
+- **Check:** suite file `tests/test_game_session_play_time.py` (`BeforeThePollNoticesTests`).
+
 ## Input
 
 ### RT-070 — Input profiles on disk are valid

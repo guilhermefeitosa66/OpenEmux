@@ -72,10 +72,6 @@ class _Runtime:
     def is_running(self):
         return self.running
 
-    def active_seconds(self):
-        # The window's close handler asks, when a test's window goes away.
-        return 0.0
-
     def relaunch_active(self):
         return self.relaunch_result
 
@@ -98,7 +94,7 @@ class _Runtime:
     def discard_snapshot(self, marker):
         self.discarded.append(marker)
 
-    def poll_active(self):
+    def poll_active(self, retry=True):
         return self.poll_result
 
 
@@ -329,6 +325,7 @@ class TheStartingStateTests(_SessionCase):
 
     def test_stop_on_a_running_game_quits_it(self):
         self.session.launch(self.rom())
+        self.runtime.running = True
         self.session.stop()
         self.assertEqual(self.runtime.stopped, 1)
 
@@ -929,11 +926,10 @@ class SaveHistoryTests(_SessionCase):
     def test_the_app_closing_stops_the_game_and_keeps_its_copy(self):
         self.save.write_bytes(b"played")
         self.runtime.running = True
-        self.runtime.active_rom = self.game
-        self.runtime.active_seconds = lambda: 60.0
 
         def _stop(block=False):
             self.runtime.running = False
+            self.runtime.poll_result = {"rom": self.game, "exit_code": 0, "ran_for": 60.0}
             return True, None
 
         self.runtime.stop_active = _stop
@@ -945,11 +941,10 @@ class SaveHistoryTests(_SessionCase):
         self.save.write_bytes(b"played")
         self.session._session_netplay = True
         self.runtime.running = True
-        self.runtime.active_rom = self.game
-        self.runtime.active_seconds = lambda: 5.0
 
         def _stop(block=False):
             self.runtime.running = False
+            self.runtime.poll_result = {"rom": self.game, "exit_code": 0, "ran_for": 5.0}
             return True, None
 
         self.runtime.stop_active = _stop
@@ -959,7 +954,6 @@ class SaveHistoryTests(_SessionCase):
     def test_a_game_that_would_not_stop_is_not_copied(self):
         self.save.write_bytes(b"played")
         self.runtime.running = True
-        self.runtime.active_seconds = lambda: 5.0
         self.assertTrue(self.session.stop_for_exit())
         self.assertEqual(self.runtime.stopped, 1)
         self.assertEqual(self.copies(), [])
@@ -1191,7 +1185,6 @@ class StartingPointLaunchTests(_SessionCase):
         entry = self._play()["entry"]
         self.runtime.running = True
         self.runtime.active_rom = self.game
-        self.runtime.active_seconds = lambda: 5.0
         with mock.patch.object(self.session, "copy_saves") as copies:
             self.assertTrue(self.session.stop_for_exit())
         copies.assert_not_called()

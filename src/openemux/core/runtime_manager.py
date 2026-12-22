@@ -200,12 +200,6 @@ class RuntimeManager:
         proc = self.active_process
         return bool(proc and proc.poll() is None)
 
-    def active_seconds(self):
-        """How long the running game has been up, in seconds (0 with none)."""
-        if self._launched_at is None:
-            return 0.0
-        return max(0.0, self._clock() - self._launched_at)
-
     def stop_active(self, block=False):
         """Quit the running game, escalating until the process is really gone.
 
@@ -459,7 +453,7 @@ class RuntimeManager:
             return []
         return watcher.poll()
 
-    def poll_active(self):
+    def poll_active(self, retry=True):
         """Has the game ended? ``None`` while it runs, a result once it has.
 
         A game that exits within a couple of seconds with a nonzero code never
@@ -468,6 +462,10 @@ class RuntimeManager:
         "finished (exit code 1)", which is what a clean quit looks like too
         (issue #226). When it looks like that, the reason comes back with the
         result so the caller can show it instead.
+
+        ``retry=False`` reports a launch that could not mount itself as
+        failed instead of trying it unpacked: the app is closing, or another
+        game is about to start (issue 1463).
         """
         proc = self.active_process
         if not proc:
@@ -494,7 +492,7 @@ class RuntimeManager:
             # RetroArch, so this is not a game that failed -- it is a launch
             # that has not happened yet. Unpacking needs no FUSE at all, so
             # try that once before telling the user anything (issue #248).
-            if self._retry_unpacked(log_path):
+            if retry and self._retry_unpacked(log_path):
                 return None
             reason = retroarch_log.read_failure_reason(log_path)
             result["failure_reason"] = reason
