@@ -443,3 +443,60 @@ class NintendoDsTouchscreenTests(unittest.TestCase):
     def test_it_is_not_a_choice_the_user_sees(self):
         keys = [option.key for option in core_options.options_for_core(DESMUME, "NDS")]
         self.assertNotIn("desmume_pointer_type", keys)
+
+
+class KeepingInGameChangesTests(unittest.TestCase):
+    """Issue 1434: RetroArch's in-game changes carried to the core's own file."""
+
+    def setUp(self):
+        self._dir = TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.base = Path(self._dir.name)
+        self.runtime = self.base / "coreopts_nds_stamp.cfg"
+        self.opt = self.base / "config" / "Core" / "Core.opt"
+
+    def _launch(self, written, owned=(), opt_path="default"):
+        self.runtime.write_text(core_options.render_options_file(written), encoding="utf-8")
+        return core_options.LaunchOptionsFile(
+            str(self.runtime), written, owned, self.opt if opt_path == "default" else opt_path)
+
+    def _ended(self, values):
+        self.runtime.write_text(core_options.render_options_file(values), encoding="utf-8")
+
+    def test_only_what_changed_and_is_not_openemuxs_counts(self):
+        launch = self._launch({"core_a": "1", "core_b": "1", "core_c": "1"}, owned={"core_b"})
+        self._ended({"core_a": "2", "core_b": "2", "core_c": "1", "core_new": "x"})
+        self.assertEqual(launch.changes(), {"core_a": "2", "core_new": "x"})
+
+    def test_an_untouched_game_writes_nothing(self):
+        launch = self._launch({"core_a": "1"})
+        self.assertEqual(launch.write_back(), {})
+        self.assertFalse(self.opt.exists())
+
+    def test_a_missing_runtime_file_writes_nothing(self):
+        launch = self._launch({"core_a": "1"})
+        self.runtime.unlink()
+        self.assertEqual(launch.write_back(), {})
+
+    def test_the_changes_are_written_in_place_keeping_the_rest(self):
+        self.opt.parent.mkdir(parents=True)
+        self.opt.write_text('# a comment\ncore_a = "1"\ncore_z = "keep"\n', encoding="utf-8")
+        launch = self._launch({"core_a": "1", "core_z": "keep"})
+        self._ended({"core_a": "2", "core_b": "new", "core_z": "keep"})
+        self.assertEqual(launch.write_back(), {"core_a": "2", "core_b": "new"})
+        self.assertEqual(
+            self.opt.read_text(encoding="utf-8"),
+            '# a comment\ncore_a = "2"\ncore_z = "keep"\ncore_b = "new"\n')
+
+    def test_a_core_with_nowhere_to_keep_them_logs_and_writes_nothing(self):
+        launch = self._launch({"core_a": "1"}, opt_path=None)
+        self._ended({"core_a": "2"})
+        with self.assertLogs("openemux.core.core_options", level="INFO"):
+            self.assertEqual(launch.write_back(), {})
+
+    def test_a_file_that_cannot_be_written_is_reported_not_raised(self):
+        launch = self._launch({"core_a": "1"})
+        self._ended({"core_a": "2"})
+        with mock.patch.object(core_options, "atomic_write_text", side_effect=OSError("read-only")), \
+                self.assertLogs("openemux.core.core_options", level="WARNING"):
+            self.assertEqual(launch.write_back(), {})

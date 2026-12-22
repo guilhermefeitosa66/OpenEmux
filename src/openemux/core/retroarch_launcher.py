@@ -207,6 +207,10 @@ class RetroArchLauncher:
         #: The whole ``--appendconfig`` of the last launch, so its log can name
         #: the user's input keys it overrode (issue #759).
         self.last_runtime_overrides = {}
+        #: The options file the last launch pointed RetroArch at, as a
+        #: ``core_options.LaunchOptionsFile``, or ``None``: the end of the game
+        #: keeps what the user changed in it (issue 1434).
+        self.last_core_options = None
 
     def _launch_prefix(self, force_extract=False):
         """Return (argv_prefix, error).
@@ -1327,7 +1331,12 @@ class RetroArchLauncher:
         would quietly drop whatever they set inside RetroArch itself. What
         they set there is carried over anyway -- ours go on top of it, not
         instead of it.
+
+        RetroArch saves the options to our file, not to its own ``.opt``:
+        ``last_core_options`` says what was written, so the end of the game
+        can keep what the user changed in RetroArch's menu (issue 1434).
         """
+        self.last_core_options = None
         if not core_filename:
             return None
         store = getattr(self.config_manager, "core_options", None)
@@ -1338,12 +1347,15 @@ class RetroArchLauncher:
         chosen = {**chosen, **core_options.fixed_options(core_filename, console), **(extra or {})}
         if not chosen and not core_options.has_launch_defaults(core_filename, console):
             return None
-        inherited = self._inherited_core_options(core_filename, launch_prefix)
+        opt_path, inherited = self._core_options_file(core_filename, launch_prefix)
+        # OpenEmux's own: written again on every launch, whatever the game
+        # left in the file.
+        owned = core_options.expand(core_filename, chosen, console)
         # The DS touchscreen under the pointer, unless the user chose another
         # mode inside RetroArch (issue 1306).
         chosen = {
             **core_options.launch_defaults(core_filename, console, inherited),
-            **core_options.expand(core_filename, chosen, console),
+            **owned,
         }
         if not chosen:
             return None
@@ -1358,6 +1370,9 @@ class RetroArchLauncher:
         logger.info(
             "core options written: console=%s core=%s count=%d path=%s",
             console, core_filename, len(chosen), path,
+        )
+        self.last_core_options = core_options.LaunchOptionsFile(
+            str(path), {**inherited, **chosen}, owned, opt_path
         )
         return str(path)
 
@@ -1377,19 +1392,31 @@ class RetroArchLauncher:
         ``global_core_options`` makes RetroArch read the file we write, one
         game's override taken as the base would reach every game.
         """
+        return self._core_options_file(core_filename, launch_prefix)[1]
+
+    def _core_options_file(self, core_filename, launch_prefix=None):
+        """The core's own ``.opt`` and what it says, as ``(path, values)``.
+
+        Found as ``_inherited_core_options`` describes. With none there yet,
+        the path is where RetroArch would put it, for a core whose folder is
+        known (``core_options.OPTIONS_FOLDERS``), and ``None`` for any other:
+        the folder is the core's display name, which only the file found
+        tells. Also ``None`` when RetroArch's options folder does not exist.
+        """
         prefix = core_options.option_prefix(core_filename)
         if not prefix:
-            return {}
+            return None, {}
         config_root = self._retroarch_options_dir(launch_prefix)
         if not config_root.is_dir():
-            return {}
-        try:
-            candidates = sorted(config_root.glob("*/*.opt"))
-        except OSError:
-            return {}
+            return None, {}
         # A core whose keys a sibling core shares is found by its folder
         # (``core_options.OPTIONS_FOLDERS``, issue 1306).
         folder = core_options.options_folder(core_filename)
+        fallback = config_root / folder / f"{folder}.opt" if folder is not None else None
+        try:
+            candidates = sorted(config_root.glob("*/*.opt"))
+        except OSError:
+            return fallback, {}
         for candidate in candidates:
             if candidate.stem != candidate.parent.name:
                 continue
@@ -1397,8 +1424,8 @@ class RetroArchLauncher:
                 continue
             values = core_options.read_options_file(candidate)
             if any(key.startswith(prefix) for key in values):
-                return values
-        return {}
+                return candidate, values
+        return fallback, {}
 
     def launch_process(
         self, rom_path, console, state_slot=None, network_cmd_port=None,
@@ -1661,6 +1688,9 @@ class RetroArchLauncher:
             # Which core ran, so the end of the game can record the video
             # driver it made RetroArch switch to (hw_driver).
             proc._openemux_core_path = core_path
+            # The options file RetroArch saves to, so the end of the game can
+            # keep what the user changed in it (issue 1434).
+            proc._openemux_core_options = self.last_core_options
             logger.info(
                 "retroarch launch started: console=%s core=%s rom=%s log=%s cmd_file=%s",
                 system_id,
