@@ -31519,3 +31519,22 @@ shelf order is kept, and the settings never follow it. The Android side is RT-26
   `PS` and is `[]` after step 3; suite files `tests/test_console_order.py` and
   `tests/test_library_view.py` (`test_platform_groups_consoles_and_sorts_inside_each`).
 - **Restore:** step 3.
+
+## Desktop — Hand-edited RetroArch flags (issue 1439)
+
+`runtime.retroarch.extra_flags` in `config.yaml` is only set by hand. An empty value, a string or a
+list with stray items must never break a launch.
+
+### RT-2740 — An empty or string `extra_flags` still launches the game
+- **Area:** Launch
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox with the demo library; the app closed.
+- **Steps:**
+  1. In `$DEVBOX_HOME/.openemux/config.yaml`, under `runtime:` → `retroarch:`, set `extra_flags:`
+     with nothing after the colon. Start the app and launch any demo game.
+  2. Quit the game and the app. Set `extra_flags: "--fullscreen"` and launch the same game again.
+- **Expected:** Both launches start RetroArch; no "launch failed" toast. In step 2 the RetroArch
+  command line in the launch log has `--fullscreen` as one argument, not one character per argument.
+- **Check:** `grep -- '--fullscreen' "$DEVBOX_HOME/.openemux/runtime/"*.log`; the rules in
+  `tests/test_config_accessors.py` (`HandEditedExtraFlagsTests`).
+- **Restore:** set `extra_flags: []` again.
