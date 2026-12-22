@@ -23,6 +23,7 @@ from openemux.core.artwork_sources import (
     sources_path,
 )
 from openemux.core.scraper import COVER_ART, LABEL_ART
+from tests.platform_marks import posix_only
 
 
 def _art(roms, console, name, kind=COVER_ART, ext="png", data=b"\x89PNG"):
@@ -347,8 +348,10 @@ class BatchTests(_Case):
 class NonUtf8NameTests(_Case):
     """A ROM name that is not valid UTF-8 is recorded like any other (issue 1436)."""
 
-    BAD = os.fsdecode(b"Caf\xe9 Game")
+    # Decoded by hand: on Windows os.fsdecode is strict UTF-8 and would raise.
+    BAD = b"Caf\xe9 Game".decode("utf-8", "surrogateescape")
 
+    @posix_only("a file name that is not valid UTF-8 exists only on POSIX file systems")
     def test_a_batch_with_such_a_name_writes_every_record(self):
         good = _art(self.roms, "FC", "Good Game")
         bad = _art(self.roms, "FC", self.BAD)
@@ -361,6 +364,7 @@ class NonUtf8NameTests(_Case):
         raw = sources_path(self.roms, "FC", COVER_ART).read_bytes()
         self.assertIn(b'"Caf\xe9 Game"', raw)
 
+    @posix_only("a file name that is not valid UTF-8 exists only on POSIX file systems")
     def test_record_rename_and_forget_take_such_a_name(self):
         art = _art(self.roms, "FC", self.BAD)
         record(self.roms, "FC", COVER_ART, self.BAD, art, SOURCE_MANUAL)
