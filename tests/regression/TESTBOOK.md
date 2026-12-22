@@ -5487,6 +5487,40 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Check:** suite files `tests/test_core_options.py` (`NintendoDsTouchscreenTests`),
   `tests/test_retroarch_launcher.py` (`NintendoDsLaunchTests`).
 
+### RT-2790 — A core option changed in RetroArch's menu during a DS game is there next time
+- **Area:** Shaders
+- **Mode:** MANUAL
+- **Preconditions:** A DS game on DeSmuME in the library, OpenEmux's "Screen layout" for
+  "NDS — Nintendo DS" on "Top and bottom".
+- **Steps:**
+  1. Launch the game. In RetroArch's "Quick Menu" → "Core Options", change "CPU Mode" to the other
+     value. Quit the game.
+  2. Launch the game again and open "Quick Menu" → "Core Options".
+  3. Start DeSmuME from RetroArch itself, outside OpenEmux, and open the same menu.
+- **Expected:** In steps 2 and 3 "CPU Mode" has the value picked in step 1. RetroArch saved it to
+  the launch's own options file; OpenEmux carries it to RetroArch's `DeSmuME/DeSmuME.opt` when the
+  game ends (issue 1434). The same holds for Dreamcast (Flycast) and the 3DS (Azahar). An option
+  OpenEmux sets itself is written again at the next launch: the DS screen layout picked in
+  OpenEmux, Flycast's per-game memory card, and the DS touchscreen while it is on the core's
+  default (RT-2620).
+- **Check:** human only; RT-2791 covers the files.
+- **Restore:** "CPU Mode" back to its first value.
+
+### RT-2791 — The end of a game keeps the in-game option changes, and only those
+- **Area:** Shaders
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: launch a DS game on DeSmuME, rewrite the launch's `coreopts_nds_*.cfg`
+  as RetroArch does when the game unloads, with one option changed, then end the game; repeat with
+  no `DeSmuME.opt` yet, and with a change to an option OpenEmux set.
+- **Expected:** The changed option lands in `DeSmuME/DeSmuME.opt`, created if missing, with every
+  other line of the file left as it was, and the next launch's file carries it. An option OpenEmux
+  set is not written back. A core whose options folder is unknown, or a file that cannot be
+  written, leaves the `.opt` alone and says so in the log (issue 1434).
+- **Check:** suite files `tests/test_core_options.py` (`KeepingInGameChangesTests`),
+  `tests/test_retroarch_launcher.py` (`QuickMenuCoreOptionsTests`), `tests/test_runtime_manager.py`
+  (`test_the_core_options_changed_in_game_are_kept`).
+
 ### RT-227 — A shader pack can only write inside the shader folder
 - **Area:** Shaders
 - **Mode:** AUTO-SUITE
