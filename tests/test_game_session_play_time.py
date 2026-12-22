@@ -177,6 +177,14 @@ class ClosingTheAppTests(_PlayTimeCase):
             self.session.stop_for_exit()
         self.assertEqual(self.seconds(), 0.0)
 
+    def test_a_game_that_ends_just_as_the_app_closes_still_counts(self):
+        # It exits between the check that it runs and the stop.
+        self.play(HOUR)
+        self.process.end()
+        with mock.patch.object(self.runtime, "is_running", return_value=True):
+            self.assertTrue(self.session.stop_for_exit())
+        self.assertEqual(self.seconds(), HOUR)
+
     def test_a_game_that_will_not_stop_is_not_recorded_as_over(self):
         self.play(HOUR)
         self.process.deaf = True
@@ -338,6 +346,24 @@ class BeforeThePollNoticesTests(_PlayTimeCase):
         self.session.poll()
         self.assertEqual(self.seconds(), HOUR)
         self.assertEqual(self.banner(), 0)
+
+    def test_stop_as_the_game_ends_still_adds_the_time(self):
+        with mock.patch.object(self.runtime, "is_running", return_value=True):
+            self.session.stop()
+        self.session.poll()
+        self.assertEqual(self.seconds(), HOUR)
+
+    def test_a_play_from_outside_does_not_quit_on_the_game_that_ended(self):
+        other = self.rom(index=1)
+        with mock.patch.object(self.app, "quit") as quit_app, \
+                mock.patch.object(self.win, "present"):
+            self.assertTrue(self.session.play_and_quit(other["path"]))
+            quit_app.assert_not_called()
+            self.assertEqual(self.seconds(), HOUR)
+            self.now += TEN_MINUTES
+            self.quit_game()
+            quit_app.assert_called_once()
+        self.assertEqual(self.seconds(other), TEN_MINUTES)
 
     def test_a_session_starting_next_is_not_ended_with_the_old_game(self):
         # The coordinator opens its session just before the launch.
