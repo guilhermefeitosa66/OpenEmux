@@ -22,6 +22,7 @@ from openemux.core.collections import CollectionManager
 from openemux.core.config import ConfigManager, loaded_config, stored_config
 from openemux.core.cores import CoreConfigStore
 from openemux.core.play_history import PlayHistory
+from openemux.core.play_sessions import PlaySessions
 from openemux.core.playlist_manager import PlaylistManager
 from openemux.core.scanner import RomScanner
 from openemux.core.shaders import ShaderConfigStore
@@ -284,6 +285,14 @@ class RomKeyedStoreTests(_MovableCase):
         moved = self.data / "roms" / "SFC" / "game.sfc"
         self.assertEqual(history.last_played(moved), 100.0)
         self.assertEqual(history.play_count(moved), 1)
+
+    def test_play_sessions_follow_the_folder(self):
+        PlaySessions(self.config_dir / "play_sessions.json").record(self.rom(), "SFC", 100, 60)
+        raw = (self.config_dir / "play_sessions.json").read_text(encoding="utf-8")
+        self.assertIn('"data/roms/SFC/game.sfc"', raw)
+        self.move()
+        sessions = PlaySessions(self.config_dir / "play_sessions.json")
+        self.assertEqual(sessions.sessions(self.data / "roms" / "SFC" / "game.sfc"), [(100, 60)])
 
 
 class LibraryListTests(_MovableCase):

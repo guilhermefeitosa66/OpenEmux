@@ -112,9 +112,10 @@ class GameSession:
         self._relaunch_in_flight = False
         #: The result of the game a relaunch stopped, when the poll saw it
         #: end first; and the seconds played before the session's relaunches,
-        #: added when the game really ends (issue 1463).
+        #: added when the game really ends (issue 1463), with when they began.
         self._relaunch_ended = None
         self._carried_seconds = 0.0
+        self._carried_since = None
         #: The ROM whose launch is on the worker right now, or None (issue
         #: 904); the banner task that says "Starting…" and then "Playing";
         #: and whether Stop was pressed before the process was even up.
@@ -739,7 +740,10 @@ class GameSession:
                 self.win._toast(launch_error, timeout=5)
             if ended is not None:
                 if success:
-                    self._carried_seconds += self._seconds_ran(ended)
+                    seconds = self._seconds_ran(ended)
+                    if seconds and not self._carried_seconds:
+                        self._carried_since = ended.get("started_at")
+                    self._carried_seconds += seconds
                 else:
                     # Nothing came back: the game ended when it was stopped.
                     self._game_ended(ended)
@@ -854,17 +858,22 @@ class GameSession:
 
         The one place that does, for the poll and for the app closing, so no
         way a game can end skips a part (issue 1463). ``copy_saves(rom,
-        seconds)`` takes the after-session copy. Returns the seconds played,
-        with the part before a relaunch.
+        seconds)`` takes the after-session copy. Returns the whole seconds
+        played, with the part before a relaunch.
         """
         rom = result.get("rom") or {}
         carried, self._carried_seconds = self._carried_seconds, 0.0
-        seconds = carried + self._seconds_ran(result)
+        started = self._carried_since if carried else result.get("started_at")
+        # Whole seconds, the unit of the session log, so a game's sessions
+        # add up to exactly what the total gained (issue 1457).
+        seconds = int(carried + self._seconds_ran(result))
         point_session = self._end_starting_point()
         if rom.get("path") and (carried or not self._never_ran(result)):
             # The session's length goes on the game's play time (issue
             # 910); a launch that died never ran, so it adds nothing.
             self.win.play_history.record_play_time(rom["path"], seconds)
+            # A relaunch is still one session, from the first launch on.
+            self.win.play_sessions.record(rom["path"], rom.get("console"), started or 0, seconds)
             if point_session is None:
                 copy_saves(rom, seconds)
             elif point_session["changed"]:

@@ -5,6 +5,9 @@ that ended any other way added nothing: the app closed during it, a remap
 relaunched it, or something else happened before the poll ran. These tests
 drive the real ``RuntimeManager`` and ``PlayHistory`` with a stand-in process
 and a clock set by hand, because the losses were in how the three meet.
+
+Every test also ends by checking that the session log holds the same time as
+the total (issue 1457), whichever way the game ended.
 """
 
 import unittest
@@ -23,6 +26,9 @@ if HAVE_DISPLAY:
 
 HOUR = 3600.0
 TEN_MINUTES = 600.0
+
+#: What the wall clock says when the monotonic one says 0.
+EPOCH = 1798000000
 
 
 class _Process:
@@ -71,12 +77,21 @@ class _PlayTimeCase(_SessionCase):
         self.now = 1000.0
         self.launcher = _Launcher()
         self.runtime = RuntimeManager(
-            str(self.tmp), self.config, sleep=self._sleep, clock=lambda: self.now
+            str(self.tmp), self.config, sleep=self._sleep, clock=lambda: self.now,
+            wall_clock=lambda: EPOCH + self.now,
         )
         self.runtime.retroarch_launcher = self.launcher
         self.runtime.send_command = self._command
         self.win.runtime_manager = self.runtime
         self.game = self.rom()
+
+    def tearDown(self):
+        history, log = self.win.play_history, self.win.play_sessions
+        for path in {*history.paths(), *log.paths()}:
+            self.assertEqual(
+                sum(seconds for _start, seconds in log.sessions(path)), history.play_seconds(path)
+            )
+        super().tearDown()
 
     def _sleep(self, seconds):
         self.now += seconds
@@ -103,6 +118,11 @@ class _PlayTimeCase(_SessionCase):
     def seconds(self, rom=None):
         return self.win.play_history.play_seconds((rom or self.game)["path"])
 
+    def sessions(self, rom=None):
+        """The logged sessions, their starts on the test's own clock."""
+        logged = self.win.play_sessions.sessions((rom or self.game)["path"])
+        return [(start - EPOCH, seconds) for start, seconds in logged]
+
     def count(self):
         return self.win.play_history.play_count(self.game["path"])
 
@@ -118,6 +138,52 @@ class ANormalEndTests(_PlayTimeCase):
         self.quit_game()
         self.assertEqual(self.seconds(), HOUR)
         self.assertEqual(self.count(), 1)
+        self.assertEqual(self.sessions(), [(1000, HOUR)])
+        self.assertEqual(self.win.play_sessions.console(self.game["path"]), "SFC")
+
+    def test_each_session_is_an_entry_of_its_own(self):
+        self.play(HOUR)
+        self.quit_game()
+        self.now += 5 * HOUR
+        self.play(TEN_MINUTES)
+        self.quit_game()
+        self.assertEqual(self.sessions(), [(1000, HOUR), (1000 + 6 * HOUR, TEN_MINUTES)])
+
+    def test_part_of_a_second_is_dropped_from_both(self):
+        for _ in range(3):
+            self.play(TEN_MINUTES + 0.75)
+            self.quit_game()
+        self.assertEqual(self.seconds(), 3 * TEN_MINUTES)
+
+    def test_a_session_under_a_second_adds_nothing(self):
+        self.play(0.9)
+        self.quit_game()
+        self.assertEqual((self.seconds(), self.sessions()), (0.0, []))
+
+    def test_a_launch_that_fails_adds_no_session(self):
+        self.launcher.error = "core is gone"
+        self.play(HOUR)
+        self.session.poll()
+        self.assertEqual(self.sessions(), [])
+
+    def test_a_log_that_cannot_be_written_does_not_stop_the_total(self):
+        with mock.patch(
+            "openemux.core.play_sessions.atomic_write_text", side_effect=OSError("read-only")
+        ):
+            self.play(HOUR)
+            self.quit_game()
+        self.assertEqual(self.seconds(), HOUR)
+        self.assertIn(
+            self.said("toast.played", name=self.game["name"],
+                      time=self.said("duration.hours", hours=1, minutes=0)),
+            self.toasts,
+        )
+
+    def test_a_clock_changed_during_the_game_leaves_the_length_right(self):
+        self.play(HOUR)
+        self.runtime._wall_clock = lambda: 0
+        self.quit_game()
+        self.assertEqual(self.sessions(), [(1000, HOUR)])
 
     def test_stop_adds_the_time_once(self):
         self.play(HOUR)
@@ -141,6 +207,7 @@ class ClosingTheAppTests(_PlayTimeCase):
         self.play(HOUR)
         self.assertTrue(self.session.stop_for_exit())
         self.assertEqual(self.seconds(), HOUR)
+        self.assertEqual(self.sessions(), [(1000, HOUR)])
 
     def test_the_window_and_the_app_both_stopping_it_count_it_once(self):
         # The window's close-request, then the app's own shutdown.
@@ -217,12 +284,16 @@ class RemappingDuringAGameTests(_PlayTimeCase):
             with self.subTest(poll_in_the_gap=poll_in_the_gap):
                 before = self.seconds()
                 count = self.count()
+                began = self.now
                 self.play(HOUR)
                 self.relaunch(poll_in_the_gap)
                 self.now += TEN_MINUTES
                 self.quit_game()
                 self.assertEqual(self.seconds() - before, HOUR + TEN_MINUTES)
                 self.assertEqual(self.count() - count, 1)
+                # One session to the player, so one entry, from its real start.
+                self.assertEqual(self.sessions()[-1], (began, HOUR + TEN_MINUTES))
+                self.assertEqual(len(self.sessions()), self.count())
                 self.assertIn(
                     self.said(
                         "toast.played", name=self.game["name"],
@@ -239,15 +310,18 @@ class RemappingDuringAGameTests(_PlayTimeCase):
         self.now += TEN_MINUTES
         self.quit_game()
         self.assertEqual(self.seconds(), 2 * HOUR + TEN_MINUTES)
+        self.assertEqual(self.sessions(), [(1000, 2 * HOUR + TEN_MINUTES)])
 
     def test_the_next_game_does_not_inherit_the_time(self):
         self.play(HOUR)
         self.relaunch()
         self.quit_game()
         other = self.rom(index=1)
+        began = self.now
         self.play(TEN_MINUTES, other)
         self.quit_game()
         self.assertEqual(self.seconds(other), TEN_MINUTES)
+        self.assertEqual(self.sessions(other), [(began, TEN_MINUTES)])
 
     def test_two_short_parts_make_the_game_playing(self):
         # "Playing" needs a minute, and neither part is one.
@@ -283,6 +357,7 @@ class RemappingDuringAGameTests(_PlayTimeCase):
         ):
             self.session.poll()
         self.assertEqual(self.seconds(), HOUR)
+        self.assertEqual(self.sessions(), [(1000, HOUR)])
 
     def test_a_game_that_would_not_stop_is_counted_once(self):
         self.play(HOUR)

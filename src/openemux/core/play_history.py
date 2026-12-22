@@ -30,6 +30,9 @@ DEFAULT_HISTORY_FILE = store_path("play_history")
 #: capped -- every game's play count and play time stay recorded.
 RECENT_LIMIT = 12
 
+#: A session shorter than this adds nothing: the game never really ran.
+MIN_SESSION_SECONDS = 1.0
+
 
 class PlayHistory:
     """Last-played timestamps and play counts, persisted as JSON."""
@@ -130,7 +133,7 @@ class PlayHistory:
         """
         key = str(rom_path)
         seconds = max(0.0, float(seconds or 0.0))
-        if seconds < 1.0:
+        if seconds < MIN_SESSION_SECONDS:
             return self.play_seconds(key)
         entry = self._entries.setdefault(
             key, {"last_played": 0.0, "play_count": 0, "play_seconds": 0.0}

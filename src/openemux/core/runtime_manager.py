@@ -45,15 +45,19 @@ class RuntimeManager:
 
     def __init__(
         self, project_root, config_manager, sleep=time.sleep, clock=time.monotonic,
-        core_catalog=None, shader_catalog=None,
+        core_catalog=None, shader_catalog=None, wall_clock=time.time,
     ):
         self.config_manager = config_manager
         # Injectable so the stop escalation is assertable without real time.
         self._sleep = sleep
         self._clock = clock
+        self._wall_clock = wall_clock
         # When the running game started, so a poll can tell "the user quit"
         # from "it never came up" (issue #226).
         self._launched_at = None
+        # The same moment as a date, for the log of sessions (issue 1457).
+        # Never used for a length: the user can change this clock.
+        self._started_at = None
         self.retroarch_launcher = RetroArchLauncher(
             project_root, config_manager, core_catalog=core_catalog, shader_catalog=shader_catalog
         )
@@ -165,6 +169,7 @@ class RuntimeManager:
             self._launch_request = request
             self._fuse_retry_done = force_extract
             self._launched_at = self._clock()
+            self._started_at = self._wall_clock()
             self._network_cmd_port = port
             self.active_netplay = netplay_launch
             self.active_entry = entry
@@ -487,6 +492,7 @@ class RuntimeManager:
             "exit_code": exit_code,
             "rom": rom,
             "ran_for": ran_for,
+            "started_at": self._started_at,
             "log_path": log_path,
         }
         if self._died_on_startup(exit_code, ran_for):

@@ -77,6 +77,8 @@ STORE_FILENAMES = {
     # Achievement badge images, downloaded on demand (issue 1026).
     "achievement_badges": "cache/achievement-badges",
     "play_history": "play_history.json",
+    # When each session started and how long it lasted (issue 1457).
+    "play_sessions": "play_sessions.json",
     # What the user knows about each game (issue 1023): the user's own
     # local game database, documented in docs/game-metadata.md.
     "game_metadata": "game_metadata.json",
