@@ -43,7 +43,7 @@ from pathlib import Path
 from openemux.core import disc_sheets, hasher, rom_files
 from openemux.core.arcade import is_arcade
 from openemux.core.atomic_write import atomic_write_text
-from openemux.core.paths import store_path
+from openemux.core.paths import sqlite_readonly_uri, store_path
 
 logger = logging.getLogger(__name__)
 
@@ -190,7 +190,7 @@ class IdentityIndex:
 
     def _connect(self):
         """A fresh read-only connection: lookups come from worker threads."""
-        return sqlite3.connect(f"file:{self.db_path}?mode=ro", uri=True, timeout=1.0)
+        return sqlite3.connect(sqlite_readonly_uri(self.db_path), uri=True, timeout=1.0)
 
     def version(self):
         """The list's version, or "" when there is no list it can read."""
