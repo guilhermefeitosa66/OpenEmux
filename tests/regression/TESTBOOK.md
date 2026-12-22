@@ -31601,6 +31601,21 @@ shelf order is kept, and the settings never follow it. The Android side is RT-26
   `tests/test_library_view.py` (`test_platform_groups_consoles_and_sorts_inside_each`).
 - **Restore:** step 3.
 
+### RT-2750 — A ROM whose file name is not valid UTF-8 keeps its cover records
+- **Area:** Covers & artwork
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A console folder that holds a ROM whose file name has a byte that is not valid
+  UTF-8 (a Latin-1 `Caf\xe9 Game.nes`, made with `printf`), next to a ROM with a plain name, and
+  covers found for both.
+- **Steps:**
+  1. Run "Sync covers" for that console.
+  2. Open "Game details" ▸ "Artwork" on the plain-named game, then on the other one.
+- **Expected:** The sync ends with its normal summary, not a crash. Both games show their cover as
+  synced, not as a local file, and `.openemux-sources.json` in the console's `covers` folder holds
+  an entry for each, the odd name stored with the very bytes the file has. Choosing, renaming or
+  removing that game's cover works too (issue 1436).
+- **Check:** suite file `tests/test_artwork_sources.py` (`NonUtf8NameTests`).
+
 ## AI agents — Themes in System mode's slots (issue 1441)
 
 An agent that deletes or edits a theme held in System mode's light or dark slot does what the
