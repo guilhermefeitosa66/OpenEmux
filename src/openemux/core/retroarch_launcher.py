@@ -1401,7 +1401,9 @@ class RetroArchLauncher:
         the path is where RetroArch would put it, for a core whose folder is
         known (``core_options.OPTIONS_FOLDERS``), and ``None`` for any other:
         the folder is the core's display name, which only the file found
-        tells. Also ``None`` when RetroArch's options folder does not exist.
+        tells. Also ``None`` when RetroArch's options folder does not exist,
+        or when it or the core's file is there but cannot be read: the end of
+        the game must not write the core's defaults over the user's own.
         """
         prefix = core_options.option_prefix(core_filename)
         if not prefix:
@@ -1416,15 +1418,25 @@ class RetroArchLauncher:
         try:
             candidates = sorted(config_root.glob("*/*.opt"))
         except OSError:
-            return fallback, {}
+            # Nothing read, so nothing to write back over: a file that is
+            # there would get the core's defaults in place of the user's.
+            return None, {}
         for candidate in candidates:
             if candidate.stem != candidate.parent.name:
                 continue
             if folder is not None and candidate.parent.name != folder:
                 continue
-            values = core_options.read_options_file(candidate)
+            try:
+                values = core_options.read_options_file(candidate)
+            except ValueError as exc:  # not UTF-8: neither read nor rewritten
+                logger.warning("core options: cannot read %s: %s", candidate, exc)
+                continue
             if any(key.startswith(prefix) for key in values):
                 return candidate, values
+        if fallback is not None and fallback.exists():
+            # There, but unreadable: the same as a folder that cannot be
+            # listed, it is not a file the end of the game may rewrite.
+            return None, {}
         return fallback, {}
 
     def launch_process(

@@ -5308,6 +5308,35 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** Step 2 does nothing. Step 3 restarts the game at once.
 - **Check:** human only.
 
+### RT-2770 — "Turbo mode" offers RetroArch's four modes, named as RetroArch numbers them
+- **Area:** Input
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open "Preferences" → "Input", pick any console, and open the "Turbo mode" list.
+  2. Do the same in Big Picture: Settings → Input → "Turbo mode".
+- **Expected:** Four choices, in this order: "Classic (hold modifier + button)", "Classic toggle
+  (modifier + button turns it on or off)", "Single button (toggle)", "Single button (hold)". They
+  are stored as 0, 1, 2 and 3, RetroArch's own `input_turbo_mode` values (issue 1437: there were
+  three, and 1 and 2 were named after the single-button modes RetroArch numbers 2 and 3).
+- **Check:** suite files `tests/test_input_profiles.py`
+  (`TurboSettingsTests.test_every_retroarch_mode_is_offered`), `tests/test_preferences.py`
+  (`test_the_turbo_mode_is_stored_by_id_not_by_position`) and `tests/test_bigpicture_input.py`.
+
+### RT-2771 — A saved turbo mode keeps its meaning after the renumbering
+- **Area:** Input
+- **Mode:** AUTO-SUITE
+- **Preconditions:** input profiles saved before profile version 7.
+- **Steps:**
+  1. Have three consoles whose "Turbo mode" was "Classic", "Single button (toggle)" and "Single
+     button (hold)" under the old numbering (stored as 0, 1 and 2).
+  2. Start the new version and open "Preferences" → "Input" for each.
+  3. Restart the app and look again.
+- **Expected:** Step 2: "Classic", "Single button (toggle)" and "Single button (hold)", the same
+  choices as before; on disk the modes are now 0, 2 and 3. Step 3: unchanged; the move happens
+  once.
+- **Check:** suite file `tests/test_input_profiles.py` (`V7TurboModeMigrationTests`).
+
 ## Shaders
 
 ### RT-080 — Shader selection round-trips through the store
@@ -5516,7 +5545,8 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 - **Expected:** The changed option lands in `DeSmuME/DeSmuME.opt`, created if missing, with every
   other line of the file left as it was, and the next launch's file carries it. An option OpenEmux
   set is not written back. A core whose options folder is unknown, or a file that cannot be
-  written, leaves the `.opt` alone and says so in the log (issue 1434).
+  read or written (not UTF-8, a folder that cannot be listed), leaves the `.opt` alone and says
+  so in the log (issue 1434).
 - **Check:** suite files `tests/test_core_options.py` (`KeepingInGameChangesTests`),
   `tests/test_retroarch_launcher.py` (`QuickMenuCoreOptionsTests`), `tests/test_runtime_manager.py`
   (`test_the_core_options_changed_in_game_are_kept`).

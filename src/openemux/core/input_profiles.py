@@ -12,7 +12,7 @@ from openemux.core.input_actions import (
 )
 from openemux.core.systems import resolve_system_id
 
-PROFILE_VERSION = 6
+PROFILE_VERSION = 7
 
 #: Lowest pad button index that no common controller exposes. An Xbox-style
 #: pad stops at 10, so anything from here up can never be pressed.
@@ -106,10 +106,11 @@ def normalize_controller_type(value, console):
 
 
 #: RetroArch turbo timing/behavior (issue #72). Period and duty cycle are in
-#: frames; mode 0 = classic (hold the turbo modifier + a button), 1 =
-#: single-button toggle, 2 = single-button hold.
+#: frames; the mode is RetroArch's ``input_turbo_mode`` as numbered since 1.17:
+#: 0 = Classic (hold the turbo modifier + a button), 1 = Classic Toggle,
+#: 2 = Single Button Toggle, 3 = Single Button Hold.
 DEFAULT_TURBO_SETTINGS = {"period": 6, "duty_cycle": 3, "mode": 0}
-TURBO_MODES = (0, 1, 2)
+TURBO_MODES = (0, 1, 2, 3)
 TURBO_PERIOD_RANGE = (2, 120)
 TURBO_DUTY_RANGE = (1, 119)
 
@@ -126,10 +127,29 @@ def normalize_turbo_settings(value):
 
     period = _int("period", DEFAULT_TURBO_SETTINGS["period"], *TURBO_PERIOD_RANGE)
     duty = _int("duty_cycle", DEFAULT_TURBO_SETTINGS["duty_cycle"], *TURBO_DUTY_RANGE)
-    mode = _int("mode", DEFAULT_TURBO_SETTINGS["mode"], 0, 2)
+    mode = _int("mode", DEFAULT_TURBO_SETTINGS["mode"], TURBO_MODES[0], TURBO_MODES[-1])
     # The button must release within the period or it never re-fires.
     duty = min(duty, period - 1)
     return {"period": period, "duty_cycle": duty, "mode": mode}
+
+
+#: Profiles before version 7 numbered the modes without RetroArch's Classic
+#: Toggle: their 1 meant single-button toggle and their 2 single-button hold,
+#: which RetroArch numbers 2 and 3 (issue 1437).
+V7_TURBO_MODE_MOVES = {1: 2, 2: 3}
+
+
+def apply_v7_turbo_mode(turbo):
+    """Renumber a pre-version-7 turbo mode to RetroArch's numbering."""
+    if not isinstance(turbo, dict):
+        return turbo
+    try:
+        mode = int(turbo.get("mode"))
+    except (TypeError, ValueError):
+        return turbo
+    if mode not in V7_TURBO_MODE_MOVES:
+        return turbo
+    return {**turbo, "mode": V7_TURBO_MODE_MOVES[mode]}
 
 
 def clear_unreachable_gamepad_buttons(bindings):
@@ -405,9 +425,10 @@ class InputProfileManager:
             loaded.get("analog_dpad_mode") if isinstance(loaded, dict) else None,
             system_id,
         )
-        base["turbo"] = normalize_turbo_settings(
-            loaded.get("turbo") if isinstance(loaded, dict) else None
-        )
+        turbo = loaded.get("turbo") if isinstance(loaded, dict) else None
+        if loaded_version < 7:
+            turbo = apply_v7_turbo_mode(turbo)
+        base["turbo"] = normalize_turbo_settings(turbo)
         base["controller_type"] = normalize_controller_type(
             loaded.get("controller_type") if isinstance(loaded, dict) else None,
             system_id,
