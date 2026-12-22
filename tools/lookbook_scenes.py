@@ -843,6 +843,8 @@ def _library_restore_ask(ctx):
         found={f"g{n}": "" for n in range(64)},
         waiting={"g64": "", "g65": ""},
         kept=["one"],
+        left_out=["one"],
+        cleared=["one", "two", "three"],
     )
     ctx.win.library_backup._confirm_restore((Backup(None, "2026-12-20T18:30:00", {}, {}, [], {}), plan))
     ctx.dialog_cleanup()

@@ -104,7 +104,68 @@ class FilesAlreadyHereTests(LibraryCase):
         self.assertEqual(Path(rom).read_bytes(), b"my own dump")
         self.assertEqual(Path(same_size).read_bytes(), b"ONE" * 100)
         self.assertEqual(Path(bios).read_bytes(), b"BIOS")
+
+    def test_another_game_here_gets_nothing_of_the_one_in_the_backup(self):
+        rom = self.new.add("SFC/Alpha.sfc", b"my own game")
+        cover = self.new.add("SFC/covers/Alpha.png", b"my cover")
+        mine = self.new.add("GBA/Mine.gba", b"mine")
+        self.new.set_stores(play_history={rom: {"play_count": 9}, mine: {"play_count": 1}})
+        plan = self.new.stage(self.archive)
+        self.assertEqual((plan.left_out, plan.kept, plan.cleared), ([rom], [rom], sorted([mine, rom])))
+        self.assertEqual(plan.count("label"), 0)
+        result = self.new.restart()
+        self.assertEqual(result["waiting"], 0)
+        self.assertEqual(Path(cover).read_bytes(), b"my cover")
+        self.assertFalse((self.new.roms / "SFC" / "labels").exists())
+        self.assertNotIn(rom, library_stores.stored_games(self.new.stores()))
+        # Once the file here has another name, the same backup brings the game.
+        Path(rom).rename(self.new.roms / "SFC" / "My own.sfc")
+        library_layout.forget(self.new.roms)
+        self.new.restore(self.archive)
+        self.assertEqual(Path(rom).read_bytes(), b"alpha" * 10)
         self.assertEqual(self.new.stores()["play_history"][rom]["play_count"], 3)
+
+    def test_another_disc_here_gets_no_tracks_of_the_one_in_the_backup(self):
+        self.new.add("PS/Disc.cue", b'FILE "Disc (Track 1).bin" BINARY\n')
+        self.new.add("PS/Disc (Track 1).bin", b"another disc")
+        plan = self.new.plan(self.archive)[1]
+        self.assertEqual(plan.left_out, [str(self.new.roms / "PS" / "Disc.cue")])
+        self.assertEqual([file.member for file in plan.files if "/PS/Disc" in file.member], [])
+
+    def test_a_disc_here_without_its_tracks_is_completed(self):
+        self.new.add("PS/Disc.cue", (self.tmp / "old" / "roms" / "PS" / "Disc.cue").read_bytes())
+        plan = self.new.plan(self.archive)[1]
+        self.assertEqual((plan.left_out, plan.kept), ([], []))
+        self.assertEqual(len([file for file in plan.files if "/PS/Disc" in file.member]), 2)
+
+    def test_only_the_data_the_backup_replaces_is_counted(self):
+        mine = self.new.add("GBA/Mine.gba", b"mine")
+        self.new.set_stores(play_history={mine: {"play_count": 1}})
+        self.new.config.store_path("cheats").write_text("{", encoding="utf-8")
+        self.assertEqual(self.new.plan(self.archive)[1].cleared, [mine])
+        without = rewrite(self.archive, self.tmp / "older.zip", lambda document: document["stores"].pop("play_history") and None)
+        self.assertEqual(self.new.plan(without)[1].cleared, [])
+
+    def test_stopping_while_the_games_here_are_read(self):
+        self.new.add("SFC/Alpha.sfc", b"ALPHA" * 10)
+        backup = lr.open_backup(self.archive)
+        with self.assertRaises(lb.JobCancelled):
+            lr.plan_restore(backup, self.new.config, self.new.scan(), cancelled=lambda: True)
+
+    def test_a_disk_that_cannot_hold_a_game_is_seen_before_copying(self):
+        with (
+            mock.patch.object(lb.os, "lseek", side_effect=OSError(errno.EINVAL, "no")),
+            self.assertRaises(lb.BackupError) as caught,
+        ):
+            self.new.stage(self.archive)
+        self.assertEqual(caught.exception.reason, lb.REASON_FILE_TOO_LARGE)
+        self.assertEqual(self.new.files(), {})
+
+    def test_what_waits_for_the_restart_is_no_game(self):
+        self.new.stage(self.archive)
+        self.assertTrue((self.new.roms / lb.STAGING_NAME).is_dir())
+        self.assertEqual(self.new.scan(), {})
+        self.assertEqual(lb.plan_backup(self.new.roms).files, [])
 
     def test_a_different_dump_of_the_same_size_is_seen_by_its_fingerprint(self):
         rom = self.new.add("SFC/Alpha.sfc", b"ALPHA" * 10)
@@ -146,6 +207,11 @@ class FilesAlreadyHereTests(LibraryCase):
         rom = self.new.add("SFC/Alpha.sfc", b"added meanwhile")
         self.assertIsNone(self.new.restart()["error"])
         self.assertEqual(Path(rom).read_bytes(), b"added meanwhile")
+        # Another game: the data is only there until the scan has looked.
+        self.assertEqual(self.new.config.waiting_games.paths(), [rom])
+        self.assertEqual(self.new.config.waiting_games.find({rom}, self.new.scan()), [])
+        free = str(Path(rom).with_name("Alpha (2).sfc"))
+        self.assertEqual(self.new.config.waiting_games.displaced(()), [("SFC", rom, free)])
         self.assertFalse((self.new.roms / lb.STAGING_NAME).exists())
 
 
@@ -212,6 +278,20 @@ class FoldersTests(LibraryCase):
         self.assertEqual(plan.kept, [str(new.roms / "SFC" / "covers" / "Game.png")])
         new.restart()
         self.assertEqual(new.files(), {"SFC/covers/Game.png": b"first"})
+
+
+    def test_two_games_that_are_one_here(self):
+        """The file that is copied keeps its data; the other game is told."""
+        old = self.computer("old")
+        first, second = old.add("SFC/Game.sfc", b"one"), old.add("SNES/Game.sfc", b"two")
+        old.set_stores(cheat_picks={first: "First", second: "Second"})
+        new = self.computer("new")
+        with mock.patch.object(lr._Places, "game", lambda places, _folder, _console, path: new.roms / "SFC" / path):
+            plan = new.stage(old.back_up())
+        target = str(new.roms / "SFC" / "Game.sfc")
+        self.assertEqual((plan.left_out, plan.kept), ([target], [target]))
+        new.restart()
+        self.assertEqual(new.stores()["cheat_picks"], {target: "First"})
 
 
 class WaitingTests(LibraryCase):

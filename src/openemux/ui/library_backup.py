@@ -178,7 +178,8 @@ class LibraryBackupFlow:
         has a browser of its own."""
         shell = self.win.big_picture_shell
         browser = shell.open_browser(
-            mode, lambda paths: on_path(str(paths[0])), pick_label=self.t(f"library_backup.browse.{mode}")
+            mode, lambda paths: on_path(str(paths[0])), pick_label=self.t(f"library_backup.browse.{mode}"),
+            folder=Path.home(),
         )
         browser.set_crumbs([self.t("big_picture.tab.settings"), self.t(title_key)])
 
@@ -266,7 +267,8 @@ class LibraryBackupFlow:
                 "library_backup.count.copy", count=len(plan.files), size=GLib.format_size(plan.total_bytes)
             ),
         ]
-        for key, group in (("waiting", plan.waiting), ("kept", plan.kept), ("skipped", plan.skipped)):
+        for key in ("waiting", "kept", "left_out", "skipped", "cleared"):
+            group = getattr(plan, key)
             if group:
                 counts.append(self.t(f"library_backup.count.{key}", count=len(group)))
         body = "\n\n".join([

@@ -314,6 +314,18 @@ def stored_games(stores):
     return list(seen)
 
 
+def games_with_data(config, names):
+    """Every game the stores ``names`` hold something about here. A damaged
+    store holds nothing: the start-up sets it aside."""
+    found = set()
+    for name in names:
+        try:
+            found.update(BACKED_UP[name].games(BACKED_UP[name].read(config, name)))
+        except DAMAGED:
+            continue
+    return found
+
+
 def _mapping(value):
     if not isinstance(value, dict):
         raise ValueError(f"not a mapping: {type(value).__name__}")

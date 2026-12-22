@@ -11,7 +11,10 @@ from pathlib import Path
 from unittest import mock
 
 from openemux.core import library_backup as lb, library_layout
+from openemux.core.bios_importer import console_bios_names
+from openemux.core.bios_manager import get_console_bios_dir
 from openemux.core.library_match import WaitingGames
+from openemux.core.systems import SYSTEM_IDS
 from tests.library_backup_case import BIG, LibraryCase, stop_after
 from tests.platform_marks import raw_byte_names
 
@@ -125,6 +128,52 @@ class ContentsTests(LibraryCase):
         with zipfile.ZipFile(path) as archive:
             self.assertEqual(archive.namelist(), ["roms/SFC/Linked.sfc", lb.DOCUMENT])
             self.assertEqual(archive.read("roms/SFC/Linked.sfc"), b"linked")
+
+    def test_a_loop_of_links_ends(self):
+        old = self.computer("old")
+        old.add("SFC/Game.sfc", b"game")
+        old.add("ARCADE/set.zip", b"zip")
+        (old.roms / "SFC" / "all").symlink_to(old.roms)
+        (old.roms / "SFC" / "self").symlink_to(old.roms / "SFC")
+        library_layout.forget(old.roms)
+        files = [(file.folder, file.path) for file in lb.plan_backup(old.roms).files]
+        self.assertEqual(sorted(files), [("ARCADE", "set.zip"), ("SFC", "Game.sfc")])
+
+    def test_a_folder_two_consoles_lead_to_goes_in_once(self):
+        """Under its own place when it has one here, and both consoles get their games."""
+        old = self.computer("old")
+        old.add("ARCADE/hacks/shared.zip", b"zip")
+        (old.roms / "SFC").mkdir()
+        (old.roms / "SFC" / "link").symlink_to(old.roms / "ARCADE" / "hacks")
+        elsewhere = self.tmp / "handhelds"
+        elsewhere.mkdir()
+        (elsewhere / "One.gb").write_bytes(b"gb")
+        (elsewhere / "Two.gbc").write_bytes(b"gbc")
+        (elsewhere / "Both.zip").write_bytes(b"both")
+        for console in ("GB", "GBC"):
+            (old.roms / console).mkdir()
+            (old.roms / console / "all").symlink_to(elsewhere)
+        library_layout.forget(old.roms)
+        files = [(file.folder, file.path) for file in lb.plan_backup(old.roms).files]
+        self.assertEqual(sorted(files), [
+            ("ARCADE", "hacks/shared.zip"), ("GB", "all/Both.zip"), ("GB", "all/One.gb"), ("GBC", "all/Two.gbc"),
+        ])
+
+    def test_every_bios_the_app_looks_for_is_in(self):
+        """In the folder the BIOS page reads, for every console and file it names."""
+        old = self.computer("old")
+        expected = set()
+        for console in SYSTEM_IDS:
+            folder = get_console_bios_dir(old.config, console)
+            for name in console_bios_names(console):
+                old.add((folder / name).relative_to(old.roms), b"bios")
+                expected.add(folder / name)
+        self.assertGreater(len(expected), 50)
+        # FinalBurn Neo also finds a set beside the games.
+        beside = Path(old.add("ARCADE/neogeo.zip", b"bios set"))
+        found = {file.source: file.kind for file in lb.plan_backup(old.roms).files}
+        self.assertEqual({path for path, kind in found.items() if kind == lb.KIND_BIOS}, expected)
+        self.assertIn(beside, found)
 
     def test_two_folders_of_one_console(self):
         old = self.computer("old")
@@ -246,6 +295,15 @@ class WritingTests(LibraryCase):
             self.assertEqual(caught.exception.reason, reason)
             self.assert_nothing_left()
 
+    def test_a_drive_pulled_out_before_the_start_is_told(self):
+        with (
+            mock.patch("shutil.disk_usage", side_effect=OSError(errno.ENODEV, "no such device")),
+            self.assertRaises(lb.BackupError) as caught,
+        ):
+            self.old.back_up(self.dest)
+        self.assertEqual((caught.exception.reason, str(caught.exception)), (lb.REASON_FAILED, "no such device"))
+        self.assert_nothing_left()
+
     def test_a_damaged_store_stops_the_backup(self):
         self.old.config.store_path("cheats").write_text("{", encoding="utf-8")
         with self.assertRaises(lb.BackupError) as caught:
@@ -253,10 +311,59 @@ class WritingTests(LibraryCase):
         self.assertEqual(caught.exception.reason, lb.REASON_FAILED)
         self.assert_nothing_left()
 
-    def test_a_console_folder_is_no_place_for_a_backup(self):
-        with self.assertRaises(lb.BackupError) as caught:
-            self.old.back_up(self.old.roms / "SFC")
-        self.assertEqual(caught.exception.reason, lb.REASON_IN_CONSOLE_FOLDER)
+    def test_the_library_is_no_place_for_its_backup(self):
+        linked = self.tmp / "disk2" / "deep"
+        linked.mkdir(parents=True)
+        (self.old.roms / "SFC" / "more").symlink_to(linked.parent)
+        way_in = self.tmp / "way in"
+        way_in.symlink_to(self.old.roms / "SFC")
+        (self.old.roms / "New folder").mkdir()
+        before = self.old.files()
+        for folder in (self.old.roms, self.old.roms / "SFC", self.old.roms / "New folder", way_in, linked):
+            with self.subTest(folder), self.assertRaises(lb.BackupError) as caught:
+                self.old.back_up(folder)
+            self.assertEqual(caught.exception.reason, lb.REASON_IN_LIBRARY)
+        self.assertEqual(self.old.files(), before)
+        self.assertEqual(list(linked.iterdir()), [])
+        self.assertFalse(lb._same_folder("/gone", "/gone too"))
+
+    def test_a_backup_put_into_the_library_by_hand_is_no_game(self):
+        backup = self.old.back_up(self.dest, now=NOW)
+        games = set(self.old.scan())
+        files = len(lb.plan_backup(self.old.roms).files)
+        for path in ("SFC", "ARCADE", "New folder"):
+            self.old.add(f"{path}/{backup.name}", backup.read_bytes())
+            self.old.add(f"{path}/.{backup.name}.part", b"unfinished")
+        self.assertEqual(set(self.old.scan()), games)
+        self.assertEqual(len(lb.plan_backup(self.old.roms).files), files)
+        self.assertIsNone(library_layout.layout_for(self.old.roms).console_of_name("New folder"))
+
+    def test_a_disk_that_cannot_hold_the_file_is_seen_before_writing(self):
+        """FAT32 stops at 4 GB: Linux refuses a position beyond that."""
+        with (
+            mock.patch.object(lb.os, "lseek", side_effect=OSError(errno.EINVAL, "no")) as seek,
+            mock.patch.object(lb, "_write_files") as write,
+            self.assertRaises(lb.BackupError) as caught,
+        ):
+            self.old.back_up(self.dest)
+        self.assertEqual(caught.exception.reason, lb.REASON_FILE_TOO_LARGE)
+        self.assertEqual(seek.call_args.args[1], sum(map(len, self.old.files().values())))
+        write.assert_not_called()
+        self.assert_nothing_left()
+
+    def test_a_write_that_ends_at_four_gigabytes_is_told_as_such(self):
+        """Windows says "disk full" there. The file is a hole, not 4 GB."""
+        for size, free, reason in (
+            (lb.FAT32_LIMIT - lb.CHUNK, 10**12, lb.REASON_FILE_TOO_LARGE),
+            (lb.FAT32_LIMIT - lb.CHUNK, 0, lb.REASON_FAILED),
+            (1000, 10**12, lb.REASON_FAILED),
+        ):
+            part = self.tmp / "part"
+            with open(part, "wb") as handle:
+                handle.truncate(size)
+            with self.subTest(size=size, free=free), mock.patch("shutil.disk_usage", return_value=mock.Mock(free=free)):
+                self.assertEqual(lb.error_from(OSError(errno.ENOSPC, "full"), part).reason, reason)
+        self.assertEqual(lb.error_from(OSError(errno.EIO, "gone"), self.tmp / "gone").reason, lb.REASON_FAILED)
 
     def test_a_file_that_cannot_be_read_is_left_out_and_counted(self):
         index = self.old.scan()

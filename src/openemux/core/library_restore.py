@@ -12,8 +12,10 @@ A restore has two halves, so that nothing is ever half restored:
    leaves ``pending.json``, and the start after it goes through the same steps
    again; each one can be repeated.
 
-**What "replace" means.** The library data is replaced. ROM and BIOS files are
-only ever added: a file already here is never deleted or overwritten. A cover
+**What "replace" means.** The library data is replaced, and a game that is not
+in the backup has none left. ROM and BIOS files are only ever added: a file
+already here is never deleted or overwritten. A game of the backup whose place
+another game's file has here is left out, with its data and pictures. A cover
 or label of the backup takes the place of the one here, which is kept for the
 undo. :func:`stage_undo` brings back the data and the covers, through the same
 second half, and leaves the added games where they are.
@@ -40,7 +42,7 @@ from pathlib import Path, PurePosixPath
 
 from openemux.core import atomic_write, library_layout, library_stores, scraper
 from openemux.core.atomic_write import atomic_write_text
-from openemux.core.game_relink import quick_hash
+from openemux.core.game_relink import fingerprint, quick_hash
 from openemux.core.library_backup import (
     CHUNK,
     DOCUMENT,
@@ -58,6 +60,7 @@ from openemux.core.library_backup import (
     BackupError,
     JobCancelled,
     Leftovers,
+    check_file_size,
     check_space,
     error_from,
     existing_parent,
@@ -255,6 +258,10 @@ class RestorePlan:
     found: dict = field(default_factory=dict)
     #: ``{game: the path it would have}`` for the ones that will not.
     waiting: dict = field(default_factory=dict)
+    #: The paths of the games not restored: another game's file is there.
+    left_out: list = field(default_factory=list)
+    #: The games whose data here is not replaced by any, but removed.
+    cleared: list = field(default_factory=list)
     #: ROM and BIOS files kept because a different file has that name here.
     kept: list = field(default_factory=list)
     #: Files this version or this computer has no place for.
@@ -275,7 +282,10 @@ def plan_restore(backup, config, index, cancelled=lambda: False):
     Reads the ends of the files a game could be, and writes nothing.
     """
     with _as_backup_errors():
-        return _plan(backup, config.get_roms_path(), index, cancelled)
+        plan = _plan(backup, config.get_roms_path(), index, cancelled)
+        stays = {*plan.found.values(), *plan.waiting.values()}
+        plan.cleared = sorted(library_stores.games_with_data(config, backup.stores) - stays)
+        return plan
 
 
 def _plan(backup, roms_dir, index, cancelled):
@@ -293,9 +303,17 @@ def _plan(backup, roms_dir, index, cancelled):
         for number, game in backup.games.items()
         if game["console"] in SYSTEM_IDS
     }
-    matches = match_games(wanted, index, disk)
+
+    def read(*args):
+        if cancelled():
+            raise JobCancelled()
+        return fingerprint(*args)
+
+    matches = match_games(wanted, index, disk, read)
     plan = RestorePlan(found={number: path for number, (path, _how) in matches.items()})
     elsewhere = _files_here_elsewhere(backup, matches)
+    displaced = {number for number, game in wanted.items() if number not in matches and disk.find(game.target)}
+    displaced_files, displaced_names = _only_of(backup, displaced)
     names_here = {
         (game["console"], game["name"]): index[matches[number][0]][1]
         for number, game in backup.games.items()
@@ -304,7 +322,8 @@ def _plan(backup, roms_dir, index, cancelled):
     quick = {(game["folder"], game["path"]): game["quick"] for game in backup.games.values()}
     with zipfile.ZipFile(backup.path) as archive:
         checksums = {info.filename: info.CRC for info in archive.infolist()}
-    coming = set()
+    #: ``{target: the file of the backup that goes there}``.
+    coming = {}
     for file in backup.files:
         if cancelled():
             raise JobCancelled()
@@ -318,19 +337,23 @@ def _plan(backup, roms_dir, index, cancelled):
             continue
         target = places.file(file["folder"], file["path"], kind)
         if kind in _ART_FOLDERS:
+            if (console, target.stem) in displaced_names:
+                continue
             # Art is found by its game's name: a game that has another name
             # here has its cover under that one.
             name = names_here.get((console, target.stem), target.stem)
             target = target.with_name(f"{name}{target.suffix}")
         there = disk.find(target)
+        if there is None and key in displaced_files:
+            continue
         if there is None and target not in coming:
-            coming.add(target)
+            coming[target] = key
             plan.files.append(_restore_file(file, target, kind))
         elif target in coming or not _same_file(there, file, kind, quick.get(key), checksums[file["member"]]):
             if kind in (KIND_GAME, KIND_BIOS) or target in coming:
                 plan.kept.append(str(target))
             else:
-                coming.add(target)
+                coming[target] = key
                 plan.files.append(_restore_file(file, there, kind))
     for file in plan.files:
         if file.kind in _ART_FOLDERS:
@@ -338,8 +361,11 @@ def _plan(backup, roms_dir, index, cancelled):
     for number, game in wanted.items():
         if number in plan.found:
             continue
-        if game.target in coming:
+        source = coming.get(game.target)
+        if source == (backup.games[number]["folder"], backup.games[number]["path"]):
             plan.found[number] = str(game.target)
+        elif source is not None or number in displaced:
+            plan.left_out.append(str(game.target))
         else:
             plan.waiting[number] = str(game.target)
     return plan
@@ -360,6 +386,15 @@ def _files_here_elsewhere(backup, matches):
         files = here if found is not None and found[1] != BY_PATH else needed
         files.update((game["folder"], path) for path in [game["path"], *game["parts"]])
     return here - needed
+
+
+def _only_of(backup, numbers):
+    """``(files, (console, name) of the pictures)`` no game but ``numbers`` has."""
+    files, names = ({True: set(), False: set()} for _ in range(2))
+    for number, game in backup.games.items():
+        files[number in numbers].update((game["folder"], path) for path in [game["path"], *game["parts"]])
+        names[number in numbers].add((game["console"], game["name"]))
+    return files[True] - files[False], names[True] - names[False]
 
 
 def _can_be_named_here(path):
@@ -511,9 +546,9 @@ def stage_restore(backup, plan, config, progress=None, cancelled=lambda: False):
         finally:
             leftovers.clear()
     logger.info(
-        "library restore staged: files=%d bytes=%d games=%d waiting=%d kept=%d skipped=%d",
-        len(plan.files), plan.total_bytes, len(plan.found), len(plan.waiting), len(plan.kept),
-        len(plan.skipped),
+        "library restore staged: files=%d bytes=%d games=%d waiting=%d left_out=%d cleared=%d kept=%d skipped=%d",
+        len(plan.files), plan.total_bytes, len(plan.found), len(plan.waiting), len(plan.left_out),
+        len(plan.cleared), len(plan.kept), len(plan.skipped),
     )
 
 
@@ -546,6 +581,9 @@ def _copy_files(backup, folders, total, progress, cancelled):
     with zipfile.ZipFile(backup.path) as archive:
         for folder, files in folders.items():
             folder.mkdir(parents=True)
+            largest = folder / "size"
+            check_file_size(largest, max(file.size for file in files))
+            largest.unlink()
             for file in files:
                 staged = folder / str(len(entries))
                 size = 0
@@ -576,10 +614,14 @@ def _pending_entry(staged, target, size, mtime_ns, replaces):
 
 def _write_pending(config, backup, plan, folders, entries):
     paths = {**plan.found, **plan.waiting}
-    waiting = {
+    contents = {
         path: {key: backup.games[number][key] for key in ("console", "size", "quick")}
-        for number, path in plan.waiting.items()
+        for number, path in paths.items()
     }
+    waiting = {path: contents[path] for path in plan.waiting.values()}
+    for entry in entries:
+        # What to wait for if another file is there by the next start.
+        entry["game"] = contents.get(entry["target"])
     pending = {
         "id": uuid.uuid4().hex,
         "action": ACTION_RESTORE,
@@ -699,7 +741,12 @@ class _Swap:
         for entry in self.pending["files"]:
             self._move_in(entry)
         library_stores.write_stores(self.config, self.pending["stores"])
-        self.config.waiting_games.replace(self.pending["waiting"])
+        not_moved_in = {
+            entry["target"]: entry["game"]
+            for entry in self.pending["files"] if entry.get("game") and Path(entry["staged"]).exists()
+        }
+        # The next scan looks whether the file there is the game after all.
+        self.config.waiting_games.replace({**self.pending["waiting"], **not_moved_in})
         self._finish()
 
     def _check_staged(self):

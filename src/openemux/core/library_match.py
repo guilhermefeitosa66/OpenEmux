@@ -9,6 +9,10 @@ that answers:
 3. the one game of the console with the same file name, for a game whose file
    is not in the backup.
 
+A name proves nothing when the fingerprints say otherwise: a file here with
+other contents is another game (:func:`is_another_game`), and gets nothing of
+the one in the backup.
+
 "The one game" is meant literally: when two games here match, or two of the
 backup match the same one, nothing is guessed.
 
@@ -32,6 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from openemux.core import disc_sheets, game_relink
+from openemux.core.arcade import is_arcade
 from openemux.core.atomic_write import atomic_write_text
 from openemux.core.paths import from_stored_path, with_stored_keys
 from openemux.core.state_recovery import quarantine_state_file
@@ -98,6 +103,28 @@ class DiskNames:
         return self._listed[key]
 
 
+def is_another_game(game, path, fingerprint_of=game_relink.fingerprint):
+    """Whether the file at ``path`` is known to be a different game than ``game``.
+
+    Not known for a file that cannot be read, a sheet whose tracks are not
+    here, or a game of the backup without a fingerprint. An arcade set is what
+    it is called: a newer version of it has other contents and is the same
+    game.
+    """
+    if not game.quick or is_arcade(game.console):
+        return False
+    sheet = disc_sheets.is_sheet(Path(path))
+    if sheet and game_relink.content_file(path) == Path(path):
+        return False
+    try:
+        if not sheet and os.path.getsize(path) != game.size:
+            return True
+    except OSError:
+        return False
+    current = fingerprint_of(path, game.console, "")
+    return current is not None and (current.size, current.quick) != (game.size, game.quick)
+
+
 def match_games(wanted, index, disk=None, fingerprint_of=game_relink.fingerprint):
     """``{key: (path, how)}`` for the games of ``wanted`` that are here.
 
@@ -109,7 +136,7 @@ def match_games(wanted, index, disk=None, fingerprint_of=game_relink.fingerprint
     found = {}
     for key, game in wanted.items():
         path = disk.find(game.target)
-        if path is not None and os.path.isfile(path):
+        if path is not None and os.path.isfile(path) and not is_another_game(game, path, fingerprint_of):
             found[key] = (str(path), BY_PATH)
     taken = {path for path, _how in found.values()}
     here = {path: entry for path, entry in index.items() if path not in taken}
@@ -133,7 +160,10 @@ def match_games(wanted, index, disk=None, fingerprint_of=game_relink.fingerprint
             for path, (console, _name, _size) in here.items() if path not in taken
         },
     )
-    found.update({key: (path, BY_NAME) for key, path in by_file_name.items()})
+    found.update({
+        key: (path, BY_NAME)
+        for key, path in by_file_name.items() if not is_another_game(wanted[key], path, fingerprint_of)
+    })
     return found
 
 
@@ -240,18 +270,18 @@ class WaitingGames:
         given another game's. A game whose file turned up exactly where it was
         expected needs no move, and is only taken off the list.
         """
-        waiting = self.snapshot()
-        if not waiting:
-            return []
-        for path in [path for path in waiting if Path(path).is_file()]:
-            del waiting[path]
-            self.forget(path)
         wanted = {
             path: WantedGame(
                 Path(path), str(entry.get("console") or ""), entry.get("size") or 0, entry.get("quick") or ""
             )
-            for path, entry in waiting.items()
+            for path, entry in self.snapshot().items()
         }
+        for path in [path for path in wanted if Path(path).is_file()]:
+            if not is_another_game(wanted[path], path):
+                del wanted[path]
+                self.forget(path)
+        if not wanted:
+            return []
         free = {path: entry for path, entry in index.items() if path not in known}
         moves = []
         for old_path, (new_path, how) in sorted(match_games(wanted, free).items()):
@@ -264,3 +294,23 @@ class WaitingGames:
                 )
             )
         return moves
+
+    def displaced(self, used):
+        """``[(console, path, free path)]`` of the games still waited for whose
+        path another game's file has taken, after :meth:`find`.
+
+        Their data moves to a path nothing has (``used`` are the taken ones),
+        and goes on waiting there.
+        """
+        waiting = self.snapshot()
+        used = {*used, *waiting}
+        found = []
+        for path, entry in sorted(waiting.items()):
+            if not Path(path).is_file():
+                continue
+            number = 2
+            while str(free := Path(path).with_stem(f"{Path(path).stem} ({number})")) in used or os.path.lexists(free):
+                number += 1
+            used.add(str(free))
+            found.append((str(entry.get("console") or ""), path, str(free)))
+        return found

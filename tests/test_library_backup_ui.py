@@ -121,9 +121,14 @@ class DesktopFlowTests(FlowCase, WindowCase):
         self.win.playlist_manager.toggle_favorite(rom)
         kept = Path(self.rom("FC", 0)["path"])
         kept.write_bytes(b"another dump of another size")
+        added = Path(rom["path"]).with_name("Added since.sfc")
+        added.write_bytes(b"added since")
+        self.win.play_history.record_play_time(str(added), 60)
         self.choose_backup(archive)
         body = self.asked[-1].get_body()
-        self.assertIn(self.said("library_backup.count.kept", count=1), body)
+        # One game here is not in the backup: that is said before "Replace".
+        for line in ("kept", "left_out", "cleared"):
+            self.assertIn(self.said(f"library_backup.count.{line}", count=1), body)
         self.assertNotIn("{", body)
         self.answer()
         self.wait()
@@ -307,6 +312,19 @@ class WaitingGamesAreFoundByAScanTests(WindowCase):
         self.assertTrue(self.win.playlist_manager.is_favorite(str(new)))
         self.assertEqual(self.config.waiting_games.paths(), [])
 
+    def test_another_game_at_the_expected_path_gets_nothing(self):
+        path = self.home.console_dir("SFC") / "Later.sfc"
+        path.write_bytes(b"another game")
+        self.config.waiting_games.replace({str(path): {"console": "SFC", "size": 5, "quick": "x"}})
+        self.win.play_history.record_play_time(str(path), 60)
+        self.win.playlist_manager.toggle_favorite({"path": str(path), "name": "Later", "console": "SFC"})
+        self.assertEqual(self.scan(), 0)
+        free = str(path.with_name("Later (2).sfc"))
+        self.assertEqual(self.config.waiting_games.paths(), [free])
+        for game, seconds in ((str(path), 0), (free, 60)):
+            self.assertEqual(self.win.play_history.play_seconds(game), seconds)
+            self.assertEqual(self.win.playlist_manager.is_favorite(game), bool(seconds))
+
     def test_deleting_a_waiting_game_forgets_it(self):
         missing = str(self.home.console_dir("SFC") / "Later.sfc")
         self.config.waiting_games.replace({missing: {"console": "SFC", "size": 1, "quick": "x"}})
@@ -333,6 +351,8 @@ class BigPictureFlowTests(FlowCase, BigPictureCase):
         # The pad's own browser: the system's picker needs a mouse.
         self.answer()
         browser = self.visible_page()
+        # Not in the ROM folder, which is no place for a backup.
+        self.assertEqual(browser.folder, Path.home())
         usb = self.tmp / "usb"
         usb.mkdir()
         browser.load(usb)

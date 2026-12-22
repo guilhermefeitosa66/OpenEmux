@@ -7400,8 +7400,9 @@ data are fingerprinted, and only a certain match moves anything.
 - **Preconditions:** A backup; here, a different file under the name of one of its ROMs, and one of its games under another name.
 - **Steps:**
   1. Restore the backup and restart.
-- **Expected:** The dialog counts the different file as kept, and it is unchanged. The renamed game is not copied again, and has
-  the data and the cover from the backup.
+- **Expected:** The dialog counts the different file as kept and its game as left out. The file is unchanged and gets
+  neither the play time nor the cover of the game in the backup. The renamed game is not copied again, and has the
+  data and the cover from the backup.
 - **Check:** `tests/test_library_restore.py` (`FilesAlreadyHereTests`)
 
 ### RT-2855 — "Undo the last restore" brings the data back
@@ -7468,6 +7469,50 @@ data are fingerprinted, and only a certain match moves anything.
 - **Expected:** Folders and the file are chosen in Big Picture's own browser, never in the system's picker. The dialogs are the
   desktop's, drawn larger.
 - **Check:** `tests/test_library_backup_ui.py` (`BigPictureFlowTests`)
+
+### RT-2861 — The restore says which games lose their library data
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A backup; a game added since, with play time.
+- **Steps:**
+  1. Press "Restore library" and choose the backup.
+  2. Read the dialog, press "Replace" and restart.
+- **Expected:** The dialog has the line "Games not in the backup, which lose their library data: 1" before anything is replaced.
+  After the restart the game is there without its play time. "Undo the last restore" brings it back.
+- **Check:** `tests/test_library_backup_ui.py` (`test_a_restore_shows_what_it_does_and_waits_for_the_restart`),
+  `tests/test_library_restore.py` (`test_only_the_data_the_backup_replaces_is_counted`)
+
+### RT-2862 — A backup never holds or becomes part of the library
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A library with a console folder that links to another folder.
+- **Steps:**
+  1. Back up into the ROM folder, into a new folder below it, into a console folder and into the linked folder.
+  2. Copy an older backup into a console folder by hand, press "Reload visible page" and back up elsewhere.
+- **Expected:** Each folder of step 1 is refused: "That folder is part of your game library. Choose one outside it." In step 2 the
+  copy is not listed as a game, and is not in the new backup.
+- **Check:** `tests/test_library_backup.py` (`test_the_library_is_no_place_for_its_backup`,
+  `test_a_backup_put_into_the_library_by_hand_is_no_game`)
+
+### RT-2863 — A FAT32 drive says that it cannot hold the backup
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A library above 4 GB and a FAT32 drive with room for it.
+- **Steps:**
+  1. Back up onto the drive.
+- **Expected:** "This drive cannot hold a file this large. Choose one with another format, such as exFAT." No file is left on it.
+- **Check:** `tests/test_library_backup.py` (`test_a_disk_that_cannot_hold_the_file_is_seen_before_writing`,
+  `test_a_write_that_ends_at_four_gigabytes_is_told_as_such`)
+
+### RT-2864 — Links in the ROM folder end and go in once
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A console folder with a link to the ROM folder, and two console folders with a link to one shared folder.
+- **Steps:**
+  1. Back up the library and list the file.
+- **Expected:** The backup ends. Every file is in it once, and each console has its games of the shared folder.
+- **Check:** `tests/test_library_backup.py` (`test_a_loop_of_links_ends`,
+  `test_a_folder_two_consoles_lead_to_goes_in_once`)
 
 ## Disk housekeeping
 

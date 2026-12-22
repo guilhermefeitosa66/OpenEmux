@@ -43,7 +43,7 @@ from openemux.core import disc_sheets, game_relink, library_layout, library_stor
 from openemux.core.archives import is_archive
 from openemux.core.atomic_write import StagedFile, atomic_write_text
 from openemux.core.bios_importer import canonical_bios_names
-from openemux.core.dir_walk import relative_to_base, walk_entries
+from openemux.core.dir_walk import directory_stamps, relative_to_base, walk_entries
 from openemux.core.paths import PATH_ERRORS
 from openemux.core.rom_patches import FORMATS as PATCH_FORMATS
 from openemux.core.save_backup import is_battery_save
@@ -75,6 +75,9 @@ FILE_OVERHEAD = 1024
 
 CHUNK = 1024 * 1024
 
+#: The largest file FAT32 holds.
+FAT32_LIMIT = 2**32 - 1
+
 _ART_KINDS = {COVER_ART: KIND_COVER, LABEL_ART: KIND_LABEL}
 
 #: Files of a disc game no console lists as a game or a track of its own.
@@ -100,8 +103,8 @@ REASON_FAILED = "failed"
 REASON_NO_SPACE = "no_space"
 #: The disk cannot hold a file this large (FAT32 stops at 4 GB).
 REASON_FILE_TOO_LARGE = "file_too_large"
-#: The chosen folder is a console's: the backup would be scanned as a game.
-REASON_IN_CONSOLE_FOLDER = "in_console_folder"
+#: The chosen folder is part of the library the backup is made of.
+REASON_IN_LIBRARY = "in_library"
 REASON_NOT_A_BACKUP = "not_a_backup"
 REASON_NEWER = "newer"
 REASON_DAMAGED = "damaged"
@@ -113,11 +116,39 @@ class JobCancelled(Exception):
     """The player stopped the backup or the restore."""
 
 
-def error_from(exc):
-    """The :class:`BackupError` that tells an ``OSError`` to the player."""
-    if exc.errno == errno.EFBIG:
+def error_from(exc, part=None):
+    """The :class:`BackupError` that tells an ``OSError`` to the player.
+
+    ``part`` is the file that was being written.
+    """
+    if exc.errno == errno.EFBIG or (part is not None and _stopped_at_4gb(part)):
         return BackupError(REASON_FILE_TOO_LARGE, str(exc))
     return BackupError(REASON_FAILED, exc.strerror or str(exc))
+
+
+def _stopped_at_4gb(part):
+    """Whether writing ``part`` ended where FAT32 does, with room left on the
+    disk. Windows calls that a full disk."""
+    try:
+        size = part.stat().st_size
+        return FAT32_LIMIT - 2 * CHUNK <= size <= FAT32_LIMIT and shutil.disk_usage(part.parent).free > SPACE_MARGIN
+    except OSError:
+        return False
+
+
+def check_file_size(path, size):
+    """Raise :class:`BackupError` when the disk cannot hold a file of ``size``
+    bytes at ``path``, however much is free. ``path`` is left empty.
+
+    Linux refuses to move to a position its filesystem has no room for, so
+    nothing is written to find out. Where the move is allowed and the write
+    is not, :func:`error_from` tells the same.
+    """
+    with open(path, "wb") as probe:
+        try:
+            os.lseek(probe.fileno(), size, os.SEEK_SET)
+        except OSError as exc:
+            raise BackupError(REASON_FILE_TOO_LARGE, str(exc)) from exc
 
 
 @dataclass(frozen=True)
@@ -201,8 +232,9 @@ def _is_game_file(path, console, listed):
 def plan_backup(roms_dir, cancelled=lambda: False):
     """Every file a backup of ``roms_dir`` would hold, from its listing alone.
 
-    Links are followed, as the scan does: the archive gets the file. A console
-    folder that is another one under a second name goes in once.
+    Links are followed, as the scan does: the archive gets the file. The walk
+    enters no folder twice, which ends a loop of links, and a folder two
+    console folders lead to goes in once.
     """
     layout = library_layout.layout_for(roms_dir)
     plan = BackupPlan(Path(roms_dir))
@@ -219,7 +251,28 @@ def plan_backup(roms_dir, cancelled=lambda: False):
             seen.add((info.st_dev, info.st_ino))
             plan.folders[entry.name] = (console, entry.path == primary)
             plan.files.extend(_folder_files(entry, console, cancelled))
+    plan.files = _each_once(plan.files, layout.roms_dir)
     return plan
+
+
+def _each_once(files, roms_dir):
+    """``files`` without the ones another path of the library leads to as well.
+
+    The one kept is where the file really is, or else the first.
+    """
+    root = os.path.realpath(roms_dir)
+    folders, chosen, places = {}, {}, []
+    for file in files:
+        parent = file.source.parent
+        if parent not in folders:
+            real = os.path.realpath(parent)
+            folders[parent] = (real, real == os.path.join(root, parent.relative_to(roms_dir)))
+        real, is_there = folders[parent]
+        place = (real, file.source.name)
+        places.append(place)
+        if place not in chosen or (is_there and not chosen[place][1]):
+            chosen[place] = (file, is_there)
+    return [file for file, place in zip(files, places, strict=True) if chosen[place][0] is file]
 
 
 def _folder_files(entry, console, cancelled):
@@ -227,7 +280,7 @@ def _folder_files(entry, console, cancelled):
     for path, info in walk_entries(entry.path):
         if cancelled():
             raise JobCancelled()
-        if info is None:
+        if info is None or library_layout.is_library_backup(path):
             continue
         relative = path.relative_to(entry.path).as_posix()
         kind = file_kind(console, relative)
@@ -270,6 +323,26 @@ def check_space(folder, needed):
     free = shutil.disk_usage(existing_parent(folder)).free
     if free < needed:
         raise BackupError(REASON_NO_SPACE, needed=needed, free=free)
+
+
+def is_in_library(folder, layout):
+    """Whether ``folder`` is the ROM folder, below it, or somewhere a link in a
+    console folder leads to: a backup there would be part of the next one."""
+    folder = Path(os.path.realpath(folder))
+    if any(_same_folder(parent, layout.roms_dir) for parent in (folder, *folder.parents)):
+        return True
+    return any(
+        _same_folder(folder, entry.path / below)
+        for entry in layout.entries
+        for below in directory_stamps(entry.path)
+    )
+
+
+def _same_folder(one, other):
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return False
 
 
 class Leftovers:
@@ -328,8 +401,8 @@ def write_backup(plan, folder, config, index, progress=None, cancelled=lambda: F
     """
     layout = library_layout.layout_for(plan.roms_dir)
     target = free_name(folder, default_name(now))
-    if layout.console_of_path(target) is not None:
-        raise BackupError(REASON_IN_CONSOLE_FOLDER)
+    if is_in_library(folder, layout):
+        raise BackupError(REASON_IN_LIBRARY)
     part = target.with_name(f".{target.name}{PART_SUFFIX}")
     leftovers = Leftovers(config)
     try:
@@ -337,12 +410,16 @@ def write_backup(plan, folder, config, index, progress=None, cancelled=lambda: F
         check_space(folder, plan.total_bytes + FILE_OVERHEAD * (len(plan.files) + len(index)))
         leftovers.expect([part])
         try:
+            check_file_size(part, plan.total_bytes)
             with zipfile.ZipFile(part, "w", zipfile.ZIP_STORED) as archive:
                 written, unreadable = _write_files(archive, plan, progress, cancelled)
                 document = build_document(plan, written, stores, config, index, layout, cancelled)
                 archive.writestr(DOCUMENT, json.dumps(document))
             _sync(part)
             StagedFile(target, part).commit(replace=False)
+        except OSError as exc:
+            logger.warning("library backup failed: %s", exc)
+            raise error_from(exc, part) from exc
         finally:
             part.unlink(missing_ok=True)
             leftovers.clear()
@@ -446,17 +523,18 @@ def build_document(plan, written, stores, config, index, layout, cancelled=lambd
 
     The games are the scanned ones and every other game a store knows: one on
     a drive that is not plugged in keeps its data, and is named without its
-    file.
+    file. A game with neither data nor a file in the archive is not named.
     """
     recorded = game_relink.FingerprintStore(rom_files.store_for(config.store_path("rom_files"))).snapshot()
     recorded.update(_waiting_fingerprints(config))
     on_disk = {str(file.source): file for file, _member, _size in written}
+    with_data = set(library_stores.stored_games(stores))
     games, numbers = [], {}
     dropped = 0
-    for path in [*index, *library_stores.stored_games(stores)]:
+    for path in [*index, *sorted(with_data)]:
         if cancelled():
             raise JobCancelled()
-        if path in numbers:
+        if path in numbers or (path not in with_data and path not in on_disk):
             continue
         console = index[path][0] if path in index else None
         place = _place_of(path, layout, console) if is_file_name(path) else None

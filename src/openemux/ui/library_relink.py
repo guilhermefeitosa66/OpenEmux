@@ -51,8 +51,12 @@ class LibraryRelink:
                 move for move in waiting.find(known, index)
                 if move.old_path not in taken and move.new_path not in taken
             )
+            moved = {move.old_path for move in plan.moves}
+            plan.displaced = [
+                entry for entry in waiting.displaced({*known, *index}) if entry[1] not in moved
+            ]
             # A favorite still waited for is not a deleted one.
-            plan.ambiguous.update(waiting.paths())
+            plan.ambiguous.update(waiting.paths(), (free for _console, _path, free in plan.displaced))
             return plan
         except Exception:
             # A failed re-link must never fail the scan that ran it.
@@ -80,6 +84,9 @@ class LibraryRelink:
     def _apply(self, plan):
         win = self.win
         moves = list(plan.moves)
+        for console, path, free in plan.displaced:
+            win.game_data.repath(console, path, free)
+            logger.info("relink: another game's file is there, its data waits on: old=%s new=%s", path, free)
         config = win.config_manager
         for move in moves:
             win.game_data.repath(move.new_console, move.old_path, move.new_path)
