@@ -597,8 +597,9 @@ class RuntimeManager:
     def _remember_finished(self, proc):
         """Carry what a finished launch's log says to the next launch, once.
 
-        The hw driver a core switched to (issue #471) and the volume the game
-        ended at (issue 939). Called from every path that sees the game gone
+        The hw driver a core switched to (issue #471), the volume the game
+        ended at (issue 939) and the core options the user changed in
+        RetroArch's menu (issue 1434). Called from every path that sees the game gone
         -- the poll, a launch or a stop that finds it already over, the app's
         own blocking stop -- since only the first of them may ever run.
         """
@@ -611,6 +612,9 @@ class RuntimeManager:
             getattr(proc, "_openemux_core_path", None), log_path
         )
         self._remember_volume(log_path)
+        launch_options = getattr(proc, "_openemux_core_options", None)
+        if launch_options is not None:
+            launch_options.write_back()
 
     def _remember_volume(self, log_path):
         """Keep the volume the game ended at for the next launch (issue 939).
