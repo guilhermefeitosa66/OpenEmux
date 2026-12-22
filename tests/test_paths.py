@@ -1,6 +1,6 @@
 import os
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -265,6 +265,19 @@ class SqliteReadonlyUriTests(unittest.TestCase):
     def test_a_relative_path_is_made_absolute(self):
         uri = paths.sqlite_readonly_uri("index.db")
         self.assertEqual(uri, f"{(Path.cwd() / 'index.db').as_uri()}?mode=ro")
+
+    def test_a_windows_share_keeps_its_server_in_the_path(self):
+        # SQLite refuses "file://nas/..." ("invalid uri authority").
+        uri = paths._sqlite_readonly_uri(PureWindowsPath(r"\\nas\home\My #1\index.db"))
+        self.assertEqual(uri, "file:////nas/home/My%20%231/index.db?mode=ro")
+
+    def test_a_windows_drive_path_reads_as_a_local_file(self):
+        uri = paths._sqlite_readonly_uri(PureWindowsPath(r"C:\Games\50%\index.db"))
+        self.assertEqual(uri, "file:///C:/Games/50%25/index.db?mode=ro")
+
+    def test_a_posix_path_has_an_empty_authority(self):
+        uri = paths._sqlite_readonly_uri(PurePosixPath("/srv/what?data/index.db"))
+        self.assertEqual(uri, "file:///srv/what%3Fdata/index.db?mode=ro")
 
     @posix_only("Windows forbids '?' in a file name")
     def test_a_question_mark_folder_opens_read_only_and_creates_nothing(self):
