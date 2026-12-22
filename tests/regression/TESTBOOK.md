@@ -30087,6 +30087,22 @@ Never download from Dat-o-Matic or Redump to run them.
   of an unknown console is skipped with a warning; an empty folder writes nothing.
 - **Check:** suite file `tests/test_generate_identity_db.py`.
 
+### RT-2710 — A data folder whose path has "#", "?" or "%" still reads the dump list and the artwork index
+- **Area:** Dump identification
+- **Mode:** AUTO-SUITE
+- **Preconditions:** The app's data folder under a folder named `My #1 games` (on Linux,
+  `what?data` too; Windows does not allow `?` in a name).
+- **Steps:**
+  1. Start the app and open a verified game's File tab.
+  2. Run "Sync Covers".
+  3. Look at the folder that holds `My #1 games`.
+- **Expected:** 1: "Verified dump" shows as it does from any other folder. 2: the artwork name
+  index is used, and the log has no `artwork index unusable` line. 3: nothing new is there, and
+  in particular no empty file named `My `.
+- **Check:** suite files `tests/test_paths.py` (`SqliteReadonlyUriTests`),
+  `tests/test_identity.py` and `tests/test_artwork_index.py`
+  (`test_a_folder_named_with_uri_characters_still_opens`).
+
 ### RT-2436 — A smart playlist filters by Dump: Verified, Not recognized, Not checked
 - **Area:** Dump identification
 - **Mode:** AUTO-SUITE

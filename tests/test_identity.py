@@ -90,6 +90,16 @@ class _Case(unittest.TestCase):
 
 
 class IndexTests(_Case):
+    def test_a_folder_named_with_uri_characters_still_opens(self):
+        # "#" and "%41" mean something in a URI; the list is read all the
+        # same, and nothing is created beside its folder (issue 1435).
+        parent = self.tmp / "parent"
+        db = build_index(parent / "My #1 games" / "a%41b" / "identity.db", [SMB])
+        index = identity.IdentityIndex(db, shipped_zip=self.tmp / "none.zip")
+        self.assertEqual(index.version(), "v1")
+        self.assertEqual(os.listdir(parent), ["My #1 games"])
+        self.assertEqual(os.listdir(parent / "My #1 games"), ["a%41b"])
+
     def test_extracts_the_shipped_list(self):
         shipped = self.tmp / "identity.db.zip"
         with zipfile.ZipFile(shipped, "w") as archive:
