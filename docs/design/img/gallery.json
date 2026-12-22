@@ -1928,6 +1928,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/library-restore-ask.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/library-restore-ask",
+   "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/netplay-host.webp": {
    "generator": "gallery",
    "scene": "big-picture/netplay-host",
@@ -1974,6 +1981,13 @@
    "generator": "gallery",
    "scene": "big-picture/settings-input",
    "state": "default",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/settings-library-backup.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/settings-library-backup",
+   "state": "row focus",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -2344,6 +2358,48 @@
   "desktop/hidden-page.webp": {
    "generator": "gallery",
    "scene": "desktop/hidden-page",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/library-backup-ask.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-backup-ask",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/library-backup-ask.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-backup-ask",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/library-backup-rows.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-backup-rows",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/library-backup-rows.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-backup-rows",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/library-restore-ask.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-restore-ask",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/library-restore-ask.webp": {
+   "generator": "gallery",
+   "scene": "desktop/library-restore-ask",
    "state": "default",
    "surface": "desktop",
    "theme": "dark"

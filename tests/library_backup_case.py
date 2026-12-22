@@ -124,7 +124,7 @@ class LibraryCase(unittest.TestCase):
             },
             play_history={game: {"last_played": 100.0, "play_count": 3, "play_seconds": 60.0}},
             play_sessions={game: {"console": "SFC", "sessions": [[1798000000, 60]]}},
-            game_metadata={disc: {"rating": "4", "notes": "Good"}},
+            game_metadata={disc: {"rating": "4", "notes": "Good", "hidden": "1"}},
             cheats={game: [{"name": "Lives", "codes": ["7E0001:09"], "enabled": True}]},
             cheat_picks={game: "Alpha (World)"},
             cores={game: "snes9x_libretro.so"},

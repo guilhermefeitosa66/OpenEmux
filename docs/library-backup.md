@@ -71,5 +71,9 @@ ROM and BIOS files are only added: one that is here is never overwritten or dele
 label of the backup takes the place of the one here. "Undo the last restore" brings back the data
 and those pictures, and leaves the added games.
 
+A restore belongs to the ROM folder it was made for. If that folder is changed in Settings before the
+restart, the restore is dropped with a message, and an undo is offered again only in its own folder.
+`openemux --play` leaves a waiting restore for the next ordinary start.
+
 A game whose file is neither in the backup nor here keeps its data under the path it would have. The
 scan that finds the file, there or by the rules above, gives the data to it.

@@ -306,7 +306,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 
 ### File browser
 **For:** choosing files or a folder to import with the pad (GTK's file chooser cannot be pad-driven). **Built from:** `FileBrowserPage` / `EntryRow` (`file_browser.py`): crumb "Import › Choose files", the folder path as `body()` ellipsized at the start, rows `.bp-row` (folders with a chevron, importable files only), spacing 8.
-**States:** marked file (`.bp-current`, a check); empty folder (`empty_state`); files mode hints Open, Mark (X), Import (Y), Up (B); folder mode hints Open, Import this folder (Y), Up a folder (B).
+**States:** marked file (`.bp-current`, a check); empty folder (`empty_state`); files mode hints Open, Mark (X), Import (Y), Up (B); folder mode hints Open, Import this folder (Y), Up a folder (B). With a `pick_label` (`shell.open_browser`) it chooses one thing that is not imported: the label replaces "Import", A on a file picks it, and there is no marking.
 ![File browser in files mode with one file marked](img/big-picture/file-browser.webp)
 
 ### Import page
@@ -319,6 +319,10 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 **Built from:** `SettingsPage` (`settings.py`): left column (fixed 560 px, `page_heading`, the BIOS card as a `Row` with an icon, then `caps()` group headings: Appearance (Theme, Language), Accounts (Achievements, ScreenScraper), Artwork (providers, Game info), Consoles (one entry per console), Share nearby, General (ROM folder, Controllers, Check for updates (not in the Flatpak), System, About)); right side a `Gtk.Stack` of sections, "Choose a setting on the left" until one is picked. The left entry for the section on screen is `.bp-current`. System holds "Text size" (`ROW_NUMBER`, "100%", Left/Right in steps of 10, applied live), pause trigger, button glyphs and swap confirm/cancel.
 **States:** nothing chosen (empty state); entry chosen (`.bp-current` on the left); focus in the list (hints Open, Back, Tabs) or in the pane (hints Change, Back); irreversible actions ask first (`shell.confirm`).
 ![Settings, Appearance › Theme section, Text size row focused](img/big-picture/settings.webp)
+
+**Library backup (issue 1461):** System's "Library Backup" group has the desktop's rows and runs the desktop's flow (`win.library_backup`): the same dialogs drawn as `.bp-dialog`, the [file browser](#file-browser) in place of the system picker, a toast when the work starts, since the [task banner](#task-banner) is on the Shelf.
+![Settings, System, "Back up library" focused](img/big-picture/settings-library-backup.webp)
+![What a restore does, before it copies anything](img/big-picture/library-restore-ask.webp)
 
 ### Input settings
 **For:** the controller mapping, pad-driven. **Built from:** `InputSection` (`settings_input.py`): rows for console, device, controller type, stick and turbo tuning (`ROW_NUMBER`, steps 0.05 or 5), a `ControllerDrawing` in a desktop `card` (`controller-drawing-card`) with a focusable target per button, one row per action with its binding. Capture: a `.bp-scrim` overlay with a `card .bp-dialog` box, `.bp-dialog-heading` and a `.bp-title` countdown from 8 s (`CAPTURE_TIMEOUT`); Escape, Guide or the timeout cancel without clearing.

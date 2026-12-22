@@ -393,7 +393,7 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 | Input | `input-gaming-symbolic` | Controller, Controller drawing, Game Controls, System Hotkeys, Stick and Feedback, Turbo |
 | Video | `applications-graphics-symbolic` | Game Window, In-Game Bar, Per Console (subpages: Shaders per Console, Bezels) |
 | Cores | `application-x-executable-symbolic` | Cores per Console, Advanced (core options), Core downloads |
-| System | `applications-system-symbolic` | Language, Interface (theme, wallpaper, background picture), Big Picture, Getting started, Saves, Initial Setup, Portable |
+| System | `applications-system-symbolic` | Language, Interface (theme, wallpaper, background picture), Big Picture, Getting started, Saves, Library Backup, Initial Setup, Portable |
 | Accounts | `system-users-symbolic` | ScreenScraper Account, RetroAchievements, SteamGridDB |
 | AI Agents | `utilities-terminal-symbolic` | setup commands in `.card .agent-setup-text` labels |
 `PLACES` (line 122) maps named destinations (artwork, game_info, screenscraper, achievements, hardcore) to a page and a row that takes focus.
@@ -426,6 +426,15 @@ The order: a row in an existing group before a new group, a new group before a n
 **States:** the card in use gets `.ready-theme-current` (2 px accent outline at -2 px) on `.ready-theme-card` (flat button, padding 6 px, radius 12 px).
 
 ![Settings, Interface group with theme cards](img/desktop/theme-picker.webp)
+
+### Library backup
+**For:** the whole library in one file, and back (issue 1461, [format](../library-backup.md)).
+**Built from:** the "Library Backup" group of Settings > System: `Adw.ActionRow`s with a prefix icon and `go-next-symbolic`, a description that says what is left out. The flow is `LibraryBackupFlow` (`src/openemux/ui/library_backup.py`), one for both layouts: Settings closes, the task banner shows the work with Cancel, an `Adw.AlertDialog` shows the counts and the size before anything is written. "Choose Folder…" is suggested, "Replace" destructive, Cancel the default in both.
+**States:** "Undo the last restore" only when there is one; "Cancel the restore" in its place while one waits for the restart. The banner's label holds the progress ("Backing up your library: 1.2 GB of 5.0 GB"): a task counted in bytes is begun with `counted=False`, which leaves the raw numbers out. A finished restore or undo that waits says so in a toast that stays. A failure is a dialog: why, then "Nothing was changed."
+
+![Library Backup group in Settings, System](img/desktop/library-backup-rows.webp)
+![What a backup holds, before choosing the folder](img/desktop/library-backup-ask.webp)
+![What a restore does, before it copies anything](img/desktop/library-restore-ask.webp)
 
 ### Theme card and preview
 **For:** a miniature of the app in a theme's colors and shapes.

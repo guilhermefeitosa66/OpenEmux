@@ -7339,6 +7339,136 @@ data are fingerprinted, and only a certain match moves anything.
   really writes.
 
 
+## Library backup (issue 1461)
+
+"Settings" → "System" → "Library Backup". The format and the rules are in `docs/library-backup.md`.
+
+### RT-2850 — A backup shows its contents and size before it writes
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Demo library with covers.
+- **Steps:**
+  1. Open "Settings" → "System" and press "Back up library".
+  2. Read the dialog, press "Cancel".
+  3. Press "Back up library" again, then "Choose Folder…", and pick an empty folder.
+- **Expected:** Settings closes and the dialog lists game files, BIOS files, covers and labels, and the size. Cancel writes
+  nothing. After the folder is chosen the banner shows the size done and the total, then a toast names
+  `openemux-library-<date>.zip` and its size. A second backup on the same day gets `-2` in its name.
+- **Check:** `tests/test_library_backup_ui.py` (`test_a_backup_says_what_it_holds_then_asks_where`),
+  `tests/test_library_backup.py` (`test_an_earlier_backup_is_never_overwritten`)
+
+### RT-2851 — No account, save or full path is in a backup
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RetroAchievements, ScreenScraper and SteamGridDB credentials set; a battery save and a save state.
+- **Steps:**
+  1. Back up the library.
+  2. Search the file for each credential, for the save's contents and for the home folder's path.
+- **Expected:** None is found. ROMs, disc tracks, BIOS files, covers and labels are all there.
+- **Check:** `tests/test_library_backup.py` (`test_no_account_no_save_and_no_full_path_gets_in`,
+  `test_the_archive_mirrors_the_rom_folder`)
+
+### RT-2852 — Stopping a backup or running out of space leaves no file
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A library large enough to see the banner.
+- **Steps:**
+  1. Start a backup and press "Cancel" on the banner.
+  2. Start one on a drive with less free space than the size shown.
+  3. Start one, and quit OpenEmux while it runs.
+- **Expected:** No archive and no hidden `.part` file is left in the folder. Step 2 says how much is needed and how much is
+  free, before writing.
+- **Check:** `tests/test_library_backup.py` (`WritingTests`), `tests/test_library_restore.py` (`RealWriteErrorTests`),
+  `tests/test_library_backup_ui.py` (`test_closing_the_app_stops_the_worker`)
+
+### RT-2853 — A restore on another computer brings back games and data
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A backup, and an OpenEmux with an empty library and another ROM folder.
+- **Steps:**
+  1. Press "Restore library" and choose the backup.
+  2. Read the dialog and press "Replace".
+  3. Restart OpenEmux.
+- **Expected:** The dialog says how many games match and how much is copied. After the copy a toast asks for a restart.
+  After it, the games, BIOS files, covers and labels are in this computer's console folders, with their favorites,
+  collections, play time, cheats, cores and shaders.
+- **Check:** `tests/test_library_restore.py` (`RoundTripTests`, `FoldersTests`)
+
+### RT-2854 — A restore never overwrites a ROM or a BIOS file
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A backup; here, a different file under the name of one of its ROMs, and one of its games under another name.
+- **Steps:**
+  1. Restore the backup and restart.
+- **Expected:** The dialog counts the different file as kept, and it is unchanged. The renamed game is not copied again, and has
+  the data and the cover from the backup.
+- **Check:** `tests/test_library_restore.py` (`FilesAlreadyHereTests`)
+
+### RT-2855 — "Undo the last restore" brings the data back
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2853 done on a library that had favorites and a cover of its own.
+- **Steps:**
+  1. Press "Undo the last restore", then "Undo".
+  2. Restart OpenEmux.
+- **Expected:** The favorites, play time, cheats and covers from before the restore are back. The games the restore added stay.
+  The row is gone.
+- **Check:** `tests/test_library_restore.py` (`UndoTests`), `tests/test_library_backup_ui.py` (`test_the_rows_in_settings`)
+
+### RT-2856 — A restore that waits can be cancelled
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A restore made ready, OpenEmux not restarted.
+- **Steps:**
+  1. Open "Settings" → "System" and press "Cancel the restore".
+  2. Restart OpenEmux.
+- **Expected:** Nothing of the backup is in the library, and the hidden `.openemux-restore` folder is gone.
+- **Check:** `tests/test_library_backup_ui.py` (`test_the_rows_in_settings`),
+  `tests/test_library_restore.py` (`test_a_second_restore_replaces_one_that_waits`)
+
+### RT-2857 — A crash or an error during the swap never mixes two libraries
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A restore made ready.
+- **Steps:**
+  1. Start OpenEmux and kill it while it swaps.
+  2. Start it again.
+- **Expected:** The second start finishes the restore. When a step fails instead (a full or read-only disk), the library is as
+  before and a dialog says "Nothing was changed."
+- **Check:** `tests/test_library_restore.py` (`SwapTests`, which stops at every step)
+
+### RT-2858 — A file that is not a safe backup is refused
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A zip that is no backup, one cut short, one from a newer format, and one with a `../` path or a link.
+- **Steps:**
+  1. Choose each one in "Restore library".
+- **Expected:** Each is refused with its own reason, and nothing is written outside or inside the ROM folder.
+- **Check:** `tests/test_library_restore.py` (`UntrustedArchiveTests`)
+
+### RT-2859 — A game that is not here yet gets its data when its file arrives
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A restored backup with data for a game whose file was neither in it nor here.
+- **Steps:**
+  1. Copy the game into its console folder, under another file name.
+  2. Press "Reload visible page".
+- **Expected:** The game has the favorite and the play time from the backup.
+- **Check:** `tests/test_library_backup_ui.py` (`WaitingGamesAreFoundByAScanTests`),
+  `tests/test_library_match.py`
+
+### RT-2860 — Backup and restore with a gamepad
+- **Area:** Library backup
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Big Picture on.
+- **Steps:**
+  1. Open "Settings" → "System" → "Library Backup" and press "Back up library", then "Choose Folder…".
+  2. Walk to a folder and press "Save here".
+  3. Press "Restore library" and choose the file.
+- **Expected:** Folders and the file are chosen in Big Picture's own browser, never in the system's picker. The dialogs are the
+  desktop's, drawn larger.
+- **Check:** `tests/test_library_backup_ui.py` (`BigPictureFlowTests`)
+
 ## Disk housekeeping
 
 ### RT-170 — Per-launch runtime files are pruned at startup
