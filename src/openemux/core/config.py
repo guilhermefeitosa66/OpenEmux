@@ -2,6 +2,7 @@ import copy
 import logging
 import os
 import re
+import shlex
 import shutil
 import threading
 import time
@@ -1909,7 +1910,21 @@ class ConfigManager:
         return self.config.get("runtime", {}).get("retroarch", {}).get("binary", "retroarch")
 
     def get_retroarch_extra_flags(self):
-        return self.config.get("runtime", {}).get("retroarch", {}).get("extra_flags", [])
+        """The extra RetroArch arguments, always a list of strings (issue #1439).
+
+        The value is only ever set by editing config.yaml by hand, so it may be
+        empty (YAML null), one string of arguments, or a list with stray items.
+        """
+        value = self.config.get("runtime", {}).get("retroarch", {}).get("extra_flags")
+        if isinstance(value, str):
+            try:
+                return shlex.split(value)
+            except ValueError:
+                logger.warning("ignoring runtime.retroarch.extra_flags: %r", value)
+                return []
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, str)]
+        return []
 
     def get_retroarch_audio_driver(self):
         """The raw ``audio_driver`` setting; see core/audio_driver.py (#176)."""
