@@ -89,17 +89,34 @@ def _load(path):
     return {name: entry for name, entry in entries.items() if isinstance(entry, dict)}
 
 
+def _storable(path, entries):
+    """``entries`` without the ones even PATH_ERRORS cannot encode.
+
+    Only U+DC80..U+DCFF stand for a byte, so a name with any other lone
+    surrogate cannot come from a file name and cannot be written. That one
+    entry is logged and left out; the rest of the write goes ahead, so one
+    odd name never costs the records of a whole sync (issue 1436).
+    """
+    kept = {}
+    for name, entry in entries.items():
+        try:
+            json.dumps({name: entry}, ensure_ascii=False).encode("utf-8", PATH_ERRORS)
+        except UnicodeEncodeError as exc:
+            logger.warning("artwork sources entry not written: path=%s error=%s", path, exc)
+            continue
+        kept[name] = entry
+    return kept
+
+
 def _store(path, entries):
-    payload = {"version": SCHEMA_VERSION, "entries": entries}
+    payload = {"version": SCHEMA_VERSION, "entries": _storable(path, entries)}
     try:
         atomic_write_text(
             path,
             json.dumps(payload, indent=1, sort_keys=True, ensure_ascii=False),
             errors=PATH_ERRORS,
         )
-    except (OSError, ValueError) as exc:
-        # ValueError: a name with a surrogate no file name can carry (only
-        # U+DC80..U+DCFF stand for a byte), which even PATH_ERRORS refuses.
+    except OSError as exc:
         logger.warning("artwork sources not written: path=%s error=%s", path, exc)
 
 
