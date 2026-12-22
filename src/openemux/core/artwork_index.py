@@ -42,7 +42,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from openemux.core.paths import store_path
+from openemux.core.paths import sqlite_readonly_uri, store_path
 
 logger = logging.getLogger(__name__)
 
@@ -197,7 +197,7 @@ class ArtworkNameIndex:
         conn = None
         try:
             conn = sqlite3.connect(
-                f"file:{self._db_path}?mode=ro", uri=True, timeout=1.0
+                sqlite_readonly_uri(self._db_path), uri=True, timeout=1.0
             )
             conn.execute("SELECT 1 FROM games LIMIT 1")
             return conn

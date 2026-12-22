@@ -336,6 +336,16 @@ def store_path(name, config_dir=None):
     return base / STORE_FILENAMES[name]
 
 
+def sqlite_readonly_uri(path):
+    """The ``uri=True`` name that opens the SQLite file at ``path`` read-only.
+
+    The path is percent-escaped. Pasted in raw, a ``#`` or ``?`` in a folder
+    name ends the path early, ``mode=ro`` is lost with the rest, and SQLite
+    creates the shortened path read-write beside the real one (issue 1435).
+    """
+    return f"{Path(path).absolute().as_uri()}?mode=ro"
+
+
 def bytecode_cache_dir():
     """Where an install that cannot write beside its own sources caches bytecode.
 
