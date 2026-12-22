@@ -31596,6 +31596,40 @@ shelf order is kept, and the settings never follow it. The Android side is RT-26
   removing that game's cover works too (issue 1436).
 - **Check:** suite file `tests/test_artwork_sources.py` (`NonUtf8NameTests`).
 
+## AI agents — Themes in System mode's slots (issue 1441)
+
+An agent that deletes or edits a theme held in System mode's light or dark slot does what the
+Settings page does: the same routine (`ConfigManager.delete_theme`) clears the slot, and the screen
+is painted again when the theme was on it.
+
+### RT-2800 — Deleting a slot's theme over MCP empties the slot and repaints
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Allow AI agents to control OpenEmux" on, an MCP client connected.
+- **Steps:**
+  1. Call `create_theme` with `name: "Test Dark"`, `base: "dark"`, `use: false`.
+  2. In Settings → Appearance pick "System" and set the "Dark" slot to "Test Dark"; switch the
+     desktop to its dark style.
+  3. Call `delete_theme` with the new theme's id and `confirm: true`.
+- **Expected:** At step 3 the window is painted again with the plain built-in dark theme, and the
+  "Dark" slot shows "Dark". `ui.theme_dark` in `config.yaml` is `dark`, not the deleted id. With a
+  theme other than "System" in use, the slot is reset the same way and nothing on screen changes.
+- **Check:** `tests/test_agent_actions.py`
+  (`test_deleting_a_slot_theme_resets_the_slot_and_repaints_under_system`,
+  `test_deleting_a_slot_theme_under_a_pinned_theme_only_resets_the_slot`), `tests/test_theme.py`
+  (`DeleteThemeConfigTests`), `tests/test_theme_picker.py` for the Settings path.
+
+### RT-2801 — Editing a slot's theme over MCP shows the change at once
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** RT-2800 steps 1 and 2.
+- **Steps:**
+  1. Call `update_theme` on "Test Dark" with `values: {"accent": "#ff0000"}`.
+- **Expected:** The red accent shows in the open window right away, as it does after saving in the
+  theme editor. A theme that is in no slot and not in use is saved without a repaint.
+- **Check:** `tests/test_agent_actions.py` (`test_editing_a_slot_theme_under_system_repaints_it`,
+  `test_a_theme_not_in_use_is_left_alone`).
+
 ## Desktop — Hand-edited RetroArch flags (issue 1439)
 
 `runtime.retroarch.extra_flags` in `config.yaml` is only set by hand. An empty value, a string or a

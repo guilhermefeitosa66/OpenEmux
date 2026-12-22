@@ -613,6 +613,33 @@ class ThemeTests(_AgentCase):
         self.ok("delete_theme", theme=theme_id, confirm=True)
         use.assert_not_called()
 
+    def test_deleting_a_slot_theme_resets_the_slot_and_repaints_under_system(self):
+        # Issue 1441: the slot used to keep the dead id and its colours.
+        theme_id = self.ok("create_theme", name="Slot", base="dark", use=False)["id"]
+        self.config.set_theme("system")
+        self.config.set_theme_slot("dark", theme_id)
+        use = self.patch(self.actions, "_use_theme")
+        self.ok("delete_theme", theme=theme_id, confirm=True)
+        self.assertEqual(self.config.get_ui_settings()["theme_dark"], "dark")
+        use.assert_called_once_with("system")
+
+    def test_deleting_a_slot_theme_under_a_pinned_theme_only_resets_the_slot(self):
+        theme_id = self.ok("create_theme", name="Slot", base="light", use=False)["id"]
+        self.config.set_theme("dark")
+        self.config.set_theme_slot("light", theme_id)
+        use = self.patch(self.actions, "_use_theme")
+        self.ok("delete_theme", theme=theme_id, confirm=True)
+        self.assertEqual(self.config.get_ui_settings()["theme_light"], "light")
+        use.assert_not_called()
+
+    def test_editing_a_slot_theme_under_system_repaints_it(self):
+        theme_id = self.ok("create_theme", name="Slot", base="dark", use=False)["id"]
+        self.config.set_theme("system")
+        self.config.set_theme_slot("dark", theme_id)
+        use = self.patch(self.actions, "_use_theme")
+        self.ok("update_theme", theme=theme_id, values={"accent": "#000000"})
+        use.assert_called_once_with("system")
+
     def test_bad_values(self):
         self.assertIn("needs a name", self.refused("create_theme", name="   ", base="dark"))
         self.assertIn("not a theme setting", self.refused("create_theme", name="X", base="dark", values={"bogus": "#000000"}))
