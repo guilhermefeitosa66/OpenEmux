@@ -153,6 +153,9 @@ class GameSession:
             self.win._toast(self.win.t("play.not_in_library", name=Path(path).name), timeout=8)
             return False
         rom = entries[0]
+        # A game that ended since the last poll is reported first: with the
+        # flag set, its end would quit the app (issue 1463).
+        self._settle_ended_game()
         self._quit_when_over = True
         self.win.config_manager.flush()
         missing = self.win.missing_bios_for_console(rom["console"])

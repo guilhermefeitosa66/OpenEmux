@@ -220,8 +220,10 @@ class RuntimeManager:
             return False, "No active game process."
 
         if proc.poll() is not None:
+            # It ended by itself: left for poll_active to report, which is
+            # what records its play time; clearing it here lost the session
+            # when it ended just as the app closed (issue 1463).
             self._remember_finished(proc)
-            self._clear_active()
             return False, "No active game process."
 
         # Ours, whatever it ends with: the escalation below can leave a

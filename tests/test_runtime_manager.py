@@ -405,7 +405,8 @@ class StopActiveTests(unittest.TestCase):
             self.assertFalse(success)
             self.assertTrue(error)
 
-    def test_a_process_that_already_exited_is_cleared(self):
+    def test_a_process_that_already_exited_is_left_for_the_poll(self):
+        # Issue 1463: the poll's result is what records the play time.
         with TemporaryDirectory() as tmp_dir:
             process = _FakeProcess()
             process.exit_code = 0
@@ -414,6 +415,8 @@ class StopActiveTests(unittest.TestCase):
             success, _error = manager.stop_active()
 
             self.assertFalse(success)
+            self.assertIs(manager.active_process, process)
+            self.assertEqual(manager.poll_active()["exit_code"], 0)
             self.assertIsNone(manager.active_process)
 
 
