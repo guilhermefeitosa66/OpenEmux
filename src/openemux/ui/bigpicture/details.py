@@ -181,6 +181,8 @@ class GameDetail(Gtk.Box):
         self.win = shell.win
         t = self.t = shell.win.t
         self.rom = None
+        #: ``(path, index)`` of a game hidden from this page (issue 1459).
+        self._step_anchor = None
         self._states = []
         self._cover_job = 0
         self.state_tiles = []
@@ -749,8 +751,21 @@ class GameDetail(Gtk.Box):
 
     def _toggle_hidden(self):
         hidden = self.win.hidden_games
-        hidden.set_hidden([self.rom], not hidden.is_hidden(self.rom))
+        hide = not hidden.is_hidden(self.rom)
+        # The page stays on the game, which leaves the grid: remember where it
+        # sat, so LB/RB still step to its neighbours (issue 1459).
+        self._step_anchor = self._grid_position() if hide else None
+        hidden.set_hidden([self.rom], hide)
         self._sync_meta()
+
+    def _grid_position(self):
+        """``(path, index)`` of this game on the page the grid shows, or None."""
+        grid = self.win._visible_grid()
+        if grid is None:
+            return None
+        paths = [entry.rom.get("path") for entry in grid.visible_entries()]
+        current = self.rom.get("path")
+        return (current, paths.index(current)) if current in paths else None
 
     def on_pad_action(self, action):
         """X toggles the favorite, Y shares: Android's detail."""
@@ -1041,9 +1056,18 @@ class GameDetail(Gtk.Box):
         entries = grid.visible_entries()
         paths = [entry.rom.get("path") for entry in entries]
         current = self.rom.get("path")
-        if current not in paths or len(paths) < 2:
-            return False
-        self.load(entries[(paths.index(current) + delta) % len(paths)].rom)
+        if current in paths:
+            if len(paths) < 2:
+                return False
+            target = paths.index(current) + delta
+        else:
+            # A game hidden from this page is no longer in the grid: its old
+            # place holds the next game (issue 1459).
+            anchor = self._step_anchor
+            if not paths or anchor is None or anchor[0] != current:
+                return False
+            target = anchor[1] if delta > 0 else anchor[1] - 1
+        self.load(entries[target % len(paths)].rom)
         return True
 
     def focus_default(self):
