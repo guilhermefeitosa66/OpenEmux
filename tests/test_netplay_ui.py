@@ -528,6 +528,27 @@ class HostingTests(_CoordinatorCase):
         self.coordinator._fail_session()  # no session any more: only stops
         self.assertEqual(self.win.game.stopped, 2)
 
+    def test_cancel_while_the_host_game_starts_is_not_a_failure(self):
+        # Issue 1438: the host's launch skips preparation, so a Stop during
+        # its start still reports success; the cancel must not read as a
+        # connection failure.
+        self.coordinator.host(self.rom)
+        game = self.win.game
+
+        def _launch(rom, launch, on_done):
+            game.launches.append((rom, launch))
+            self.hosts[0].cancel()
+            on_done(True, None)
+
+        game.launch_netplay = _launch
+        with self.assertLogs(coordinator_module.logger, "INFO") as logs:
+            self.assertIsNone(_FakeServer.instances[0].start_host("Ana"))
+        self.assertNotIn("never listened", "\n".join(logs.output))
+        self.assertEqual(game.stopped, 1)
+        self.assertIsNone(self.coordinator.session["end"])
+        self.assertFalse(self.coordinator.on_game_ended({}))
+        self.assertEqual(self.alerts, [])
+
     def test_the_host_start_times_out(self):
         self.coordinator.host(self.rom)
         self.coordinator._idle = lambda callback, *args: None
