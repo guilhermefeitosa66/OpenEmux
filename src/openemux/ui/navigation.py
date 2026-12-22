@@ -970,6 +970,11 @@ class NavigationController:
         grid = self._current_grid()
         if grid is not None:
             grid.focus_restore()
+            return
+        # Statistics and the capture pages have no grid (issue 1458).
+        page = window.content_stack.get_visible_child()
+        if page is not None:
+            page.child_focus(Gtk.DirectionType.TAB_FORWARD)
 
     def _cmd_open_menu(self):
         button = getattr(self.window, "primary_menu_button", None)

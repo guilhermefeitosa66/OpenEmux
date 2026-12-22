@@ -49,6 +49,7 @@ Files: src/openemux/ui/assets/icons/symbolic/hicolor/index.theme
  src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-sun-symbolic.svg
  src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-trophy-symbolic.svg
  src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-tip-symbolic.svg
+ src/openemux/ui/assets/icons/symbolic/hicolor/scalable/actions/openemux-statistics-symbolic.svg
 Copyright: 2024-2026 Guilherme Feitoza de Sousa Lima
 License: MIT
 Comment: Share nearby's glyph (issue #611), the theme toggle's sun

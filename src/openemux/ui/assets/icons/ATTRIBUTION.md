@@ -107,7 +107,9 @@ the section below:
 - `symbolic/hicolor/scalable/actions/openemux-trophy-symbolic.svg`, the trophy
   of RetroAchievements on the cards and in the game details (issue 1026);
 - `symbolic/hicolor/scalable/actions/openemux-tip-symbolic.svg`, the light bulb
-  before each tip in the tip bar (issue 1299).
+  before each tip in the tip bar (issue 1299);
+- `symbolic/hicolor/scalable/actions/openemux-statistics-symbolic.svg`, the
+  three bars of the Statistics page (issue 1458).
 
 `symbolic/hicolor/scalable/actions/openemux-moon-symbolic.svg`, the toggle's
 moon, is not an exception: it is Adwaita's `weather-clear-night-symbolic`,

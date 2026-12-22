@@ -22,13 +22,13 @@ from openemux.ui.bigpicture import theme
 #: Nintendo 3DS's shelf card colours) and for the icon sizes of issue 1259 (one block of rules added,
 #: and the pause tiles sharing one icon size) and for the two netplay page
 #: rules of issue 1258 (``.bp-netplay-field``, ``.bp-netplay-notice``) and
-#: the Play pair's radius of issue 1274 (``.bp-play-line .bp-plain-button``),
-#: and nothing else.
+#: the Play pair's radius of issue 1274 (``.bp-play-line .bp-plain-button``)
+#: and the bar in a row of issue 1458 (``.bp-row progressbar``), and nothing else.
 FROZEN = {
-    0.6: "26036c4a17d0789d710f12d02bd8dcbed02daf780efb83008339cb8399c22639",
-    1.0: "1513d5c0a7e3e2997b4ae42513148a81f82eab33b7a8344028ef2a0d02880556",
-    1.333: "64563d212f70692f209e8450913c3a07c063c4438bc739b3c61a4b03a6af013a",
-    2.2: "55aca2a86a53795998faa190b153795db2acde6e167bdafff748b51084e3e50c",
+    0.6: "c0f2e4a536202e0f7a98e953704bff2c80e4d1bb8b3d92c2ee79f44b0ea48e25",
+    1.0: "26da845c89d8ab5d57b4e5db54da5357e7ae9176df5534b50a28257f20f6bb5b",
+    1.333: "9f16f166190471a6ee94c538e59bf1d6c9442d3b369065c4badc13f496cac28e",
+    2.2: "e2a4173582537af8a4aa9d4efb58e333ca77de4e1785a93f02198b7a50f4c6a6",
 }
 
 FOCUS = theme.FOCUS_MIN_CONTRAST

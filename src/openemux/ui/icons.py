@@ -39,6 +39,8 @@ SUN_ICON = "openemux-sun-symbolic"
 MOON_ICON = "openemux-moon-symbolic"
 #: RetroAchievements on a card and in the details (issue 1026).
 TROPHY_ICON = "openemux-trophy-symbolic"
+#: The Statistics page (issue 1458): three bars, which Adwaita has no name for.
+STATISTICS_ICON = "openemux-statistics-symbolic"
 
 #: The icon search path: a base directory holding the ``hicolor`` theme.
 ICON_SEARCH_DIR = Path(__file__).resolve().parent / "assets" / "icons" / "symbolic"

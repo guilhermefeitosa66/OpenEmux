@@ -16,7 +16,7 @@ Gap IDs on this page use the prefix `BP-`.
 - [Components](#components)
   - [Shell](#shell) · [Rail](#rail) · [Page frame and breadcrumb](#page-frame-and-breadcrumb) · [Hint bar](#hint-bar)
   - [Row](#row) · [Tile](#tile) · [Chip](#chip) · [Segments (view switch)](#segments-view-switch) · [Buttons](#buttons) · [Task banner](#task-banner) · [Empty state](#empty-state)
-  - [Shelf and shelf card](#shelf-and-shelf-card) · [Games page](#games-page) · [Game details](#game-details) · [Recent](#recent)
+  - [Shelf and shelf card](#shelf-and-shelf-card) · [Games page](#games-page) · [Game details](#game-details) · [Recent](#recent) · [Statistics](#statistics)
   - [Chooser](#chooser) · [Play together pages](#play-together-pages) · [Text entry](#text-entry) · [On-screen keyboard](#on-screen-keyboard) · [File browser](#file-browser) · [Import page](#import-page)
   - [Settings](#settings) · [Input settings](#input-settings) · [Cover sync page (tasks)](#cover-sync-page-tasks) · [Confirmation dialog](#confirmation-dialog) · [Toast](#toast)
   - [Launch splash](#launch-splash) · [Pause menu](#pause-menu)
@@ -213,7 +213,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 **States:** default; focus (`focus_fill`); on `.bp-on` (`accent_soft`, name and icon `accent_on_soft`; focused `focus_selected`); danger `.bp-danger` (`danger` text); primary `.bp-primary` in the pause window (`accent`; focused `focus_accent`).
 
 ### Chip
-**For:** a console chip (walks with LB/RB) or a filter chip with its count. **Use when / not when:** switching scope or toggling a filter on the games page.
+**For:** a console chip (walks with LB/RB), a filter chip with its count, or a period on [Statistics](#statistics). **Use when / not when:** switching scope or toggling a filter on the games page, or what a page counts.
 **Built from:** `Chip` (`Gtk.Button` `.bp-chip`, `.bp-chip-icon` with a `PixelIcon` `.bp-chip-art` or glyph `.bp-chip-glyph`); `src/openemux/ui/bigpicture/widgets.py`, used in `games.py`. Height 56, pill radius, `surface2`, 22 px weight 500; icon 32, glyph 24, gap 10. The icon carries the soft pixel grid: at 1080p the 16 px art at 2x (issue 1257).
 **States:** default; focus (`focus_fill`); current console `.bp-current` (inverted: `chip_current_bg` `#F3F3F6`, text `#17171C`; focused `focus_selected`); filter on `.bp-on` (`accent_soft` / `accent_on_soft`; focused `focus_selected`).
 ![Games page with a filter chip on and focused](img/big-picture/games-chips.webp)
@@ -276,8 +276,16 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 > **Gap BP-03.** Two sources for one size: the state tile's picture is sized from `STATE_THUMBNAIL` = 72 × scale in Python (`details.py`) while the stylesheet asks `.bp-state picture` for 120 px min height and `.bp-state` for 160 wide (`state_thumb`); `SIZES["state_tile"]` = 150 is defined and never used; `COVER_SIZE` repeats `cover_w`/`cover_h`; the splash's `ART_SIZE` (420 × 420) sits next to `splash_art_h` = 400. **Recommended:** read every size from `theme.SIZES` through `theme.px()` and delete the unused key.
 
 ### Recent
-**For:** the last 12 games played (`RECENT_LIMIT`), newest first. **Built from:** `RecentPage` / `RecentRow` (`recent.py`): `.bp-row .bp-list-row` (min 92) with a 128 × 96 picture (the last state's screenshot, else the cover), `.bp-row-title`, `.bp-row-subtitle` "Console · played 2 h ago", chevron.
-**States:** list; empty (`empty_state`, "Nothing played yet", focus goes to the rail); focus (`focus_fill`).
+**For:** the last 12 games played (`RECENT_LIMIT`), newest first. **Built from:** `RecentPage` / `RecentRow` (`recent.py`): `.bp-row .bp-list-row` (min 92) with a 128 × 96 picture (the last state's screenshot, else the cover), `.bp-row-title`, `.bp-row-subtitle` "Console · played 2 h ago", chevron. Above them, once a play session was recorded (of a game that is not hidden), a "Statistics" `Row` with its icon opens [Statistics](#statistics); the page still opens on the first game.
+**States:** list; empty (`empty_state`, "Nothing played yet", focus goes to the rail, or to "Statistics" when it is there); focus (`focus_fill`). Hints: Details ("Open" on "Statistics"), Tabs.
+![Recent with the Statistics row on top](img/big-picture/recent.webp)
+
+### Statistics
+**For:** play time this week, month or year: the desktop's [Statistics page](desktop.md#statistics-page) for the couch (issue 1458). **Use when / not when:** opened from Recent, B goes back; it is not a rail tab.
+**Built from:** `StatisticsPage` (`statistics.py`), a `BigPage` reading `win.statistics`: Week / Month / Year `Chip`s, `page_heading()` with the total, the `note()` saying since when it counts, then under `.bp-section-title`s the periods' lines and the consoles as `TimeRow`s, and the games as Recent's rows (`RecentRow`), which open the game's details. `TimeRow` is a `.bp-row` with the name, the time as `.bp-row-value` and a `Gtk.ProgressBar` under them: `accent_bright` on `raised`, `on_focus` on `focus_wash` while focused. The time is always text. A `TimeRow` takes the focus though A does nothing on it: that is how the pad scrolls, and `ROW_INFO` would be drawn as disabled.
+**States:** a period with no play (`empty_state`); a missing game (a `TimeRow` with no bar); hidden games are left out, as on the desktop. Hints: Pick on a chip, Details on a game, Period (LB/RB), Back.
+**Not shown here:** "Clear statistics…", which is the desktop's.
+![Statistics, a row focused](img/big-picture/statistics.webp)
 
 ### Chooser
 **For:** picking one option: a full page instead of a drop-down. **Use when / not when:** every `ROW_CHOICE`; A picks and pops, B keeps the current value.

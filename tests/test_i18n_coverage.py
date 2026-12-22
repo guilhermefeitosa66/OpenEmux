@@ -26,6 +26,9 @@ SOURCE_ROOTS = ("src/openemux", "tools", "scripts", "tests")
 #: -- the console list, the action list, the theme names -- so a key under one
 #: of these prefixes is reachable even though no literal spells it out.
 DYNAMIC_PREFIXES = (
+    # Weekday and month names, by number (issue 1458).
+    "date.weekday.",
+    "date.month.",
     # Each game info source's subtitle in Settings (issue 1217), built from
     # its id.
     "prefs.game_info.",

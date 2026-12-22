@@ -142,6 +142,7 @@ from openemux.ui.console_icons import console_icon
 from openemux.ui.icons import MOON_ICON, SHARE_ICON, SUN_ICON
 from openemux.ui.captures import SUBTITLE_KEYS as CAPTURE_SUBTITLE_KEYS, CaptureActions, CapturesPage
 from openemux.ui.starting_points import StartingPointActions
+from openemux.ui.statistics_page import StatisticsPage
 from openemux.ui.console_sidebar import ConsoleSidebar
 from openemux.core.captures import KIND_SCREENSHOTS, KIND_STATES, any_present as captures_present
 from openemux.core.game_metadata import display_title
@@ -158,10 +159,12 @@ from openemux.ui.scopes import (  # noqa: F401
     RECENT_ID,
     SAVE_STATES_ID,
     SCREENSHOTS_ID,
+    STATISTICS_ID,
     collection_scope,
     collection_slug,
     is_capture_scope,
     is_collection_scope,
+    is_games_scope,
     landing_view,
     sidebar_row_ids,
 )
@@ -265,6 +268,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.play_history = PlayHistory(self.config_manager.get_play_history_file())
         # The start and length of every session (issue 1457).
         self.play_sessions = PlaySessions(self.config_manager.get_play_sessions_file())
+        # The page that sums them by week, month and year (issue 1458).
+        self.statistics = StatisticsPage(self)
         # Copies of each game's save after every session (issue 1168).
         self.save_history = SaveHistory(
             self.config_manager.get_save_history_dir(),
@@ -1252,11 +1257,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return  # called before the header exists
         narrow = getattr(self, "_header_narrow", False)
         button.set_visible(self._console_scope_id() is not None and not narrow)
-        # The layout menu is about game cards: the capture pages have none
-        # (issue 1133).
+        # The layout menu is about game cards: the capture pages (issue 1133)
+        # and Statistics (issue 1458) have none.
         view_mode = getattr(self, "view_mode_button", None)
         if view_mode is not None:
-            view_mode.set_visible(not is_capture_scope(self.current_console))
+            view_mode.set_visible(is_games_scope(self.current_console))
 
     def _set_header_narrow(self, narrow):
         """The narrow breakpoint drops the controller button (issue 1044)."""
@@ -2983,7 +2988,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             title = self.t("sidebar.favorites")
         elif console_id == RECENT_ID:
             title = self.t("sidebar.recent")
-        elif console_id == HIDDEN_ID or is_collection_scope(console_id) or is_capture_scope(console_id):
+        elif console_id == HIDDEN_ID or is_collection_scope(console_id) or not is_games_scope(console_id):
             title = self.sidebar.label_for(console_id)
         elif console_id:
             # The name alone (issue 912): the id is the folder, and the
@@ -3352,6 +3357,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             # import or a rename can turn "Not in your library" into a game.
             if is_capture_scope(previous_visible):
                 self.capture_pages[previous_visible].refresh()
+            self._refresh_statistics()
             target = preferred_view or previous_visible or self.current_console
             if self.pages.has(target):
                 self.current_console = target
@@ -3386,6 +3392,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # games), so they are put back in the stack here (issue 1133).
         for scope, page in self.capture_pages.items():
             self.content_stack.add_named(page.widget, scope)
+        self.content_stack.add_named(self.statistics.widget, STATISTICS_ID)
 
         for collection in self.collection_manager.list_collections():
             self.pages.ensure_collection_page(collection["slug"])
@@ -3441,6 +3448,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             has_states=self.has_captures(SAVE_STATES_ID),
             has_screenshots=self.has_captures(SCREENSHOTS_ID),
             has_hidden=self.hidden_games.wants_row(),
+            has_statistics=self.statistics.wants_row(),
         )
         if desired != LIBRARY_EMPTY_ID:
             if not self.sidebar.select(desired):
@@ -3553,6 +3561,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.pages.ensure_collection_loaded(collection_slug(self.current_console))
         elif is_capture_scope(self.current_console):
             self.capture_pages[self.current_console].show()
+        elif self.current_console == STATISTICS_ID:
+            self.statistics.refresh()
         else:
             self.pages.ensure_loaded(self.current_console)
         self.content_stack.set_visible_child_name(self.current_console)
@@ -3615,6 +3625,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.sidebar.sync_recent_row()
         self.sidebar.sync_capture_rows()
         self.sidebar.sync_hidden_row()
+        self.sidebar.sync_statistics_row()
         self._notify_big_picture_library()
         return GLib.SOURCE_REMOVE
 
@@ -4173,6 +4184,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             grid.refresh_rom_play_state(rom)
         # The session may have left save states and screenshots (issue 1133).
         self._refresh_captures()
+        self._refresh_statistics()
         # What the session unlocked (issue 1026).
         self.achievements.on_game_ended(rom)
         # Restore is possible again now that nothing runs (issue 1168).
@@ -4209,6 +4221,17 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             self.capture_pages[self.current_console].refresh()
             self._update_window_title(self.current_console)
 
+    def _refresh_statistics(self):
+        """Bring the "Statistics" row, and its page when on screen, up to date."""
+        self.sidebar.sync_statistics_row()
+        if self.current_console == STATISTICS_ID:
+            self.statistics.refresh()
+
+    def on_statistics_changed(self):
+        """The session log was cleared: every view of it follows (issue 1458)."""
+        self._refresh_statistics()
+        self._notify_big_picture_library()
+
     def on_captures_changed(self, rom=None):
         """A save state or screenshot was deleted: every view of it follows."""
         self._refresh_captures()
@@ -4229,9 +4252,11 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             shell.refresh_starting_points(rom)
 
     def _on_active_changed(self, *_args):
-        """Back in the window: a capture page shows what was saved meanwhile."""
+        """Back in the window: a capture page shows what was saved meanwhile,
+        and Statistics knows when a new day has begun."""
         if self.is_active():
             self._refresh_captures()
+            self._refresh_statistics()
 
     def launch_rom_at_state(self, rom, slot, hardcore_off=None):
         """Launch ``rom`` and load the state parked on ``slot`` (issue #180)."""
@@ -5249,7 +5274,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         else:
             placeholder = self.t("search.placeholder.library")
         self.search_entry.set_placeholder_text(placeholder)
-        offer = bool(scope) and scope != ALL_CONSOLES_ID and self.pages.has(ALL_CONSOLES_ID)
+        # Typing on Statistics goes to the whole library by itself.
+        offer = (
+            bool(scope) and scope not in (ALL_CONSOLES_ID, STATISTICS_ID) and self.pages.has(ALL_CONSOLES_ID)
+        )
         self.search_everywhere_button.set_visible(offer)
         self.search_empty_everywhere.set_visible(offer)
 
@@ -5265,6 +5293,8 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self.search_entry.set_text(query)
         self.search_button.set_active(True)
         self.search_entry.grab_focus()
+        # Setting the text moved the cursor before it, where typing goes on.
+        self.search_entry.set_position(-1)
         self.apply_library_filters()
 
     def _on_grid_count_changed(self, grid):
@@ -5307,6 +5337,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         if is_capture_scope(visible):
             self.capture_pages[visible].set_filter(self.search_entry.get_text())
             self._update_window_title(visible)
+            return
+        if visible == STATISTICS_ID and self.search_entry.get_text().strip():
+            # Nothing to search here: the whole library answers (issue 1458).
+            self._on_search_everywhere()
             return
         grid = self.pages.grid_for(visible) if visible else None
         if grid is None:
