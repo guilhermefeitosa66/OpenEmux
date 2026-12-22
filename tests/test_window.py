@@ -3948,6 +3948,31 @@ class TheRemainingCornersTests(WindowCase):
             self.win._on_update_check_done, {"version": "9.9.9"}
         )
 
+    def _due_check_reports(self, release, recorded):
+        # Issue 1442: what a due check that found no newer release hands the
+        # banner, once its run is recorded the way check_for_update_async does.
+        from openemux.core.check_schedule import schedule_for
+
+        settings = self.config.get_update_settings()
+        settings["check_on_startup"] = True
+        with mock.patch.object(
+            self.config, "get_update_settings", return_value=settings
+        ), mock.patch.object(window_module, "check_for_update_async") as check:
+            self.win._start_update_check()
+        on_done = check.call_args[0][1]
+        schedule_for(self.config).record("app_update", **recorded)
+        with mock.patch.object(window_module.GLib, "idle_add") as idle_add:
+            on_done(release)
+        return idle_add.call_args[0][1]
+
+    def test_a_failed_due_check_still_shows_the_release_the_last_one_found(self):
+        reported = self._due_check_reports(None, {"result": {"version": "v99.0.0", "url": "https://x.invalid"}})
+        self.assertEqual(reported, {"version": "v99.0.0", "url": "https://x.invalid"})
+
+    def test_a_due_check_that_finds_this_version_latest_shows_nothing(self):
+        reported = self._due_check_reports(None, {"result": {"version": "v0.0.1", "url": "https://x.invalid"}})
+        self.assertIsNone(reported)
+
     def test_the_layout_controls_are_re_synced_to_the_scope_on_screen(self):
         self.win.sidebar.select("SFC")
         other_mode = next(

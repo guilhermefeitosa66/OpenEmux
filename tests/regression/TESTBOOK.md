@@ -31348,6 +31348,26 @@ so the screens are `MANUAL`; the order itself is covered by `./gradlew testDebug
   `tests/test_retroarch_buildbot_updater.py`
   (`test_a_retry_after_holds_the_index_the_player_asked_for_too`).
 
+### RT-2780 — A weekly check that fails still shows the update banner the last one found
+- **Area:** Startup
+- **Mode:** AUTO-UI
+- **Preconditions:** As RT-2670, with `online_checks.json` holding an `app_update` record from a
+  successful check 8 days ago whose `result` is a newer release (`{"version": "v99.0.0", "url":
+  "https://x.invalid"}`), and the network mocked down (a DNS failure).
+- **Steps:**
+  1. `make devbox-app`; wait 10 seconds.
+  2. Quit, mock the network as answering `429 Too Many Requests` instead, move `last_run` back 8
+     days again, and start again.
+  3. Quit, mock GitHub as answering a release no newer than this build, move `last_run` back 8 days
+     again, and start again.
+- **Expected:** 1 and 2: the check is made (it was due) and fails, and the banner still reads
+  "Version v99.0.0 available", as on the days in between; Big Picture shows the same banner. The
+  record keeps the v99.0.0 `result` with `"ok": false`. 3: the check succeeds and no banner shows.
+- **Check:** `make devbox-shot WIN=1 OUT=…` after each step; `cat
+  "$DEVBOX_HOME/.openemux/online_checks.json"`. The rules in `tests/test_window.py`
+  (`test_a_failed_due_check_still_shows_the_release_the_last_one_found`,
+  `test_a_due_check_that_finds_this_version_latest_shows_nothing`).
+
 ## Android — Online checks at start (issue 1423)
 
 The update check (GitHub), the PokeDaisy core update (the `openemux-cores` manifest) and the
