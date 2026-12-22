@@ -142,6 +142,12 @@ class LibraryTests(_AgentCase):
         listed = self.ok("list_games", scope="SFC", sort="name_desc", limit=1, offset=0)
         self.assertEqual(listed["total"], 2)
         self.assertEqual([g["id"] for g in listed["games"]], [self.SM])
+        self.win.play_history.record_play_time(self.rom(self.SM)["path"], 600)
+        self.win.game_metadata.set_fields(self.rom(self.CT)["path"], {"rating": "4"})
+        for order, first in (("most_played", self.SM), ("highest_rated", self.CT)):
+            with self.subTest(order=order):
+                listed = self.ok("list_games", scope="SFC", sort=order)
+                self.assertEqual(listed["games"][0]["id"], first)
         self.assertEqual(self.ok("list_games")["total"], 3)
         self.assertEqual(self.ok("list_games", query="metroid")["total"], 2)
         self.assertEqual(self.ok("list_games", missing_artwork=True)["total"], 3)
@@ -530,6 +536,8 @@ class ViewTests(_AgentCase):
         self.assertFalse(self.config.has_scope_override(self.win._current_scope()))
         self.assertIn("without", self.refused("set_layout", scope=current, follow_global=True, view_mode="list"))
         self.assertIn("needs a scope", self.refused("set_layout", follow_global=True))
+        for order in ("most_played", "highest_rated"):
+            self.assertEqual(self.ok("set_layout", sort=order)["sort"], order)
         self.ok("set_layout", sort="meta_genre_asc")
         self.assertIn("Unknown sort", self.refused("set_layout", sort="sideways"))
 

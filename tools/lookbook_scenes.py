@@ -82,6 +82,13 @@ def view_mode_menu(ctx):
     ctx.cleanups.append(ctx.win.view_mode_button.popdown)
 
 
+@scene("desktop/sort-by-menu", state="Sort by open")
+def sort_by_menu(ctx):
+    view_mode_menu(ctx)
+    # The submenu slides in over the menu; its name is its label.
+    ctx.win.view_mode_button.get_popover().set_property("visible-submenu", ctx.win.t("header.sort_by"))
+
+
 def _search_no_match(ctx):
     ctx.actions.tool_show_scope({"scope": "SFC", "search": "zzzz"})
     ctx.pump(0.5)

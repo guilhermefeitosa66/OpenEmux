@@ -2409,6 +2409,87 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   ```
 - **Restore:** none.
 
+### RT-2840 — "Most played" puts the longest play time first
+- **Area:** Views
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A console with at least four games: one played for an hour in one go, one
+  started three times and quit at once, two never played.
+- **Steps:**
+  1. Open the console's page and choose the view-mode menu ▸ "Sort by" ▸ "Most played".
+  2. Open another console, then this one again after playing one of the other games for longer.
+- **Expected:** 1: the game with an hour comes first; the number of launches does not count, so the
+  game started three times comes after it. The games with no play time are last, A to Z. A toast
+  names the order. 2: the game with the most time is now first.
+- **Check:** suite files `tests/test_library_view.py` (`MostPlayedSortTests`),
+  `tests/test_sort_orders_ui.py` (`PageOrderTests`).
+- **Restore:** set the sort back to "Name (A-Z)".
+
+### RT-2841 — "Highest rated" puts five stars first and follows a new rating
+- **Area:** Views
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app on a console with at least four games; one rated five stars, two
+  rated three, one not rated.
+- **Steps:**
+  1. Choose the view-mode menu ▸ "Sort by" ▸ "Highest rated".
+  2. Open the unrated game's "Game details…" ▸ "Personal", give it four stars and click "Save".
+- **Expected:** 1: five stars first, the two with three stars A to Z, the unrated game last. 2: the
+  page is sorted again at once, with that game in second place.
+- **Check:** screenshots after both steps; suite files `tests/test_library_view.py`
+  (`HighestRatedSortTests`), `tests/test_sort_orders_ui.py`
+  (`test_a_new_rating_sorts_the_page_again`).
+- **Restore:** clear the ratings given; set the sort back to "Name (A-Z)".
+
+### RT-2842 — Both orders are in the menu and in Settings, and are remembered
+- **Area:** Views
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:**
+  1. Open the view-mode menu ▸ "Sort by" on a console page and on "All".
+  2. Open "Settings" ▸ "Library" and pick "Most played", then "Highest rated", in "Sort games by".
+  3. Restart the app.
+- **Expected:** 1 and 2: "Most played" and "Highest rated" are in all three lists, after "Recently
+  added". 3: "Highest rated" is still the order in use.
+- **Check:** suite file `tests/test_sort_orders_ui.py` (`SortMenuTests`).
+- **Restore:** set the sort back to "Name (A-Z)".
+
+### RT-2843 — Pages of several consoles sort inside each console
+- **Area:** Views
+- **Mode:** AUTO-SUITE
+- **Preconditions:** Two consoles, each with one played game and at least one never played.
+- **Steps:**
+  1. Open "All" and choose "Sort by" ▸ "Most played".
+- **Expected:** The consoles keep their places. Under each header its own played game comes first,
+  whatever the times in the other console.
+- **Check:** suite file `tests/test_sort_orders_ui.py`
+  (`test_a_grouped_page_sorts_inside_each_console`).
+- **Restore:** set the sort back to "Name (A-Z)".
+
+### RT-2844 — Big Picture follows the order saved for the page
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** A console with one game played and another rated five stars.
+- **Steps:**
+  1. On the desktop, sort the console by "Most played"; enter Big Picture and open the console.
+  2. Leave, sort by "Highest rated", and open the console in Big Picture again.
+- **Expected:** 1: the played game is first. 2: the five-star game is first. Big Picture itself has
+  no control for the order.
+- **Check:** suite file `tests/test_sort_orders_ui.py` (`BigPictureOrderTests`).
+- **Restore:** set the sort back to "Name (A-Z)".
+
+### RT-2845 — An AI agent can list and show games in both orders
+- **Area:** AI agents
+- **Mode:** AUTO-SUITE
+- **Preconditions:** "Allow AI agents to control OpenEmux" on, an MCP client connected; one game
+  played, another rated.
+- **Steps:**
+  1. Call `list_games` with `sort: "most_played"`, then with `sort: "highest_rated"`.
+  2. Call `set_layout` with each of the two.
+- **Expected:** 1: the played game is first, then the rated one is. 2: the page on screen is sorted
+  that way, and the answer names the order.
+- **Check:** suite file `tests/test_agent_actions.py` (`test_listing_and_searching`,
+  `test_layout_of_the_page_on_screen`).
+- **Restore:** `set_layout` with `sort: "name_asc"`.
+
 ## Favorites & collections
 
 ### RT-040 — Favorite toggle round-trip

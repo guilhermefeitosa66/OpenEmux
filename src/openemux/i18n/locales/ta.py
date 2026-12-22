@@ -1139,6 +1139,8 @@ TRANSLATIONS = {
     "sort_order.name_desc": "பெயர் (Z-A)",
     "sort_order.recently_played": "சமீபத்தில் விளையாடியவை",
     "sort_order.recently_added": "சமீபத்தில் சேர்க்கப்பட்டவை",
+    "sort_order.most_played": "அதிகம் விளையாடியவை",
+    "sort_order.highest_rated": "உயர் மதிப்பீடு",
     "sort_order.file_size": "கோப்பு அளவு",
     "sort_order.platform": "தளம்",
     "view_mode.cover": "அட்டைக் கட்டம்",

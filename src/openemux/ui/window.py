@@ -1985,6 +1985,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             order,
             file_stat=self._file_stat_from_index(roms) if needs_stat else None,
             last_played=self.play_history.last_played if needs_history else None,
+            play_seconds=self.play_history.play_seconds if needs_history else None,
             metadata=self._sort_value,
             achievements=self.achievements.progress_for,
         )

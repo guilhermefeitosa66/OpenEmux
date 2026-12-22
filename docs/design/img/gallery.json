@@ -2495,6 +2495,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/sort-by-menu.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/sort-by-menu",
+   "state": "Sort by open",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/sort-by-menu.webp": {
+   "generator": "gallery",
+   "scene": "desktop/sort-by-menu",
+   "state": "Sort by open",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/steam-artwork.light.webp": {
    "generator": "gallery",
    "scene": "desktop/steam-artwork",

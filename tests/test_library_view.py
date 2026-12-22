@@ -544,6 +544,58 @@ class StatusSortTests(unittest.TestCase):
         self.assertEqual(self.names(ordered), ["Alpha", "Beta", "Delta", "Epsilon", "Gamma"])
 
 
+class MostPlayedSortTests(unittest.TestCase):
+    """By play time (issue 1460): the longest first, never the launches."""
+
+    LIBRARY = [{"name": name, "path": f"/{name}"} for name in ("Delta", "alpha", "Gamma", "Beta")]
+
+    def names(self, roms):
+        return [entry["name"] for entry in roms]
+
+    def test_the_longest_play_time_first_and_none_last(self):
+        seconds = {"/Gamma": 60.0, "/Beta": 7200.5}
+        ordered = sort_roms(self.LIBRARY, "most_played", play_seconds=lambda p: seconds.get(p, 0.0))
+        self.assertEqual(self.names(ordered), ["Beta", "Gamma", "alpha", "Delta"])
+
+    def test_equal_times_go_by_title(self):
+        ordered = sort_roms(self.LIBRARY, "most_played", play_seconds=lambda _p: 90.0)
+        self.assertEqual(self.names(ordered), ["alpha", "Beta", "Delta", "Gamma"])
+
+    def test_when_it_was_last_played_does_not_count(self):
+        ordered = sort_roms(
+            self.LIBRARY, "most_played", last_played=lambda p: 500.0 if p == "/Gamma" else 0.0,
+            play_seconds=lambda p: 10.0 if p == "/Delta" else 0.0,
+        )
+        self.assertEqual(self.names(ordered), ["Delta", "alpha", "Beta", "Gamma"])
+
+    def test_without_a_history_it_is_by_title(self):
+        self.assertEqual(
+            self.names(sort_roms(self.LIBRARY, "most_played")), ["alpha", "Beta", "Delta", "Gamma"]
+        )
+
+
+class HighestRatedSortTests(unittest.TestCase):
+    """By rating (issue 1460): five stars first, unrated last."""
+
+    LIBRARY = [{"name": name, "path": f"/{name}"} for name in ("Delta", "alpha", "Gamma", "Beta", "Omega")]
+    RATINGS = {"/Gamma": "5", "/Delta": "3", "/Beta": "3", "/Omega": "1"}
+
+    def metadata(self, path, field):
+        return self.RATINGS.get(path, "") if field == "rating" else ""
+
+    def names(self, roms):
+        return [entry["name"] for entry in roms]
+
+    def test_the_best_first_ties_by_title_and_unrated_last(self):
+        ordered = sort_roms(self.LIBRARY, "highest_rated", metadata=self.metadata)
+        self.assertEqual(self.names(ordered), ["Gamma", "Beta", "Delta", "Omega", "alpha"])
+
+    def test_without_metadata_it_is_by_title(self):
+        self.assertEqual(
+            self.names(sort_roms(self.LIBRARY, "highest_rated")), ["alpha", "Beta", "Delta", "Gamma", "Omega"]
+        )
+
+
 class CtrlScrollZoomTests(unittest.TestCase):
     """Ctrl + wheel / touchpad scroll as zoom steps (issue 1045)."""
 

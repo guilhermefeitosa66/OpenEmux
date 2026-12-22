@@ -1135,6 +1135,8 @@ TRANSLATIONS = {
     "sort_order.name_desc": "Nom (Z-A)",
     "sort_order.recently_played": "Joués récemment",
     "sort_order.recently_added": "Ajoutés récemment",
+    "sort_order.most_played": "Les plus joués",
+    "sort_order.highest_rated": "Les mieux notés",
     "sort_order.file_size": "Taille du fichier",
     "sort_order.platform": "Plateforme",
     "view_mode.cover": "Grille de jaquettes",
