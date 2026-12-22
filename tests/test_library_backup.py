@@ -352,15 +352,18 @@ class WritingTests(LibraryCase):
         self.assert_nothing_left()
 
     def test_a_write_that_ends_at_four_gigabytes_is_told_as_such(self):
-        """Windows says "disk full" there. The file is a hole, not 4 GB."""
+        """Windows says "disk full" there. The limit is a small one here."""
+        self.assertEqual(lb.FAT32_LIMIT, 4 * 1024**3 - 1)
+        for limit in (mock.patch.object(lb, "FAT32_LIMIT", 1000), mock.patch.object(lb, "CHUNK", 10)):
+            limit.start()
+            self.addCleanup(limit.stop)
         for size, free, reason in (
-            (lb.FAT32_LIMIT - lb.CHUNK, 10**12, lb.REASON_FILE_TOO_LARGE),
-            (lb.FAT32_LIMIT - lb.CHUNK, 0, lb.REASON_FAILED),
-            (1000, 10**12, lb.REASON_FAILED),
+            (990, 10**12, lb.REASON_FILE_TOO_LARGE),
+            (990, 0, lb.REASON_FAILED),
+            (500, 10**12, lb.REASON_FAILED),
         ):
             part = self.tmp / "part"
-            with open(part, "wb") as handle:
-                handle.truncate(size)
+            part.write_bytes(b"x" * size)
             with self.subTest(size=size, free=free), mock.patch("shutil.disk_usage", return_value=mock.Mock(free=free)):
                 self.assertEqual(lb.error_from(OSError(errno.ENOSPC, "full"), part).reason, reason)
         self.assertEqual(lb.error_from(OSError(errno.EIO, "gone"), self.tmp / "gone").reason, lb.REASON_FAILED)
