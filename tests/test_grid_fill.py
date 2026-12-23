@@ -201,6 +201,17 @@ class WhileItFillsTests(_FillCase):
         self.assertIsNone(grid._fill_source)
         self.assertFalse(grid.is_filling())
 
+    def test_a_card_bound_early_announces_the_whole_page(self):
+        # "1 of 120" to a screen reader, never "1 of 4" for good.
+        grid = self.open()
+        with mock.patch.object(grid_module.RomItem, "set_position_in_set") as told:
+            grid._stop_fill()
+            grid._fill_to(4)
+            self.pump_until(lambda: told.called)
+        self.assertTrue(told.called)
+        for call in told.call_args_list:
+            self.assertEqual(call.args[1], GAMES)
+
     def test_complete_fill_puts_everything_in_at_once(self):
         grid = self.open()
         grid.complete_fill()
@@ -210,6 +221,29 @@ class WhileItFillsTests(_FillCase):
         # Nothing left to do.
         grid._fill_to(GAMES)
         self.assertEqual(grid._store.get_n_items(), GAMES)
+
+
+@needs_display
+class ABigPageTests(_FillCase):
+    """Past the incremental filter's threshold (issue 906)."""
+
+    library = {
+        "SFC": [f"Game {index:03d}.sfc" for index in range(grid_module.INCREMENTAL_FILTER_THRESHOLD + 20)]
+        if HAVE_DISPLAY
+        else [],
+        "FC": [f"Other {index:02d}.nes" for index in range(4)],
+    }
+
+    def test_the_filter_is_not_incremental_until_the_page_is_full(self):
+        # A row left pending in the filter would count nowhere and bind no card.
+        grid = self.open()
+        self.assertFalse(grid._filtered.get_incremental())
+        grid._stop_fill()
+        grid._fill_to(8)
+        self.assertEqual(grid._filtered.get_pending(), 0)
+        self.assertEqual(grid.count(), len(grid.entries()))
+        grid.complete_fill()
+        self.assertTrue(grid._filtered.get_incremental())
 
 
 if __name__ == "__main__":

@@ -448,7 +448,9 @@ class RomGrid(Gtk.GridView):
         # Above a few hundred games the filter runs in slices on the idle
         # loop rather than in one go per keystroke (issue 906); the count
         # and the headers follow it through ``items-changed``.
-        self._filtered.set_incremental(len(self._entries) > INCREMENTAL_FILTER_THRESHOLD)
+        # Not while the page fills: a row left pending in the filter would
+        # count nowhere, and would bind no card (issue 1474).
+        self._sync_incremental_filter()
         self._visible_cache = None
         self._count_listeners = []
         self._filtered.connect("items-changed", self._on_filtered_changed)
@@ -728,6 +730,13 @@ class RomGrid(Gtk.GridView):
         self._filled = end
         self._visible_cache = None
         self._store.splice(start, 0, self._entries[start:end])
+        if not self.is_filling():
+            self._sync_incremental_filter()
+
+    def _sync_incremental_filter(self):
+        self._filtered.set_incremental(
+            len(self._entries) > INCREMENTAL_FILTER_THRESHOLD and not self.is_filling()
+        )
 
     def complete_fill(self):
         """Every entry in the store now, for whoever needs the whole page in GTK."""
@@ -811,7 +820,10 @@ class RomGrid(Gtk.GridView):
         title, the empty state and a grouped page's sections ask this while
         the first rows arrive.
         """
-        return self._filtered.get_n_items() + len(self._unfilled_matches())
+        if self.is_filling():
+            # Cached with the visible list: a card asks it at every bind.
+            return len(self.visible_entries())
+        return self._filtered.get_n_items()
 
     def visible_entries(self):
         """The ROMs the filter currently lets through, in visual order."""
@@ -889,7 +901,7 @@ class RomGrid(Gtk.GridView):
         card.bind(entry)
         # "item n of m" for a screen reader (issue 915): the position in the
         # filtered model, which is the order on screen.
-        card.set_position_in_set(list_item.get_position(), self._filtered.get_n_items())
+        card.set_position_in_set(list_item.get_position(), self.count())
         self._stripe(list_item, card)
         self._bound[entry] = card
         if entry is self._refocus_entry:
@@ -907,7 +919,7 @@ class RomGrid(Gtk.GridView):
         if list_item.get_position() == Gtk.INVALID_LIST_POSITION:
             card.set_striped(False)
             return
-        card.set_position_in_set(list_item.get_position(), self._filtered.get_n_items())
+        card.set_position_in_set(list_item.get_position(), self.count())
         self._stripe(list_item, card)
 
     @staticmethod
