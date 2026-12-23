@@ -32062,3 +32062,133 @@ on the "Hidden" page and nowhere else.
 - **Expected:** 1: `{"changed": 1}`; the full list leaves the game out, the hidden scope lists only
   it, and `get_game` says `"hidden": true`. The app's window follows. 2: the game is back.
 - **Check:** `tests/test_agent_actions.py` (`HiddenGamesTests`).
+
+## PlayStation 2 (issue 1415)
+
+### RT-2878 — The PlayStation 2 is a console, with its icon, its folders and pcsx2
+- **Area:** PlayStation 2
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Look at the console list in the sidebar, and at "Settings" → "Cores".
+- **Expected:** "PS2 — PlayStation 2" comes right after "Sony PlayStation", with an icon of its own
+  (the black console lying flat, no logo), and its core is pcsx2, which the first boot downloads with
+  the other playable cores. Its games are `.iso`, `.chd`, `.cso`, `.cue`, `.bin` and `.m3u`; folders
+  named `PS2`, "PlayStation 2" and "Sony PlayStation 2" are its folders.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core.systems import SYSTEM_IDS, get_system, curated_core_filenames, get_runtime_core_candidates
+  from openemux.core.library_layout import console_for_folder_name
+  from openemux.ui.console_icons import CONSOLE_ICON_FILES
+  s = get_system('playstation2')
+  assert s['id'] == 'PS2' and s['display_name'] == 'PlayStation 2', s
+  assert s['extensions'] == ['.iso', '.chd', '.cso', '.cue', '.bin', '.m3u'], s['extensions']
+  assert SYSTEM_IDS[SYSTEM_IDS.index('PS') + 1] == 'PS2'
+  assert get_runtime_core_candidates('PS2')[0] in curated_core_filenames()
+  for name in ('PS2', 'PlayStation 2', 'Sony PlayStation 2'):
+      assert console_for_folder_name(name) == 'PS2', name
+  assert CONSOLE_ICON_FILES['PS2'] == 'playstation_2__ps2_library@2x.png'
+  print('RT-2878 OK')"
+  ```
+
+### RT-2879 — PS2 games are found in their folders, and a PS1 game stays in PlayStation
+- **Area:** PlayStation 2
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a throwaway library with placeholder files (a few bytes each) `One.iso`,
+  `Two.chd`, `No.elf` and `No.img` in a folder named "PS2", the same in one named "PlayStation 2",
+  and `Old.chd` in a folder named "PS".
+- **Steps:**
+  1. Rescan the library and look at "PlayStation 2", then at "Sony PlayStation".
+- **Expected:** "One" and "Two" under "PlayStation 2", whichever the folder's name; `.elf` and
+  `.img` are not listed. "Old" is under "Sony PlayStation". Importing a loose `.iso` offers
+  "Sony PlayStation" first and "PlayStation 2" second; a `.cso`, "Sony PSP" first.
+- **Check:** suite file `tests/test_ps2.py` (`TheEntryTests`).
+
+### RT-2880 — PS2 games show as DVD cases with their cover, and on the Big Picture shelf
+- **Area:** PlayStation 2
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with a few empty `.iso` files in the ROMs folder's `PS2/`, each
+  with a cover (the lookbook's `desktop/cartridge-grid-ps2` scene does it), English.
+- **Steps:**
+  1. Select "PlayStation 2" in the sidebar and switch to the cartridge view.
+  2. Right-click a game: look for a label entry, then pick another "Cartridge color", then "Clear".
+  3. Open the game's details, "Artwork" tab.
+  4. Open Big Picture and look at the shelf, then at the game's details.
+- **Expected:** 1: each game is a black DVD case with no logo, its box art filling the case's
+  window. 2: the menu offers to choose a cover, not a label; the case takes the color; "Clear" shows
+  the cover through smoky plastic. 3: "Cartridge" shows the case with the cover and a color row,
+  and no label slot (no choose, fetch or drop for a label). 4: a dark blue "PS2 / PlayStation 2"
+  card with the console's icon and its game count; the details show the case with the cover.
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_ps2.py` (`TheCaseFrameTests`),
+  `tests/test_cartridge_render.py`, `tests/test_game_details.py`.
+- **Restore:** delete the files and put the color back.
+
+### RT-2881 — A PS2 game without a BIOS names the files and the folder
+- **Area:** PlayStation 2
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with the pcsx2 core installed, an empty `Game.iso` in `PS2/`, no
+  file in `PS2/bios/pcsx2/bios/`, English.
+- **Steps:**
+  1. Look at "PlayStation 2" in the sidebar and at its page.
+  2. Launch "Game" and read the dialog; choose "Open BIOS settings".
+- **Expected:** 1: the sidebar row has the warning icon and the page's banner says PlayStation 2
+  needs "ps2-0230a-20080220.bin / ps2-0230e-20080220.bin / ps2-0230j-20080220.bin /
+  ps2-0230h-20080220.bin, or another BIOS file of your own, in pcsx2/bios/". 2: the dialog
+  "PlayStation 2 needs system files" names the same; Settings opens on "BIOS" with the
+  "PS2 — PlayStation 2" row open and in view, marked missing. Nothing links anywhere or explains
+  how to get one.
+- **Check:** `make devbox-shot` per step; suite files `tests/test_ps2.py` (`TheBiosTests`),
+  `tests/test_preferences.py`.
+
+### RT-2882 — A PS2 BIOS of your own is imported under its own name
+- **Area:** PlayStation 2
+- **Mode:** MANUAL
+- **Preconditions:** A PS2 BIOS dump the tester owns, under any name; a text file named
+  `notes.bin`.
+- **Steps:**
+  1. "Settings" → "BIOS" → "Import" on "PS2 — PlayStation 2", and pick both files.
+  2. Look at the row and at the sidebar.
+- **Expected:** 1: the summary lists the dump as imported and `notes.bin` as "Not a PlayStation 2
+  BIOS"; the dump is in `PS2/bios/pcsx2/bios/` under the name it had. 2: the row is marked present,
+  the sidebar warning and the page banner are gone. A save backup does not carry the dump.
+- **Check:** human only (no BIOS in the devbox); the logic is `tests/test_ps2.py` (`TheBiosTests`,
+  `ThePS2BiosCheckTests`).
+- **Restore:** delete the imported file.
+
+### RT-2883 — A PS2 game plays on pcsx2 with the DualShock 2
+- **Area:** PlayStation 2
+- **Mode:** MANUAL
+- **Preconditions:** A PS2 BIOS and a game the tester owns; a gamepad with two sticks.
+- **Steps:**
+  1. Launch the game and play with both sticks, L1/R1/L2/R2, L3/R3, ✕ ○ □ △, Start and Select.
+  2. Open the in-game bar, save a state, quit and load it from the game's details.
+  3. Save in the game (memory card), quit, launch again and load that save.
+- **Expected:** 1: the game runs and every control answers. 2: the state loads where it was saved.
+  3: the memory card save is there. Each launch's `override` in `~/.openemux/runtime/` has
+  `video_driver = "glcore"` and its core options `pcsx2_renderer = "OpenGL"`.
+- **Check:** human only; the launch is `tests/test_ps2.py` (`TheLaunchTests`).
+
+### RT-2884 — The input page draws the DualShock 2
+- **Area:** PlayStation 2
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app, English.
+- **Steps:**
+  1. Open "Settings" → "Input" with "Console" on "PS2 — PlayStation 2" and scroll to the drawing.
+  2. Click L3, then R2.
+- **Expected:** 1: the drawing shows the D-pad, ✕ ○ □ △, both sticks, L1/R1/L2/R2 above and four keys
+  below for L3, Select, Start and R3 (each named in its tooltip). 2: each click starts its capture,
+  and the rows below have "L3" and "R3".
+- **Check:** `make devbox-shot` (or the lookbook's `desktop/prefs-input-ps2`); suite file
+  `tests/test_controller_layouts.py`.
+
+### RT-2885 — Cheats, Play together and RetroAchievements are not offered for the PS2
+- **Area:** PlayStation 2
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with an empty `Game.iso` in `PS2/`, English.
+- **Steps:**
+  1. Open the game's details, then its right-click menu.
+  2. The same in Big Picture.
+- **Expected:** No "Cheats" row, no RetroAchievements line and no "Play together" anywhere for the
+  game.
+- **Check:** suite file `tests/test_ps2.py` (`TheRulesOfTheConsoleTests`).

@@ -201,6 +201,8 @@ Every badge has a tooltip and an accessible label (`update_property`, issue 915)
 ![Cartridge Grid on a SNES page](img/desktop/cartridge-grid.webp)
 A console's frame is the shape of its real cartridge, with no logo or wordmark, and comes in the same colors as the others. The Nintendo 3DS card (issue 1392) is the Nintendo DS's with the tab on its right edge; the first four below are default, black, red and blue, and the console's icon is in the sidebar.
 ![Nintendo 3DS cartridges in four shell colors, the console's icon in the sidebar](img/desktop/cartridge-grid-3ds.webp)
+A **game case** is a frame whose window shows the box art instead of a label (`cartridge_render.COVER_FRAME_CONSOLES`, the Android app's `CartFrame.cover`): the PlayStation 2's DVD case (issue 1415). Its games have no label to choose, drop or fetch; the card, Game details, the shell color dialog and Big Picture all draw the cover inside it. Below, default, blue, white and Clear.
+![PlayStation 2 game cases in four shell colors, the box art in each window](img/desktop/cartridge-grid-ps2.webp)
 
 ### Table
 **For:** a dense list with sortable, resizable metadata columns. **Use when / not when:** the layout for large libraries and metadata work; not a separate widget from the grid.
@@ -420,6 +422,9 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 ![Preferences, Input page with the controller drawing](img/desktop/prefs-input.webp)
 ![Preferences, Cores page: each core named with its version](img/desktop/prefs-cores.webp)
 ![Preferences, Input page scrolled to the Nintendo 3DS drawing](img/desktop/prefs-input-3ds.webp)
+![Preferences, Input page scrolled to the PlayStation 2 drawing, with L3 and R3 beside Select and Start](img/desktop/prefs-input-ps2.webp)
+A console whose core boots any BIOS file of its folder (the PS2's pcsx2, issue 1415) has one row naming the files it is known by, then "another BIOS file of your own" and the folder; "Open BIOS settings" brings the console's row into view, opened.
+![Preferences, BIOS page with the PlayStation 2 row open](img/desktop/prefs-bios-ps2.webp)
 
 ### Adding a setting
 The order: a row in an existing group before a new group, a new group before a new page. In practice:
