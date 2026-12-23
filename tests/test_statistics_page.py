@@ -204,6 +204,12 @@ class ThePageTests(_Log, WindowCase):
         self.play_a_little()
         assert_fits_360_px(self, self.open())
 
+    def test_a_time_asks_for_one_line_in_a_tall_row(self):
+        label = statistics_page.time_label("1 h 30 min")
+        minimum, natural = label.measure(Gtk.Orientation.HORIZONTAL, -1)[:2]
+        self.assertLess(minimum, natural)
+        self.assertEqual(label.measure(Gtk.Orientation.HORIZONTAL, 200)[1], natural)
+
     def test_the_language_changes_every_word(self):
         self.play_a_little()
         page = self.open()

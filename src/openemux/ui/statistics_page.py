@@ -306,6 +306,8 @@ def time_label(text):
     return Gtk.Label(
         label=text, css_classes=["dim-label"], wrap=True, wrap_mode=Pango.WrapMode.WORD,
         justify=Gtk.Justification.RIGHT, xalign=1.0,
+        # One line where there is room: else a row as tall as a cover breaks it.
+        natural_wrap_mode=Gtk.NaturalWrapMode.NONE,
     )
 
 
