@@ -171,7 +171,7 @@ class StatisticsPage:
             self.switch.append(toggle)
             self.toggles[period] = toggle
 
-        self.total = Gtk.Label(css_classes=["title-1"])
+        self.total = Gtk.Label(css_classes=["title-1"], wrap=True, justify=Gtk.Justification.CENTER)
         self.played = Gtk.Label(css_classes=["dim-label"], wrap=True, justify=Gtk.Justification.CENTER)
         self.heading = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.heading.append(self.total)
@@ -223,8 +223,12 @@ class StatisticsPage:
         self.switch.update_property([Gtk.AccessibleProperty.LABEL], [t("stats.period")])
         for period, toggle in self.toggles.items():
             toggle.set_label(t(PERIOD_KEYS[period]))
+            toggle.get_child().set_ellipsize(Pango.EllipsizeMode.END)
         self.since.set_label(self.since_text(stats))
         self.clear_button.set_label(t("stats.clear"))
+        self.clear_button.get_child().set_properties(
+            wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, justify=Gtk.Justification.CENTER,
+        )
 
         self.heading.set_visible(bool(stats.seconds))
         self.lists.set_visible(bool(stats.seconds))

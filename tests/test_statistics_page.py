@@ -70,6 +70,16 @@ class _Log:
         self.play(self.rom("FC"), 2026, 3, 5, 9, minutes=100)
 
 
+def assert_fits_360_px(case, page):
+    """The page in every language and period, no wider than a phone's screen."""
+    for locale in SUPPORTED_LOCALES:
+        case.win.locale = locale
+        for period in (WEEK, MONTH, YEAR):
+            page.period = period
+            page.refresh()
+            case.assertLessEqual(page.scroll.measure(Gtk.Orientation.HORIZONTAL, -1)[0], 360, (locale, period))
+
+
 @needs_display
 class ThePageTests(_Log, WindowCase):
     @property
@@ -192,13 +202,7 @@ class ThePageTests(_Log, WindowCase):
 
     def test_it_fits_a_360_px_screen_in_every_language(self):
         self.play_a_little()
-        page = self.open()
-        for locale in SUPPORTED_LOCALES:
-            self.win.locale = locale
-            for period in (WEEK, MONTH, YEAR):
-                page.period = period
-                page.refresh()
-                self.assertLessEqual(page.scroll.measure(Gtk.Orientation.HORIZONTAL, -1)[0], 360, (locale, period))
+        assert_fits_360_px(self, self.open())
 
     def test_the_language_changes_every_word(self):
         self.play_a_little()
@@ -208,6 +212,25 @@ class ThePageTests(_Log, WindowCase):
         self.assertEqual(self.win.current_console, STATISTICS_ID)
         self.assertEqual(page.toggles[WEEK].get_label(), "Woche")
         self.assertEqual(self.bars()[0], ("Montag", "1 Std. 30 Min."))
+
+
+@needs_display
+class LargerTextTests(_Log, WindowCase):
+    """The page at 160 % text size, about as wide as Windows draws Tamil."""
+
+    page = ThePageTests.page
+    open = ThePageTests.open
+
+    def setUp(self):
+        # Before the window is built: one that is not on screen keeps its fonts.
+        settings = Gtk.Settings.get_default()
+        self.addCleanup(settings.set_property, "gtk-xft-dpi", settings.get_property("gtk-xft-dpi"))
+        settings.set_property("gtk-xft-dpi", int(96 * 1024 * 1.6))
+        super().setUp()
+
+    def test_it_still_fits_a_360_px_screen(self):
+        self.play_a_little()
+        assert_fits_360_px(self, self.open())
 
 
 @needs_display
