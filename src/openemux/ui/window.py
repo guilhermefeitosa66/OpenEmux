@@ -4579,6 +4579,10 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # favorite can go this way as well as through the star.
         self.sidebar.sync_favorites_row()
         self.sidebar.sync_hidden_row()
+        # forget drops the game's sessions too (issue 1458): the last game
+        # played can take the "Statistics" row with it.
+        if deleted:
+            self.on_statistics_changed()
         # Big Picture: a details page showing a game that just went has nothing
         # left to show (issues 957, 975).
         if deleted and self._big_picture:
