@@ -6,6 +6,7 @@ import traceback
 from pathlib import Path
 import shutil
 
+from openemux import __version__
 from openemux.core.paths import (
     bytecode_cache_dir,
     default_config_dir,
@@ -99,8 +100,16 @@ def _configure_gtk_renderer(config_dir=None):
     GTK initialises and removed after the first frame has been drawn
     (:func:`clear_renderer_probe`). A marker still there at the next start
     means the last attempt never drew a frame -- the renderer crashed the
-    process -- and this machine gets Cairo from then on. Removing the marker
-    file is how to try the GPU again after a driver update.
+    process -- and this machine gets Cairo. Removing the marker file is how
+    to try the GPU again after a driver update; an app update tries it again
+    on its own.
+
+    A marker counts as a crash only when this same version wrote it (issue
+    1474). Every AppImage up to 1.29.3 left one behind after every normal
+    session -- the process that cleared it was a second copy of this module,
+    see the end of this file -- so a marker with no version, or another one,
+    proves nothing and is tried over. The same rule is what retries the GPU
+    once after each update on a machine whose driver really did crash.
 
     ``GSK_RENDERER`` set by the user wins over all of this, on the AppImage
     and elsewhere; outside the AppImage GTK picks for itself as before.
@@ -115,16 +124,23 @@ def _configure_gtk_renderer(config_dir=None):
         return
     probe = renderer_probe_path(config_dir)
     if probe.exists():
-        os.environ["GSK_RENDERER"] = "cairo"
-        log.warning(
-            "gsk renderer: cairo -- the last attempt at the GPU renderer did not "
-            "reach its first frame (remove %s to try it again)",
+        written_by = _read_probe(probe).get("version")
+        if written_by == __version__:
+            os.environ["GSK_RENDERER"] = "cairo"
+            log.warning(
+                "gsk renderer: cairo -- the last attempt at the GPU renderer did not "
+                "reach its first frame (remove %s to try it again)",
+                probe,
+            )
+            return
+        log.info(
+            "gsk renderer: the probe at %s is from %s, not a crash of this one",
             probe,
+            f"version {written_by}" if written_by else "an earlier version",
         )
-        return
     try:
         probe.parent.mkdir(parents=True, exist_ok=True)
-        probe.write_text(f"pid={os.getpid()}\n", encoding="utf-8")
+        probe.write_text(f"pid={os.getpid()}\nversion={__version__}\n", encoding="utf-8")
     except OSError as exc:
         # Nowhere to leave a note for the next start: the safe choice is
         # the one that cannot crash.
@@ -155,6 +171,43 @@ def clear_renderer_probe(window=None):
         log.warning("gsk renderer: could not remove the probe %s: %s", probe, exc)
         return False
     return True
+
+
+def discard_renderer_probe():
+    """This process got back from ``app.run()``: whatever it did, it did not crash.
+
+    The renderer failure the marker is about is a hard crash, so a process that
+    returns never proves it. It still leaves the marker behind when it drew no
+    frame: a second launch handed over to the instance already running, a
+    window closed within the grace period (issue 1474). Removed only while it
+    still names this process, so a second launch never takes away the marker
+    of an instance that is starting at the same moment.
+    """
+    global _renderer_probe
+    probe, _renderer_probe = _renderer_probe, None
+    if probe is None:
+        return False
+    if _read_probe(probe).get("pid") != str(os.getpid()):
+        return False
+    try:
+        probe.unlink()
+    except OSError:
+        return False
+    return True
+
+
+def _read_probe(path):
+    """The ``key=value`` lines of a probe file; empty when it cannot be read."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return {}
+    fields = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            fields[key.strip()] = value.strip()
+    return fields
 
 
 def _renderer_name(window):
@@ -449,7 +502,10 @@ def main():
         GLib.set_prgname(APP_ID)
         _ensure_desktop_integration()
         app = build_application()
-        return app.run(sys.argv)
+        try:
+            return app.run(sys.argv)
+        finally:
+            discard_renderer_probe()
     except Exception:
         append_startup_error(
             "Unhandled startup exception in openemux.main",
@@ -458,5 +514,14 @@ def main():
         logging.exception("Unhandled startup exception")
         raise
 
-if __name__ == "__main__":  # pragma: no cover - the console-script entry point
-    sys.exit(main())
+if __name__ == "__main__":  # pragma: no cover - run in a subprocess by test_startup_preparation
+    # Run as a script -- the AppImage starts ``python3 .../openemux/main.py``,
+    # the .deb/.rpm/Windows launchers ``-m openemux.main`` -- this file is the
+    # module ``__main__``, and everything else that imports ``openemux.main``
+    # gets a second copy with module state of its own. The renderer probe
+    # was written by one copy and cleared by the other, which had none, so
+    # every AppImage start after the first was on Cairo (issue 1474). One
+    # copy owns the state: the package's.
+    from openemux.main import main as _package_main
+
+    sys.exit(_package_main())
