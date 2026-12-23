@@ -68,12 +68,64 @@ class TheRendererPickTests(_EnvironmentCase):
     def test_a_probe_left_by_a_crashed_start_means_the_software_renderer(self):
         probe = main_module.renderer_probe_path(self.tmp)
         probe.parent.mkdir(parents=True)
-        probe.write_text("pid=1\n", encoding="utf-8")
+        probe.write_text(f"pid=1\nversion={main_module.__version__}\n", encoding="utf-8")
         with self._in_appimage(), self.assertLogs("openemux.main", level="WARNING") as logs:
             main_module._configure_gtk_renderer(self.tmp)
         self.assertEqual(os.environ["GSK_RENDERER"], "cairo")
         self.assertTrue(any("did not reach its first frame" in line for line in logs.output))
         self.assertIsNone(main_module._renderer_probe)
+
+    def _stale_probe(self, content):
+        probe = main_module.renderer_probe_path(self.tmp)
+        probe.parent.mkdir(parents=True, exist_ok=True)
+        probe.write_bytes(content.encode("utf-8") if isinstance(content, str) else content)
+        with self._in_appimage(), self.assertLogs("openemux.main", level="INFO") as logs:
+            main_module._configure_gtk_renderer(self.tmp)
+        self.assertNotIn("GSK_RENDERER", os.environ)
+        # Tried over: the marker is this process's now.
+        self.assertEqual(
+            main_module._read_probe(probe),
+            {"pid": str(os.getpid()), "version": main_module.__version__},
+        )
+        self.assertEqual(main_module._renderer_probe, probe)
+        return "\n".join(logs.output)
+
+    def test_a_probe_left_by_1_29_3_or_earlier_is_not_a_crash(self):
+        # Those versions never cleared it after a normal session (issue 1474).
+        log = self._stale_probe("pid=1\n")
+        self.assertIn("is from an earlier version", log)
+
+    def test_a_probe_from_another_version_tries_the_gpu_again(self):
+        # The update retries a machine that really did crash, once.
+        log = self._stale_probe("pid=1\nversion=0.0.1\n")
+        self.assertIn("is from version 0.0.1", log)
+
+    def test_a_probe_that_cannot_be_read_proves_no_crash(self):
+        self._stale_probe(b"\xff\xfe not text")
+        self._stale_probe("garbage with no equals sign\n")
+
+    def test_a_process_that_returns_drops_its_own_probe(self):
+        with self._in_appimage():
+            main_module._configure_gtk_renderer(self.tmp)
+        self.assertTrue(main_module.discard_renderer_probe())
+        self.assertFalse(main_module.renderer_probe_path(self.tmp).exists())
+        self.assertIsNone(main_module._renderer_probe)
+        # Nothing of its own left: nothing to do.
+        self.assertFalse(main_module.discard_renderer_probe())
+
+    def test_a_probe_another_start_rewrote_is_left_to_it(self):
+        with self._in_appimage():
+            main_module._configure_gtk_renderer(self.tmp)
+        probe = main_module.renderer_probe_path(self.tmp)
+        probe.write_text(f"pid=1\nversion={main_module.__version__}\n", encoding="utf-8")
+        self.assertFalse(main_module.discard_renderer_probe())
+        self.assertTrue(probe.exists())
+
+    def test_a_probe_that_will_not_go_on_return_is_not_fatal(self):
+        with self._in_appimage():
+            main_module._configure_gtk_renderer(self.tmp)
+        with mock.patch.object(Path, "unlink", side_effect=OSError("busy")):
+            self.assertFalse(main_module.discard_renderer_probe())
 
     def test_a_probe_that_cannot_be_written_means_the_software_renderer(self):
         unwritable = self.tmp / "file-not-a-dir"
@@ -527,6 +579,90 @@ class TheEntryPointTests(unittest.TestCase):
         ), mock.patch.dict("sys.modules", {"gi.repository": glib}):
             self.assertEqual(main_module.main(), 0)
         glib.GLib.set_prgname.assert_called_once_with(main_module.APP_ID)
+
+    def _run_main(self, application):
+        with mock.patch.object(main_module, "prepare_process"), mock.patch.object(
+            main_module, "_ensure_desktop_integration"
+        ), mock.patch.object(
+            main_module, "build_application", return_value=application
+        ), mock.patch.dict("sys.modules", {"gi.repository": mock.Mock()}), mock.patch.object(
+            main_module, "discard_renderer_probe"
+        ) as discard, mock.patch.object(main_module, "append_startup_error"):
+            try:
+                return main_module.main(), discard
+            except RuntimeError:
+                return None, discard
+
+    def test_the_probe_goes_when_the_application_returns(self):
+        # A second launch handed to the running instance returns at once,
+        # having drawn nothing (issue 1474).
+        application = mock.Mock()
+        application.run.return_value = 0
+        result, discard = self._run_main(application)
+        self.assertEqual(result, 0)
+        discard.assert_called_once_with()
+
+    def test_the_probe_goes_when_the_application_raises(self):
+        application = mock.Mock()
+        application.run.side_effect = RuntimeError("boom")
+        result, discard = self._run_main(application)
+        self.assertIsNone(result)
+        discard.assert_called_once_with()
+
+
+@posix_only("the AppImage is a Linux start")
+class TheScriptStartTests(unittest.TestCase):
+    """The AppImage runs ``main.py`` as a script (issue 1474).
+
+    That makes the file the module ``__main__``, while ``app.py`` imports
+    ``clear_renderer_probe`` from ``openemux.main``. Each copy had its own
+    ``_renderer_probe``: the one that wrote the marker was never asked to
+    clear it, and every later start took the leftover for a crash. Started
+    for real here, the way the AppImage does, with only the application
+    replaced: it clears the probe through a fresh import, as ``app.py`` does.
+    """
+
+    # Everything real but the window: a stand-in ``openemux.app`` whose
+    # application clears the probe the way the real one does, through
+    # ``from openemux.main import clear_renderer_probe``. HOME is a temp dir.
+    DRIVER = (
+        "import runpy, sys, types\n"
+        "class OpenEmuxApplication:\n"
+        "    def run(self, argv):\n"
+        "        from openemux.main import clear_renderer_probe\n"
+        "        clear_renderer_probe(None)\n"
+        "        import os\n"
+        "        os._exit(0)  # a crash-free exit that skips every cleanup after run()\n"
+        "app = types.ModuleType('openemux.app')\n"
+        "app.OpenEmuxApplication = OpenEmuxApplication\n"
+        "sys.modules['openemux.app'] = app\n"
+        "sys.argv = [sys.argv[1]]\n"
+        "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+    )
+
+    def test_the_marker_written_at_start_is_the_one_cleared(self):
+        import subprocess
+        import sys
+
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        src = Path(main_module.__file__).resolve().parents[1]
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in ("GSK_RENDERER", "APPDIR", "PYTHONPATH")
+        }
+        env.update(HOME=str(home), APPIMAGE=str(home / "OpenEmux.AppImage"), PYTHONPATH=str(src))
+        out = subprocess.run(
+            [sys.executable, "-c", self.DRIVER, str(src / "openemux" / "main.py")],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
+        probe = home / ".openemux" / "runtime" / main_module.RENDERER_PROBE_NAME
+        self.assertFalse(probe.exists(), "the AppImage start left its renderer probe behind")
 
     def test_a_start_up_that_dies_is_written_to_the_start_up_log(self):
         # Nothing else is up yet to report it: no window, no toast overlay.

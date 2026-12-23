@@ -295,9 +295,15 @@ class WindowCase(unittest.TestCase):
         self.show()
         grid = self.win.pages.grid_for(console)
         entries = grid.entries()
+        # A console page shown for the first time fills on the idle loop
+        # (issue 1474): the tests start on the whole page, laid out.
+        filling = getattr(grid, "is_filling", lambda: False)
+        on_screen = getattr(grid, "visible_cards", None)
         self.pump_until(
             lambda: grid.count() == len(entries)
             and bool(entries)
             and grid.card_for(entries[0]) is not None
+            and not filling()
+            and (on_screen is None or grid.card_for(entries[0]) in on_screen())
         )
         return grid

@@ -159,7 +159,12 @@ class _SessionCase(WindowCase):
         _Worker.deferred = None
         for patcher in (
             mock.patch.object(session_module, "_run_in_worker", _Worker.run),
-            mock.patch.object(session_module.GLib, "idle_add", lambda cb, *args: cb(*args)),
+            # On the session module only: GLib is one object for the whole
+            # process, and the library's own idles (a page filling in
+            # slices, issue 1474) run on the real loop.
+            mock.patch.object(
+                session_module, "GLib", _SessionGLib(session_module.GLib, lambda cb, *args: cb(*args))
+            ),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -191,6 +196,17 @@ class _SessionCase(WindowCase):
         pending, _Worker.deferred = _Worker.deferred, []
         for target in pending:
             target()
+
+
+class _SessionGLib:
+    """GLib as the session module sees it, with its idles run on the spot."""
+
+    def __init__(self, real, idle_add):
+        self._real = real
+        self.idle_add = idle_add
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
 
 
 @needs_display
