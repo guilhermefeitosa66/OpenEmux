@@ -465,9 +465,9 @@ def match_entry(index, system_id, entry):
     return _answer(NOT_CHECKED)
 
 
-#: Consoles the shipped dump list has nothing for (issue 1392): reading their
-#: files, gigabytes each, could only end in "Not recognized".
-UNLISTED_SYSTEMS = frozenset({"N3DS"})
+#: Consoles the shipped dump list has nothing for (issues 1392 and 1415):
+#: reading their files, gigabytes each, could only end in "Not recognized".
+UNLISTED_SYSTEMS = frozenset({"N3DS", "PS2"})
 
 
 class Identifier:

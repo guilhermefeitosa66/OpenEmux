@@ -44,8 +44,11 @@ HEAD_LIMIT_BYTES = 64 * 1024
 
 #: Cores whose .info does not tell. parallel_n64 lists "OpenGL >= 3.0" first
 #: and still asks for a 4.3 core-profile context (measured, RetroArch 1.22.2).
+#: pcsx2 lists legacy OpenGL beside the core profile, and its OpenGL renderer
+#: (pinned in ``core_options.FIXED_OPTIONS``) asks for a core context.
 KNOWN_DRIVERS = {
     "parallel_n64": "glcore",
+    "pcsx2": "glcore",
 }
 
 MEMORY_FILE = "hw_drivers.json"

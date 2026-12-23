@@ -3906,7 +3906,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._warn_missing_bios_for_core(rom["console"], core_filename)
 
     def _warn_missing_bios_for_core(self, console, core_filename):
-        missing = find_missing_required_for_core(self.config_manager, console, core_filename)
+        missing = find_missing_required_for_core(self.config_manager, console, core_filename, t=self.t)
         if missing:
             self._toast(
                 self.t("toast.core.bios_warning", core=core_filename, bios=", ".join(missing)),
@@ -3929,7 +3929,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return []
         # A look, not a launch: no BIOS folder is created for it.
         return find_missing_required_for_core(
-            self.config_manager, console, Path(core_path).name, ensure_dir=False
+            self.config_manager, console, Path(core_path).name, ensure_dir=False, t=self.t
         )
 
     def sync_bios_warnings(self, consoles=None):

@@ -5,7 +5,9 @@ check: a file is accepted only when it is one of the names the catalog lists
 for *that* console (each name of an ``any_of`` entry included). The match is
 case-insensitive and the copy is saved under the catalog's spelling, because a
 core opens ``scph5501.bin`` on a case-sensitive filesystem whatever the user's
-download called it.
+download called it. The exception is a console whose core boots any file of
+its BIOS folder (pcsx2, issue 1415): a file is accepted there when it is one
+(``bios_folder``), and kept under its own name.
 
 One bad file never stops the batch: every file gets its own outcome, and the
 caller shows them all in one summary.
@@ -18,10 +20,11 @@ from pathlib import Path
 from threading import Thread
 
 from openemux.core.atomic_write import atomic_write_stream
-from openemux.core.bios_catalog import CONSOLE_BIOS_REQUIREMENTS, get_console_bios_union
+from openemux.core.bios_catalog import CONSOLE_BIOS_REQUIREMENTS, folder_entry, get_console_bios_union, is_folder_entry
+from openemux.core.bios_folder import accepts
 from openemux.core.bios_manager import get_console_bios_dir
 from openemux.core.rom_importer import _same_contents
-from openemux.core.systems import resolve_system_id
+from openemux.core.systems import get_system_display_name, resolve_system_id
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +32,13 @@ logger = logging.getLogger(__name__)
 REASON_UNKNOWN = "unknown"              # no console expects this name
 REASON_OTHER_CONSOLE = "other_console"  # the name belongs to another console
 REASON_ERROR = "error"                  # the file could not be read or written
+REASON_NOT_BIOS = "not_bios"            # a folder console's file that is no BIOS
 
 
 def _entry_names(entry):
+    if is_folder_entry(entry):
+        # Its names are suggestions: a file is matched by what it is.
+        return []
     if "file" in entry:
         return [entry["file"]]
     return list(entry.get("any_of", []))
@@ -51,6 +58,15 @@ def console_bios_names(console):
 def canonical_bios_names(console):
     """``{lowercase name: catalog name}`` for ``console``: how a file name is matched to its catalog spelling."""
     return {name.lower(): name for name in console_bios_names(console)}
+
+
+def bios_import_body(t, console):
+    """What an import summary with rejected files says, in the UI's language ``t``."""
+    system_id = resolve_system_id(console)
+    name = get_system_display_name(system_id)
+    if folder_entry(system_id) is not None:
+        return t("bios.import.body_folder", console=name)
+    return t("bios.import.body", console=name, names=", ".join(console_bios_names(system_id)))
 
 
 def _owners_by_name():
@@ -94,9 +110,20 @@ def import_bios_files(paths, config_manager, console):
     summary = {"console": system_id, "imported": [], "rejected": []}
     owners_by_name = None  # the whole catalog, read only when a name is rejected
 
+    folder = folder_entry(system_id)
     for raw in paths:
         source = Path(raw)
         canonical = expected.get(source.name.lower())
+        if canonical is None and folder is not None:
+            # Any name, if the file is a BIOS the core boots (issue 1415).
+            if not accepts(folder, source):
+                logger.info("bios import: name=%s console=%s status=%s", source.name, system_id, REASON_NOT_BIOS)
+                summary["rejected"].append({
+                    "source": str(source), "name": source.name, "reason": REASON_NOT_BIOS,
+                    "consoles": [], "error": None,
+                })
+                continue
+            canonical = source.name
         if canonical is None:
             if owners_by_name is None:
                 owners_by_name = _owners_by_name()

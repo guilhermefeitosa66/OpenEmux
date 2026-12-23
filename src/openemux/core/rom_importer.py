@@ -31,12 +31,14 @@ logger = logging.getLogger(__name__)
 # a dozen systems). detect_console() returns every candidate, but the head of the
 # list is what the UI offers first, so it is worth curating for the common cases.
 _PREFERRED_BY_EXTENSION = {
-    ".bin": ["MD", "PS", "A2600", "SMS", "PCE"],
+    ".bin": ["MD", "PS", "PS2", "A2600", "SMS", "PCE"],
     ".rom": ["A2600", "CV", "INTV", "O2"],
-    ".iso": ["PS", "PSP", "GC", "SATURN", "MCD", "PCECD"],
-    ".chd": ["PS", "SATURN", "MCD", "PCECD"],
-    ".cue": ["PS", "SATURN", "MCD", "PCECD"],
+    ".iso": ["PS", "PS2", "PSP", "GC", "SATURN", "MCD", "PCECD"],
+    ".chd": ["PS", "PS2", "SATURN", "MCD", "PCECD"],
+    ".cue": ["PS", "PS2", "SATURN", "MCD", "PCECD"],
     ".pbp": ["PS", "PSP"],
+    # PSP games far outnumber the PS2 ones compressed this way (issue 1415).
+    ".cso": ["PSP", "PS2"],
     ".md": ["MD", "S32X"],
 }
 

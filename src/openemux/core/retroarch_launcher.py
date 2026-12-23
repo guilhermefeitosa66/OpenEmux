@@ -136,7 +136,7 @@ DEFAULT_NOTIFICATION_OVERRIDES = {
 #: rewind, which on these costs frames and memory. Rewind is left as the
 #: user's retroarch.cfg has it there (off unless they turned it on). Flycast
 #: (DC) cannot rewind at all, so turning it on there would only cost memory.
-REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "SATURN", "DC", "GC", "PSP", "NDS", "N3DS"})
+REWIND_HEAVY_SYSTEMS = frozenset({"N64", "PS", "PS2", "SATURN", "DC", "GC", "PSP", "NDS", "N3DS"})
 
 
 def x11_display_available(env=None):
