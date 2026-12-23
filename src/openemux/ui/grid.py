@@ -13,6 +13,7 @@ tests already import them from this module.
 """
 
 import logging
+import time
 
 import gi
 
@@ -81,6 +82,14 @@ logger = logging.getLogger(__name__)
 #: Pages with more games than this filter incrementally (issue 906): the
 #: predicate is Python, and 3000 of them in one keystroke is a visible stall.
 INCREMENTAL_FILTER_THRESHOLD = 300
+
+#: A page filled in slices (issue 1474) takes a row of entries at a time, as
+#: many rows per idle callback as fit in this many milliseconds (one at
+#: least), so input and frames get through in between. GTK builds a card for
+#: every entry it lays out near the view -- a hundred on a console page -- the
+#: moment the entry reaches the model, and that is what used to hold the
+#: console switch for 300-500 ms.
+FILL_SLICE_BUDGET_MS = 10
 
 #: How a parsed query's change maps to what GTK has to re-check.
 FILTER_CHANGES = {
@@ -201,6 +210,7 @@ class RomGrid(Gtk.GridView):
         table_art=None,
         title_chars=None,
         column_widths=None,
+        fill_in_slices=False,
     ):
         # Before anything else: the GObject has to exist before this widget
         # can be configured. The model and the factory are attached at the
@@ -415,7 +425,19 @@ class RomGrid(Gtk.GridView):
         ]
         self._by_path = {entry.path: entry for entry in self._entries}
         self._store = Gio.ListStore.new(RomEntry)
-        self._store.splice(0, 0, self._entries)
+        # A page being switched to starts empty and takes its entries a row
+        # at a time on the idle loop once it is on screen (issue 1474): GTK
+        # builds the cards of the rows in view as soon as a model meets them,
+        # and with every entry there from the start that happened inside the
+        # click. The entries not in the store yet already count wherever a
+        # page's size is asked (count, visible_entries); only GTK does not
+        # see them yet.
+        self._fill_source = None
+        if fill_in_slices and self._entries:
+            self._filled = 0
+        else:
+            self._filled = len(self._entries)
+            self._store.splice(0, 0, self._entries)
         self._query = ()
         self._only_missing_artwork = False
         #: Big Picture's filter chips (issue 957): ``(key, predicate)`` or None.
@@ -478,6 +500,7 @@ class RomGrid(Gtk.GridView):
         # Both want an ancestry that only exists once the grid is in a window.
         self._watch_root_focus()
         self.selection.attach()
+        self._schedule_fill()
         # A console page coming back on screen gets its cards back; on a
         # grouped page that is the page's call, group by group, as it lays
         # them out.
@@ -485,6 +508,8 @@ class RomGrid(Gtk.GridView):
             self.set_dormant(False)
 
     def _on_unmap(self, *_args):
+        # A page the user left takes no more slices; coming back resumes them.
+        self._stop_fill()
         self._unwatch_root_focus()
         dismiss_context_popover()
         # A click on a page the user has since left opens nothing.
@@ -620,7 +645,7 @@ class RomGrid(Gtk.GridView):
 
     def _dormant_height(self, for_size):
         """The height the rows would take, with no card built to measure."""
-        count = self._filtered.get_n_items()
+        count = self.count()
         if count == 0:
             return 0
         rows = -(-count // self._columns_for(for_size))
@@ -645,6 +670,7 @@ class RomGrid(Gtk.GridView):
             GLib.source_remove(self._siblings_source)
             self._siblings_source = None
         self._refocus_entry = None
+        self._stop_fill()
         self._torn_down = True
         self._bound.clear()
         self._store.remove_all()
@@ -652,6 +678,73 @@ class RomGrid(Gtk.GridView):
         self._by_path = {}
         self._visible_cache = None
         self._probe = None
+
+    # -- filling in slices (issue 1474) ------------------------------------
+
+    def is_filling(self):
+        """Whether some of the page's entries are still on their way in."""
+        return self._filled < len(self._entries)
+
+    def _schedule_fill(self):
+        if self.is_filling() and self._fill_source is None:
+            # Below GTK's redraw and every input event: a frame and a key
+            # press always get in between two slices.
+            self._fill_source = GLib.idle_add(
+                self._on_fill_idle, priority=GLib.PRIORITY_DEFAULT_IDLE
+            )
+
+    def _on_fill_idle(self):
+        """While the grid is on screen: the next slice."""
+        self._fill_step()
+        if self.is_filling():
+            return GLib.SOURCE_CONTINUE
+        self._fill_source = None
+        return GLib.SOURCE_REMOVE
+
+    def _fill_step(self):
+        if not self._awake:
+            # A sleeping grid holds no model, so no card is built: the rest
+            # goes in at once.
+            self._fill_to(len(self._entries))
+            return
+        deadline = time.perf_counter() + FILL_SLICE_BUDGET_MS / 1000
+        while self.is_filling():
+            built = len(self._bound)
+            self._fill_to(self._filled + self._columns_for(None))
+            if len(self._bound) == built:
+                # That row built no card: GTK lays out nothing this far from
+                # the view yet, so the rest costs nothing either.
+                self._fill_to(len(self._entries))
+                return
+            if time.perf_counter() >= deadline:
+                return
+
+    def _fill_to(self, end):
+        """Put the entries up to ``end`` in the store, in one change."""
+        end = min(end, len(self._entries))
+        start = self._filled
+        if end <= start:
+            return
+        self._filled = end
+        self._visible_cache = None
+        self._store.splice(start, 0, self._entries[start:end])
+
+    def complete_fill(self):
+        """Every entry in the store now, for whoever needs the whole page in GTK."""
+        self._fill_to(len(self._entries))
+        self._stop_fill()
+
+    def _stop_fill(self):
+        """No slice until the grid is on screen again (or ever, once full)."""
+        if self._fill_source is not None:
+            GLib.source_remove(self._fill_source)
+            self._fill_source = None
+
+    def _unfilled_matches(self):
+        """The entries not in the store yet that the filter would let through."""
+        if not self.is_filling():
+            return []
+        return [entry for entry in self._entries[self._filled :] if self._match_entry(entry)]
 
     # -- the model ---------------------------------------------------------
 
@@ -687,6 +780,11 @@ class RomGrid(Gtk.GridView):
         self._only_missing_artwork = only_missing
         self._extra = extra
         self._filter.changed(FILTER_CHANGES[change])
+        if self.is_filling():
+            # The entries still to come matched by the old query, and GTK says
+            # nothing about entries it does not hold: the count and the
+            # listeners are told here.
+            self._on_filtered_changed()
         self.sync_visible_selection()
 
     def filter_pending(self):
@@ -707,16 +805,24 @@ class RomGrid(Gtk.GridView):
         return list(self._entries)
 
     def count(self):
-        """How many ROMs this grid is showing -- what the filter lets through."""
-        return self._filtered.get_n_items()
+        """How many ROMs this grid is showing -- what the filter lets through.
+
+        The entries a page filling in slices has still to take count too: the
+        title, the empty state and a grouped page's sections ask this while
+        the first rows arrive.
+        """
+        return self._filtered.get_n_items() + len(self._unfilled_matches())
 
     def visible_entries(self):
         """The ROMs the filter currently lets through, in visual order."""
         if self._visible_cache is None:
+            # While the page fills, the entries still to come follow the ones
+            # in the store: those are a prefix of the page's order, so a
+            # position names the same card before and after the fill.
             self._visible_cache = [
                 self._filtered.get_item(index)
                 for index in range(self._filtered.get_n_items())
-            ]
+            ] + self._unfilled_matches()
         return self._visible_cache
 
     def card_for(self, entry):
@@ -1050,6 +1156,22 @@ class RomGrid(Gtk.GridView):
             # width allows and a card measured off screen (issue 899).
             height = self._dormant_height(for_size)
             return height, height, -1, -1
+        if orientation == Gtk.Orientation.VERTICAL and self.is_filling():
+            # As tall as the whole page from the first slice on, so the
+            # scrollbar and the groups below do not move while the rows
+            # arrive (issue 1474).
+            natural = self._measure_grid(orientation, for_size)[1]
+            height = max(natural, self._dormant_height(for_size))
+            return height, height, -1, -1
+        minimum, natural, min_baseline, nat_baseline = self._measure_grid(orientation, for_size)
+        if orientation == Gtk.Orientation.HORIZONTAL:
+            # A width has no baseline, and GTK says so out loud when one is
+            # reported. Chaining up through PyGObject hands back whatever was
+            # in the out parameters, so they are cleared here.
+            min_baseline = nat_baseline = -1
+        return minimum, natural, min_baseline, nat_baseline
+
+    def _measure_grid(self, orientation, for_size):
         if orientation == Gtk.Orientation.VERTICAL and 0 <= for_size < self._card_size[0]:
             # Asked how tall the page is at a width no card fits in -- which
             # the content stack does for a frame while it swaps pages.
@@ -1059,15 +1181,7 @@ class RomGrid(Gtk.GridView):
             # card's padding comes off. -1 is the honest answer: the width is
             # not known yet.
             for_size = -1
-        minimum, natural, min_baseline, nat_baseline = Gtk.GridView.do_measure(
-            self, orientation, for_size
-        )
-        if orientation == Gtk.Orientation.HORIZONTAL:
-            # A width has no baseline, and GTK says so out loud when one is
-            # reported. Chaining up through PyGObject hands back whatever was
-            # in the out parameters, so they are cleared here.
-            min_baseline = nat_baseline = -1
-        return minimum, natural, min_baseline, nat_baseline
+        return Gtk.GridView.do_measure(self, orientation, for_size)
 
     def do_size_allocate(self, width, height, baseline):
         if width <= 0 or height <= 0:
@@ -1608,6 +1722,10 @@ class RomGrid(Gtk.GridView):
         if not 0 <= position < len(visible):
             return False
         entry = visible[position]
+        if position >= self._filtered.get_n_items():
+            # Not in the store yet, and GTK can only scroll to what it has:
+            # just far enough, which for the first card is one entry.
+            self._fill_to(self._entries.index(entry) + 1)
         if self._grab_focus_on(entry):
             return True
         # A sleeping group has nothing to scroll to; it wakes here and the

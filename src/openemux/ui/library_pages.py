@@ -618,7 +618,16 @@ class LibraryPages:
         if is_mixed_scope(console):
             grid, child = self._build_grouped(console, roms, display_settings)
         else:
-            grid = self._build_grid(console, roms, display_settings)
+            # A console page not on screen yet -- the one a click is about to
+            # show -- goes up empty and takes its cards on the idle loop, so
+            # the click is not what pays for them (issue 1474). Not a page
+            # rebuilt in place: that one keeps the user's scroll and focus,
+            # which need its cards. A grouped page's groups are built asleep
+            # and wake one by one as the page lays them out (issue 899), so
+            # nothing of theirs is built in the click either.
+            grid = self._build_grid(
+                console, roms, display_settings, fill_in_slices=not page.get_mapped()
+            )
             child = grid
         self._grids[console] = grid
         # The page was rebuilt, so whatever was selected on it is gone; the
@@ -656,6 +665,7 @@ class LibraryPages:
         dormant=False,
         play_caption=None,
         mixed_cartridges=False,
+        fill_in_slices=False,
     ):
         win = self.win
         grid = RomGrid(
@@ -696,6 +706,7 @@ class LibraryPages:
             # Whether that click opens them or plays (issue 1072), asked at
             # every click: the setting needs no rebuild.
             click_opens_details=win.config_manager.get_click_opens_details,
+            fill_in_slices=fill_in_slices,
         )
         # An incremental filter settles over frames; the title's count and
         # the empty state follow it (issue 906).
