@@ -117,7 +117,10 @@ class StatisticsPage:
         return [session for session in self.win.play_sessions.all_sessions() if session[0] in paths]
 
     def has_sessions(self):
-        return bool(self.paths())
+        """Whether a session can be counted: one with a real start that is
+        not in the future (``summarize`` leaves the others out)."""
+        now = datetime.now().timestamp()
+        return any(0 < session[2] <= now for session in self.sessions())
 
     def wants_row(self):
         """Whether "Statistics" belongs in the sidebar.

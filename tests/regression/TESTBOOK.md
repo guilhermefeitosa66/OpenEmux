@@ -4931,6 +4931,19 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   `test_hiding_a_game_opened_from_here_takes_it_out_of_the_page_behind` and
   `test_only_hidden_sessions_is_the_same_as_none` in `BigPictureTests`).
 
+### RT-2877 — Deleting the last game played takes "Statistics" away
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, on a test profile where one game has the only play time: delete that
+  game from its menu ("Delete ROM…"). Look at the sidebar and at Big Picture's "Recent".
+- **Expected:** "Statistics" is gone from the sidebar and from "Recent" at once, with no click on
+  another page first. A session with no start time or one dated after today (a clock set back)
+  never brings the row on its own (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py` (`TheRowAndTheWindowTests`:
+  `test_deleting_the_last_game_played_takes_the_row_away`,
+  `test_no_row_for_sessions_that_cannot_be_counted`).
+
 ## Input
 
 ### RT-070 — Input profiles on disk are valid

@@ -413,6 +413,40 @@ class TheRowAndTheWindowTests(_Log, WindowCase):
         self.assertFalse(hasattr(row, "menu_button"))
         self.assertIsNone(row.get_tooltip_text())
 
+    def test_no_row_for_sessions_that_cannot_be_counted(self):
+        # A session with no real start, and one after now (a clock set back):
+        # the page would have nothing to show, so there is no row for it.
+        rom = self.rom()
+        self.win.play_sessions.record(rom["path"], rom["console"], 0, 300)
+        self.play(rom, 2026, 12, 17, 9)
+        self.win.sidebar.sync_statistics_row()
+        self.assertFalse(self.win.statistics.has_sessions())
+        self.assertNotIn(STATISTICS_ID, self.ids())
+        self.play(rom, 2026, 12, 16, 9)
+        self.assertTrue(self.win.statistics.has_sessions())
+
+    def test_deleting_the_last_game_played_takes_the_row_away(self):
+        rom = self.rom()
+        self.play(rom, 2026, 12, 16, 9)
+        self.win.sidebar.sync_statistics_row()
+        self.assertIn(STATISTICS_ID, self.ids())
+        with mock.patch("openemux.ui.window.delete_rom"):
+            self.win._delete_roms([rom])
+        self.assertNotIn(STATISTICS_ID, self.ids())
+
+    def test_a_game_that_fails_to_delete_leaves_the_row(self):
+        from openemux.core.rom_actions import RomActionError
+
+        rom = self.rom()
+        self.play(rom, 2026, 12, 16, 9)
+        self.win.sidebar.sync_statistics_row()
+        with mock.patch("openemux.ui.window.delete_rom", side_effect=RomActionError("busy")), mock.patch.object(
+            self.win, "on_statistics_changed"
+        ) as changed:
+            self.win._delete_roms([rom])
+        changed.assert_not_called()
+        self.assertIn(STATISTICS_ID, self.ids())
+
     def test_a_game_that_ends_updates_the_page_on_screen(self):
         self.play(self.rom(), 2026, 12, 16, 9)
         self.win.refresh_library()
