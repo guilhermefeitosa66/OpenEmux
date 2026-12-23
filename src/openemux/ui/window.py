@@ -4972,7 +4972,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Every sync is multi-kind now (issue #76): box art everywhere, labels
         # where a frame exists -- each pass skips per kind, and passes no
         # enabled provider serves are dropped inside the sync itself.
-        passes = build_artwork_passes(library, cartridge_render.consoles_with_frames())
+        passes = build_artwork_passes(library, cartridge_render.label_consoles())
         if not passes:
             self._toast(self.t("toast.sync_no_consoles"))
             return
@@ -4994,7 +4994,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         library = {}
         for entry in self.playlist_manager.entries_for_paths(imported_paths):
             library.setdefault(entry["console"], []).append(entry)
-        passes = build_artwork_passes(library, cartridge_render.consoles_with_frames())
+        passes = build_artwork_passes(library, cartridge_render.label_consoles())
         if not passes:
             return
 

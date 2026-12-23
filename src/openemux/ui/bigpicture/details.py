@@ -644,7 +644,8 @@ class GameDetail(Gtk.Box):
         """``rom``'s cartridge composite at the cover's width: its label, or
         the blank shell when it has none, as on the shelf. Runs off the UI
         thread, so it is handed the game rather than reading ``self.rom``."""
-        label = find_local_art(Path(roms_dir), rom["console"], rom["name"], LABEL_ART)
+        kind = cartridge_render.window_art_kind(rom["console"])  # a game case's is its cover (issue 1415)
+        label = find_local_art(Path(roms_dir), rom["console"], rom["name"], kind)
         return cartridge_render.render_game_cartridge(
             label, rom["console"], rom["name"], color=color, width=COVER_SIZE[0], scale=scale
         )
@@ -995,7 +996,7 @@ class GameDetail(Gtk.Box):
             win._toast(self.t("toast.sync_running"), timeout=3)
             return False
         kinds = [COVER_ART_TYPE_BOXART]
-        if cartridge_render.has_frame(rom["console"]):
+        if rom["console"] in cartridge_render.label_consoles():
             kinds.append(COVER_ART_TYPE_CARTRIDGE_LABEL)
         passes = [(kind, {rom["console"]: [rom]}) for kind in kinds]
         win._start_artwork_sync(
