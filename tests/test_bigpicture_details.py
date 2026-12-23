@@ -649,7 +649,7 @@ class ThePlaylistsArtworkAndFileRows(_DetailsCase):
         self.assertEqual(self.ids(), [ART_FETCH, ART_CHOOSE])
         # Fetch: one task with both kinds where there is a frame, one without.
         with mock.patch.object(self.win, "_start_artwork_sync") as start, mock.patch.object(
-            details_module.cartridge_render, "has_frame", return_value=True
+            details_module.cartridge_render, "label_consoles", return_value=["SFC"]
         ):
             self.pick(ART_FETCH)
         passes = start.call_args.args[0]
@@ -661,7 +661,7 @@ class ThePlaylistsArtworkAndFileRows(_DetailsCase):
         reload.assert_called_once()
         refresh.assert_called_once_with(self.game)
         with mock.patch.object(self.win, "_start_artwork_sync") as start, mock.patch.object(
-            details_module.cartridge_render, "has_frame", return_value=False
+            details_module.cartridge_render, "label_consoles", return_value=["PS2"]
         ):
             self.assertTrue(page._fetch_artwork())
         self.assertEqual(len(start.call_args.args[0]), 1)

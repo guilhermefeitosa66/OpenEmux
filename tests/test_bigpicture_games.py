@@ -195,7 +195,12 @@ class TheGamesPage(BigPictureCase):
         self.assertEqual(games.view_label.get_label(), self.said("big_picture.view.list"))
         self.assertEqual(self.config.get_display_settings("SFC")["view_mode"], desktop_view)
         games.set_view("cover")
-        self.assertEqual(games._art_kind(), "covers")
+        self.assertEqual(games._art_kind({"console": "SFC"}), "covers")
+        games.set_view("cartridge")
+        self.assertEqual(games._art_kind({"console": "SFC"}), "labels")
+        # A game case's window holds the cover (issue 1415).
+        self.assertEqual(games._art_kind({"console": "PS2"}), "covers")
+        games.set_view("cover")
         self.leave()
         self.assertEqual(self.win.display_settings_for("SFC")["view_mode"], desktop_view)
 

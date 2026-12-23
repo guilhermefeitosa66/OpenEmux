@@ -3906,7 +3906,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         self._warn_missing_bios_for_core(rom["console"], core_filename)
 
     def _warn_missing_bios_for_core(self, console, core_filename):
-        missing = find_missing_required_for_core(self.config_manager, console, core_filename)
+        missing = find_missing_required_for_core(self.config_manager, console, core_filename, t=self.t)
         if missing:
             self._toast(
                 self.t("toast.core.bios_warning", core=core_filename, bios=", ".join(missing)),
@@ -3929,7 +3929,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
             return []
         # A look, not a launch: no BIOS folder is created for it.
         return find_missing_required_for_core(
-            self.config_manager, console, Path(core_path).name, ensure_dir=False
+            self.config_manager, console, Path(core_path).name, ensure_dir=False, t=self.t
         )
 
     def sync_bios_warnings(self, consoles=None):
@@ -4972,7 +4972,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         # Every sync is multi-kind now (issue #76): box art everywhere, labels
         # where a frame exists -- each pass skips per kind, and passes no
         # enabled provider serves are dropped inside the sync itself.
-        passes = build_artwork_passes(library, cartridge_render.consoles_with_frames())
+        passes = build_artwork_passes(library, cartridge_render.label_consoles())
         if not passes:
             self._toast(self.t("toast.sync_no_consoles"))
             return
@@ -4994,7 +4994,7 @@ class OpenEmuxWindow(Adw.ApplicationWindow):
         library = {}
         for entry in self.playlist_manager.entries_for_paths(imported_paths):
             library.setdefault(entry["console"], []).append(entry)
-        passes = build_artwork_passes(library, cartridge_render.consoles_with_frames())
+        passes = build_artwork_passes(library, cartridge_render.label_consoles())
         if not passes:
             return
 

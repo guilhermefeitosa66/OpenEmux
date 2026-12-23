@@ -282,6 +282,11 @@ FIXED_OPTIONS = {
     "azahar": {
         "N3DS": {"citra_graphics_api": "OpenGL"},
     },
+    # The same for pcsx2 (issue 1415): its "Auto" renderer follows RetroArch's
+    # preferred context, and Vulkan or paraLLEl-GS would leave glcore.
+    "pcsx2": {
+        "PS2": {"pcsx2_renderer": "OpenGL"},
+    },
 }
 
 

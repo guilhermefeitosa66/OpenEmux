@@ -79,6 +79,8 @@ CONSOLE_ICON_FILES = {
     # OpenEmux's own drawing: OpenEmu has no Dreamcast icon (see ATTRIBUTION.md).
     "DC": "dreamcast__dreamcast_library@2x.png",
     "PS": "playstation__psx_library@2x.png",
+    # OpenEmux's own drawing: OpenEmu has no PS2 icon (see ATTRIBUTION.md).
+    "PS2": "playstation_2__ps2_library@2x.png",
     "PSP": "psp__psp_library@2x.png",
     "SFC": "supernes__snes_usa_library@2x.png",
     "PCE": "pc_engine__pcengine_library@2x.png",

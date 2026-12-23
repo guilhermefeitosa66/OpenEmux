@@ -37,6 +37,14 @@ Comment: The Nintendo 3DS icon (issue 1392), OpenEmux's own drawing in the
  style of OpenEmu's, which has none. Drawn by tools/draw_console_icons.py, the
  same art as the Android app's console_n3ds.png.
 
+Files: src/openemux/ui/assets/icons/systems/playstation_2__ps2_library.png
+ src/openemux/ui/assets/icons/systems/playstation_2__ps2_library@2x.png
+Copyright: 2024-2026 Guilherme Feitoza de Sousa Lima
+License: MIT
+Comment: The PlayStation 2 icon (issue 1415), OpenEmux's own drawing in the
+ style of OpenEmu's, which has none. Drawn by tools/draw_console_icons.py, the
+ same art as the Android app's console_ps2.png.
+
 Files: src/openemux/ui/assets/icons/symbolic/*
 Copyright: GNOME adwaita-icon-theme contributors
 License: LGPL-3 or CC-BY-SA-3.0

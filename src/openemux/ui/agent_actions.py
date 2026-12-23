@@ -1029,7 +1029,7 @@ class AgentActions:
         if not chosen and "kind" not in args:
             self.win._start_cover_sync(scope="selection", selected_console=None, library=library)
             return {"started": True, "games": len(roms)}
-        passes = build_artwork_passes(library, cartridge_render.consoles_with_frames())
+        passes = build_artwork_passes(library, cartridge_render.label_consoles())
         if "kind" in args:
             wanted = PASS_TYPES[args["kind"]]
             passes = [entry for entry in passes if entry[0] == wanted]

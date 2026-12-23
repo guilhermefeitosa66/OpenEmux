@@ -7,13 +7,19 @@ from openemux.core.bios_catalog import (
     get_console_bios_union,
     get_required_for_core,
     has_any_bios_requirement,
+    is_folder_entry,
 )
+from openemux.core.bios_folder import bios_files_in
 from openemux.core.systems import SYSTEM_IDS, get_system_display_name, resolve_system_id
 
 logger = logging.getLogger(__name__)
 
 
 def _entry_label(entry):
+    if is_folder_entry(entry):
+        # Untranslated, for logs and the launcher's error: the screens use
+        # describe_entry.
+        return " | ".join([*entry.get("shown", []), f"{entry['folder']}/*"])
     if "file" in entry:
         return entry["file"]
     names = entry.get("any_of", [])
@@ -24,6 +30,19 @@ def _entry_label(entry):
 
 def _evaluate_entry(entry, bios_dir):
     bios_dir = Path(bios_dir)
+    if is_folder_entry(entry):
+        # Any BIOS of the player's own in the folder, under any name (issue
+        # 1415): bios_dir is that folder already (the console's system_subdir).
+        present_files = bios_files_in(bios_dir, entry)
+        return {
+            "label": _entry_label(entry),
+            "present": bool(present_files),
+            "present_files": present_files,
+            "missing_files": [],
+            "kind": "folder",
+            "names": list(entry.get("shown", [])),
+            "folder": entry["folder"],
+        }
     if "file" in entry:
         filename = entry["file"]
         exists = (bios_dir / filename).exists()
@@ -44,6 +63,17 @@ def _evaluate_entry(entry, bios_dir):
         "missing_files": [name for name in names if name not in present_files],
         "kind": "any_of",
     }
+
+
+def describe_entry(evaluated, t):
+    """How the screens name an evaluated entry, in the UI's language ``t``.
+
+    A folder entry (issue 1415) names its suggested files and the folder; the
+    others keep their label.
+    """
+    if evaluated.get("kind") != "folder":
+        return evaluated["label"]
+    return t("bios.named_or_any_in", names=" / ".join(evaluated["names"]), folder=f"{evaluated['folder']}/")
 
 
 def get_console_bios_dir(config_manager, console):
@@ -93,12 +123,13 @@ def scan_all_bios_status(config_manager):
     return result
 
 
-def find_missing_required_for_core(config_manager, console, core_filename, ensure_dir=None):
+def find_missing_required_for_core(config_manager, console, core_filename, ensure_dir=None, t=None):
     """The required files ``core_filename`` lacks for ``console``, by label.
 
     Only looks: the BIOS folder is never created by a check, at start-up or
     before a launch (issue 1147). ``ensure_dir`` is accepted and ignored, for
-    callers written when it could.
+    callers written when it could. With ``t``, the labels are the screens'
+    (``describe_entry``).
     """
     system_id = resolve_system_id(console)
     bios_dir = get_console_bios_dir(config_manager, system_id)
@@ -107,5 +138,5 @@ def find_missing_required_for_core(config_manager, console, core_filename, ensur
         evaluated = _evaluate_entry(entry, bios_dir)
         if evaluated["present"]:
             continue
-        missing.append(evaluated["label"])
+        missing.append(describe_entry(evaluated, t) if t else evaluated["label"])
     return missing

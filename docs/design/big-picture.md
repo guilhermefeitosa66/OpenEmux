@@ -254,6 +254,7 @@ Issue 951's controller focus, last in the sheet so it wins at equal specificity 
 **States:** default (console color); focus (9 px `focus_fill` plate outside the card); refresh keeps the focused card. Hints: Open, Order (Y opens Settings › ROM folder), Search, Tabs.
 ![Shelf, first card focused](img/big-picture/shelf.webp)
 ![Shelf with Nintendo 3DS games, its card focused](img/big-picture/shelf-3ds.webp)
+![Shelf with PlayStation 2 games, its card focused](img/big-picture/shelf-ps2.webp)
 > **Gap BP-05.** Card text is hard-coded white (`color: #ffffff`, eyebrow and count `rgba(255,255,255,…)`) while Favorites and playlist cards have no console color and sit on `surface2`. Under a light custom theme `surface2` is the theme's `popover_bg`, so those cards get white text on a light background (no contrast floor is applied to them). **Recommended:** derive the card ink from the card's background (`readable_on`), as the palette already does for the other roles.
 
 ### Games page

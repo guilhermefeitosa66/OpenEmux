@@ -445,6 +445,7 @@ class EveryButtonACoreReadsHasItsActionTests(unittest.TestCase):
         "DC": {"a", "b", "x", "y", "l2", "r2"},
         # Issue 1392: ZL and ZR on L2/R2; R3 taps at Azahar's touch pointer.
         "N3DS": {"a", "b", "x", "y", "l1", "r1", "l2", "r2", "r3"},
+        "PS2": {"a", "b", "x", "y", "l1", "r1", "l2", "r2", "l3", "r3"},
         "VB": {"a", "b", "l1", "r1", "l2", "l3", "r2", "r3"},
         "VECTREX": {"a", "b", "x", "y"},
         "FDS": {"a", "b", "l1"},

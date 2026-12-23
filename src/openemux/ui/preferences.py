@@ -16,7 +16,7 @@ gi.require_version("Adw", "1")
 import logging
 from threading import Thread
 
-from gi.repository import Adw, Gio, Gtk, Gdk, GLib, Pango
+from gi.repository import Adw, Gio, Gtk, Gdk, GLib, Graphene, Pango
 
 from openemux.ui import steam_flow
 from openemux.core import (
@@ -84,11 +84,12 @@ from openemux.core.systems import (
 )
 from openemux.core.bios_importer import (
     REASON_ERROR,
+    REASON_NOT_BIOS,
     REASON_OTHER_CONSOLE,
-    console_bios_names,
+    bios_import_body,
     import_bios_files_async,
 )
-from openemux.core.bios_manager import scan_all_bios_status
+from openemux.core.bios_manager import describe_entry, scan_all_bios_status
 from openemux.i18n import LANGUAGE_META, SUPPORTED_LOCALES, normalize_locale
 
 
@@ -910,8 +911,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
                 ("bios.section.optional", status["optional"]),
             ):
                 for entry in entries:
-                    label_text = entry["label"]
-                    if entry.get("kind") == "any_of" and label_text:
+                    label_text = describe_entry(entry, self.t)
+                    if entry.get("kind") in ("any_of", "folder") and label_text:
                         label_text = self.t("bios.one_of", names=label_text)
                     row = Adw.ActionRow(title=label_text, subtitle=self.t(section_key))
                     icon = Gtk.Image.new_from_icon_name(
@@ -940,7 +941,22 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         for row in getattr(self, "_bios_rows", []):
             if getattr(row, "_bios_console", None) == console_id:
                 row.set_expanded(True)
+                # Scrolled to, once laid out: a console low in the list (the
+                # PS2, issue 1415) was opened out of sight.
+                GLib.idle_add(self._scroll_to_bios_row, row)
                 return True
+        return False
+
+    @staticmethod
+    def _scroll_to_bios_row(row):
+        """Bring an opened BIOS row to the top of its page, its files under it."""
+        row.grab_focus()
+        scroller = row.get_ancestor(Gtk.ScrolledWindow)
+        if scroller is not None:
+            ok, point = row.compute_point(scroller, Graphene.Point())
+            if ok:
+                adjustment = scroller.get_vadjustment()
+                adjustment.set_value(adjustment.get_value() + point.y - 12)
         return False
 
     def _open_bios_import_picker(self, console_id):
@@ -1008,6 +1024,8 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         if entry["reason"] == REASON_OTHER_CONSOLE:
             owners = ", ".join(get_system_display_name(c) for c in entry["consoles"])
             return self.t("bios.import.reason_other_console", owners=owners, console=console)
+        if entry["reason"] == REASON_NOT_BIOS:
+            return self.t("bios.import.reason_not_bios", console=console)
         return self.t("bios.import.reason_unknown", console=console)
 
     def _build_bios_import_summary(self, summary):
@@ -1016,11 +1034,7 @@ class OpenEmuxPreferences(Adw.PreferencesDialog):
         rejected = summary["rejected"]
         body = ""
         if rejected:
-            body = self.t(
-                "bios.import.body",
-                console=get_system_display_name(console_id),
-                names=", ".join(console_bios_names(console_id)),
-            )
+            body = bios_import_body(self.t, console_id)
         dialog = Adw.AlertDialog(
             heading=self._bios_import_heading(len(imported), len(imported) + len(rejected)),
             body=body,

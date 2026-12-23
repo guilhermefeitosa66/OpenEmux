@@ -28,7 +28,8 @@ from openemux.core.library_view import (
     VIEW_MODE_COVER as COVER,
     VIEW_MODE_LIST as LIST,
 )
-from openemux.core.scraper import COVER_ART, LABEL_ART
+from openemux.core import cartridge_render
+from openemux.core.scraper import COVER_ART
 from openemux.core.systems import get_icon_name
 from openemux.ui.bigpicture.banners import TaskBanners
 from openemux.ui.bigpicture.widgets import (
@@ -316,8 +317,12 @@ class GamesPage(BigPage):
             return []
         return [entry.rom for entry in grid.entries()]
 
-    def _art_kind(self):
-        return LABEL_ART if self.view_mode() == CARTRIDGE else COVER_ART
+    def _art_kind(self, rom):
+        """What "has artwork" means for ``rom``: its frame window's art in the
+        cartridge view (a game case's is the cover, issue 1415), else the cover."""
+        if self.view_mode() != CARTRIDGE:
+            return COVER_ART
+        return cartridge_render.window_art_kind(rom["console"])
 
     def facts(self):
         """What the chips know about the scope's games, read once per scope."""
@@ -329,12 +334,11 @@ class GamesPage(BigPage):
             or self._facts_scope != win.current_console
             or self._facts_achievements != achievements_on
         ):
-            kind = self._art_kind()
             favorites = [rom.get("path") for rom in win.playlist_manager.load_favorites_playlist()]
             self._facts = library_facets.RomFacts(
                 favorites,
                 win.config_manager.get_console_states_dir,
-                lambda rom: win._has_local_cover(rom, kind),
+                lambda rom: win._has_local_cover(rom, self._art_kind(rom)),
                 win.play_history.last_played,
                 has_achievements=self._has_achievements(),
                 status=lambda path: win.game_metadata.value(path, "status"),

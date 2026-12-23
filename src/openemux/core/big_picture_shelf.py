@@ -45,6 +45,7 @@ SHELF_COLORS = {
     # orange of its swirl, light enough under white text.
     "DC": "#8A4A1E",
     "PS": "#4A4A5A",
+    "PS2": "#2B3046",
     "PSP": "#26262E",
     "SFC": "#4A4757",
     "PCE": "#5A5A62",
@@ -89,6 +90,7 @@ SHORT_NAMES = {
     "SATURN": "SATURN",
     "DC": "DC",
     "PS": "PS1",
+    "PS2": "PS2",
     "PSP": "PSP",
     "SFC": "SNES",
     "PCE": "PCE",

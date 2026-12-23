@@ -257,6 +257,18 @@ SYSTEMS = [
         "icon_name": "applications-games-symbolic",
     },
     {
+        "id": "PS2",
+        "display_name": "PlayStation 2",
+        "aliases": ["playstation2", "sonyplaystation2"],
+        # LRPS2, the pcsx2 core (issue 1415). Its .info also lists .ciso, .zso,
+        # .mdf, .nrg, .gz, .img, .dump and .elf: the rare formats can come
+        # later on request, and the generic ones are not claimed.
+        "extensions": [".iso", ".chd", ".cso", ".cue", ".bin", ".m3u"],
+        "thumbnail_system": "Sony - PlayStation 2",
+        "runtime_core_candidates": ["pcsx2_libretro.so"],
+        "icon_name": "applications-games-symbolic",
+    },
+    {
         "id": "PSP",
         "display_name": "Sony PSP",
         "aliases": [],
@@ -329,8 +341,7 @@ SYSTEMS = [
 #: makers' consoles together in release order. ``SYSTEMS`` is sorted by it below, so the declaration
 #: order above means nothing. A new console goes into its maker's group at
 #: its release position, never at the end (``tests/test_systems.py`` fails
-#: until it is here). An id with no system yet is skipped: ``PS2`` is waiting
-#: for issue 1415.
+#: until it is here). An id with no system yet is skipped.
 CONSOLE_ORDER = (
     # Nintendo
     "FC", "FDS", "SFC", "N64", "GC",
@@ -416,6 +427,7 @@ FOLDER_ALIASES = {
     "SATURN": ("saturn", "segasaturn"),
     "DC": ("dc", "dreamcast", "segadreamcast"),
     "PS": ("ps", "ps1", "psx", "psone", "playstation", "sonyplaystation"),
+    "PS2": ("ps2", "playstation2", "sonyplaystation2"),
     "PSP": ("psp", "playstationportable", "sonyplaystationportable"),
     "SFC": ("sfc", "snes", "supernintendo", "supernes", "superfamicom", "nintendosnes", "snessfc"),
     "PCE": ("pce", "pcengine", "tg16", "turbografx", "turbografx16", "necpcengine"),
