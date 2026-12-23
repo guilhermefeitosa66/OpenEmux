@@ -32431,3 +32431,65 @@ on the "Hidden" page and nowhere else.
 - **Check:** `tests/test_grid_fill.py`; numbers with
   `./devbox/devbox.sh exec env DEVBOX_REPO=$PWD PROBE_WAYLAND=1 PROBE_VIEW=cartridge
   PROBE_CONSOLES=4 tools/perf/console_switch_probe.sh <dir>` (`first_sync_ms` under 50).
+
+## Android — Share Nearby play time (issue 1417)
+
+The Android app merges a game's play time over Share Nearby the way the desktop does (RT-2662 to
+RT-2666, `docs/share-protocol.md` §10 "Play time"): after a whole game travels, both devices keep
+the time played on each side since their last sync, counted once; with no agreed value yet, the
+larger of the two. The agreed values live in the app's `files/share/sync.json` (`play_time`, beside
+the saves). `MANUAL`: a phone (or emulator, with "Connect by Address" as in "Android — Share
+nearby") and a desktop OpenEmux, the play time read in each app's game details. The rules, the
+receiver's plan and answer, the sender's merge and a phone-to-phone transfer are covered by
+`./gradlew testDebugUnitTest --no-daemon` (`SaveSyncTest`, `PlacementTest`, `IncomingTransferTest`,
+`OutgoingTransferTest`, `ManifestBuilderTest`, `SendSelectionTest`, `ShareTransferLoopbackTest`).
+
+### RT-2889 — The first share between the phone and a computer gives both the larger play time
+- **Area:** Android — Share nearby
+- **Mode:** MANUAL
+- **Preconditions:** The same SFC game on the phone and the desktop, never shared between them; its
+  play time is 1 h on the phone and 30 min on the desktop.
+- **Steps:**
+  1. On the phone, share the game to the desktop and accept on the desktop.
+  2. Open the game's details on both.
+- **Expected:** Both show 1 h. The ROM is not sent again.
+- **Check:** human; the rule in `ShareTransferLoopbackTest`
+  (`play time merges on both devices, the larger first, then what each played since, once (issue 1417)`).
+
+### RT-2890 — After both played, a share either way adds what each played since, once
+- **Area:** Android — Share nearby
+- **Mode:** MANUAL
+- **Preconditions:** RT-2889 done (both at 1 h). Then 10 min more played on the phone (1 h 10 min)
+  and 20 min more on the desktop (1 h 20 min).
+- **Steps:**
+  1. On the desktop, share the game to the phone and accept on the phone.
+  2. Right after, share it from the phone to the desktop and accept on the desktop.
+- **Expected:** 1: both show 1 h 30 min. 2: both still show 1 h 30 min (nothing played since).
+- **Check:** human; `PlacementTest`, `IncomingTransferTest` and `OutgoingTransferTest` (the
+  "agreed values" cases: 5 h agreed, 8 h and 7 h → 10 h).
+
+### RT-2891 — A game the receiver did not have arrives with the sender's play time
+- **Area:** Android — Share nearby
+- **Mode:** MANUAL
+- **Preconditions:** A game with 45 min of play time on the phone that the desktop does not have,
+  and one with 20 min on the desktop that the phone does not have.
+- **Steps:**
+  1. Share the phone's game to the desktop and accept.
+  2. Share the desktop's game to the phone and accept.
+- **Expected:** 1: the desktop shows 45 min, the phone still 45 min. 2: the phone shows 20 min, the
+  desktop still 20 min.
+- **Check:** human; `IncomingTransferTest` (`a new game arrives with the sender's play time`).
+
+### RT-2892 — Saves alone, a running game and an unchecked game keep their play time
+- **Area:** Android — Share nearby
+- **Mode:** MANUAL
+- **Preconditions:** The same game on the phone and the desktop, with different play times.
+- **Steps:**
+  1. On the phone, "Send Saves Nearby" the game to the desktop and accept.
+  2. Start the game on the desktop; share it from the phone and accept.
+  3. Stop it; share it from the phone again and uncheck the game in the desktop's offer.
+  4. Start the game on the phone; share it from the desktop to the phone and accept.
+- **Expected:** In every case neither side's play time changes; the rest of each transfer goes as
+  before.
+- **Check:** human; `PlacementTest` (`games that do not merge keep their play time`),
+  `ManifestBuilderTest` (a running game sends no `playtime_seconds`).
