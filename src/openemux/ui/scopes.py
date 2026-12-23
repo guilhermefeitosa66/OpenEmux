@@ -28,6 +28,13 @@ CAPTURE_SCOPES = (SAVE_STATES_ID, SCREENSHOTS_ID)
 #: The "Hidden" view: the games the user hid (issue 1459), listed nowhere
 #: else. Absent until there is one, like Favorites.
 HIDDEN_ID = "__hidden__"
+#: The "Statistics" page (issue 1458): play time by period. Absent until a
+#: session was recorded.
+STATISTICS_ID = "__statistics__"
+#: The rows above the playlists and the consoles, in their order.
+BUILT_IN_ORDER = (
+    ALL_CONSOLES_ID, RECENT_ID, STATISTICS_ID, FAVORITES_ID, SAVE_STATES_ID, SCREENSHOTS_ID, HIDDEN_ID,
+)
 #: The onboarding page a library with nothing in it lands on (issue #224).
 LIBRARY_EMPTY_ID = "library-empty"
 #: A collection's sidebar/scope id is this prefix plus its slug.
@@ -47,6 +54,11 @@ def is_capture_scope(scope):
     return scope in CAPTURE_SCOPES
 
 
+def is_games_scope(scope):
+    """Whether ``scope`` lists games: not the capture pages, not Statistics."""
+    return scope != STATISTICS_ID and not is_capture_scope(scope)
+
+
 def collection_scope(slug):
     return f"{COLLECTION_ID_PREFIX}{slug}"
 
@@ -59,6 +71,7 @@ def sidebar_row_ids(
     has_states=False,
     has_screenshots=False,
     has_hidden=False,
+    has_statistics=False,
 ):
     """The rows the sidebar shows for this library, in order.
 
@@ -92,6 +105,7 @@ def sidebar_row_ids(
         # "Recently played" first: the shortest path back to the last game
         # (issue 910). Only once something was launched.
         *([RECENT_ID] if has_recent else []),
+        *([STATISTICS_ID] if has_statistics else []),
         *([FAVORITES_ID] if has_favorites else []),
         # Every save state and screenshot (issue 1133): views over the
         # captures, not the ROMs, so after the views over the library.
@@ -129,6 +143,7 @@ def landing_view(
     has_states=False,
     has_screenshots=False,
     has_hidden=False,
+    has_statistics=False,
 ):
     """Which page a rebuilt library lands on.
 
@@ -170,6 +185,8 @@ def landing_view(
         known.add(SCREENSHOTS_ID)
     if has_hidden:
         known.add(HIDDEN_ID)
+    if has_statistics:
+        known.add(STATISTICS_ID)
     if target_view in known:
         return target_view
     return fallback

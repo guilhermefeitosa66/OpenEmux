@@ -3,6 +3,7 @@
 One row per game, the newest first, with the screenshot of its last save
 state (or its cover) and "Console · played 2 h ago". At most twelve, the
 play history's own limit (issue 942). A on a row opens the game's detail.
+Above them, once a session was recorded, a row opens Statistics (issue 1458).
 With nothing played yet, Android's empty state.
 """
 
@@ -15,7 +16,8 @@ from openemux.core import cover_cache, save_states
 from openemux.core.play_history import RECENT_LIMIT
 from openemux.core.scraper import COVER_ART, LABEL_ART, resolve_local_art
 from openemux.ui.bigpicture.details import shown_title
-from openemux.ui.bigpicture.widgets import BigPage, empty_state, page_heading
+from openemux.ui.bigpicture.widgets import BigPage, Row, empty_state, page_heading
+from openemux.ui.icons import STATISTICS_ICON
 
 #: The thumbnail of a row, at scale 1.0.
 THUMB = (128, 96)
@@ -81,6 +83,13 @@ class RecentPage(BigPage):
         self.rows = []
         column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         column.append(page_heading(t("big_picture.recent.title")))
+        self.statistics_row = Row(
+            t("sidebar.statistics"), icon_name=STATISTICS_ICON, on_activate=self._open_statistics
+        )
+        self.statistics_row.set_margin_top(12)
+        column.append(self.statistics_row)
+        #: Back from Statistics, the focus goes to its row, not to a game.
+        self._statistics_opened = False
         self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.list_box.set_margin_top(12)
         column.append(self.list_box)
@@ -88,8 +97,18 @@ class RecentPage(BigPage):
         column.append(self.empty)
         self.body.append(self.scrolled(column))
 
+    def _open_statistics(self):
+        self._statistics_opened = True
+        self.shell.open_statistics()
+
+    def _open_game(self, rom):
+        self._statistics_opened = False
+        return self.shell.open_details(rom)
+
     def refresh(self):
         win, t = self.win, self.win.t
+        self._statistics_opened = False
+        self.statistics_row.set_visible(win.statistics.has_sessions())
         child = self.list_box.get_first_child()
         while child is not None:
             following = child.get_next_sibling()
@@ -101,7 +120,7 @@ class RecentPage(BigPage):
         for rom in roms[:RECENT_LIMIT]:
             console = win.sidebar.label_for(rom.get("console", ""))
             caption = f"{console} · {win.play_caption(rom) or t('details.never_played')}"
-            row = RecentRow(rom, caption, self.shell.open_details, title=shown_title(win, rom))
+            row = RecentRow(rom, caption, self._open_game, title=shown_title(win, rom))
             self.list_box.append(row)
             self.rows.append(row)
             self._load_picture(row)
@@ -125,13 +144,16 @@ class RecentPage(BigPage):
         return GLib.SOURCE_REMOVE
 
     def focus_default(self):
+        if self.statistics_row.get_visible() and (self._statistics_opened or not self.rows):
+            return self.statistics_row.grab_focus()
         if self.rows:
             return self.rows[0].grab_focus()
         return self.shell.rail.focus_current()
 
     def hints(self, g, t):
+        on_statistics = self.win.get_focus() is self.statistics_row
         return [
-            (g["confirm"], t("big_picture.hints.details")),
+            (g["confirm"], t("big_picture.hints.open" if on_statistics else "big_picture.hints.details")),
             (g["consoles"], t("big_picture.hints.tabs")),
         ]
 

@@ -4841,6 +4841,109 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
   session dates (issue 1457).
 - **Check:** suite files `tests/test_setup_import_dialog.py` and `tests/test_share_coordinator.py`.
 
+### RT-2870 — "Statistics" appears after the first session and shows this week
+- **Area:** Navigation & search
+- **Mode:** MANUAL
+- **Preconditions:** A profile where no game was played yet.
+- **Steps:**
+  1. Look at the sidebar.
+  2. Play a game for two minutes and quit it. Click "Statistics" under "Recently played".
+  3. Click "Month", then "Year".
+- **Expected:** No "Statistics" row in step 1. In step 2 the page says "2 min" "played this week",
+  with a line for today, the game under "Most played games" with its cover, and its console under
+  "Most played consoles". Every bar has its time next to it. "Month" has a line for this week and
+  "Year" one for this month: later days, weeks and months add theirs, and there is none for the
+  time before the first session, which was not counted. The view
+  mode button is gone from the header. Small text at the end says since when it counts and that
+  imported time and time from other devices are not in it (issue 1458).
+- **Check:** the human confirms with a real game; suite file `tests/test_statistics_page.py`
+  (`ThePageTests`, `TheRowAndTheWindowTests`).
+
+### RT-2871 — A session counts on the day it started, in weeks that start as the region's do
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: play a game from before midnight to after it and open "Statistics".
+  Start OpenEmux with `LC_ALL=en_US.UTF-8`, then with `LC_ALL=en_GB.UTF-8`.
+- **Expected:** The whole session is on the day it started. The week starts on Sunday with the
+  first region and on Monday with the second. The lines always add up to the total (issue 1458).
+- **Check:** suite file `tests/test_play_stats.py`.
+
+### RT-2872 — "Clear statistics…" asks first and leaves every total
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, on a test profile with a played game: note the play time in its
+  details. In "Statistics" click "Clear statistics…", then "Cancel". Click it again, then "Clear".
+  Click another row in the sidebar.
+- **Expected:** The question says that the date and length of every session on this device is
+  deleted, that each game's total stays, and that it cannot be undone. "Cancel" changes nothing.
+  "Clear" shows "No play time to show yet", and the game's details still have the same play time.
+  Leaving the page removes "Statistics" from the sidebar until the next session (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py` (`ClearingTests`).
+
+### RT-2873 — Statistics with a period without play and a game that is gone
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person: open "Statistics" in a week when nothing was played. In "Year", with a
+  game played this year whose file was deleted in the file manager, click that game.
+- **Expected:** The week says that nothing was played, with no empty lists. The missing game goes
+  by its file name, has no arrow and does nothing when clicked (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py` (`ThePageTests`).
+
+### RT-2874 — Statistics with a gamepad, on the desktop
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, with a controller: from "Statistics" in the sidebar press Right, then
+  Down until a game has the focus, then A. Close the details and press B.
+- **Expected:** Right lands on "Week", Down goes from there through every line to the games and
+  the page scrolls along, A opens the game's details, and B goes back to the sidebar (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py`
+  (`test_the_pad_goes_from_the_sidebar_into_the_page_and_opens_a_game`).
+
+### RT-2875 — Statistics in Big Picture
+- **Area:** Big Picture
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, with a controller, in Big Picture: open "Recent" and pick "Statistics"
+  at the top. Press RB twice and LB once. Go down to a game and press A, then B twice.
+- **Expected:** "Statistics" is there only once a session was recorded. It shows the desktop's
+  numbers; RB and LB change the period. A opens the game's details, the first B comes back to that
+  game and the second to "Statistics" in Recent. There is no way to clear from here (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py` (`BigPictureTests`).
+
+### RT-2876 — Hidden games are not in the statistics
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, on a test profile with play time this week for two games: note the
+  numbers in "Statistics". Hide one of the games from its menu and open "Statistics" again. Press
+  "Undo" while the page is open. Hide both games. Do the same in Big Picture, hiding the game from
+  the details opened from "Statistics".
+- **Expected:** The hidden game is in no list and its time is in no total, line or console, and the
+  open page changes at once. "Undo" puts it all back. With both hidden, the open page says "No play
+  time to show yet" (in Big Picture "Nothing played this week"), and "Statistics" is gone from the
+  sidebar once another page is open, and from Big Picture's "Recent". "Clear statistics…" deletes the sessions of hidden games too: it
+  says "every session" (issues 1458 and 1459).
+- **Check:** suite file `tests/test_statistics_page.py` (`HiddenGamesTests`, and
+  `test_hiding_a_game_opened_from_here_takes_it_out_of_the_page_behind` and
+  `test_only_hidden_sessions_is_the_same_as_none` in `BigPictureTests`).
+
+### RT-2877 — Deleting the last game played takes "Statistics" away
+- **Area:** Navigation & search
+- **Mode:** AUTO-SUITE
+- **Preconditions:** none.
+- **Steps:** As a QA person, on a test profile where one game has the only play time: delete that
+  game from its menu ("Delete ROM…"). Look at the sidebar and at Big Picture's "Recent".
+- **Expected:** "Statistics" is gone from the sidebar and from "Recent" at once, with no click on
+  another page first. A session with no start time or one dated after today (a clock set back)
+  never brings the row on its own (issue 1458).
+- **Check:** suite file `tests/test_statistics_page.py` (`TheRowAndTheWindowTests`:
+  `test_deleting_the_last_game_played_takes_the_row_away`,
+  `test_no_row_for_sessions_that_cannot_be_counted`).
+
 ## Input
 
 ### RT-070 — Input profiles on disk are valid
@@ -5013,14 +5116,22 @@ verdict per scenario. Scenarios are written the way a QA person would run them b
 ### RT-177 — A second gamepad plugged in next to a working one is picked up
 - **Area:** Input
 - **Mode:** MANUAL
-- **Preconditions:** Two physical controllers.
+- **Preconditions:** Two physical controllers of different makes (an Xbox and a PlayStation one, for
+  example); "Controller button labels" on "Follow the connected pad". Run it on Linux and on Windows or macOS, which read
+  controllers another way.
 - **Steps:**
   1. With the app open and one controller already connected and navigating, plug in a second one.
   2. Navigate the grid with the **second** controller.
-- **Expected:** The second pad steers the UI within about a second. It used to be ignored until the
-  first was unplugged, because the device scan only ran while nothing was open.
-- **Check:** human only (hardware); `tests/test_ui_gamepad.py` (`HotplugScanTests`) covers the
-  scan itself.
+  3. Unplug the second controller and look at the hint bar.
+  4. Close the app, connect both controllers and open it again.
+- **Expected:** 1: a "Controller connected" toast names the second controller; the hint bar keeps the
+  first one's button names. 2: the second pad steers the UI within about a second, and the hint bar
+  changes to its button names on the first press. 3: the hint bar goes back to the first one's, with
+  no "Controller disconnected" toast while a controller is left. 4: one toast per controller, each
+  with its own name. It used to name only one controller, and to say nothing about a second one.
+- **Check:** human only (hardware); `tests/test_ui_gamepad.py` (`HotplugScanTests`,
+  `TheReaderLoopTests`) and `tests/test_gamepad_sdl.py` (`PumpTests`, `NavigatorTests`) cover the
+  scan, the announcements and the pad in hand on both backends.
 
 ### RT-073 — A console's context menu opens its own controller settings
 - **Area:** Input
@@ -32128,3 +32239,134 @@ on the "Hidden" page and nowhere else.
 - **Expected:** 1: `{"changed": 1}`; the full list leaves the game out, the hidden scope lists only
   it, and `get_game` says `"hidden": true`. The app's window follows. 2: the game is back.
 - **Check:** `tests/test_agent_actions.py` (`HiddenGamesTests`).
+
+## PlayStation 2 (issue 1415)
+
+### RT-2878 — The PlayStation 2 is a console, with its icon, its folders and pcsx2
+- **Area:** PlayStation 2
+- **Mode:** AUTO-PROBE
+- **Preconditions:** none.
+- **Steps:**
+  1. Look at the console list in the sidebar, and at "Settings" → "Cores".
+- **Expected:** "PS2 — PlayStation 2" comes right after "Sony PlayStation", with an icon of its own
+  (the black console lying flat, no logo), and its core is pcsx2, which the first boot downloads with
+  the other playable cores. Its games are `.iso`, `.chd`, `.cso`, `.cue`, `.bin` and `.m3u`; folders
+  named `PS2`, "PlayStation 2" and "Sony PlayStation 2" are its folders.
+- **Check:**
+  ```bash
+  PYTHONPATH=src .venv/bin/python -c "
+  from openemux.core.systems import SYSTEM_IDS, get_system, curated_core_filenames, get_runtime_core_candidates
+  from openemux.core.library_layout import console_for_folder_name
+  from openemux.ui.console_icons import CONSOLE_ICON_FILES
+  s = get_system('playstation2')
+  assert s['id'] == 'PS2' and s['display_name'] == 'PlayStation 2', s
+  assert s['extensions'] == ['.iso', '.chd', '.cso', '.cue', '.bin', '.m3u'], s['extensions']
+  assert SYSTEM_IDS[SYSTEM_IDS.index('PS') + 1] == 'PS2'
+  assert get_runtime_core_candidates('PS2')[0] in curated_core_filenames()
+  for name in ('PS2', 'PlayStation 2', 'Sony PlayStation 2'):
+      assert console_for_folder_name(name) == 'PS2', name
+  assert CONSOLE_ICON_FILES['PS2'] == 'playstation_2__ps2_library@2x.png'
+  print('RT-2878 OK')"
+  ```
+
+### RT-2879 — PS2 games are found in their folders, and a PS1 game stays in PlayStation
+- **Area:** PlayStation 2
+- **Mode:** AUTO-SUITE
+- **Preconditions:** a throwaway library with placeholder files (a few bytes each) `One.iso`,
+  `Two.chd`, `No.elf` and `No.img` in a folder named "PS2", the same in one named "PlayStation 2",
+  and `Old.chd` in a folder named "PS".
+- **Steps:**
+  1. Rescan the library and look at "PlayStation 2", then at "Sony PlayStation".
+- **Expected:** "One" and "Two" under "PlayStation 2", whichever the folder's name; `.elf` and
+  `.img` are not listed. "Old" is under "Sony PlayStation". Importing a loose `.iso` offers
+  "Sony PlayStation" first and "PlayStation 2" second; a `.cso`, "Sony PSP" first.
+- **Check:** suite file `tests/test_ps2.py` (`TheEntryTests`).
+
+### RT-2880 — PS2 games show as DVD cases with their cover, and on the Big Picture shelf
+- **Area:** PlayStation 2
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with a few empty `.iso` files in the ROMs folder's `PS2/`, each
+  with a cover (the lookbook's `desktop/cartridge-grid-ps2` scene does it), English.
+- **Steps:**
+  1. Select "PlayStation 2" in the sidebar and switch to the cartridge view.
+  2. Right-click a game: look for a label entry, then pick another "Cartridge color", then "Clear".
+  3. Open the game's details, "Artwork" tab.
+  4. Open Big Picture and look at the shelf, then at the game's details.
+- **Expected:** 1: each game is a black DVD case with no logo, its box art filling the case's
+  window. 2: the menu offers to choose a cover, not a label; the case takes the color; "Clear" shows
+  the cover through smoky plastic. 3: "Cartridge" shows the case with the cover and a color row,
+  and no label slot (no choose, fetch or drop for a label). 4: a dark blue "PS2 / PlayStation 2"
+  card with the console's icon and its game count; the details show the case with the cover.
+- **Check:** one `make devbox-shot` per step; suite files `tests/test_ps2.py` (`TheCaseFrameTests`),
+  `tests/test_cartridge_render.py`, `tests/test_game_details.py`.
+- **Restore:** delete the files and put the color back.
+
+### RT-2881 — A PS2 game without a BIOS names the files and the folder
+- **Area:** PlayStation 2
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with the pcsx2 core installed, an empty `Game.iso` in `PS2/`, no
+  file in `PS2/bios/pcsx2/bios/`, English.
+- **Steps:**
+  1. Look at "PlayStation 2" in the sidebar and at its page.
+  2. Launch "Game" and read the dialog; choose "Open BIOS settings".
+- **Expected:** 1: the sidebar row has the warning icon and the page's banner says PlayStation 2
+  needs "ps2-0230a-20080220.bin / ps2-0230e-20080220.bin / ps2-0230j-20080220.bin /
+  ps2-0230h-20080220.bin, or another BIOS file of your own, in pcsx2/bios/". 2: the dialog
+  "PlayStation 2 needs system files" names the same; Settings opens on "BIOS" with the
+  "PS2 — PlayStation 2" row open and in view, marked missing. Nothing links anywhere or explains
+  how to get one.
+- **Check:** `make devbox-shot` per step; suite files `tests/test_ps2.py` (`TheBiosTests`),
+  `tests/test_preferences.py`.
+
+### RT-2882 — A PS2 BIOS of your own is imported under its own name
+- **Area:** PlayStation 2
+- **Mode:** MANUAL
+- **Preconditions:** A PS2 BIOS dump the tester owns, under any name; a text file named
+  `notes.bin`.
+- **Steps:**
+  1. "Settings" → "BIOS" → "Import" on "PS2 — PlayStation 2", and pick both files.
+  2. Look at the row and at the sidebar.
+- **Expected:** 1: the summary lists the dump as imported and `notes.bin` as "Not a PlayStation 2
+  BIOS"; the dump is in `PS2/bios/pcsx2/bios/` under the name it had. 2: the row is marked present,
+  the sidebar warning and the page banner are gone. A save backup does not carry the dump.
+- **Check:** human only (no BIOS in the devbox); the logic is `tests/test_ps2.py` (`TheBiosTests`,
+  `ThePS2BiosCheckTests`).
+- **Restore:** delete the imported file.
+
+### RT-2883 — A PS2 game plays on pcsx2 with the DualShock 2
+- **Area:** PlayStation 2
+- **Mode:** MANUAL
+- **Preconditions:** A PS2 BIOS and a game the tester owns; a gamepad with two sticks.
+- **Steps:**
+  1. Launch the game and play with both sticks, L1/R1/L2/R2, L3/R3, ✕ ○ □ △, Start and Select.
+  2. Open the in-game bar, save a state, quit and load it from the game's details.
+  3. Save in the game (memory card), quit, launch again and load that save.
+- **Expected:** 1: the game runs and every control answers. 2: the state loads where it was saved.
+  3: the memory card save is there, and the game's save history lists a copy of the memory cards
+  (`PS2/pcsx2/memcards/`). Each launch's `override` in `~/.openemux/runtime/` has
+  `video_driver = "glcore"` and its core options `pcsx2_renderer = "OpenGL"`.
+- **Check:** human only; the launch is `tests/test_ps2.py` (`TheLaunchTests`).
+
+### RT-2884 — The input page draws the DualShock 2
+- **Area:** PlayStation 2
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app, English.
+- **Steps:**
+  1. Open "Settings" → "Input" with "Console" on "PS2 — PlayStation 2" and scroll to the drawing.
+  2. Click L3, then R2.
+- **Expected:** 1: the drawing shows the D-pad, ✕ ○ □ △, both sticks, L1/R1/L2/R2 above and four keys
+  below for L3, Select, Start and R3 (each named in its tooltip). 2: each click starts its capture,
+  and the rows below have "L3" and "R3".
+- **Check:** `make devbox-shot` (or the lookbook's `desktop/prefs-input-ps2`); suite file
+  `tests/test_controller_layouts.py`.
+
+### RT-2885 — Cheats, Play together and RetroAchievements are not offered for the PS2
+- **Area:** PlayStation 2
+- **Mode:** AUTO-UI
+- **Preconditions:** The devbox app with an empty `Game.iso` in `PS2/`, English.
+- **Steps:**
+  1. Open the game's details, then its right-click menu.
+  2. The same in Big Picture.
+- **Expected:** No "Cheats" row, no RetroAchievements line and no "Play together" anywhere for the
+  game.
+- **Check:** suite file `tests/test_ps2.py` (`TheRulesOfTheConsoleTests`).

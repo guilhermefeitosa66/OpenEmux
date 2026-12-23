@@ -1855,6 +1855,15 @@ class TheArtworkTabTests(_DetailsCase):
         self.assertNotIn("label", dialog.previews)
         dialog._schedule_preview()  # nothing to preview: no error
 
+    def test_a_game_case_shows_the_cover_and_has_no_label_slot(self):
+        # Issue 1415: the PS2's case shows the box art; there is no label to choose.
+        dialog = self.dialog(rom={**self.rom, "console": "PS2"})
+        self.assertIsNotNone(dialog.color_row)
+        self.assertNotIn("label", dialog.previews)
+        self.assertNotIn("label", dialog.slot_rows)
+        self.assertEqual(dialog.cartridge_preview.get_halign(), Gtk.Align.CENTER)
+        dialog._sync_artwork()  # no label slot to sync: no error
+
     def test_the_label_rows_go_through_the_window(self):
         with self.shells():
             dialog = self.dialog()

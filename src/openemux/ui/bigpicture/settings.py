@@ -38,11 +38,12 @@ from openemux.core import (
 )
 from openemux.core.bios_importer import (
     REASON_ERROR,
+    REASON_NOT_BIOS,
     REASON_OTHER_CONSOLE,
-    console_bios_names,
+    bios_import_body,
     import_bios_files_async,
 )
-from openemux.core.bios_manager import scan_all_bios_status, scan_console_bios_status
+from openemux.core.bios_manager import describe_entry, scan_all_bios_status, scan_console_bios_status
 from openemux.core.console_order import apply_console_order, move_console
 from openemux.core.embedded_credentials import has_embedded_dev_credentials
 from openemux.core.paths import is_running_in_flatpak
@@ -201,7 +202,7 @@ def bios_import_summary(t, summary):
         heading = t("bios.import.heading_some", imported=len(imported), total=total)
     body = ""
     if rejected:
-        body = t("bios.import.body", console=console, names=", ".join(console_bios_names(console_id)))
+        body = bios_import_body(t, console_id)
     dialog = Adw.AlertDialog(heading=heading, body=body)
     dialog.add_css_class("bp-dialog")
     listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
@@ -246,6 +247,8 @@ def bios_rejection_reason(t, entry, console):
     if entry["reason"] == REASON_OTHER_CONSOLE:
         owners = ", ".join(get_system_display_name(c) for c in entry["consoles"])
         return t("bios.import.reason_other_console", owners=owners, console=console)
+    if entry["reason"] == REASON_NOT_BIOS:
+        return t("bios.import.reason_not_bios", console=console)
     return t("bios.import.reason_unknown", console=console)
 
 
@@ -772,8 +775,8 @@ class BiosConsolePage(BigPage):
             ("bios.section.optional", status["optional"]),
         ):
             for entry in entries:
-                label = entry["label"]
-                if entry.get("kind") == "any_of" and label:
+                label = describe_entry(entry, t)
+                if entry.get("kind") in ("any_of", "folder") and label:
                     label = t("bios.one_of", names=label)
                 mark = "✓" if entry["present"] else "⚠"
                 self.column.append(Row(f"{mark}  {label}", t(section_key), kind=ROW_INFO))

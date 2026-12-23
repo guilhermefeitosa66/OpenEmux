@@ -961,8 +961,12 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 .big-picture .bp-banner progressbar trough {{
     background-color: transparent;
 }}
-.big-picture .bp-banner progressbar progress {{
+.big-picture .bp-banner progressbar progress,
+.big-picture .bp-row progressbar progress {{
     background-color: {p['accent_bright']};
+}}
+.big-picture .bp-row progressbar trough {{
+    background-color: {p['raised']};
 }}
 
 /* Chips: the consoles, the filters, the view switch. */
@@ -1469,8 +1473,12 @@ def stylesheet(scale=1.0, palette=None, font_family=None, background=None, conso
 .big-picture gridview > child:focus-within .rom-card label {{
     color: {p['on_focus']};
 }}
-.big-picture .bp-row:focus .bp-number {{
+.big-picture .bp-row:focus .bp-number,
+.big-picture .bp-row:focus progressbar trough {{
     background-color: {p['focus_wash']};
+}}
+.big-picture .bp-row:focus progressbar progress {{
+    background-color: {p['on_focus']};
 }}
 /* Switches in the accent too, not the desktop's accent colour. */
 .big-picture switch:checked {{

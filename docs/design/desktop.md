@@ -9,7 +9,7 @@ Where the code breaks its own rule, a gap (`D-NN`) says what and recommends a fi
 ## Contents
 
 - [Structure](#structure): window, split view, sidebar, header bars, primary menu, search bar, banners, toasts, tip bar, log panel, selection bar
-- [Library](#library): view modes, card sizes and zoom, ROM card, overlays and badges, cartridge grid, Table, grouped pages, selection, drag and drop, capture pages
+- [Library](#library): view modes, card sizes and zoom, ROM card, overlays and badges, cartridge grid, Table, grouped pages, selection, drag and drop, capture pages, Statistics
 - [Menus](#menus): context menus, view-mode menu, import menu
 - [Game details](#game-details): the details dialog, the achievements list
 - [Dialogs](#dialogs): alert dialogs, import flow, artwork, share, netplay, cheats, setup import, bulk metadata, cartridge color, smart playlist, bug report, about, shortcuts
@@ -37,10 +37,10 @@ Where the code breaks its own rule, a gap (`D-NN`) says what and recommends a fi
 ![The window collapsed below 550sp (captured on a 520 px wide screen: see Gap D-19)](img/desktop/window-narrow.webp)
 
 ### Split view and console sidebar
-**For:** choosing where you are in the library: All, Recently played, Favorites, Save States, Screenshots, Hidden, playlists and one row per console with games. **Use when / not when:** a new place in the library is a sidebar row (a scope), not a tab or a header button.
+**For:** choosing where you are in the library: All, Recently played, Statistics, Favorites, Save States, Screenshots, Hidden, playlists and one row per console with games. **Use when / not when:** a new place in the library is a sidebar row (a scope), not a tab or a header button.
 **Built from:** `Adw.NavigationSplitView` with sidebar width 260-360 px at fraction 0.28 (`DEFAULT_SIDEBAR_WIDTHS`, `DEFAULT_SIDEBAR_FRACTION`, `window.py` lines 162-163); a custom theme with `sidebar_width` sets min `min(width, 200)`, max `width`, fraction 0.4 (lines 166-167, 1321-1327). The sidebar page is an `Adw.NavigationPage` → `Adw.ToolbarView` with an `Adw.HeaderBar` (title "Library", primary menu at the end), a `Gtk.ListBox` with `.navigation-sidebar`, and a footer `Adw.Bin` with two flat buttons: "Import ROMs" (`Adw.ButtonContent`) and "New playlist" (`Adw.SplitButton` whose arrow offers "New smart playlist…"), `src/openemux/ui/console_sidebar.py` (`ConsoleSidebar._build`, `_append_row`). The page carries `.console-sidebar-pane` (what a theme's sidebar picture paints).
 A row: `Gtk.ListBoxRow` → box with margins 10/16 px, spacing 12: console icon (`console_icons.console_icon`), name (ellipsized), a hidden `dialog-warning-symbolic` with `.warning` for missing BIOS, and on non-virtual rows a flat `view-more-symbolic` button with `.sidebar-menu-button`.
-Virtual rows appear only when they have content, or while the user stands on them: Favorites once something is favorited, Recently played once something was launched, Save States and Screenshots once a capture exists, Hidden once a game is hidden (`_wants_favorites_row`, `_wants_recent_row`, `_wants_capture_row`, `HiddenGames.wants_row`).
+Virtual rows appear only when they have content, or while the user stands on them: Favorites once something is favorited, Recently played once something was launched, Statistics once a play session was recorded (of a game that is not hidden), Save States and Screenshots once a capture exists, Hidden once a game is hidden (`_wants_favorites_row`, `_wants_recent_row`, `StatisticsPage.wants_row`, `_wants_capture_row`, `HiddenGames.wants_row`).
 **States:**
 - Selected: Adwaita's `.navigation-sidebar` selection.
 - Hover: the "⋯" button fades in (`set_opacity(1)`, `set_can_target(True)`), out on leave (`_show_menu_button`, `_hide_menu_button`).
@@ -201,6 +201,8 @@ Every badge has a tooltip and an accessible label (`update_property`, issue 915)
 ![Cartridge Grid on a SNES page](img/desktop/cartridge-grid.webp)
 A console's frame is the shape of its real cartridge, with no logo or wordmark, and comes in the same colors as the others. The Nintendo 3DS card (issue 1392) is the Nintendo DS's with the tab on its right edge; the first four below are default, black, red and blue, and the console's icon is in the sidebar.
 ![Nintendo 3DS cartridges in four shell colors, the console's icon in the sidebar](img/desktop/cartridge-grid-3ds.webp)
+A **game case** is a frame whose window shows the box art instead of a label (`cartridge_render.COVER_FRAME_CONSOLES`, the Android app's `CartFrame.cover`): the PlayStation 2's DVD case (issue 1415). Its games have no label to choose, drop or fetch; the card, Game details, the shell color dialog and Big Picture all draw the cover inside it. Below, default, blue, white and Clear.
+![PlayStation 2 game cases in four shell colors, the box art in each window](img/desktop/cartridge-grid-ps2.webp)
 
 ### Table
 **For:** a dense list with sortable, resizable metadata columns. **Use when / not when:** the layout for large libraries and metadata work; not a separate widget from the grid.
@@ -232,6 +234,21 @@ A console's frame is the shape of its real cartridge, with no logo or wordmark, 
 ### Capture pages
 **For:** the "Save States" and "Screenshots" sidebar entries: a grid of thumbnails grouped by game, newest game first (issue 1133).
 **Built from:** `src/openemux/ui/captures.py`; a click on a thumbnail opens its menu and never starts a game. Empty: `Adw.StatusPage` with the kind's icon; a search with no match: `Adw.StatusPage` `system-search-symbolic` (lines 341-342).
+
+### Statistics page
+**For:** the "Statistics" sidebar entry under "Recently played": how much was played this week, month or year, on which days, which games and which consoles (issue 1458). **Use when / not when:** read only, apart from "Clear statistics…"; what one game was played is in its Game details.
+**Built from:** `StatisticsPage`, `src/openemux/ui/statistics_page.py`: a `Gtk.ScrolledWindow` with an `Adw.Clamp` of 600 px (`PAGE_WIDTH`), spacing 24. From the top: Week / Month / Year as `.linked` `Gtk.ToggleButton`s; the total (`.title-1`) over a `.dim-label` line; three `Adw.PreferencesGroup`s, "Play time" and "Most played consoles" of [rows with a bar](#row-with-a-bar), "Most played games" of `Adw.ActionRow`s with the cover (48 px), the time and `go-next-symbolic`, which open Game details; a `.dim-label .caption` saying since when it counts and what it leaves out; "Clear statistics…" (`.pill`). The view menu is hidden, and typing searches the whole library.
+**States:** a period with no play (`Adw.StatusPage.compact`, no lists); a game whose file is gone (its file name, no arrow, not activatable); no session to count (the full `Adw.StatusPage`, seen only right after clearing or after hiding the last game with one, since the row goes away with the user); counting began inside the period (the lines start there: "0 min" is only said of time that was counted); clearing (`Adw.AlertDialog`, "Clear" `.destructive-action`, Cancel by default); a hidden game (issue 1459) is in no total, line or list, without the page saying so (`StatisticsPage.paths`), and clearing deletes its sessions too.
+**Focus:** Up and Down leave the Week / Month / Year line (`ButtonLine`), Left and Right walk it. Every row takes the focus, so the page scrolls with the keyboard and the pad.
+
+![Statistics for the week](img/desktop/statistics.webp)
+![The end of the page, on Month](img/desktop/statistics-month.webp)
+![Asking before clearing](img/desktop/statistics-clear.webp)
+
+### Row with a bar
+**For:** a few times to compare in a list, instead of a chart. **Use when / not when:** the number is always there as text and the bar only repeats it, so nothing depends on seeing it or its color; a task's progress uses a [banner](#banners).
+**Built from:** `bar_row(name, time, share)` in `statistics_page.py`: an `Adw.PreferencesRow`, not activatable, margins 12, with the name, the time (`.dim-label`) and under them a stock `Gtk.ProgressBar` filled to the share of the longest time in the list. The row's accessible label is "name, time" and the bar is `PRESENTATION`.
+**States:** zero ("0 min", empty bar); focus (the ring of every list row).
 
 ---
 
@@ -397,7 +414,7 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 | Accounts | `system-users-symbolic` | ScreenScraper Account, RetroAchievements, SteamGridDB |
 | AI Agents | `utilities-terminal-symbolic` | setup commands in `.card .agent-setup-text` labels |
 `PLACES` (line 122) maps named destinations (artwork, game_info, screenscraper, achievements, hardcore) to a page and a row that takes focus.
-**Row types used** (counts across `src/openemux/ui/`, Big Picture excluded): `Adw.ActionRow` 85, `Adw.ComboRow` 30, `Adw.SwitchRow` 26, `Adw.EntryRow` 13, `Adw.ExpanderRow` 8, `Adw.PasswordEntryRow` 5, `Adw.SpinRow` (Input, Big Picture text size, smart playlists), one `Adw.PreferencesRow` (the theme cards), and `Gtk.Scale` inside rows for "Picture strength", wallpaper transparency and the theme editor. Subpages are pushed with `_build_subpage` (line 2267).
+**Row types used** (counts across `src/openemux/ui/`, Big Picture excluded): `Adw.ActionRow` 85, `Adw.ComboRow` 30, `Adw.SwitchRow` 26, `Adw.EntryRow` 13, `Adw.ExpanderRow` 8, `Adw.PasswordEntryRow` 5, `Adw.SpinRow` (Input, Big Picture text size, smart playlists), two `Adw.PreferencesRow` (the theme cards, the [rows with a bar](#row-with-a-bar)), and `Gtk.Scale` inside rows for "Picture strength", wallpaper transparency and the theme editor. Subpages are pushed with `_build_subpage` (line 2267).
 **Input page specifics:** the controller drawing (`ControllerDrawing`, `.controller-drawing-card` with no padding, targets `button.controller-target` that ring in the accent with a dark and a light line so they read on any console body, `.current` and `.lit` while capturing, `style.css` 285-350); the row being remapped gets `.input-mapping-current` (accent 0.18, radius 8 px).
 **States:** search (built-in); a page shell visible before its build; a group's description under its title.
 
@@ -405,6 +422,9 @@ All dialogs are `Adw.Dialog` (in-window, adaptive) or `Adw.AlertDialog`; the onl
 ![Preferences, Input page with the controller drawing](img/desktop/prefs-input.webp)
 ![Preferences, Cores page: each core named with its version](img/desktop/prefs-cores.webp)
 ![Preferences, Input page scrolled to the Nintendo 3DS drawing](img/desktop/prefs-input-3ds.webp)
+![Preferences, Input page scrolled to the PlayStation 2 drawing, with L3 and R3 beside Select and Start](img/desktop/prefs-input-ps2.webp)
+A console whose core boots any BIOS file of its folder (the PS2's pcsx2, issue 1415) has one row naming the files it is known by, then "another BIOS file of your own" and the folder; "Open BIOS settings" brings the console's row into view, opened.
+![Preferences, BIOS page with the PlayStation 2 row open](img/desktop/prefs-bios-ps2.webp)
 
 ### Adding a setting
 The order: a row in an existing group before a new group, a new group before a new page. In practice:
@@ -494,11 +514,13 @@ Rule: an `Adw.StatusPage` with an icon, one line saying what is missing, and the
 | Playlist | playlist icon | `collections.empty.*` | none | `library_pages.py` 840 |
 | Console page | `applications-games-symbolic` | "No games here yet" / the playlist file path | none | `library_pages.py` 845 |
 | Save States / Screenshots | the kind's icon | per kind | none | `captures.py` 341 |
+| Statistics, nothing recorded / nothing in the period | `openemux-statistics-symbolic` | `stats.empty.*` / `stats.nothing.*` | none (playing is what fills it) | `statistics_page.py` |
 | Cheats | `applications-games-symbolic` | `cheats.empty.*` | Add (`.pill .suggested-action`), Import, Find codes (`.pill`) | `cheats_dialog.py` 141 |
 | Share: no devices / unavailable | `network-wireless-no-route-symbolic` / `dialog-error-symbolic` | | | `share_dialog.py` 172-179 |
 | Steam artwork without a key | `image-x-generic-symbolic` | `steam.art.no_key.title` | | `steam_artwork_dialog.py` 127 |
 
 ![Empty library](img/desktop/empty-library.webp)
+![Statistics after clearing](img/desktop/statistics-empty.webp)
 
 > **Gap D-01.** Most library empty states carry no action (Favorites, Recently played, All, playlists, console pages, capture pages), and the console page's description is the playlist file path, which is not "what is missing" in the user's words. **Recommended:** add the action each needs (Import to a console page, "Browse the library" from Favorites) and a sentence instead of the path when a change touches them.
 

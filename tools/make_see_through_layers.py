@@ -118,6 +118,9 @@ BOARDS = {
     "O2": Board(0.82, 0.36, 15, 0.85, 0.67, ("rom",)),
     # The HuCard's pads are in the card art, along its top edge.
     "PCE": Board(0.93, 0.35, 0, 0.0, 0.0, ("blob",), "top"),
+    # A DVD case holds a disc, not a board, and the cover hides all of it: an
+    # empty "board" inside the window leaves only the clear plastic around it.
+    "PS2": Board(0.85, 0.85, 0, 0.0, 0.0, (), "centre"),
     "S32X": Board(0.76, 0.68, 32, 0.97, 0.71, ("rom", "rom")),
     "SFC": Board(0.75, 0.62, 23, 0.58, 0.75, ("rom", "chip", "small", "cell")),
     "SG1000": Board(0.93, 0.47, 25, 0.97, 0.71, ("rom", "rom")),

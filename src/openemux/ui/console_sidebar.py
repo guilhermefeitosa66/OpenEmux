@@ -35,11 +35,13 @@ from openemux.ui.context_menu import (
 )
 from openemux.ui.scopes import (
     ALL_CONSOLES_ID,
+    BUILT_IN_ORDER,
     FAVORITES_ID,
     HIDDEN_ID,
     RECENT_ID,
     SAVE_STATES_ID,
     SCREENSHOTS_ID,
+    STATISTICS_ID,
     collection_slug,
     is_capture_scope,
     is_collection_scope,
@@ -50,8 +52,8 @@ logger = logging.getLogger(__name__)
 
 
 #: The views over the library that are not a console (issue 910 added the
-#: third): no folder, no per-console actions, no drag.
-VIRTUAL_VIEWS = (ALL_CONSOLES_ID, RECENT_ID, FAVORITES_ID, HIDDEN_ID)
+#: third, issue 1458 Statistics): no folder, no per-console actions, no drag.
+VIRTUAL_VIEWS = (ALL_CONSOLES_ID, RECENT_ID, STATISTICS_ID, FAVORITES_ID, HIDDEN_ID)
 
 
 class ConsoleSidebar:
@@ -197,6 +199,8 @@ class ConsoleSidebar:
             return t("sidebar.screenshots")
         if console_id == HIDDEN_ID:
             return t("sidebar.hidden")
+        if console_id == STATISTICS_ID:
+            return t("sidebar.statistics")
         if is_collection_scope(console_id):
             slug = collection_slug(console_id)
             return self.win.collection_manager.get_name(slug) or slug
@@ -231,6 +235,7 @@ class ConsoleSidebar:
             has_states=self._wants_capture_row(SAVE_STATES_ID),
             has_screenshots=self._wants_capture_row(SCREENSHOTS_ID),
             has_hidden=self.win.hidden_games.wants_row(),
+            has_statistics=self.win.statistics.wants_row(),
         ):
             self._append_row(row_id)
 
@@ -266,56 +271,37 @@ class ConsoleSidebar:
             return True
         return self.win.has_captures(scope)
 
-    def sync_capture_rows(self):
-        """Insert or remove the "Save States" and "Screenshots" rows (issue 1133).
-
-        They sit after All, Recently played and Favorites, in that order.
-        """
-        if self.find_row(ALL_CONSOLES_ID) is None:
-            # An empty library has no rows at all.
-            return
-        for scope in (SAVE_STATES_ID, SCREENSHOTS_ID):
-            wanted = self._wants_capture_row(scope)
-            row = self.find_row(scope)
-            if wanted == (row is not None):
-                continue
-            if not wanted:
-                self.list_box.remove(row)
-                continue
-            before = (ALL_CONSOLES_ID, RECENT_ID, FAVORITES_ID, SAVE_STATES_ID)
-            position = 0
-            while True:
-                child = self.list_box.get_row_at_index(position)
-                if child is None or getattr(child, "id", None) not in before:
-                    break
-                position += 1
-            self._append_row(scope, position=position)
-
     def sync_hidden_row(self):
-        """Insert or remove just the "Hidden" row (issue 1459), which sits
-        after the capture rows."""
-        wanted = self.win.hidden_games.wants_row()
-        row = self.find_row(HIDDEN_ID)
+        """Insert or remove just the "Hidden" row (issue 1459)."""
+        self._sync_row(HIDDEN_ID, self.win.hidden_games.wants_row())
+
+    def _sync_row(self, scope, wanted):
+        """Insert or remove one built-in row at its place, keeping the selection."""
+        row = self.find_row(scope)
         if wanted == (row is not None):
             return
         if not wanted:
             self.list_box.remove(row)
             return
-        before = (ALL_CONSOLES_ID, RECENT_ID, FAVORITES_ID, SAVE_STATES_ID, SCREENSHOTS_ID)
-        self._append_row(HIDDEN_ID, position=sum(self.find_row(scope) is not None for scope in before))
+        if self.find_row(ALL_CONSOLES_ID) is None:
+            # No "All" row means an empty library, which has no rows at all.
+            return
+        before = BUILT_IN_ORDER[:BUILT_IN_ORDER.index(scope)]
+        position = sum(self.find_row(other) is not None for other in before)
+        self._append_row(scope, position=position)
+
+    def sync_capture_rows(self):
+        """Insert or remove the "Save States" and "Screenshots" rows (issue 1133)."""
+        for scope in (SAVE_STATES_ID, SCREENSHOTS_ID):
+            self._sync_row(scope, self._wants_capture_row(scope))
 
     def sync_recent_row(self):
         """Insert or remove just the "Recently played" row, keeping the selection."""
-        wanted = self._wants_recent_row()
-        row = self.find_row(RECENT_ID)
-        if wanted == (row is not None):
-            return
-        if not wanted:
-            self.list_box.remove(row)
-            return
-        if self.find_row(ALL_CONSOLES_ID) is None:
-            return
-        self._append_row(RECENT_ID, position=1)
+        self._sync_row(RECENT_ID, self._wants_recent_row())
+
+    def sync_statistics_row(self):
+        """Insert or remove just the "Statistics" row, keeping the selection."""
+        self._sync_row(STATISTICS_ID, self.win.statistics.wants_row())
 
     def sync_favorites_row(self):
         """Insert or remove just the "Favorites" row, keeping the selection.
@@ -325,19 +311,7 @@ class ConsoleSidebar:
         pruning the page does on every visit. A full :meth:`rebuild` per
         toggle would cost the whole list and lose the highlight.
         """
-        wanted = self._wants_favorites_row()
-        row = self.find_row(FAVORITES_ID)
-        if wanted == (row is not None):
-            return
-        if not wanted:
-            self.list_box.remove(row)
-            return
-        if self.find_row(ALL_CONSOLES_ID) is None:
-            # No "All" row means an empty library, which has no rows at all.
-            return
-        # After "Recently played" when that row is there (issue 910).
-        position = 2 if self.find_row(RECENT_ID) is not None else 1
-        self._append_row(FAVORITES_ID, position=position)
+        self._sync_row(FAVORITES_ID, self._wants_favorites_row())
 
     def _append_row(self, console_id, position=None):
         row = Gtk.ListBoxRow()

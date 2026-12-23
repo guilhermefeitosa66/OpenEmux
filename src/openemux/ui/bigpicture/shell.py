@@ -38,7 +38,7 @@ from openemux.ui.bigpicture.rail import (
     NavRail,
 )
 from openemux.ui.bigpicture.widgets import HintBar, once, reveal_whole
-from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID, RECENT_ID, collection_slug, is_capture_scope, is_collection_scope
+from openemux.ui.scopes import ALL_CONSOLES_ID, FAVORITES_ID, HIDDEN_ID, RECENT_ID, collection_slug, is_collection_scope, is_games_scope
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +201,7 @@ class BigPictureShell(Gtk.Box):
         self._settings = None
         self._import = None
         self._recent = None
+        self._statistics = None
         self._covers = None
         self._chooser = None
         self._text_entry = None
@@ -416,9 +417,9 @@ class BigPictureShell(Gtk.Box):
         row = self.win.console_list.get_first_child()
         while row is not None:
             scope_id = getattr(row, "id", None)
-            # The capture pages are the desktop's (issue 1133): Big Picture's
-            # shelf is games only.
-            if scope_id is not None and not is_capture_scope(scope_id):
+            # The capture pages are the desktop's (issue 1133) and Statistics
+            # opens from Recent (issue 1458): the shelf is games only.
+            if scope_id is not None and is_games_scope(scope_id):
                 ids.append(scope_id)
             row = row.get_next_sibling()
         return ids
@@ -452,6 +453,8 @@ class BigPictureShell(Gtk.Box):
         self.shelf.refresh()
         if self._recent is not None:
             self._recent.refresh()
+        if self._statistics is not None:
+            self._statistics.refresh()
         # A game that just ended has new states and a new "played" line.
         if self._details is not None:
             self._details.detail.refresh()
@@ -796,6 +799,16 @@ class BigPictureShell(Gtk.Box):
     def open_recent(self):
         self.switch_tab(TAB_RECENT)
         return self._root_for(TAB_RECENT)
+
+    def open_statistics(self):
+        """Play time by week, month and year (issue 1458), over Recent."""
+        from openemux.ui.bigpicture.statistics import StatisticsPage
+
+        if self._statistics is None:
+            self._statistics = StatisticsPage(self)
+        self._statistics.refresh()
+        self.push(self._statistics)
+        return self._statistics
 
     def open_covers(self):
         from openemux.ui.bigpicture.tasks import CoversPage

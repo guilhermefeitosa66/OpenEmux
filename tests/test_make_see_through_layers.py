@@ -231,7 +231,7 @@ class ShippedLayersTests(unittest.TestCase):
 
     def test_every_console_has_its_layers_and_its_board(self):
         consoles = tool.consoles_with_white(ASSETS)
-        self.assertEqual(len(consoles), 25)
+        self.assertEqual(len(consoles), 26)
         self.assertEqual(sorted(tool.BOARDS), consoles)
         for console in consoles:
             text = (ASSETS / "see-through" / f"{console}.svg").read_text()

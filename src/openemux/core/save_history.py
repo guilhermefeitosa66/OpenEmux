@@ -93,7 +93,15 @@ KIND_SHARED = "shared"
 #: Azahar keeps an emulated SD card the same way, with every 3DS game's saves
 #: and extra data on it (issue 1392). Its ``nand`` folder is the console's own
 #: system data and is left alone.
-SHARED_SAVE_DIRS = {"GC": ("User/GC",), "N3DS": ("Azahar/sdmc/Nintendo 3DS",)}
+#: pcsx2 keeps the PS2's memory cards under ``pcsx2/memcards``: ``Mcd001.ps2``
+#: shared by every game, or one ``<game>.ps2`` each when the core is set to
+#: per-content cards; the folder holds both (issue 1415). Its BIOS is in the
+#: system folder, not here.
+SHARED_SAVE_DIRS = {
+    "GC": ("User/GC",),
+    "N3DS": ("Azahar/sdmc/Nintendo 3DS",),
+    "PS2": ("pcsx2/memcards",),
+}
 #: On that SD card, under its two id folders: what is installed for a title
 #: (an update, extra content), which is no save and can be gigabytes.
 _SD_INSTALLED = re.compile(r"[^/]+/[^/]+/title/[^/]+/[^/]+/content/")

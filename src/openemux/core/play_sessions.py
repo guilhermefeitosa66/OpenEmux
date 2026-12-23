@@ -78,6 +78,12 @@ class PlaySessions:
         """Every game with a session."""
         return list(self._entries)
 
+    def all_sessions(self):
+        """Every session of every game, as ``(path, console, start, seconds)``."""
+        for path, entry in self._entries.items():
+            for start, seconds in entry["sessions"]:
+                yield path, entry["console"], start, seconds
+
     # -- updates -----------------------------------------------------------
     def record(self, rom_path, console, started, seconds):
         """Add a session that has ended, if it is long enough to count.
@@ -94,6 +100,11 @@ class PlaySessions:
         """Drop a deleted game's sessions."""
         if self._entries.pop(str(rom_path), None) is not None:
             self.save()
+
+    def clear(self):
+        """Drop every session. The totals in the play history are not touched."""
+        self._entries = {}
+        self.save()
 
     def repath(self, console, old_path, new_path):
         """Follow a game to its new path, joining any sessions already there."""

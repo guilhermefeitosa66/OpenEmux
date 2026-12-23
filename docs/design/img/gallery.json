@@ -1970,6 +1970,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/recent.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/recent",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/settings-input-capture.webp": {
    "generator": "gallery",
    "scene": "big-picture/settings-input-capture",
@@ -2019,6 +2026,13 @@
    "surface": "big-picture",
    "theme": "dark"
   },
+  "big-picture/shelf-ps2.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/shelf-ps2",
+   "state": "focus",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
   "big-picture/shelf.gruvbox-light.webp": {
    "generator": "gallery",
    "scene": "big-picture/shelf",
@@ -2044,6 +2058,27 @@
    "generator": "gallery",
    "scene": "big-picture/splash-error",
    "state": "error",
+   "surface": "big-picture",
+   "theme": "dark"
+  },
+  "big-picture/statistics.gruvbox-light.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/statistics",
+   "state": "row focus",
+   "surface": "big-picture",
+   "theme": "gruvbox-light"
+  },
+  "big-picture/statistics.nord.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/statistics",
+   "state": "row focus",
+   "surface": "big-picture",
+   "theme": "nord"
+  },
+  "big-picture/statistics.webp": {
+   "generator": "gallery",
+   "scene": "big-picture/statistics",
+   "state": "row focus",
    "surface": "big-picture",
    "theme": "dark"
   },
@@ -2134,6 +2169,20 @@
   "desktop/cartridge-grid-3ds.webp": {
    "generator": "gallery",
    "scene": "desktop/cartridge-grid-3ds",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/cartridge-grid-ps2.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-ps2",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/cartridge-grid-ps2.webp": {
+   "generator": "gallery",
+   "scene": "desktop/cartridge-grid-ps2",
    "state": "default",
    "surface": "desktop",
    "theme": "dark"
@@ -2460,6 +2509,20 @@
    "surface": "desktop",
    "theme": "dark"
   },
+  "desktop/prefs-bios-ps2.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-bios-ps2",
+   "state": "missing",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-bios-ps2.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-bios-ps2",
+   "state": "missing",
+   "surface": "desktop",
+   "theme": "dark"
+  },
   "desktop/prefs-cores.light.webp": {
    "generator": "gallery",
    "scene": "desktop/prefs-cores",
@@ -2484,6 +2547,20 @@
   "desktop/prefs-input-3ds.webp": {
    "generator": "gallery",
    "scene": "desktop/prefs-input-3ds",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/prefs-input-ps2.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-ps2",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/prefs-input-ps2.webp": {
+   "generator": "gallery",
+   "scene": "desktop/prefs-input-ps2",
    "state": "default",
    "surface": "desktop",
    "theme": "dark"
@@ -2597,6 +2674,48 @@
    "generator": "gallery",
    "scene": "desktop/sort-by-menu",
    "state": "Sort by open",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/statistics-clear.webp": {
+   "generator": "gallery",
+   "scene": "desktop/statistics-clear",
+   "state": "confirm",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/statistics-empty.webp": {
+   "generator": "gallery",
+   "scene": "desktop/statistics-empty",
+   "state": "empty",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/statistics-month.webp": {
+   "generator": "gallery",
+   "scene": "desktop/statistics-month",
+   "state": "scrolled to the end",
+   "surface": "desktop",
+   "theme": "dark"
+  },
+  "desktop/statistics.gruvbox-light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/statistics",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "gruvbox-light"
+  },
+  "desktop/statistics.light.webp": {
+   "generator": "gallery",
+   "scene": "desktop/statistics",
+   "state": "default",
+   "surface": "desktop",
+   "theme": "light"
+  },
+  "desktop/statistics.webp": {
+   "generator": "gallery",
+   "scene": "desktop/statistics",
+   "state": "default",
    "surface": "desktop",
    "theme": "dark"
   },

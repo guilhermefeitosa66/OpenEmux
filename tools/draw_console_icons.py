@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the console icons OpenEmu has no art for: Dreamcast, Arcade and 3DS.
+"""Draw the console icons OpenEmu has no art for: Dreamcast, Arcade, 3DS, PS2.
 
 OpenEmu has no Dreamcast icon (its ``dc_library.png`` is a copy of the arcade
 one), and its arcade icon exists only at 16 px. Both are drawn here in its
@@ -14,7 +14,8 @@ the same icon for each console: the 32 px ``@2x`` file here is the Android
 ``console_*.png`` pixel for pixel, and the 16 px file is the same art reduced
 to 16 px and outlined at that size (the Dreamcast's swirl placed again pixel by
 pixel, so it does not blur away). The Nintendo 3DS (issue 1392) is
-``gen-console-n3ds.py``'s, the same way.
+``gen-console-n3ds.py``'s, the same way, and the PlayStation 2 (issue 1415)
+``gen-console-ps2.py``'s.
 
 Only the consoles ``CONSOLE_ICON_FILES`` (``src/openemux/ui/console_icons.py``)
 names are written, so the tool never adds a file the UI cannot ask for; the
@@ -263,11 +264,53 @@ def n3ds_art_16():
     return shrink(n3ds_art(), SIZE // 2)
 
 
+def ps2_art():
+    """The PlayStation 2 lying flat, from the front and a little above, before its outline."""
+    ridge, ridge_light, slot = (24, 25, 30, 255), (98, 102, 114, 255), (12, 12, 15, 255)
+
+    def mask(*rect, **kwargs):
+        m = Image.new("L", (SIZE * S, SIZE * S), 0)
+        ImageDraw.Draw(m).rounded_rectangle(box(*rect), radius=2 * S, **kwargs)
+        return m
+
+    img = canvas()
+    d = ImageDraw.Draw(img)
+    # The black top lit from above, the front face in its own shade, a rim.
+    top, front = (1, 6, 31, 20), (1, 18, 31, 27)
+    vgradient(img, top, (74, 77, 88), (40, 42, 49), mask(*top, fill=255))
+    vgradient(img, front, (36, 38, 44), (20, 21, 25), mask(*front, fill=255))
+    vgradient(img, top, (132, 136, 150), (60, 63, 72), mask(*top, outline=255, width=S // 2))
+    # The ridged left end: grooves with a lit edge, and the step to the flat top.
+    for y in (8.4, 10.6, 12.8, 15.0):
+        d.rectangle(box(2.6, y, 10.4, y + 0.9), fill=ridge)
+        d.rectangle(box(2.6, y + 0.9, 10.4, y + 1.3), fill=ridge_light)
+    d.rectangle(box(11.2, 7.4, 11.8, 18.4), fill=ridge)
+    # The front's top edge and the disc tray's line.
+    d.rectangle(box(1.6, 18.6, 30.4, 19.2), fill=ridge_light)
+    d.rectangle(box(10.4, 20.6, 29.6, 21.3), fill=slot)
+    # Two memory card slots over the two controller ports.
+    for x in (3.0, 6.8):
+        d.rectangle(box(x, 20.8, x + 2.8, 21.4), fill=slot)
+        d.rounded_rectangle(box(x, 22.6, x + 2.8, 25.0), radius=S // 2, fill=(58, 61, 70, 255))
+        d.rectangle(box(x + 0.6, 23.4, x + 2.2, 24.2), fill=slot)
+    # Reset and eject, and the blue light.
+    for y in (22.4, 24.4):
+        d.rounded_rectangle(box(26.2, y, 29.4, y + 1.3), radius=S // 2, fill=(66, 69, 78, 255))
+    d.ellipse(box(24.4, 22.6, 25.4, 23.6), fill=(70, 150, 255, 255))
+    return shrink(img)
+
+
+def ps2_art_16():
+    """The PS2 at 16 px, before its outline: the 32 px art reduced."""
+    return shrink(ps2_art(), SIZE // 2)
+
+
 #: console id -> (icon file slug, its art at 32 px and at 16 px, unoutlined).
 ICONS = {
     "DC": ("dreamcast__dreamcast_library", dreamcast_art, dreamcast_art_16),
     "ARCADE": ("arcade__arcade_library", arcade_art, arcade_art_16),
     "N3DS": ("nintendo_3ds__n3ds_library", n3ds_art, n3ds_art_16),
+    "PS2": ("playstation_2__ps2_library", ps2_art, ps2_art_16),
 }
 
 

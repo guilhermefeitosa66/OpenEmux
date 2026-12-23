@@ -35,6 +35,7 @@ from openemux.core.library_search import fold, matches
 from openemux.core.game_metadata import default_name, rating_stars
 from openemux.core.paths import display_text
 from openemux.core.scraper import COVER_ART, LABEL_ART, is_label_art, resolve_local_art
+from openemux.core.cartridge_render import shows_cover
 from openemux.core.systems import get_system_display_name
 from openemux.ui.card_layout import (
     CARTRIDGE_RENDER_SCALE,
@@ -848,7 +849,8 @@ class RomItem(Gtk.Box):
         # the ROM has artwork at all: it is never drawn as a label (#457).
         # Asked of the card's own shell, not the page: a page mixing consoles
         # in cartridge view has games with no shell drawn (issue 942).
-        kinds = (LABEL_ART, COVER_ART) if self.cartridge_frame_path else (COVER_ART,)
+        # A game case's window takes the box art itself (issue 1415).
+        kinds = (LABEL_ART, COVER_ART) if self.cartridge_frame_path and not shows_cover(rom["console"]) else (COVER_ART,)
 
         def _worker():
             # First thing, before any disk work: a job queued for a card that
@@ -1012,7 +1014,7 @@ class RomItem(Gtk.Box):
         decode any more -- pruned from the disk cache -- is rendered again
         once before the card gives up on the cartridge.
         """
-        label_path = cover_path if is_label_art(cover_path) else None
+        label_path = cover_path if is_label_art(cover_path) or shows_cover(rom["console"]) else None
         scale = self.ctx.render_scale
         # The slot holds the shadow margin; the cartridge is drawn between.
         width = self.cover_width - 2 * self.ctx.shadow_pad
@@ -1661,10 +1663,15 @@ class RomItem(Gtk.Box):
         """Whether this ROM's console has a cartridge to put a sticker on.
 
         Meaningful whether or not the cartridge look is switched on now, so it
-        is asked of the console rather than of the card.
+        is asked of the console rather than of the card. A game case shows
+        the box art instead (issue 1415): nothing to stick on it.
         """
         rom = self.rom
-        return rom is not None and cartridge_frame_svg(rom["console"]) is not None
+        return (
+            rom is not None
+            and cartridge_frame_svg(rom["console"]) is not None
+            and not shows_cover(rom["console"])
+        )
 
     def _ensure_action_group(self):
         if self._action_group is not None:

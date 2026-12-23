@@ -747,6 +747,19 @@ class TheBiosSection(SettingsCase):
         dialog = settings_module.bios_import_summary(t, {"console": "PS", "imported": [], "rejected": rejected[:1]})
         self.assertEqual(dialog.get_heading(), t("bios.import.heading_none"))
 
+    def test_a_file_that_is_no_bios_says_so(self):
+        # Issue 1415: the PS2 takes any name, so a file is refused for what it is.
+        t = self.win.t
+        rejected = [{"name": "notes.bin", "reason": settings_module.REASON_NOT_BIOS}]
+        dialog = settings_module.bios_import_summary(t, {"console": "PS2", "imported": [], "rejected": rejected})
+        ps2 = settings_module.get_system_display_name("PS2")
+        self.assertEqual(dialog.get_body(), t("bios.import.body_folder", console=ps2))
+        subtitles = [
+            row.get_subtitle() for row in _descendants(dialog.get_extra_child())
+            if isinstance(row, settings_module.Adw.ActionRow)
+        ]
+        self.assertEqual(subtitles, [t("bios.import.reason_not_bios", console=ps2)])
+
 
 @needs_display
 class TheConsoleSection(SettingsCase):
